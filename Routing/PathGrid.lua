@@ -258,8 +258,11 @@ end
 -- Directions of floor links: +x, -x, +y, -y, +x+y, +x-y, -x+y, -x-y.
 -- A decoded link entry at or above FREE is a step the bake's navmesh walk decided, taken as written: the steep test
 -- never judges it by stored height (#1101). It sits above every cost a record can hold (two symbols, below 4096), so
--- the cost reads floor(entry / 16384) % 8192.
+-- the cost reads floor(entry / 16384) % 4096. A costed entry with WALK is a dry walk the bake priced round a corner: a
+-- two-way step like any other, not a fall or a teleport, so a line over it is no jump.
 local FREE = 2 ^ 27
+local WALK = 2 ^ 26
+local WALK_MARK = 2048 -- added to a drop record's cost symbols when the link is a dry walk
 local DX = { [0] = 1, -1, 0, 0, 1, 1, -1, -1 }
 local DY = { [0] = 0, 0, 1, -1, 1, -1, 1, -1 }
 local OPPOSITE = { [0] = 1, 0, 3, 2, 7, 6, 5, 4 }
@@ -431,8 +434,8 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 			into[node + 1] = { entry }
 		end
 	end
-	local function link(node, dx, dy, layer, cost, both, free, target)
-		local flag = free and FREE or 0
+	local function link(node, dx, dy, layer, cost, both, free, target, walk)
+		local flag = (free and FREE or 0) + (walk and WALK or 0)
 		local entry = dx + 8 + 16 * (dy + 8) + 256 * (layer + 1) + 16384 * cost + flag
 		add(links, node, entry)
 		local cell = node < N and node or at[node + 1]
@@ -622,13 +625,18 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 			slice()
 		end
 		local node = num(s, at_drop, 3)
+		-- A record's cost is whole yards, plus WALK_MARK when the bake priced a dry walk and not a fall.
+		local cost = num(s, at_drop + 6, 2)
 		link(
 			node,
 			B64[byte(s, at_drop + 3)] - 8,
 			B64[byte(s, at_drop + 4)] - 8,
 			B64[byte(s, at_drop + 5)],
-			num(s, at_drop + 6, 2),
-			false
+			cost % WALK_MARK,
+			false,
+			nil,
+			nil,
+			cost >= WALK_MARK
 		)
 		at_drop = at_drop + 8
 	end
@@ -2043,7 +2051,7 @@ local function dryBlocked(links, node, direction, layer, offCentre)
 		)
 end
 
-local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, offCentre)
+local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, offCentre, outW)
 	local tx, ty = gx + dx, gy + dy
 	if tx < 0 or ty < 0 or tx >= st.GX or ty >= st.GY then
 		return 0
@@ -2110,6 +2118,9 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 				if outC then
 					outC[1] = 0
 				end
+				if outW then
+					outW[1] = false
+				end
 			end
 		end
 	end
@@ -2129,7 +2140,7 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 				local vt = grid(st, tk) --[[@as integer[] ]]
 				local layer = floor(entry / 256) % 64 - 1
 				local v = surface(st, tk, tlc, layer, h)
-				local cost = floor(entry / 16384) % 8192
+				local cost = floor(entry / 16384) % 4096
 				local d = cost == 0
 					and (links.clearance or links.clearanceWet or links.clearancePlanes)
 					and abs(dx) <= 1
@@ -2149,6 +2160,9 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 						if outC then
 							outC[count] = cost
 						end
+						if outW then
+							outW[count] = floor(entry / WALK) % 2 == 1
+						end
 					end
 				end
 			end
@@ -2164,6 +2178,9 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 						outK[count], outN[count] = tk, v
 						if outC then
 							outC[count] = 0
+						end
+						if outW then
+							outW[count] = false
 						end
 					end
 				end
@@ -2598,14 +2615,15 @@ local function smooth(st, P, ends)
 	-- among the walk's first i steps.
 	local D, PK, PN = { 0 }, P.k, P.n
 	local depth, boundary = P.depth, { 0 }
-	local dk, dn, dc = {}, {}, {}
+	local dk, dn, dc, dw = {}, {}, {}, {}
 	for i = 2, n do
 		local ak, an, bk, bn = PK[i - 1], PN[i - 1], PK[i], PN[i]
 		local gx, gy = PX[i - 1], PY[i - 1]
 		local fell, walked = false, false
-		for j = 1, neighbours(st, ak, an, gx, gy, PX[i] - gx, PY[i] - gy, true, dk, dn, dc) do
+		for j = 1, neighbours(st, ak, an, gx, gy, PX[i] - gx, PY[i] - gy, true, dk, dn, dc, nil, dw) do
 			if dk[j] == bk and dn[j] == bn then
-				if dc[j] > 0 then
+				-- A costed link the bake marks as a dry walk is a step round a corner, not a fall or a teleport.
+				if dc[j] > 0 and not dw[j] then
 					fell = true
 				else
 					walked = true

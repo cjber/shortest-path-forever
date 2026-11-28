@@ -79,6 +79,7 @@ PRUNE = 1.02  # drop an intra edge when a two-hop path is within 2%
 MIN_COMPONENT = 500
 DROP_BUCKET = 8.0  # yards: the bucket a drop's ledge and landing find their nearest poly through
 DIRS = {(1, 0): 0, (-1, 0): 1, (0, 1): 2, (0, -1): 3, (1, 1): 4, (1, -1): 5, (-1, 1): 6, (-1, -1): 7}
+WALK_MARK = 2048  # added to a drop record's cost when the link is a dry walk, not a fall
 WALK_SAMPLES = 8  # points along each portal a walk round a corner is measured through
 MARGIN = 1.0  # a step between cells may use navmesh this far outside the two cells (yd)
 CLIMB = 3.0  # two surfaces at one point are the same layer within this height (yd)
@@ -116,6 +117,12 @@ LINKS = defaultdict(dict)  # node -> {node it steps to besides the base grid's o
 # (node, node) steps whose direction the navmesh walk decided where the stored heights would not: the runtime takes them
 # as written, with no steep test (#1101). A rasterize_tile link marks one with the cost FREE_STEP.
 FREE = set()
+WALKS = set()  # (u, v) of costed links that are a dry walk, not a fall or a teleport: two-way, never a jump
+
+
+class Walk(float):
+    """A link's cost that prices a dry walk round a corner. A float subclass, so it pickles from the workers."""
+
 FREE_STEP = "free"
 NARROW_STEP = "narrow"
 WET_STEP = "wet"
@@ -926,18 +933,31 @@ def rasterize_tile(rc):
         )
         if any(polys[p]["water"] or polys[p]["steep"] for p in (pa, pb)):
             return None
-        # The fewest-portals chain first, then the shortest line through its portals, each sampled along its length.
-        before, queue, seen = {pa: None}, [pa], 0
-        while queue and pb not in before:
-            u, seen = queue[seen], seen + 1
-            for v in adj.get(u, ()):
-                if v not in before and not polys[v]["water"] and not polys[v]["steep"]:
-                    if clip_segment(*portal[(u, v)], box=box) is not None:
-                        before[v] = u
-                        queue.append(v)
-            if seen == len(queue):
+        # The shortest chain of polys, by the walk through the middle of each portal; then the shortest line through
+        # that chain's portals, each sampled along its length (#1446).
+        before, best, queue = {pa: None}, {pa: (0.0, a[:2])}, [(0.0, pa)]
+        done = set()
+        while queue:
+            spent, u = heapq.heappop(queue)
+            if u in done:
+                continue
+            done.add(u)
+            if u == pb:
                 break
-        if pb not in before:
+            at = best[u][1]
+            for v in adj.get(u, ()):
+                if v in done or polys[v]["water"] or polys[v]["steep"]:
+                    continue
+                ends = clip_segment(*portal[(u, v)], box=box)
+                if ends is None:
+                    continue
+                mid = ((ends[0][0] + ends[1][0]) / 2, (ends[0][1] + ends[1][1]) / 2)
+                reach = spent + math.dist(at, mid)
+                if v not in best or reach < best[v][0]:
+                    best[v] = (reach, mid)
+                    before[v] = u
+                    heapq.heappush(queue, (reach, v))
+        if pb not in done:
             return None
         gates, v = [], pb
         while before[v] is not None:
@@ -981,7 +1001,7 @@ def rasterize_tile(rc):
                         if not linked(i, la, j, lb):
                             walked = walk_round(i, la, j, lb) if la or lb else None
                             if walked is not None:
-                                links.append((i, layers[i][la][0], j, layers[j][lb][0], walked))
+                                links.append((i, layers[i][la][0], j, layers[j][lb][0], Walk(walked)))
                             continue
                         restriction = None
                         if land:
@@ -1218,7 +1238,7 @@ def reset_floors():
     """Empty what assemble_floors fills, so the grid can be assembled again after a tile is rasterized afresh."""
     for a in (FLOOR_CELL, FLOOR_VAL, FLOOR_Z, FLOOR_LAYER):
         del a[:]
-    for d in (LINKS, FREE, FLOORS_OF, LINKED_OF, FLOORS_AT, WET_STEPS, NARROW_STEPS):
+    for d in (LINKS, FREE, WALKS, FLOORS_OF, LINKED_OF, FLOORS_AT, WET_STEPS, NARROW_STEPS):
         d.clear()
 
 
@@ -1888,7 +1908,7 @@ class RawLinks:
     held gigabytes through the whole graph build. Heights and costs are the workers' own doubles, so every value
     reads back exactly as it was sent."""
 
-    NONE, FREE, COST, WET, NARROW = range(5)
+    NONE, FREE, COST, WET, NARROW, WALK = range(6)
 
     def __init__(self):
         self.i, self.j = array("i"), array("i")
@@ -1913,6 +1933,9 @@ class RawLinks:
             elif cost == NARROW_STEP:
                 self.kind.append(self.NARROW)
                 self.cost.append(0.0)
+            elif isinstance(cost, Walk):
+                self.kind.append(self.WALK)
+                self.cost.append(cost)
             else:
                 self.kind.append(self.COST)
                 self.cost.append(cost)
@@ -1921,9 +1944,9 @@ class RawLinks:
         return len(self.kind)
 
     def __iter__(self):
-        sentinels = (None, FREE_STEP, None, WET_STEP, NARROW_STEP)
+        sentinels = (None, FREE_STEP, None, WET_STEP, NARROW_STEP, None)
         for n, kind in enumerate(self.kind):
-            cost = self.cost[n] if kind == self.COST else sentinels[kind]
+            cost = self.cost[n] if kind == self.COST else Walk(self.cost[n]) if kind == self.WALK else sentinels[kind]
             yield self.i[n], self.za[n], self.j[n], self.zb[n], cost
 
 
@@ -1962,7 +1985,12 @@ def assemble_floors(floors, links, *, directed=False):
             cost = None
         current = LINKS[a]
         if b not in current or cheaper(current[b], cost):
-            current[b] = cost
+            current[b] = float(cost) if isinstance(cost, Walk) else cost
+            # the link kept is the one marked: a drop that is cheaper than a walk between the same cells stays a drop
+            if isinstance(cost, Walk):
+                WALKS.add((a, b))
+            else:
+                WALKS.discard((a, b))
     for n in sorted(LINKS):
         LINKED_OF[cluster_of_cell(n)].append(n)
     print(
@@ -2146,7 +2174,7 @@ def encode_floors(grid, k, lnode):
             if cost is not None:
                 dx, dy = offset(u, v)
                 assert -8 <= dx <= 7 and -8 <= dy <= 7, (dx, dy)
-                drops.append((lnode(u), dx + 8, dy + 8, layer(v), round(cost)))
+                drops.append((lnode(u), dx + 8, dy + 8, layer(v), drop_symbol(u, v, cost)))
                 continue
             assert d is not None, (u, v)
             if (u, v) in carried:
@@ -2172,6 +2200,13 @@ def encode_floors(grid, k, lnode):
     out.append(enc(len(drops), 3))
     out += [enc(n, 3) + enc(dx, 1) + enc(dy, 1) + enc(la, 1) + enc(cost, 2) for n, dx, dy, la, cost in sorted(drops)]
     return "".join(out)
+
+
+def drop_symbol(u, v, cost):
+    """A drop record's two-symbol cost: whole yards below WALK_MARK, plus WALK_MARK for a dry walk (not a fall)."""
+    yards = round(cost)
+    assert yards < WALK_MARK, (u, v, cost)
+    return yards + WALK_MARK * ((u, v) in WALKS)
 
 
 def implicit_landing(k, u, dx, dy):
@@ -2208,7 +2243,7 @@ def encode_directed_floors(k, lnode):
             layer = FLOOR_LAYER[v - GW * GH] if v >= GW * GH else 0
             if cost is not None:
                 assert -8 <= dx <= 7 and -8 <= dy <= 7, (dx, dy)
-                drops.append((lnode(u), dx + 8, dy + 8, layer, round(cost)))
+                drops.append((lnode(u), dx + 8, dy + 8, layer, drop_symbol(u, v, cost)))
             else:
                 masks[u].setdefault(DIRS[dx, dy], []).append(layer)
 

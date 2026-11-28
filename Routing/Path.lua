@@ -351,7 +351,7 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 						if tx >= 0 and ty >= 0 and tx < C and ty < C then
 							local v = surface(st, k, tx * C + ty, floor(entry / 256) % 64 - 1, z[i], val, z, at)
 							if v then
-								local cost, free = floor(entry / 16384) % 8192, entry >= FREE
+								local cost, free = floor(entry / 16384) % 4096, entry >= FREE
 								if cost > 0 then
 									relax(v, nil, cost, free)
 								else
@@ -1860,7 +1860,7 @@ local function bakeEdges(st, k, road)
 					if tx >= 0 and ty >= 0 and tx < C and ty < C then
 						v = surface(st, k, tx * C + ty, floor(entry / 256) % 64 - 1, z[i], val, z, at)
 						if v then
-							local cost = floor(entry / 16384) % 8192
+							local cost = floor(entry / 16384) % 4096
 							free = entry >= FREE
 							if cost > 0 then
 								override = cost
