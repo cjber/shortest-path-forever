@@ -537,10 +537,17 @@ local function TourWalk(view, path, points, style)
 		if not joined then
 			EndRun(style, path.preview)
 			ns.Smooth.Break()
-			if previous and not path.preview then
+			if previous and px and x then
 				Mark(px, py, style.color)
 				Mark(x, y, style.color)
 			end
+		end
+		if joined and x and (previous.depth == nil) ~= (point.depth == nil) and previous.depthCut then
+			-- The cave mouth lies part way along this step: a point there, on the covered side's depth.
+			local cut = previous.depthCut
+			runCount = runCount + 1
+			runX[runCount], runY[runCount] = (px + (x - px) * cut) * width, -(py + (y - py) * cut) * height
+			runDepth[runCount] = previous.depth or point.depth
 		end
 		if x then
 			runCount = runCount + 1

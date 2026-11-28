@@ -229,6 +229,17 @@ do
 		marks = marks + (strokes.dot[i] and 1 or 0)
 	end
 	check(shaded > 0 and marks == 2, "shaded under cover with two marks: " .. shaded .. ", " .. marks)
+	-- The shade begins at the cave mouth, not at the next point.
+	local mouth = { point(0.1, 0.5), point(0.5, 0.5), point(0.8, 0.5) }
+	mouth[1].depthCut, mouth[2].depth = 0.25, 30
+	Strokes.Map(strokes, { { mode = "walk", points = mouth } }, mapView({ tour = true }))
+	local first
+	for i = 1, strokes.n do
+		if strokes.color[i] ~= "walk" and not strokes.dot[i] and length(strokes, i) > 0.9 then
+			first = first or strokes.x1[i]
+		end
+	end
+	check(first and close(first, 200), "shaded from the mouth a quarter along: " .. tostring(first))
 	-- The player's own solid style does the same.
 	ns.db = { routeStyle = "solid" }
 	Strokes.Map(strokes, { { mode = "walk", points = down } }, mapView())
