@@ -79,6 +79,7 @@ PRUNE = 1.02  # drop an intra edge when a two-hop path is within 2%
 MIN_COMPONENT = 500
 DROP_BUCKET = 8.0  # yards: the bucket a drop's ledge and landing find their nearest poly through
 DIRS = {(1, 0): 0, (-1, 0): 1, (0, 1): 2, (0, -1): 3, (1, 1): 4, (1, -1): 5, (-1, 1): 6, (-1, -1): 7}
+WALK_SAMPLES = 8  # points along each portal a walk round a corner is measured through
 MARGIN = 1.0  # a step between cells may use navmesh this far outside the two cells (yd)
 CLIMB = 3.0  # two surfaces at one point are the same layer within this height (yd)
 ZQ = 2  # base heights are stored to this step (yd)
@@ -910,6 +911,52 @@ def rasterize_tile(rc):
                 stack.append(v)
         return False
 
+    def walk_round(i, la, j, lb):
+        """The dry walk between two surfaces that the two cells themselves do not hold, as its length in yards, or
+        None: a floor's dock or stair can bend through the cells beside a diagonal, and no orthogonal step of the
+        grid describes it. It is priced by the walk itself, through flat dry ground in the pair's bounding box, not
+        as one diagonal."""
+        (pa, a), (pb, b) = layers[i][la][2], layers[j][lb][2]
+        (xi, yi), (xj, yj) = divmod(i, GH), divmod(j, GH)
+        box = (
+            X0 + min(xi, xj) * CS - MARGIN,
+            X0 + (max(xi, xj) + 1) * CS + MARGIN,
+            Y0 + min(yi, yj) * CS - MARGIN,
+            Y0 + (max(yi, yj) + 1) * CS + MARGIN,
+        )
+        if any(polys[p]["water"] or polys[p]["steep"] for p in (pa, pb)):
+            return None
+        # The fewest-portals chain first, then the shortest line through its portals, each sampled along its length.
+        before, queue, seen = {pa: None}, [pa], 0
+        while queue and pb not in before:
+            u, seen = queue[seen], seen + 1
+            for v in adj.get(u, ()):
+                if v not in before and not polys[v]["water"] and not polys[v]["steep"]:
+                    if clip_segment(*portal[(u, v)], box=box) is not None:
+                        before[v] = u
+                        queue.append(v)
+            if seen == len(queue):
+                break
+        if pb not in before:
+            return None
+        gates, v = [], pb
+        while before[v] is not None:
+            ends = clip_segment(*portal[(before[v], v)], box=box)
+            gates.append(
+                [
+                    (
+                        ends[0][0] + (ends[1][0] - ends[0][0]) * t / WALK_SAMPLES,
+                        ends[0][1] + (ends[1][1] - ends[0][1]) * t / WALK_SAMPLES,
+                    )
+                    for t in range(WALK_SAMPLES + 1)
+                ]
+            )
+            v = before[v]
+        reach = [(0.0, a[:2])]
+        for gate in [*reversed(gates), [b[:2]]]:
+            reach = [min((d + math.dist(p, q), q) for d, p in reach) for q in gate]
+        return reach[0][0]
+
     masks = bytearray(CELLS * CELLS)
     floors, links = [], []
     for gx in range(tx0, tx1 + 1):
@@ -932,6 +979,9 @@ def rasterize_tile(rc):
                     for lb in range(len(layers.get(j, ()))):
                         land = surfaces[la][1] == 1 and layers[j][lb][1] == 1
                         if not linked(i, la, j, lb):
+                            walked = walk_round(i, la, j, lb) if la or lb else None
+                            if walked is not None:
+                                links.append((i, layers[i][la][0], j, layers[j][lb][0], walked))
                             continue
                         restriction = None
                         if land:

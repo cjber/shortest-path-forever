@@ -1,3 +1,4 @@
+import math
 import pickle
 import unittest
 from array import array
@@ -327,6 +328,41 @@ class SteepStepTest(unittest.TestCase):
         portal = {**edges, **{(w, u): e[::-1] for (u, w), e in edges.items()}}
         _, _, links, own = self.tile(polys, adj, portal, layers)
         self.assertEqual(own[i], 1 << gen_nav.DIRS[1, 1])
+
+    def test_a_floor_step_bending_round_the_cells_beside_it_costs_its_walk(self):
+        # A dock bending round a corner has no orthogonal step to stand for it: it is a link priced by the walk, not a
+        # diagonal's one cell step and not dropped (the strait's dock, #1108).
+        c, cs = gen_nav.CELLS, gen_nav.CS
+        i, j = 10 * c + 10, 11 * c + 11
+
+        def square(x0, x1, y0, y1):
+            pts = [(x0, y0, 0.0), (x1, y0, 0.0), (x1, y1, 0.0), (x0, y1, 0.0)]
+            centre = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
+            return {"pts": [p[:2] for p in pts], "plane": plane(pts, centre), "c": centre, "steep": False,
+                    "water": False, "size": 1}  # fmt: skip
+
+        lo, mid, hi = 10 * cs, 11 * cs, 12 * cs
+        polys = {
+            0: square(lo, mid, lo, mid),
+            1: square(mid, hi, mid, hi),
+            2: square(lo, mid, mid, mid + cs / 2),
+            3: square(lo, mid, mid + cs / 2, hi),
+        }
+        a, b = (lo + cs / 2, lo + cs / 2), (mid + cs / 2, mid + cs / 2)
+        layers = {i: [(0.0, 1, (0, a)), (2.0, 1, (0, a))], j: [(0.0, 1, (1, b))]}
+        edges = {
+            (0, 2): ((lo, mid), (mid, mid)),
+            (2, 3): ((lo, mid + cs / 2), (lo + 0.6 * cs, mid + cs / 2)),
+            (3, 1): ((mid, mid + cs / 2), (mid, hi)),
+        }
+        portal = {**edges, **{(w, u): e[::-1] for (u, w), e in edges.items()}}
+        adj = {0: {2}, 2: {0, 3}, 3: {2, 1}, 1: {3}}
+        _, _, links, _ = self.tile(polys, adj, portal, layers)
+        costs = [link[4] for link in links if isinstance(link[4], float)]
+        self.assertEqual(len(costs), 2, "one each way")
+        for cost in costs:
+            self.assertGreater(cost, math.hypot(cs, cs))
+            self.assertLess(cost, 3 * cs)
 
     def test_floor_steps_keep_the_exact_landing_layer(self):
         # Two destinations have the same height, but only layer 1 meets the source face.
