@@ -91,7 +91,7 @@ end
 ---@param now number
 ---@param hazards SPFHazards?
 function Savings.RideNote(plan, walkTime, now, hazards)
-	if not walkTime or walkTime >= plan.arrive - now or #plan.legs <= 1 then
+	if not hazards or not walkTime or walkTime >= plan.arrive - now or #plan.legs <= 1 then
 		return nil
 	end
 	for _, leg in ipairs(plan.legs) do

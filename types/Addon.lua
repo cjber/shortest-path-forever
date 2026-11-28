@@ -442,6 +442,7 @@
 ---@field avoidHighZones? boolean -- walks go round zones whose lowest level is 4 or more above yours (Hazards.lua)
 ---@field followRoads? boolean -- walks prefer roads (Data/RoadCells.lua)
 ---@field roadDetour? number -- extra off-road cost in percent, 0 to 200, default 50
+---@field flightAllowance? number -- extra minutes a journey may spend to fly instead of walking, default 0
 ---@field whatsNew? boolean
 ---@field seenVersion? string -- the version last loaded, for the line after an update (WhatsNew.lua)
 ---@field debug? boolean
