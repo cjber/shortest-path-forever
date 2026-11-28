@@ -1,5 +1,5 @@
----@type string, SPFNamespace
-local _, ns = ...
+---@class SPFNamespace
+local ns = select(2, ...)
 
 if ns.broken then
 	return

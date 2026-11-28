@@ -446,7 +446,7 @@ local arrowColor
 local styles = {}
 ---@param tier SPFTierStyle
 ---@param placeholder boolean?
----@param color colorRGBA
+---@param color colorRGBA|ColorMixin
 local function TierStyle(tier, placeholder, color)
 	local byColor = styles[tier]
 	if not byColor then
@@ -591,6 +591,7 @@ local function DrawTour(left, right, bottom, top)
 		lastX, lastY, lastDepth = nil, nil, false
 		local alpha = 1
 		ns.Smooth.Draw(rank, left, right, bottom, top, function(x1, y1, x2, y2, style, depth)
+			---@cast style SPFTierStyle
 			alpha = style.alpha
 			Chord(x1, y1, x2, y2, style, depth)
 		end)
@@ -708,7 +709,7 @@ end
 ---@param view SPFMapView
 ---@param path SPFDrawPath
 ---@param points SPFPoint[]
----@param color colorRGBA
+---@param color colorRGBA|ColorMixin
 local function Plain(view, path, points, color)
 	local mapID, position = view.mapID, view.position
 	local previous, px, py
@@ -805,13 +806,13 @@ function Strokes.Map(buffer, paths, view)
 		walked, entranceDistance = 0, nil
 		local points = ns.FlightLinePoints(path)
 		if view.tour and path.mode == "walk" then
-			local tier = path.tier
+			local name = "near"
 			if view.loop then
-				tier = (lit or not tier) and "loop" or tier
-			else
-				tier = not lit and behind and "later" or "near"
+				name = path.tier and not lit and path.tier or "loop"
+			elseif behind and not lit then
+				name = "later"
 			end
-			TourWalk(view, path, points, TierStyle(TIERS[tier], path.placeholder, color))
+			TourWalk(view, path, points, TierStyle(TIERS[name], path.placeholder, color))
 		else
 			Plain(view, path, points, color)
 		end
