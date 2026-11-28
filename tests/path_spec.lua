@@ -382,10 +382,11 @@ local moved = { map = 1, x = cx, y = cy, z = eastOffset.z }
 assert(not Path.ReuseMany(batch, moved), "moving within the cell invalidates its exact batch costs")
 assert(Path.ReuseMany(batch, moved, true), "the sliced query can still match a surface for a baked bound")
 
--- The finer entrance graph finds the dry floor above the strait's water. Its explicit downward landing reaches
--- the shore; sampling only the base water would mistake this layered walk for a swim.
+-- The strait's dock is a dry floor step that bends round the cells beside a diagonal. It is priced by the dry walk
+-- itself (about 28 yards), not as one 11-yard diagonal, so the dry route costs about 132 and the router may take
+-- the short swim (8 wet yards, 117) instead; either way the trip stays under the dry route's cost.
 local dryStrait, dryCost = Path.FindSync(0, { x = -14961.19, y = 274.63 }, { x = -14897.51, y = 274.63 })
-assert(dryStrait and dryStrait.wet == 0 and dryCost < 140, "the strait's dry floor reaches the shore")
+assert(dryStrait and dryStrait.wet < 8.5 and dryCost < 132, "the strait trip is no worse than its dry route")
 local StraitGrid, straitState = ns.PathGrid, ns.PathGrid.State(0)
 local floorK, floorCell = StraitGrid.locate(straitState, -14969.154228856, 282.58706467662)
 local floorValues = StraitGrid.grid(straitState, floorK)
@@ -394,6 +395,17 @@ assert(floorValues[floorCell + 1] == 2 and floorNode and floorValues[floorNode +
 assert(
 	straitState.z[floorK][floorNode + 1] > straitState.z[floorK][floorCell + 1] + 10,
 	"the dry floor is above the base water"
+)
+local dockK, dockN, dockCost = {}, {}, {}
+local dockSteps =
+	StraitGrid.neighbours(straitState, floorK, floorNode, 129, 973, -1, 1, false, dockK, dockN, dockCost, false)
+local dock
+for step = 1, dockSteps do
+	dock = dock or dockCost[step]
+end
+assert(
+	dockSteps == 1 and dock >= 27 and dock <= 29,
+	"the dock is priced by its dry walk round the corner, not a diagonal"
 )
 
 -- Nearby, a walk that really swims is still pulled straight across the water its own entries swam. The row holds the
