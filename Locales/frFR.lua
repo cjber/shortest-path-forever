@@ -661,8 +661,7 @@ L["Right-click to choose map services."] = "Clic droit pour choisir les services
 L["Use TomTom's arrow"] = "Utiliser la flèche de TomTom" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"Avec TomTom installé, pointe la flèche de TomTom vers chaque étape au lieu de notre flèche et du marqueur du jeu." -- mt
-L["Other addons can now plan a route and read its stops and walks."] =
-	"D'autres addons peuvent désormais planifier un itinéraire et lire ses étapes et ses trajets à pied." -- mt
+L["The tracker's text keeps the game's font."] = "Le texte du suivi garde la police du jeu." -- mt
 L["Mailbox"] = "Boîte aux lettres" -- mt
 L["Skip this stop"] = "Passer cette étape de collecte" -- mt
 L["Destination queued until combat ends."] = "Destination en attente jusqu’à la fin du combat." -- mt

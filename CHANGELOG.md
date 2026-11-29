@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.50.4] - 2026-11-29
+
+### Fixed
+
+- **The tracker's text keeps the game's font.** The Journey section's headers and lines follow ForeverCore 1.17.8, which no longer treats a stock 14 pt header as too small. (#1178)
+
 ## [1.50.3] - 2026-11-29
 
 ### Added
