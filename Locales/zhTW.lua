@@ -659,3 +659,4 @@ L["Put the journey's destination pin behind the original world map icon."] =
 	"將旅程的目的地標記置於原有世界地圖圖示之後。" -- mt
 L["Follow Mountbound guides"] = "跟隨 Mountbound 攻略" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "規劃前往 Mountbound 目前攻略步驟的行程。" -- mt
+L["Mountbound"] = "Mountbound" -- mt

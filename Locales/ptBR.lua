@@ -670,3 +670,4 @@ L["Put the journey's destination pin behind the original world map icon."] =
 	"Coloca o marcador de destino da jornada atrás do ícone original do mapa-múndi." -- mt
 L["Follow Mountbound guides"] = "Seguir guias do Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "Planeja viagens até a etapa atual do guia do Mountbound." -- mt
+L["Mountbound"] = "Mountbound" -- mt

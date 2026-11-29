@@ -684,3 +684,4 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "Mountbound 가이드 따르기" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Mountbound의 현재 가이드 단계까지의 여정을 계획합니다." -- mt
+L["Mountbound"] = "Mountbound" -- mt

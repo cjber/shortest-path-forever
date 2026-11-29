@@ -717,3 +717,4 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "Следовать гайдам Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Планирует маршруты к текущему шагу гайда Mountbound." -- mt
+L["Mountbound"] = "Mountbound" -- mt
