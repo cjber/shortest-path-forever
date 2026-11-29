@@ -343,7 +343,7 @@ end
 -- The planner's legs from the one under way on, as fresh copies: the tracker's plain action words, the mode's own
 -- name and the leg's whole seconds including its wait, which is how JourneyTime adds the header up, and the leg's own
 -- ends as the planner drew them. Every table is new, so a caller never reaches the plan.
----@param plan SPFPlan
+---@param plan {legs: SPFLeg[]}
 ---@param index integer
 ---@param place fun(point: SPFPoint): SPFAPIPlace?
 ---@return SPFAPIJourneyLeg[]

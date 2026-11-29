@@ -305,6 +305,7 @@ function ns.PlanRoute(owner, from, to, callback)
 		end, (ns.JourneyWaterWalking()), nil, true)
 	end
 	-- Read now: the job runs on a later frame, by which time the caller may have reused its tables.
+	---@type string|integer, number?, number?
 	local fromMap, fromX, fromY = "player", nil, nil
 	if from ~= "player" then
 		fromMap, fromX, fromY = from.map, from.x, from.y
