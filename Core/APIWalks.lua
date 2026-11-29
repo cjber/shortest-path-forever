@@ -304,13 +304,14 @@ function ns.PlanRoute(owner, from, to, callback)
 			search(index + 1)
 		end, (ns.JourneyWaterWalking()), nil, true)
 	end
+	-- Read now: the job runs on a later frame, by which time the caller may have reused its tables.
+	local fromMap, fromX, fromY = "player", nil, nil
+	if from ~= "player" then
+		fromMap, fromX, fromY = from.map, from.x, from.y
+	end
+	local toMap, toX, toY = to.map, to.x, to.y
 	job = ns.Path.Run(function(pathJob)
-		local seconds, reason, legs
-		if from == "player" then
-			seconds, reason, legs = ns.EstimateIn(pathJob, "player", nil, nil, to.map, to.x, to.y)
-		else
-			seconds, reason, legs = ns.EstimateIn(pathJob, from.map, from.x, from.y, to.map, to.x, to.y)
-		end
+		local seconds, reason, legs = ns.EstimateIn(pathJob, fromMap, fromX, fromY, toMap, toX, toY)
 		return seconds and { seconds = seconds, legs = legs } or reason, nil
 	end, function(plan)
 		if routes[owner] ~= cancel then

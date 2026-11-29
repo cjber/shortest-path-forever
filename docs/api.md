@@ -249,13 +249,17 @@ variables are not loaded or the planner has no route yet, and `"none"` when ther
 `"loading"` until the saved variables are loaded. `ResumeRestedXP` returns `nil, "none"` when there is no guide
 to resume or `nil, "combat"` when combat blocks guidance. `JourneyState` uses `"loading"` alone.
 
-`EstimateWalks`, `WalkPath` and `PlanRoute` refuse to start with `nil` and one of `"invalid"` (an owner, place, callback or
+`EstimateWalks` and `WalkPath` refuse to start with `nil` and one of `"invalid"` (an owner, place, callback or
 option they cannot use, a target on another walking map, or more than 256 targets for `EstimateWalks`),
 `"combat"`, `"loading"`, `"unavailable"` for `"player"` as above, or `"nodata"` when this build has no walking
 map for `from`'s map. Once started,
 both callbacks use `"nodata"`, `"outside"`, `"offmesh"`, `"unreachable"` or `"error"` for failures.
 `EstimateWalks` passes all costs as `false` on a batch failure, and `WalkPath` passes `nil` for the path.
 `WalkPath` also reports `"outside"` if a waypoint cannot be projected onto a uiMap.
+
+`PlanRoute` refuses with `"invalid"` (an owner, place or callback it cannot use), `"combat"`, `"loading"` or
+`"unavailable"` for `"player"` as above; it has no `"nodata"`, and its places may stand on different maps. Once
+started it fails with `"unreachable"` or `"error"`.
 
 ## The journey under way
 
