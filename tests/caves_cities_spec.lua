@@ -36,14 +36,15 @@ local function offset(st, x, y)
 	return sqrt((x - cx) ^ 2 + (y - cy) ^ 2)
 end
 
--- A marked drop can cost fewer running yards than the distance between its drawn cell centers.
--- Credit that measured difference when checking the horizontal lower bound. Interior points name exact nodes.
-local function dropCredit(st, points)
+-- A costed link, a fall or a dry walk round a corner, can cost fewer running yards than the distance between its
+-- drawn cell centers. Credit that measured difference when checking the horizontal lower bound. Interior points
+-- name exact nodes; a segment that is no link of one step is no credit, but a marked drop must have its link.
+local function linkCredit(st, points)
 	local credit = 0
 	local ks, nodes, costs = {}, {}, {}
 	for i = 2, #points - 2 do
 		local a, b = points[i], points[i + 1]
-		if a.jump then
+		do
 			local ak, ac = Grid.locate(st, a.x, a.y)
 			local bk, bc = Grid.locate(st, b.x, b.y)
 			local an = Grid.standing(st, ak, ac, a.z)
@@ -56,8 +57,10 @@ local function dropCredit(st, points)
 					charge = math.min(charge, costs[j])
 				end
 			end
-			assert(charge < math.huge, "marked drop has no matching link")
-			credit = credit + math.max(0, sqrt(dx * dx + dy * dy) * st.cs - charge)
+			assert(charge < math.huge or not a.jump, "marked drop has no matching link")
+			if charge < math.huge then
+				credit = credit + math.max(0, sqrt(dx * dx + dy * dy) * st.cs - charge)
+			end
 		end
 	end
 	return credit
@@ -123,7 +126,7 @@ for _, w in ipairs(fixture.walks) do
 		elseif reference then
 			local st = Grid.State(map)
 			local slack = offset(st, from.x, from.y) + offset(st, to.x, to.y) + w[10]
-			if cost + dropCredit(st, points) < reference - slack or cost > reference * OCTILE + slack then
+			if cost + linkCredit(st, points) < reference - slack or cost > reference * OCTILE + slack then
 				kind = "cost"
 			end
 		end

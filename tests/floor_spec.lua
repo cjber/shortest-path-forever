@@ -64,8 +64,7 @@ local function walk(from, to, check, spacing)
 			local t = j / steps
 			local x, y = a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)
 			local z = a.z and b.z and a.z + t * (b.z - a.z) or b.z or a.z
-			-- The client reports a fall only for a real drop: a short link is a dry walk round a corner.
-			falling = a.jump and a.z - b.z > 10 or false
+			falling = a.jump or false
 			Floor.Sample(0, x, y)
 			drain()
 			Floor.Sample(0, x, y)
@@ -118,19 +117,17 @@ end
 do
 	local points = assert(Path.FindSync(0, FM, MAGIC))
 	local st = Grid.State(0)
-	local drops, fall = 0, 0
+	local drops = 0
 	for i = 2, #points do
 		local a, b = points[i - 1], points[i]
 		if a.jump then
 			drops = drops + 1
 			local step = math.max(math.abs(b.x - a.x), math.abs(b.y - a.y)) / st.cs
 			assert(step <= 1 + 1e-6, ("the ledge and its landing are one step apart: %.2f cells"):format(step))
-			-- A dry walk round a corner is a link too, so a short step down also departs with a jump.
-			assert(a.z > b.z, ("the landing is below the ledge: %s to %s"):format(a.z, b.z))
-			fall = math.max(fall, a.z - b.z)
+			assert(a.z - b.z > 10, ("the landing is below the ledge: %s to %s"):format(a.z, b.z))
 		end
 	end
-	assert(drops > 0 and fall > 10, "the walk from the flight master drops off the walkway")
+	assert(drops > 0, "the walk from the flight master drops off the walkway")
 	assert(points[2].z > -45, "the line runs level to the ledge before it drops: " .. tostring(points[2].z))
 end
 

@@ -123,6 +123,7 @@ WALKS = set()  # (u, v) of costed links that are a dry walk, not a fall or a tel
 class Walk(float):
     """A link's cost that prices a dry walk round a corner. A float subclass, so it pickles from the workers."""
 
+
 FREE_STEP = "free"
 NARROW_STEP = "narrow"
 WET_STEP = "wet"
