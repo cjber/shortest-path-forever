@@ -698,8 +698,8 @@ L["Right-click to choose map services."] = "ПКМ, чтобы выбрать у
 L["Use TomTom's arrow"] = "Использовать стрелку TomTom" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"Если установлен TomTom, направляет стрелку TomTom на каждый шаг вместо нашей стрелки и игрового маркера." -- mt
-L["Routes use walking surfaces that were cut off from the map."] =
-	"Маршруты используют проходимые участки, которые раньше были отрезаны от карты." -- mt
+L["Walking routes through cities and caves are more accurate."] =
+	"Пешие маршруты по городам и пещерам стали точнее." -- mt
 L["Mailbox"] = "Почтовый ящик" -- mt
 L["Skip this stop"] = "Пропустить эту остановку" -- mt
 L["Destination queued until combat ends."] = "Пункт назначения ожидает окончания боя." -- mt

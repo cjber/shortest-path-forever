@@ -10,6 +10,29 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.50.2] - 2026-11-29
+
+### Added
+
+- Set how many extra minutes a route can take to fly instead of walking, thanks to Maxfresh for the idea. (#1354)
+- A tour that loops, such as a gathering round, is drawn whole on the world map: a smooth line through every stop, the next ten legs bright, arrows showing the way round and the part already walked dimmed.
+
+### Changed
+
+- A tour's route on the world map flows in one smooth curve instead of a line of straight steps; the minimap keeps the exact path.
+- The route is shaded where it runs under cover, with a small mark where it goes in and where it comes out, on the world map and the minimap, in tours and in your own line style (#1263).
+
+### Fixed
+
+- **Walking routes through cities and caves are more accurate.** Stormwind's street shortcuts the terrain did not allow are gone, so routes no longer run under the city, cut off the keep from its entrance, cross impassable ground to the gryphon master or go through a walled-off portal. Orgrimmar has far fewer, and routes no longer climb cliffs or cut between stacked floors, such as the Teldrassil climb and the walks to the Orgrimmar wind rider master. (#1108, #1015, #890, #1210, #1361)
+- Cave exits are found: a route can walk out of Lord Melenas's den as well as in. (#1237)
+- Docks and diagonal links are priced at their true walking distance, and a walk takes the shortest chain of surfaces, so routes through a dock or around a corner pick the quicker way. (#1444, #1446)
+- Lift stops are found when the nearby ground is a little higher than the stop, not only when it is level with it. (#1442)
+
+### For addon authors
+
+- API minor 14: `NavigateRoute` accepts a `loop` option that draws the tour as one closed loop.
+
 ## [1.50.1] - 2026-11-28
 
 ### Fixed
