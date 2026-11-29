@@ -17,7 +17,7 @@ Free, with nothing locked behind it. If it saves you time, you can [sponsor me o
 
 ![A route settling, the departure countdown and compass](https://raw.githubusercontent.com/cjber/shortest-path-forever/main/docs/screenshots/demo.gif)
 
-The route settles, the boat countdown starts and the compass turns with you.
+The boat countdown and compass.
 
 ![Journey steps with time and distance remaining](https://raw.githubusercontent.com/cjber/shortest-path-forever/main/docs/screenshots/tracker.png)
 
@@ -25,11 +25,11 @@ The tracker shows each step in order.
 
 ![Route and waypoint on the minimap](https://raw.githubusercontent.com/cjber/shortest-path-forever/main/docs/screenshots/minimap.png)
 
-Walking breadcrumbs and the native waypoint guide each step.
+Breadcrumbs and the waypoint guide each step.
 
 ![The Nearby services tab in the world map's quest log](https://raw.githubusercontent.com/cjber/shortest-path-forever/main/docs/screenshots/services.png)
 
-Nearby services finds the closest vendor, trainer or inn, and how long it takes to get there.
+Nearby services finds the closest vendor, trainer or inn and the trip time.
 
 ![Dock destinations and departures](https://raw.githubusercontent.com/cjber/shortest-path-forever/main/docs/screenshots/docks.png)
 
@@ -41,7 +41,7 @@ These images are generated previews of the Shortest Path UI.
 
 - **Plan the trip.** Combine walking, known flights, boats, zeppelins, lifts, the tram, portals and teleports. Walks go around walls, hills and water, and replan as you move. A spot inside a dungeon or raid leads to its entrance.
 - **Find anything nearby.** The Nearby services tab (and the world map's quick button) lists vendors by what they sell, your class trainer, profession trainers, battlemasters, portal trainers for mages, inns, banks, auction houses, flight masters, stables, repairs, and dungeon and raid doors on your continent with travel times. Search and click a row to go there; arrows mark that NPC's nameplate on arrival. Right-click the map button, or use *Town services* in the map filter, to toggle each service kind on zone and city maps; click a pin to travel there. Uses installed QuestieDB.
-- **Follow your guide.** RestedXP and Guidelime journeys are on by default, with no TomTom or bridge addon; without TomTom, other guides' waypoints work. Turn on *Follow Dugi guides* in Guidance to follow Dugi too; *Follow Mountbound guides* does the same for Mountbound's step. RestedXP and Dugi keep their own arrows. Adventure Guide takes over when its RestedXP display is on.
+- **Follow your guide.** RestedXP and Guidelime journeys are on by default, with no TomTom or bridge addon; without TomTom, other guides' waypoints work. Turn on *Follow Dugi guides* in Guidance to follow Dugi too; *Follow Mountbound guides* does the same for Mountbound. RestedXP and Dugi keep their own arrows. Adventure Guide takes over when its RestedXP display is on.
 - **Choose what you see.** Hide Journey steps, the arrow, or all map marks (*Show Shortest Path marks*). With OpenMap on, the route crosses its stitched map into the neighbouring zones. Move and scale the arrow, choose whether its label shows the distance, the time left or both, and add the time left under the compass.
 - **Complete a step.** Click the current journey step and choose *Complete this step*, or *Skip this stop* on a farming tour. Skipping a Hearthstone leaves it out for that journey; other steps return if you still need them.
 - **See departures.** Dock and flight master tooltips show destinations and times.
