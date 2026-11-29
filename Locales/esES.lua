@@ -655,7 +655,7 @@ L["Right-click to choose map services."] = "Clic derecho para elegir los servici
 L["Use TomTom's arrow"] = "Usar la flecha de TomTom" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"Con TomTom instalado, apunta la flecha de TomTom a cada paso en lugar de nuestra flecha y el marcador del juego." -- mt
-L["The tracker's text keeps the game's font."] = "El texto del rastreador conserva la fuente del juego." -- mt
+L["Keep original map icons when routing."] = "Conserva los iconos originales del mapa al trazar rutas." -- mt
 L["Mailbox"] = "Buzón" -- mt
 L["Skip this stop"] = "Omitir esta parada" -- mt
 L["Destination queued until combat ends."] = "Destino en espera hasta que termine el combate." -- mt

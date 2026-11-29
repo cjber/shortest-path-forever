@@ -10,6 +10,19 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.51.0] - 2026-11-29
+
+<!-- discord-image: docs/screenshots/darkshore.png -->
+
+### Added
+
+- **Keep original map icons when routing.** Turn this on under Map marks to draw journey pins behind existing icons. This also works with dungeon and quest markers on OpenMap's stitched map. Thanks to DEVLlN for the contribution. (#1438)
+
+### Fixed
+
+- **Shift-left-click routes to dungeon entrances, NeedRoll markers and OpenMap quest icons.** Shortest Path uses the destination marked by the icon. Ordinary clicks still open the original map or quest view. Thanks to DEVLlN for the contribution. (#1437)
+- **Routing to a focused quest keeps it selected.** Shortest Path uses its own directions for a journey started by quest focus, so the quest stays selected in the tracker. Thanks to DEVLlN for the contribution. (#1436)
+
 ## [1.50.4] - 2026-11-29
 
 ### Fixed
