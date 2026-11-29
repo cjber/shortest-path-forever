@@ -1,6 +1,6 @@
 # Addon API
 
-Addons can use `ShortestPathForever.API` (`version = 2`, `minor = 15`) with uiMapIDs and normalized 0-1 coordinates.
+Addons can use `ShortestPathForever.API` (`version = 2`, `minor = 16`) with uiMapIDs and normalized 0-1 coordinates.
 Version 2 removes peer sharing and `Leaderboard`; callers must accept versions 1 and 2 and reject future versions. Check that a function exists before calling it, because an older
 addon may not have it yet. The full types are in [`types/API.lua`](../types/API.lua). On ForeverCore 1.3.2 or
 later, the API is also listed by `ForeverCore.APIKit.Addons()`.
@@ -18,6 +18,7 @@ the addon can use it once it shows the requested map.
 
 ## Minor history
 
+- Version 2, `minor = 16` adds `MountboundFollowing`.
 - Version 2, `minor = 15` adds `PlanRoute`.
 - Version 2, `minor = 14` adds `NavigateRoute`'s `loop` option.
 - Version 2, `minor = 13` adds the `"player"` origin to `WalkPath`, `EstimateWalks`, `Estimate` and `EstimateDetail`.
@@ -44,6 +45,8 @@ the addon can use it once it shows the requested map.
   `CurrentStop`, `Cancel`, `Ended` and `Active`.
 
 ## Published members
+
+- `MountboundFollowing()` returns whether the player has enabled Follow Mountbound guides. Mountbound checks this before submitting a journey; older API versions default to following.
 
 - `Estimate(fromMap, fromX, fromY, toMap, toX, toY)` returns travel seconds, or `nil` and why (`"combat"`,
   `"loading"`, `"invalid"` or `"unreachable"`), without changing guidance. It omits endpoint terrain searches and caches

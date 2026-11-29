@@ -130,6 +130,7 @@ local DEFAULTS = {
 	-- Zygor publishes no API either: its pointer's waypoint is read and its step changes are hooked, so following it
 	-- without a TomTom bridge is opt-in too. It never changes Zygor's tables or hides Zygor's arrow.
 	zygor = false,
+	mountbound = true,
 	taxiRoute = true,
 	teleports = true,
 	useWaterWalking = true,

@@ -534,6 +534,18 @@ ns.Init(function()
 			ns.RefreshZygor()
 		end
 	)
+	Checkbox(
+		"mountbound",
+		L["Follow Mountbound guides"],
+		L["Plan journeys to Mountbound's current guide step."],
+		ns.RefreshMountbound
+	)
+	Settings.RegisterInitializer(
+		page,
+		Secure(CreateSettingsButtonInitializer)(L["Mountbound"], L["Resume guide"], function()
+			ns.ResumeMountbound()
+		end, nil, false)
+	)
 	Settings.RegisterInitializer(
 		page,
 		Secure(CreateSettingsButtonInitializer)(L["RestedXP guide"], L["Resume guide"], function()

@@ -238,7 +238,7 @@ function ns.JourneyStops()
 end
 
 ---@class SPFPublicAPI
-local API = { version = 2, minor = 15 }
+local API = { version = 2, minor = 16 }
 
 local function Differs(a, b)
 	for key, value in pairs(a) do
@@ -614,6 +614,31 @@ function API.Cancel(owner)
 	ns.ClearJourney()
 	ended[owner] = { reason = "cancelled", at = GetTime() }
 	return true
+end
+
+-- Mountbound already submits its own step through Navigate. This preference
+-- lets its bridge respect the Guides checkbox without taking over its quest engine.
+function API.MountboundFollowing()
+	return not ns.db or ns.db.mountbound ~= false
+end
+
+function ns.RefreshMountbound()
+	if not API.MountboundFollowing() then
+		API.Cancel("Mountbound")
+	end
+	local guide = _G["Mountbound"]
+	if type(guide) == "table" and type(guide.RefreshShortestPathIntegration) == "function" then
+		return guide:RefreshShortestPathIntegration()
+	end
+	return false
+end
+
+function ns.ResumeMountbound()
+	if not API.MountboundFollowing() then
+		ns.SetOption("mountbound", true)
+		return API.CurrentStop("Mountbound") ~= nil
+	end
+	return ns.RefreshMountbound()
 end
 
 -- A corpse run is the journey under way while you are a ghost. Corpse.Info already names it, its one plan and the

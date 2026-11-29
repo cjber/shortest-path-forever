@@ -221,6 +221,7 @@ read_globals[#read_globals + 1] = "C_EncodingUtil"
 read_globals[#read_globals + 1] = "RXP"
 
 read_globals[#read_globals + 1] = "AdventureGuideForever"
+read_globals[#read_globals + 1] = "Mountbound"
 -- Core/TomTom.lua: Polestar's TomTom stand-in and its settings.
 read_globals[#read_globals + 1] = "Polestar"
 -- The report window ForeverCore draws for this addon.
