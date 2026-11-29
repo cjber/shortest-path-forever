@@ -147,6 +147,15 @@
 ---@field yards number -- the running-yard cost
 ---@field navVersion string -- the walking data used to find the path
 
+--- The route a journey would take, planned without starting one.
+---@class SPFAPIPlannedRoute
+---@field seconds number -- equal to Estimate's answer
+---@field legs SPFAPIRouteLeg[] -- fresh copies on every call
+---@field navVersion string -- the walking data used for the waypoints
+
+---@class SPFAPIRouteLeg : SPFAPIJourneyLeg
+---@field waypoints? SPFAPIPlace[] -- a walk leg's start, bends and snapped end as WalkPath gives them; absent when the leg is no walk or could not be searched
+
 --- The options a walking search takes.
 ---@class SPFAPIWalkOptions
 ---@field waterWalking? boolean -- walks may cross water; by default journeys' own setting and known spell decide
@@ -182,7 +191,7 @@
 
 ---@class SPFPublicAPI
 ---@field version integer -- 2 removes peer sharing and Leaderboard; callers accept 1 or 2 and reject future versions
----@field minor integer -- 14 adds NavigateRoute's loop option; 13 adds the "player" origin; 12 adds NavigateRoute's tourLine option; 11 adds the skipped result of Ended; 10 adds SetArrowShown and NavigateRoute's fadeLaterLegs option; 9 adds SuspendMapPins and ResumeMapPins; 8 adds NavigateRoute's stopMarkers option; 7 adds WalkPath; 6 adds NavigateRoute's options, ObserveStops and JourneyState; 5 standardizes ResumeRestedXP reasons; 4 adds optional z on returned places; 3 adds EstimateWalks and NavVersion; 2 adds each journey leg's from and to, ResumeRestedXP and the replan change; 1 adds Guidance and the guidance change; version 1 minor 3 added Journey, Pause, Resume, SkipLeg, Stats and the leg change
+---@field minor integer -- 15 adds PlanRoute; 14 adds NavigateRoute's loop option; 13 adds the "player" origin; 12 adds NavigateRoute's tourLine option; 11 adds the skipped result of Ended; 10 adds SetArrowShown and NavigateRoute's fadeLaterLegs option; 9 adds SuspendMapPins and ResumeMapPins; 8 adds NavigateRoute's stopMarkers option; 7 adds WalkPath; 6 adds NavigateRoute's options, ObserveStops and JourneyState; 5 standardizes ResumeRestedXP reasons; 4 adds optional z on returned places; 3 adds EstimateWalks and NavVersion; 2 adds each journey leg's from and to, ResumeRestedXP and the replan change; 1 adds Guidance and the guidance change; version 1 minor 3 added Journey, Pause, Resume, SkipLeg, Stats and the leg change
 ---@field Estimate fun(fromMap: integer|"player", fromX: number?, fromY: number?, toMap: integer, toX: number, toY: number): seconds: number?, reason: SPFAPINoRoute? -- travel seconds; use nil for both origin coordinates with "player"
 ---@field Navigate fun(owner: string, map: integer, x: number, y: number, title?: string, kind?: SPFAPIStopKind): boolean -- starts/replaces guidance outside combat when journeys are enabled
 ---@field NavigateRoute fun(owner: string, stops: SPFAPIStop[], options?: SPFAPIRouteOptions): ok: boolean?, reason: ForeverCoreAPIInvalid? -- starts/replaces guidance through 1-64 stops in order, or a loop of 2-2048; false leaves the current journey intact; nil and "invalid" for bad options
@@ -201,6 +210,7 @@
 ---@field EstimateDetail fun(fromMap: integer|"player", fromX: number?, fromY: number?, toMap: integer, toX: number, toY: number): detail: SPFAPIDetail?, reason: SPFAPINoRoute? -- Estimate leg by leg, sharing its cache
 ---@field EstimateWalks fun(owner: string, from: SPFAPIPlace|"player", targets: SPFAPIPlace[], callback: fun(costs: (number|false)[], reason: SPFAPIWalkReason?), opts?: SPFAPIWalkOptions): cancel: fun()?, reason: SPFAPIWalkRefusal? -- one walking search to every target on the from point's walking map; costs are yards or false, and the cancel function is safe twice
 ---@field WalkPath fun(owner: string, from: SPFAPIPlace|"player", to: SPFAPIPlace, callback: fun(path: SPFAPIWalkPath?, reason: SPFAPIWalkReason?), opts?: SPFAPIWalkOptions): cancel: fun()?, reason: SPFAPIWalkRefusal?
+---@field PlanRoute fun(owner: string, from: SPFAPIPlace|"player", to: SPFAPIPlace, callback: fun(route: SPFAPIPlannedRoute?, reason: SPFAPIWalkReason?)): cancel: fun()?, reason: SPFAPIWalkRefusal? -- the route a journey would take, leg by leg with places and walk bends, without starting one
 ---@field NavVersion fun(): string -- the walking data this build ships; a player origin can change without a new version
 ---@field Active fun(): boolean -- true while any journey is guiding, whoever started it
 ---@field SetArrowShown fun(owner: string, shown: boolean): ok: boolean?, reason: ForeverCoreAPIInvalid? -- false hides the arrow's frame for a companion's own arrow; the native marker keeps following the bends

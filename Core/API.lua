@@ -238,7 +238,7 @@ function ns.JourneyStops()
 end
 
 ---@class SPFPublicAPI
-local API = { version = 2, minor = 14 }
+local API = { version = 2, minor = 15 }
 
 local function Differs(a, b)
 	for key, value in pairs(a) do
@@ -492,6 +492,7 @@ end
 -- Core/APIWalks.lua owns walking searches and the identity of the data they use.
 API.EstimateWalks = ns.EstimateWalks
 API.WalkPath = ns.WalkPath
+API.PlanRoute = ns.PlanRoute
 API.NavVersion = ns.NavVersion
 API.SuspendMapPins = ns.SuspendMapPins
 API.ResumeMapPins = ns.ResumeMapPins

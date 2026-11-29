@@ -1,6 +1,6 @@
 # Addon API
 
-Addons can use `ShortestPathForever.API` (`version = 2`, `minor = 14`) with uiMapIDs and normalized 0-1 coordinates.
+Addons can use `ShortestPathForever.API` (`version = 2`, `minor = 15`) with uiMapIDs and normalized 0-1 coordinates.
 Version 2 removes peer sharing and `Leaderboard`; callers must accept versions 1 and 2 and reject future versions. Check that a function exists before calling it, because an older
 addon may not have it yet. The full types are in [`types/API.lua`](../types/API.lua). On ForeverCore 1.3.2 or
 later, the API is also listed by `ForeverCore.APIKit.Addons()`.
@@ -18,6 +18,7 @@ the addon can use it once it shows the requested map.
 
 ## Minor history
 
+- Version 2, `minor = 15` adds `PlanRoute`.
 - Version 2, `minor = 14` adds `NavigateRoute`'s `loop` option.
 - Version 2, `minor = 13` adds the `"player"` origin to `WalkPath`, `EstimateWalks`, `Estimate` and `EstimateDetail`.
 - Version 2, `minor = 12` adds `NavigateRoute`'s `tourLine` option.
@@ -79,6 +80,16 @@ the addon can use it once it shows the requested map.
   Use `Estimate("player", nil, nil, toMap, toX, toY)` or the same arguments to `EstimateDetail` for a travel
   estimate from the player's current position. These estimates still omit endpoint terrain
   searches. Their cache uses the player's exact world position and known height.
+
+- `PlanRoute(owner, from, to, callback)` plans the route a journey would take from `from` (a `{map, x, y}` place or
+  `"player"`) to `to`, without starting a journey, drawing guidance or changing the one under way. It uses the
+  player's own route settings and the same plan as `EstimateDetail`, under the addon's frame budget, and never calls
+  back inside the call. `callback(route, reason)` receives a fresh `{seconds, legs, navVersion}`: `seconds` equals
+  `Estimate`'s answer, and each leg is `{mode, text, seconds, from?, to?, waypoints?}` as `Journey()` words its legs.
+  A walk leg's `waypoints` are its start, bends and snapped end, as `WalkPath` gives them; a leg that is no walk, or a
+  walk the walking maps cannot search, has none. As with `WalkPath`, a new call from the same `owner` replaces its
+  pending one, and the returned function cancels it. On failure `route` is `nil` and `reason` is `"unreachable"` or
+  `"error"`.
 
 - `NavVersion()` returns a string naming the walking data this build ships. Drop cached walk paths and costs when
   it changes. Compare a path's `navVersion` with `NavVersion()` to check the data version. For `"player"` origins,
@@ -238,7 +249,7 @@ variables are not loaded or the planner has no route yet, and `"none"` when ther
 `"loading"` until the saved variables are loaded. `ResumeRestedXP` returns `nil, "none"` when there is no guide
 to resume or `nil, "combat"` when combat blocks guidance. `JourneyState` uses `"loading"` alone.
 
-`EstimateWalks` and `WalkPath` refuse to start with `nil` and one of `"invalid"` (an owner, place, callback or
+`EstimateWalks`, `WalkPath` and `PlanRoute` refuse to start with `nil` and one of `"invalid"` (an owner, place, callback or
 option they cannot use, a target on another walking map, or more than 256 targets for `EstimateWalks`),
 `"combat"`, `"loading"`, `"unavailable"` for `"player"` as above, or `"nodata"` when this build has no walking
 map for `from`'s map. Once started,

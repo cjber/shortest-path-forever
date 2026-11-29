@@ -17,6 +17,8 @@ local MAX_TARGETS = 256
 local estimates = {}
 ---@type table<string, fun()>
 local paths = {}
+---@type table<string, fun()>
+local routes = {}
 
 -- The walking data a cost is measured against. A release ships its navigation maps and baked walks in the zip, so
 -- the build's own version names them, and every new build can change a cost. An unpackaged checkout has no version
@@ -177,6 +179,22 @@ function ns.EstimateWalks(owner, from, targets, callback, opts)
 	return Find(owner, start, places, callback, water)
 end
 
+-- A walk's points as fresh places in uiMap fractions without heights, or nil when one cannot be projected.
+---@param points SPFPoint[]
+---@return SPFAPIPlace[]?
+local function Waypoints(points)
+	local waypoints = {}
+	for index, point in ipairs(points) do
+		local place = Input.Place(point)
+		if not place then
+			return nil
+		end
+		place.z = nil
+		waypoints[index] = place
+	end
+	return waypoints
+end
+
 ---@param owner string
 ---@param from SPFAPIPlace|"player"
 ---@param to SPFAPIPlace
@@ -216,15 +234,10 @@ function ns.WalkPath(owner, from, to, callback, opts)
 			ns.core.SafeCall("API walk path", callback, nil, type(cost) == "string" and cost or "error")
 			return
 		end
-		local waypoints = {}
-		for index, point in ipairs(points) do
-			local place = Input.Place(point)
-			if not place then
-				ns.core.SafeCall("API walk path", callback, nil, "outside")
-				return
-			end
-			place.z = nil
-			waypoints[index] = place
+		local waypoints = Waypoints(points)
+		if not waypoints then
+			ns.core.SafeCall("API walk path", callback, nil, "outside")
+			return
 		end
 		ns.core.SafeCall(
 			"API walk path",
@@ -233,5 +246,88 @@ function ns.WalkPath(owner, from, to, callback, opts)
 		)
 	end, water, nil, true)
 	paths[owner] = cancel
+	return cancel
+end
+
+-- The route a journey would take between two places, with every leg's ends and each walk's bends, without starting a
+-- journey or touching the one under way. The plan is the estimate's own, in a path job; each walk is then searched like
+-- WalkPath's, one after another. A walk the walking maps cannot search keeps no waypoints.
+---@param owner string
+---@param from SPFAPIPlace|"player"
+---@param to SPFAPIPlace
+---@param callback fun(route: SPFAPIPlannedRoute?, reason: SPFAPIWalkReason?)
+---@return fun()? cancel, SPFAPIWalkRefusal? reason
+function ns.PlanRoute(owner, from, to, callback)
+	if type(to) ~= "table" then
+		return nil, "invalid"
+	end
+	local start, refusal = StartPoint(owner, from, callback)
+	local goal = start and Input.Point(to.map, to.x, to.y)
+	if not start or not goal then
+		return nil, refusal or "invalid"
+	end
+	if not Input.Loaded() then
+		return Input.Loading()
+	end
+	if InCombatLockdown() then
+		return nil, "combat"
+	end
+	local previous = routes[owner]
+	if previous then
+		previous()
+	end
+	local job
+	local function cancel()
+		if routes[owner] == cancel then
+			routes[owner] = nil
+			ns.Path.Cancel(job)
+		end
+	end
+	local function finish(route, reason)
+		if routes[owner] == cancel then
+			routes[owner] = nil
+			ns.core.SafeCall("API route", callback, route, reason)
+		end
+	end
+	local route, walks = nil, {}
+	local function search(index)
+		local walk = walks[index]
+		if not walk then
+			return finish(route)
+		end
+		local leg = walk.leg
+		job = ns.Path.Find(leg.from.map, leg.from, leg.to, function(points, cost)
+			if routes[owner] ~= cancel then
+				return
+			end
+			walk.detail.waypoints = points and type(cost) == "number" and Waypoints(points) or nil
+			search(index + 1)
+		end, (ns.JourneyWaterWalking()), nil, true)
+	end
+	job = ns.Path.Run(function(pathJob)
+		local seconds, reason, legs
+		if from == "player" then
+			seconds, reason, legs = ns.EstimateIn(pathJob, "player", nil, nil, to.map, to.x, to.y)
+		else
+			seconds, reason, legs = ns.EstimateIn(pathJob, from.map, from.x, from.y, to.map, to.x, to.y)
+		end
+		return seconds and { seconds = seconds, legs = legs } or reason, nil
+	end, function(plan)
+		if routes[owner] ~= cancel then
+			return
+		end
+		if type(plan) ~= "table" then
+			return finish(nil, plan == "unreachable" and plan or "error")
+		end
+		local details = ns.JourneyLegDetails({ legs = plan.legs }, 1, Input.Place)
+		route = { seconds = plan.seconds, legs = details, navVersion = ns.NavVersion() }
+		for index, leg in ipairs(plan.legs) do
+			if leg.mode == "walk" and leg.from.map == leg.to.map and ns.Path.HasData(leg.from.map) then
+				walks[#walks + 1] = { leg = leg, detail = details[index] }
+			end
+		end
+		search(1)
+	end)
+	routes[owner] = cancel
 	return cancel
 end
