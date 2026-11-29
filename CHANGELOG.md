@@ -10,6 +10,16 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.50.3] - 2026-11-29
+
+### Added
+
+- **Other addons can now plan a route and read its stops and walks.** Nothing changes in your own routes.
+
+### For addon authors
+
+* API minor 15: `PlanRoute(owner, from, to, callback)` plans the route a journey would take, with every leg's places and each walk's bends, without starting a journey. (#1445)
+
 ## [1.50.2] - 2026-11-29
 
 ### Added

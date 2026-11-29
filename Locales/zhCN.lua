@@ -643,7 +643,8 @@ L["Right-click to choose map services."] = "右键点击选择地图服务。" -
 L["Use TomTom's arrow"] = "使用 TomTom 的箭头" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"安装 TomTom 时，用 TomTom 的箭头指向每一步，替代本插件箭头和游戏标记。" -- mt
-L["Walking routes through cities and caves are more accurate."] = "穿过城市和洞穴的步行路线更加准确。" -- mt
+L["Other addons can now plan a route and read its stops and walks."] =
+	"其他插件现在可以规划路线，并读取其中的各个站点和步行路段。" -- mt
 L["Mailbox"] = "邮箱" -- mt
 L["Skip this stop"] = "跳过此采集点" -- mt
 L["Destination queued until combat ends."] = "目的地已排队，战斗结束后规划。" -- mt

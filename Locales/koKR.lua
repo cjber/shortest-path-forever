@@ -667,8 +667,8 @@ L["Right-click to choose map services."] = "우클릭으로 지도 편의시설�
 L["Use TomTom's arrow"] = "TomTom 화살표 사용" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"TomTom이 설치되어 있으면 자체 화살표와 게임 표시 대신 TomTom 화살표로 각 단계를 가리킵니다." -- mt
-L["Walking routes through cities and caves are more accurate."] =
-	"도시와 동굴을 지나는 도보 경로가 더 정확해졌습니다." -- mt
+L["Other addons can now plan a route and read its stops and walks."] =
+	"이제 다른 애드온이 경로를 계획하고 그 경유지와 도보 구간을 읽을 수 있습니다." -- mt
 L["Mailbox"] = "우체통" -- mt
 L["Skip this stop"] = "이 채집 지점 건너뛰기" -- mt
 L["Destination queued until combat ends."] = "전투가 끝날 때까지 목적지가 대기합니다." -- mt
