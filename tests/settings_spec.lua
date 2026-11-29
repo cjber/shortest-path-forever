@@ -250,6 +250,7 @@ local ns = {
 	RefreshDugi = function()
 		dugiRefreshed = dugiRefreshed + 1
 	end,
+	RefreshMountbound = function() end,
 	RefreshZygor = function()
 		zygorRefreshed = zygorRefreshed + 1
 	end,
@@ -281,6 +282,7 @@ local ns = {
 		-- Dugi is opt-in: its viewer has no published API.
 		dugi = false,
 		zygor = false,
+		mountbound = true,
 		compassWithoutJourney = false,
 		compassTime = false,
 		arrivalSound = false,
@@ -470,6 +472,7 @@ local groups = {
 		"guidelime",
 		"dugi",
 		"zygor",
+		"mountbound",
 		"avoidHighZones",
 		"followRoads",
 		"roadDetour",

@@ -714,3 +714,6 @@ L["Keep original map icons when routing"] =
 	"Сохранять исходные значки карты при прокладке маршрута" -- mt
 L["Put the journey's destination pin behind the original world map icon."] =
 	"Помещает метку назначения маршрута под исходный значок на карте мира." -- mt
+L["Follow Mountbound guides"] = "Следовать гайдам Mountbound" -- mt
+L["Plan journeys to Mountbound's current guide step."] =
+	"Планирует маршруты к текущему шагу гайда Mountbound." -- mt

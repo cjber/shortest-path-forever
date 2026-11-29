@@ -669,3 +669,5 @@ L["%d min"] = "%d Min." -- mt
 L["Keep original map icons when routing"] = "Originale Kartensymbole beim Routen behalten" -- mt
 L["Put the journey's destination pin behind the original world map icon."] =
 	"Setzt den Zielmarker der Reise hinter das ursprüngliche Weltkartensymbol." -- mt
+L["Follow Mountbound guides"] = "Mountbound-Leitfäden folgen" -- mt
+L["Plan journeys to Mountbound's current guide step."] = "Plant Reisen zum aktuellen Leitfadenschritt von Mountbound." -- mt

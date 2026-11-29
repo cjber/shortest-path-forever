@@ -681,3 +681,6 @@ L["%d min"] = "%d분" -- mt
 L["Keep original map icons when routing"] = "경로 안내 중 기존 지도 아이콘 유지" -- mt
 L["Put the journey's destination pin behind the original world map icon."] =
 	"여정의 목적지 표시를 기존 세계 지도 아이콘 뒤에 둡니다." -- mt
+L["Follow Mountbound guides"] = "Mountbound 가이드 따르기" -- mt
+L["Plan journeys to Mountbound's current guide step."] =
+	"Mountbound의 현재 가이드 단계까지의 여정을 계획합니다." -- mt

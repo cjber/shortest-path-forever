@@ -657,3 +657,5 @@ L["%d min"] = "%d分钟" -- mt
 L["Keep original map icons when routing"] = "规划路线时保留原有地图图标" -- mt
 L["Put the journey's destination pin behind the original world map icon."] =
 	"将旅程的目的地标记置于原有世界地图图标之后。" -- mt
+L["Follow Mountbound guides"] = "跟随 Mountbound 攻略" -- mt
+L["Plan journeys to Mountbound's current guide step."] = "规划前往 Mountbound 当前攻略步骤的行程。" -- mt

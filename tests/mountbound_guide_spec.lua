@@ -24,7 +24,10 @@ assert(ns.RefreshMountbound() == false and refreshes == 2)
 ns.db.mountbound = true
 assert(ns.ResumeMountbound() and refreshes == 3)
 ns.db.mountbound = false
-ns.SetOption = function(key, value) ns.db[key] = value; ns.RefreshMountbound() end
+ns.SetOption = function(key, value)
+	ns.db[key] = value
+	ns.RefreshMountbound()
+end
 ns.ResumeMountbound()
 assert(API.MountboundFollowing() and refreshes == 4)
 print("mountbound guide preference: passed")

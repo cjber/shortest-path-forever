@@ -44,6 +44,8 @@ local expected = {
 	"guidelime",
 	"dugi",
 	"zygor",
+	"mountbound",
+	"@Mountbound",
 	"@RestedXP guide",
 	"@Guidelime",
 	"@Dugi Guides",

@@ -44,7 +44,7 @@ end
 
 -- The API version and every function the hand-off checks before calling it.
 equal(API.version, 2, "version 2 removes peer and leaderboard APIs")
-equal(API.minor, 15, "minor 15 adds PlanRoute")
+equal(API.minor, 16, "minor 16 adds MountboundFollowing")
 for _, name in ipairs({
 	"NavigateRoute",
 	"ObserveStops",

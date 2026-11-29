@@ -76,7 +76,6 @@ L["Use TomTom's arrow"] = "Use TomTom's arrow"
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."
 L["Mailbox"] = "Mailbox"
-
 L["Follow Mountbound guides"] = "Follow Mountbound guides"
 L["Plan journeys to Mountbound's current guide step."] = "Plan journeys to Mountbound's current guide step."
 L["Mountbound"] = "Mountbound"
