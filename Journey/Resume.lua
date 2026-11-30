@@ -114,23 +114,15 @@ local function Done()
 	frame:UnregisterEvent("PLAYER_REGEN_ENABLED")
 end
 
--- Starts the kept journey, or forgets it when Journeys are off or another journey is under way. A stops route the API
--- refuses for now, as in a dungeon where you have no position, waits for a later loading screen or end of combat.
-local function Resume()
-	local resume = kept
-	if not (resume and settled) or InCombatLockdown() then
-		return
-	end
-	local wanted = ns.db.journey and not ns.JourneyGoal()
-	if wanted and resume.stops ~= nil and ns.JourneyStopsEditor.Restore(resume.stops) == false then
-		return
-	end
+-- The kept journey is handed on: forget it, and start it when it was a single goal.
+---@param resume SPFKeptJourney|SPFKeptStops
+local function Start(resume)
 	kept = nil
 	Done()
 	if ns.charDB.journey == resume then
 		ns.charDB.journey = nil
 	end
-	if not wanted or resume.stops ~= nil then
+	if resume.stops ~= nil or not (ns.db.journey and not ns.JourneyGoal()) then
 		return
 	end
 	---@cast resume SPFKeptJourney
@@ -148,6 +140,39 @@ local function Resume()
 		questID = Finite(resume.questID),
 		handins = Handins(resume.handins),
 	})
+end
+
+---@type SPFPathJob?
+local validating
+
+-- Starts the kept journey, or forgets it when Journeys are off or another journey is under way. A stops route is
+-- validated in a path job, a stop to each checkpoint, so a long one never takes a frame whole; the journey itself
+-- starts in the job's callback. The API may refuse it for now, as in a dungeon where you have no position: it waits
+-- for a later loading screen or end of combat.
+local function Resume()
+	local resume = kept
+	if not (resume and settled) or validating or InCombatLockdown() then
+		return
+	end
+	if not (ns.db.journey and not ns.JourneyGoal() and resume.stops ~= nil) then
+		Start(resume)
+		return
+	end
+	validating = ns.Path.Run(function()
+		return ns.JourneyStopsEditor.Validate(resume.stops, ns.Path.Checkpoint)
+	end, function(snapshot, checked)
+		validating = nil
+		-- Another journey started while it validated: it forgot the kept one, or leaves it for Start to drop.
+		if kept ~= resume or InCombatLockdown() then
+			return
+		end
+		if not ns.JourneyGoal() and snapshot then
+			if not (checked and ns.JourneyStopsEditor.Restore(snapshot, checked)) then
+				return
+			end
+		end
+		Start(resume)
+	end)
 end
 
 ns.Init(function()

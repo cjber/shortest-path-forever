@@ -48,8 +48,9 @@ end
 
 ---@param points any
 ---@param allowEmpty? boolean
+---@param checkpoint? fun() called after each stop: a path job's checkpoint pauses the copy at the frame budget
 ---@return SPFAPIStop[]?
-local function CopyStops(points, allowEmpty)
+local function CopyStops(points, allowEmpty, checkpoint)
 	if not (canaccessvalue(points) and type(points) == "table" and getmetatable(points) == nil) then
 		return nil
 	end
@@ -69,6 +70,9 @@ local function CopyStops(points, allowEmpty)
 			return nil
 		end
 		snapshot[i] = copy
+		if checkpoint then
+			checkpoint()
+		end
 	end
 	return snapshot
 end
@@ -117,11 +121,18 @@ end
 
 ---@param controller SPFJourneyStopsController
 ---@param snapshot SPFAPIStop[]
+---@param checked? SPFPoint[] the snapshot's points, validated ahead
 ---@return boolean
-local function Navigate(controller, snapshot)
+local function Navigate(controller, snapshot, checked)
 	controller.generation = controller.generation + 1
 	local owner = ns.STOPS_OWNER .. controller.session .. ":" .. controller.generation
-	if not api().NavigateRoute(owner, snapshot) then
+	local started
+	if checked then
+		started = ns.NavigateCheckedRoute(owner, snapshot, checked)
+	else
+		started = api().NavigateRoute(owner, snapshot)
+	end
+	if not started then
 		controller.state = "failed"
 		return false
 	end
@@ -392,12 +403,22 @@ function Editor.Current()
 	return editor
 end
 
--- Starts a kept route again: false when the API refuses it, nil when the kept value is damaged.
-function Editor.Restore(points)
-	local snapshot = CopyStops(points)
-	if snapshot then
-		return Navigate(Editor.Current(), snapshot)
-	end
+-- A kept route's stops, copied and validated inside a path job, a stop to each checkpoint. No snapshot when the kept
+-- value is damaged, and no points when the API refuses a stop for now.
+---@param points any
+---@param checkpoint fun()
+---@return SPFAPIStop[]?, SPFPoint[]?
+function Editor.Validate(points, checkpoint)
+	local snapshot = CopyStops(points, false, checkpoint)
+	return snapshot, snapshot and ns.RoutePoints(snapshot, checkpoint) or nil
+end
+
+-- Starts a validated kept route again: false when the API refuses it for now.
+---@param snapshot SPFAPIStop[]
+---@param checked SPFPoint[]
+---@return boolean
+function Editor.Restore(snapshot, checked)
+	return Navigate(Editor.Current(), snapshot, checked)
 end
 
 ns.JourneyStopsEditor = Editor

@@ -47,9 +47,9 @@ local KEEP = 50000
 ---@field Near fun(map: number, minX: number, minY: number, maxX: number, maxY: number): boolean -- a town in the box
 ---@field TransportNear fun(map: number, x: number, y: number): boolean -- a dock or flight master within 200 yards
 ---@field ConnectorWalk fun(from: SPFPoint, to: SPFPoint): boolean -- a short walk next to a dock or flight master
--- The factor on the walk straight from the start to the goal.
----@field Direct fun(map: number, ax: number, ay: number, bx: number, by: number): number
----@field goalZone? number -- the goal's high-level zone, charged on the walk straight there
+-- The yards a walk into the goal is charged for entering the goal's high-level zone, on top of its own.
+---@field Charge fun(map: number, ax: number, ay: number, bx: number, by: number): number
+---@field goalZone? number -- the goal's high-level zone, charged on every walk into the goal
 -- The mean factor along it; shares are its baked Hazards.Shares, when it has them.
 ---@field Segment fun(map: number, ax: number, ay: number, bx: number, by: number, shares: number[]?): number
 ---@field roads? true -- Follow roads is on: walks prefer road cells (Path.lua)
@@ -472,8 +472,8 @@ function Hazards.Profile(from, goal, here, landing)
 				boxes[#boxes + 1] = zone
 				ids[#ids + 1] = id
 			elseif id == goalZone and not zone.city and not leaving[id] then
-				-- Only the direct walk pays to enter the goal's zone. Walks to a departure or out of the zone
-				-- stay exempt, so a ride can shorten exposure and an escape can take the quickest way (#1007, #895).
+				-- Only a walk into the goal pays to enter the goal's zone. Walks to a departure or out of the zone
+				-- stay exempt, so an escape can take the quickest way (#1007, #895).
 				goalCharge, goalFactor = id, factor
 			end
 		end
@@ -623,13 +623,49 @@ function Hazards.Profile(from, goal, here, landing)
 		allowance = 0
 	end
 	allowance = math.max(0, math.min(FLIGHT_ALLOWANCE_MAX, allowance))
-	-- The factor on the walk straight from the start to the goal: 1 unless the goal's high-level zone is charged.
-	local function Direct(map, ax, ay, bx, by)
-		if not goalCharge then
-			return 1
+	-- How far the goal is from the zone's edge, the least a walk from outside has to cross: the first ring of 64-yard
+	-- squares around the goal's own that holds another zone, less one ring. Read once, from the zone cells.
+	local depth
+	local function Depth()
+		if not depth then
+			local box = ns.Zones[goalCharge]
+			local cx, cy = math.floor(goal.x / CELL), math.floor(goal.y / CELL)
+			local last = math.ceil(math.max(box.maxX - box.minX, box.maxY - box.minY) / CELL) + 1
+			local ring = 1
+			while ring <= last do
+				local found = false
+				for i = -ring, ring do
+					local edge = i == -ring or i == ring
+					for j = -ring, ring, edge and 1 or 2 * ring do
+						if ZoneAt(goal.map, (cx + i + 0.5) * CELL, (cy + j + 0.5) * CELL) ~= goalCharge then
+							found = true
+							break
+						end
+					end
+					if found then
+						break
+					end
+				end
+				if found then
+					break
+				end
+				ring = ring + 1
+			end
+			depth = (ring - 1) * CELL
 		end
-		local length = math.sqrt(Distance2(ax, ay, bx, by))
-		return 1 + ZoneShare(goalCharge, map, ax, ay, bx, by, length) * (goalFactor - 1)
+		return depth
+	end
+	-- A walk into the goal from inside its zone pays for the share of the way in it; one from outside pays for the
+	-- ground between the edge and the goal, however it comes: the same for every ride that lands outside (#1300).
+	local function Charge(map, ax, ay, bx, by)
+		if not goalCharge then
+			return 0
+		end
+		if ZoneAt(map, ax, ay) == goalCharge then
+			local length = math.sqrt(Distance2(ax, ay, bx, by))
+			return ZoneShare(goalCharge, map, ax, ay, bx, by, length) * (goalFactor - 1) * length
+		end
+		return Depth() * (goalFactor - 1)
 	end
 	return {
 		-- Profiles with the same costs share cached searches across levels.
@@ -646,7 +682,7 @@ function Hazards.Profile(from, goal, here, landing)
 		TransportNear = TransportNear,
 		ConnectorWalk = ConnectorWalk,
 		Segment = Segment,
-		Direct = Direct,
+		Charge = Charge,
 		goalZone = goalCharge,
 		roads = ns.db.followRoads and true or nil,
 		roadFactor = roadFactor,

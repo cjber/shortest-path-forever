@@ -499,7 +499,8 @@ API.ResumeMapPins = ns.ResumeMapPins
 API.SetArrowShown = ns.SetArrowShown
 
 ---@param options SPFRouteSwitches
-local function NavigateRoute(owner, stops, options)
+---@param checked? SPFPoint[] the stops' points, validated ahead by ns.RoutePoints
+local function NavigateRoute(owner, stops, options, checked)
 	local policy, loop = options.policy, options.loop or nil
 	if not Owner(owner) or not Loaded() or not ns.db.journey or type(stops) ~= "table" then
 		return false
@@ -508,7 +509,7 @@ local function NavigateRoute(owner, stops, options)
 	if count < (loop and 2 or 1) or count > (loop and MAX_LOOP_STOPS or MAX_STOPS) or not ns.JourneyPosition() then
 		return false
 	end
-	local points = Stops.Points(stops, options)
+	local points = checked or Stops.Points(stops, options)
 	if not points then
 		return false
 	end
@@ -578,6 +579,24 @@ function API.NavigateRoute(owner, stops, options)
 		return APIKit.Invalid()
 	end
 	return not InCombatLockdown() and NavigateRoute(owner, stops, switches)
+end
+
+-- A saved route restored at login (Journey/Resume.lua) validates its stops first, in a path job: one stop to each
+-- checkpoint, so the frame budget holds however many there are. Nil when a stop is refused.
+---@param stops SPFAPIStop[]
+---@param checkpoint fun()
+---@return SPFPoint[]?
+function ns.RoutePoints(stops, checkpoint)
+	return Stops.Points(stops, assert(Input.RouteOptions()), checkpoint)
+end
+
+-- The route those points came from, started as API.NavigateRoute starts it.
+---@param owner string
+---@param stops SPFAPIStop[]
+---@param points SPFPoint[]
+---@return boolean
+function ns.NavigateCheckedRoute(owner, stops, points)
+	return not InCombatLockdown() and NavigateRoute(owner, stops, assert(Input.RouteOptions()), points)
 end
 
 function API.Navigate(owner, map, x, y, title, kind)

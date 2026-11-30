@@ -192,14 +192,20 @@ do
 	assert(atGap < plus12.zones[200], "a zone 4 levels above costs less than one 12 levels above")
 	assert(plus10.zones[200] == plus12.zones[200], "the cap starts at ten levels above")
 	assert(plus14.zones[200] == plus12.zones[200], "factor caps once deep in skull range")
-	-- Direct walk into a high-level goal zone uses the same graded factor.
+	-- A walk into a high-level goal zone is charged by the same graded factor.
 	level = 13
 	local mildDirect = Hazards.Profile(west, { map = 1, x = 500, y = 0 })
 	level = 6
 	local deadlyDirect = Hazards.Profile(west, { map = 1, x = 500, y = 0 })
 	assert(
-		mildDirect.Direct(1, -500, 0, 500, 0) < deadlyDirect.Direct(1, -500, 0, 500, 0),
+		mildDirect.Charge(1, -500, 0, 500, 0) < deadlyDirect.Charge(1, -500, 0, 500, 0),
 		"direct walk into a +5 goal zone costs less than into a +12 goal zone"
+	)
+	-- Every walk into the goal from outside its zone crosses the same ground at the least, however it approaches.
+	assert(
+		deadlyDirect.Charge(1, -500, 0, 500, 0) > 0
+			and deadlyDirect.Charge(1, -500, 0, 500, 0) == deadlyDirect.Charge(1, -300, 50, 500, 0),
+		"a walk into the goal pays the same from any origin outside its zone"
 	)
 	assert(mildDirect.key ~= deadlyDirect.key, "different goal-zone factors produce distinct cache keys")
 	level = 10

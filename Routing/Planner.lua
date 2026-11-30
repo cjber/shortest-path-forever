@@ -536,9 +536,10 @@ local function Solve(options, cache, check, weigh)
 			})
 		end
 	end
-	-- Every walk into the goal pays the charge on the goal's high-level zone for its own share of it (Hazards.Profile),
-	-- so a ride wins only by shortening that walk: flying back to where the walk already starts saves nothing (#1300).
-	-- `direct` is the charged walk straight from the start, which the ride note compares against.
+	-- Every walk into the goal pays the charge on the goal's high-level zone (Hazards.Charge), the same function of its
+	-- ends whether it starts here or after a ride, so a ride wins only by shortening that walk: flying back to where the
+	-- walk already starts saves nothing (#1300). `direct` is the charged walk straight from the start, which the ride
+	-- note compares against.
 	local direct
 	for pair = 1, #topology.pairs, 2 do
 		check()
@@ -553,13 +554,13 @@ local function Solve(options, cache, check, weigh)
 					yards, estimated, apart = WalkCost(options, origin, destination, walkIndex)
 				end
 				if yards then
-					local factor = 1
+					local extra = 0
 					if last == goal and options.hazards and options.hazards.goalZone then
-						factor = options.hazards.Direct(origin.map, origin.x, origin.y, destination.x, destination.y)
+						extra = options.hazards.Charge(origin.map, origin.x, origin.y, destination.x, destination.y)
 					end
 					local edge = {
 						mode = "walk",
-						duration = yards * factor / speed * 1000,
+						duration = (yards + extra) / speed * 1000,
 						yards = yards,
 						estimated = estimated,
 						-- Zero yards join two walks unless the walk's batch knows the ends are on different nodes: an
@@ -567,8 +568,8 @@ local function Solve(options, cache, check, weigh)
 						transfer = yards == 0 and not apart or nil,
 					}
 					Edge(first, last, edge)
-					if factor > 1 then
-						edge.charge = edge.duration - yards / speed * 1000
+					if extra > 0 then
+						edge.charge = extra / speed * 1000
 						if first == start then
 							direct = edge
 						end
@@ -859,7 +860,7 @@ local function Solve(options, cache, check, weigh)
 			-- The charge only weighs the choice: the walk into the goal takes its real time. A later search bounded by
 			-- this plan compares charged labels, so it is bounded by the charged arrival.
 			charged = arrive
-			arrive = arrive - charge
+			arrive = labels.depart[finishAt] + final.yards / speed * 1000
 			legs[#legs].arrive = arrive
 		end
 		return {

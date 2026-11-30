@@ -82,8 +82,9 @@ end
 -- A caller's stops, checked and copied into the journey's own points. nil when any stop is not one.
 ---@param stops table
 ---@param options SPFRouteSwitches
+---@param checkpoint? fun() called after each stop: a path job's checkpoint pauses the validation at the frame budget
 ---@return SPFPoint[]?
-function Stops.Points(stops, options)
+function Stops.Points(stops, options, checkpoint)
 	local count = #stops
 	for key in pairs(stops) do
 		if not Number(key) or key % 1 ~= 0 or key < 1 or key > count then
@@ -175,6 +176,9 @@ function Stops.Points(stops, options)
 			point.routeTitle = string.format(point.routeTitleFormat, index, count, point.stopLabel)
 		end
 		points[index] = point
+		if checkpoint then
+			checkpoint()
+		end
 	end
 	return points
 end
