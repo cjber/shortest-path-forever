@@ -20,13 +20,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import mesh_in  # noqa: E402
 
 SOURCE = Path(__file__).resolve().with_name("surface_build.cpp")
+PARTS = sorted(SOURCE.parent.glob("surface_build_*.h"))  # the parts surface_build.cpp includes
 MAGIC = b"SURF"
 VERSION = 1
 
 
 def binary():
     """The compiled builder, compiling it when this source has no build yet."""
-    digest = hashlib.sha256(SOURCE.read_bytes()).hexdigest()[:16]
+    digest = hashlib.sha256(b"".join(path.read_bytes() for path in (SOURCE, *PARTS))).hexdigest()[:16]
     cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "spf-surface-build" / digest
     path = cache / "surface_build"
     if not path.exists():
@@ -96,7 +97,9 @@ def read_surface(path, rc):
     if at != len(data):
         raise ValueError(f"{path} has {len(data) - at} trailing bytes")
     origin = mesh_in.tile_origin(rc)
-    return mesh_in.TileMesh(rc, origin, z_base, verts, tris, cls, poly, piece, layer, above, adj, joins, gates, [], stats)
+    return mesh_in.TileMesh(
+        rc, origin, z_base, verts, tris, cls, poly, piece, layer, above, adj, joins, gates, [], stats
+    )
 
 
 def build_tile(raw_dir, map_id, rc):

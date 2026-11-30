@@ -63,7 +63,9 @@ def main():
     parser.add_argument("out_dir")
     parser.add_argument("--maps", type=int, nargs="+", required=True)
     parser.add_argument("--lanes", type=int, default=os.cpu_count(), help="most tiles at once")
-    parser.add_argument("--floor-gb", type=float, default=6.0, help="MemAvailable kept free if every tile grows to its cap")
+    parser.add_argument(
+        "--floor-gb", type=float, default=6.0, help="MemAvailable kept free if every tile grows to its cap"
+    )
     parser.add_argument("--cap-mb", type=int, default=2930, help="address-space cap per tile (ulimit -v)")
     args = parser.parse_args()
     cap, floor = args.cap_mb * MB, int(args.floor_gb * GB)

@@ -69,6 +69,31 @@ function MeshTile.GateMid(tile, g)
 	return tile.gx + mid, tile.gy + line, z
 end
 
+---Where the gate graph measures gate g from (needs Bind): its midpoint along the border moved onto the nearest of its
+---bound edges, { t, x, y, z } in global steps and yards; nil for a gate that binds no edge.
+function MeshTile.GatePoint(tile, g)
+	local edges = tile.gateEdges[g]
+	if not edges then
+		return nil
+	end
+	local mx, my = MeshTile.GateMid(tile, g)
+	local alongY = tile.gate[g].side < 2
+	local m = alongY and my or mx
+	local best, bd
+	for _, k in ipairs(edges) do
+		local t, e = floor(k / 3), k % 3
+		local ax, ay, az = T.vertex(tile, cornerOf(tile, t, e))
+		local bx, by, bz = T.vertex(tile, cornerOf(tile, t, (e + 1) % 3))
+		local ua, ub = alongY and ay or ax, alongY and by or bx
+		local s = max(0, min(1, (m - ua) / (ub - ua)))
+		local d = math.abs(ua + s * (ub - ua) - m)
+		if not bd or d < bd then
+			best, bd = { t = t, x = ax + s * (bx - ax), y = ay + s * (by - ay), z = az + s * (bz - az) }, d
+		end
+	end
+	return best
+end
+
 ---Binds the tile's open border edges to its gate rows, by the rule the encoder groups them with (mesh_in.build_gates:
 ---the edge's floor is the number of distinct pieces under it, a gate a run of one floor, piece and class).
 ---Fills tile.edgeGate[t * 3 + e] = gate, tile.gateEdges[g] = { t * 3 + e, ... } and tile.gatePiece[g].

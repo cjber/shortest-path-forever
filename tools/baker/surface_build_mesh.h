@@ -1,0 +1,621 @@
+// surface_build.cpp, part: simplify, adjacency, joins, pieces, stacking and gates. Included once, in order, by surface_build.cpp, which holds the includes.
+#pragma once
+
+// ---------------------------------------------------------------------------------------------------------------
+// simplify: mesh_in.simplify
+
+static i64 winding(const vector<int> &ring, const vector<V3> &verts, int v) {
+    const V3 &p = verts[v];
+    i64 n = 0;
+    for (size_t i = 0; i < ring.size(); i++) {
+        const V3 &a = verts[ring[i]], &b = verts[ring[(i + 1) % ring.size()]];
+        if (a.y <= p.y && p.y < b.y && icross(a, b, p) > 0)
+            n++;
+        else if (b.y <= p.y && p.y < a.y && icross(a, b, p) < 0)
+            n--;
+    }
+    return n;
+}
+
+static bool apart(const V3 *p, const V3 *q) {
+    const V3 *sides[2][2] = {{p, q}, {q, p}};
+    for (auto &so : sides) {
+        const V3 *s = so[0], *o = so[1];
+        for (int i = 0; i < 3; i++) {
+            bool all = true;
+            for (int r = 0; r < 3; r++)
+                if (icross(s[(i + 2) % 3], s[i], o[r]) > 0) {
+                    all = false;
+                    break;
+                }
+            if (all) return true;
+        }
+    }
+    return false;
+}
+
+static Frac plane_error_abs(const V3 *t, const V3 &p) {
+    const V3 &a = t[0], &b = t[1], &c = t[2];
+    i64 d = icross(a, b, c);
+    i64 s = (p.x - a.x) * (c.y - a.y) - (p.y - a.y) * (c.x - a.x);
+    i64 u = (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+    i64 num = (p.z - a.z) * d - s * (b.z - a.z) - u * (c.z - a.z);
+    return {num < 0 ? -num : num, d};
+}
+
+static bool crossing_error_abs(const V3 &u, const V3 &w, const V3 &a, const V3 &b, Frac &out) {
+    i64 den = (w.x - u.x) * (b.y - a.y) - (w.y - u.y) * (b.x - a.x);
+    if (den == 0) return false;
+    i64 lam = (a.x - u.x) * (b.y - a.y) - (a.y - u.y) * (b.x - a.x);
+    i64 mu = (a.x - u.x) * (w.y - u.y) - (a.y - u.y) * (w.x - u.x);
+    if (den < 0) den = -den, lam = -lam, mu = -mu;
+    if (!(0 < lam && lam < den && 0 < mu && mu < den)) return false;
+    i64 num = u.z * den + lam * (w.z - u.z) - a.z * den - mu * (b.z - a.z);
+    out = {num < 0 ? -num : num, den};
+    return true;
+}
+
+struct Classifier {
+    const Faces *faces;
+    const std::unordered_set<int> *strips;
+    int operator()(const V3 &a, const V3 &b, const V3 &c, int p) const {
+        if (strips->count(p)) return GROUND;
+        Tri t = {P3{(double)a.x / XY_STEPS, (double)a.y / XY_STEPS, (double)a.z / Z_STEPS},
+                 P3{(double)b.x / XY_STEPS, (double)b.y / XY_STEPS, (double)b.z / Z_STEPS},
+                 P3{(double)c.x / XY_STEPS, (double)c.y / XY_STEPS, (double)c.z / Z_STEPS}};
+        return floor_class(t, faces->source[p], faces->liquid[p]);
+    }
+};
+
+struct PairHash {
+    size_t operator()(const std::pair<int, int> &k) const {
+        return (size_t)(uint32_t)k.first * 0x9E3779B97F4A7C15ull ^ (size_t)(uint32_t)k.second;
+    }
+};
+
+static void simplify(Welded &w, const vector<Frac> &bound_in, const Classifier &classify, i64 &removed_out,
+                     Frac &worst_out) {
+    const vector<V3> &verts = w.verts;
+    vector<ITri> tris = w.tris;
+    vector<int> cls = w.cls, poly = w.poly;
+    vector<Frac> bound = bound_in;
+    vector<std::array<V3, 3>> source;
+    for (auto &t : tris) source.push_back({verts[t[0]], verts[t[1]], verts[t[2]]});
+    vector<vector<int>> cover(tris.size());
+    for (size_t t = 0; t < tris.size(); t++) cover[t] = {(int)t};
+    vector<char> alive(tris.size(), 1);
+    vector<std::set<int>> star(verts.size());
+    vector<char> has_star(verts.size(), 0);
+    std::unordered_map<std::pair<int, int>, int, PairHash> live;
+    for (size_t t = 0; t < tris.size(); t++)
+        for (int e = 0; e < 3; e++) {
+            star[tris[t][e]].insert((int)t);
+            has_star[tris[t][e]] = 1;
+            live[{tris[t][e], tris[t][(e + 1) % 3]}]++;
+        }
+    auto live_of = [&](int a, int b) {
+        auto it = live.find({a, b});
+        return it == live.end() ? 0 : it->second;
+    };
+    vector<i64> version(verts.size(), 0);
+
+    auto fan = [&](int v, vector<int> &ts, vector<int> &ring) {
+        ts.assign(star[v].begin(), star[v].end());
+        if (ts.size() < 3) return false;
+        for (int t : ts)
+            if (cls[t] != cls[ts[0]] || !frac_eq(bound[t], bound[ts[0]])) return false;
+        // nxt: insertion-ordered map of the ring's next vertex
+        vector<std::pair<int, int>> nxt;
+        std::unordered_map<int, int> pos;
+        for (int t : ts) {
+            int k = tris[t][0] == v ? 0 : tris[t][1] == v ? 1 : 2;
+            int a = tris[t][(k + 1) % 3], b = tris[t][(k + 2) % 3];
+            auto it = pos.find(a);
+            if (it != pos.end())
+                nxt[it->second].second = b;
+            else {
+                pos.emplace(a, nxt.size());
+                nxt.push_back({a, b});
+            }
+        }
+        if (nxt.size() != ts.size()) return false;
+        ring.clear();
+        int u = nxt[0].first;
+        while (true) {
+            auto it = pos.find(u);
+            if (it == pos.end() || ring.size() >= ts.size()) break;
+            ring.push_back(u);
+            u = nxt[it->second].second;
+        }
+        if (ring.size() != ts.size() || u != ring[0] || winding(ring, verts, v) != 1) return false;
+        return true;
+    };
+
+    struct Plan {
+        Frac err;
+        vector<int> ts;
+        vector<ITri> fill;
+        vector<vector<int>> unders;
+    };
+
+    auto error = [&](const ITri &tri, const vector<int> &under, const std::set<std::pair<int, int>> &edges,
+                     vector<int> &kept_under) {
+        V3 pts[3] = {verts[tri[0]], verts[tri[1]], verts[tri[2]]};
+        kept_under.clear();
+        for (int o : under)
+            if (!apart(pts, source[o].data())) kept_under.push_back(o);
+        Frac worst{0, 1};
+        for (int o : kept_under)
+            for (const V3 &p : source[o]) {
+                bool corner = false;
+                for (const V3 &q : pts) corner |= p.x == q.x && p.y == q.y && p.z == q.z;
+                if (corner || !icontains(p, pts[0], pts[1], pts[2])) continue;
+                Frac e = plane_error_abs(pts, p);
+                if (frac_lt(worst, e)) worst = e;
+            }
+        for (int i = 0; i < 3; i++) {
+            if (edges.count({tri[i], tri[(i + 1) % 3]})) continue;
+            const V3 &u = pts[i], &ww = pts[(i + 1) % 3];
+            for (int o : kept_under)
+                for (int k = 0; k < 3; k++) {
+                    Frac gap;
+                    if (crossing_error_abs(u, ww, source[o][k], source[o][(k + 1) % 3], gap) && frac_lt(worst, gap))
+                        worst = gap;
+                }
+        }
+        return worst;
+    };
+
+    auto plan = [&](int v, Plan &best) {
+        vector<int> ts, ring;
+        if (!has_star[v] || !fan(v, ts, ring)) return false;
+        Frac limit = bound[ts[0]];
+        int c = cls[ts[0]];
+        vector<int> under;
+        for (int t : ts) under.insert(under.end(), cover[t].begin(), cover[t].end());
+        std::sort(under.begin(), under.end());
+        under.erase(std::unique(under.begin(), under.end()), under.end());
+        std::set<std::pair<int, int>> sides, opened;
+        size_t n = ring.size();
+        for (size_t i = 0; i < n; i++) sides.insert({ring[i], ring[(i + 1) % n]});
+        for (auto &s : sides)
+            if (!live_of(s.second, s.first)) opened.insert(s);
+        bool found = false;
+        vector<int> rotated(n);
+        vector<ITri> fill;
+        for (size_t r = 0; r < n; r++) {
+            for (size_t i = 0; i < n; i++) rotated[i] = ring[(r + i) % n];
+            if (!ear_clip(verts, rotated, fill)) continue;
+            bool ok = true;
+            for (auto &t : fill)
+                if (classify(verts[t[0]], verts[t[1]], verts[t[2]], poly[ts[0]]) != c) {
+                    ok = false;
+                    break;
+                }
+            if (!ok) continue;
+            for (auto &t : fill) {
+                int k = 0;
+                for (int e = 0; e < 3; e++) k += opened.count({t[e], t[(e + 1) % 3]});
+                if (k > 1) {
+                    ok = false;
+                    break;
+                }
+            }
+            if (!ok) continue;
+            for (auto &t : fill) {
+                for (int e = 0; e < 3 && ok; e++) {
+                    std::pair<int, int> d = {t[e], t[(e + 1) % 3]};
+                    if (sides.count(d)) continue;
+                    if (live_of(d.first, d.second) || live_of(d.second, d.first)) ok = false;
+                }
+                if (!ok) break;
+            }
+            if (!ok) continue;
+            Frac worst{0, 1};
+            vector<vector<int>> unders(fill.size());
+            bool first = true;
+            for (size_t k = 0; k < fill.size(); k++) {
+                Frac e = error(fill[k], under, sides, unders[k]);
+                if (first || frac_lt(worst, e)) worst = e;
+                first = false;
+            }
+            if (frac_le(worst, limit) && (!found || frac_lt(worst, best.err))) {
+                best.err = worst;
+                best.ts = ts;
+                best.fill = fill;
+                best.unders = std::move(unders);
+                found = true;
+                if (worst.n == 0) break;
+            }
+        }
+        return found;
+    };
+
+    struct Entry {
+        Frac e;
+        int v;
+        i64 version;
+        size_t plan;
+    };
+    auto later = [](const Entry &a, const Entry &b) {  // the heap pops the least (error, vertex, version)
+        if (!frac_eq(a.e, b.e)) return frac_lt(b.e, a.e);
+        if (a.v != b.v) return a.v > b.v;
+        return a.version > b.version;
+    };
+    std::priority_queue<Entry, vector<Entry>, decltype(later)> heap(later);
+    vector<Plan> plans;
+    for (size_t v = 0; v < verts.size(); v++) {
+        if (!has_star[v]) continue;
+        Plan p;
+        if (plan((int)v, p)) {
+            plans.push_back(std::move(p));
+            heap.push({plans.back().err, (int)v, 0, plans.size() - 1});
+        }
+    }
+    i64 removed = 0;
+    Frac worst{0, 1};
+    while (!heap.empty()) {
+        Entry top = heap.top();
+        heap.pop();
+        Plan p = std::move(plans[top.plan]);
+        plans[top.plan] = Plan();
+        if (top.version != version[top.v]) continue;
+        int v = top.v;
+        for (int t : p.ts) {
+            alive[t] = 0;
+            for (int k = 0; k < 3; k++) {
+                star[tris[t][k]].erase(t);
+                live[{tris[t][k], tris[t][(k + 1) % 3]}]--;
+            }
+        }
+        for (size_t k = 0; k < p.fill.size(); k++) {
+            int t = (int)tris.size();
+            const ITri &tri = p.fill[k];
+            tris.push_back(tri);
+            cls.push_back(cls[p.ts[0]]);
+            poly.push_back(poly[p.ts[0]]);
+            bound.push_back(bound[p.ts[0]]);
+            cover.push_back(p.unders[k]);
+            alive.push_back(1);
+            for (int e = 0; e < 3; e++) {
+                star[tri[e]].insert(t);
+                has_star[tri[e]] = 1;
+                live[{tri[e], tri[(e + 1) % 3]}]++;
+            }
+        }
+        star[v].clear();
+        has_star[v] = 0;
+        removed++;
+        if (frac_lt(worst, top.e)) worst = top.e;
+        std::set<int> touched;
+        for (auto &t : p.fill) touched.insert(t.begin(), t.end());
+        for (int u : touched) {
+            version[u]++;
+            Plan again;
+            if (plan(u, again)) {
+                plans.push_back(std::move(again));
+                heap.push({plans.back().err, u, version[u], plans.size() - 1});
+            }
+        }
+    }
+    vector<int> used_flag(verts.size(), 0);
+    vector<size_t> keep;
+    for (size_t t = 0; t < tris.size(); t++)
+        if (alive[t]) {
+            keep.push_back(t);
+            for (int v : tris[t]) used_flag[v] = 1;
+        }
+    vector<int> renum(verts.size(), -1);
+    vector<V3> out_verts;
+    for (size_t v = 0; v < verts.size(); v++)
+        if (used_flag[v]) {
+            renum[v] = (int)out_verts.size();
+            out_verts.push_back(verts[v]);
+        }
+    Welded out;
+    out.verts = out_verts;
+    for (size_t t : keep) {
+        out.tris.push_back({renum[tris[t][0]], renum[tris[t][1]], renum[tris[t][2]]});
+        out.cls.push_back(cls[t]);
+        out.poly.push_back(poly[t]);
+    }
+    w = std::move(out);
+    removed_out = removed;
+    worst_out = worst;
+}
+
+// ---------------------------------------------------------------------------------------------------------------
+// adjacency, joins, pieces, stacking, gates: mesh_in.py and surface_gen.find_joins
+
+static int adjacency(const vector<ITri> &tris, vector<std::array<int, 3>> &adj) {
+    std::unordered_map<std::pair<int, int>, vector<int>, PairHash> holders;
+    for (size_t t = 0; t < tris.size(); t++)
+        for (int e = 0; e < 3; e++) holders[{tris[t][e], tris[t][(e + 1) % 3]}].push_back((int)t);
+    adj.assign(tris.size(), {OPEN, OPEN, OPEN});
+    int walls = 0;
+    for (size_t t = 0; t < tris.size(); t++)
+        for (int e = 0; e < 3; e++) {
+            auto &mine = holders[{tris[t][e], tris[t][(e + 1) % 3]}];
+            auto it = holders.find({tris[t][(e + 1) % 3], tris[t][e]});
+            size_t others = it == holders.end() ? 0 : it->second.size();
+            if (mine.size() > 1 || others > 1) {
+                adj[t][e] = WALL;
+                walls++;
+            } else if (others)
+                adj[t][e] = it->second[0];
+        }
+    return walls;
+}
+
+static int on_line(const vector<V3> &verts, const ITri &tri, int e) {
+    const V3 &a = verts[tri[e]], &b = verts[tri[(e + 1) % 3]];
+    for (int axis = 0; axis < 2; axis++) {
+        int side = axis == 0 ? 0 : 2;
+        for (int low = 0; low < 2; low++) {
+            i64 line = low == 0 ? XY_BIAS : XY_BIAS + TILE_STEPS;
+            i64 av = axis == 0 ? a.x : a.y, bv = axis == 0 ? b.x : b.y;
+            if (std::llabs(av - line) <= BORDER_TOLERANCE && std::llabs(bv - line) <= BORDER_TOLERANCE)
+                return side + low;
+        }
+    }
+    return -1;
+}
+
+struct Join {
+    int t, e, u, f;
+    i64 x0, y0, x1, y1;
+};
+
+static bool overlap(V3 a, V3 b, V3 c, V3 d, i64 out[4]) {
+    // the longer edge is the line; on a tie, the one with the greater ends
+    i64 lcd = (d.x - c.x) * (d.x - c.x) + (d.y - c.y) * (d.y - c.y);
+    i64 lab = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
+    auto vless = [](const V3 &p, const V3 &q) {
+        return std::tie(p.x, p.y, p.z) < std::tie(q.x, q.y, q.z);
+    };
+    auto veq = [](const V3 &p, const V3 &q) { return p.x == q.x && p.y == q.y && p.z == q.z; };
+    bool swap = lcd > lab || (lcd == lab && (vless(a, c) || (veq(a, c) && vless(b, d))));
+    if (swap) std::swap(a, c), std::swap(b, d);
+    double ux = (double)(b.x - a.x), uy = (double)(b.y - a.y);
+    double length = py_hypot(ux, uy);
+    if (length == 0) return false;
+    ux = ux / length;
+    uy = uy / length;
+    for (const V3 *p : {&c, &d})
+        if (std::fabs((double)(p->x - a.x) * uy - (double)(p->y - a.y) * ux) > 1.0) return false;
+    if ((double)(d.x - c.x) * ux + (double)(d.y - c.y) * uy >= 0) return false;
+    double s0v = (double)(d.x - a.x) * ux + (double)(d.y - a.y) * uy;
+    double s1v = (double)(c.x - a.x) * ux + (double)(c.y - a.y) * uy;
+    double s0 = s0v > 0.0 ? s0v : 0.0;  // max(0.0, s0v)
+    double s1 = s1v < length ? s1v : length;  // min(length, s1v)
+    if (s1 - s0 < SEAM_OVERLAP) return false;
+    auto at = [&](double s, i64 &x, i64 &y) {
+        x = py_round(a.x + ux * s);
+        y = py_round(a.y + uy * s);
+    };
+    auto z_at = [](const V3 &p, const V3 &q, i64 x, i64 y) {
+        i64 span = (q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y);
+        double k = (double)((x - p.x) * (q.x - p.x) + (y - p.y) * (q.y - p.y)) / (double)span;
+        return p.z + k * (double)(q.z - p.z);
+    };
+    for (double s : {s0, s1}) {
+        i64 x, y;
+        at(s, x, y);
+        if (std::fabs(z_at(a, b, x, y) - z_at(c, d, x, y)) > STEP_UP * Z_STEPS) return false;
+    }
+    at(s0, out[0], out[1]);
+    at(s1, out[2], out[3]);
+    return true;
+}
+
+static vector<Join> find_joins(const vector<V3> &verts, const vector<ITri> &tris,
+                               const vector<std::array<int, 3>> &adj) {
+    vector<std::pair<int, int>> open_edges;
+    for (size_t t = 0; t < tris.size(); t++)
+        for (int e = 0; e < 3; e++)
+            if (adj[t][e] == OPEN && on_line(verts, tris[t], e) < 0) open_edges.push_back({(int)t, e});
+    // cells in insertion order, as a Python dict iterates them
+    vector<std::pair<i64, i64>> cell_keys;
+    vector<vector<int>> cell_lists;
+    std::map<std::pair<i64, i64>, size_t> cell_at;
+    vector<std::pair<i64, i64>> span;
+    for (size_t k = 0; k < open_edges.size(); k++) {
+        auto [t, e] = open_edges[k];
+        const V3 &a = verts[tris[t][e]], &b = verts[tris[t][(e + 1) % 3]];
+        i64 lox = floordiv(std::min(a.x, b.x) - 1, JOIN_CELL), loy = floordiv(std::min(a.y, b.y) - 1, JOIN_CELL);
+        i64 hix = floordiv(std::max(a.x, b.x) + 1, JOIN_CELL), hiy = floordiv(std::max(a.y, b.y) + 1, JOIN_CELL);
+        span.push_back({lox, loy});
+        for (i64 i = lox; i <= hix; i++)
+            for (i64 j = loy; j <= hiy; j++) {
+                auto r = cell_at.emplace(std::make_pair(i, j), cell_keys.size());
+                if (r.second) {
+                    cell_keys.push_back({i, j});
+                    cell_lists.emplace_back();
+                }
+                cell_lists[r.first->second].push_back((int)k);
+            }
+    }
+    vector<Join> joins;
+    for (size_t ci = 0; ci < cell_keys.size(); ci++) {
+        auto &cell = cell_lists[ci];
+        for (size_t n = 0; n < cell.size(); n++)
+            for (size_t m = n + 1; m < cell.size(); m++) {
+                int k = cell[n], q = cell[m];
+                if (std::make_pair(std::max(span[k].first, span[q].first), std::max(span[k].second, span[q].second)) !=
+                    cell_keys[ci])
+                    continue;
+                auto [t, e] = open_edges[k];
+                auto [u, f] = open_edges[q];
+                if (t == u) continue;
+                i64 ends[4];
+                if (overlap(verts[tris[t][e]], verts[tris[t][(e + 1) % 3]], verts[tris[u][f]],
+                            verts[tris[u][(f + 1) % 3]], ends))
+                    joins.push_back({t, e, u, f, ends[0], ends[1], ends[2], ends[3]});
+            }
+    }
+    return joins;
+}
+
+static vector<int> pieces_of(size_t n, const vector<std::array<int, 3>> &adj, const vector<Join> &joins) {
+    vector<int> parent(n);
+    for (size_t i = 0; i < n; i++) parent[i] = (int)i;
+    auto root = [&](int x) {
+        while (parent[x] != x) {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        return x;
+    };
+    for (size_t t = 0; t < n; t++)
+        for (int u : adj[t])
+            if (u >= 0) {
+                int a = root((int)t);
+                parent[a] = root(u);
+            }
+    for (auto &j : joins) {
+        int a = root(j.t);
+        parent[a] = root(j.u);
+    }
+    std::unordered_map<int, int> names;
+    vector<int> out(n);
+    for (size_t t = 0; t < n; t++) out[t] = names.emplace(root((int)t), (int)names.size()).first->second;
+    return out;
+}
+
+static double plane_z(const V3 &a, const V3 &b, const V3 &c, double x, double y) {
+    i64 det = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
+    double u = ((double)(b.y - a.y) * (x - (double)a.x) - (double)(b.x - a.x) * (y - (double)a.y)) / (double)det;
+    double w = ((y - (double)a.y) * (double)(c.x - a.x) - (x - (double)a.x) * (double)(c.y - a.y)) / (double)det;
+    return (double)a.z + u * (double)(c.z - a.z) + w * (double)(b.z - a.z);
+}
+
+static void stacking(const vector<V3> &verts, const vector<ITri> &tris, vector<int> &layer, vector<i64> &above,
+                     vector<char> &has_above) {
+    std::unordered_map<i64, vector<int>> cells;
+    auto key = [](i64 i, i64 j) { return (i << 32) ^ (j & 0xffffffff); };
+    for (size_t t = 0; t < tris.size(); t++) {
+        i64 x0 = INT64_MAX, x1 = INT64_MIN, y0 = INT64_MAX, y1 = INT64_MIN;
+        for (int v : tris[t]) {
+            x0 = std::min(x0, verts[v].x), x1 = std::max(x1, verts[v].x);
+            y0 = std::min(y0, verts[v].y), y1 = std::max(y1, verts[v].y);
+        }
+        for (i64 i = floordiv(x0, INDEX_BUCKET); i <= floordiv(x1, INDEX_BUCKET); i++)
+            for (i64 j = floordiv(y0, INDEX_BUCKET); j <= floordiv(y1, INDEX_BUCKET); j++)
+                cells[key(i, j)].push_back((int)t);
+    }
+    layer.assign(tris.size(), 0);
+    above.assign(tris.size(), 0);
+    has_above.assign(tris.size(), 0);
+    for (size_t t = 0; t < tris.size(); t++) {
+        const V3 &a = verts[tris[t][0]], &b = verts[tris[t][1]], &c = verts[tris[t][2]];
+        double cx = (double)(a.x + b.x + c.x) / 3, cy = (double)(a.y + b.y + c.y) / 3;
+        double z = (double)(a.z + b.z + c.z) / 3;
+        int under = 0;
+        bool has = false;
+        double over = 0;
+        auto it = cells.find(key(floordiv((i64)cx, INDEX_BUCKET), floordiv((i64)cy, INDEX_BUCKET)));
+        if (it != cells.end())
+            for (int u : it->second) {
+                const V3 &p = verts[tris[u][0]], &q = verts[tris[u][1]], &r = verts[tris[u][2]];
+                // contains((cx, cy), p, q, r): cross(p, q, pt) >= 0 and cross(q, r, pt) >= 0 and cross(r, p, pt) >= 0
+                auto cr = [&](const V3 &o, const V3 &s) {
+                    return (double)(s.x - o.x) * (cy - (double)o.y) - (double)(s.y - o.y) * (cx - (double)o.x);
+                };
+                if (!(cr(p, q) >= 0 && cr(q, r) >= 0 && cr(r, p) >= 0)) continue;
+                if ((size_t)u == t) continue;
+                double zu = plane_z(p, q, r, cx, cy);
+                if (zu < z - 1)
+                    under++;
+                else if (zu > z + 1 && (!has || zu < over)) {
+                    over = zu;
+                    has = true;
+                }
+            }
+        layer[t] = under;
+        if (has) {
+            above[t] = py_round(over);
+            has_above[t] = 1;
+        }
+    }
+}
+
+struct Gate {
+    int side;
+    i64 lo, hi, z0, z1;
+    int floor, piece, cls;
+    vector<std::pair<int, int>> edges;
+};
+
+struct BorderEdge {
+    i64 lo, hi, z0, z1;
+    int t, e;
+    bool operator<(const BorderEdge &o) const {
+        return std::tie(lo, hi, z0, z1, t, e) < std::tie(o.lo, o.hi, o.z0, o.z1, o.t, o.e);
+    }
+};
+
+static vector<int> floors(const vector<BorderEdge> &edges, const vector<int> &piece) {
+    i64 longest = 0;
+    for (auto &e : edges) longest = std::max(longest, e.hi - e.lo);
+    vector<i64> los;
+    for (auto &e : edges) los.push_back(e.lo);
+    vector<int> out;
+    for (auto &me : edges) {
+        std::set<int> under;
+        size_t from = std::lower_bound(los.begin(), los.end(), me.lo - longest) - los.begin();
+        size_t to = std::lower_bound(los.begin(), los.end(), me.hi) - los.begin();
+        for (size_t k = from; k < to; k++) {
+            const BorderEdge &o = edges[k];
+            i64 left = std::max(me.lo, o.lo), right = std::min(me.hi, o.hi);
+            if ((double)(right - left) < SEAM_OVERLAP) continue;
+            i128 mine = 2 * (i128)me.z0 * (me.hi - me.lo) + (i128)(left + right - 2 * me.lo) * (me.z1 - me.z0);
+            i128 theirs = 2 * (i128)o.z0 * (o.hi - o.lo) + (i128)(left + right - 2 * o.lo) * (o.z1 - o.z0);
+            if (theirs * (me.hi - me.lo) < mine * (o.hi - o.lo)) under.insert(piece[o.t]);
+        }
+        out.push_back((int)under.size());
+    }
+    return out;
+}
+
+static vector<Gate> build_gates(const vector<V3> &verts, const vector<ITri> &tris,
+                                const vector<std::array<int, 3>> &adj, const vector<int> &cls,
+                                const vector<int> &piece) {
+    std::map<int, vector<BorderEdge>> by_side;
+    for (size_t t = 0; t < tris.size(); t++)
+        for (int e = 0; e < 3; e++) {
+            if (adj[t][e] >= 0) continue;
+            int side = on_line(verts, tris[t], e);
+            if (side < 0) continue;
+            const V3 &a = verts[tris[t][e]], &b = verts[tris[t][(e + 1) % 3]];
+            int axis = side < 2 ? 1 : 0;
+            i64 av = axis ? a.y : a.x, bv = axis ? b.y : b.x;
+            const V3 &lo = av <= bv ? a : b, &hi = av <= bv ? b : a;
+            i64 lov = axis ? lo.y : lo.x, hiv = axis ? hi.y : hi.x;
+            if (hiv - lov >= 1) by_side[side].push_back({lov, hiv, lo.z, hi.z, (int)t, e});
+        }
+    vector<Gate> gates;
+    for (auto &[side, list] : by_side) {
+        vector<BorderEdge> edges = list;
+        std::sort(edges.begin(), edges.end());
+        vector<int> fl = floors(edges, piece);
+        std::map<std::tuple<int, int, int>, size_t> runs;
+        for (size_t k = 0; k < edges.size(); k++) {
+            const BorderEdge &be = edges[k];
+            std::tuple<int, int, int> key = {fl[k], piece[be.t], cls[be.t]};
+            auto it = runs.find(key);
+            if (it != runs.end() && std::llabs(be.lo - gates[it->second].hi) <= BORDER_TOLERANCE + 1) {
+                Gate &g = gates[it->second];
+                g.hi = be.hi;
+                g.z1 = be.z1;
+                g.edges.push_back({be.t, be.e});
+            } else {
+                gates.push_back({side, be.lo, be.hi, be.z0, be.z1, fl[k], piece[be.t], cls[be.t], {{be.t, be.e}}});
+                runs[key] = gates.size() - 1;
+            }
+        }
+    }
+    std::stable_sort(gates.begin(), gates.end(), [](const Gate &a, const Gate &b) {
+        return std::tie(a.side, a.floor, a.lo) < std::tie(b.side, b.floor, b.lo);
+    });
+    return gates;
+}

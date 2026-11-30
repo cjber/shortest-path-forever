@@ -309,9 +309,19 @@ local function downhill(tile, t)
 end
 Mesh.Downhill = downhill
 
+-- The way steep triangle t lets the running search's walks move: downhill, or uphill in a reverse search, whose walks
+-- run from their ends back to the root.
+local function onward(tile, t)
+	local nx, ny = downhill(tile, t)
+	if S.reverse then
+		return -nx, -ny
+	end
+	return nx, ny
+end
+
 -- Successors of root r across edge e of polygon P through the interval (L, R) on that edge, L toward corner e + 1.
 -- The rays' directions come with the ends cut from a ray (nil: the end itself less the root). Steep ground is only
--- walked downhill: the interval keeps the part the plane falls toward from the root.
+-- walked downhill: the interval keeps the part the plane falls toward from the root (rises toward, in reverse).
 local function pass(r, tile, P, e, lx, ly, rx, ry, flag, ldx, ldy, rdx, rdy)
 	local ox, oy = rX[r], rY[r]
 	if not ldx then
@@ -322,7 +332,7 @@ local function pass(r, tile, P, e, lx, ly, rx, ry, flag, ldx, ldy, rdx, rdy)
 	end
 	local t = steep(tile, P)
 	if t then
-		local nx, ny = downhill(tile, t)
+		local nx, ny = onward(tile, t)
 		local sl, sr = nx * (lx - ox) + ny * (ly - oy), nx * (rx - ox) + ny * (ry - oy)
 		if sl <= 0 and sr <= 0 then
 			return
@@ -412,7 +422,7 @@ local function sees(r, tile, P, x, y, ldx, ldy, rdx, rdy)
 	end
 	local t = steep(tile, P)
 	if t then
-		local nx, ny = downhill(tile, t)
+		local nx, ny = onward(tile, t)
 		return nx * (x - ox) + ny * (y - oy) > 0
 	end
 	return true
@@ -606,6 +616,7 @@ local function begin(map, opts)
 		falls = opts.policy ~= false,
 		cost = opts.cost,
 		allow = opts.allow,
+		reverse = opts.reverse,
 		held = {},
 		best = {},
 		seen = {},
@@ -807,6 +818,17 @@ function Mesh.Costs(map, start, targets, allow)
 		end
 		release()
 	end)
+end
+
+---Inside a running walk, before its search: the in-tile walking costs between placed point p and placed targets in
+---p's tile, measured as Mesh.Costs measures the gate graph's edges; from p, or with `reverse` from each target to p.
+---Each target gets .g, nil when no walk joins them. The walk keeps its tiles held.
+function Mesh.Ends(p, targets, reverse)
+	local outer, scaled = S, weighted
+	begin(outer.map, { policy = false, allow = { [p.tile.key] = true }, reverse = reverse })
+	S.held = outer.held
+	run(p, targets)
+	S, weighted = outer, scaled
 end
 
 ---The search arrays' sizes: the most nodes open at once and the most roots one search made.
