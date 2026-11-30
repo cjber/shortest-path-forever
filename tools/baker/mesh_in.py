@@ -25,7 +25,9 @@ from baker.tiles import load_tile  # noqa: E402
 TILE = 1600 / 3  # yards, one ADT tile
 XY_STEPS = 15  # lattice steps per yard: Recast's 0.2667 yd cell is 4 steps, so polygon corners are exact
 TILE_STEPS = 8000  # steps across a tile (TILE * XY_STEPS)
-XY_BIAS = 16  # coordinates are stored this many steps past the tile's minimum corner: a border corner may sit a hair out
+XY_BIAS = (
+    16  # coordinates are stored this many steps past the tile's minimum corner: a border corner may sit a hair out
+)
 Z_STEPS = 2  # height steps per yard: Recast's 0.5 yd voxel; heights are exact multiples from the tile's own base
 Z_BASE_STEPS = 256  # the tile's height base is stored in this many steps per yard
 STEP_UP = 2.0  # yd, the player's step: two edges whose ends differ by no more than this are one walkable seam
@@ -36,7 +38,12 @@ FALL_PERCENT = (0.018, 0.2426)  # damage as a share of maximum health: 0.018 * f
 BUCKET = 128  # steps (8.5 yd), the side of a spatial-index cell
 
 GROUND, STEEP, WATER, OCEAN = 0, 1, 2, 3
-CLASS_OF_AREA = {gen_nav.AREA_GROUND: GROUND, gen_nav.AREA_GROUND_STEEP: STEEP, gen_nav.AREA_WATER: WATER, gen_nav.AREA_OCEAN: OCEAN}
+CLASS_OF_AREA = {
+    gen_nav.AREA_GROUND: GROUND,
+    gen_nav.AREA_GROUND_STEEP: STEEP,
+    gen_nav.AREA_WATER: WATER,
+    gen_nav.AREA_OCEAN: OCEAN,
+}
 SIDES = ("-X", "+X", "-Y", "+Y")  # a tile's four borders; X is the world's north axis, Y its west axis
 SAFE, DAMAGING, LETHAL = 0, 1, 2  # fall classes
 WALK, FALL, JUMP = 0, 1, 2  # edge kinds
@@ -65,7 +72,7 @@ def neighbour(rc, side):
 
 @dataclass
 class Detail:
-    """The tile's polygon detail: per polygon (first extra vertex, first triangle, extra vertex count, triangle count)."""
+    """The tile's polygon detail: per polygon (first extra vertex, first triangle, extra vertices, triangles)."""
 
     meshes: list
     verts: list  # (x, y, z) in Detour's frame
@@ -87,7 +94,7 @@ def read_detail(path):
     detail_verts = [struct.unpack_from("<3f", data, offset + i * 12) for i in range(vertices)]
     offset += vertices * 12
     detail_tris = [struct.unpack_from("<4B", data, offset + i * 4) for i in range(triangles)]
-    return Detail(detail, detail_verts, detail_tris, base), header[-6:-3]
+    return Detail(detail, detail_verts, detail_tris, base), header[-7:-4]
 
 
 @dataclass
@@ -122,12 +129,13 @@ class Fall:
     kind: int
     start: tuple  # world (X, Y, Z)
     end: tuple
-    start_tri: int  # -1 when the point lies on no triangle of its tile
+    start_tri: int  # -1 when no triangle of its tile lies within the connection's radius and one climb
     end_tile: tuple  # (row, col) holding the landing, or None when its tile is not loaded
     end_tri: int
     height: float  # yd fallen
     cost: float  # running yards, the walk plus the fall's time at the player's speed
     cls: int
+    radius: float  # yd, how far sideways Detour may attach either end to the mesh
 
 
 @dataclass
@@ -135,7 +143,7 @@ class TileMesh:
     rc: tuple
     origin: tuple  # world (X, Y) of the minimum corner
     z_base: int  # height steps of 1/Z_BASE_STEPS yd: a vertex's height is z_base / 256 + z * 0.5
-    verts: list  # (x, y, z) quantised: x, y in XY_STEPS per yd from the origin less XY_BIAS, z in Z_STEPS per yd from z_base
+    verts: list  # (x, y, z): x, y in XY_STEPS per yd from the origin less XY_BIAS, z in Z_STEPS per yd from z_base
     tris: list  # (a, b, c) counter-clockwise in (x, y)
     cls: list  # per triangle: GROUND, STEEP, WATER or OCEAN
     poly: list  # per triangle: the Detour polygon it came from
@@ -198,7 +206,7 @@ class Index:
                 yield t
 
 
-def build_triangles(rc, path, polys, origin):
+def build_triangles(path, raw, polys, origin):
     """Weld the detail triangles of the walkable polygons on the lattice. Returns the raw lists and the counts lost."""
     detail, bmin = read_detail(path)
     z_base = round(bmin[1] * Z_BASE_STEPS)
@@ -218,7 +226,7 @@ def build_triangles(rc, path, polys, origin):
             verts.append(key)
         return index[key]
 
-    raw_verts, raw_polys, _ = load_tile(path)
+    raw_verts, raw_polys, _ = raw
     walkable = {i: (area, water) for i, _pts, water, _steep in polys for area in [raw_polys[i][3]]}
     for i in sorted(walkable):
         first_vertex, first_tri, extra, count = detail.meshes[i]
@@ -269,10 +277,12 @@ def on_line(verts, tri, e):
     return None
 
 
-def find_joins(verts, tris, adj, z_base):
+def find_joins(verts, tris, adj):
     """Pairs of open edges that run along each other in opposite directions at a walkable height: the seams Recast's
     subtile merge leaves where one side has an extra vertex. Not tile borders, which the gates handle."""
-    open_edges = [(t, e) for t, tri in enumerate(tris) for e in range(3) if adj[t][e] < 0 and on_line(verts, tri, e) is None]
+    open_edges = [
+        (t, e) for t, tri in enumerate(tris) for e in range(3) if adj[t][e] < 0 and on_line(verts, tri, e) is None
+    ]
     cells = defaultdict(list)
     for t, e in open_edges:
         a, b = verts[tris[t][e]], verts[tris[t][(e + 1) % 3]]
@@ -302,7 +312,10 @@ def overlap(a, b, c, d):
         return None
     ux, uy = ux / length, uy / length
     # c and d must lie within a step of the line through a and b, and run against it
-    if any(abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux) > 1.0 for p in (c, d)) or (d[0] - c[0]) * ux + (d[1] - c[1]) * uy >= 0:
+    if (
+        any(abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux) > 1.0 for p in (c, d))
+        or (d[0] - c[0]) * ux + (d[1] - c[1]) * uy >= 0
+    ):
         return None
     s0, s1 = max(0.0, (d[0] - a[0]) * ux + (d[1] - a[1]) * uy), min(length, (c[0] - a[0]) * ux + (c[1] - a[1]) * uy)
     if s1 - s0 < SEAM_OVERLAP:
@@ -343,7 +356,7 @@ def pieces_of(tris, adj, joins):
     return [names.setdefault(root(t), len(names)) for t in range(len(tris))]
 
 
-def stacking(verts, tris, z_base):
+def stacking(verts, tris):
     """Per triangle, how many surfaces lie under its centre and the height step of the nearest one over it."""
     index = Index(verts, tris)
     layer, above = [], []
@@ -398,7 +411,7 @@ def build_gates(verts, tris, adj, cls, piece):
             )
             rank.append(below)
         runs = {}
-        for (lo, hi, z0, z1, t, e), floor in zip(edges, rank):
+        for (lo, hi, z0, z1, t, e), floor in zip(edges, rank, strict=True):
             key = (floor, piece[t], cls[t])
             run = runs.get(key)
             if run is not None and abs(lo - run.hi) <= BORDER_TOLERANCE + 1:
@@ -426,9 +439,15 @@ def match_gates(meshes):
                 if hi - lo < SEAM_OVERLAP:
                     continue
                 mid = (lo + hi) / 2
-                dz = abs(gate_z(gate, mid) - gate_z(peer, mid)) / Z_STEPS
-                dz += abs((other.z_base - mesh.z_base) / Z_BASE_STEPS)  # the tiles' height bases differ
-                if abs(gate_z(gate, mid) / Z_STEPS - gate_z(peer, mid) / Z_STEPS + (mesh.z_base - other.z_base) / Z_BASE_STEPS) <= STEP_UP:
+                # the tiles' height bases differ, so compare in yards
+                if (
+                    abs(
+                        gate_z(gate, mid) / Z_STEPS
+                        - gate_z(peer, mid) / Z_STEPS
+                        + (mesh.z_base - other.z_base) / Z_BASE_STEPS
+                    )
+                    <= STEP_UP
+                ):
                     gate.peers.append((index, lo, hi))
 
 
@@ -438,37 +457,60 @@ def gate_z(gate, s):
     return gate.z0 + (s - gate.lo) / (gate.hi - gate.lo) * (gate.z1 - gate.z0)
 
 
-def build_falls(mesh, index, drops):
-    """The tile's baked drops as costed one-way edges, each end resolved to the triangle under it."""
+def build_falls(mesh, index, connections):
+    """The tile's baked off-mesh connections as costed one-way edges, each start resolved to the triangle under it.
+    The patch sets flag bit 0 on a jump; a fall has no flags."""
     falls = []
-    for start, end in drops:
+    for pos, radius, _poly, flags in connections:
+        # a connection's ends are in Detour's (west, up, north) frame, as the vertices are
+        start, end = (pos[2], pos[0], pos[1]), (pos[5], pos[3], pos[4])
         sx, sy = mesh.local(start[0], start[1])
         height = start[2] - end[2]
         horizontal = math.hypot(end[0] - start[0], end[1] - start[1])
         falls.append(
             Fall(
-                FALL,
+                JUMP if flags & 1 else FALL,
                 start,
                 end,
-                nearest(mesh, index, sx, sy, start[2]),
+                snap(mesh, index, sx, sy, start[2], radius)[0],
                 None,
                 -1,
                 height,
-                gen_nav.drop_cost(horizontal, height),
+                gen_nav.drop_cost(horizontal, max(height, 0.0)),
                 fall_class(height),
+                radius,
             )
         )
     return falls
 
 
-def nearest(mesh, index, x, y, z):
-    """The triangle under a tile-local point whose surface is closest to z (yd), or -1."""
-    best, best_gap = -1, None
-    for t in index.at(x, y):
-        gap = abs(mesh.height_at(t, x, y) - z)
-        if best_gap is None or gap < best_gap:
-            best, best_gap = t, gap
+def closest(p, a, b, c):
+    """The point of a counter-clockwise triangle nearest p, in the plane."""
+    if contains(p, a, b, c):
+        return p
+    best = None
+    for u, v in ((a, b), (b, c), (c, a)):
+        ex, ey = v[0] - u[0], v[1] - u[1]
+        k = max(0.0, min(1.0, ((p[0] - u[0]) * ex + (p[1] - u[1]) * ey) / (ex * ex + ey * ey)))
+        q = (u[0] + k * ex, u[1] + k * ey)
+        if best is None or math.dist(p, q) < math.dist(p, best):
+            best = q
     return best
+
+
+def snap(mesh, index, x, y, z, radius):
+    """The triangle Detour attaches an off-mesh end to: the nearest in the plane within radius yd sideways and one
+    walkable climb (STEP_UP) up or down. Returns (triangle, plane distance in yd), or (-1, None)."""
+    span = int(radius * XY_STEPS) // BUCKET + 1
+    best, best_d = -1, None
+    for i in range(int(x) // BUCKET - span, int(x) // BUCKET + span + 1):
+        for j in range(int(y) // BUCKET - span, int(y) // BUCKET + span + 1):
+            for t in index.cells.get((i, j), ()):
+                q = closest((x, y), *(mesh.verts[v][:2] for v in mesh.tris[t]))
+                d = math.dist((x, y), q) / XY_STEPS
+                if d <= radius and abs(mesh.height_at(t, q[0], q[1]) - z) <= STEP_UP and (best_d is None or d < best_d):
+                    best, best_d = t, d
+    return best, best_d
 
 
 def resolve_landings(meshes):
@@ -476,29 +518,30 @@ def resolve_landings(meshes):
     indexes = {rc: Index(m.verts, m.tris) for rc, m in meshes.items()}
     for mesh in meshes.values():
         for fall in mesh.falls:
+            best = None
             for rc, other in meshes.items():
                 x, y = other.local(fall.end[0], fall.end[1])
-                if not (0 <= x <= 2 * XY_BIAS + TILE_STEPS and 0 <= y <= 2 * XY_BIAS + TILE_STEPS):
-                    continue
-                t = nearest(other, indexes[rc], x, y, fall.end[2])
-                if t >= 0 and abs(other.height_at(t, x, y) - fall.end[2]) <= 1.0:
-                    fall.end_tile, fall.end_tri = rc, t
-                    break
+                t, d = snap(other, indexes[rc], x, y, fall.end[2], fall.radius)
+                if t >= 0 and (best is None or d < best[0]):
+                    best = (d, rc, t)
+            if best:
+                fall.end_tile, fall.end_tri = best[1], best[2]
 
 
 def read_mesh(rc):
     """One tile of the map gen_nav is configured for, as a TileMesh."""
     path = gen_nav.TILES[rc]
-    polys, _links, _border, drops = gen_nav.read_tile(rc)
+    polys, _links, _border, _drops = gen_nav.read_tile(rc)
     origin = tile_origin(rc)
-    z_base, verts, tris, cls, poly, lost = build_triangles(rc, path, polys, origin)
+    raw = load_tile(path)
+    z_base, verts, tris, cls, poly, lost = build_triangles(path, raw, polys, origin)
     adj, twice = adjacency(tris)
-    joins = find_joins(verts, tris, adj, z_base)
+    joins = find_joins(verts, tris, adj)
     piece = pieces_of(tris, adj, joins)
-    layer, above = stacking(verts, tris, z_base)
+    layer, above = stacking(verts, tris)
     gates = build_gates(verts, tris, adj, cls, piece)
     mesh = TileMesh(rc, origin, z_base, verts, tris, cls, poly, piece, layer, above, adj, joins, gates, [], {})
-    mesh.falls = build_falls(mesh, Index(verts, tris), drops)
+    mesh.falls = build_falls(mesh, Index(verts, tris), raw[2])
     mesh.stats = {
         "polys": len(polys),
         "verts": len(verts),
