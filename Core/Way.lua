@@ -56,13 +56,12 @@ local function Maps()
 				if not held or held.mapType ~= Enum.UIMapType.Zone and child.mapType == Enum.UIMapType.Zone then
 					found[key] = child
 				end
-				local zone = ns.Zones and ns.Zones[child.mapID]
-				---@cast zone { englishName: string }?
-				if zone then
-					local alias = Fold(zone.englishName)
+				local name = ns.ZoneNames and ns.ZoneNames[child.mapID]
+				if name then
+					local alias = Fold(name)
 					english[alias] = english[alias]
 						or {
-							name = zone.englishName,
+							name = name,
 							mapID = child.mapID,
 							mapType = child.mapType,
 							parentMapID = child.parentMapID,

@@ -287,13 +287,25 @@ ns.db.journey = true
 -- A fresh name index for a German client receiving English waypoints from ItemTree.
 maps[1].name = "Wald von Elwynn"
 maps[5].name = "Dämmerwald"
-ns.Zones = {
-	[1] = { englishName = "Elwynn Forest" },
-	[2] = { englishName = "Westfall" },
-	[5] = { englishName = "Duskwood" },
-	[6] = { englishName = "Dun Morogh" },
+maps[2482] = { mapID = 2482, name = "Hyjalgipfel", mapType = 3, parentMapID = 10 }
+maps[2521] = { mapID = 2521, name = "Insel von Zephras", mapType = 3, parentMapID = 100 }
+driver.load("Data/Zones.lua")
+local generatedNames = ns.ZoneNames
+ns.ZoneNames = {
+	[1] = "Elwynn Forest",
+	[2] = "Westfall",
+	[5] = "Duskwood",
+	[6] = "Dun Morogh",
+	[2482] = generatedNames and generatedNames[2482],
+	[2521] = generatedNames and generatedNames[2521],
 }
 driver.load("Core/Way.lua")
+local hyjal = parse("Mount Hyjal 40 50")
+equal(hyjal and hyjal.map, 2482, "an English zone without level or capital metadata resolves")
+
+local zephras = parse("Zephras Isle 40 50")
+equal(zephras and zephras.map, 2521, "an English zone directly under the world map resolves")
+
 current = nil
 ns.Way("Elwynn Forest 40 50")
 equal(current and current.map, 1, "an English waypoint resolves on a German client")

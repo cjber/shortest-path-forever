@@ -585,14 +585,29 @@ function API.Navigate(owner, map, x, y, title, kind)
 	return not InCombatLockdown() and NavigateRoute(owner, { stop }, assert(Input.RouteOptions()))
 end
 
+local pickGuideWait
 -- The player's own pick of a place mid-fight (UI/Nearby.lua), planned when the fight ends. The public calls are
 -- refused then (docs/api.md).
 ---@param stop SPFAPIStop
 ---@return boolean
 function ns.PickInCombat(stop)
-	local accepted = NavigateRoute("Shortest Path Forever", { stop }, assert(Input.RouteOptions()))
+	local owner = "Shortest Path Forever"
+	local accepted = NavigateRoute(owner, { stop }, assert(Input.RouteOptions()))
 	if accepted then
 		ns.PlayerPicked()
+		-- Reusing a route preserves its guidance state. A player pick asks to resume it after combat.
+		if not ns.IsJourneyGuided() then
+			pickGuideWait = pickGuideWait or CreateFrame("Frame")
+			local pickedRoute, pickedGoal = route, ns.JourneyGoal()
+			pickGuideWait:SetScript("OnEvent", function(self)
+				self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+				self:SetScript("OnEvent", nil)
+				if route == pickedRoute and ns.JourneyGoal() == pickedGoal then
+					API.Resume(owner)
+				end
+			end)
+			pickGuideWait:RegisterEvent("PLAYER_REGEN_ENABLED")
+		end
 	end
 	return accepted
 end

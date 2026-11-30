@@ -25,4 +25,23 @@ for _, installed in ipairs({ false, true }) do
 	assert(not ns.IsJourneyGuided(), "the tracker stopped guidance")
 	assert(not ns.ArrowLeads(), "stopping guidance hides the arrow")
 	selectRow(second)
+	ns.ToggleJourneyGuide()
+	local pausedGoal = ns.JourneyGoal()
+	c.env.InCombatLockdown = function()
+		return true
+	end
+	d.fire("PLAYER_REGEN_DISABLED")
+	assert(ns.NearbyServices.Navigate("bank", second), "the paused service is accepted in combat")
+	c.env.InCombatLockdown = function()
+		return false
+	end
+	d.fire("PLAYER_REGEN_ENABLED")
+	d.path.settle()
+	d.update(0)
+	assert(ns.JourneyGoal() == pausedGoal, "reselecting in combat reuses the paused journey")
+	assert(ns.IsJourneyGuided(), "reselecting the service in combat restores guidance")
+	assert(ns.ArrowLeads(), "the service arrow leads after combat")
+	if installed then
+		assert(ns.TomTomArrowActive(), "TomTom leads to the service after combat")
+	end
 end

@@ -12,6 +12,7 @@
 ---@field Teleports SPFTeleport[]
 ---@field Landmasses SPFLandmass[]
 ---@field Zones table<number, SPFZone>
+---@field ZoneNames table<number, string>
 ---@field Food number[] items whose use spell restores health (Data/Services.lua)
 ---@field Drink number[] items whose use spell restores mana (Data/Services.lua)
 ---@field ProfessionIcons table<number, integer> profession skill line -> client icon file ID
