@@ -156,7 +156,7 @@
     },
     {
       "source": "UI/JourneyStops.lua",
-      "sha256": "86dcc5892e10aaabce509f259fbfda694d5ed23be0da17856b0e7b7d22a7272c",
+      "sha256": "08dc3e5a6d0e825a5d8e01d00ad43fa0af59ed932a6cf951e87c242a0bb2aa0a",
       "review": "Read Text, Build and refresh. Text creates help and status with GameFontHighlight. Restored journeys fill in the existing progress phrase with the number of remaining stops. SharedButtonSmallTemplate buttons and row labels, PortraitFrameTemplate title, tooltip text and dynamic stop names are excluded because this producer does not establish their font objects. Reviewed the player clear and pick calls: they set no text.",
       "bindings": [
         {

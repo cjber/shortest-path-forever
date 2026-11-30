@@ -46,7 +46,16 @@ local function journey(case)
 	end
 	if case.hearth then
 		ns.teleports = {
-			{ map = case.hearth.map, x = case.hearth.x, y = case.hearth.y, z = case.hearth.z, spell = 8690, item = 6948, bind = true, cast = 10000 },
+			{
+				map = case.hearth.map,
+				x = case.hearth.x,
+				y = case.hearth.y,
+				z = case.hearth.z,
+				spell = 8690,
+				item = 6948,
+				bind = true,
+				cast = 10000,
+			},
 		}
 		ns.teleportReady = { ns.NowMs() }
 	end
@@ -80,7 +89,11 @@ local function at(zone, px, py)
 	local ns = assert(loadfile("tests/journey_driver.lua"))().ns
 	assert(loadfile("Data/Zones.lua"))(nil, ns)
 	local box = ns.Zones[zone]
-	return { map = box.map, x = box.maxX - py / 100 * (box.maxX - box.minX), y = box.maxY - px / 100 * (box.maxY - box.minY) }
+	return {
+		map = box.map,
+		x = box.maxX - py / 100 * (box.maxX - box.minX),
+		y = box.maxY - px / 100 * (box.maxY - box.minY),
+	}
 end
 
 local ASHENVALE, FELWOOD = 1440, 1448
@@ -91,11 +104,17 @@ local sanctuary = at(FELWOOD, 51.2, 82.0)
 -- #1300: the post stands on the walk's own side of the zone; leaving by air and back arrives where it began.
 for _, hearth in ipairs({ orgrimmar, false }) do
 	local walked = journey({ faction = "Horde", level = 36, from = post, to = sanctuary, hearth = hearth or nil })
-	assert(walked.modes == "walk", "walk north from the post, not " .. walked.modes .. (hearth and " (Hearthstone ready)" or ""))
+	assert(
+		walked.modes == "walk",
+		"walk north from the post, not " .. walked.modes .. (hearth and " (Hearthstone ready)" or "")
+	)
 end
 local road = at(ASHENVALE, 76.0, 62.0)
 for _, hearth in ipairs({ orgrimmar, false }) do
 	local walked = journey({ faction = "Horde", level = 36, from = road, to = sanctuary, hearth = hearth or nil })
-	assert(walked.modes == "walk", "walk from the road, not " .. walked.modes .. (hearth and " (Hearthstone ready)" or ""))
+	assert(
+		walked.modes == "walk",
+		"walk from the road, not " .. walked.modes .. (hearth and " (Hearthstone ready)" or "")
+	)
 end
 print("journey_goal_zone_ride_spec: no ride out and back into a high-level zone: ok")
