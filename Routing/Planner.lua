@@ -536,10 +536,7 @@ local function Solve(options, cache, check, weigh)
 			})
 		end
 	end
-	-- Every walk into the goal pays the charge on the goal's high-level zone (Hazards.Charge), the same function of its
-	-- ends whether it starts here or after a ride, so a ride wins only by shortening that walk: flying back to where the
-	-- walk already starts saves nothing (#1300). `direct` is the charged walk straight from the start, which the ride
-	-- note compares against.
+	-- Every walk into the goal pays the goal zone's charge (Hazards.Charge), so a ride wins only by shortening it (#1300).
 	local direct
 	for pair = 1, #topology.pairs, 2 do
 		check()
@@ -855,10 +852,8 @@ local function Solve(options, cache, check, weigh)
 		end
 		local arrive, charged = labels.time[finishAt], nil
 		local final = labels.edge[finishAt]
-		local charge = final and final.charge
-		if charge and legs[#legs] then
-			-- The charge only weighs the choice: the walk into the goal takes its real time. A later search bounded by
-			-- this plan compares charged labels, so it is bounded by the charged arrival.
+		if final and final.charge and legs[#legs] then
+			-- The charge only weighs the choice: the walk takes its real time, and a later search is bounded by the charged one.
 			charged = arrive
 			arrive = labels.depart[finishAt] + final.yards / speed * 1000
 			legs[#legs].arrive = arrive
