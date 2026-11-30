@@ -282,11 +282,17 @@ function MeshTile.Geometry(tile)
 	tile.p = pieces.done()
 	-- the above stream (heights of the next surface over has_above triangles) is not read by the router
 
-	-- adjacency
+	-- adjacency: triangles join across an edge one holds a -> b and the other b -> a. A directed edge two triangles hold
+	-- (folded ground the bake left in one piece) is ambiguous, so it joins nothing and stays a wall on both.
 	local edge = {}
+	local function hold(key, o)
+		edge[key] = edge[key] == nil and o
+	end
 	for t = 0, nt - 1 do
 		local a, b, c = corners(tile, t)
-		edge[a * 65536 + b], edge[b * 65536 + c], edge[c * 65536 + a] = t * 3, t * 3 + 1, t * 3 + 2
+		hold(a * 65536 + b, t * 3)
+		hold(b * 65536 + c, t * 3 + 1)
+		hold(c * 65536 + a, t * 3 + 2)
 		if t % 4096 == 0 then
 			Check()
 		end
@@ -298,7 +304,7 @@ function MeshTile.Geometry(tile)
 		local steep = class(tile, t) == STEEP
 		for e = 0, 2 do
 			local a, b = p[e + 1], p[(e + 1) % 3 + 1]
-			local other = edge[b * 65536 + a]
+			local other = edge[a * 65536 + b] and edge[b * 65536 + a]
 			if other then
 				adj.u16(floor(other / 3))
 			else
@@ -461,23 +467,24 @@ MeshTile.cross = cross
 -- search clips them by their own plane. Merging only crosses shared edges, so every open edge (joins, gates) is a
 -- polygon edge, and strict convexity keeps every corner a turn (no corner lies on another edge's line). A triangle
 -- wound clockwise or flat stays alone too.
--- Strings: q (u16 polygon of each triangle), ps (u32 first slot of each polygon, one past the last at the end) and
--- slots, eight bytes each from corner 0 counter-clockwise: the corner's vertex (u16), the triangle edge from it to the
--- next corner (u16 triangle, u8 edge) and the polygon across that edge with the edge's index there (u16, OPEN for none;
--- u8).
-local SLOT = 8
-
-local function slotRead(tile, s)
-	local a, b, c, d, e, f, g, h = byte(tile.slots, s * SLOT + 1, s * SLOT + SLOT)
-	return a + b * 256, c + d * 256, e, f + g * 256, h
+-- Strings: q (u16 polygon of each triangle), ps (u24 first slot of each polygon, then one past the last) and slots,
+-- one a corner from corner 0 counter-clockwise: the triangle edge from it to the next corner (u16 triangle, u8 edge).
+local function u24(s, i)
+	local a, b, c = byte(s, i, i + 2)
+	return a + b * 256 + c * 65536
 end
-MeshTile.slot = slotRead
 
--- The first slot of polygon P and its corner count.
+---Polygon corner slot s: triangle t and edge e, the edge from the corner (vertex cornerOf(t, e)) to the next.
+local function slot(tile, s)
+	local a, b, e = byte(tile.slots, s * 3 + 1, s * 3 + 3)
+	return a + b * 256, e
+end
+MeshTile.slot = slot
+
+---The first slot of polygon P and its corner count.
 local function polygon(tile, P)
-	local o = P * 4 + 1
-	local first = u16(tile.ps, o) + u16(tile.ps, o + 2) * 65536
-	return first, u16(tile.ps, o + 4) + u16(tile.ps, o + 6) * 65536 - first
+	local first = u24(tile.ps, P * 3 + 1)
+	return first, u24(tile.ps, P * 3 + 4) - first
 end
 MeshTile.polygon = polygon
 
@@ -486,15 +493,28 @@ local function polyOf(tile, t)
 end
 MeshTile.polyOf = polyOf
 
--- The corner of polygon P whose edge is triangle edge (t, e).
-function MeshTile.EdgeIn(tile, P, t, e)
+---The corner of polygon P whose edge is triangle edge (t, e).
+local function edgeIn(tile, P, t, e)
 	local first, m = polygon(tile, P)
 	for k = 0, m - 1 do
-		local _, st, se = slotRead(tile, first + k)
+		local st, se = slot(tile, first + k)
 		if st == t and se == e then
 			return k
 		end
 	end
+end
+MeshTile.EdgeIn = edgeIn
+
+---The polygon across triangle edge (t, e) and the corner there whose edge is the same edge reversed, or OPEN.
+function MeshTile.Across(tile, t, e)
+	local u = across(tile, t, e)
+	if u == OPEN then
+		return OPEN
+	end
+	local b = cornerOf(tile, t, (e + 1) % 3)
+	local j = cornerOf(tile, u, 0) == b and 0 or cornerOf(tile, u, 1) == b and 1 or 2
+	local Q = polyOf(tile, u)
+	return Q, edgeIn(tile, Q, u, j)
 end
 
 -- Whether triangle t winds counter-clockwise with some area: only those merge, as the convexity tests assume it.
@@ -513,7 +533,7 @@ function MeshTile.Polygons(tile)
 	MeshTile.Geometry(tile)
 	local nt = tile.nt
 	local own = {} -- own[t + 1]: the polygon holding triangle t
-	local fv, fk, start = {}, {}, {} -- corners' vertices and edge keys (t * 3 + e), flat; start[P + 1]: P's first
+	local fk, start = {}, {} -- corners' edge keys (t * 3 + e), flat; start[P + 1]: P's first
 	local vs, ks, xs, ys = {}, {}, {}, {} -- the polygon growing
 	local np, total = 0, 0
 	for t0 = 0, nt - 1 do
@@ -568,7 +588,7 @@ function MeshTile.Polygons(tile)
 			end
 			start[np + 1] = total
 			for k = 1, m do
-				fv[total + k], fk[total + k] = vs[k], ks[k]
+				fk[total + k] = ks[k]
 			end
 			total = total + m
 			np = np + 1
@@ -579,36 +599,19 @@ function MeshTile.Polygons(tile)
 	end
 	start[np + 1] = total
 	local slots, ps, q = Packer(), Packer(), Packer()
-	for P = 0, np - 1 do
-		local first, m = start[P + 1], start[P + 2] - start[P + 1]
-		for k = 0, m - 1 do
-			local key = fk[first + k + 1]
-			local t, e = floor(key / 3), key % 3
-			local u = across(tile, t, e)
-			local far, j = OPEN, 0
-			if u ~= OPEN then
-				-- the far polygon's edge runs from this edge's end corner
-				far = own[u + 1]
-				local next = fv[first + (k + 1) % m + 1]
-				local ff = start[far + 1]
-				while fv[ff + j + 1] ~= next do
-					j = j + 1
-				end
-			end
-			slots.u16(fv[first + k + 1])
-			slots.u16(t)
-			slots.u8(e)
-			slots.u16(far)
-			slots.u8(j)
-		end
-		ps.u16(first % 65536)
-		ps.u16(floor(first / 65536))
-		if P % 1024 == 0 then
+	for i = 1, total do
+		local key = fk[i]
+		slots.u16(floor(key / 3))
+		slots.u8(key % 3)
+		if i % 4096 == 0 then
 			Check()
 		end
 	end
-	ps.u16(total % 65536)
-	ps.u16(floor(total / 65536))
+	for P = 0, np do
+		local first = start[P + 1]
+		ps.u16(first % 65536)
+		ps.u8(floor(first / 65536))
+	end
 	for t = 0, nt - 1 do
 		q.u16(own[t + 1])
 	end

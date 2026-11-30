@@ -287,9 +287,9 @@ def encode_s1(mesh, lay):
     vertex, 2 the rim vertex before a, 3 the rim vertex after b (Rim), k >= 4 vertex highwater - k + 4.
     Positions, in vertex order: a vertex first used across an edge is predicted as a + b - d (d the third corner of the
     triangle the walk came from), any other as the previous vertex. The residuals r follow as zigzag varints of
-    r >> 2 for all x then all y, then one byte r & 3 per x then per y, then zigzag varints of r for all z. Then the
-    attribute bytes (as coding 0), the pieces (a varint per triangle: 0 for the piece of the triangle the walk came
-    from, else piece + 1) and the above heights (as coding 0).
+    r >> 2 for all x then all y, then one byte (x & 3) | (y & 3) << 2 per vertex, then zigzag varints of r for all
+    z. Then the attribute bytes (as coding 0), the pieces (a varint per triangle: 0 for the piece of the triangle
+    the walk came from, else piece + 1) and the above heights (as coding 0).
     """
     conn = bytearray()
     basis = [None] * len(lay.verts)
@@ -330,7 +330,7 @@ def encode_s1(mesh, lay):
     for i in (0, 1):
         for r in residuals:
             zigzag(out, r[i] >> 2)
-    out += bytes(r[i] & 3 for i in (0, 1) for r in residuals)
+    out += bytes((r[0] & 3) | (r[1] & 3) << 2 for r in residuals)
     for r in residuals:
         zigzag(out, r[2])
     out += attributes(mesh, lay)
@@ -397,7 +397,7 @@ def encode_s3(records, nodes, edges):
     return out
 
 
-def blob(mesh, lay, records, edges, coding=PLAIN):
+def blob(mesh, lay, records, edges, coding=PREDICTED):
     """The tile's blob before compression."""
     nodes = nodes_of(records, len(mesh.gates))
     s1 = encode_s1(mesh, lay) if coding == PREDICTED else s1_plain(mesh, lay)

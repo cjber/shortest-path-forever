@@ -2,6 +2,7 @@ import os
 import struct
 import tempfile
 import unittest
+from collections import defaultdict
 from fractions import Fraction
 from pathlib import Path
 from unittest.mock import patch
@@ -13,8 +14,10 @@ from tools.baker.mesh_in import (
     GROUND,
     JUMP,
     LETHAL,
+    OPEN,
     SAFE,
     STEEP,
+    WALL,
     WATER,
     fall_class,
     fall_fraction,
@@ -247,6 +250,17 @@ class SyntheticTile(unittest.TestCase):
             self.assertEqual(max(g.floor for g in gates if g.side == 0), upper)
             self.assertEqual(min(g.floor for g in gates if g.side == 0), 0)
 
+    def test_a_directed_edge_two_triangles_hold_links_nothing(self):
+        # A and C both hold 0 -> 1 (folded ground) and B holds 1 -> 0: no holder links, by adjacency or by a join;
+        # D across A's next edge still links
+        verts = [(0, 0, 0), (40, 0, 0), (20, 20, 0), (20, -20, 0), (20, 10, 0), (40, 20, 0)]
+        tris = [(0, 1, 2), (1, 0, 3), (0, 1, 4), (1, 5, 2)]
+        adj, walls = mesh_in.adjacency(tris)
+        self.assertEqual(adj, [[WALL, 3, OPEN], [WALL, OPEN, OPEN], [WALL, OPEN, OPEN], [OPEN, OPEN, 0]])
+        self.assertEqual(walls, 3)
+        self.assertEqual(mesh_in.find_joins(verts, tris, adj), [])
+        self.assertEqual(len(set(mesh_in.pieces_of(tris, adj, []))), 3)
+
     def test_simplify_removes_coplanar_vertices_only_with_no_bound(self):
         verts, tris = grid(3, lambda i, j: 4 if (i, j) == (1, 1) else 0)
         for bound, removed in ((0, 0), (Fraction(7, 2), 0), (4, 1)):
@@ -330,13 +344,24 @@ class CropTiles(unittest.TestCase):
         self.assertEqual(len(mesh.falls), 205)
         self.assertEqual({f.cls for f in mesh.falls}, {SAFE})
 
-    def test_adjacency_is_symmetric(self):
+    def test_adjacency_is_mutual_and_never_crosses_folded_ground(self):
         mesh = self.meshes[CROP]
+        held = defaultdict(int)
+        for tri in mesh.tris:
+            for e in range(3):
+                held[tri[e], tri[(e + 1) % 3]] += 1
         for t, row in enumerate(mesh.adj):
             for e, u in enumerate(row):
+                a, b = mesh.tris[t][e], mesh.tris[t][(e + 1) % 3]
+                folded = held[a, b] > 1 or held[b, a] > 1
+                self.assertEqual(u == WALL, folded)
                 if u >= 0:
-                    a, b = mesh.tris[t][e], mesh.tris[t][(e + 1) % 3]
-                    self.assertIn((b, a), [(mesh.tris[u][k], mesh.tris[u][(k + 1) % 3]) for k in range(3)])
+                    k = [(mesh.tris[u][k], mesh.tris[u][(k + 1) % 3]) for k in range(3)].index((b, a))
+                    self.assertEqual(mesh.adj[u][k], t)
+        # 8747 -> 8745 is held by three triangles and its reverse by one; eight more directed edges by two each
+        self.assertEqual(mesh.stats["walls"], 20)
+        walls = {(t, e) for t, row in enumerate(mesh.adj) for e, u in enumerate(row) if u == WALL}
+        self.assertFalse([j for j in mesh.joins if j.a in walls or j.b in walls])
 
     def test_polygons_the_navmesh_links_share_a_piece(self):
         mesh = self.meshes[CROP]

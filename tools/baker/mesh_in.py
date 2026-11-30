@@ -50,6 +50,7 @@ CLASS_OF_AREA = {
 SIDES = ("-X", "+X", "-Y", "+Y")  # a tile's four borders; X is the world's north axis, Y its west axis
 SAFE, DAMAGING, LETHAL = 0, 1, 2  # fall classes
 WALK, FALL, JUMP = 0, 1, 2  # edge kinds
+OPEN, WALL = -1, -2  # adjacency with no neighbour: an open edge (a join or gate may link it), or folded ground's wall
 
 
 def fall_fraction(fall):
@@ -155,7 +156,7 @@ class TileMesh:
     piece: list  # per triangle: its connected piece of walkable surface within the tile
     layer: list  # per triangle: how many surfaces lie under its centre
     above: list  # per triangle: height step of the next surface over its centre, or None
-    adj: list  # per triangle: its three neighbours across shared edges, -1 where open
+    adj: list  # per triangle: its three neighbours across shared edges, else OPEN or WALL (adjacency)
     joins: list
     gates: list
     falls: list
@@ -251,21 +252,25 @@ def build_triangles(path, raw, polys, origin):
 
 
 def adjacency(tris):
-    """Neighbours across shared directed edges: adj[t][e] is the triangle across edge e (v[e] to v[e+1]), or -1."""
-    edge_of = {}
+    """Neighbours across shared directed edges: adj[t][e] is the triangle across edge e (v[e] to v[e+1]), OPEN or
+    WALL. Edge a -> b links only when one triangle holds a -> b and one holds b -> a. A directed edge two or more
+    triangles hold is folded ground: which holder meets the reverse is ambiguous, so every holder of it and of its
+    reverse is a WALL, linked by neither adjacency nor a join (the decoder's rule, Routing/MeshTile.lua). Returns adj
+    and the number of WALL edges."""
+    holders = defaultdict(list)
     for t, tri in enumerate(tris):
         for e in range(3):
-            edge_of[tri[e], tri[(e + 1) % 3]] = (t, e)
-    adj, twice = [[-1, -1, -1] for _ in tris], 0
+            holders[tri[e], tri[(e + 1) % 3]].append(t)
+    adj, walls = [[OPEN] * 3 for _ in tris], 0
     for t, tri in enumerate(tris):
         for e in range(3):
-            other = edge_of.get((tri[(e + 1) % 3], tri[e]))
-            if other:
+            mine, other = holders[tri[e], tri[(e + 1) % 3]], holders.get((tri[(e + 1) % 3], tri[e]), ())
+            if len(mine) > 1 or len(other) > 1:
+                adj[t][e] = WALL
+                walls += 1
+            elif other:
                 adj[t][e] = other[0]
-    for t, tri in enumerate(tris):
-        for e in range(3):
-            twice += edge_of[tri[e], tri[(e + 1) % 3]] != (t, e)
-    return adj, twice
+    return adj, walls
 
 
 def winding(ring, verts, v):
@@ -483,9 +488,10 @@ def on_line(verts, tri, e):
 
 def find_joins(verts, tris, adj):
     """Pairs of open edges that run along each other in opposite directions at a walkable height: the seams Recast's
-    subtile merge leaves where one side has an extra vertex. Not tile borders, which the gates handle."""
+    subtile merge leaves where one side has an extra vertex. Not tile borders, which the gates handle, nor WALL
+    edges."""
     open_edges = [
-        (t, e) for t, tri in enumerate(tris) for e in range(3) if adj[t][e] < 0 and on_line(verts, tri, e) is None
+        (t, e) for t, tri in enumerate(tris) for e in range(3) if adj[t][e] == OPEN and on_line(verts, tri, e) is None
     ]
     cells = defaultdict(list)
     for t, e in open_edges:
@@ -625,6 +631,7 @@ def build_gates(verts, tris, adj, cls, piece):
     by_side = defaultdict(list)
     for t, tri in enumerate(tris):
         for e in range(3):
+            # a WALL on the border is still a border edge: the decoder binds every unlinked border edge to its gate
             if adj[t][e] < 0 and (side := on_line(verts, tri, e)) is not None:
                 a, b = verts[tri[e]], verts[tri[(e + 1) % 3]]
                 axis = 1 if side < 2 else 0  # the coordinate running along the border
@@ -780,7 +787,7 @@ def read_mesh(rc):
     origin = tile_origin(rc)
     raw = load_tile(path)
     z_base, verts, tris, cls, poly, lost = build_triangles(path, raw, polys, origin)
-    adj, twice = adjacency(tris)
+    adj, walls = adjacency(tris)
     joins = find_joins(verts, tris, adj)
     piece = pieces_of(tris, adj, joins)
     layer, above = stacking(verts, tris)
@@ -792,7 +799,7 @@ def read_mesh(rc):
         "verts": len(verts),
         "tris": len(tris),
         "open_edges": sum(1 for row in adj for u in row if u < 0),
-        "shared_by_three": twice,
+        "walls": walls,
         "joins": len(joins),
         "gates": len(gates),
         "pieces": len(set(piece)),

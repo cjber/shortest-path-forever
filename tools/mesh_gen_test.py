@@ -358,10 +358,10 @@ def predicted_s1(raw):
     for i in (0, 1):
         for v in range(nv):
             res[v][i] = r.zigzag() << 2
-    for i in (0, 1):
-        for v in range(nv):
-            res[v][i] |= raw[r.pos]
-            r.pos += 1
+    for v in range(nv):
+        res[v][0] |= raw[r.pos] & 3
+        res[v][1] |= raw[r.pos] >> 2
+        r.pos += 1
     for v in range(nv):
         res[v][2] = r.zigzag()
     verts, prev = [], (0, 0, 0)

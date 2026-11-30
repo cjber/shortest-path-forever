@@ -49,8 +49,8 @@ local function gatePoint(tile, g)
 	return best
 end
 
--- Node n's point { t, x, y, z } in global steps and its piece, or nil when it has none (an unbound gate, or a fall whose
--- landing tile is not loaded).
+-- Node n's point { t, x, y, z } in global steps and its piece, or nil when it has none (an unbound gate, or a fall
+-- whose landing tile is not loaded).
 local function point(tile, n)
 	local kind, ref = tile.node[n + 1], tile.ref[n + 1]
 	if kind == 0 then

@@ -127,8 +127,12 @@ triangle with has_above set: `iz` of the nearest surface more than one z step ov
 A steep triangle (class 1) may be left only downhill: the router permits a move that leaves a steep triangle only when
 the exit point is lower than the entry point. Unwalkable ground is not stored.
 
-Adjacency is not stored; the decoder recovers it from shared directed edges `(a, b)` and `(b, a)`. The height pair
-`(z of triangle, above)` lets the router tell stacked surfaces apart.
+Adjacency is not stored; the decoder recovers it from shared directed edges (`mesh_in.adjacency`). A triangle's edge
+`(a, b)` links to the triangle holding `(b, a)` only when exactly one triangle holds `(a, b)` and exactly one holds
+`(b, a)`. A directed edge held by two or more triangles is folded ground, where which holder meets the reverse is
+ambiguous: every holder of it and of its reverse is a wall, linked to nothing, by adjacency or by a join. A wall on a
+tile border is still a border edge and belongs to its gate (4.3). The height pair `(z of triangle, above)` lets the
+router tell stacked surfaces apart.
 
 Coding 1 (`mesh_gen.encode_s1`) replaces the corner indices by the walk's decisions and predicts positions; its
 stream layout is defined in that function's docstring. Every count and index in it is a varint, as in coding 0.
@@ -165,7 +169,8 @@ join: key_a delta varint (key_a minus the previous join's key_a, 0 for the first
 
 Joins are found geometrically (`mesh_in.overlap`): two open edges running opposite ways whose ends lie within one
 step of the longer edge's line, overlapping by at least `SEAM_OVERLAP`, with ends at most 2.0 yd apart in height.
-The test is symmetric in the two edges. Joins count as adjacency.
+The test is symmetric in the two edges, and only open edges take part: a folded ground wall (4.2) is never joined.
+Joins count as adjacency.
 
 ### 4.4 Gate graph, falls and jumps (S3)
 
