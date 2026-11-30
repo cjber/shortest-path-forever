@@ -43,7 +43,8 @@ import nav_reference  # noqa: E402
 T = 1600 / 3
 GRID = 4000  # x and y steps across a tile: the source vertices lie on this lattice
 QXY = T / GRID
-QZ = 0.0625  # z step (yd); a vertex is off its true height by at most half of it
+QZ = 0.5  # z step (yd): the bake's heights are exact multiples of it from a tile's lowest point
+Z_BASE = 256  # a tile's lowest height is stored in this many steps per yard
 CLASS_GROUND, CLASS_STEEP, CLASS_WATER = 0, 1, 2
 MAX_POLY = 8  # the most vertices a merged polygon holds
 GATE_WIDTH = 16.0  # the widest run of border edges one gate stands for (yd)
@@ -68,14 +69,14 @@ class Tile:
 
     def world_drops(self):
         return [
-            tuple((self.origin_x + p[0] * QXY, self.origin_y + p[1] * QXY, (p[2] + self.zbase) * QZ) for p in drop)
+            tuple((self.origin_x + p[0] * QXY, self.origin_y + p[1] * QXY, self.zbase / Z_BASE + p[2] * QZ) for p in drop)
             for drop in self.drops
         ]
 
     def world(self, v):
         """Vertex id -> (X, Y, Z) in world yards."""
         x, y, z = self.verts[v]
-        return self.origin_x + x * QXY, self.origin_y + y * QXY, (z + self.zbase) * QZ
+        return self.origin_x + x * QXY, self.origin_y + y * QXY, self.zbase / Z_BASE + z * QZ
 
     @property
     def origin_x(self):
@@ -90,7 +91,7 @@ def quantise(rc, point, zbase):
     return (
         round((point[0] - (31 - rc[0]) * T) / QXY),
         round((point[1] - (31 - rc[1]) * T) / QXY),
-        round(point[2] / QZ) - zbase,
+        round((point[2] - zbase / Z_BASE) / QZ),
     )
 
 
@@ -114,7 +115,7 @@ def triangulate(verts, ring):
 def read_source(rc):
     """The tile's walkable polys quantised and triangulated: (Tile with triangles, raw polys, links, drops). Triangles keep the class of their poly."""
     polys, links, _edges, drops = gen_nav.read_tile(rc)
-    zbase = min((round(p[2] / QZ) for _i, pts, _w, _s in polys for p in pts), default=0)
+    zbase = min((math.floor(p[2] * Z_BASE) for _i, pts, _w, _s in polys for p in pts), default=0)
     verts, ids = [], {}
     rings, cls = [], []
     for i, pts, water, steep in polys:
@@ -331,9 +332,9 @@ def reduce(source, eps):
 
 def merge_coplanar(tile, eps):
     """Merge neighbouring polygons of one class into convex polygons of up to MAX_POLY vertices when every vertex of
-    the union stays within eps (yd, at least one z step) of its plane."""
+    the union stays within eps (yd) of its plane."""
     verts = tile.verts
-    limit = max(eps, QZ) / QZ
+    limit = eps / QZ + 1e-6
     rings = {p: list(r) for p, r in enumerate(tile.polys)}
     cls = dict(enumerate(tile.cls))
     owner = {}
@@ -415,59 +416,126 @@ def zigzag(value):
     return value * 2 if value >= 0 else -value * 2 - 1
 
 
-def traverse(tile):
-    """The polygon order the coder uses: a depth-first walk over shared edges, starting at the lowest vertex."""
-    polys = tile.polys
+def walk_encode(tile):
+    """The edge-walk coding of a tile's polygons: a depth-first walk over shared edges. A polygon entered across an edge
+    lists its other vertices, each as 0 (a vertex not seen yet) or the 1-based position in a most-recently-used list of
+    the vertices seen, then one flag per remaining edge: 1 when the unvisited polygon across it is walked next. A walk
+    that cannot reach everything starts again at a root that lists every vertex. Returns (visit order, listed vertices, streams)."""
+    polys, verts = tile.polys, tile.verts
     by_edge = {}
     for p, ring in enumerate(polys):
         for a, b in ring_edges(ring):
             by_edge[(a, b)] = p
-    seen, order = [False] * len(polys), []
-    starts = sorted(range(len(polys)), key=lambda p: min((tile.verts[v][1], tile.verts[v][0]) for v in polys[p]))
-    for s in starts:
-        if seen[s]:
-            continue
-        stack = [s]
-        while stack:
-            p = stack.pop()
-            if seen[p]:
-                continue
-            seen[p] = True
-            order.append(p)
-            for a, b in reversed(ring_edges(polys[p])):
-                q = by_edge.get((b, a))
-                if q is not None and not seen[q]:
-                    stack.append(q)
-    return order
+    seen, order, listed = [False] * len(polys), [], []
+    recent = []  # vertices, most recently used first
+    sizes, refs, flags = bytearray(), bytearray(), bytearray()
+    px, py, pz = bytearray(), bytearray(), bytearray()
+    known = {}
 
+    def use(v, anchor):
+        if v in known:
+            at = recent.index(v)
+            del recent[at]
+            recent.insert(0, v)
+            varint(refs, at + 1)
+            return
+        known[v] = len(listed)
+        listed.append(v)
+        recent.insert(0, v)
+        varint(refs, 0)
+        base = verts[anchor] if anchor is not None else (0, 0, 0)
+        for stream, k in ((px, 0), (py, 1), (pz, 2)):
+            varint(stream, zigzag(verts[v][k] - base[k]))
 
-def code_indices(tile, order):
-    """First-use vertex numbering over the polygon order. Returns (the new vertex order, size bytes, index varints)."""
-    first, listed = {}, []
-    sizes, idx = bytearray(), bytearray()
-    for p in order:
-        ring = tile.polys[p]
+    def enter(p, ring):
+        seen[p] = True
+        order.append(p)
         sizes.append(len(ring) - 3)
+
+    starts = sorted(range(len(polys)), key=lambda p: min((verts[v][1], verts[v][0]) for v in polys[p]))
+    for root in starts:
+        if seen[root]:
+            continue
+        ring = polys[root]
+        enter(root, ring)
+        prev = None
         for v in ring:
-            if v not in first:
-                first[v] = len(listed)
-                listed.append(v)
-                varint(idx, 0)
+            use(v, prev)
+            prev = v
+        stack = [(root, ring_edges(ring), 0)]
+        while stack:
+            p, edges, i = stack.pop()
+            if i == len(edges):
+                continue
+            a, b = edges[i]
+            stack.append((p, edges, i + 1))
+            q = by_edge.get((b, a))
+            if q is None or seen[q]:
+                flags.append(0)
+                continue
+            flags.append(1)
+            child = polys[q]
+            k = next(j for j in range(len(child)) if child[j] == b)
+            ring = child[k:] + child[:k]  # b, a, then the rest
+            enter(q, ring)
+            prev = a
+            for v in ring[2:]:
+                use(v, prev)
+                prev = v
+            stack.append((q, ring_edges(ring)[1:], 0))
+    return order, listed, {"sizes": sizes, "refs": refs, "flags": flags, "px": px, "py": py, "pz": pz}
+
+
+def walk_decode(streams, npoly):
+    """Inverse of walk_encode: (verts in listed order, polygons as rings of listed ids in visit order)."""
+    sizes, refs, flags = streams["sizes"], streams["refs"], streams["flags"]
+    pos = {k: 0 for k in ("refs", "px", "py", "pz")}
+    verts, recent, polys = [], [], []
+    fl = 0
+
+    def take(name):
+        value, pos[name] = read_varint(streams[name], pos[name])
+        return value
+
+    def read_ring(n, head, anchor):
+        nonlocal verts
+        ring = list(head)
+        prev = anchor
+        for _ in range(n):
+            ref = take("refs")
+            if ref:
+                v = recent.pop(ref - 1)
             else:
-                varint(idx, len(listed) - first[v])
-    return listed, sizes, idx
+                v = len(verts)
+                base = verts[prev] if prev is not None else (0, 0, 0)
+                verts.append(tuple(base[k] + unzigzag(take(name)) for k, name in enumerate(("px", "py", "pz"))))
+            recent.insert(0, v)
+            ring.append(v)
+            prev = v
+        return ring
 
-
-def encode_positions(tile, listed):
-    """x, y, z deltas to the previous listed vertex, as three zigzag varint streams."""
-    streams = [bytearray(), bytearray(), bytearray()]
-    prev = (0, 0, 0)
-    for v in listed:
-        cur = tile.verts[v]
-        for k in range(3):
-            varint(streams[k], zigzag(cur[k] - prev[k]))
-        prev = cur
-    return streams
+    while len(polys) < npoly:
+        n = sizes[len(polys)] + 3
+        ring = read_ring(n, (), None)
+        polys.append(ring)
+        stack = [(ring_edges(ring), 0)]
+        while stack:
+            edges, i = stack.pop()
+            if i == len(edges):
+                continue
+            a, b = edges[i]
+            stack.append((edges, i + 1))
+            f = flags[fl]
+            fl += 1
+            if not f:
+                continue
+            n = sizes[len(polys)] + 3
+            ring = [b, a]
+            recent_ring = read_ring(n - 2, (), a)
+            ring += recent_ring
+            polys.append(ring)
+            stack.append((ring_edges(ring)[1:], 0))
+    return verts, polys
 
 
 def run_lengths(values):
@@ -488,15 +556,14 @@ def run_lengths(values):
 
 
 def coded_mesh(tile):
-    """The geometry streams of a tile: (listed vertices, concatenated bytes before compression)."""
-    order = traverse(tile)
-    listed, sizes, idx = code_indices(tile, order)
-    px, py, pz = encode_positions(tile, listed)
+    """The geometry streams of a tile: (polygon order, listed vertices, bytes before compression)."""
+    order, listed, st = walk_encode(tile)
     classes = run_lengths([tile.cls[p] for p in order])
+    parts = [st["sizes"], st["refs"], st["flags"], st["px"], st["py"], st["pz"], classes]
     head = bytearray()
-    for n in (len(listed), len(order), len(sizes), len(idx), len(px), len(py), len(pz), len(classes)):
-        varint(head, n)
-    return order, listed, bytes(head + sizes + idx + px + py + pz + classes)
+    for part in parts:
+        varint(head, len(part))
+    return order, listed, bytes(head + b"".join(parts))
 
 
 def z(raw):
@@ -693,9 +760,12 @@ def build_gates(tile):
     gates = []
     width = GATE_WIDTH / QXY
     for (side, c), es in sorted(runs.items()):
-        es.sort()
+        pieces = []
+        for lo, hi, zz, p in sorted(es):  # an edge longer than a gate is cut into gate-wide pieces
+            n = max(1, math.ceil((hi - lo) / width))
+            pieces += [(lo + (hi - lo) * k // n, lo + (hi - lo) * (k + 1) // n, zz, p) for k in range(n)]
         cur = None
-        for lo, hi, zz, p in es:
+        for lo, hi, zz, p in pieces:
             if cur and lo <= cur[1] + 1 and hi - cur[0] <= width and abs(zz - cur[2]) <= 2 / QZ:
                 cur[1] = max(cur[1], hi)
                 cur[2] = (cur[2] * cur[4] + zz) / (cur[4] + 1)
@@ -734,7 +804,7 @@ def gate_point(tile, gate):
     side, lo, hi, zz, _c, poly = gate
     mid = (lo + hi) / 2
     x, y = (0 if side == 0 else GRID, mid) if side < 2 else (mid, 0 if side == 2 else GRID)
-    return (tile.origin_x + x * QXY, tile.origin_y + y * QXY, (zz + tile.zbase) * QZ), (tile.rc, poly)
+    return (tile.origin_x + x * QXY, tile.origin_y + y * QXY, tile.zbase / Z_BASE + zz * QZ), (tile.rc, poly)
 
 
 def gate_rows(tile, deadline=None):
@@ -852,14 +922,14 @@ def encode_extras(tile):
     out = bytearray()
     varint(out, len(tile.seams))
     for a, b, p1, p2 in tile.seams:
-        for n in (a, b, *p1, *p2):
-            varint(out, n)
+        varint(out, a)
+        varint(out, b)
+        for n in (*p1, *p2):
+            varint(out, zigzag(n))
     varint(out, len(tile.drops))
     for s, e in tile.drops:
-        for n in s[:2]:
-            varint(out, n)
-        for n in e[:2]:
-            varint(out, n)
+        for n in (*s[:2], *e[:2]):
+            varint(out, zigzag(n))
         fall = round((s[2] - e[2]) * QZ * 4)
         varint(out, zigzag(fall))
         out.append(1 if (s[2] - e[2]) * QZ > FALL_LIMIT else 0)
@@ -894,48 +964,22 @@ def unzigzag(v):
 
 def decode_mesh(body):
     """Inverse of coded_mesh: (verts, polys, cls) with polygons in the coded order. Returns also the byte length."""
-    pos = 0
-    counts = []
-    for _ in range(8):
+    pos, lengths = 0, []
+    for _ in range(7):
         n, pos = read_varint(body, pos)
-        counts.append(n)
-    nv, npoly, nsize, nidx, nx, ny, nz, ncls = counts
-    sizes = body[pos : pos + nsize]
-    pos += nsize
-    idx = body[pos : pos + nidx]
-    pos += nidx
-    px, py, pz = (body[pos + o : pos + o + n] for o, n in ((0, nx), (nx, ny), (nx + ny, nz)))
-    pos += nx + ny + nz
-    cl = body[pos : pos + ncls]
-    pos += ncls
-    verts, prev = [], [0, 0, 0]
-    streams = [(px, 0), (py, 0), (pz, 0)]
-    cur = [0, 0, 0]
-    for _ in range(nv):
-        for k in range(3):
-            buf, at = streams[k]
-            d, at = read_varint(buf, at)
-            streams[k] = (buf, at)
-            cur[k] = prev[k] + unzigzag(d)
-        prev = list(cur)
-        verts.append(tuple(cur))
-    polys, at, used = [], 0, 0
-    for s in sizes:
-        ring = []
-        for _ in range(s + 3):
-            ref, at = read_varint(idx, at)
-            if ref == 0:
-                ring.append(used)
-                used += 1
-            else:
-                ring.append(used - ref)
-        polys.append(tuple(ring))
+        lengths.append(n)
+    parts = []
+    for n in lengths:
+        parts.append(body[pos : pos + n])
+        pos += n
+    sizes, refs, flags, px, py, pz, cl = parts
+    verts, polys = walk_decode({"sizes": sizes, "refs": refs, "flags": flags, "px": px, "py": py, "pz": pz}, len(sizes))
     cls, at = [], 0
     while at < len(cl):
         k, at = read_varint(cl, at)
         run, at = read_varint(cl, at)
         cls.extend([k] * run)
-    return verts, polys, cls, pos
+    return verts, [tuple(r) for r in polys], cls, pos
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -1014,12 +1058,12 @@ def curve_tile(rc, epsilons, samples):
     b = fixed_blob(source)
     out["quantised triangles"] = (len(b), z(b))
     _o, _l, b = coded_mesh(source)
-    out["strip coded (lossless)"] = (len(b), z(b))
+    out["walk coded (lossless)"] = (len(b), z(b))
     for eps in epsilons:
         dec, mer = reduce(source, eps)
         for name, mesh, coder in (
             (f"decimated {eps}", dec, fixed_blob),
-            (f"strip {eps}", dec, lambda m: coded_mesh(m)[2]),
+            (f"walk {eps}", dec, lambda m: coded_mesh(m)[2]),
             (f"merged {eps}", mer, lambda m: coded_mesh(m)[2]),
         ):
             b = coder(mesh)
