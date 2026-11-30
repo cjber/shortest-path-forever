@@ -489,7 +489,6 @@
 ---@field transportsUsed number
 ---@field flightsTaken number
 ---@field portalsUsed number
----@field milestones table<string, number>
 -- A journey's goal as Resume.lua keeps it.
 ---@class SPFKeptJourney
 ---@field stops nil

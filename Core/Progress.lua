@@ -4,37 +4,9 @@ local ns = select(2, ...)
 if ns.broken then
 	return
 end
-local L = ns.L
 
 -- Per-character travel journal. Distance is an estimate from same-map position samples while walking; map changes,
 -- secret positions, taxi flights, recognized rides and implausible jumps reset the baseline.
-local DISTANCE_MILESTONES, COUNT_MILESTONES = { 1000, 10000, 100000 }, { 1, 10, 50 }
-local MILESTONES = {
-	walkedYards = {
-		key = "distance",
-		message = L["You've walked %s yards."],
-	},
-	routesCompleted = {
-		key = "routes",
-		message = L["You've completed %s journeys."],
-		first = L["You've completed your first journey."],
-	},
-	transportsUsed = {
-		key = "transports",
-		message = L["You've taken %s transport rides."],
-		first = L["You've taken your first transport ride."],
-	},
-	flightsTaken = {
-		key = "flights",
-		message = L["You've taken %s flights."],
-		first = L["You've taken your first flight."],
-	},
-	portalsUsed = {
-		key = "portals",
-		message = L["You've used %s portals or passages."],
-		first = L["You've used your first portal or passage."],
-	},
-}
 local MAX_SAMPLE_GAP, MAX_SPEED = 2.5, 60
 local lastPosition, lastSample, lastRide, wasFlying, lastPortalLeg
 
@@ -50,7 +22,6 @@ local function Ensure()
 			transportsUsed = 0,
 			flightsTaken = 0,
 			portalsUsed = 0,
-			milestones = {},
 		}
 		ns.charDB.progress = stats
 	end
@@ -59,22 +30,10 @@ local function Ensure()
 			stats[key] = 0
 		end
 	end
-	if type(stats.milestones) ~= "table" then
-		stats.milestones = {}
-	end
-	-- Peer snapshots belonged to the retired Forever Leaderboards feature. Clear them once on load.
+	-- Peer snapshots (the retired Forever Leaderboards) and travel milestones were removed. Clear them once on load.
 	rawset(stats, "peers", nil)
+	rawset(stats, "milestones", nil)
 	return stats
-end
-
-local function Milestone(stats, value, thresholds, milestone)
-	for _, threshold in ipairs(thresholds) do
-		local marker = milestone.key .. ":" .. threshold
-		if value >= threshold and not stats.milestones[marker] then
-			stats.milestones[marker] = GetServerTime()
-			ns.Notice(threshold == 1 and milestone.first or milestone.message:format(BreakUpLargeNumbers(threshold)))
-		end
-	end
 end
 
 ---@return SPFProgressData?
@@ -89,7 +48,6 @@ local function Snapshot()
 		transportsUsed = math.floor(stats.transportsUsed),
 		flightsTaken = math.floor(stats.flightsTaken),
 		portalsUsed = math.floor(stats.portalsUsed),
-		milestones = stats.milestones,
 	}
 end
 
@@ -107,7 +65,6 @@ local function Record(key, amount)
 		return
 	end
 	stats[key] = stats[key] + amount
-	Milestone(stats, stats[key], key == "walkedYards" and DISTANCE_MILESTONES or COUNT_MILESTONES, MILESTONES[key])
 end
 
 local function Position()

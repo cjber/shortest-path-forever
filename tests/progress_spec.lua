@@ -36,14 +36,8 @@ local ns = {
 }
 local frames = {}
 local env = setmetatable({
-	BreakUpLargeNumbers = function(value)
-		return value == 1000 and "1,000" or tostring(value)
-	end,
 	GetTime = function()
 		return now
-	end,
-	GetServerTime = function()
-		return math.floor(now)
 	end,
 	UnitPosition = function()
 		return x, 0, 0, 1
@@ -95,17 +89,10 @@ assert(ns.TravelStats().walkedYards == 7, "local movement remains recorded")
 ns.ProgressJourneyChanged(nil, "arrived")
 assert(ns.TravelStats().routesCompleted == 1, "completed journeys remain local")
 assert(ns.TravelStats().peers == nil, "snapshots no longer expose peer data")
-ns.charDB.progress.walkedYards = 993
+ns.charDB.progress.milestones = { ["distance:1000"] = 2 }
 now, x = 2, 14
 tick()
-now, x = 3, 21
-tick()
--- Older saves that already announced a first milestone only show the next threshold.
-local stats = ns.charDB.progress
-stats.transportsUsed, stats.flightsTaken, stats.portalsUsed = 9, 9, 9
-for _, marker in ipairs({ "transports:1", "flights:1", "portals:1" }) do
-	stats.milestones[marker] = 1
-end
+assert(ns.charDB.progress.milestones == nil, "saved travel milestones are cleared on load")
 ride = 42
 tick()
 ride, taxi = nil, true
@@ -116,13 +103,8 @@ ns.JourneyPlan = function()
 end
 frames[1]:OnEvent("ZONE_CHANGED_NEW_AREA")
 frames[1]:OnEvent("ZONE_CHANGED_NEW_AREA")
-
-assert(#chat == 0, "travel milestones must stay out of chat: " .. table.concat(chat, ", "))
-assert(#notices == 5, "each reached milestone is shown once")
-assert(notices[1] == "You've completed your first journey.", notices[1])
-assert(notices[2] == "You've walked 1,000 yards.", notices[2])
-assert(notices[3] == "You've taken 10 transport rides.", notices[3])
-assert(notices[4] == "You've taken 10 flights.", notices[4])
-assert(notices[5] == "You've used 10 portals or passages.", notices[5])
-assert(ns.TravelStats().milestones["distance:1000"] == 2, "the saved milestone key and timestamp are preserved")
+local stats = ns.TravelStats()
+assert(stats.transportsUsed == 1 and stats.flightsTaken == 1 and stats.portalsUsed == 1, "each count records once")
+assert(#chat == 0 and #notices == 0, "recording shows nothing on screen or in chat")
+assert(stats.milestones == nil, "snapshots carry no milestones")
 print("progress_spec: local journal works without peer or leaderboard APIs")
