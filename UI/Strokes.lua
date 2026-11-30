@@ -517,7 +517,10 @@ local function TourWalk(view, path, points, style)
 		local joined = previous and x and px and previous.map == point.map and (path.preview or not previous.jump)
 		if not joined then
 			EndRun(style, path.preview)
-			ns.Smooth.Break()
+			if previous then
+				-- A path begins where the last one ended, so only a jump or a map change inside one cuts the line.
+				ns.Smooth.Break()
+			end
 			if previous and px and x then
 				Mark(px, py, style.color)
 				Mark(x, y, style.color)

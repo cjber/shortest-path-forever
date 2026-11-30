@@ -190,6 +190,16 @@ do
 	check(close(strokes.x1[1], 100) and close(strokes.y1[1], -500), "the start stays exact")
 	local last = strokes.n
 	check(close(strokes.x2[last], 300) and close(strokes.y2[last], -800), "the end stays exact")
+	-- Paths that meet at a stop are one line: the same strokes as a single path through both.
+	local wind = { point(0.1, 0.5), point(0.3, 0.6), point(0.5, 0.5), point(0.7, 0.4), point(0.9, 0.5) }
+	local meet = mapView({ tour = true, loop = true })
+	Strokes.Map(strokes, { { mode = "walk", points = wind } }, meet)
+	local whole = strokes.n
+	Strokes.Map(strokes, {
+		{ mode = "walk", points = { wind[1], wind[2], wind[3] } },
+		{ mode = "walk", points = { wind[3], wind[4], wind[5] } },
+	}, meet)
+	check(strokes.n == whole, "paths that meet are not cut at the stop")
 	-- A jump in the walk is not rounded across, and keeps its two end marks.
 	local apart = { point(0.1, 0.5), point(0.2, 0.5), point(0.2, 0.6), point(0.3, 0.6) }
 	apart[2].jump = true
