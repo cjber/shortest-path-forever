@@ -221,30 +221,6 @@ end
 ---@param snapGoal? boolean End at the final walking node when the requested goal cannot be reached directly.
 ---@return SPFPathJob
 function Path.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
-	-- The mesh walking map (Routing/Mesh.lua) answers a plain walk when Settings selects it and the map has its tiles;
-	-- water walking and hazards are the cell grid's alone.
-	if ns.db and ns.db.walkMesh and not waterWalking and not hazards and ns.Mesh.Has(map) then
-		local job = { map = map }
-		job.mesh = ns.Mesh.Request(map, from, to, nil, function(walk, reason)
-			if job.cancelled then
-				return
-			end
-			if not walk then
-				callback(nil, reason, job)
-				return
-			end
-			if job.costOnly then
-				callback(walk.length, nil, job)
-				return
-			end
-			local points = {}
-			for i, p in ipairs(walk.points) do
-				points[i] = { map = map, x = p.x, y = p.y, z = p.z }
-			end
-			callback(points, walk.length, job)
-		end)
-		return job
-	end
 	return enqueue({
 		draw = true,
 		map = map,
@@ -426,11 +402,6 @@ end
 
 ---@param job SPFPathJob
 function Path.Cancel(job)
-	if job.mesh then
-		ns.Mesh.Cancel(job.mesh)
-		job.cancelled = true
-		return
-	end
 	Path.Pause(job)
 	Grid.Release(job)
 	job.cancelled, job.scratch, job.co = true, nil, nil

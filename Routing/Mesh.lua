@@ -837,6 +837,32 @@ function Mesh.Request(map, a, b, opts, callback)
 	return job
 end
 
+---Path.Find's contract on the mesh (Routing/PathJobs.lua): callback(points, cost, job) with points { map, x, y, z }
+---from the start to the goal and cost the walk's length in yards, or callback(nil, reason, job). Mesh.Cancel stops it.
+function Mesh.Find(map, from, to, callback)
+	local job
+	job = Mesh.Request(map, from, to, nil, function(answer, reason)
+		if not answer then
+			return callback(nil, reason, job)
+		end
+		local points = {}
+		for i, p in ipairs(answer.points) do
+			points[i] = { map = map, x = p.x, y = p.y, z = p.z }
+		end
+		callback(points, answer.length, job)
+	end)
+	return job
+end
+
+---Path.FindCost's contract on the mesh: callback(cost, reason, job), cost the walk's length in yards or nil.
+function Mesh.FindCost(map, from, to, callback)
+	local job
+	job = Mesh.Request(map, from, to, nil, function(answer, reason)
+		callback(answer and answer.length, reason, job)
+	end)
+	return job
+end
+
 ---Whether `map` has mesh tiles loaded.
 function Mesh.Has(map)
 	return ShortestPathForeverMesh ~= nil and ShortestPathForeverMesh[map] ~= nil

@@ -481,5 +481,34 @@ do
 	pending()
 	Mesh.Cancel(job)
 	assert(Mesh.Walk(2, p, q), "a walk after a cancelled one")
-	print(string.format("requests: sliced walk in %d frames, cancel releases", frames))
+	local points, cost, cs, answered = nil, nil, nil, {}
+	local found = Mesh.Find(2, p, q, function(a, b, owner)
+		points, cost, answered.find = a, b, owner
+	end)
+	local costed = Mesh.FindCost(2, p, q, function(a, b, owner)
+		cs, answered.cost = a, owner
+		assert(not b, "FindCost has no reason when it answers")
+	end)
+	while pending do
+		local fn = pending
+		pending = nil
+		fn()
+	end
+	assert(cost == want.length and cs == want.length, "Find and FindCost cost the walk")
+	assert(answered.find == found and answered.cost == costed, "each answers with its own job")
+	assert(
+		#points == #want.points and points[1].map == 2 and points[#points].x == want.points[#want.points].x,
+		"points"
+	)
+	local missed
+	Mesh.Find(2, p, world(-5000, -5000), function(a, b)
+		missed = a == nil and b
+	end)
+	while pending do
+		local fn = pending
+		pending = nil
+		fn()
+	end
+	assert(missed == "offmesh", "Find passes the reason on")
+	print(string.format("requests: sliced walk in %d frames, cancel releases, Find and FindCost answer", frames))
 end

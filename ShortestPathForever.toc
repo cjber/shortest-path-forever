@@ -102,6 +102,7 @@ Routing\MeshTile.lua
 Routing\MeshGraph.lua
 Routing\Mesh.lua
 Routing\MeshCorridor.lua
+Routing\WalkSwitch.lua
 Routing\Floor.lua
 Routing\FloorSwitch.lua
 Routing\MeshFloor.lua

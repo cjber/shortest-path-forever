@@ -1,4 +1,4 @@
-"""Tests for tools/baker/mesh_gen.py: tiles round-trip through the runtime's decoder (Routing/MeshTile.lua, luajit).
+"""Tests for tools/baker/mesh_gen.py: tiles round-trip through the runtime decoder (Routing/MeshTile.lua, MeshGraph).
 
 python3 -I tools/mesh_gen_test.py
 """
@@ -23,7 +23,7 @@ LO, HI = mesh_in.XY_BIAS, mesh_in.XY_BIAS + mesh_in.TILE_STEPS
 CELL = 2000  # steps, the synthetic grid's square
 OPEN = 16777215  # MeshTile.OPEN
 
-# Prints what Routing/MeshTile.lua decodes from every tile of a packed map, one record a line.
+# Prints what Routing/MeshTile.lua and MeshGraph.lua decode from every tile of a packed map, one record a line.
 DUMP = r"""
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
