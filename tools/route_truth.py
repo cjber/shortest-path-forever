@@ -8,14 +8,17 @@ NAV_MM holds a crop's raw tiles; its source.json names the build, recipe and cro
 map's. Pairs are the in-game walls the fixture names, the issue routes, and --count pairs sampled on the raw navmesh in
 the crop's inner tiles: tile seams, steep ground, cliffs, long and medium walks. Per pair:
 
-- reference: the navmesh's shortest walk (horizontal yards), false when it has none; a pair whose route leaves the
-  crop has none, as the crop's navmesh cannot judge it.
+- reference: the navmesh's walk (horizontal yards), false when it has none, and none at all for a pair whose route
+  leaves the crop or whose end height is unknown. nav_reference steers its search by portal midpoints, so its walk can
+  be longer than the shortest: where the route's own segment walks join into a shorter walk, that one stands.
 - every drawn segment: its ends must stand on a navmesh poly within the router's own ZTOL (Routing/PathGrid.lua), and
   the straight line between them must stay on the navmesh (Detour's raycast: poly to poly through shared edges, steep
   ground left no higher than it was entered). A line that leaves it is "bend" when the navmesh still joins its ends,
   with the extra yards, and "no-walk" when it does not: a false connection. A drop is checked as a navmesh walk.
 
-The spec applies the lower and upper bounds tests/caves_cities_spec.lua uses (walk_follow.lua) to the live route.
+The lower bound is tests/caves_cities_spec.lua's (walk_follow.lua): cost plus link credit below the walk less the
+ends' offsets is shorter than the navmesh allows. The upper bound holds the drawn length, not the cost, to the octile
+bound: cost carries water and other penalties, so a straight route through water would read as a missing shortcut.
 """
 
 import argparse
@@ -76,17 +79,34 @@ class Truth:
         self.g = ref.load(MAP, tiles)
         self.crop = tile_bounds(self.rows, self.cols)
         self.inner = tile_bounds((self.rows[0] + 1, self.rows[1] - 1), (self.cols[0] + 1, self.cols[1] - 1))
+        # Pieces of navmesh joined by portals or drops either way, to say when a pair's end stands apart from the rest.
+        self.piece, sizes = {}, {}
+        for k in sorted(self.g.polys):
+            if k in self.piece:
+                continue
+            stack, self.piece[k] = [k], k
+            while stack:
+                u = stack.pop()
+                for w in [*self.g.adj.get(u, ()), *(w for w, _, _ in self.g.drops.get(u, ()))]:
+                    if w in self.g.polys and w not in self.piece:
+                        self.piece[w] = k
+                        stack.append(w)
+        for root in self.piece.values():
+            sizes[root] = sizes.get(root, 0) + 1
+        self.sizes = sizes
+        self.largest = max(sizes, key=sizes.get)
 
     def on(self, p):
-        """Every poly holding p's (x, y) within the planner's standing tolerance of its height, nearest first, and the
-        nearest gap of any poly holding it (inf when none does)."""
+        """The poly holding p's (x, y) nearest its height, as nav_reference.locate picks it, and that height gap;
+        (None, inf) when none holds it."""
         x, y, z = p
-        held = sorted(
-            (abs(self.g.height(k, x, y) - z), k)
-            for k in self.g.cells.get((int(x // 8), int(y // 8)), ())
-            if point_in_convex(x, y, self.g.polys[k]["xy"])
-        )
-        return [k for d, k in held if d <= ZTOL], held[0][0] if held else math.inf
+        best = (None, math.inf)
+        for k in self.g.cells.get((int(x // 8), int(y // 8)), ()):
+            if point_in_convex(x, y, self.g.polys[k]["xy"]):
+                d = abs(self.g.height(k, x, y) - z)
+                if d < best[1]:
+                    best = (k, d)
+        return best
 
     def ray(self, start, p, q):
         """Detour's raycast from poly start at p toward q: the poly q's (x, y) is reached in, else None."""
@@ -126,24 +146,29 @@ class Truth:
         return None
 
     def segment(self, p, q, jump):
-        """("on-mesh" | "drop" | "bend" | "no-walk" | "outside", extra yards, whether an end is off the navmesh).
-
-        A drawn point stands on any poly within the planner's tolerance of its height (an overlapping islet as well as
-        the ground under it), so the segment is joined when any pair of them is."""
+        """("on-mesh" | "drop" | "bend" | "no-walk" | "outside", the navmesh walk's length, whether an end is off the
+        navmesh)."""
         if not (inside(self.crop, p) and inside(self.crop, q)):
-            return "outside", 0.0, False
-        (ps, dp), (qs, dq) = self.on(p), self.on(q)
+            return "outside", math.inf, False
+        (kp, dp), (kq, dq) = self.on(p), self.on(q)
         off = dp > ZTOL or dq > ZTOL
-        if off:
-            walks = [self.g.walk(p, q)]  # an end off the navmesh is located as nav_reference does, on the nearest poly
-        else:
-            if not jump and any(kp == kq or self.ray(kp, p, q) == kq for kp in ps for kq in qs):
-                return "on-mesh", 0.0, False
-            walks = [self.g.walk(p, q, (kp, kq)) for kp in ps for kq in qs]
-        walks = [w.length for w in walks if w is not None]
-        if not walks:
+        if not (jump or off) and (kp == kq or self.ray(kp, p, q) == kq):
+            return "on-mesh", math.dist(p[:2], q[:2]), False
+        # An end off the navmesh is located as nav_reference does, on the nearest poly.
+        walk = self.g.walk(p, q) if off else self.g.walk(p, q, (kp, kq))
+        if walk is None:
             return "no-walk", math.inf, off
-        return ("drop" if jump else "bend"), max(0.0, min(walks) - math.dist(p[:2], q[:2])), off
+        return ("drop" if jump else "bend"), walk.length, off
+
+    def chained(self, a, b, points, walks):
+        """The route's own segment walks joined into one walk from a to b, when they make one: every segment a
+        navmesh walk with both ends on the navmesh, the route ending at b, and no joint on steep ground (whose way out
+        depends on the height the walk came onto it at, which a segment's walk starts afresh)."""
+        if None in walks or math.dist(points[-1][:2], b[:2]) > 0.01 or math.dist(points[0][:2], a[:2]) > 0.01:
+            return None
+        if any(self.g.polys[self.on(p)[0]]["steep"] for p in points[1:-1]):
+            return None
+        return sum(walks)
 
     def reference(self, a, b, points):
         """The navmesh's shortest walk, False when it has none, None when the crop cannot judge the pair."""
@@ -289,18 +314,19 @@ OCTILE = 1 / math.cos(math.pi / 8)  # tests/walk_follow.lua
 
 
 def verdict(r, reference):
-    """Pair verdicts: (a) false connection, (c) missing shortcut, by walk_follow's bounds on the live route."""
+    """The pair's verdict by walk_follow's bounds on the live route: "no-navmesh-walk" and "shorter" are false
+    connections (a), "missing-shortcut" is (c)."""
     if r["cost"] is None:
-        return "no-route" if reference else "both-none" if reference is False else "no-route-unreferenced"
+        return "both-none" if reference is False else "no-route"
     if False in r["stands"]:
         return "end-off-map"  # the router snapped an end onto other ground: no walk from the point itself to judge
     if reference is None:
         return "unreferenced"
     if reference is False:
-        return "false-connection"
+        return "no-navmesh-walk"
     slack = r["slack"]
-    if r["cost"] + r["credit"] < reference - slack or r["drawn"] < reference - slack:
-        return "false-connection"
+    if r["cost"] + r["credit"] < reference - slack:
+        return "shorter"
     if r["drawn"] > reference * OCTILE + slack:
         return "missing-shortcut"
     return "ok"
@@ -339,20 +365,45 @@ def main():
         r = rows[name]
         pts = [p for p, _ in r["points"]]
         reference = truth.reference(a, b, pts)
-        segs, worst, nowalk = {}, None, []
+        segs, worst, nowalk, walks, causes = {}, None, [], [], set()
+        for end in (a, b):
+            k = truth.on(end)[0] if end[2] is not None else None
+            if k is not None and truth.piece[k] != truth.largest:
+                causes.add("an end on a navmesh islet")
         for i in range(1, len(r["points"])):
             (p, jump), (q, _) = r["points"][i - 1], r["points"][i]
-            cls, extra, off = truth.segment(p, q, jump)
+            cls, length, off = truth.segment(p, q, jump)
+            walks.append(None if off or length == math.inf else length)
             segs[cls] = segs.get(cls, 0) + 1
             if off:
                 segs["off-mesh"] = segs.get("off-mesh", 0) + 1
+            extra = length - math.dist(p[:2], q[:2])
             if cls == "no-walk":
                 nowalk.append((p, q))
+                causes.add("no-walk at a route end" if i in (1, len(r["points"]) - 1) else "no-walk inside the route")
+                if off:
+                    causes.add("no-walk with a drawn point off the navmesh")
+                else:
+                    kp, kq = truth.on(p)[0], truth.on(q)[0]
+                    if truth.g.walk(q, p, (kq, kp)) is None:
+                        causes.add("no-walk either way")
+                    elif truth.g.polys[kp]["steep"] or truth.g.polys[kq]["steep"]:
+                        causes.add("no-walk up steep ground, the reverse walks")
+                    else:
+                        causes.add("no-walk one way, no steep end (a drop climbed)")
             elif cls == "bend" and (worst is None or extra > worst[0]):
                 worst = (extra, p, q)
+        # nav_reference's search steers by portal midpoints, so its walk can be longer than the navmesh's shortest:
+        # the route's own segment walks, when they join into one, are a walk too, and the shorter of the two stands.
+        chain = truth.chained(a, b, pts, walks) if reference is not None and pts else None
+        chained = chain is not None and (reference is False or chain < reference)
+        if chained:
+            reference = chain
         v = by_length = verdict(r, reference)
-        if nowalk and v in ("ok", "missing-shortcut", "unreferenced"):
+        if v in ("no-navmesh-walk", "shorter") or nowalk and v in ("ok", "missing-shortcut", "unreferenced"):
             v = "false-connection"
+        if v == "false-connection" and not nowalk:
+            causes.add("every segment walks, the route is shorter")
         results.append(
             dict(
                 name=name,
@@ -366,13 +417,15 @@ def main():
                 nowalk=nowalk,
                 verdict=v,
                 by_length=by_length,
+                chained=chained,
+                causes=causes,
             )
         )
         print(name, v, reference, r["cost"], r["drawn"], segs, file=sys.stderr)
 
     write_fixture(source, truth, results)
     if args.report:
-        args.report.write_text(report(source, results))
+        args.report.write_text(report(source, truth, results))
 
 
 SEGS = ("on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside")
@@ -384,12 +437,16 @@ def write_fixture(source, truth, results):
         "-- rule-ignore: file-size-no-growth - generated data, one row per pair",
         f"-- References: tools/nav_reference.py over the raw navmesh tiles of build {source['build']}, recipe "
         f"{source['recipe'][:12]}, map {MAP} rows {source['rows']} cols {source['cols']}.",
+        "-- build and recipe: the bake the references come from, which Nav/Nav0.lua must name.",
         "-- crop = { x0, x1, y0, y1 }; walls = { { name, x1, y1, z1, x2, y2, z2, source } }; pairs = { { name, kind,",
-        "-- x1, y1, z1, x2, y2, z2, reference (false: no navmesh walk, nil: the crop cannot judge it), cost and",
-        "-- segments (on-mesh, drop, bend, no-walk, off-mesh, outside) of the route the generator checked } }",
+        "-- x1, y1, z1, x2, y2, z2, reference (the navmesh's walk, or the route's own segment walks where they join",
+        "-- into a shorter one; false: no navmesh walk, nil: the crop cannot judge it), cost and segments (on-mesh,",
+        "-- drop, bend, no-walk, off-mesh, outside) of the route the generator checked } }",
         "-- stylua: ignore",
         "return {",
         f"\tmap = {MAP},",
+        f"\tbuild = {lua(source['build'])},",
+        f"\trecipe = {lua(source['recipe'])},",
         "\tcrop = { " + ", ".join(lua(round(v, 2)) for v in truth.crop) + " },",
         "\twalls = {",
     ]
@@ -404,15 +461,16 @@ def write_fixture(source, truth, results):
     OUTPUT.write_text("\n".join(out))
 
 
-def report(source, results):
+def report(source, truth, results):
     kinds = ["wall", "issue", *MIX]
     lines = [
         f"Build {source['build']}, recipe {source['recipe'][:12]}, map {MAP} crop rows {source['rows']} "
         f"cols {source['cols']}.",
         "",
-        "| kind | pairs | referenced | end off map | no route | false conn. | of which shorter | missing shortcut | "
-        "ratio median | ratio p90 | ratio max | segments | bend | no-walk | off-mesh |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| kind | pairs | ok | false conn. | no navmesh walk | shorter | segments only | missing shortcut | no route | "
+        "both none | end off map | unjudged | chained ref. | ratio median | ratio p90 | ratio max | segments | bend | "
+        "no-walk | off-mesh |",
+        "|" + "---|" * 20,
     ]
     for kind in [*kinds, "all"]:
         xs = [x for x in results if kind in ("all", x["kind"])]
@@ -423,10 +481,13 @@ def report(source, results):
         )
         seg = lambda s, xs=xs: sum(x["segs"].get(s, 0) for x in xs)  # noqa: E731
         count = lambda v, xs=xs: sum(x["verdict"] == v for x in xs)  # noqa: E731
+        length = lambda v, xs=xs: sum(x["by_length"] == v for x in xs)  # noqa: E731
+        false = count("false-connection")
         lines.append(
-            f"| {kind} | {len(xs)} | {sum(x['ref'] is not None for x in xs)} | {count('end-off-map')} | "
-            f"{count('no-route')} | {count('false-connection')} | "
-            f"{sum(x['by_length'] == 'false-connection' for x in xs)} | {count('missing-shortcut')} | "
+            f"| {kind} | {len(xs)} | {count('ok')} | {false} | {length('no-navmesh-walk')} | {length('shorter')} | "
+            f"{false - length('no-navmesh-walk') - length('shorter')} | {count('missing-shortcut')} | "
+            f"{count('no-route')} | {count('both-none')} | {count('end-off-map')} | {count('unreferenced')} | "
+            f"{sum(x['chained'] for x in xs)} | "
             + (
                 f"{statistics.median(ratios):.3f} | {ratios[math.ceil(0.9 * len(ratios)) - 1]:.3f} | {ratios[-1]:.3f}"
                 if ratios
@@ -434,6 +495,23 @@ def report(source, results):
             )
             + f" | {sum(sum(x['segs'].values()) for x in xs)} | {seg('bend')} | {seg('no-walk')} | {seg('off-mesh')} |"
         )
+    flagged = [x for x in results if x["verdict"] == "false-connection"]
+    lines += [
+        "",
+        f"What the {len(flagged)} false connections show (a pair can show several):",
+        "",
+        "| cause | pairs |",
+        "|---|---|",
+    ]
+    tally = {}
+    for x in flagged:
+        for c in x["causes"]:
+            tally[c] = tally.get(c, 0) + 1
+    lines += [f"| {c} | {n} |" for c, n in sorted(tally.items(), key=lambda t: -t[1])]
+    lines += [
+        "",
+        f"The largest navmesh piece holds {truth.sizes[truth.largest]} of {len(truth.g.polys)} polys.",
+    ]
     lines += [
         "",
         "| pair | verdict | reference | cost | drawn | segments | first no-walk segment | worst bend |",

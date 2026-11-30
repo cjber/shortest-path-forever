@@ -1,13 +1,15 @@
 -- Route truth: start and goal pairs on the shipped walking map, judged against the raw navmesh it was baked from
 -- (tests/fixtures/route_truth.lua, from tools/route_truth.py over a local bake's crop). Each pair is routed live and
--- held to the bounds tests/caves_cities_spec.lua uses: a walk shorter than the navmesh's shortest walk by more than
--- its ends' offsets from their cells, or a walk where the navmesh has none, is a false connection; one longer than
--- the octile bound is a missing shortcut ("shorter" counts the false connections these bounds catch). The fixture also
--- records, for the route the generator checked, how many drawn segments the navmesh does not join (no-walk): any is a
--- false connection too. A live route with another cost makes those counts stale.
+-- held to tests/caves_cities_spec.lua's lower bound. A route where the navmesh has no walk (nonav), or one shorter
+-- than the navmesh's walk by more than its ends' offsets from their cells (shorter), is a false connection; one drawn
+-- longer than the octile bound is a missing shortcut (drawn, not cost, which carries water and other penalties). The navmesh walk is an upper bound of its shortest, so ratios read low
+-- and missing shortcuts are undercounted. The fixture also records, for the route the generator checked, how many
+-- drawn segments the navmesh does not join: any makes a false connection too (segonly when the bounds pass). A live
+-- route with another cost makes those counts stale, and the bounds alone judge it.
 --
 -- A wall is two points a player could not walk between in game. Its walk must go round: a cost no more than the
 -- straight line plus the ends' offsets is the straight line through the wall, and the spec names the step it takes.
+local format = string.format
 local ns = {}
 for _, file in ipairs({
 	"Data/RoadCells.lua",
@@ -20,21 +22,27 @@ for _, file in ipairs({
 end
 local fixture = assert(loadfile("tests/fixtures/route_truth.lua"))()
 local map = fixture.map
+local header = assert(io.open(format("Nav/Nav%d.lua", map))):read(600)
+assert(
+	header:find(fixture.build, 1, true) and header:find(fixture.recipe, 1, true),
+	"the walking map was rebaked since tests/fixtures/route_truth.lua: rerun tools/route_truth.py on the new bake"
+)
 assert(loadfile("tools/load_nav.lua"))(map)
 local Path = ns.Path
 Path.cacheKB = math.huge
 local truth = assert(loadfile("tools/route_truth.lua"))(ns)
 local OCTILE = truth.follow.OCTILE
-local format, sqrt = string.format, math.sqrt
+local sqrt = math.sqrt
 
 local function inCrop(p)
 	local c = fixture.crop
 	return p.x >= c[1] and p.x < c[2] and p.y >= c[3] and p.y < c[4]
 end
 
+-- The pair's verdict by the bounds alone: "no-navmesh-walk" and "shorter" are false connections.
 local function verdict(r, reference)
 	if not r.points then
-		return reference and "no-route" or "both-none"
+		return reference == false and "both-none" or "no-route"
 	end
 	if r.standsA == false or r.standsB == false then
 		return "end-off-map"
@@ -48,10 +56,10 @@ local function verdict(r, reference)
 		return "unreferenced"
 	end
 	if reference == false then
-		return "false-connection"
+		return "no-navmesh-walk"
 	end
-	if r.cost + r.credit < reference - r.slack or r.drawn < reference - r.slack then
-		return "false-connection"
+	if r.cost + r.credit < reference - r.slack then
+		return "shorter"
 	end
 	if r.drawn > reference * OCTILE + r.slack then
 		return "missing-shortcut"
@@ -59,33 +67,61 @@ local function verdict(r, reference)
 	return "ok"
 end
 
+local COLUMNS = {
+	{ "ok", "ok" },
+	{ "false", "false-connection" },
+	{ "nonav", "no-navmesh-walk" },
+	{ "shorter", "shorter" },
+	{ "segonly", "segments-only" },
+	{ "shortcut", "missing-shortcut" },
+	{ "noroute", "no-route" },
+	{ "bothnone", "both-none" },
+	{ "endoff", "end-off-map" },
+	{ "unjudged", "unreferenced" },
+}
+local function newRow(kind)
+	return { kind = kind, pairs = 0, counts = {}, ratios = {}, segs = { 0, 0, 0, 0, 0, 0 } }
+end
+local function add(row, key)
+	row.counts[key] = (row.counts[key] or 0) + 1
+end
+
 local SEGS = { "on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside" }
 local kinds, rows, problems, stale = {}, {}, {}, 0
+local all = newRow("all")
 for _, w in ipairs(fixture.pairs) do
 	local name, kind, reference, cost, segs = w[1], w[2], w[9], w[10], w[11]
 	local r = truth.route(map, { w[3], w[4], w[5] }, { w[6], w[7], w[8] })
-	local v = verdict(r, reference)
-	local shorter = v == "false-connection"
+	local byLength = verdict(r, reference)
 	local fresh = format("%.2f", r.cost or -1) == format("%.2f", cost or -1)
 	if not fresh then
 		stale = stale + 1
-	elseif segs[4] > 0 and (v == "ok" or v == "missing-shortcut" or v == "unreferenced") then
+	end
+	local v = byLength
+	if v == "no-navmesh-walk" or v == "shorter" then
+		v = "false-connection"
+	elseif fresh and segs[4] > 0 and (v == "ok" or v == "missing-shortcut" or v == "unreferenced") then
 		v = "false-connection"
 	end
-	local row = rows[kind]
-	if not row then
-		row = { kind = kind, pairs = 0, shorter = 0, verdicts = {}, ratios = {}, segs = { 0, 0, 0, 0, 0, 0 } }
-		rows[kind], kinds[#kinds + 1] = row, kind
+	if not rows[kind] then
+		rows[kind], kinds[#kinds + 1] = newRow(kind), kind
 	end
-	row.pairs = row.pairs + 1
-	row.shorter = row.shorter + (shorter and 1 or 0)
-	row.verdicts[v] = (row.verdicts[v] or 0) + 1
-	if reference and r.drawn and v ~= "end-off-map" and v ~= "unreferenced" then
-		row.ratios[#row.ratios + 1] = r.drawn / reference
-	end
-	if fresh then
-		for i = 1, #SEGS do
-			row.segs[i] = row.segs[i] + segs[i]
+	for _, row in ipairs({ rows[kind], all }) do
+		row.pairs = row.pairs + 1
+		add(row, v)
+		if v == "false-connection" then
+			add(
+				row,
+				byLength == "no-navmesh-walk" and byLength or byLength == "shorter" and byLength or "segments-only"
+			)
+		end
+		if reference and r.drawn and v ~= "end-off-map" and v ~= "unreferenced" then
+			row.ratios[#row.ratios + 1] = r.drawn / reference
+		end
+		if fresh then
+			for i = 1, #SEGS do
+				row.segs[i] = row.segs[i] + segs[i]
+			end
 		end
 	end
 	if v == "false-connection" then
@@ -100,7 +136,7 @@ for _, w in ipairs(fixture.pairs) do
 			tostring(w[8]),
 			r.cost and format("%.1f", r.cost) or "none",
 			r.drawn and format("%.1f", r.drawn) or "none",
-			reference and format("%.1f", reference) or "none",
+			reference and format("%.1f", reference) or reference == false and "none" or "not judged",
 			segs[4]
 		)
 	end
@@ -109,65 +145,35 @@ end
 local function line(row)
 	table.sort(row.ratios)
 	local n = #row.ratios
-	local v = row.verdicts
-	return format(
-		"%-11s %5d %8d %8d %8d %8d %8d %8s %8s %8s %6d %6d %6d %6d",
-		row.kind,
-		row.pairs,
-		v["false-connection"] or 0,
-		row.shorter,
-		v["missing-shortcut"] or 0,
-		v["no-route"] or 0,
-		(v["end-off-map"] or 0) + (v["unreferenced"] or 0),
+	local cells = { format("%-11s", row.kind), format("%5d", row.pairs) }
+	for _, c in ipairs(COLUMNS) do
+		cells[#cells + 1] = format("%8d", row.counts[c[2]] or 0)
+	end
+	cells[#cells + 1] = format(
+		"%8s %8s %8s",
 		n > 0 and format("%.3f", (row.ratios[math.floor((n + 1) / 2)] + row.ratios[math.ceil((n + 1) / 2)]) / 2) or "-",
 		n > 0 and format("%.3f", row.ratios[math.ceil(0.9 * n)]) or "-",
-		n > 0 and format("%.3f", row.ratios[n]) or "-",
-		row.segs[1] + row.segs[2],
-		row.segs[3],
-		row.segs[4],
-		row.segs[5]
+		n > 0 and format("%.3f", row.ratios[n]) or "-"
 	)
+	cells[#cells + 1] = format("%7d %7d %7d %7d", row.segs[1] + row.segs[2], row.segs[3], row.segs[4], row.segs[5])
+	return table.concat(cells, " ")
 end
-local all = { kind = "all", pairs = 0, shorter = 0, verdicts = {}, ratios = {}, segs = { 0, 0, 0, 0, 0, 0 } }
-print(
-	format(
-		"%-11s %5s %8s %8s %8s %8s %8s %8s %8s %8s %6s %6s %6s %6s",
-		"kind",
-		"pairs",
-		"false",
-		"shorter",
-		"shortcut",
-		"no-route",
-		"unjudged",
-		"ratio50",
-		"ratio90",
-		"ratiomax",
-		"onmesh",
-		"bend",
-		"nowalk",
-		"offmesh"
-	)
-)
+local head = { format("%-11s", "kind"), format("%5s", "pairs") }
+for _, c in ipairs(COLUMNS) do
+	head[#head + 1] = format("%8s", c[1])
+end
+head[#head + 1] =
+	format("%8s %8s %8s %7s %7s %7s %7s", "ratio50", "ratio90", "ratiomax", "onmesh", "bend", "nowalk", "offmesh")
+print(table.concat(head, " "))
 for _, kind in ipairs(kinds) do
-	local row = rows[kind]
-	all.pairs = all.pairs + row.pairs
-	all.shorter = all.shorter + row.shorter
-	for k, n in pairs(row.verdicts) do
-		all.verdicts[k] = (all.verdicts[k] or 0) + n
-	end
-	for _, x in ipairs(row.ratios) do
-		all.ratios[#all.ratios + 1] = x
-	end
-	for i = 1, #SEGS do
-		all.segs[i] = all.segs[i] + row.segs[i]
-	end
-	print(line(row))
+	print(line(rows[kind]))
 end
 print(line(all))
 if stale > 0 then
 	print(
 		format(
-			"%d routes changed since the fixture: their segment counts are left out; rerun tools/route_truth.py",
+			"%d routes changed since the fixture: their no-walk segments are not counted, so only the bounds judge them;"
+				.. " rerun tools/route_truth.py",
 			stale
 		)
 	)
