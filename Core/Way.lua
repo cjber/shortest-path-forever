@@ -27,11 +27,13 @@ end
 local zones
 ---@type table<string, UiMapDetails>?
 local dungeons
+---@type table<string, UiMapDetails>?
+local englishZones
 
----@return table<string, UiMapDetails>, table<string, UiMapDetails>
+---@return table<string, UiMapDetails>, table<string, UiMapDetails>, table<string, UiMapDetails>
 local function Maps()
-	if zones and dungeons then
-		return zones, dungeons
+	if zones and dungeons and englishZones then
+		return zones, dungeons, englishZones
 	end
 	local root = C_Map.GetBestMapForUnit("player")
 	local info = root and C_Map.GetMapInfo(root)
@@ -42,7 +44,7 @@ local function Maps()
 		end
 		root, info = info.parentMapID, parent
 	end
-	local found, caves = {}, {}
+	local found, caves, english = {}, {}, {}
 	for _, child in ipairs(root and C_Map.GetMapChildrenInfo(root, nil, true) or {}) do
 		local key = Fold(child.name or "")
 		if key ~= "" then
@@ -54,16 +56,28 @@ local function Maps()
 				if not held or held.mapType ~= Enum.UIMapType.Zone and child.mapType == Enum.UIMapType.Zone then
 					found[key] = child
 				end
+				local zone = ns.Zones and ns.Zones[child.mapID]
+				---@cast zone { englishName: string }?
+				if zone then
+					local alias = Fold(zone.englishName)
+					english[alias] = english[alias]
+						or {
+							name = zone.englishName,
+							mapID = child.mapID,
+							mapType = child.mapType,
+							parentMapID = child.parentMapID,
+						}
+				end
 			end
 		end
 	end
 	if next(found) then
-		zones = found
+		zones, englishZones = found, english
 	end
 	if next(caves) then
 		dungeons = caves
 	end
-	return found, caves
+	return found, caves, english
 end
 
 -- The one map in a list a folded key names: its exact name, or the one name it begins, or else the one name it is
@@ -116,7 +130,7 @@ end
 ---@return integer? map, string? error
 local function ZoneMap(name)
 	local key = Fold(name)
-	local list, caves = Maps()
+	local list, caves, english = Maps()
 	local info, matches = Match(list, key)
 	if info then
 		return info.mapID
@@ -129,6 +143,12 @@ local function ZoneMap(name)
 		local zone = ZoneOf(info.mapID)
 		if zone then
 			return zone
+		end
+	end
+	if not matches then
+		info, matches = Match(english, key)
+		if info then
+			return info.mapID
 		end
 	end
 	if matches then

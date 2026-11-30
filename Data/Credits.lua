@@ -11,6 +11,8 @@ ns.Credits = {
 		{ name = "static2290", what = "Remember Journey stops and resume the remaining route" },
 		{ name = "hailtohell", what = "Other addons can draw walks from your floor" },
 		{ name = "forleong", what = "TomTom arrow handoff with the RestedXP bridge" },
+		{ name = "Rhyaz", what = "The arrow follows the focused quest, and Nearby services bring it back" },
+		{ name = "Kleator1", what = "English zone names work in /way on other languages" },
 		{ name = "xh43k", what = "A switch for routing to the map pin" },
 		{ name = "Nedula", what = "Minimap walking route size" },
 		{ name = "alexaroth", what = "One destination pin on OpenMap" },

@@ -284,4 +284,25 @@ say("reset all")
 equal(cleared, 1, "a reset works with journeys turned off")
 ns.db.journey = true
 
+-- A fresh name index for a German client receiving English waypoints from ItemTree.
+maps[1].name = "Wald von Elwynn"
+maps[5].name = "Dämmerwald"
+ns.Zones = {
+	[1] = { englishName = "Elwynn Forest" },
+	[2] = { englishName = "Westfall" },
+	[5] = { englishName = "Duskwood" },
+	[6] = { englishName = "Dun Morogh" },
+}
+driver.load("Core/Way.lua")
+current = nil
+ns.Way("Elwynn Forest 40 50")
+equal(current and current.map, 1, "an English waypoint resolves on a German client")
+equal(current.x, 0.4, "the English waypoint keeps x")
+equal(current.y, 0.5, "the English waypoint keeps y")
+equal(say("reset Elwynn Forest"), nil, "an English reset works on a German client")
+equal(current, nil, "reset clears the English waypoint")
+equal(parse("Wald von Elwynn 40 50").map, 1, "the German name still resolves")
+equal(parse("Du 40 50").map, 6, "a client match wins over ambiguous English aliases")
+equal(parse("wood 40 50").map, 5, "an English alias matches by substring")
+
 print("way: ok, " .. checks .. " checks")

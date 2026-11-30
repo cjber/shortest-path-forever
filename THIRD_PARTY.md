@@ -72,6 +72,8 @@ Credit for the reports and requests behind the addon.
 | static2290 | Remember Journey stops and resume the remaining route | Discord, #1412 |
 | [hailtohell](https://github.com/hailtohell) | Other addons can draw walks from your floor | GitHub, #1409 |
 | forleong | TomTom arrow handoff with the RestedXP bridge | CurseForge thread 100011835, #1390 |
+| Rhyaz | The arrow follows the focused quest, and Nearby services bring it back | CurseForge thread 100030065, #1461 |
+| Kleator1 | English zone names work in /way on other languages | CurseForge thread 100029532, #1462 |
 | xh43k | A switch for routing to the map pin | Discord, #1391 |
 | Nedula | Minimap walking route size | CurseForge thread 8778371; #1281 |
 | alexaroth | One destination pin on OpenMap | Discord; #1267 |
