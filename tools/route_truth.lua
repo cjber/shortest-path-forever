@@ -3,7 +3,7 @@
 --
 --     luajit tools/route_truth.lua PAIRS     # PAIRS: "name map x1 y1 z1 x2 y2 z2" per line; prints one TSV row each
 --
--- A row is name, whether each end stands on the map, cost, drawn horizontal length, link credit, end slack, the first
+-- An unknown height is written "-". A row is name, whether each end stands on the map (nil when its height is unknown), cost, drawn horizontal length, link credit, end slack, the first
 -- place tests/walk_follow.lua cannot follow, and the drawn points as "x,y,z[,j]" (j marks a drop's departure).
 -- From Lua, loadfile("tools/route_truth.lua")(ns) returns the module for a caller that already loaded the planner.
 local arg1 = ...
@@ -32,8 +32,8 @@ function M.route(map, a, b)
 	local st = Grid.State(map)
 	local from, to = { x = a[1], y = a[2], z = a[3] }, { x = b[1], y = b[2], z = b[3] }
 	local r = {
-		standsA = follow.stands(map, from.x, from.y, from.z),
-		standsB = follow.stands(map, to.x, to.y, to.z),
+		standsA = from.z and follow.stands(map, from.x, from.y, from.z),
+		standsB = to.z and follow.stands(map, to.x, to.y, to.z),
 		slack = follow.offset(st, from.x, from.y) + follow.offset(st, to.x, to.y),
 	}
 	local points, cost = Path.FindSync(map, from, to)
