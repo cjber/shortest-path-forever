@@ -2572,6 +2572,7 @@ local function clearSight(map, x, y, height, point)
 	local reached, surfaceNode = toward(st, sightPoints, k, node, fx, fy, tx, ty, false, nil, nil, true, tk, tn, true)
 	return reached == tk and surfaceNode == tn
 end
+Path.Sight = clearSight
 
 -- The largest factor a hazard profile charges over path entries first..last, keeping the highest limit already seen:
 -- a pulled segment may cross no cell charged more than the walk it replaces. Maxima only ever grow as an anchor's
@@ -3043,7 +3044,6 @@ ns.PathGrid = {
 	roadEdges = roadEdges,
 	roadEdgesIn = roadEdgesIn,
 	smooth = smooth,
-	Sight = clearSight,
 	climbNodes = climbNodes,
 	peak = peak,
 	toward = toward,

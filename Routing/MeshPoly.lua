@@ -12,8 +12,8 @@ local MeshTile = ns.MeshTile
 local byte, floor = string.byte, math.floor
 local OPEN, STEEP = MeshTile.OPEN, 1
 local Check, Packer, u16, wordAt, word = MeshTile.Check, MeshTile.Packer, MeshTile.u16, MeshTile.wordAt, MeshTile.word
-local vertex, cornerOf, corners, across, class, piece, cross =
-	MeshTile.vertex, MeshTile.cornerOf, MeshTile.corners, MeshTile.across, MeshTile.class, MeshTile.piece, MeshTile.cross
+local vertex, cornerOf, corners, cross = MeshTile.vertex, MeshTile.cornerOf, MeshTile.corners, MeshTile.cross
+local across, class, piece = MeshTile.across, MeshTile.class, MeshTile.piece
 
 -- Polygons ----------------------------------------------------------------------------------------------------------
 

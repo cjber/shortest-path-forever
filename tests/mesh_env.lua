@@ -51,7 +51,7 @@ end
 
 function env.load()
 	local ns = {}
-	for _, file in ipairs({ "MeshTile", "MeshPoly", "MeshGraph", "Mesh", "MeshCorridor" }) do
+	for _, file in ipairs({ "MeshTile", "MeshPoly", "MeshGraph", "Mesh", "MeshCorridor", "MeshSight", "MeshPath" }) do
 		assert(loadfile("Routing/" .. file .. ".lua"))("SPF", ns)
 	end
 	ns.MeshTile.inflate = env.inflate

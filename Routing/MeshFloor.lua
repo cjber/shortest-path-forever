@@ -129,6 +129,10 @@ local function get(map)
 	end
 end
 
+---The tiles of `map` kept decoded and prepared for the floor (MeshTile.Prepare): get(row, col), nil for one not held.
+---Readers outside a walk (Mesh.Sight) use them without decoding.
+Floor.Held = get
+
 -- The triangles holding (X, Y) reached from `sources`, in order, across triangles meeting the box: each keeps the
 -- first source's start that reaches it, so sources taken oldest first give each its oldest start.
 local function flood(sources, map, X, Y, x0, y0, x1, y1)

@@ -5,40 +5,42 @@ if ns.broken then
 	return
 end
 
--- The branch's walk selector: ns.Path.Find, FindCost and Cancel go to the mesh (Routing/Mesh.lua) when the walkMesh
--- setting selects it and the map has tiles, for a plain walk. Water walking, hazards and snapGoal stay the cell grid's
--- (Routing/PathJobs.lua). Cutover deletes this file with the grid.
+-- The branch's walk selector: ns.Path.Find, FindCost, Cancel and Sight go to the mesh (Routing/MeshPath.lua,
+-- Routing/MeshSight.lua) when the walkMesh setting selects it, else to the cell grid's (Routing/PathJobs.lua,
+-- Routing/PathGrid.lua). Cutover deletes this file with the grid.
 local Path, Mesh = ns.Path, ns.Mesh
-local find, findCost, cancel = Path.Find, Path.FindCost, Path.Cancel
+local find, findCost, cancel, sight = Path.Find, Path.FindCost, Path.Cancel, Path.Sight
 local meshJobs = setmetatable({}, { __mode = "k" })
 
-local function onMesh(map, waterWalking, hazards, snapGoal)
-	return ns.db and ns.db.walkMesh and not waterWalking and not hazards and not snapGoal and Mesh.Has(map)
+local function onMesh()
+	return ns.db and ns.db.walkMesh
 end
 
-function Path.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
-	if onMesh(map, waterWalking, hazards, snapGoal) then
-		local job = Mesh.Find(map, from, to, callback)
+function Path.Find(...)
+	if onMesh() then
+		local job = Mesh.Find(...)
 		meshJobs[job] = true
 		return job
 	end
-	return find(map, from, to, callback, waterWalking, hazards, snapGoal)
+	return find(...)
 end
 
-function Path.FindCost(map, from, to, callback, waterWalking, hazards)
-	if onMesh(map, waterWalking, hazards) then
-		local job = Mesh.FindCost(map, from, to, callback)
+function Path.FindCost(...)
+	if onMesh() then
+		local job = Mesh.FindCost(...)
 		meshJobs[job] = true
 		return job
 	end
-	return findCost(map, from, to, callback, waterWalking, hazards)
+	return findCost(...)
 end
 
 function Path.Cancel(job)
 	if meshJobs[job] then
-		Mesh.Cancel(job)
-		job.cancelled = true -- callers test it, as on a grid job
-		return
+		return Mesh.Cancel(job)
 	end
 	return cancel(job)
+end
+
+function Path.Sight(...)
+	return (onMesh() and Mesh.Sight or sight)(...)
 end

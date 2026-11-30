@@ -20,12 +20,11 @@ local STEEP = 1
 local KEY = Mesh.KEY
 -- Two surfaces over a point are one floor when their planes differ by at most one z step (docs/nav-format.md 4.2).
 local Z_STEP = 0.5
-MeshSight.Z_STEP = Z_STEP
 
 local EDGE, VERTEX = 1, 2
 
--- The walked line: from (ax, ay) along (dx, dy), global steps.
-local ax, ay, dx, dy
+-- The walked line: from (ax, ay) along (dx, dy), global steps; `either` lets steep ground pass both ways.
+local ax, ay, dx, dy, either
 
 -- Which side of the line (x, y) lies on: > 0 left, < 0 right, 0 on it.
 local function side(x, y)
@@ -84,7 +83,7 @@ end
 
 -- Whether the line passes steep triangle t uphill, which the walk refuses.
 local function climbs(tile, t)
-	if class(tile, t) ~= STEEP then
+	if either or class(tile, t) ~= STEEP then
 		return false
 	end
 	local nx, ny = Mesh.Downhill(tile, t)
@@ -141,10 +140,10 @@ local function pastVertex(tile, t, get)
 	while queue[i] do
 		local qt, qu = queue[i], queue[i + 1]
 		i = i + 2
-		if load(qt, qu) and i > 3 and onward() and not climbs(qt, qu) then
+		local solid = load(qt, qu)
+		if solid and i > 3 and onward() and not climbs(qt, qu) then
 			return qt, qu
 		end
-		load(qt, qu)
 		for e = 0, 2 do
 			if holds(e, (e + 1) % 3) then
 				T.Beyond(qt, qu, e, get, function(far, u)
@@ -162,6 +161,7 @@ end
 -- The triangle past the crossing of edge e of `tile`'s triangle t the line goes on into, and its tile, or nil.
 local function pastEdge(tile, t, e, get)
 	local nextTile, nextT
+	local ex, ey = px, py
 	T.Beyond(tile, t, e, get, function(far, u)
 		if nextTile or not load(far, u) then
 			return
@@ -171,7 +171,7 @@ local function pastEdge(tile, t, e, get)
 			kind, px, py = VERTEX, cx[k], cy[k]
 			nextTile, nextT = pastVertex(far, u, get)
 			if not nextTile then
-				kind, px, py = EDGE, qx, qy
+				kind, px, py = EDGE, ex, ey
 			end
 		elseif onward() and not climbs(far, u) then
 			nextTile, nextT = far, u
@@ -183,9 +183,10 @@ end
 ---Walks the segment from (x0, y0) in triangle t of `tile` to (x1, y1), global steps, over the triangles it crosses:
 ---fn(tile, t, s0, s1), when given, for each with the shares of the segment where it enters and leaves. `get(row,
 ---col)` gives the tiles a border gate leads into (nil: not entered). Returns the tile and triangle holding the far end,
----or nil when a wall or steep ground uphill stops the line first.
-function MeshSight.Walk(tile, t, x0, y0, x1, y1, get, fn)
-	ax, ay, dx, dy = x0, y0, x1 - x0, y1 - y0
+---or nil when a wall or steep ground uphill stops the line first. `either`: steep ground passes both ways, to measure
+---a line the search already walked from its far end.
+function MeshSight.Walk(tile, t, x0, y0, x1, y1, get, fn, either_)
+	ax, ay, dx, dy, either = x0, y0, x1 - x0, y1 - y0, either_
 	local length2 = dx * dx + dy * dy
 	if length2 == 0 then
 		if fn then

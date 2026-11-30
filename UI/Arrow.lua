@@ -203,7 +203,7 @@ local function BeforeCave(a, b, x, y, map)
 end
 
 local function SightAim(x, y, map)
-	if not (x and y and map == target.map and target.z and index < #path - 1 and ns.PathGrid and ns.Floor) then
+	if not (x and y and map == target.map and target.z and index < #path - 1 and ns.Path.Sight and ns.Floor) then
 		return nil
 	end
 	local isOutdoors = IsOutdoors
@@ -216,24 +216,23 @@ local function SightAim(x, y, map)
 	if BeforeCave(before, target, x, y, map) then
 		return nil
 	end
-	if not height or height ~= target.z or (before and (before.map ~= map or before.z and before.z ~= height)) then
+	if not height or (before and before.map ~= map) or not ns.Path.Sight(map, x, y, height, target) then
 		return nil
 	end
-	-- The last point is the walk's stop or boarding point. Height changes and map changes end the window early.
-	local last = index
+	-- The last point is the walk's stop or boarding point. A point out of sight (a wall, another floor) and a map
+	-- change end the window.
+	local aim, last
 	for i = index + 1, math.min(#path - 1, index + AIM_AHEAD) do
 		local point = path[i]
-		if point.map ~= map or point.z ~= height or (point.depth == nil) ~= (target.depth == nil) then
+		local sameDepth = (point.depth == nil) == (target.depth == nil)
+		if point.map ~= map or not sameDepth or not ns.Path.Sight(map, x, y, height, point) then
 			break
 		end
-		last = i
-	end
-	for i = last, index + 1, -1 do
-		local point = path[i]
-		if PassesBends(x, y, point, i) and ns.PathGrid.Sight(map, x, y, height, point) then
-			return point, i
+		if PassesBends(x, y, point, i) then
+			aim, last = point, i
 		end
 	end
+	return aim, last
 end
 
 local function Draw(angle)

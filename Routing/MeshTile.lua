@@ -22,6 +22,7 @@ local BORDER_TOLERANCE, SEAM_OVERLAP = 1, 2 -- steps, the format's border line a
 local OPEN = 16777215 -- an adjacency slot with no neighbour
 local CORNER = 32768 -- bit 15 of a vertex's height word: a walk may bend there (MeshTile.Geometry)
 local STEEP = 1
+local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player walks on water
 
 MeshTile.TILE = 1600 / 3
 MeshTile.STEPS = XY_STEPS
@@ -476,12 +477,15 @@ function MeshTile.Geometry(tile)
 	local flag, out = {}, {} -- out[v]: the open edge leaving v (t * 3 + e), false for more than one
 	for t = 0, nt - 1 do
 		local p = { corners(tile, t) }
-		local steep = class(tile, t) == STEEP
+		local steep, liquid = class(tile, t) == STEEP, class(tile, t) >= LIQUID
 		for e = 0, 2 do
 			local a, b = p[e + 1], p[(e + 1) % 3 + 1]
 			local other = edge[a * nv + b] and edge[b * nv + a]
 			if other then
 				adj.put(floor(other / 3), w)
+				if (class(tile, floor(other / 3)) >= LIQUID) ~= liquid then
+					flag[a], flag[b] = true, true
+				end
 			else
 				adj.put(tile.open, w)
 				out[a] = out[a] == nil and t * 3 + e
@@ -495,11 +499,12 @@ function MeshTile.Geometry(tile)
 		end
 	end
 	tile.a = adj.done()
-	-- Corners, where a shortest walk can bend: the vertices of steep ground (walked one way only), the ends of open
-	-- edges a walk goes on across (joins, tile borders), and the obstacle corners that jut into the walkable ground. An
-	-- obstacle corner juts when its walkable fan, swept counter-clockwise from its open edge out to its open edge in,
-	-- turns through more than half a circle; a walk only touches the others. A vertex on two open edges out keeps its
-	-- flag, as the search cannot pass between its fans.
+	-- Corners, where a shortest walk can bend: the vertices of steep ground (walked one way only), the shore's vertices
+	-- (a swum yard costs more than a run one, Routing/MeshPath.lua), the ends of open edges a walk goes on across (joins,
+	-- tile borders), and the obstacle corners that jut into the walkable ground. An obstacle corner juts when its
+	-- walkable fan, swept counter-clockwise from its open edge out to its open edge in, turns through more than half a
+	-- circle; a walk only touches the others. A vertex on two open edges out keeps its flag, as the search cannot pass
+	-- between its fans.
 	MeshTile.Gates(tile)
 	local join = tile.join
 	for a, k in pairs(out) do

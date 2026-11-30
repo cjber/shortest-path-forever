@@ -106,10 +106,12 @@ end
 
 -- A new root, unless one with the same key already has a cost no higher (root-level pruning). Vertex roots are keyed
 -- by tile and vertex, so each mesh corner is expanded from its cheapest root only. A corner turned round has `turn`,
--- the side of the line from its parent through it that the parent cannot see (-1 right, 1 left).
+-- the side of the line from its parent through it that the parent cannot see (-1 right, 1 left). Weighted, a corner
+-- also roots where its parent sees past it, expanding only that cone's side, so a root that ties it keeps its own
+-- expansion.
 local function newRoot(x, y, z, g, parent, key, fall, turn)
 	local best = S.best[key]
-	if best and best <= g then
+	if best and (best < g or best == g and not weighted) then
 		return nil
 	end
 	S.best[key] = g
@@ -854,42 +856,24 @@ pump = function()
 end
 Mesh.Pump = pump
 
----Queues a walk (arguments as Walk); callback(walk, reason) gets Walk's answer, or nil and "error" when the search
----failed (reported to the error handler).
-function Mesh.Request(map, a, b, opts, callback)
-	local job = { callback = callback }
-	job.co = coroutine.create(function()
-		callback(walk(map, a, b, opts or {}))
-	end)
+-- Queues coroutine fn as a job; callback(nil, "error") answers it when fn fails (reported to the error handler).
+local function enqueue(callback, fn)
+	local job = { callback = callback, co = coroutine.create(fn) }
 	queue[#queue + 1] = job
 	schedule()
 	return job
 end
 
----Path.Find's contract on the mesh (Routing/PathJobs.lua): callback(points, cost, job) with points { map, x, y, z }
----from the start to the goal and cost the walk's length in yards, or callback(nil, reason, job). Mesh.Cancel stops it.
-function Mesh.Find(map, from, to, callback)
-	local job
-	job = Mesh.Request(map, from, to, nil, function(answer, reason)
-		if not answer then
-			return callback(nil, reason, job)
-		end
-		local points = {}
-		for i, p in ipairs(answer.points) do
-			points[i] = { map = map, x = p.x, y = p.y, z = p.z }
-		end
-		callback(points, answer.length, job)
-	end)
-	return job
-end
+---Queues fn to run sliced in the walks' frame budget, never inside this call; callback(nil, "error") answers when fn
+---fails. Returns the job, which Mesh.Cancel drops.
+Mesh.Queue = enqueue
 
----Path.FindCost's contract on the mesh: callback(cost, reason, job), cost the walk's length in yards or nil.
-function Mesh.FindCost(map, from, to, callback)
-	local job
-	job = Mesh.Request(map, from, to, nil, function(answer, reason)
-		callback(answer and answer.length, reason, job)
+---Queues a walk (arguments as Walk); callback(walk, reason) gets Walk's answer, or nil and "error" when the search
+---failed (reported to the error handler).
+function Mesh.Request(map, a, b, opts, callback)
+	return enqueue(callback, function()
+		callback(walk(map, a, b, opts or {}))
 	end)
-	return job
 end
 
 ---Whether `map` has mesh tiles loaded.
@@ -897,8 +881,10 @@ function Mesh.Has(map)
 	return ShortestPathForeverMesh ~= nil and ShortestPathForeverMesh[map] ~= nil
 end
 
----Drops a queued walk; one already searching stops and releases its tiles.
+---Drops a queued walk; one already searching stops and releases its tiles. The job is marked cancelled, which
+---callers test.
 function Mesh.Cancel(job)
+	job.cancelled = true
 	for i = #queue, 1, -1 do
 		if queue[i] == job then
 			table.remove(queue, i)
@@ -912,8 +898,7 @@ end
 ---Queues decoding tiles `keys` (row * 100 + col) of `map` for a reader outside a walk, in the walks' frame budget:
 ---callback(tiles) gets each prepared tile (MeshTile.Prepare) by key, none for a key the map lacks; nil on an error.
 function Mesh.Decode(map, keys, callback)
-	local job = { callback = callback }
-	job.co = coroutine.create(function()
+	return enqueue(callback, function()
 		local tiles = {}
 		for _, key in ipairs(keys) do
 			local tile = T.Get(map, floor(key / 100), key % 100)
@@ -923,7 +908,4 @@ function Mesh.Decode(map, keys, callback)
 		end
 		callback(tiles)
 	end)
-	queue[#queue + 1] = job
-	schedule()
-	return job
 end
