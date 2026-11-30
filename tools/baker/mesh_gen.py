@@ -117,17 +117,14 @@ OPEN_STEP = -1
 
 
 def layout(mesh):
-    """The stored order: a depth-first walk over shared edges. The walk keeps a stack of placed triangles' edges, pushed
-    in stored edge order and taken last in, first out. An edge whose reverse a placed triangle already holds is passed
-    over; otherwise the walk places an unplaced triangle holding the reverse (the first in mesh order) or, with none,
-    records the edge as open. When the stack runs out the next walk starts at the unplaced triangle with the smallest
-    (y, x) corner. Every decision but the start depends only on what is placed, so a decoder replays it (coding 1).
-    A triangle's stored rotation starts at its oldest corner, and vertices are numbered by first use."""
+    """The stored order: a depth-first walk over the adjacency (mesh.adj). The walk keeps a stack of placed triangles'
+    edges, pushed in stored edge order and taken last in, first out. An edge whose reverse a placed triangle already
+    holds is passed over; otherwise the walk places the triangle the adjacency links across it or, with none (an open
+    edge or a folded ground wall), records the edge as open. When the stack runs out the next walk starts at the
+    unplaced triangle with the smallest (y, x) corner. Every decision but the start depends only on what is placed,
+    so a decoder replays it (coding 1). A triangle's stored rotation starts at its oldest corner, and vertices are
+    numbered by first use."""
     n = len(mesh.tris)
-    holders = {}
-    for t, tri in enumerate(mesh.tris):
-        for e in range(3):
-            holders.setdefault((tri[e], tri[(e + 1) % 3]), []).append(t)
     starts = iter(sorted(range(n), key=lambda t: min((mesh.verts[v][1], mesh.verts[v][0]) for v in mesh.tris[t])))
     number, verts, tris, corners_of, old, entry, steps = {}, [], [], [], [], [], []
     new, rot = [-1] * n, [0] * n
@@ -159,9 +156,9 @@ def layout(mesh):
         a, b = corners_of[p][e], corners_of[p][(e + 1) % 3]
         if (b, a) in placed:
             continue
-        across = holders.get((b, a))
-        if across:
-            place(across[0], (p, e))
+        across = mesh.adj[old[p]][(e + rot[old[p]]) % 3]
+        if across >= 0:
+            place(across, (p, e))
         else:
             steps.append(OPEN_STEP)
     names = {}

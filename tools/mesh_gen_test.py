@@ -70,7 +70,8 @@ for _, key in ipairs(keys) do
 		local lx, ly = (31 - rec.row) * 8000 - 16, (31 - rec.col) * 8000 - 16 -- the landing tile's vertex (0, 0)
 		local ledge = (rec.qx - tile.gx) .. " " .. (rec.qy - tile.gy)
 		local into = (rec.row - tile.row) .. " " .. (rec.col - tile.col)
-		out("f", rec.jump and 1 or 0, rec.class, rec.start, ledge, into, rec.finish, rec.lx - lx, rec.ly - ly, rec.height * 4, cs)
+		out("f", rec.jump and 1 or 0, rec.class, rec.start, ledge, into, rec.finish, rec.lx - lx, rec.ly - ly,
+			rec.height * 4, cs)
 	end
 	for n = 1, tile.nnodes do
 		out("n", tile.node[n], tile.ref[n])
@@ -115,7 +116,7 @@ def tile(rc, split, cls_of):
     else:
         grid(verts, tris, LO, HI, LO, HI)
     cls = [cls_of(t) for t in range(len(tris))]
-    adj, _twice = mesh_in.adjacency(tris)
+    adj, _walls = mesh_in.adjacency(tris)
     joins = mesh_in.find_joins(verts, tris, adj)
     piece = mesh_in.pieces_of(tris, adj, joins)
     layer, above = mesh_in.stacking(verts, tris)
@@ -134,9 +135,7 @@ def fall(meshes, kind, start_tri, end_tile, end_tri, fallen):
     landing = land.verts[land.tris[end_tri][0]][:2] if land else (0, 0)
     cost = 3.0 + fallen / 4
     cls = mesh_in.fall_class(fallen)
-    return mesh_in.Fall(
-        kind, (0, 0, 0), (0, 0, 0), start_tri, end_tile, end_tri, fallen, cost, cls, 1, ledge, landing
-    )
+    return mesh_in.Fall(kind, (0, 0, 0), (0, 0, 0), start_tri, end_tile, end_tri, fallen, cost, cls, 1, ledge, landing)
 
 
 def pair():
@@ -191,6 +190,15 @@ def decode(blobs, work):
     return tiles
 
 
+def stored_adjacency(mesh, lay):
+    """The producer's adjacency in stored numbering, an open edge or a folded ground wall as OPEN (the decoder links
+    neither)."""
+    return [
+        tuple(lay.new[u] if u >= 0 else OPEN for u in (mesh.adj[t][(j + lay.rot[t]) % 3] for j in range(3)))
+        for t in lay.old
+    ]
+
+
 class RoundTrip(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
@@ -216,11 +224,10 @@ class RoundTrip(unittest.TestCase):
                 dec["head"], [len(lay.verts), len(lay.tris), len(set(mesh.piece)), 1 if enc.records else 0]
             )
             self.assertEqual(dec["v"], [tuple(v) for v in lay.verts])
+            self.assertEqual([row[3:6] for row in dec["t"]], stored_adjacency(mesh, lay))
             for k, row in enumerate(dec["t"]):
                 t = lay.old[k]
                 self.assertEqual(row[:3], lay.tris[k])
-                adj = [mesh.adj[t][(j + lay.rot[t]) % 3] for j in range(3)]
-                self.assertEqual(row[3:6], tuple(lay.new[u] if u >= 0 else OPEN for u in adj))
                 self.assertEqual(row[6], mesh.cls[t] | min(mesh.layer[t], 15) << 2 | (mesh.above[t] is not None) << 6)
                 self.assertEqual(row[7], lay.piece[k])
 
@@ -455,6 +462,8 @@ class LuaCoding1(unittest.TestCase):
             self.assertEqual(dec["v"], [tuple(v) for v in lay.verts])
             self.assertEqual([row[:3] for row in dec["t"]], lay.tris)
             self.assertEqual([row[7] for row in dec["t"]], lay.piece)
+            self.assertEqual([row[3:6] for row in dec["t"]], stored_adjacency(m, lay))
+        self.assertIn(mesh_in.WALL, [u for row in tiles[50, 30].adj for u in row])
 
 
 class Prune(unittest.TestCase):
