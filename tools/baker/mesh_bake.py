@@ -67,6 +67,7 @@ def prune_tile(surf_dir, out_dir, map_id, rc):
     print(f"{len(mesh.tris)} triangles, {pruned.stats['pruned']} unreachable, {len(pruned.gates)} gates", flush=True)
     del mesh
     base = Path(out_dir) / str(map_id) / tile_name(rc)
+    base.parent.mkdir(parents=True, exist_ok=True)
     write(base.with_suffix(".gates"), pickle.dumps((pruned.z_base, pruned.gates), protocol=5))
     write(base.with_suffix(".pruned"), pickle.dumps(pruned, protocol=5))
 

@@ -45,9 +45,9 @@ class Surface:
 
     def __init__(self, mesh):
         self.mesh = mesh
-        v = np.asarray(mesh.verts, np.float64)
+        v = np.asarray(mesh.verts, np.float64).reshape(-1, 3)  # shaped, so a tile with no surface is empty arrays
         self.p = np.stack([v[:, 0] / XY, v[:, 1] / XY, v[:, 2] / ZS], 1)
-        self.t = np.asarray(mesh.tris, np.int64)
+        self.t = np.asarray(mesh.tris, np.int64).reshape(-1, 3)
         cls = np.asarray(mesh.cls, np.int64)
         self.n = len(self.t)
         z = self.p[self.t, 2]
