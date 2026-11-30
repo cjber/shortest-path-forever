@@ -522,49 +522,123 @@ function MeshTile.Geometry(tile)
 		end
 	end
 	-- Corners, where a shortest walk can bend: the vertices of steep ground (walked one way only), the ends of open edges
-	-- a walk goes on across (joins, tile borders), and the obstacle corners that jut into the walkable ground. An
-	-- obstacle corner juts when its walkable fan, swept counter-clockwise from its open edge out to its open edge in,
-	-- turns through more than half a circle; a walk only touches the others. The fan can turn through more than a whole
-	-- circle where ground overlaps itself in plan round the corner, so the sweep is followed edge by edge, not read from
-	-- its two ends. A vertex on two open edges out keeps its flag, as the search cannot pass between its fans. The
-	-- shore's vertices are kept apart in tile.shore: only a weighted walk bends there (a swum yard costs more than a
-	-- run one, Routing/MeshPath.lua); a walk whose cost is its length bends only where something blocks it.
+	-- on a tile border (a walk goes on into the next tile), and the obstacle corners that jut into the walkable ground.
+	-- A vertex's ground is its fan in plan, followed across shared edges and across the joins that cover the point (a
+	-- join carries a cone across, so ground joined to ground is one floor to a walk). With ground all round the point
+	-- once, nothing blocks a walk there; a fan that closes only after turning more than once (ground overlapping itself
+	-- round the point) is a corner, as is any fan holding steep ground. Otherwise the fan runs from a wall out to a wall
+	-- in, and the corner juts when it turns through more than half a circle between them; a walk only touches the
+	-- others. The turn is followed edge by edge, not read from the two walls, as the fan can pass a whole circle. A
+	-- vertex on two open edges out keeps its flag, as the search cannot pass between its fans, and so does one whose fan
+	-- meets two joins over the same ground. The shore's vertices are kept apart in tile.shore: only a weighted walk bends
+	-- there (a swum yard costs more than a run one, Routing/MeshPath.lua); a walk whose cost is its length bends only
+	-- where something blocks it.
+	local fanSteep, fanWet, fanDry
+	-- One way round the point (ax, ay) from corner e of triangle t, counter-clockwise when ccw. Each sector is a
+	-- triangle with the point at its corner j, or inside its edge j; a step leaves by the edge on the turning side and
+	-- appends that edge's direction from the point to dirs. Returns "wall" and the leaving edge's far end q, "loop" back
+	-- at the start, or "lost" where two joins cover one stretch of ground.
+	local function sweep(t, e, ccw, ax, ay, dirs)
+		local u, j, inner, seen = t, e, false, {}
+		while true do
+			local c = class(tile, u)
+			fanSteep = fanSteep or c == STEEP
+			fanWet, fanDry = fanWet or c >= LIQUID, fanDry or c < LIQUID
+			local g = ccw and not inner and (j + 2) % 3 or j
+			local q = cornerOf(tile, u, ccw and g or (j + 1) % 3)
+			local qx, qy = xs[q + 1] - ax, ys[q + 1] - ay
+			local nb = not inner and across(tile, u, g) or OPEN
+			if nb ~= OPEN then
+				local v = cornerOf(tile, u, j)
+				u = nb
+				j = cornerOf(tile, u, 0) == v and 0 or cornerOf(tile, u, 1) == v and 1 or 2
+			else
+				-- a join's edge runs the other way along the line; it covers the point when it holds it and goes on
+				-- from it towards q
+				local n, nu, nj, ni = 0, nil, nil, nil
+				for _, kb in ipairs(join[u * 3 + g] or {}) do
+					local o, h = floor(kb / 3), kb % 3
+					local cv, dv = cornerOf(tile, o, h) + 1, cornerOf(tile, o, (h + 1) % 3) + 1
+					local sc = (xs[cv] - ax) * qx + (ys[cv] - ay) * qy
+					local sd = (xs[dv] - ax) * qx + (ys[dv] - ay) * qy
+					if ccw and sc <= 0 and sd > 0 then
+						n, nu, nj, ni = n + 1, o, h, sc ~= 0
+					elseif not ccw and sd <= 0 and sc > 0 then
+						n, nu, nj, ni = n + 1, o, sd == 0 and (h + 1) % 3 or h, sd ~= 0
+					end
+				end
+				if n == 0 then
+					return "wall", q
+				elseif n > 1 then
+					return "lost"
+				end
+				u, j, inner = nu, nj, ni
+			end
+			local n = #dirs
+			dirs[n + 1], dirs[n + 2] = qx, qy
+			if u == t and j == e and not inner then
+				return "loop"
+			end
+			local key = (u * 3 + j) * 2 + (inner and 1 or 0)
+			if seen[key] then
+				return "lost"
+			end
+			seen[key] = true
+		end
+	end
+	-- Whether direction (dx, dy) lies at or past half a circle counter-clockwise from (ux, uy).
+	local function past(ux, uy, dx, dy)
+		local d = ux * dy - uy * dx
+		return d < 0 or d == 0 and ux * dx + uy * dy < 0
+	end
 	for a, k in pairs(out) do
 		if not k then
 			flag[a] = true
 		elseif not flag[a] then
 			local t, e = floor(k / 3), k % 3
+			local ax, ay = xs[a + 1], ys[a + 1]
 			local b = cornerOf(tile, t, (e + 1) % 3)
-			local ax, ay, bx, by = xs[a + 1], ys[a + 1], xs[b + 1], ys[b + 1]
-			local ux, uy = bx - ax, by - ay
-			local x, half -- half: an edge inside the fan lies at or past half a circle from the open edge out
-			local u, j = t, e
-			for _ = 1, nt do
-				local back = (j + 2) % 3
-				local nb = across(tile, u, back)
-				if nb ~= OPEN and not half then
-					local c = cornerOf(tile, u, back)
-					local dx, dy = xs[c + 1] - ax, ys[c + 1] - ay
-					local d = ux * dy - uy * dx
-					half = d < 0 or d == 0 and ux * dx + uy * dy < 0
-				end
-				if nb == OPEN then
-					x = cornerOf(tile, u, back)
-					if join[u * 3 + back] or onLine(xs[x + 1], ys[x + 1], ax, ay) then
-						x = nil
+			local ccw, cw = {}, {}
+			fanSteep, fanWet, fanDry = false, false, false
+			local how, x = sweep(t, e, true, ax, ay, ccw)
+			if how == "loop" then
+				-- turns: the times the fan comes round past the start's edge again, a half circle on from it first
+				local sx, sy, turns, half = xs[b + 1] - ax, ys[b + 1] - ay, 0, false
+				for i = 1, #ccw, 2 do
+					local dx, dy = ccw[i], ccw[i + 1]
+					if not half then
+						half = past(sx, sy, dx, dy)
+					elseif not past(sx, sy, dx, dy) then
+						turns, half = turns + 1, false
 					end
-					break
 				end
-				u = nb
-				j = cornerOf(tile, u, 0) == a and 0 or cornerOf(tile, u, 1) == a and 1 or 2
-			end
-			if join[k] or onLine(ax, ay, bx, by) or not x then
-				flag[a] = true
+				flag[a] = fanSteep or turns > 1
+			elseif how == "wall" then
+				local back, o = sweep(t, e, false, ax, ay, cw)
+				if back ~= "wall" or fanSteep then
+					flag[a] = true
+				else
+					local ox, oy, wx, wy = xs[o + 1], ys[o + 1], xs[x + 1], ys[x + 1]
+					local ux, uy = ox - ax, oy - ay
+					local half = false
+					for i = 1, #cw, 2 do
+						half = half or past(ux, uy, cw[i], cw[i + 1])
+					end
+					for i = 1, #ccw, 2 do
+						half = half or past(ux, uy, ccw[i], ccw[i + 1])
+					end
+					wx, wy = wx - ax, wy - ay
+					local turn = ux * wy - uy * wx
+					flag[a] = onLine(ax, ay, ox, oy) ~= nil
+						or onLine(wx + ax, wy + ay, ax, ay) ~= nil
+						or half
+						or turn < 0
+						or (turn == 0 and ux * wx + uy * wy > 0)
+				end
 			else
-				local wx, wy = xs[x + 1] - ax, ys[x + 1] - ay
-				local turn = ux * wy - uy * wx
-				flag[a] = half or turn < 0 or (turn == 0 and ux * wx + uy * wy > 0)
+				flag[a] = true
 			end
+			shore[a] = shore[a] or fanWet and fanDry
 		end
 	end
 	local verts = Packer()
@@ -748,7 +822,10 @@ end
 ---on the triangle holding (x, y) whose surface there is nearest in height among those less than FALL_SAFE below z and
 ---at most STEP_UP above it, so a falling player lands on the ground under them, not the ledge they left. A stored
 ---height is within half a yard of the client's surface (docs/nav-format.md), so an end standing on its floor may lie
----under it; the player's step lifts them onto it, the bound off-mesh ends attach within. With no such triangle, the
+---under it; the player's step lifts them onto it, the bound off-mesh ends attach within. With no such triangle, an end
+---whose lowest surface overhead is a liquid's is in that liquid, swimming, and stands on its surface above it (the
+---client's liquid status: a point under a liquid's surface with nothing solid between is submerged in it); a dry
+---surface lower than any liquid over it, the bed of a lake over a cave, keeps the end out of the water. Otherwise the
 ---triangle nearest in space (heights in steps, as tools/baker/mesh_in.py snap ranks a fall's ends); with no height,
 ---the nearest in the plane. An exact tie goes to the smaller triangle.
 function MeshTile.Locate(tile, x, y, z)
@@ -760,14 +837,24 @@ function MeshTile.Locate(tile, x, y, z)
 		end
 	end
 	if z then
+		local over, overH, wet -- the lowest triangle overhead, its height there, and whether a liquid's lies that low
 		MeshTile.Stack(tile, x, y, function(t)
 			local h = MeshTile.Height(tile, t, x, y)
 			if h <= z + STEP_UP and z - h < FALL_SAFE then
 				consider(t, (h - z) ^ 2)
+			elseif h > z + STEP_UP then
+				local liquid = class(tile, t) >= LIQUID
+				if not over or h < overH then
+					over, overH, wet = liquid and t or nil, h, liquid
+				elseif h == overH and liquid then
+					over, wet = (not wet or t < over) and t or over, true
+				end
 			end
 		end)
 		if best then
 			return best, 0
+		elseif wet then
+			return over, 0
 		end
 	end
 	local ci, cj = cellOf(x - tile.gx), cellOf(y - tile.gy)

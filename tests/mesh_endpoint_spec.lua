@@ -4,7 +4,8 @@
 -- ground, not the shelf it left; an end on or a little under the shelf stands on the shelf. With nothing under it in
 -- that reach, it attaches to the triangle nearest it in space; an end with no triangle in its cell still attaches to
 -- the nearest; an end with no height takes the floor at its spot that the player's height band (Band.lua) holds; and a
--- tie goes to the smaller triangle.
+-- tie goes to the smaller triangle. Under a liquid's surface with nothing in reach below, an end swims: it stands on
+-- the liquid over it when that is the lowest surface overhead, not on a nearer surface beside it.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local build = require("mesh_build")
@@ -27,8 +28,33 @@ build.grid(tile, {
 		return SHELF
 	end,
 }) -- 16 to 616, triangles 800 to 927
-build.install(env, MAP, { [ROW * 100 + COL] = tile })
 local SHELF_FIRST = 800
+
+-- A second tile, apart from the first, for swimming ends, heights in yd from the water's surface at SEA. Water at 0
+-- over x 16 to 616 with a floor 70 yd down, beyond a safe fall from the ends in it; a lower pool at -36 from x 716 to
+-- 866, beside the water and over no end; a lake over a cave from x 1066 to 1366: water at 0 over its dry bed at -10,
+-- the cave's floor at -70; dry ground at 0 over x 16 to 316, y 766 to 1066, with nothing under it.
+local SWIM_COL, WATER, SEA = COL + 4, 2, 80
+local swim = build.tile(ROW, SWIM_COL)
+local function flat(o, z, cls)
+	local first = #swim.tris + 1
+	o.s = Q
+	o.z = function()
+		return SEA + z
+	end
+	build.grid(swim, o)
+	for i = first, #swim.tris do
+		swim.cls[i] = cls
+	end
+	return first - 1, #swim.tris - 1 -- 0-based triangles
+end
+local sea0, sea1 = flat({ x0 = 16, y0 = 16, n = 8, m = 8 }, 0, WATER)
+local pool0, pool1 = flat({ x0 = 716, y0 = 16, n = 2, m = 8 }, -36, WATER)
+flat({ x0 = 16, y0 = 16, n = 20, m = 8 }, -70, 0)
+local lake0, lake1 = flat({ x0 = 1066, y0 = 16, n = 4, m = 8 }, 0, WATER)
+flat({ x0 = 1066, y0 = 16, n = 4, m = 8 }, -10, 0)
+local land0, land1 = flat({ x0 = 16, y0 = 766, n = 4, m = 4 }, 0, 0)
+build.install(env, MAP, { [ROW * 100 + COL] = tile, [ROW * 100 + SWIM_COL] = swim })
 
 local function at(ix, iy, z, band)
 	local x, y = build.world(ROW, COL, ix, iy)
@@ -126,6 +152,40 @@ do
 	assert(#holding == 2, "two triangles hold the centre")
 	assert(T.Locate(g, X, Y, GROUND) == math.min(holding[1], holding[2]), "the smaller one wins")
 	assert(T.Locate(g, X, Y) == math.min(holding[1], holding[2]), "with no height too")
+end
+
+-- Swimming: nothing in reach below, a liquid's surface overhead with nothing solid between, so the client has the
+-- player in that liquid. 48 yd under the water with the pool 13 yd off in the plane and 12 yd up, nearer in space: the
+-- end stands on the water over it, not the pool. 20 yd under open water with its floor 50 yd down: on the water too.
+do
+	local g = T.Get(MAP, ROW, SWIM_COL)
+	T.Bind(g)
+	for _, p in ipairs({ { 520, -48 }, { 300, -20 } }) do
+		local t, d = T.Locate(g, g.gx + p[1], g.gy + 300, SEA + p[2])
+		assert(t >= sea0 and t <= sea1 and d == 0, string.format("Locate names the water over the end at %d", p[1]))
+		assert(not (t >= pool0 and t <= pool1), "not the pool beside it")
+	end
+	local dx, dy = build.world(ROW, SWIM_COL, 520, 300)
+	local x, y = build.world(ROW, SWIM_COL, 300, 300)
+	local walk, why = Mesh.Walk(MAP, { x = dx, y = dy, z = SEA - 48 }, { x = x, y = y, z = SEA })
+	assert(walk, "a deep swimmer starts on the water over them: " .. tostring(why))
+	near(walk.points[1].z, SEA, "on its surface")
+	assert(not walk.startOff, "straight over the end")
+end
+
+-- The lowest surface overhead is dry: under a lake's bed in the cave below it, 20 yd under the bed, or 2.79 yd under
+-- ground with nothing under it. Not in the water: the end attaches to the triangle nearest it in space, the dry one
+-- over it.
+do
+	local g = T.Get(MAP, ROW, SWIM_COL)
+	T.Bind(g)
+	for _, p in ipairs({ { 1216, 300, -30 }, { 166, 916, -2.79 } }) do
+		local t, d = T.Locate(g, g.gx + p[1], g.gy + p[2], SEA + p[3])
+		assert(T.class(g, t) == 0 and d == 0, string.format("Locate names the dry surface over the end at %d", p[1]))
+		assert(not (t >= lake0 and t <= lake1), "not the lake")
+	end
+	local t = T.Locate(g, g.gx + 166, g.gy + 916, SEA - 2.79)
+	assert(t >= land0 and t <= land1, "the ground over the end")
 end
 
 print("mesh endpoint spec passed")
