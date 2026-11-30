@@ -453,25 +453,22 @@ region whose every open edge is one of these, each the stage's outcome for that 
 - above a steep entry: a step or fall the stage writes, off a steep triangle the region enters no higher than the
   ledge, which 8.1's strictly downhill rule never takes.
 
-Of the crop fixture's 613 Step 0 and repro ends, 48 have no triangle on the unpruned surface and 58 more are dropped by
+Of the crop fixture's 613 Step 0 and repro ends, 48 have no triangle on the unpruned surface and 55 more are dropped by
 the prune. Per tile, an end counts once in each cause its region's open edges show:
 
-| tile | dropped | walled | past FALL_SAFE | slide | above a steep entry | on a level steep triangle |
-|---|---|---|---|---|---|---|
-| 53_32 | 2 | 1 | 1 | 1 | 1 | 1 |
-| 53_33 | 2 | 2 | 1 | 1 | 1 | 1 |
-| 53_34 | 23 | 21 | 13 | 23 | 14 | 10 |
-| 54_32 | 5 | 3 | 2 | 3 | 1 | 1 |
-| 54_33 | 3 | 3 | 1 | 3 | 1 | 1 |
-| 54_34 | 23 | 21 | 11 | 22 | 9 | 7 |
-| total | 58 | 51 | 29 | 53 | 27 | 21 |
+| tile | dropped | walled | past FALL_SAFE | slide | above a steep entry |
+|---|---|---|---|---|---|
+| 53_32 | 2 | 1 | 1 | 1 | 0 |
+| 53_33 | 2 | 2 | 1 | 1 | 0 |
+| 53_34 | 23 | 21 | 14 | 23 | 9 |
+| 54_32 | 5 | 3 | 2 | 3 | 0 |
+| 54_33 | 1 | 1 | 1 | 1 | 0 |
+| 54_34 | 22 | 20 | 10 | 21 | 6 |
+| total | 55 | 48 | 29 | 50 | 15 |
 
-The last column counts ends whose untaken step or fall leaves a triangle classed steep from its exact face whose
-stored corners share one height: it is entered at that height and no strictly downhill move leaves it. Two ends are
-kept when those triangles are read as ground (54_33 long-35:b, 54_34 seam-x-15:a); the class comes from the exact face
-and the corners from the lattice rounding, so the two disagree there. The Detour reference walk routes one of the 58,
-long-35:b, over that step. A loss through this class mismatch is a producer defect, not 8.1's rule, and does not count
-toward 8.1's switch once the class is fixed and the pair recounted; a pair still lost after that counts.
+None of the untaken steps and falls in these regions starts on a level triangle: a triangle's class follows its
+stored corners (4.2), so the mesh holds no level steep triangle, and the two ends a level steep triangle cut off are
+kept (54_33 long-35:b, which the Detour reference walk routes, and 54_34 seam-x-15:a).
 
 ### 8.4 Liquid floor heights
 
