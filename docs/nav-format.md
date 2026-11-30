@@ -454,7 +454,8 @@ region whose every open edge is one of these, each the stage's outcome for that 
   ledge, which 8.1's strictly downhill rule never takes.
 
 Of the crop fixture's 613 Step 0 and repro ends, 48 have no triangle on the unpruned surface and 55 more are dropped by
-the prune. Per tile, an end counts once in each cause its region's open edges show:
+the prune. Every one of the 55 shows at least one cause, and per tile an end counts once in each cause its region's
+open edges show:
 
 | tile | dropped | walled | past FALL_SAFE | slide | above a steep entry |
 |---|---|---|---|---|---|
