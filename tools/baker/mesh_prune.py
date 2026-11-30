@@ -1,19 +1,18 @@
 """Drop the triangles of a built tile no route can use, by the client's movement rules.
 
 A triangle is kept when the player can get onto it from a seed, or can leave it for a target. The seeds are the tile
-border edges, the landings of a neighbour tile's falls into this one, and the triangles under the shipped points a
-route starts or ends at (tools/baker/mesh_seeds.lua). The targets are the border edges, the triangles under the shipped
-points, and the ledges of this tile's falls into a neighbour, so a hilltop or roof the walk cannot climb onto stays
-while the player can walk or fall off it.
-The moves are the runtime's: across shared edges, shared corners and joins; on a steep triangle only strictly
-downhill (Mesh.Descends in Routing/Mesh.lua, which refuses a level step), so a steep triangle is reached only strictly
-below the height it was entered at; the tile's baked falls (tools/baker/surface_falls.py), each taken from a ledge
-strictly below the height its triangle was entered at and entering its landing at the landing's height; and swimming,
-down through water to any surface in its column and up out of it onto a surface within a step of its top. Leaving is
-the same moves searched backward, each triangle holding the least entry height that still reaches a target. A player
-may stand anywhere on a kept triangle, so the kept falls are those whose ledge lies below the top of a kept triangle
-and whose landing is kept, renumbered with the kept triangles; a fall into another tile keeps that tile's surface
-numbering.
+border edges, the landings of a neighbour tile's steps and falls into this one, and the triangles under the shipped
+points a route starts or ends at (tools/baker/mesh_seeds.lua). The targets are the border edges, the triangles under the
+shipped points, and the ledges of this tile's steps and falls into a neighbour, so a hilltop or roof the walk cannot
+climb onto stays while the player can walk or fall off it. The moves are the runtime's: across shared edges, shared
+corners and joins; on a steep triangle only strictly downhill (Mesh.Descends in Routing/Mesh.lua, which refuses a level
+step), so a steep triangle is reached only strictly below the height it was entered at; the tile's baked steps and falls
+(tools/baker/surface_falls.py), each taken from a ledge strictly below the height its triangle was entered at and
+entering its landing at the landing's height; and swimming, down through water to any surface in its column and up out
+of it onto a surface within a step of its top. Leaving is the same moves searched backward, each triangle holding the
+least entry height that still reaches a target. A player may stand anywhere on a kept triangle, so the kept steps and
+falls are those whose ledge lies below the top of a kept triangle and whose landing is kept, renumbered with the kept
+triangles; one into another tile keeps that tile's surface numbering.
 
 Heights compare exactly, as Mesh.Descends compares: every height the walk meets is a lattice height (half yards from
 the tile's base), the step 2.0 yd, a shipped point's height, or a fall end's height on its triangle's plane, rounded
@@ -21,7 +20,7 @@ once from its exact value, which no lattice height lies close enough to for the 
 
 The kept triangles keep their stacking (layer, above): a dropped surface still stands over the ones under it.
 Adjacency, joins, pieces and gates are derived again from the kept triangles, as tools/baker/surface_gen.py derives
-them.
+them; a piece also holds what the tile's own steps link.
 """
 
 import dataclasses
@@ -319,10 +318,11 @@ def prune(mesh, points, arrivals):
     cls = [mesh.cls[t] for t in keep]
     adj, walls = mesh_in.adjacency(tris)
     joins = surface_gen.find_joins(verts, tris, adj)
-    piece = mesh_in.pieces_of(tris, adj, joins)
+    steps = [(f.start_tri, f.end_tri) for f in falls if f.kind == mesh_in.STEP and f.end_tile == mesh.rc]
+    piece = mesh_in.pieces_of(tris, adj, joins, steps)
     gates = mesh_in.build_gates(verts, tris, adj, cls, piece)
     stats = dict(mesh.stats, pruned=len(mesh.tris) - len(keep), tris=len(tris), verts=len(verts), walls=walls)
-    stats.update(joins=len(joins), gates=len(gates), pieces=len(set(piece)), falls=len(falls))
+    stats.update(joins=len(joins), gates=len(gates), pieces=len(set(piece)), falls=len(falls), steps=len(steps))
     stats.update(falls_unreached=len(mesh.falls) - len(falls), arrivals=len(arrivals), leaving=int(leaving.sum()))
     stats.update(falls_steep=sum(cls[f.start_tri] == mesh_in.STEEP for f in falls))
     return mesh_in.TileMesh(

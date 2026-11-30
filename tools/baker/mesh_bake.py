@@ -5,11 +5,11 @@ parallel under tools/baker/surface_bake.py's memory rule.
         [--cap-mb 2930] [--root ROOT]
 
 Four passes, each resuming where a stopped bake left off (a tile whose output exists is skipped):
-  falls   every tile's falls (tools/baker/surface_falls.cpp), from its surface, its neighbours' and the raw faces in
-          RAWDIR, to OUTDIR/falls/MAP/RR_CC.falls
-  prune   every tile's surface less what no route can reach (tools/baker/mesh_prune.py), by its falls and its
-          neighbours' falls into it, with its gates and the falls from what it keeps, to OUTDIR/MAP/RR_CC.pruned and
-          .gates; the seeds come from tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt)
+  falls   every tile's steps and falls (tools/baker/surface_falls.cpp), from its surface, its neighbours' and the raw
+          faces in RAWDIR, to OUTDIR/falls/MAP/RR_CC.falls
+  prune   every tile's surface less what no route can reach (tools/baker/mesh_prune.py), by its steps and falls and
+          its neighbours' into it, with its gates and the steps and falls from what it keeps, to
+          OUTDIR/MAP/RR_CC.pruned and .gates; the seeds come from tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt)
   encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its gate
           graph costed by the runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm
   pack    every blob into the LoadOnDemand blocks and Data/MeshIndex.lua (tools/pack_mesh.py) under ROOT
@@ -71,7 +71,7 @@ def prune_tile(surf_dir, out_dir, map_id, rc):
     surface_falls.attach(mesh, falls_path(out_dir, map_id, rc))
     arrivals = surface_falls.arrivals(rc, falls_path(out_dir, map_id, rc).parent)
     pruned = mesh_prune.prune(mesh, seeds(out_dir, map_id), arrivals)
-    keys = ("pruned", "tris", "gates", "falls", "falls_unreached", "falls_steep", "arrivals", "leaving")
+    keys = ("pruned", "tris", "gates", "falls", "steps", "falls_unreached", "falls_steep", "arrivals", "leaving")
     print(" ".join(f"{k} {pruned.stats[k]}" for k in keys), flush=True)
     del mesh
     base = Path(out_dir) / str(map_id) / tile_name(rc)

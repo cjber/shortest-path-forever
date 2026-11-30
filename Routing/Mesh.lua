@@ -8,8 +8,8 @@ end
 -- Walks on the triangle mesh (docs/nav-format.md). The search is exact and any-angle over convex polygons merged from
 -- the tiles' triangles: a search node is a root point and an interval of a polygon edge the root sees through, so a
 -- walk bends only at mesh corners and is as short as the mesh allows. A long walk first picks its tiles on the gate
--- graph each tile bakes (S3) and searches only those. Falls take the baked off-mesh records the walk's fall policy
--- allows.
+-- graph each tile bakes (S3) and searches only those. Steps and falls take the baked off-mesh records: every step,
+-- and the falls the walk's fall policy allows.
 ---@class SPFMesh
 local Mesh = {}
 ns.Mesh = Mesh
@@ -208,7 +208,7 @@ local function use(row, col)
 	local tile = hold(row, col)
 	if tile then
 		T.Bind(tile)
-		if S.falls and tile.falls then
+		if tile.falls then
 			T.Graph(tile)
 			T.FallFrom(tile)
 		end
@@ -465,8 +465,23 @@ local function cost(r, tile, t, x, y)
 	return dist(ox, oy, x, y)
 end
 
--- Targets and fall ledges in polygon P that root r sees, through the cone of rays along L and R when given. A landing
--- root keeps the share of maximum health its fall costs (0 for a ghost or slow fall) as its fall mark.
+-- One step or fall link from root r: a root at its near end `a` (the ledge, or in a reverse search the landing) on
+-- triangle ta, then one at its far end b, whose search goes on in polygon Q of tile far. `damage` is the fall mark.
+local function link(r, tile, f, ta, ax, ay, az, bx, by, bz, far, Q, damage)
+	local key = -(tile.id * KEY + f) * 2
+	local near = newRoot(ax, ay, az, rG[r] + cost(r, tile, ta, ax, ay), r, key - 1)
+	if near then
+		local down = newRoot(bx, by, bz, rG[near] + tile.fall[f].cost, near, key - 2, damage)
+		if down then
+			pushPoint(down, far, Q)
+		end
+	end
+end
+
+-- Targets, and the step and fall ledges, in polygon P that root r sees, through the cone of rays along L and R when
+-- given. Steps are walking and taken under every fall policy; a fall only under one that allows it. A fall's landing
+-- root keeps the share of maximum health its fall costs (0 for a ghost or slow fall) as its fall mark. A reverse
+-- search takes the steps within the tile from their landings back to their ledges.
 local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 	local list = S.targets[tile.id * KEY + P]
 	if list then
@@ -477,25 +492,30 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 			end
 		end
 	end
-	local from = S.falls and tile.fallFrom and tile.fallFrom[P]
-	if not from then
+	if not tile.fallFrom then
 		return
 	end
-	for _, f in ipairs(from) do
+	if S.reverse then
+		for _, f in ipairs(tile.stepInto[P] or {}) do
+			local rec = Mesh.FallEnds(tile, f, tile)
+			if sees(r, tile, P, rec.lx, rec.ly, ldx, ldy, rdx, rdy) then
+				local Q = polyOf(tile, rec.start)
+				link(r, tile, f, rec.finish, rec.lx, rec.ly, rec.lz, rec.qx, rec.qy, rec.qz, tile, Q)
+			end
+		end
+		return
+	end
+	for _, f in ipairs(tile.fallFrom[P] or {}) do
 		local rec = tile.fall[f]
-		if T.Allowed(S.policy, rec.height) then
+		if rec.step or S.falls and T.Allowed(S.policy, rec.height) then
 			local land = use(rec.row, rec.col)
 			if land and Mesh.FallEnds(tile, f, land) and sees(r, tile, P, rec.qx, rec.qy, ldx, ldy, rdx, rdy) then
-				local key = -(tile.id * KEY + f) * 2
-				local ledge =
-					newRoot(rec.qx, rec.qy, rec.qz, rG[r] + cost(r, tile, rec.start, rec.qx, rec.qy), r, key - 1)
-				if ledge then
-					local damage = (S.policy.ghost or S.policy.slowFall) and 0 or T.Damage(rec.height)
-					local down = newRoot(rec.lx, rec.ly, rec.lz, rG[ledge] + rec.cost, ledge, key - 2, damage)
-					if down then
-						pushPoint(down, land, polyOf(land, rec.finish))
-					end
+				local damage
+				if not rec.step then
+					damage = (S.policy.ghost or S.policy.slowFall) and 0 or T.Damage(rec.height)
 				end
+				local Q = polyOf(land, rec.finish)
+				link(r, tile, f, rec.start, rec.qx, rec.qy, rec.qz, rec.lx, rec.ly, rec.lz, land, Q, damage)
 			end
 		end
 	end

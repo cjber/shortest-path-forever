@@ -132,8 +132,8 @@ The arguments:
   edge left with one holder, or an edge freed to join another. It keeps a triangle a seed (border edge, shipped point,
   a neighbour's fall landing here) reaches, or that reaches a target (border edge, shipped point, a fall into a
   neighbour), so a hilltop or roof no walk climbs onto stays while it can be walked or fallen off. Its moves are the
-  runtime's: shared edges, corners and joins, steep ground strictly downhill (8.1), the baked falls (4.4) and
-  swimming. A set with no yard bound goes: ground nothing reaches and nothing leaves, such as the floor inside a
+  runtime's: shared edges, corners and joins, steep ground strictly downhill (8.1), the baked steps and falls (4.4)
+  and swimming. A set with no yard bound goes: ground nothing reaches and nothing leaves, such as the floor inside a
   solid block. It is lossless because every move the route search makes is a prune move.
 - **Join test.** Two open edges join when all four ends lie exactly on one lattice line, the edges run opposite ways
   along it and overlap, and their heights at the overlap's ends differ by at most `STEP_UP` (2.0 yd), compared in
@@ -156,13 +156,11 @@ so they keep the vertex bound. What follows from it:
   by less than `2E` along it (1.17 yd on terrain, 0.674 yd elsewhere). This adds to the unsourced choice of 8.1.
 
 **Measured weld height.** On 22 crop tiles of the raw extract (rows 52 to 55, columns 31 to 35, plus 51_33 and
-51_34), every corner of every welded floor triangle was compared with its own raw face's plane, before
-simplification. Of 9,155,865 terrain corners, 84 exceed their own face's vertex allowance, all by taking a
-neighbouring face's height; the largest error is 0.326 yd on ground, over the 0.306 yd ground bound, and 0.334 yd on
-steep. Of 4,522,758 corners on other sources, 3,821 exceed it, by up to 18.7 yd. Nearly all of those lie on another
-floor's plane (the merged corners above); 30 lie within no raw floor's allowance, which the merge alone does not
-explain. No loop was dropped on any tile. Until the weld keeps each face's own height, `E` is not derived for the
-weld on any source, and nothing should rely on it.
+51_34), every corner of every welded triangle was compared with its own raw face's plane, before simplification, in
+exact arithmetic (`tools/surface_weld_test.py`). None of 9,700,491 terrain corners or 6,383,493 corners on other
+sources exceeds `h + |g| r` for its own face, so the floating-point tie adds nothing measurable. The largest error is
+0.334 yd on terrain. Off terrain, faces no steeper than steep stay within the same bound. Riser strips steeper than
+steep reach 7.7 yd, which is `|g| r` for their own near-vertical plane. No loop was dropped on any tile.
 
 ## 3. Container and tile blob
 
@@ -191,7 +189,7 @@ when falls are enabled, so each section is decoded on first use.
 S0 counts   nv | nt | npieces | njoins | ngates | nfalls | nnodes | nedges   (varints)
 S1 geometry vertices, triangles, per-triangle attributes
 S2 gates    border gate rows, joins
-S3 graph    fall and jump records, gate graph edges
+S3 graph    step, fall and jump records, gate graph edges
 ```
 
 ## 4. Sections
@@ -209,10 +207,11 @@ coding: per corner a varint `k`; `k = 0` means "the next never-used vertex", els
 Winding is counter-clockwise in the (X, Y) plane. The three corners are stored as a rotation with the oldest corner
 first.
 
-Per triangle, one attribute byte: bits 0-1 class (0 ground, 1 steep, 2 shallow water, 3 ocean), bits 2-5 layer (count
-of surfaces more than one z step under the triangle's centre, capped at 15), bit 6 has_above, bit 7 reserved 0. Then,
-in separate streams: `piece` (varint, connected component id in order of first use) and `above` (varint, one per
-triangle with has_above set: `iz` of the nearest surface more than one z step over the triangle's centre).
+Per triangle, one attribute byte: bits 0-1 class (0 ground, 1 steep, 2 shallow water, 3 ocean), bits 2-5 layer (count of
+surfaces more than one z step under the triangle's centre, capped at 15), bit 6 has_above, bit 7 reserved 0. Then, in
+separate streams: `piece` (varint, connected component id in order of first use, over shared edges, joins and the tile's
+own steps) and `above` (varint, one per triangle with has_above set: `iz` of the nearest surface more than one z step
+over the triangle's centre).
 
 A steep triangle (class 1) may be left only downhill: the router permits a move that leaves a steep triangle only when
 the exit point is lower than the entry point (8.1). Unwalkable ground is not stored.
@@ -272,12 +271,14 @@ turn the cone inside out and re-cover the tile without end: the encoder (`mesh_g
 one and the decoder fails on one.
 Joins count as adjacency.
 
-### 4.4 Gate graph, falls and jumps (S3)
+### 4.4 Gate graph, steps, falls and jumps (S3)
 
 The graph links the tile's border gates and its fall ledges, so a route crosses a tile without decoding S1.
 
-Nodes, numbered in this order: every gate (index into S2), every fall start ledge, every fall landing in this tile.
-A node is `(kind u8: 0 gate, 1 ledge, 2 landing) | ref varint` (the gate index, or the fall index).
+Nodes, numbered in this order: every gate (index into S2), the ledge of every record but a step within the tile, and
+the landing in this tile of every fall. A node is `(kind u8: 0 gate, 1 ledge, 2 landing) | ref varint` (the gate
+index, or the record index). A step within the tile is walking, so the in-tile search takes it and the edge costs
+between the nodes include it; a step into another tile keeps its ledge as a node, as a fall into another tile does.
 
 Edges are sorted by `from`, then `to`; `from` is a delta against the previous edge's from (varint), `to` a varint,
 then `cost` (varint, centi-seconds of walking at the player's speed, from the in-tile exact search at bake time),
@@ -285,10 +286,10 @@ then one flag byte: bits 0-1 fall class (0 safe, 1 damaging, 2 lethal, only for 
 (the walk crosses steep ground, downhill only), bit 3 jump. Edges are directed; a walkable edge is stored in both
 directions unless it crosses steep ground.
 
-Fall record, one per off-mesh connection whose start and landing both resolved:
+Record, one per step or fall whose start and landing both resolved:
 
 ```
-fall: kind_class byte (bit 0 jump, bits 1-2 class) | start_tri varint | lx varint | ly varint
+fall: kind_class byte (bit 0 jump, bits 1-2 class, bit 3 step) | start_tri varint | lx varint | ly varint
       | drow zigzag | dcol zigzag | end_tri varint | ex varint | ey varint
       | height varint (0.25 yd) | cost varint (centi-seconds)
 ```
@@ -300,10 +301,19 @@ fall: kind_class byte (bit 0 jump, bits 1-2 class) | start_tri varint | lx varin
   (closed), in the landing tile's steps.
 - The height of a ledge or landing is its triangle's plane at that point. A runtime uses these points, not a
   nearest-point search.
+- A step's `height` is 0 for a step up; its class is safe and its cost is its horizontal run.
 
-The producer takes both triangles from the falls stage (`tools/baker/surface_falls.cpp`), which finds the fall on
-them: the ledge's edge belongs to `start_tri`, and the landing is the highest surface past that edge within the radius,
-the nearest in plan of equally high ones, then the smaller `(row, col)` and triangle. Each end is stored at the
+A step links an open edge that no join links to the surface just past it, within `STEP_UP` (2.0 yd) of the edge: the
+walk across a gap or onto a ledge the lattice does not put on the edge's line. The runtime takes every step under
+every fall policy, with no damage, and a reverse search takes a step within the tile from its landing back to its
+ledge. A step onto a triangle of the ledge triangle's own fan round a shared corner is not written: the walk through
+that corner already makes it.
+
+The producer takes both triangles from the falls stage (`tools/baker/surface_falls.cpp`), which finds the step and the
+fall on them: the ledge's edge belongs to `start_tri`, and of the surfaces past that edge within the radius and no
+more than `STEP_UP` above it, the step lands on the highest within `STEP_UP` below it and the fall on the highest
+lower than that, the nearest in plan of equally high ones, then the smaller `(row, col)` and triangle. One wall test,
+the body standing one lattice step past the edge, refuses both. Each end is stored at the
 triangle's point nearest the end in space, computed in exact rational arithmetic with heights in plan steps, rounded
 to the triangle's lattice point nearest that point in plan, ties to the smaller `(x, y)` (`mesh_in.end_point`). A fall
 whose landing lies in a tile the encoder does not have is not written.
@@ -384,3 +394,21 @@ corners, and that walk bends inside the strip's entry edge.
 Switch to baked descent edges (the bake walking each such strip and storing the crossing as an edge) when more than 2
 percent of the crop fixture's reference pairs (`tests/mesh_fixture.py`) fail this way, or when any pair from an issue or
 any pair with an end in tile 54_33 does.
+
+### 8.2 Water under a low ceiling
+
+The mesh holds a liquid as its surface, a floor the swimming player stands on. Where a ceiling lies over the water lower
+than the collision height (2.031 yd), no player fits standing there, so the body rule removes that water and the mesh
+holds no surface for it, though the client lets a player swim in the water below. An end under such water has no
+liquid over it to swim up to (`MeshTile.Locate`), and attaches to the surface nearest it, which may be other water or
+ground some way off. In tile 53_34, a WMO interior's water at 3.05 yd around (-11200.4, -1548.6) lies under the WMO's
+own faces 1.72 and 1.91 yd above it, and an end 48.5 yd under that water attaches to a pool 23 yd away in plan. The
+client gives no player height, so a live start there has no height either: it takes the floor its height band holds,
+or the nearest in the plane.
+
+### 8.3 Sliding down steep ground
+
+The client slides a player standing on ground steeper than the steep limit down it. The mesh holds no slide: ground
+past the steep limit is not stored, and a region whose only way out is such a face keeps no route out. In the crop
+fixture, 34 ends that the prune drops have no way out but such a face, or none at all, and the Detour reference walk
+routes to or from none of them.

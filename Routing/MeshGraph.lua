@@ -207,7 +207,7 @@ end
 
 -- S3: falls and the gate graph --------------------------------------------------------------------------------------
 
----Decodes S3: fall records and the gate graph (CSR by from node).
+---Decodes S3: step and fall records and the gate graph (CSR by from node).
 function MeshTile.Graph(tile)
 	if tile.node then
 		return tile
@@ -216,7 +216,7 @@ function MeshTile.Graph(tile)
 	local fall = {}
 	for f = 1, tile.nfalls do
 		local kc = byte(s, pos)
-		local rec = { jump = kc % 2 == 1, class = floor(kc / 2) % 4 }
+		local rec = { jump = kc % 2 == 1, class = floor(kc / 2) % 4, step = floor(kc / 8) % 2 == 1 }
 		local lx, ly, drow, dcol, ex, ey
 		rec.start, pos = varint(s, pos + 1)
 		lx, pos = varint(s, pos)
@@ -269,16 +269,22 @@ function MeshTile.Graph(tile)
 	return tile
 end
 
----The falls leaving each polygon: fallFrom[P] lists fall indexes. Needs Polygons and Graph.
+---The steps and falls leaving each polygon, fallFrom[P], and the steps landing in each polygon within the tile,
+---stepInto[P], as record indexes. Needs Polygons and Graph.
 function MeshTile.FallFrom(tile)
 	if not tile.fallFrom then
-		local from = {}
+		local from, into = {}, {}
 		for f, rec in ipairs(tile.fall) do
 			local P = polyOf(tile, rec.start)
 			from[P] = from[P] or {}
 			table.insert(from[P], f)
+			if rec.step and rec.here then
+				local Q = polyOf(tile, rec.finish)
+				into[Q] = into[Q] or {}
+				table.insert(into[Q], f)
+			end
 		end
-		tile.fallFrom = from
+		tile.fallFrom, tile.stepInto = from, into
 	end
 	return tile.fallFrom
 end

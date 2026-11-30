@@ -563,6 +563,86 @@ do
 	print("falls: policy cases hold")
 end
 
+-- Steps: ground and a floor 1.5 yd above it, one lattice step apart in the next tile, with no join across the gap:
+-- the baked steps are the only way on and off the floor, taken under every fall policy, and a walk onto the floor
+-- reaches the border from its end by the reverse search --------------------------------------------------------------
+do
+	local function stepTile(steps)
+		local tile = build.tile(ROW, COL + 1)
+		local below = build.grid(tile, { x0 = 16, y0 = 6016, n = 10, m = 10, s = 200, piece = 0 })
+		local first = #tile.tris
+		local above = build.grid(tile, {
+			x0 = 16,
+			y0 = 4015,
+			n = 10,
+			m = 10,
+			s = 200,
+			piece = steps and 0 or 1, -- the baker's pieces join a step's ends (mesh_in.pieces_of)
+			z = function()
+				return 1.5
+			end,
+		})
+		-- a triangle holding vertex v, from lo to hi, and v's lattice point
+		local function at(lo, hi, v)
+			for t = lo, hi do
+				for _, u in ipairs(tile.tris[t]) do
+					if u == v then
+						return build.tri(t), { tile.verts[v][1], tile.verts[v][2] }
+					end
+				end
+			end
+		end
+		if steps then
+			local ft, fp = at(first + 1, #tile.tris, above[5 * 10000 + 10])
+			local gt, gp = at(1, first, below[5 * 10000])
+			for _, s in ipairs({ { ft, fp, gt, gp, 1.5 }, { gt, gp, ft, fp, -1.5 } }) do
+				tile.falls[#tile.falls + 1] = {
+					step = true,
+					cls = 0,
+					height = s[5],
+					cs = 1,
+					start = s[1],
+					ledge = s[2],
+					drow = 0,
+					dcol = 0,
+					finish = s[3],
+					landing = s[4],
+				}
+			end
+		end
+		return tile
+	end
+	local ground = world(1016, 1000)
+	local x, y = build.world(ROW, COL + 1, 1016, 5000)
+	local floor = { x = x, y = y, z = 1.5 }
+	local straight = math.sqrt((ground.x - floor.x) ^ 2 + (ground.y - floor.y) ^ 2)
+	for _, steps in ipairs({ true, false }) do
+		local a = build.tile(ROW, COL)
+		build.grid(a, { x0 = 16, y0 = 16, n = 10, m = 10, s = 200 })
+		local tiles = { [ROW * 100 + COL] = a, [ROW * 100 + COL + 1] = stepTile(steps) }
+		build.gates(tiles)
+		ShortestPathForeverMesh[10] = nil
+		T.Clear()
+		build.install(env, 10, tiles)
+		for _, case in ipairs({ { ground, floor, "onto" }, { floor, ground, "off" } }) do
+			for _, opts in ipairs({ {}, { policy = false } }) do
+				local policy = opts.policy
+				local what = string.format("a step %s the floor, policy %s", case[3], tostring(policy))
+				local w = Mesh.Walk(10, case[1], case[2], { policy = policy })
+				if not steps then
+					assert(not w, what .. ": no way without the steps")
+				else
+					assert(w and w.stats.corridor == 2 and not w.stats.fallback, what .. ": the corridor holds it")
+					near(w.length, straight, 1e-9, what .. ": straight through the step")
+					local all = assert(Mesh.Walk(10, case[1], case[2], { policy = policy, corridor = false }), what)
+					near(all.length, w.length, 1e-9, what .. ": corridor and every tile")
+				end
+			end
+		end
+	end
+	print("steps: on and off a floor a lattice step away, under every policy, corridor and reverse search agree")
+end
+
 -- Sliced requests answer as Walk does, a frame budget at a time; a cancelled one releases its tiles ----------------
 do
 	local pending

@@ -1,20 +1,25 @@
-"""A tile's falls from compiled surface builds (tools/baker/surface_bake.py), by tools/baker/surface_falls.cpp.
+"""A tile's steps and falls from compiled surface builds (tools/baker/surface_bake.py), by
+tools/baker/surface_falls.cpp.
 
 A walker steps off an open edge of ground or steep ground: one that is not a tile border, not joined to another edge,
 and folded onto no neighbour. An edge of steep ground whose only way off climbs the face (its outward normal is
-exactly the face's uphill direction, Mesh.Descends) is never left. A walker walks on when a surface within a step lies
-under the point one lattice step past the edge. Otherwise it falls onto the highest surface lower than a step, on the
-part of it past the edge's line, within the radius in plan: a wall under the ledge pushes the falling body off it by
-at most the body polygon's corner radius (the build cuts a floor that far from a wall), and the ledge's and the
-landing's ends are each rounded onto the lattice by up to half a step on both axes. Of equally high contacts the
-nearest in plan lands, then the smaller tile and triangle. A fall from a ledge that stands at the foot of a wall (the
-build's own body test blocks the point past the edge) is no fall, nor is one of FALL_SAFE or more (the client's
-damaging falls are not baked). Each fall is the edge's midpoint to the landing's point nearest it; the stage writes
-both triangles, the landing's in its own tile's surface numbering, and each end is stored at mesh_in.end_point of its
-triangle.
+exactly the face's uphill direction, Mesh.Descends) is never left. The body leaving the edge meets the part of each
+surface past the edge's line within the radius in plan: a wall under the ledge pushes a falling body off it by at
+most the body polygon's corner radius (the build cuts a floor that far from a wall), and the ledge's and the
+surface's ends are each rounded onto the lattice by up to half a step on both axes. Its contact with a surface is the
+surface's point nearest the edge's midpoint. A contact within STEP_UP of the ledge, above or below, is a step; one
+lower is a fall; one higher is a riser no step climbs. The edge keeps the highest contact of each kind, of equally high
+ones the nearest in plan, then the smaller tile and triangle, so an edge can be both stepped and fallen off: a body
+on the step's surface still drops past its far side where the step's surface ends. A step onto a triangle a walk
+already reaches through the fan round a corner the two share (across edges holding that corner) adds no move and is
+not written. A ledge that stands at the foot of a wall (the build's own body test blocks the point one lattice step
+past the edge) is left by neither, and a fall of FALL_SAFE or more is not baked (the client's damaging falls). Each is
+the edge's midpoint to the contact; the stage writes both triangles, the landing's in its own tile's surface
+numbering, and each end is stored at mesh_in.end_point of its triangle.
 
 tools/baker/mesh_bake.py runs the stage on every tile (its falls pass). attach(mesh, path) gives a TileMesh its own
-falls; arrivals(rc, falls_dir) gives the landings of the neighbours' falls into tile rc.
+steps and falls (mesh.falls, by kind); arrivals(rc, falls_dir) gives the landings of the neighbours' steps and falls
+into tile rc.
 """
 
 import math
@@ -27,12 +32,14 @@ import gen_nav  # noqa: E402
 import mesh_in  # noqa: E402
 
 SOURCE = Path(__file__).resolve().with_name("surface_falls.cpp")
+KINDS = {"step": mesh_in.STEP, "fall": mesh_in.FALL}
 
 
 @dataclass
 class Row:
-    """One fall as the stage wrote it: triangles in their tiles' surface numbering, ends in world yards."""
+    """One step or fall as the stage wrote it: triangles in their tiles' surface numbering, ends in world yards."""
 
+    kind: int  # mesh_in.STEP or mesh_in.FALL
     start_tri: int
     start: tuple  # (X, Y, Z), the ledge's edge's midpoint
     delta: tuple  # the landing tile less this tile, (rows, columns)
@@ -43,17 +50,18 @@ class Row:
 
 
 def read(path):
-    """The radius and the rows of the falls the stage wrote to path."""
+    """The radius and the rows of the steps and falls the stage wrote to path."""
     lines = Path(path).read_text().splitlines()
     key, radius = lines[0].split()
     if key != "radius":
         raise ValueError(f"{path} is not a falls file")
     rows = []
     for line in lines[1:]:
-        v = line.split()
+        kind, *v = line.split()
         n = [int(k) for k in v[10:]]
         rows.append(
             Row(
+                KINDS[kind],
                 int(v[0]),
                 tuple(float(k) for k in v[1:4]),
                 (int(v[4]), int(v[5])),
@@ -76,34 +84,35 @@ def landing(row, rc):
 
 def make_fall(mesh, row):
     """The mesh_in.Fall of one row, from a tile of the surface build mesh: its triangles in their tiles' surface
-    numbering, each end stored at mesh_in.end_point of its triangle."""
+    numbering, each end stored at mesh_in.end_point of its triangle. A step costs its run, as a walk does."""
     rc = (mesh.rc[0] + row.delta[0], mesh.rc[1] + row.delta[1])
     sx, sy = mesh.local(row.start[0], row.start[1])
     height = row.start[2] - row.end[2]
     horizontal = math.hypot(row.end[0] - row.start[0], row.end[1] - row.start[1])
+    step = row.kind == mesh_in.STEP
     return mesh_in.Fall(
-        mesh_in.FALL,
+        row.kind,
         row.start,
         row.end,
         row.start_tri,
         rc,
         row.end_tri,
         height,
-        gen_nav.drop_cost(horizontal, height),
-        mesh_in.fall_class(height),
+        horizontal if step else gen_nav.drop_cost(horizontal, height),
+        mesh_in.SAFE if step else mesh_in.fall_class(height),
         mesh_in.end_point([mesh.verts[v] for v in mesh.tris[row.start_tri]], mesh.z_base, sx, sy, row.start[2]),
         landing(row, rc),
     )
 
 
 def attach(mesh, path):
-    """Set mesh.falls to the falls the stage wrote to path for the tile of surface build mesh."""
+    """Set mesh.falls to the steps and falls the stage wrote to path for the tile of surface build mesh."""
     mesh.falls = [make_fall(mesh, row) for row in read(path)[1]]
 
 
 def arrivals(rc, falls_dir):
-    """(triangle in rc's surface numbering, stored landing) of every fall the stage found from a neighbour tile into
-    tile rc, from the neighbours' outputs in falls_dir (one map's RR_CC.falls)."""
+    """(triangle in rc's surface numbering, stored landing) of every step and fall the stage found from a neighbour
+    tile into tile rc, from the neighbours' outputs in falls_dir (one map's RR_CC.falls)."""
     out = []
     for dr in (-1, 0, 1):
         for dc in (-1, 0, 1):

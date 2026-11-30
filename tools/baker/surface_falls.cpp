@@ -1,11 +1,11 @@
-// One tile's falls from its compiled surface and its eight neighbours': tools/baker/surface_falls.py states the rule
-// and reads the output. The geometry, the raw faces and the body test are surface_build.cpp's own.
+// One tile's steps and falls from its compiled surface and its eight neighbours': tools/baker/surface_falls.py states
+// the rule and reads the output. The geometry, the raw faces and the body test are surface_build.cpp's own.
 //
-//     surface_falls SURFDIR RAWDIR MAP ROW COL OUT     # writes OUT: the radius line, then one fall per line
+//     surface_falls SURFDIR RAWDIR MAP ROW COL OUT     # writes OUT: the radius line, then one step or fall per line
 //
-// A fall's line: the ledge's triangle in this tile's surface, the ledge (world X Y Z), the landing tile
-// less this tile (rows, columns), the landing's triangle in that tile's surface, the landing (world X Y Z), then
-// that triangle's three corners as stored (x y z steps) and that tile's height base (1/256 yd).
+// A line: its kind (step or fall), the ledge's triangle in this tile's surface, the ledge (world X Y Z), the
+// landing tile less this tile (rows, columns), the landing's triangle in that tile's surface, the landing (world
+// X Y Z), then that triangle's three corners as stored (x y z steps) and that tile's height base (1/256 yd).
 
 #include <gmp.h>
 #include <mpfr.h>
@@ -201,6 +201,39 @@ static bool body_blocked(const Faces &faces, const Tri &floor, double x, double 
     return false;
 }
 
+// The best contact of one kind past a ledge: the highest, then the nearest in plan (d, squared), then the smaller tile
+// and triangle
+struct Contact {
+    const Landing *best = nullptr;
+    P2 at = {0, 0};
+    double z = -INFINITY, d = INFINITY;
+    void offer(const Landing &l, P2 n, double nz, double nd) {
+        if (best && std::tie(nz, d, best->dr, best->dc, best->t) <= std::tie(z, nd, l.dr, l.dc, l.t)) return;
+        best = &l, at = n, z = nz, d = nd;
+    }
+};
+
+// Does a walk on triangle t reach triangle u through the fan round a corner they share: across edges that hold the
+// corner, in this tile's own adjacency. A step onto such a triangle adds no move.
+static bool in_fan(const Surf &s, int t, int u) {
+    for (int v : s.tris[t]) {
+        if (s.tris[u][0] != v && s.tris[u][1] != v && s.tris[u][2] != v) continue;
+        vector<int> todo = {t};
+        std::set<int> seen = {t};
+        while (!todo.empty()) {
+            int w = todo.back();
+            todo.pop_back();
+            if (w == u) return true;
+            for (int e = 0; e < 3; e++) {
+                int n = s.adj[w][e];
+                if (n < 0 || (s.tris[w][e] != v && s.tris[w][(e + 1) % 3] != v) || !seen.insert(n).second) continue;
+                todo.push_back(n);
+            }
+        }
+    }
+    return false;
+}
+
 // Is the only way off steep triangle t over its edge e uphill: the edge's outward normal points exactly against the
 // plane's downhill direction (Mesh.Downhill, in stored steps). Any other edge is left by some move with a positive
 // part outward and a positive part downhill, which Mesh.Descends allows.
@@ -260,7 +293,8 @@ int main(int argc, char **argv) {
     bool faces_loaded = false;
 
     std::map<std::string, i64> stats;
-    for (const char *key : {"ledge_edges", "uphill", "held", "no_landing", "beyond_safe", "walled", "falls", "cross_tile"})
+    for (const char *key : {"ledge_edges", "uphill", "no_step", "step_in_fan", "no_landing", "beyond_safe", "walled", "steps",
+                            "steps_cross_tile", "falls", "falls_cross_tile"})
         stats[key] = 0;
     std::string out;
     char line[512];
@@ -281,22 +315,12 @@ int main(int argc, char **argv) {
             // one lattice step out, past the true edge whatever its rounding (at most half a step on each axis)
             double length = std::hypot(b.x - a.x, b.y - a.y);
             double qx = mx + (b.y - a.y) / length / XY_STEPS, qy = my - (b.x - a.x) / length / XY_STEPS;
-            bool held = false;
-            const Landing *best = nullptr;
-            P2 best_at = {0, 0};
-            double best_z = -INFINITY, best_d = INFINITY;
-            index.near(qx, qy, 0, [&](const Landing &l) {
-                bool inside;
-                nearest_in_plan({l.a, l.b, l.c}, qx, qy, inside);
-                if (inside && std::fabs(height_at(l, qx, qy) - mz) <= STEP_UP) held = true;
-            });
-            if (held) {  // a surface within a step is under the body past the edge: it walks on
-                stats["held"]++;
-                continue;
-            }
-            // the body leaves over the edge, so it lands on the part of a surface strictly past the edge's line (the
-            // right of a to b), cut exactly on the lattice so a surface that only touches the line lands nothing
+            // the body leaves over the edge, so it meets the part of a surface strictly past the edge's line (the
+            // right of a to b), cut exactly on the lattice so a surface that only touches the line meets nothing.
+            // Within a step of the ledge it steps onto the surface; lower, it falls. Of each kind the highest contact
+            // wins, then the nearest in plan, then the smaller tile and triangle.
             L2 la = own.lattice(own.tris[t][e], 0, 0), lb = own.lattice(own.tris[t][(e + 1) % 3], 0, 0);
+            Contact step, fall;
             index.near(mx, my, radius, [&](const Landing &l) {
                 const P3 corner[3] = {l.a, l.b, l.c};
                 const i64 out[3] = {-side(la, lb, l.la), -side(la, lb, l.lb), -side(la, lb, l.lc)};
@@ -312,41 +336,45 @@ int main(int argc, char **argv) {
                 P2 n = nearest_in_plan(past, mx, my, inside);
                 if (std::hypot(n.x - mx, n.y - my) > radius) return;
                 double z = height_at(l, n.x, n.y);
-                if (z >= mz - STEP_UP) return;  // the ledge's own surface, or one a step reaches
-                // the highest contact, then the nearest in plan, then the smaller tile and triangle
-                double d = (n.x - mx) * (n.x - mx) + (n.y - my) * (n.y - my);
-                if (best && std::tie(z, best_d, best->dr, best->dc, best->t) <= std::tie(best_z, d, l.dr, l.dc, l.t))
-                    return;
-                best = &l, best_z = z, best_at = n, best_d = d;
+                if (z > mz + STEP_UP) return;  // a riser no step climbs
+                (z >= mz - STEP_UP ? step : fall).offer(l, n, z, (n.x - mx) * (n.x - mx) + (n.y - my) * (n.y - my));
             });
-            if (!best) {
-                stats["no_landing"]++;
-                continue;
-            }
-            if (mz - best_z >= FALL_SAFE) {
+            if (step.best && !step.best->dr && !step.best->dc && in_fan(own, t, step.best->t)) {
+                stats["step_in_fan"]++;
+                step.best = nullptr;
+            } else if (!step.best)
+                stats["no_step"]++;
+            if (!fall.best) stats["no_landing"]++;
+            if (fall.best && mz - fall.z >= FALL_SAFE) {
                 stats["beyond_safe"]++;
-                continue;
+                fall.best = nullptr;
             }
+            if (!step.best && !fall.best) continue;
             if (!faces_loaded) {
                 load_faces(raw_dir, map_id, r, c, faces, own_faces);
                 faces_loaded = true;
             }
+            // a ledge at the foot of a wall (the build's own body test blocks the point past the edge) is left by
+            // neither move
             if (body_blocked(faces, Tri{own.world(own.tris[t][0]), own.world(own.tris[t][1]), own.world(own.tris[t][2])},
                              qx, qy)) {
                 stats["walled"]++;
                 continue;
             }
-            stats["falls"]++;
-            if (best->dr || best->dc) stats["cross_tile"]++;
-            std::snprintf(line, sizeof line, "%d %.17g %.17g %.17g %d %d %d %.17g %.17g %.17g", t, mx, my, mz,
-                          best->dr, best->dc, best->t, best_at.x, best_at.y, best_z);
-            out += line;
-            for (const V3 &k : best->stored) {
-                std::snprintf(line, sizeof line, " %lld %lld %lld", (long long)k.x, (long long)k.y, (long long)k.z);
+            for (auto [kind, c] : {std::pair{"step", &step}, std::pair{"fall", &fall}}) {
+                if (!c->best) continue;
+                stats[std::string(kind) + "s"]++;
+                if (c->best->dr || c->best->dc) stats[std::string(kind) + "s_cross_tile"]++;
+                std::snprintf(line, sizeof line, "%s %d %.17g %.17g %.17g %d %d %d %.17g %.17g %.17g", kind, t, mx, my,
+                              mz, c->best->dr, c->best->dc, c->best->t, c->at.x, c->at.y, c->z);
+                out += line;
+                for (const V3 &k : c->best->stored) {
+                    std::snprintf(line, sizeof line, " %lld %lld %lld", (long long)k.x, (long long)k.y, (long long)k.z);
+                    out += line;
+                }
+                std::snprintf(line, sizeof line, " %lld\n", (long long)c->best->z_base);
                 out += line;
             }
-            std::snprintf(line, sizeof line, " %lld\n", (long long)best->z_base);
-            out += line;
         }
     }
     std::string tmp = std::string(argv[6]) + ".tmp";

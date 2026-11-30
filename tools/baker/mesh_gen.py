@@ -171,7 +171,7 @@ def layout(mesh):
 
 @dataclass
 class Record:
-    """A fall this tile writes: the mesh's Fall, its landing tile less this tile, and both triangles in stored
+    """A step or fall this tile writes: the mesh's Fall, its landing tile less this tile, and both triangles in stored
     numbering."""
 
     fall: object
@@ -183,9 +183,15 @@ class Record:
     def here(self):
         return self.delta == (0, 0)
 
+    @property
+    def node(self):
+        """Whether the gate graph has this record's ends: a step within the tile is walking, which the graph's walking
+        costs already cover."""
+        return not (self.here and self.fall.kind == mesh_in.STEP)
+
 
 def fall_records(mesh, layouts):
-    """The falls a tile stores: those whose landing tile is among the encoded tiles."""
+    """The steps and falls a tile stores: those whose landing tile is among the encoded tiles."""
     return [
         Record(
             f,
@@ -199,11 +205,12 @@ def fall_records(mesh, layouts):
 
 
 def nodes_of(records, ngates):
-    """S3 nodes in the format's order: every gate, every fall start ledge, every landing in this tile."""
+    """S3 nodes in the format's order: every gate, the ledge of every fall and of every step into another tile, and
+    every fall's landing in this tile."""
     return (
         [(GATE, g) for g in range(ngates)]
-        + [(LEDGE, i) for i in range(len(records))]
-        + [(LANDING, i) for i, r in enumerate(records) if r.here]
+        + [(LEDGE, i) for i, r in enumerate(records) if r.node]
+        + [(LANDING, i) for i, r in enumerate(records) if r.here and r.node]
     )
 
 
@@ -218,7 +225,7 @@ def fall_edges(records, nodes):
             r.fall.cls | (FLAG_JUMP if r.fall.kind == mesh_in.JUMP else 0),
         )
         for i, r in enumerate(records)
-        if r.here
+        if r.here and r.node
     ]
 
 
@@ -376,7 +383,7 @@ def encode_s3(records, nodes, edges):
     out = bytearray()
     for r in records:
         f = r.fall
-        out.append((1 if f.kind == mesh_in.JUMP else 0) | f.cls << 1)
+        out.append((1 if f.kind == mesh_in.JUMP else 0) | f.cls << 1 | (8 if f.kind == mesh_in.STEP else 0))
         varint(out, r.start)
         varint(out, f.ledge[0])
         varint(out, f.ledge[1])

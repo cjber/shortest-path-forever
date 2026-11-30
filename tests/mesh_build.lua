@@ -26,7 +26,7 @@ end
 
 -- A tile under construction: verts { ix, iy, iz } (local steps, half yards above z_base), tris { a, b, c } (1-based,
 -- counter-clockwise), cls and piece per triangle, joins { t, e, u, f } (1-based triangles, edge e from corner e + 1 to
--- the next), falls { jump, cls, start, ledge, drow, dcol, finish, landing, height,
+-- the next), falls { jump, step, cls, start, ledge, drow, dcol, finish, landing, height,
 -- cs } (start and finish 0-based triangles, ledge and landing { ix, iy } lattice points of them).
 function build.tile(row, col)
 	return {
@@ -165,8 +165,9 @@ function build.gates(tiles)
 	end
 end
 
--- The tile's blob: vertices renumbered in first use, corners rotated smallest first. S3 holds the falls and, as node
--- list, the gates, the ledges and the same-tile landings; `edges` { from, to, cs, flag } when given.
+-- The tile's blob: vertices renumbered in first use, corners rotated smallest first. S3 holds the steps and falls
+-- and, as node list, the gates and the ends of each record but a step within the tile: its ledge, and its landing
+-- when in the tile; `edges` { from, to, cs, flag } when given.
 function build.blob(tile, edges)
 	local new, order, rot, tris = {}, {}, {}, {}
 	for t, tri in ipairs(tile.tris) do
@@ -240,14 +241,18 @@ function build.blob(tile, edges)
 		s2[#s2 + 1] = varint(k[1] - ka) .. varint(k[2] - k[1])
 		ka = k[1]
 	end
-	local s3, landings = {}, {}
+	local s3, ledges, landings = {}, {}, {}
 	for i, f in ipairs(tile.falls) do
-		s3[#s3 + 1] = string.char((f.jump and 1 or 0) + f.cls * 2) .. varint(f.start)
+		s3[#s3 + 1] = string.char((f.jump and 1 or 0) + f.cls * 2 + (f.step and 8 or 0)) .. varint(f.start)
 		s3[#s3 + 1] = varint(f.ledge[1]) .. varint(f.ledge[2]) .. zigzag(f.drow) .. zigzag(f.dcol) .. varint(f.finish)
 		s3[#s3 + 1] = varint(f.landing[1]) .. varint(f.landing[2])
-		s3[#s3 + 1] = varint(math.floor(f.height * 4 + 0.5)) .. varint(f.cs)
-		if f.drow == 0 and f.dcol == 0 then
-			landings[#landings + 1] = i - 1
+		s3[#s3 + 1] = varint(math.floor(math.max(f.height, 0) * 4 + 0.5)) .. varint(f.cs)
+		local here = f.drow == 0 and f.dcol == 0
+		if not (f.step and here) then
+			ledges[#ledges + 1] = i - 1
+			if here then
+				landings[#landings + 1] = i - 1
+			end
 		end
 	end
 	local nodes = 0
@@ -255,7 +260,7 @@ function build.blob(tile, edges)
 		s3[#s3 + 1] = string.char(0) .. varint(g)
 		nodes = nodes + 1
 	end
-	for i = 0, #tile.falls - 1 do
+	for _, i in ipairs(ledges) do
 		s3[#s3 + 1] = string.char(1) .. varint(i)
 		nodes = nodes + 1
 	end

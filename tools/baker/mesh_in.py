@@ -27,7 +27,7 @@ BUCKET = 128  # steps (8.5 yd), the side of a spatial-index cell
 GROUND, STEEP, WATER, OCEAN = 0, 1, 2, 3
 SIDES = ("-X", "+X", "-Y", "+Y")  # a tile's four borders; X is the world's north axis, Y its west axis
 SAFE, DAMAGING, LETHAL = 0, 1, 2  # fall classes
-WALK, FALL, JUMP = 0, 1, 2  # edge kinds
+WALK, FALL, JUMP, STEP = 0, 1, 2, 3  # edge kinds
 OPEN, WALL = -1, -2  # adjacency with no neighbour: an open edge (a join or gate may link it), or folded ground's wall
 
 
@@ -79,7 +79,8 @@ class Join:
 
 @dataclass
 class Fall:
-    """A baked one-way edge from a ledge to a landing: a drop, or (with a patch that bakes them) a jump."""
+    """A baked one-way edge from a ledge to a landing: a step within STEP_UP, a drop, or (with a patch that bakes
+    them) a jump."""
 
     kind: int
     start: tuple  # world (X, Y, Z)
@@ -87,7 +88,7 @@ class Fall:
     start_tri: int  # the ledge's triangle in this tile
     end_tile: tuple  # (row, col) holding the landing
     end_tri: int  # the landing's triangle in end_tile
-    height: float  # yd fallen
+    height: float  # yd fallen (negative for a step up)
     cost: float  # running yards, the walk plus the fall's time at the player's speed
     cls: int
     # (x, y) steps: the triangle's lattice point nearest, in plan, the triangle's point nearest in space the end
@@ -396,8 +397,9 @@ def on_line(verts, tri, e):
     return None
 
 
-def pieces_of(tris, adj, joins):
-    """Connected pieces of surface within the tile: triangles joined by shared edges and by joins."""
+def pieces_of(tris, adj, joins, steps=()):
+    """Connected pieces of surface within the tile: triangles joined by shared edges, by joins and by the tile's own
+    steps (a step is one way, so a piece holds what a walk may join and the search decides)."""
     parent = list(range(len(tris)))
 
     def root(x):
@@ -412,6 +414,8 @@ def pieces_of(tris, adj, joins):
                 parent[root(t)] = root(u)
     for j in joins:
         parent[root(j.a[0])] = root(j.b[0])
+    for a, b in steps:
+        parent[root(a)] = root(b)
     names = {}
     return [names.setdefault(root(t), len(names)) for t in range(len(tris))]
 

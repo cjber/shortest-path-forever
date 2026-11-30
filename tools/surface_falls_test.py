@@ -108,12 +108,36 @@ class SurfaceFallTests(unittest.TestCase):
         tris = grid(200.0, edge - 40.0, 260.0, edge) + box(212.0, edge - 20.0, 232.0, edge - 0.2, 8.0)
         mesh, other, _radius, stats = falls(tris, grid(200.0, edge, 260.0, edge + 40.0))
         across = [f for f in mesh.falls if f.end_tile == EAST]
-        self.assertEqual(stats["cross_tile"], len(across))
+        self.assertEqual((stats["falls_cross_tile"], {f.kind for f in across}), (len(across), {mesh_in.FALL}))
         self.assertTrue(across)
         for fall in across:
             self.assertGreater(fall.end[1], edge)
             self.assertAlmostEqual(other.height_at(fall.end_tri, *other.local(*fall.end[:2])), 0.0, delta=0.25)
             self.assertTrue(on_triangle(other, fall.end_tri, fall.landing))
+
+    def test_a_step_across_an_unjoined_edge_links_both_ways(self):
+        # ground and a floor 1.5 yd above it, one lattice step apart: the build joins no edge across the gap, so the
+        # stage links each side's edge to the other by a step, down from the floor and up onto it
+        floor = grid(220.0 + 1 / mesh_in.XY_STEPS, 212.0, 240.0, 248.0, z=1.5, source=raw_extract.SOURCE_WMO)
+        mesh, _other, radius, stats = falls(grid(200.0, 212.0, 220.0, 248.0) + floor)
+        self.assertEqual((stats["falls"], stats["steps"]), (0, len(mesh.falls)))
+        heights = set()
+        for step in mesh.falls:
+            (sx, sy, _sz), (ex, ey, _ez) = step.start, step.end
+            self.assertEqual((step.kind, step.cls, step.end_tile), (mesh_in.STEP, mesh_in.SAFE, RC))
+            self.assertAlmostEqual(step.cost, math.dist((sx, sy), (ex, ey)))
+            self.assertLessEqual(step.cost, radius)
+            self.assertTrue(on_triangle(mesh, step.start_tri, step.ledge))
+            self.assertTrue(on_triangle(mesh, step.end_tri, step.landing))
+            heights.add(round(step.height, 1))
+        self.assertEqual(heights, {1.5, -1.5})
+
+    def test_a_step_onto_the_ledges_own_fan_is_left_to_the_walk(self):
+        # a block's top meets itself round each corner: a step from one top triangle's open edge onto the top
+        # triangle diagonally across that corner is a walk through the shared corner, so the stage emits none
+        mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 8.0))
+        self.assertGreater(stats["step_in_fan"], 0)
+        self.assertEqual((stats["steps"], [f for f in mesh.falls if f.kind == mesh_in.STEP]), (0, []))
 
 
 if __name__ == "__main__":
