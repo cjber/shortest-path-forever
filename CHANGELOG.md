@@ -10,6 +10,14 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.51.2] - 2026-11-30
+
+### Fixed
+
+- **Quest focus updates the arrow.** Selecting a different quest redirects the arrow when routing to the focused quest is enabled, even after a journey placed its own waypoint. Thanks to Rhyaz for the report. (#1461)
+- **Picking a Nearby service restores directions.** Selecting the same service after stopping guidance brings its arrow back. (#1461)
+- **English zone names in /way.** Waypoints from ItemTree and other addons using English zone names now work on localized clients. English names also work with `/way reset <zone>`. Thanks to Kleator1 for the report. (#1462)
+
 ## [1.51.1] - 2026-11-29
 
 ### Added
