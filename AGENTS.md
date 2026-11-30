@@ -77,7 +77,7 @@ CMaNGOS classic-db where named. Live client values win wherever the client offer
   are read from the flight map.
 - `Data/Portals.lua` portals and passages: `AreaTrigger` with classic-db `areatrigger_teleport`, six hand-picked.
 - `Data/Portals.lua` `ns.Entrances` (instance doors): the instance's corpse point in `Map` (`CorpseMapID`,
-  `Corpse_0/1`), or for Naxxramas its `AreaTrigger`; The Shaper's Terrace takes its `AreaTrigger` 10557 (`FOREVER_DOORS` in `tools/gen_transit.py`,
+  `Corpse_0/1`), or for Naxxramas its `AreaTrigger`; The Shaper's Terrace takes its `AreaTrigger` 10557 (`FOREVER_DOORS` in `tools/instance_doors.py`,
   paired with its exit trigger 10556 on the instance map). Forever's other new dungeons have no source in the pinned tables (no corpse
   point, no door trigger) and are left out. A door on no outdoor `UiMapAssignment` zone is left out.
 - `Data/Zones.lua` (zone level ranges, capitals' sides, map boxes): published ranges typed into `PUBLISHED_LEVELS`

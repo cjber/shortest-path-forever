@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen_transit import LIFT_GUARDS, entrances, forever_doors, hops, lift_guard_factions, location, taxis
+from gen_transit import LIFT_GUARDS, entrances, hops, lift_guard_factions, location, taxis
+from instance_doors import forever_doors
 
 
 class LiftGuardTest(unittest.TestCase):
