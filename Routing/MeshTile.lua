@@ -23,6 +23,8 @@ local OPEN = 16777215 -- an adjacency slot with no neighbour
 local CORNER = 32768 -- bit 15 of a vertex's height word: a walk may bend there (MeshTile.Geometry)
 local STEEP = 1
 local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player walks on water
+local STEP_UP = 2 -- yd, the player's step (tools/baker/mesh_in.py STEP_UP)
+local FALL_SAFE = 14.57 -- yd, a fall shorter than this takes nothing (Player::HandleFall ignores it)
 
 MeshTile.TILE = 1600 / 3
 MeshTile.STEPS = XY_STEPS
@@ -30,6 +32,7 @@ MeshTile.OPEN = OPEN
 MeshTile.CORNER = CORNER
 MeshTile.TILE_STEPS, MeshTile.XY_BIAS = TILE_STEPS, XY_BIAS
 MeshTile.BORDER_TOLERANCE, MeshTile.SEAM_OVERLAP = BORDER_TOLERANCE, SEAM_OVERLAP
+MeshTile.FALL_SAFE = FALL_SAFE
 
 -- Slicing: decoding and searching yield at the shared deadline, as Routing/PathJobs.lua does for the cell grid.
 -- Nothing yields while the deadline is infinite, so the same code runs to completion outside a coroutine.
@@ -713,16 +716,37 @@ local function apart(tile, t, x, y, z)
 	)
 end
 
----The triangle of `tile` nearest global (x, y) steps at height z yards, in space (heights in steps, as
----tools/baker/mesh_in.py snap ranks a fall's ends), or in the plane when z is nil; a tie to the smaller triangle. An
----end in the air lands on the surface nearest it, which over a drop beside a ledge is the ledge. Returns t and its
----distance in the plane from (x, y) in steps, or nil for a tile with no triangles.
+---The triangle of `tile` an end at global (x, y) steps and height z yards (nil: unknown) stands on, and its distance
+---in the plane from (x, y) in steps; nil for a tile with no triangles. An end in the air lands where it would fall:
+---on the triangle holding (x, y) whose surface there is nearest in height among those less than FALL_SAFE below z and
+---at most STEP_UP above it, so a falling player lands on the ground under them, not the ledge they left. A stored
+---height is within half a yard of the client's surface (docs/nav-format.md), so an end standing on its floor may lie
+---under it; the player's step lifts them onto it, the bound off-mesh ends attach within. With no such triangle, the
+---triangle nearest in space (heights in steps, as tools/baker/mesh_in.py snap ranks a fall's ends); with no height,
+---the nearest in the plane. An exact tie goes to the smaller triangle.
 function MeshTile.Locate(tile, x, y, z)
 	local bi, bo = buckets(tile)
+	local best, bestD = nil, huge
+	local function consider(t, d)
+		if d < bestD or d == bestD and t < best then
+			best, bestD = t, d
+		end
+	end
+	if z then
+		MeshTile.Stack(tile, x, y, function(t)
+			local h = MeshTile.Height(tile, t, x, y)
+			if h <= z + STEP_UP and z - h < FALL_SAFE then
+				consider(t, (h - z) ^ 2)
+			end
+		end)
+		if best then
+			return best, 0
+		end
+	end
 	local ci, cj = cellOf(x - tile.gx), cellOf(y - tile.gy)
 	local lx, ly = x - tile.gx - XY_BIAS, y - tile.gy - XY_BIAS
 	local zs = z and z * XY_STEPS
-	local best, bestD, seen, scanned = nil, huge, {}, 0
+	local seen, scanned = {}, 0
 	local function visit(i, j)
 		if i < 0 or i >= CELLS or j < 0 or j >= CELLS then
 			return
@@ -736,15 +760,11 @@ function MeshTile.Locate(tile, x, y, z)
 				if scanned % 2048 == 0 then
 					Check()
 				end
-				local d
 				if zs then
-					d = apart(tile, t, x, y, zs)
+					consider(t, apart(tile, t, x, y, zs))
 				else
 					local _, _, plan = nearest(tile, t, x, y)
-					d = plan * plan
-				end
-				if d < bestD or d == bestD and t < best then
-					best, bestD = t, d
+					consider(t, plan * plan)
 				end
 			end
 		end

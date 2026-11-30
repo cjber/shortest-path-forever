@@ -730,9 +730,10 @@ end
 -- Walks -------------------------------------------------------------------------------------------------------------
 
 -- A world point { x, y, z, band } (yards, z and band optional) on the mesh: its tile, triangle and global position in
--- steps, on the triangle of the tile under it nearest the point (MeshTile.Locate), moved onto it when the point stands
--- off the mesh (`off`), or nil. With no height, the player's height band (Band.lua) picks among the floors holding the
--- point the smallest triangle it holds; a band holding none of them is no measurement, as in MeshFloor.lua.
+-- steps, on the triangle of the tile under it that the point stands or lands on (MeshTile.Locate), moved onto it when
+-- the point stands off the mesh (`off`), or nil. Start and goal take the same rule: a goal is a place to stand. With
+-- no height, the player's height band (Band.lua) picks among the floors holding the point the smallest triangle it
+-- holds; a band holding none of them is no measurement, as in MeshFloor.lua.
 local function place(p)
 	local tile = use(31 - floor(p.x / TILE), 31 - floor(p.y / TILE))
 	if not tile then

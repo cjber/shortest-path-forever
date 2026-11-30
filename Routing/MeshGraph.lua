@@ -295,9 +295,9 @@ function MeshTile.Beside(row, col, side)
 	return row, col - 1
 end
 
--- Fall policy, mesh_in.fall_fraction: a fall below FALL_SAFE yards takes nothing (Player::HandleFall ignores it); from
--- there the damage as a share of maximum health is FALL_PERCENT[1] * height - FALL_PERCENT[2].
-local FALL_SAFE = 14.57
+-- Fall policy, mesh_in.fall_fraction: a fall below FALL_SAFE yards takes nothing; from there the damage as a share of
+-- maximum health is FALL_RATE * height - FALL_OFFSET.
+local FALL_SAFE = MeshTile.FALL_SAFE
 local FALL_RATE, FALL_OFFSET = 0.018, 0.2426
 
 function MeshTile.Damage(height)

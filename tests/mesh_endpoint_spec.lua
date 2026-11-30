@@ -1,8 +1,10 @@
 -- Where Mesh.Walk puts its ends (MeshTile.Locate and Mesh.lua's place) on a built tile: ground, with a shelf 10 yd up
--- over one corner of it and joined to it nowhere. An end with a height attaches to the triangle nearest it in space,
--- an end in the air beside the shelf to the shelf rather than the ground under it; an end with no triangle in its cell
--- still attaches to the nearest; an end with no height takes the floor at its spot that the player's height band
--- (Band.lua) holds; and a tie goes to the smaller triangle.
+-- over one corner of it and joined to it nowhere. An end with a height lands on the surface under it less than a safe
+-- fall (14.57 yd) down or a step (2 yd) up, nearest in height: an end in the air just off the shelf's edge lands on the
+-- ground, not the shelf it left; an end on or a little under the shelf stands on the shelf. With nothing under it in
+-- that reach, it attaches to the triangle nearest it in space; an end with no triangle in its cell still attaches to
+-- the nearest; an end with no height takes the floor at its spot that the player's height band (Band.lua) holds; and a
+-- tie goes to the smaller triangle.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local build = require("mesh_build")
@@ -38,26 +40,59 @@ local function near(a, b, what)
 	assert(math.abs(a - b) <= 1e-9, string.format("%s: %.12f vs %.12f", what, a, b))
 end
 
--- In the air beside the shelf: 2 yd out from its edge and 4 yd above it, 14 yd above the ground under it.
+-- In the air just off the shelf's edge, where a player stepping off it falls: 2 yd out and 4 yd above the shelf, or one
+-- step out and 3.5 yd above it, 14 and 13.5 yd over the ground. It lands on the ground, not the shelf it left.
 do
+	local g = T.Get(MAP, ROW, COL)
+	T.Bind(g)
+	for _, p in ipairs({ { 646, 14 }, { 617, SHELF + 3.5 } }) do
+		local t, d = T.Locate(g, g.gx + p[1], g.gy + 300, p[2])
+		assert(t < SHELF_FIRST and d == 0, "Locate names the ground under the end")
+	end
 	local air = at(646, 300, 14)
+	local walk, why = Mesh.Walk(MAP, air, onGround)
+	assert(walk, "an end falling off the shelf starts on the ground below: " .. tostring(why))
+	near(walk.points[1].z, GROUND, "the walk starts on the ground")
+	assert(not walk.startOff, "straight under the end")
+	local _, why2 = Mesh.Walk(MAP, air, onShelf)
+	assert(why2 == "unreachable", "so the shelf, which the ground never reaches, is not walked back to")
+end
+
+-- On the shelf: on its edge, a little under its surface (a stored height is within half a yard of the client's), or
+-- over it with the ground further down, the end stands on the shelf.
+do
+	local g = T.Get(MAP, ROW, COL)
+	T.Bind(g)
+	for _, p in ipairs({ { 616, SHELF }, { 616, SHELF - 0.4 }, { 300, SHELF - 0.4 }, { 300, 14 } }) do
+		local t, d = T.Locate(g, g.gx + p[1], g.gy + 300, p[2])
+		assert(t >= SHELF_FIRST and d == 0, string.format("Locate names the shelf at %d, %.1f yd", p[1], p[2]))
+	end
+	local walk, why = Mesh.Walk(MAP, at(616, 300, SHELF), onShelf)
+	assert(walk, "an end on the shelf's edge starts on the shelf: " .. tostring(why))
+	assert(not walk.startOff, "on it")
+	near(walk.length, 316 / 15, "and walks the shelf")
+	local _, why2 = Mesh.Walk(MAP, at(616, 300, SHELF), onGround)
+	assert(why2 == "unreachable", "so the ground, which the shelf never reaches, is not walked to")
+end
+
+-- Nothing under the end less than a safe fall down: 2 yd out from the shelf's edge and 10 yd above it, or 14.57 yd over
+-- the ground, a fall that hurts. The end attaches to the triangle nearest it in space, the shelf.
+do
+	local g = T.Get(MAP, ROW, COL)
+	T.Bind(g)
+	for _, z in ipairs({ 20, GROUND + 14.57 }) do
+		local t, d = T.Locate(g, g.gx + 646, g.gy + 300, z)
+		assert(t >= SHELF_FIRST, "Locate names a shelf triangle")
+		near(d, 30, "and its distance in the plane, 2 yd")
+	end
+	local air = at(646, 300, 20)
 	local walk, why = Mesh.Walk(MAP, air, onShelf)
-	assert(walk, "an end in the air beside the shelf attaches to the shelf, nearest in space: " .. tostring(why))
+	assert(walk, "an end high above the ground beside the shelf attaches to the shelf: " .. tostring(why))
 	near(walk.points[1].z, SHELF, "the walk starts on the shelf")
 	assert(walk.startOff, "from the shelf's edge")
 	near(walk.length, 316 / 15, "and walks the shelf from its edge")
 	local _, why2 = Mesh.Walk(MAP, air, onGround)
 	assert(why2 == "unreachable", "so the ground, which the shelf never reaches, is not walked to")
-
-	local g = T.Get(MAP, ROW, COL)
-	T.Bind(g)
-	local t, d = T.Locate(g, g.gx + 646, g.gy + 300, 14)
-	assert(t >= SHELF_FIRST, "Locate names a shelf triangle")
-	near(d, 30, "and its distance in the plane, 2 yd")
-	assert(
-		T.Locate(g, g.gx + 300, g.gy + 300, 14) >= SHELF_FIRST,
-		"over the shelf, the shelf 4 yd down beats the ground"
-	)
 end
 
 -- Far off the ground's edge, in a cell no triangle reaches: attached to the nearest edge, not "offmesh".
