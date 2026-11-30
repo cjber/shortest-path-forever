@@ -643,7 +643,6 @@ L["Right-click to choose map services."] = "右键点击选择地图服务。" -
 L["Use TomTom's arrow"] = "使用 TomTom 的箭头" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"安装 TomTom 时，用 TomTom 的箭头指向每一步，替代本插件箭头和游戏标记。" -- mt
-L["Keep original map icons when routing."] = "规划路线时保留原有地图图标。" -- mt
 L["Mailbox"] = "邮箱" -- mt
 L["Skip this stop"] = "跳过此采集点" -- mt
 L["Destination queued until combat ends."] = "目的地已排队，战斗结束后规划。" -- mt
@@ -660,3 +659,4 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "跟随 Mountbound 攻略" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "规划前往 Mountbound 当前攻略步骤的行程。" -- mt
 L["Mountbound"] = "Mountbound" -- mt
+L["Quest focus updates the arrow."] = "切换聚焦的任务时，箭头会更新。" -- mt
