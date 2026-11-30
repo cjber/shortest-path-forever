@@ -8,7 +8,7 @@ end
 -- Walking mesh tiles (docs/nav-format.md): the blob decoder, the tile cache and the per-tile indexes the search reads.
 -- A tile keeps its geometry in binary strings read with string.byte, so a dense tile costs a few hundred kilobytes
 -- instead of a table slot per number. Sections decode on first use: S1 to enter a tile, S2 to cross its border, S3
--- for the gate graph.
+-- for the gate graph (S2 and S3 in Routing/MeshGraph.lua).
 ---@class SPFMeshTile
 local MeshTile = {}
 ns.MeshTile = MeshTile
@@ -26,6 +26,9 @@ local STEEP = 1
 MeshTile.TILE = 1600 / 3
 MeshTile.STEPS = XY_STEPS
 MeshTile.OPEN = OPEN
+MeshTile.CORNER = CORNER
+MeshTile.TILE_STEPS, MeshTile.XY_BIAS = TILE_STEPS, XY_BIAS
+MeshTile.BORDER_TOLERANCE, MeshTile.SEAM_OVERLAP = BORDER_TOLERANCE, SEAM_OVERLAP
 
 -- Slicing: decoding and searching yield at the shared deadline, as Routing/PathJobs.lua does for the cell grid.
 -- Nothing yields while the deadline is infinite, so the same code runs to completion outside a coroutine.
@@ -58,6 +61,7 @@ local function varint(s, pos)
 		value, scale = value + (b - 128) * scale, scale * 128
 	end
 end
+MeshTile.varint = varint
 
 local function zigzag(s, pos)
 	local v
@@ -67,6 +71,7 @@ local function zigzag(s, pos)
 	end
 	return -(v + 1) / 2, pos
 end
+MeshTile.zigzag = zigzag
 
 -- Little endian words packed into a string, built a few thousand bytes at a time so no table holds a whole tile.
 local function Packer()
@@ -103,6 +108,7 @@ local function u16(s, i)
 	local a, b = byte(s, i, i + 1)
 	return a + b * 256
 end
+MeshTile.u16 = u16
 
 -- The w-byte word (w 1 to 3) at byte o of s, and word k (0-based) of a string of w-byte words.
 local function wordAt(s, o, w)
@@ -249,6 +255,7 @@ local function onLine(ax, ay, bx, by)
 		end
 	end
 end
+MeshTile.onLine = onLine
 
 -- S1 vertices and triangles in coding 0: vertex deltas, then high-water corners. Returns the vertices' x, y, z
 -- (1-based lists), the corners (flat, 1-based), no entry list, and the position after them.
@@ -814,274 +821,6 @@ function MeshTile.Locate(tile, x, y, z)
 		end
 	end
 	return best, bestD
-end
-
--- S2: gates and joins -----------------------------------------------------------------------------------------------
-
----Decodes S2: the gate rows (side, floor, lo, hi, z0, z1 and peers) and the joins, keyed by triangle edge.
-function MeshTile.Gates(tile)
-	if tile.gate then
-		return tile
-	end
-	local s, pos = tile.s2, 1
-	local gate = {}
-	for g = 1, tile.ngates do
-		local head
-		head, pos = varint(s, pos)
-		local row = { side = head % 4, floor = floor(head / 4), peers = {} }
-		row.lo, pos = varint(s, pos)
-		row.hi, pos = varint(s, pos)
-		row.z0, pos = varint(s, pos)
-		row.z1, pos = varint(s, pos)
-		local n
-		n, pos = varint(s, pos)
-		for i = 1, n * 3 do
-			row.peers[i], pos = varint(s, pos)
-		end
-		gate[g] = row
-	end
-	-- joins: edge keys t * 3 + e, key_a as a delta on the previous join's, then key_b - key_a
-	local joins, ka = {}, 0
-	for _ = 1, tile.njoins do
-		local d, gap
-		d, pos = varint(s, pos)
-		gap, pos = varint(s, pos)
-		ka = ka + d
-		local kb = ka + gap
-		joins[ka] = joins[ka] or {}
-		joins[kb] = joins[kb] or {}
-		joins[ka][#joins[ka] + 1] = kb
-		joins[kb][#joins[kb] + 1] = ka
-	end
-	tile.gate, tile.join, tile.s2 = gate, joins, nil
-	return tile
-end
-
----The gate row's midpoint: global x, y in steps and z in yards.
-function MeshTile.GateMid(tile, g)
-	local row = tile.gate[g]
-	local mid = (row.lo + row.hi) / 2
-	local z = tile.zb + (row.z0 + row.z1) / 4
-	local line = (row.side % 2 == 0) and XY_BIAS or XY_BIAS + TILE_STEPS
-	if row.side < 2 then
-		return tile.gx + line, tile.gy + mid, z
-	end
-	return tile.gx + mid, tile.gy + line, z
-end
-
----Binds the tile's open border edges to its gate rows, by the rule the encoder groups them with (mesh_in.build_gates:
----the edge's floor is the number of distinct pieces under it, a gate a run of one floor, piece and class).
----Fills tile.edgeGate[t * 3 + e] = gate, tile.gateEdges[g] = { t * 3 + e, ... } and tile.gatePiece[g].
-function MeshTile.Bind(tile)
-	if tile.edgeGate then
-		return tile
-	end
-	MeshTile.Polygons(tile)
-	MeshTile.Gates(tile)
-	local bySide = { {}, {}, {}, {} }
-	local s = tile.v
-	for t = 0, tile.nt - 1 do
-		for e = 0, 2 do
-			if across(tile, t, e) == OPEN then
-				local pa, pb = cornerOf(tile, t, e) * 6 + 1, cornerOf(tile, t, (e + 1) % 3) * 6 + 1
-				local ax, ay, az = u16(s, pa), u16(s, pa + 2), u16(s, pa + 4) % CORNER
-				local bx, by, bz = u16(s, pb), u16(s, pb + 2), u16(s, pb + 4) % CORNER
-				local side = onLine(ax, ay, bx, by)
-				if side then
-					local ua, ub = side < 2 and ay or ax, side < 2 and by or bx
-					local lo, hi, z0, z1 = ua, ub, az, bz
-					if ua > ub then
-						lo, hi, z0, z1 = ub, ua, bz, az
-					end
-					if hi - lo >= 1 then
-						local list = bySide[side + 1]
-						list[#list + 1] = { lo, hi, z0, z1, t, e }
-					end
-				end
-			end
-		end
-		if t % 4096 == 0 then
-			Check()
-		end
-	end
-	local rowOf = {}
-	for g, row in ipairs(tile.gate) do
-		rowOf[concat({ row.side, row.floor, row.lo, row.hi, row.z0, row.z1 }, ",")] = g
-	end
-	local edgeGate, gateEdges, gatePiece = {}, {}, {}
-	for side = 0, 3 do
-		local edges = bySide[side + 1]
-		table.sort(edges, function(p, q)
-			for i = 1, 6 do
-				if p[i] ~= q[i] then
-					return p[i] < q[i]
-				end
-			end
-			return false
-		end)
-		local runs, list, first, longest = {}, {}, 1, 0
-		for _, ed in ipairs(edges) do
-			longest = max(longest, ed[2] - ed[1])
-		end
-		for _, ed in ipairs(edges) do
-			local lo, hi, z0, z1 = ed[1], ed[2], ed[3], ed[4]
-			-- the floor: distinct pieces with an edge overlapping this one by SEAM_OVERLAP and lower at the overlap's
-			-- middle, each height scaled by twice its edge's length so the test is exact (mesh_in.floors)
-			while edges[first][1] < lo - longest do
-				first = first + 1
-			end
-			local below, under = 0, {}
-			for j = first, #edges do
-				local o = edges[j]
-				if o[1] >= hi then
-					break
-				end
-				local l, r = max(lo, o[1]), min(hi, o[2])
-				if r - l >= SEAM_OVERLAP then
-					local mine = 2 * z0 * (hi - lo) + (l + r - 2 * lo) * (z1 - z0)
-					local theirs = 2 * o[3] * (o[2] - o[1]) + (l + r - 2 * o[1]) * (o[4] - o[3])
-					local p = piece(tile, o[5])
-					if theirs * (hi - lo) < mine * (o[2] - o[1]) and not under[p] then
-						under[p], below = true, below + 1
-					end
-				end
-			end
-			local key = below .. "," .. piece(tile, ed[5]) .. "," .. class(tile, ed[5])
-			local run = runs[key]
-			if run and math.abs(lo - run.hi) <= BORDER_TOLERANCE + 1 then
-				run.hi, run.z1 = hi, z1
-				run.edges[#run.edges + 1] = ed[5] * 3 + ed[6]
-			else
-				run = {
-					floor = below,
-					lo = lo,
-					hi = hi,
-					z0 = z0,
-					z1 = z1,
-					piece = piece(tile, ed[5]),
-					edges = { ed[5] * 3 + ed[6] },
-				}
-				runs[key] = run
-				list[#list + 1] = run
-			end
-		end
-		for _, run in ipairs(list) do
-			local g = rowOf[concat({ side, run.floor, run.lo, run.hi, run.z0, run.z1 }, ",")]
-			if g then
-				gateEdges[g], gatePiece[g] = run.edges, run.piece
-				for _, k in ipairs(run.edges) do
-					edgeGate[k] = g
-				end
-			end
-		end
-		Check()
-	end
-	tile.edgeGate, tile.gateEdges, tile.gatePiece = edgeGate, gateEdges, gatePiece
-	return tile
-end
-
--- S3: falls and the gate graph --------------------------------------------------------------------------------------
-
----Decodes S3: fall records and the gate graph (CSR by from node).
-function MeshTile.Graph(tile)
-	if tile.node then
-		return tile
-	end
-	local s, pos = tile.s3, 1
-	local fall = {}
-	for f = 1, tile.nfalls do
-		local kc = byte(s, pos)
-		local rec = { jump = kc % 2 == 1, class = floor(kc / 2) % 4 }
-		local lx, ly, drow, dcol, ex, ey
-		rec.start, pos = varint(s, pos + 1)
-		lx, pos = varint(s, pos)
-		ly, pos = varint(s, pos)
-		drow, pos = zigzag(s, pos)
-		dcol, pos = zigzag(s, pos)
-		rec.finish, pos = varint(s, pos)
-		ex, pos = varint(s, pos)
-		ey, pos = varint(s, pos)
-		-- the landing tile, and both ends in global steps (Mesh.FallEnds adds their heights)
-		rec.row, rec.col, rec.here = tile.row + drow, tile.col + dcol, drow == 0 and dcol == 0
-		rec.qx, rec.qy = tile.gx + lx, tile.gy + ly
-		rec.lx = (31 - rec.row) * TILE_STEPS - XY_BIAS + ex
-		rec.ly = (31 - rec.col) * TILE_STEPS - XY_BIAS + ey
-		local h, cs
-		h, pos = varint(s, pos)
-		cs, pos = varint(s, pos)
-		rec.height, rec.cost = h / 4, cs * 7 / 100 * XY_STEPS -- lattice steps of running
-		fall[f] = rec
-	end
-	local kind, ref = {}, {}
-	for n = 1, tile.nnodes do
-		kind[n] = byte(s, pos)
-		ref[n], pos = varint(s, pos + 1)
-	end
-	local first, to, cost, flag = {}, {}, {}, {}
-	local from = 0
-	for i = 1, tile.nedges do
-		local d
-		d, pos = varint(s, pos)
-		from = from + d
-		to[i], pos = varint(s, pos)
-		local cs
-		cs, pos = varint(s, pos)
-		cost[i] = cs * 7 / 100 * XY_STEPS
-		flag[i] = byte(s, pos)
-		pos = pos + 1
-		first[from + 1] = first[from + 1] or i
-	end
-	-- CSR: edges of node n (0-based) run from first[n + 1] to the next node's first
-	local nextFirst = tile.nedges + 1
-	for n = tile.nnodes, 1, -1 do
-		first[n] = first[n] or nextFirst
-		nextFirst = first[n]
-	end
-	first[tile.nnodes + 1] = tile.nedges + 1
-	tile.fall = fall
-	tile.node, tile.ref, tile.first, tile.to, tile.cost, tile.flag = kind, ref, first, to, cost, flag
-	tile.s3 = nil
-	return tile
-end
-
----The falls leaving each polygon: fallFrom[P] lists fall indexes. Needs Polygons and Graph.
-function MeshTile.FallFrom(tile)
-	if not tile.fallFrom then
-		local from = {}
-		for f, rec in ipairs(tile.fall) do
-			local P = polyOf(tile, rec.start)
-			from[P] = from[P] or {}
-			table.insert(from[P], f)
-		end
-		tile.fallFrom = from
-	end
-	return tile.fallFrom
-end
-
--- Neighbouring tiles by side: 0 = -X (row + 1), 1 = +X (row - 1), 2 = -Y (col + 1), 3 = +Y (col - 1).
-function MeshTile.Beside(row, col, side)
-	if side == 0 then
-		return row + 1, col
-	elseif side == 1 then
-		return row - 1, col
-	elseif side == 2 then
-		return row, col + 1
-	end
-	return row, col - 1
-end
-
--- Fall policy: damage as a share of maximum health from the fall height (mesh_in.FALL_PERCENT, from 14.57 yd up).
-function MeshTile.Damage(height)
-	return 0.018 * height - 0.2426
-end
-
----Whether a fall of `height` yards is allowed: a ghost or a slow-falling player takes no damage; otherwise the damage
----must stay below the health share the plan may spend.
-function MeshTile.Allowed(policy, height)
-	if policy.ghost or policy.slowFall then
-		return true
-	end
-	return MeshTile.Damage(height) < (policy.health or 1)
 end
 
 -- The cache --------------------------------------------------------------------------------------------------------

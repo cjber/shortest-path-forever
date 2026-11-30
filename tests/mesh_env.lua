@@ -1,5 +1,5 @@
--- Shared setup for the mesh specs: loads Routing/MeshTile.lua and Routing/Mesh.lua into a namespace with a zlib inflate
--- (LuaJIT ffi), and the crop fixture (tests/mesh_fixture.py) when MESH_CROP names its directory.
+-- Shared setup for the mesh specs: loads the Routing/Mesh*.lua search modules into a namespace with a zlib inflate
+-- (LuaJIT ffi), and the crop tiles (tools/baker/mesh_gen.py bake) when MESH_CROP names its directory.
 local ffi = require("ffi")
 ffi.cdef([[
 int uncompress(uint8_t *dest, unsigned long *destLen, const uint8_t *source, unsigned long sourceLen);
@@ -74,8 +74,9 @@ end
 
 function env.load()
 	local ns = {}
-	assert(loadfile("Routing/MeshTile.lua"))("SPF", ns)
-	assert(loadfile("Routing/Mesh.lua"))("SPF", ns)
+	for _, file in ipairs({ "MeshTile", "MeshGraph", "Mesh", "MeshCorridor" }) do
+		assert(loadfile("Routing/" .. file .. ".lua"))("SPF", ns)
+	end
 	ns.MeshTile.inflate = env.inflate
 	return ns
 end

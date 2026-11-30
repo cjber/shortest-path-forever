@@ -1,7 +1,7 @@
--- Routing/Mesh.lua on the crop fixture (tests/mesh_fixture.py) against tools/nav_reference.py's Detour walks: the
+-- Routing/Mesh.lua on the crop tiles (tools/baker/mesh_gen.py bake) against tools/nav_reference.py's Detour walks: the
 -- length ratio per pair, each walk checked to stay on the mesh, each walk's search cost and heap peak (tiles decoded
 -- included, measured on the long walks only since a count hook keeps LuaJIT from compiling), and each tile's
--- resident heap. Needs MESH_CROP, the fixture's directory; without it the spec has nothing to read and says so.
+-- resident heap. Needs MESH_CROP, the bake's output directory; without it the spec has nothing to read and says so.
 -- Detour's walk (A* between portal midpoints, then the funnel) is not the shortest, so the exact walk is at most as
 -- long: a ratio above 1 is a defect, below 1 the reference's detour.
 package.path = "tests/?.lua;" .. package.path
@@ -16,8 +16,8 @@ end
 T.limit = 64
 io.stdout:setvbuf("line")
 
--- Without S3 edges out of gates (the fixture writes them only from tools/baker/mesh_costs.lua's output; fall edges
--- alone join no tiles) the gate graph cannot join three tiles, so walks search every tile, and a pair with no reference
+-- Without S3 edges out of gates (mesh_gen bake writes them from tools/baker/mesh_costs.lua; fall edges alone join no
+-- tiles) the gate graph cannot join three tiles, so walks search every tile, and a pair with no reference
 -- walk would be an exhaustive search: skipped.
 local edges = false
 for row = 52, 55 do
