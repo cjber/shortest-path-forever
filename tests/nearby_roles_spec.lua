@@ -100,6 +100,9 @@ local env = setmetatable({
 	},
 	ShortestPathForever = {
 		API = {
+			Resume = function()
+				return false
+			end,
 			NavigateRoute = function(_, stops)
 				navigated[#navigated + 1] = stops[1]
 				return true

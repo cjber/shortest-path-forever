@@ -266,6 +266,9 @@ local env = setmetatable({
 	SlashCmdList = {},
 	ShortestPathForever = {
 		API = {
+			Resume = function()
+				return false
+			end,
 			NavigateRoute = function(owner, stops)
 				local stop = stops[1]
 				assert(

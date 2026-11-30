@@ -441,7 +441,9 @@ function Guide.OwnsReported(event)
 		ns.charDB.guideWaypoint = nil
 		return false
 	end
-	return SameTracking(guide)
+	-- TrackingChanged can yield before the focus handler reads this event. Clearing the old waypoint records the
+	-- new tracking state, but the quest the player just selected still belongs to them.
+	return not guide.yielded and SameTracking(guide)
 end
 
 -- End the guide. `reason` is Journey's end reason: on arrival, a pin that was the journey's own destination is

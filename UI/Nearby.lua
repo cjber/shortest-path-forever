@@ -287,7 +287,14 @@ local function Navigate(key, place)
 	if InCombatLockdown() then
 		return ns.PickInCombat(stop)
 	end
-	return ShortestPathForever.API.NavigateRoute("Shortest Path Forever", { stop })
+	local api = ShortestPathForever.API
+	local owner = "Shortest Path Forever"
+	local started = api.NavigateRoute(owner, { stop })
+	if started then
+		-- A repeated destination can reuse a paused route. Selecting the row asks for directions again.
+		api.Resume(owner)
+	end
+	return started
 end
 -- A service button's response: one that starts a journey closes every menu, one that cannot keeps the menu open.
 -- The response is how a button closes its menu: the Forever client's MenuUtil has no CloseAllMenus (#161).
