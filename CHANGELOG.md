@@ -10,6 +10,22 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.51.4] - 2026-11-30
+
+### Added
+
+- **The Shaper's Terrace.** The planner can route to this dungeon door. (#1456)
+
+### Changed
+
+- **Walks match the speed you can reach.** Standing in a city or just off a flight, a character with a usable mount, Ghost Wolf or Aspect of the Cheetah plans the same route as when already riding. (#1198)
+- **Cave directions name the cave.** The tracker and arrow say which cave to descend into when the client provides a local map name. (#1263)
+
+### Fixed
+
+- **No hitch when a saved multi-stop route resumes.** After login its stops are checked a few at a time, within the frame budget, instead of all at once. (#1431)
+- **Far-above-level zones no longer pick a pointless ride.** A journey into such a zone no longer takes a hearthstone and a flight back to where you started: every walk into that zone is weighed the same. (#1300, #1432, #1414, #1229)
+
 ## [1.51.3] - 2026-11-30
 
 ### Changed
