@@ -1,6 +1,6 @@
--- Reported walks for tests/mesh_repros_spec.lua, from the issues and the fixtures they cite (tests/fixtures/caves_cities.lua
--- rows, tests/barrens_ridge_spec.lua, the in-game wall pair of the route truth harness). World yards; a nil z is an
--- end whose height the report does not give.
+-- Reported walks for tests/mesh_repros_spec.lua, from the issues and the fixtures they cite
+-- (tests/fixtures/caves_cities.lua rows, tests/barrens_ridge_spec.lua, the in-game wall pair of the route truth
+-- harness). World yards; a nil z is an end whose height the report does not give.
 -- walls[name] = { x1, y1, z1, x2, y2, z2, source }: two points players found a wall between in game.
 -- walks = { { issue, name, map, x1, y1, z1, x2, y2, z2, checks } }, checks any of:
 --   ref     the raw navmesh's walk in yards (tools/nav_reference.py); the mesh walk may be at most 5% longer, the
@@ -26,9 +26,11 @@ return {
 		{ 1015, "Durotar cave Forsaken Assassin in", 1, 1774.8, -2707.9, 106.6, 1782.7, -2702.3, 102.9, { ref = 10.6 } },
 		{ 1015, "Westfall cave Defias Digger in", 0, -11108.1, 1485.3, 34.1, -11131.7, 1489.3, 34.6, { ref = 26.9 } },
 		{ 1015, "Dun Algaz pass up", 0, -4350.2, -2463.7, 216, -4668.7, -2694.5, 323, { ref = 486.3 } },
-		{ 1015, "Wetlands to Thelsamar", 0, -3900, -2500, 108, -5378, -2973, 324, { ref = 2025.8, via = { -4220, -2464, 30 } } },
+		{ 1015, "Wetlands to Thelsamar", 0, -3900, -2500, 108, -5378, -2973, 324,
+			{ ref = 2025.8, via = { -4220, -2464, 30 } } },
 		{ 1108, "Teldrassil walk 1", 1, 10080.4, 1413.8, 1298, 10371.9, 1034.5, nil, { none = true } },
-		{ 1283, "Barrens ridge", 1, -1771.144279, -1906.467662, 100, -1779.104478, -1898.507463, 110, { back = true, bends = true } },
+		{ 1283, "Barrens ridge", 1, -1771.144279, -1906.467662, 100, -1779.104478, -1898.507463, 110,
+			{ back = true, bends = true } },
 		{ 1283, "Gold Road to Camp Taurajo", 1, 1575, -2625, nil, -2380.67, -1882.67, 95.85, {} },
 		{ 1328, "Orgrimmar Arnok to Karus", 1, 1482.7, -4159.9, 43.9, 1627.3, -4376.1, 11.8, { ref = 318 } },
 		{ 1329, "Stormwind canal bank", 0, -8800, 601, 98, -8760.2, 601, 98, { ref = 41.3, bends = true } },

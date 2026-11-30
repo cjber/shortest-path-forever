@@ -57,7 +57,7 @@ for _, case in ipairs(cases) do
 		assert(not repro.crosses(walk.points[i - 1], walk.points[i], wallA, wallB), name .. ": crosses the wall")
 	end
 	local first, second = cornerIn, cornerOut
-	if p.y < q.y then
+	if p.y > q.y then
 		first, second = cornerOut, cornerIn
 	end
 	local want = dist(p, first) + dist(first, second) + dist(second, q)

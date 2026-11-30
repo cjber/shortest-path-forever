@@ -99,6 +99,7 @@ Routing\PathGrid.lua
 Routing\Path.lua
 Routing\PathJobs.lua
 Routing\MeshTile.lua
+Routing\MeshPoly.lua
 Routing\MeshGraph.lua
 Routing\Mesh.lua
 Routing\MeshCorridor.lua

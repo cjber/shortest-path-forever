@@ -1,5 +1,6 @@
 -- The reported walks (tests/fixtures/mesh_repros.lua) on the real walking mesh: each pair the pack holds walks with
--- steep ground left only downhill, no wall players met in game crossed, and no more than 5% over the raw navmesh's walk.
+-- steep ground left only downhill, no wall players met in game crossed, and no more than 5% over the raw navmesh's
+-- walk.
 -- The two sides of each in-game wall are not joined by the straight step. A pair whose tiles the pack lacks waits on
 -- the bake and is named; with no pack at all the spec says so.
 package.path = "tests/?.lua;" .. package.path
