@@ -2,13 +2,13 @@
 
 A walker steps off an open edge of ground or steep ground: one that is not a tile border, not joined to another edge,
 and folded onto no neighbour. It walks on when a surface within a step lies under the point one lattice step past
-the edge. Otherwise it falls onto the highest surface lower than a step within the radius in plan: a wall under the
-ledge pushes the falling body off it by at most the body polygon's corner radius (the build cuts a floor that far
-from a wall), and the ledge's and the landing's ends are each rounded onto the lattice by up to half a step on both
-axes. A fall from a ledge that stands at the foot of a wall (the build's own body test blocks the point past the
-edge) is no fall, nor is one of FALL_SAFE or more (the client's damaging falls are not baked). Each fall is the edge's
-midpoint to the landing's point nearest it in plan; both ends attach by mesh_in.snap, the landing in whichever loaded
-tile holds it.
+the edge. Otherwise it falls onto the highest surface lower than a step, on the part of it past the edge's line, within
+the radius in plan: a wall under the ledge pushes the falling body off it by at most the body polygon's corner radius
+(the build cuts a floor that far from a wall), and the ledge's and the landing's ends are each rounded onto the
+lattice by up to half a step on both axes. A fall from a ledge that stands at the foot of a wall (the build's own body
+test blocks the point past the edge) is no fall, nor is one of FALL_SAFE or more (the client's damaging falls are not
+baked). Each fall is the edge's midpoint to the landing's point nearest it in plan; both ends attach by mesh_in.snap,
+the landing in whichever loaded tile holds it.
 
     python3 tools/baker/surface_falls.py SURFDIR RAWDIR OUTDIR --maps 0 [--lanes 3]   # OUTDIR/MAP/RR_CC.falls
 
@@ -55,7 +55,9 @@ def main():
     parser.add_argument("out_dir")
     parser.add_argument("--maps", type=int, nargs="+", required=True)
     parser.add_argument("--lanes", type=int, default=os.cpu_count(), help="most tiles at once")
-    parser.add_argument("--floor-gb", type=float, default=6.0, help="MemAvailable kept free if every tile grows to its cap")
+    parser.add_argument(
+        "--floor-gb", type=float, default=6.0, help="MemAvailable kept free if every tile grows to its cap"
+    )
     parser.add_argument("--cap-mb", type=int, default=2930, help="address-space cap per tile (ulimit -v)")
     args = parser.parse_args()
     binary = surface_build.binary(SOURCE)  # compiled once, before any lane starts
@@ -69,8 +71,8 @@ def main():
                 jobs.append((f"{map_id}\t{path.stem}", argv, out))
     print(f"{len(jobs)} tiles to search", flush=True)
     Path(args.out_dir).mkdir(parents=True, exist_ok=True)
-    gb, mb = surface_bake.GB, surface_bake.MB
-    failed = surface_bake.run(jobs, args.lanes, int(args.floor_gb * gb), args.cap_mb * mb, Path(args.out_dir) / "falls.log")
+    floor, cap = int(args.floor_gb * surface_bake.GB), args.cap_mb * surface_bake.MB
+    failed = surface_bake.run(jobs, args.lanes, floor, cap, Path(args.out_dir) / "falls.log")
     if failed:
         print(f"{len(failed)} tiles failed: {failed}; run again to retry them", file=sys.stderr)
         sys.exit(1)

@@ -37,6 +37,14 @@ typedef __int128 i128;
 static const double FALL_SAFE = 14.57;  // yd, mesh_in.FALL_SAFE: Player::HandleFall ignores a fall below this
 static const double CELL = 4.0;         // yd, the side of a cell of the landing index: any size gives the same falls
 
+// A plan point in lattice steps from the tile's own origin, so every point of the tile and its neighbours is exact
+struct L2 {
+    i64 x, y;
+};
+
+// Which side of the line a to b point p lies on, exactly: positive on the left
+static i64 side(const L2 &a, const L2 &b, const L2 &p) { return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x); }
+
 // A compiled surface (tools/baker/surface_build.py read_surface), the parts the falls need
 struct Surf {
     int r, c;
@@ -52,6 +60,11 @@ struct Surf {
         return {tile_origin_x(r) + (double)(p.x - XY_BIAS) / XY_STEPS,
                 tile_origin_x(c) + (double)(p.y - XY_BIAS) / XY_STEPS,
                 (double)z_base / Z_BASE_STEPS + (double)p.z / Z_STEPS};
+    }
+    // a corner in lattice steps from the origin of the tile dr rows and dc columns from this one (a row down is
+    // TILE_STEPS lower in x, as tile_origin_x falls by TILE)
+    L2 lattice(int v, int dr, int dc) const {
+        return {verts[v].x - XY_BIAS + dr * TILE_STEPS, verts[v].y - XY_BIAS + dc * TILE_STEPS};
     }
 };
 
@@ -98,18 +111,22 @@ struct Landing {
     P3 a, b, c;
     int dr, dc, t;
     double x0, y0, x1, y1;  // its box in plan
+    L2 la, lb, lc;          // its corners on the lattice
 };
 
-static P2 nearest_in_plan(const Landing &l, double x, double y, bool &inside) {
-    P2 p = {x, y}, a = {l.a.x, l.a.y}, b = {l.b.x, l.b.y}, c = {l.c.x, l.c.y};
-    double s = left_of(a, b, c.x, c.y) > 0 ? 1 : -1;  // the corners in either winding
-    inside = s * left_of(a, b, x, y) >= 0 && s * left_of(b, c, x, y) >= 0 && s * left_of(c, a, x, y) >= 0;
-    if (inside) return p;
-    P2 best = a;
+// The point of a counter-clockwise convex polygon nearest (x, y) in plan, and whether (x, y) lies in it
+static P2 nearest_in_plan(const Poly3 &poly, double x, double y, bool &inside) {
+    size_t n = poly.size();
+    inside = true;
+    for (size_t i = 0; i < n && inside; i++)
+        inside = left_of({poly[i].x, poly[i].y}, {poly[(i + 1) % n].x, poly[(i + 1) % n].y}, x, y) >= 0;
+    if (inside) return {x, y};
+    P2 best = {poly[0].x, poly[0].y};
     double best_d = INFINITY;
-    for (auto [u, v] : {std::pair{a, b}, {b, c}, {c, a}}) {
-        double ex = v.x - u.x, ey = v.y - u.y;
-        double k = std::max(0.0, std::min(1.0, ((x - u.x) * ex + (y - u.y) * ey) / (ex * ex + ey * ey)));
+    for (size_t i = 0; i < n; i++) {
+        P2 u = {poly[i].x, poly[i].y}, v = {poly[(i + 1) % n].x, poly[(i + 1) % n].y};
+        double ex = v.x - u.x, ey = v.y - u.y, len2 = ex * ex + ey * ey;
+        double k = len2 > 0 ? std::max(0.0, std::min(1.0, ((x - u.x) * ex + (y - u.y) * ey) / len2)) : 0.0;
         P2 q = {u.x + k * ex, u.y + k * ey};
         double d = std::hypot(q.x - x, q.y - y);
         if (d < best_d) best_d = d, best = q;
@@ -205,7 +222,10 @@ int main(int argc, char **argv) {
                 s = &other;
             }
             for (int t = 0; t < (int)s->tris.size(); t++) {
-                Landing l = {s->world(s->tris[t][0]), s->world(s->tris[t][1]), s->world(s->tris[t][2]), dr, dc, t};
+                const ITri &tri = s->tris[t];
+                Landing l = {s->world(tri[0]), s->world(tri[1]), s->world(tri[2]), dr, dc, t};
+                l.la = s->lattice(tri[0], -dr, -dc), l.lb = s->lattice(tri[1], -dr, -dc);
+                l.lc = s->lattice(tri[2], -dr, -dc);
                 l.x0 = std::min({l.a.x, l.b.x, l.c.x}), l.x1 = std::max({l.a.x, l.b.x, l.c.x});
                 l.y0 = std::min({l.a.y, l.b.y, l.c.y}), l.y1 = std::max({l.a.y, l.b.y, l.c.y});
                 // a ledge is within the tile's border tolerance of it, and lands within the radius of its ledge
@@ -221,6 +241,8 @@ int main(int argc, char **argv) {
     bool faces_loaded = false;
 
     std::map<std::string, i64> stats;
+    for (const char *key : {"ledge_edges", "held", "no_landing", "beyond_safe", "walled", "falls", "cross_tile"})
+        stats[key] = 0;
     std::string out;
     char line[512];
     std::snprintf(line, sizeof line, "radius %.17g\n", radius);
@@ -242,16 +264,29 @@ int main(int argc, char **argv) {
             double best_z = -INFINITY;
             index.near(qx, qy, 0, [&](const Landing &l) {
                 bool inside;
-                nearest_in_plan(l, qx, qy, inside);
+                nearest_in_plan({l.a, l.b, l.c}, qx, qy, inside);
                 if (inside && std::fabs(height_at(l, qx, qy) - mz) <= STEP_UP) held = true;
             });
             if (held) {  // a surface within a step is under the body past the edge: it walks on
                 stats["held"]++;
                 continue;
             }
+            // the body leaves over the edge, so it lands on the part of a surface strictly past the edge's line (the
+            // right of a to b), cut exactly on the lattice so a surface that only touches the line lands nothing
+            L2 la = own.lattice(own.tris[t][e], 0, 0), lb = own.lattice(own.tris[t][(e + 1) % 3], 0, 0);
             index.near(mx, my, radius, [&](const Landing &l) {
+                const P3 corner[3] = {l.a, l.b, l.c};
+                const i64 out[3] = {-side(la, lb, l.la), -side(la, lb, l.lb), -side(la, lb, l.lc)};
+                if (out[0] <= 0 && out[1] <= 0 && out[2] <= 0) return;
+                Poly3 past;
+                for (int k = 0; k < 3; k++) {
+                    int j = (k + 1) % 3;
+                    if (out[k] >= 0) past.push_back(corner[k]);
+                    if ((out[k] > 0 && out[j] < 0) || (out[k] < 0 && out[j] > 0))
+                        past.push_back(lerp(corner[k], corner[j], (double)out[k] / (double)(out[k] - out[j])));
+                }
                 bool inside;
-                P2 n = nearest_in_plan(l, mx, my, inside);
+                P2 n = nearest_in_plan(past, mx, my, inside);
                 if (std::hypot(n.x - mx, n.y - my) > radius) return;
                 double z = height_at(l, n.x, n.y);
                 if (z >= mz - STEP_UP) return;  // the ledge's own surface, or one a step reaches
