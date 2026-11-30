@@ -10,11 +10,14 @@ Everything here is derived from the tile; falls beyond 14.57 yd and jumps need t
 From Python (after gen_nav.configure(map_id)): mesh = read_mesh((row, col)); mesh.tris, mesh.gates, mesh.joins, ...
 """
 
+import heapq
 import math
 import struct
 import sys
+from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass, field
+from fractions import Fraction
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -106,7 +109,7 @@ class Gate:
     hi: int
     z0: int  # height steps at lo and hi
     z1: int
-    floor: int  # rank among the stacked surfaces over this stretch of the border, lowest 0
+    floor: int  # how many distinct pieces have a border edge under this one (floors), lowest 0
     piece: int
     cls: int
     edges: list  # (triangle, edge) pairs in order along the border
@@ -136,6 +139,8 @@ class Fall:
     cost: float  # running yards, the walk plus the fall's time at the player's speed
     cls: int
     radius: float  # yd, how far sideways Detour may attach either end to the mesh
+    ledge: tuple = None  # (x, y) steps in this tile: the lattice point of start_tri nearest the connection's start
+    landing: tuple = None  # (x, y) steps in end_tile: the lattice point of end_tri nearest the connection's end
 
 
 @dataclass
@@ -166,11 +171,7 @@ class TileMesh:
 
     def height_at(self, tri, x, y):
         """The surface height (yd) of a triangle at a tile-local point in steps, by its plane."""
-        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = (self.verts[v] for v in self.tris[tri])
-        det = (by - ay) * (cx - ax) - (bx - ax) * (cy - ay)
-        u = ((by - ay) * (x - ax) - (bx - ax) * (y - ay)) / det
-        w = ((x - ax) * (cy - ay) - (y - ay) * (cx - ax)) / det
-        return self.z_base / Z_BASE_STEPS + (az + u * (cz - az) + w * (bz - az)) / Z_STEPS
+        return self.z_base / Z_BASE_STEPS + plane_z([self.verts[v] for v in self.tris[tri]], x, y) / Z_STEPS
 
     def local(self, x, y):
         """World X, Y to tile-local steps (with the bias)."""
@@ -267,6 +268,203 @@ def adjacency(tris):
     return adj, twice
 
 
+def winding(ring, verts, v):
+    """How many times a closed ring of vertices winds counter-clockwise around vertex v in (x, y)."""
+    p, n = verts[v], 0
+    for i, u in enumerate(ring):
+        a, b = verts[u], verts[ring[(i + 1) % len(ring)]]
+        if a[1] <= p[1] < b[1] and cross(a, b, p) > 0:
+            n += 1
+        elif b[1] <= p[1] < a[1] and cross(a, b, p) < 0:
+            n -= 1
+    return n
+
+
+def ear_clip(verts, ring):
+    """Triangles over a simple counter-clockwise ring of vertices, cutting the first ear from the ring's start each
+    time, or None when no ear can be cut (a ring vertex on an ear's diagonal blocks it)."""
+    ring, out = list(ring), []
+    while len(ring) > 3:
+        for i in range(len(ring)):
+            a, b, c = ring[i - 1], ring[i], ring[(i + 1) % len(ring)]
+            pa, pb, pc = verts[a], verts[b], verts[c]
+            if cross(pa, pb, pc) <= 0 or any(contains(verts[u], pa, pb, pc) for u in ring if u not in (a, b, c)):
+                continue
+            out.append((a, b, c))
+            del ring[i]
+            break
+        else:
+            return None
+    return [*out, tuple(ring)] if cross(*(verts[u] for u in ring)) > 0 else None
+
+
+def apart(p, q):
+    """Do two counter-clockwise triangles of points share no area in (x, y): some edge of one has the other wholly
+    on or right of it."""
+    return any(all(cross(s[i - 1], s[i], r) <= 0 for r in o) for s, o in ((p, q), (q, p)) for i in range(3))
+
+
+def plane_error(tri, p):
+    """(numerator, denominator) of p's height minus the height of tri's plane under it, in z steps, exactly."""
+    a, b, c = tri
+    d = cross(a, b, c)
+    s = (p[0] - a[0]) * (c[1] - a[1]) - (p[1] - a[1]) * (c[0] - a[0])
+    t = (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+    return (p[2] - a[2]) * d - s * (b[2] - a[2]) - t * (c[2] - a[2]), d
+
+
+def crossing_error(u, w, a, b):
+    """(numerator, denominator) of the height gap where segment u-w crosses segment a-b inside both, or None. The
+    heights are linear along each segment."""
+    den = (w[0] - u[0]) * (b[1] - a[1]) - (w[1] - u[1]) * (b[0] - a[0])
+    if den == 0:
+        return None  # parallel: an original edge along a diagonal has its ends on it, checked as vertices
+    lam = (a[0] - u[0]) * (b[1] - a[1]) - (a[1] - u[1]) * (b[0] - a[0])
+    mu = (a[0] - u[0]) * (w[1] - u[1]) - (a[1] - u[1]) * (w[0] - u[0])
+    if den < 0:
+        den, lam, mu = -den, -lam, -mu
+    if not (0 < lam < den and 0 < mu < den):
+        return None  # ends are vertices, checked as such
+    return u[2] * den + lam * (w[2] - u[2]) - a[2] * den - mu * (b[2] - a[2]), den
+
+
+def simplify(verts, tris, cls, poly, bound, classify):
+    """Remove interior vertices while the surface stays within each triangle's vertical bound of the input surface.
+
+    bound[t] is the most, in z steps (an int or Fraction), the height over triangle t may move; classify(points, p)
+    is the class of a triangle of lattice points refilling a fan of polygon p. A vertex goes only when its star is a
+    closed fan of one class and one bound that winds once around it; the hole is refilled by ear clipping from each
+    ring start, keeping the fill with the least error, and every refill triangle must classify as its fan.
+
+    The error is exact and measured against the input triangles, not the current ones: the difference of two
+    piecewise planar surfaces over one footprint peaks at a corner of their overlay, so it is taken at every input
+    vertex inside a refill triangle and every crossing of a refill diagonal with an input edge. Vertices go in order
+    of least error. Open edges keep their vertices, so the footprint, borders, joins and pieces do not change. A
+    bound of 0 removes exactly the coplanar vertices.
+
+    Returns (verts, tris, cls, poly, stats) with unused vertices dropped and the rest in their input order."""
+    source = [tuple(verts[v] for v in tri) for tri in tris]
+    tris, cls, poly, bound = list(tris), list(cls), list(poly), list(bound)
+    cover = [[t] for t in range(len(tris))]
+    alive = [True] * len(tris)
+    star, live = defaultdict(set), defaultdict(int)  # live: how many live triangles hold each directed edge
+    for t, tri in enumerate(tris):
+        for e, v in enumerate(tri):
+            star[v].add(t)
+            live[v, tri[(e + 1) % 3]] += 1
+    version = defaultdict(int)
+
+    def fan(v):
+        ts = sorted(star[v])
+        if len(ts) < 3 or len({(cls[t], bound[t]) for t in ts}) > 1:
+            return None
+        nxt = {}
+        for t in ts:
+            k = tris[t].index(v)
+            nxt[tris[t][(k + 1) % 3]] = tris[t][(k + 2) % 3]
+        if len(nxt) != len(ts):
+            return None
+        ring, u = [], next(iter(nxt))
+        while u in nxt and len(ring) < len(ts):
+            ring.append(u)
+            u = nxt[u]
+        if len(ring) != len(ts) or u != ring[0] or winding(ring, verts, v) != 1:
+            return None  # an open fan (v is on the surface's boundary) or one folded over itself
+        return ts, ring
+
+    def error(tri, under, ring):
+        """The refill triangle's exact error against the input triangles under it, and those triangles."""
+        pts = tuple(verts[u] for u in tri)
+        under = [o for o in under if not apart(pts, source[o])]
+        worst = Fraction(0)
+        for p in {p for o in under for p in source[o]} - set(pts):
+            if contains(p, *pts):
+                n, d = plane_error(pts, p)
+                worst = max(worst, Fraction(abs(n), d))
+        edges = {(a, b) for a, b in zip(ring, ring[1:] + ring[:1], strict=True)}
+        for i in range(3):
+            if (tri[i], tri[(i + 1) % 3]) in edges:
+                continue  # a ring edge keeps its heights
+            u, w = pts[i], pts[(i + 1) % 3]
+            for o in under:
+                for k in range(3):
+                    gap = crossing_error(u, w, source[o][k], source[o][(k + 1) % 3])
+                    if gap is not None:
+                        worst = max(worst, Fraction(abs(gap[0]), gap[1]))
+        return worst, under
+
+    def plan(v):
+        """(error, fill with the input triangles under each) for removing v, or None when it may not go."""
+        found = fan(v)
+        if found is None:
+            return None
+        ts, ring = found
+        limit, c = bound[ts[0]], cls[ts[0]]
+        under = sorted({o for t in ts for o in cover[t]})
+        best = None
+        sides = set(zip(ring, ring[1:] + ring[:1], strict=True))
+        for r in range(len(ring)):
+            fill = ear_clip(verts, ring[r:] + ring[:r])
+            if fill is None or any(classify([verts[u] for u in tri], poly[ts[0]]) != c for tri in fill):
+                continue
+            # a diagonal another surface already holds, either way, would pair with it and link the two
+            diagonals = {(tri[e], tri[(e + 1) % 3]) for tri in fill for e in range(3)} - sides
+            if any(live[d] or live[d[1], d[0]] for d in diagonals):
+                continue
+            checked = [error(tri, under, ring) for tri in fill]
+            worst = max(e for e, _ in checked)
+            if worst <= limit and (best is None or worst < best[0]):
+                best = (worst, ts, fill, [o for _, o in checked])
+                if worst == 0:
+                    break
+        return best
+
+    heap = []  # (error, vertex, version, plan): a plan holds while the vertex's star is the version it was made at
+    for v in sorted(star):
+        found = plan(v)
+        if found is not None:
+            heap.append((found[0], v, 0, found))
+    heapq.heapify(heap)
+    removed, worst = 0, Fraction(0)
+    while heap:
+        e, v, seen, (_e, ts, fill, unders) = heapq.heappop(heap)
+        if seen != version[v]:
+            continue
+        for t in ts:
+            alive[t] = False
+            for k, u in enumerate(tris[t]):
+                star[u].discard(t)
+                live[u, tris[t][(k + 1) % 3]] -= 1
+        for tri, under in zip(fill, unders, strict=True):
+            t = len(tris)
+            tris.append(tri)
+            cls.append(cls[ts[0]])
+            poly.append(poly[ts[0]])
+            bound.append(bound[ts[0]])
+            cover.append(under)
+            alive.append(True)
+            for k, u in enumerate(tri):
+                star[u].add(t)
+                live[u, tri[(k + 1) % 3]] += 1
+        del star[v]
+        removed, worst = removed + 1, max(worst, e)
+        for u in {u for tri in fill for u in tri}:
+            version[u] += 1
+            again = plan(u)
+            if again is not None:
+                heapq.heappush(heap, (again[0], u, version[u], again))
+    keep = [t for t in range(len(tris)) if alive[t]]
+    used = sorted({v for t in keep for v in tris[t]})
+    renum = {v: i for i, v in enumerate(used)}
+    return (
+        [verts[v] for v in used],
+        [tuple(renum[v] for v in tris[t]) for t in keep],
+        [cls[t] for t in keep],
+        [poly[t] for t in keep],
+        {"removed": removed, "max_error": worst},
+    )
+
+
 def on_line(verts, tri, e):
     """The tile side an edge lies on, or None: both ends within BORDER_TOLERANCE of one border line."""
     a, b = verts[tri[e]], verts[tri[(e + 1) % 3]]
@@ -305,7 +503,11 @@ def find_joins(verts, tris, adj):
 
 
 def overlap(a, b, c, d):
-    """The shared stretch of edges a->b and c->d when they run opposite ways along one line, else None."""
+    """The shared stretch of edges a->b and c->d when they run opposite ways along one line, else None. The longer
+    edge is the line the other's ends are measured against (on a tie, the one with the greater ends), since a short
+    edge's lattice direction drifts off a long partner's far end; so the answer does not depend on the edges' order."""
+    if ((d[0] - c[0]) ** 2 + (d[1] - c[1]) ** 2, (c, d)) > ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, (a, b)):
+        a, b, c, d = c, d, a, b
     ux, uy = b[0] - a[0], b[1] - a[1]
     length = math.hypot(ux, uy)
     if length == 0:
@@ -380,16 +582,40 @@ def stacking(verts, tris):
 
 
 def plane_z(pts, x, y):
+    """The height (steps) at (x, y) of the plane through three points: u weighs c's rise, w weighs b's."""
     (ax, ay, az), (bx, by, bz), (cx, cy, cz) = pts
     det = (by - ay) * (cx - ax) - (bx - ax) * (cy - ay)
     u = ((by - ay) * (x - ax) - (bx - ax) * (y - ay)) / det
-    w = ((x - ax) * (cy - ay) - (y - ay) * (cx - ax)) / det
+    w = ((y - ay) * (cx - ax) - (x - ax) * (cy - ay)) / det
     return az + u * (cz - az) + w * (bz - az)
 
 
+def floors(edges, piece):
+    """Per border edge (lo, hi, z0, z1, triangle, edge) of one side, sorted: how many distinct pieces have an edge
+    under it, one that overlaps it by SEAM_OVERLAP and is lower at the middle of the overlap (compared exactly). Many
+    short edges of one surface count once, and a piece that passes over itself counts under its own upper edge."""
+    longest = max((hi - lo for lo, hi, *_ in edges), default=0)
+    los = [lo for lo, *_ in edges]
+    out = []
+    for lo, hi, z0, z1, _t, _e in edges:
+        under = set()
+        for lo2, hi2, a0, a1, u, _f in edges[bisect_left(los, lo - longest) : bisect_left(los, hi)]:
+            left, right = max(lo, lo2), min(hi, hi2)
+            if right - left < SEAM_OVERLAP:
+                continue
+            # heights at the overlap's middle (left + right) / 2, each scaled by 2 * its edge's length
+            mine = 2 * z0 * (hi - lo) + (left + right - 2 * lo) * (z1 - z0)
+            theirs = 2 * a0 * (hi2 - lo2) + (left + right - 2 * lo2) * (a1 - a0)
+            if theirs * (hi - lo) < mine * (hi2 - lo2):
+                under.add(piece[u])
+        out.append(len(under))
+    return out
+
+
 def build_gates(verts, tris, adj, cls, piece):
-    """Group a tile's border edges into gates. Edges on one side overlapping along the border are on different
-    stacked surfaces; a floor is the edge's rank by height among those, lowest first, so the rule needs no threshold."""
+    """Group a tile's border edges into gates: runs along one side of one floor, piece and class. Edges on one side
+    that overlap along the border are stacked surfaces, and an edge's floor is the number of distinct pieces under it
+    (floors), so the rule needs no threshold."""
     by_side = defaultdict(list)
     for t, tri in enumerate(tris):
         for e in range(3):
@@ -402,16 +628,8 @@ def build_gates(verts, tris, adj, cls, piece):
     gates = []
     for side in sorted(by_side):
         edges = sorted(by_side[side])
-        rank = []
-        for lo, hi, z0, z1, *_ in edges:
-            below = sum(
-                1
-                for lo2, hi2, a0, a1, *_ in edges
-                if min(hi, hi2) - max(lo, lo2) >= SEAM_OVERLAP and (a0 + a1) / 2 < (z0 + z1) / 2 - 0.5
-            )
-            rank.append(below)
         runs = {}
-        for (lo, hi, z0, z1, t, e), floor in zip(edges, rank, strict=True):
+        for (lo, hi, z0, z1, t, e), floor in zip(edges, floors(edges, piece), strict=True):
             key = (floor, piece[t], cls[t])
             run = runs.get(key)
             if run is not None and abs(lo - run.hi) <= BORDER_TOLERANCE + 1:
@@ -467,18 +685,20 @@ def build_falls(mesh, index, connections):
         sx, sy = mesh.local(start[0], start[1])
         height = start[2] - end[2]
         horizontal = math.hypot(end[0] - start[0], end[1] - start[1])
+        start_tri, _d, at = snap(mesh, index, sx, sy, start[2], radius)
         falls.append(
             Fall(
                 JUMP if flags & 1 else FALL,
                 start,
                 end,
-                snap(mesh, index, sx, sy, start[2], radius)[0],
+                start_tri,
                 None,
                 -1,
                 height,
                 gen_nav.drop_cost(horizontal, max(height, 0.0)),
                 fall_class(height),
                 radius,
+                None if start_tri < 0 else lattice_point(mesh, start_tri, at),
             )
         )
     return falls
@@ -500,17 +720,35 @@ def closest(p, a, b, c):
 
 def snap(mesh, index, x, y, z, radius):
     """The triangle Detour attaches an off-mesh end to: the nearest in the plane within radius yd sideways and one
-    walkable climb (STEP_UP) up or down. Returns (triangle, plane distance in yd), or (-1, None)."""
+    walkable climb (STEP_UP) up or down. Returns (triangle, plane distance in yd, its nearest point in steps), or
+    (-1, None, None)."""
     span = int(radius * XY_STEPS) // BUCKET + 1
-    best, best_d = -1, None
+    best, best_d, best_q = -1, None, None
     for i in range(int(x) // BUCKET - span, int(x) // BUCKET + span + 1):
         for j in range(int(y) // BUCKET - span, int(y) // BUCKET + span + 1):
             for t in index.cells.get((i, j), ()):
                 q = closest((x, y), *(mesh.verts[v][:2] for v in mesh.tris[t]))
                 d = math.dist((x, y), q) / XY_STEPS
                 if d <= radius and abs(mesh.height_at(t, q[0], q[1]) - z) <= STEP_UP and (best_d is None or d < best_d):
-                    best, best_d = t, d
-    return best, best_d
+                    best, best_d, best_q = t, d, q
+    return best, best_d, best_q
+
+
+def lattice_point(mesh, tri, p):
+    """The lattice point (steps) in the closed triangle nearest p, ties to the smaller (x, y): where a fall's end is
+    stored. Squares of growing radius around p are searched until no nearer point can remain; the triangle's corners
+    are lattice points, so the search ends."""
+    a, b, c = (mesh.verts[v][:2] for v in mesh.tris[tri])
+    cx, cy = round(p[0]), round(p[1])
+    best, r = None, 0
+    # every point outside square r lies at least r + 0.5 from p, since p is within half a step of (cx, cy)
+    while best is None or (r - 0.5) ** 2 < best[0]:
+        for i in range(cx - r, cx + r + 1):
+            for j in (cy - r, cy + r) if abs(i - cx) < r else range(cy - r, cy + r + 1):
+                if contains((i, j), a, b, c):
+                    best = min(best or (math.inf,), ((i - p[0]) ** 2 + (j - p[1]) ** 2, i, j))
+        r += 1
+    return best[1], best[2]
 
 
 def resolve_landings(meshes):
@@ -521,11 +759,12 @@ def resolve_landings(meshes):
             best = None
             for rc, other in meshes.items():
                 x, y = other.local(fall.end[0], fall.end[1])
-                t, d = snap(other, indexes[rc], x, y, fall.end[2], fall.radius)
+                t, d, at = snap(other, indexes[rc], x, y, fall.end[2], fall.radius)
                 if t >= 0 and (best is None or d < best[0]):
-                    best = (d, rc, t)
+                    best = (d, rc, t, at)
             if best:
                 fall.end_tile, fall.end_tri = best[1], best[2]
+                fall.landing = lattice_point(meshes[best[1]], best[2], best[3])
 
 
 def read_mesh(rc):

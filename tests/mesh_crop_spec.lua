@@ -16,16 +16,22 @@ end
 T.limit = 64
 io.stdout:setvbuf("line")
 
--- Without S3 edges (the fixture writes them only from tools/baker/mesh_costs.lua's output) the gate graph cannot join
--- three tiles, so walks search every tile, and a pair with no reference walk would be an exhaustive search: skipped.
+-- Without S3 edges out of gates (the fixture writes them only from tools/baker/mesh_costs.lua's output; fall edges
+-- alone join no tiles) the gate graph cannot join three tiles, so walks search every tile, and a pair with no reference
+-- walk would be an exhaustive search: skipped.
 local edges = false
 for row = 52, 55 do
 	for col = 31, 35 do
 		local tile = T.Get(0, row, col)
-		edges = edges or (tile and tile.nedges > 0) or false
+		if tile then
+			T.Graph(tile)
+			for n = 1, tile.nnodes do
+				edges = edges or (tile.node[n] == 0 and tile.first[n] < tile.first[n + 1])
+			end
+		end
 	end
 end
-local opts = { corridor = edges and nil or false }
+local opts = edges and {} or { corridor = false }
 
 -- The farthest any point of the walk lies from the mesh, sampled every tenth of a yard (yards).
 local function offMesh(points)
@@ -113,7 +119,7 @@ end
 if skipped > 0 then
 	print(
 		string.format(
-			"%d pairs without a reference walk skipped: no S3 edges to answer them without searching",
+			"%d pairs without a reference walk skipped: no gate edges to answer them without searching",
 			skipped
 		)
 	)
@@ -155,7 +161,7 @@ end
 local open, roots = Mesh.Size()
 print(string.format("search arrays: %d nodes open at most, %d roots at most", open, roots))
 
--- Each tile's heap once decoded and indexed for a walk (geometry, gates and binding, the locate buckets).
+-- Each tile's heap once indexed for a walk (geometry, gates and binding, the gate graph, the locate buckets).
 T.Clear()
 local sizes = {}
 for row = 52, 55 do
@@ -165,6 +171,7 @@ for row = 52, 55 do
 		local tile = T.Get(0, row, col)
 		if tile then
 			T.Bind(tile)
+			T.Graph(tile)
 			T.Locate(tile, tile.gx + 4000, tile.gy + 4000)
 			collectgarbage("collect")
 			sizes[#sizes + 1] = { kb = collectgarbage("count") - before, nt = tile.nt, key = row * 100 + col }

@@ -2,6 +2,7 @@ import os
 import struct
 import tempfile
 import unittest
+from fractions import Fraction
 from pathlib import Path
 from unittest.mock import patch
 
@@ -99,6 +100,32 @@ def tile_bytes(polys, connections=(), z_base=0.0):
     return struct.pack("<4IB3x", 0x4D4D4150, 7, 16, len(out), 1) + out
 
 
+def grid(n, z):
+    """An n by n grid of vertices 10 steps apart with height z(i, j), as counter-clockwise triangles."""
+    verts = [(10 * i, 10 * j, z(i, j)) for i in range(n) for j in range(n)]
+    tris = []
+    for i in range(n - 1):
+        for j in range(n - 1):
+            a, b, c, d = i * n + j, (i + 1) * n + j, (i + 1) * n + j + 1, i * n + j + 1
+            tris += [(a, b, c), (a, c, d)]
+    return verts, tris
+
+
+def boundary(verts, tris):
+    """The open edges as sorted point pairs."""
+    edges = {(t[e], t[(e + 1) % 3]) for t in tris for e in range(3)}
+    return sorted((verts[a], verts[b]) for a, b in edges if (b, a) not in edges)
+
+
+def height(verts, tris, x, y):
+    """The height of the first triangle over (x, y), exactly."""
+    for tri in tris:
+        a, b, c = (verts[v] for v in tri)
+        if mesh_in.contains((x, y), a, b, c):
+            return mesh_in.plane_z((a, b, c), x, y)
+    raise AssertionError((x, y))
+
+
 class SyntheticTile(unittest.TestCase):
     def mesh(self, polys, connections=()):
         with tempfile.TemporaryDirectory() as directory:
@@ -157,19 +184,97 @@ class SyntheticTile(unittest.TestCase):
         landing = quad(3, 3, 6, 6, -15.0)
         mesh = self.mesh(
             [floor, landing],
-            [((4.0, 4.0, 5.0), (4.0, 4.3, -15.0), 0), ((5.0, 4.0, 5.0), (5.0, 4.0, 4.5), 1)],
+            [((4.0, 4.0, 5.0), (4.0, 4.4, -15.0), 0), ((5.0, 4.0, 5.0), (5.0, 4.0, 4.5), 1)],
         )
         fall, jump = sorted(mesh.falls, key=lambda f: f.height, reverse=True)
         self.assertEqual((fall.kind, fall.cls, fall.height), (FALL, DAMAGING, 20.0))
         self.assertEqual((jump.kind, jump.cls), (JUMP, SAFE))
         self.assertGreaterEqual(fall.start_tri, 0)
-        self.assertAlmostEqual(fall.cost, gen_nav.drop_cost(0.3, 20.0), places=3)
+        self.assertAlmostEqual(fall.cost, gen_nav.drop_cost(0.4, 20.0), places=3)
+        self.assertEqual(fall.ledge, tuple(round(c) for c in mesh.local(4.0, 4.0)))
+        mesh_in.resolve_landings({mesh.rc: mesh})
+        self.assertEqual((fall.end_tile, fall.landing), (mesh.rc, tuple(round(c) for c in mesh.local(4.0, 4.4))))
+
+    def test_a_fall_end_is_the_nearest_lattice_point_inside_its_triangle(self):
+        # a sliver: (5.4, 1.6) rounds to (5, 2), outside it, so the stored end is the nearest lattice point inside
+        verts = [(0, 0, 0), (20, 2, 0), (0, 1, 0)]
+        mesh = mesh_in.TileMesh((31, 31), (0, 0), 0, verts, [(0, 1, 2)], *([[]] * 6), [], [], [], {})
+        got = mesh_in.lattice_point(mesh, 0, (5.4, 1.6))
+        inside = [(i, j) for i in range(21) for j in range(3) if mesh_in.contains((i, j), *(v[:2] for v in verts))]
+        self.assertEqual(got, min(inside, key=lambda q: ((q[0] - 5.4) ** 2 + (q[1] - 1.6) ** 2, q)))
+        self.assertEqual(got, (5, 1))
 
     def test_fall_classes_follow_the_client_damage_curve(self):
         self.assertEqual([fall_class(h) for h in (2.0, 14.56, 14.57, 40.0, 69.0, 69.04, 100.0)], [0, 0, 1, 1, 1, 2, 2])
         self.assertEqual(fall_class(14.57), DAMAGING)
         self.assertEqual(fall_class(69.04), LETHAL)
         self.assertAlmostEqual(fall_fraction(50.0), 0.018 * 50 - 0.2426)
+
+    def test_plane_height_weights_each_corner_by_its_own_side(self):
+        # z rises along x only, so the height at (8, 1) is 8 steps (4 yd), wherever the point sits in y
+        corners = [(0, 0, 0), (10, 0, 10), (0, 10, 0)]
+        self.assertEqual(mesh_in.plane_z(corners, 8, 1), 8)
+        mesh = mesh_in.TileMesh((31, 31), (0, 0), 0, corners, [(0, 1, 2)], *([[]] * 6), [], [], [], {})
+        self.assertEqual(mesh.height_at(0, 8, 1), 4.0)
+
+    def test_overlap_is_the_same_whichever_edge_comes_first(self):
+        # tile 54_34: a short edge's lattice direction drifts off its long partner's far end
+        short, long = ((4504, 7465, 247), (4503, 7503, 248)), ((4480, 8016, 250), (4514, 7241, 250))
+        ends = mesh_in.overlap(*long, *short)
+        self.assertIsNotNone(ends)
+        self.assertEqual(mesh_in.overlap(*short, *long), ends)
+
+    def test_a_gate_floor_counts_the_surfaces_under_it_not_their_edges(self):
+        # four short border edges of one surface at z 10 under one long edge at z 20, on side 0 (x = XY_BIAS)
+        x = mesh_in.XY_BIAS
+        low = [(x, y, 10) for y in (100, 103, 106, 109, 112)]
+        verts = [*low, (40, 106, 10), (x, 100, 20), (x, 112, 20), (40, 106, 20)]
+        tris = [(i + 1, i, 5) for i in range(4)] + [(7, 6, 8)]
+        adj, _twice = mesh_in.adjacency(tris)
+        for piece, upper in (([0, 0, 0, 0, 1], 1), ([0, 0, 0, 0, 0], 1), ([0, 1, 0, 2, 3], 3)):
+            gates = mesh_in.build_gates(verts, tris, adj, [GROUND] * 5, piece)
+            self.assertEqual(max(g.floor for g in gates if g.side == 0), upper)
+            self.assertEqual(min(g.floor for g in gates if g.side == 0), 0)
+
+    def test_simplify_removes_coplanar_vertices_only_with_no_bound(self):
+        verts, tris = grid(3, lambda i, j: 4 if (i, j) == (1, 1) else 0)
+        for bound, removed in ((0, 0), (Fraction(7, 2), 0), (4, 1)):
+            out = mesh_in.simplify(verts, tris, [GROUND] * 8, [0] * 8, [bound] * 8, lambda pts, p: GROUND)
+            self.assertEqual((out[4]["removed"], len(out[1])), (removed, 8 - 2 * removed))
+        flat = mesh_in.simplify(*grid(3, lambda i, j: 2 * i), [GROUND] * 8, [0] * 8, [0] * 8, lambda pts, p: GROUND)
+        self.assertEqual((flat[4], len(flat[0])), ({"removed": 1, "max_error": 0}, 8))
+
+    def test_simplify_never_draws_a_diagonal_another_surface_already_has(self):
+        # a ramp from the flat grid's edge vertices (0, 10) and (20, 10) up over its centre: a refill diagonal
+        # between those two would pair with the ramp's edge and link the surfaces
+        verts, tris = grid(3, lambda i, j: 0)
+        verts, tris = [*verts, (10, 15, 20)], [*tris, (1, 7, 9)]
+        out = mesh_in.simplify(verts, tris, [GROUND] * 9, [0] * 9, [0] * 9, lambda pts, p: GROUND)
+        self.assertEqual(out[4]["removed"], 1)
+        self.assertEqual(boundary(out[0], out[1]), boundary(verts, tris))
+
+    def test_simplify_keeps_a_vertex_whose_fill_would_change_class(self):
+        verts, tris = grid(3, lambda i, j: 0)
+        out = mesh_in.simplify(verts, tris, [GROUND] * 8, [0] * 8, [0] * 8, lambda pts, p: STEEP)
+        self.assertEqual(out[4]["removed"], 0)
+
+    def test_simplify_stays_within_its_bound_of_the_input_surface(self):
+        verts, tris = grid(7, lambda i, j: (i * i + 3 * j + i * j) % 5)
+        n = len(tris)
+        out_verts, out_tris, _cls, _poly, stats = mesh_in.simplify(
+            verts, tris, [GROUND] * n, [0] * n, [2] * n, lambda pts, p: GROUND
+        )
+        self.assertGreater(stats["removed"], 0)
+        self.assertLessEqual(stats["max_error"], 2)
+        self.assertEqual(boundary(out_verts, out_tris), boundary(verts, tris))
+        worst = 0
+        for x in range(61):
+            for y in range(60):
+                before = height(verts, tris, Fraction(x, 1), Fraction(y, 1) + Fraction(1, 3))
+                after = height(out_verts, out_tris, Fraction(x, 1), Fraction(y, 1) + Fraction(1, 3))
+                worst = max(worst, abs(before - after))
+        self.assertGreater(worst, 0)
+        self.assertLessEqual(worst, stats["max_error"])
 
     def test_a_section_layout_mismatch_is_refused(self):
         with tempfile.TemporaryDirectory() as directory:
@@ -236,8 +341,11 @@ class CropTiles(unittest.TestCase):
         mesh = self.meshes[CROP]
         self.assertEqual(len(mesh.falls), 205)
         # starts with no triangle within the connection's radius and one climb are the ones Detour leaves unlinked
-        self.assertEqual(sum(1 for f in mesh.falls if f.start_tri < 0), 34)
-        self.assertEqual(sum(1 for f in mesh.falls if f.end_tile is None), 42)
+        self.assertEqual(sum(1 for f in mesh.falls if f.start_tri < 0), 28)
+        self.assertEqual(sum(1 for f in mesh.falls if f.end_tile is None), 34)
+        self.assertTrue(all((f.ledge is None) == (f.start_tri < 0) for f in mesh.falls))
+        self.assertTrue(all((f.landing is None) == (f.end_tile is None) for f in mesh.falls))
+        self.assertIn((54, 32), {f.end_tile for f in mesh.falls})  # a landing in the next tile
         self.assertTrue(all(f.kind == FALL for f in mesh.falls))
 
 

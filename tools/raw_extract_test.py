@@ -37,15 +37,22 @@ def map_bytes(v9, v8, holes=None, liquid=b""):
     return header + height + liquid + (holes or b"")
 
 
-def liquid_bytes(flags, off_x, off_y, heights, chunk_flags=None, level=0.0, type_flags=1):
-    rows = len(heights)
-    cols = len(heights[0]) if rows else 0
-    out = struct.pack("<4sBBH4Bf", b"MLIQ", flags, type_flags, 0, off_x, off_y, cols, rows, level)
+def liquid_bytes(flags, box, shown, chunks=None, chunk_flags=None, level=0.0, type_flags=1):
+    """A map_liquidHeader section: ``box`` is (offsetX, offsetY, width, height) in vertices, ``shown`` the shown
+    squares, ``chunks`` {(chunk row, chunk col): height(vertex row, vertex col)} over the box's chunks (others 0)."""
+    out = struct.pack("<4sBBH4Bf", b"MLIQ", flags | rx.LIQUID_CHUNK_HEIGHTS, type_flags, 0, *box, level)
     if not flags & rx.LIQUID_NO_TYPE:
         out += bytes(2 * 256) + bytes(chunk_flags or [type_flags] * 256)
     if not flags & rx.LIQUID_NO_HEIGHT:
-        out += struct.pack(f"<{rows * cols}f", *(h for row in heights for h in row))
-    return out
+        off_x, off_y, width, height = box
+        for chunk_row in range(off_y // 8, (off_y + height - 2) // 8 + 1):
+            for chunk_col in range(off_x // 8, (off_x + width - 2) // 8 + 1):
+                vertex = (chunks or {}).get((chunk_row, chunk_col), lambda y, x: 0.0)
+                out += struct.pack("<81f", *(vertex(y, x) for y in range(9) for x in range(9)))
+    mask = bytearray(128 * 128)
+    for i, j in shown:
+        mask[i * 128 + j] = 1
+    return out + bytes(mask)
 
 
 def vmo(is_m2, vertices, triangles, liquid=None, mogp=0):
@@ -99,6 +106,9 @@ class RawTriTest(unittest.TestCase):
         self.assertEqual((bytes(sources), bytes(liquids)), (b"\x02\x03", b"\x00\x04"))
         self.assertEqual(raw, 12 + 2 * 38)
         self.assertEqual(packed, path.stat().st_size)
+        version_one = rx.encode(coords, [2, 3], [0, 4])
+        with self.assertRaisesRegex(ValueError, "version 1"):
+            rx.decode(version_one[:4] + struct.pack("<I", 1) + version_one[8:])
 
     def test_terrain_skips_holes_and_matches_the_height_field(self):
         v9 = [float((i * 7 + j * 3) % 11) for i in range(129) for j in range(129)]
@@ -131,51 +141,73 @@ class RawTriTest(unittest.TestCase):
         self.assertEqual(len(hits), 1)
         self.assertAlmostEqual(hits[0], want, 3)
 
-    def test_liquid_reads_shown_squares_and_rebuilds_lost_corners(self):
-        u = rx.MIN_HEIGHT
-        # Box rows 2-4, cols 3-5 as vertices: squares (2..3, 3..4). Square (2, 4) is dry, so the extractor wrote
-        # -2000 over its top-left vertex (2, 4), which is also the top-right corner of square (2, 3).
-        heights = [[1.0, u, 3.0], [4.0, 5.0, 6.0], [7.0, 8.0, 9.0]]
+    def test_liquid_takes_its_squares_from_the_mask_and_keeps_every_corner(self):
+        # Box rows 2-4, cols 3-5 as vertices: squares (2..3, 3..4). Square (2, 4) is dry, and its top-left vertex
+        # (2, 4) is still the real top-right corner of square (2, 3).
         chunk = [1] * 256
         chunk[0] = 4  # chunk (0, 0) holds magma
-        data = liquid_bytes(0, 3, 2, heights, chunk)
-        squares, lost = rx.map_liquid(data, 0)
+        heights = {(0, 0): lambda y, x: 10.0 * y + x}
+        data = liquid_bytes(0, (3, 2, 3, 3), [(2, 3), (3, 3), (3, 4)], heights, chunk)
+        squares = rx.map_liquid(data, 0)
         self.assertEqual([s[0] for s in squares], [(2, 3), (3, 3), (3, 4)])
-        self.assertEqual(lost, 1)
         corners = dict((s[0], s[1]) for s in squares)
-        self.assertEqual(corners[(2, 3)], (1.0, 4.0, 10.0 / 3, 5.0))
+        self.assertEqual(corners[(2, 3)], (23.0, 33.0, 24.0, 34.0))
+        self.assertEqual(corners[(3, 4)], (34.0, 44.0, 35.0, 45.0))
         self.assertEqual({s[2] for s in squares}, {4})
         mesh = rx.TileMesh(ROW, COL)
         rx.add_map_liquid(mesh, squares, ROW, COL)
         self.assertEqual(bytes(mesh.sources), bytes([rx.SOURCE_LIQUID]) * 6)
         self.assertTrue(all(cross_z(mesh.coords, t) > 0 for t in range(6)))
 
-    def test_flat_liquid_covers_its_box_and_an_empty_box_none(self):
-        flat = struct.pack("<4sBBH4Bf", b"MLIQ", rx.LIQUID_NO_TYPE | rx.LIQUID_NO_HEIGHT, 2, 0, 0, 0, 129, 129, 7.5)
-        squares, lost = rx.map_liquid(flat, 0)
-        self.assertEqual((len(squares), lost), (128 * 128, 0))
-        self.assertEqual(squares[0][1:], ((7.5,) * 4, 2))
-        empty = struct.pack("<4sBBH4Bf", b"MLIQ", rx.LIQUID_NO_TYPE | rx.LIQUID_NO_HEIGHT, 1, 0, 128, 128, 130, 130, 0)
-        self.assertEqual(rx.map_liquid(empty, 0), ([], 0))
+    def test_each_square_takes_its_corners_from_its_own_chunk(self):
+        # Chunks (0, 0) and (0, 1) share the vertex column 8: a step from 1 to 5 there, and chunk (0, 1)'s vertices
+        # by its dry square (0, 8) hold 0. Squares (0, 7) and (1, 8) each keep their own chunk's heights.
+        heights = {(0, 0): lambda y, x: 1.0, (0, 1): lambda y, x: 0.0 if y == 0 else 5.0}
+        squares = rx.map_liquid(liquid_bytes(0, (7, 0, 3, 3), [(0, 7), (1, 8)], heights), 0)
+        self.assertEqual([(s[0], s[1]) for s in squares], [((0, 7), (1.0,) * 4), ((1, 8), (5.0,) * 4)])
+
+    def test_flat_liquid_covers_only_its_shown_squares(self):
+        flat = rx.LIQUID_NO_TYPE | rx.LIQUID_NO_HEIGHT
+        full = rx.map_liquid(liquid_bytes(flat, (0, 0, 129, 129), [(i, j) for i in range(128) for j in range(128)]), 0)
+        self.assertEqual(len(full), 128 * 128)
+        partial = liquid_bytes(flat, (5, 7, 3, 2), [(7, 5), (7, 6)], level=7.5, type_flags=2)
+        self.assertEqual(rx.map_liquid(partial, 0), [((7, 5), (7.5,) * 4, 2), ((7, 6), (7.5,) * 4, 2)])
+        self.assertEqual(rx.map_liquid(liquid_bytes(flat, (128, 128, 130, 130), []), 0), [])
+
+    def test_liquid_without_chunk_heights_or_outside_its_box_is_refused(self):
+        old = liquid_bytes(0, (3, 2, 2, 2), [(2, 3)])
+        old = old[:4] + bytes([old[4] & ~rx.LIQUID_CHUNK_HEIGHTS]) + old[5:]
+        with self.assertRaisesRegex(ValueError, "per-chunk heights"):
+            rx.map_liquid(old, 0)
+        with self.assertRaisesRegex(ValueError, "outside"):
+            rx.map_liquid(liquid_bytes(0, (3, 2, 2, 2), [(2, 4)]), 0)
 
     def test_models_keep_wmo_facing_reverse_m2_and_add_wmo_liquid(self):
         vmaps = self.root / "vmaps"
         (vmaps / "0000").mkdir(parents=True)
         floor = [(10, 10, 5), (20, 10, 5), (10, 20, 5)]
         liquid = struct.pack("<II3fI", 1, 1, 30, 30, 0, 13) + struct.pack("<4f", 2, 2, 2, 2) + bytes([0])
-        (vmaps / "wmo.vmo").write_bytes(vmo(False, floor, [(0, 1, 2)], liquid, mogp=rx.MOGP_INDOOR))
+        (vmaps / "inside.vmo").write_bytes(vmo(False, floor, [(0, 1, 2)], liquid, mogp=rx.MOGP_INDOOR))
+        (vmaps / "outside.vmo").write_bytes(vmo(False, floor, [(0, 1, 2)], liquid))
         (vmaps / "m2.vmo").write_bytes(vmo(True, floor, [(0, 1, 2)]))
-        (vmaps / "0000" / "0000_32_32.vmtile").write_bytes(vmtile([(1, "wmo"), (2, "m2"), (2, "m2")]))
+        (vmaps / "0000" / "0000_32_32.vmtile").write_bytes(
+            vmtile([(1, "inside"), (2, "m2"), (2, "m2"), (3, "outside")])
+        )
         rx.read_model.cache_clear()
         mesh = rx.TileMesh(ROW, COL)
         stats = rx.add_models(mesh, vmaps, 0, ROW, COL, {13: 1})
-        self.assertEqual(stats, {"spawns": 2, "wmo_indoor": 1, "wmo_liquid_tiles": 1, "unknown_liquid_type": 0})
-        self.assertEqual(list(mesh.sources), [rx.SOURCE_WMO, rx.SOURCE_LIQUID, rx.SOURCE_LIQUID, rx.SOURCE_DOODAD])
-        self.assertEqual(list(mesh.liquids), [0, 1, 1, 0])
+        self.assertEqual(stats, {"spawns": 3, "wmo_liquid_tiles": 2, "unknown_liquid_type": 0})
+        inside, wmo_liquid = rx.SOURCE_INTERIOR, rx.SOURCE_WMO_LIQUID
+        self.assertEqual(
+            list(mesh.sources),
+            [rx.SOURCE_WMO | inside, wmo_liquid | inside, wmo_liquid | inside, rx.SOURCE_DOODAD]
+            + [rx.SOURCE_WMO, wmo_liquid, wmo_liquid],
+        )
+        self.assertEqual(list(mesh.liquids), [0, 1, 1, 0, 0, 1, 1])
         for got, want in zip(mesh.coords[:3], (-10.0, -10.0, 5.0), strict=True):
             self.assertAlmostEqual(got, want, 2)  # the spawn's float32 position is 32 * TILE to within 0.001
-        facing = [cross_z(mesh.coords, t) > 0 for t in range(4)]
-        self.assertEqual(facing, [True, True, True, False])
+        facing = [cross_z(mesh.coords, t) > 0 for t in range(7)]
+        self.assertEqual(facing, [True, True, True, False, True, True, True])
 
     def test_clipping_keeps_the_inside_and_gives_each_border_piece_one_owner(self):
         mesh = rx.TileMesh(ROW, COL)

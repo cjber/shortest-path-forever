@@ -119,9 +119,9 @@ def falls_of(mesh, meshes_by_rc):
     neighbour has no end_side and is left out, as is one whose start or end resolved to no triangle."""
     out, dropped = [], 0
     for f in mesh.falls:
-        if f.start_tri < 0 or f.end_tri < 0 or f.end_tile is None:
-            continue
-        side = 7 if f.end_tile == mesh.rc else side_of(mesh.rc, f.end_tile)
+        side = None
+        if f.start_tri >= 0 and f.end_tri >= 0 and f.end_tile is not None:
+            side = 7 if f.end_tile == mesh.rc else side_of(mesh.rc, f.end_tile)
         if side is None:
             dropped += 1
             continue

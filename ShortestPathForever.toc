@@ -101,6 +101,8 @@ Routing\PathJobs.lua
 Routing\MeshTile.lua
 Routing\Mesh.lua
 Routing\Floor.lua
+Routing\FloorSwitch.lua
+Routing\MeshFloor.lua
 Routing\Band.lua
 Journey\JourneySteps.lua
 Journey\Hazards.lua

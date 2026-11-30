@@ -10,11 +10,12 @@ Sources, each read as the TrinityCore code named here writes it:
   squares is four triangles fanned to its V8 centre (mmaps_common/Generator/TerrainBuilder.cpp, TOP, RIGHT, LEFT and
   BOTTOM); a square whose MCNK hole bit is set has none.
 * ADT liquid: the ``.map`` liquid section (map_liquidHeader in Collision/Maps/MapDefines.h, written by
-  System.cpp). The extractor stores each unshown square's top-left vertex as CONF_use_minHeight (-2000), so a square
-  is liquid exactly when its own top-left vertex is not -2000, and that overwrite loses the right and bottom corners
-  of a liquid square beside a dry one. A lost corner takes the mean of the square's kept corners, as TerrainBuilder's
-  "fair approximation of lost data" does; ``liquid_lost_corners`` counts them. The diagonal runs from (row, col) to
-  (row + 1, col + 1). With NoHeight every square of the box lies at liquidLevel.
+  System.cpp). Our patched extractor (tools/baker/trinitycore.patch, flag ChunkHeights) writes the heights as one
+  9 x 9 block per chunk over the chunks holding the box's squares, as the client's MCLQ and MH2O chunks hold them,
+  and ends the section with a 128 x 128 byte mask of the shown squares. A square is liquid exactly when its mask byte
+  is set, and its four corners are its own chunk's, even where a neighbouring chunk sets their shared edge to another
+  height. A section without the flag comes from an unpatched extractor and is refused. The diagonal runs from
+  (row, col) to (row + 1, col + 1). With NoHeight every shown corner lies at liquidLevel.
 * WMO and M2 collision: each ``.vmtile`` spawn (vmap4_assembler/TileAssembler.cpp) and its ``.vmo`` groups
   (Collision/Models/WorldModel.cpp, GroupModel::readFromFile), placed by ModelInstance's transform
   (overhead.transform). Destructible WMOs (MOD_PATH_ONLY) are kept, as the mmaps generator keeps them
@@ -26,16 +27,24 @@ Sources, each read as the TrinityCore code named here writes it:
   a group filled with liquid, one height (the group bound's top, vmap4_assembler/TileAssembler.cpp) over the whole
   group, so its triangles span the group's bounding rectangle.
 
+The source byte's low bits are the kind: 0 terrain, 1 ADT (map) liquid, 2 WMO collision, 3 doodad (M2) collision, 4
+WMO liquid. Bit 0x80 marks a face of a WMO group with mogp flag 0x2000, interior (GroupModel::iMogpFlags, "0x2000
+indoor", Collision/Models/WorldModel.h), on its collision and its liquid alike. TrinityCore treats the two liquids
+differently: map liquid is dropped under terrain (TerrainBuilder::loadMap, GridMap::GetLiquidStatus) and over a WMO
+interior floor (TerrainMgr.cpp IsInWMOInterior), WMO liquid never (TerrainBuilder::loadVMap).
+
 The liquid byte is map_liquidHeaderTypeFlags (Water 1, Ocean 2, Magma 4, Slime 8, DarkWater 16): the ADT chunk's
 liquid flags, or for a WMO liquid ``1 << SoundBank`` of its LiquidType.db2 row, as the mmaps generator's
 GetLiquidFlags computes it. Terrain and liquid are listed counterclockwise seen from above. Collision triangles keep
 their facing and are clipped to the tile; a piece lying in the tile's low-x or low-y border plane belongs to the
 neighbour, so each border piece is written once. Only exactly degenerate triangles (zero cross product) are dropped.
 
-Output, one file per tile at ``<out>/<map>/<row>_<col>.rawtri``: zlib of b"RTRI", uint32 version 1, uint32 count,
-count * 9 float32 (x, y, z of the three corners), count uint8 sources and count uint8 liquid types, little endian.
+Output, one file per tile at ``<out>/<map>/<row>_<col>.rawtri`` (two digits each): zlib of b"RTRI", uint32 version
+2, uint32 count, count * 9 float32 (x, y, z of the three corners), count uint8 sources and count uint8 liquid types,
+little endian.
 
-Run from the repository root: ``python3 -m tools.baker.raw_extract --extract DIR --rows 52 55 --cols 31 35``.
+Run from the repository root: ``python3 -m tools.baker.raw_extract --extract DIR --rows 52 55 --cols 31 35``. Without
+``--rows`` and ``--cols`` it writes every tile that has a ``.map`` or a ``.vmtile``.
 """
 
 import argparse
@@ -55,17 +64,20 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from forever_tools.fsio import atomic_write  # noqa: E402
 
 MAGIC = b"RTRI"
-VERSION = 1
+VERSION = 2
 
 SOURCE_TERRAIN = 0
 SOURCE_LIQUID = 1
 SOURCE_WMO = 2
 SOURCE_DOODAD = 3
+SOURCE_WMO_LIQUID = 4
+SOURCE_INTERIOR = 0x80  # with SOURCE_WMO or SOURCE_WMO_LIQUID: the face's WMO group is interior (mogp 0x2000)
 
 GRID = 128
-MIN_HEIGHT = -2000.0  # map_extractor CONF_use_minHeight, written for every unshown liquid square
 LIQUID_NO_TYPE = 0x01  # map_liquidHeaderFlags::NoType
 LIQUID_NO_HEIGHT = 0x02  # map_liquidHeaderFlags::NoHeight
+LIQUID_CHUNK_HEIGHTS = 0x04  # map_liquidHeaderFlags::ChunkHeights, added by tools/baker/trinitycore.patch
+CHUNK = 8  # squares along an ADT chunk's side
 MODEL_IS_M2 = 1  # ModelFlags::IsM2 in the vmo's WMOD header
 MOGP_INDOOR = 0x2000  # GroupModel::iMogpFlags, "0x2000 indoor" (Collision/Models/WorldModel.h)
 # VMapDefinitions.h LIQUID_TILE_SIZE, a float expression: 533.333f / 128.f.
@@ -354,12 +366,14 @@ class TileMesh:
 
 
 def map_liquid(tile_data, liquid_offset):
-    """(squares, lost corners) from a ``.map`` liquid section: [((row, col), (h00, h10, h01, h11), flags)]."""
+    """The shown squares of a ``.map`` liquid section: [((row, col), (h00, h10, h01, h11), flags)]."""
     magic, flags, liquid_flags, _type, off_x, off_y, width, height, level = struct.unpack_from(
         "<4sBBH4Bf", tile_data, liquid_offset
     )
     if magic != b"MLIQ":
         raise ValueError("Map tile has no liquid header")
+    if not flags & LIQUID_CHUNK_HEIGHTS:
+        raise ValueError("Map liquid has no per-chunk heights: extract the maps with the patched mapextractor")
     position = liquid_offset + 16
     if flags & LIQUID_NO_TYPE:
         chunk_flags = None
@@ -367,30 +381,35 @@ def map_liquid(tile_data, liquid_offset):
         position += 2 * 16 * 16  # liquid_entry: MCLQ and MH2O fill it with different ids, so flags carry the type
         chunk_flags = tile_data[position : position + 16 * 16]
         position += 16 * 16
-    # The written box spans the shown squares plus one vertex; an empty one has offset 128 (minX never lowered).
-    rows = range(off_y, min(off_y + height - 1, GRID)) if off_y < GRID else range(0)
-    cols = range(off_x, min(off_x + width - 1, GRID)) if off_x < GRID else range(0)
+    # The chunks holding the box's squares; the box is in vertices, one more than squares.
+    chunk_x, chunk_y = off_x // CHUNK, off_y // CHUNK
+    chunk_cols = (off_x + width - 2) // CHUNK - chunk_x + 1
+    chunk_rows = (off_y + height - 2) // CHUNK - chunk_y + 1
+    chunk_verts = (CHUNK + 1) * (CHUNK + 1)
     heights = None
     if not flags & LIQUID_NO_HEIGHT:
-        heights = struct.unpack_from(f"<{width * height}f", tile_data, position)
-    squares, lost = [], 0
-    for i in rows:
-        for j in cols:
+        count = chunk_verts * chunk_cols * chunk_rows
+        heights = struct.unpack_from(f"<{count}f", tile_data, position)
+        position += 4 * count
+    shown = tile_data[position : position + GRID * GRID]
+    if len(shown) != GRID * GRID:
+        raise ValueError("Map liquid shown mask is truncated")
+    squares = []
+    for i in range(GRID):
+        for j in range(GRID):
+            if not shown[i * GRID + j]:
+                continue
             if heights is None:
                 corners = (level, level, level, level)
             else:
-                base = (i - off_y) * width + (j - off_x)
-                if heights[base] == MIN_HEIGHT:
-                    continue
-                corners = (heights[base], heights[base + width], heights[base + 1], heights[base + width + 1])
-                kept = [h for h in corners if h != MIN_HEIGHT]
-                if len(kept) < 4:
-                    lost += 4 - len(kept)
-                    mean = sum(kept) / len(kept)
-                    corners = tuple(mean if h == MIN_HEIGHT else h for h in corners)
-            square_flags = liquid_flags if chunk_flags is None else chunk_flags[(i // 8) * 16 + j // 8]
+                if not (off_y <= i < off_y + height - 1 and off_x <= j < off_x + width - 1):
+                    raise ValueError(f"Map liquid square {(i, j)} lies outside its height box")
+                chunk = (i // CHUNK - chunk_y) * chunk_cols + j // CHUNK - chunk_x
+                base = chunk * chunk_verts + (i % CHUNK) * (CHUNK + 1) + j % CHUNK
+                corners = (heights[base], heights[base + CHUNK + 1], heights[base + 1], heights[base + CHUNK + 2])
+            square_flags = liquid_flags if chunk_flags is None else chunk_flags[(i // CHUNK) * 16 + j // CHUNK]
             squares.append(((i, j), corners, square_flags))
-    return squares, lost
+    return squares
 
 
 def add_terrain(mesh, tile, row, col):
@@ -430,7 +449,7 @@ def add_map_liquid(mesh, squares, row, col):
 
 
 def add_models(mesh, vmaps, map_id, row, col, liquid_flags):
-    stats = {"spawns": 0, "wmo_indoor": 0, "wmo_liquid_tiles": 0, "unknown_liquid_type": 0}
+    stats = {"spawns": 0, "wmo_liquid_tiles": 0, "unknown_liquid_type": 0}
     path = vmaps / f"{map_id:04d}" / f"{map_id:04d}_{row:02d}_{col:02d}.vmtile"
     if not path.is_file():
         return stats
@@ -442,16 +461,14 @@ def add_models(mesh, vmaps, map_id, row, col, liquid_flags):
         stats["spawns"] += 1
         is_m2, groups = read_model(vmaps / f"{name}.vmo")
         world = transform(position, rotation, scale)
-        source = SOURCE_DOODAD if is_m2 else SOURCE_WMO
         for mogp_flags, vertices, triangles, bound, liquid in groups:
+            interior = SOURCE_INTERIOR if not is_m2 and mogp_flags & MOGP_INDOOR else 0
+            source = SOURCE_DOODAD if is_m2 else SOURCE_WMO | interior
             placed = [world(point) for point in vertices]
-            written = 0
             for a, b, c in triangles:
                 if is_m2:
                     a, c = c, a  # TerrainBuilder::copyIndices reverses M2 winding
-                written += mesh.add_clipped(placed[a], placed[b], placed[c], source)
-            if not is_m2 and mogp_flags & MOGP_INDOOR:
-                stats["wmo_indoor"] += written
+                mesh.add_clipped(placed[a], placed[b], placed[c], source)
             if liquid is None:
                 continue
             flags = liquid_flags.get(liquid[3])
@@ -460,7 +477,8 @@ def add_models(mesh, vmaps, map_id, row, col, liquid_flags):
                 flags = 0
             for a, b, c, d in liquid_quads(liquid, bound):
                 a, b, c, d = world(a), world(b), world(c), world(d)
-                if mesh.add_up(a, b, c, SOURCE_LIQUID, flags) + mesh.add_up(a, c, d, SOURCE_LIQUID, flags):
+                wmo_liquid = SOURCE_WMO_LIQUID | interior
+                if mesh.add_up(a, b, c, wmo_liquid, flags) + mesh.add_up(a, c, d, wmo_liquid, flags):
                     stats["wmo_liquid_tiles"] += 1
     return stats
 
@@ -475,11 +493,21 @@ def extract_tile(extract, map_id, row, col, liquid_flags):
         add_terrain(mesh, Tile(data, path.name), row, col)
         liquid_offset = struct.unpack_from("<I", data, 28)[0]  # map_fileheader.liquidMapOffset
         if liquid_offset:
-            squares, stats["liquid_lost_corners"] = map_liquid(data, liquid_offset)
+            squares = map_liquid(data, liquid_offset)
             stats["liquid_squares"] = len(squares)
             add_map_liquid(mesh, squares, row, col)
     stats.update(add_models(mesh, Path(extract) / "vmaps", map_id, row, col, liquid_flags))
     return mesh
+
+
+def map_tiles(extract, map_id):
+    """(row, col) of every tile of a map with terrain or models in the extract."""
+    tiles = set()
+    for path in (Path(extract) / "maps").glob(f"{map_id:04d}_*_*.map"):
+        tiles.add(tuple(int(k) for k in path.stem.split("_")[1:]))
+    for path in (Path(extract) / "vmaps" / f"{map_id:04d}").glob(f"{map_id:04d}_*_*.vmtile"):
+        tiles.add(tuple(int(k) for k in path.stem.split("_")[1:]))
+    return sorted(tiles)
 
 
 def bounds(coords):
@@ -491,34 +519,41 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
     parser.add_argument("--extract", type=Path, required=True, help="TrinityCore extract with maps, vmaps and dbc")
     parser.add_argument("--map", type=int, default=0)
-    parser.add_argument("--rows", type=int, nargs=2, required=True, metavar=("FIRST", "LAST"))
-    parser.add_argument("--cols", type=int, nargs=2, required=True, metavar=("FIRST", "LAST"))
+    parser.add_argument("--rows", type=int, nargs=2, metavar=("FIRST", "LAST"), help="default: every tile")
+    parser.add_argument("--cols", type=int, nargs=2, metavar=("FIRST", "LAST"), help="default: every tile")
     parser.add_argument("--out", type=Path, required=True, help="output root; tiles go to <out>/<map>/")
     args = parser.parse_args(argv)
     liquid_flags = liquid_flags_by_type(args.extract / "dbc" / "enUS")
-    for row in range(args.rows[0], args.rows[1] + 1):
-        for col in range(args.cols[0], args.cols[1] + 1):
-            started = time.perf_counter()
-            mesh = extract_tile(args.extract, args.map, row, col, liquid_flags)
-            raw, packed = write_rawtri(
-                args.out / str(args.map) / f"{row}_{col}.rawtri", mesh.coords, mesh.sources, mesh.liquids
-            )
-            by_source = [mesh.sources.count(source) for source in range(4)]
-            report = {
-                "tile": f"{row}_{col}",
-                "triangles": len(mesh.sources),
-                "terrain": by_source[SOURCE_TERRAIN],
-                "liquid": by_source[SOURCE_LIQUID],
-                "wmo": by_source[SOURCE_WMO],
-                "doodad": by_source[SOURCE_DOODAD],
-                **mesh.stats,
-                "bounds": bounds(mesh.coords) if mesh.sources else None,
-                "box": tile_box(row, col),
-                "raw_bytes": raw,
-                "zlib_bytes": packed,
-                "seconds": round(time.perf_counter() - started, 2),
-            }
-            print(json.dumps(report), flush=True)
+    tiles = [
+        (row, col)
+        for row, col in map_tiles(args.extract, args.map)
+        if (not args.rows or args.rows[0] <= row <= args.rows[1])
+        and (not args.cols or args.cols[0] <= col <= args.cols[1])
+    ]
+    for row, col in tiles:
+        started = time.perf_counter()
+        mesh = extract_tile(args.extract, args.map, row, col, liquid_flags)
+        raw, packed = write_rawtri(
+            args.out / str(args.map) / f"{row:02d}_{col:02d}.rawtri", mesh.coords, mesh.sources, mesh.liquids
+        )
+        kinds = bytes(source & ~SOURCE_INTERIOR for source in mesh.sources)
+        report = {
+            "tile": f"{row}_{col}",
+            "triangles": len(mesh.sources),
+            "terrain": kinds.count(SOURCE_TERRAIN),
+            "map_liquid": kinds.count(SOURCE_LIQUID),
+            "wmo": kinds.count(SOURCE_WMO),
+            "doodad": kinds.count(SOURCE_DOODAD),
+            "wmo_liquid": kinds.count(SOURCE_WMO_LIQUID),
+            "wmo_interior": sum(1 for source in mesh.sources if source & SOURCE_INTERIOR),
+            **mesh.stats,
+            "bounds": bounds(mesh.coords) if mesh.sources else None,
+            "box": tile_box(row, col),
+            "raw_bytes": raw,
+            "zlib_bytes": packed,
+            "seconds": round(time.perf_counter() - started, 2),
+        }
+        print(json.dumps(report), flush=True)
 
 
 if __name__ == "__main__":
