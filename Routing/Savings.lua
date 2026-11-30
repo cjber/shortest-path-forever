@@ -53,11 +53,10 @@ function Savings.Apply(planned, search, options)
 		else
 			withoutTeleports = true
 		end
-		-- The admissible bound can prove the saving before the full alternative settles. Both sides are compared on the
-		-- arrival the search chose them by, charged for the goal's high-level zone where it is (#1300).
-		local cost = planned.charged or planned.arrive
-		local baseline = search(withoutHearth, withoutTeleports, cost + minimum)
-		if not (baseline and (baseline.charged or baseline.arrive) - cost < minimum) then
+		-- The admissible bound can prove the saving before the full alternative settles. The saving is real time, so both
+		-- sides are compared on arrival, not on the charged score the search chose them by.
+		local baseline = search(withoutHearth, withoutTeleports, planned.arrive + minimum)
+		if not baseline then
 			break
 		end
 		planned = baseline
@@ -74,7 +73,7 @@ function Savings.PreferFlight(walk, allowance, search)
 	if not walk or #walk.legs ~= 1 or walk.legs[1].mode ~= "walk" then
 		return nil
 	end
-	local flight = search((walk.charged or walk.arrive) + allowance * 60000)
+	local flight = search(walk.arrive + allowance * 60000)
 	if flight then
 		flight.preferred = true
 		-- The competing walk still needs to settle before committing to the preference.

@@ -538,6 +538,9 @@ local function Solve(options, cache, check, weigh)
 	end
 	-- Every walk into the goal pays the goal zone's charge (Hazards.Charge), so a ride wins only by shortening it (#1300).
 	local direct
+	-- The most any walk's charge adds to an arrival the search weighs: a real-time cutoff stays this far from the label
+	-- scores it is compared with.
+	local maxCharge = 0
 	for pair = 1, #topology.pairs, 2 do
 		check()
 		local from, to = topology.pairs[pair], topology.pairs[pair + 1]
@@ -567,6 +570,7 @@ local function Solve(options, cache, check, weigh)
 					Edge(first, last, edge)
 					if extra > 0 then
 						edge.charge = extra / speed * 1000
+						maxCharge = math.max(maxCharge, edge.charge)
 						if first == start then
 							direct = edge
 						end
@@ -617,6 +621,9 @@ local function Solve(options, cache, check, weigh)
 		labels.node[1], labels.state[1], labels.time[1] = start, start, options.now
 		labels.walking[1] = 0
 		local walkingLimit = ridden and (cutoff - options.now) / 2
+		-- The cutoff is a real arrival; labels are scored with the goal-zone charge, so they are pruned by a score that
+		-- no route arriving before the cutoff can exceed.
+		local scoreCutoff = cutoff and cutoff + maxCharge
 		labels.key[1], labels.parent[1] = options.now + (lower[start] or math.huge), nil
 		local labelCount = 1
 		labels.count = 1
@@ -654,7 +661,7 @@ local function Solve(options, cache, check, weigh)
 		while #heap > 0 do
 			check()
 			local current = pop()
-			if cutoff and labels.key[current] >= cutoff then
+			if scoreCutoff and labels.key[current] >= scoreCutoff then
 				return nil
 			end
 			if not labels.discarded[current] then
@@ -731,7 +738,7 @@ local function Solve(options, cache, check, weigh)
 						local peers = states[target] or {}
 						-- A label that cannot arrive before the cutoff leads nowhere, and dominates nothing that could: a peer
 						-- at the same node has the same remaining bound.
-						local dominated = cutoff ~= nil and finish + lower[edge.to] >= cutoff
+						local dominated = scoreCutoff ~= nil and finish + lower[edge.to] >= scoreCutoff
 						local walking
 						if ridden and not dominated then
 							walking = labels.walking[current] + (edge.mode == "walk" and finish - earliest or 0)
@@ -858,6 +865,9 @@ local function Solve(options, cache, check, weigh)
 			arrive = labels.depart[finishAt] + final.yards / speed * 1000
 			legs[#legs].arrive = arrive
 		end
+		if cutoff and arrive >= cutoff then
+			return nil
+		end
 		return {
 			arrive = arrive,
 			charged = charged,
@@ -905,7 +915,12 @@ local function Solve(options, cache, check, weigh)
 	end
 	-- options.incumbent, an arrival already in hand, ends the search for anything that cannot beat it: no route
 	-- then means the incumbent stands. Its plan still passes through hearth, teleport and long-walk preferences below.
-	local planned = Search(withoutHearth, withoutTeleports, options.incumbent) or options.incumbentPlan
+	local planned = Search(withoutHearth, withoutTeleports, options.incumbent)
+	-- The incumbent is a score, never below the arrival of what beats it, and what beats it must beat that score.
+	if planned and options.incumbent and (planned.charged or planned.arrive) >= options.incumbent then
+		planned = nil
+	end
+	planned = planned or options.incumbentPlan
 	-- options.lowerBound asks how soon any route could arrive. The preferences below trade arrival for a cooldown or a
 	-- ride, so a walk measured longer could unlock a faster route they dropped here: a bound skips them.
 	if options.lowerBound then
