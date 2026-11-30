@@ -17,44 +17,56 @@ import surface_falls  # noqa: E402
 import surface_gen  # noqa: E402
 
 from tools.baker import raw_extract  # noqa: E402
-from tools.surface_gen_test import RC, box, grid, write_rawtri  # noqa: E402
+from tools.surface_gen_test import EAST, RC, box, grid, quad, write_rawtri  # noqa: E402
 
 GROUND = grid(200.0, 200.0, 260.0, 260.0)
 
 
-def falls(tris):
-    """The tile's surface with its falls attached and landed, and the stage's statistics."""
+def falls(tris, east=None):
+    """The tile's surface with its falls attached, its +Y neighbour's surface (when east gives that tile's raw
+    triangles), the stage's radius and its statistics."""
     with tempfile.TemporaryDirectory() as work:
         raw, surf = Path(work) / "raw", Path(work) / "surf"
-        write_rawtri(surface_gen.tile_path(raw, 0, RC), tris)
-        path = surf / "0" / f"{RC[0]:02d}_{RC[1]:02d}.surf"
-        path.parent.mkdir(parents=True)
-        surface_build.build(raw, 0, RC, path)
+        tiles = {RC: tris} if east is None else {RC: tris, EAST: east}
+        for rc, raw_tris in tiles.items():
+            write_rawtri(surface_gen.tile_path(raw, 0, rc), raw_tris)
+        paths = {rc: surf / "0" / f"{rc[0]:02d}_{rc[1]:02d}.surf" for rc in tiles}
+        for rc, path in paths.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            surface_build.build(raw, 0, rc, path)
         out = Path(work) / "tile.falls"
         argv = [surface_build.binary(surface_falls.SOURCE), surf, raw, "0", str(RC[0]), str(RC[1]), out]
         printed = subprocess.run(argv, check=True, capture_output=True, text=True).stdout
-        mesh = surface_build.read_surface(path, RC)
+        mesh = surface_build.read_surface(paths[RC], RC)
         surface_falls.attach(mesh, out)
-    mesh_in.resolve_landings({RC: mesh})
-    return mesh, {key: int(n) for key, n in (line.split() for line in printed.splitlines())}
+        other = None if east is None else surface_build.read_surface(paths[EAST], EAST)
+        radius = surface_falls.read(out)[0]
+    return mesh, other, radius, {key: int(n) for key, n in (line.split() for line in printed.splitlines())}
+
+
+def on_triangle(mesh, t, point):
+    """Is the stored lattice point (steps) inside or on triangle t of mesh."""
+    return mesh_in.contains(point, *(mesh.verts[v][:2] for v in mesh.tris[t]))
 
 
 class SurfaceFallTests(unittest.TestCase):
     def test_a_cliff_drops_off_each_side_onto_the_ground_its_walls_cut_back(self):
         # a block 8 yd high standing on wider ground: the build cuts the ground back from each wall by the body's
         # reach, and the top's open edge on each side falls onto that ground, past the edge
-        mesh, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 8.0))
+        mesh, _other, radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 8.0))
         self.assertEqual(stats["falls"], len(mesh.falls))
         sides = set()
         for fall in mesh.falls:
             (sx, sy, sz), (ex, ey, ez) = fall.start, fall.end
             self.assertAlmostEqual(sz, 8.0, delta=0.25)
             self.assertAlmostEqual(ez, 0.0, delta=0.25)
-            self.assertLessEqual(math.dist((sx, sy), (ex, ey)), fall.radius)
+            self.assertLessEqual(math.dist((sx, sy), (ex, ey)), radius)
             self.assertTrue(ex < 212.0 or ex > 232.0 or ey < 212.0 or ey > 248.0)  # off the block, not inside it
             self.assertGreaterEqual(fall.start_tri, 0)
             self.assertEqual((fall.end_tile, fall.kind, fall.cls), (RC, mesh_in.FALL, mesh_in.SAFE))
             self.assertAlmostEqual(mesh.height_at(fall.end_tri, *mesh.local(ex, ey)), 0.0, delta=0.25)
+            self.assertTrue(on_triangle(mesh, fall.start_tri, fall.ledge))
+            self.assertTrue(on_triangle(mesh, fall.end_tri, fall.landing))
             sides.add((round(ex - sx, 1), round(ey - sy, 1)))
         self.assertEqual(sides, {(0.4, 0.0), (-0.4, 0.0), (0.0, 0.4), (0.0, -0.4)})
 
@@ -63,7 +75,7 @@ class SurfaceFallTests(unittest.TestCase):
         # reach below, but the body stands in the wall, so only the floor's open sides fall
         floor = grid(212.0, 212.0, 228.0, 248.0, z=5.0, source=raw_extract.SOURCE_WMO)
         wall = box(228.0, 212.0, 232.0, 248.0, 15.0, bottom=5.0)
-        mesh, stats = falls(GROUND + floor + wall)
+        mesh, _other, _radius, stats = falls(GROUND + floor + wall)
         self.assertGreater(stats["walled"], 0)
         floor_falls = [fall for fall in mesh.falls if abs(fall.start[2] - 5.0) <= 0.25]
         self.assertTrue(floor_falls)
@@ -71,13 +83,37 @@ class SurfaceFallTests(unittest.TestCase):
             self.assertLessEqual(fall.end[0], fall.start[0])
 
     def test_a_drop_within_a_step_is_walked(self):
-        mesh, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 1.5))
+        mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 1.5))
         self.assertEqual((mesh.falls, stats["falls"]), ([], 0))
 
     def test_a_drop_that_hurts_is_counted_not_baked(self):
-        mesh, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, mesh_in.FALL_SAFE + 1))
+        mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, mesh_in.FALL_SAFE + 1))
         self.assertEqual((mesh.falls, stats["falls"]), ([], 0))
         self.assertGreater(stats["beyond_safe"], 0)
+
+    def test_a_steep_faces_uphill_edge_does_not_fall(self):
+        # a 55 degree face rising eastward to a sheer drop: walking off its top edge would mean climbing the face
+        # (Mesh.Descends), so that edge has no fall, while the cliff beside it, on flat ground, does
+        rise = 6.0 * math.tan(math.radians(55.0))
+        face = quad((212.0, 220.0, 0.0), (218.0, 220.0, rise), (218.0, 240.0, rise), (212.0, 240.0, 0.0))
+        drop = quad((218.0, 220.0, rise), (218.0, 220.0, 0.0), (218.0, 240.0, 0.0), (218.0, 240.0, rise))
+        mesh, _other, _radius, stats = falls(GROUND + face + drop)
+        self.assertGreater(stats["uphill"], 0)
+        self.assertEqual([f for f in mesh.falls if f.start[0] > 217.0 and f.end[0] > f.start[0]], [])
+
+    def test_a_fall_lands_in_the_neighbouring_tile_by_its_own_numbering(self):
+        # a block whose +Y side stands just short of the tile border: its fall that way lands on the next tile's
+        # ground, attached to that tile's triangle in that tile's numbering
+        edge = mesh_in.TILE
+        tris = grid(200.0, edge - 40.0, 260.0, edge) + box(212.0, edge - 20.0, 232.0, edge - 0.2, 8.0)
+        mesh, other, _radius, stats = falls(tris, grid(200.0, edge, 260.0, edge + 40.0))
+        across = [f for f in mesh.falls if f.end_tile == EAST]
+        self.assertEqual(stats["cross_tile"], len(across))
+        self.assertTrue(across)
+        for fall in across:
+            self.assertGreater(fall.end[1], edge)
+            self.assertAlmostEqual(other.height_at(fall.end_tri, *other.local(*fall.end[:2])), 0.0, delta=0.25)
+            self.assertTrue(on_triangle(other, fall.end_tri, fall.landing))
 
 
 if __name__ == "__main__":

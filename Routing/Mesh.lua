@@ -57,6 +57,12 @@ local heap, free = {}, {} -- free: node ids done with, for reuse
 local weighted = false
 local S -- the running search
 
+-- Whether a walk may bend at vertex v: a corner (MeshTile.Geometry), or weighted also a shore vertex, where turning
+-- can trade swimming for running.
+local function bends(tile, v)
+	return isCorner(tile, v) or weighted and tile.shore[v] == true
+end
+
 local function less(a, b)
 	local fa, fb = nF[a], nF[b]
 	if fa ~= fb then
@@ -585,7 +591,7 @@ local function expandCone(id)
 	-- what a mesh corner at an end of the interval sees round it, out of the root's sight: B sees edges q1 .. up to
 	-- the R ray's crossing, A from the L ray's crossing to qm
 	local first = polygon(tile, P)
-	if rv and (i > 2 or weighted) and isCorner(tile, qv[1]) then
+	if rv and (i > 2 or weighted) and bends(tile, qv[1]) then
 		local bx, by, bz = vertex(tile, qv[1])
 		local tb = slot(tile, first + (k + 1) % m)
 		local b = newRoot(bx, by, bz, rG[r] + cost(r, tile, tb, bx, by), r, tile.id * KEY + qv[1], nil, -1)
@@ -601,7 +607,7 @@ local function expandCone(id)
 			end
 		end
 	end
-	if lv and (j < m - 1 or weighted) and isCorner(tile, qv[m]) then
+	if lv and (j < m - 1 or weighted) and bends(tile, qv[m]) then
 		local ax, ay, az = vertex(tile, qv[m])
 		local ta = slot(tile, first + k)
 		local a = newRoot(ax, ay, az, rG[r] + cost(r, tile, ta, ax, ay), r, tile.id * KEY + qv[m], nil, 1)

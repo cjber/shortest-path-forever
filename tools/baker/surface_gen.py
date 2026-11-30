@@ -39,7 +39,19 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import mesh_in  # noqa: E402
-from mesh_in import GROUND, OCEAN, STEEP, TILE, WATER, XY_BIAS, XY_STEPS, Z_BASE_STEPS, Z_STEPS, TileMesh  # noqa: E402
+from mesh_in import (  # noqa: E402
+    GROUND,
+    OCEAN,
+    STEEP,
+    STEP_UP,
+    TILE,
+    WATER,
+    XY_BIAS,
+    XY_STEPS,
+    Z_BASE_STEPS,
+    Z_STEPS,
+    TileMesh,
+)
 
 from tools.baker.raw_extract import SOURCE_INTERIOR as INTERIOR  # noqa: E402
 from tools.baker.raw_extract import SOURCE_LIQUID as LIQUID  # noqa: E402
@@ -399,9 +411,14 @@ class Lattice:
         """World (x, y) in lattice steps, unrounded."""
         return (x - self.origin[0]) * XY_STEPS + XY_BIAS, (y - self.origin[1]) * XY_STEPS + XY_BIAS
 
-    def vertex(self, x, y, z):
+    def cell(self, x, y):
+        """The lattice cell world (x, y) rounds to."""
         sx, sy = self.steps(x, y)
-        key = (round(sx), round(sy), round((z - self.z_base / Z_BASE_STEPS) * Z_STEPS))
+        return round(sx), round(sy)
+
+    def vertex(self, cell, z):
+        """The vertex at a lattice cell and world height z."""
+        key = (*cell, round((z - self.z_base / Z_BASE_STEPS) * Z_STEPS))
         if key not in self.index:
             self.index[key] = len(self.verts)
             self.verts.append(key)
@@ -464,7 +481,7 @@ def risers(faces, own, floor_of):
 
 def pixel_span(p, q, h):
     """(entry, exit) parameters of segment p-q through lattice cell h, or None. The cell holds the points that round
-    to h, as a corner's own cell does (Lattice.vertex): a segment along the side between two cells, or touching a
+    to h, as a corner's own cell does (Lattice.cell): a segment along the side between two cells, or touching a
     cell at one point, is in the cell that side or point rounds to only. Both sides of an edge draw it in the same
     order of its ends, so they decide every such tie alike."""
     if (q[0], q[1]) < (p[0], p[1]):
@@ -504,60 +521,58 @@ def simple_rings(ring):
     return [r for r in [*out, stack] if len(r) >= 3]
 
 
-def weld(faces, kept, lattice, stats):
-    """Triangles of the kept floor pieces on the lattice, conforming: every split edge is drawn through the same
-    lattice vertices on both of its sides.
+def cells_near(p, q):
+    """Every lattice cell within one cell of segment p-q (steps): a superset of the cells it crosses, one column at a
+    time."""
+    if q[0] < p[0]:
+        p, q = q, p
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    for cx in range(math.floor(p[0] - 0.5), math.ceil(q[0] + 0.5) + 1):
+        lo, hi = max(p[0], cx - 1), min(q[0], cx + 1)
+        if lo > hi:
+            continue
+        ys = (p[1], q[1]) if dx == 0 else (p[1] + (lo - p[0]) / dx * dy, p[1] + (hi - p[0]) / dx * dy)
+        for cy in range(math.floor(min(ys)) - 1, math.ceil(max(ys)) + 2):
+            yield cx, cy
 
-    A floor face is cut into convex pieces, and two faces sharing a raw edge are each cut by their own holes, so the
-    two sides of a cut, or of a shared edge, put their split points in different places, and rounding each piece
-    alone leaves T-junctions. This is snap rounding onto the format's lattice: a lattice cell holding a piece corner
-    of the face, or of a face sharing one of its raw vertices, is a hot cell; the corners of those faces in one cell are
-    one vertex; and every piece edge is drawn through the centre of each hot cell its exact segment crosses, in order.
-    Every face sharing an edge's raw edge holds one of its two ends, so both sides of the edge see the corners at those
-    ends. A corner of a third face that lies inside a shared raw edge, where that face shares a raw vertex with only
-    one side, bends that side alone; the two sides then meet there by a join.
-    The cell is the lattice's own rounding cell (half a step either way), so no edge moves further than rounding
-    already moves a corner, and a sliver narrower than a cell closes up. Faces that share no raw vertex (a building
-    on the terrain, a floor over a floor) keep their own vertices and meet by joins."""
-    by_vertex = defaultdict(list)
-    for i, (f, *_rest) in enumerate(kept):
-        for p in set(faces.tris[f]):
-            by_vertex[p].append(i)
-    group = [sorted({j for p in set(faces.tris[f]) for j in by_vertex[p]}) for f, *_rest in kept]
-    corners = [
-        [[(*lattice.steps(x, y), lattice.vertex(x, y, gx * x + gy * y + k)) for x, y in piece] for piece in pieces]
-        for _f, _c, pieces, (gx, gy, k) in kept
-    ]
-    parent = list(range(len(lattice.verts)))
 
-    def root(v):
-        while parent[v] != v:
-            parent[v] = parent[parent[v]]
-            v = parent[v]
-        return v
+def weld(kept, lattice, stats):
+    """Triangles of the kept floor pieces on the lattice, conforming: every edge is drawn through the same lattice
+    points on all of its sides.
 
-    for members in group:
-        cell = {}
-        for j in members:
-            for piece in corners[j]:
-                for _x, _y, v in piece:
-                    a, b = root(cell.setdefault(lattice.verts[v][:2], v)), root(v)
-                    parent[max(a, b)] = min(a, b)
+    A floor face is cut into convex pieces, and faces are cut by their own holes, so two faces along one line put
+    their corners in different places, and rounding each piece alone leaves T-junctions and thin wedges. This is snap
+    rounding onto the format's lattice: a lattice cell holding a piece corner of any kept face is a hot cell, and every
+    piece edge is drawn through the centre of each hot cell its exact segment crosses, in order (pixel_span). Two
+    edges that run along one line cross the same hot cells along their common stretch, whose ends are corners and so
+    hot, so both are drawn through the same lattice points there.
+    A face's vertex in a hot cell is at that cell's xy and at the height of the face's own plane over the cell's
+    anchor, its least corner (x, y). The anchor is within the cell, so a vertex is off its face's plane by at most
+    the height rounding plus the plane's gradient times the cell's half-diagonal; faces at different heights in one
+    cell keep different vertices. Two faces along one raw edge evaluate their planes at the same anchor and so
+    share a vertex wherever their heights there round alike; elsewhere their edges meet by an exact join
+    (find_joins). The cell is the lattice's own rounding cell (half a step either way), so no edge moves further than
+    rounding already moves a corner, and a sliver narrower than a cell closes up."""
+    anchor = {}
+    for _f, _c, pieces, _plane in kept:
+        for piece in pieces:
+            for x, y in piece:
+                h = lattice.cell(x, y)
+                anchor[h] = min(anchor.get(h, (x, y)), (x, y))
     tris, cls, poly = [], [], []
-    for i, (f, c, _pieces, _plane) in enumerate(kept):
-        hot = {lattice.verts[v][:2]: root(v) for j in group[i] for piece in corners[j] for _x, _y, v in piece}
-        for piece in corners[i]:
+    for f, c, pieces, (gx, gy, k) in kept:
+        for piece in pieces:
+            corners = [lattice.steps(x, y) for x, y in piece]
             ring = []
-            for n, p in enumerate(piece):
-                q = piece[(n + 1) % len(piece)]
-                lo_x, hi_x = min(p[0], q[0]) - 0.5, max(p[0], q[0]) + 0.5
-                lo_y, hi_y = min(p[1], q[1]) - 0.5, max(p[1], q[1]) + 0.5
-                crossed = []
-                for h, v in hot.items():
-                    if lo_x <= h[0] <= hi_x and lo_y <= h[1] <= hi_y and (span := pixel_span(p, q, h)) is not None:
-                        crossed.append((span, v))
-                ring += [v for _span, v in sorted(crossed)]
-            ring = [v for k, v in enumerate(ring) if v != ring[k - 1]]
+            for n, p in enumerate(corners):
+                q = corners[(n + 1) % len(corners)]
+                crossed = sorted(
+                    (span, h)
+                    for h in set(cells_near(p, q))
+                    if h in anchor and (span := pixel_span(p, q, h)) is not None
+                )
+                ring += [lattice.vertex(h, gx * anchor[h][0] + gy * anchor[h][1] + k) for _span, h in crossed]
+            ring = [v for n, v in enumerate(ring) if v != ring[n - 1]]
             for loop in simple_rings(ring):
                 if area2([lattice.verts[v] for v in loop]) <= 0:
                     stats["collapsed"] += 1
@@ -587,7 +602,7 @@ def build_surface(faces, own, rc):
     zs = [gx * x + gy * y + k for _f, _c, pieces, (gx, gy, k) in kept for piece in pieces for x, y in piece]
     z_base = math.floor(min(zs) * Z_BASE_STEPS) if zs else 0
     lattice = Lattice(rc, z_base)
-    tris, cls, poly = weld(faces, kept, lattice, stats)
+    tris, cls, poly = weld(kept, lattice, stats)
     stats["welded_tris"] = len(tris)
     # nav-format 2.1: terrain may move 0.25 yd vertically, every other source and every riser strip only when coplanar
     bound = [Fraction(Z_STEPS, 4) if faces.source[p] == TERRAIN and p not in strips else 0 for p in poly]
@@ -607,9 +622,34 @@ def build_surface(faces, own, rc):
 JOIN_CELL = 16  # steps, the side of a cell when pairing open edges: any size gives the same joins
 
 
+def seam(a, b, c, d):
+    """The shared stretch of open edges a->b and c->d as its two ends in the order a->b runs, or None. A seam's edges
+    lie on one lattice line (exactly: weld draws every edge along a line through the same lattice points), run
+    opposite ways, overlap for a positive length, and differ in height by at most STEP_UP at both ends of the
+    overlap. The ends are lattice points, ends of the two edges; heights compare exactly."""
+    ux, uy = b[0] - a[0], b[1] - a[1]
+    if any(ux * (p[1] - a[1]) - uy * (p[0] - a[0]) for p in (c, d)):
+        return None
+    m = 0 if abs(ux) >= abs(uy) else 1  # the axis the line runs further along
+    if (b[m] - a[m]) * (d[m] - c[m]) >= 0:
+        return None
+    lo, hi = max(min(a[m], b[m]), min(c[m], d[m])), min(max(a[m], b[m]), max(c[m], d[m]))
+    if lo >= hi:
+        return None
+    ends = [next(p[:2] for p in (a, b, c, d) if p[m] == s) for s in (lo, hi)]
+    for s in ends:
+        # edge p->q's height at s is h / l, l its run along m; the two heights compare cross-multiplied
+        (h1, l1), (h2, l2) = (
+            (p[2] * (q[m] - p[m]) + (s[m] - p[m]) * (q[2] - p[2]), q[m] - p[m]) for p, q in ((a, b), (c, d))
+        )
+        if abs(h1 * l2 - h2 * l1) > STEP_UP * Z_STEPS * abs(l1 * l2):
+            return None
+    return tuple(ends) if b[m] > a[m] else tuple(reversed(ends))
+
+
 def find_joins(verts, tris, adj):
-    """Joins between open edges by mesh_in.overlap. Each pair is tried once, in the first cell the two share, so a
-    mesh with many open edges needs no record of the pairs already tried."""
+    """Joins between open edges, off the tile's sides, that form a seam. Each pair is tried once, in the first cell
+    the two share, so a mesh with many open edges needs no record of the pairs already tried."""
     open_edges = [
         (t, e)
         for t, tri in enumerate(tris)
@@ -619,9 +659,8 @@ def find_joins(verts, tris, adj):
     cells, span = defaultdict(list), []
     for k, (t, e) in enumerate(open_edges):
         a, b = verts[tris[t][e]], verts[tris[t][(e + 1) % 3]]
-        # widened by the step overlap allows off the line, so two edges it pairs always share a cell
-        lo = ((min(a[0], b[0]) - 1) // JOIN_CELL, (min(a[1], b[1]) - 1) // JOIN_CELL)
-        hi = ((max(a[0], b[0]) + 1) // JOIN_CELL, (max(a[1], b[1]) + 1) // JOIN_CELL)
+        lo = (min(a[0], b[0]) // JOIN_CELL, min(a[1], b[1]) // JOIN_CELL)
+        hi = (max(a[0], b[0]) // JOIN_CELL, max(a[1], b[1]) // JOIN_CELL)
         span.append(lo)
         for i in range(lo[0], hi[0] + 1):
             for j in range(lo[1], hi[1] + 1):
@@ -633,11 +672,9 @@ def find_joins(verts, tris, adj):
                 if (max(span[k][0], span[m][0]), max(span[k][1], span[m][1])) != (i, j):
                     continue  # tried in the first cell the two share
                 (t, e), (u, f) = open_edges[k], open_edges[m]
-                if t == u:
-                    continue
-                a, b = verts[tris[t][e]], verts[tris[t][(e + 1) % 3]]
-                c, d = verts[tris[u][f]], verts[tris[u][(f + 1) % 3]]
-                ends = mesh_in.overlap(a, b, c, d)
+                ends = seam(
+                    verts[tris[t][e]], verts[tris[t][(e + 1) % 3]], verts[tris[u][f]], verts[tris[u][(f + 1) % 3]]
+                )
                 if ends is not None:
                     joins.append(mesh_in.Join((t, e), (u, f), ends))
     return joins

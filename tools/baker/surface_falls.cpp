@@ -2,6 +2,10 @@
 // and reads the output. The geometry, the raw faces and the body test are surface_build.cpp's own.
 //
 //     surface_falls SURFDIR RAWDIR MAP ROW COL OUT     # writes OUT: the radius line, then one fall per line
+//
+// A fall's line: the ledge's triangle in this tile's surface, the ledge (world X Y Z), the landing tile
+// less this tile (rows, columns), the landing's triangle in that tile's surface, the landing (world X Y Z), then
+// that triangle's three corners as stored (x y z steps) and that tile's height base (1/256 yd).
 
 #include <gmp.h>
 #include <mpfr.h>
@@ -110,6 +114,8 @@ static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s)
 struct Landing {
     P3 a, b, c;
     int dr, dc, t;
+    V3 stored[3];  // its corners as its own tile stores them
+    i64 z_base;    // its tile's height base
     double x0, y0, x1, y1;  // its box in plan
     L2 la, lb, lc;          // its corners on the lattice
 };
@@ -195,6 +201,18 @@ static bool body_blocked(const Faces &faces, const Tri &floor, double x, double 
     return false;
 }
 
+// Is the only way off steep triangle t over its edge e uphill: the edge's outward normal points exactly against the
+// plane's downhill direction (Mesh.Downhill, in stored steps). Any other edge is left by some move with a positive
+// part outward and a positive part downhill, which Mesh.Descends allows.
+static bool uphill_only(const Surf &s, int t, int e) {
+    const V3 &a = s.verts[s.tris[t][0]], &b = s.verts[s.tris[t][1]], &c = s.verts[s.tris[t][2]];
+    i128 nx = (i128)(b.y - a.y) * (c.z - a.z) - (i128)(b.z - a.z) * (c.y - a.y);
+    i128 ny = (i128)(b.z - a.z) * (c.x - a.x) - (i128)(b.x - a.x) * (c.z - a.z);
+    const V3 &u = s.verts[s.tris[t][e]], &v = s.verts[s.tris[t][(e + 1) % 3]];
+    i128 ox = v.y - u.y, oy = -(i128)(v.x - u.x);  // right of u to v: outward on a counter-clockwise triangle
+    return ox * ny - oy * nx == 0 && ox * nx + oy * ny < 0;
+}
+
 int main(int argc, char **argv) {
     if (argc != 7) {
         std::fprintf(stderr, "usage: surface_falls SURFDIR RAWDIR MAP ROW COL OUT\n");
@@ -223,7 +241,8 @@ int main(int argc, char **argv) {
             }
             for (int t = 0; t < (int)s->tris.size(); t++) {
                 const ITri &tri = s->tris[t];
-                Landing l = {s->world(tri[0]), s->world(tri[1]), s->world(tri[2]), dr, dc, t};
+                Landing l = {s->world(tri[0]), s->world(tri[1]), s->world(tri[2]), dr, dc, t,
+                             {s->verts[tri[0]], s->verts[tri[1]], s->verts[tri[2]]}, s->z_base};
                 l.la = s->lattice(tri[0], -dr, -dc), l.lb = s->lattice(tri[1], -dr, -dc);
                 l.lc = s->lattice(tri[2], -dr, -dc);
                 l.x0 = std::min({l.a.x, l.b.x, l.c.x}), l.x1 = std::max({l.a.x, l.b.x, l.c.x});
@@ -241,7 +260,7 @@ int main(int argc, char **argv) {
     bool faces_loaded = false;
 
     std::map<std::string, i64> stats;
-    for (const char *key : {"ledge_edges", "held", "no_landing", "beyond_safe", "walled", "falls", "cross_tile"})
+    for (const char *key : {"ledge_edges", "uphill", "held", "no_landing", "beyond_safe", "walled", "falls", "cross_tile"})
         stats[key] = 0;
     std::string out;
     char line[512];
@@ -253,6 +272,10 @@ int main(int argc, char **argv) {
             if (own.adj[t][e] != OPEN || own.joined.count({t, e}) || on_line(own.verts, own.tris[t], e) >= 0)
                 continue;
             stats["ledge_edges"]++;
+            if (own.cls[t] == STEEP && uphill_only(own, t, e)) {
+                stats["uphill"]++;
+                continue;
+            }
             P3 a = own.world(own.tris[t][e]), b = own.world(own.tris[t][(e + 1) % 3]);
             double mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2;
             // one lattice step out, past the true edge whatever its rounding (at most half a step on each axis)
@@ -261,7 +284,7 @@ int main(int argc, char **argv) {
             bool held = false;
             const Landing *best = nullptr;
             P2 best_at = {0, 0};
-            double best_z = -INFINITY;
+            double best_z = -INFINITY, best_d = INFINITY;
             index.near(qx, qy, 0, [&](const Landing &l) {
                 bool inside;
                 nearest_in_plan({l.a, l.b, l.c}, qx, qy, inside);
@@ -290,8 +313,11 @@ int main(int argc, char **argv) {
                 if (std::hypot(n.x - mx, n.y - my) > radius) return;
                 double z = height_at(l, n.x, n.y);
                 if (z >= mz - STEP_UP) return;  // the ledge's own surface, or one a step reaches
-                if (z > best_z || (z == best_z && std::tie(l.dr, l.dc, l.t) < std::tie(best->dr, best->dc, best->t)))
-                    best = &l, best_z = z, best_at = n;
+                // the highest contact, then the nearest in plan, then the smaller tile and triangle
+                double d = (n.x - mx) * (n.x - mx) + (n.y - my) * (n.y - my);
+                if (best && std::tie(z, best_d, best->dr, best->dc, best->t) <= std::tie(best_z, d, l.dr, l.dc, l.t))
+                    return;
+                best = &l, best_z = z, best_at = n, best_d = d;
             });
             if (!best) {
                 stats["no_landing"]++;
@@ -312,8 +338,14 @@ int main(int argc, char **argv) {
             }
             stats["falls"]++;
             if (best->dr || best->dc) stats["cross_tile"]++;
-            std::snprintf(line, sizeof line, "%.17g %.17g %.17g %.17g %.17g %.17g\n", mx, my, mz, best_at.x,
-                          best_at.y, best_z);
+            std::snprintf(line, sizeof line, "%d %.17g %.17g %.17g %d %d %d %.17g %.17g %.17g", t, mx, my, mz,
+                          best->dr, best->dc, best->t, best_at.x, best_at.y, best_z);
+            out += line;
+            for (const V3 &k : best->stored) {
+                std::snprintf(line, sizeof line, " %lld %lld %lld", (long long)k.x, (long long)k.y, (long long)k.z);
+                out += line;
+            }
+            std::snprintf(line, sizeof line, " %lld\n", (long long)best->z_base);
             out += line;
         }
     }

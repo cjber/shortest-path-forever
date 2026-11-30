@@ -1,0 +1,66 @@
+"""Tests for tools/baker/mesh_prune.py on synthetic raw triangle sets (no client data).
+
+python3 -m unittest tools.mesh_prune_test
+"""
+
+import sys
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
+import mesh_prune  # noqa: E402
+
+from tools.surface_falls_test import GROUND, falls, on_triangle  # noqa: E402
+from tools.surface_gen_test import box  # noqa: E402
+
+TOP = [(222.0, 230.0, 8.0, 0.0, 0.0)]  # a shipped point on the block's top
+FOOT = [(205.0, 205.0, 0.0, 0.0, 0.0)]  # a shipped point on the ground off the block
+
+
+def lowest(mesh):
+    """The lowest corner (yd) of the mesh's triangles."""
+    return min(mesh.world(v)[2] for tri in mesh.tris for v in tri)
+
+
+def tops(mesh):
+    """The triangles of the mesh with a corner over 1 yd up."""
+    return sum(max(mesh.world(v)[2] for v in tri) > 1.0 for tri in mesh.tris)
+
+
+class PruneTests(unittest.TestCase):
+    def test_ground_below_a_cliff_is_reached_by_the_cliffs_falls_alone(self):
+        # the ground touches no tile border, so only the block's falls reach it from the point on top
+        mesh, _other, _radius, _stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 8.0))
+        pruned = mesh_prune.prune(mesh, TOP, [])
+        self.assertTrue(pruned.falls)
+        self.assertEqual(len(pruned.falls), len(mesh.falls))
+        self.assertLess(lowest(pruned), 1.0)
+        for fall in pruned.falls:
+            self.assertTrue(on_triangle(pruned, fall.start_tri, fall.ledge))
+            self.assertTrue(on_triangle(pruned, fall.end_tri, fall.landing))
+        mesh.falls = []
+        alone = mesh_prune.prune(mesh, TOP, [])
+        self.assertGreater(lowest(alone), 7.0)
+
+    def test_a_top_no_walk_climbs_onto_is_kept_while_its_falls_leave_it(self):
+        # X's raised starts: nothing reaches the block's top from the point on the ground, but the top falls onto it
+        mesh, _other, _radius, _stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 8.0))
+        pruned = mesh_prune.prune(mesh, FOOT, [])
+        self.assertTrue(tops(mesh))
+        self.assertEqual(tops(pruned), tops(mesh))
+        self.assertEqual(pruned.stats["leaving"], tops(mesh))
+        self.assertEqual(len(pruned.falls), len(mesh.falls))
+        mesh.falls = []
+        self.assertEqual(tops(mesh_prune.prune(mesh, FOOT, [])), 0)
+
+    def test_a_neighbours_fall_seeds_its_landing(self):
+        # nothing seeds the ground but a fall from the next tile landing on it
+        mesh, _other, _radius, _stats = falls(GROUND)
+        landing = mesh.tris[0][0]
+        pruned = mesh_prune.prune(mesh, [], [(0, mesh.verts[landing][:2])])
+        self.assertEqual(len(pruned.tris), len(mesh.tris))
+        self.assertEqual(len(mesh_prune.prune(mesh, [], []).tris), 0)
+
+
+if __name__ == "__main__":
+    unittest.main()

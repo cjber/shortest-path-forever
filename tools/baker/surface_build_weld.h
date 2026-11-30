@@ -197,7 +197,6 @@ static bool ear_clip(const vector<V3> &verts, vector<int> ring, vector<ITri> &ou
 
 struct Corner {
     double x, y;
-    int v;
 };
 
 static bool pixel_span(const Corner &p, const Corner &q, i64 hx, i64 hy, double &s0, double &s1) {
@@ -290,131 +289,85 @@ struct Welded {
     vector<int> cls, poly;
 };
 
-static void weld(const Faces &faces, const vector<Kept> &kept, double ox, double oy, i64 z_base, Stats &stats,
-                 Welded &w) {
+// surface_gen.cells_near: every lattice cell within one cell of segment p-q, one column at a time
+template <class F>
+static void cells_near(Corner p, Corner q, F &&visit) {
+    if (q.x < p.x) std::swap(p, q);
+    double dx = q.x - p.x, dy = q.y - p.y;
+    for (i64 cx = (i64)std::floor(p.x - 0.5); cx <= (i64)std::ceil(q.x + 0.5); cx++) {
+        double lo = std::max(p.x, (double)(cx - 1)), hi = std::min(q.x, (double)(cx + 1));
+        if (lo > hi) continue;
+        double y0 = p.y, y1 = q.y;
+        if (dx != 0) {
+            y0 = p.y + (lo - p.x) / dx * dy;
+            y1 = p.y + (hi - p.x) / dx * dy;
+        }
+        for (i64 cy = (i64)std::floor(std::min(y0, y1)) - 1; cy <= (i64)std::ceil(std::max(y0, y1)) + 1; cy++)
+            visit(cx, cy);
+    }
+}
+
+// surface_gen.weld: snap rounding onto the lattice through every hot cell, each vertex at its own face's height over
+// the cell's anchor (its least corner)
+static void weld(const vector<Kept> &kept, double ox, double oy, i64 z_base, Stats &stats, Welded &w) {
     std::unordered_map<std::tuple<i64, i64, i64>, int, KeyHash> index;
     auto steps_x = [&](double x) { return (x - ox) * XY_STEPS + XY_BIAS; };
     auto steps_y = [&](double y) { return (y - oy) * XY_STEPS + XY_BIAS; };
     double zb = (double)z_base / Z_BASE_STEPS;
-    auto vertex = [&](double x, double y, double z) {
-        std::tuple<i64, i64, i64> key = {py_round(steps_x(x)), py_round(steps_y(y)), py_round((z - zb) * Z_STEPS)};
+    auto vertex = [&](i64 hx, i64 hy, double z) {
+        std::tuple<i64, i64, i64> key = {hx, hy, py_round((z - zb) * Z_STEPS)};
         auto it = index.find(key);
         if (it != index.end()) return it->second;
         int id = (int)w.verts.size();
         index.emplace(key, id);
-        w.verts.push_back({std::get<0>(key), std::get<1>(key), std::get<2>(key)});
+        w.verts.push_back({hx, hy, std::get<2>(key)});
         return id;
     };
-    size_t n = kept.size();
-    // by_vertex and group: the kept faces sharing a raw vertex with each
-    std::unordered_map<EdgeKey, int, EdgeKeyHash> vid;  // raw vertex -> id, keyed as a degenerate edge
-    vector<vector<int>> by_vertex;
-    vector<std::array<int, 3>> face_vertices(n);
-    for (size_t i = 0; i < n; i++) {
-        const Tri &t = faces.tris[kept[i].f];
-        int ids[3], m = 0;
-        for (const P3 &p : t) {
-            auto r = vid.emplace(EdgeKey{p, p}, (int)by_vertex.size());
-            if (r.second) by_vertex.emplace_back();
-            int id = r.first->second;
-            bool dup = false;
-            for (int k = 0; k < m; k++) dup |= ids[k] == id;
-            if (!dup) {
-                ids[m++] = id;
-                by_vertex[id].push_back((int)i);
+    auto cell_key = [](i64 hx, i64 hy) { return (hx << 32) ^ (hy & 0xffffffff); };
+    std::unordered_map<i64, P2> anchor;
+    for (const Kept &k : kept)
+        for (const Poly2 &piece : k.pieces)
+            for (const P2 &p : piece) {
+                auto r = anchor.emplace(cell_key(py_round(steps_x(p.x)), py_round(steps_y(p.y))), p);
+                P2 &a = r.first->second;
+                if (p.x < a.x || (p.x == a.x && p.y < a.y)) a = p;
             }
-        }
-        for (int k = 0; k < 3; k++) face_vertices[i][k] = k < m ? ids[k] : -1;
-    }
-    vector<vector<int>> group(n);
-    for (size_t i = 0; i < n; i++) {
-        vector<int> &g = group[i];
-        for (int id : face_vertices[i])
-            if (id >= 0) g.insert(g.end(), by_vertex[id].begin(), by_vertex[id].end());
-        std::sort(g.begin(), g.end());
-        g.erase(std::unique(g.begin(), g.end()), g.end());
-    }
-    vector<vector<vector<Corner>>> corners(n);
-    for (size_t i = 0; i < n; i++) {
-        const Plane &pl = kept[i].plane;
-        for (const Poly2 &piece : kept[i].pieces) {
-            vector<Corner> cs;
-            for (const P2 &p : piece)
-                cs.push_back({steps_x(p.x), steps_y(p.y), vertex(p.x, p.y, pl.gx * p.x + pl.gy * p.y + pl.c)});
-            corners[i].push_back(std::move(cs));
-        }
-    }
-    vector<int> parent(w.verts.size());
-    for (size_t v = 0; v < parent.size(); v++) parent[v] = (int)v;
-    auto root = [&](int v) {
-        while (parent[v] != v) {
-            parent[v] = parent[parent[v]];
-            v = parent[v];
-        }
-        return v;
+    struct Cross {
+        double t0, t1;
+        i64 hx, hy;
     };
-    auto xy_key = [&](int v) { return (w.verts[v].x << 32) ^ (w.verts[v].y & 0xffffffff); };
-    for (size_t i = 0; i < n; i++) {
-        std::unordered_map<i64, int> cell;
-        for (int j : group[i])
-            for (auto &piece : corners[j])
-                for (const Corner &c : piece) {
-                    int first = cell.emplace(xy_key(c.v), c.v).first->second;
-                    int a = root(first), b = root(c.v);
-                    parent[std::max(a, b)] = std::min(a, b);
-                }
-    }
-    struct Hot {
-        i64 x, y;
-        int v;
-    };
-    for (size_t i = 0; i < n; i++) {
-        vector<Hot> hot;
-        {
-            std::unordered_map<i64, size_t> seen;
-            for (int j : group[i])
-                for (auto &piece : corners[j])
-                    for (const Corner &c : piece) {
-                        int r = root(c.v);
-                        auto it = seen.find(xy_key(c.v));
-                        if (it == seen.end()) {
-                            seen.emplace(xy_key(c.v), hot.size());
-                            hot.push_back({w.verts[c.v].x, w.verts[c.v].y, r});
-                        } else
-                            hot[it->second].v = r;
-                    }
-        }
-        for (auto &piece : corners[i]) {
+    for (const Kept &k : kept) {
+        const Plane &pl = k.plane;
+        for (const Poly2 &piece : k.pieces) {
+            vector<Corner> corners;
+            for (const P2 &p : piece) corners.push_back({steps_x(p.x), steps_y(p.y)});
             vector<int> ring;
-            size_t m = piece.size();
-            for (size_t k = 0; k < m; k++) {
-                const Corner &p = piece[k], &q = piece[(k + 1) % m];
-                double lo_x = std::min(p.x, q.x) - 0.5, hi_x = std::max(p.x, q.x) + 0.5;
-                double lo_y = std::min(p.y, q.y) - 0.5, hi_y = std::max(p.y, q.y) + 0.5;
-                struct Cross {
-                    double t0, t1;
-                    int v;
-                };
+            size_t m = corners.size();
+            for (size_t n = 0; n < m; n++) {
+                const Corner &p = corners[n], &q = corners[(n + 1) % m];
                 vector<Cross> crossed;
-                for (const Hot &h : hot) {
+                std::unordered_set<i64> seen;
+                cells_near(p, q, [&](i64 hx, i64 hy) {
                     double s0, s1;
-                    if (lo_x <= h.x && h.x <= hi_x && lo_y <= h.y && h.y <= hi_y && pixel_span(p, q, h.x, h.y, s0, s1))
-                        crossed.push_back({s0, s1, h.v});
-                }
-                std::sort(crossed.begin(), crossed.end(), [](const Cross &a, const Cross &b) {
-                    if (a.t0 != b.t0) return a.t0 < b.t0;
-                    if (a.t1 != b.t1) return a.t1 < b.t1;
-                    return a.v < b.v;
+                    if (anchor.count(cell_key(hx, hy)) && seen.insert(cell_key(hx, hy)).second &&
+                        pixel_span(p, q, hx, hy, s0, s1))
+                        crossed.push_back({s0, s1, hx, hy});
                 });
-                for (auto &c : crossed) ring.push_back(c.v);
+                std::sort(crossed.begin(), crossed.end(), [](const Cross &a, const Cross &b) {
+                    return std::tie(a.t0, a.t1, a.hx, a.hy) < std::tie(b.t0, b.t1, b.hx, b.hy);
+                });
+                for (const Cross &c : crossed) {
+                    const P2 &a = anchor.at(cell_key(c.hx, c.hy));
+                    ring.push_back(vertex(c.hx, c.hy, pl.gx * a.x + pl.gy * a.y + pl.c));
+                }
             }
             vector<int> dedup;
-            for (size_t k = 0; k < ring.size(); k++)
-                if (ring[k] != ring[(k + ring.size() - 1) % ring.size()]) dedup.push_back(ring[k]);
+            for (size_t n = 0; n < ring.size(); n++)
+                if (ring[n] != ring[(n + ring.size() - 1) % ring.size()]) dedup.push_back(ring[n]);
             for (auto &loop : simple_rings(dedup)) {
                 i64 a2 = 0;
-                for (size_t k = 0; k < loop.size(); k++) {
-                    const V3 &a = w.verts[loop[(k + loop.size() - 1) % loop.size()]], &b = w.verts[loop[k]];
+                for (size_t n = 0; n < loop.size(); n++) {
+                    const V3 &a = w.verts[loop[(n + loop.size() - 1) % loop.size()]], &b = w.verts[loop[n]];
                     a2 += a.x * b.y - b.x * a.y;
                 }
                 if (a2 <= 0) {
@@ -428,10 +381,53 @@ static void weld(const Faces &faces, const vector<Kept> &kept, double ox, double
                 }
                 for (auto &t : fill) {
                     w.tris.push_back(t);
-                    w.cls.push_back(kept[i].cls);
-                    w.poly.push_back(kept[i].f);
+                    w.cls.push_back(k.cls);
+                    w.poly.push_back(k.f);
                 }
             }
         }
     }
+}
+
+// The tile's floor faces welded onto the lattice: surface_gen.build_surface up to and including its weld, the
+// builder's first stage (surface_build.cpp) and what tools/surface_weld_test.py measures (surface_weld.cpp).
+static void weld_tile(const std::string &dir, int map_id, int r, int c, Faces &faces, std::unordered_set<int> &strips,
+                      Stats &stats, Welded &w, i64 &z_base) {
+    vector<int> own;
+    load_faces(dir, map_id, r, c, faces, own);
+
+    std::unordered_map<int, int> floor_of;
+    for (int f : own) {
+        int k = floor_class(faces.tris[f], faces.source[f], faces.liquid[f]);
+        if (k != NONE) floor_of[f] = k;
+    }
+    strips = risers(faces, own, floor_of);
+    stats.set("faces", (double)own.size());
+    stats.set("floors", (double)floor_of.size());
+    stats.set("strip_faces", (double)strips.size());
+    vector<Kept> kept;
+    for (int f : own) {
+        auto it = floor_of.find(f);
+        bool strip = strips.count(f) > 0;
+        if (it == floor_of.end() && !strip) continue;
+        int k = it != floor_of.end() ? it->second : GROUND;
+        Kept kp;
+        kp.f = f;
+        kp.cls = k;
+        kp.pieces = floor_pieces(faces, f, k, strip, kp.plane);
+        kept.push_back(std::move(kp));
+    }
+    bool any = false;
+    double zmin = 0;
+    for (auto &k : kept)
+        for (auto &piece : k.pieces)
+            for (auto &p : piece) {
+                double z = k.plane.gx * p.x + k.plane.gy * p.y + k.plane.c;
+                if (!any || z < zmin) zmin = z;
+                any = true;
+            }
+    z_base = any ? (i64)std::floor(zmin * Z_BASE_STEPS) : 0;
+    double ox = tile_origin_x(r), oy = tile_origin_x(c);
+    weld(kept, ox, oy, z_base, stats, w);
+    stats.set("welded_tris", (double)w.tris.size());
 }

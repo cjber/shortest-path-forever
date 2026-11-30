@@ -1,8 +1,7 @@
 # Walking mesh format, version 2
 
-A per-tile triangle mesh that replaces the 8-direction cell grid. Producers: `tools/baker/surface_gen.py` builds a
-tile from the client's raw triangles, and `tools/baker/mesh_in.py` reads a Detour tile; both yield a
-`mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` and `tools/pack_mesh.py` encode. Consumer: `Routing/MeshTile.lua`
+A per-tile triangle mesh that replaces the 8-direction cell grid. Producer: `tools/baker/surface_gen.py` (compiled as
+`surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` and `tools/pack_mesh.py` encode. Consumer: `Routing/MeshTile.lua`
 (lazy decode) and `Routing/Mesh.lua` (search). All integers are little endian. All coordinates are in the world frame
 (X north, Y west, Z up), yards.
 
@@ -23,6 +22,16 @@ Every vertex is rounded to a lattice.
 - Z: `z = z_base + iz / 2` yd, `iz` an unsigned varint (0.5 yd steps). `z_base` is stored per tile as int32 in 1/256 yd,
   at or below the tile's lowest vertex, so `iz` is never negative. Rounding error is at most 0.25 yd.
 
+**Weld.** The builder puts the floor faces on the lattice by snap rounding (`surface_gen.weld`, compiled in
+`surface_build_weld.h`; the two are one definition and write identical tiles). A cell is the square of plan points
+that round to one lattice point. A cell holding a corner of any kept floor polygon is hot, and its anchor is the least
+`(x, y)` of the corners in it. Each polygon edge is redrawn through the lattice point of every hot cell its exact
+segment crosses, in order along the edge. A vertex is that lattice point at the height of the edge's own face plane at
+the cell's anchor, rounded to the z lattice. Faces at different heights in one cell keep different vertices, and two
+faces' rings that cross the same hot cells along a shared boundary share those vertices, so their triangles share
+edges instead of meeting at a join. The weld merges no corner across faces by height, and so no vertex takes another
+face's height.
+
 Counts and indices have no width limit in the stored format: every one is a varint. A dense raw tile holds 90k to
 422k triangles before simplification (2.1), so a decoder must hold vertex and triangle indices of 2^16 and more.
 
@@ -35,22 +44,22 @@ adjacency, joins, pieces, stacking and gates are derived, the producer applies `
   every point of the footprint.
 - Every other source (WMO, doodad, liquid): 0, so only exactly coplanar vertices go.
 
-The 0.25 yd bound is half the 0.5 yd z step. With the 0.25 yd z rounding of 2, a stored terrain height is within
-0.5 yd (one z step) of the client's surface, a quarter of the client's 2.0 yd step. It is safe for every decision
-the format makes from heights:
+The 0.25 yd bound is half the 0.5 yd z step. Simplification removes vertices and never moves one, so a stored
+height's whole error against the client's surface is the weld's vertex error plus this 0.25 yd inside terrain
+triangles: the bound `E` of 2.2, at most 0.587 yd. It is safe for every decision the format makes from heights:
 
 - Climbs never read an interior height. A gate's `z0`/`z1`, a join's step-height test and a gate peer's step-height
   test use vertices on open edges, and simplification removes only vertices whose star is a closed fan. Borders,
   open edges, joins, pieces and gate rows are identical before and after: closed fans only and the two refusals
   below guarantee it, and it was measured identical on the crop tiles in the table.
 - Stacking (4.2) counts a surface as under or over another when their planes differ by more than one z step. Two
-  floors over one point are at least the player's height (2.03 yd, 4.06 steps) apart, because the builder cuts a
-  floor where any face lies lower than that over it (`surface_gen.covered`). Each moves at most one z step in total,
-  so the gap stays above two steps: the surfaces over and under any point keep their order and count.
+  floors over one point are at least the player's height (2.03128 yd) apart, because the builder cuts a floor where
+  any face lies lower than that over it (`surface_gen.covered`). Each moves at most `E`, so the gap stays at least
+  2.03128 - 2 * 0.587 = 0.857 yd, above one z step: the surfaces over and under any point keep their order and count.
 - A triangle's class (ground, steep, water, ocean) is kept: a refill triangle must classify as the triangles it
   replaces.
-- Off-mesh ends attach within one step (2.0 yd) vertically. The 0.5 yd total error can move an attach decision
-  only for an end within 0.5 yd of that limit, the same margin the z rounding alone already allows.
+- Off-mesh ends attach within one step (2.0 yd) vertically. The error can move an attach decision only for an end
+  within `E` of that limit.
 
 The error is exact, not sampled: the difference of two piecewise planar surfaces over one footprint peaks at a corner
 of their overlay, so `simplify` evaluates it in integer arithmetic at every input vertex inside a refill triangle and
@@ -75,6 +84,85 @@ S1 coding already stores a flat grid cheaply. What limits it is the open edges, 
 of the 72,277 vertices whose star is all terrain, 41,380 lie on an open edge (terrain is cut by every face over it
 and by its steep and ground pieces), 1,880 join two classes, and of the 29,017 closed one-class fans 18,545 go and
 10,472 stay (their bound or a guard above refuses them).
+
+### 2.2 Error bounds of the bake's simplifications
+
+Each bound below follows from the client's rules and the producer's code alone; where it does not, the row says so
+and nothing should rely on it. Client rules used: the lattice (15 steps per yd in plan, 2 per yd in height), the
+2.0 yd step, ground walkable up to 50 degrees (slope gradient `|g| <= tan 50 = 1.19175`), steep ground from 50 to 61.6
+degrees walked downhill only (`|g| <= 1.8494`), the player's capsule (radius 0.389 yd, height 2.03128 yd) and the
+14.57 yd safe drop. Write `s = 1/30` yd (half a plan step), `r = sqrt(2)/30 = 0.0471` yd (the largest plan move of a
+rounded point) and `h = 0.25` yd (half a z step).
+
+| stage | walkable set | height | status |
+|---|---|---|---|
+| Lattice rounding of vertices | a point moves at most `r` in plan | at a vertex, `h + |g| r`: 0.306 yd on ground, 0.337 yd on steep | derived |
+| Weld, plan (`surface_gen.weld`) | adds a band at most `r` = 0.047 yd wide along an open edge; removes at most `r` plus the body polygon's overshoot (0.032 yd), 0.079 yd | | derived |
+| Weld, heights | none in plan | a vertex is within `h + |g| r` of its own face's plane | derived |
+| Weld, loops dropped whole | removes the loop's area | | not derived (no bound); measured 0 |
+| Coplanar merge (simplify, bound 0) | unchanged | unchanged | derived, exact |
+| Terrain simplify (2.1) | unchanged | within 0.25 yd of the welded surface | derived, exact |
+| Decode polygon merge (`Routing/MeshPoly.lua`) | unchanged; lengths exact | unchanged | derived, exact |
+| Reachability prune (`mesh_prune.py`) | adds no triangle; removes what no route reaches or leaves by the runtime's moves, no yard bound | unchanged | exact to the runtime's moves |
+| Join test (`surface_gen.seam`) | links open edges on one lattice line, running opposite ways and overlapping | ends within 2.0 yd, each end rounded by up to `|g| r` | exact |
+
+The arguments:
+
+- **Lattice rounding.** Rounding to the nearest lattice point moves a point at most `s` on each plan axis and `h` in
+  height. A vertex keeps its own face's plane to within `h` plus the plane's rise over the plan move, `|g| r`.
+- **Weld, plan.** The weld is snap rounding (2): each edge is redrawn through the lattice points of the hot cells its
+  exact segment crosses, so the redrawn edge stays within `s` of the exact one on
+  each axis. The welded outline therefore lies within `r` of the exact outline: it can add at most that band and
+  remove at most that band. The capsule cut (`surface_gen.covered`) uses an 8-sided polygon around the 0.389 yd
+  radius whose corners overshoot the circle by 0.0321 yd, at most half a plan step by construction; it only removes
+  ground.
+- **Weld, heights.** A vertex lies at its cell's lattice point at its own face's plane height at the cell's anchor,
+  rounded to the z lattice. The anchor is in the cell, at most `r` from the lattice point in plan, so the vertex is
+  within `h + |g| r` of its own face's plane at the lattice point: the lattice rounding bound. Only a rounding tie
+  evaluated in floating point can add to it, by at most the plane evaluation's own error.
+- **Weld, loops dropped whole.** A loop that collapses or cannot be refilled is dropped with its whole area. Nothing
+  bounds that area. The builder counts both cases, and both were 0 on every crop tile below.
+- **Coplanar merge and terrain simplify.** Both remove vertices and never move one, keep the plan set (a vertex goes
+  only from a closed one-class fan, open edges keep their vertices), keep each triangle's class, and bound the
+  height change exactly as 2.1 states: 0 off terrain, 0.25 yd on terrain.
+- **Decode polygon merge.** The decoder merges non-steep triangles of one class and piece across shared edges into
+  strictly convex polygons. The search's cost is plan distance (`Mesh.dist`), so the walkable set and every length
+  are unchanged; steep triangles stay single, so the downhill rule (8.1) reads the same normals.
+- **Prune.** It never adds a triangle, but re-deriving adjacency, joins and gates after it can create a link: a wall
+  edge left with one holder, or an edge freed to join another. It keeps a triangle a seed (border edge, shipped point,
+  a neighbour's fall landing here) reaches, or that reaches a target (border edge, shipped point, a fall into a
+  neighbour), so a hilltop or roof no walk climbs onto stays while it can be walked or fallen off. Its moves are the
+  runtime's: shared edges, corners and joins, steep ground strictly downhill (8.1), the baked falls (4.4) and
+  swimming. A set with no yard bound goes: ground nothing reaches and nothing leaves, such as the floor inside a
+  solid block. It is lossless because every move the route search makes is a prune move.
+- **Join test.** Two open edges join when all four ends lie exactly on one lattice line, the edges run opposite ways
+  along it and overlap, and their heights at the overlap's ends differ by at most `STEP_UP` (2.0 yd), compared in
+  integers (4.3). No tolerance is involved: the weld redraws every edge through the hot cells it crosses, so two
+  boundaries that meet in the client meet on shared lattice points or on one lattice line. The heights at the ends are
+  rounded to the lattice, adding up to `|g| r` per edge.
+- **Liquid floors.** Water and ocean floors carry no slope limit, so `|g|` and with it the vertex bound are not
+  derived on them.
+
+**The combined bound `E`.** A stored height is within `E` of the client's surface: the vertex bound inside non-terrain triangles (0.306 yd on ground, 0.337 yd on steep) and the vertex bound
+plus 0.25 yd inside terrain triangles (0.556 yd on ground, 0.587 yd on steep). Open-edge vertices are never simplified,
+so they keep the vertex bound. What follows from it:
+
+- Stacking (4.2) keeps its order and count: two floors over one point are at least 2.03128 yd apart, and
+  2.03128 - 2 * 0.587 = 0.857 yd stays above one z step.
+- A 2.0 yd step test on stored open-edge heights (joins, gate peers) can accept a client step up to
+  2.0 + 2 * 0.337 = 2.674 yd or refuse one down to 1.326 yd.
+- An off-mesh end's attach decision can change only for an end within `E` of its limit.
+- Along a path the mesh admits on steep ground the stored surface falls strictly, so the client's surface can rise
+  by less than `2E` along it (1.17 yd on terrain, 0.674 yd elsewhere). This adds to the unsourced choice of 8.1.
+
+**Measured weld height.** On 22 crop tiles of the raw extract (rows 52 to 55, columns 31 to 35, plus 51_33 and
+51_34), every corner of every welded floor triangle was compared with its own raw face's plane, before
+simplification. Of 9,155,865 terrain corners, 84 exceed their own face's vertex allowance, all by taking a
+neighbouring face's height; the largest error is 0.326 yd on ground, over the 0.306 yd ground bound, and 0.334 yd on
+steep. Of 4,522,758 corners on other sources, 3,821 exceed it, by up to 18.7 yd. Nearly all of those lie on another
+floor's plane (the merged corners above); 30 lie within no raw floor's allowance, which the merge alone does not
+explain. No loop was dropped on any tile. Until the weld keeps each face's own height, `E` is not derived for the
+weld on any source, and nothing should rely on it.
 
 ## 3. Container and tile blob
 
@@ -160,8 +248,13 @@ Peers are matched by overlap of at least 2 steps and a height difference of at m
 Each tile stores its own rows and the peers it found, so a peer reference is symmetric and needs the neighbour's S2
 only to follow it. A decoder that rebuilds floors (to look up a gate by its geometry) uses this rule exactly.
 
-A join links two triangle edges that overlap on one line without sharing vertices (T-junctions, seams across
-polygons, the edges of a riser strip, 7.2). An edge is the key `tri * 3 + edge` in stored numbering, where `edge` is
+A gate is always the whole maximal run: `MeshTile.Bind` regroups a tile's border edges into maximal runs (the
+`mesh_in.build_gates` rule) and binds each stored row by its exact `(side, floor, lo, hi, z0, z1)` key, so a row split
+into narrower runs binds to no edge. Narrower gates were not pursued for that reason: any other width is a format
+change.
+
+A join links two open triangle edges that overlap on one lattice line (a seam between surfaces whose shared
+boundary rounds to different heights, the edges of a riser strip, 7.2). An edge is the key `tri * 3 + edge` in stored numbering, where `edge` is
 the stored rotation's edge index (corners `edge` to `edge + 1`). Each join is stored once with `key_a < key_b`;
 joins are sorted by `key_a`, then `key_b`:
 
@@ -169,9 +262,14 @@ joins are sorted by `key_a`, then `key_b`:
 join: key_a delta varint (key_a minus the previous join's key_a, 0 for the first) | key_b - key_a varint
 ```
 
-Joins are found geometrically (`mesh_in.overlap`): two open edges running opposite ways whose ends lie within one
-step of the longer edge's line, overlapping by at least `SEAM_OVERLAP`, with ends at most 2.0 yd apart in height.
-The test is symmetric in the two edges, and only open edges take part: a folded ground wall (4.2) is never joined.
+Joins are found exactly (`surface_gen.seam`): two open edges `a -> b` and `c -> d` join when all four ends lie on one
+lattice line (every cross product is 0 in integers), the edges run opposite ways along it, their intervals along the
+line's major axis overlap in more than a point, and at both ends of the overlap their heights differ by at most
+`STEP_UP` (2.0 yd), each height interpolated along its own edge and compared by cross-multiplying, so no rounding
+enters. The test is symmetric in the two edges, and only open edges take part: a folded ground wall (4.2) is never
+joined. The search carries a cone across a join on the edges' common line, so a join with an end off that line could
+turn the cone inside out and re-cover the tile without end: the encoder (`mesh_gen.join_keys`) refuses a tile holding
+one and the decoder fails on one.
 Joins count as adjacency.
 
 ### 4.4 Gate graph, falls and jumps (S3)
@@ -203,14 +301,12 @@ fall: kind_class byte (bit 0 jump, bits 1-2 class) | start_tri varint | lx varin
 - The height of a ledge or landing is its triangle's plane at that point. A runtime uses these points, not a
   nearest-point search.
 
-The producer resolves each end to a triangle of the mesh (`mesh_in.snap`). The candidates are Detour's attach box:
-the triangles within the connection's radius of the end in plan whose surface there is within one step (2.0 yd) up or
-down. Of those the nearest to the end in space wins, computed in exact rational arithmetic, ties to the smaller
-triangle index; a landing seen from several tiles goes to the nearest, ties to the smaller `(row, col)`
-(`mesh_in.resolve_landings`). The producer then stores the lattice point of that triangle nearest the plan position of
-the nearest point, ties to the smaller `(x, y)` (`mesh_in.lattice_point`). A fall whose start or landing
-resolves to no triangle among the tiles the encoder has is not written, which matches Detour leaving that connection
-unlinked.
+The producer takes both triangles from the falls stage (`tools/baker/surface_falls.cpp`), which finds the fall on
+them: the ledge's edge belongs to `start_tri`, and the landing is the highest surface past that edge within the radius,
+the nearest in plan of equally high ones, then the smaller `(row, col)` and triangle. Each end is stored at the
+triangle's point nearest the end in space, computed in exact rational arithmetic with heights in plan steps, rounded
+to the triangle's lattice point nearest that point in plan, ties to the smaller `(x, y)` (`mesh_in.end_point`). A fall
+whose landing lies in a tile the encoder does not have is not written.
 
 Class from the fall height `h` yd: safe below 14.57, lethal at 69.03 or more (damage fraction `0.018*h - 0.2426`
 reaches 1), damaging between. Cost is `gen_nav.drop_cost` (the horizontal run plus the fall time). The runtime takes
@@ -240,10 +336,9 @@ stays under 50 MB.
 
 ## 7. Producer notes
 
-`mesh_in.read_mesh((row, col))` and `surface_gen.build_tile(raw_dir, map_id, (row, col))` yield a `TileMesh`: verts,
-tris (CCW), `cls`, `layer`, `above`, `piece`, `poly`, `adj`, `joins`, `gates`, `falls`, and `stats`.
-`match_gates(meshes)` fills gate peers; `resolve_landings(meshes)` resolves fall landings, across any of the given
-tiles, and sets `Fall.landing`; `build_falls` sets `Fall.ledge`.
+`surface_gen.build_tile(raw_dir, map_id, (row, col))` yields a `TileMesh`: verts, tris (CCW), `cls`, `layer`,
+`above`, `piece`, `poly`, `adj`, `joins`, `gates`, `falls`, and `stats`. `match_gates(meshes)` fills gate peers;
+`surface_falls.attach(mesh, path)` sets `falls` from the falls stage's output.
 
 ### 7.1 The raw surface, in order
 
@@ -267,22 +362,6 @@ emitted face by face; the rise limit applies to the whole riser, bottom to top. 
 already puts the two edges on one line in plan, where the join's 2.0 yd height test links them. Strip triangles have
 bound 0 in `simplify`, and the builder's classify returns ground for them.
 
-### 7.3 Patch for longer falls and jumps
-
-The Detour tiles hold no walls and no null spans, so falls longer than 14.57 yd (the extractor's current reach) and
-short-gap jumps cannot be derived from them. The extractor patch (`tools/baker/trinitycore-nav.patch`, drop
-generation near its line 526 to 720) must:
-
-1. Raise the maximum fall reach from 14.57 yd to 100 yd, keeping the column clearance test so a landing under a roof
-   is not offered.
-2. Emit short gap jumps (a horizontal gap the player crosses by jumping) as off-mesh connections with flag bit 0 set;
-   falls keep flag bit 0 clear. The jump constants (maximum gap, rise) are not verified against the client and need
-   an in-game measurement before they are baked.
-3. Respect the heightfield border limit so that connections never reference cells outside the baked tile.
-
-`mesh_in.build_falls` reads the kind from flag bit 0 and the class from the height, so no format change follows from
-the patch. The patch is not applied in this change.
-
 ## 8. Known limitations
 
 ### 8.1 A level step on steep ground
@@ -291,8 +370,8 @@ A move `d` (in plan) across a steep triangle is walkable only when `n . d > 0`, 
 triangle's normal, which points downhill (`Mesh.Downhill`): steep ground is walked strictly downhill, and a level step
 along its contour (`n . d = 0`) is refused. `Mesh.Descends` in `Routing/Mesh.lua` is the one definition; the search, its
 sight test and `Routing/MeshSight.lua` call it, and the bake's gate graph costs come from the same search
-(`tools/baker/mesh_costs.lua`). The bake's pruning (`tools/baker/mesh_prune.py`) states a looser rule that admits a
-level step, so it keeps every triangle this rule walks. No authoritative public source was found for what the client
+(`tools/baker/mesh_costs.lua`). The bake's pruning (`tools/baker/mesh_prune.py`) walks steep ground by the same rule:
+a steep triangle is reached only strictly below the height it was entered at. No authoritative public source was found for what the client
 does with a level step on ground from 50 to 61.6 degrees, so the stricter side is chosen: the mesh never offers a walk
 the client might refuse.
 

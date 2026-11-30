@@ -1,7 +1,7 @@
 """Reference walks for the mesh crop fixture: tools/nav_reference.py's Detour walks over the crop, written as
 OUT/pairs.tsv for tests/mesh_crop_spec.lua to score the runtime on. The tiles themselves come from the baker:
 
-    NAV_MM=<extract>/trinity0/mmaps python3 tools/baker/mesh_gen.py bake OUT --rows 52 55 --cols 31 35   # OUT/lua
+    NAV_RAW=<rawtri> python3 tools/baker/mesh_gen.py bake OUT --rows 52 55 --cols 31 35                # OUT/lua
     NAV_MM=<extract>/trinity0/mmaps python3 tests/mesh_fixture.py OUT                                  # OUT/pairs.tsv
     MESH_CROP=OUT luajit tests/mesh_crop_spec.lua
 """

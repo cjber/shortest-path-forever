@@ -25,10 +25,22 @@ local function i32(v)
 end
 
 -- A tile under construction: verts { ix, iy, iz } (local steps, half yards above z_base), tris { a, b, c } (1-based,
--- counter-clockwise), cls and piece per triangle, falls { jump, cls, start, ledge, drow, dcol, finish, landing, height,
+-- counter-clockwise), cls and piece per triangle, joins { t, e, u, f } (1-based triangles, edge e from corner e + 1 to
+-- the next), falls { jump, cls, start, ledge, drow, dcol, finish, landing, height,
 -- cs } (start and finish 0-based triangles, ledge and landing { ix, iy } lattice points of them).
 function build.tile(row, col)
-	return { row = row, col = col, verts = {}, tris = {}, cls = {}, piece = {}, falls = {}, gates = {}, zbase = 0 }
+	return {
+		row = row,
+		col = col,
+		verts = {},
+		tris = {},
+		cls = {},
+		piece = {},
+		joins = {},
+		falls = {},
+		gates = {},
+		zbase = 0,
+	}
 end
 
 -- A grid of quads over local steps [x0, x0 + n s] by [y0, y0 + m s], jittered inside by `jitter` steps from `rng` and
@@ -212,6 +224,22 @@ function build.blob(tile, edges)
 			s2[#s2 + 1] = varint(p[1]) .. varint(p[2]) .. varint(p[3])
 		end
 	end
+	local keys = {}
+	for i, j in ipairs(tile.joins) do
+		local ka, kb = (j[1] - 1) * 3 + (j[2] - rot[j[1]]) % 3, (j[3] - 1) * 3 + (j[4] - rot[j[3]]) % 3
+		keys[i] = { math.min(ka, kb), math.max(ka, kb) }
+	end
+	table.sort(keys, function(p, q)
+		if p[1] ~= q[1] then
+			return p[1] < q[1]
+		end
+		return p[2] < q[2]
+	end)
+	local ka = 0
+	for _, k in ipairs(keys) do
+		s2[#s2 + 1] = varint(k[1] - ka) .. varint(k[2] - k[1])
+		ka = k[1]
+	end
 	local s3, landings = {}, {}
 	for i, f in ipairs(tile.falls) do
 		s3[#s3 + 1] = string.char((f.jump and 1 or 0) + f.cls * 2) .. varint(f.start)
@@ -247,7 +275,7 @@ function build.blob(tile, edges)
 		s3[#s3 + 1] = varint(e[1] - prev) .. varint(e[2]) .. varint(e[3]) .. string.char(e[4])
 		prev = e[1]
 	end
-	local counts = { #order, #tris, npieces, 0, #tile.gates, #tile.falls, nodes, #edges }
+	local counts = { #order, #tris, npieces, #keys, #tile.gates, #tile.falls, nodes, #edges }
 	local s0 = {}
 	for i, n in ipairs(counts) do
 		s0[i] = varint(n)

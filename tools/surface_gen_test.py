@@ -77,6 +77,29 @@ def inside(p, x0, y0, x1, y1):
 GROUND_SQUARE = (200.0, 200.0, 260.0, 260.0)
 
 
+def overlapping_open_edges(verts, tris, adj):
+    """Pairs of open edges that run along one lattice line for a positive length without the same two ends in plan:
+    snap rounding draws every edge along a line through the same lattice points, so a welded mesh has none."""
+    edges = defaultdict(list)
+    for t, tri in enumerate(tris):
+        for e in range(3):
+            if adj[t][e] == mesh_in.OPEN:
+                a, b = verts[tri[e]][:2], verts[tri[(e + 1) % 3]][:2]
+                dx, dy = b[0] - a[0], b[1] - a[1]
+                g = math.gcd(dx, dy)
+                dx, dy = (dx // g, dy // g) if (dx, dy) > (0, 0) else (-dx // g, -dy // g)
+                edges[dx, dy, dy * a[0] - dx * a[1]].append((a, b, (t, e)))  # one key per lattice line
+    found = []
+    for line in edges.values():
+        m = 0 if line[0][0][0] != line[0][1][0] else 1
+        for n, (a, b, k) in enumerate(line):
+            for c, d, j in line[n + 1 :]:
+                lo, hi = max(min(a[m], b[m]), min(c[m], d[m])), min(max(a[m], b[m]), max(c[m], d[m]))
+                if lo < hi and {a, b} != {c, d}:
+                    found.append((k, j))
+    return found
+
+
 class ConstantTests(unittest.TestCase):
     def test_client_limits(self):
         self.assertAlmostEqual(math.degrees(math.acos(s.COS_WALK)), 50.0, places=4)
@@ -93,18 +116,36 @@ class SurfaceTests(unittest.TestCase):
         self.assertAlmostEqual(area(mesh, top), 16.0, places=6)
         self.assertAlmostEqual(area(mesh, ground), 3600.0 - 16.0, places=6)
         self.assertEqual({mesh.piece[t] for t in ground + top}, {mesh.piece[ground[0]]})
-        key = lambda j: (frozenset((j.a, j.b)), frozenset(j.ends))  # noqa: E731
-        expected = mesh_in.find_joins(mesh.verts, mesh.tris, mesh.adj)
-        self.assertTrue(expected)
-        self.assertEqual(set(map(key, mesh.joins)), set(map(key, expected)))
+        self.assertTrue(mesh.joins)
 
-    def test_a_short_edge_joins_a_long_sliver_above_it(self):
-        # lattice steps from tile 54_34: a terrain edge 2.5 yd long under a deck's 52 yd edge, 1.5 yd higher
-        verts = [(4503, 7503, 248), (4485, 7485, 248), (4504, 7465, 247), (4480, 8016, 250), (4514, 7241, 250),
-                 (4542, 7237, 250)]  # fmt: skip
-        tris = [(0, 1, 2), (3, 4, 5)]
-        adj, _ = mesh_in.adjacency(tris)
-        self.assertEqual([{j.a, j.b} for j in s.find_joins(verts, tris, adj)], [{(1, 0), (0, 2)}])
+    def test_a_seam_is_two_open_edges_on_one_lattice_line(self):
+        a, b = (100, 100, 0), (130, 110, 0)
+        self.assertEqual(s.seam(a, b, (127, 109, 3), (106, 102, 1)), ((106, 102), (127, 109)))
+        self.assertEqual(s.seam((127, 109, 3), (106, 102, 1), a, b), ((127, 109), (106, 102)))
+        self.assertEqual(s.seam(a, b, (160, 120, 0), (115, 105, 0)), ((115, 105), (130, 110)))
+        self.assertIsNone(s.seam(a, b, (127, 110, 0), (106, 102, 0)))  # a step off the line
+        self.assertIsNone(s.seam(a, b, (106, 102, 0), (127, 109, 0)))  # the same way
+        self.assertIsNone(s.seam(a, b, (160, 120, 0), (130, 110, 0)))  # end to end
+        self.assertIsNone(s.seam(a, b, (127, 109, 5), (106, 102, 0)))  # more than the step up at one end
+
+    def test_a_shore_meets_its_water_on_shared_lattice_points(self):
+        # tilted ground under a flat lake: the ground's waterline (the lake's bed cut) and the lake's (the cut under
+        # the ground) are the same line computed in two faces, so weld must draw both through the same points
+        def z(x, y):
+            return 0.11 * (x - 200) + 0.047 * (y - 200) - 3.0
+
+        ground = []
+        for x0 in range(200, 260, 4):
+            for y0 in range(200, 260, 4):
+                corners = [(x0, y0), (x0 + 4, y0), (x0 + 4, y0 + 4), (x0, y0 + 4)]
+                ground += quad(*((x, y, z(x, y)) for x, y in corners))
+        lake = grid(*GROUND_SQUARE, 0.5, step=12.0, source=s.LIQUID, liquid=s.LIQUID_WATER)
+        mesh = build({RC: ground + lake})
+        wet = {t for t in range(len(mesh.tris)) if mesh.cls[t] == WATER}
+        self.assertTrue(wet and len(wet) < len(mesh.tris))
+        self.assertTrue(any(u >= 0 and u not in wet for t in wet for u in mesh.adj[t]))
+        self.assertEqual(len(set(mesh.piece)), 1)
+        self.assertEqual(overlapping_open_edges(mesh.verts, mesh.tris, mesh.adj), [])
 
     def test_tall_wall_drops_a_strip_and_cuts_the_ground(self):
         mesh = build({RC: grid(*GROUND_SQUARE) + box(230, 200, 230.5, 260, 2.5)})
@@ -226,9 +267,9 @@ class SurfaceTests(unittest.TestCase):
         flat = (0.0, 0.0, 0.0)
         kept = [(0, GROUND, [[a, g, b]], flat), (1, GROUND, [[a, b, k]], flat), (2, GROUND, [[cut, h, g]], flat)]
         lattice = s.Lattice(RC, 0)
-        tris, _cls, _poly = s.weld(faces, kept, lattice, defaultdict(int))
+        tris, _cls, _poly = s.weld(kept, lattice, defaultdict(int))
         adj, _walls = mesh_in.adjacency(tris)
-        line = [lattice.vertex(*a, 0.0), lattice.vertex(*b, 0.0)]
+        line = [lattice.vertex(lattice.cell(*a), 0.0), lattice.vertex(lattice.cell(*b), 0.0)]
         (ax, ay, _), (bx, by, _) = (lattice.verts[v] for v in line)
         for t, tri in enumerate(tris):
             for e in range(3):
@@ -250,7 +291,7 @@ class SurfaceTests(unittest.TestCase):
             (0, GROUND, [[w, sv, c1], [sv, n, c1], [n, w, c1]], flat),
             (1, GROUND, [[sv, e, c2], [e, n, c2], [n, sv, c2]], flat),
         ]
-        tris, _cls, _poly = s.weld(faces, kept, s.Lattice(RC, 0), defaultdict(int))
+        tris, _cls, _poly = s.weld(kept, s.Lattice(RC, 0), defaultdict(int))
         self.assertEqual(mesh_in.adjacency(tris)[1], 0)
 
     def riser_mesh(self, rise):

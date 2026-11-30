@@ -1,14 +1,13 @@
 """Encode walking-mesh tiles as the blobs docs/nav-format.md describes.
 
-A tile is a mesh_in.TileMesh: read from the Detour tiles (mesh_in.read_mesh, NAV_MM) or built from the client's raw
-triangles (mesh_raw.read_raw_mesh, NAV_RAW). Per tile the encoder fixes the stored triangle order (a depth-first walk
-over shared edges), numbers vertices by first use, writes the sections S0 to S3 and compresses the blob as one zlib
-block. The gate graph's walking costs come from the runtime's own exact in-tile search (tools/baker/mesh_costs.lua runs
-Routing/Mesh.lua), so the corridor the router picks and the walk it searches agree. An edge whose cost another path of
-stored edges already matches is left out, which keeps every gate graph distance.
+A tile is a mesh_in.TileMesh built from the client's raw triangles (mesh_raw.read_raw_mesh, NAV_RAW). Per tile the
+encoder fixes the stored triangle order (a depth-first walk over shared edges), numbers vertices by first use, writes
+the sections S0 to S3 and compresses the blob as one zlib block. The gate graph's walking costs come from the runtime's
+own exact in-tile search (tools/baker/mesh_costs.lua runs Routing/Mesh.lua), so the corridor the router picks and the
+walk it searches agree. An edge whose cost another path of stored edges already matches is left out, which keeps every
+gate graph distance.
 
-    NAV_MM=<mmaps> python3 tools/baker/mesh_gen.py bake OUT --rows 52 55 --cols 31 35    # OUT/<map>_<row>_<col>.spm
-    NAV_RAW=<rawtri> python3 tools/baker/mesh_gen.py bake OUT --raw --rows 52 55 --cols 31 35
+    NAV_RAW=<rawtri> python3 tools/baker/mesh_gen.py bake OUT --rows 52 55 --cols 31 35    # OUT/<map>_<row>_<col>.spm
     python3 tools/pack_mesh.py OUT --root OUT/lua
 
 Coding 1 (the format's `coding` byte) is defined in this module: see encode_s1.
@@ -186,7 +185,7 @@ class Record:
 
 
 def fall_records(mesh, layouts):
-    """The falls a tile stores: those whose start and landing both resolved to a triangle among the encoded tiles."""
+    """The falls a tile stores: those whose landing tile is among the encoded tiles."""
     return [
         Record(
             f,
@@ -195,7 +194,7 @@ def fall_records(mesh, layouts):
             layouts[f.end_tile].new[f.end_tri],
         )
         for f in mesh.falls
-        if f.start_tri >= 0 and f.end_tri >= 0 and f.end_tile in layouts
+        if f.end_tile in layouts
     ]
 
 
@@ -340,9 +339,16 @@ def encode_s1(mesh, lay):
 
 
 def join_keys(mesh, lay):
-    """Every join as (key_a, key_b), key = tri * 3 + edge in stored numbering, key_a < key_b, sorted."""
+    """Every join as (key_a, key_b), key = tri * 3 + edge in stored numbering, key_a < key_b, sorted. A join whose four
+    ends are not on one lattice line is refused: the runtime carries a cone across a join on that line, and off it the
+    cone can turn inside out and re-cover the tile without end."""
     keys = []
     for j in mesh.joins:
+        (t, e), (u, f) = j.a, j.b
+        a, b, c, d = (mesh.verts[mesh.tris[s][k % 3]] for s, k in ((t, e), (t, e + 1), (u, f), (u, f + 1)))
+        ux, uy = b[0] - a[0], b[1] - a[1]
+        if any(ux * (p[1] - a[1]) - uy * (p[0] - a[0]) for p in (c, d)):
+            raise ValueError(f"tile {mesh.rc}: join {j.a} {j.b} has ends off one line")
         a, b = (3 * t + e for t, e in (lay.edge(*j.a), lay.edge(*j.b)))
         keys.append((min(a, b), max(a, b)))
     return sorted(keys)
@@ -477,15 +483,10 @@ def run_costs(meshes, layouts, records, map_id, work, jobs):
 # Baking
 
 
-def read_tile(rc, raw):
-    return mesh_raw.read_raw_mesh(rc) if raw else mesh_in.read_mesh(rc)
-
-
-def read_tiles(tiles, raw, jobs):
+def read_tiles(tiles, jobs):
     with FORK.Pool(jobs) as pool:
-        found = dict(zip(tiles, pool.starmap(read_tile, [(rc, raw) for rc in tiles]), strict=True))
+        found = dict(zip(tiles, pool.map(mesh_raw.read_raw_mesh, tiles), strict=True))
     mesh_in.match_gates(found)
-    mesh_in.resolve_landings(found)
     return found
 
 
@@ -541,14 +542,10 @@ def raw_tiles(map_id, rows, cols):
 def bake(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    if args.raw:
-        gen_nav.MAP = args.map
-        tiles = raw_tiles(args.map, args.rows, args.cols)
-    else:
-        gen_nav.configure(args.map, args.rows, args.cols)
-        tiles = sorted(gen_nav.TILES)
+    gen_nav.MAP = args.map
+    tiles = raw_tiles(args.map, args.rows, args.cols)
     started = time.time()
-    meshes = read_tiles(tiles, args.raw, args.jobs)
+    meshes = read_tiles(tiles, args.jobs)
     read_s = time.time() - started
     with tempfile.TemporaryDirectory(dir=out) as work:
         encoded = encode_all(meshes, args.map, Path(work), args.jobs)
@@ -582,9 +579,6 @@ def main():
     b.add_argument("--map", type=int, default=0)
     b.add_argument("--rows", type=int, nargs=2)
     b.add_argument("--cols", type=int, nargs=2)
-    b.add_argument(
-        "--raw", action="store_true", help="build tiles from NAV_RAW's raw triangles, not NAV_MM's Detour tiles"
-    )
     b.add_argument("--jobs", type=int, default=2)
     args = ap.parse_args()
     bake(args)

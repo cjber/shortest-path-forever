@@ -70,46 +70,11 @@ int main(int argc, char **argv) {
     std::string dir = argv[1];
     int map_id = std::atoi(argv[2]), r = std::atoi(argv[3]), c = std::atoi(argv[4]);
     Faces faces;
-    vector<int> own;
-    load_faces(dir, map_id, r, c, faces, own);
-
-    std::unordered_map<int, int> floor_of;
-    vector<int> floor_order;
-    for (int f : own) {
-        int k = floor_class(faces.tris[f], faces.source[f], faces.liquid[f]);
-        if (k != NONE) floor_of[f] = k, floor_order.push_back(f);
-    }
-    std::unordered_set<int> strips = risers(faces, own, floor_of);
+    std::unordered_set<int> strips;
     Stats stats;
-    stats.set("faces", (double)own.size());
-    stats.set("floors", (double)floor_of.size());
-    stats.set("strip_faces", (double)strips.size());
-    vector<Kept> kept;
-    for (int f : own) {
-        auto it = floor_of.find(f);
-        bool strip = strips.count(f) > 0;
-        if (it == floor_of.end() && !strip) continue;
-        int k = it != floor_of.end() ? it->second : GROUND;
-        Kept kp;
-        kp.f = f;
-        kp.cls = k;
-        kp.pieces = floor_pieces(faces, f, k, strip, kp.plane);
-        kept.push_back(std::move(kp));
-    }
-    bool any = false;
-    double zmin = 0;
-    for (auto &k : kept)
-        for (auto &piece : k.pieces)
-            for (auto &p : piece) {
-                double z = k.plane.gx * p.x + k.plane.gy * p.y + k.plane.c;
-                if (!any || z < zmin) zmin = z;
-                any = true;
-            }
-    i64 z_base = any ? (i64)std::floor(zmin * Z_BASE_STEPS) : 0;
-    double ox = tile_origin_x(r), oy = tile_origin_x(c);
     Welded w;
-    weld(faces, kept, ox, oy, z_base, stats, w);
-    stats.set("welded_tris", (double)w.tris.size());
+    i64 z_base;
+    weld_tile(dir, map_id, r, c, faces, strips, stats, w, z_base);
     vector<Frac> bound;
     for (int p : w.poly) bound.push_back(faces.source[p] == TERRAIN && !strips.count(p) ? Frac{1, 2} : Frac{0, 1});
     Classifier classify{&faces, &strips};

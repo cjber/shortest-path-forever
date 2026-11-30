@@ -366,45 +366,37 @@ struct Join {
     i64 x0, y0, x1, y1;
 };
 
-static bool overlap(V3 a, V3 b, V3 c, V3 d, i64 out[4]) {
-    // the longer edge is the line; on a tie, the one with the greater ends
-    i64 lcd = (d.x - c.x) * (d.x - c.x) + (d.y - c.y) * (d.y - c.y);
-    i64 lab = (b.x - a.x) * (b.x - a.x) + (b.y - a.y) * (b.y - a.y);
-    auto vless = [](const V3 &p, const V3 &q) {
-        return std::tie(p.x, p.y, p.z) < std::tie(q.x, q.y, q.z);
-    };
-    auto veq = [](const V3 &p, const V3 &q) { return p.x == q.x && p.y == q.y && p.z == q.z; };
-    bool swap = lcd > lab || (lcd == lab && (vless(a, c) || (veq(a, c) && vless(b, d))));
-    if (swap) std::swap(a, c), std::swap(b, d);
-    double ux = (double)(b.x - a.x), uy = (double)(b.y - a.y);
-    double length = py_hypot(ux, uy);
-    if (length == 0) return false;
-    ux = ux / length;
-    uy = uy / length;
+// surface_gen.seam: the shared stretch of open edges a->b and c->d on one lattice line, running opposite ways, within
+// the step up in height at both ends; out holds its ends in the order a->b runs
+static bool seam(const V3 &a, const V3 &b, const V3 &c, const V3 &d, i64 out[4]) {
+    i64 ux = b.x - a.x, uy = b.y - a.y;
     for (const V3 *p : {&c, &d})
-        if (std::fabs((double)(p->x - a.x) * uy - (double)(p->y - a.y) * ux) > 1.0) return false;
-    if ((double)(d.x - c.x) * ux + (double)(d.y - c.y) * uy >= 0) return false;
-    double s0v = (double)(d.x - a.x) * ux + (double)(d.y - a.y) * uy;
-    double s1v = (double)(c.x - a.x) * ux + (double)(c.y - a.y) * uy;
-    double s0 = s0v > 0.0 ? s0v : 0.0;  // max(0.0, s0v)
-    double s1 = s1v < length ? s1v : length;  // min(length, s1v)
-    if (s1 - s0 < SEAM_OVERLAP) return false;
-    auto at = [&](double s, i64 &x, i64 &y) {
-        x = py_round(a.x + ux * s);
-        y = py_round(a.y + uy * s);
-    };
-    auto z_at = [](const V3 &p, const V3 &q, i64 x, i64 y) {
-        i64 span = (q.x - p.x) * (q.x - p.x) + (q.y - p.y) * (q.y - p.y);
-        double k = (double)((x - p.x) * (q.x - p.x) + (y - p.y) * (q.y - p.y)) / (double)span;
-        return p.z + k * (double)(q.z - p.z);
-    };
-    for (double s : {s0, s1}) {
-        i64 x, y;
-        at(s, x, y);
-        if (std::fabs(z_at(a, b, x, y) - z_at(c, d, x, y)) > STEP_UP * Z_STEPS) return false;
+        if (ux * (p->y - a.y) - uy * (p->x - a.x) != 0) return false;
+    bool mx = std::llabs(ux) >= std::llabs(uy);  // the axis the line runs further along
+    auto at = [&](const V3 &p) { return mx ? p.x : p.y; };
+    if ((at(b) - at(a)) * (at(d) - at(c)) >= 0) return false;
+    i64 lo = std::max(std::min(at(a), at(b)), std::min(at(c), at(d)));
+    i64 hi = std::min(std::max(at(a), at(b)), std::max(at(c), at(d)));
+    if (lo >= hi) return false;
+    const V3 *ends[2];
+    for (int k = 0; k < 2; k++) {
+        i64 s = k == 0 ? lo : hi;
+        for (const V3 *p : {&a, &b, &c, &d})
+            if (at(*p) == s) {
+                ends[k] = p;
+                break;
+            }
+        // edge p->q's height at s is h / l, l its run along the axis; the two heights compare cross-multiplied
+        auto height = [&](const V3 &p, const V3 &q, i64 &l) {
+            l = at(q) - at(p);
+            return p.z * l + (s - at(p)) * (q.z - p.z);
+        };
+        i64 l1, l2;
+        i64 h1 = height(a, b, l1), h2 = height(c, d, l2);
+        if ((double)std::llabs(h1 * l2 - h2 * l1) > STEP_UP * Z_STEPS * (double)std::llabs(l1 * l2)) return false;
     }
-    at(s0, out[0], out[1]);
-    at(s1, out[2], out[3]);
+    if (at(b) < at(a)) std::swap(ends[0], ends[1]);
+    out[0] = ends[0]->x, out[1] = ends[0]->y, out[2] = ends[1]->x, out[3] = ends[1]->y;
     return true;
 }
 
@@ -422,8 +414,8 @@ static vector<Join> find_joins(const vector<V3> &verts, const vector<ITri> &tris
     for (size_t k = 0; k < open_edges.size(); k++) {
         auto [t, e] = open_edges[k];
         const V3 &a = verts[tris[t][e]], &b = verts[tris[t][(e + 1) % 3]];
-        i64 lox = floordiv(std::min(a.x, b.x) - 1, JOIN_CELL), loy = floordiv(std::min(a.y, b.y) - 1, JOIN_CELL);
-        i64 hix = floordiv(std::max(a.x, b.x) + 1, JOIN_CELL), hiy = floordiv(std::max(a.y, b.y) + 1, JOIN_CELL);
+        i64 lox = floordiv(std::min(a.x, b.x), JOIN_CELL), loy = floordiv(std::min(a.y, b.y), JOIN_CELL);
+        i64 hix = floordiv(std::max(a.x, b.x), JOIN_CELL), hiy = floordiv(std::max(a.y, b.y), JOIN_CELL);
         span.push_back({lox, loy});
         for (i64 i = lox; i <= hix; i++)
             for (i64 j = loy; j <= hiy; j++) {
@@ -446,9 +438,8 @@ static vector<Join> find_joins(const vector<V3> &verts, const vector<ITri> &tris
                     continue;
                 auto [t, e] = open_edges[k];
                 auto [u, f] = open_edges[q];
-                if (t == u) continue;
                 i64 ends[4];
-                if (overlap(verts[tris[t][e]], verts[tris[t][(e + 1) % 3]], verts[tris[u][f]],
+                if (seam(verts[tris[t][e]], verts[tris[t][(e + 1) % 3]], verts[tris[u][f]],
                             verts[tris[u][(f + 1) % 3]], ends))
                     joins.push_back({t, e, u, f, ends[0], ends[1], ends[2], ends[3]});
             }

@@ -66,17 +66,6 @@ def header(path, data):
     return z_base, stats, at
 
 
-def top(path):
-    """The height (yd) of the highest vertex a compiled build wrote to path, None when it has none."""
-    data = Path(path).read_bytes()
-    z_base, _, at = header(path, data)
-    (count,) = struct.unpack_from("<i", data, at)
-    if not count:
-        return None
-    z = memoryview(data)[at + 4 : at + 4 + 12 * count].cast("i")[2::3]
-    return z_base / mesh_in.Z_BASE_STEPS + max(z) / mesh_in.Z_STEPS
-
-
 def read_surface(path, rc):
     """The TileMesh a compiled build wrote to path."""
     data = Path(path).read_bytes()

@@ -1,82 +1,113 @@
 """A tile's falls from compiled surface builds (tools/baker/surface_bake.py), by tools/baker/surface_falls.cpp.
 
 A walker steps off an open edge of ground or steep ground: one that is not a tile border, not joined to another edge,
-and folded onto no neighbour. It walks on when a surface within a step lies under the point one lattice step past
-the edge. Otherwise it falls onto the highest surface lower than a step, on the part of it past the edge's line, within
-the radius in plan: a wall under the ledge pushes the falling body off it by at most the body polygon's corner radius
-(the build cuts a floor that far from a wall), and the ledge's and the landing's ends are each rounded onto the
-lattice by up to half a step on both axes. A fall from a ledge that stands at the foot of a wall (the build's own body
-test blocks the point past the edge) is no fall, nor is one of FALL_SAFE or more (the client's damaging falls are not
-baked). Each fall is the edge's midpoint to the landing's point nearest it in plan; both ends attach by mesh_in.snap,
-the landing in whichever loaded tile holds it.
+and folded onto no neighbour. An edge of steep ground whose only way off climbs the face (its outward normal is
+exactly the face's uphill direction, Mesh.Descends) is never left. A walker walks on when a surface within a step lies
+under the point one lattice step past the edge. Otherwise it falls onto the highest surface lower than a step, on the
+part of it past the edge's line, within the radius in plan: a wall under the ledge pushes the falling body off it by
+at most the body polygon's corner radius (the build cuts a floor that far from a wall), and the ledge's and the
+landing's ends are each rounded onto the lattice by up to half a step on both axes. Of equally high contacts the
+nearest in plan lands, then the smaller tile and triangle. A fall from a ledge that stands at the foot of a wall (the
+build's own body test blocks the point past the edge) is no fall, nor is one of FALL_SAFE or more (the client's
+damaging falls are not baked). Each fall is the edge's midpoint to the landing's point nearest it; the stage writes
+both triangles, the landing's in its own tile's surface numbering, and each end is stored at mesh_in.end_point of its
+triangle.
 
-    python3 tools/baker/surface_falls.py SURFDIR RAWDIR OUTDIR --maps 0 [--lanes 3]   # OUTDIR/MAP/RR_CC.falls
-
-From Python: attach(mesh, path) gives a TileMesh its falls; mesh_in.resolve_landings then finds their landings.
+tools/baker/mesh_bake.py runs the stage on every tile (its falls pass). attach(mesh, path) gives a TileMesh its own
+falls; arrivals(rc, falls_dir) gives the landings of the neighbours' falls into tile rc.
 """
 
-import argparse
-import os
+import math
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import gen_nav  # noqa: E402
 import mesh_in  # noqa: E402
-import surface_bake  # noqa: E402
-import surface_build  # noqa: E402
 
 SOURCE = Path(__file__).resolve().with_name("surface_falls.cpp")
 
 
+@dataclass
+class Row:
+    """One fall as the stage wrote it: triangles in their tiles' surface numbering, ends in world yards."""
+
+    start_tri: int
+    start: tuple  # (X, Y, Z), the ledge's edge's midpoint
+    delta: tuple  # the landing tile less this tile, (rows, columns)
+    end_tri: int
+    end: tuple  # (X, Y, Z), the landing
+    corners: tuple  # the landing triangle's corners as its tile stores them, ((x, y, z) steps, ...)
+    z_base: int  # the landing tile's height base
+
+
 def read(path):
-    """The radius and the (start, end) world points of the falls the stage wrote to path."""
+    """The radius and the rows of the falls the stage wrote to path."""
     lines = Path(path).read_text().splitlines()
     key, radius = lines[0].split()
     if key != "radius":
         raise ValueError(f"{path} is not a falls file")
-    ends = []
+    rows = []
     for line in lines[1:]:
-        v = tuple(float(s) for s in line.split())
-        ends.append((v[:3], v[3:]))
-    return float(radius), ends
+        v = line.split()
+        n = [int(k) for k in v[10:]]
+        rows.append(
+            Row(
+                int(v[0]),
+                tuple(float(k) for k in v[1:4]),
+                (int(v[4]), int(v[5])),
+                int(v[6]),
+                tuple(float(k) for k in v[7:10]),
+                (tuple(n[0:3]), tuple(n[3:6]), tuple(n[6:9])),
+                n[9],
+            )
+        )
+    return float(radius), rows
+
+
+def landing(row, rc):
+    """Where a row's landing is stored on its triangle in its tile rc (steps)."""
+    ox, oy = mesh_in.tile_origin(rc)
+    ex = (row.end[0] - ox) * mesh_in.XY_STEPS + mesh_in.XY_BIAS
+    ey = (row.end[1] - oy) * mesh_in.XY_STEPS + mesh_in.XY_BIAS
+    return mesh_in.end_point(row.corners, row.z_base, ex, ey, row.end[2])
+
+
+def make_fall(mesh, row):
+    """The mesh_in.Fall of one row, from a tile of the surface build mesh: its triangles in their tiles' surface
+    numbering, each end stored at mesh_in.end_point of its triangle."""
+    rc = (mesh.rc[0] + row.delta[0], mesh.rc[1] + row.delta[1])
+    sx, sy = mesh.local(row.start[0], row.start[1])
+    height = row.start[2] - row.end[2]
+    horizontal = math.hypot(row.end[0] - row.start[0], row.end[1] - row.start[1])
+    return mesh_in.Fall(
+        mesh_in.FALL,
+        row.start,
+        row.end,
+        row.start_tri,
+        rc,
+        row.end_tri,
+        height,
+        gen_nav.drop_cost(horizontal, height),
+        mesh_in.fall_class(height),
+        mesh_in.end_point([mesh.verts[v] for v in mesh.tris[row.start_tri]], mesh.z_base, sx, sy, row.start[2]),
+        landing(row, rc),
+    )
 
 
 def attach(mesh, path):
-    """Set mesh.falls to the falls the stage wrote to path, each start attached to the mesh."""
-    radius, ends = read(path)
-    index = mesh_in.Index(mesh.verts, mesh.tris)
-    mesh.falls = [mesh_in.make_fall(mesh, index, mesh_in.FALL, start, end, radius) for start, end in ends]
+    """Set mesh.falls to the falls the stage wrote to path for the tile of surface build mesh."""
+    mesh.falls = [make_fall(mesh, row) for row in read(path)[1]]
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
-    parser.add_argument("surf_dir")
-    parser.add_argument("raw_dir")
-    parser.add_argument("out_dir")
-    parser.add_argument("--maps", type=int, nargs="+", required=True)
-    parser.add_argument("--lanes", type=int, default=os.cpu_count(), help="most tiles at once")
-    parser.add_argument(
-        "--floor-gb", type=float, default=6.0, help="MemAvailable kept free if every tile grows to its cap"
-    )
-    parser.add_argument("--cap-mb", type=int, default=2930, help="address-space cap per tile (ulimit -v)")
-    args = parser.parse_args()
-    binary = surface_build.binary(SOURCE)  # compiled once, before any lane starts
-    jobs = []
-    for map_id in args.maps:
-        for path in sorted((Path(args.surf_dir) / str(map_id)).glob("*.surf")):
-            row, col = (int(v) for v in path.stem.split("_"))
-            out = Path(args.out_dir) / str(map_id) / f"{path.stem}.falls"
-            if not out.exists():
-                argv = [binary, args.surf_dir, args.raw_dir, str(map_id), str(row), str(col), out]
-                jobs.append((f"{map_id}\t{path.stem}", argv, out))
-    print(f"{len(jobs)} tiles to search", flush=True)
-    Path(args.out_dir).mkdir(parents=True, exist_ok=True)
-    floor, cap = int(args.floor_gb * surface_bake.GB), args.cap_mb * surface_bake.MB
-    failed = surface_bake.run(jobs, args.lanes, floor, cap, Path(args.out_dir) / "falls.log")
-    if failed:
-        print(f"{len(failed)} tiles failed: {failed}; run again to retry them", file=sys.stderr)
-        sys.exit(1)
-
-
-if __name__ == "__main__":
-    main()
+def arrivals(rc, falls_dir):
+    """(triangle in rc's surface numbering, stored landing) of every fall the stage found from a neighbour tile into
+    tile rc, from the neighbours' outputs in falls_dir (one map's RR_CC.falls)."""
+    out = []
+    for dr in (-1, 0, 1):
+        for dc in (-1, 0, 1):
+            path = Path(falls_dir) / f"{rc[0] + dr:02d}_{rc[1] + dc:02d}.falls"
+            if (dr or dc) and path.exists():
+                out += [(row.end_tri, landing(row, rc)) for row in read(path)[1] if row.delta == (-dr, -dc)]
+    return out

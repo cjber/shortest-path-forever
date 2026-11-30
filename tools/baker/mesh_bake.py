@@ -1,12 +1,15 @@
 """Bake compiled surface builds (tools/baker/surface_bake.py) into the packed walking mesh, one process per tile, in
 parallel under tools/baker/surface_bake.py's memory rule.
 
-    python3 tools/baker/mesh_bake.py SURFDIR OUTDIR --maps 0 1 2991 [--lanes 4] [--floor-gb 6] [--cap-mb 2930]
-        [--root ROOT]
+    python3 tools/baker/mesh_bake.py SURFDIR RAWDIR OUTDIR --maps 0 1 2991 [--lanes 4] [--floor-gb 6]
+        [--cap-mb 2930] [--root ROOT]
 
-Three passes, each resuming where a stopped bake left off (a tile whose output exists is skipped):
-  prune   every tile's surface less what no route can reach (tools/baker/mesh_prune.py), with its gates, to
-          OUTDIR/MAP/RR_CC.pruned and .gates; the seeds come from tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt)
+Four passes, each resuming where a stopped bake left off (a tile whose output exists is skipped):
+  falls   every tile's falls (tools/baker/surface_falls.cpp), from its surface, its neighbours' and the raw faces in
+          RAWDIR, to OUTDIR/falls/MAP/RR_CC.falls
+  prune   every tile's surface less what no route can reach (tools/baker/mesh_prune.py), by its falls and its
+          neighbours' falls into it, with its gates and the falls from what it keeps, to OUTDIR/MAP/RR_CC.pruned and
+          .gates; the seeds come from tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt)
   encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its gate
           graph costed by the runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm
   pack    every blob into the LoadOnDemand blocks and Data/MeshIndex.lua (tools/pack_mesh.py) under ROOT
@@ -32,6 +35,7 @@ import mesh_prune  # noqa: E402
 import pack_mesh  # noqa: E402
 import surface_bake  # noqa: E402
 import surface_build  # noqa: E402
+import surface_falls  # noqa: E402
 
 AROUND = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc]  # the eight neighbour tiles
 LUA_RESERVE = mesh_gen.LUA_MEMORY  # an encode's luajit cost pass, on top of the tile's own cap
@@ -58,13 +62,17 @@ def seeds(out_dir, map_id):
     return points
 
 
+def falls_path(out_dir, map_id, rc):
+    return Path(out_dir) / "falls" / str(map_id) / f"{tile_name(rc)}.falls"
+
+
 def prune_tile(surf_dir, out_dir, map_id, rc):
-    surf = Path(surf_dir) / str(map_id)
-    mesh = surface_build.read_surface(surf / f"{tile_name(rc)}.surf", rc)
-    around = [surf / f"{tile_name((rc[0] + dr, rc[1] + dc))}.surf" for dr, dc in AROUND]
-    tops = [t for t in (surface_build.top(p) for p in around if p.exists()) if t is not None]
-    pruned = mesh_prune.prune(mesh, seeds(out_dir, map_id), max(tops) if tops else None)
-    print(f"{len(mesh.tris)} triangles, {pruned.stats['pruned']} unreachable, {len(pruned.gates)} gates", flush=True)
+    mesh = surface_build.read_surface(Path(surf_dir) / str(map_id) / f"{tile_name(rc)}.surf", rc)
+    surface_falls.attach(mesh, falls_path(out_dir, map_id, rc))
+    arrivals = surface_falls.arrivals(rc, falls_path(out_dir, map_id, rc).parent)
+    pruned = mesh_prune.prune(mesh, seeds(out_dir, map_id), arrivals)
+    keys = ("pruned", "tris", "gates", "falls", "falls_unreached", "falls_steep", "arrivals", "leaving")
+    print(" ".join(f"{k} {pruned.stats[k]}" for k in keys), flush=True)
     del mesh
     base = Path(out_dir) / str(map_id) / tile_name(rc)
     base.parent.mkdir(parents=True, exist_ok=True)
@@ -102,18 +110,35 @@ def bake(args):
     floor, cap = int(args.floor_gb * surface_bake.GB), args.cap_mb * surface_bake.MB
     if cap < LUA_RESERVE:  # an encode's cost pass sets its own limit, which may not exceed the one it inherits
         sys.exit(f"--cap-mb must be at least {LUA_RESERVE // surface_bake.MB} for the encode's cost pass")
+    binary = surface_build.binary(surface_falls.SOURCE)  # compiled once, before any lane starts
     tiles = []
     for map_id in args.maps:
         for path in sorted((Path(args.surf_dir) / str(map_id)).glob("*.surf"), key=lambda p: -p.stat().st_size):
             tiles.append((map_id, tuple(int(v) for v in path.stem.split("_"))))
     me = [sys.executable, str(Path(__file__).resolve())]
     passes = (
-        ("prune", lambda m, rc: out / str(m) / f"{tile_name(rc)}.pruned", [args.surf_dir], 0),
-        ("encode", lambda m, rc: out / "spm" / f"{m:04d}_{tile_name(rc)}.spm", [], LUA_RESERVE),
+        (
+            "falls",
+            lambda m, rc: falls_path(out, m, rc),
+            lambda m, rc: [binary, args.surf_dir, args.raw_dir, str(m), *map(str, rc), falls_path(out, m, rc)],
+            0,
+        ),
+        (
+            "prune",
+            lambda m, rc: out / str(m) / f"{tile_name(rc)}.pruned",
+            lambda m, rc: [*me, "prune", args.surf_dir, args.out_dir, str(m), *map(str, rc)],
+            0,
+        ),
+        (
+            "encode",
+            lambda m, rc: out / "spm" / f"{m:04d}_{tile_name(rc)}.spm",
+            lambda m, rc: [*me, "encode", args.out_dir, str(m), *map(str, rc)],
+            LUA_RESERVE,
+        ),
     )
-    for name, output, extra, reserve in passes:
+    for name, output, argv, reserve in passes:
         jobs = [
-            (f"{name}\t{m}\t{tile_name(rc)}", [*me, name, *extra, args.out_dir, str(m), *map(str, rc)], output(m, rc))
+            (f"{name}\t{m}\t{tile_name(rc)}", argv(m, rc), output(m, rc))
             for m, rc in tiles
             if not output(m, rc).exists()
         ]
@@ -145,6 +170,7 @@ def main():
         return
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("surf_dir")
+    ap.add_argument("raw_dir")
     ap.add_argument("out_dir")
     ap.add_argument("--maps", type=int, nargs="+", required=True)
     ap.add_argument("--lanes", type=int, default=os.cpu_count(), help="most tiles at once")

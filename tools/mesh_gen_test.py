@@ -17,6 +17,7 @@ sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import mesh_gen  # noqa: E402
 import mesh_in  # noqa: E402
 import pack_mesh  # noqa: E402
+import surface_gen  # noqa: E402
 
 A, B = (54, 33), (55, 33)  # B is across A's -X side (mesh_in.neighbour(A, 0))
 LO, HI = mesh_in.XY_BIAS, mesh_in.XY_BIAS + mesh_in.TILE_STEPS
@@ -115,7 +116,7 @@ def tile(rc, split, cls_of):
         grid(verts, tris, LO, HI, LO, HI)
     cls = [cls_of(t) for t in range(len(tris))]
     adj, _walls = mesh_in.adjacency(tris)
-    joins = mesh_in.find_joins(verts, tris, adj)
+    joins = surface_gen.find_joins(verts, tris, adj)
     piece = mesh_in.pieces_of(tris, adj, joins)
     layer, above = mesh_in.stacking(verts, tris)
     gates = mesh_in.build_gates(verts, tris, adj, cls, piece)
@@ -133,7 +134,7 @@ def fall(meshes, kind, start_tri, end_tile, end_tri, fallen):
     landing = land.verts[land.tris[end_tri][0]][:2] if land else (0, 0)
     cost = 3.0 + fallen / 4
     cls = mesh_in.fall_class(fallen)
-    return mesh_in.Fall(kind, (0, 0, 0), (0, 0, 0), start_tri, end_tile, end_tri, fallen, cost, cls, 1, ledge, landing)
+    return mesh_in.Fall(kind, (0, 0, 0), (0, 0, 0), start_tri, end_tile, end_tri, fallen, cost, cls, ledge, landing)
 
 
 def pair():
@@ -249,6 +250,15 @@ class RoundTrip(unittest.TestCase):
             ka, kb = (3 * t + e for t, e in (enc.lay.edge(*j.a), enc.lay.edge(*j.b)))
             want |= {(ka, kb), (kb, ka)}
         self.assertEqual(set(dec["j"]), want)
+
+    def test_a_join_off_one_line_is_refused(self):
+        mesh = tile(A, True, lambda t: mesh_in.GROUND)
+        lay = mesh_gen.layout(mesh)
+        mesh_gen.join_keys(mesh, lay)
+        # two edges of one triangle meet at a corner and lie on two lines
+        mesh.joins.append(mesh_in.Join((0, 0), (0, 1), ()))
+        with self.assertRaisesRegex(ValueError, "off one line"):
+            mesh_gen.join_keys(mesh, lay)
 
     def test_falls(self):
         mesh, enc, dec = next(self.each())

@@ -477,7 +477,7 @@ function MeshTile.Geometry(tile)
 		end
 	end
 	local adj = Packer()
-	local flag, out = {}, {} -- out[v]: the open edge leaving v (t * 3 + e), false for more than one
+	local flag, out, shore = {}, {}, {} -- out[v]: the open edge leaving v (t * 3 + e), false for more than one
 	for t = 0, nt - 1 do
 		local p = { corners(tile, t) }
 		local steep, liquid = class(tile, t) == STEEP, class(tile, t) >= LIQUID
@@ -487,7 +487,7 @@ function MeshTile.Geometry(tile)
 			if other then
 				adj.put(floor(other / 3), w)
 				if (class(tile, floor(other / 3)) >= LIQUID) ~= liquid then
-					flag[a], flag[b] = true, true
+					shore[a], shore[b] = true, true
 				end
 			else
 				adj.put(tile.open, w)
@@ -502,14 +502,33 @@ function MeshTile.Geometry(tile)
 		end
 	end
 	tile.a = adj.done()
-	-- Corners, where a shortest walk can bend: the vertices of steep ground (walked one way only), the shore's vertices
-	-- (a swum yard costs more than a run one, Routing/MeshPath.lua), the ends of open edges a walk goes on across (joins,
-	-- tile borders), and the obstacle corners that jut into the walkable ground. An obstacle corner juts when its
-	-- walkable fan, swept counter-clockwise from its open edge out to its open edge in, turns through more than half a
-	-- circle; a walk only touches the others. A vertex on two open edges out keeps its flag, as the search cannot pass
-	-- between its fans.
 	MeshTile.Gates(tile)
 	local join = tile.join
+	-- a join carries a cone across on its edges' common line (Routing/Mesh.lua pass); with an end off that line the cone
+	-- can turn inside out and re-cover the tile without end, so the encoder refuses such a join (mesh_gen.join_keys)
+	for ka, list in pairs(join) do
+		for _, kb in ipairs(list) do
+			local t, e, u, f = floor(ka / 3), ka % 3, floor(kb / 3), kb % 3
+			local a, b = cornerOf(tile, t, e) + 1, cornerOf(tile, t, (e + 1) % 3) + 1
+			local c, d = cornerOf(tile, u, f) + 1, cornerOf(tile, u, (f + 1) % 3) + 1
+			local ux, uy = xs[b] - xs[a], ys[b] - ys[a]
+			for _, p in ipairs({ c, d }) do
+				if ux * (ys[p] - ys[a]) - uy * (xs[p] - xs[a]) ~= 0 then
+					error(
+						string.format("mesh tile %d_%d joins edges %d and %d off one line", tile.row, tile.col, ka, kb)
+					)
+				end
+			end
+		end
+	end
+	-- Corners, where a shortest walk can bend: the vertices of steep ground (walked one way only), the ends of open edges
+	-- a walk goes on across (joins, tile borders), and the obstacle corners that jut into the walkable ground. An
+	-- obstacle corner juts when its walkable fan, swept counter-clockwise from its open edge out to its open edge in,
+	-- turns through more than half a circle; a walk only touches the others. The fan can turn through more than a whole
+	-- circle where ground overlaps itself in plan round the corner, so the sweep is followed edge by edge, not read from
+	-- its two ends. A vertex on two open edges out keeps its flag, as the search cannot pass between its fans. The
+	-- shore's vertices are kept apart in tile.shore: only a weighted walk bends there (a swum yard costs more than a
+	-- run one, Routing/MeshPath.lua); a walk whose cost is its length bends only where something blocks it.
 	for a, k in pairs(out) do
 		if not k then
 			flag[a] = true
@@ -517,11 +536,18 @@ function MeshTile.Geometry(tile)
 			local t, e = floor(k / 3), k % 3
 			local b = cornerOf(tile, t, (e + 1) % 3)
 			local ax, ay, bx, by = xs[a + 1], ys[a + 1], xs[b + 1], ys[b + 1]
-			local x
+			local ux, uy = bx - ax, by - ay
+			local x, half -- half: an edge inside the fan lies at or past half a circle from the open edge out
 			local u, j = t, e
 			for _ = 1, nt do
 				local back = (j + 2) % 3
 				local nb = across(tile, u, back)
+				if nb ~= OPEN and not half then
+					local c = cornerOf(tile, u, back)
+					local dx, dy = xs[c + 1] - ax, ys[c + 1] - ay
+					local d = ux * dy - uy * dx
+					half = d < 0 or d == 0 and ux * dx + uy * dy < 0
+				end
 				if nb == OPEN then
 					x = cornerOf(tile, u, back)
 					if join[u * 3 + back] or onLine(xs[x + 1], ys[x + 1], ax, ay) then
@@ -535,9 +561,9 @@ function MeshTile.Geometry(tile)
 			if join[k] or onLine(ax, ay, bx, by) or not x then
 				flag[a] = true
 			else
-				local ux, uy, wx, wy = bx - ax, by - ay, xs[x + 1] - ax, ys[x + 1] - ay
+				local wx, wy = xs[x + 1] - ax, ys[x + 1] - ay
 				local turn = ux * wy - uy * wx
-				flag[a] = turn < 0 or (turn == 0 and ux * wx + uy * wy > 0)
+				flag[a] = half or turn < 0 or (turn == 0 and ux * wx + uy * wy > 0)
 			end
 		end
 	end
@@ -549,6 +575,7 @@ function MeshTile.Geometry(tile)
 		verts.u16(zs[i] + (flag[i - 1] and CORNER or 0))
 	end
 	tile.v = verts.done()
+	tile.shore = shore
 	tile.s1 = nil
 	return tile
 end

@@ -1,29 +1,13 @@
-"""Read a Detour tile as the triangle mesh docs/nav-format.md describes.
-
-A tile's walkable polygons are triangulated by the tile's own detail mesh, which carries the true surface heights,
-welded into one vertex list on the format's integer lattice, and annotated with what the baker and the runtime need:
-the steep and water classes, stacked floors, tile-border gates, joins across subtile seams, and the baked ledge drops.
-Everything here is derived from the tile; falls beyond 14.57 yd and jumps need the extractor patch (the spec says what).
-
-    NAV_MM=<extract>/trinity<MAP>/mmaps python3 tools/baker/mesh_in.py MAP ROW COL    # one tile's statistics
-
-From Python (after gen_nav.configure(map_id)): mesh = read_mesh((row, col)); mesh.tris, mesh.gates, mesh.joins, ...
-"""
+"""The triangle mesh docs/nav-format.md describes, and what the baker and the runtime need of it beyond the
+surface build (tools/baker/surface_gen.py, surface_build.cpp): adjacency, simplification, stacked floors, tile-border
+gates, the encoder's join guard and the stored ends of falls."""
 
 import heapq
 import math
-import struct
-import sys
 from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass, field
 from fractions import Fraction
-from pathlib import Path
-
-sys.path.insert(0, str(Path(__file__).resolve().parent))
-sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import gen_nav  # noqa: E402
-from baker.tiles import load_tile  # noqa: E402
 
 TILE = 1600 / 3  # yards, one ADT tile
 XY_STEPS = 15  # lattice steps per yard: Recast's 0.2667 yd cell is 4 steps, so polygon corners are exact
@@ -35,18 +19,12 @@ Z_STEPS = 2  # height steps per yard: Recast's 0.5 yd voxel; heights are exact m
 Z_BASE_STEPS = 256  # the tile's height base is stored in this many steps per yard
 STEP_UP = 2.0  # yd, the player's step: two edges whose ends differ by no more than this are one walkable seam
 BORDER_TOLERANCE = 1  # steps: a vertex this near a tile line is on it
-SEAM_OVERLAP = 2  # steps: two open edges must overlap this much to be joined or counted as stacked
+SEAM_OVERLAP = 2  # steps: two border edges must overlap this much to count as stacked or to match as gate peers
 FALL_SAFE = 14.57  # yd, Player::HandleFall ignores a fall below this
 FALL_PERCENT = (0.018, 0.2426)  # damage as a share of maximum health: 0.018 * fall - 0.2426, from FALL_SAFE up
 BUCKET = 128  # steps (8.5 yd), the side of a spatial-index cell
 
 GROUND, STEEP, WATER, OCEAN = 0, 1, 2, 3
-CLASS_OF_AREA = {
-    gen_nav.AREA_GROUND: GROUND,
-    gen_nav.AREA_GROUND_STEEP: STEEP,
-    gen_nav.AREA_WATER: WATER,
-    gen_nav.AREA_OCEAN: OCEAN,
-}
 SIDES = ("-X", "+X", "-Y", "+Y")  # a tile's four borders; X is the world's north axis, Y its west axis
 SAFE, DAMAGING, LETHAL = 0, 1, 2  # fall classes
 WALK, FALL, JUMP = 0, 1, 2  # edge kinds
@@ -75,33 +53,6 @@ def neighbour(rc, side):
 
 
 @dataclass
-class Detail:
-    """The tile's polygon detail: per polygon (first extra vertex, first triangle, extra vertices, triangles)."""
-
-    meshes: list
-    verts: list  # (x, y, z) in Detour's frame
-    tris: list  # (a, b, c, flags)
-    base: int  # polygons from here on are off-mesh connections and have no detail
-
-
-def read_detail(path):
-    """The detail section of a Detour tile: the part gen_nav.read_tile leaves out. Links are 16 bytes at this layout."""
-    data = Path(path).read_bytes()
-    header = struct.unpack_from("<4s14i10f", data, 20)
-    polys, verts, links, meshes, vertices, triangles, nodes, connections, base = header[6:15]
-    offset = 120 + verts * 12 + polys * 32 + links * 16
-    end = offset + meshes * 12 + vertices * 12 + triangles * 4 + nodes * 16 + connections * 36
-    if end != len(data) or meshes != base:
-        raise ValueError(f"Unexpected Detour section layout: {path}")
-    detail = [struct.unpack_from("<IIBB", data, offset + i * 12) for i in range(meshes)]
-    offset += meshes * 12
-    detail_verts = [struct.unpack_from("<3f", data, offset + i * 12) for i in range(vertices)]
-    offset += vertices * 12
-    detail_tris = [struct.unpack_from("<4B", data, offset + i * 4) for i in range(triangles)]
-    return Detail(detail, detail_verts, detail_tris, base), header[-7:-4]
-
-
-@dataclass
 class Gate:
     """A run of border edges on one side of a tile, on one floor of one piece, with the neighbour gates it meets."""
 
@@ -119,7 +70,7 @@ class Gate:
 
 @dataclass
 class Join:
-    """Two triangle edges that overlap without sharing vertices (a subtile seam or a split edge): walkable across."""
+    """Two open triangle edges along one lattice line, running opposite ways (surface_gen.seam): walkable across."""
 
     a: tuple  # (triangle, edge)
     b: tuple
@@ -133,16 +84,15 @@ class Fall:
     kind: int
     start: tuple  # world (X, Y, Z)
     end: tuple
-    start_tri: int  # -1 when no triangle of its tile lies within the connection's radius and one climb
-    end_tile: tuple  # (row, col) holding the landing, or None when its tile is not loaded
-    end_tri: int
+    start_tri: int  # the ledge's triangle in this tile
+    end_tile: tuple  # (row, col) holding the landing
+    end_tri: int  # the landing's triangle in end_tile
     height: float  # yd fallen
     cost: float  # running yards, the walk plus the fall's time at the player's speed
     cls: int
-    radius: float  # yd, how far sideways Detour may attach either end to the mesh
     # (x, y) steps: the triangle's lattice point nearest, in plan, the triangle's point nearest in space the end
-    ledge: tuple = None  # in this tile, on start_tri, for the connection's start
-    landing: tuple = None  # in end_tile, on end_tri, for the connection's end
+    ledge: tuple  # in this tile, on start_tri, for the connection's start
+    landing: tuple  # in end_tile, on end_tri, for the connection's end
 
 
 @dataclass
@@ -209,49 +159,6 @@ class Index:
             a, b, c = (self.verts[v][:2] for v in self.tris[t])
             if contains((x, y), a, b, c):
                 yield t
-
-
-def build_triangles(path, raw, polys, origin):
-    """Weld the detail triangles of the walkable polygons on the lattice. Returns the raw lists and the counts lost."""
-    detail, bmin = read_detail(path)
-    z_base = round(bmin[1] * Z_BASE_STEPS)
-    xy_error = z_error = 0.0
-    index, verts, tris, cls, poly, flats = {}, [], [], [], [], defaultdict(int)
-
-    def vertex(point):
-        nonlocal xy_error, z_error
-        # Detour's frame is (west, up, north); the world's is (north, west, up)
-        x, y = (point[2] - origin[0]) * XY_STEPS + XY_BIAS, (point[0] - origin[1]) * XY_STEPS + XY_BIAS
-        z = (point[1] - z_base / Z_BASE_STEPS) * Z_STEPS
-        key = (round(x), round(y), round(z))
-        xy_error = max(xy_error, abs(x - key[0]), abs(y - key[1]))
-        z_error = max(z_error, abs(z - key[2]))
-        if key not in index:
-            index[key] = len(verts)
-            verts.append(key)
-        return index[key]
-
-    raw_verts, raw_polys, _ = raw
-    walkable = {i: (area, water) for i, _pts, water, _steep in polys for area in [raw_polys[i][3]]}
-    for i in sorted(walkable):
-        first_vertex, first_tri, extra, count = detail.meshes[i]
-        corners = [tuple(raw_verts[v * 3 : v * 3 + 3]) for v in raw_polys[i][0]]
-        ring = corners + detail.verts[first_vertex : first_vertex + extra]
-        for k in range(first_tri, first_tri + count):
-            a, b, c = (vertex(ring[v]) for v in detail.tris[k][:3])
-            if len({a, b, c}) < 3:
-                flats["collapsed"] += 1
-                continue
-            area = cross(*(verts[v] for v in (a, b, c)))
-            if area == 0:
-                flats["flat"] += 1
-                continue
-            if area < 0:
-                b, c = c, b
-            tris.append((a, b, c))
-            cls.append(CLASS_OF_AREA[walkable[i][0]])
-            poly.append(i)
-    return z_base, verts, tris, cls, poly, {"xy_error": xy_error / XY_STEPS, "z_error": z_error / Z_STEPS, **flats}
 
 
 def adjacency(tris):
@@ -489,70 +396,6 @@ def on_line(verts, tri, e):
     return None
 
 
-def find_joins(verts, tris, adj):
-    """Pairs of open edges that run along each other in opposite directions at a walkable height: the seams Recast's
-    subtile merge leaves where one side has an extra vertex. Not tile borders, which the gates handle, nor WALL
-    edges."""
-    open_edges = [
-        (t, e) for t, tri in enumerate(tris) for e in range(3) if adj[t][e] == OPEN and on_line(verts, tri, e) is None
-    ]
-    cells = defaultdict(list)
-    for t, e in open_edges:
-        a, b = verts[tris[t][e]], verts[tris[t][(e + 1) % 3]]
-        for i in range(min(a[0], b[0]) // BUCKET, max(a[0], b[0]) // BUCKET + 1):
-            for j in range(min(a[1], b[1]) // BUCKET, max(a[1], b[1]) // BUCKET + 1):
-                cells[i, j].append((t, e))
-    seen, joins = set(), []
-    for cell in cells.values():
-        for i, (t, e) in enumerate(cell):
-            for u, f in cell[i + 1 :]:
-                if t == u or ((t, e), (u, f)) in seen:
-                    continue
-                seen.add(((t, e), (u, f)))
-                a, b = verts[tris[t][e]], verts[tris[t][(e + 1) % 3]]
-                c, d = verts[tris[u][f]], verts[tris[u][(f + 1) % 3]]
-                ends = overlap(a, b, c, d)
-                if ends is not None:
-                    joins.append(Join((t, e), (u, f), ends))
-    return joins
-
-
-def overlap(a, b, c, d):
-    """The shared stretch of edges a->b and c->d when they run opposite ways along one line, else None. The longer
-    edge is the line the other's ends are measured against (on a tie, the one with the greater ends), since a short
-    edge's lattice direction drifts off a long partner's far end; so the answer does not depend on the edges' order."""
-    if ((d[0] - c[0]) ** 2 + (d[1] - c[1]) ** 2, (c, d)) > ((b[0] - a[0]) ** 2 + (b[1] - a[1]) ** 2, (a, b)):
-        a, b, c, d = c, d, a, b
-    ux, uy = b[0] - a[0], b[1] - a[1]
-    length = math.hypot(ux, uy)
-    if length == 0:
-        return None
-    ux, uy = ux / length, uy / length
-    # c and d must lie within a step of the line through a and b, and run against it
-    if (
-        any(abs((p[0] - a[0]) * uy - (p[1] - a[1]) * ux) > 1.0 for p in (c, d))
-        or (d[0] - c[0]) * ux + (d[1] - c[1]) * uy >= 0
-    ):
-        return None
-    s0, s1 = max(0.0, (d[0] - a[0]) * ux + (d[1] - a[1]) * uy), min(length, (c[0] - a[0]) * ux + (c[1] - a[1]) * uy)
-    if s1 - s0 < SEAM_OVERLAP:
-        return None
-
-    def at(s):
-        return round(a[0] + ux * s), round(a[1] + uy * s)
-
-    def z_at(p, q, point):  # the height along an edge at a point, steps
-        span = (q[0] - p[0]) ** 2 + (q[1] - p[1]) ** 2
-        k = ((point[0] - p[0]) * (q[0] - p[0]) + (point[1] - p[1]) * (q[1] - p[1])) / span
-        return p[2] + k * (q[2] - p[2])
-
-    for s in (s0, s1):
-        p = at(s)
-        if abs(z_at(a, b, p) - z_at(c, d, p)) > STEP_UP * Z_STEPS:
-            return None
-    return at(s0), at(s1)
-
-
 def pieces_of(tris, adj, joins):
     """Connected pieces of surface within the tile: triangles joined by shared edges and by joins."""
     parent = list(range(len(tris)))
@@ -691,51 +534,6 @@ def gate_z(gate, s):
     return gate.z0 + (s - gate.lo) / (gate.hi - gate.lo) * (gate.z1 - gate.z0)
 
 
-def make_fall(mesh, index, kind, start, end, radius):
-    """A costed one-way edge from start to end (world X, Y, Z), its start attached to the tile's triangle by snap."""
-    sx, sy = mesh.local(start[0], start[1])
-    height = start[2] - end[2]
-    horizontal = math.hypot(end[0] - start[0], end[1] - start[1])
-    start_tri, _d, at = snap(mesh, index, sx, sy, start[2], radius)
-    return Fall(
-        kind,
-        start,
-        end,
-        start_tri,
-        None,
-        -1,
-        height,
-        gen_nav.drop_cost(horizontal, max(height, 0.0)),
-        fall_class(height),
-        radius,
-        None if start_tri < 0 else lattice_point(mesh, start_tri, at),
-    )
-
-
-def build_falls(mesh, index, connections):
-    """The tile's baked off-mesh connections as costed one-way edges, each start resolved to the triangle under it.
-    The patch sets flag bit 0 on a jump; a fall has no flags."""
-    # a connection's ends are in Detour's (west, up, north) frame, as the vertices are
-    return [
-        make_fall(mesh, index, JUMP if flags & 1 else FALL, (pos[2], pos[0], pos[1]), (pos[5], pos[3], pos[4]), radius)
-        for pos, radius, _poly, flags in connections
-    ]
-
-
-def closest(p, a, b, c):
-    """The point of a counter-clockwise triangle nearest p, in the plane."""
-    if contains(p, a, b, c):
-        return p
-    best = None
-    for u, v in ((a, b), (b, c), (c, a)):
-        ex, ey = v[0] - u[0], v[1] - u[1]
-        k = max(0.0, min(1.0, ((p[0] - u[0]) * ex + (p[1] - u[1]) * ey) / (ex * ex + ey * ey)))
-        q = (u[0] + k * ex, u[1] + k * ey)
-        if best is None or math.dist(p, q) < math.dist(p, best):
-            best = q
-    return best
-
-
 def nearest_3d(p, a, b, c):
     """The point of triangle (a, b, c) nearest p in space, exactly when the coordinates are integers or Fractions:
     the corner, edge or face region p projects into, found from the barycentric signs."""
@@ -769,43 +567,10 @@ def nearest_3d(p, a, b, c):
     return at(at(a, ab, Fraction(vb) / total), ac, Fraction(vc) / total)
 
 
-def snap(mesh, index, x, y, z, radius):
-    """The triangle an off-mesh end attaches to. Candidates are Detour's attach box: the triangles within radius yd of
-    the end in the plane whose surface at their nearest point in the plane is within one walkable climb (STEP_UP) up
-    or down. Of those the nearest in space wins, ties to the smaller triangle index, computed exactly so a tie is a
-    true one (an end on an edge two triangles share). Returns (triangle, squared distance in steps squared as a
-    Fraction, the plane position of its nearest point in steps), or (-1, None, None)."""
-    reach = radius * XY_STEPS
-    base = Fraction(mesh.z_base, Z_BASE_STEPS)
-    p = (Fraction(x), Fraction(y), Fraction(z) * XY_STEPS)  # height in plane steps, so distance is isotropic
-    best = (None, -1, None)
-    # a triangle within reach has a corner box meeting the square of reach, so it is in one of these cells
-    for i in range(math.floor(x - reach) // BUCKET, math.floor(x + reach) // BUCKET + 1):
-        for j in range(math.floor(y - reach) // BUCKET, math.floor(y + reach) // BUCKET + 1):
-            for t in index.cells.get((i, j), ()):
-                # a step past reach, so the box only drops triangles the test below drops too, whatever its rounding
-                x0, y0, x1, y1 = index.box[t]
-                if x0 > x + reach + 1 or x1 < x - reach - 1 or y0 > y + reach + 1 or y1 < y - reach - 1:
-                    continue
-                q = closest((x, y), *(mesh.verts[v][:2] for v in mesh.tris[t]))
-                if math.dist((x, y), q) / XY_STEPS > radius or abs(mesh.height_at(t, q[0], q[1]) - z) > STEP_UP:
-                    continue
-                a, b, c = (
-                    (vx, vy, (base + Fraction(vz, Z_STEPS)) * XY_STEPS)
-                    for vx, vy, vz in (mesh.verts[v] for v in mesh.tris[t])
-                )
-                n = nearest_3d(p, a, b, c)
-                d = sum((n[k] - p[k]) ** 2 for k in range(3))
-                if best[0] is None or (d, t) < best[:2]:
-                    best = (d, t, n[:2])
-    return (-1, None, None) if best[0] is None else (best[1], best[0], best[2])
-
-
-def lattice_point(mesh, tri, p):
-    """The lattice point (steps) in the closed triangle nearest p, ties to the smaller (x, y): where a fall's end is
-    stored. Squares of growing radius around p are searched until no nearer point can remain; the triangle's corners
-    are lattice points, so the search ends."""
-    a, b, c = (mesh.verts[v][:2] for v in mesh.tris[tri])
+def lattice_point(a, b, c, p):
+    """The lattice point (steps) in the closed counter-clockwise triangle of plan corners a, b, c nearest p, ties to the
+    smaller (x, y): where a fall's end is stored. Squares of growing radius around p are searched until no nearer point
+    can remain; the triangle's corners are lattice points, so the search ends."""
     cx, cy = round(p[0]), round(p[1])
     best, r = None, 0
     # every point outside square r lies at least r + 0.5 from p, since p is within half a step of (cx, cy)
@@ -818,60 +583,11 @@ def lattice_point(mesh, tri, p):
     return best[1], best[2]
 
 
-def resolve_landings(meshes):
-    """Point every fall at the tile and triangle its landing attaches to among the loaded tiles (snap in each), the
-    nearest in space, ties to the smaller (row, col) then triangle."""
-    indexes = {rc: Index(m.verts, m.tris) for rc, m in meshes.items()}
-    for mesh in meshes.values():
-        for fall in mesh.falls:
-            best = None
-            for rc, other in meshes.items():
-                x, y = other.local(fall.end[0], fall.end[1])
-                t, d, at = snap(other, indexes[rc], x, y, fall.end[2], fall.radius)
-                if t >= 0 and (best is None or (d, rc, t) < best[:3]):
-                    best = (d, rc, t, at)
-            if best:
-                fall.end_tile, fall.end_tri = best[1], best[2]
-                fall.landing = lattice_point(meshes[best[1]], best[2], best[3])
-
-
-def read_mesh(rc):
-    """One tile of the map gen_nav is configured for, as a TileMesh."""
-    path = gen_nav.TILES[rc]
-    polys, _links, _border, _drops = gen_nav.read_tile(rc)
-    origin = tile_origin(rc)
-    raw = load_tile(path)
-    z_base, verts, tris, cls, poly, lost = build_triangles(path, raw, polys, origin)
-    adj, walls = adjacency(tris)
-    joins = find_joins(verts, tris, adj)
-    piece = pieces_of(tris, adj, joins)
-    layer, above = stacking(verts, tris)
-    gates = build_gates(verts, tris, adj, cls, piece)
-    mesh = TileMesh(rc, origin, z_base, verts, tris, cls, poly, piece, layer, above, adj, joins, gates, [], {})
-    mesh.falls = build_falls(mesh, Index(verts, tris), raw[2])
-    mesh.stats = {
-        "polys": len(polys),
-        "verts": len(verts),
-        "tris": len(tris),
-        "open_edges": sum(1 for row in adj for u in row if u < 0),
-        "walls": walls,
-        "joins": len(joins),
-        "gates": len(gates),
-        "pieces": len(set(piece)),
-        "stacked": sum(1 for n in layer if n),
-        **lost,
-    }
-    return mesh
-
-
-def main():
-    map_id, row, col = (int(v) for v in sys.argv[1:4])
-    gen_nav.configure(map_id)
-    mesh = read_mesh((row, col))
-    for key, value in mesh.stats.items():
-        print(f"{key:14} {value}")
-    print(f"falls          {len(mesh.falls)}  classes {sorted({f.cls for f in mesh.falls})}")
-
-
-if __name__ == "__main__":
-    main()
+def end_point(corners, z_base, x, y, z):
+    """Where a fall's end at tile-local (x, y) steps and z yd is stored on the triangle with these corners (as its
+    tile stores them, z_base that tile's height base): the triangle's lattice point nearest, in plan, the triangle's
+    point nearest the end in space, heights in plan steps so distance is isotropic, computed exactly."""
+    base = Fraction(z_base, Z_BASE_STEPS)
+    a, b, c = ((vx, vy, (base + Fraction(vz, Z_STEPS)) * XY_STEPS) for vx, vy, vz in corners)
+    n = nearest_3d((Fraction(x), Fraction(y), Fraction(z) * XY_STEPS), a, b, c)
+    return lattice_point(*(v[:2] for v in corners), n[:2])
