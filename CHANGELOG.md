@@ -10,6 +10,16 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.51.3] - 2026-11-30
+
+### Changed
+
+- A looping tour is now one even line all the way round on the world map, without arrows or dimmed stretches, and it runs on unbroken through each stop.
+
+### Removed
+
+- **Travel milestones.** The on-screen messages for distance walked and journeys, rides, flights and portals counted are gone. `/path stats` and the travel records other addons read keep the same totals. (#1260)
+
 ## [1.51.2] - 2026-11-30
 
 ### Fixed
