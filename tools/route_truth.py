@@ -14,7 +14,9 @@ the crop's inner tiles: tile seams, steep ground, cliffs, long and medium walks.
 - every drawn segment: its ends must stand on a navmesh poly within the router's own ZTOL (Routing/PathGrid.lua), and
   the straight line between them must stay on the navmesh (Detour's raycast: poly to poly through shared edges, steep
   ground left no higher than it was entered). A line that leaves it is "bend" when the navmesh still joins its ends,
-  with the extra yards, and "no-walk" when it does not: a false connection. A drop is checked as a navmesh walk.
+  with the extra yards, and "no-walk" when it does not: a false connection. A bend whose walk is longer than its
+  chord x OCTILE plus a cell's diagonal is a "long bend" (BEND_SLACK), a false connection too. A drop is checked as a
+  navmesh walk.
 
 The lower bound is tests/caves_cities_spec.lua's (walk_follow.lua): cost plus link credit below the walk less the
 ends' offsets is shorter than the navmesh allows. The upper bound holds the drawn length, not the cost, to the octile
@@ -311,6 +313,11 @@ def planner(pairs):
 
 
 OCTILE = 1 / math.cos(math.pi / 8)  # tests/walk_follow.lua
+# A drawn point is its cell's centre and stands for anywhere in the cell, so each end of a step can sit up to half the
+# cell's diagonal from the ground the step joins; the router charges the step its octile chord. A navmesh walk longer
+# than chord * OCTILE + BEND_SLACK is more than the cells' own extent explains: the step goes through what the navmesh
+# walks round (a long bend), a false connection as a no-walk segment is.
+BEND_SLACK = gen_nav.CS * math.sqrt(2)
 
 
 def verdict(r, reference):
@@ -365,7 +372,7 @@ def main():
         r = rows[name]
         pts = [p for p, _ in r["points"]]
         reference = truth.reference(a, b, pts)
-        segs, worst, nowalk, walks, causes = {}, None, [], [], set()
+        segs, worst, nowalk, longbend, walks, causes = {}, None, [], [], [], set()
         for end in (a, b):
             k = truth.on(end)[0] if end[2] is not None else None
             if k is not None and truth.piece[k] != truth.largest:
@@ -377,7 +384,12 @@ def main():
             segs[cls] = segs.get(cls, 0) + 1
             if off:
                 segs["off-mesh"] = segs.get("off-mesh", 0) + 1
-            extra = length - math.dist(p[:2], q[:2])
+            chord = math.dist(p[:2], q[:2])
+            extra = length - chord
+            if cls == "bend" and length > chord * OCTILE + BEND_SLACK:
+                longbend.append((p, q))
+                segs["long-bend"] = segs.get("long-bend", 0) + 1
+                causes.add("long bend: a step the navmesh joins only by a walk longer than its cells explain")
             if cls == "no-walk":
                 nowalk.append((p, q))
                 causes.add("no-walk at a route end" if i in (1, len(r["points"]) - 1) else "no-walk inside the route")
@@ -400,9 +412,13 @@ def main():
         if chained:
             reference = chain
         v = by_length = verdict(r, reference)
-        if v in ("no-navmesh-walk", "shorter") or nowalk and v in ("ok", "missing-shortcut", "unreferenced"):
+        if (
+            v in ("no-navmesh-walk", "shorter")
+            or (nowalk or longbend)
+            and v in ("ok", "missing-shortcut", "unreferenced")
+        ):
             v = "false-connection"
-        if v == "false-connection" and not nowalk:
+        if v == "false-connection" and not (nowalk or longbend):
             causes.add("every segment walks, the route is shorter")
         results.append(
             dict(
@@ -428,7 +444,8 @@ def main():
         args.report.write_text(report(source, truth, results))
 
 
-SEGS = ("on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside")
+SEGS = ("on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside", "long-bend")
+CLASSES = ("on-mesh", "drop", "bend", "no-walk", "outside")  # one per segment; off-mesh and long-bend overlap them
 
 
 def write_fixture(source, truth, results):
@@ -441,7 +458,7 @@ def write_fixture(source, truth, results):
         "-- crop = { x0, x1, y0, y1 }; walls = { { name, x1, y1, z1, x2, y2, z2, source } }; pairs = { { name, kind,",
         "-- x1, y1, z1, x2, y2, z2, reference (the navmesh's walk, or the route's own segment walks where they join",
         "-- into a shorter one; false: no navmesh walk, nil: the crop cannot judge it), cost and segments (on-mesh,",
-        "-- drop, bend, no-walk, off-mesh, outside) of the route the generator checked } }",
+        "-- drop, bend, no-walk, off-mesh, outside, long-bend) of the route the generator checked } }",
         "-- stylua: ignore",
         "return {",
         f"\tmap = {MAP},",
@@ -469,8 +486,8 @@ def report(source, truth, results):
         "",
         "| kind | pairs | ok | false conn. | no navmesh walk | shorter | segments only | missing shortcut | no route | "
         "both none | end off map | unjudged | chained ref. | ratio median | ratio p90 | ratio max | segments | bend | "
-        "no-walk | off-mesh |",
-        "|" + "---|" * 20,
+        "long bend | no-walk | off-mesh |",
+        "|" + "---|" * 21,
     ]
     for kind in [*kinds, "all"]:
         xs = [x for x in results if kind in ("all", x["kind"])]
@@ -493,7 +510,8 @@ def report(source, truth, results):
                 if ratios
                 else "- | - | -"
             )
-            + f" | {sum(sum(x['segs'].values()) for x in xs)} | {seg('bend')} | {seg('no-walk')} | {seg('off-mesh')} |"
+            + f" | {sum(seg(c) for c in CLASSES)} | {seg('bend')} | {seg('long-bend')} | {seg('no-walk')} | "
+            f"{seg('off-mesh')} |"
         )
     flagged = [x for x in results if x["verdict"] == "false-connection"]
     lines += [
