@@ -1,6 +1,9 @@
 -- Audit directed base-to-base land steps in the packed format 4 maps.
 -- Usage: luajit tools/audit_slope.lua [--check] [map ...]
--- SPF_SLOPE_LIST=1 prints the IDs of the offending edges.
+-- A step is over the limit when its rise exceeds what the steepest walkable slope (SPF_SLOPE_DEG, 50 by default) gains
+-- over the farthest two anchors can stand: the maps keep a cell's height, not where in the cell its anchor is, so only
+-- a rise no anchor placement explains is provable. --check exits 1 on any. SPF_SLOPE_LIST=1 prints each step as
+-- "map gx gy direction rise".
 local maps, check = {}, false
 for i = 1, #arg do
 	if arg[i] == "--check" then
@@ -19,22 +22,6 @@ if #maps == 0 then
 end
 assert(#maps > 0, "no maps to audit")
 
-local selected, known = {}, {}
-for _, map in ipairs(maps) do
-	selected[map] = true
-end
-if check then
-	for line in io.lines("tools/slope_known.txt") do
-		if line ~= "" and not line:match("^#") then
-			local map = assert(tonumber(line:match("^(%d+) %-?%d+ %-?%d+ [0-7] %d+$")), line)
-			if selected[map] then
-				assert(known[line] == nil, "duplicate known slope: " .. line)
-				known[line] = true
-			end
-		end
-	end
-end
-
 local file = assert(io.open("Routing/PathGrid.lua"))
 local source = file:read("*a")
 file:close()
@@ -42,7 +29,7 @@ source = source
 	.. "\nns.StepCheck = { unpack = unpackField, grid = decodeDirectedGrid, heights = decodeHeights, dx = DX, dy = DY }\n"
 
 local bit = require("bit")
-local tanLimit = math.tan(math.rad(50))
+local tanLimit = math.tan(math.rad(tonumber(os.getenv("SPF_SLOPE_DEG")) or 50))
 local failed = false
 local list = os.getenv("SPF_SLOPE_LIST")
 for _, map in ipairs(maps) do
@@ -58,7 +45,8 @@ for _, map in ipairs(maps) do
 	local cs = 1600 / 3 / C
 	local limits, runs = {}, {}
 	for d = 0, 7 do
-		runs[d] = math.sqrt(P.dx[d] ^ 2 + P.dy[d] ^ 2) * cs
+		-- Anchors lie anywhere inside their cells, so the farthest two can stand is the cells' far corners.
+		runs[d] = math.sqrt((P.dx[d] ~= 0 and 2 or 1) ^ 2 + (P.dy[d] ~= 0 and 2 or 1) ^ 2) * cs
 		limits[d] = runs[d] * tanLimit + data.zstep
 	end
 
@@ -119,11 +107,7 @@ for _, map in ipairs(maps) do
 										if list then
 											print(edge)
 										end
-										if check and not known[edge] then
-											io.stderr:write("New slope violation: ", edge, "\n")
-											failed = true
-										end
-										known[edge] = nil
+										failed = failed or check
 									end
 								end
 							end
@@ -135,10 +119,6 @@ for _, map in ipairs(maps) do
 		decoded[x - 1] = nil
 	end
 	print(string.format("map %d: %d land base steps, %d over the slope limit, worst %.0f deg", map, steps, bad, worst))
-end
-for edge in pairs(known) do
-	io.stderr:write("Remove resolved slope exception: ", edge, "\n")
-	failed = true
 end
 if failed then
 	os.exit(1)
