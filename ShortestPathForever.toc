@@ -98,6 +98,8 @@ Routing\PathCeiling.lua
 Routing\PathGrid.lua
 Routing\Path.lua
 Routing\PathJobs.lua
+Routing\MeshTile.lua
+Routing\Mesh.lua
 Routing\Floor.lua
 Routing\Band.lua
 Journey\JourneySteps.lua

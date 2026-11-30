@@ -6,6 +6,7 @@ globals = {
 	"ShortestPathForever",
 	"ShortestPathForeverCharDB",
 	"ShortestPathForeverDB",
+	"ShortestPathForeverMesh",
 	"ShortestPathForever_OnAddonCompartmentClick",
 	"TomTom",
 	"SLASH_SHORTESTPATHFOREVER1",

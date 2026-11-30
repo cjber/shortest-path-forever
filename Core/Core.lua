@@ -74,6 +74,8 @@ local DEFAULTS = {
 	townServiceGear = false,
 	-- Show only the profession trainers and profession supply vendors of professions this character has learned.
 	onlyMyProfessions = false,
+	-- Walks search the triangle mesh instead of the cell grid on maps that have its tiles. Off by default; no UI.
+	walkMesh = false,
 	mapPinScale = 100,
 	flightPinScale = 100,
 	minimapPinScale = 100,

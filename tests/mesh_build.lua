@@ -1,0 +1,280 @@
+-- Builds mesh tiles in the frozen format (docs/nav-format.md, coding 0) for the mesh specs: triangulated ground with
+-- holes, steep triangles, several tiles with their border gates and peers, and falls.
+local build = {}
+
+local function varint(n)
+	assert(n >= 0 and n == math.floor(n), "varint " .. tostring(n))
+	local out = {}
+	repeat
+		local b = n % 128
+		n = math.floor(n / 128)
+		out[#out + 1] = string.char(n > 0 and b + 128 or b)
+	until n == 0
+	return table.concat(out)
+end
+
+local function zigzag(n)
+	return varint(n >= 0 and n * 2 or -n * 2 - 1)
+end
+
+local function i32(v)
+	if v < 0 then
+		v = v + 4294967296
+	end
+	return string.char(v % 256, math.floor(v / 256) % 256, math.floor(v / 65536) % 256, math.floor(v / 16777216))
+end
+
+-- A tile under construction: verts { ix, iy, iz } (local steps, half yards above z_base), tris { a, b, c } (1-based,
+-- counter-clockwise), cls and piece per triangle, falls { kind, cls, start, side, finish, height, cs }.
+function build.tile(row, col)
+	return { row = row, col = col, verts = {}, tris = {}, cls = {}, piece = {}, falls = {}, gates = {}, zbase = 0 }
+end
+
+-- A grid of quads over local steps [x0, x0 + n s] by [y0, y0 + m s], jittered inside by `jitter` steps from `rng` and
+-- split along a random diagonal, leaving out quads where skip(i, j) and flagging those where steep(i, j). z(i, j) gives
+-- vertex heights in yards. Returns the vertex index grid.
+function build.grid(tile, o)
+	local vid = {}
+	for i = 0, o.n do
+		for j = 0, o.m do
+			local dx, dy = 0, 0
+			if o.jitter and i > 0 and i < o.n and j > 0 and j < o.m then
+				dx, dy = o.rng(-o.jitter, o.jitter), o.rng(-o.jitter, o.jitter)
+			end
+			local h = o.z and o.z(i, j) or 0
+			tile.verts[#tile.verts + 1] = { o.x0 + i * o.s + dx, o.y0 + j * o.s + dy, math.floor(h * 2 + 0.5) }
+			vid[i * 10000 + j] = #tile.verts
+		end
+	end
+	for i = 0, o.n - 1 do
+		for j = 0, o.m - 1 do
+			if not (o.skip and o.skip(i, j)) then
+				local a, b, c, d =
+					vid[i * 10000 + j], vid[(i + 1) * 10000 + j], vid[(i + 1) * 10000 + j + 1], vid[i * 10000 + j + 1]
+				local cls = o.steep and o.steep(i, j) and 1 or 0
+				local first, second
+				if o.rng and o.rng(0, 1) == 1 then
+					first, second = { a, b, c }, { a, c, d }
+				else
+					first, second = { a, b, d }, { b, c, d }
+				end
+				for _, tri in ipairs({ first, second }) do
+					tile.tris[#tile.tris + 1] = tri
+					tile.cls[#tile.cls + 1] = cls
+					tile.piece[#tile.piece + 1] = o.piece or 0
+				end
+			end
+		end
+	end
+	return vid
+end
+
+-- Gate rows for tiles that share borders: each open edge on a border line, runs of touching edges per side (all one
+-- floor and piece here), peers matched by overlap with the neighbour's rows. Call once all tiles are built.
+function build.gates(tiles)
+	local function edges(tile)
+		local count = {}
+		for _, tri in ipairs(tile.tris) do
+			for e = 1, 3 do
+				local a, b = tri[e], tri[e % 3 + 1]
+				count[a .. "," .. b] = (count[a .. "," .. b] or 0) + 1
+			end
+		end
+		local bySide = { {}, {}, {}, {} }
+		for t, tri in ipairs(tile.tris) do
+			for e = 1, 3 do
+				local a, b = tri[e], tri[e % 3 + 1]
+				if not count[b .. "," .. a] then
+					local va, vb = tile.verts[a], tile.verts[b]
+					for axis = 0, 1 do
+						for low = 0, 1 do
+							local line = 16 + low * 8000
+							if va[axis + 1] == line and vb[axis + 1] == line then
+								local side = axis * 2 + low
+								local ua, ub = va[2 - axis], vb[2 - axis]
+								local lo, hi, z0, z1 = ua, ub, va[3], vb[3]
+								if ua > ub then
+									lo, hi, z0, z1 = ub, ua, vb[3], va[3]
+								end
+								local l = bySide[side + 1]
+								l[#l + 1] = { lo = lo, hi = hi, z0 = z0, z1 = z1, t = t }
+							end
+						end
+					end
+				end
+			end
+		end
+		return bySide
+	end
+	for _, tile in pairs(tiles) do
+		tile.gates = {}
+		local bySide = edges(tile)
+		for side = 0, 3 do
+			local list = bySide[side + 1]
+			table.sort(list, function(p, q)
+				return p.lo < q.lo
+			end)
+			local run
+			for _, ed in ipairs(list) do
+				if run and math.abs(ed.lo - run.hi) <= 2 then
+					run.hi, run.z1 = ed.hi, ed.z1
+				else
+					run = { side = side, floor = 0, lo = ed.lo, hi = ed.hi, z0 = ed.z0, z1 = ed.z1, peers = {} }
+					tile.gates[#tile.gates + 1] = run
+				end
+			end
+		end
+	end
+	local function beside(row, col, side)
+		if side == 0 then
+			return row + 1, col
+		elseif side == 1 then
+			return row - 1, col
+		elseif side == 2 then
+			return row, col + 1
+		end
+		return row, col - 1
+	end
+	for _, tile in pairs(tiles) do
+		for _, g in ipairs(tile.gates) do
+			local r, c = beside(tile.row, tile.col, g.side)
+			local other = tiles[r * 100 + c]
+			if other then
+				local want = g.side % 2 == 0 and g.side + 1 or g.side - 1
+				for h, q in ipairs(other.gates) do
+					local lo, hi = math.max(g.lo, q.lo), math.min(g.hi, q.hi)
+					if q.side == want and hi - lo >= 2 then
+						g.peers[#g.peers + 1] = { h - 1, lo, hi }
+					end
+				end
+			end
+		end
+	end
+end
+
+-- The tile's blob: vertices renumbered in first use, corners rotated smallest first. S3 holds the falls and, as node
+-- list, the gates, the ledges and the same-tile landings; `edges` { from, to, cs, flag } when given.
+function build.blob(tile, edges)
+	local new, order, rot, tris = {}, {}, {}, {}
+	for t, tri in ipairs(tile.tris) do
+		local best, r = math.huge, 1
+		for k = 1, 3 do
+			local v = new[tri[k]] or math.huge
+			if v < best then
+				best, r = v, k
+			end
+		end
+		rot[t] = r - 1
+		local out = {}
+		for k = 0, 2 do
+			local v = tri[(r - 1 + k) % 3 + 1]
+			if not new[v] then
+				order[#order + 1] = v
+				new[v] = #order - 1
+			end
+			out[k + 1] = new[v]
+		end
+		tris[t] = out
+	end
+	local s1 = {}
+	local px, py, pz = 0, 0, 0
+	for _, v in ipairs(order) do
+		local p = tile.verts[v]
+		s1[#s1 + 1] = zigzag(p[1] - px) .. zigzag(p[2] - py) .. zigzag(p[3] - pz)
+		px, py, pz = p[1], p[2], p[3]
+	end
+	local high = -1
+	for _, tri in ipairs(tris) do
+		for _, v in ipairs(tri) do
+			if v > high then
+				assert(v == high + 1)
+				high = v
+				s1[#s1 + 1] = varint(0)
+			else
+				s1[#s1 + 1] = varint(high - v + 1)
+			end
+		end
+	end
+	local npieces = 0
+	for t = 1, #tris do
+		s1[#s1 + 1] = string.char(tile.cls[t])
+		npieces = math.max(npieces, tile.piece[t] + 1)
+	end
+	for t = 1, #tris do
+		s1[#s1 + 1] = varint(tile.piece[t])
+	end
+	local s2 = {}
+	for _, g in ipairs(tile.gates) do
+		s2[#s2 + 1] = string.char(g.side + g.floor * 4) .. varint(g.lo) .. varint(g.hi) .. varint(g.z0) .. varint(g.z1)
+		s2[#s2 + 1] = varint(#g.peers)
+		for _, p in ipairs(g.peers) do
+			s2[#s2 + 1] = varint(p[1]) .. varint(p[2]) .. varint(p[3])
+		end
+	end
+	local s3, landings = {}, {}
+	for i, f in ipairs(tile.falls) do
+		s3[#s3 + 1] = string.char((f.jump and 1 or 0) + f.cls * 2) .. varint(f.start) .. string.char(f.side)
+		s3[#s3 + 1] = varint(f.finish) .. varint(math.floor(f.height * 4 + 0.5)) .. varint(f.cs)
+		if f.side == 7 then
+			landings[#landings + 1] = i - 1
+		end
+	end
+	local nodes = 0
+	for g = 0, #tile.gates - 1 do
+		s3[#s3 + 1] = string.char(0) .. varint(g)
+		nodes = nodes + 1
+	end
+	for i = 0, #tile.falls - 1 do
+		s3[#s3 + 1] = string.char(1) .. varint(i)
+		nodes = nodes + 1
+	end
+	for _, i in ipairs(landings) do
+		s3[#s3 + 1] = string.char(2) .. varint(i)
+		nodes = nodes + 1
+	end
+	edges = edges or {}
+	table.sort(edges, function(p, q)
+		if p[1] ~= q[1] then
+			return p[1] < q[1]
+		end
+		return p[2] < q[2]
+	end)
+	local prev = 0
+	for _, e in ipairs(edges) do
+		s3[#s3 + 1] = varint(e[1] - prev) .. varint(e[2]) .. varint(e[3]) .. string.char(e[4])
+		prev = e[1]
+	end
+	local counts = { #order, #tris, npieces, 0, #tile.gates, #tile.falls, nodes, #edges }
+	local s0 = {}
+	for i, n in ipairs(counts) do
+		s0[i] = varint(n)
+	end
+	local sections = { table.concat(s0), table.concat(s1), table.concat(s2), table.concat(s3) }
+	local head = "SPM1" .. string.char(1, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
+	for _, s in ipairs(sections) do
+		head = head .. varint(#s)
+	end
+	return head .. table.concat(sections), rot
+end
+
+-- The 0-based triangle index a built triangle keeps (the builder keeps the order).
+function build.tri(t)
+	return t - 1
+end
+
+-- Installs built tiles as map `map` of ShortestPathForeverMesh through env.store.
+function build.install(env, map, tiles, edgesByKey)
+	ShortestPathForeverMesh = ShortestPathForeverMesh or {}
+	local data = { tiles = {} }
+	for key, tile in pairs(tiles) do
+		data.tiles[key] = env.store((build.blob(tile, edgesByKey and edgesByKey[key])))
+	end
+	ShortestPathForeverMesh[map] = data
+end
+
+-- World yards of a tile's local step position.
+function build.world(row, col, ix, iy)
+	return ((31 - row) * 8000 - 16 + ix) / 15, ((31 - col) * 8000 - 16 + iy) / 15
+end
+
+return build

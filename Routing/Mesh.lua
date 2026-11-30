@@ -5,761 +5,879 @@ if ns.broken then
 	return
 end
 
--- Triangle-mesh walking maps (format 2): one shared-vertex triangle mesh per 533-yard tile, decoded on demand and
--- evicted least recently used. This file holds the tile decoder, the tile cache and the in-tile search; it runs beside
--- the cell-grid planner until the format is switched on.
+-- Walks on the triangle mesh (docs/nav-format.md). The search is exact and any-angle over the tiles' triangles: a
+-- search node is a root point and an interval of a triangle edge the root sees through, so a walk bends only at mesh
+-- corners and is as short as the mesh allows. A long walk first picks its tiles on the gate graph each tile bakes
+-- (S3) and searches only those. Falls take the baked off-mesh records the walk's fall policy allows.
 ---@class SPFMesh
 local Mesh = {}
 ns.Mesh = Mesh
 
-local byte, floor, sqrt, abs, huge = string.byte, math.floor, math.sqrt, math.abs, math.huge
-local P16, P32, P48, P28 = 65536, 4294967296, 281474976710656, 268435456
-local yield = coroutine.yield
+local T = ns.MeshTile
+local vertex, corners, cornerOf, across, class, isCorner, piece =
+	T.vertex, T.corners, T.cornerOf, T.across, T.class, T.corner, T.piece
+local floor, sqrt, huge = math.floor, math.sqrt, math.huge
+local STEPS, TILE, OPEN = T.STEPS, T.TILE, T.OPEN
+local STEEP = 1
+local Check = T.Check
 
--- Quantisation of the encoded vertices: 1/QXY yard in x and y, 1/QZ yard in z, each biased to stay unsigned. A tile
--- keeps each vertex as one number, x + 2^16 y + 2^32 z, each triangle's corners as another and its neighbours as a
--- third: a double holds 48 bits exactly, and a table slot costs as much as the number in it, so a tile is about a
--- fifth of the memory of one array per field.
-local QXY, QZ = 32, 16
-local BIAS_XY, BIAS_Z = 512, 1024 * 16
-local TILE = 1600 / 3
-
-Mesh.TILE = TILE
-
--- Slicing: a job yields at the shared deadline, the way Routing/PathJobs.lua does for the cell grid. Nothing yields
--- while the deadline is infinite, so the same code runs to completion outside a coroutine.
-Mesh.clock = debugprofilestop or function()
-	return os.clock() * 1000
-end
-local deadline = huge
-
-function Mesh.Deadline(limit)
-	deadline = limit
+local function cross(ox, oy, ax, ay, bx, by)
+	return (ax - ox) * (by - oy) - (ay - oy) * (bx - ox)
 end
 
-function Mesh.Check()
-	if deadline < huge and Mesh.clock() > deadline then
-		yield()
-	end
-end
-local Check = Mesh.Check
-
-local function u32(raw, pos)
-	local a, b, c, d = byte(raw, pos, pos + 3)
-	return a + b * 256 + c * 65536 + d * 16777216
+local function dist(ax, ay, bx, by)
+	return sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
 end
 
--- The plane of n unsigned 16-bit values at pos (n low bytes then n high bytes) starts at the returned offsets.
-local function u16(raw, lo, hi, i)
-	return byte(raw, lo + i) + byte(raw, hi + i) * 256
+-- Search state as parallel arrays, reused between searches. A node is a root, an interval (L, R) on edge k of the
+-- triangle it enters (L toward corner k, R toward corner k + 1) and a kind: CONE sees the triangle through the
+-- interval, POINT has its root on the triangle and sees all of it, GOAL is a target reached in a straight line.
+-- Coordinates are global lattice steps (docs/nav-format.md 2), costs steps of horizontal distance.
+local CONE, POINT, GOAL = 0, 1, 2
+local LV, RV = 1, 2 -- flags: the interval's L (R) end is the corner of the edge it lies on
+local nRoot, nLx, nLy, nRx, nRy, nTile, nTri, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn = {}, {}, {}, {}, {}, {}, {}, {}
+local heap, free = {}, {} -- free: node ids done with, for reuse
+local S -- the running search
+
+local function less(a, b)
+	local fa, fb = nF[a], nF[b]
+	if fa ~= fb then
+		return fa < fb
+	end
+	return rG[nRoot[a]] > rG[nRoot[b]]
 end
 
----Decodes one tile's bytes into the tables the search reads.
----@param raw string
----@param row integer tile row
----@param col integer tile column
-function Mesh.Decode(raw, row, col)
-	local nv, nt, nx, nb, nd = u32(raw, 1), u32(raw, 5), u32(raw, 9), u32(raw, 13), u32(raw, 17)
-	local tile = {
-		row = row,
-		col = col,
-		nv = nv,
-		nt = nt,
-		nb = nb,
-		ox = (31 - row) * TILE - BIAS_XY / QXY,
-		oy = (31 - col) * TILE - BIAS_XY / QXY,
-		v = {},
-		tri = {},
-		nbr = {},
-		xa = {},
-		xb = {},
-		xp = {},
-		bt = {},
-		bk = {},
-		drops = {},
-	}
-	local pos = 25
-	-- Vertices: three delta-coded planes.
-	local v = tile.v
-	local xl, xh, yl, yh, zl, zh = pos, pos + nv, pos + 2 * nv, pos + 3 * nv, pos + 4 * nv, pos + 5 * nv
-	local px, py, pz = 0, 0, 0
-	for i = 0, nv - 1 do
-		if i % 4096 == 4095 then
-			Mesh.Check()
+local function heapPush(id)
+	local n = #heap + 1
+	heap[n] = id
+	while n > 1 do
+		local p = floor(n / 2)
+		if less(heap[p], id) then
+			break
 		end
-		px = (px + byte(raw, xl + i) + byte(raw, xh + i) * 256) % P16
-		py = (py + byte(raw, yl + i) + byte(raw, yh + i) * 256) % P16
-		pz = (pz + byte(raw, zl + i) + byte(raw, zh + i) * 256) % P16
-		v[i + 1] = px + py * P16 + pz * P32
+		heap[n], heap[p] = heap[p], id
+		n = p
 	end
-	pos = pos + 6 * nv
-	-- Triangles: corner a is delta coded, b and c plain, then the steep flags below. Corners are vertex numbers from 0.
-	local tri, nbr = tile.tri, tile.nbr
-	local al, ah, bl, bh, cl, ch = pos, pos + nt, pos + 2 * nt, pos + 3 * nt, pos + 4 * nt, pos + 5 * nt
-	local sl = pos + 12 * nt
-	local pa = 0
-	for i = 0, nt - 1 do
-		if i % 4096 == 4095 then
-			Mesh.Check()
+end
+
+local function heapPop()
+	local n = #heap
+	local top, last = heap[1], heap[n]
+	heap[n] = nil
+	n = n - 1
+	if n > 0 then
+		local i = 1
+		while true do
+			local c = i * 2
+			if c > n then
+				break
+			end
+			if c < n and less(heap[c + 1], heap[c]) then
+				c = c + 1
+			end
+			if less(last, heap[c]) then
+				break
+			end
+			heap[i] = heap[c]
+			i = c
 		end
-		pa = (pa + byte(raw, al + i) + byte(raw, ah + i) * 256) % P16
-		tri[i + 1] = (pa + 1) + (u16(raw, bl, bh, i) + 1) * P16 + (u16(raw, cl, ch, i) + 1) * P32 + byte(raw, sl + i) * P48
+		heap[i] = last
 	end
-	pos = pos + 6 * nt
-	-- Neighbours are the signed offset from the triangle's own number, modulo 65536, so none (0) is minus its number.
-	local nl1, nh1, nl2, nh2, nl3, nh3 = pos, pos + nt, pos + 2 * nt, pos + 3 * nt, pos + 4 * nt, pos + 5 * nt
-	for i = 0, nt - 1 do
-		if i % 4096 == 4095 then
-			Mesh.Check()
+	return top
+end
+
+-- A new root, unless one with the same key already has a cost no higher (root-level pruning). Vertex roots are keyed
+-- by tile and vertex, so each mesh corner is expanded from its cheapest root only. A corner turned round has `turn`,
+-- the side of the line from its parent through it that the parent cannot see (-1 right, 1 left).
+local function newRoot(x, y, z, g, parent, key, fall, turn)
+	local best = S.best[key]
+	if best and best <= g then
+		return nil
+	end
+	S.best[key] = g
+	local r = S.roots + 1
+	S.roots = r
+	rX[r], rY[r], rZ[r], rG[r], rParent[r], rKey[r], rFall[r], rTurn[r] = x, y, z, g, parent, key, fall, turn
+	return r
+end
+
+-- The cost lower bound from root r through interval (L, R) to the goal: the goal reflected across the interval's
+-- line when it is on the root's side, then straight through the interval or round its nearer end.
+local function bound(r, lx, ly, rx, ry)
+	local gx, gy = S.hx, S.hy
+	if not gx then
+		return 0
+	end
+	local ox, oy = rX[r], rY[r]
+	if cross(rx, ry, lx, ly, gx, gy) * cross(rx, ry, lx, ly, ox, oy) > 0 then
+		local ex, ey = lx - rx, ly - ry
+		local k = 2 * ((gx - rx) * ex + (gy - ry) * ey) / (ex * ex + ey * ey)
+		gx, gy = rx + k * ex - (gx - rx), ry + k * ey - (gy - ry)
+	end
+	if cross(ox, oy, rx, ry, gx, gy) < 0 then
+		return dist(ox, oy, rx, ry) + dist(rx, ry, gx, gy)
+	elseif cross(ox, oy, lx, ly, gx, gy) > 0 then
+		return dist(ox, oy, lx, ly) + dist(lx, ly, gx, gy)
+	end
+	return dist(ox, oy, gx, gy)
+end
+
+local function pushNode(kind, r, lx, ly, rx, ry, tile, t, k, flag, f)
+	local id = free[#free]
+	if id then
+		free[#free] = nil
+	else
+		id = S.nodes + 1
+		S.nodes = id
+	end
+	nRoot[id], nLx[id], nLy[id], nRx[id], nRy[id] = r, lx, ly, rx, ry
+	nTile[id], nTri[id], nEdge[id], nKind[id], nFlag[id], nF[id] = tile, t, k, kind, flag, f
+	heapPush(id)
+end
+
+local function pushCone(r, lx, ly, rx, ry, tile, t, k, flag)
+	if lx == rx and ly == ry then
+		return
+	end
+	pushNode(CONE, r, lx, ly, rx, ry, tile, t, k, flag, rG[r] + bound(r, lx, ly, rx, ry))
+end
+
+-- A root on triangle t sees all of it; each (root, triangle) is pushed once, which ends a rotation round a corner.
+local function pushPoint(r, tile, t)
+	local seen = S.seen[r]
+	if not seen then
+		seen = {}
+		S.seen[r] = seen
+	end
+	local key = tile.id * 65536 + t
+	if seen[key] then
+		return
+	end
+	seen[key] = true
+	local h = S.hx and dist(rX[r], rY[r], S.hx, S.hy) or 0
+	pushNode(POINT, r, 0, 0, 0, 0, tile, t, 0, 0, rG[r] + h)
+end
+
+-- Tile (row, col) pinned until the search ends, or nil when the map has none there.
+local function hold(row, col)
+	local id = S.map * 10000 + row * 100 + col
+	local tile = S.held[id]
+	if not tile then
+		tile = T.Get(S.map, row, col)
+		if not tile then
+			return nil
 		end
-		nbr[i + 1] = (u16(raw, nl1, nh1, i) + i + 1) % P16
-			+ ((u16(raw, nl2, nh2, i) + i + 1) % P16) * P16
-			+ ((u16(raw, nl3, nh3, i) + i + 1) % P16) * P32
-	end
-	pos = pos + 6 * nt + nt
-	-- Extra links: triangle pair and the portal's two points, plain.
-	local base = pos
-	for i = 0, nx - 1 do
-		tile.xa[i + 1] = u16(raw, base, base + nx, i) + 1
-		tile.xb[i + 1] = u16(raw, base + 2 * nx, base + 3 * nx, i) + 1
-		local p = base + 4 * nx
-		tile.xp[i + 1] = {
-			u16(raw, p, p + nx, i),
-			u16(raw, p + 2 * nx, p + 3 * nx, i),
-			u16(raw, p + 4 * nx, p + 5 * nx, i),
-			u16(raw, p + 6 * nx, p + 7 * nx, i),
-		}
-	end
-	pos = base + 12 * nx
-	for i = 0, nb - 1 do
-		tile.bt[i + 1] = u16(raw, pos, pos + nb, i) + 1
-		tile.bk[i + 1] = byte(raw, pos + 2 * nb + i)
-	end
-	pos = pos + 3 * nb
-	-- Drops: start triangle, end tile row and column, end triangle, then the start and end points, plain; the end
-	-- point is relative to its own tile.
-	for _ = 1, nd do
-		local st, er, ec, et = byte(raw, pos) + byte(raw, pos + 1) * 256 + 1, byte(raw, pos + 2), byte(raw, pos + 3), byte(raw, pos + 4) + byte(raw, pos + 5) * 256 + 1
-		pos = pos + 6
-		local q = {}
-		for k = 1, 6 do
-			q[k] = byte(raw, pos) + byte(raw, pos + 1) * 256
-			pos = pos + 2
-		end
-		local eox, eoy = (31 - er) * TILE - BIAS_XY / QXY, (31 - ec) * TILE - BIAS_XY / QXY
-		local list = tile.drops[st]
-		if not list then
-			list = {}
-			tile.drops[st] = list
-		end
-		-- start x, y, z, end tile key, end triangle, end x, y, z
-		list[#list + 1] = {
-			tile.ox + q[1] / QXY, tile.oy + q[2] / QXY, (q[3] - BIAS_Z) / QZ,
-			er * 64 + ec, et,
-			eox + q[4] / QXY, eoy + q[5] / QXY, (q[6] - BIAS_Z) / QZ,
-		}
+		S.held[id] = tile
+		T.Pin(tile)
 	end
 	return tile
 end
 
--- Resident tiles, least recently used out first. A tile a running search holds (pins) stays; a search over more
--- tiles than the limit holds them all until it ends. source(row, col) returns a tile's bytes, or nil for no tile.
-local cache, loading, resident, stamp = {}, {}, 0, 0
-Mesh.limit = 40
-Mesh.source = nil
-
-local function evict()
-	while resident > Mesh.limit do
-		local oldest, at
-		for k, tile in pairs(cache) do
-			if tile and (tile.pins or 0) == 0 and (not oldest or tile.used < oldest.used) then
-				oldest, at = tile, k
-			end
-		end
-		if not oldest then
-			return
-		end
-		cache[at] = nil
-		resident = resident - 1
-		-- Crossings found against the evicted tile pointed into it.
-		for _, tile in pairs(cache) do
-			if tile then
-				tile.cross = nil
-			end
-		end
-	end
-end
-
----The tile at row, col, decoded on first use, or nil when the map has none. May yield while decoding.
-function Mesh.Tile(row, col)
-	if row < 0 or col < 0 or row > 63 or col > 63 then
+-- A tile the search may enter: held, decoded and bound to its gates. Nil outside the allowed set or the map.
+local function use(row, col)
+	if S.allow and not S.allow[row * 100 + col] then
 		return nil
 	end
-	local k = row * 64 + col
-	stamp = stamp + 1
-	while loading[k] do
-		yield() -- another job is decoding it
-	end
-	local tile = cache[k]
-	if tile == nil then
-		local raw = Mesh.source and Mesh.source(row, col)
-		if not raw then
-			cache[k] = false
-			return nil
-		end
-		-- No pcall: the decode yields, and Lua 5.1 cannot yield across one. A decode that throws leaves its flag up
-		-- until pump clears them.
-		loading[k] = true
-		tile = Mesh.Decode(raw, row, col)
-		loading[k] = nil
-		tile.num = k
-		if not cache[k] then
-			resident = resident + 1
-		end
-		cache[k] = tile
-		tile.used = stamp
-		tile.pins = 1 -- held by the caller until it unpins; evict skips it
-		evict()
-		tile.pins = 0
-	end
+	local tile = hold(row, col)
 	if tile then
-		tile.used = stamp
-	end
-	return tile or nil
-end
-
----Forgets every tile, as when the map changes.
-function Mesh.Clear()
-	cache, resident = {}, 0
-end
-
-function Mesh.Resident()
-	return resident
-end
-
--- Geometry. A triangle's corners and a vertex's coordinates come out of their packed numbers.
-local function vertex(tile, i)
-	local v = tile.v[i]
-	return tile.ox + (v % P16) / QXY, tile.oy + (floor(v / P16) % P16) / QXY, (floor(v / P32) - BIAS_Z) / QZ
-end
-
-local function corners(tile, t)
-	local p = tile.tri[t]
-	return p % P16, floor(p / P16) % P16, floor(p / P32) % P16, floor(p / P48) == 1
-end
-
-local function tri2(ax, ay, bx, by, cx, cy)
-	return (cx - ax) * (by - ay) - (bx - ax) * (cy - ay)
-end
-
--- The triangle's height at (x, y): its plane, held within its corners' heights as a sliver's plane can be near
--- vertical.
-local function height(x1, y1, z1, x2, y2, z2, x3, y3, z3, x, y)
-	local det = (y2 - y3) * (x1 - x3) + (x3 - x2) * (y1 - y3)
-	local lo, hi = math.min(z1, z2, z3), math.max(z1, z2, z3)
-	if abs(det) < 1e-9 then
-		return (z1 + z2 + z3) / 3
-	end
-	local l1 = ((y2 - y3) * (x - x3) + (x3 - x2) * (y - y3)) / det
-	local l2 = ((y3 - y1) * (x - x3) + (x1 - x3) * (y - y3)) / det
-	local z = l1 * z1 + l2 * z2 + (1 - l1 - l2) * z3
-	return z < lo and lo or z > hi and hi or z
-end
-
-local function triangle(tile, t)
-	local a, b, c, steep = corners(tile, t)
-	local x1, y1, z1 = vertex(tile, a)
-	local x2, y2, z2 = vertex(tile, b)
-	local x3, y3, z3 = vertex(tile, c)
-	return x1, y1, z1, x2, y2, z2, x3, y3, z3, steep
-end
-
-local function segment(px, py, pz, ax, ay, az, bx, by, bz)
-	local dx, dy, dz = bx - ax, by - ay, bz - az
-	local n = dx * dx + dy * dy + dz * dz
-	local u = 0
-	if n > 0 then
-		u = ((px - ax) * dx + (py - ay) * dy + (pz - az) * dz) / n
-		u = u < 0 and 0 or u > 1 and 1 or u
-	end
-	local ex, ey, ez = px - ax - u * dx, py - ay - u * dy, pz - az - u * dz
-	return sqrt(ex * ex + ey * ey + ez * ez)
-end
-
-local function inside(x1, y1, x2, y2, x3, y3, x, y)
-	local d1, d2, d3 = tri2(x1, y1, x2, y2, x, y), tri2(x2, y2, x3, y3, x, y), tri2(x3, y3, x1, y1, x, y)
-	return not ((d1 < -1e-9 or d2 < -1e-9 or d3 < -1e-9) and (d1 > 1e-9 or d2 > 1e-9 or d3 > 1e-9))
-end
-
--- The triangle a point stands on: the one containing it whose surface is nearest its height, else the nearest
--- within 24 yards of a stand-in distance (50 added, so a containing triangle always wins). Searches the point's tile
--- and the neighbours it is within 24 yards of.
-local function locate(x, y, z, pin)
-	local row, col = floor(32 - x / TILE), floor(32 - y / TILE)
-	local lx, ly = x - (31 - row) * TILE, y - (31 - col) * TILE
-	local best, bt, bn = huge
-	for dr = (lx > TILE - 24 and -1 or 0), (lx < 24 and 1 or 0) do
-		for dc = (ly > TILE - 24 and -1 or 0), (ly < 24 and 1 or 0) do
-			local tile = Mesh.Tile(row + dr, col + dc)
-			if tile then
-				pin(tile)
-				for t = 1, tile.nt do
-					if t % 512 == 0 then
-						Check()
-					end
-					local x1, y1, z1, x2, y2, z2, x3, y3, z3 = triangle(tile, t)
-					local d
-					if inside(x1, y1, x2, y2, x3, y3, x, y) then
-						d = abs(height(x1, y1, z1, x2, y2, z2, x3, y3, z3, x, y) - z)
-					elseif
-						x > math.min(x1, x2, x3) - 24
-						and x < math.max(x1, x2, x3) + 24
-						and y > math.min(y1, y2, y3) - 24
-						and y < math.max(y1, y2, y3) + 24
-					then
-						d = math.min(
-							segment(x, y, z, x1, y1, z1, x2, y2, z2),
-							segment(x, y, z, x2, y2, z2, x3, y3, z3),
-							segment(x, y, z, x3, y3, z3, x1, y1, z1)
-						) + 50
-					end
-					if d and d < best then
-						best, bt, bn = d, tile, t
-					end
-				end
-			end
+		T.Bind(tile)
+		if S.falls and tile.falls then
+			T.Graph(tile)
 		end
 	end
-	if best > 74 then
-		return nil
-	end
-	return bt, bn
+	return tile
 end
 
--- The funnel of a corridor (the simple stupid funnel): portals are { left x, y, z, right x, y, z } seen walking from
--- the start to the goal. Appends the straight path's points, each { x, y, z }, to out.
-local function funnel(sx, sy, sz, gx, gy, gz, portals, out)
-	local n = #portals
-	local function left(i)
-		if i == 0 then
-			return sx, sy, sz
-		elseif i > n then
-			return gx, gy, gz
-		end
-		local p = portals[i]
-		return p[1], p[2], p[3]
-	end
-	local function right(i)
-		if i == 0 then
-			return sx, sy, sz
-		elseif i > n then
-			return gx, gy, gz
-		end
-		local p = portals[i]
-		return p[4], p[5], p[6]
-	end
-	local ax, ay, az = sx, sy, sz
-	local lax, lay, laz, rax, ray, raz = sx, sy, sz, sx, sy, sz
-	local li, ri = 0, 0
-	out[#out + 1] = { sx, sy, sz }
-	local i = 1
-	while i <= n + 1 do
-		local plx, ply, plz = left(i)
-		local prx, pry, prz = right(i)
-		local restart
-		if tri2(ax, ay, rax, ray, prx, pry) <= 0 then
-			if (ax == rax and ay == ray) or tri2(ax, ay, lax, lay, prx, pry) > 0 then
-				rax, ray, raz, ri = prx, pry, prz, i
-			else
-				out[#out + 1] = { lax, lay, laz }
-				ax, ay, az = lax, lay, laz
-				restart = li
-			end
-		end
-		if not restart and tri2(ax, ay, lax, lay, plx, ply) >= 0 then
-			if (ax == lax and ay == lay) or tri2(ax, ay, rax, ray, plx, ply) < 0 then
-				lax, lay, laz, li = plx, ply, plz, i
-			else
-				out[#out + 1] = { rax, ray, raz }
-				ax, ay, az = rax, ray, raz
-				restart = ri
-			end
-		end
-		if restart then
-			lax, lay, laz, rax, ray, raz = ax, ay, az, ax, ay, az
-			li, ri = restart, restart
-			i = restart + 1
-		else
-			i = i + 1
-		end
-	end
-	local last = out[#out]
-	if last[1] ~= gx or last[2] ~= gy then
-		out[#out + 1] = { gx, gy, gz }
-	end
-end
-
--- A search's hold on tiles: pinned tiles are not evicted until it ends, and a search stops at Mesh.limit of them.
-local function holder()
-	local job = { held = {}, count = 0 }
-	job.pin = function(tile)
-		if not job.held[tile] then
-			job.held[tile] = true
-			job.count = job.count + 1
-			tile.pins = (tile.pins or 0) + 1
-		end
-	end
-	job.release = function()
-		for tile in pairs(job.held) do
-			tile.pins = tile.pins - 1
-		end
-		job.held, job.count = {}, 0
-	end
-	return job
-end
-
-local function indexed(tile, field, keys)
-	local index = tile[field]
-	if not index then
-		index = {}
-		for i = 1, #keys do
-			local list = index[keys[i]]
-			if not list then
-				list = {}
-				index[keys[i]] = list
-			end
-			list[#list + 1] = i
-		end
-		tile[field] = index
-	end
-	return index
-end
-
--- The edges across a tile border that lead into the next tile: for border edge i of tile, the neighbour tile's
--- triangles whose border edge lies on the same line, overlaps it and is within 4 yards of its height, each with the
--- overlap as the portal: { tile, triangle, x1, y1, z1, x2, y2, z2 }.
-local function crossings(tile, i, job)
-	local cross = tile.cross
-	if not cross then
-		cross = {}
-		tile.cross = cross
-	end
-	local list = cross[i]
-	if list then
-		return list
-	end
-	local t, k = tile.bt[i], tile.bk[i]
+local function edgeCorners(tile, t, e)
 	local a, b, c = corners(tile, t)
-	local from, to
-	if k == 0 then
-		from, to = a, b
-	elseif k == 1 then
-		from, to = b, c
-	else
-		from, to = c, a
+	if e == 0 then
+		return a, b
+	elseif e == 1 then
+		return b, c
 	end
-	local px, py, pz = vertex(tile, from)
-	local qx, qy, qz = vertex(tile, to)
-	local alongX = abs(px - qx) < 0.05 -- constant x: runs along y
-	local row, col = tile.row, tile.col
-	local rows, cols = row, col
-	if alongX then
-		rows = (px - (31 - row) * TILE < 8) and row + 1 or row - 1
-	else
-		cols = (py - (31 - col) * TILE < 8) and col + 1 or col - 1
+	return c, a
+end
+
+-- The triangle edges beyond edge e of t, into the reused buffer: far tile, triangle and edge, the far edge's ends c
+-- (its corner) and d, the stretch u0..u1 of c -> d that touches this edge, and how to measure along it (SHARED: the
+-- same edge reversed; JOIN: projection; ALONG_X, ALONG_Y: the border coordinate). Returns the count.
+local SHARED, JOIN, ALONG_X, ALONG_Y = 0, 1, 2, 3
+local bTile, bTri, bEdge, bCx, bCy, bDx, bDy, bU0, bU1, bMode = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+
+local function put(n, far, u, j, u0, u1, mode)
+	n = n + 1
+	local c, d = edgeCorners(far, u, j)
+	bTile[n], bTri[n], bEdge[n], bU0[n], bU1[n], bMode[n] = far, u, j, u0, u1, mode
+	bCx[n], bCy[n] = vertex(far, c)
+	bDx[n], bDy[n] = vertex(far, d)
+	return n
+end
+
+local function beyond(tile, t, e)
+	local u = across(tile, t, e)
+	if u ~= OPEN then
+		local _, pb = edgeCorners(tile, t, e)
+		local q1, q2 = corners(tile, u)
+		return put(0, tile, u, (q1 == pb and 0) or (q2 == pb and 1) or 2, 0, 1, SHARED)
 	end
-	local other = Mesh.Tile(rows, cols)
-	if other and not job.held[other] and job.count >= Mesh.limit then
-		return {}
+	local n = 0
+	local list = tile.join[t * 3 + e]
+	if list then
+		for _, kb in ipairs(list) do
+			n = put(n, tile, floor(kb / 3), kb % 3, 0, 1, JOIN)
+		end
+		return n
 	end
-	list = {}
-	cross[i] = list
+	local g = tile.edgeGate[t * 3 + e]
+	if not g then
+		return 0
+	end
+	local row = tile.gate[g]
+	local other = use(T.Beside(tile.row, tile.col, row.side))
 	if not other then
-		return list
+		return 0
 	end
-	job.pin(other)
-	local line = alongX and px or py
-	local lo, hi = alongX and math.min(py, qy) or math.min(px, qx), alongX and math.max(py, qy) or math.max(px, qx)
-	local z0 = (pz + qz) / 2
-	for j = 1, other.nb do
-		local ot, ok = other.bt[j], other.bk[j]
-		local oa, ob, oc = corners(other, ot)
-		local f, g
-		if ok == 0 then
-			f, g = oa, ob
-		elseif ok == 1 then
-			f, g = ob, oc
-		else
-			f, g = oc, oa
-		end
-		local ux, uy, uz = vertex(other, f)
-		local vx, vy, vz = vertex(other, g)
-		local ol, oh
-		if alongX then
-			if abs(ux - line) < 0.06 and abs(vx - line) < 0.06 then
-				ol, oh = math.min(uy, vy), math.max(uy, vy)
-			end
-		elseif abs(uy - line) < 0.06 and abs(vy - line) < 0.06 then
-			ol, oh = math.min(ux, vx), math.max(ux, vx)
-		end
-		if ol then
-			local l, h = math.max(lo, ol), math.min(hi, oh)
-			if h - l > 0.05 and abs((uz + vz) / 2 - z0) < 4 then
-				local span = alongX and (qy - py) or (qx - px)
-				local function at(v)
-					local f2 = span == 0 and 0 or (v - (alongX and py or px)) / span
-					return pz + f2 * (qz - pz)
+	local alongY = row.side < 2
+	local base = alongY and other.gy or other.gx
+	local peers = row.peers
+	for i = 1, #peers, 3 do
+		local edges = other.gateEdges[peers[i] + 1]
+		if edges then
+			local lo, hi = base + peers[i + 1], base + peers[i + 2]
+			for _, kb in ipairs(edges) do
+				n = put(n, other, floor(kb / 3), kb % 3, 0, 1, alongY and ALONG_Y or ALONG_X)
+				-- the peer overlap as a stretch of the far edge
+				local ca = alongY and bCy[n] or bCx[n]
+				local da = alongY and bDy[n] or bDx[n]
+				local u0, u1 = (lo - ca) / (da - ca), (hi - ca) / (da - ca)
+				if u0 > u1 then
+					u0, u1 = u1, u0
 				end
-				if alongX then
-					list[#list + 1] = { other, ot, line, l, at(l), line, h, at(h) }
+				if u1 <= 0 or u0 >= 1 then
+					n = n - 1
 				else
-					list[#list + 1] = { other, ot, l, line, at(l), h, line, at(h) }
+					bU0[n], bU1[n] = u0 > 0 and u0 or 0, u1 < 1 and u1 or 1
 				end
 			end
 		end
 	end
-	return list
+	return n
 end
 
-local function dist(ax, ay, bx, by)
-	local dx, dy = ax - bx, ay - by
-	return sqrt(dx * dx + dy * dy)
+-- Where on far edge n (0 at its corner, 1 at the other end) the point (x, y) of this edge falls.
+local function along(n, x, y)
+	local mode, cx, cy, ex, ey = bMode[n], bCx[n], bCy[n], bDx[n] - bCx[n], bDy[n] - bCy[n]
+	if mode == ALONG_Y then
+		return (y - cy) / ey
+	elseif mode == ALONG_X then
+		return (x - cx) / ex
+	end
+	return ((x - cx) * ex + (y - cy) * ey) / (ex * ex + ey * ey)
 end
 
-local function search(a, b, job)
-	do
-		local st, s = locate(a[1], a[2], a[3], job.pin)
-		local tt, t = locate(b[1], b[2], b[3], job.pin)
-		if not st or not tt then
-			return nil
+-- The plane of triangle t falls away along a move (dx, dy) when its normal's horizontal part points that way.
+local function downhill(tile, t)
+	local a, b, c = corners(tile, t)
+	local ax, ay, az = vertex(tile, a)
+	local bx, by, bz = vertex(tile, b)
+	local cx, cy, cz = vertex(tile, c)
+	return (by - ay) * (cz - az) - (bz - az) * (cy - ay), (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
+end
+
+-- Successors of root r across edge e of triangle t through the interval (L, R) on that edge, L toward corner e + 1.
+-- Steep ground is only walked downhill: the interval keeps the part the plane falls toward from the root.
+local function pass(r, tile, t, e, lx, ly, rx, ry, flag)
+	local ox, oy = rX[r], rY[r]
+	if class(tile, t) == STEEP then
+		local nx, ny = downhill(tile, t)
+		local sl, sr = nx * (lx - ox) + ny * (ly - oy), nx * (rx - ox) + ny * (ry - oy)
+		if sl <= 0 and sr <= 0 then
+			return
+		elseif sl <= 0 then
+			local k = sl / (sl - sr)
+			lx, ly, flag = lx + k * (rx - lx), ly + k * (ry - ly), flag - flag % 2
+		elseif sr <= 0 then
+			local k = sl / (sl - sr)
+			rx, ry, flag = lx + k * (rx - lx), ly + k * (ry - ly), flag % 2
 		end
-		local goalKey = tt.num * P16 + t
-		local gx, gy = b[1], b[2]
-		local dists, prev, atx, aty, entry, via = {}, {}, {}, {}, {}, {}
-		local hf, hs, hg, hn = {}, {}, {}, 0
-		local function push(f, state, g)
-			hn = hn + 1
-			local i = hn
-			while i > 1 do
-				local parent = floor(i / 2)
-				if hf[parent] <= f then
+	end
+	for n = 1, beyond(tile, t, e) do
+		if bMode[n] == SHARED then
+			pushCone(r, lx, ly, rx, ry, bTile[n], bTri[n], bEdge[n], flag)
+		else
+			-- the interval as a stretch of the far edge, cut to where that edge touches this one
+			local u0, u1 = bU0[n], bU1[n]
+			local sl, sr = along(n, lx, ly), along(n, rx, ry)
+			local f = 0
+			if sl <= u0 then
+				sl, f = u0, u0 == 0 and LV or 0
+			end
+			if sr >= u1 then
+				sr, f = u1, f + (u1 == 1 and RV or 0)
+			end
+			if sr > sl then
+				local cx, cy, ex, ey = bCx[n], bCy[n], bDx[n] - bCx[n], bDy[n] - bCy[n]
+				pushCone(r, cx + sl * ex, cy + sl * ey, cx + sr * ex, cy + sr * ey, bTile[n], bTri[n], bEdge[n], f)
+			end
+		end
+	end
+end
+
+-- A root on edge e of t (a corner, or a start on the edge) sees all of each triangle beyond it that it touches. A
+-- corner turned round sees only what its parent cannot: the rotation stops at triangles wholly on the parent's side
+-- of the line through both, which a walk reaches straight from the parent or round some other corner.
+local function rotate(r, tile, t, e)
+	local ox, oy, turn = rX[r], rY[r], rTurn[r]
+	local px, py = turn and rX[rParent[r]], turn and rY[rParent[r]]
+	for n = 1, beyond(tile, t, e) do
+		local s = bMode[n] ~= SHARED and along(n, ox, oy)
+		if not s or (s >= bU0[n] and s <= bU1[n]) then
+			local far, u = bTile[n], bTri[n]
+			local shade = not turn
+			for k = 0, turn and 2 or -1 do
+				local vx, vy = vertex(far, cornerOf(far, u, k))
+				if turn * cross(px, py, ox, oy, vx, vy) > 0 then
+					shade = true
 					break
 				end
-				hf[i], hs[i], hg[i] = hf[parent], hs[parent], hg[parent]
-				i = parent
 			end
-			hf[i], hs[i], hg[i] = f, state, g
+			if shade then
+				pushPoint(r, far, u)
+			end
 		end
-		local function pop()
-			local g, state = hg[1], hs[1]
-			local lf, ls, lg = hf[hn], hs[hn], hg[hn]
-			hf[hn], hs[hn], hg[hn] = nil, nil, nil
-			hn = hn - 1
-			if hn > 0 then
-				local i = 1
-				while true do
-					local child = i * 2
-					if child > hn then
-						break
+	end
+end
+
+-- Whether root r sees point (x, y) of triangle t in a straight line: inside the cone (L, R) when one is given, and
+-- downhill on steep ground.
+local function sees(r, tile, t, x, y, lx, ly, rx, ry)
+	local ox, oy = rX[r], rY[r]
+	if lx and (cross(ox, oy, rx, ry, x, y) < 0 or cross(ox, oy, lx, ly, x, y) > 0) then
+		return false
+	end
+	if class(tile, t) == STEEP then
+		local nx, ny = downhill(tile, t)
+		return nx * (x - ox) + ny * (y - oy) > 0
+	end
+	return true
+end
+
+---Where fall f of `tile` leaves and lands, `land` being the tile it lands in. The record names only the triangles, so
+---the ledge is the point of the start triangle nearest the landing triangle's centre and the landing the point of the
+---end triangle nearest the ledge. Fills rec.qx, qy, qz and lx, ly, lz (steps, yards) once.
+function Mesh.FallEnds(tile, f, land)
+	local rec = tile.fall[f]
+	if not rec.qx then
+		local a, b, c = corners(land, rec.finish)
+		local ax, ay = vertex(land, a)
+		local bx, by = vertex(land, b)
+		local cx, cy = vertex(land, c)
+		local qx, qy = T.Nearest(tile, rec.start, (ax + bx + cx) / 3, (ay + by + cy) / 3)
+		local lx, ly = T.Nearest(land, rec.finish, qx, qy)
+		rec.qx, rec.qy, rec.qz = qx, qy, T.Height(tile, rec.start, qx, qy)
+		rec.lx, rec.ly, rec.lz = lx, ly, T.Height(land, rec.finish, lx, ly)
+	end
+	return rec
+end
+
+-- Targets and fall ledges in triangle t that root r sees, through the cone (L, R) when given.
+local function reach(r, tile, t, lx, ly, rx, ry)
+	local ox, oy = rX[r], rY[r]
+	local list = S.targets[tile.id * 65536 + t]
+	if list then
+		for _, i in ipairs(list) do
+			local p = S.target[i]
+			if not p.g and sees(r, tile, t, p.x, p.y, lx, ly, rx, ry) then
+				pushNode(GOAL, r, p.x, p.y, 0, 0, tile, t, i, 0, rG[r] + dist(ox, oy, p.x, p.y))
+			end
+		end
+	end
+	local from = S.falls and tile.fallFrom and tile.fallFrom[t]
+	if not from then
+		return
+	end
+	for _, f in ipairs(from) do
+		local rec = tile.fall[f]
+		if T.Allowed(S.policy, rec.height) then
+			local land = use(T.Beside(tile.row, tile.col, rec.side))
+			if land and Mesh.FallEnds(tile, f, land) and sees(r, tile, t, rec.qx, rec.qy, lx, ly, rx, ry) then
+				local key = -(tile.id * 65536 + f) * 2
+				local ledge = newRoot(rec.qx, rec.qy, rec.qz, rG[r] + dist(ox, oy, rec.qx, rec.qy), r, key - 1)
+				if ledge then
+					local down = newRoot(rec.lx, rec.ly, rec.lz, rG[ledge] + rec.cost, ledge, key - 2, true)
+					if down then
+						pushPoint(down, land, rec.finish)
 					end
-					if child < hn and hf[child + 1] < hf[child] then
-						child = child + 1
-					end
-					if hf[child] >= lf then
-						break
-					end
-					hf[i], hs[i], hg[i] = hf[child], hs[child], hg[child]
-					i = child
 				end
-				hf[i], hs[i], hg[i] = lf, ls, lg
 			end
-			return g, state
 		end
-		-- A steep triangle is a state per height the walk came onto it at: it is left only below that.
-		local function stateOf(tile, t2, z)
-			local base = tile.num * P16 + t2
-			if floor(tile.tri[t2] / P48) == 1 then
-				return base + P28 * (floor(z * 100 + 0.5) + 100000)
-			end
-			return base
+	end
+end
+
+local function expandPoint(id)
+	local r, tile, t = nRoot[id], nTile[id], nTri[id]
+	local ox, oy = rX[r], rY[r]
+	reach(r, tile, t)
+	local p1, p2, p3 = corners(tile, t)
+	local x1, y1 = vertex(tile, p1)
+	local x2, y2 = vertex(tile, p2)
+	local x3, y3 = vertex(tile, p3)
+	local xs, ys = { x1, x2, x3 }, { y1, y2, y3 }
+	for e = 0, 2 do
+		local ax, ay, bx, by = xs[e + 1], ys[e + 1], xs[(e + 1) % 3 + 1], ys[(e + 1) % 3 + 1]
+		if cross(ax, ay, bx, by, ox, oy) > 0 then
+			pass(r, tile, t, e, bx, by, ax, ay, LV + RV)
+		else
+			rotate(r, tile, t, e)
 		end
-		job.pin(st)
-		local s0 = stateOf(st, s, a[3])
-		dists[s0], atx[s0], aty[s0], entry[s0] = 0, a[1], a[2], a[3]
-		push(dist(a[1], a[2], gx, gy), s0, 0)
-		local endState
-		-- The expansion in progress, read by relax: one closure for the whole search, not one a triangle.
-		local ux, uy, x1, y1, z1, x2, y2, z2, x3, y3, z3, steep, cx, cy, cd, csu
-		-- Relaxes the step to triangle w of wtile through the portal p1-p2; code is the edge number for a shared edge
-		-- in the tile, which rebuilds its portal later, else the portal's points are kept.
-		local function relax(wtile, w, p1x, p1y, p1z, p2x, p2y, p2z, code)
-			local mx, my = (p1x + p2x) / 2, (p1y + p2y) / 2
-			if steep and height(x1, y1, z1, x2, y2, z2, x3, y3, z3, mx, my) > entry[csu] + 0.01 then
-				return
+	end
+end
+
+-- Where the ray from o through p crosses the line u -> w.
+local function hit(ox, oy, px, py, ux, uy, wx, wy)
+	local cu, cw = cross(ox, oy, px, py, ux, uy), cross(ox, oy, px, py, wx, wy)
+	local s = cu / (cu - cw)
+	return ux + s * (wx - ux), uy + s * (wy - uy)
+end
+
+local function expandCone(id)
+	local r, tile, t, k, flag = nRoot[id], nTile[id], nTri[id], nEdge[id], nFlag[id]
+	local lx, ly, rx, ry = nLx[id], nLy[id], nRx[id], nRy[id]
+	local ox, oy = rX[r], rY[r]
+	reach(r, tile, t, lx, ly, rx, ry)
+	local p1, p2, p3 = corners(tile, t)
+	local p = { p1, p2, p3 }
+	local va, vb, vc = p[k + 1], p[(k + 1) % 3 + 1], p[(k + 2) % 3 + 1]
+	local ax, ay, az = vertex(tile, va)
+	local bx, by, bz = vertex(tile, vb)
+	local cx, cy = vertex(tile, vc)
+	local e1, e2 = (k + 1) % 3, (k + 2) % 3 -- B -> C and C -> A
+	local sR, sL = cross(ox, oy, rx, ry, cx, cy), cross(ox, oy, lx, ly, cx, cy)
+	local rv, lv = flag >= RV, flag % 2 == 1
+	-- what the root sees through the interval
+	if sR > 0 and sL > 0 then
+		local px, py = bx, by
+		if not rv then
+			px, py = hit(ox, oy, rx, ry, bx, by, cx, cy)
+		end
+		local qx, qy = hit(ox, oy, lx, ly, bx, by, cx, cy)
+		pass(r, tile, t, e1, qx, qy, px, py, rv and RV or 0)
+	elseif sR < 0 and sL < 0 then
+		local px, py = hit(ox, oy, rx, ry, cx, cy, ax, ay)
+		local qx, qy = ax, ay
+		if not lv then
+			qx, qy = hit(ox, oy, lx, ly, cx, cy, ax, ay)
+		end
+		pass(r, tile, t, e2, qx, qy, px, py, lv and LV or 0)
+	else
+		if sR > 0 then
+			local px, py = bx, by
+			if not rv then
+				px, py = hit(ox, oy, rx, ry, bx, by, cx, cy)
 			end
-			local nd = cd + dist(ux, uy, mx, my)
-			local z = 0
-			if floor(wtile.tri[w] / P48) == 1 then
-				local w1, w2, w3, w4, w5, w6, w7, w8, w9 = triangle(wtile, w)
-				z = height(w1, w2, w3, w4, w5, w6, w7, w8, w9, mx, my)
+			pass(r, tile, t, e1, cx, cy, px, py, LV + (rv and RV or 0))
+		end
+		if sL < 0 then
+			local qx, qy = ax, ay
+			if not lv then
+				qx, qy = hit(ox, oy, lx, ly, cx, cy, ax, ay)
 			end
-			local sw = stateOf(wtile, w, z)
-			if nd < (dists[sw] or huge) then
-				dists[sw], prev[sw], atx[sw], aty[sw], entry[sw] = nd, csu, mx, my, z
-				if code then
-					via[sw] = code
-				elseif tri2(cx, cy, (p1x + p2x) / 2, (p1y + p2y) / 2, p1x, p1y) < 0 then
-					via[sw] = { p1x, p1y, p1z, p2x, p2y, p2z }
-				else
-					via[sw] = { p2x, p2y, p2z, p1x, p1y, p1z }
+			pass(r, tile, t, e2, qx, qy, cx, cy, RV + (lv and LV or 0))
+		end
+	end
+	-- what a mesh corner at an end of the interval sees round it, out of the root's sight
+	if rv and sR <= 0 and isCorner(tile, vb) then
+		local b = newRoot(bx, by, bz, rG[r] + dist(ox, oy, bx, by), r, tile.id * 65536 + vb, nil, -1)
+		if b then
+			S.seen[b] = { [tile.id * 65536 + t] = true }
+			reach(b, tile, t)
+			rotate(b, tile, t, e1)
+			if sR < 0 then
+				local px, py = hit(ox, oy, rx, ry, cx, cy, ax, ay)
+				pass(b, tile, t, e2, px, py, cx, cy, RV)
+			end
+		end
+	end
+	if lv and sL >= 0 and isCorner(tile, va) then
+		local a = newRoot(ax, ay, az, rG[r] + dist(ox, oy, ax, ay), r, tile.id * 65536 + va, nil, 1)
+		if a then
+			S.seen[a] = { [tile.id * 65536 + t] = true }
+			reach(a, tile, t)
+			rotate(a, tile, t, e2)
+			if sL > 0 then
+				local qx, qy = hit(ox, oy, lx, ly, bx, by, cx, cy)
+				pass(a, tile, t, e1, cx, cy, qx, qy, LV)
+			end
+		end
+	end
+end
+
+local function begin(map, opts)
+	S = {
+		map = map,
+		policy = opts.policy or { health = 1 },
+		falls = opts.policy ~= false,
+		allow = opts.allow,
+		held = {},
+		best = {},
+		seen = {},
+		nodes = 0,
+		roots = 0,
+		expanded = 0,
+		targets = {},
+		target = {},
+	}
+	for i = #heap, 1, -1 do
+		heap[i] = nil
+	end
+	for i = #free, 1, -1 do
+		free[i] = nil
+	end
+end
+
+local function release()
+	if S then
+		for _, tile in pairs(S.held) do
+			T.Unpin(tile)
+		end
+		S = nil
+	end
+end
+
+-- The search: from a placed start to placed targets, until each is reached or nothing is left. With one target the
+-- search is A* toward it; with several it settles them all (h = 0).
+local function run(start, targets)
+	local s = S
+	local found = 0
+	for i, p in ipairs(targets) do
+		s.target[i] = p
+		local key = p.tile.id * 65536 + p.t
+		s.targets[key] = s.targets[key] or {}
+		table.insert(s.targets[key], i)
+	end
+	if #targets == 1 then
+		s.hx, s.hy = targets[1].x, targets[1].y
+	end
+	pushPoint(newRoot(start.x, start.y, start.z, 0, nil, -0.5), start.tile, start.t)
+	while heap[1] do
+		local id = heapPop()
+		local root = nRoot[id]
+		if nKind[id] == GOAL then
+			local p = s.target[nEdge[id]]
+			if not p.g then
+				p.g, p.root = nF[id], root
+				found = found + 1
+				if found == #targets then
+					break
 				end
-				push(nd + dist(mx, my, gx, gy), sw, nd)
 			end
-		end
-		local expansions = 0
-		while hn > 0 do
-			local d, su = pop()
-			while d > dists[su] and hn > 0 do
-				d, su = pop() -- a stale entry: the state was reached cheaper since
+		elseif rG[root] <= s.best[rKey[root]] then
+			s.expanded = s.expanded + 1
+			if nKind[id] == CONE then
+				expandCone(id)
+			else
+				expandPoint(id)
 			end
-			if d > dists[su] then
-				break
-			end
-			local base = su % P28
-			local tnum = floor(base / P16)
-			local tile, u = cache[tnum], base % P16
-			if base == goalKey then
-				endState = su
-				break
-			end
-			expansions = expansions + 1
-			if expansions % 64 == 0 then
+			if s.expanded % 256 == 0 then
 				Check()
 			end
-			ux, uy = atx[su], aty[su]
-			x1, y1, z1, x2, y2, z2, x3, y3, z3, steep = triangle(tile, u)
-			cx, cy, cd, csu = (x1 + x2 + x3) / 3, (y1 + y2 + y3) / 3, d, su
-			-- Shared edges in the tile, then links across subtile seams, then edges across the tile border.
-			local nb = tile.nbr[u]
-			local w = nb % P16
-			if w > 0 then
-				relax(tile, w, x1, y1, z1, x2, y2, z2, 1)
-			end
-			w = floor(nb / P16) % P16
-			if w > 0 then
-				relax(tile, w, x2, y2, z2, x3, y3, z3, 2)
-			end
-			w = floor(nb / P32) % P16
-			if w > 0 then
-				relax(tile, w, x3, y3, z3, x1, y1, z1, 3)
-			end
-			local xs = indexed(tile, "xindex", tile.xa)[u]
-			if xs then
-				for _, i in ipairs(xs) do
-					local w = tile.xb[i]
-					local q = tile.xp[i]
-					local px_, py_ = tile.ox + q[1] / QXY, tile.oy + q[2] / QXY
-					local qx_, qy_ = tile.ox + q[3] / QXY, tile.oy + q[4] / QXY
-					local hz = height(x1, y1, z1, x2, y2, z2, x3, y3, z3, px_, py_)
-					local hz2 = height(x1, y1, z1, x2, y2, z2, x3, y3, z3, qx_, qy_)
-					relax(tile, w, px_, py_, hz, qx_, qy_, hz2)
-				end
-			end
-			local bs = indexed(tile, "bindex", tile.bt)[u]
-			if bs then
-				for _, i in ipairs(bs) do
-					for _, x in ipairs(crossings(tile, i, job)) do
-						relax(x[1], x[2], x[3], x[4], x[5], x[6], x[7], x[8])
-					end
-				end
-			end
-			local drops = tile.drops[u]
-			if drops then
-				for _, dr in ipairs(drops) do
-					local wtile = Mesh.Tile(floor(dr[4] / 64), dr[4] % 64)
-					if wtile then
-						job.pin(wtile)
-						local mx, my, mz = dr[6], dr[7], dr[8]
-						local nd = d + dist(ux, uy, dr[1], dr[2]) + dist(dr[1], dr[2], mx, my)
-						local sw = stateOf(wtile, dr[5], mz)
-						if nd < (dists[sw] or huge) then
-							dists[sw], prev[sw], atx[sw], aty[sw], entry[sw], via[sw] = nd, su, mx, my, mz, dr
-							push(nd + dist(mx, my, gx, gy), sw, nd)
-						end
-					end
-				end
-			end
 		end
-		if not endState then
-			return nil
+		free[#free + 1] = id
+	end
+	return found
+end
+
+-- The walk to a reached target: world points from the start, horizontal and 3D lengths in yards.
+local function trace(p)
+	local chain = { { x = p.x / STEPS, y = p.y / STEPS, z = p.z } }
+	local r = p.root
+	while r do
+		chain[#chain + 1] = { x = rX[r] / STEPS, y = rY[r] / STEPS, z = rZ[r], fall = rFall[r] }
+		r = rParent[r]
+	end
+	local points, flat, deep = {}, 0, 0
+	for i = #chain, 1, -1 do
+		local q = chain[i]
+		points[#points + 1] = q
+		local prev = points[#points - 1]
+		if prev and not q.fall then
+			local d = dist(prev.x, prev.y, q.x, q.y)
+			flat = flat + d
+			deep = deep + sqrt(d * d + (q.z - prev.z) ^ 2)
 		end
-		local chain = { endState }
-		while prev[chain[#chain]] do
-			chain[#chain + 1] = prev[chain[#chain]]
+	end
+	return points, flat, deep
+end
+
+-- The gate graph ----------------------------------------------------------------------------------------------------
+
+-- A small binary heap of { key, id } pairs for the gate graph.
+local function gPush(h, key, id)
+	local n = #h + 1
+	h[n] = { key, id }
+	while n > 1 do
+		local p = floor(n / 2)
+		if h[p][1] <= key then
+			break
 		end
-		local points, portals = {}, {}
-		local sx, sy, sz = a[1], a[2], a[3]
-		for n = #chain - 1, 1, -1 do
-			local link = via[chain[n]]
-			if type(link) == "number" then
-				local base = chain[n + 1] % P28
-				local x1, y1, z1, x2, y2, z2, x3, y3, z3 = triangle(cache[floor(base / P16)], base % P16)
-				local p1x, p1y, p1z, p2x, p2y, p2z = x1, y1, z1, x2, y2, z2
-				if link == 2 then
-					p1x, p1y, p1z, p2x, p2y, p2z = x2, y2, z2, x3, y3, z3
-				elseif link == 3 then
-					p1x, p1y, p1z, p2x, p2y, p2z = x3, y3, z3, x1, y1, z1
-				end
-				-- left and right as seen from the triangle's centre through the portal's middle
-				if tri2((x1 + x2 + x3) / 3, (y1 + y2 + y3) / 3, (p1x + p2x) / 2, (p1y + p2y) / 2, p1x, p1y) < 0 then
-					link = { p1x, p1y, p1z, p2x, p2y, p2z }
-				else
-					link = { p2x, p2y, p2z, p1x, p1y, p1z }
-				end
-			end
-			if #link == 8 then
-				-- a drop: pull the string to its ledge, then on from its landing
-				funnel(sx, sy, sz, link[1], link[2], link[3], portals, points)
-				portals = {}
-				sx, sy, sz = link[6], link[7], link[8]
-			else
-				portals[#portals + 1] = link
-			end
-		end
-		funnel(sx, sy, sz, b[1], b[2], b[3], portals, points)
-		points[#points] = { b[1], b[2], b[3] }
-		local flat, deep = 0, 0
-		for i = 2, #points do
-			local p, q = points[i - 1], points[i]
-			if p[1] ~= q[1] or p[2] ~= q[2] then
-				flat = flat + dist(p[1], p[2], q[1], q[2])
-			end
-			local dz = p[3] - q[3]
-			deep = deep + sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2 + dz * dz)
-		end
-		return { length = flat, length3d = deep, points = points, triangles = #chain }
+		h[p], h[n] = h[n], h[p]
+		n = p
 	end
 end
 
----The walk from a to b, each { x, y, z }: { length (horizontal yards), length3d, points, triangles } or nil when
----the map has none. Without a hold it runs to completion; a queued request passes its own, which yields at the
----deadline (never across a pcall, which Lua 5.1 refuses) and which Cancel and the pump release.
-function Mesh.Walk(a, b, hold)
-	if hold then
-		local walk = search(a, b, hold)
-		hold.release()
-		return walk
+local function gPop(h)
+	local top, last = h[1], h[#h]
+	h[#h] = nil
+	local n = #h
+	if n > 0 then
+		local i = 1
+		while true do
+			local c = i * 2
+			if c > n then
+				break
+			end
+			if c < n and h[c + 1][1] < h[c][1] then
+				c = c + 1
+			end
+			if last[1] <= h[c][1] then
+				break
+			end
+			h[i] = h[c]
+			i = c
+		end
+		h[i] = last
 	end
-	local own = holder()
-	local ok, walk = pcall(search, a, b, own)
-	own.release()
+	return top
+end
+
+-- The gate graph nodes of `own` piece in p's tile, with the straight distance from p: fn(node, steps).
+local function endpoints(p, fn)
+	local tile = p.tile
+	local own = piece(tile, p.t)
+	T.Graph(tile)
+	for n = 0, tile.nnodes - 1 do
+		local kind, ref = tile.node[n + 1], tile.ref[n + 1]
+		if kind == 0 then
+			if tile.gatePiece[ref + 1] == own then
+				local x, y = T.GateMid(tile, ref + 1)
+				fn(n, dist(p.x, p.y, x, y))
+			end
+		else
+			local rec = tile.fall[ref + 1]
+			local t = kind == 1 and rec.start or rec.finish
+			if piece(tile, t) == own then
+				local x, y = T.Nearest(tile, t, p.x, p.y)
+				fn(n, dist(p.x, p.y, x, y))
+			end
+		end
+	end
+end
+
+-- The tiles a long walk searches: A* over the baked gate graphs (S2 peers and S3 edges, no geometry) from the start's
+-- piece to the goal's, gate midpoints as positions. Returns the set of tile keys on the way, or nil when it has none.
+local function corridor(a, b)
+	local s = S
+	local cost, parent, at, done, goal = {}, {}, {}, {}, {}
+	local open = {}
+	local GOAL_ID = -1
+	local function graph(row, col)
+		local tile = hold(row, col)
+		if tile then
+			T.Gates(tile)
+			T.Graph(tile)
+		end
+		return tile
+	end
+	local function push(tile, n, g, from)
+		local id = tile.id * 65536 + n
+		if cost[id] and cost[id] <= g then
+			return
+		end
+		cost[id], parent[id], at[id] = g, from, tile
+		local h = 0
+		if tile.node[n + 1] == 0 then
+			local x, y = T.GateMid(tile, tile.ref[n + 1] + 1)
+			h = dist(x, y, b.x, b.y)
+		end
+		gPush(open, g + h, id)
+	end
+	local function arrive(g, from)
+		if not cost[GOAL_ID] or g < cost[GOAL_ID] then
+			cost[GOAL_ID], parent[GOAL_ID] = g, from
+			gPush(open, g, GOAL_ID)
+		end
+	end
+	endpoints(b, function(n, d)
+		goal[b.tile.id * 65536 + n] = d
+	end)
+	endpoints(a, function(n, d)
+		push(a.tile, n, d, nil)
+	end)
+	if a.tile == b.tile and piece(a.tile, a.t) == piece(b.tile, b.t) then
+		arrive(dist(a.x, a.y, b.x, b.y), nil)
+	end
+	while open[1] do
+		local id = gPop(open)[2]
+		if id == GOAL_ID then
+			break
+		end
+		if not done[id] then
+			done[id] = true
+			local tile, n, g = at[id], id % 65536, cost[id]
+			if goal[id] then
+				arrive(g + goal[id], id)
+			end
+			local kind = tile.node[n + 1]
+			for i = tile.first[n + 1], tile.first[n + 2] - 1 do
+				local to = tile.to[i]
+				if
+					kind ~= 1
+					or tile.node[to + 1] ~= 2
+					or (s.falls and T.Allowed(s.policy, tile.fall[tile.ref[n + 1] + 1].height))
+				then
+					push(tile, to, g + tile.cost[i], id)
+				end
+			end
+			if kind == 0 then
+				local gate = tile.gate[tile.ref[n + 1] + 1]
+				local other = graph(T.Beside(tile.row, tile.col, gate.side))
+				if other then
+					local x, y = T.GateMid(tile, tile.ref[n + 1] + 1)
+					for i = 1, #gate.peers, 3 do
+						local h = gate.peers[i]
+						local px, py = T.GateMid(other, h + 1)
+						push(other, h, g + dist(x, y, px, py), id)
+					end
+				end
+			end
+			Check()
+		end
+	end
+	if not cost[GOAL_ID] then
+		return nil
+	end
+	local set = { [a.tile.key] = true, [b.tile.key] = true }
+	local id = parent[GOAL_ID]
+	while id do
+		set[at[id].key] = true
+		id = parent[id]
+	end
+	return set
+end
+
+-- Walks -------------------------------------------------------------------------------------------------------------
+
+-- A world point { x, y, z } (yards, z optional) on the mesh: its tile, triangle and global position in steps, moved
+-- onto the nearest triangle of the tile under it when it stands off the mesh, or nil.
+local function place(p)
+	local tile = use(31 - floor(p.x / TILE), 31 - floor(p.y / TILE))
+	if not tile then
+		return nil
+	end
+	local t = T.Locate(tile, p.x * STEPS, p.y * STEPS, p.z)
+	if not t then
+		return nil
+	end
+	local x, y = T.Nearest(tile, t, p.x * STEPS, p.y * STEPS)
+	return { tile = tile, t = t, x = x, y = y, z = T.Height(tile, t, x, y) }
+end
+
+local function count(set)
+	local n = 0
+	for _ in pairs(set) do
+		n = n + 1
+	end
+	return n
+end
+
+local function walk(map, a, b, opts)
+	begin(map, opts)
+	local start, goal = place(a), place(b)
+	if not start or not goal then
+		release()
+		return nil, "offmesh"
+	end
+	local stats = { expanded = 0 }
+	if opts.corridor ~= false and start.tile ~= goal.tile then
+		local set = corridor(start, goal)
+		if not set then
+			-- every walk between tiles leaves through a gate the graph holds, so none exists
+			release()
+			return nil, "unreachable"
+		end
+		stats.corridor = count(set)
+		S.allow = set
+		if run(start, { goal }) == 0 then
+			-- the corridor's tiles hold no walk the gate graph promised: search them all
+			stats.expanded, stats.fallback = S.expanded, true
+			local held = S.held
+			begin(map, opts)
+			S.held = held
+		end
+	end
+	if not goal.g then
+		run(start, { goal })
+	end
+	stats.expanded = stats.expanded + S.expanded
+	stats.tiles = count(S.held)
+	local result
+	if goal.g then
+		local points, flat, deep = trace(goal)
+		result = { length = flat, length3d = deep, points = points, stats = stats }
+	end
+	release()
+	return result, not result and "unreachable" or nil
+end
+
+local function guarded(fn, ...)
+	assert(not S, "a mesh search is already running")
+	local ok, result, reason = pcall(fn, ...)
 	if not ok then
-		error(walk, 0)
+		release()
+		error(result, 0)
 	end
-	return walk
+	return result, reason
 end
 
--- Sliced searches: a request runs as a coroutine in a frame budget, as Routing/PathJobs.lua runs the cell grid's.
+---The walk on `map` from a to b, each { x, y, z } in world yards: { length (horizontal yards, falls excluded),
+---length3d, points, stats }, or nil and "offmesh" (an end has no tile) or "unreachable". Runs to completion; the game
+---uses Request. opts: policy { ghost, slowFall, health } for falls (false for none); corridor = false to search every
+---tile, for data without S3 edges. With the corridor, a walk between tiles the gate graph cannot join is unreachable at
+---once.
+function Mesh.Walk(map, a, b, opts)
+	return guarded(walk, map, a, b, opts or {})
+end
+
+---Costs in steps from a start to each target inside the allowed tiles (the bake's gate graph edges). Start and targets
+---are { row, col, t, x, y, z }, x and y in global steps; each target gets .g, nil when not reached.
+function Mesh.Costs(map, start, targets, allow)
+	guarded(function()
+		begin(map, { policy = false, allow = allow })
+		local function placed(p)
+			return { tile = use(p.row, p.col), t = p.t, x = p.x, y = p.y, z = p.z }
+		end
+		local list = {}
+		for i, p in ipairs(targets) do
+			list[i] = placed(p)
+		end
+		run(placed(start), list)
+		for i, p in ipairs(list) do
+			targets[i].g = p.g
+		end
+		release()
+	end)
+end
+
+---The search arrays' sizes: the most nodes open at once and the most roots one search made.
+function Mesh.Size()
+	return #nRoot, #rX
+end
+
+-- Sliced requests ---------------------------------------------------------------------------------------------------
+
+-- A request runs as a coroutine within a frame budget, as Routing/PathJobs.lua runs the cell grid's. Requests run one
+-- at a time: the search state is shared.
 local queue, scheduled = {}, false
 Mesh.budget = 3 -- milliseconds a frame
 
@@ -769,7 +887,7 @@ end
 
 local pump
 local function schedule()
-	if not scheduled and #queue > 0 then
+	if not scheduled and queue[1] then
 		scheduled = true
 		Mesh.after(pump)
 	end
@@ -777,50 +895,52 @@ end
 
 pump = function()
 	scheduled = false
-	local finish = Mesh.clock() + Mesh.budget
-	repeat
-		local job = table.remove(queue, 1)
-		if not job then
-			break
-		end
-		Mesh.Deadline(math.min(finish, Mesh.clock() + (#queue > 0 and Mesh.budget / 2 or Mesh.budget)))
+	local finish = T.clock() + Mesh.budget
+	while queue[1] and T.clock() < finish do
+		local job = queue[1]
+		T.Deadline(finish)
 		local ok, err = coroutine.resume(job.co)
-		Mesh.Deadline(huge)
+		T.Deadline(huge)
 		if coroutine.status(job.co) == "dead" then
-			job.done = true
-			job.hold.release()
+			table.remove(queue, 1)
 			if not ok then
-				for k in pairs(loading) do
-					loading[k] = nil -- a decode that threw would otherwise hold its tile for good
+				release()
+				if geterrorhandler then
+					geterrorhandler()(err)
 				end
-				job.callback(nil, err)
+				job.callback(nil, "error")
 			end
-		elseif not job.cancelled then
-			queue[#queue + 1] = job
 		end
-	until Mesh.clock() >= finish
+	end
 	schedule()
 end
+Mesh.Pump = pump
 
----Queues a walk from a to b; callback(walk) gets the answer (nil for none, or nil and an error message).
-function Mesh.Request(a, b, callback)
-	local job = { callback = callback, hold = holder() }
+---Queues a walk (arguments as Walk); callback(walk, reason) gets Walk's answer, or nil and "error" when the search
+---failed (reported to the error handler).
+function Mesh.Request(map, a, b, opts, callback)
+	local job = { callback = callback }
 	job.co = coroutine.create(function()
-		callback(Mesh.Walk(a, b, job.hold))
+		callback(walk(map, a, b, opts or {}))
 	end)
 	queue[#queue + 1] = job
 	schedule()
 	return job
 end
 
+---Whether `map` has mesh tiles loaded.
+function Mesh.Has(map)
+	return ShortestPathForeverMesh ~= nil and ShortestPathForeverMesh[map] ~= nil
+end
+
+---Drops a queued walk; one already searching stops and releases its tiles.
 function Mesh.Cancel(job)
-	job.cancelled = true
-	job.hold.release()
 	for i = #queue, 1, -1 do
 		if queue[i] == job then
 			table.remove(queue, i)
+			if i == 1 and coroutine.status(job.co) == "suspended" then
+				release()
+			end
 		end
 	end
 end
-
-Mesh.Pump = pump

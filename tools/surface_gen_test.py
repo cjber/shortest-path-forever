@@ -1,0 +1,197 @@
+"""Tests for tools/baker/surface_gen.py on synthetic raw triangle sets (no client data)."""
+
+import math
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
+import mesh_in  # noqa: E402
+import surface_gen as s  # noqa: E402
+from mesh_in import GROUND, STEEP, TILE, WATER  # noqa: E402
+
+from tools.baker import raw_extract  # noqa: E402
+
+RC = (31, 31)  # tile origin (0, 0)
+EAST = (31, 30)  # its +Y neighbour
+
+
+def write_rawtri(path, tris):
+    """tris: (corners, source, liquid) with corners three (x, y, z)."""
+    path.parent.mkdir(parents=True, exist_ok=True)
+    coords = [v for corners, _s, _l in tris for p in corners for v in p]
+    raw_extract.write_rawtri(path, coords, [t[1] for t in tris], [t[2] for t in tris])
+
+
+def quad(a, b, c, d, source=s.TERRAIN, liquid=0):
+    """Two triangles a-b-c and a-c-d, in the order given."""
+    return [((a, b, c), source, liquid), ((a, c, d), source, liquid)]
+
+
+def grid(x0, y0, x1, y1, z=0.0, step=4.0, source=s.TERRAIN, liquid=0):
+    """A flat counter-clockwise grid of two triangles per cell."""
+    out = []
+    nx, ny = round((x1 - x0) / step), round((y1 - y0) / step)
+    for i in range(nx):
+        for j in range(ny):
+            ax, ay, bx, by = x0 + i * step, y0 + j * step, x0 + (i + 1) * step, y0 + (j + 1) * step
+            out += quad((ax, ay, z), (bx, ay, z), (bx, by, z), (ax, by, z), source, liquid)
+    return out
+
+
+def box(x0, y0, x1, y1, top, bottom=0.0):
+    """The four sides and the top of a solid block."""
+    corners = [(x0, y0), (x1, y0), (x1, y1), (x0, y1)]
+    out = quad(*((x, y, top) for x, y in corners))
+    for (ax, ay), (bx, by) in zip(corners, corners[1:] + corners[:1], strict=True):
+        out += quad((ax, ay, bottom), (bx, by, bottom), (bx, by, top), (ax, ay, top))
+    return out
+
+
+def build(tiles):
+    with tempfile.TemporaryDirectory() as raw:
+        for rc, tris in tiles.items():
+            write_rawtri(s.tile_path(raw, 0, rc), tris)
+        return s.build_tile(raw, 0, RC)
+
+
+def centroid(mesh, t):
+    pts = [mesh.world(v) for v in mesh.tris[t]]
+    return tuple(sum(p[k] for p in pts) / 3 for k in range(3))
+
+
+def area(mesh, ts):
+    total = 0.0
+    for t in ts:
+        a, b, c = (mesh.world(v) for v in mesh.tris[t])
+        total += ((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])) / 2
+    return total
+
+
+def inside(p, x0, y0, x1, y1):
+    return x0 < p[0] < x1 and y0 < p[1] < y1
+
+
+GROUND_SQUARE = (200.0, 200.0, 260.0, 260.0)
+
+
+class ConstantTests(unittest.TestCase):
+    def test_client_limits(self):
+        self.assertAlmostEqual(math.degrees(math.acos(s.COS_WALK)), 50.0, places=4)
+        self.assertAlmostEqual(math.degrees(math.acos(s.COS_STEEP)), 61.6, places=2)
+        self.assertLessEqual(s.REACH - s.RADIUS, 0.5 / 15)
+
+
+class SurfaceTests(unittest.TestCase):
+    def test_low_box_drops_the_ground_under_it_and_joins_its_top(self):
+        mesh = build({RC: grid(*GROUND_SQUARE) + box(228, 228, 232, 232, 1.5)})
+        ground = [t for t in range(len(mesh.tris)) if abs(centroid(mesh, t)[2]) < 0.1]
+        top = [t for t in range(len(mesh.tris)) if abs(centroid(mesh, t)[2] - 1.5) < 0.1]
+        self.assertFalse([t for t in ground if inside(centroid(mesh, t), 228, 228, 232, 232)])
+        self.assertAlmostEqual(area(mesh, top), 16.0, places=6)
+        self.assertAlmostEqual(area(mesh, ground), 3600.0 - 16.0, places=6)
+        self.assertEqual({mesh.piece[t] for t in ground + top}, {mesh.piece[ground[0]]})
+        key = lambda j: (frozenset((j.a, j.b)), frozenset(j.ends))  # noqa: E731
+        expected = mesh_in.find_joins(mesh.verts, mesh.tris, mesh.adj)
+        self.assertTrue(expected)
+        self.assertEqual(set(map(key, mesh.joins)), set(map(key, expected)))
+
+    def test_a_short_edge_joins_a_long_sliver_above_it(self):
+        # lattice steps from tile 54_34: a terrain edge 2.5 yd long under a deck's 52 yd edge, 1.5 yd higher
+        verts = [(4503, 7503, 248), (4485, 7485, 248), (4504, 7465, 247), (4480, 8016, 250), (4514, 7241, 250),
+                 (4542, 7237, 250)]  # fmt: skip
+        tris = [(0, 1, 2), (3, 4, 5)]
+        adj, _ = mesh_in.adjacency(tris)
+        self.assertEqual([(j.a, j.b) for j in s.find_joins(verts, tris, adj)], [((1, 0), (0, 2))])
+
+    def test_tall_wall_drops_a_strip_and_cuts_the_ground(self):
+        mesh = build({RC: grid(*GROUND_SQUARE) + box(230, 200, 230.5, 260, 2.5)})
+        ground = [t for t in range(len(mesh.tris)) if abs(centroid(mesh, t)[2]) < 0.1]
+        near = [t for t in ground if 230 - s.RADIUS < centroid(mesh, t)[0] < 230.5 + s.RADIUS]
+        self.assertFalse(near)
+        west = {mesh.piece[t] for t in ground if centroid(mesh, t)[0] < 230}
+        east = {mesh.piece[t] for t in ground if centroid(mesh, t)[0] > 230.5}
+        self.assertTrue(west and east)
+        self.assertFalse(west & east)
+
+    def test_low_ceiling_drops_the_ground_under_it(self):
+        slab = quad((228, 228, 1.8), (228, 232, 1.8), (232, 232, 1.8), (232, 228, 1.8))  # faces down
+        mesh = build({RC: grid(*GROUND_SQUARE) + slab})
+        self.assertTrue(all(abs(centroid(mesh, t)[2]) < 0.1 for t in range(len(mesh.tris))))
+        self.assertAlmostEqual(area(mesh, range(len(mesh.tris))), 3600.0 - 16.0, places=6)
+
+    def test_ramps_by_slope(self):
+        def ramp(degrees):
+            rise = 4 * math.tan(math.radians(degrees))
+            return quad((230, 228, 0), (234, 228, rise), (234, 232, rise), (230, 232, 0))
+
+        gentle = build({RC: grid(*GROUND_SQUARE) + ramp(45)})
+        slope = [t for t in range(len(gentle.tris)) if 0.1 < centroid(gentle, t)[2]]
+        self.assertTrue(slope)
+        self.assertEqual({gentle.cls[t] for t in slope}, {GROUND})
+        self.assertAlmostEqual(area(gentle, slope), 16.0, places=6)
+        self.assertEqual(len(set(gentle.piece)), len({gentle.piece[t] for t in slope} | {gentle.piece[0]}))
+        foot = next(t for t in range(len(gentle.tris)) if abs(centroid(gentle, t)[2]) < 0.1)
+        self.assertEqual({gentle.piece[t] for t in slope}, {gentle.piece[foot]})
+
+        steep = build({RC: ramp(55)})
+        self.assertTrue(steep.tris)
+        self.assertEqual(set(steep.cls), {STEEP})
+        self.assertFalse(build({RC: ramp(70)}).tris)
+
+    def test_liquid_keeps_its_surface_and_drops_its_bed(self):
+        water = grid(220, 220, 240, 240, 1.0, source=s.LIQUID, liquid=s.LIQUID_WATER)
+        magma = grid(244, 244, 252, 252, 0.5, source=s.LIQUID, liquid=s.LIQUID_MAGMA)
+        mesh = build({RC: grid(*GROUND_SQUARE) + water + magma})
+        wet = [t for t in range(len(mesh.tris)) if mesh.cls[t] == WATER]
+        self.assertAlmostEqual(area(mesh, wet), 400.0, places=6)
+        dry = [t for t in range(len(mesh.tris)) if mesh.cls[t] == GROUND]
+        self.assertFalse([t for t in dry if inside(centroid(mesh, t), 220, 220, 240, 240)])
+        self.assertFalse([t for t in range(len(mesh.tris)) if inside(centroid(mesh, t), 244, 244, 252, 252)])
+        self.assertAlmostEqual(area(mesh, dry), 3600.0 - 400.0 - 64.0, places=6)
+
+    def test_terrain_between_keeps_the_floor_under_a_liquid(self):
+        roof = quad((220, 220, 5), (220, 240, 5), (240, 240, 5), (240, 220, 5))  # a cave's ceiling, facing down
+        lake = grid(200, 200, 260, 260, 10.0, source=s.LIQUID, liquid=s.LIQUID_WATER)
+        mesh = build({RC: grid(*GROUND_SQUARE) + roof + lake})
+        dry = [t for t in range(len(mesh.tris)) if mesh.cls[t] == GROUND]
+        self.assertAlmostEqual(area(mesh, dry), 400.0, places=6)
+        self.assertTrue(all(inside(centroid(mesh, t), 220, 220, 240, 240) for t in dry))
+
+    def test_a_submerged_doodad_leaves_the_bed_wet(self):
+        wreck = quad((220, 220, 5), (240, 220, 5), (240, 240, 5), (220, 240, 5), source=raw_extract.SOURCE_DOODAD)
+        lake = grid(200, 200, 260, 260, 10.0, source=s.LIQUID, liquid=s.LIQUID_WATER)
+        mesh = build({RC: grid(*GROUND_SQUARE) + wreck + lake})
+        self.assertEqual([t for t in range(len(mesh.tris)) if mesh.cls[t] == GROUND and centroid(mesh, t)[2] < 1], [])
+
+    def test_bridge_stacks_over_the_ground(self):
+        deck = quad((228, 200, 5), (232, 200, 5), (232, 260, 5), (228, 260, 5))
+        mesh = build({RC: grid(*GROUND_SQUARE) + deck})
+        upper = [t for t in range(len(mesh.tris)) if centroid(mesh, t)[2] > 4]
+        lower = [t for t in range(len(mesh.tris)) if t not in upper]
+        self.assertAlmostEqual(area(mesh, upper), 240.0, places=6)
+        self.assertAlmostEqual(area(mesh, lower), 3600.0, places=6)
+        self.assertTrue(all(mesh.layer[t] >= 1 for t in upper))
+        # mesh_in.stacking looks over each triangle's centre: 5 yd in half-yard steps from the ground's base
+        self.assertEqual({mesh.above[t] for t in lower}, {None, 10})
+
+    def test_neighbour_tile_blocks_across_the_border(self):
+        edge = TILE
+        mesh = build({RC: grid(200, edge - 20, 220, edge), EAST: box(200, edge + 0.2, 220, edge + 0.4, 3.0)})
+        reach = max(centroid(mesh, t)[1] for t in range(len(mesh.tris)))
+        self.assertLess(reach, edge + 0.2 - s.RADIUS)
+        self.assertAlmostEqual(
+            area(mesh, range(len(mesh.tris))), 20 * (20 - s.RADIUS + 0.2), delta=20 * (s.REACH - s.RADIUS) + 20 / 15
+        )
+
+    def test_coplanar_floor_merges_without_losing_area(self):
+        mesh = build({RC: grid(*GROUND_SQUARE)})
+        self.assertAlmostEqual(area(mesh, range(len(mesh.tris))), 3600.0, places=6)
+        self.assertEqual(len(set(mesh.piece)), 1)
+        self.assertEqual(len(mesh.verts), 4 * 15)  # only the boundary's grid vertices remain
+        self.assertEqual(len(mesh.tris), len(mesh.verts) - 2)
+
+
+if __name__ == "__main__":
+    unittest.main()

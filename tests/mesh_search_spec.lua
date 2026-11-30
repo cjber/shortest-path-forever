@@ -1,251 +1,430 @@
--- Routing/Mesh.lua on hand-built tiles: decoding, the in-tile search, the funnel, steep ground, crossings between tiles,
--- falls, tile eviction and the sliced request. The crop specs (mesh_crop_spec.lua) hold the real terrain.
-local ns = {}
-assert(loadfile("Routing/Mesh.lua"))("SPF", ns)
-local Mesh = ns.Mesh
-local T = Mesh.TILE
-local QXY, QZ, BXY, BZ = 32, 16, 512, 1024 * 16
+-- Routing/Mesh.lua on built tiles (tests/mesh_build.lua): the exact search against the analytic shortest walk on flat
+-- ground, round walls, across tile borders, down steep ground, and over falls under each fall policy; the sliced
+-- request and the tile cache. The crop specs (mesh_crop_spec.lua) hold the real terrain.
+package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+local build = require("mesh_build")
+local ns = env.load()
+local Mesh, T = ns.Mesh, ns.MeshTile
 
-local function planeOf(values, delta)
-	local lo, hi, prev = {}, {}, 0
-	for i, v in ipairs(values) do
-		local d = delta and (v - prev) % 65536 or v % 65536
-		prev = v
-		lo[i], hi[i] = string.char(d % 256), string.char(math.floor(d / 256))
-	end
-	return table.concat(lo) .. table.concat(hi)
+local seed = 7
+local function rng(lo, hi)
+	seed = (seed * 1103515245 + 12345) % 2147483648
+	return lo + seed % (hi - lo + 1)
 end
 
-local function u32(v)
-	return string.char(v % 256, math.floor(v / 256) % 256, math.floor(v / 65536) % 256, math.floor(v / 16777216))
+local ROW, COL = 40, 40
+local function world(ix, iy)
+	local x, y = build.world(ROW, COL, ix, iy)
+	return { x = x, y = y, z = 0 }
 end
 
--- A flat n by n grid of quads over x in [x0, x0 + n s], y in [y0, y0 + n s], each split in two, with the quads in
--- `holes` left out and those in `steep` flagged. Returns the tile's bytes. Vertices are (i, j) lattice points.
-local function grid(row, col, n, s, z, holes, steep, ramp)
-	local ox, oy = (31 - row) * T, (31 - col) * T
-	local verts, vid = {}, {}
-	local function vertex(i, j)
-		local k = i * 1000 + j
-		if not vid[k] then
-			local h = z + (ramp and ramp(i, j) or 0)
-			verts[#verts + 1] = { i, j, math.floor(i * s * QXY + 0.5) + BXY, math.floor(j * s * QXY + 0.5) + BXY, math.floor(h * QZ + 0.5) + BZ }
-			vid[k] = #verts
-		end
-		return vid[k]
+local function near(a, b, tol, what)
+	assert(math.abs(a - b) <= tol, string.format("%s: %.6f vs %.6f", what, a, b))
+end
+
+-- Flat ground, jittered irregular triangles: every walk is the straight line --------------------------------------
+do
+	local tile = build.tile(ROW, COL)
+	build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 75, jitter = 30, rng = rng })
+	build.install(env, 1, { [ROW * 100 + COL] = tile })
+	local worst, total = 0, 0
+	for _ = 1, 200 do
+		local a = world(rng(30, 2990), rng(30, 2990))
+		local b = world(rng(30, 2990), rng(30, 2990))
+		local w = assert(Mesh.Walk(1, a, b), "flat walk")
+		local straight = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+		local ratio = w.length / straight
+		worst = math.max(worst, ratio)
+		total = total + w.stats.expanded
+		assert(#w.points == 2, "a flat walk has no bends")
 	end
-	local tris, flag = {}, {}
-	for i = 0, n - 1 do
-		for j = 0, n - 1 do
-			if not (holes and holes[i * 1000 + j]) then
-				local a, b, c, d = vertex(i, j), vertex(i + 1, j), vertex(i + 1, j + 1), vertex(i, j + 1)
-				tris[#tris + 1] = { a, b, c }
-				tris[#tris + 1] = { a, c, d }
-				local st = steep and steep[i * 1000 + j] and 1 or 0
-				flag[#flag + 1] = st
-				flag[#flag + 1] = st
-			end
-		end
+	near(worst, 1, 1e-9, "flat worst ratio")
+	print(string.format("flat: 200 walks, worst ratio %.9f, mean expansions %.1f", worst, total / 200))
+end
+
+-- Walls: quads left out; the shortest walk is the visibility-graph path over the walls' outer corners ----------------
+-- A wall is a set of left-out squares of side s from (16, 16), keyed i * 10000 + j.
+local function walls(hole, s)
+	local w = { hole = hole, s = s, squares = {} }
+	for k in pairs(hole) do
+		w.squares[#w.squares + 1] = { 16 + math.floor(k / 10000) * s, 16 + (k % 10000) * s }
 	end
-	-- vertices sorted as the encoder does, by (x, y, z)
-	table.sort(verts, function(p, q)
-		if p[3] ~= q[3] then
-			return p[3] < q[3]
-		elseif p[4] ~= q[4] then
-			return p[4] < q[4]
-		end
-		return p[5] < q[5]
-	end)
-	local order = {}
-	for k, v in ipairs(verts) do
-		order[v[1] * 1000 + v[2]] = k - 1
-	end
-	local byId = {}
-	for k, v in pairs(vid) do
-		byId[v] = k
-	end
-	local edges, nbr = {}, {}
-	for t, tri in ipairs(tris) do
-		nbr[t] = { 0, 0, 0 }
-		for k = 1, 3 do
-			local p, q = tri[k], tri[k % 3 + 1]
-			local key = math.min(p, q) * 100000 + math.max(p, q)
-			if edges[key] then
-				local u, ku = edges[key][1], edges[key][2]
-				nbr[t][k], nbr[u][ku] = u, t
-			else
-				edges[key] = { t, k }
-			end
-		end
-	end
-	local border = {}
-	for t, tri in ipairs(tris) do
-		for k = 1, 3 do
-			local p, q = tri[k], tri[k % 3 + 1]
-			local key = math.min(p, q) * 100000 + math.max(p, q)
-			if edges[key][1] == t and edges[key][2] == k and nbr[t][k] == 0 then
-				local pi, qi = byId[p], byId[q]
-				local pi1, pj1 = math.floor(pi / 1000), pi % 1000
-				local qi1, qj1 = math.floor(qi / 1000), qi % 1000
-				if (pi1 == 0 and qi1 == 0) or (pi1 == n and qi1 == n) or (pj1 == 0 and qj1 == 0) or (pj1 == n and qj1 == n) then
-					border[#border + 1] = { t, k - 1 }
+	-- whether (x, y) lies in a closed left-out square
+	function w.covered(x, y)
+		local fi, fj = (x - 16) / s, (y - 16) / s
+		for i = math.floor(fi - 1e-9), math.floor(fi + 1e-9) do
+			for j = math.floor(fj - 1e-9), math.floor(fj + 1e-9) do
+				if hole[i * 10000 + j] then
+					return true
 				end
 			end
 		end
+		return false
 	end
-	local nt, nv = #tris, #verts
-	local xs, ys, zs, ta, tb, tc, n1, n2, n3, st = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
-	for k, v in ipairs(verts) do
-		xs[k], ys[k], zs[k] = v[3], v[4], v[5]
+	return w
+end
+
+-- Whether segment a-b passes through the interior of the walls' union.
+local function blocked(w, ax, ay, bx, by)
+	local s = w.s
+	for _, h in ipairs(w.squares) do
+		local x0, y0, x1, y1 = h[1], h[2], h[1] + s, h[2] + s
+		local t0, t1 = 0, 1
+		local dx, dy = bx - ax, by - ay
+		local ok = math.max(ax, bx) >= x0
+			and math.min(ax, bx) <= x1
+			and math.max(ay, by) >= y0
+			and math.min(ay, by) <= y1
+		for _, c in ipairs({ { -dx, ax - x0 }, { dx, x1 - ax }, { -dy, ay - y0 }, { dy, y1 - ay } }) do
+			local p, q = c[1], c[2]
+			if p == 0 then
+				if q < 0 then
+					ok = false
+				end
+			else
+				local r = q / p
+				if p < 0 then
+					t0 = math.max(t0, r)
+				else
+					t1 = math.min(t1, r)
+				end
+			end
+		end
+		if ok and t1 - t0 > 1e-9 then
+			-- the chord's midpoint is in the union's interior when the points just round it all are (a seam counts)
+			local mx, my = ax + dx * (t0 + t1) / 2, ay + dy * (t0 + t1) / 2
+			if
+				w.covered(mx + 1e-6, my + 1e-6)
+				and w.covered(mx + 1e-6, my - 1e-6)
+				and w.covered(mx - 1e-6, my + 1e-6)
+				and w.covered(mx - 1e-6, my - 1e-6)
+			then
+				return true
+			end
+		end
 	end
-	-- corners by sorted vertex number
-	local pos = {}
-	for k, v in pairs(vid) do
-		pos[v] = order[k]
+	return false
+end
+
+-- The walls' outer corners (one of the four squares round the point left out) and which see each other, built once.
+local function corners(w)
+	local s, hole, pts, seen = w.s, w.hole, {}, {}
+	for k in pairs(hole) do
+		local i, j = math.floor(k / 10000), k % 10000
+		for _, c in ipairs({ { 0, 0 }, { 1, 0 }, { 0, 1 }, { 1, 1 } }) do
+			local ci, cj = i + c[1], j + c[2]
+			local n = 0
+			for _, q in ipairs({ { -1, -1 }, { -1, 0 }, { 0, -1 }, { 0, 0 } }) do
+				n = n + (hole[(ci + q[1]) * 10000 + cj + q[2]] and 1 or 0)
+			end
+			if n == 1 and not seen[ci * 10000 + cj] then
+				seen[ci * 10000 + cj] = true
+				pts[#pts + 1] = { 16 + ci * s, 16 + cj * s }
+			end
+		end
 	end
-	for t, tri in ipairs(tris) do
-		ta[t], tb[t], tc[t] = pos[tri[1]], pos[tri[2]], pos[tri[3]]
-		n1[t], n2[t], n3[t] = nbr[t][1] - t, nbr[t][2] - t, nbr[t][3] - t
-		if nbr[t][1] == 0 then n1[t] = -t end
-		if nbr[t][2] == 0 then n2[t] = -t end
-		if nbr[t][3] == 0 then n3[t] = -t end
-		st[t] = string.char(flag[t])
+	local sees = {}
+	for u = 1, #pts do
+		sees[u] = {}
+		for v = 1, u - 1 do
+			if not blocked(w, pts[u][1], pts[u][2], pts[v][1], pts[v][2]) then
+				sees[u][v], sees[v][u] = true, true
+			end
+		end
 	end
-	local bt, bk = {}, {}
-	for k, e in ipairs(border) do
-		bt[k], bk[k] = e[1] - 1, e[2]
+	w.pts, w.sees = pts, sees
+end
+
+-- The visibility-graph shortest walk from a to b round the walls, in steps (math.huge when there is none).
+local function visibility(w, a, b)
+	local pts, n = w.pts, #w.pts
+	local function d2(p, q)
+		return math.sqrt((p[1] - q[1]) ^ 2 + (p[2] - q[2]) ^ 2)
 	end
-	local kbytes = {}
-	for k = 1, #bk do
-		kbytes[k] = string.char(bk[k])
+	if not blocked(w, a[1], a[2], b[1], b[2]) then
+		return d2(a, b)
 	end
-	return table.concat({
-		u32(nv), u32(nt), u32(0), u32(#border), u32(0), u32(0),
-		planeOf(xs, true), planeOf(ys, true), planeOf(zs, true),
-		planeOf(ta, true), planeOf(tb), planeOf(tc),
-		planeOf(n1), planeOf(n2), planeOf(n3),
-		table.concat(st),
-		planeOf(bt), table.concat(kbytes),
-	}), ox, oy
+	local d, done, toB = {}, {}, {}
+	for i = 1, n do
+		d[i] = blocked(w, a[1], a[2], pts[i][1], pts[i][2]) and math.huge or d2(a, pts[i])
+		toB[i] = not blocked(w, b[1], b[2], pts[i][1], pts[i][2])
+	end
+	local best = math.huge
+	for _ = 1, n do
+		local u, du = nil, math.huge
+		for i = 1, n do
+			if not done[i] and d[i] < du then
+				u, du = i, d[i]
+			end
+		end
+		if not u or du >= best then
+			break
+		end
+		done[u] = true
+		if toB[u] then
+			best = math.min(best, du + d2(pts[u], b))
+		end
+		for v in pairs(w.sees[u]) do
+			if not done[v] then
+				d[v] = math.min(d[v], du + d2(pts[u], pts[v]))
+			end
+		end
+	end
+	return best
 end
 
-local tiles = {}
-Mesh.source = function(row, col)
-	return tiles[row * 64 + col]
-end
-local function reset(limit)
-	Mesh.Clear()
-	tiles = {}
-	Mesh.limit = limit or 40
-end
-local function near(a, b, tol, what)
-	assert(math.abs(a - b) <= tol, what .. ": " .. tostring(a) .. " vs " .. tostring(b))
-end
--- The corridor search charges portal middles, so a walk may run a little over the shortest path, never under it.
-local function within(length, shortest, over, what)
-	assert(length >= shortest - 0.5 and length <= shortest * (1 + over), what .. ": " .. length .. " vs " .. shortest)
+do
+	local S, N = 75, 40
+	local hole = {}
+	-- a long wall with a gap, an L and a scatter of single blocks
+	for j = 5, 30 do
+		hole[10 * 10000 + j] = true
+	end
+	for i = 20, 32 do
+		hole[i * 10000 + 25] = true
+	end
+	for j = 10, 25 do
+		hole[32 * 10000 + j] = true
+	end
+	-- single blocks, none touching another only at a corner: the mesh does not pass such a zero-width pinch (its
+	-- triangles meet there at a vertex, not an edge), where the visibility graph would
+	local function pinch(i, j)
+		for _, d in ipairs({ { 1, 1 }, { 1, -1 }, { -1, 1 }, { -1, -1 } }) do
+			local di, dj = i + d[1], j + d[2]
+			if hole[di * 10000 + dj] and not hole[di * 10000 + j] and not hole[i * 10000 + dj] then
+				return true
+			end
+		end
+		return false
+	end
+	local placed = 0
+	while placed < 25 do
+		local i, j = rng(1, N - 2), rng(1, N - 2)
+		if not hole[i * 10000 + j] and not pinch(i, j) then
+			hole[i * 10000 + j] = true
+			placed = placed + 1
+		end
+	end
+	local wall = walls(hole, S)
+	corners(wall)
+	local tile = build.tile(ROW, COL)
+	build.grid(tile, {
+		x0 = 16,
+		y0 = 16,
+		n = N,
+		m = N,
+		s = S,
+		rng = rng,
+		skip = function(i, j)
+			return hole[i * 10000 + j]
+		end,
+	})
+	build.install(env, 2, { [ROW * 100 + COL] = tile })
+	local worst, low, walks, total = 0, math.huge, 0, 0
+	while walks < 150 do
+		local ax, ay, bx, by = rng(30, 2990), rng(30, 2990), rng(30, 2990), rng(30, 2990)
+		if not wall.covered(ax, ay) and not wall.covered(bx, by) then
+			local w = Mesh.Walk(2, world(ax, ay), world(bx, by))
+			local want = visibility(wall, { ax, ay }, { bx, by }) / 15
+			if want < math.huge then
+				assert(w, "wall walk")
+				local ratio = w.length / want
+				local where = string.format("wall walk %d,%d -> %d,%d", ax, ay, bx, by)
+				near(ratio, 1, 1e-9, where)
+				worst, low = math.max(worst, ratio), math.min(low, ratio)
+				walks, total = walks + 1, total + w.stats.expanded
+			else
+				assert(not w, "a walk through the walls")
+			end
+		end
+	end
+	near(worst, 1, 1e-9, "wall worst ratio")
+	near(low, 1, 1e-9, "wall lowest ratio")
+	print(string.format("walls: %d walks, ratio %.9f to %.9f, mean expansions %.1f", walks, low, worst, total / walks))
 end
 
--- Tile (31, 31) covers x in (0, T], y in (0, T]: origin (0, 0).
-local row, col = 31, 31
-
--- 1. Open ground: a straight walk is the straight line, and the corridor of triangles is straightened.
-reset()
-tiles[row * 64 + col] = grid(row, col, 20, 10, 5)
-local walk = Mesh.Walk({ 15, 15, 5 }, { 185, 95, 5 })
-assert(walk, "open ground has a walk")
-within(walk.length, math.sqrt(170 ^ 2 + 80 ^ 2), 0.06, "open ground length")
-
--- 2. A wall with a gap: the walk bends round the wall's end, never through it.
-reset()
-local holes = {}
-for j = 0, 14 do
-	holes[10 * 1000 + j] = true -- a wall along x in [100, 110] from y 0 to 150
+-- Across a tile border: two flat tiles with misaligned border vertices are one open floor ------------------------
+do
+	local a, b = build.tile(ROW, COL), build.tile(ROW, COL + 1)
+	build.grid(a, { x0 = 16, y0 = 16, n = 40, m = 40, s = 75, jitter = 30, rng = rng })
+	build.grid(b, { x0 = 16, y0 = 5016, n = 50, m = 50, s = 60, jitter = 25, rng = rng })
+	local tiles = { [ROW * 100 + COL] = a, [ROW * 100 + COL + 1] = b }
+	build.gates(tiles)
+	local peered = 0
+	for _, g in ipairs(a.gates) do
+		peered = peered + #g.peers
+	end
+	assert(peered == 1, "one gate faces the other tile")
+	build.install(env, 3, tiles)
+	local worst = 0
+	for _ = 1, 60 do
+		local p = world(rng(30, 2990), rng(30, 2990))
+		local x, y = build.world(ROW, COL + 1, rng(30, 2990), rng(5030, 8000))
+		local q = { x = x, y = y, z = 0 }
+		local straight = math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2)
+		local w = assert(Mesh.Walk(3, p, q), "border walk")
+		local all = assert(Mesh.Walk(3, p, q, { corridor = false }), "border walk, every tile")
+		near(all.length, w.length, 1e-9, "corridor and every tile")
+		assert(w.stats.corridor == 2 and not w.stats.fallback, "the corridor is the two tiles")
+		worst = math.max(worst, w.length / straight)
+	end
+	near(worst, 1, 1e-9, "border worst ratio")
+	print(string.format("border: 60 walks, worst ratio %.9f", worst))
+	-- the cache keeps one tile; a walk pins both while it runs, then the spare one goes
+	local limit = T.limit
+	T.limit = 1
+	assert(
+		Mesh.Walk(
+			3,
+			world(500, 500),
+			(function()
+				local x, y = build.world(ROW, COL + 1, 500, 7500)
+				return { x = x, y = y, z = 0 }
+			end)()
+		),
+		"walk with a one-tile cache"
+	)
+	assert(T.Resident() == 1, "unpinned tiles evicted")
+	T.limit = limit
 end
-tiles[row * 64 + col] = grid(row, col, 20, 10, 5, holes)
-walk = Mesh.Walk({ 55, 55, 5 }, { 155, 55, 5 })
-assert(walk, "a walk round the wall")
--- the wall is 10 yards thick: the walk touches both its corners
-local expected = math.sqrt(45 ^ 2 + 95 ^ 2) + 10 + math.sqrt(45 ^ 2 + 95 ^ 2)
-within(walk.length, expected, 0.12, "walk round the wall's end")
 
--- 3. A wall with no gap: no walk.
-reset()
-holes = {}
-for j = 0, 19 do
-	holes[10 * 1000 + j] = true
+-- Two tiles whose floors stop short of their shared border: no gate joins them, so the corridor answers at once ----
+do
+	local a, b = build.tile(ROW, COL), build.tile(ROW, COL + 1)
+	build.grid(a, { x0 = 16, y0 = 400, n = 10, m = 10, s = 75 })
+	build.grid(b, { x0 = 16, y0 = 5016, n = 10, m = 10, s = 75 })
+	local tiles = { [ROW * 100 + COL] = a, [ROW * 100 + COL + 1] = b }
+	build.gates(tiles)
+	build.install(env, 9, tiles)
+	local x, y = build.world(ROW, COL + 1, 300, 5300)
+	local q = { x = x, y = y, z = 0 }
+	local w, reason = Mesh.Walk(9, world(300, 700), q)
+	assert(not w and reason == "unreachable", "no gate, no walk")
+	assert(not Mesh.Walk(9, world(300, 700), q, { corridor = false }), "every tile agrees")
+	print("apart: tiles no gate joins are unreachable")
 end
-tiles[row * 64 + col] = grid(row, col, 20, 10, 5, holes)
-assert(Mesh.Walk({ 55, 55, 5 }, { 155, 55, 5 }) == nil, "a closed wall has no walk")
 
--- 4. Steep ground is walked down and never up: a steep band across a slope.
-reset()
-local steep = {}
-for j = 0, 19 do
-	steep[8 * 1000 + j], steep[9 * 1000 + j] = true, true
+-- Steep ground: a band rising 50 yd over 375 steps across the whole floor is walked down, never up -----------------
+do
+	local tile = build.tile(ROW, COL)
+	build.grid(tile, {
+		x0 = 16,
+		y0 = 16,
+		n = 30,
+		m = 10,
+		s = 75,
+		rng = rng,
+		z = function(i)
+			return math.max(0, math.min(50, (i - 10) * 10))
+		end,
+		steep = function(i)
+			return i >= 10 and i < 15
+		end,
+	})
+	build.install(env, 4, { [ROW * 100 + COL] = tile })
+	local low, high = world(300, 400), world(1800, 300)
+	high.z = 50
+	assert(not Mesh.Walk(4, low, high), "no walk up steep ground")
+	local w = assert(Mesh.Walk(4, high, low), "a walk down steep ground")
+	near(w.length, math.sqrt((high.x - low.x) ^ 2 + (high.y - low.y) ^ 2), 1e-9, "straight down the slope")
+	print("steep: up refused, down straight")
 end
-tiles[row * 64 + col] = grid(row, col, 20, 10, 5, nil, steep, function(i)
-	return (20 - i) * 0.5 -- falls toward +x
-end)
-assert(Mesh.Walk({ 15, 95, 15 }, { 185, 95, 6 }), "downhill across steep ground walks")
-assert(Mesh.Walk({ 185, 95, 6 }, { 15, 95, 15 }) == nil, "uphill across steep ground has no walk")
 
--- 5. Two tiles that meet along x = T: a walk crosses the border, and the walk is the straight line.
-reset()
-local side = T / 16
-tiles[row * 64 + col] = grid(row, col, 16, side, 5)
-tiles[(row - 1) * 64 + col] = grid(row - 1, col, 16, side, 5)
-walk = Mesh.Walk({ T - 40, 207, 5 }, { T + 60, 263, 5 })
-assert(walk, "a walk across the tile border")
-within(walk.length, math.sqrt(100 ^ 2 + 56 ^ 2), 0.06, "crossing length")
-assert(Mesh.Resident() == 2, "both tiles resident")
-
--- 6. Eviction: a limit of one tile keeps one tile once no search holds it.
-reset(1)
-tiles[row * 64 + col] = grid(row, col, 4, 10, 5)
-tiles[(row + 1) * 64 + col] = grid(row + 1, col, 4, 10, 5)
-assert(Mesh.Tile(row, col) and Mesh.Tile(row + 1, col))
-assert(Mesh.Resident() == 1, "one tile resident, got " .. Mesh.Resident())
-
--- 7. A sliced request answers as the synchronous walk does, over several frames.
-reset()
-holes = {}
-for j = 0, 14 do
-	holes[10 * 1000 + j] = true
+-- Falls: a plateau and a floor 30 yd below with no slope between, joined by one baked fall --------------------------
+do
+	local function fallTile(height)
+		local tile = build.tile(ROW, COL)
+		build.grid(tile, {
+			x0 = 16,
+			y0 = 16,
+			n = 10,
+			m = 10,
+			s = 75,
+			piece = 0,
+			z = function()
+				return height
+			end,
+		})
+		local first = #tile.tris
+		build.grid(tile, { x0 = 1216, y0 = 16, n = 10, m = 10, s = 75, piece = 1 })
+		local function nearest(lo, hi, x, y)
+			local best, bt = math.huge, nil
+			for t = lo, hi do
+				local cx, cy = 0, 0
+				for _, v in ipairs(tile.tris[t]) do
+					cx, cy = cx + tile.verts[v][1] / 3, cy + tile.verts[v][2] / 3
+				end
+				local d = (cx - x) ^ 2 + (cy - y) ^ 2
+				if d < best then
+					best, bt = d, t
+				end
+			end
+			return build.tri(bt)
+		end
+		tile.falls[1] = {
+			cls = 1,
+			side = 7,
+			height = height,
+			cs = 150,
+			start = nearest(1, first, 766, 400),
+			finish = nearest(first + 1, #tile.tris, 1216, 400),
+		}
+		return tile
+	end
+	local top, bottom = world(300, 400), world(2000, 400)
+	top.z = 30
+	for _, case in ipairs({
+		{ 30, nil, true },
+		{ 30, { health = 0.2 }, false },
+		{ 30, { ghost = true }, true },
+		{ 30, false, false },
+		{ 80, nil, false },
+		{ 80, { slowFall = true, health = 0.1 }, true },
+	}) do
+		ShortestPathForeverMesh[5] = nil
+		T.Clear()
+		top.z = case[1]
+		build.install(env, 5, { [ROW * 100 + COL] = fallTile(case[1]) })
+		local w = Mesh.Walk(5, top, bottom, { policy = case[2] })
+		assert((w ~= nil) == case[3], string.format("fall %d yd with policy %s", case[1], tostring(case[2])))
+		if w then
+			local landed = false
+			for _, p in ipairs(w.points) do
+				landed = landed or p.fall
+			end
+			assert(landed, "the walk takes the fall")
+		end
+		assert(not Mesh.Walk(5, bottom, top, { policy = case[2] }), "no walk up a fall")
+	end
+	print("falls: policy cases hold")
 end
-tiles[row * 64 + col] = grid(row, col, 20, 10, 5, holes)
-local clockNow = 0
-Mesh.clock = function()
-	clockNow = clockNow + 0.05
-	return clockNow
-end
-local frames, queued = 0, {}
-Mesh.after = function(fn)
-	queued[#queued + 1] = fn
-end
-local answer
-Mesh.budget = 0.4
-Mesh.Request({ 55, 55, 5 }, { 155, 55, 5 }, function(w)
-	answer = w
-end)
-while #queued > 0 do
-	local fn = table.remove(queued, 1)
-	frames = frames + 1
-	fn()
-end
-assert(frames > 1, "the request spans more than one frame, got " .. frames)
-Mesh.Deadline(math.huge)
-local direct = Mesh.Walk({ 55, 55, 5 }, { 155, 55, 5 })
-assert(answer and direct and math.abs(answer.length - direct.length) < 1e-6, "the sliced walk is the direct walk")
 
--- A cancelled request releases its tiles.
-reset()
-tiles[row * 64 + col] = grid(row, col, 20, 10, 5)
-queued = {}
-local job = Mesh.Request({ 15, 15, 5 }, { 185, 185, 5 }, function() end)
-Mesh.Pump()
-Mesh.Cancel(job)
-Mesh.Clear()
-assert(Mesh.Resident() == 0)
-
-print("mesh search: open ground, walls, steep ground, tile limits, eviction and sliced requests: ok")
+-- Sliced requests answer as Walk does, a frame budget at a time; a cancelled one releases its tiles ----------------
+do
+	local pending
+	Mesh.after = function(fn)
+		pending = fn
+	end
+	Mesh.budget = 0.05
+	local p, q = world(100, 100), world(2900, 2900)
+	local want = Mesh.Walk(2, p, q)
+	local got, frames = nil, 0
+	Mesh.Request(2, p, q, nil, function(w)
+		got = w
+	end)
+	while pending do
+		local fn = pending
+		pending = nil
+		frames = frames + 1
+		fn()
+	end
+	assert(got and math.abs(got.length - want.length) < 1e-9, "sliced walk")
+	local job = Mesh.Request(2, q, p, nil, function()
+		error("a cancelled walk answered")
+	end)
+	pending()
+	Mesh.Cancel(job)
+	assert(Mesh.Walk(2, p, q), "a walk after a cancelled one")
+	print(string.format("requests: sliced walk in %d frames, cancel releases", frames))
+end
