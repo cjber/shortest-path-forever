@@ -270,9 +270,16 @@ function MeshTile.Beside(row, col, side)
 	return row, col - 1
 end
 
--- Fall policy: damage as a share of maximum health from the fall height (mesh_in.FALL_PERCENT, from 14.57 yd up).
+-- Fall policy, mesh_in.fall_fraction: a fall below FALL_SAFE yards takes nothing (Player::HandleFall ignores it); from
+-- there the damage as a share of maximum health is FALL_PERCENT[1] * height - FALL_PERCENT[2].
+local FALL_SAFE = 14.57
+local FALL_RATE, FALL_OFFSET = 0.018, 0.2426
+
 function MeshTile.Damage(height)
-	return 0.018 * height - 0.2426
+	if height < FALL_SAFE then
+		return 0
+	end
+	return max(0, FALL_RATE * height - FALL_OFFSET)
 end
 
 ---Whether a fall of `height` yards is allowed: a ghost or a slow-falling player takes no damage; otherwise the damage

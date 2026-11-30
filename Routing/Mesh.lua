@@ -51,6 +51,10 @@ local nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}
 local nLdx, nLdy, nRdx, nRdy = {}, {}, {}, {}
 local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn = {}, {}, {}, {}, {}, {}, {}, {}
 local heap, free = {}, {} -- free: node ids done with, for reuse
+-- Whether the search weighs its walks (opts.cost). The turn shading in `rotate` and the corner roots `expandCone`
+-- leaves out both assume a walk's cost is its length; with weights a corner the root sees past can still be cheaper
+-- to bend at, so both prunes are off.
+local weighted = false
 local S -- the running search
 
 local function less(a, b)
@@ -301,6 +305,7 @@ local function downhill(tile, t)
 	local cx, cy, cz = vertex(tile, c)
 	return (by - ay) * (cz - az) - (bz - az) * (cy - ay), (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
 end
+Mesh.Downhill = downhill
 
 -- Successors of root r across edge e of polygon P through the interval (L, R) on that edge, L toward corner e + 1.
 -- The rays' directions come with the ends cut from a ray (nil: the end itself less the root). Steep ground is only
@@ -378,8 +383,8 @@ local function rotate(r, tile, P, e)
 		local s = bMode[n] ~= SHARED and along(n, ox, oy)
 		if not s or (s >= bU0[n] and s <= bU1[n]) then
 			local far, Q = bTile[n], bPoly[n]
-			local shade = not turn
-			if turn then
+			local shade = weighted or not turn
+			if not shade then
 				local first, m = polygon(far, Q)
 				for k = 0, m - 1 do
 					local vx, vy = vertex(far, cornerOf(far, slot(far, first + k)))
@@ -423,15 +428,25 @@ function Mesh.FallEnds(tile, f, land)
 	return rec
 end
 
--- Targets and fall ledges in polygon P that root r sees, through the cone of rays along L and R when given.
-local function reach(r, tile, P, ldx, ldy, rdx, rdy)
+-- The cost of the straight walk from root r to (x, y) in triangle t of `tile`, in steps: its length, or with opts.cost
+-- the weighted length opts.cost(tile, t, x, y, ox, oy, use) measures from that end back to the root.
+local function cost(r, tile, t, x, y)
 	local ox, oy = rX[r], rY[r]
+	if S.cost then
+		return S.cost(tile, t, x, y, ox, oy, use)
+	end
+	return dist(ox, oy, x, y)
+end
+
+-- Targets and fall ledges in polygon P that root r sees, through the cone of rays along L and R when given. A landing
+-- root keeps the share of maximum health its fall costs (0 for a ghost or slow fall) as its fall mark.
+local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 	local list = S.targets[tile.id * KEY + P]
 	if list then
 		for _, i in ipairs(list) do
 			local p = S.target[i]
 			if not p.g and sees(r, tile, P, p.x, p.y, ldx, ldy, rdx, rdy) then
-				pushNode(GOAL, r, tile, P, i, 0, rG[r] + dist(ox, oy, p.x, p.y))
+				pushNode(GOAL, r, tile, P, i, 0, rG[r] + cost(r, tile, p.t, p.x, p.y))
 			end
 		end
 	end
@@ -445,9 +460,10 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 			local land = use(rec.row, rec.col)
 			if land and Mesh.FallEnds(tile, f, land) and sees(r, tile, P, rec.qx, rec.qy, ldx, ldy, rdx, rdy) then
 				local key = -(tile.id * KEY + f) * 2
-				local ledge = newRoot(rec.qx, rec.qy, rec.qz, rG[r] + dist(ox, oy, rec.qx, rec.qy), r, key - 1)
+				local ledge = newRoot(rec.qx, rec.qy, rec.qz, rG[r] + cost(r, tile, rec.start, rec.qx, rec.qy), r, key - 1)
 				if ledge then
-					local down = newRoot(rec.lx, rec.ly, rec.lz, rG[ledge] + rec.cost, ledge, key - 2, true)
+					local damage = (S.policy.ghost or S.policy.slowFall) and 0 or T.Damage(rec.height)
+					local down = newRoot(rec.lx, rec.ly, rec.lz, rG[ledge] + rec.cost, ledge, key - 2, damage)
 					if down then
 						pushPoint(down, land, polyOf(land, rec.finish))
 					end
@@ -546,9 +562,11 @@ local function expandCone(id)
 	end
 	-- what a mesh corner at an end of the interval sees round it, out of the root's sight: B sees edges q1 .. up to
 	-- the R ray's crossing, A from the L ray's crossing to qm
-	if rv and i > 2 and isCorner(tile, qv[1]) then
+	local first = polygon(tile, P)
+	if rv and (i > 2 or weighted) and isCorner(tile, qv[1]) then
 		local bx, by, bz = vertex(tile, qv[1])
-		local b = newRoot(bx, by, bz, rG[r] + dist(ox, oy, bx, by), r, tile.id * KEY + qv[1], nil, -1)
+		local tb = slot(tile, first + (k + 1) % m)
+		local b = newRoot(bx, by, bz, rG[r] + cost(r, tile, tb, bx, by), r, tile.id * KEY + qv[1], nil, -1)
 		if b then
 			S.seen[b] = { [tile.id * KEY + P] = true }
 			reach(b, tile, P)
@@ -561,9 +579,10 @@ local function expandCone(id)
 			end
 		end
 	end
-	if lv and j < m - 1 and isCorner(tile, qv[m]) then
+	if lv and (j < m - 1 or weighted) and isCorner(tile, qv[m]) then
 		local ax, ay, az = vertex(tile, qv[m])
-		local a = newRoot(ax, ay, az, rG[r] + dist(ox, oy, ax, ay), r, tile.id * KEY + qv[m], nil, 1)
+		local ta = slot(tile, first + k)
+		local a = newRoot(ax, ay, az, rG[r] + cost(r, tile, ta, ax, ay), r, tile.id * KEY + qv[m], nil, 1)
 		if a then
 			S.seen[a] = { [tile.id * KEY + P] = true }
 			reach(a, tile, P)
@@ -583,6 +602,7 @@ local function begin(map, opts)
 		map = map,
 		policy = opts.policy or { health = 1 },
 		falls = opts.policy ~= false,
+		cost = opts.cost,
 		allow = opts.allow,
 		held = {},
 		best = {},
@@ -593,6 +613,7 @@ local function begin(map, opts)
 		targets = {},
 		target = {},
 	}
+	weighted = opts.cost ~= nil
 	for i = #heap, 1, -1 do
 		heap[i] = nil
 	end
@@ -653,12 +674,13 @@ local function run(start, targets)
 	return found
 end
 
--- The walk to a reached target: world points from the start, horizontal and 3D lengths in yards.
+-- The walk to a reached target: world points from the start, horizontal and 3D lengths in yards. A fall's landing
+-- point has `fall` and `damage`, the share of maximum health the fall costs.
 local function trace(p)
 	local chain = { { x = p.x / STEPS, y = p.y / STEPS, z = p.z } }
 	local r = p.root
 	while r do
-		chain[#chain + 1] = { x = rX[r] / STEPS, y = rY[r] / STEPS, z = rZ[r], fall = rFall[r] }
+		chain[#chain + 1] = { x = rX[r] / STEPS, y = rY[r] / STEPS, z = rZ[r], fall = rFall[r] and true, damage = rFall[r] }
 		r = rParent[r]
 	end
 	local points, flat, deep = {}, 0, 0
@@ -678,7 +700,7 @@ end
 -- Walks -------------------------------------------------------------------------------------------------------------
 
 -- A world point { x, y, z } (yards, z optional) on the mesh: its tile, triangle and global position in steps, moved
--- onto the nearest triangle of the tile under it when it stands off the mesh, or nil.
+-- onto the nearest triangle of the tile under it when it stands off the mesh (`off`), or nil.
 local function place(p)
 	local tile = use(31 - floor(p.x / TILE), 31 - floor(p.y / TILE))
 	if not tile then
@@ -688,8 +710,8 @@ local function place(p)
 	if not t then
 		return nil
 	end
-	local x, y = T.Nearest(tile, t, p.x * STEPS, p.y * STEPS)
-	return { tile = tile, t = t, x = x, y = y, z = T.Height(tile, t, x, y) }
+	local x, y, d = T.Nearest(tile, t, p.x * STEPS, p.y * STEPS)
+	return { tile = tile, t = t, x = x, y = y, z = T.Height(tile, t, x, y), off = d > 0 }
 end
 
 local function count(set)
@@ -733,7 +755,14 @@ local function walk(map, a, b, opts)
 	local result
 	if goal.g then
 		local points, flat, deep = trace(goal)
-		result = { length = flat, length3d = deep, points = points, stats = stats }
+		result = {
+			length = flat,
+			length3d = deep,
+			points = points,
+			stats = stats,
+			startOff = start.off,
+			goalOff = goal.off,
+		}
 	end
 	release()
 	return result, not result and "unreachable" or nil
