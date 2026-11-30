@@ -170,6 +170,14 @@ ns.Entrances = {
 	[509] = { name = "Ruins of Ahn'Qiraj", map = 1, x = -8114.46, y = 1526.37, zones = { 1451 } },
 	[531] = { name = "Ahn'Qiraj Temple", map = 1, x = -8111.72, y = 1526.79, zones = { 1451 } },
 	[533] = { name = "Naxxramas", map = 0, x = 3133.15, y = -3730.29, z = 138.659, zones = { 1422, 1423 } },
+	[3001] = {
+		name = "The Shaper's Terrace",
+		map = 1,
+		x = -2108.45,
+		y = -437.26,
+		z = -7.832,
+		zones = { 1412, 1413 },
+	},
 }
 
 -- Hops: same-map teleports landing within 30 yd on a walking continent (AreaTrigger source and

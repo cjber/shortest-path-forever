@@ -37,6 +37,8 @@
 ---@field SpellTargets table<number, boolean> friendly spells whose effects target another unit (Data/SpellTargets.lua)
 ---@field HostileSpells table<number, boolean> hostile spells whose effects target another unit (Data/SpellTargets.lua)
 ---@field BandItems table<number, SPFBandItem> usable items whose on-use spell targets another unit (Data/SpellTargets.lua)
+---@field MountSkills table<number, number> riding skill spell to the percent it adds to a mount's speed (Data/TravelSpeeds.lua)
+---@field TravelForms table<number, number> travel form spell to the percent it adds to run speed (Data/TravelSpeeds.lua)
 ---@field db SPFDatabase
 ---@field charDB SPFCharacterDatabase
 ---@field Defaults SPFDefaults

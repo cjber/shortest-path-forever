@@ -34,6 +34,7 @@ local ZONES = {
 	[509] = 1451, -- Ruins of Ahn'Qiraj: Silithus
 	[531] = 1451, -- Ahn'Qiraj Temple: Silithus
 	[533] = 1423, -- Naxxramas: Eastern Plaguelands
+	[3001] = 1413, -- The Shaper's Terrace: the Barrens
 }
 local count = 0
 for instance, door in pairs(ns.Entrances) do
@@ -52,7 +53,7 @@ for instance, door in pairs(ns.Entrances) do
 	end
 	assert(reached, door.name .. "'s door is reached on the walking map")
 end
-assert(count == 26, "the classic dungeons and raids have doors")
+assert(count == 27, "the classic dungeons and raids and Forever's Shaper's Terrace have doors")
 -- A corpse-point door has no height; Naxxramas, with no corpse point, takes its AreaTrigger and its height.
 assert(not ns.Entrances[36].z and ns.Entrances[533].z, "only a trigger door has a height")
 

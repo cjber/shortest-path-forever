@@ -26,6 +26,7 @@ DATA = (
     "Data/Heights.lua",
     "Data/IdleSpawns.lua",
     "Data/SpellTargets.lua",
+    "Data/TravelSpeeds.lua",
     "Locales/phrases.txt",
 )
 
@@ -55,6 +56,7 @@ def regenerate(root, offline):
     run(root, sys.executable, "tools/gen_towns.py", *mode)
     run(root, sys.executable, "tools/gen_services.py", *mode)
     run(root, sys.executable, "tools/gen_targets.py", *mode)
+    run(root, sys.executable, "tools/gen_speeds.py", *mode)
     run(root, "luajit", "tools/bake_walks.lua", output="Data/Walks.lua")
     run(root, "luajit", "tools/bake_walk_zones.lua", output="Data/WalkZones.lua")
     run(root, "luajit", "tools/bake_roads.lua", output="Data/RoadEdges.lua")
