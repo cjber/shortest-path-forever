@@ -31,7 +31,7 @@ class PruneTests(unittest.TestCase):
     def test_ground_below_a_cliff_is_reached_by_the_cliffs_falls_alone(self):
         # the ground touches no tile border, so only the block's falls reach it from the point on top
         mesh, _other, _radius, _stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 8.0))
-        pruned = mesh_prune.prune(mesh, TOP, [])
+        pruned = mesh_prune.prune(mesh, TOP, [])[0]
         self.assertTrue(pruned.falls)
         self.assertEqual(len(pruned.falls), len(mesh.falls))
         self.assertLess(lowest(pruned), 1.0)
@@ -39,27 +39,27 @@ class PruneTests(unittest.TestCase):
             self.assertTrue(on_triangle(pruned, fall.start_tri, fall.ledge))
             self.assertTrue(on_triangle(pruned, fall.end_tri, fall.landing))
         mesh.falls = []
-        alone = mesh_prune.prune(mesh, TOP, [])
+        alone = mesh_prune.prune(mesh, TOP, [])[0]
         self.assertGreater(lowest(alone), 7.0)
 
     def test_a_top_no_walk_climbs_onto_is_kept_while_its_falls_leave_it(self):
         # X's raised starts: nothing reaches the block's top from the point on the ground, but the top falls onto it
         mesh, _other, _radius, _stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 8.0))
-        pruned = mesh_prune.prune(mesh, FOOT, [])
+        pruned = mesh_prune.prune(mesh, FOOT, [])[0]
         self.assertTrue(tops(mesh))
         self.assertEqual(tops(pruned), tops(mesh))
         self.assertEqual(pruned.stats["leaving"], tops(mesh))
         self.assertEqual(len(pruned.falls), len(mesh.falls))
         mesh.falls = []
-        self.assertEqual(tops(mesh_prune.prune(mesh, FOOT, [])), 0)
+        self.assertEqual(tops(mesh_prune.prune(mesh, FOOT, [])[0]), 0)
 
     def test_a_neighbours_fall_seeds_its_landing(self):
         # nothing seeds the ground but a fall from the next tile landing on it
         mesh, _other, _radius, _stats = falls(GROUND)
         landing = mesh.tris[0][0]
-        pruned = mesh_prune.prune(mesh, [], [(0, mesh.verts[landing][:2])])
+        pruned = mesh_prune.prune(mesh, [], [(0, mesh.verts[landing][:2])])[0]
         self.assertEqual(len(pruned.tris), len(mesh.tris))
-        self.assertEqual(len(mesh_prune.prune(mesh, [], []).tris), 0)
+        self.assertEqual(len(mesh_prune.prune(mesh, [], [])[0].tris), 0)
 
 
 if __name__ == "__main__":

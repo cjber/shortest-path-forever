@@ -9,9 +9,11 @@ Four passes, each resuming where a stopped bake left off (a tile whose output ex
           faces in RAWDIR, to OUTDIR/falls/MAP/RR_CC.falls
   prune   every tile's surface less what no route can reach (tools/baker/mesh_prune.py), by its steps and falls and
           its neighbours' into it, with its gates and the steps and falls from what it keeps, to
-          OUTDIR/MAP/RR_CC.pruned and .gates; the seeds come from tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt)
-  encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its gate
-          graph costed by the runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm
+          OUTDIR/MAP/RR_CC.pruned and .gates, and to .links the stored triangle of each surface triangle and the kept
+          steps and falls into other tiles; the seeds come from tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt)
+  encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its steps
+          and falls across a border linked through the eight neighbours' .links, its gate graph costed by the
+          runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm
   pack    every blob into the LoadOnDemand blocks and Data/MeshIndex.lua (tools/pack_mesh.py) under ROOT
           (OUTDIR/lua unless given)
 A pass starts only once the one before it has finished with no failures, since a tile reads its neighbours' outputs.
@@ -70,13 +72,18 @@ def prune_tile(surf_dir, out_dir, map_id, rc):
     mesh = surface_build.read_surface(Path(surf_dir) / str(map_id) / f"{tile_name(rc)}.surf", rc)
     surface_falls.attach(mesh, falls_path(out_dir, map_id, rc))
     arrivals = surface_falls.arrivals(rc, falls_path(out_dir, map_id, rc).parent)
-    pruned = mesh_prune.prune(mesh, seeds(out_dir, map_id), arrivals)
+    pruned, keep = mesh_prune.prune(mesh, seeds(out_dir, map_id), arrivals)
+    stored = [-1] * len(mesh.tris)
+    for t, s in zip(keep, mesh_gen.layout(pruned).new, strict=True):
+        stored[t] = s
+    out = [(i, f.end_tile, f.end_tri, f.landing) for i, f in enumerate(pruned.falls) if f.end_tile != rc]
     keys = ("pruned", "tris", "gates", "falls", "steps", "falls_unreached", "falls_steep", "arrivals", "leaving")
     print(" ".join(f"{k} {pruned.stats[k]}" for k in keys), flush=True)
     del mesh
     base = Path(out_dir) / str(map_id) / tile_name(rc)
     base.parent.mkdir(parents=True, exist_ok=True)
     write(base.with_suffix(".gates"), pickle.dumps((pruned.z_base, pruned.gates), protocol=5))
+    write(base.with_suffix(".links"), pickle.dumps((stored, out), protocol=5))
     write(base.with_suffix(".pruned"), pickle.dumps(pruned, protocol=5))
 
 
@@ -91,8 +98,34 @@ def encode_tile(out_dir, map_id, rc):
             z_base, gates = pickle.loads(path.read_bytes())
             meshes[other] = mesh_in.TileMesh(other, None, z_base, *[None] * 9, gates, [], {})
     mesh_in.match_gates(meshes)
+    # every landing tile has a surface, so the prune pass wrote its links: a missing one is an error, not a filter,
+    # since the receiver finds a record by its index in this tile's records
+    links = {}
+    for dr in (-1, 0, 1):
+        for dc in (-1, 0, 1):
+            path = base / f"{tile_name((rc[0] + dr, rc[1] + dc))}.links"
+            if path.exists():
+                links[rc[0] + dr, rc[1] + dc] = pickle.loads(path.read_bytes())
+    lay = mesh_gen.layout(mesh)
+
+    def stored(tile, t):
+        """The stored index of surface triangle t of a neighbour (a landing the neighbour's prune kept, seeded by
+        the fall)."""
+        s = links[tile][0][t]
+        if s < 0:
+            raise ValueError(f"tile {rc}: a landing on triangle {t} of {tile}, which its prune dropped")
+        return s
+
+    records = mesh_gen.fall_records(mesh, lambda tile, t: lay.new[t] if tile == rc else stored(tile, t))
+    incoming = [
+        mesh_gen.Incoming((src[0] - rc[0], src[1] - rc[1]), i, stored(rc, end_tri), landing)
+        for src, (_stored, out) in sorted(links.items())
+        for i, end_tile, end_tri, landing in out
+        if end_tile == rc
+    ]
     with tempfile.TemporaryDirectory(dir=base) as work:
-        raw = mesh_gen.encode_all({rc: mesh}, map_id, Path(work))[rc].raw
+        enc = mesh_gen.encode({rc: mesh}, {rc: lay}, {rc: records}, {rc: incoming}, map_id, Path(work))
+        raw = enc[rc].raw
     size = mesh_gen.sizes(raw)
     print(" ".join(f"{k} {v}" for k, v in size.items()), flush=True)
     write(Path(out_dir) / "spm" / f"{map_id:04d}_{tile_name(rc)}.spm", mesh_gen.compress(raw))

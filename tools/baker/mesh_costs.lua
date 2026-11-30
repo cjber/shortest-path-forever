@@ -1,13 +1,15 @@
--- The gate graph costs for tools/baker/mesh_gen.py: for each named tile, the exact in-tile walking cost between the
--- S3 nodes of each piece, by the runtime's own search (Mesh.Costs), so the corridor the router plans and the walk it
--- searches price a stretch alike. Run from the repository root:
+-- The gate graph costs for tools/baker/mesh_gen.py: for each named tile, the exact in-tile walking cost between its
+-- S3 nodes, by the runtime's own search (Mesh.Costs), so the corridor the router plans and the walk it searches price a
+-- stretch alike. Run from the repository root:
 --     luajit tools/baker/mesh_costs.lua LUADIR MAP OUT KEY...
--- LUADIR is a tools/pack_mesh.py --root, KEY is row * 100 + col. OUT gets "edge KEY FROM TO CS" lines (CS
--- centi-seconds of running) and "unbound KEY GATE" for a gate row the decoder binds to no border edge.
+-- LUADIR is a tools/pack_mesh.py --root, KEY is row * 100 + col. OUT gets "edge KEY FROM TO CS" lines for walks with no
+-- falls, "fall KEY FROM TO CS" lines for walks that may take the tile's falls (CS centi-seconds of running), and
+-- "unbound KEY GATE" for a gate row the decoder binds to no border edge.
 --
--- Walks start at gates and landings and end at gates and the ledges of falls that land in the tile, the nodes the
--- corridor (Routing/MeshCorridor.lua) enters and leaves by. A walk is never left at a ledge or entered at a landing,
--- and a ledge whose landing is in another tile has no fall edge to leave by.
+-- Walks start at gates and the landings of other tiles' records in the tile, and end at gates and the ledges of the
+-- tile's records into other tiles, the nodes the corridor (Routing/MeshCorridor.lua) enters and leaves by. A walk with
+-- no falls stays in its piece; one with falls may leave it, so it is costed to every target in the tile. Every baked
+-- fall is safe, so one policy that allows falls allows every one.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local dir, map, out = arg[1], tonumber(arg[2]), arg[3]
@@ -19,25 +21,44 @@ env.unpack(dir)
 
 local RUN = 7 -- yd/s, the format's running speed for S3 costs
 
--- Node n's point { t, x, y, z } in global steps and its piece, or nil when it has none (an unbound gate, or a fall
--- whose landing tile is not loaded).
+-- Node n's point { t, x, y, z } in global steps, or nil for an unbound gate.
 local function point(tile, n)
-	local kind, ref = tile.node[n + 1], tile.ref[n + 1]
+	local kind, ref = tile.node[n + 1], tile.ref[n + 1] + 1
 	if kind == 0 then
-		local p = T.GatePoint(tile, ref + 1)
-		return p, p and tile.gatePiece[ref + 1]
+		return T.GatePoint(tile, ref)
 	end
-	local rec = tile.fall[ref + 1]
-	local land = T.Get(map, rec.row, rec.col)
-	if not land then
-		return nil
-	end
-	T.Geometry(land)
-	Mesh.FallEnds(tile, ref + 1, land)
+	local t, x, y
 	if kind == 1 then
-		return { t = rec.start, x = rec.qx, y = rec.qy, z = rec.qz }, T.piece(tile, rec.start)
+		local rec = tile.fall[ref]
+		t, x, y = rec.start, rec.qx, rec.qy
+	else
+		local inc = tile.incoming[ref]
+		t, x, y = inc.finish, inc.lx, inc.ly
 	end
-	return { t = rec.finish, x = rec.lx, y = rec.ly, z = rec.lz }, T.piece(tile, rec.finish)
+	return { t = t, x = x, y = y, z = T.Height(tile, t, x, y) }
+end
+
+-- Writes `kind` lines for the costs from each source in `list` to every target in `list` but itself.
+local function costs(f, kind, key, list, allow, policy)
+	for _, from in ipairs(list) do
+		if from.from then
+			local targets = {}
+			for _, to in ipairs(list) do
+				if to ~= from and to.to then
+					targets[#targets + 1] = { row = to.row, col = to.col, t = to.t, x = to.x, y = to.y, z = to.z, n = to.n }
+				end
+			end
+			if targets[1] then
+				Mesh.Costs(map, from, targets, allow, policy)
+				for _, to in ipairs(targets) do
+					if to.g then
+						local cs = math.floor(to.g / T.STEPS / RUN * 100 + 0.5)
+						f:write(string.format("%s %d %d %d %d\n", kind, key, from.n, to.n, cs))
+					end
+				end
+			end
+		end
+	end
 end
 
 local f = assert(io.open(out, "w"))
@@ -54,36 +75,28 @@ for i = 4, #arg do
 			f:write(string.format("unbound %d %d\n", key, g - 1))
 		end
 	end
-	local byPiece = {}
+	local all, byPiece = {}, {}
 	for n = 0, tile.nnodes - 1 do
-		local p, k = point(tile, n)
+		local p = point(tile, n)
 		if p then
 			local kind = tile.node[n + 1]
 			p.row, p.col, p.n = row, col, n
-			p.from = kind ~= 1
-			p.to = kind == 0 or (kind == 1 and tile.fall[tile.ref[n + 1] + 1].here)
+			p.from, p.to = kind ~= 1, kind ~= 3
+			all[#all + 1] = p
+			local k = T.piece(tile, p.t)
 			byPiece[k] = byPiece[k] or {}
 			table.insert(byPiece[k], p)
 		end
 	end
 	local allow = { [key] = true }
 	for _, list in pairs(byPiece) do
-		for _, from in ipairs(list) do
-			local targets = {}
-			for _, to in ipairs(from.from and list or {}) do
-				if to ~= from and to.to then
-					targets[#targets + 1] = { row = row, col = col, t = to.t, x = to.x, y = to.y, z = to.z, n = to.n }
-				end
-			end
-			if targets[1] then
-				Mesh.Costs(map, from, targets, allow)
-				for _, to in ipairs(targets) do
-					if to.g then
-						local cs = math.floor(to.g / T.STEPS / RUN * 100 + 0.5)
-						f:write(string.format("edge %d %d %d %d\n", key, from.n, to.n, cs))
-					end
-				end
-			end
+		costs(f, "edge", key, list, allow, false)
+	end
+	-- with no fall in the tile, a walk that may take falls is the walk with none
+	for _, rec in ipairs(tile.fall) do
+		if rec.here and not rec.step then
+			costs(f, "fall", key, all, allow, { health = 1 })
+			break
 		end
 	end
 	T.Unpin(tile)

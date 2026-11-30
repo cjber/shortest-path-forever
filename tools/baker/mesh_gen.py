@@ -38,11 +38,11 @@ import pack_mesh  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAGIC = b"SPM1"
-VERSION = 2
+VERSION = 3
 PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding encode_s1 defines
 RUN = gen_nav.RUN  # yd/s: S3 costs are centi-seconds of running at it
-GATE, LEDGE, LANDING = 0, 1, 2  # S3 node kinds
-FLAG_STEEP, FLAG_JUMP = 4, 8  # S3 edge flag bits; bits 0-1 hold a fall's class
+GATE, LEDGE, INCOMING = 0, 1, 3  # S3 node kinds
+FALLS = 1  # S3 edge flag: the walk takes the tile's own falls
 FORK = multiprocessing.get_context("fork")  # workers inherit the configured gen_nav globals
 LUA_MEMORY = 1536 << 20  # bytes of address space a cost pass may take
 
@@ -183,50 +183,49 @@ class Record:
     def here(self):
         return self.delta == (0, 0)
 
-    @property
-    def node(self):
-        """Whether the gate graph has this record's ends: a step within the tile is walking, which the graph's walking
-        costs already cover."""
-        return not (self.here and self.fall.kind == mesh_in.STEP)
+
+@dataclass
+class Incoming:
+    """A step or fall of another tile that lands in this one: the source tile less this tile, the record's index in
+    the source's records, and its landing (stored triangle here, lattice point)."""
+
+    delta: tuple
+    record: int
+    end: int
+    landing: tuple
 
 
-def fall_records(mesh, layouts):
-    """The steps and falls a tile stores: those whose landing tile is among the encoded tiles."""
+def fall_records(mesh, stored):
+    """Every step and fall of the tile, in the mesh's order. stored(rc, t): the stored index of triangle t of tile rc,
+    which must be encoded (a landing's tile always is). The encoder refuses a fall that is not safe: the corridor's
+    falls edges take every in-tile fall under one policy (4.4)."""
+    out = []
+    for f in mesh.falls:
+        if f.kind != mesh_in.STEP and f.cls != mesh_in.SAFE:
+            raise ValueError(f"tile {mesh.rc}: a fall of {f.height} yd is not safe")
+        delta = (f.end_tile[0] - mesh.rc[0], f.end_tile[1] - mesh.rc[1])
+        out.append(Record(f, delta, stored(mesh.rc, f.start_tri), stored(f.end_tile, f.end_tri)))
+    return out
+
+
+def incoming_of(rc, records):
+    """The records of the tiles in `records` ({rc: [Record]}) that land in tile rc, by source tile then index."""
     return [
-        Record(
-            f,
-            (f.end_tile[0] - mesh.rc[0], f.end_tile[1] - mesh.rc[1]),
-            layouts[mesh.rc].new[f.start_tri],
-            layouts[f.end_tile].new[f.end_tri],
-        )
-        for f in mesh.falls
-        if f.end_tile in layouts
+        Incoming((src[0] - rc[0], src[1] - rc[1]), i, r.end, r.fall.landing)
+        for src in sorted(records)
+        for i, r in enumerate(records[src])
+        if (src[0] + r.delta[0], src[1] + r.delta[1]) == rc and not r.here
     ]
 
 
-def nodes_of(records, ngates):
-    """S3 nodes in the format's order: every gate, the ledge of every fall and of every step into another tile, and
-    every fall's landing in this tile."""
+def nodes_of(records, incoming, ngates):
+    """S3 nodes in the format's order: every gate, the ledge of every record that lands in another tile, and every
+    incoming landing."""
     return (
         [(GATE, g) for g in range(ngates)]
-        + [(LEDGE, i) for i, r in enumerate(records) if r.node]
-        + [(LANDING, i) for i, r in enumerate(records) if r.here and r.node]
+        + [(LEDGE, i) for i, r in enumerate(records) if not r.here]
+        + [(INCOMING, i) for i in range(len(incoming))]
     )
-
-
-def fall_edges(records, nodes):
-    """Ledge to landing edges for falls that land in their own tile: the fall's cost, class and jump bit."""
-    index = {n: i for i, n in enumerate(nodes)}
-    return [
-        (
-            index[LEDGE, i],
-            index[LANDING, i],
-            centi(r.fall.cost),
-            r.fall.cls | (FLAG_JUMP if r.fall.kind == mesh_in.JUMP else 0),
-        )
-        for i, r in enumerate(records)
-        if r.here and r.node
-    ]
 
 
 def s1_plain(mesh, lay):
@@ -378,8 +377,8 @@ def encode_s2(mesh, lay):
     return out
 
 
-def encode_s3(records, nodes, edges):
-    """S3 in coding 0: fall records, nodes, then edges sorted by (from, to) with from as a delta."""
+def encode_s3(records, incoming, nodes, edges):
+    """S3 in coding 0: fall records, the incoming list, nodes, then edges sorted by (from, to) with from as a delta."""
     out = bytearray()
     for r in records:
         f = r.fall
@@ -394,6 +393,13 @@ def encode_s3(records, nodes, edges):
         varint(out, f.landing[1])
         varint(out, round(max(f.height, 0.0) * 4))
         varint(out, centi(f.cost))
+    for c in incoming:
+        zigzag(out, c.delta[0])
+        zigzag(out, c.delta[1])
+        varint(out, c.record)
+        varint(out, c.end)
+        varint(out, c.landing[0])
+        varint(out, c.landing[1])
     for kind, ref in nodes:
         out.append(kind)
         varint(out, ref)
@@ -407,15 +413,15 @@ def encode_s3(records, nodes, edges):
     return out
 
 
-def blob(mesh, lay, records, edges, coding=PREDICTED):
+def blob(mesh, lay, records, incoming, edges, coding=PREDICTED):
     """The tile's blob before compression."""
-    nodes = nodes_of(records, len(mesh.gates))
+    nodes = nodes_of(records, incoming, len(mesh.gates))
     s1 = encode_s1(mesh, lay) if coding == PREDICTED else s1_plain(mesh, lay)
     s2 = encode_s2(mesh, lay)
-    s3 = encode_s3(records, nodes, edges)
+    s3 = encode_s3(records, incoming, nodes, edges)
     s0 = bytearray()
     counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.joins), len(mesh.gates))
-    for n in (*counts, len(records), len(nodes), len(edges)):
+    for n in (*counts, len(records), len(incoming), len(nodes), len(edges)):
         varint(s0, n)
     head = bytearray(MAGIC + bytes((VERSION, coding, 1 if records else 0)) + struct.pack("<i", mesh.z_base))
     for s in (s0, s1, s2, s3):
@@ -431,12 +437,11 @@ def compress(raw):
 # The gate graph (S3 edges)
 
 
-def prune(n, edges):
+def prune(n, edges, dist):
     """The edges no other path of kept edges matches: taken cheapest first, an edge is kept only when the kept graph's
-    distance between its ends is still above its cost. Every distance of the full graph is kept, so the corridor's
-    A* finds the same costs."""
-    dist = np.full((n, n), np.inf)
-    np.fill_diagonal(dist, 0.0)
+    distance between its ends is still above its cost. dist holds the distances of the edges already kept and is
+    updated in place, so every distance of those edges and `edges` together is kept and the corridor's A* finds the
+    same costs."""
     kept = []
     for a, b, cs, flag in sorted(edges, key=lambda e: (e[2], e[0], e[1])):
         if dist[a, b] <= cs:
@@ -446,16 +451,27 @@ def prune(n, edges):
     return kept
 
 
-def graph_edges(walks, records, nodes):
-    """S3 edges: the walking edges pruned against walking paths alone (a walk is open under every fall policy), and
-    every fall that lands in its own tile."""
-    return prune(len(nodes), [(a, b, cs, 0) for a, b, cs in walks]) + fall_edges(records, nodes)
+def unlinked(n):
+    """The distances of no edges: 0 from a node to itself, else none."""
+    dist = np.full((n, n), np.inf)
+    np.fill_diagonal(dist, 0.0)
+    return dist
 
 
-def run_costs(meshes, layouts, records, map_id, work, jobs):
-    """Every tile's walking costs between its S3 nodes, from tools/baker/mesh_costs.lua over the tiles encoded without
-    edges, one luajit per tile and `jobs` at a time. Returns {rc: [(from, to, centi-seconds)]}."""
-    blobs = {(map_id, *rc): compress(blob(m, layouts[rc], records[rc], [])) for rc, m in meshes.items()}
+def graph_edges(n, walks, falls):
+    """S3 edges: the walking costs pruned against walking paths alone (a walk is open under every fall policy), then
+    the costs with the tile's falls, each kept with the FALLS flag only where no path of the kept edges matches it, so
+    the graph without FALLS edges keeps every walking distance and the whole graph every distance with falls."""
+    dist = unlinked(n)
+    kept = prune(n, [(a, b, cs, 0) for a, b, cs in walks], dist)
+    return kept + prune(n, [(a, b, cs, FALLS) for a, b, cs in falls], dist)
+
+
+def run_costs(meshes, layouts, records, incoming, map_id, work, jobs):
+    """Every tile's costs between its S3 nodes, from tools/baker/mesh_costs.lua over the tiles encoded without edges,
+    one luajit per tile and `jobs` at a time. Returns {rc: [(from, to, centi-seconds)]} twice: walking, and walking
+    with the tile's falls."""
+    blobs = {(map_id, *rc): compress(blob(m, layouts[rc], records[rc], incoming[rc], [])) for rc, m in meshes.items()}
     lua = work / "lua"
     pack_mesh.write(lua, blobs)
 
@@ -472,18 +488,18 @@ def run_costs(meshes, layouts, records, map_id, work, jobs):
         print(f"costs {rc[0]:02d}_{rc[1]:02d} {time.time() - started:.0f} s", file=sys.stderr, flush=True)
         return out.read_text().splitlines()
 
-    walks, unbound = {rc: [] for rc in meshes}, []
+    walks, falls, unbound = {rc: [] for rc in meshes}, {rc: [] for rc in meshes}, []
     with ThreadPoolExecutor(jobs) as pool:
         for rc, lines in zip(meshes, pool.map(one, meshes), strict=True):
             for line in lines:
                 kind, _key, *rest = line.split()
-                if kind == "edge":
-                    walks[rc].append(tuple(int(v) for v in rest))
-                else:
+                if kind == "unbound":
                     unbound.append((rc, int(rest[0])))
+                else:
+                    (walks if kind == "edge" else falls)[rc].append(tuple(int(v) for v in rest))
     if unbound:
         raise ValueError(f"gate rows the decoder binds to no border edge: {unbound[:10]}")
-    return walks
+    return walks, falls
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -499,29 +515,37 @@ def read_tiles(tiles, jobs):
 
 @dataclass
 class Encoded:
-    """A tile as written: its stored order, fall records, S3 nodes and edges, the walking edges they were pruned from,
-    and the blob before compression."""
+    """A tile as written: its stored order, fall records, incoming list, S3 nodes and edges, the walking and falls
+    costs they were pruned from, and the blob before compression."""
 
     lay: Layout
     records: list
+    incoming: list
     nodes: list
     walks: list
+    falls: list
     edges: list
     raw: bytes
 
 
-def encode_all(meshes, map_id, work, jobs=1):
-    """{rc: Encoded} for every tile: the stored order, the fall records, the gate graph and the blob."""
-    layouts = {rc: layout(m) for rc, m in meshes.items()}
-    records = {rc: fall_records(m, layouts) for rc, m in meshes.items()}
-    walks = run_costs(meshes, layouts, records, map_id, work, jobs)
+def encode(meshes, layouts, records, incoming, map_id, work, jobs=1):
+    """{rc: Encoded} for every tile of `meshes`, given its stored order, records and incoming list."""
+    walks, falls = run_costs(meshes, layouts, records, incoming, map_id, work, jobs)
     out = {}
     for rc, m in meshes.items():
-        lay, rec = layouts[rc], records[rc]
-        nodes = nodes_of(rec, len(m.gates))
-        edges = graph_edges(walks[rc], rec, nodes)
-        out[rc] = Encoded(lay, rec, nodes, walks[rc], edges, blob(m, lay, rec, edges))
+        lay, rec, inc = layouts[rc], records[rc], incoming[rc]
+        nodes = nodes_of(rec, inc, len(m.gates))
+        edges = graph_edges(len(nodes), walks[rc], falls[rc])
+        out[rc] = Encoded(lay, rec, inc, nodes, walks[rc], falls[rc], edges, blob(m, lay, rec, inc, edges))
     return out
+
+
+def encode_all(meshes, map_id, work, jobs=1):
+    """{rc: Encoded} for tiles that hold every landing of their steps and falls."""
+    layouts = {rc: layout(m) for rc, m in meshes.items()}
+    records = {rc: fall_records(m, lambda tile, t: layouts[tile].new[t]) for rc, m in meshes.items()}
+    incoming = {rc: incoming_of(rc, records) for rc in meshes}
+    return encode(meshes, layouts, records, incoming, map_id, work, jobs)
 
 
 def sizes(raw):

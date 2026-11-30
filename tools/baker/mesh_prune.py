@@ -281,7 +281,8 @@ def local_points(mesh, points):
 
 
 def prune(mesh, points, arrivals):
-    """The TileMesh of the triangles reachable from the seeds or able to reach a target, with their falls. mesh: a
+    """The TileMesh of the triangles reachable from the seeds or able to reach a target, with their falls, and the
+    surface triangle of each of its triangles. A fall into another tile keeps that tile's surface numbering. mesh: a
     surface build with its falls attached; points: the map's world points (mesh_seeds.lua); arrivals: [(triangle,
     stored landing)] of the neighbour tiles' falls into this one (surface_falls.arrivals)."""
     S = Surface(mesh)
@@ -325,7 +326,7 @@ def prune(mesh, points, arrivals):
     stats.update(joins=len(joins), gates=len(gates), pieces=len(set(piece)), falls=len(falls), steps=len(steps))
     stats.update(falls_unreached=len(mesh.falls) - len(falls), arrivals=len(arrivals), leaving=int(leaving.sum()))
     stats.update(falls_steep=sum(cls[f.start_tri] == mesh_in.STEEP for f in falls))
-    return mesh_in.TileMesh(
+    pruned = mesh_in.TileMesh(
         mesh.rc,
         mesh.origin,
         mesh.z_base,
@@ -342,3 +343,4 @@ def prune(mesh, points, arrivals):
         falls,
         stats,
     )
+    return pruned, keep

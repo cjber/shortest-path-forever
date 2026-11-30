@@ -132,13 +132,6 @@ class SurfaceFallTests(unittest.TestCase):
             heights.add(round(step.height, 1))
         self.assertEqual(heights, {1.5, -1.5})
 
-    def test_a_step_onto_the_ledges_own_fan_is_left_to_the_walk(self):
-        # a block's top meets itself round each corner: a step from one top triangle's open edge onto the top
-        # triangle diagonally across that corner is a walk through the shared corner, so the stage emits none
-        mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 8.0))
-        self.assertGreater(stats["step_in_fan"], 0)
-        self.assertEqual((stats["steps"], [f for f in mesh.falls if f.kind == mesh_in.STEP]), (0, []))
-
 
 if __name__ == "__main__":
     unittest.main()

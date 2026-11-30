@@ -182,6 +182,15 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(set(steep.cls), {STEEP})
         self.assertFalse(build({RC: ramp(70)}).tris)
 
+    def test_a_steep_sliver_stored_level_is_ground(self):
+        # 0.15 yd of a 55 degree face rises 0.21 yd: its corners round to one height, and a level triangle has no
+        # downhill to leave a steep triangle by, so it is stored as the ground its stored corners make
+        rise = 0.15 * math.tan(math.radians(55))
+        mesh = build({RC: quad((230, 228, 0), (230.15, 228, rise), (230.15, 232, rise), (230, 232, 0))})
+        self.assertTrue(mesh.tris)
+        self.assertEqual({len({mesh.verts[v][2] for v in tri}) for tri in mesh.tris}, {1})
+        self.assertEqual(set(mesh.cls), {GROUND})
+
     def test_liquid_keeps_its_surface_and_drops_its_bed(self):
         water = grid(220, 220, 240, 240, 1.0, source=s.LIQUID, liquid=s.LIQUID_WATER)
         magma = grid(244, 244, 252, 252, 0.5, source=s.LIQUID, liquid=s.LIQUID_MAGMA)
@@ -301,18 +310,12 @@ class SurfaceTests(unittest.TestCase):
         upper = quad((220.4, 200, rise), (240, 200, rise), (240, 220, rise), (220.4, 220, rise), source=wmo)
         return build({RC: lower + riser + upper})
 
-    def test_a_leaning_riser_within_the_step_becomes_a_ground_strip(self):
-        mesh = self.riser_mesh(1.9)
-        self.assertEqual(len(set(mesh.piece)), 1)
-        strip = [t for t in range(len(mesh.tris)) if 220 < centroid(mesh, t)[0] < 220.4]
-        self.assertTrue(strip)
-        self.assertEqual({mesh.cls[t] for t in strip}, {GROUND})
-        self.assertAlmostEqual(area(mesh, strip), 0.4 * 20, places=6)
-
-    def test_a_riser_over_the_step_is_no_strip(self):
-        mesh = self.riser_mesh(2.1)
-        self.assertEqual(len(set(mesh.piece)), 2)
-        self.assertFalse([t for t in range(len(mesh.tris)) if 220 < centroid(mesh, t)[0] < 220.4])
+    def test_a_leaning_riser_is_no_floor_within_the_step_or_over_it(self):
+        # a face steeper than the steep limit is wall by the same slope test as any face, whatever floors it joins
+        for rise in (1.9, 2.1):
+            mesh = self.riser_mesh(rise)
+            self.assertEqual(len(set(mesh.piece)), 2)
+            self.assertFalse([t for t in range(len(mesh.tris)) if 220 < centroid(mesh, t)[0] < 220.4])
 
     def test_terrain_does_not_remove_a_wmo_pool_under_it(self):
         pool = quad((220, 220, 3), (240, 220, 3), (240, 240, 3), (220, 240, 3), raw_extract.SOURCE_WMO_LIQUID, 1)

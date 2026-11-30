@@ -127,11 +127,6 @@ typedef vector<P3> Poly3;
 static inline bool p2_less(const P2 &a, const P2 &b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }
 static inline bool p2_eq(const P2 &a, const P2 &b) { return a.x == b.x && a.y == b.y; }
 static inline bool p3_eq(const P3 &a, const P3 &b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
-static inline bool p3_less(const P3 &a, const P3 &b) {
-    if (a.x != b.x) return a.x < b.x;
-    if (a.y != b.y) return a.y < b.y;
-    return a.z < b.z;
-}
 
 static void normal(const Tri &t, double &nx, double &ny, double &nz) {
     double ux = t[1].x - t[0].x, uy = t[1].y - t[0].y, uz = t[1].z - t[0].z;

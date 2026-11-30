@@ -165,10 +165,11 @@ function build.gates(tiles)
 	end
 end
 
--- The tile's blob: vertices renumbered in first use, corners rotated smallest first. S3 holds the steps and falls
--- and, as node list, the gates and the ends of each record but a step within the tile: its ledge, and its landing
--- when in the tile; `edges` { from, to, cs, flag } when given.
-function build.blob(tile, edges)
+-- The tile's blob: vertices renumbered in first use, corners rotated smallest first. S3 holds the steps and falls, the
+-- `incoming` list { drow, dcol, record, finish, landing } (other tiles' records landing here, record 0-based) and, as
+-- node list, the gates, the ledge of each record into another tile and each incoming landing; `edges`
+-- { from, to, cs, flag } when given.
+function build.blob(tile, edges, incoming)
 	local new, order, rot, tris = {}, {}, {}, {}
 	for t, tri in ipairs(tile.tris) do
 		local best, r = math.huge, 1
@@ -241,19 +242,20 @@ function build.blob(tile, edges)
 		s2[#s2 + 1] = varint(k[1] - ka) .. varint(k[2] - k[1])
 		ka = k[1]
 	end
-	local s3, ledges, landings = {}, {}, {}
+	local s3, ledges = {}, {}
 	for i, f in ipairs(tile.falls) do
 		s3[#s3 + 1] = string.char((f.jump and 1 or 0) + f.cls * 2 + (f.step and 8 or 0)) .. varint(f.start)
 		s3[#s3 + 1] = varint(f.ledge[1]) .. varint(f.ledge[2]) .. zigzag(f.drow) .. zigzag(f.dcol) .. varint(f.finish)
 		s3[#s3 + 1] = varint(f.landing[1]) .. varint(f.landing[2])
 		s3[#s3 + 1] = varint(math.floor(math.max(f.height, 0) * 4 + 0.5)) .. varint(f.cs)
-		local here = f.drow == 0 and f.dcol == 0
-		if not (f.step and here) then
+		if f.drow ~= 0 or f.dcol ~= 0 then
 			ledges[#ledges + 1] = i - 1
-			if here then
-				landings[#landings + 1] = i - 1
-			end
 		end
+	end
+	incoming = incoming or {}
+	for _, inc in ipairs(incoming) do
+		s3[#s3 + 1] = zigzag(inc.drow) .. zigzag(inc.dcol) .. varint(inc.record) .. varint(inc.finish)
+		s3[#s3 + 1] = varint(inc.landing[1]) .. varint(inc.landing[2])
 	end
 	local nodes = 0
 	for g = 0, #tile.gates - 1 do
@@ -264,8 +266,8 @@ function build.blob(tile, edges)
 		s3[#s3 + 1] = string.char(1) .. varint(i)
 		nodes = nodes + 1
 	end
-	for _, i in ipairs(landings) do
-		s3[#s3 + 1] = string.char(2) .. varint(i)
+	for i = 0, #incoming - 1 do
+		s3[#s3 + 1] = string.char(3) .. varint(i)
 		nodes = nodes + 1
 	end
 	edges = edges or {}
@@ -280,13 +282,13 @@ function build.blob(tile, edges)
 		s3[#s3 + 1] = varint(e[1] - prev) .. varint(e[2]) .. varint(e[3]) .. string.char(e[4])
 		prev = e[1]
 	end
-	local counts = { #order, #tris, npieces, #keys, #tile.gates, #tile.falls, nodes, #edges }
+	local counts = { #order, #tris, npieces, #keys, #tile.gates, #tile.falls, #incoming, nodes, #edges }
 	local s0 = {}
 	for i, n in ipairs(counts) do
 		s0[i] = varint(n)
 	end
 	local sections = { table.concat(s0), table.concat(s1), table.concat(s2), table.concat(s3) }
-	local head = "SPM1" .. string.char(2, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
+	local head = "SPM1" .. string.char(3, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
 	for _, s in ipairs(sections) do
 		head = head .. varint(#s)
 	end
@@ -298,13 +300,36 @@ function build.tri(t)
 	return t - 1
 end
 
--- Installs built tiles as map `map` of ShortestPathForeverMesh through env.store.
+-- Installs built tiles as map `map` of ShortestPathForeverMesh through env.store, each with the records of the others
+-- that land in it as its incoming list.
 function build.install(env, map, tiles, edgesByKey)
 	ShortestPathForeverMesh = ShortestPathForeverMesh or {}
 	local data = { side = 64, index = {}, tiles = {} }
+	local incoming = {}
+	local keys = {}
+	for key in pairs(tiles) do
+		keys[#keys + 1] = key
+	end
+	table.sort(keys)
+	for _, key in ipairs(keys) do
+		local src = tiles[key]
+		for i, f in ipairs(src.falls) do
+			if f.drow ~= 0 or f.dcol ~= 0 then
+				local into = (src.row + f.drow) * 100 + src.col + f.dcol
+				incoming[into] = incoming[into] or {}
+				table.insert(incoming[into], {
+					drow = -f.drow,
+					dcol = -f.dcol,
+					record = i - 1,
+					finish = f.finish,
+					landing = f.landing,
+				})
+			end
+		end
+	end
 	for key, tile in pairs(tiles) do
 		data.index[key] = true
-		data.tiles[key] = env.store((build.blob(tile, edgesByKey and edgesByKey[key])))
+		data.tiles[key] = env.store((build.blob(tile, edgesByKey and edgesByKey[key], incoming[key])))
 	end
 	ShortestPathForeverMesh[map] = data
 end

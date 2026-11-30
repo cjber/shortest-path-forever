@@ -213,27 +213,6 @@ struct Contact {
     }
 };
 
-// Does a walk on triangle t reach triangle u through the fan round a corner they share: across edges that hold the
-// corner, in this tile's own adjacency. A step onto such a triangle adds no move.
-static bool in_fan(const Surf &s, int t, int u) {
-    for (int v : s.tris[t]) {
-        if (s.tris[u][0] != v && s.tris[u][1] != v && s.tris[u][2] != v) continue;
-        vector<int> todo = {t};
-        std::set<int> seen = {t};
-        while (!todo.empty()) {
-            int w = todo.back();
-            todo.pop_back();
-            if (w == u) return true;
-            for (int e = 0; e < 3; e++) {
-                int n = s.adj[w][e];
-                if (n < 0 || (s.tris[w][e] != v && s.tris[w][(e + 1) % 3] != v) || !seen.insert(n).second) continue;
-                todo.push_back(n);
-            }
-        }
-    }
-    return false;
-}
-
 // Is the only way off steep triangle t over its edge e uphill: the edge's outward normal points exactly against the
 // plane's downhill direction (Mesh.Downhill, in stored steps). Any other edge is left by some move with a positive
 // part outward and a positive part downhill, which Mesh.Descends allows.
@@ -293,7 +272,7 @@ int main(int argc, char **argv) {
     bool faces_loaded = false;
 
     std::map<std::string, i64> stats;
-    for (const char *key : {"ledge_edges", "uphill", "no_step", "step_in_fan", "no_landing", "beyond_safe", "walled", "steps",
+    for (const char *key : {"ledge_edges", "uphill", "no_step", "no_landing", "beyond_safe", "walled", "steps",
                             "steps_cross_tile", "falls", "falls_cross_tile"})
         stats[key] = 0;
     std::string out;
@@ -339,11 +318,7 @@ int main(int argc, char **argv) {
                 if (z > mz + STEP_UP) return;  // a riser no step climbs
                 (z >= mz - STEP_UP ? step : fall).offer(l, n, z, (n.x - mx) * (n.x - mx) + (n.y - my) * (n.y - my));
             });
-            if (step.best && !step.best->dr && !step.best->dc && in_fan(own, t, step.best->t)) {
-                stats["step_in_fan"]++;
-                step.best = nullptr;
-            } else if (!step.best)
-                stats["no_step"]++;
+            if (!step.best) stats["no_step"]++;
             if (!fall.best) stats["no_landing"]++;
             if (fall.best && mz - fall.z >= FALL_SAFE) {
                 stats["beyond_safe"]++;

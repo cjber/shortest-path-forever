@@ -57,9 +57,7 @@ static bool crossing_error_abs(const V3 &u, const V3 &w, const V3 &a, const V3 &
 
 struct Classifier {
     const Faces *faces;
-    const std::unordered_set<int> *strips;
     int operator()(const V3 &a, const V3 &b, const V3 &c, int p) const {
-        if (strips->count(p)) return GROUND;
         Tri t = {P3{(double)a.x / XY_STEPS, (double)a.y / XY_STEPS, (double)a.z / Z_STEPS},
                  P3{(double)b.x / XY_STEPS, (double)b.y / XY_STEPS, (double)b.z / Z_STEPS},
                  P3{(double)c.x / XY_STEPS, (double)c.y / XY_STEPS, (double)c.z / Z_STEPS}};

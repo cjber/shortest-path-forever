@@ -16,8 +16,6 @@ Every surface a player can stand on is kept exactly where the player fits on it,
     submerged doodad or outdoor WMO does not change that. A WMO's own liquid is never removed by terrain
     (TerrainBuilder::loadVMap), and the floor of a WMO interior group ignores map liquid over it (TerrainMgr.cpp
     IsInWMOInterior, mogp flag 0x2000; rawtri's SOURCE_INTERIOR bit).
-  * A riser (nav-format 7.2) is a run of faces too steep to stand on, leaning back, joining a floor at its bottom to
-    a floor at its top within the step height. The player steps over it, so it is emitted as a ground strip.
 
 Each rule removes a convex region of a floor triangle, computed exactly in floating point (the cylinder's circle is the
 circumscribed regular polygon whose overshoot is under half a lattice step, so the error stays below the format's own
@@ -344,10 +342,8 @@ def load_faces(raw_dir, map_id, rc):
     return faces, own
 
 
-def floor_pieces(faces, f, cls, strip=False):
-    """The convex pieces of floor face f the player fits on, in (x, y), with the face's plane. A riser strip (7.2) is
-    stepped over, not stood on, so the body's cylinder is not tested on it; only what covers it removes it, and the
-    floors either side carry the body test where the strip meets them."""
+def floor_pieces(faces, f, cls):
+    """The convex pieces of floor face f the player fits on, in (x, y), with the face's plane."""
     tri, box = faces.tris[f], faces.box[f]
     floor_plane = plane(tri)
     liquid = cls in (WATER, OCEAN)
@@ -381,7 +377,7 @@ def floor_pieces(faces, f, cls, strip=False):
             if max(ws) > 0 and min(ws) < HEIGHT:
                 holes.append(covered(face))
             slope = math.hypot(floor_plane[0], floor_plane[1]) * REACH
-            if not strip and max(ws) > STEP - slope and min(ws) < HEIGHT + slope:
+            if max(ws) > STEP - slope and min(ws) < HEIGHT + slope:
                 holes.append(blocked(face, floor_plane))
             if (
                 min(ws) == max(ws) == 0
@@ -423,60 +419,6 @@ class Lattice:
             self.index[key] = len(self.verts)
             self.verts.append(key)
         return self.index[key]
-
-
-def raw_edges(tri):
-    """A face's three edges as keys two faces sharing that edge in the raw data have in common."""
-    return [tuple(sorted((tri[i], tri[(i + 1) % 3]))) for i in range(3)]
-
-
-def risers(faces, own, floor_of):
-    """The faces of every riser (nav-format 7.2): a connected run of solid faces, steeper than the steep limit and
-    leaning back (normal z above 0), whose top is at most STEP above its bottom, with an edge at its lowest height
-    shared with one floor face and an edge at its highest height shared with another. Faces connect by shared raw
-    edges, so a riser is what the model itself joins to its treads."""
-    by_edge = defaultdict(list)
-    for f in own:
-        for key in raw_edges(faces.tris[f]):
-            by_edge[key].append(f)
-    leaning = {
-        f
-        for f in own
-        if f not in floor_of and faces.source[f] not in (LIQUID, WMO_LIQUID) and normal(faces.tris[f])[2] > 0
-    }
-    out, done = set(), set()
-    for start in sorted(leaning):
-        if start in done:
-            continue
-        group, todo = [], [start]
-        done.add(start)
-        while todo:
-            f = todo.pop()
-            group.append(f)
-            for key in raw_edges(faces.tris[f]):
-                for g in by_edge[key]:
-                    if g in leaning and g not in done:
-                        done.add(g)
-                        todo.append(g)
-        zs = [p[2] for f in group for p in faces.tris[f]]
-        low, high = min(zs), max(zs)
-        if high - low > STEP:
-            continue
-
-        def treads(height, group=group):
-            return {
-                g
-                for f in group
-                for key in raw_edges(faces.tris[f])
-                if key[0][2] == key[1][2] == height
-                for g in by_edge[key]
-                if g in floor_of
-            }
-
-        bottom, top = treads(low), treads(high)
-        if any(b != t for b in bottom for t in top):
-            out.update(group)
-    return out
 
 
 def pixel_span(p, q, h):
@@ -582,7 +524,8 @@ def weld(kept, lattice, stats):
                     stats["unfilled"] += 1
                     continue
                 tris += fill
-                cls += [c] * len(fill)
+                # a steep face's triangle whose stored corners round to one height is level ground as stored (4.2)
+                cls += [GROUND if c == STEEP and len({lattice.verts[v][2] for v in t}) == 1 else c for t in fill]
                 poly += [f] * len(fill)
     return tris, cls, poly
 
@@ -590,26 +533,18 @@ def weld(kept, lattice, stats):
 def build_surface(faces, own, rc):
     """The tile's walkable triangles on the lattice, simplified: (z_base, verts, tris, cls, poly, stats)."""
     floor_of = {f: c for f in own if (c := floor_class(faces.tris[f], faces.source[f], faces.liquid[f])) is not None}
-    strips = risers(faces, own, floor_of)
     stats = defaultdict(int)
-    stats["faces"], stats["floors"], stats["strip_faces"] = len(own), len(floor_of), len(strips)
-    kept = []
-    for f in own:
-        if f in floor_of or f in strips:
-            c = floor_of.get(f, GROUND)
-            pieces, floor_plane = floor_pieces(faces, f, c, strip=f in strips)
-            kept.append((f, c, pieces, floor_plane))
+    stats["faces"], stats["floors"] = len(own), len(floor_of)
+    kept = [(f, c, *floor_pieces(faces, f, c)) for f, c in floor_of.items()]
     zs = [gx * x + gy * y + k for _f, _c, pieces, (gx, gy, k) in kept for piece in pieces for x, y in piece]
     z_base = math.floor(min(zs) * Z_BASE_STEPS) if zs else 0
     lattice = Lattice(rc, z_base)
     tris, cls, poly = weld(kept, lattice, stats)
     stats["welded_tris"] = len(tris)
-    # nav-format 2.1: terrain may move 0.25 yd vertically, every other source and every riser strip only when coplanar
-    bound = [Fraction(Z_STEPS, 4) if faces.source[p] == TERRAIN and p not in strips else 0 for p in poly]
+    # nav-format 2.1: terrain may move 0.25 yd vertically, every other source only when coplanar
+    bound = [Fraction(Z_STEPS, 4) if faces.source[p] == TERRAIN else 0 for p in poly]
 
     def classify(points, p):
-        if p in strips:
-            return GROUND
         yards = [(x / XY_STEPS, y / XY_STEPS, z / Z_STEPS) for x, y, z in points]
         return floor_class(yards, faces.source[p], faces.liquid[p])
 

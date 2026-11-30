@@ -229,7 +229,9 @@ own steps) and `above` (varint, one per triangle with has_above set: `iz` of the
 over the triangle's centre).
 
 A steep triangle (class 1) may be left only downhill: the router permits a move that leaves a steep triangle only when
-the exit point is lower than the entry point (8.1). Unwalkable ground is not stored.
+the exit point is lower than the entry point (8.1). A triangle's class follows its stored corners: a steep face's triangle
+whose three corners round to one height is stored as ground, since a level triangle has no downhill to leave by and
+`floor_class` gives a level triangle ground. Unwalkable ground is not stored.
 
 Adjacency is not stored; the decoder recovers it from shared directed edges (`mesh_in.adjacency`). A triangle's edge
 `(a, b)` links to the triangle holding `(b, a)` only when exactly one triangle holds `(a, b)` and exactly one holds
@@ -268,7 +270,7 @@ into narrower runs binds to no edge. Narrower gates were not pursued for that re
 change.
 
 A join links two open triangle edges that overlap on one lattice line (a seam between surfaces whose shared
-boundary rounds to different heights, the edges of a riser strip, 7.2). An edge is the key `tri * 3 + edge` in stored numbering, where `edge` is
+boundary rounds to different heights). An edge is the key `tri * 3 + edge` in stored numbering, where `edge` is
 the stored rotation's edge index (corners `edge` to `edge + 1`). Each join is stored once with `key_a < key_b`;
 joins are sorted by `key_a`, then `key_b`:
 
@@ -321,8 +323,10 @@ fall: kind_class byte (bit 0 jump, bits 1-2 class, bit 3 step) | start_tri varin
 A step links an open edge that no join links to the surface just past it, within `STEP_UP` (2.0 yd) of the edge: the
 walk across a gap or onto a ledge the lattice does not put on the edge's line. The runtime takes every step under
 every fall policy, with no damage, and a reverse search takes a step within the tile from its landing back to its
-ledge. A step onto a triangle of the ledge triangle's own fan round a shared corner is not written: the walk through
-that corner already makes it.
+ledge. Every open edge with a step contact writes its step, also one onto a triangle the walk reaches round a corner
+the two share: the step enters its landing at the landing's own height, where steep ground (walked strictly downhill)
+reaches more than an entry at the corner's height, and it crosses the notch at the corner straight, shorter than the
+walk round it.
 
 The producer takes both triangles from the falls stage (`tools/baker/surface_falls.cpp`), which finds the step and the
 fall on them: the ledge's edge belongs to `start_tri`, and of the surfaces past that edge within the radius and no
@@ -370,22 +374,11 @@ stays under 50 MB.
 1. Weld the floor faces onto the lattice (2).
 2. `mesh_in.simplify` with the bounds of 2.1. With a bound of 0 it removes exactly the coplanar vertices, so it is
    also the coplanar merge for non-terrain sources.
-3. Emit riser strips (7.2).
-4. Derive adjacency, joins, pieces, stacking and gates.
+3. Derive adjacency, joins, pieces, stacking and gates.
 
-### 7.2 Riser strips
-
-A riser is a raw face that is not a floor (steeper than the steep limit) and connects two floors within one step: its
-lowest edge lies on an open edge of one floor and its highest edge on an open edge of another, and its top is at most
-2.0 yd (`STEP_UP`) above its bottom. A riser that leans back (its normal has a positive Z) puts the two floors' edges
-apart in plan, so no join links them.
-
-The builder emits each such riser face as ground triangles on the lattice, with the riser's bottom and top edges on
-the two floors' open edge lines. The strip then links to each floor by shared vertices or by the ordinary join
-(4.3), so the format needs no offset join and the runtime walks the strip as ground. A riser made of several faces is
-emitted face by face; the rise limit applies to the whole riser, bottom to top. A vertical or forward-leaning riser
-already puts the two edges on one line in plan, where the join's 2.0 yd height test links them. Strip triangles have
-bound 0 in `simplify`, and the builder's classify returns ground for them.
+Only floor faces enter the surface. A face steeper than the steep limit is wall wherever it lies, also a riser
+joining two floors within one step, by the same slope test as every face: no player stands on it. The walk crosses
+such a riser by a join (4.3) where the two floors' open edges lie on one lattice line, else only by a step (4.4).
 
 ## 8. Known limitations
 
@@ -421,9 +414,48 @@ own faces 1.72 and 1.91 yd above it, and an end 48.5 yd under that water attache
 client gives no player height, so a live start there has no height either: it takes the floor its height band holds,
 or the nearest in the plane.
 
-### 8.3 Sliding down steep ground
+### 8.3 Ends the prune drops
 
 The client slides a player standing on ground steeper than the steep limit down it. The mesh holds no slide: ground
-past the steep limit is not stored, and a region whose only way out is such a face keeps no route out. In the crop
-fixture, 34 ends that the prune drops have no way out but such a face, or none at all, and the Detour reference walk
-routes to or from none of them.
+past the steep limit is not stored, and a region whose only way out is such a face keeps no route out.
+
+The prune drops a triangle that no seed reaches and that reaches no target. An end on such a triangle stands in a
+region whose every open edge is one of these, each the stage's outcome for that edge (4.4):
+
+- walled: the build's body test blocks the point past the edge.
+- past FALL_SAFE: only a drop of FALL_SAFE or more lies below.
+- slide: nothing within reach below, or only ground past the steep limit (no slide is stored).
+- above a steep entry: a step or fall the stage writes, off a steep triangle the region enters no higher than the
+  ledge, which 8.1's strictly downhill rule never takes.
+
+Of the crop fixture's 613 Step 0 and repro ends, 48 have no triangle on the unpruned surface and 58 more are dropped by
+the prune. Per tile, an end counts once in each cause its region's open edges show:
+
+| tile | dropped | walled | past FALL_SAFE | slide | above a steep entry | on a level steep triangle |
+|---|---|---|---|---|---|---|
+| 53_32 | 2 | 1 | 1 | 1 | 1 | 1 |
+| 53_33 | 2 | 2 | 1 | 1 | 1 | 1 |
+| 53_34 | 23 | 21 | 13 | 23 | 14 | 10 |
+| 54_32 | 5 | 3 | 2 | 3 | 1 | 1 |
+| 54_33 | 3 | 3 | 1 | 3 | 1 | 1 |
+| 54_34 | 23 | 21 | 11 | 22 | 9 | 7 |
+| total | 58 | 51 | 29 | 53 | 27 | 21 |
+
+The last column counts ends whose untaken step or fall leaves a triangle classed steep from its exact face whose
+stored corners share one height: it is entered at that height and no strictly downhill move leaves it. Two ends are
+kept when those triangles are read as ground (54_33 long-35:b, 54_34 seam-x-15:a); the class comes from the exact face
+and the corners from the lattice rounding, so the two disagree there. The Detour reference walk routes one of the 58,
+long-35:b, over that step. A loss through this class mismatch is a producer defect, not 8.1's rule, and does not count
+toward 8.1's switch once the class is fixed and the pair recounted; a pair still lost after that counts.
+
+### 8.4 Liquid floor heights
+
+Water and ocean floors have no slope limit: the client stores a liquid's height freely at each vertex (a map liquid's
+height grid, a WMO liquid's vertices), so a liquid face's gradient `|g|` has no class-wide value. The weld's vertex
+bound `h + |g| r` (2.2) holds on every liquid face for its own `|g|`, but no class-wide height bound follows from it,
+so `E` and what follows from it (stacking, the 2.0 yd step test, the attach decision) are not derived on liquid
+floors. One bound holds for any gradient: a liquid vertex is within `sqrt(h^2 + r^2)` = 0.254 yd of its own face's
+plane measured square to it (Cauchy-Schwarz on `(h + |g| r) / sqrt(1 + g^2)`). On the crop tiles, the 421,095 map
+liquid corners are within 0.2714 yd of their own plane vertically (`|g|` up to 1.2235) and the 75,429 WMO liquid
+corners within 0.2309 yd (every WMO liquid face there is level), both under the 0.306 yd vertex bound of ground, so
+there `E`'s consequences hold by measurement, not by derivation.

@@ -1,4 +1,4 @@
-// surface_build.cpp, part: floor_pieces, risers, the integer mesh helpers and weld. Included once, in order, by surface_build.cpp, which holds the includes.
+// surface_build.cpp, part: floor_pieces, the integer mesh helpers and weld. Included once, in order, by surface_build.cpp, which holds the includes.
 #pragma once
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -10,7 +10,7 @@ struct Kept {
     Plane plane;
 };
 
-static vector<Poly2> floor_pieces(const Faces &faces, int f, int cls, bool strip, Plane &floor_plane) {
+static vector<Poly2> floor_pieces(const Faces &faces, int f, int cls, Plane &floor_plane) {
     const Tri &tri = faces.tris[f];
     const Box &box = faces.box[f];
     floor_plane = plane(tri);
@@ -51,7 +51,7 @@ static vector<Poly2> floor_pieces(const Faces &faces, int f, int cls, bool strip
         } else {
             if (map_liquid && sg == TERRAIN && n.wmax > 0) holes.push_back(under(n.face));
             if (n.wmax > 0 && n.wmin < HEIGHT) holes.push_back(covered(n.face));
-            if (!strip && n.wmax > STEP - slope && n.wmin < HEIGHT + slope) holes.push_back(blocked(n.face, floor_plane));
+            if (n.wmax > STEP - slope && n.wmin < HEIGHT + slope) holes.push_back(blocked(n.face, floor_plane));
             if (n.wmin == 0 && n.wmax == 0 && g < f &&
                 floor_class(faces.tris[g], faces.source[g], faces.liquid[g]) != NONE)
                 holes.push_back(shadow_of(n.face));
@@ -66,85 +66,6 @@ static vector<Poly2> floor_pieces(const Faces &faces, int f, int cls, bool strip
         }
     }
     return pieces;
-}
-
-// ---------------------------------------------------------------------------------------------------------------
-// risers
-
-struct EdgeKey {
-    P3 a, b;
-    bool operator==(const EdgeKey &o) const { return p3_eq(a, o.a) && p3_eq(b, o.b); }
-};
-struct EdgeKeyHash {
-    size_t operator()(const EdgeKey &k) const {
-        size_t h = 0;
-        for (double v : {k.a.x, k.a.y, k.a.z, k.b.x, k.b.y, k.b.z}) {
-            double w = v == 0 ? 0.0 : v;
-            uint64_t b;
-            std::memcpy(&b, &w, 8);
-            h ^= b + 0x9E3779B97F4A7C15ull + (h << 6) + (h >> 2);
-        }
-        return h;
-    }
-};
-static std::array<EdgeKey, 3> raw_edges(const Tri &t) {
-    std::array<EdgeKey, 3> out;
-    for (int i = 0; i < 3; i++) {
-        const P3 &p = t[i], &q = t[(i + 1) % 3];
-        out[i] = p3_less(q, p) ? EdgeKey{q, p} : EdgeKey{p, q};
-    }
-    return out;
-}
-
-static std::unordered_set<int> risers(const Faces &faces, const vector<int> &own,
-                                      const std::unordered_map<int, int> &floor_of) {
-    std::unordered_map<EdgeKey, vector<int>, EdgeKeyHash> by_edge;
-    for (int f : own)
-        for (auto &k : raw_edges(faces.tris[f])) by_edge[k].push_back(f);
-    std::set<int> leaning;
-    for (int f : own) {
-        if (floor_of.count(f) || faces.source[f] == LIQUID || faces.source[f] == WMO_LIQUID) continue;
-        double nx, ny, nz;
-        normal(faces.tris[f], nx, ny, nz);
-        if (nz > 0) leaning.insert(f);
-    }
-    std::unordered_set<int> out, done;
-    for (int start : leaning) {
-        if (done.count(start)) continue;
-        vector<int> group, todo = {start};
-        done.insert(start);
-        while (!todo.empty()) {
-            int f = todo.back();
-            todo.pop_back();
-            group.push_back(f);
-            for (auto &k : raw_edges(faces.tris[f]))
-                for (int g : by_edge[k])
-                    if (leaning.count(g) && !done.count(g)) {
-                        done.insert(g);
-                        todo.push_back(g);
-                    }
-        }
-        double low = INFINITY, high = -INFINITY;
-        for (int f : group)
-            for (const P3 &p : faces.tris[f]) low = std::min(low, p.z), high = std::max(high, p.z);
-        if (high - low > STEP) continue;
-        auto treads = [&](double height) {
-            std::set<int> s;
-            for (int f : group)
-                for (auto &k : raw_edges(faces.tris[f]))
-                    if (k.a.z == height && k.b.z == height)
-                        for (int g : by_edge[k])
-                            if (floor_of.count(g)) s.insert(g);
-            return s;
-        };
-        std::set<int> bottom = treads(low), top = treads(high);
-        bool any = false;
-        for (int b : bottom)
-            for (int t : top)
-                if (b != t) any = true;
-        if (any) out.insert(group.begin(), group.end());
-    }
-    return out;
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -381,7 +302,10 @@ static void weld(const vector<Kept> &kept, double ox, double oy, i64 z_base, Sta
                 }
                 for (auto &t : fill) {
                     w.tris.push_back(t);
-                    w.cls.push_back(k.cls);
+                    // a steep face's triangle whose stored corners round to one height is level ground as stored
+                    const i64 z0 = w.verts[t[0]].z;
+                    bool level = w.verts[t[1]].z == z0 && w.verts[t[2]].z == z0;
+                    w.cls.push_back(k.cls == STEEP && level ? GROUND : k.cls);
                     w.poly.push_back(k.f);
                 }
             }
@@ -391,8 +315,8 @@ static void weld(const vector<Kept> &kept, double ox, double oy, i64 z_base, Sta
 
 // The tile's floor faces welded onto the lattice: surface_gen.build_surface up to and including its weld, the
 // builder's first stage (surface_build.cpp) and what tools/surface_weld_test.py measures (surface_weld.cpp).
-static void weld_tile(const std::string &dir, int map_id, int r, int c, Faces &faces, std::unordered_set<int> &strips,
-                      Stats &stats, Welded &w, i64 &z_base) {
+static void weld_tile(const std::string &dir, int map_id, int r, int c, Faces &faces, Stats &stats, Welded &w,
+                      i64 &z_base) {
     vector<int> own;
     load_faces(dir, map_id, r, c, faces, own);
 
@@ -401,20 +325,16 @@ static void weld_tile(const std::string &dir, int map_id, int r, int c, Faces &f
         int k = floor_class(faces.tris[f], faces.source[f], faces.liquid[f]);
         if (k != NONE) floor_of[f] = k;
     }
-    strips = risers(faces, own, floor_of);
     stats.set("faces", (double)own.size());
     stats.set("floors", (double)floor_of.size());
-    stats.set("strip_faces", (double)strips.size());
     vector<Kept> kept;
     for (int f : own) {
         auto it = floor_of.find(f);
-        bool strip = strips.count(f) > 0;
-        if (it == floor_of.end() && !strip) continue;
-        int k = it != floor_of.end() ? it->second : GROUND;
+        if (it == floor_of.end()) continue;
         Kept kp;
         kp.f = f;
-        kp.cls = k;
-        kp.pieces = floor_pieces(faces, f, k, strip, kp.plane);
+        kp.cls = it->second;
+        kp.pieces = floor_pieces(faces, f, kp.cls, kp.plane);
         kept.push_back(std::move(kp));
     }
     bool any = false;

@@ -70,14 +70,13 @@ int main(int argc, char **argv) {
     std::string dir = argv[1];
     int map_id = std::atoi(argv[2]), r = std::atoi(argv[3]), c = std::atoi(argv[4]);
     Faces faces;
-    std::unordered_set<int> strips;
     Stats stats;
     Welded w;
     i64 z_base;
-    weld_tile(dir, map_id, r, c, faces, strips, stats, w, z_base);
+    weld_tile(dir, map_id, r, c, faces, stats, w, z_base);
     vector<Frac> bound;
-    for (int p : w.poly) bound.push_back(faces.source[p] == TERRAIN && !strips.count(p) ? Frac{1, 2} : Frac{0, 1});
-    Classifier classify{&faces, &strips};
+    for (int p : w.poly) bound.push_back(faces.source[p] == TERRAIN ? Frac{1, 2} : Frac{0, 1});
+    Classifier classify{&faces};
     i64 removed;
     Frac worst;
     simplify(w, bound, classify, removed, worst);

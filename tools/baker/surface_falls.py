@@ -10,12 +10,11 @@ surface's ends are each rounded onto the lattice by up to half a step on both ax
 surface's point nearest the edge's midpoint. A contact within STEP_UP of the ledge, above or below, is a step; one
 lower is a fall; one higher is a riser no step climbs. The edge keeps the highest contact of each kind, of equally high
 ones the nearest in plan, then the smaller tile and triangle, so an edge can be both stepped and fallen off: a body
-on the step's surface still drops past its far side where the step's surface ends. A step onto a triangle a walk
-already reaches through the fan round a corner the two share (across edges holding that corner) adds no move and is
-not written. A ledge that stands at the foot of a wall (the build's own body test blocks the point one lattice step
-past the edge) is left by neither, and a fall of FALL_SAFE or more is not baked (the client's damaging falls). Each is
-the edge's midpoint to the contact; the stage writes both triangles, the landing's in its own tile's surface
-numbering, and each end is stored at mesh_in.end_point of its triangle.
+on the step's surface still drops past its far side where the step's surface ends. A ledge that stands at the foot
+of a wall (the build's own body test blocks the point one lattice step past the edge) is left by neither, and a fall
+of FALL_SAFE or more is not baked (the client's damaging falls). Each is the edge's midpoint to the contact; the stage
+writes both triangles, the landing's in its own tile's surface numbering, and each end is stored at
+mesh_in.end_point of its triangle.
 
 tools/baker/mesh_bake.py runs the stage on every tile (its falls pass). attach(mesh, path) gives a TileMesh its own
 steps and falls (mesh.falls, by kind); arrivals(rc, falls_dir) gives the landings of the neighbours' steps and falls

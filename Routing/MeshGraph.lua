@@ -207,7 +207,17 @@ end
 
 -- S3: falls and the gate graph --------------------------------------------------------------------------------------
 
----Decodes S3: step and fall records and the gate graph (CSR by from node).
+-- A record of another tile by that tile's key and the record's index: the key of tile.landingNode.
+local RECORDS = 2 ^ 24
+
+---The key in tile.landingNode of record f (1-based) of tile `key` (row * 100 + col).
+function MeshTile.RecordKey(key, f)
+	return key * RECORDS + f
+end
+
+---Decodes S3: step and fall records, the incoming list, and the gate graph (CSR by from node). tile.incoming[i] is
+---{ row, col, f, finish, lx, ly }: record f (1-based) of tile (row, col) landing on triangle finish at (lx, ly) in
+---global steps; tile.landingNode[RecordKey(key, f)] its node (0-based).
 function MeshTile.Graph(tile)
 	if tile.node then
 		return tile
@@ -237,10 +247,28 @@ function MeshTile.Graph(tile)
 		rec.height, rec.cost = h / 4, cs * 7 / 100 * XY_STEPS -- lattice steps of running
 		fall[f] = rec
 	end
-	local kind, ref = {}, {}
+	local incoming = {}
+	for i = 1, tile.nincoming do
+		local drow, dcol, f, ex, ey
+		local inc = {}
+		drow, pos = zigzag(s, pos)
+		dcol, pos = zigzag(s, pos)
+		f, pos = varint(s, pos)
+		inc.finish, pos = varint(s, pos)
+		ex, pos = varint(s, pos)
+		ey, pos = varint(s, pos)
+		inc.row, inc.col, inc.f = tile.row + drow, tile.col + dcol, f + 1
+		inc.lx, inc.ly = tile.gx + ex, tile.gy + ey
+		incoming[i] = inc
+	end
+	local kind, ref, landingNode = {}, {}, {}
 	for n = 1, tile.nnodes do
 		kind[n] = byte(s, pos)
 		ref[n], pos = varint(s, pos + 1)
+		if kind[n] == 3 then
+			local inc = incoming[ref[n] + 1]
+			landingNode[MeshTile.RecordKey(inc.row * 100 + inc.col, inc.f)] = n - 1
+		end
 	end
 	local first, to, cost, flag = {}, {}, {}, {}
 	local from = 0
@@ -263,14 +291,14 @@ function MeshTile.Graph(tile)
 		nextFirst = first[n]
 	end
 	first[tile.nnodes + 1] = tile.nedges + 1
-	tile.fall = fall
+	tile.fall, tile.incoming, tile.landingNode = fall, incoming, landingNode
 	tile.node, tile.ref, tile.first, tile.to, tile.cost, tile.flag = kind, ref, first, to, cost, flag
 	tile.s3 = nil
 	return tile
 end
 
----The steps and falls leaving each polygon, fallFrom[P], and the steps landing in each polygon within the tile,
----stepInto[P], as record indexes. Needs Polygons and Graph.
+---The steps and falls leaving each polygon, fallFrom[P], and those landing in each polygon within the tile,
+---landInto[P], as record indexes. Needs Polygons and Graph.
 function MeshTile.FallFrom(tile)
 	if not tile.fallFrom then
 		local from, into = {}, {}
@@ -278,13 +306,13 @@ function MeshTile.FallFrom(tile)
 			local P = polyOf(tile, rec.start)
 			from[P] = from[P] or {}
 			table.insert(from[P], f)
-			if rec.step and rec.here then
+			if rec.here then
 				local Q = polyOf(tile, rec.finish)
 				into[Q] = into[Q] or {}
 				table.insert(into[Q], f)
 			end
 		end
-		tile.fallFrom, tile.stepInto = from, into
+		tile.fallFrom, tile.landInto = from, into
 	end
 	return tile.fallFrom
 end

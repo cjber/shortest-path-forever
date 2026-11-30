@@ -166,7 +166,7 @@ end
 function MeshTile.Parse(blob, row, col)
 	assert(blob:sub(1, 4) == "SPM1", "not a mesh tile")
 	local version, coding, flags = byte(blob, 5, 7)
-	assert(version == 2, "unknown mesh tile version " .. version)
+	assert(version == 3, "unknown mesh tile version " .. version)
 	assert(coding == 0 or coding == 1, "unknown mesh tile coding " .. coding)
 	local a, b, c, d = byte(blob, 8, 11)
 	local zb = a + b * 256 + c * 65536 + d * 16777216
@@ -203,6 +203,7 @@ function MeshTile.Parse(blob, row, col)
 	tile.njoins, p = varint(s0, p)
 	tile.ngates, p = varint(s0, p)
 	tile.nfalls, p = varint(s0, p)
+	tile.nincoming, p = varint(s0, p)
 	tile.nnodes, p = varint(s0, p)
 	tile.nedges = varint(s0, p)
 	-- index strings hold w bytes an index, and 256^w - 1 stands for OPEN in them
@@ -477,7 +478,7 @@ function MeshTile.Geometry(tile)
 		end
 	end
 	local adj = Packer()
-	local flag, out, shore = {}, {}, {} -- out[v]: the open edge leaving v (t * 3 + e), false for more than one
+	local flag, out, shore, slope = {}, {}, {}, {} -- out[v]: the open edge leaving v (t * 3 + e), false for more than one
 	for t = 0, nt - 1 do
 		local p = { corners(tile, t) }
 		local steep, liquid = class(tile, t) == STEEP, class(tile, t) >= LIQUID
@@ -494,7 +495,7 @@ function MeshTile.Geometry(tile)
 				out[a] = out[a] == nil and t * 3 + e
 			end
 			if steep then
-				flag[a] = true
+				flag[a], slope[a] = true, true
 			end
 		end
 		if t % 4096 == 0 then
@@ -532,7 +533,8 @@ function MeshTile.Geometry(tile)
 	-- vertex on two open edges out keeps its flag, as the search cannot pass between its fans, and so does one whose fan
 	-- meets two joins over the same ground. The shore's vertices are kept apart in tile.shore: only a weighted walk bends
 	-- there (a swum yard costs more than a run one, Routing/MeshPath.lua); a walk whose cost is its length bends only
-	-- where something blocks it.
+	-- where something blocks it. The vertices of steep ground are kept in tile.slope as well: the search roots each
+	-- one it reaches (Routing/Mesh.lua rootSlope).
 	local fanSteep, fanWet, fanDry
 	-- One way round the point (ax, ay) from corner e of triangle t, counter-clockwise when ccw. Each sector is a
 	-- triangle with the point at its corner j, or inside its edge j; a step leaves by the edge on the turning side and
@@ -650,6 +652,7 @@ function MeshTile.Geometry(tile)
 	end
 	tile.v = verts.done()
 	tile.shore = shore
+	tile.slope = slope
 	tile.s1 = nil
 	return tile
 end

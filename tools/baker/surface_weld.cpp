@@ -42,11 +42,10 @@ int main(int argc, char **argv) {
     init_constants();
     EXACT = new Exact();
     Faces faces;
-    std::unordered_set<int> strips;
     Stats stats;
     Welded w;
     i64 z_base;
-    weld_tile(argv[1], std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), faces, strips, stats, w, z_base);
+    weld_tile(argv[1], std::atoi(argv[2]), std::atoi(argv[3]), std::atoi(argv[4]), faces, stats, w, z_base);
     std::string buf;
     auto put = [&](int32_t v) { buf.append((const char *)&v, 4); };
     buf.append((const char *)&z_base, 8);

@@ -51,24 +51,27 @@ local function gPop(h)
 end
 
 -- The gate graph nodes that join placed point p to the graph, the ends the bake walks the graph's edges between
--- (tools/baker/mesh_costs.lua): the gates and same-tile ledges of p's piece in its tile, or with `into` its gates and
--- the landings. Returns { p, into, node = { n, ... }, at = { target, ... }, joined = {} }; joined[i] is true once a
--- walk joins p and node i, false once none does.
-local function ends(p, into)
+-- (tools/baker/mesh_costs.lua): the gates of p's tile and the ledges of its records into other tiles, or with `into`
+-- its gates and the landings of other tiles' records in it. A walk with no falls stays in p's piece, so only then are
+-- the nodes limited to it; a fall leaves the piece. Returns { p, into, policy, node = { n, ... }, at = { target, ... },
+-- joined = {} }; joined[i] is true once a walk under `policy` (false for no falls) joins p and node i, false once none
+-- does.
+local function ends(p, into, policy)
 	local tile = p.tile
-	local own = piece(tile, p.t)
+	local own = not policy and piece(tile, p.t)
 	T.Graph(tile)
-	local side = { p = p, into = into, node = {}, at = {}, joined = {} }
+	local side = { p = p, into = into, policy = policy, node = {}, at = {}, joined = {} }
 	for n = 0, tile.nnodes - 1 do
 		local kind, ref = tile.node[n + 1], tile.ref[n + 1]
 		local q
 		if kind == 0 then
-			q = tile.gatePiece[ref + 1] == own and T.GatePoint(tile, ref + 1)
-		elseif kind == (into and 2 or 1) then
-			local rec = tile.fall[ref + 1]
-			if rec.here then
-				local t = into and rec.finish or rec.start
-				q = piece(tile, t) == own and { t = t, x = into and rec.lx or rec.qx, y = into and rec.ly or rec.qy }
+			q = T.GatePoint(tile, ref + 1)
+			q = q and (not own or tile.gatePiece[ref + 1] == own) and q
+		elseif kind == (into and 3 or 1) then
+			local rec = into and tile.incoming[ref + 1] or tile.fall[ref + 1]
+			local t = into and rec.finish or rec.start
+			if not own or piece(tile, t) == own then
+				q = { t = t, x = into and rec.lx or rec.qx, y = into and rec.ly or rec.qy }
 			end
 		end
 		if q then
@@ -91,7 +94,7 @@ local function joined(side, i)
 				index[#index + 1], targets[#targets + 1] = j, q
 			end
 		end
-		Mesh.Ends(side.p, targets, side.into)
+		Mesh.Ends(side.p, targets, side.into, side.policy)
 		for k, q in ipairs(targets) do
 			if q.g then
 				side.joined[index[k]] = true
@@ -104,9 +107,12 @@ local function joined(side, i)
 end
 
 -- A* over the gate graphs from the start side's nodes to the goal side's, each joined to its point by the straight
--- distance (a lower bound on the walk), leaving out the nodes no walk joins. Returns the set of tile keys on the way
--- and the start and goal sides' node indexes at its ends, or nil when there is none.
+-- distance (a lower bound on the walk), leaving out the nodes no walk joins. An edge whose walk takes falls is taken
+-- only under a policy that allows falls; a step or fall into another tile goes from its ledge to its landing's node at
+-- its cost, a fall only under a policy that allows it. Returns the set of tile keys on the way and the start and goal
+-- sides' node indexes at its ends, or nil when there is none.
 local function route(out, into, hold, s)
+	local policy = out.policy
 	local a, b = out.p, into.p
 	local cost, parent, at, done, goal, first = {}, {}, {}, {}, {}, {}
 	local open = {}
@@ -125,12 +131,16 @@ local function route(out, into, hold, s)
 			return
 		end
 		cost[id], parent[id], at[id] = g, from, tile
-		local h = 0
-		if tile.node[n + 1] == 0 then
-			local x, y = T.GateMid(tile, tile.ref[n + 1] + 1)
-			h = dist(x, y, b.x, b.y)
+		local kind, ref = tile.node[n + 1], tile.ref[n + 1] + 1
+		local x, y
+		if kind == 0 then
+			x, y = T.GateMid(tile, ref)
+		elseif kind == 1 then
+			x, y = tile.fall[ref].qx, tile.fall[ref].qy
+		else
+			x, y = tile.incoming[ref].lx, tile.incoming[ref].ly
 		end
-		gPush(open, g + h, id)
+		gPush(open, g + dist(x, y, b.x, b.y), id)
 	end
 	local function arrive(g, from)
 		if not cost[GOAL_ID] or g < cost[GOAL_ID] then
@@ -163,16 +173,21 @@ local function route(out, into, hold, s)
 			end
 			local kind = tile.node[n + 1]
 			for i = tile.first[n + 1], tile.first[n + 2] - 1 do
-				local to = tile.to[i]
-				if
-					kind ~= 1
-					or tile.node[to + 1] ~= 2
-					or (s.falls and T.Allowed(s.policy, tile.fall[tile.ref[n + 1] + 1].height))
-				then
-					push(tile, to, g + tile.cost[i], id)
+				if policy or tile.flag[i] % 2 == 0 then
+					push(tile, tile.to[i], g + tile.cost[i], id)
 				end
 			end
-			if kind == 0 then
+			if kind == 1 then
+				local f = tile.ref[n + 1] + 1
+				local rec = tile.fall[f]
+				if rec.step or policy and T.Allowed(policy, rec.height) then
+					local land = graph(rec.row, rec.col)
+					if land then
+						local m = assert(land.landingNode[T.RecordKey(tile.key, f)], "a record with no landing node")
+						push(land, m, g + rec.cost, id)
+					end
+				end
+			elseif kind == 0 then
 				local gate = tile.gate[tile.ref[n + 1] + 1]
 				local other = graph(T.Beside(tile.row, tile.col, gate.side))
 				if other then
@@ -200,12 +215,13 @@ local function route(out, into, hold, s)
 end
 
 ---The tiles a walk between placed points a and b in two tiles searches: A* over the baked gate graphs (S2 peers and S3
----edges, no geometry) from the nodes the start walks to, to the nodes that walk to the goal, gate midpoints as
----positions. A route is kept once in-tile walks join its first node to the start and its last to the goal, so the
+---edges and cross-tile records, no geometry) from the nodes the start walks to, to the nodes that walk to the goal,
+---gate midpoints, ledges and landings as positions. A route is kept once in-tile walks join its first node to the start and its last to the goal, so the
 ---graph never offers a route whose ends the walk cannot take. `hold(row, col)` gives a tile the search keeps, `s` the
 ---running search's options. Returns the set of tile keys on the way, or nil when it has none.
 function Mesh.Corridor(a, b, hold, s)
-	local out, into = ends(a, false), ends(b, true)
+	local policy = s.falls and T.Allowed(s.policy, 0) and s.policy
+	local out, into = ends(a, false, policy), ends(b, true, policy)
 	while true do
 		local set, i, j = route(out, into, hold, s)
 		if not set then
