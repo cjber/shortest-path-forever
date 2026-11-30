@@ -667,21 +667,124 @@ local function nearest(tile, t, x, y)
 end
 MeshTile.Nearest = nearest
 
----The triangle of `tile` under global (x, y) steps whose surface is nearest height z (yards; nil takes any):
----containing triangles first, else the nearest one in the point's own cell. Returns t, or nil.
+-- The squared distance in steps from (x, y, z) to the segment from corner a (vertex ia) to corner b (vertex ib),
+-- measured from the smaller vertex, so both triangles sharing an edge give it the same distance bit for bit.
+local function toEdge(ia, ax, ay, az, ib, bx, by, bz, x, y, z)
+	if ib < ia then
+		ax, ay, az, bx, by, bz = bx, by, bz, ax, ay, az
+	end
+	local ex, ey, ez = bx - ax, by - ay, bz - az
+	local s = max(0, min(1, ((x - ax) * ex + (y - ay) * ey + (z - az) * ez) / (ex * ex + ey * ey + ez * ez)))
+	return (ax + s * ex - x) ^ 2 + (ay + s * ey - y) ^ 2 + (az + s * ez - z) ^ 2
+end
+
+-- Whether the foot (fx, fy, fz) lies strictly left of corner a to corner b, seen along normal (nx, ny, nz).
+local function leftOf(ax, ay, az, bx, by, bz, fx, fy, fz, nx, ny, nz)
+	local ex, ey, ez = bx - ax, by - ay, bz - az
+	local qx, qy, qz = fx - ax, fy - ay, fz - az
+	return (ey * qz - ez * qy) * nx + (ez * qx - ex * qz) * ny + (ex * qy - ey * qx) * nz > 0
+end
+
+-- The squared distance in steps from (x, y, z), z in steps, to triangle t: to its face where the point's foot on the
+-- face's plane falls strictly inside it, else to its nearest edge. A foot on a shared edge is measured to that edge
+-- in both triangles, so they tie exactly; where rounding puts it inside one, both hold the same nearest point.
+local function apart(tile, t, x, y, z)
+	local ia, ib, ic = corners(tile, t)
+	local ax, ay, az = vertex(tile, ia)
+	local bx, by, bz = vertex(tile, ib)
+	local cx, cy, cz = vertex(tile, ic)
+	az, bz, cz = az * XY_STEPS, bz * XY_STEPS, cz * XY_STEPS
+	local ux, uy, uz, vx, vy, vz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
+	local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
+	local nn = nx * nx + ny * ny + nz * nz
+	local h = ((x - ax) * nx + (y - ay) * ny + (z - az) * nz) / nn
+	local fx, fy, fz = x - h * nx, y - h * ny, z - h * nz
+	if
+		leftOf(ax, ay, az, bx, by, bz, fx, fy, fz, nx, ny, nz)
+		and leftOf(bx, by, bz, cx, cy, cz, fx, fy, fz, nx, ny, nz)
+		and leftOf(cx, cy, cz, ax, ay, az, fx, fy, fz, nx, ny, nz)
+	then
+		return h * h * nn
+	end
+	return min(
+		toEdge(ia, ax, ay, az, ib, bx, by, bz, x, y, z),
+		toEdge(ib, bx, by, bz, ic, cx, cy, cz, x, y, z),
+		toEdge(ic, cx, cy, cz, ia, ax, ay, az, x, y, z)
+	)
+end
+
+---The triangle of `tile` nearest global (x, y) steps at height z yards, in space (heights in steps, as
+---tools/baker/mesh_in.py snap ranks a fall's ends), or in the plane when z is nil; a tie to the smaller triangle. An
+---end in the air lands on the surface nearest it, which over a drop beside a ledge is the ledge. Returns t and its
+---distance in the plane from (x, y) in steps, or nil for a tile with no triangles.
 function MeshTile.Locate(tile, x, y, z)
 	local bi, bo = buckets(tile)
-	local k = cellOf(x - tile.gx) * CELLS + cellOf(y - tile.gy) + 1
-	local best, bestD, bestZ = nil, huge, huge
-	for i = offset(bo, k), offset(bo, k + 1) - 1 do
-		local t = word(bi, tile.w, i)
-		local qx, qy, d = nearest(tile, t, x, y)
-		local dz = z and math.abs(MeshTile.Height(tile, t, qx, qy) - z) or 0
-		if d < bestD or (d == bestD and dz < bestZ) then
-			best, bestD, bestZ = t, d, dz
+	local ci, cj = cellOf(x - tile.gx), cellOf(y - tile.gy)
+	local lx, ly = x - tile.gx - XY_BIAS, y - tile.gy - XY_BIAS
+	local zs = z and z * XY_STEPS
+	local best, bestD, seen, scanned = nil, huge, {}, 0
+	local function visit(i, j)
+		if i < 0 or i >= CELLS or j < 0 or j >= CELLS then
+			return
+		end
+		local k = i * CELLS + j + 1
+		for s = offset(bo, k), offset(bo, k + 1) - 1 do
+			local t = word(bi, tile.w, s)
+			if not seen[t] then
+				seen[t] = true
+				scanned = scanned + 1
+				if scanned % 2048 == 0 then
+					Check()
+				end
+				local d
+				if zs then
+					d = apart(tile, t, x, y, zs)
+				else
+					local _, _, plan = nearest(tile, t, x, y)
+					d = plan * plan
+				end
+				if d < bestD or d == bestD and t < best then
+					best, bestD = t, d
+				end
+			end
 		end
 	end
-	return best, bestD
+	-- Rings of cells around the point's own: a triangle in no cell within ring r lies wholly beyond those cells, so at
+	-- least `gap` from the point in the plane, and no nearer in space.
+	for r = 0, CELLS - 1 do
+		local i0, i1, j0, j1 = ci - r, ci + r, cj - r, cj + r
+		for i = i0, i1 do
+			visit(i, j0)
+			if r > 0 then
+				visit(i, j1)
+			end
+		end
+		for j = j0 + 1, j1 - 1 do
+			visit(i0, j)
+			visit(i1, j)
+		end
+		local gap = huge
+		if i0 > 0 then
+			gap = min(gap, lx - i0 * CELL)
+		end
+		if i1 < CELLS - 1 then
+			gap = min(gap, (i1 + 1) * CELL - lx)
+		end
+		if j0 > 0 then
+			gap = min(gap, ly - j0 * CELL)
+		end
+		if j1 < CELLS - 1 then
+			gap = min(gap, (j1 + 1) * CELL - ly)
+		end
+		if gap == huge or best and bestD < gap * gap then
+			break
+		end
+	end
+	if not best then
+		return nil
+	end
+	local _, _, d = nearest(tile, best, x, y)
+	return best, d
 end
 
 -- The cache --------------------------------------------------------------------------------------------------------

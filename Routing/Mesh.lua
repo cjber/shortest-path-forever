@@ -729,18 +729,29 @@ end
 
 -- Walks -------------------------------------------------------------------------------------------------------------
 
--- A world point { x, y, z } (yards, z optional) on the mesh: its tile, triangle and global position in steps, moved
--- onto the nearest triangle of the tile under it when it stands off the mesh (`off`), or nil.
+-- A world point { x, y, z, band } (yards, z and band optional) on the mesh: its tile, triangle and global position in
+-- steps, on the triangle of the tile under it nearest the point (MeshTile.Locate), moved onto it when the point stands
+-- off the mesh (`off`), or nil. With no height, the player's height band (Band.lua) picks among the floors holding the
+-- point the smallest triangle it holds; a band holding none of them is no measurement, as in MeshFloor.lua.
 local function place(p)
 	local tile = use(31 - floor(p.x / TILE), 31 - floor(p.y / TILE))
 	if not tile then
 		return nil
 	end
-	local t = T.Locate(tile, p.x * STEPS, p.y * STEPS, p.z)
+	local X, Y = p.x * STEPS, p.y * STEPS
+	local t
+	if p.z == nil and p.band then
+		T.Stack(tile, X, Y, function(u)
+			if (not t or u < t) and ns.Band.Holds(p.band, T.Height(tile, u, X, Y)) then
+				t = u
+			end
+		end)
+	end
+	t = t or T.Locate(tile, X, Y, p.z)
 	if not t then
 		return nil
 	end
-	local x, y, d = T.Nearest(tile, t, p.x * STEPS, p.y * STEPS)
+	local x, y, d = T.Nearest(tile, t, X, Y)
 	return { tile = tile, t = t, x = x, y = y, z = T.Height(tile, t, x, y), off = d > 0 }
 end
 

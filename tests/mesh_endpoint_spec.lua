@@ -1,0 +1,96 @@
+-- Where Mesh.Walk puts its ends (MeshTile.Locate and Mesh.lua's place) on a built tile: ground, with a shelf 10 yd up
+-- over one corner of it and joined to it nowhere. An end with a height attaches to the triangle nearest it in space,
+-- an end in the air beside the shelf to the shelf rather than the ground under it; an end with no triangle in its cell
+-- still attaches to the nearest; an end with no height takes the floor at its spot that the player's height band
+-- (Band.lua) holds; and a tie goes to the smaller triangle.
+package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+local build = require("mesh_build")
+local ns = env.load()
+ns.Init = function() end -- Band registers its ladder reset at login
+assert(loadfile("Routing/Band.lua"))("SPF", ns)
+local Mesh, T = ns.Mesh, ns.MeshTile
+
+local MAP, ROW, COL, Q = 31, 40, 40, 75
+local GROUND, SHELF = 0, 10 -- yd
+local tile = build.tile(ROW, COL)
+build.grid(tile, { x0 = 16, y0 = 16, n = 20, m = 20, s = Q }) -- local steps 16 to 1516, triangles 0 to 799
+build.grid(tile, {
+	x0 = 16,
+	y0 = 16,
+	n = 8,
+	m = 8,
+	s = Q,
+	z = function()
+		return SHELF
+	end,
+}) -- 16 to 616, triangles 800 to 927
+build.install(env, MAP, { [ROW * 100 + COL] = tile })
+local SHELF_FIRST = 800
+
+local function at(ix, iy, z, band)
+	local x, y = build.world(ROW, COL, ix, iy)
+	return { x = x, y = y, z = z, band = band }
+end
+local onShelf, onGround = at(300, 300, SHELF), at(1000, 700, GROUND)
+
+local function near(a, b, what)
+	assert(math.abs(a - b) <= 1e-9, string.format("%s: %.12f vs %.12f", what, a, b))
+end
+
+-- In the air beside the shelf: 2 yd out from its edge and 4 yd above it, 14 yd above the ground under it.
+do
+	local air = at(646, 300, 14)
+	local walk, why = Mesh.Walk(MAP, air, onShelf)
+	assert(walk, "an end in the air beside the shelf attaches to the shelf, nearest in space: " .. tostring(why))
+	near(walk.points[1].z, SHELF, "the walk starts on the shelf")
+	assert(walk.startOff, "from the shelf's edge")
+	near(walk.length, 316 / 15, "and walks the shelf from its edge")
+	local _, why2 = Mesh.Walk(MAP, air, onGround)
+	assert(why2 == "unreachable", "so the ground, which the shelf never reaches, is not walked to")
+
+	local g = T.Get(MAP, ROW, COL)
+	T.Bind(g)
+	local t, d = T.Locate(g, g.gx + 646, g.gy + 300, 14)
+	assert(t >= SHELF_FIRST, "Locate names a shelf triangle")
+	near(d, 30, "and its distance in the plane, 2 yd")
+	assert(
+		T.Locate(g, g.gx + 300, g.gy + 300, 14) >= SHELF_FIRST,
+		"over the shelf, the shelf 4 yd down beats the ground"
+	)
+end
+
+-- Far off the ground's edge, in a cell no triangle reaches: attached to the nearest edge, not "offmesh".
+do
+	local walk, why = Mesh.Walk(MAP, at(1816, 700, GROUND), onGround)
+	assert(walk, "an end over an empty cell attaches to the nearest triangle: " .. tostring(why))
+	assert(walk.startOff, "off the mesh")
+	near(walk.points[1].x, build.world(ROW, COL, 1516, 700), "from the ground's edge")
+	near(walk.length, 516 / 15, "and walks on from there")
+end
+
+-- No height: the band picks the floor at the spot; a band holding none of them is no measurement.
+do
+	local function from(band)
+		return Mesh.Walk(MAP, at(300, 300, nil, band), onShelf)
+	end
+	assert(from({ lo = 8, hi = 12 }), "a band around the shelf starts on the shelf")
+	assert(not from({ lo = -2, hi = 2 }), "a band around the ground starts on the ground")
+	assert(not from({ lo = 50, hi = 60 }), "a band holding neither leaves the smaller triangle, the ground")
+	assert(not from(nil), "as no band does")
+end
+
+-- A tie: the centre of a ground quad lies on the diagonal its two triangles share, so the smaller one is named.
+do
+	local g = T.Get(MAP, ROW, COL)
+	local X, Y = g.gx + 16 + 12.5 * Q, g.gy + 16 + 2.5 * Q
+	local holding = {}
+	T.Stack(g, X, Y, function(t)
+		holding[#holding + 1] = t
+	end)
+	assert(#holding == 2, "two triangles hold the centre")
+	assert(T.Locate(g, X, Y, GROUND) == math.min(holding[1], holding[2]), "the smaller one wins")
+	assert(T.Locate(g, X, Y) == math.min(holding[1], holding[2]), "with no height too")
+end
+
+print("mesh endpoint spec passed")

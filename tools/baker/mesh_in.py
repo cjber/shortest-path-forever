@@ -195,8 +195,10 @@ class Index:
     def __init__(self, verts, tris):
         self.verts, self.tris = verts, tris
         self.cells = defaultdict(list)
+        self.box = []  # per triangle: its corners' (min x, min y, max x, max y) in steps
         for t, tri in enumerate(tris):
             xs, ys = [verts[v][0] for v in tri], [verts[v][1] for v in tri]
+            self.box.append((min(xs), min(ys), max(xs), max(ys)))
             for i in range(min(xs) // BUCKET, max(xs) // BUCKET + 1):
                 for j in range(min(ys) // BUCKET, max(ys) // BUCKET + 1):
                     self.cells[i, j].append(t)
@@ -689,33 +691,35 @@ def gate_z(gate, s):
     return gate.z0 + (s - gate.lo) / (gate.hi - gate.lo) * (gate.z1 - gate.z0)
 
 
+def make_fall(mesh, index, kind, start, end, radius):
+    """A costed one-way edge from start to end (world X, Y, Z), its start attached to the tile's triangle by snap."""
+    sx, sy = mesh.local(start[0], start[1])
+    height = start[2] - end[2]
+    horizontal = math.hypot(end[0] - start[0], end[1] - start[1])
+    start_tri, _d, at = snap(mesh, index, sx, sy, start[2], radius)
+    return Fall(
+        kind,
+        start,
+        end,
+        start_tri,
+        None,
+        -1,
+        height,
+        gen_nav.drop_cost(horizontal, max(height, 0.0)),
+        fall_class(height),
+        radius,
+        None if start_tri < 0 else lattice_point(mesh, start_tri, at),
+    )
+
+
 def build_falls(mesh, index, connections):
     """The tile's baked off-mesh connections as costed one-way edges, each start resolved to the triangle under it.
     The patch sets flag bit 0 on a jump; a fall has no flags."""
-    falls = []
-    for pos, radius, _poly, flags in connections:
-        # a connection's ends are in Detour's (west, up, north) frame, as the vertices are
-        start, end = (pos[2], pos[0], pos[1]), (pos[5], pos[3], pos[4])
-        sx, sy = mesh.local(start[0], start[1])
-        height = start[2] - end[2]
-        horizontal = math.hypot(end[0] - start[0], end[1] - start[1])
-        start_tri, _d, at = snap(mesh, index, sx, sy, start[2], radius)
-        falls.append(
-            Fall(
-                JUMP if flags & 1 else FALL,
-                start,
-                end,
-                start_tri,
-                None,
-                -1,
-                height,
-                gen_nav.drop_cost(horizontal, max(height, 0.0)),
-                fall_class(height),
-                radius,
-                None if start_tri < 0 else lattice_point(mesh, start_tri, at),
-            )
-        )
-    return falls
+    # a connection's ends are in Detour's (west, up, north) frame, as the vertices are
+    return [
+        make_fall(mesh, index, JUMP if flags & 1 else FALL, (pos[2], pos[0], pos[1]), (pos[5], pos[3], pos[4]), radius)
+        for pos, radius, _poly, flags in connections
+    ]
 
 
 def closest(p, a, b, c):
@@ -771,13 +775,18 @@ def snap(mesh, index, x, y, z, radius):
     or down. Of those the nearest in space wins, ties to the smaller triangle index, computed exactly so a tie is a
     true one (an end on an edge two triangles share). Returns (triangle, squared distance in steps squared as a
     Fraction, the plane position of its nearest point in steps), or (-1, None, None)."""
-    span = int(radius * XY_STEPS) // BUCKET + 1
+    reach = radius * XY_STEPS
     base = Fraction(mesh.z_base, Z_BASE_STEPS)
     p = (Fraction(x), Fraction(y), Fraction(z) * XY_STEPS)  # height in plane steps, so distance is isotropic
     best = (None, -1, None)
-    for i in range(int(x) // BUCKET - span, int(x) // BUCKET + span + 1):
-        for j in range(int(y) // BUCKET - span, int(y) // BUCKET + span + 1):
+    # a triangle within reach has a corner box meeting the square of reach, so it is in one of these cells
+    for i in range(math.floor(x - reach) // BUCKET, math.floor(x + reach) // BUCKET + 1):
+        for j in range(math.floor(y - reach) // BUCKET, math.floor(y + reach) // BUCKET + 1):
             for t in index.cells.get((i, j), ()):
+                # a step past reach, so the box only drops triangles the test below drops too, whatever its rounding
+                x0, y0, x1, y1 = index.box[t]
+                if x0 > x + reach + 1 or x1 < x - reach - 1 or y0 > y + reach + 1 or y1 < y - reach - 1:
+                    continue
                 q = closest((x, y), *(mesh.verts[v][:2] for v in mesh.tris[t]))
                 if math.dist((x, y), q) / XY_STEPS > radius or abs(mesh.height_at(t, q[0], q[1]) - z) > STEP_UP:
                     continue

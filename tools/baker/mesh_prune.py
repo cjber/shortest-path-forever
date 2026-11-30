@@ -2,11 +2,15 @@
 
 A triangle is kept when the player can get onto it from a seed: a tile border edge, a triangle a fall from a
 neighbour tile can land on, or a triangle under a shipped point a route starts or ends at (tools/baker/mesh_seeds.lua).
-The moves are the runtime's: across shared edges, shared corners and joins; up a steep triangle never, so a steep
-triangle is reached only below the height it was entered at; a fall off any open edge that is not a tile border onto
-any surface the player can reach while falling at running speed; and swimming, down through water to any surface in
-its column and up out of it onto a surface within a step of its top. Falls have no height limit, because the
+The moves are the runtime's: across shared edges, shared corners and joins; on a steep triangle only strictly
+downhill (Mesh.Descends in Routing/Mesh.lua, which refuses a level step), so a steep triangle is reached only strictly
+below the height it was entered at; a fall off any open edge that is not a tile border onto any surface the player
+can reach while falling at running speed; and swimming, down through water to any surface in its column and up out of
+it onto a surface within a step of its top. Falls have no height limit, because the
 runtime's ghost and slow-fall policies take a fall of any height (Routing/MeshGraph.lua MeshTile.Allowed).
+
+Heights compare exactly, as Mesh.Descends compares: every height the walk meets is a lattice height (half yards from
+the tile's base), the step 2.0 yd, or a shipped point's height, all exact in a double.
 
 The kept triangles keep their stacking (layer, above): a dropped surface still stands over the ones under it.
 Adjacency, joins, pieces and gates are derived again from the kept triangles, as tools/baker/surface_gen.py derives
@@ -29,7 +33,6 @@ import surface_gen  # noqa: E402
 XY, ZS = mesh_in.XY_STEPS, mesh_in.Z_STEPS
 RADIUS, STEP = surface_gen.RADIUS, surface_gen.STEP
 CELL = 16.0  # yd, the side of a cell of the triangle index: any size gives the same answer
-EPS = 1e-6  # yd: heights equal to this are one height (lattice heights are half yards apart)
 
 
 def reach(h):
@@ -120,21 +123,22 @@ class Surface:
 
 
 def reached(S, seeds):
-    """Per triangle the height it is reached from: -inf unreached, inf wholly, else a steep triangle's part below it.
+    """Per triangle the height it is reached from: -inf unreached, inf wholly, else a steep triangle's part strictly
+    below it.
     seeds: [(triangle, height)]."""
     mesh, p, t = S.mesh, S.p, S.t
     pz = p[:, 2]
     height = np.full(S.n, -np.inf)
     heap = []
     bottom = float(S.zmin.min()) if S.n else 0.0
-    full = np.where(S.steep, S.zmax - EPS, np.inf)  # reached this high, a triangle can rise no further
+    full = np.where(S.steep, S.zmax, np.inf)  # reached this high, a triangle can rise no further
 
     def live(c):
         return height[c] < full[c]
 
     def offer(u, h):
         h = min(h, S.zmax[u]) if S.steep[u] else math.inf
-        if h > height[u] + EPS:
+        if h > height[u]:
             height[u] = h
             heapq.heappush(heap, (-h, u))
 
@@ -143,12 +147,12 @@ def reached(S, seeds):
     while heap:
         h, s = heapq.heappop(heap)
         h = -h
-        if h < height[s] - EPS:
+        if h < height[s]:
             continue
         for e in range(3):
             a, b = t[s, e], t[s, (e + 1) % 3]
             lo, hi = min(pz[a], pz[b]), max(pz[a], pz[b])
-            if lo > h + EPS:
+            if lo >= h:  # on steep ground, an edge no lower than the entry is only a level step away
                 continue
             top = min(h, hi)  # the highest point of the edge the player stands on
             u = mesh.adj[s][e]
@@ -160,10 +164,10 @@ def reached(S, seeds):
                 box = (min(p[a, 0], p[b, 0]), min(p[a, 1], p[b, 1]), max(p[a, 0], p[b, 0]), max(p[a, 1], p[b, 1]))
                 c = S.near(S.index, box, reach(top - bottom), live)
                 drop = top - S.zmin[c]
-                for u2 in c[(drop > EPS) & (S.apart(box, c) <= reach(drop))]:
+                for u2 in c[(drop > 0) & (S.apart(box, c) <= reach(drop))]:
                     offer(int(u2), top)
         for v in t[s]:
-            if pz[v] <= h + EPS:
+            if pz[v] < h:
                 for u in S.corner[v]:
                     offer(u, pz[v])
         if S.liquid[s]:  # dive to any surface in the column, climb out onto any within a step over the water

@@ -1,0 +1,294 @@
+// One tile's falls from its compiled surface and its eight neighbours': tools/baker/surface_falls.py states the rule
+// and reads the output. The geometry, the raw faces and the body test are surface_build.cpp's own.
+//
+//     surface_falls SURFDIR RAWDIR MAP ROW COL OUT     # writes OUT: the radius line, then one fall per line
+
+#include <gmp.h>
+#include <mpfr.h>
+#include <zlib.h>
+
+#include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstdint>
+#include <cstdio>
+#include <cstdlib>
+#include <cstring>
+#include <fstream>
+#include <map>
+#include <queue>
+#include <set>
+#include <stdexcept>
+#include <string>
+#include <tuple>
+#include <unordered_map>
+#include <unordered_set>
+#include <utility>
+#include <vector>
+
+using std::vector;
+typedef int64_t i64;
+typedef __int128 i128;
+
+#include "surface_build_geometry.h"
+#include "surface_build_weld.h"
+#include "surface_build_mesh.h"
+
+static const double FALL_SAFE = 14.57;  // yd, mesh_in.FALL_SAFE: Player::HandleFall ignores a fall below this
+static const double CELL = 4.0;         // yd, the side of a cell of the landing index: any size gives the same falls
+
+// A compiled surface (tools/baker/surface_build.py read_surface), the parts the falls need
+struct Surf {
+    int r, c;
+    i64 z_base;
+    vector<V3> verts;
+    vector<ITri> tris;
+    vector<int> cls;
+    vector<std::array<int, 3>> adj;
+    std::set<std::pair<int, int>> joined;  // (triangle, edge) of every join's two edges
+
+    P3 world(int v) const {
+        const V3 &p = verts[v];
+        return {tile_origin_x(r) + (double)(p.x - XY_BIAS) / XY_STEPS,
+                tile_origin_x(c) + (double)(p.y - XY_BIAS) / XY_STEPS,
+                (double)z_base / Z_BASE_STEPS + (double)p.z / Z_STEPS};
+    }
+};
+
+static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s) {
+    char name[64];
+    std::snprintf(name, sizeof name, "/%d/%02d_%02d.surf", map_id, r, c);
+    std::ifstream in(dir + name, std::ios::binary);
+    if (!in) return false;
+    std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    size_t at = 0;
+    auto i32 = [&]() {
+        int32_t v;
+        std::memcpy(&v, data.data() + at, 4);
+        at += 4;
+        return v;
+    };
+    if (data.compare(0, 4, "SURF") != 0) throw std::runtime_error(dir + name + " is not a surface build");
+    at = 4;
+    if (i32() != 1) throw std::runtime_error(dir + name + " is not surface build version 1");
+    std::memcpy(&s.z_base, data.data() + at, 8);
+    at += 8;
+    for (int n = i32(); n > 0; n--) at += i32() + 12;  // statistics: a key, its float flag and its 8 byte value
+    s.r = r, s.c = c;
+    s.verts.resize(i32());
+    for (auto &v : s.verts) v.x = i32(), v.y = i32(), v.z = i32();
+    int ntris = i32();
+    s.tris.resize(ntris), s.cls.resize(ntris), s.adj.resize(ntris);
+    for (int t = 0; t < ntris; t++) {
+        for (int k = 0; k < 3; k++) s.tris[t][k] = i32();
+        s.cls[t] = i32();
+        at += 5 * 4;  // poly, piece, layer, has_above, above
+        for (int k = 0; k < 3; k++) s.adj[t][k] = i32();
+    }
+    for (int n = i32(); n > 0; n--) {
+        int t = i32(), e = i32(), u = i32(), f = i32();
+        at += 4 * 4;  // the overlap's ends
+        s.joined.insert({t, e}), s.joined.insert({u, f});
+    }
+    return true;  // the gates follow; the falls do not use them
+}
+
+// A triangle a fall may land on, in world yards
+struct Landing {
+    P3 a, b, c;
+    int dr, dc, t;
+    double x0, y0, x1, y1;  // its box in plan
+};
+
+static P2 nearest_in_plan(const Landing &l, double x, double y, bool &inside) {
+    P2 p = {x, y}, a = {l.a.x, l.a.y}, b = {l.b.x, l.b.y}, c = {l.c.x, l.c.y};
+    double s = left_of(a, b, c.x, c.y) > 0 ? 1 : -1;  // the corners in either winding
+    inside = s * left_of(a, b, x, y) >= 0 && s * left_of(b, c, x, y) >= 0 && s * left_of(c, a, x, y) >= 0;
+    if (inside) return p;
+    P2 best = a;
+    double best_d = INFINITY;
+    for (auto [u, v] : {std::pair{a, b}, {b, c}, {c, a}}) {
+        double ex = v.x - u.x, ey = v.y - u.y;
+        double k = std::max(0.0, std::min(1.0, ((x - u.x) * ex + (y - u.y) * ey) / (ex * ex + ey * ey)));
+        P2 q = {u.x + k * ex, u.y + k * ey};
+        double d = std::hypot(q.x - x, q.y - y);
+        if (d < best_d) best_d = d, best = q;
+    }
+    return best;
+}
+
+static double height_at(const Landing &l, double x, double y) {
+    Plane pl = plane(Tri{l.a, l.b, l.c});
+    return pl.gx * x + pl.gy * y + pl.c;
+}
+
+struct Index {
+    vector<Landing> all;
+    std::unordered_map<i64, vector<int>> cells;
+    vector<int> stamp;  // the query that last visited each triangle
+    int query = 0;
+    static i64 key(i64 i, i64 j) { return (i << 32) ^ (j & 0xffffffff); }
+    void add(const Landing &l) {
+        int k = (int)all.size();
+        all.push_back(l);
+        stamp.push_back(0);
+        for (i64 i = (i64)std::floor(l.x0 / CELL); i <= (i64)std::floor(l.x1 / CELL); i++)
+            for (i64 j = (i64)std::floor(l.y0 / CELL); j <= (i64)std::floor(l.y1 / CELL); j++)
+                cells[key(i, j)].push_back(k);
+    }
+    // every triangle whose box in plan comes within reach of (x, y), once each
+    template <class F>
+    void near(double x, double y, double reach, F visit) {
+        query++;
+        for (i64 i = (i64)std::floor((x - reach) / CELL); i <= (i64)std::floor((x + reach) / CELL); i++)
+            for (i64 j = (i64)std::floor((y - reach) / CELL); j <= (i64)std::floor((y + reach) / CELL); j++) {
+                auto it = cells.find(key(i, j));
+                if (it == cells.end()) continue;
+                for (int k : it->second) {
+                    const Landing &l = all[k];
+                    if (stamp[k] == query || l.x0 > x + reach || l.x1 < x - reach || l.y0 > y + reach ||
+                        l.y1 < y - reach)
+                        continue;
+                    stamp[k] = query;
+                    visit(l);
+                }
+            }
+    }
+};
+
+// Does a face stand in the body between the step and the collision height at (x, y) on the floor triangle's plane:
+// surface_gen.floor_pieces' blocked rule, the point strictly inside a blocked region as the build cuts them out.
+static bool body_blocked(const Faces &faces, const Tri &floor, double x, double y) {
+    Plane pl = plane(floor);
+    double slope = std::hypot(pl.gx, pl.gy) * REACH;
+    for (int g : faces.near(Box{x, y, 0, x, y, 0}, REACH)) {
+        const Box &o = faces.box[g];
+        if (o.x0 > x + REACH || o.x1 < x - REACH || o.y0 > y + REACH || o.y1 < y - REACH) continue;
+        if (faces.source[g] == LIQUID || faces.source[g] == WMO_LIQUID) continue;
+        Poly3 face = lifted(faces.tris[g], floor);
+        double lo = std::min({face[0].z, face[1].z, face[2].z}), hi = std::max({face[0].z, face[1].z, face[2].z});
+        if (!(hi > STEP - slope && lo < HEIGHT + slope)) continue;
+        Poly2 hole = blocked(face, pl);
+        if (hole.empty()) continue;
+        bool inside = true;
+        for (size_t i = 0; i < hole.size() && inside; i++)
+            inside = left_of(hole[i], hole[(i + 1) % hole.size()], x, y) > 0;
+        if (inside) return true;
+    }
+    return false;
+}
+
+int main(int argc, char **argv) {
+    if (argc != 7) {
+        std::fprintf(stderr, "usage: surface_falls SURFDIR RAWDIR MAP ROW COL OUT\n");
+        return 2;
+    }
+    init_constants();
+    EXACT = new Exact();
+    std::string surf_dir = argv[1], raw_dir = argv[2];
+    int map_id = std::atoi(argv[3]), r = std::atoi(argv[4]), c = std::atoi(argv[5]);
+    // How far in plan a falling body lands from the ledge: a wall under the ledge pushes the body off it by at most
+    // the body polygon's corner radius (the build cuts a floor that far from a wall), and the two surfaces' ends are
+    // each rounded onto the lattice by up to half a step on both axes.
+    const double radius = REACH + std::sqrt(2.0) / XY_STEPS;
+
+    Surf own;
+    if (!read_surf(surf_dir, map_id, r, c, own)) throw std::runtime_error("no surface for the tile");
+    double ox = tile_origin_x(r), oy = tile_origin_x(c);
+    Index index;
+    for (int dr : {0, -1, 1})
+        for (int dc : {0, -1, 1}) {
+            Surf other;
+            const Surf *s = &own;
+            if (dr || dc) {
+                if (!read_surf(surf_dir, map_id, r + dr, c + dc, other)) continue;
+                s = &other;
+            }
+            for (int t = 0; t < (int)s->tris.size(); t++) {
+                Landing l = {s->world(s->tris[t][0]), s->world(s->tris[t][1]), s->world(s->tris[t][2]), dr, dc, t};
+                l.x0 = std::min({l.a.x, l.b.x, l.c.x}), l.x1 = std::max({l.a.x, l.b.x, l.c.x});
+                l.y0 = std::min({l.a.y, l.b.y, l.c.y}), l.y1 = std::max({l.a.y, l.b.y, l.c.y});
+                // a ledge is within the tile's border tolerance of it, and lands within the radius of its ledge
+                double margin = radius + (double)BORDER_TOLERANCE / XY_STEPS;
+                if (l.x1 < ox - margin || l.x0 > ox + TILE + margin || l.y1 < oy - margin ||
+                    l.y0 > oy + TILE + margin)
+                    continue;
+                index.add(l);
+            }
+        }
+    Faces faces;
+    vector<int> own_faces;
+    bool faces_loaded = false;
+
+    std::map<std::string, i64> stats;
+    std::string out;
+    char line[512];
+    std::snprintf(line, sizeof line, "radius %.17g\n", radius);
+    out += line;
+    for (int t = 0; t < (int)own.tris.size(); t++) {
+        if (own.cls[t] != GROUND && own.cls[t] != STEEP) continue;  // a liquid surface is swum off, not stepped off
+        for (int e = 0; e < 3; e++) {
+            if (own.adj[t][e] != OPEN || own.joined.count({t, e}) || on_line(own.verts, own.tris[t], e) >= 0)
+                continue;
+            stats["ledge_edges"]++;
+            P3 a = own.world(own.tris[t][e]), b = own.world(own.tris[t][(e + 1) % 3]);
+            double mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2;
+            // one lattice step out, past the true edge whatever its rounding (at most half a step on each axis)
+            double length = std::hypot(b.x - a.x, b.y - a.y);
+            double qx = mx + (b.y - a.y) / length / XY_STEPS, qy = my - (b.x - a.x) / length / XY_STEPS;
+            bool held = false;
+            const Landing *best = nullptr;
+            P2 best_at = {0, 0};
+            double best_z = -INFINITY;
+            index.near(qx, qy, 0, [&](const Landing &l) {
+                bool inside;
+                nearest_in_plan(l, qx, qy, inside);
+                if (inside && std::fabs(height_at(l, qx, qy) - mz) <= STEP_UP) held = true;
+            });
+            if (held) {  // a surface within a step is under the body past the edge: it walks on
+                stats["held"]++;
+                continue;
+            }
+            index.near(mx, my, radius, [&](const Landing &l) {
+                bool inside;
+                P2 n = nearest_in_plan(l, mx, my, inside);
+                if (std::hypot(n.x - mx, n.y - my) > radius) return;
+                double z = height_at(l, n.x, n.y);
+                if (z >= mz - STEP_UP) return;  // the ledge's own surface, or one a step reaches
+                if (z > best_z || (z == best_z && std::tie(l.dr, l.dc, l.t) < std::tie(best->dr, best->dc, best->t)))
+                    best = &l, best_z = z, best_at = n;
+            });
+            if (!best) {
+                stats["no_landing"]++;
+                continue;
+            }
+            if (mz - best_z >= FALL_SAFE) {
+                stats["beyond_safe"]++;
+                continue;
+            }
+            if (!faces_loaded) {
+                load_faces(raw_dir, map_id, r, c, faces, own_faces);
+                faces_loaded = true;
+            }
+            if (body_blocked(faces, Tri{own.world(own.tris[t][0]), own.world(own.tris[t][1]), own.world(own.tris[t][2])},
+                             qx, qy)) {
+                stats["walled"]++;
+                continue;
+            }
+            stats["falls"]++;
+            if (best->dr || best->dc) stats["cross_tile"]++;
+            std::snprintf(line, sizeof line, "%.17g %.17g %.17g %.17g %.17g %.17g\n", mx, my, mz, best_at.x,
+                          best_at.y, best_z);
+            out += line;
+        }
+    }
+    std::string tmp = std::string(argv[6]) + ".tmp";
+    {
+        std::ofstream f(tmp, std::ios::binary);
+        f.write(out.data(), (std::streamsize)out.size());
+        if (!f) throw std::runtime_error("cannot write " + tmp);
+    }
+    if (std::rename(tmp.c_str(), argv[6]) != 0) throw std::runtime_error("cannot rename " + tmp);
+    for (auto &[k, v] : stats) std::printf("%s %lld\n", k.c_str(), (long long)v);
+    return 0;
+}

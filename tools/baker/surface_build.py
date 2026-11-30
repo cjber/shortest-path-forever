@@ -25,18 +25,19 @@ MAGIC = b"SURF"
 VERSION = 1
 
 
-def binary():
-    """The compiled builder, compiling it when this source has no build yet."""
-    digest = hashlib.sha256(b"".join(path.read_bytes() for path in (SOURCE, *PARTS))).hexdigest()[:16]
+def binary(source=SOURCE):
+    """The compiled program of source (the builder, or a stage that includes its parts), compiling it when this
+    source has no build yet."""
+    digest = hashlib.sha256(b"".join(path.read_bytes() for path in (source, *PARTS))).hexdigest()[:16]
     cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "spf-surface-build" / digest
-    path = cache / "surface_build"
+    path = cache / source.stem
     if not path.exists():
         cache.mkdir(parents=True, exist_ok=True)
-        partial = cache / f"surface_build.{os.getpid()}"
+        partial = cache / f"{source.stem}.{os.getpid()}"
         # no contraction into fused multiply-adds and libm's own sin and cos, so every float is the one Python computes
         flags = ["-std=c++20", "-O2", "-ffp-contract=off", "-fno-builtin-sin", "-fno-builtin-cos"]
         compiler = os.environ.get("CXX", "c++")
-        subprocess.run([compiler, *flags, "-o", partial, SOURCE, "-lmpfr", "-lgmp", "-lz"], check=True)
+        subprocess.run([compiler, *flags, "-o", partial, source, "-lmpfr", "-lgmp", "-lz"], check=True)
         partial.replace(path)
     return path
 
