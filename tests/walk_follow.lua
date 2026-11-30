@@ -1,6 +1,6 @@
 -- Follow a drawn walk cell by cell on the baked walking map, the way the router's search expands it: every link entry
 -- of a move, not only the first. A walk passes when each drawn point stands on a surface the walk can be on there and
--- each step between them is one the search could take. Used by tests/caves_cities_spec.lua.
+-- each step between them is one the search could take. Used by tests/caves_cities_spec.lua and tests/route_truth_spec.lua.
 local floor, abs, sqrt = math.floor, math.abs, math.sqrt
 
 local F = {}
@@ -276,6 +276,43 @@ function F.new(ns)
 			return { kind = "goal-level", x = points[n].x, y = points[n].y, have = heights(nxt) }
 		end
 		return nil
+	end
+
+	-- The grid walks eight directions, so a walk may be up to 1 / cos 22.5 degrees longer than the straight path, and
+	-- each end may stand its distance from its cell's centre off the grid.
+	M.OCTILE = 1 / math.cos(math.pi / 8)
+	function M.offset(st, x, y)
+		local cx = st.x0 + (floor((x - st.x0) / st.cs) + 0.5) * st.cs
+		local cy = st.y0 + (floor((y - st.y0) / st.cs) + 0.5) * st.cs
+		return sqrt((x - cx) ^ 2 + (y - cy) ^ 2)
+	end
+
+	-- A costed link, a fall or a dry walk round a corner, can cost fewer running yards than the distance between its
+	-- drawn cell centers. Credit that measured difference when checking the horizontal lower bound. Interior points
+	-- name exact nodes; a segment that is no link of one step is no credit, but a marked drop must have its link.
+	function M.linkCredit(st, points)
+		local credit = 0
+		local ks, nodes, costs = {}, {}, {}
+		for i = 2, #points - 2 do
+			local a, b = points[i], points[i + 1]
+			local ak, ac = Grid.locate(st, a.x, a.y)
+			local bk, bc = Grid.locate(st, b.x, b.y)
+			local an = Grid.standing(st, ak, ac, a.z)
+			local bn = Grid.standing(st, bk, bc, b.z)
+			local gx, gy = floor((a.x - st.x0) / st.cs), floor((a.y - st.y0) / st.cs)
+			local dx, dy = floor((b.x - st.x0) / st.cs) - gx, floor((b.y - st.y0) / st.cs) - gy
+			local charge = math.huge
+			for j = 1, Grid.neighbours(st, ak, an, gx, gy, dx, dy, true, ks, nodes, costs) do
+				if ks[j] == bk and nodes[j] == bn and costs[j] > 0 then
+					charge = math.min(charge, costs[j])
+				end
+			end
+			assert(charge < math.huge or not a.jump, "marked drop has no matching link")
+			if charge < math.huge then
+				credit = credit + math.max(0, sqrt(dx * dx + dy * dy) * st.cs - charge)
+			end
+		end
+		return credit
 	end
 
 	return M
