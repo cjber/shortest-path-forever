@@ -255,6 +255,7 @@ files["Data/Heights.lua"] = { max_line_length = false }
 files["Data/IdleSpawns.lua"] = { max_line_length = false }
 files["Data/TownAreas.lua"] = { max_line_length = false }
 files["Data/ZoneCells.lua"] = { max_line_length = false }
+files["tests/fixtures/route_truth.lua"] = { max_line_length = false }
 files["Data/WalkZones.lua"] = { max_line_length = false }
 files["tests/fixtures/caves_cities.lua"] = { max_line_length = false } -- generated, one walk per row
 
