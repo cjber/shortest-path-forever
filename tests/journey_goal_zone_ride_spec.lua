@@ -94,6 +94,8 @@ for _, hearth in ipairs({ orgrimmar, false }) do
 	assert(walked.modes == "walk", "walk north from the post, not " .. walked.modes .. (hearth and " (Hearthstone ready)" or ""))
 end
 local road = at(ASHENVALE, 76.0, 62.0)
-local r = journey({ faction = "Horde", level = 36, from = road, to = sanctuary, hearth = orgrimmar }); print(r.modes, r.plan.arrive); print("ROAD", r.modes)
-local nh = journey({ faction = "Horde", level = 36, from = road, to = sanctuary }); print("NOHEARTH", nh.modes)
+for _, hearth in ipairs({ orgrimmar, false }) do
+	local walked = journey({ faction = "Horde", level = 36, from = road, to = sanctuary, hearth = hearth or nil })
+	assert(walked.modes == "walk", "walk from the road, not " .. walked.modes .. (hearth and " (Hearthstone ready)" or ""))
+end
 print("journey_goal_zone_ride_spec: no ride out and back into a high-level zone: ok")
