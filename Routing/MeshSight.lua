@@ -1,0 +1,272 @@
+---@class SPFNamespace
+local ns = select(2, ...)
+
+if ns.broken then
+	return
+end
+
+-- Straight lines over the walking mesh: the triangles a segment crosses, in order, for the arrow's line of sight
+-- (Mesh.Sight) and the weighted walks (Routing/MeshPath.lua). The walk reads only which side of the line each mesh
+-- vertex lies on, one expression per vertex, so every triangle that shares a vertex agrees where the line passes it:
+-- the line leaves a triangle (corners counter-clockwise) through the edge from a vertex right of it to one left of
+-- it, or through a vertex on it. Steep ground passes only downhill, as the search walks it (Routing/Mesh.lua).
+local Mesh, T = ns.Mesh, ns.MeshTile
+local MeshSight = {}
+ns.MeshSight = MeshSight
+
+local floor, abs = math.floor, math.abs
+local vertex, corners, class, STEPS, TILE = T.vertex, T.corners, T.class, T.STEPS, T.TILE
+local STEEP = 1
+local KEY = Mesh.KEY
+-- Two surfaces over a point are one floor when their planes differ by at most one z step (docs/nav-format.md 4.2).
+local Z_STEP = 0.5
+MeshSight.Z_STEP = Z_STEP
+
+local EDGE, VERTEX = 1, 2
+
+-- The walked line: from (ax, ay) along (dx, dy), global steps.
+local ax, ay, dx, dy
+
+-- Which side of the line (x, y) lies on: > 0 left, < 0 right, 0 on it.
+local function side(x, y)
+	return dx * (y - ay) - dy * (x - ax)
+end
+
+local function collinear(px, py, qx, qy, x, y)
+	return (qx - px) * (y - py) - (qy - py) * (x - px) == 0
+end
+
+-- The corners of triangle t: coordinates, sides of the line, and the next corner counter-clockwise (nil when flat).
+local cx, cy, cs, cn = {}, {}, {}, {}
+local function load(tile, t)
+	local a, b, c = corners(tile, t)
+	cx[0], cy[0] = vertex(tile, a)
+	cx[1], cy[1] = vertex(tile, b)
+	cx[2], cy[2] = vertex(tile, c)
+	for k = 0, 2 do
+		cs[k] = side(cx[k], cy[k])
+	end
+	local turn = (cx[1] - cx[0]) * (cy[2] - cy[0]) - (cy[1] - cy[0]) * (cx[2] - cx[0])
+	if turn == 0 then
+		return false
+	end
+	for k = 0, 2 do
+		cn[k] = turn > 0 and (k + 1) % 3 or (k + 2) % 3
+	end
+	return true
+end
+
+-- Where the line leaves the loaded triangle going forward: EDGE and the corners i (right) and j (left) of the edge it
+-- crosses, VERTEX and the corner it passes, or nil for a flat triangle or one the line misses.
+local function leave()
+	for k = 0, 2 do
+		local n = cn[k]
+		if cs[k] < 0 and cs[n] > 0 then
+			return EDGE, k, n
+		end
+	end
+	local best, far
+	for k = 0, 2 do
+		if cs[k] == 0 then
+			local along = dx * (cx[k] - ax) + dy * (cy[k] - ay)
+			if not best or along > far then
+				best, far = k, along
+			end
+		end
+	end
+	return best and VERTEX, best
+end
+
+-- The stored edge of a triangle between corners i and j.
+local function edgeOf(i, j)
+	return (i + 1) % 3 == j and i or j
+end
+
+-- Whether the line passes steep triangle t uphill, which the walk refuses.
+local function climbs(tile, t)
+	if class(tile, t) ~= STEEP then
+		return false
+	end
+	local nx, ny = Mesh.Downhill(tile, t)
+	return nx * dx + ny * dy <= 0
+end
+
+-- The point the walk stands at between triangles: vertex (px, py), or the crossing of edge (px, py) - (qx, qy).
+local kind, px, py, qx, qy
+
+-- Whether loaded triangle t carries the line on past that point: its own exit is not at the point.
+local function onward()
+	local how, i, j = leave()
+	if not how then
+		return false
+	end
+	if kind == VERTEX then
+		if how == VERTEX then
+			return cx[i] ~= px or cy[i] ~= py
+		end
+		return not collinear(cx[i], cy[i], cx[j], cy[j], px, py)
+	end
+	if how == VERTEX then
+		return not collinear(px, py, qx, qy, cx[i], cy[i])
+	end
+	return not (collinear(px, py, qx, qy, cx[i], cy[i]) and collinear(px, py, qx, qy, cx[j], cy[j]))
+end
+
+-- Whether edge (u, w) of loaded triangle holds vertex (px, py): an end of it, or inside it.
+local function holds(u, w)
+	local ux, uy, wx, wy = cx[u], cy[u], cx[w], cy[w]
+	if (ux == px and uy == py) or (wx == px and wy == py) then
+		return true
+	end
+	return collinear(ux, uy, wx, wy, px, py)
+		and (px - ux) * (wx - ux) + (py - uy) * (wy - uy) > 0
+		and (px - wx) * (ux - wx) + (py - wy) * (uy - wy) > 0
+end
+
+-- A corner of the loaded triangle on the line at the crossing of edge (px, py) - (qx, qy): a joined triangle's
+-- corner where the line crosses the join. Nil when none.
+local function cornerAtCrossing()
+	for k = 0, 2 do
+		if cs[k] == 0 and collinear(px, py, qx, qy, cx[k], cy[k]) then
+			return k
+		end
+	end
+end
+
+-- The triangle past vertex (px, py) the line goes on into, among those holding it that edges through it join to
+-- `tile`'s triangle t, and that triangle's tile; nil when none does (a wall, or steep ground uphill).
+local function pastVertex(tile, t, get)
+	local queue, seen = { tile, t }, { [tile.id * KEY + t] = true }
+	local i = 1
+	while queue[i] do
+		local qt, qu = queue[i], queue[i + 1]
+		i = i + 2
+		if load(qt, qu) and i > 3 and onward() and not climbs(qt, qu) then
+			return qt, qu
+		end
+		load(qt, qu)
+		for e = 0, 2 do
+			if holds(e, (e + 1) % 3) then
+				T.Beyond(qt, qu, e, get, function(far, u)
+					local key = far.id * KEY + u
+					if not seen[key] then
+						seen[key] = true
+						queue[#queue + 1], queue[#queue + 2] = far, u
+					end
+				end)
+			end
+		end
+	end
+end
+
+-- The triangle past the crossing of edge e of `tile`'s triangle t the line goes on into, and its tile, or nil.
+local function pastEdge(tile, t, e, get)
+	local nextTile, nextT
+	T.Beyond(tile, t, e, get, function(far, u)
+		if nextTile or not load(far, u) then
+			return
+		end
+		local k = cornerAtCrossing()
+		if k then
+			kind, px, py = VERTEX, cx[k], cy[k]
+			nextTile, nextT = pastVertex(far, u, get)
+			if not nextTile then
+				kind, px, py = EDGE, qx, qy
+			end
+		elseif onward() and not climbs(far, u) then
+			nextTile, nextT = far, u
+		end
+	end)
+	return nextTile, nextT
+end
+
+---Walks the segment from (x0, y0) in triangle t of `tile` to (x1, y1), global steps, over the triangles it crosses:
+---fn(tile, t, s0, s1), when given, for each with the shares of the segment where it enters and leaves. `get(row,
+---col)` gives the tiles a border gate leads into (nil: not entered). Returns the tile and triangle holding the far end,
+---or nil when a wall or steep ground uphill stops the line first.
+function MeshSight.Walk(tile, t, x0, y0, x1, y1, get, fn)
+	ax, ay, dx, dy = x0, y0, x1 - x0, y1 - y0
+	local length2 = dx * dx + dy * dy
+	if length2 == 0 then
+		if fn then
+			fn(tile, t, 0, 1)
+		end
+		return tile, t
+	end
+	if climbs(tile, t) then
+		return nil
+	end
+	local s, entered = 0, {}
+	while true do
+		local key = tile.id * KEY + t
+		if entered[key] then
+			return nil
+		end
+		entered[key] = true
+		if not load(tile, t) then
+			return nil
+		end
+		local how, i, j = leave()
+		if not how then
+			return nil
+		end
+		local reached, cut
+		if how == EDGE then
+			local ix, iy, jx, jy = cx[i], cy[i], cx[j], cy[j]
+			-- the far end against the crossed edge, read the same way whichever triangle asks
+			local flip = ix > jx or (ix == jx and iy > jy)
+			local lx, ly, hx, hy = ix, iy, jx, jy
+			if flip then
+				lx, ly, hx, hy = jx, jy, ix, iy
+			end
+			local at = (hx - lx) * (y1 - ly) - (hy - ly) * (x1 - lx)
+			reached = (flip and -at or at) >= 0
+			local a0 = (jx - ix) * (y0 - iy) - (jy - iy) * (x0 - ix)
+			local a1 = (jx - ix) * (y1 - iy) - (jy - iy) * (x1 - ix)
+			cut = a0 / (a0 - a1)
+		else
+			reached = dx * (x1 - cx[i]) + dy * (y1 - cy[i]) <= 0
+			cut = (dx * (cx[i] - x0) + dy * (cy[i] - y0)) / length2
+		end
+		if reached then
+			if fn then
+				fn(tile, t, s, 1)
+			end
+			return tile, t
+		end
+		cut = cut > s and cut or s
+		if fn then
+			fn(tile, t, s, cut)
+		end
+		s = cut
+		if how == EDGE then
+			kind, px, py, qx, qy = EDGE, cx[i], cy[i], cx[j], cy[j]
+			tile, t = pastEdge(tile, t, edgeOf(i, j), get)
+		else
+			kind, px, py = VERTEX, cx[i], cy[i]
+			tile, t = pastVertex(tile, t, get)
+		end
+		if not tile then
+			return nil
+		end
+	end
+end
+
+---Whether the walk can go straight from (x, y) on `map`, standing on the floor at `height`, to `point` { x, y, z }
+---(world yards) over walking ground, on the point's own floor: the arrow's shortcut past bends (UI/Arrow.lua). Reads
+---only the tiles the player's floor keeps decoded (Routing/MeshFloor.lua), so a line into a tile not decoded fails.
+function Mesh.Sight(map, x, y, height, point)
+	local get = ns.Floor.Held(map)
+	local tile = get(31 - floor(x / TILE), 31 - floor(y / TILE))
+	if not tile then
+		return false
+	end
+	local X, Y = x * STEPS, y * STEPS
+	local t, d = T.Locate(tile, X, Y, height)
+	if not t or d > 0 or abs(T.Height(tile, t, X, Y) - height) > Z_STEP then
+		return false
+	end
+	local BX, BY = point.x * STEPS, point.y * STEPS
+	local far, u = MeshSight.Walk(tile, t, X, Y, BX, BY, get)
+	return far ~= nil and abs(T.Height(far, u, BX, BY) - point.z) <= Z_STEP
+end

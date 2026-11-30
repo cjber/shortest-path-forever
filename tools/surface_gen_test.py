@@ -4,6 +4,7 @@ import math
 import sys
 import tempfile
 import unittest
+from collections import defaultdict
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
@@ -103,7 +104,7 @@ class SurfaceTests(unittest.TestCase):
                  (4542, 7237, 250)]  # fmt: skip
         tris = [(0, 1, 2), (3, 4, 5)]
         adj, _ = mesh_in.adjacency(tris)
-        self.assertEqual([(j.a, j.b) for j in s.find_joins(verts, tris, adj)], [((1, 0), (0, 2))])
+        self.assertEqual([{j.a, j.b} for j in s.find_joins(verts, tris, adj)], [{(1, 0), (0, 2)}])
 
     def test_tall_wall_drops_a_strip_and_cuts_the_ground(self):
         mesh = build({RC: grid(*GROUND_SQUARE) + box(230, 200, 230.5, 260, 2.5)})
@@ -184,6 +185,117 @@ class SurfaceTests(unittest.TestCase):
         self.assertAlmostEqual(
             area(mesh, range(len(mesh.tris))), 20 * (20 - s.RADIUS + 0.2), delta=20 * (s.REACH - s.RADIUS) + 20 / 15
         )
+
+    def test_cut_ground_is_conforming(self):
+        # a tall block off the lattice cuts several terrain triangles and their shared edges; every cut and shared
+        # edge must have the same vertices on both sides, so the ground needs no join and opens only at its rims;
+        # the ground walled in under the block's top (3 yd of headroom) is its own piece
+        mesh = build({RC: grid(*GROUND_SQUARE) + box(229.31, 227.43, 234.77, 232.9, 3.0)})
+        ground = {t for t in range(len(mesh.tris)) if abs(centroid(mesh, t)[2]) < 0.1}
+        self.assertEqual([j for j in mesh.joins if j.a[0] in ground or j.b[0] in ground], [])
+        self.assertEqual(len({mesh.piece[t] for t in ground}), 2)
+        for t in ground:
+            for e in range(3):
+                if mesh.adj[t][e] == mesh_in.OPEN:
+                    a, b = (mesh.world(v) for v in (mesh.tris[t][e], mesh.tris[t][(e + 1) % 3]))
+                    rim = all(x in (200.0, 260.0) for x in (a[0], b[0])) or all(
+                        y in (200.0, 260.0) for y in (a[1], b[1])
+                    )
+                    hole = all(229.31 - s.REACH - 0.1 < p[0] < 234.77 + s.REACH + 0.1 for p in (a, b)) and all(
+                        227.43 - s.REACH - 0.1 < p[1] < 232.9 + s.REACH + 0.1 for p in (a, b)
+                    )
+                    self.assertTrue(rim or hole, (a, b))
+
+    def test_a_corner_of_a_face_touching_a_shared_edge_only_at_its_end_splits_both_sides(self):
+        # faces i and j share raw edge a-b; face m shares edge a-g with i and only vertex a with j, and a cut puts its
+        # corner in a lattice cell edge a-b also crosses, so both sides of a-b must pass through that cell
+        def at(sx, sy):
+            return ((sx - mesh_in.XY_BIAS) / mesh_in.XY_STEPS, (sy - mesh_in.XY_BIAS) / mesh_in.XY_STEPS)
+
+        a, b, g, h, k, cut = (
+            at(100.45, 100.45),
+            at(60.45, 140.45),
+            at(100.45, 140.45),
+            at(140.45, 120),
+            at(60.45, 100.45),
+            at(100.45, 101.2),
+        )
+        faces = s.Faces()
+        for tri in ((a, g, b), (a, b, k), (a, h, g)):
+            faces.add(tuple((x, y, 0.0) for x, y in tri), s.TERRAIN, 0)
+        flat = (0.0, 0.0, 0.0)
+        kept = [(0, GROUND, [[a, g, b]], flat), (1, GROUND, [[a, b, k]], flat), (2, GROUND, [[cut, h, g]], flat)]
+        lattice = s.Lattice(RC, 0)
+        tris, _cls, _poly = s.weld(faces, kept, lattice, defaultdict(int))
+        adj, _walls = mesh_in.adjacency(tris)
+        line = [lattice.vertex(*a, 0.0), lattice.vertex(*b, 0.0)]
+        (ax, ay, _), (bx, by, _) = (lattice.verts[v] for v in line)
+        for t, tri in enumerate(tris):
+            for e in range(3):
+                if adj[t][e] == mesh_in.OPEN:
+                    p, q = lattice.verts[tri[e]], lattice.verts[tri[(e + 1) % 3]]
+                    on_ab = all((bx - ax) * (v[1] - ay) - (by - ay) * (v[0] - ax) == 0 for v in (p, q))
+                    self.assertFalse(on_ab and p != q, (p, q))
+
+    def test_an_edge_on_the_side_between_two_lattice_cells_folds_neither_face(self):
+        # raw edge s-n lies on x = 6.5 yd, lattice step 113.5, the side between cells 113 and 114 (terrain's chunk
+        # lines do); a corner either side of it in one row must not draw the edge through both cells
+        w, sv, n, e = (2.0, 6.0), (6.5, 2.0), (6.5, 10.0), (11.0, 6.0)
+        c1, c2 = (6.48, 6.0), (6.52, 6.0)
+        faces = s.Faces()
+        for tri in ((w, sv, n), (sv, e, n)):
+            faces.add(tuple((x, y, 0.0) for x, y in tri), s.TERRAIN, 0)
+        flat = (0.0, 0.0, 0.0)
+        kept = [
+            (0, GROUND, [[w, sv, c1], [sv, n, c1], [n, w, c1]], flat),
+            (1, GROUND, [[sv, e, c2], [e, n, c2], [n, sv, c2]], flat),
+        ]
+        tris, _cls, _poly = s.weld(faces, kept, s.Lattice(RC, 0), defaultdict(int))
+        self.assertEqual(mesh_in.adjacency(tris)[1], 0)
+
+    def riser_mesh(self, rise):
+        wmo = raw_extract.SOURCE_WMO
+        lower = quad((200, 200, 0), (220, 200, 0), (220, 220, 0), (200, 220, 0), source=wmo)
+        riser = quad((220, 200, 0), (220.4, 200, rise), (220.4, 220, rise), (220, 220, 0), source=wmo)
+        upper = quad((220.4, 200, rise), (240, 200, rise), (240, 220, rise), (220.4, 220, rise), source=wmo)
+        return build({RC: lower + riser + upper})
+
+    def test_a_leaning_riser_within_the_step_becomes_a_ground_strip(self):
+        mesh = self.riser_mesh(1.9)
+        self.assertEqual(len(set(mesh.piece)), 1)
+        strip = [t for t in range(len(mesh.tris)) if 220 < centroid(mesh, t)[0] < 220.4]
+        self.assertTrue(strip)
+        self.assertEqual({mesh.cls[t] for t in strip}, {GROUND})
+        self.assertAlmostEqual(area(mesh, strip), 0.4 * 20, places=6)
+
+    def test_a_riser_over_the_step_is_no_strip(self):
+        mesh = self.riser_mesh(2.1)
+        self.assertEqual(len(set(mesh.piece)), 2)
+        self.assertFalse([t for t in range(len(mesh.tris)) if 220 < centroid(mesh, t)[0] < 220.4])
+
+    def test_terrain_does_not_remove_a_wmo_pool_under_it(self):
+        pool = quad((220, 220, 3), (240, 220, 3), (240, 240, 3), (220, 240, 3), raw_extract.SOURCE_WMO_LIQUID, 1)
+        mesh = build({RC: grid(*GROUND_SQUARE, z=50.0) + pool})
+        wet = [t for t in range(len(mesh.tris)) if mesh.cls[t] == WATER]
+        self.assertAlmostEqual(area(mesh, wet), 400.0, places=6)
+
+    def test_an_interior_floor_ignores_map_liquid_over_it(self):
+        inside = raw_extract.SOURCE_WMO | raw_extract.SOURCE_INTERIOR
+        hall = quad((220, 220, 0), (240, 220, 0), (240, 240, 0), (220, 240, 0), source=inside)
+        lake = grid(200, 200, 260, 260, 10.0, source=s.LIQUID, liquid=s.LIQUID_WATER)
+        mesh = build({RC: hall + lake})
+        dry = [t for t in range(len(mesh.tris)) if mesh.cls[t] == GROUND]
+        self.assertAlmostEqual(area(mesh, dry), 400.0, places=6)
+
+    def test_a_floor_emitted_twice_overlapping_keeps_one_copy(self):
+        big = ((200.0, 200.0, 5.0), (260.0, 200.0, 5.0), (230.0, 250.0, 5.0))
+        small = ((200.0, 200.0, 5.0), (260.0, 200.0, 5.0), (230.0, 230.0, 5.0))
+        mesh = build({RC: [(small, raw_extract.SOURCE_WMO, 0), (big, raw_extract.SOURCE_WMO, 0)]})
+        self.assertEqual(mesh_in.adjacency(mesh.tris)[1], 0)
+        # one copy's 1500 yd2, give or take what rounding a split point onto the lattice moves (half a step) along the
+        # outline; both copies would be 2400
+        outline = sum(math.dist(big[i][:2], big[i - 1][:2]) for i in range(3))
+        self.assertAlmostEqual(area(mesh, range(len(mesh.tris))), 1500.0, delta=outline * 0.5 / mesh_in.XY_STEPS)
 
     def test_coplanar_floor_merges_without_losing_area(self):
         mesh = build({RC: grid(*GROUND_SQUARE)})

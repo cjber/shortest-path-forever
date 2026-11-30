@@ -10,17 +10,20 @@ Every surface a player can stand on is kept exactly where the player fits on it,
     displaces it: a surface over the point lower than the collision height covers it (the player stands on the higher
     surface, or cannot fit under it). Above the step the whole body must be clear: a face inside the cylinder between
     the step and the collision height blocks the point.
-  * Ground under a liquid surface is the liquid's bed, and a liquid surface under terrain is not there. Only terrain
-    between them keeps the ground dry (a cave under a lake). This is TrinityCore's map liquid rule (e3916b2,
+  * Ground under a liquid surface is the liquid's bed, and a map liquid surface under terrain is not there. Only
+    terrain between them keeps the ground dry (a cave under a lake). This is TrinityCore's map liquid rule (e3916b2,
     GridMap::GetLiquidStatus): the liquid applies only where both it and the point are above the terrain height, and a
-    submerged doodad or outdoor WMO does not change that. Two cases need what the raw triangles do not carry: a WMO
-    group's interior flag (TerrainMgr.cpp IsInWMOInterior, mogp flag 0x2000, ignores map liquid over its floor) and
-    a WMO's own liquid, which terrain never removes (TerrainBuilder::loadVMap); both are read here as map liquid.
+    submerged doodad or outdoor WMO does not change that. A WMO's own liquid is never removed by terrain
+    (TerrainBuilder::loadVMap), and the floor of a WMO interior group ignores map liquid over it (TerrainMgr.cpp
+    IsInWMOInterior, mogp flag 0x2000; rawtri's SOURCE_INTERIOR bit).
+  * A riser (nav-format 7.2) is a run of faces too steep to stand on, leaning back, joining a floor at its bottom to
+    a floor at its top within the step height. The player steps over it, so it is emitted as a ground strip.
 
 Each rule removes a convex region of a floor triangle, computed exactly in floating point (the cylinder's circle is the
 circumscribed regular polygon whose overshoot is under half a lattice step, so the error stays below the format's own
-rounding). What remains is welded onto the format's lattice, and a vertex whose whole star is one class and exactly
-coplanar on the lattice is removed. The adjacency, joins, pieces, stacking and gates come from tools/baker/mesh_in.py.
+rounding). What remains is snap rounded onto the format's lattice so every split edge has the same vertices on both
+sides (`weld`), then simplified by mesh_in.simplify within nav-format 2.1's bounds. The adjacency, joins, pieces,
+stacking and gates come from tools/baker/mesh_in.py.
 
     python3 tools/baker/surface_gen.py RAWDIR MAP ROW COL   # one tile's statistics from RAWDIR/<map>/<row>_<col>.rawtri
 """
@@ -29,6 +32,7 @@ import math
 import struct
 import sys
 from collections import defaultdict
+from fractions import Fraction
 from itertools import count
 from pathlib import Path
 
@@ -37,8 +41,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import mesh_in  # noqa: E402
 from mesh_in import GROUND, OCEAN, STEEP, TILE, WATER, XY_BIAS, XY_STEPS, Z_BASE_STEPS, Z_STEPS, TileMesh  # noqa: E402
 
+from tools.baker.raw_extract import SOURCE_INTERIOR as INTERIOR  # noqa: E402
 from tools.baker.raw_extract import SOURCE_LIQUID as LIQUID  # noqa: E402
 from tools.baker.raw_extract import SOURCE_TERRAIN as TERRAIN  # noqa: E402
+from tools.baker.raw_extract import SOURCE_WMO_LIQUID as WMO_LIQUID  # noqa: E402
 from tools.baker.raw_extract import read_rawtri  # noqa: E402
 
 # The player's limits. Slope: the patch comment in tools/baker/trinitycore-nav.patch (benilla-re
@@ -83,8 +89,9 @@ def plane(tri):
 
 
 def floor_class(tri, source, liquid):
-    """GROUND, STEEP, WATER or OCEAN for a face a player can stand on, else None."""
-    if source == LIQUID:
+    """GROUND, STEEP, WATER or OCEAN for a face a player can stand on, else None. source is the rawtri kind, without
+    the interior bit."""
+    if source in (LIQUID, WMO_LIQUID):
         if liquid & LIQUID_OCEAN:
             return OCEAN
         return WATER if liquid & LIQUID_WATER and not liquid & (LIQUID_MAGMA | LIQUID_SLIME) else None
@@ -162,10 +169,43 @@ def subtract(poly, hole):
 # What a face takes from a floor
 
 
-def lifted(tri, floor_plane):
-    """A face's corners as (x, y, w), w the height above the floor's plane at the same (x, y)."""
-    gx, gy, c = floor_plane
-    return [(x, y, z - (gx * x + gy * y + c)) for x, y, z in tri]
+# float64's unit roundoff and orient3d's first error bound: Shewchuk, "Adaptive Precision Floating-Point Arithmetic
+# and Fast Robust Geometric Predicates" (1997), predicates.c o3derrboundA
+EPSILON = 2.0**-53
+O3D_ERRBOUND = (7 + 56 * EPSILON) * EPSILON
+
+
+def orient3d(a, b, c, d):
+    """Six times the signed volume of a, b, c, d: positive when d lies below the plane of a, b, c seen counter-clockwise
+    from above, and exactly 0 when the four are coplanar. In floats when the error bound proves the sign, else exact."""
+    if d in (a, b, c):
+        return 0.0
+
+    def det(a, b, c, d):
+        adx, ady, adz = a[0] - d[0], a[1] - d[1], a[2] - d[2]
+        bdx, bdy, bdz = b[0] - d[0], b[1] - d[1], b[2] - d[2]
+        cdx, cdy, cdz = c[0] - d[0], c[1] - d[1], c[2] - d[2]
+        terms = (
+            (adz, bdx * cdy, cdx * bdy),
+            (bdz, cdx * ady, adx * cdy),
+            (cdz, adx * bdy, bdx * ady),
+        )
+        value = sum(z * (p - q) for z, p, q in terms)
+        return value, sum(abs(z) * (abs(p) + abs(q)) for z, p, q in terms)
+
+    value, permanent = det(a, b, c, d)
+    if abs(value) > O3D_ERRBOUND * permanent:
+        return value
+    return float(det(*([Fraction(v) for v in p] for p in (a, b, c, d)))[0])
+
+
+def lifted(tri, floor):
+    """A face's corners as (x, y, w), w the height above the floor triangle's plane at the same (x, y). The sign of w,
+    and whether it is 0, is exact (orient3d), so a face on the floor's plane lifts to 0 and one a hair off it lifts to
+    that hair's side, whichever floor of the two is lifted against."""
+    a, b, c = floor
+    area = (b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0])  # twice the floor's signed area in (x, y)
+    return [(x, y, -orient3d(a, b, c, (x, y, z)) / area) for x, y, z in tri]
 
 
 def covered(face):
@@ -228,10 +268,11 @@ def bed(liquid, solids):
 
 
 class Faces:
-    """Raw faces with their bounds and a bucket index over (x, y)."""
+    """Raw faces with their bounds and a bucket index over (x, y). source is the rawtri kind (TERRAIN, LIQUID, WMO,
+    DOODAD or WMO_LIQUID) and interior its WMO group's interior bit."""
 
     def __init__(self):
-        self.tris, self.source, self.liquid, self.box = [], [], [], []
+        self.tris, self.source, self.interior, self.liquid, self.box = [], [], [], [], []
         self.cells = defaultdict(list)
         self.seen = set()
 
@@ -244,7 +285,8 @@ class Faces:
         xs, ys, zs = [p[0] for p in tri], [p[1] for p in tri], [p[2] for p in tri]
         box = (min(xs), min(ys), min(zs), max(xs), max(ys), max(zs))
         self.tris.append(tri)
-        self.source.append(source)
+        self.source.append(source & ~INTERIOR)
+        self.interior.append(bool(source & INTERIOR))
         self.liquid.append(liquid)
         self.box.append(box)
         for i in range(math.floor(box[0] / BUCKET), math.floor(box[3] / BUCKET) + 1):
@@ -288,8 +330,10 @@ def load_faces(raw_dir, map_id, rc):
     return faces, own
 
 
-def floor_pieces(faces, f, cls):
-    """The convex pieces of floor face f the player fits on, in (x, y), with the face's plane."""
+def floor_pieces(faces, f, cls, strip=False):
+    """The convex pieces of floor face f the player fits on, in (x, y), with the face's plane. A riser strip (7.2) is
+    stepped over, not stood on, so the body's cylinder is not tested on it; only what covers it removes it, and the
+    floors either side carry the body test where the strip meets them."""
     tri, box = faces.tris[f], faces.box[f]
     floor_plane = plane(tri)
     liquid = cls in (WATER, OCEAN)
@@ -306,24 +350,30 @@ def floor_pieces(faces, f, cls):
             or other[4] < box[1] - REACH
         ):
             continue
-        face = lifted(faces.tris[g], floor_plane)
+        face = lifted(faces.tris[g], tri)
         nearby.append((g, face, [p[2] for p in face]))
+    map_liquid = faces.source[f] == LIQUID
     for g, face, ws in nearby:
         holes = []
-        if faces.source[g] == LIQUID:
-            if not liquid and max(ws) > 0:  # the floor is the liquid's bed where no terrain lies between them
+        if faces.source[g] in (LIQUID, WMO_LIQUID):
+            # the floor is the liquid's bed where no terrain lies between them; a WMO interior ignores map liquid
+            if not liquid and max(ws) > 0 and not (faces.interior[f] and faces.source[g] == LIQUID):
                 holes += bed(face, [h for s, h, hs in nearby if faces.source[s] == TERRAIN and max(hs) > 0])
             elif liquid and min(ws) == max(ws) == 0 and g < f:  # the same liquid surface, emitted twice
                 holes.append(hull([(p[0], p[1]) for p in face]))
         else:
-            if liquid and faces.source[g] == TERRAIN and max(ws) > 0:  # a liquid under terrain is not there
+            if map_liquid and faces.source[g] == TERRAIN and max(ws) > 0:  # map liquid under terrain is not there
                 holes.append(under(face))
             if max(ws) > 0 and min(ws) < HEIGHT:
                 holes.append(covered(face))
             slope = math.hypot(floor_plane[0], floor_plane[1]) * REACH
-            if max(ws) > STEP - slope and min(ws) < HEIGHT + slope:
+            if not strip and max(ws) > STEP - slope and min(ws) < HEIGHT + slope:
                 holes.append(blocked(face, floor_plane))
-            if min(ws) == max(ws) == 0 and g < f and floor_class(faces.tris[g], faces.source[g], faces.liquid[g]):
+            if (
+                min(ws) == max(ws) == 0
+                and g < f
+                and floor_class(faces.tris[g], faces.source[g], faces.liquid[g]) is not None
+            ):
                 holes.append(hull([(p[0], p[1]) for p in face]))  # one floor emitted by two models
         for hole in holes:
             if hole is None or len(hole) < 3 or area2(hole) <= 0:
@@ -343,142 +393,211 @@ class Lattice:
         self.z_base = z_base
         self.index, self.verts = {}, []
 
+    def steps(self, x, y):
+        """World (x, y) in lattice steps, unrounded."""
+        return (x - self.origin[0]) * XY_STEPS + XY_BIAS, (y - self.origin[1]) * XY_STEPS + XY_BIAS
+
     def vertex(self, x, y, z):
-        key = (
-            round((x - self.origin[0]) * XY_STEPS) + XY_BIAS,
-            round((y - self.origin[1]) * XY_STEPS) + XY_BIAS,
-            round((z - self.z_base / Z_BASE_STEPS) * Z_STEPS),
-        )
+        sx, sy = self.steps(x, y)
+        key = (round(sx), round(sy), round((z - self.z_base / Z_BASE_STEPS) * Z_STEPS))
         if key not in self.index:
             self.index[key] = len(self.verts)
             self.verts.append(key)
         return self.index[key]
 
 
-def lattice_area2(verts, tri):
-    return mesh_in.cross(*(verts[v] for v in tri))
+def raw_edges(tri):
+    """A face's three edges as keys two faces sharing that edge in the raw data have in common."""
+    return [tuple(sorted((tri[i], tri[(i + 1) % 3]))) for i in range(3)]
 
 
-def coplanar(verts, tri, v):
-    """Is lattice vertex v exactly on the plane through triangle tri (integer determinant)."""
-    a, b, c = (verts[u] for u in tri)
-    p = verts[v]
-    m = [[b[k] - a[k] for k in range(3)], [c[k] - a[k] for k in range(3)], [p[k] - a[k] for k in range(3)]]
-    return (
-        m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1])
-        - m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0])
-        + m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0])
-    ) == 0
+def risers(faces, own, floor_of):
+    """The faces of every riser (nav-format 7.2): a connected run of solid faces, steeper than the steep limit and
+    leaning back (normal z above 0), whose top is at most STEP above its bottom, with an edge at its lowest height
+    shared with one floor face and an edge at its highest height shared with another. Faces connect by shared raw
+    edges, so a riser is what the model itself joins to its treads."""
+    by_edge = defaultdict(list)
+    for f in own:
+        for key in raw_edges(faces.tris[f]):
+            by_edge[key].append(f)
+    leaning = {
+        f
+        for f in own
+        if f not in floor_of and faces.source[f] not in (LIQUID, WMO_LIQUID) and normal(faces.tris[f])[2] > 0
+    }
+    out, done = set(), set()
+    for start in sorted(leaning):
+        if start in done:
+            continue
+        group, todo = [], [start]
+        done.add(start)
+        while todo:
+            f = todo.pop()
+            group.append(f)
+            for key in raw_edges(faces.tris[f]):
+                for g in by_edge[key]:
+                    if g in leaning and g not in done:
+                        done.add(g)
+                        todo.append(g)
+        zs = [p[2] for f in group for p in faces.tris[f]]
+        low, high = min(zs), max(zs)
+        if high - low > STEP:
+            continue
+
+        def treads(height, group=group):
+            return {
+                g
+                for f in group
+                for key in raw_edges(faces.tris[f])
+                if key[0][2] == key[1][2] == height
+                for g in by_edge[key]
+                if g in floor_of
+            }
+
+        bottom, top = treads(low), treads(high)
+        if any(b != t for b in bottom for t in top):
+            out.update(group)
+    return out
 
 
-def ear_clip(verts, ring):
-    """Triangles over a simple counter-clockwise ring of lattice vertices, or None when no ear can be cut."""
-    ring, out = list(ring), []
-    while len(ring) > 3:
-        for i in range(len(ring)):
-            a, b, c = ring[i - 1], ring[i], ring[(i + 1) % len(ring)]
-            if lattice_area2(verts, (a, b, c)) <= 0:
-                continue
-            pa, pb, pc = verts[a][:2], verts[b][:2], verts[c][:2]
-            if any(mesh_in.contains(verts[u][:2], pa, pb, pc) for u in ring if u not in (a, b, c)):
-                continue
-            out.append((a, b, c))
-            del ring[i]
-            break
-        else:
+def pixel_span(p, q, h):
+    """(entry, exit) parameters of segment p-q through lattice cell h, or None. The cell holds the points that round
+    to h, as a corner's own cell does (Lattice.vertex): a segment along the side between two cells, or touching a
+    cell at one point, is in the cell that side or point rounds to only. Both sides of an edge draw it in the same
+    order of its ends, so they decide every such tie alike."""
+    if (q[0], q[1]) < (p[0], p[1]):
+        span = pixel_span(q, p, h)
+        return None if span is None else (1 - span[1], 1 - span[0])
+    t0, t1 = 0.0, 1.0
+    for k in (0, 1):
+        d = q[k] - p[k]
+        if d == 0:
+            if round(p[k]) != h[k]:
+                return None
+            continue
+        a, b = (h[k] - 0.5 - p[k]) / d, (h[k] + 0.5 - p[k]) / d
+        if a > b:
+            a, b = b, a
+        t0, t1 = max(t0, a), min(t1, b)
+        if t0 > t1:
             return None
-    if lattice_area2(verts, ring) <= 0:
+    if t0 == t1 and any(round(p[k] + t0 * (q[k] - p[k])) != h[k] for k in (0, 1)):
         return None
-    return [*out, tuple(ring)]
+    return t0, t1
 
 
-def merge_coplanar(verts, tris, cls, poly):
-    """Remove every vertex whose closed star is one class and exactly coplanar on the lattice, re-triangulating the
-    hole it leaves. The footprint and every height on it are unchanged."""
-    alive = [True] * len(tris)
-    star = defaultdict(set)
-    for t, tri in enumerate(tris):
-        for v in tri:
-            star[v].add(t)
-    tris, cls, poly = list(tris), list(cls), list(poly)
-    for v in range(len(verts)):
-        ts = [t for t in star[v] if alive[t]]
-        if len(ts) < 3 or len({cls[t] for t in ts}) > 1:
-            continue
-        nxt = {}
-        for t in ts:
-            tri = tris[t]
-            k = tri.index(v)
-            nxt[tri[(k + 1) % 3]] = tri[(k + 2) % 3]
-        if len(nxt) != len(ts):
-            continue
-        ring, u = [], next(iter(nxt))
-        while u in nxt and len(ring) < len(ts):
-            ring.append(u)
-            u = nxt[u]
-        if len(ring) != len(ts) or u != ring[0]:
-            continue  # not a closed fan: v is on the surface's boundary
-        if not all(coplanar(verts, tris[ts[0]], u) for u in ring):
-            continue
-        fill = ear_clip(verts, ring)
-        if fill is None:
-            continue
-        for t in ts:
-            alive[t] = False
-            for u in tris[t]:
-                star[u].discard(t)
-        for tri in fill:
-            t = len(tris)
-            tris.append(tri)
-            cls.append(cls[ts[0]])
-            poly.append(poly[ts[0]])
-            alive.append(True)
-            for u in tri:
-                star[u].add(t)
-    keep = [t for t in range(len(tris)) if alive[t]]
-    used = sorted({v for t in keep for v in tris[t]})
-    renum = {v: i for i, v in enumerate(used)}
-    return (
-        [verts[v] for v in used],
-        [tuple(renum[v] for v in tris[t]) for t in keep],
-        [cls[t] for t in keep],
-        [poly[t] for t in keep],
-    )
+def simple_rings(ring):
+    """A closed ring of vertices cut at every repeated vertex into rings that visit each vertex once."""
+    out, stack, at = [], [], {}
+    for v in ring:
+        if v in at:
+            k = at[v]
+            out.append(stack[k:])
+            for u in stack[k + 1 :]:
+                del at[u]
+            del stack[k + 1 :]
+        else:
+            at[v] = len(stack)
+            stack.append(v)
+    return [r for r in [*out, stack] if len(r) >= 3]
+
+
+def weld(faces, kept, lattice, stats):
+    """Triangles of the kept floor pieces on the lattice, conforming: every split edge is drawn through the same
+    lattice vertices on both of its sides.
+
+    A floor face is cut into convex pieces, and two faces sharing a raw edge are each cut by their own holes, so the
+    two sides of a cut, or of a shared edge, put their split points in different places, and rounding each piece
+    alone leaves T-junctions. This is snap rounding onto the format's lattice: a lattice cell holding a piece corner
+    of the face, or of a face sharing one of its raw vertices, is a hot cell; the corners of those faces in one cell are
+    one vertex; and every piece edge is drawn through the centre of each hot cell its exact segment crosses, in order.
+    Every face sharing an edge's raw edge holds one of its two ends, so both sides of the edge see the same faces
+    around those ends; a group of edge neighbours alone misses the faces that touch the shared edge only at an end.
+    The cell is the lattice's own rounding cell (half a step either way), so no edge moves further than rounding
+    already moves a corner, and a sliver narrower than a cell closes up. Faces that share no raw vertex (a building
+    on the terrain, a floor over a floor) keep their own vertices and meet by joins."""
+    by_vertex = defaultdict(list)
+    for i, (f, *_rest) in enumerate(kept):
+        for p in set(faces.tris[f]):
+            by_vertex[p].append(i)
+    group = [sorted({j for p in set(faces.tris[f]) for j in by_vertex[p]}) for f, *_rest in kept]
+    corners = [
+        [[(*lattice.steps(x, y), lattice.vertex(x, y, gx * x + gy * y + k)) for x, y in piece] for piece in pieces]
+        for _f, _c, pieces, (gx, gy, k) in kept
+    ]
+    parent = list(range(len(lattice.verts)))
+
+    def root(v):
+        while parent[v] != v:
+            parent[v] = parent[parent[v]]
+            v = parent[v]
+        return v
+
+    for members in group:
+        cell = {}
+        for j in members:
+            for piece in corners[j]:
+                for _x, _y, v in piece:
+                    a, b = root(cell.setdefault(lattice.verts[v][:2], v)), root(v)
+                    parent[max(a, b)] = min(a, b)
+    tris, cls, poly = [], [], []
+    for i, (f, c, _pieces, _plane) in enumerate(kept):
+        hot = {lattice.verts[v][:2]: root(v) for j in group[i] for piece in corners[j] for _x, _y, v in piece}
+        for piece in corners[i]:
+            ring = []
+            for n, p in enumerate(piece):
+                q = piece[(n + 1) % len(piece)]
+                lo_x, hi_x = min(p[0], q[0]) - 0.5, max(p[0], q[0]) + 0.5
+                lo_y, hi_y = min(p[1], q[1]) - 0.5, max(p[1], q[1]) + 0.5
+                crossed = []
+                for h, v in hot.items():
+                    if lo_x <= h[0] <= hi_x and lo_y <= h[1] <= hi_y and (span := pixel_span(p, q, h)) is not None:
+                        crossed.append((span, v))
+                ring += [v for _span, v in sorted(crossed)]
+            ring = [v for k, v in enumerate(ring) if v != ring[k - 1]]
+            for loop in simple_rings(ring):
+                if area2([lattice.verts[v] for v in loop]) <= 0:
+                    stats["collapsed"] += 1
+                    continue
+                fill = mesh_in.ear_clip(lattice.verts, loop)
+                if fill is None:
+                    stats["unfilled"] += 1
+                    continue
+                tris += fill
+                cls += [c] * len(fill)
+                poly += [f] * len(fill)
+    return tris, cls, poly
 
 
 def build_surface(faces, own, rc):
-    """The tile's walkable triangles on the lattice: (z_base, verts, tris, cls, poly, stats)."""
-    floors = [(f, c) for f in own if (c := floor_class(faces.tris[f], faces.source[f], faces.liquid[f])) is not None]
+    """The tile's walkable triangles on the lattice, simplified: (z_base, verts, tris, cls, poly, stats)."""
+    floor_of = {f: c for f in own if (c := floor_class(faces.tris[f], faces.source[f], faces.liquid[f])) is not None}
+    strips = risers(faces, own, floor_of)
     stats = defaultdict(int)
-    stats["faces"], stats["floors"] = len(own), len(floors)
+    stats["faces"], stats["floors"], stats["strip_faces"] = len(own), len(floor_of), len(strips)
     kept = []
-    for f, c in floors:
-        pieces, floor_plane = floor_pieces(faces, f, c)
-        kept.append((f, c, pieces, floor_plane))
+    for f in own:
+        if f in floor_of or f in strips:
+            c = floor_of.get(f, GROUND)
+            pieces, floor_plane = floor_pieces(faces, f, c, strip=f in strips)
+            kept.append((f, c, pieces, floor_plane))
     zs = [gx * x + gy * y + k for _f, _c, pieces, (gx, gy, k) in kept for piece in pieces for x, y in piece]
     z_base = math.floor(min(zs) * Z_BASE_STEPS) if zs else 0
     lattice = Lattice(rc, z_base)
-    tris, cls, poly = [], [], []
-    for f, c, pieces, (gx, gy, k) in kept:
-        for piece in pieces:
-            ring = []
-            for x, y in piece:
-                v = lattice.vertex(x, y, gx * x + gy * y + k)
-                if not ring or ring[-1] != v:
-                    ring.append(v)
-            while len(ring) > 1 and ring[0] == ring[-1]:
-                ring.pop()
-            for i in range(1, len(ring) - 1):
-                tri = (ring[0], ring[i], ring[i + 1])
-                a = lattice_area2(lattice.verts, tri)
-                if a > 0:
-                    tris.append(tri)
-                    cls.append(c)
-                    poly.append(f)
-                else:
-                    stats["flat" if a == 0 else "inverted"] += 1
+    tris, cls, poly = weld(faces, kept, lattice, stats)
     stats["welded_tris"] = len(tris)
-    verts, tris, cls, poly = merge_coplanar(lattice.verts, tris, cls, poly)
+    # nav-format 2.1: terrain may move 0.25 yd vertically, every other source and every riser strip only when coplanar
+    bound = [Fraction(Z_STEPS, 4) if faces.source[p] == TERRAIN and p not in strips else 0 for p in poly]
+
+    def classify(points, p):
+        if p in strips:
+            return GROUND
+        yards = [(x / XY_STEPS, y / XY_STEPS, z / Z_STEPS) for x, y, z in points]
+        return floor_class(yards, faces.source[p], faces.liquid[p])
+
+    verts, tris, cls, poly, simplified = mesh_in.simplify(lattice.verts, tris, cls, poly, bound, classify)
+    stats["simplified_away"] = simplified["removed"]
+    stats["simplify_error_yd"] = float(simplified["max_error"]) / Z_STEPS
     return z_base, verts, tris, cls, poly, dict(stats)
 
 
@@ -486,14 +605,13 @@ JOIN_CELL = 16  # steps, the side of a cell when pairing open edges: any size gi
 
 
 def find_joins(verts, tris, adj):
-    """Joins between open edges by mesh_in.overlap, with the longer edge of each pair as the line it measures against,
-    so a short edge under a long sliver joins whichever comes first. Each pair is tried once, in the first cell the
-    two share, so a mesh with many open edges needs no record of the pairs already tried."""
+    """Joins between open edges by mesh_in.overlap. Each pair is tried once, in the first cell the two share, so a
+    mesh with many open edges needs no record of the pairs already tried."""
     open_edges = [
         (t, e)
         for t, tri in enumerate(tris)
         for e in range(3)
-        if adj[t][e] < 0 and mesh_in.on_line(verts, tri, e) is None
+        if adj[t][e] == mesh_in.OPEN and mesh_in.on_line(verts, tri, e) is None
     ]
     cells, span = defaultdict(list), []
     for k, (t, e) in enumerate(open_edges):
@@ -516,10 +634,6 @@ def find_joins(verts, tris, adj):
                     continue
                 a, b = verts[tris[t][e]], verts[tris[t][(e + 1) % 3]]
                 c, d = verts[tris[u][f]], verts[tris[u][(f + 1) % 3]]
-                if math.dist(a[:2], b[:2]) < math.dist(c[:2], d[:2]):
-                    # overlap measures the second edge's ends against the first's line, and a short edge's lattice
-                    # direction drifts off a long partner's far end, so the longer edge is the line
-                    (t, e), (u, f), a, b, c, d = (u, f), (t, e), c, d, a, b
                 ends = mesh_in.overlap(a, b, c, d)
                 if ends is not None:
                     joins.append(mesh_in.Join((t, e), (u, f), ends))
@@ -530,7 +644,7 @@ def build_tile(raw_dir, map_id, rc):
     """One tile of raw triangles as a mesh_in.TileMesh: no falls, since the raw faces carry no drop connections."""
     faces, own = load_faces(raw_dir, map_id, rc)
     z_base, verts, tris, cls, poly, stats = build_surface(faces, own, rc)
-    adj, twice = mesh_in.adjacency(tris)
+    adj, walls = mesh_in.adjacency(tris)
     joins = find_joins(verts, tris, adj)
     piece = mesh_in.pieces_of(tris, adj, joins)
     layer, above = mesh_in.stacking(verts, tris)
@@ -538,8 +652,8 @@ def build_tile(raw_dir, map_id, rc):
     stats.update(
         verts=len(verts),
         tris=len(tris),
-        open_edges=sum(1 for row in adj for u in row if u < 0),
-        shared_by_three=twice,
+        open_edges=sum(1 for row in adj for u in row if u == mesh_in.OPEN),
+        walls=walls,
         joins=len(joins),
         gates=len(gates),
         pieces=len(set(piece)),
