@@ -675,4 +675,4 @@ L["Follow Mountbound guides"] = "Mountbound 가이드 따르기" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Mountbound의 현재 가이드 단계까지의 여정을 계획합니다." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["Quest focus updates the arrow."] = "집중한 퀘스트가 바뀌면 화살표가 갱신됩니다." -- mt
+L["A looping tour is one even line."] = "순환 투어가 하나의 고른 선으로 표시됩니다." -- mt

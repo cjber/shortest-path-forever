@@ -650,4 +650,4 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "跟随 Mountbound 攻略" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "规划前往 Mountbound 当前攻略步骤的行程。" -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["Quest focus updates the arrow."] = "切换聚焦的任务时，箭头会更新。" -- mt
+L["A looping tour is one even line."] = "环形路线现在是一条均匀的线。" -- mt
