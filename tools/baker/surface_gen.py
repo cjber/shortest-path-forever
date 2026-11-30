@@ -511,8 +511,9 @@ def weld(faces, kept, lattice, stats):
     alone leaves T-junctions. This is snap rounding onto the format's lattice: a lattice cell holding a piece corner
     of the face, or of a face sharing one of its raw vertices, is a hot cell; the corners of those faces in one cell are
     one vertex; and every piece edge is drawn through the centre of each hot cell its exact segment crosses, in order.
-    Every face sharing an edge's raw edge holds one of its two ends, so both sides of the edge see the same faces
-    around those ends; a group of edge neighbours alone misses the faces that touch the shared edge only at an end.
+    Every face sharing an edge's raw edge holds one of its two ends, so both sides of the edge see the corners at those
+    ends. A corner of a third face that lies inside a shared raw edge, where that face shares a raw vertex with only
+    one side, bends that side alone; the two sides then meet there by a join.
     The cell is the lattice's own rounding cell (half a step either way), so no edge moves further than rounding
     already moves a corner, and a sliver narrower than a cell closes up. Faces that share no raw vertex (a building
     on the terrain, a floor over a floor) keep their own vertices and meet by joins."""
