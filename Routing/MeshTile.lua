@@ -453,6 +453,169 @@ local function cross(ox, oy, ax, ay, bx, by)
 end
 MeshTile.cross = cross
 
+-- Polygons ----------------------------------------------------------------------------------------------------------
+
+-- The search walks convex polygons, not triangles: adjacent non-steep triangles of one class and piece are merged
+-- while their union stays strictly convex, tested with exact lattice cross products. A polygon grows from its lowest
+-- free triangle across its longest edge that keeps it convex, until no edge does. Steep triangles stay alone: the
+-- search clips them by their own plane. Merging only crosses shared edges, so every open edge (joins, gates) is a
+-- polygon edge, and strict convexity keeps every corner a turn (no corner lies on another edge's line). A triangle
+-- wound clockwise or flat stays alone too.
+-- Strings: q (u16 polygon of each triangle), ps (u32 first slot of each polygon, one past the last at the end) and
+-- slots, eight bytes each from corner 0 counter-clockwise: the corner's vertex (u16), the triangle edge from it to the
+-- next corner (u16 triangle, u8 edge) and the polygon across that edge with the edge's index there (u16, OPEN for none;
+-- u8).
+local SLOT = 8
+
+local function slotRead(tile, s)
+	local a, b, c, d, e, f, g, h = byte(tile.slots, s * SLOT + 1, s * SLOT + SLOT)
+	return a + b * 256, c + d * 256, e, f + g * 256, h
+end
+MeshTile.slot = slotRead
+
+-- The first slot of polygon P and its corner count.
+local function polygon(tile, P)
+	local o = P * 4 + 1
+	local first = u16(tile.ps, o) + u16(tile.ps, o + 2) * 65536
+	return first, u16(tile.ps, o + 4) + u16(tile.ps, o + 6) * 65536 - first
+end
+MeshTile.polygon = polygon
+
+local function polyOf(tile, t)
+	return u16(tile.q, t * 2 + 1)
+end
+MeshTile.polyOf = polyOf
+
+-- The corner of polygon P whose edge is triangle edge (t, e).
+function MeshTile.EdgeIn(tile, P, t, e)
+	local first, m = polygon(tile, P)
+	for k = 0, m - 1 do
+		local _, st, se = slotRead(tile, first + k)
+		if st == t and se == e then
+			return k
+		end
+	end
+end
+
+-- Whether triangle t winds counter-clockwise with some area: only those merge, as the convexity tests assume it.
+local function turns(tile, t)
+	local a, b, c = corners(tile, t)
+	local ax, ay = vertex(tile, a)
+	local bx, by = vertex(tile, b)
+	local cx, cy = vertex(tile, c)
+	return cross(ax, ay, bx, by, cx, cy) > 0
+end
+
+function MeshTile.Polygons(tile)
+	if tile.q then
+		return tile
+	end
+	MeshTile.Geometry(tile)
+	local nt = tile.nt
+	local own = {} -- own[t + 1]: the polygon holding triangle t
+	local fv, fk, start = {}, {}, {} -- corners' vertices and edge keys (t * 3 + e), flat; start[P + 1]: P's first
+	local vs, ks, xs, ys = {}, {}, {}, {} -- the polygon growing
+	local np, total = 0, 0
+	for t0 = 0, nt - 1 do
+		if not own[t0 + 1] then
+			own[t0 + 1] = np
+			local m = 3
+			for k = 1, 3 do
+				vs[k], ks[k] = cornerOf(tile, t0, k - 1), t0 * 3 + k - 1
+				xs[k], ys[k] = vertex(tile, vs[k])
+			end
+			local cls, own0 = class(tile, t0), piece(tile, t0)
+			while cls ~= STEEP and turns(tile, t0) do
+				local best, bestLen, bu, bj
+				for k = 1, m do
+					local key = ks[k]
+					local u = across(tile, floor(key / 3), key % 3)
+					if
+						u ~= OPEN
+						and not own[u + 1]
+						and class(tile, u) == cls
+						and piece(tile, u) == own0
+						and turns(tile, u)
+					then
+						local n1 = k % m + 1
+						local j = cornerOf(tile, u, 0) == vs[n1] and 0 or cornerOf(tile, u, 1) == vs[n1] and 1 or 2
+						local wx, wy = vertex(tile, cornerOf(tile, u, (j + 2) % 3))
+						local p0, n2 = (k + m - 2) % m + 1, n1 % m + 1
+						if
+							cross(xs[p0], ys[p0], xs[k], ys[k], wx, wy) > 0
+							and cross(wx, wy, xs[n1], ys[n1], xs[n2], ys[n2]) > 0
+						then
+							local len = (xs[n1] - xs[k]) ^ 2 + (ys[n1] - ys[k]) ^ 2
+							if not best or len > bestLen then
+								best, bestLen, bu, bj = k, len, u, j
+							end
+						end
+					end
+				end
+				if not best then
+					break
+				end
+				-- corner w goes in after corner `best`: edges best -> w and w -> next are u's other two
+				for k = m, best + 1, -1 do
+					vs[k + 1], ks[k + 1], xs[k + 1], ys[k + 1] = vs[k], ks[k], xs[k], ys[k]
+				end
+				local w = cornerOf(tile, bu, (bj + 2) % 3)
+				ks[best] = bu * 3 + (bj + 1) % 3
+				vs[best + 1], ks[best + 1] = w, bu * 3 + (bj + 2) % 3
+				xs[best + 1], ys[best + 1] = vertex(tile, w)
+				m = m + 1
+				own[bu + 1] = np
+			end
+			start[np + 1] = total
+			for k = 1, m do
+				fv[total + k], fk[total + k] = vs[k], ks[k]
+			end
+			total = total + m
+			np = np + 1
+		end
+		if t0 % 1024 == 0 then
+			Check()
+		end
+	end
+	start[np + 1] = total
+	local slots, ps, q = Packer(), Packer(), Packer()
+	for P = 0, np - 1 do
+		local first, m = start[P + 1], start[P + 2] - start[P + 1]
+		for k = 0, m - 1 do
+			local key = fk[first + k + 1]
+			local t, e = floor(key / 3), key % 3
+			local u = across(tile, t, e)
+			local far, j = OPEN, 0
+			if u ~= OPEN then
+				-- the far polygon's edge runs from this edge's end corner
+				far = own[u + 1]
+				local next = fv[first + (k + 1) % m + 1]
+				local ff = start[far + 1]
+				while fv[ff + j + 1] ~= next do
+					j = j + 1
+				end
+			end
+			slots.u16(fv[first + k + 1])
+			slots.u16(t)
+			slots.u8(e)
+			slots.u16(far)
+			slots.u8(j)
+		end
+		ps.u16(first % 65536)
+		ps.u16(floor(first / 65536))
+		if P % 1024 == 0 then
+			Check()
+		end
+	end
+	ps.u16(total % 65536)
+	ps.u16(floor(total / 65536))
+	for t = 0, nt - 1 do
+		q.u16(own[t + 1])
+	end
+	tile.np, tile.slots, tile.ps, tile.q = np, slots.done(), ps.done(), q.done()
+	return tile
+end
+
 ---The point of triangle t nearest global (x, y), in steps.
 local function nearest(tile, t, x, y)
 	local a, b, c = corners(tile, t)
@@ -558,7 +721,7 @@ function MeshTile.Bind(tile)
 	if tile.edgeGate then
 		return tile
 	end
-	MeshTile.Geometry(tile)
+	MeshTile.Polygons(tile)
 	MeshTile.Gates(tile)
 	local bySide = { {}, {}, {}, {} }
 	local s = tile.v
@@ -646,14 +809,13 @@ end
 
 -- S3: falls and the gate graph --------------------------------------------------------------------------------------
 
----Decodes S3: fall records (CSR by start triangle) and the gate graph (CSR by from node).
+---Decodes S3: fall records and the gate graph (CSR by from node).
 function MeshTile.Graph(tile)
 	if tile.node then
 		return tile
 	end
 	local s, pos = tile.s3, 1
 	local fall = {}
-	local fallFrom = {}
 	for f = 1, tile.nfalls do
 		local kc = byte(s, pos)
 		local rec = { jump = kc % 2 == 1, class = floor(kc / 2) % 4 }
@@ -665,12 +827,6 @@ function MeshTile.Graph(tile)
 		cs, pos = varint(s, pos)
 		rec.height, rec.cost = h / 4, cs * 7 / 100 * XY_STEPS -- lattice steps of running
 		fall[f] = rec
-		local list = fallFrom[rec.start]
-		if not list then
-			list = {}
-			fallFrom[rec.start] = list
-		end
-		list[#list + 1] = f
 	end
 	local kind, ref = {}, {}
 	for n = 1, tile.nnodes do
@@ -698,10 +854,24 @@ function MeshTile.Graph(tile)
 		nextFirst = first[n]
 	end
 	first[tile.nnodes + 1] = tile.nedges + 1
-	tile.fall, tile.fallFrom = fall, fallFrom
+	tile.fall = fall
 	tile.node, tile.ref, tile.first, tile.to, tile.cost, tile.flag = kind, ref, first, to, cost, flag
 	tile.s3 = nil
 	return tile
+end
+
+---The falls leaving each polygon: fallFrom[P] lists fall indexes. Needs Polygons and Graph.
+function MeshTile.FallFrom(tile)
+	if not tile.fallFrom then
+		local from = {}
+		for f, rec in ipairs(tile.fall) do
+			local P = polyOf(tile, rec.start)
+			from[P] = from[P] or {}
+			table.insert(from[P], f)
+		end
+		tile.fallFrom = from
+	end
+	return tile.fallFrom
 end
 
 -- Neighbouring tiles by side: 0 = -X (row + 1), 1 = +X (row - 1), 2 = -Y (col + 1), 3 = +Y (col - 1); 7 is the tile.
@@ -806,4 +976,81 @@ end
 
 function MeshTile.Resident()
 	return #order
+end
+
+-- Floors ------------------------------------------------------------------------------------------------------------
+
+---Builds what a reader outside a walk needs: geometry, gate bindings and the bucket index. Yields under the deadline.
+function MeshTile.Prepare(tile)
+	MeshTile.Bind(tile)
+	buckets(tile)
+	return tile
+end
+
+---Whether triangle t of `tile` meets the box [x0, x1] by [y0, y1] in global steps, edges included: the boxes overlap
+---and no edge has the whole box outside it (exact; a point is a box with x0 = x1 and y0 = y1).
+function MeshTile.Touches(tile, t, x0, y0, x1, y1)
+	local a, b, c = corners(tile, t)
+	local ax, ay = vertex(tile, a)
+	local bx, by = vertex(tile, b)
+	local cx, cy = vertex(tile, c)
+	if max(ax, bx, cx) < x0 or min(ax, bx, cx) > x1 or max(ay, by, cy) < y0 or min(ay, by, cy) > y1 then
+		return false
+	end
+	for k = 1, 3 do
+		local px, py, qx, qy = ax, ay, bx, by
+		if k == 2 then
+			px, py, qx, qy = bx, by, cx, cy
+		elseif k == 3 then
+			px, py, qx, qy = cx, cy, ax, ay
+		end
+		if
+			cross(px, py, qx, qy, x0, y0) < 0
+			and cross(px, py, qx, qy, x1, y0) < 0
+			and cross(px, py, qx, qy, x0, y1) < 0
+			and cross(px, py, qx, qy, x1, y1) < 0
+		then
+			return false
+		end
+	end
+	return true
+end
+
+---Calls fn(t) for each triangle of `tile` holding global (x, y) steps, edges and corners included.
+function MeshTile.Stack(tile, x, y, fn)
+	local bi, bo = buckets(tile)
+	local k = cellOf(x - tile.gx) * CELLS + cellOf(y - tile.gy) + 1
+	for i = offset(bo, k), offset(bo, k + 1) - 1 do
+		local t = u16(bi, i * 2 + 1)
+		if MeshTile.Touches(tile, t, x, y, x, y) then
+			fn(t)
+		end
+	end
+end
+
+---Calls fn(other, u) for each triangle across edge e of t: the one sharing the edge, the triangles a join meets there,
+---or on a border gate every triangle on its peer gates' edges in the tile get(row, col) gives (nil: not entered).
+function MeshTile.Beyond(tile, t, e, get, fn)
+	local u = across(tile, t, e)
+	if u ~= OPEN then
+		return fn(tile, u)
+	end
+	local list = tile.join[t * 3 + e]
+	if list then
+		for _, kb in ipairs(list) do
+			fn(tile, floor(kb / 3))
+		end
+		return
+	end
+	local g = tile.edgeGate[t * 3 + e]
+	local other = g and get(MeshTile.Beside(tile.row, tile.col, tile.gate[g].side))
+	if not other then
+		return
+	end
+	local peers = tile.gate[g].peers
+	for i = 1, #peers, 3 do
+		for _, kb in ipairs(other.gateEdges[peers[i] + 1] or {}) do
+			fn(other, floor(kb / 3))
+		end
+	end
 end

@@ -5,19 +5,21 @@ if ns.broken then
 	return
 end
 
--- Walks on the triangle mesh (docs/nav-format.md). The search is exact and any-angle over the tiles' triangles: a
--- search node is a root point and an interval of a triangle edge the root sees through, so a walk bends only at mesh
--- corners and is as short as the mesh allows. A long walk first picks its tiles on the gate graph each tile bakes
--- (S3) and searches only those. Falls take the baked off-mesh records the walk's fall policy allows.
+-- Walks on the triangle mesh (docs/nav-format.md). The search is exact and any-angle over convex polygons merged from
+-- the tiles' triangles: a search node is a root point and an interval of a polygon edge the root sees through, so a
+-- walk bends only at mesh corners and is as short as the mesh allows. A long walk first picks its tiles on the gate
+-- graph each tile bakes (S3) and searches only those. Falls take the baked off-mesh records the walk's fall policy
+-- allows.
 ---@class SPFMesh
 local Mesh = {}
 ns.Mesh = Mesh
 
 local T = ns.MeshTile
-local vertex, corners, cornerOf, across, class, isCorner, piece =
-	T.vertex, T.corners, T.cornerOf, T.across, T.class, T.corner, T.piece
+local vertex, corners, class, isCorner, piece, polyOf, polygon, slot =
+	T.vertex, T.corners, T.class, T.corner, T.piece, T.polyOf, T.polygon, T.slot
 local floor, sqrt, huge = math.floor, math.sqrt, math.huge
 local STEPS, TILE, OPEN = T.STEPS, T.TILE, T.OPEN
+local KEY = 16777216 -- a tile id's scale in search keys, above any vertex, polygon or fall index
 local STEEP = 1
 local Check = T.Check
 
@@ -30,12 +32,13 @@ local function dist(ax, ay, bx, by)
 end
 
 -- Search state as parallel arrays, reused between searches. A node is a root, an interval (L, R) on edge k of the
--- triangle it enters (L toward corner k, R toward corner k + 1) and a kind: CONE sees the triangle through the
--- interval, POINT has its root on the triangle and sees all of it, GOAL is a target reached in a straight line.
+-- convex polygon it enters (MeshTile.Polygons; L toward corner k, R toward corner k + 1) and a kind: CONE sees the
+-- polygon through the interval, POINT has its root on the polygon and sees all of it, GOAL is a target reached in a
+-- straight line.
 -- Coordinates are global lattice steps (docs/nav-format.md 2), costs steps of horizontal distance.
 local CONE, POINT, GOAL = 0, 1, 2
 local LV, RV = 1, 2 -- flags: the interval's L (R) end is the corner of the edge it lies on
-local nRoot, nLx, nLy, nRx, nRy, nTile, nTri, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+local nRoot, nLx, nLy, nRx, nRy, nTile, nPoly, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn = {}, {}, {}, {}, {}, {}, {}, {}
 local heap, free = {}, {} -- free: node ids done with, for reuse
 local S -- the running search
@@ -123,7 +126,7 @@ local function bound(r, lx, ly, rx, ry)
 	return dist(ox, oy, gx, gy)
 end
 
-local function pushNode(kind, r, lx, ly, rx, ry, tile, t, k, flag, f)
+local function pushNode(kind, r, lx, ly, rx, ry, tile, P, k, flag, f)
 	local id = free[#free]
 	if id then
 		free[#free] = nil
@@ -132,31 +135,31 @@ local function pushNode(kind, r, lx, ly, rx, ry, tile, t, k, flag, f)
 		S.nodes = id
 	end
 	nRoot[id], nLx[id], nLy[id], nRx[id], nRy[id] = r, lx, ly, rx, ry
-	nTile[id], nTri[id], nEdge[id], nKind[id], nFlag[id], nF[id] = tile, t, k, kind, flag, f
+	nTile[id], nPoly[id], nEdge[id], nKind[id], nFlag[id], nF[id] = tile, P, k, kind, flag, f
 	heapPush(id)
 end
 
-local function pushCone(r, lx, ly, rx, ry, tile, t, k, flag)
+local function pushCone(r, lx, ly, rx, ry, tile, P, k, flag)
 	if lx == rx and ly == ry then
 		return
 	end
-	pushNode(CONE, r, lx, ly, rx, ry, tile, t, k, flag, rG[r] + bound(r, lx, ly, rx, ry))
+	pushNode(CONE, r, lx, ly, rx, ry, tile, P, k, flag, rG[r] + bound(r, lx, ly, rx, ry))
 end
 
--- A root on triangle t sees all of it; each (root, triangle) is pushed once, which ends a rotation round a corner.
-local function pushPoint(r, tile, t)
+-- A root on polygon P sees all of it; each (root, polygon) is pushed once, which ends a rotation round a corner.
+local function pushPoint(r, tile, P)
 	local seen = S.seen[r]
 	if not seen then
 		seen = {}
 		S.seen[r] = seen
 	end
-	local key = tile.id * 65536 + t
+	local key = tile.id * KEY + P
 	if seen[key] then
 		return
 	end
 	seen[key] = true
 	local h = S.hx and dist(rX[r], rY[r], S.hx, S.hy) or 0
-	pushNode(POINT, r, 0, 0, 0, 0, tile, t, 0, 0, rG[r] + h)
+	pushNode(POINT, r, 0, 0, 0, 0, tile, P, 0, 0, rG[r] + h)
 end
 
 -- Tile (row, col) pinned until the search ends, or nil when the map has none there.
@@ -184,52 +187,49 @@ local function use(row, col)
 		T.Bind(tile)
 		if S.falls and tile.falls then
 			T.Graph(tile)
+			T.FallFrom(tile)
 		end
 	end
 	return tile
 end
 
-local function edgeCorners(tile, t, e)
-	local a, b, c = corners(tile, t)
-	if e == 0 then
-		return a, b
-	elseif e == 1 then
-		return b, c
-	end
-	return c, a
-end
-
--- The triangle edges beyond edge e of t, into the reused buffer: far tile, triangle and edge, the far edge's ends c
--- (its corner) and d, the stretch u0..u1 of c -> d that touches this edge, and how to measure along it (SHARED: the
--- same edge reversed; JOIN: projection; ALONG_X, ALONG_Y: the border coordinate). Returns the count.
+-- The far polygon edges beyond edge e of polygon P, into the reused buffer: far tile, polygon and edge, the far edge's
+-- ends c (its corner) and d, the stretch u0..u1 of c -> d that touches this edge, and how to measure along it (SHARED:
+-- the same edge reversed; JOIN: projection; ALONG_X, ALONG_Y: the border coordinate). Returns the count.
 local SHARED, JOIN, ALONG_X, ALONG_Y = 0, 1, 2, 3
-local bTile, bTri, bEdge, bCx, bCy, bDx, bDy, bU0, bU1, bMode = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+local bTile, bPoly, bEdge, bCx, bCy, bDx, bDy, bU0, bU1, bMode = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 
-local function put(n, far, u, j, u0, u1, mode)
+local function put(n, far, Q, j, u0, u1, mode)
 	n = n + 1
-	local c, d = edgeCorners(far, u, j)
-	bTile[n], bTri[n], bEdge[n], bU0[n], bU1[n], bMode[n] = far, u, j, u0, u1, mode
-	bCx[n], bCy[n] = vertex(far, c)
-	bDx[n], bDy[n] = vertex(far, d)
+	local first, m = polygon(far, Q)
+	bTile[n], bPoly[n], bEdge[n], bU0[n], bU1[n], bMode[n] = far, Q, j, u0, u1, mode
+	bCx[n], bCy[n] = vertex(far, (slot(far, first + j)))
+	bDx[n], bDy[n] = vertex(far, (slot(far, first + (j + 1) % m)))
 	return n
 end
 
-local function beyond(tile, t, e)
-	local u = across(tile, t, e)
-	if u ~= OPEN then
-		local _, pb = edgeCorners(tile, t, e)
-		local q1, q2 = corners(tile, u)
-		return put(0, tile, u, (q1 == pb and 0) or (q2 == pb and 1) or 2, 0, 1, SHARED)
+-- The edge of a far polygon that is triangle edge key kb (t * 3 + e) of `far`.
+local function putKey(n, far, kb, mode)
+	local u, j = floor(kb / 3), kb % 3
+	local Q = polyOf(far, u)
+	return put(n, far, Q, T.EdgeIn(far, Q, u, j), 0, 1, mode)
+end
+
+local function beyond(tile, P, e)
+	local first = polygon(tile, P)
+	local _, t, te, Q, j = slot(tile, first + e)
+	if Q ~= OPEN then
+		return put(0, tile, Q, j, 0, 1, SHARED)
 	end
 	local n = 0
-	local list = tile.join[t * 3 + e]
+	local list = tile.join[t * 3 + te]
 	if list then
 		for _, kb in ipairs(list) do
-			n = put(n, tile, floor(kb / 3), kb % 3, 0, 1, JOIN)
+			n = putKey(n, tile, kb, JOIN)
 		end
 		return n
 	end
-	local g = tile.edgeGate[t * 3 + e]
+	local g = tile.edgeGate[t * 3 + te]
 	if not g then
 		return 0
 	end
@@ -246,7 +246,7 @@ local function beyond(tile, t, e)
 		if edges then
 			local lo, hi = base + peers[i + 1], base + peers[i + 2]
 			for _, kb in ipairs(edges) do
-				n = put(n, other, floor(kb / 3), kb % 3, 0, 1, alongY and ALONG_Y or ALONG_X)
+				n = putKey(n, other, kb, alongY and ALONG_Y or ALONG_X)
 				-- the peer overlap as a stretch of the far edge
 				local ca = alongY and bCy[n] or bCx[n]
 				local da = alongY and bDy[n] or bDx[n]
@@ -276,6 +276,12 @@ local function along(n, x, y)
 	return ((x - cx) * ex + (y - cy) * ey) / (ex * ex + ey * ey)
 end
 
+-- The triangle of polygon P when it is steep ground (a steep polygon is one triangle), else nil.
+local function steep(tile, P)
+	local _, t = slot(tile, (polygon(tile, P)))
+	return class(tile, t) == STEEP and t or nil
+end
+
 -- The plane of triangle t falls away along a move (dx, dy) when its normal's horizontal part points that way.
 local function downhill(tile, t)
 	local a, b, c = corners(tile, t)
@@ -285,11 +291,12 @@ local function downhill(tile, t)
 	return (by - ay) * (cz - az) - (bz - az) * (cy - ay), (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
 end
 
--- Successors of root r across edge e of triangle t through the interval (L, R) on that edge, L toward corner e + 1.
+-- Successors of root r across edge e of polygon P through the interval (L, R) on that edge, L toward corner e + 1.
 -- Steep ground is only walked downhill: the interval keeps the part the plane falls toward from the root.
-local function pass(r, tile, t, e, lx, ly, rx, ry, flag)
+local function pass(r, tile, P, e, lx, ly, rx, ry, flag)
 	local ox, oy = rX[r], rY[r]
-	if class(tile, t) == STEEP then
+	local t = steep(tile, P)
+	if t then
 		local nx, ny = downhill(tile, t)
 		local sl, sr = nx * (lx - ox) + ny * (ly - oy), nx * (rx - ox) + ny * (ry - oy)
 		if sl <= 0 and sr <= 0 then
@@ -302,9 +309,9 @@ local function pass(r, tile, t, e, lx, ly, rx, ry, flag)
 			rx, ry, flag = lx + k * (rx - lx), ly + k * (ry - ly), flag % 2
 		end
 	end
-	for n = 1, beyond(tile, t, e) do
+	for n = 1, beyond(tile, P, e) do
 		if bMode[n] == SHARED then
-			pushCone(r, lx, ly, rx, ry, bTile[n], bTri[n], bEdge[n], flag)
+			pushCone(r, lx, ly, rx, ry, bTile[n], bPoly[n], bEdge[n], flag)
 		else
 			-- the interval as a stretch of the far edge, cut to where that edge touches this one
 			local u0, u1 = bU0[n], bU1[n]
@@ -318,45 +325,49 @@ local function pass(r, tile, t, e, lx, ly, rx, ry, flag)
 			end
 			if sr > sl then
 				local cx, cy, ex, ey = bCx[n], bCy[n], bDx[n] - bCx[n], bDy[n] - bCy[n]
-				pushCone(r, cx + sl * ex, cy + sl * ey, cx + sr * ex, cy + sr * ey, bTile[n], bTri[n], bEdge[n], f)
+				pushCone(r, cx + sl * ex, cy + sl * ey, cx + sr * ex, cy + sr * ey, bTile[n], bPoly[n], bEdge[n], f)
 			end
 		end
 	end
 end
 
--- A root on edge e of t (a corner, or a start on the edge) sees all of each triangle beyond it that it touches. A
--- corner turned round sees only what its parent cannot: the rotation stops at triangles wholly on the parent's side
+-- A root on edge e of P (a corner, or a start on the edge) sees all of each polygon beyond it that it touches. A
+-- corner turned round sees only what its parent cannot: the rotation stops at polygons wholly on the parent's side
 -- of the line through both, which a walk reaches straight from the parent or round some other corner.
-local function rotate(r, tile, t, e)
+local function rotate(r, tile, P, e)
 	local ox, oy, turn = rX[r], rY[r], rTurn[r]
 	local px, py = turn and rX[rParent[r]], turn and rY[rParent[r]]
-	for n = 1, beyond(tile, t, e) do
+	for n = 1, beyond(tile, P, e) do
 		local s = bMode[n] ~= SHARED and along(n, ox, oy)
 		if not s or (s >= bU0[n] and s <= bU1[n]) then
-			local far, u = bTile[n], bTri[n]
+			local far, Q = bTile[n], bPoly[n]
 			local shade = not turn
-			for k = 0, turn and 2 or -1 do
-				local vx, vy = vertex(far, cornerOf(far, u, k))
-				if turn * cross(px, py, ox, oy, vx, vy) > 0 then
-					shade = true
-					break
+			if turn then
+				local first, m = polygon(far, Q)
+				for k = 0, m - 1 do
+					local vx, vy = vertex(far, (slot(far, first + k)))
+					if turn * cross(px, py, ox, oy, vx, vy) > 0 then
+						shade = true
+						break
+					end
 				end
 			end
 			if shade then
-				pushPoint(r, far, u)
+				pushPoint(r, far, Q)
 			end
 		end
 	end
 end
 
--- Whether root r sees point (x, y) of triangle t in a straight line: inside the cone (L, R) when one is given, and
+-- Whether root r sees point (x, y) of polygon P in a straight line: inside the cone (L, R) when one is given, and
 -- downhill on steep ground.
-local function sees(r, tile, t, x, y, lx, ly, rx, ry)
+local function sees(r, tile, P, x, y, lx, ly, rx, ry)
 	local ox, oy = rX[r], rY[r]
 	if lx and (cross(ox, oy, rx, ry, x, y) < 0 or cross(ox, oy, lx, ly, x, y) > 0) then
 		return false
 	end
-	if class(tile, t) == STEEP then
+	local t = steep(tile, P)
+	if t then
 		local nx, ny = downhill(tile, t)
 		return nx * (x - ox) + ny * (y - oy) > 0
 	end
@@ -381,19 +392,19 @@ function Mesh.FallEnds(tile, f, land)
 	return rec
 end
 
--- Targets and fall ledges in triangle t that root r sees, through the cone (L, R) when given.
-local function reach(r, tile, t, lx, ly, rx, ry)
+-- Targets and fall ledges in polygon P that root r sees, through the cone (L, R) when given.
+local function reach(r, tile, P, lx, ly, rx, ry)
 	local ox, oy = rX[r], rY[r]
-	local list = S.targets[tile.id * 65536 + t]
+	local list = S.targets[tile.id * KEY + P]
 	if list then
 		for _, i in ipairs(list) do
 			local p = S.target[i]
-			if not p.g and sees(r, tile, t, p.x, p.y, lx, ly, rx, ry) then
-				pushNode(GOAL, r, p.x, p.y, 0, 0, tile, t, i, 0, rG[r] + dist(ox, oy, p.x, p.y))
+			if not p.g and sees(r, tile, P, p.x, p.y, lx, ly, rx, ry) then
+				pushNode(GOAL, r, p.x, p.y, 0, 0, tile, P, i, 0, rG[r] + dist(ox, oy, p.x, p.y))
 			end
 		end
 	end
-	local from = S.falls and tile.fallFrom and tile.fallFrom[t]
+	local from = S.falls and tile.fallFrom and tile.fallFrom[P]
 	if not from then
 		return
 	end
@@ -401,13 +412,13 @@ local function reach(r, tile, t, lx, ly, rx, ry)
 		local rec = tile.fall[f]
 		if T.Allowed(S.policy, rec.height) then
 			local land = use(T.Beside(tile.row, tile.col, rec.side))
-			if land and Mesh.FallEnds(tile, f, land) and sees(r, tile, t, rec.qx, rec.qy, lx, ly, rx, ry) then
-				local key = -(tile.id * 65536 + f) * 2
+			if land and Mesh.FallEnds(tile, f, land) and sees(r, tile, P, rec.qx, rec.qy, lx, ly, rx, ry) then
+				local key = -(tile.id * KEY + f) * 2
 				local ledge = newRoot(rec.qx, rec.qy, rec.qz, rG[r] + dist(ox, oy, rec.qx, rec.qy), r, key - 1)
 				if ledge then
 					local down = newRoot(rec.lx, rec.ly, rec.lz, rG[ledge] + rec.cost, ledge, key - 2, true)
 					if down then
-						pushPoint(down, land, rec.finish)
+						pushPoint(down, land, polyOf(land, rec.finish))
 					end
 				end
 			end
@@ -415,21 +426,30 @@ local function reach(r, tile, t, lx, ly, rx, ry)
 	end
 end
 
+-- The corners of polygon P into the reused buffer, from corner k + 1: qv[i], qx[i], qy[i] is corner (k + i) mod m.
+local qv, qx, qy = {}, {}, {}
+local function load(tile, P, k)
+	local first, m = polygon(tile, P)
+	for i = 1, m do
+		local v = slot(tile, first + (k + i) % m)
+		qv[i] = v
+		qx[i], qy[i] = vertex(tile, v)
+	end
+	return m
+end
+
 local function expandPoint(id)
-	local r, tile, t = nRoot[id], nTile[id], nTri[id]
+	local r, tile, P = nRoot[id], nTile[id], nPoly[id]
 	local ox, oy = rX[r], rY[r]
-	reach(r, tile, t)
-	local p1, p2, p3 = corners(tile, t)
-	local x1, y1 = vertex(tile, p1)
-	local x2, y2 = vertex(tile, p2)
-	local x3, y3 = vertex(tile, p3)
-	local xs, ys = { x1, x2, x3 }, { y1, y2, y3 }
-	for e = 0, 2 do
-		local ax, ay, bx, by = xs[e + 1], ys[e + 1], xs[(e + 1) % 3 + 1], ys[(e + 1) % 3 + 1]
+	reach(r, tile, P)
+	local m = load(tile, P, -1)
+	for e = 0, m - 1 do
+		local n = (e + 1) % m + 1
+		local ax, ay, bx, by = qx[e + 1], qy[e + 1], qx[n], qy[n]
 		if cross(ax, ay, bx, by, ox, oy) > 0 then
-			pass(r, tile, t, e, bx, by, ax, ay, LV + RV)
+			pass(r, tile, P, e, bx, by, ax, ay, LV + RV)
 		else
-			rotate(r, tile, t, e)
+			rotate(r, tile, P, e)
 		end
 	end
 end
@@ -441,73 +461,80 @@ local function hit(ox, oy, px, py, ux, uy, wx, wy)
 	return ux + s * (wx - ux), uy + s * (wy - uy)
 end
 
+-- A cone entering polygon P on edge k from A (corner k) to B (corner k + 1). Counter-clockwise from B the corners
+-- are q1 = B, q2, ..., qm = A, and edge a runs q(a) -> q(a + 1). The ray o -> R leaves P on the edge into the first
+-- corner left of it, the ray o -> L on the edge out of the last corner right of it; the root sees the edges between.
 local function expandCone(id)
-	local r, tile, t, k, flag = nRoot[id], nTile[id], nTri[id], nEdge[id], nFlag[id]
+	local r, tile, P, k, flag = nRoot[id], nTile[id], nPoly[id], nEdge[id], nFlag[id]
 	local lx, ly, rx, ry = nLx[id], nLy[id], nRx[id], nRy[id]
 	local ox, oy = rX[r], rY[r]
-	reach(r, tile, t, lx, ly, rx, ry)
-	local p1, p2, p3 = corners(tile, t)
-	local p = { p1, p2, p3 }
-	local va, vb, vc = p[k + 1], p[(k + 1) % 3 + 1], p[(k + 2) % 3 + 1]
-	local ax, ay, az = vertex(tile, va)
-	local bx, by, bz = vertex(tile, vb)
-	local cx, cy = vertex(tile, vc)
-	local e1, e2 = (k + 1) % 3, (k + 2) % 3 -- B -> C and C -> A
-	local sR, sL = cross(ox, oy, rx, ry, cx, cy), cross(ox, oy, lx, ly, cx, cy)
+	reach(r, tile, P, lx, ly, rx, ry)
+	local m = load(tile, P, k)
 	local rv, lv = flag >= RV, flag % 2 == 1
-	-- what the root sees through the interval
-	if sR > 0 and sL > 0 then
-		local px, py = bx, by
-		if not rv then
-			px, py = hit(ox, oy, rx, ry, bx, by, cx, cy)
-		end
-		local qx, qy = hit(ox, oy, lx, ly, bx, by, cx, cy)
-		pass(r, tile, t, e1, qx, qy, px, py, rv and RV or 0)
-	elseif sR < 0 and sL < 0 then
-		local px, py = hit(ox, oy, rx, ry, cx, cy, ax, ay)
-		local qx, qy = ax, ay
-		if not lv then
-			qx, qy = hit(ox, oy, lx, ly, cx, cy, ax, ay)
-		end
-		pass(r, tile, t, e2, qx, qy, px, py, lv and LV or 0)
+	local i = 2
+	while i < m and cross(ox, oy, rx, ry, qx[i], qy[i]) <= 0 do
+		i = i + 1
+	end
+	local j = m - 1
+	while j > 1 and cross(ox, oy, lx, ly, qx[j], qy[j]) >= 0 do
+		j = j - 1
+	end
+	-- where the rays leave: the R end on edge i - 1, the L end on edge j, each a corner (flagged) or a crossing
+	local px, py, pf
+	if i == 2 and rv or i > 2 and cross(ox, oy, rx, ry, qx[i - 1], qy[i - 1]) == 0 then
+		px, py, pf = qx[i - 1], qy[i - 1], RV
 	else
-		if sR > 0 then
-			local px, py = bx, by
-			if not rv then
-				px, py = hit(ox, oy, rx, ry, bx, by, cx, cy)
-			end
-			pass(r, tile, t, e1, cx, cy, px, py, LV + (rv and RV or 0))
-		end
-		if sL < 0 then
-			local qx, qy = ax, ay
-			if not lv then
-				qx, qy = hit(ox, oy, lx, ly, cx, cy, ax, ay)
-			end
-			pass(r, tile, t, e2, qx, qy, cx, cy, RV + (lv and LV or 0))
-		end
+		px, py = hit(ox, oy, rx, ry, qx[i - 1], qy[i - 1], qx[i], qy[i])
+		pf = 0
 	end
-	-- what a mesh corner at an end of the interval sees round it, out of the root's sight
-	if rv and sR <= 0 and isCorner(tile, vb) then
-		local b = newRoot(bx, by, bz, rG[r] + dist(ox, oy, bx, by), r, tile.id * 65536 + vb, nil, -1)
+	local sx, sy, sf
+	if j == m - 1 and lv or j < m - 1 and cross(ox, oy, lx, ly, qx[j + 1], qy[j + 1]) == 0 then
+		sx, sy, sf = qx[j + 1], qy[j + 1], LV
+	else
+		sx, sy = hit(ox, oy, lx, ly, qx[j], qy[j], qx[j + 1], qy[j + 1])
+		sf = 0
+	end
+	-- what the root sees through the interval
+	for a = i - 1, j do
+		local ax, ay, af = qx[a], qy[a], RV
+		if a == i - 1 then
+			ax, ay, af = px, py, pf
+		end
+		local bx, by, bf = qx[a + 1], qy[a + 1], LV
+		if a == j then
+			bx, by, bf = sx, sy, sf
+		end
+		pass(r, tile, P, (k + a) % m, bx, by, ax, ay, af + bf)
+	end
+	-- what a mesh corner at an end of the interval sees round it, out of the root's sight: B sees edges q1 .. up to
+	-- the R ray's crossing, A from the L ray's crossing to qm
+	if rv and i > 2 and isCorner(tile, qv[1]) then
+		local bx, by, bz = vertex(tile, qv[1])
+		local b = newRoot(bx, by, bz, rG[r] + dist(ox, oy, bx, by), r, tile.id * KEY + qv[1], nil, -1)
 		if b then
-			S.seen[b] = { [tile.id * 65536 + t] = true }
-			reach(b, tile, t)
-			rotate(b, tile, t, e1)
-			if sR < 0 then
-				local px, py = hit(ox, oy, rx, ry, cx, cy, ax, ay)
-				pass(b, tile, t, e2, px, py, cx, cy, RV)
+			S.seen[b] = { [tile.id * KEY + P] = true }
+			reach(b, tile, P)
+			rotate(b, tile, P, (k + 1) % m)
+			for a = 2, i - 2 do
+				pass(b, tile, P, (k + a) % m, qx[a + 1], qy[a + 1], qx[a], qy[a], LV + RV)
+			end
+			if pf == 0 then
+				pass(b, tile, P, (k + i - 1) % m, px, py, qx[i - 1], qy[i - 1], RV)
 			end
 		end
 	end
-	if lv and sL >= 0 and isCorner(tile, va) then
-		local a = newRoot(ax, ay, az, rG[r] + dist(ox, oy, ax, ay), r, tile.id * 65536 + va, nil, 1)
+	if lv and j < m - 1 and isCorner(tile, qv[m]) then
+		local ax, ay, az = vertex(tile, qv[m])
+		local a = newRoot(ax, ay, az, rG[r] + dist(ox, oy, ax, ay), r, tile.id * KEY + qv[m], nil, 1)
 		if a then
-			S.seen[a] = { [tile.id * 65536 + t] = true }
-			reach(a, tile, t)
-			rotate(a, tile, t, e2)
-			if sL > 0 then
-				local qx, qy = hit(ox, oy, lx, ly, bx, by, cx, cy)
-				pass(a, tile, t, e1, cx, cy, qx, qy, LV)
+			S.seen[a] = { [tile.id * KEY + P] = true }
+			reach(a, tile, P)
+			rotate(a, tile, P, (k + m - 1) % m)
+			if sf == 0 then
+				pass(a, tile, P, (k + j) % m, qx[j + 1], qy[j + 1], sx, sy, LV)
+			end
+			for c = j + 1, m - 2 do
+				pass(a, tile, P, (k + c) % m, qx[c + 1], qy[c + 1], qx[c], qy[c], LV + RV)
 			end
 		end
 	end
@@ -552,14 +579,14 @@ local function run(start, targets)
 	local found = 0
 	for i, p in ipairs(targets) do
 		s.target[i] = p
-		local key = p.tile.id * 65536 + p.t
+		local key = p.tile.id * KEY + polyOf(p.tile, p.t)
 		s.targets[key] = s.targets[key] or {}
 		table.insert(s.targets[key], i)
 	end
 	if #targets == 1 then
 		s.hx, s.hy = targets[1].x, targets[1].y
 	end
-	pushPoint(newRoot(start.x, start.y, start.z, 0, nil, -0.5), start.tile, start.t)
+	pushPoint(newRoot(start.x, start.y, start.z, 0, nil, -0.5), start.tile, polyOf(start.tile, start.t))
 	while heap[1] do
 		local id = heapPop()
 		local root = nRoot[id]
@@ -943,4 +970,23 @@ function Mesh.Cancel(job)
 			end
 		end
 	end
+end
+
+---Queues decoding tiles `keys` (row * 100 + col) of `map` for a reader outside a walk, in the walks' frame budget:
+---callback(tiles) gets each prepared tile (MeshTile.Prepare) by key, none for a key the map lacks; nil on an error.
+function Mesh.Decode(map, keys, callback)
+	local job = { callback = callback }
+	job.co = coroutine.create(function()
+		local tiles = {}
+		for _, key in ipairs(keys) do
+			local tile = T.Get(map, floor(key / 100), key % 100)
+			if tile then
+				tiles[key] = T.Prepare(tile)
+			end
+		end
+		callback(tiles)
+	end)
+	queue[#queue + 1] = job
+	schedule()
+	return job
 end

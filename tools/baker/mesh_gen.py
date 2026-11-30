@@ -11,7 +11,7 @@ stored edges already matches is left out, which keeps every gate graph distance.
     NAV_RAW=<rawtri> python3 tools/baker/mesh_gen.py bake OUT --raw --rows 52 55 --cols 31 35
     python3 tools/pack_mesh.py OUT OUT/lua
 
-Coding 1 (the format's reserved `coding` byte) is defined in this module: see encode_s1 and encode_s3.
+Coding 1 (the format's `coding` byte) is defined in this module: see encode_s1.
 """
 
 import argparse
@@ -39,9 +39,8 @@ import pack_mesh  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAGIC = b"SPM1"
-VERSION = 1
-PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding this module defines (encode_s1, encode_s3)
-THIS_TILE = 7  # a fall's end_side when it lands in its own tile
+VERSION = 2
+PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding encode_s1 defines
 RUN = gen_nav.RUN  # yd/s: S3 costs are centi-seconds of running at it
 GATE, LEDGE, LANDING = 0, 1, 2  # S3 node kinds
 FLAG_STEEP, FLAG_JUMP = 4, 8  # S3 edge flag bits; bits 0-1 hold a fall's class
@@ -176,30 +175,31 @@ def layout(mesh):
 
 @dataclass
 class Record:
-    """A fall this tile writes: the mesh's Fall with its end side and both triangles in stored numbering."""
+    """A fall this tile writes: the mesh's Fall, its landing tile less this tile, and both triangles in stored
+    numbering."""
 
     fall: object
-    side: int
+    delta: tuple  # (drow, dcol)
     start: int
     end: int
 
-
-def side_of(rc, other):
-    return next((side for side in range(4) if mesh_in.neighbour(rc, side) == other), None)
+    @property
+    def here(self):
+        return self.delta == (0, 0)
 
 
 def fall_records(mesh, layouts):
-    """The falls a tile stores: start and landing resolved to triangles, landing in this tile or across a side.
-    A landing on a diagonal neighbour or farther has no end_side, so it is not written; nor is an unresolved end."""
-    out = []
-    for f in mesh.falls:
-        if f.start_tri < 0 or f.end_tri < 0 or f.end_tile is None:
-            continue
-        side = THIS_TILE if f.end_tile == mesh.rc else side_of(mesh.rc, f.end_tile)
-        if side is None:
-            continue
-        out.append(Record(f, side, layouts[mesh.rc].new[f.start_tri], layouts[f.end_tile].new[f.end_tri]))
-    return out
+    """The falls a tile stores: those whose start and landing both resolved to a triangle among the encoded tiles."""
+    return [
+        Record(
+            f,
+            (f.end_tile[0] - mesh.rc[0], f.end_tile[1] - mesh.rc[1]),
+            layouts[mesh.rc].new[f.start_tri],
+            layouts[f.end_tile].new[f.end_tri],
+        )
+        for f in mesh.falls
+        if f.start_tri >= 0 and f.end_tri >= 0 and f.end_tile in layouts
+    ]
 
 
 def nodes_of(records, ngates):
@@ -207,7 +207,7 @@ def nodes_of(records, ngates):
     return (
         [(GATE, g) for g in range(ngates)]
         + [(LEDGE, i) for i in range(len(records))]
-        + [(LANDING, i) for i, r in enumerate(records) if r.side == THIS_TILE]
+        + [(LANDING, i) for i, r in enumerate(records) if r.here]
     )
 
 
@@ -222,7 +222,7 @@ def fall_edges(records, nodes):
             r.fall.cls | (FLAG_JUMP if r.fall.kind == mesh_in.JUMP else 0),
         )
         for i, r in enumerate(records)
-        if r.side == THIS_TILE
+        if r.here
     ]
 
 
@@ -342,20 +342,29 @@ def encode_s1(mesh, lay):
     return out
 
 
+def join_keys(mesh, lay):
+    """Every join as (key_a, key_b), key = tri * 3 + edge in stored numbering, key_a < key_b, sorted."""
+    keys = []
+    for j in mesh.joins:
+        a, b = (3 * t + e for t, e in (lay.edge(*j.a), lay.edge(*j.b)))
+        keys.append((min(a, b), max(a, b)))
+    return sorted(keys)
+
+
 def encode_s2(mesh, lay):
+    """S2: gate rows, then joins as key_a deltas and key_b - key_a."""
     out = bytearray()
     for g in mesh.gates:
-        out.append(g.side | g.floor << 2)
-        for n in (g.lo, g.hi, g.z0, g.z1, len(g.peers)):
+        for n in (g.side | g.floor << 2, g.lo, g.hi, g.z0, g.z1, len(g.peers)):
             varint(out, n)
         for index, lo, hi in g.peers:
             for n in (index, lo, hi):
                 varint(out, n)
-    for j in mesh.joins:
-        for t, e in (j.a, j.b):
-            st, se = lay.edge(t, e)
-            varint(out, st)
-            out.append(se)
+    prev = 0
+    for a, b in join_keys(mesh, lay):
+        varint(out, a - prev)
+        varint(out, b - a)
+        prev = a
     return out
 
 
@@ -366,8 +375,13 @@ def encode_s3(records, nodes, edges):
         f = r.fall
         out.append((1 if f.kind == mesh_in.JUMP else 0) | f.cls << 1)
         varint(out, r.start)
-        out.append(r.side)
+        varint(out, f.ledge[0])
+        varint(out, f.ledge[1])
+        zigzag(out, r.delta[0])
+        zigzag(out, r.delta[1])
         varint(out, r.end)
+        varint(out, f.landing[0])
+        varint(out, f.landing[1])
         varint(out, round(max(f.height, 0.0) * 4))
         varint(out, centi(f.cost))
     for kind, ref in nodes:
@@ -386,10 +400,6 @@ def encode_s3(records, nodes, edges):
 def blob(mesh, lay, records, edges, coding=PLAIN):
     """The tile's blob before compression."""
     nodes = nodes_of(records, len(mesh.gates))
-    if len(lay.verts) >= 65535 or len(lay.tris) >= 65535:
-        raise ValueError(f"tile {mesh.rc}: too large for the decoder's 16-bit indexes")
-    if any(z < 0 or z >= 32768 for _x, _y, z in lay.verts):
-        raise ValueError(f"tile {mesh.rc}: a height step is out of the decoder's range")
     s1 = encode_s1(mesh, lay) if coding == PREDICTED else s1_plain(mesh, lay)
     s2 = encode_s2(mesh, lay)
     s3 = encode_s3(records, nodes, edges)

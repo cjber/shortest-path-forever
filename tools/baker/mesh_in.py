@@ -339,8 +339,9 @@ def simplify(verts, tris, cls, poly, bound, classify):
     The error is exact and measured against the input triangles, not the current ones: the difference of two
     piecewise planar surfaces over one footprint peaks at a corner of their overlay, so it is taken at every input
     vertex inside a refill triangle and every crossing of a refill diagonal with an input edge. Vertices go in order
-    of least error. Open edges keep their vertices, so the footprint, borders, joins and pieces do not change. A
-    bound of 0 removes exactly the coplanar vertices.
+    of least error. Open edges keep their vertices and stay one to a triangle, and no refill diagonal repeats an edge
+    a live triangle holds, so the footprint, borders, joins and pieces do not change. A bound of 0 removes exactly
+    the coplanar vertices.
 
     Returns (verts, tris, cls, poly, stats) with unused vertices dropped and the rest in their input order."""
     source = [tuple(verts[v] for v in tri) for tri in tris]
@@ -403,9 +404,14 @@ def simplify(verts, tris, cls, poly, bound, classify):
         under = sorted({o for t in ts for o in cover[t]})
         best = None
         sides = set(zip(ring, ring[1:] + ring[:1], strict=True))
+        opened = {(a, b) for a, b in sides if not live[b, a]}
         for r in range(len(ring)):
             fill = ear_clip(verts, ring[r:] + ring[:r])
             if fill is None or any(classify([verts[u] for u in tri], poly[ts[0]]) != c for tri in fill):
+                continue
+            # each star triangle holds at most its one ring side open; a refill triangle holding two open edges
+            # would lose a join between them, since joins pair edges of two triangles
+            if any(sum((tri[e], tri[(e + 1) % 3]) in opened for e in range(3)) > 1 for tri in fill):
                 continue
             # a diagonal another surface already holds, either way, would pair with it and link the two
             diagonals = {(tri[e], tri[(e + 1) % 3]) for tri in fill for e in range(3)} - sides

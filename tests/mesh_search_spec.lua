@@ -43,6 +43,50 @@ do
 	print(string.format("flat: 200 walks, worst ratio %.9f, mean expansions %.1f", worst, total / 200))
 end
 
+-- Polygons (MeshTile.Polygons): every triangle in one strictly convex polygon whose corners are its triangles' corners,
+-- each across link the same edge reversed, and fewer polygons than triangles on flat jittered ground ----------------
+do
+	local tile = T.Polygons(T.Get(1, ROW, COL))
+	local owned, corners = 0, {}
+	for P = 0, tile.np - 1 do
+		local first, m = T.polygon(tile, P)
+		assert(m >= 3, "a polygon has three corners or more")
+		for k = 0, m - 1 do
+			local v, t, e, Q, j = T.slot(tile, first + k)
+			local w = T.slot(tile, first + (k + 1) % m)
+			local x = T.slot(tile, first + (k + 2) % m)
+			assert(T.cornerOf(tile, t, e) == v and T.cornerOf(tile, t, (e + 1) % 3) == w, "slot edge is the triangle's")
+			assert(T.polyOf(tile, t) == P, "slot triangle is the polygon's")
+			local ax, ay = T.vertex(tile, v)
+			local bx, by = T.vertex(tile, w)
+			local cx, cy = T.vertex(tile, x)
+			assert(m == 3 or T.cross(ax, ay, bx, by, cx, cy) > 0, "polygon strictly convex")
+			if Q == T.OPEN then
+				assert(T.across(tile, t, e) == T.OPEN, "open slot on an open edge")
+			else
+				local qFirst, qm = T.polygon(tile, Q)
+				local fv = T.slot(tile, qFirst + j)
+				local fw = T.slot(tile, qFirst + (j + 1) % qm)
+				assert(fv == w and fw == v and T.polyOf(tile, T.across(tile, t, e)) == Q, "across is the edge reversed")
+			end
+		end
+	end
+	for t = 0, tile.nt - 1 do
+		local P = T.polyOf(tile, t)
+		assert(P < tile.np, "triangle owned")
+		owned = owned + 1
+		local first, m = T.polygon(tile, P)
+		for k = 0, m - 1 do
+			corners[P * 65536 + T.slot(tile, first + k)] = true
+		end
+		for c = 0, 2 do
+			assert(corners[P * 65536 + T.cornerOf(tile, t, c)], "triangle corners are polygon corners")
+		end
+	end
+	assert(owned == tile.nt and tile.np < tile.nt, "merged")
+	print(string.format("polygons: %d triangles in %d convex polygons", tile.nt, tile.np))
+end
+
 -- Walls: quads left out; the shortest walk is the visibility-graph path over the walls' outer corners ----------------
 -- A wall is a set of left-out squares of side s from (16, 16), keyed i * 10000 + j.
 local function walls(hole, s)

@@ -21,7 +21,7 @@ import pack_mesh  # noqa: E402
 A, B = (54, 33), (55, 33)  # B is across A's -X side (mesh_in.neighbour(A, 0))
 LO, HI = mesh_in.XY_BIAS, mesh_in.XY_BIAS + mesh_in.TILE_STEPS
 CELL = 2000  # steps, the synthetic grid's square
-OPEN = 65535
+OPEN = 16777215  # MeshTile.OPEN
 
 # Prints what Routing/MeshTile.lua decodes from every tile of a packed map, one record a line.
 DUMP = r"""
@@ -67,7 +67,10 @@ for _, key in ipairs(keys) do
 	end
 	for _, rec in ipairs(tile.fall) do
 		local cs = math.floor(rec.cost / 1.05 + 0.5)
-		out("f", rec.jump and 1 or 0, rec.class, rec.start, rec.side, rec.finish, rec.height * 4, cs)
+		local lx, ly = (31 - rec.row) * 8000 - 16, (31 - rec.col) * 8000 - 16 -- the landing tile's vertex (0, 0)
+		local ledge = (rec.qx - tile.gx) .. " " .. (rec.qy - tile.gy)
+		local into = (rec.row - tile.row) .. " " .. (rec.col - tile.col)
+		out("f", rec.jump and 1 or 0, rec.class, rec.start, ledge, into, rec.finish, rec.lx - lx, rec.ly - ly, rec.height * 4, cs)
 	end
 	for n = 1, tile.nnodes do
 		out("n", tile.node[n], tile.ref[n])
@@ -123,30 +126,36 @@ def tile(rc, split, cls_of):
     )
 
 
-def fall(kind, start_tri, end_tile, end_tri, fallen):
+def fall(meshes, kind, start_tri, end_tile, end_tri, fallen):
+    """A fall from A's start_tri to end_tri of end_tile, each end at its triangle's first corner (a lattice point of
+    it); a landing tile outside `meshes` gets (0, 0)."""
+    a, land = meshes[A], meshes.get(end_tile)
+    ledge = a.verts[a.tris[start_tri][0]][:2]
+    landing = land.verts[land.tris[end_tri][0]][:2] if land else (0, 0)
     cost = 3.0 + fallen / 4
+    cls = mesh_in.fall_class(fallen)
     return mesh_in.Fall(
-        kind, (0, 0, 0), (0, 0, 0), start_tri, end_tile, end_tri, fallen, cost, mesh_in.fall_class(fallen), 1
+        kind, (0, 0, 0), (0, 0, 0), start_tri, end_tile, end_tri, fallen, cost, cls, 1, ledge, landing
     )
 
 
 def pair():
     """Tiles A and B with A's falls: one of every class and a jump off the bridge, one across to B, one onto ground a
-    short walk reaches (pruned: the walk is cheaper), and one landing two tiles off (not written)."""
+    short walk reaches (pruned: the walk is cheaper), and one landing in a tile the encoder lacks (not written)."""
     steep = {0, 1}  # A's first square is steep, so A's -X side holds two gates
     a = tile(A, True, lambda t: mesh_in.STEEP if t in steep else mesh_in.WATER if t == 9 else mesh_in.GROUND)
     b = tile(B, False, lambda t: mesh_in.GROUND)
     bridge = len(a.tris) - 2
-    a.falls = [
-        fall(mesh_in.FALL, bridge, A, 5, 6.0),
-        fall(mesh_in.FALL, bridge, A, 6, 30.0),
-        fall(mesh_in.FALL, bridge + 1, A, 7, 80.0),
-        fall(mesh_in.JUMP, bridge + 1, A, 12, 2.0),
-        fall(mesh_in.FALL, bridge, B, 3, 10.0),
-        fall(mesh_in.FALL, 2, A, 3, 40.0),
-        fall(mesh_in.FALL, bridge, (57, 33), 0, 10.0),
-    ]
     meshes = {A: a, B: b}
+    a.falls = [
+        fall(meshes, mesh_in.FALL, bridge, A, 5, 6.0),
+        fall(meshes, mesh_in.FALL, bridge, A, 6, 30.0),
+        fall(meshes, mesh_in.FALL, bridge + 1, A, 7, 80.0),
+        fall(meshes, mesh_in.JUMP, bridge + 1, A, 12, 2.0),
+        fall(meshes, mesh_in.FALL, bridge, B, 3, 10.0),
+        fall(meshes, mesh_in.FALL, 2, A, 3, 40.0),
+        fall(meshes, mesh_in.FALL, bridge, (57, 33), 0, 10.0),
+    ]
     mesh_in.match_gates(meshes)
     return meshes
 
@@ -243,11 +252,13 @@ class RoundTrip(unittest.TestCase):
         lay_b = self.encoded[B].lay
         want = []
         for f in mesh.falls[:6]:
-            side = mesh_gen.THIS_TILE if f.end_tile == A else 0
+            into = (f.end_tile[0] - A[0], f.end_tile[1] - A[1])
             end = (enc.lay if f.end_tile == A else lay_b).new[f.end_tri]
             jump = 1 if f.kind == mesh_in.JUMP else 0
-            want.append((jump, f.cls, enc.lay.new[f.start_tri], side, end, round(f.height * 4), mesh_gen.centi(f.cost)))
+            h, cs = round(f.height * 4), mesh_gen.centi(f.cost)
+            want.append((jump, f.cls, enc.lay.new[f.start_tri], *f.ledge, *into, end, *f.landing, h, cs))
         self.assertEqual(dec["f"], want)
+        self.assertIn((1, 0), {r[5:7] for r in want})
         self.assertEqual({r[1] for r in want}, {mesh_in.SAFE, mesh_in.DAMAGING, mesh_in.LETHAL})
 
     def test_graph(self):
@@ -422,6 +433,28 @@ class Predicted(unittest.TestCase):
             self.assertEqual(verts, [tuple(v) for v in lay.verts])
             self.assertEqual(attrs, mesh_gen.attributes(m, lay))
             self.assertEqual(pieces, lay.piece)
+
+
+class LuaCoding1(unittest.TestCase):
+    def test_runtime_decodes_coding_1_as_coding_0(self):
+        tiles = {**pair(), (50, 30): fan((50, 30))}
+        with tempfile.TemporaryDirectory() as work:
+            dumps = []
+            for coding in (mesh_gen.PLAIN, mesh_gen.PREDICTED):
+                blobs = {}
+                for rc, m in tiles.items():
+                    raw = mesh_gen.blob(m, mesh_gen.layout(m), [], [], coding)
+                    self.assertEqual(raw[5], coding)
+                    blobs[(0, *rc)] = mesh_gen.compress(raw)
+                (Path(work) / str(coding)).mkdir()
+                dumps.append(decode(blobs, Path(work) / str(coding)))
+        self.assertEqual(dumps[1], dumps[0])
+        for rc, m in tiles.items():
+            lay = mesh_gen.layout(m)
+            dec = dumps[1][rc[0] * 100 + rc[1]]
+            self.assertEqual(dec["v"], [tuple(v) for v in lay.verts])
+            self.assertEqual([row[:3] for row in dec["t"]], lay.tris)
+            self.assertEqual([row[7] for row in dec["t"]], lay.piece)
 
 
 class Prune(unittest.TestCase):

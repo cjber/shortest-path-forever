@@ -41,7 +41,8 @@ the format makes from heights:
 
 - Climbs never read an interior height. A gate's `z0`/`z1`, a join's step-height test and a gate peer's step-height
   test use vertices on open edges, and simplification removes only vertices whose star is a closed fan. Borders,
-  open edges, joins, pieces and gate rows are identical before and after, and the producer checks that.
+  open edges, joins, pieces and gate rows are identical before and after: closed fans only and the two refusals
+  below guarantee it, and it was measured identical on the crop tiles in the table.
 - Stacking (4.2) counts a surface as under or over another when their planes differ by more than one z step. Two
   floors over one point are at least the player's height (2.03 yd, 4.06 steps) apart, because the builder cuts a
   floor where any face lies lower than that over it (`surface_gen.covered`). Each moves at most one z step in total,
@@ -55,12 +56,25 @@ The error is exact, not sampled: the difference of two piecewise planar surfaces
 of their overlay, so `simplify` evaluates it in integer arithmetic at every input vertex inside a refill triangle and
 at every crossing of a refill diagonal with an input edge, always against the input surface, not the current one.
 A vertex goes only when its star is a closed fan of one class and one bound, winding once around it; the hole is
-refilled by ear clipping, and vertices go in order of least error.
+refilled by ear clipping, and vertices go in order of least error. A refill is refused when one of its triangles
+would hold two open edges (each star triangle holds at most one, and joins pair edges of two triangles) or when a
+refill diagonal repeats, either way, an edge a live triangle already holds (it would pair with that surface).
 
-Measured on crop tiles from the raw extract (`p1/<r>_<c>.raw.pkl`, the P1 builder before simplification, rebuilt
-with the current `mesh_in`), with mesh_gen's encoders (S1 coding 0 and 1, S2) under zlib level 9:
+Measured on crop tiles of the raw extract (rawtri v2, welded by `surface_gen.build_surface` with the simplification
+as the only merge), with mesh_gen's encoders (S1 coding 0 and 1, S2) under zlib level 9. "Welded" is the surface
+before this stage:
 
-{{SIMPLIFY_TABLE}}
+| tile | triangles welded / simplified | terrain triangles | vertices | S1 coding 1, zlib | S1 coding 0, zlib | S2, zlib | simplify |
+|---|---|---|---|---|---|---|---|
+| 54_33 | 142,877 / 103,203 (-28%) | 107,493 / 70,403 (-35%) | 110,543 / 85,171 | 328,179 / 307,604 B (-6%) | 403,962 / 362,947 B (-10%) | 78,283 / 77,451 B | 264 s, 472 MB |
+| 54_34 | 185,499 / 159,467 (-14%) | 104,955 / 87,551 (-17%) | 168,362 / 143,560 | 554,022 / 530,132 B (-4%) | 668,357 / 615,863 B (-8%) | 135,008 / 133,796 B | 108 s, 626 MB |
+
+On both tiles the open edges (by piece), joins, gates and piece count are identical before and after, and the
+largest error is exactly 0.25 yd. The stage mostly shrinks the resident mesh (6), not the download: the predicted
+S1 coding already stores a flat grid cheaply. What limits it is the open edges, which keep their vertices. On 54_33,
+of the 72,277 vertices whose star is all terrain, 41,380 lie on an open edge (terrain is cut by every face over it
+and by its steep and ground pieces), 1,880 join two classes, and of the 29,017 closed one-class fans 18,545 go and
+10,472 stay (their bound or a guard above refuses them).
 
 ## 3. Container and tile blob
 
@@ -203,7 +217,12 @@ reaches 1), damaging between. Cost is `gen_nav.drop_cost` (the horizontal run pl
 
 ## 6. Decode and heap
 
-{{HEAP}}
+A decoded tile holds its arrays resident. C2 measured 1,601 KB for a 42,184 triangle tile with 16-bit index
+arrays, about 38 bytes per triangle. The measured crop tiles hold 103k and 159k triangles after simplification
+(2.1): 3.9 and 6.1 MB at that rate, and about 4.5 to 8 MB once the vertex, adjacency and bucket arrays are wide
+enough for indices of 2^16 and more (two more bytes per index, about six indices per triangle). Denser tiles are
+unmeasured and larger. This is an estimate from those counts, not a measurement: the decoder's owner measures the
+heap per simplified tile and sets the cache size from it.
 
 Decode is a coroutine that yields every work budget slice (about 1 ms) so a frame never exceeds the 3 ms worst-frame
 budget. The cache holds the decoded tiles the heap budget allows and evicts the least recently used; the whole Lua heap

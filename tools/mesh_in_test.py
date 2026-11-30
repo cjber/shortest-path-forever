@@ -117,6 +117,17 @@ def boundary(verts, tris):
     return sorted((verts[a], verts[b]) for a, b in edges if (b, a) not in edges)
 
 
+def open_groups(verts, tris):
+    """The open edges of each triangle that has any, as sorted point pairs: what joins and gates are keyed by."""
+    edges = {(t[e], t[(e + 1) % 3]) for t in tris for e in range(3)}
+    groups = []
+    for t in tris:
+        group = sorted((verts[t[e]], verts[t[(e + 1) % 3]]) for e in range(3) if (t[(e + 1) % 3], t[e]) not in edges)
+        if group:
+            groups.append(group)
+    return sorted(groups)
+
+
 def height(verts, tris, x, y):
     """The height of the first triangle over (x, y), exactly."""
     for tri in tris:
@@ -245,13 +256,23 @@ class SyntheticTile(unittest.TestCase):
         self.assertEqual((flat[4], len(flat[0])), ({"removed": 1, "max_error": 0}, 8))
 
     def test_simplify_never_draws_a_diagonal_another_surface_already_has(self):
-        # a ramp from the flat grid's edge vertices (0, 10) and (20, 10) up over its centre: a refill diagonal
-        # between those two would pair with the ramp's edge and link the surfaces
-        verts, tris = grid(3, lambda i, j: 0)
-        verts, tris = [*verts, (10, 15, 20)], [*tris, (1, 7, 9)]
-        out = mesh_in.simplify(verts, tris, [GROUND] * 9, [0] * 9, [0] * 9, lambda pts, p: GROUND)
-        self.assertEqual(out[4]["removed"], 1)
+        # a ramp from the flat grid's vertices (10, 10) and (30, 30) up over its centre: a refill diagonal between
+        # those two would pair with the ramp's edge and link the surfaces
+        verts, tris = grid(5, lambda i, j: 0)
+        verts, tris = [*verts, (15, 25, 20)], [*tris, (6, 18, 25)]
+        n = len(tris)
+        out = mesh_in.simplify(verts, tris, [GROUND] * n, [0] * n, [0] * n, lambda pts, p: GROUND)
+        self.assertEqual(out[4]["removed"], 7)
         self.assertEqual(boundary(out[0], out[1]), boundary(verts, tris))
+
+    def test_simplify_never_puts_two_open_edges_in_one_triangle(self):
+        # a square fanned from its centre: every fill is two ears, each holding two open edges that were in two
+        # triangles, and a join between them would be lost, since joins pair edges of two triangles
+        verts = [(0, 0, 0), (20, 0, 0), (20, 20, 0), (0, 20, 0), (10, 10, 0)]
+        tris = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
+        out = mesh_in.simplify(verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, lambda pts, p: GROUND)
+        self.assertEqual(out[4]["removed"], 0)
+        self.assertEqual(open_groups(out[0], out[1]), open_groups(verts, tris))
 
     def test_simplify_keeps_a_vertex_whose_fill_would_change_class(self):
         verts, tris = grid(3, lambda i, j: 0)
@@ -266,7 +287,7 @@ class SyntheticTile(unittest.TestCase):
         )
         self.assertGreater(stats["removed"], 0)
         self.assertLessEqual(stats["max_error"], 2)
-        self.assertEqual(boundary(out_verts, out_tris), boundary(verts, tris))
+        self.assertEqual(open_groups(out_verts, out_tris), open_groups(verts, tris))
         worst = 0
         for x in range(61):
             for y in range(60):

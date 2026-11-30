@@ -60,7 +60,7 @@ local function point(tile, n)
 		return gatePoint(tile, ref + 1), tile.gatePiece[ref + 1]
 	end
 	local rec = tile.fall[ref + 1]
-	local land = T.Get(map, T.Beside(tile.row, tile.col, rec.side))
+	local land = T.Get(map, rec.row, rec.col)
 	if not land then
 		return nil
 	end
@@ -93,7 +93,7 @@ for i = 4, #arg do
 			local kind = tile.node[n + 1]
 			p.row, p.col, p.n = row, col, n
 			p.from = kind ~= 1
-			p.to = kind == 0 or (kind == 1 and tile.fall[tile.ref[n + 1] + 1].side == 7)
+			p.to = kind == 0 or (kind == 1 and tile.fall[tile.ref[n + 1] + 1].here)
 			byPiece[k] = byPiece[k] or {}
 			table.insert(byPiece[k], p)
 		end
