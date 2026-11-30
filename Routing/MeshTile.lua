@@ -19,7 +19,7 @@ local yield = coroutine.yield
 
 local TILE_STEPS, XY_BIAS, XY_STEPS = 8000, 16, 15
 local BORDER_TOLERANCE, SEAM_OVERLAP = 1, 2 -- steps, the format's border line and overlap rules (4.3)
-local OPEN = 65535 -- an adjacency slot with no neighbour
+local OPEN = 16777215 -- an adjacency slot with no neighbour
 local CORNER = 32768 -- bit 15 of a vertex's height word: a walk may bend there (MeshTile.Geometry)
 local STEEP = 1
 
@@ -72,21 +72,23 @@ end
 local function Packer()
 	local buf, parts, n = {}, {}, 0
 	local self = {}
-	function self.u16(v)
-		buf[n + 1], buf[n + 2] = v % 256, floor(v / 256)
-		n = n + 2
+	-- v as a w-byte word
+	function self.put(v, w)
+		for _ = 1, w do
+			n = n + 1
+			buf[n] = v % 256
+			v = floor(v / 256)
+		end
 		if n >= 4000 then
 			parts[#parts + 1] = char(unpack(buf, 1, n))
 			n = 0
 		end
 	end
+	function self.u16(v)
+		self.put(v, 2)
+	end
 	function self.u8(v)
-		n = n + 1
-		buf[n] = v
-		if n >= 4000 then
-			parts[#parts + 1] = char(unpack(buf, 1, n))
-			n = 0
-		end
+		self.put(v, 1)
 	end
 	function self.done()
 		if n > 0 then
@@ -100,6 +102,22 @@ end
 local function u16(s, i)
 	local a, b = byte(s, i, i + 1)
 	return a + b * 256
+end
+
+-- The w-byte word (w 1 to 3) at byte o of s, and word k (0-based) of a string of w-byte words.
+local function wordAt(s, o, w)
+	local a, b, c = byte(s, o, o + w - 1)
+	return a + (b or 0) * 256 + (c or 0) * 65536
+end
+
+local function word(s, w, k)
+	return wordAt(s, k * w + 1, w)
+end
+MeshTile.word = word
+
+-- Bytes a word needs to hold 0 to n.
+local function width(n)
+	return n <= 255 and 1 or n <= 65535 and 2 or 3
 end
 
 -- Inflating a stored tile: base64 of one zlib block, with the client's own decoders. Specs replace it.
@@ -123,8 +141,8 @@ end
 function MeshTile.Parse(blob, row, col)
 	assert(blob:sub(1, 4) == "SPM1", "not a mesh tile")
 	local version, coding, flags = byte(blob, 5, 7)
-	assert(version == 1, "unknown mesh tile version " .. version)
-	assert(coding == 0, "unknown mesh tile coding " .. coding)
+	assert(version == 2, "unknown mesh tile version " .. version)
+	assert(coding == 0 or coding == 1, "unknown mesh tile coding " .. coding)
 	local a, b, c, d = byte(blob, 8, 11)
 	local zb = a + b * 256 + c * 65536 + d * 16777216
 	if zb >= 2147483648 then
@@ -147,6 +165,7 @@ function MeshTile.Parse(blob, row, col)
 		gx = (31 - row) * TILE_STEPS - XY_BIAS,
 		gy = (31 - col) * TILE_STEPS - XY_BIAS,
 		zb = zb / 256,
+		coding = coding,
 		falls = flags % 2 == 1,
 		s1 = sections[2],
 		s2 = sections[3],
@@ -161,7 +180,10 @@ function MeshTile.Parse(blob, row, col)
 	tile.nfalls, p = varint(s0, p)
 	tile.nnodes, p = varint(s0, p)
 	tile.nedges = varint(s0, p)
-	assert(tile.nv < OPEN and tile.nt < OPEN, "mesh tile too large for 16-bit indexes")
+	-- index strings hold w bytes an index, and 256^w - 1 stands for OPEN in them
+	tile.w = max(2, width(max(tile.nv, tile.nt)))
+	tile.open = 256 ^ tile.w - 1
+	tile.pw = width(tile.npieces - 1)
 	return tile
 end
 
@@ -183,19 +205,25 @@ MeshTile.corner = corner
 
 -- Corner k (0, 1 or 2) of triangle t, a vertex index.
 local function cornerOf(tile, t, k)
-	return u16(tile.t, t * 6 + k * 2 + 1)
+	return word(tile.t, tile.w, t * 3 + k)
 end
 MeshTile.cornerOf = cornerOf
 
 local function corners(tile, t)
-	local a, b, c, d, e, f = byte(tile.t, t * 6 + 1, t * 6 + 6)
-	return a + b * 256, c + d * 256, e + f * 256
+	local s, o = tile.t, t * 3 * tile.w + 1
+	if tile.w == 2 then
+		local a, b, c, d, e, f = byte(s, o, o + 5)
+		return a + b * 256, c + d * 256, e + f * 256
+	end
+	local a, b, c, d, e, f, g, h, i = byte(s, o, o + 8)
+	return a + b * 256 + c * 65536, d + e * 256 + f * 65536, g + h * 256 + i * 65536
 end
 MeshTile.corners = corners
 
 -- The triangle across edge e of t (corner e to corner e + 1), or OPEN.
 local function across(tile, t, e)
-	return u16(tile.a, t * 6 + e * 2 + 1)
+	local u = word(tile.a, tile.w, t * 3 + e)
+	return u == tile.open and OPEN or u
 end
 MeshTile.across = across
 
@@ -205,10 +233,7 @@ end
 MeshTile.class = class
 
 local function piece(tile, t)
-	if tile.pw == 1 then
-		return byte(tile.p, t + 1)
-	end
-	return u16(tile.p, t * 2 + 1)
+	return word(tile.p, tile.pw, t)
 end
 MeshTile.piece = piece
 
@@ -225,76 +250,204 @@ local function onLine(ax, ay, bx, by)
 	end
 end
 
+-- S1 vertices and triangles in coding 0: vertex deltas, then high-water corners. Returns the vertices' x, y, z
+-- (1-based lists), the corners (flat, 1-based), no entry list, and the position after them.
+local function plainS1(tile)
+	local s, pos = tile.s1, 1
+	local xs, ys, zs = {}, {}, {}
+	local ix, iy, iz = 0, 0, 0
+	for i = 1, tile.nv do
+		local dx, dy, dz
+		dx, pos = zigzag(s, pos)
+		dy, pos = zigzag(s, pos)
+		dz, pos = zigzag(s, pos)
+		ix, iy, iz = ix + dx, iy + dy, iz + dz
+		xs[i], ys[i], zs[i] = ix, iy, iz
+		if i % 4096 == 0 then
+			Check()
+		end
+	end
+	local tri, high = {}, -1
+	for i = 1, tile.nt * 3 do
+		local k
+		k, pos = varint(s, pos)
+		if k == 0 then
+			high = high + 1
+			tri[i] = high
+		else
+			tri[i] = high - k + 1
+		end
+		if i % 6144 == 0 then
+			Check()
+		end
+	end
+	return xs, ys, zs, tri, nil, pos
+end
+
+-- The triangles of S1 coding 1 (mesh_gen.encode_s1): replays the encoder's depth-first walk over shared edges,
+-- reading a decision only where the placed triangles do not settle it. Returns the flat corners, entry[t + 1] the
+-- triangle the walk came from (false for a walk's first), basis[v * 3 + 1..3] the corners a, b, d that predict a
+-- new vertex v as a + b - d, and the position after the walk.
+local function walk(tile)
+	local s, pos = tile.s1, 1
+	local nv, nt = tile.nv, tile.nt
+	local tri, entry, basis = {}, {}, {}
+	local placed, left, right = {}, {}, {} -- placed[a * nv + b]: a placed directed edge; the rim (mesh_gen.Rim)
+	local stack, top, n, high = {}, 0, 0, -1
+	local function place(a, b, c, from)
+		if b < a and b < c then
+			a, b, c = b, c, a
+		elseif c < a and c < b then
+			a, b, c = c, a, b
+		end
+		local o = n * 3
+		tri[o + 1], tri[o + 2], tri[o + 3] = a, b, c
+		placed[a * nv + b], placed[b * nv + c], placed[c * nv + a] = true, true, true
+		if not placed[b * nv + a] then
+			left[b], right[a] = a, b
+		end
+		if not placed[c * nv + b] then
+			left[c], right[b] = b, c
+		end
+		if not placed[a * nv + c] then
+			left[a], right[c] = c, a
+		end
+		entry[n + 1] = from
+		stack[top + 1], stack[top + 2], stack[top + 3] = o + 2, o + 1, o
+		top, n = top + 3, n + 1
+		if n % 4096 == 0 then
+			Check()
+		end
+	end
+	while n < nt do
+		if top == 0 then
+			local c = {}
+			for k = 1, 3 do
+				local d
+				d, pos = varint(s, pos)
+				if d == 0 then
+					high = high + 1
+					c[k] = high
+				else
+					c[k] = high - d + 1
+				end
+			end
+			place(c[1], c[2], c[3], false)
+		else
+			local key = stack[top]
+			top = top - 1
+			local p, e = floor(key / 3), key % 3
+			local a, b = tri[p * 3 + e + 1], tri[p * 3 + (e + 1) % 3 + 1]
+			if not placed[b * nv + a] then
+				local d
+				d, pos = varint(s, pos)
+				if d > 0 then
+					local c
+					if d == 1 then
+						high = high + 1
+						c = high
+						basis[c * 3 + 1], basis[c * 3 + 2], basis[c * 3 + 3] = a, b, tri[p * 3 + (e + 2) % 3 + 1]
+					elseif d == 2 then
+						c = left[a]
+					elseif d == 3 then
+						c = right[b]
+					else
+						c = high - d + 4
+					end
+					place(b, a, c, p)
+				end
+			end
+		end
+	end
+	return tri, entry, basis, pos
+end
+
+-- S1 vertices and triangles in coding 1: the walk, then the position residuals against the parallelogram
+-- prediction. Returns as plainS1, with the walk's entry.
+local function walkedS1(tile)
+	local s, nv = tile.s1, tile.nv
+	local tri, entry, basis, pos = walk(tile)
+	-- residuals: x and y as zigzag(r >> 2), then a byte (x & 3) + (y & 3) * 4 per vertex, z as zigzag
+	local xs, ys, zs = {}, {}, {}
+	for i = 1, nv do
+		xs[i], pos = zigzag(s, pos)
+	end
+	for i = 1, nv do
+		ys[i], pos = zigzag(s, pos)
+	end
+	for i = 1, nv do
+		local lo = byte(s, pos)
+		xs[i] = xs[i] * 4 + lo % 4
+		ys[i] = ys[i] * 4 + floor(lo / 4)
+		pos = pos + 1
+	end
+	local px, py, pz = 0, 0, 0
+	for v = 0, nv - 1 do
+		local dz
+		dz, pos = zigzag(s, pos)
+		local a = basis[v * 3 + 1]
+		if a then
+			local b, d = basis[v * 3 + 2] + 1, basis[v * 3 + 3] + 1
+			a = a + 1
+			px, py, pz = xs[a] + xs[b] - xs[d], ys[a] + ys[b] - ys[d], zs[a] + zs[b] - zs[d]
+		end
+		px, py, pz = px + xs[v + 1], py + ys[v + 1], pz + dz
+		xs[v + 1], ys[v + 1], zs[v + 1] = px, py, pz
+		if v % 4096 == 0 then
+			Check()
+		end
+	end
+	return xs, ys, zs, tri, entry, pos
+end
+
 ---Decodes S1 into the tile's strings: v (6 bytes a vertex), t (three corners), a (three neighbours), c (attribute
 ---byte), p (piece). Adjacency comes from shared directed edges; the edge hash is scratch.
 function MeshTile.Geometry(tile)
 	if tile.t then
 		return tile
 	end
-	local s, pos = tile.s1, 1
-	local nv, nt = tile.nv, tile.nt
-	local xs, ys, zs = {}, {}, {}
-	local ix, iy, iz = 0, 0, 0
-	for i = 1, nv do
-		local dx, dy, dz
-		dx, pos = zigzag(s, pos)
-		dy, pos = zigzag(s, pos)
-		dz, pos = zigzag(s, pos)
-		ix, iy, iz = ix + dx, iy + dy, iz + dz
-		assert(iz >= 0 and iz < CORNER, "mesh tile height out of range")
-		xs[i], ys[i], zs[i] = ix, iy, iz
-		if i % 4096 == 0 then
-			Check()
+	local nv, nt, w = tile.nv, tile.nt, tile.w
+	local xs, ys, zs
+	local edge = {} -- edge[a * nv + b]: the directed edge a -> b as t * 3 + e, false when two triangles hold it
+	do -- scoped so the decoder's flat arrays are garbage once packed
+		local tri, entry, pos
+		xs, ys, zs, tri, entry, pos = (tile.coding == 1 and walkedS1 or plainS1)(tile)
+		local s = tile.s1
+		local tris = Packer()
+		for i = 1, nt * 3 do
+			tris.put(tri[i], w)
 		end
-	end
-	local tris = Packer()
-	local high = -1
-	for i = 1, nt * 3 do
-		local k
-		k, pos = varint(s, pos)
-		local v
-		if k == 0 then
-			high = high + 1
-			v = high
-		else
-			v = high - k + 1
+		tile.t = tris.done()
+		tile.c = s:sub(pos, pos + nt - 1)
+		pos = pos + nt
+		-- pieces: coding 1 stores 0 for the piece of the triangle the walk came from, else piece + 1
+		local pieces, own = Packer(), {}
+		for t = 1, nt do
+			local p
+			p, pos = varint(s, pos)
+			if entry then
+				p = p == 0 and own[entry[t] + 1] or p - 1
+				own[t] = p
+			end
+			pieces.put(p, tile.pw)
 		end
-		tris.u16(v)
-		if i % 6144 == 0 then
-			Check()
-		end
-	end
-	tile.t = tris.done()
-	tile.c = s:sub(pos, pos + nt - 1)
-	pos = pos + nt
-	local pieces = Packer()
-	local wide = tile.npieces > 256
-	tile.pw = wide and 2 or 1
-	for _ = 1, nt do
-		local p
-		p, pos = varint(s, pos)
-		if wide then
-			pieces.u16(p)
-		else
-			pieces.u8(p)
-		end
-	end
-	tile.p = pieces.done()
-	-- the above stream (heights of the next surface over has_above triangles) is not read by the router
+		tile.p = pieces.done()
+		-- the above stream (heights of the next surface over has_above triangles) is not read by the router
 
-	-- adjacency: triangles join across an edge one holds a -> b and the other b -> a. A directed edge two triangles hold
-	-- (folded ground the bake left in one piece) is ambiguous, so it joins nothing and stays a wall on both.
-	local edge = {}
-	local function hold(key, o)
-		edge[key] = edge[key] == nil and o
-	end
-	for t = 0, nt - 1 do
-		local a, b, c = corners(tile, t)
-		hold(a * 65536 + b, t * 3)
-		hold(b * 65536 + c, t * 3 + 1)
-		hold(c * 65536 + a, t * 3 + 2)
-		if t % 4096 == 0 then
-			Check()
+		-- adjacency: triangles join across an edge one holds a -> b and the other b -> a. A directed edge two triangles
+		-- hold (folded ground the bake left in one piece) is ambiguous, so it joins nothing and stays a wall on both.
+		local function hold(key, o)
+			edge[key] = edge[key] == nil and o
+		end
+		for t = 0, nt - 1 do
+			local o = t * 3
+			local a, b, c = tri[o + 1], tri[o + 2], tri[o + 3]
+			hold(a * nv + b, o)
+			hold(b * nv + c, o + 1)
+			hold(c * nv + a, o + 2)
+			if t % 4096 == 0 then
+				Check()
+			end
 		end
 	end
 	local adj = Packer()
@@ -304,11 +457,11 @@ function MeshTile.Geometry(tile)
 		local steep = class(tile, t) == STEEP
 		for e = 0, 2 do
 			local a, b = p[e + 1], p[(e + 1) % 3 + 1]
-			local other = edge[a * 65536 + b] and edge[b * 65536 + a]
+			local other = edge[a * nv + b] and edge[b * nv + a]
 			if other then
-				adj.u16(floor(other / 3))
+				adj.put(floor(other / 3), w)
 			else
-				adj.u16(OPEN)
+				adj.put(tile.open, w)
 				out[a] = out[a] == nil and t * 3 + e
 			end
 			if steep then
@@ -338,15 +491,15 @@ function MeshTile.Geometry(tile)
 			local u, j = t, e
 			for _ = 1, nt do
 				local back = (j + 2) % 3
-				local w = across(tile, u, back)
-				if w == OPEN then
+				local nb = across(tile, u, back)
+				if nb == OPEN then
 					x = cornerOf(tile, u, back)
 					if join[u * 3 + back] or onLine(xs[x + 1], ys[x + 1], ax, ay) then
 						x = nil
 					end
 					break
 				end
-				u = w
+				u = nb
 				j = cornerOf(tile, u, 0) == a and 0 or cornerOf(tile, u, 1) == a and 1 or 2
 			end
 			if join[k] or onLine(ax, ay, bx, by) or not x then
@@ -360,6 +513,7 @@ function MeshTile.Geometry(tile)
 	end
 	local verts = Packer()
 	for i = 1, nv do
+		assert(zs[i] >= 0 and zs[i] < CORNER, "mesh tile height out of range")
 		verts.u16(xs[i])
 		verts.u16(ys[i])
 		verts.u16(zs[i] + (flag[i - 1] and CORNER or 0))
@@ -398,9 +552,9 @@ local function buckets(tile)
 		count[i] = 0
 	end
 	local function each(t, fn)
-		local a, b, c, d, e, f = byte(tile.t, t * 6 + 1, t * 6 + 6)
+		local a, b, c = corners(tile, t)
 		local s = tile.v
-		local pa, pb, pc = (a + b * 256) * 6 + 1, (c + d * 256) * 6 + 1, (e + f * 256) * 6 + 1
+		local pa, pb, pc = a * 6 + 1, b * 6 + 1, c * 6 + 1
 		local x1, x2, y1, y2 = byte(s, pa, pa + 3)
 		local xa, ya = x1 + x2 * 256, y1 + y2 * 256
 		x1, x2, y1, y2 = byte(s, pb, pb + 3)
@@ -443,7 +597,7 @@ local function buckets(tile)
 	end
 	local list = Packer()
 	for i = 1, total do
-		list.u16(slots[i])
+		list.put(slots[i], tile.w)
 	end
 	tile.bi, tile.bo = list.done(), offsets.done()
 	return tile.bi, tile.bo
@@ -467,29 +621,28 @@ MeshTile.cross = cross
 -- search clips them by their own plane. Merging only crosses shared edges, so every open edge (joins, gates) is a
 -- polygon edge, and strict convexity keeps every corner a turn (no corner lies on another edge's line). A triangle
 -- wound clockwise or flat stays alone too.
--- Strings: q (u16 polygon of each triangle), ps (u24 first slot of each polygon, then one past the last) and slots,
--- one a corner from corner 0 counter-clockwise: the triangle edge from it to the next corner (u16 triangle, u8 edge).
-local function u24(s, i)
-	local a, b, c = byte(s, i, i + 2)
-	return a + b * 256 + c * 65536
-end
+-- Strings, with w the tile's index width (2 or 3 bytes): q (the polygon of each triangle), ps (u32 first slot of each
+-- polygon, then one past the last) and slots, w + 1 bytes each, one a corner from corner 0 counter-clockwise: the
+-- triangle edge from it to the next corner (triangle, u8 edge).
 
 ---Polygon corner slot s: triangle t and edge e, the edge from the corner (vertex cornerOf(t, e)) to the next.
 local function slot(tile, s)
-	local a, b, e = byte(tile.slots, s * 3 + 1, s * 3 + 3)
-	return a + b * 256, e
+	local w = tile.w
+	local o = s * (w + 1) + 1
+	return wordAt(tile.slots, o, w), byte(tile.slots, o + w)
 end
 MeshTile.slot = slot
 
 ---The first slot of polygon P and its corner count.
 local function polygon(tile, P)
-	local first = u24(tile.ps, P * 3 + 1)
-	return first, u24(tile.ps, P * 3 + 4) - first
+	local o = P * 4 + 1
+	local first = u16(tile.ps, o) + u16(tile.ps, o + 2) * 65536
+	return first, u16(tile.ps, o + 4) + u16(tile.ps, o + 6) * 65536 - first
 end
 MeshTile.polygon = polygon
 
 local function polyOf(tile, t)
-	return u16(tile.q, t * 2 + 1)
+	return word(tile.q, tile.w, t)
 end
 MeshTile.polyOf = polyOf
 
@@ -601,7 +754,7 @@ function MeshTile.Polygons(tile)
 	local slots, ps, q = Packer(), Packer(), Packer()
 	for i = 1, total do
 		local key = fk[i]
-		slots.u16(floor(key / 3))
+		slots.put(floor(key / 3), tile.w)
 		slots.u8(key % 3)
 		if i % 4096 == 0 then
 			Check()
@@ -610,10 +763,10 @@ function MeshTile.Polygons(tile)
 	for P = 0, np do
 		local first = start[P + 1]
 		ps.u16(first % 65536)
-		ps.u8(floor(first / 65536))
+		ps.u16(floor(first / 65536))
 	end
 	for t = 0, nt - 1 do
-		q.u16(own[t + 1])
+		q.put(own[t + 1], tile.w)
 	end
 	tile.np, tile.slots, tile.ps, tile.q = np, slots.done(), ps.done(), q.done()
 	return tile
@@ -653,7 +806,7 @@ function MeshTile.Locate(tile, x, y, z)
 	local k = cellOf(x - tile.gx) * CELLS + cellOf(y - tile.gy) + 1
 	local best, bestD, bestZ = nil, huge, huge
 	for i = offset(bo, k), offset(bo, k + 1) - 1 do
-		local t = u16(bi, i * 2 + 1)
+		local t = word(bi, tile.w, i)
 		local qx, qy, d = nearest(tile, t, x, y)
 		local dz = z and math.abs(MeshTile.Height(tile, t, qx, qy) - z) or 0
 		if d < bestD or (d == bestD and dz < bestZ) then
@@ -673,9 +826,9 @@ function MeshTile.Gates(tile)
 	local s, pos = tile.s2, 1
 	local gate = {}
 	for g = 1, tile.ngates do
-		local head = byte(s, pos)
-		pos = pos + 1
-		local row = { side = head % 4, floor = floor(head / 4) % 16, peers = {} }
+		local head
+		head, pos = varint(s, pos)
+		local row = { side = head % 4, floor = floor(head / 4), peers = {} }
 		row.lo, pos = varint(s, pos)
 		row.hi, pos = varint(s, pos)
 		row.z0, pos = varint(s, pos)
@@ -687,15 +840,14 @@ function MeshTile.Gates(tile)
 		end
 		gate[g] = row
 	end
-	local joins = {}
+	-- joins: edge keys t * 3 + e, key_a as a delta on the previous join's, then key_b - key_a
+	local joins, ka = {}, 0
 	for _ = 1, tile.njoins do
-		local ta, ea, tb, eb
-		ta, pos = varint(s, pos)
-		ea = byte(s, pos) % 4
-		tb, pos = varint(s, pos + 1)
-		eb = byte(s, pos) % 4
-		pos = pos + 1
-		local ka, kb = ta * 3 + ea, tb * 3 + eb
+		local d, gap
+		d, pos = varint(s, pos)
+		gap, pos = varint(s, pos)
+		ka = ka + d
+		local kb = ka + gap
 		joins[ka] = joins[ka] or {}
 		joins[kb] = joins[kb] or {}
 		joins[ka][#joins[ka] + 1] = kb
@@ -718,7 +870,7 @@ function MeshTile.GateMid(tile, g)
 end
 
 ---Binds the tile's open border edges to its gate rows, by the rule the encoder groups them with (mesh_in.build_gates:
----the edge's floor is its rank among the overlapping edges below it, a gate a run of one floor, piece and class).
+---the edge's floor is the number of distinct pieces under it, a gate a run of one floor, piece and class).
 ---Fills tile.edgeGate[t * 3 + e] = gate, tile.gateEdges[g] = { t * 3 + e, ... } and tile.gatePiece[g].
 function MeshTile.Bind(tile)
 	if tile.edgeGate then
@@ -767,13 +919,31 @@ function MeshTile.Bind(tile)
 			end
 			return false
 		end)
-		local runs, list = {}, {}
+		local runs, list, first, longest = {}, {}, 1, 0
+		for _, ed in ipairs(edges) do
+			longest = max(longest, ed[2] - ed[1])
+		end
 		for _, ed in ipairs(edges) do
 			local lo, hi, z0, z1 = ed[1], ed[2], ed[3], ed[4]
-			local below = 0
-			for _, o in ipairs(edges) do
-				if min(hi, o[2]) - max(lo, o[1]) >= SEAM_OVERLAP and (o[3] + o[4]) / 2 < (z0 + z1) / 2 - 0.5 then
-					below = below + 1
+			-- the floor: distinct pieces with an edge overlapping this one by SEAM_OVERLAP and lower at the overlap's
+			-- middle, each height scaled by twice its edge's length so the test is exact (mesh_in.floors)
+			while edges[first][1] < lo - longest do
+				first = first + 1
+			end
+			local below, under = 0, {}
+			for j = first, #edges do
+				local o = edges[j]
+				if o[1] >= hi then
+					break
+				end
+				local l, r = max(lo, o[1]), min(hi, o[2])
+				if r - l >= SEAM_OVERLAP then
+					local mine = 2 * z0 * (hi - lo) + (l + r - 2 * lo) * (z1 - z0)
+					local theirs = 2 * o[3] * (o[2] - o[1]) + (l + r - 2 * o[1]) * (o[4] - o[3])
+					local p = piece(tile, o[5])
+					if theirs * (hi - lo) < mine * (o[2] - o[1]) and not under[p] then
+						under[p], below = true, below + 1
+					end
 				end
 			end
 			local key = below .. "," .. piece(tile, ed[5]) .. "," .. class(tile, ed[5])
@@ -822,9 +992,20 @@ function MeshTile.Graph(tile)
 	for f = 1, tile.nfalls do
 		local kc = byte(s, pos)
 		local rec = { jump = kc % 2 == 1, class = floor(kc / 2) % 4 }
+		local lx, ly, drow, dcol, ex, ey
 		rec.start, pos = varint(s, pos + 1)
-		rec.side = byte(s, pos)
-		rec.finish, pos = varint(s, pos + 1)
+		lx, pos = varint(s, pos)
+		ly, pos = varint(s, pos)
+		drow, pos = zigzag(s, pos)
+		dcol, pos = zigzag(s, pos)
+		rec.finish, pos = varint(s, pos)
+		ex, pos = varint(s, pos)
+		ey, pos = varint(s, pos)
+		-- the landing tile, and both ends in global steps (Mesh.FallEnds adds their heights)
+		rec.row, rec.col, rec.here = tile.row + drow, tile.col + dcol, drow == 0 and dcol == 0
+		rec.qx, rec.qy = tile.gx + lx, tile.gy + ly
+		rec.lx = (31 - rec.row) * TILE_STEPS - XY_BIAS + ex
+		rec.ly = (31 - rec.col) * TILE_STEPS - XY_BIAS + ey
 		local h, cs
 		h, pos = varint(s, pos)
 		cs, pos = varint(s, pos)
@@ -877,7 +1058,7 @@ function MeshTile.FallFrom(tile)
 	return tile.fallFrom
 end
 
--- Neighbouring tiles by side: 0 = -X (row + 1), 1 = +X (row - 1), 2 = -Y (col + 1), 3 = +Y (col - 1); 7 is the tile.
+-- Neighbouring tiles by side: 0 = -X (row + 1), 1 = +X (row - 1), 2 = -Y (col + 1), 3 = +Y (col - 1).
 function MeshTile.Beside(row, col, side)
 	if side == 0 then
 		return row + 1, col
@@ -885,10 +1066,8 @@ function MeshTile.Beside(row, col, side)
 		return row - 1, col
 	elseif side == 2 then
 		return row, col + 1
-	elseif side == 3 then
-		return row, col - 1
 	end
-	return row, col
+	return row, col - 1
 end
 
 -- Fall policy: damage as a share of maximum health from the fall height (mesh_in.FALL_PERCENT, from 14.57 yd up).
@@ -1024,7 +1203,7 @@ function MeshTile.Stack(tile, x, y, fn)
 	local bi, bo = buckets(tile)
 	local k = cellOf(x - tile.gx) * CELLS + cellOf(y - tile.gy) + 1
 	for i = offset(bo, k), offset(bo, k + 1) - 1 do
-		local t = u16(bi, i * 2 + 1)
+		local t = word(bi, tile.w, i)
 		if MeshTile.Touches(tile, t, x, y, x, y) then
 			fn(t)
 		end

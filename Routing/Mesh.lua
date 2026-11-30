@@ -409,20 +409,14 @@ local function sees(r, tile, P, x, y, ldx, ldy, rdx, rdy)
 	return true
 end
 
----Where fall f of `tile` leaves and lands, `land` being the tile it lands in. The record names only the triangles, so
----the ledge is the point of the start triangle nearest the landing triangle's centre and the landing the point of the
----end triangle nearest the ledge. Fills rec.qx, qy, qz and lx, ly, lz (steps, yards) once.
+---Where fall f of `tile` leaves and lands, `land` being the tile it lands in: the record's ledge (rec.qx, qy) and
+---landing (rec.lx, ly) in global steps (MeshTile.Graph), with the heights of their triangles' planes there in
+---rec.qz and lz (yards), filled once.
 function Mesh.FallEnds(tile, f, land)
 	local rec = tile.fall[f]
-	if not rec.qx then
-		local a, b, c = corners(land, rec.finish)
-		local ax, ay = vertex(land, a)
-		local bx, by = vertex(land, b)
-		local cx, cy = vertex(land, c)
-		local qx, qy = T.Nearest(tile, rec.start, (ax + bx + cx) / 3, (ay + by + cy) / 3)
-		local lx, ly = T.Nearest(land, rec.finish, qx, qy)
-		rec.qx, rec.qy, rec.qz = qx, qy, T.Height(tile, rec.start, qx, qy)
-		rec.lx, rec.ly, rec.lz = lx, ly, T.Height(land, rec.finish, lx, ly)
+	if not rec.qz then
+		rec.qz = T.Height(tile, rec.start, rec.qx, rec.qy)
+		rec.lz = T.Height(land, rec.finish, rec.lx, rec.ly)
 	end
 	return rec
 end
@@ -446,7 +440,7 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 	for _, f in ipairs(from) do
 		local rec = tile.fall[f]
 		if T.Allowed(S.policy, rec.height) then
-			local land = use(T.Beside(tile.row, tile.col, rec.side))
+			local land = use(rec.row, rec.col)
 			if land and Mesh.FallEnds(tile, f, land) and sees(r, tile, P, rec.qx, rec.qy, ldx, ldy, rdx, rdy) then
 				local key = -(tile.id * KEY + f) * 2
 				local ledge = newRoot(rec.qx, rec.qy, rec.qz, rG[r] + dist(ox, oy, rec.qx, rec.qy), r, key - 1)
@@ -759,7 +753,7 @@ local function corridor(a, b)
 		return tile
 	end
 	local function push(tile, n, g, from)
-		local id = tile.id * 65536 + n
+		local id = tile.id * KEY + n
 		if cost[id] and cost[id] <= g then
 			return
 		end
@@ -778,7 +772,7 @@ local function corridor(a, b)
 		end
 	end
 	endpoints(b, function(n, d)
-		goal[b.tile.id * 65536 + n] = d
+		goal[b.tile.id * KEY + n] = d
 	end)
 	endpoints(a, function(n, d)
 		push(a.tile, n, d, nil)
@@ -793,7 +787,7 @@ local function corridor(a, b)
 		end
 		if not done[id] then
 			done[id] = true
-			local tile, n, g = at[id], id % 65536, cost[id]
+			local tile, n, g = at[id], id % KEY, cost[id]
 			if goal[id] then
 				arrive(g + goal[id], id)
 			end

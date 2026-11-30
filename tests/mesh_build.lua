@@ -25,7 +25,8 @@ local function i32(v)
 end
 
 -- A tile under construction: verts { ix, iy, iz } (local steps, half yards above z_base), tris { a, b, c } (1-based,
--- counter-clockwise), cls and piece per triangle, falls { kind, cls, start, side, finish, height, cs }.
+-- counter-clockwise), cls and piece per triangle, falls { jump, cls, start, ledge, drow, dcol, finish, landing, height,
+-- cs } (start and finish 0-based triangles, ledge and landing { ix, iy } lattice points of them).
 function build.tile(row, col)
 	return { row = row, col = col, verts = {}, tris = {}, cls = {}, piece = {}, falls = {}, gates = {}, zbase = 0 }
 end
@@ -205,7 +206,7 @@ function build.blob(tile, edges)
 	end
 	local s2 = {}
 	for _, g in ipairs(tile.gates) do
-		s2[#s2 + 1] = string.char(g.side + g.floor * 4) .. varint(g.lo) .. varint(g.hi) .. varint(g.z0) .. varint(g.z1)
+		s2[#s2 + 1] = varint(g.side + g.floor * 4) .. varint(g.lo) .. varint(g.hi) .. varint(g.z0) .. varint(g.z1)
 		s2[#s2 + 1] = varint(#g.peers)
 		for _, p in ipairs(g.peers) do
 			s2[#s2 + 1] = varint(p[1]) .. varint(p[2]) .. varint(p[3])
@@ -213,9 +214,11 @@ function build.blob(tile, edges)
 	end
 	local s3, landings = {}, {}
 	for i, f in ipairs(tile.falls) do
-		s3[#s3 + 1] = string.char((f.jump and 1 or 0) + f.cls * 2) .. varint(f.start) .. string.char(f.side)
-		s3[#s3 + 1] = varint(f.finish) .. varint(math.floor(f.height * 4 + 0.5)) .. varint(f.cs)
-		if f.side == 7 then
+		s3[#s3 + 1] = string.char((f.jump and 1 or 0) + f.cls * 2) .. varint(f.start)
+		s3[#s3 + 1] = varint(f.ledge[1]) .. varint(f.ledge[2]) .. zigzag(f.drow) .. zigzag(f.dcol) .. varint(f.finish)
+		s3[#s3 + 1] = varint(f.landing[1]) .. varint(f.landing[2])
+		s3[#s3 + 1] = varint(math.floor(f.height * 4 + 0.5)) .. varint(f.cs)
+		if f.drow == 0 and f.dcol == 0 then
 			landings[#landings + 1] = i - 1
 		end
 	end
@@ -250,7 +253,7 @@ function build.blob(tile, edges)
 		s0[i] = varint(n)
 	end
 	local sections = { table.concat(s0), table.concat(s1), table.concat(s2), table.concat(s3) }
-	local head = "SPM1" .. string.char(1, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
+	local head = "SPM1" .. string.char(2, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
 	for _, s in ipairs(sections) do
 		head = head .. varint(#s)
 	end

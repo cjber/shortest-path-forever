@@ -406,15 +406,24 @@ do
 					best, bt = d, t
 				end
 			end
-			return build.tri(bt)
+			return bt
 		end
+		-- each end at its triangle's first corner, a lattice point of it
+		local function corner(t)
+			local v = tile.verts[tile.tris[t][1]]
+			return { v[1], v[2] }
+		end
+		local start, finish = nearest(1, first, 766, 400), nearest(first + 1, #tile.tris, 1216, 400)
 		tile.falls[1] = {
 			cls = 1,
-			side = 7,
 			height = height,
 			cs = 150,
-			start = nearest(1, first, 766, 400),
-			finish = nearest(first + 1, #tile.tris, 1216, 400),
+			start = build.tri(start),
+			ledge = corner(start),
+			drow = 0,
+			dcol = 0,
+			finish = build.tri(finish),
+			landing = corner(finish),
 		}
 		return tile
 	end
