@@ -14,7 +14,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 ### Changed
 
-- A looping tour is now one even line all the way round on the world map, without arrows or dimmed stretches, and it runs on unbroken through each stop.
+- **A looping tour is one even line.** It runs all the way round on the world map, without arrows or dimmed stretches, unbroken through each stop.
 
 ### Removed
 
