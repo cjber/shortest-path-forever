@@ -705,5 +705,4 @@ L["Follow Mountbound guides"] = "Следовать гайдам Mountbound" -- 
 L["Plan journeys to Mountbound's current guide step."] =
 	"Планирует маршруты к текущему шагу гайда Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] =
-	"Маршрут по кругу рисуется одной ровной линией." -- mt
+L["The Shaper's Terrace."] = "The Shaper's Terrace." -- mt

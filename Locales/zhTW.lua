@@ -651,4 +651,4 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "跟隨 Mountbound 攻略" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "規劃前往 Mountbound 目前攻略步驟的行程。" -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "環形路線現在是一條均勻的線。" -- mt
+L["The Shaper's Terrace."] = "The Shaper's Terrace." -- mt

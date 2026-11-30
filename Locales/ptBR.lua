@@ -662,4 +662,4 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "Seguir guias do Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "Planeja viagens até a etapa atual do guia do Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "Um percurso em circuito é uma linha uniforme." -- mt
+L["The Shaper's Terrace."] = "The Shaper's Terrace." -- mt

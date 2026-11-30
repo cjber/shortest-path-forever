@@ -195,40 +195,6 @@ function Planner.PortalDestination(portal)
 	return (portal.name:gsub("^%a+ to ", ""))
 end
 
--- A cheaper arrival only dominates another if it leaves at least the same onward choices. The no-revisit
--- rule depends on the path taken, so keeping just one arrival per travel mode can discard the fastest route.
-local function Revisits(labels, current, target)
-	while current do
-		if labels.node[current] == target then
-			return true
-		end
-		current = labels.parent[current]
-	end
-	return false
-end
-
--- Whether anything but walking led here: a place standing where the journey starts is no ride.
-local function Rode(labels, current)
-	while labels.parent[current] do
-		if labels.edge[current].mode ~= "walk" then
-			return true
-		end
-		current = labels.parent[current]
-	end
-	return false
-end
-
-local function Subset(labels, first, second, target)
-	while first do
-		local node = labels.node[first]
-		if node ~= target and not Revisits(labels, second, node) then
-			return false
-		end
-		first = labels.parent[first]
-	end
-	return true
-end
-
 -- Replacing immutable transport data rebuilds topology. Taxi discovery is read each plan.
 local CACHE_KEYS = {
 	"docks",
@@ -699,10 +665,15 @@ local function Solve(options, cache, check, weigh)
 					if walked and edge.mode == "walk" and not edge.transfer then
 						canLeave = false
 					end
-					if ridden and edge.to == goal and edge.mode == "walk" and not Rode(labels, current) then
+					if
+						ridden
+						and edge.to == goal
+						and edge.mode == "walk"
+						and not ns.PlanBounds.Rode(labels, current)
+					then
 						canLeave = false
 					end
-					if canLeave and lower[edge.to] and not Revisits(labels, current, edge.to) then
+					if canLeave and lower[edge.to] and not ns.PlanBounds.Revisits(labels, current, edge.to) then
 						local wait, estimated = 0, edge.estimated or false
 						if edge.route and not edge.aboard then
 							local route = options.routes[edge.route]
@@ -760,7 +731,7 @@ local function Solve(options, cache, check, weigh)
 									and labels.time[peer] <= finish
 									and (not ridden or labels.walking[peer] <= walking)
 									and (not sameTime or labels.time[peer] == finish)
-									and (options.feasibleOnly or Subset(labels, peer, current, edge.to))
+									and (options.feasibleOnly or ns.PlanBounds.Subset(labels, peer, current, edge.to))
 								then
 									dominated = true
 									break
@@ -783,7 +754,7 @@ local function Solve(options, cache, check, weigh)
 									and finish <= labels.time[peer]
 									and (not ridden or walking <= labels.walking[peer])
 									and (not sameTime or finish == labels.time[peer])
-									and (options.feasibleOnly or Subset(labels, id, peer))
+									and (options.feasibleOnly or ns.PlanBounds.Subset(labels, id, peer))
 								then
 									labels.discarded[peer] = true
 								end

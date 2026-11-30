@@ -670,4 +670,4 @@ L["Follow Mountbound guides"] = "Suivre les guides Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Planifie les trajets vers l'étape actuelle du guide Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "Un circuit en boucle est une ligne uniforme." -- mt
+L["The Shaper's Terrace."] = "The Shaper's Terrace." -- mt
