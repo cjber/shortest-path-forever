@@ -45,7 +45,8 @@ local function costs(f, kind, key, list, allow, policy)
 			local targets = {}
 			for _, to in ipairs(list) do
 				if to ~= from and to.to then
-					targets[#targets + 1] = { row = to.row, col = to.col, t = to.t, x = to.x, y = to.y, z = to.z, n = to.n }
+					targets[#targets + 1] =
+						{ row = to.row, col = to.col, t = to.t, x = to.x, y = to.y, z = to.z, n = to.n }
 				end
 			end
 			if targets[1] then

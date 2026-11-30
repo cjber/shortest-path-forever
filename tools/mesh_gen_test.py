@@ -69,8 +69,11 @@ for _, key in ipairs(keys) do
 		local lx, ly = (31 - rec.row) * 8000 - 16, (31 - rec.col) * 8000 - 16 -- the landing tile's vertex (0, 0)
 		local ledge = (rec.qx - tile.gx) .. " " .. (rec.qy - tile.gy)
 		local into = (rec.row - tile.row) .. " " .. (rec.col - tile.col)
-		out("f", rec.jump and 1 or 0, rec.class, rec.start, ledge, into, rec.finish, rec.lx - lx, rec.ly - ly,
-			rec.height * 4, cs)
+		out("f", rec.jump and 1 or 0, rec.class, rec.step and 1 or 0, rec.start, ledge, into, rec.finish, rec.lx - lx,
+			rec.ly - ly, rec.height * 4, cs)
+	end
+	for _, inc in ipairs(tile.incoming) do
+		out("i", inc.row - tile.row, inc.col - tile.col, inc.f - 1, inc.finish, inc.lx - tile.gx, inc.ly - tile.gy)
 	end
 	for n = 1, tile.nnodes do
 		out("n", tile.node[n], tile.ref[n])
@@ -126,40 +129,40 @@ def tile(rc, split, cls_of):
     )
 
 
-def fall(meshes, kind, start_tri, end_tile, end_tri, fallen):
-    """A fall from A's start_tri to end_tri of end_tile, each end at its triangle's first corner (a lattice point of
-    it); a landing tile outside `meshes` gets (0, 0)."""
-    a, land = meshes[A], meshes.get(end_tile)
-    ledge = a.verts[a.tris[start_tri][0]][:2]
-    landing = land.verts[land.tris[end_tri][0]][:2] if land else (0, 0)
+def fall(meshes, kind, start_tile, start_tri, end_tile, end_tri, fallen):
+    """A fall from start_tri of start_tile to end_tri of end_tile, each end at its triangle's first corner (a lattice
+    point of it)."""
+    src, land = meshes[start_tile], meshes[end_tile]
+    ledge = src.verts[src.tris[start_tri][0]][:2]
+    landing = land.verts[land.tris[end_tri][0]][:2]
     cost = 3.0 + fallen / 4
     cls = mesh_in.fall_class(fallen)
     return mesh_in.Fall(kind, (0, 0, 0), (0, 0, 0), start_tri, end_tile, end_tri, fallen, cost, cls, ledge, landing)
 
 
 def pair():
-    """Tiles A and B with A's falls: one of every class and a jump off the bridge, one across to B, one onto ground a
-    short walk reaches (pruned: the walk is cheaper), and one landing in a tile the encoder lacks (not written)."""
+    """Tiles A and B. A's records: a fall and a jump off the bridge within A, a fall and a step off it into B, and a
+    fall onto ground a short walk reaches; B's: a step from its ground up onto A's bridge, the bridge's only way in,
+    so A's graph leaves the bridge only by a falls edge."""
     steep = {0, 1}  # A's first square is steep, so A's -X side holds two gates
     a = tile(A, True, lambda t: mesh_in.STEEP if t in steep else mesh_in.WATER if t == 9 else mesh_in.GROUND)
     b = tile(B, False, lambda t: mesh_in.GROUND)
     bridge = len(a.tris) - 2
     meshes = {A: a, B: b}
     a.falls = [
-        fall(meshes, mesh_in.FALL, bridge, A, 5, 6.0),
-        fall(meshes, mesh_in.FALL, bridge, A, 6, 30.0),
-        fall(meshes, mesh_in.FALL, bridge + 1, A, 7, 80.0),
-        fall(meshes, mesh_in.JUMP, bridge + 1, A, 12, 2.0),
-        fall(meshes, mesh_in.FALL, bridge, B, 3, 10.0),
-        fall(meshes, mesh_in.FALL, 2, A, 3, 40.0),
-        fall(meshes, mesh_in.FALL, bridge, (57, 33), 0, 10.0),
+        fall(meshes, mesh_in.FALL, A, bridge, A, 5, 6.0),
+        fall(meshes, mesh_in.JUMP, A, bridge + 1, A, 12, 2.0),
+        fall(meshes, mesh_in.FALL, A, bridge, B, 3, 10.0),
+        fall(meshes, mesh_in.STEP, A, bridge + 1, B, 4, 0.0),
+        fall(meshes, mesh_in.FALL, A, 2, A, 3, 4.0),
     ]
+    b.falls = [fall(meshes, mesh_in.STEP, B, 0, A, bridge, 0.0)]
     mesh_in.match_gates(meshes)
     return meshes
 
 
 def decode(blobs, work):
-    """Run DUMP over the packed blobs: {key: {"head", "v", "t", "g", "j", "f", "n", "e"}}."""
+    """Run DUMP over the packed blobs: {key: {"head", "v", "t", "g", "j", "f", "i", "n", "e"}}."""
     lua = work / "lua"
     pack_mesh.write(lua, blobs)
     script = work / "dump.lua"
@@ -171,7 +174,7 @@ def decode(blobs, work):
     for line in text.splitlines():
         kind, *rest = line.split(" ")
         if kind == "tile":
-            cur = {"head": [int(v) for v in rest[1:]], **{k: [] for k in "vtgjfne"}}
+            cur = {"head": [int(v) for v in rest[1:]], **{k: [] for k in "vtgjfine"}}
             tiles[int(rest[0])] = cur
         elif kind == "g":
             bar = rest.index("|")
@@ -261,33 +264,66 @@ class RoundTrip(unittest.TestCase):
             mesh_gen.join_keys(mesh, lay)
 
     def test_falls(self):
-        mesh, enc, dec = next(self.each())
-        lay_b = self.encoded[B].lay
-        want = []
-        for f in mesh.falls[:6]:
-            into = (f.end_tile[0] - A[0], f.end_tile[1] - A[1])
-            end = (enc.lay if f.end_tile == A else lay_b).new[f.end_tri]
-            jump = 1 if f.kind == mesh_in.JUMP else 0
-            h, cs = round(f.height * 4), mesh_gen.centi(f.cost)
-            want.append((jump, f.cls, enc.lay.new[f.start_tri], *f.ledge, *into, end, *f.landing, h, cs))
-        self.assertEqual(dec["f"], want)
-        self.assertIn((1, 0), {r[5:7] for r in want})
-        self.assertEqual({r[1] for r in want}, {mesh_in.SAFE, mesh_in.DAMAGING, mesh_in.LETHAL})
+        for mesh, enc, dec in self.each():
+            want = []
+            for f in mesh.falls:
+                into = (f.end_tile[0] - mesh.rc[0], f.end_tile[1] - mesh.rc[1])
+                end = self.encoded[f.end_tile].lay.new[f.end_tri]
+                jump, step = int(f.kind == mesh_in.JUMP), int(f.kind == mesh_in.STEP)
+                h, cs = round(f.height * 4), mesh_gen.centi(f.cost)
+                want.append((jump, f.cls, step, enc.lay.new[f.start_tri], *f.ledge, *into, end, *f.landing, h, cs))
+            self.assertEqual(dec["f"], want)
+        self.assertEqual(
+            {(r[0], r[2], r[6:8] != (0, 0)) for r in self.decoded[A[0] * 100 + A[1]]["f"]},
+            {(0, 0, False), (1, 0, False), (0, 0, True), (0, 1, True)},
+        )
+
+    def test_a_fall_that_is_not_safe_is_refused(self):
+        meshes = pair()
+        meshes[A].falls.append(fall(meshes, mesh_in.FALL, A, 2, A, 3, 30.0))
+        with self.assertRaisesRegex(ValueError, "not safe"):
+            mesh_gen.fall_records(meshes[A], lambda tile, t: t)
+
+    def test_incoming(self):
+        # each tile's incoming list is the other's records that land in it, decoded as written
+        for mesh, enc, dec in self.each():
+            other = B if mesh.rc == A else A
+            want = [
+                mesh_gen.Incoming((other[0] - mesh.rc[0], other[1] - mesh.rc[1]), i, enc.lay.new[f.end_tri], f.landing)
+                for i, f in enumerate(self.meshes[other].falls)
+                if f.end_tile == mesh.rc
+            ]
+            self.assertEqual(enc.incoming, want)
+            self.assertEqual(dec["i"], [(*c.delta, c.record, c.end, *c.landing) for c in want])
+        self.assertEqual(len(self.encoded[B].incoming), 2)
 
     def test_graph(self):
         for _mesh, enc, dec in self.each():
             self.assertEqual(dec["n"], enc.nodes)
             self.assertEqual(dec["e"], sorted(enc.edges))
-        # in A: every in-tile fall has its edge, with the fall's cost, class and jump bit; no walk leaves a ledge
+            index = {n: i for i, n in enumerate(enc.nodes)}
+            ledges = {index[n] for n in enc.nodes if n[0] == mesh_gen.LEDGE}
+            landings = {index[n] for n in enc.nodes if n[0] == mesh_gen.INCOMING}
+            self.assertEqual(ledges, {index[mesh_gen.LEDGE, i] for i, r in enumerate(enc.records) if not r.here})
+            # a walk is never left at a ledge or entered at a landing
+            self.assertFalse({a for a, *_ in enc.edges} & ledges)
+            self.assertFalse({b for _, b, *_ in enc.edges} & landings)
+            # the walking edges keep every walking distance, and with the falls edges every distance with falls
+            n = len(enc.nodes)
+            walking = [e for e in enc.edges if e[3] == 0]
+            self.assertEqual(distances(n, walking), distances(n, [(*w, 0) for w in enc.walks]))
+            self.assertEqual(distances(n, enc.edges), distances(n, [(*w, 0) for w in enc.walks + enc.falls]))
+        # in A the step onto the bridge lands where no walk leads off it: falls edges alone join it to the gates
         enc = self.encoded[A]
         index = {n: i for i, n in enumerate(enc.nodes)}
-        out = {(a, b): (cs, flag) for a, b, cs, flag in enc.edges}
-        stored = [out.get((index[mesh_gen.LEDGE, i], index[mesh_gen.LANDING, i])) for i in (0, 1, 2, 3, 5)]
-        falls = [enc.records[i].fall for i in (0, 1, 2, 3, 5)]
-        jump = [mesh_gen.FLAG_JUMP if f.kind == mesh_in.JUMP else 0 for f in falls]
-        self.assertEqual(stored, [(mesh_gen.centi(f.cost), f.cls | j) for f, j in zip(falls, jump, strict=True)])
-        ledges = {index[n] for n in enc.nodes if n[0] == mesh_gen.LEDGE}
-        self.assertEqual({a for a, *_ in enc.walks} & ledges, set())
+        landing, n = index[mesh_gen.INCOMING, 0], len(enc.nodes)
+        gates = [index[mesh_gen.GATE, g] for g in range(len(self.meshes[A].gates))]
+        walking, every = distances(n, [e for e in enc.edges if e[3] == 0]), distances(n, enc.edges)
+        self.assertTrue(all(walking[landing][g] == math.inf for g in gates))
+        # the gates it reaches are those another gate walks to (a steep gate is left only downhill)
+        walked = {g for g in gates if any(walking[h][g] < math.inf for h in gates if h != g)}
+        self.assertTrue(walked)
+        self.assertEqual({g for g in gates if every[landing][g] < math.inf}, walked)
 
     def test_walk_costs_are_straight_on_open_ground(self):
         # B is one convex flat-bordered piece: gate midpoint to gate midpoint is a straight line
@@ -439,7 +475,7 @@ class Predicted(unittest.TestCase):
     def test_decodes_to_the_stored_tile(self):
         for m in [*pair().values(), fan(A)]:
             lay = mesh_gen.layout(m)
-            raw = mesh_gen.blob(m, lay, [], [], mesh_gen.PREDICTED)
+            raw = mesh_gen.blob(m, lay, [], [], [], mesh_gen.PREDICTED)
             self.assertEqual(raw[5], mesh_gen.PREDICTED)
             verts, tris, attrs, pieces = predicted_s1(raw)
             self.assertEqual(tris, lay.tris)
@@ -456,7 +492,7 @@ class LuaCoding1(unittest.TestCase):
             for coding in (mesh_gen.PLAIN, mesh_gen.PREDICTED):
                 blobs = {}
                 for rc, m in tiles.items():
-                    raw = mesh_gen.blob(m, mesh_gen.layout(m), [], [], coding)
+                    raw = mesh_gen.blob(m, mesh_gen.layout(m), [], [], [], coding)
                     self.assertEqual(raw[5], coding)
                     blobs[(0, *rc)] = mesh_gen.compress(raw)
                 (Path(work) / str(coding)).mkdir()
@@ -478,9 +514,25 @@ class Prune(unittest.TestCase):
         for _ in range(20):
             n = rng.randint(2, 12)
             edges = [(a, b, rng.randint(1, 30), 0) for a in range(n) for b in range(n) if a != b and rng.random() < 0.5]
-            kept = mesh_gen.prune(n, edges)
+            kept = mesh_gen.prune(n, edges, mesh_gen.unlinked(n))
             self.assertLessEqual(len(kept), len(edges))
             self.assertEqual(distances(n, kept), distances(n, edges))
+
+    def test_falls_edges_keep_both_graphs(self):
+        # the walking edges alone keep every walking distance, and every edge every distance with falls; a falls edge
+        # is kept only where the walk is dearer
+        rng = random.Random(5)
+        for _ in range(20):
+            n = rng.randint(2, 12)
+            walks = [(a, b, rng.randint(1, 30)) for a in range(n) for b in range(n) if a != b and rng.random() < 0.4]
+            falls = [(a, b, rng.randint(1, 30)) for a in range(n) for b in range(n) if a != b and rng.random() < 0.4]
+            kept = mesh_gen.graph_edges(n, walks, falls)
+            walking = distances(n, [(*w, 0) for w in walks])
+            self.assertEqual(distances(n, [e for e in kept if e[3] == 0]), walking)
+            self.assertEqual(distances(n, kept), distances(n, [(*w, 0) for w in walks + falls]))
+            for a, b, cs, flag in kept:
+                if flag == mesh_gen.FALLS:
+                    self.assertLess(cs, walking[a][b])
 
 
 def distances(n, edges):

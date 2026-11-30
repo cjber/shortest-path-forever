@@ -1,4 +1,4 @@
-# Walking mesh format, version 2
+# Walking mesh format, version 3
 
 A per-tile triangle mesh that replaces the 8-direction cell grid. Producer: `tools/baker/surface_gen.py` (compiled as
 `surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` and `tools/pack_mesh.py` encode. Consumer: `Routing/MeshTile.lua`
@@ -188,23 +188,23 @@ decoder loads a block on its first tile and never for a tile the index lacks. A 
 reads the header below from the inflated bytes.
 
 ```
-inflated  magic "SPM1" (4) | version u8 = 2 | coding u8 | flags u8 (bit 0: has falls) | z_base i32 (1/256 yd)
+inflated  magic "SPM1" (4) | version u8 = 3 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
 A decoder refuses a version or coding it does not know. Bit fields pack least significant bit first.
 
 A tile decodes alone, with one exception: gate peers (4.3) name the neighbour's gate by side and index, and are
-resolved only when that neighbour's S2 is decoded. The router needs S1 to enter a tile, S2 to cross a border, S3 only
-when falls are enabled, so each section is decoded on first use.
+resolved only when that neighbour's S2 is decoded. The router needs S1 to enter a tile, S2 to cross a border, S3 to
+plan a corridor or take a step or fall, so each section is decoded on first use.
 
 ### Tile sections
 
 ```
-S0 counts   nv | nt | npieces | njoins | ngates | nfalls | nnodes | nedges   (varints)
+S0 counts   nv | nt | npieces | njoins | ngates | nfalls | nincoming | nnodes | nedges   (varints)
 S1 geometry vertices, triangles, per-triangle attributes
 S2 gates    border gate rows, joins
-S3 graph    step, fall and jump records, gate graph edges
+S3 graph    step, fall and jump records, incoming list, gate graph nodes and edges
 ```
 
 ## 4. Sections
@@ -290,20 +290,42 @@ Joins count as adjacency.
 
 ### 4.4 Gate graph, steps, falls and jumps (S3)
 
-The graph links the tile's border gates and its fall ledges, so a route crosses a tile without decoding S1.
+The graph links the tile's border gates and the ends of the steps and falls that cross its border, so a route crosses
+a tile without decoding S1. In order, S3 holds the records, the incoming list, the nodes and the edges.
 
-Nodes, numbered in this order: every gate (index into S2), the ledge of every record but a step within the tile, and
-the landing in this tile of every fall. A node is `(kind u8: 0 gate, 1 ledge, 2 landing) | ref varint` (the gate
-index, or the record index). A step within the tile is walking, so the in-tile search takes it and the edge costs
-between the nodes include it; a step into another tile keeps its ledge as a node, as a fall into another tile does.
+Nodes, numbered in this order: every gate (index into S2), the ledge of every record that lands in another tile, and
+every entry of the incoming list. A node is `(kind u8: 0 gate, 1 ledge, 3 incoming landing) | ref varint` (the gate
+index, the record index, or the incoming index). Kind 2 is unused. A record within the tile is no node: its ledge and
+landing are inside the walks the edges cost.
+
+Incoming list, one entry per record of another tile that lands in this one, by source tile (row, then col) and then
+record index:
+
+```
+incoming: drow zigzag | dcol zigzag | record varint | end_tri varint | ex varint | ey varint
+```
+
+`(drow, dcol)` is the source tile minus this tile, `record` the record's index in the source's S3, `end_tri` and
+`(ex, ey)` the landing in this tile's stored numbering and steps, as the source's record holds them. The landing is
+written in both tiles so that this tile's nodes decode without the source. A route at a kind 1 ledge takes its record
+to the landing tile's kind 3 node for that record, at the record's cost: a step always, a fall under a policy that
+allows it.
 
 Edges are sorted by `from`, then `to`; `from` is a delta against the previous edge's from (varint), `to` a varint,
 then `cost` (varint, centi-seconds of walking at the player's speed, from the in-tile exact search at bake time),
-then one flag byte: bits 0-1 fall class (0 safe, 1 damaging, 2 lethal, only for edges that are falls), bit 2 steep
-(the walk crosses steep ground, downhill only), bit 3 jump. Edges are directed; a walkable edge is stored in both
-directions unless it crosses steep ground.
+then one flag byte: bit 0 `falls` (the walk takes falls within the tile), bits 1-7 zero. Edges are directed. A walk
+starts at a gate or an incoming landing and ends at a gate or a ledge: it never leaves by a landing or enters by a
+ledge.
 
-Record, one per step or fall whose start and landing both resolved:
+Two cost sets are written. Walking edges (bit 0 clear) are the in-tile search with no falls (steps included: a step
+is walking) between the nodes of one piece, kept only where no path of the kept walking edges matches them. Falls
+edges (bit 0 set) are the search with every fall within the tile, between any two nodes of the tile, kept only where
+no path of the kept walking and falls edges together matches them. So the walking edges alone keep every walking
+distance, and all edges every distance with falls. Every fall written is safe (below `FALL_SAFE`, no damage), so a
+policy allows every fall or none and one falls set is exact: a route takes falls edges only under a policy that
+allows falls (`mesh_gen.graph_edges`, `tools/baker/mesh_costs.lua`).
+
+Record, one per step or fall of the tile, every one, since the in-tile search takes them all:
 
 ```
 fall: kind_class byte (bit 0 jump, bits 1-2 class, bit 3 step) | start_tri varint | lx varint | ly varint
@@ -322,8 +344,8 @@ fall: kind_class byte (bit 0 jump, bits 1-2 class, bit 3 step) | start_tri varin
 
 A step links an open edge that no join links to the surface just past it, within `STEP_UP` (2.0 yd) of the edge: the
 walk across a gap or onto a ledge the lattice does not put on the edge's line. The runtime takes every step under
-every fall policy, with no damage, and a reverse search takes a step within the tile from its landing back to its
-ledge. Every open edge with a step contact writes its step, also one onto a triangle the walk reaches round a corner
+every fall policy, with no damage. A reverse search takes a step or an allowed fall within the tile from its landing
+back to its ledge. Every open edge with a step contact writes its step, also one onto a triangle the walk reaches round a corner
 the two share: the step enters its landing at the landing's own height, where steep ground (walked strictly downhill)
 reaches more than an entry at the corner's height, and it crosses the notch at the corner straight, shorter than the
 walk round it.
@@ -334,12 +356,14 @@ more than `STEP_UP` above it, the step lands on the highest within `STEP_UP` bel
 lower than that, the nearest in plan of equally high ones, then the smaller `(row, col)` and triangle. One wall test,
 the body standing one lattice step past the edge, refuses both. Each end is stored at the
 triangle's point nearest the end in space, computed in exact rational arithmetic with heights in plan steps, rounded
-to the triangle's lattice point nearest that point in plan, ties to the smaller `(x, y)` (`mesh_in.end_point`). A fall
-whose landing lies in a tile the encoder does not have is not written.
+to the triangle's lattice point nearest that point in plan, ties to the smaller `(x, y)` (`mesh_in.end_point`). Every
+landing's tile has a surface and is encoded; the encoder refuses a landing on a triangle its tile's prune dropped,
+since the prune seeds every landing it is given.
 
 Class from the fall height `h` yd: safe below 14.57, lethal at 69.03 or more (damage fraction `0.018*h - 0.2426`
-reaches 1), damaging between. Cost is `gen_nav.drop_cost` (the horizontal run plus the fall time). The runtime takes
-`safe` always, `damaging` when the plan allows it, and `lethal` never.
+reaches 1), damaging between. Cost is `gen_nav.drop_cost` (the horizontal run plus the fall time). The falls stage
+writes only safe falls, and the encoder refuses a record of any other class (`mesh_gen.fall_records`), so the class
+bits of a fall are 0.
 
 ## 5. Integer coding
 
@@ -391,7 +415,8 @@ sight test and `Routing/MeshSight.lua` call it, and the bake's gate graph costs 
 (`tools/baker/mesh_costs.lua`). The bake's pruning (`tools/baker/mesh_prune.py`) walks steep ground by the same rule:
 a steep triangle is reached only strictly below the height it was entered at. No authoritative public source was found for what the client
 does with a level step on ground from 50 to 61.6 degrees, so the stricter side is chosen: the mesh never offers a walk
-the client might refuse.
+the client might refuse. Steep distances are valid, not proven shortest: a walk across steep ground is one the rule
+allows, never below the shortest, and may be longer (`tests/mesh_steep_spec.lua`).
 
 The consequence is that a steep strip whose downhill direction runs across the way is never crossed, however narrow. In
 the crop fixture (rows 52 to 55, columns 31 to 35), the reference walk from tile 54_33 to 53_33 drops 14 yd in 54_32 and
