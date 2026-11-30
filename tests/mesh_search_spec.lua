@@ -410,6 +410,55 @@ do
 	print("folded fan: a corner whose fan turns past a whole circle is bent at")
 end
 
+-- A seam: two floors meeting on one line, joined, the east one split at (100, 150) on it. A join carries a walk
+-- across, so a vertex on the seam with floor all round it, or a straight wall through it, is no corner (on the weld
+-- seams of tile 52_35 such vertices rooted three quarters of the cost pass's work). Where the east floor stops short
+-- of the seam's end, its corner on the seam juts into the joined ground and a walk round it bends there -----------
+do
+	local function seam(map, top)
+		local tile = build.tile(ROW, COL)
+		local verts = { { 0, 100 }, { 100, 100 }, { 100, 200 }, { 0, 200 }, { 100, 100 }, { 200, 100 }, { 100, 150 } }
+		verts[8] = { 200, top }
+		tile.tris = { { 1, 2, 3 }, { 1, 3, 4 }, { 7, 5, 6 }, { 7, 6, 8 } }
+		tile.joins = { { 1, 1, 3, 0 } }
+		if top > 150 then
+			verts[9] = { 100, top }
+			tile.tris[5] = { 7, 8, 9 }
+			tile.joins[2] = { 1, 1, 5, 2 }
+		end
+		for _, v in ipairs(verts) do
+			tile.verts[#tile.verts + 1] = { v[1] + 16, v[2] + 16, 0 }
+		end
+		tile.piece, tile.cls = {}, {}
+		for t = 1, #tile.tris do
+			tile.piece[t], tile.cls[t] = 0, 0
+		end
+		build.install(env, map, { [ROW * 100 + COL] = tile })
+		local a, b = world(66, 206), world(206, 126)
+		local w = assert(Mesh.Walk(map, a, b), "a walk across the seam")
+		local seamCorners, built = {}, T.Get(map, ROW, COL)
+		for v = 0, built.nv - 1 do
+			local x, y = T.vertex(built, v)
+			if x - built.gx == 116 and T.corner(built, v) then
+				seamCorners[#seamCorners + 1] = y - built.gy - 16
+			end
+		end
+		table.sort(seamCorners)
+		return w, a, b, table.concat(seamCorners, " ")
+	end
+	local w, a, b, seamCorners = seam(11, 200)
+	assert(seamCorners == "", "no corner on a seam with floor across it, got " .. seamCorners)
+	near(w.length, math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2), 1e-9, "straight across the seam")
+	w, a, b, seamCorners = seam(12, 150)
+	assert(seamCorners == "150", "the short floor's corner on the seam juts, got " .. seamCorners)
+	local c = world(116, 166)
+	local function d(p, q)
+		return math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2)
+	end
+	near(w.length, d(a, c) + d(c, b), 1e-9, "round the short floor's corner")
+	print("seam: a joined vertex is a corner only where the joined ground juts")
+end
+
 -- Steep ground: a band rising 50 yd over 375 steps across the whole floor is walked down, never up -----------------
 do
 	local tile = build.tile(ROW, COL)
