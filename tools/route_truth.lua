@@ -3,8 +3,9 @@
 --
 --     luajit tools/route_truth.lua PAIRS     # PAIRS: "name map x1 y1 z1 x2 y2 z2" per line; prints one TSV row each
 --
--- An unknown height is written "-". A row is name, whether each end stands on the map (nil when its height is unknown), cost, drawn horizontal length, link credit, end slack, the first
--- place tests/walk_follow.lua cannot follow, and the drawn points as "x,y,z[,j]" (j marks a drop's departure).
+-- An unknown height is written "-". A row is name, whether each end stands on the map (nil when its height is unknown),
+-- cost, drawn horizontal length, link credit, end slack, the first place tests/walk_follow.lua cannot follow, and the
+-- drawn points as "x,y,z[,j]" (j marks a drop's departure).
 -- From Lua, loadfile("tools/route_truth.lua")(ns) returns the module for a caller that already loaded the planner.
 local arg1 = ...
 local ns = type(arg1) == "table" and arg1 or nil

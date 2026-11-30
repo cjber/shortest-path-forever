@@ -126,20 +126,18 @@ class Truth:
         return None
 
     def segment(self, p, q, jump):
-        """("on-mesh" | "bend" | "no-walk" | "off-mesh" | "outside", extra yards)."""
+        """("on-mesh" | "drop" | "bend" | "no-walk" | "outside", extra yards, whether an end is off the navmesh)."""
         if not (inside(self.crop, p) and inside(self.crop, q)):
-            return "outside", 0.0
+            return "outside", 0.0, False
         kp, dp = self.on(p)
         kq, dq = self.on(q)
-        if dp > ZTOL or dq > ZTOL:
-            return "off-mesh", max(dp, dq)
-        chord = math.dist(p[:2], q[:2])
-        if not jump and (kp == kq or self.ray(kp, p, q) == kq):
-            return "on-mesh", 0.0
-        walk = self.g.walk(p, q)
+        off = dp > ZTOL or dq > ZTOL
+        if not (jump or off) and (kp == kq or self.ray(kp, p, q) == kq):
+            return "on-mesh", 0.0, False
+        walk = self.g.walk(p, q)  # an end off the navmesh is located as nav_reference does, on the nearest poly
         if walk is None:
-            return "no-walk", math.inf
-        return ("on-mesh" if jump else "bend"), max(0.0, walk.length - chord)
+            return "no-walk", math.inf, off
+        return ("drop" if jump else "bend"), max(0.0, walk.length - math.dist(p[:2], q[:2])), off
 
     def reference(self, a, b, points):
         """The navmesh's shortest walk, False when it has none, None when the crop cannot judge the pair."""
@@ -161,8 +159,11 @@ class Sampler:
     def __init__(self, truth, seed):
         self.t, self.rng = truth, random.Random(seed)
         g = truth.g
-        self.keys = sorted(k for k, p in g.polys.items() if inside(truth.inner, p["plane"][:2]))
-        self.steep = [k for k in self.keys if g.polys[k]["steep"]]
+        # Ends stand on ground a player stands on: steep ground is only slid down (nav_reference.walk), so an end on
+        # it would judge the slope's own rule, not the route. The steep category puts the slope between the ends.
+        self.keys = sorted(k for k, p in g.polys.items() if inside(truth.inner, p["plane"][:2]) and not p["steep"])
+        flat = set(self.keys)
+        self.foot = sorted({w for k, p in g.polys.items() if p["steep"] for w in g.adj.get(k, ()) if w in flat})
 
     def point(self, key):
         """A uniform point on poly key, at its height."""
@@ -193,6 +194,7 @@ class Sampler:
                 for dx in range(-r, r + 1)
                 for dy in range(-r, r + 1)
                 for k in g.cells.get((int(a[0] // 8) + dx, int(a[1] // 8) + dy), ())
+                if not g.polys[k]["steep"]
             }
         )
         for _ in range(400):
@@ -230,7 +232,7 @@ class Sampler:
         add("seam-other", lambda: seam(*self.rng.choice(others))())
 
         def steep():
-            a = self.any(self.steep)
+            a = self.any(self.foot)  # beside steep ground, above or below it
             b = self.near(a, 15, 150)
             return b and ((a, b) if self.rng.random() < 0.5 else (b, a))
 
@@ -284,6 +286,8 @@ def verdict(r, reference):
     """Pair verdicts: (a) false connection, (c) missing shortcut, by walk_follow's bounds on the live route."""
     if r["cost"] is None:
         return "no-route" if reference else "both-none" if reference is False else "no-route-unreferenced"
+    if False in r["stands"]:
+        return "end-off-map"  # the router snapped an end onto other ground: no walk from the point itself to judge
     if reference is None:
         return "unreferenced"
     if reference is False:
@@ -329,18 +333,23 @@ def main():
         r = rows[name]
         pts = [p for p, _ in r["points"]]
         reference = truth.reference(a, b, pts)
-        segs = {}
-        worst = None
+        segs, worst, nowalk = {}, None, []
         for i in range(1, len(r["points"])):
             (p, jump), (q, _) = r["points"][i - 1], r["points"][i]
-            cls, extra = truth.segment(p, q, jump)
+            cls, extra, off = truth.segment(p, q, jump)
             segs[cls] = segs.get(cls, 0) + 1
-            if cls in ("no-walk", "bend", "off-mesh") and (worst is None or extra > worst[1]):
-                worst = (cls, extra, p, q)
+            if off:
+                segs["off-mesh"] = segs.get("off-mesh", 0) + 1
+            if cls == "no-walk":
+                nowalk.append((p, q))
+            elif cls == "bend" and (worst is None or extra > worst[0]):
+                worst = (extra, p, q)
         v = verdict(r, reference)
-        if segs.get("no-walk"):
-            v = "false-connection" if v in ("ok", "missing-shortcut", "unreferenced") else v
-        results.append(dict(name=name, kind=kind, a=a, b=b, r=r, ref=reference, segs=segs, worst=worst, verdict=v))
+        if nowalk and v in ("ok", "missing-shortcut", "unreferenced"):
+            v = "false-connection"
+        results.append(
+            dict(name=name, kind=kind, a=a, b=b, r=r, ref=reference, segs=segs, worst=worst, nowalk=nowalk, verdict=v)
+        )
         print(name, v, reference, r["cost"], r["drawn"], segs, file=sys.stderr)
 
     write_fixture(source, truth, results)
@@ -348,7 +357,7 @@ def main():
         args.report.write_text(report(source, results))
 
 
-SEGS = ("on-mesh", "bend", "no-walk", "off-mesh", "outside")
+SEGS = ("on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside")
 
 
 def write_fixture(source, truth, results):
@@ -359,7 +368,7 @@ def write_fixture(source, truth, results):
         f"{source['recipe'][:12]}, map {MAP} rows {source['rows']} cols {source['cols']}.",
         "-- crop = { x0, x1, y0, y1 }; walls = { { name, x1, y1, z1, x2, y2, z2, source } }; pairs = { { name, kind,",
         "-- x1, y1, z1, x2, y2, z2, reference (false: no navmesh walk, nil: the crop cannot judge it), cost and segments",
-        "-- (on-mesh, bend, no-walk, off-mesh, outside) of the route the generator checked } }",
+        "-- (on-mesh, drop, bend, no-walk, off-mesh, outside) of the route the generator checked } }",
         "-- stylua: ignore",
         "return {",
         f"\tmap = {MAP},",
@@ -383,17 +392,21 @@ def report(source, results):
         f"Build {source['build']}, recipe {source['recipe'][:12]}, map {MAP} crop rows {source['rows']} "
         f"cols {source['cols']}.",
         "",
-        "| kind | pairs | referenced | no route | false conn. | missing shortcut | ratio median | ratio p90 | "
-        "ratio max | segments | bend | no-walk | off-mesh |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| kind | pairs | referenced | end off map | no route | false conn. | missing shortcut | ratio median | "
+        "ratio p90 | ratio max | segments | bend | no-walk | off-mesh |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for kind in [*kinds, "all"]:
         xs = [x for x in results if kind in ("all", x["kind"])]
-        ratios = sorted(x["r"]["drawn"] / x["ref"] for x in xs if x["ref"] and x["r"]["drawn"] is not None)
+        ratios = sorted(
+            x["r"]["drawn"] / x["ref"]
+            for x in xs
+            if x["ref"] and x["r"]["drawn"] is not None and x["verdict"] != "end-off-map"
+        )
         seg = lambda s: sum(x["segs"].get(s, 0) for x in xs)  # noqa: E731
         count = lambda v: sum(x["verdict"] == v for x in xs)  # noqa: E731
         lines.append(
-            f"| {kind} | {len(xs)} | {sum(x['ref'] is not None for x in xs)} | "
+            f"| {kind} | {len(xs)} | {sum(x['ref'] is not None for x in xs)} | {count('end-off-map')} | "
             f"{count('no-route')} | {count('false-connection')} | {count('missing-shortcut')} | "
             + (
                 f"{statistics.median(ratios):.3f} | {ratios[int(0.9 * (len(ratios) - 1))]:.3f} | {ratios[-1]:.3f}"
@@ -402,17 +415,23 @@ def report(source, results):
             )
             + f" | {sum(sum(x['segs'].values()) for x in xs)} | {seg('bend')} | {seg('no-walk')} | {seg('off-mesh')} |"
         )
-    lines += ["", "| pair | verdict | reference | cost | drawn | segments | worst segment |", "|---|---|---|---|---|---|---|"]
+    lines += [
+        "",
+        "| pair | verdict | reference | cost | drawn | segments | first no-walk segment | worst bend |",
+        "|---|---|---|---|---|---|---|---|",
+    ]
+    fmt = lambda p: "(" + ", ".join(f"{c:.1f}" for c in p) + ")"  # noqa: E731
     for x in results:
-        if x["verdict"] in ("ok", "unreferenced") and x["kind"] not in ("wall", "issue") and not x["segs"].get("no-walk"):
+        if x["verdict"] in ("ok", "unreferenced") and x["kind"] not in ("wall", "issue") and not x["nowalk"]:
             continue
         w = x["worst"]
-        ws = f"{w[0]} {w[1]:.1f} yd {tuple(round(c, 1) for c in w[2])} -> {tuple(round(c, 1) for c in w[3])}" if w else ""
         ref_s = "none" if x["ref"] is False else "-" if x["ref"] is None else f"{x['ref']:.1f}"
         lines.append(
-            f"| {x['name']} {x['a']} -> {x['b']} | {x['verdict']} | {ref_s} | {x['r']['cost']} | {x['r']['drawn']} | "
+            f"| {x['name']} {fmt(x['a'])} -> {fmt(x['b'][:2])} | {x['verdict']} | {ref_s} | {x['r']['cost']} | "
+            f"{x['r']['drawn']} | "
             + ", ".join(f"{k} {v}" for k, v in sorted(x["segs"].items()))
-            + f" | {ws} |"
+            + f" | {fmt(x['nowalk'][0][0]) + ' -> ' + fmt(x['nowalk'][0][1]) if x['nowalk'] else ''}"
+            + f" | {f'{w[0]:.1f} yd {fmt(w[1])} -> {fmt(w[2])}' if w else ''} |"
         )
     return "\n".join(lines) + "\n"
 
