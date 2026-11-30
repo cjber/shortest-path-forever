@@ -118,7 +118,8 @@ def prepare(rc):
                 d = seg_dist(q, a[:2], b[:2])
                 if best is None or d < best[0]:
                     best = (d, t, k)
-        if best and best[0] < 0.6:
+        # at is rounded to 0.1 yd by read_tile, so the midpoint can sit 0.05 yd off the edge
+        if best and best[0] < 0.1 * QXY:
             border.append((best[1], best[2]))
     return {
         "rc": rc,
@@ -156,7 +157,7 @@ def finish(state, resolved):
         u16([q1[1] for _, _, q1, _ in extra], False),
         u16([q2[0] for _, _, _, q2 in extra], False),
         u16([q2[1] for _, _, _, q2 in extra], False),
-        bytes(b for t, _ in border for b in (t & 255, t >> 8)),
+        u16([t for t, _ in border], False),
         bytes(k for _, k in border),
         b"".join(
             struct.pack("<H2BH6H", st, *et, et_tri, *quant(rc, s), *quant(et, e))
@@ -174,7 +175,7 @@ class Index:
         for state in states:
             rc = state["rc"]
             for t, corners in enumerate(state["corners"]):
-                pts = [(*xy_of(rc, k), k[2]) for k in corners]
+                pts = [(*xy_of(rc, k), (k[2] - BIAS_Z) / QZ) for k in corners]
                 xs, ys = [p[0] for p in pts], [p[1] for p in pts]
                 for bx in range(int(min(xs) // 8), int(max(xs) // 8) + 1):
                     for by in range(int(min(ys) // 8), int(max(ys) // 8) + 1):

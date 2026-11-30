@@ -588,6 +588,34 @@ local function search(a, b, job)
 		dists[s0], atx[s0], aty[s0], entry[s0] = 0, a[1], a[2], a[3]
 		push(dist(a[1], a[2], gx, gy), s0, 0)
 		local endState
+		-- The expansion in progress, read by relax: one closure for the whole search, not one a triangle.
+		local ux, uy, x1, y1, z1, x2, y2, z2, x3, y3, z3, steep, cx, cy, cd, csu
+		-- Relaxes the step to triangle w of wtile through the portal p1-p2; code is the edge number for a shared edge
+		-- in the tile, which rebuilds its portal later, else the portal's points are kept.
+		local function relax(wtile, w, p1x, p1y, p1z, p2x, p2y, p2z, code)
+			local mx, my = (p1x + p2x) / 2, (p1y + p2y) / 2
+			if steep and height(x1, y1, z1, x2, y2, z2, x3, y3, z3, mx, my) > entry[csu] + 0.01 then
+				return
+			end
+			local nd = cd + dist(ux, uy, mx, my)
+			local z = 0
+			if floor(wtile.tri[w] / P48) == 1 then
+				local w1, w2, w3, w4, w5, w6, w7, w8, w9 = triangle(wtile, w)
+				z = height(w1, w2, w3, w4, w5, w6, w7, w8, w9, mx, my)
+			end
+			local sw = stateOf(wtile, w, z)
+			if nd < (dists[sw] or huge) then
+				dists[sw], prev[sw], atx[sw], aty[sw], entry[sw] = nd, csu, mx, my, z
+				if code then
+					via[sw] = code
+				elseif tri2(cx, cy, (p1x + p2x) / 2, (p1y + p2y) / 2, p1x, p1y) < 0 then
+					via[sw] = { p1x, p1y, p1z, p2x, p2y, p2z }
+				else
+					via[sw] = { p2x, p2y, p2z, p1x, p1y, p1z }
+				end
+				push(nd + dist(mx, my, gx, gy), sw, nd)
+			end
+		end
 		local expansions = 0
 		while hn > 0 do
 			local d, su = pop()
@@ -608,39 +636,22 @@ local function search(a, b, job)
 			if expansions % 64 == 0 then
 				Check()
 			end
-			local ux, uy = atx[su], aty[su]
-			local x1, y1, z1, x2, y2, z2, x3, y3, z3, steep = triangle(tile, u)
-			local cx, cy = (x1 + x2 + x3) / 3, (y1 + y2 + y3) / 3
-			local function relax(wtile, w, p1x, p1y, p1z, p2x, p2y, p2z)
-				local mx, my = (p1x + p2x) / 2, (p1y + p2y) / 2
-				if steep and height(x1, y1, z1, x2, y2, z2, x3, y3, z3, mx, my) > entry[su] + 0.01 then
-					return
-				end
-				local nd = d + dist(ux, uy, mx, my)
-				local w1, w2, w3, w4, w5, w6, w7, w8, w9 = triangle(wtile, w)
-				local z = height(w1, w2, w3, w4, w5, w6, w7, w8, w9, mx, my)
-				local sw = stateOf(wtile, w, z)
-				if nd < (dists[sw] or huge) then
-					dists[sw], prev[sw], atx[sw], aty[sw], entry[sw] = nd, su, mx, my, z
-					if tri2(cx, cy, mx, my, p1x, p1y) < 0 then
-						via[sw] = { p1x, p1y, p1z, p2x, p2y, p2z }
-					else
-						via[sw] = { p2x, p2y, p2z, p1x, p1y, p1z }
-					end
-					push(nd + dist(mx, my, gx, gy), sw, nd)
-				end
-			end
+			ux, uy = atx[su], aty[su]
+			x1, y1, z1, x2, y2, z2, x3, y3, z3, steep = triangle(tile, u)
+			cx, cy, cd, csu = (x1 + x2 + x3) / 3, (y1 + y2 + y3) / 3, d, su
 			-- Shared edges in the tile, then links across subtile seams, then edges across the tile border.
 			local nb = tile.nbr[u]
-			local ea, eb, ec = corners(tile, u)
-			local vs = { ea, eb, ec, ea }
-			for k = 0, 2 do
-				local w = floor(nb / P16 ^ k) % P16
-				if w > 0 then
-					local ax_, ay_, az_ = vertex(tile, vs[k + 1])
-					local bx_, by_, bz_ = vertex(tile, vs[k + 2])
-					relax(tile, w, ax_, ay_, az_, bx_, by_, bz_)
-				end
+			local w = nb % P16
+			if w > 0 then
+				relax(tile, w, x1, y1, z1, x2, y2, z2, 1)
+			end
+			w = floor(nb / P16) % P16
+			if w > 0 then
+				relax(tile, w, x2, y2, z2, x3, y3, z3, 2)
+			end
+			w = floor(nb / P32) % P16
+			if w > 0 then
+				relax(tile, w, x3, y3, z3, x1, y1, z1, 3)
 			end
 			local xs = indexed(tile, "xindex", tile.xa)[u]
 			if xs then
@@ -690,6 +701,22 @@ local function search(a, b, job)
 		local sx, sy, sz = a[1], a[2], a[3]
 		for n = #chain - 1, 1, -1 do
 			local link = via[chain[n]]
+			if type(link) == "number" then
+				local base = chain[n + 1] % P28
+				local x1, y1, z1, x2, y2, z2, x3, y3, z3 = triangle(cache[floor(base / P16)], base % P16)
+				local p1x, p1y, p1z, p2x, p2y, p2z = x1, y1, z1, x2, y2, z2
+				if link == 2 then
+					p1x, p1y, p1z, p2x, p2y, p2z = x2, y2, z2, x3, y3, z3
+				elseif link == 3 then
+					p1x, p1y, p1z, p2x, p2y, p2z = x3, y3, z3, x1, y1, z1
+				end
+				-- left and right as seen from the triangle's centre through the portal's middle
+				if tri2((x1 + x2 + x3) / 3, (y1 + y2 + y3) / 3, (p1x + p2x) / 2, (p1y + p2y) / 2, p1x, p1y) < 0 then
+					link = { p1x, p1y, p1z, p2x, p2y, p2z }
+				else
+					link = { p2x, p2y, p2z, p1x, p1y, p1z }
+				end
+			end
 			if #link == 8 then
 				-- a drop: pull the string to its ledge, then on from its landing
 				funnel(sx, sy, sz, link[1], link[2], link[3], portals, points)
