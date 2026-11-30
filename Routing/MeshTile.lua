@@ -126,16 +126,29 @@ local function width(n)
 	return n <= 255 and 1 or n <= 65535 and 2 or 3
 end
 
--- Inflating a stored tile: base64 of one zlib block, with the client's own decoders. Specs replace it.
+-- Inflating a stored tile, one zlib block, with the client's own decoder. Specs replace it.
 function MeshTile.inflate(text)
-	local raw = C_EncodingUtil.DecodeBase64(text)
-	return raw and C_EncodingUtil.DecompressString(raw, Enum.CompressionMethod.Zlib)
+	return C_EncodingUtil.DecompressString(text, Enum.CompressionMethod.Zlib)
 end
 
--- The stored text of tile `key` (row * 100 + col) on `map`, or nil when the map has no such tile.
+---The LoadOnDemand addon holding tile `key` (row * 100 + col) of `map` when blocks are `side` tiles square
+---(tools/pack_mesh.py names them).
+function MeshTile.Block(map, key, side)
+	local row, col = floor(key / 100), key % 100
+	return string.format("ShortestPathForeverMesh%d_%02d_%02d", map, floor(row / side), floor(col / side))
+end
+
+-- The stored text of tile `key` on `map`, or nil when the map has no such tile. Data/MeshIndex.lua lists the tiles;
+-- a tile's block addon loads on its first read and fills `tiles` with every tile of the block.
 function MeshTile.source(map, key)
 	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[map]
-	return data and data.tiles[key]
+	if not (data and data.index[key]) then
+		return nil
+	end
+	if data.tiles[key] == nil then
+		C_AddOns.LoadAddOn(MeshTile.Block(map, key, data.side))
+	end
+	return data.tiles[key]
 end
 
 -- Header and S0 ---------------------------------------------------------------------------------------------------

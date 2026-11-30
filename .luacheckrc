@@ -1,6 +1,6 @@
 std = "lua51"
 max_line_length = 120
-exclude_files = { "forever-core/**", ".claude/**", "tools/.cache/**", ".types/**", "types/**", ".release/**", "Nav/**", ".bugpatrol/runs/**", ".speedpatrol/runs/**", ".sloppatrol/runs/**" }
+exclude_files = { "forever-core/**", ".claude/**", "tools/.cache/**", ".types/**", "types/**", ".release/**", "Nav/**", "Mesh/**", ".bugpatrol/runs/**", ".speedpatrol/runs/**", ".sloppatrol/runs/**" }
 globals = {
 	"EventUtil",
 	"ShortestPathForever",

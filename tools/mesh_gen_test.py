@@ -29,11 +29,9 @@ package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local T = env.load().MeshTile
 local dir, map = arg[1], tonumber(arg[2])
-ShortestPathForeverMesh = {}
-assert(loadfile(dir .. "/Mesh" .. map .. ".lua"))()
-assert(loadfile(dir .. "/Mesh" .. map .. "_1.lua"))()
+env.unpack(dir)
 local keys = {}
-for key in pairs(ShortestPathForeverMesh[map].tiles) do
+for key in pairs(ShortestPathForeverMesh[map].index) do
 	keys[#keys + 1] = key
 end
 table.sort(keys)
@@ -162,9 +160,7 @@ def pair():
 def decode(blobs, work):
     """Run DUMP over the packed blobs: {key: {"head", "v", "t", "g", "j", "f", "n", "e"}}."""
     lua = work / "lua"
-    lua.mkdir()
-    for name, text in pack_mesh.pack(blobs).items():
-        (lua / name).write_text(text)
+    pack_mesh.write(lua, blobs)
     script = work / "dump.lua"
     script.write_text(DUMP)
     text = subprocess.run(

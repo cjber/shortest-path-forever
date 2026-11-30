@@ -9,7 +9,7 @@ stored edges already matches is left out, which keeps every gate graph distance.
 
     NAV_MM=<mmaps> python3 tools/baker/mesh_gen.py bake OUT --rows 52 55 --cols 31 35    # OUT/<map>_<row>_<col>.spm
     NAV_RAW=<rawtri> python3 tools/baker/mesh_gen.py bake OUT --raw --rows 52 55 --cols 31 35
-    python3 tools/pack_mesh.py OUT OUT/lua
+    python3 tools/pack_mesh.py OUT --root OUT/lua
 
 Coding 1 (the format's `coding` byte) is defined in this module: see encode_s1.
 """
@@ -444,9 +444,7 @@ def run_costs(meshes, layouts, records, map_id, work, jobs):
     edges, one luajit per tile and `jobs` at a time. Returns {rc: [(from, to, centi-seconds)]}."""
     blobs = {(map_id, *rc): compress(blob(m, layouts[rc], records[rc], [])) for rc, m in meshes.items()}
     lua = work / "lua"
-    lua.mkdir(parents=True, exist_ok=True)
-    for name, text in pack_mesh.pack(blobs).items():
-        (lua / name).write_text(text)
+    pack_mesh.write(lua, blobs)
 
     def one(rc):
         out = work / f"costs_{rc[0]:02d}_{rc[1]:02d}.txt"
@@ -572,10 +570,7 @@ def bake(args):
     if n:
         mean = {k: sum(e[k] for e in table.values()) / n for k in ("raw", "mesh", "gates", "graph", "zlib")}
         print("mean      " + " ".join(f"{k} {v:,.0f}" for k, v in mean.items()))
-    lua = out / "lua"
-    lua.mkdir(exist_ok=True)
-    for name, text in pack_mesh.pack(blobs).items():
-        (lua / name).write_text(text)
+    pack_mesh.write(out / "lua", blobs)
     print(f"{n} tiles, read {read_s:.0f} s, total {time.time() - started:.0f} s", file=sys.stderr)
 
 

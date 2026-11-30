@@ -2,7 +2,7 @@
 -- S3 nodes of each piece, by the runtime's own search (Mesh.Costs), so the corridor the router plans and the walk it
 -- searches price a stretch alike. Run from the repository root:
 --     luajit tools/baker/mesh_costs.lua LUADIR MAP OUT KEY...
--- LUADIR holds tools/pack_mesh.py's Mesh<MAP>*.lua, KEY is row * 100 + col. OUT gets "edge KEY FROM TO CS" lines (CS
+-- LUADIR is a tools/pack_mesh.py --root, KEY is row * 100 + col. OUT gets "edge KEY FROM TO CS" lines (CS
 -- centi-seconds of running) and "unbound KEY GATE" for a gate row the decoder binds to no border edge.
 --
 -- Walks start at gates and landings and end at gates and the ledges of falls that land in the tile. The others are
@@ -16,15 +16,7 @@ assert(dir and map and out and arg[4], "usage: luajit tools/baker/mesh_costs.lua
 local ns = env.load()
 local Mesh, T = ns.Mesh, ns.MeshTile
 
-ShortestPathForeverMesh = {}
-assert(loadfile(dir .. "/Mesh" .. map .. ".lua"))()
-for i = 1, math.huge do
-	local f = loadfile(dir .. "/Mesh" .. map .. "_" .. i .. ".lua")
-	if not f then
-		break
-	end
-	f()
-end
+env.unpack(dir)
 
 local RUN = 7 -- yd/s, the format's running speed for S3 costs
 

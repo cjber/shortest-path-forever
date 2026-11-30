@@ -268,8 +268,9 @@ end
 -- Installs built tiles as map `map` of ShortestPathForeverMesh through env.store.
 function build.install(env, map, tiles, edgesByKey)
 	ShortestPathForeverMesh = ShortestPathForeverMesh or {}
-	local data = { tiles = {} }
+	local data = { side = 64, index = {}, tiles = {} }
 	for key, tile in pairs(tiles) do
+		data.index[key] = true
 		data.tiles[key] = env.store((build.blob(tile, edgesByKey and edgesByKey[key])))
 	end
 	ShortestPathForeverMesh[map] = data

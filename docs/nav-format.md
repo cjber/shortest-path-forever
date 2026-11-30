@@ -79,10 +79,12 @@ and by its steep and ground pieces), 1,880 join two classes, and of the 29,017 c
 ## 3. Container and tile blob
 
 The unit is one blob per tile. The blob is one zlib stream (the client's native inflate) holding the header and all
-four sections; nothing precedes or follows it. `tools/pack_mesh.py` base64-encodes each blob into a Lua string
-literal, `ShortestPathForeverMesh[map].tiles[row * 100 + col] = "..."`, in chunk files of at most 512 KiB base64 that
-hold whole tiles, and a per-map `Mesh<map>.lua` maps each tile to its chunk. Chunk files are listed in the .toc and
-loaded on demand. A decoder base64-decodes, inflates, then reads the header below from the inflated bytes.
+four sections; nothing precedes or follows it. `tools/pack_mesh.py` writes each blob as a raw Lua string literal
+(printable ASCII as is, every other byte as a `\ddd` escape), `T[row * 100 + col] = "..."`, into one LoadOnDemand addon
+per block of `side` x `side` tiles, `ShortestPathForeverMesh<map>_<brow>_<bcol>`. The main addon's
+`Data/MeshIndex.lua` lists every tile and the side, `ShortestPathForeverMesh[map] = { side, index, tiles }`, so a
+decoder loads a block on its first tile and never for a tile the index lacks. A decoder inflates the literal, then
+reads the header below from the inflated bytes.
 
 ```
 inflated  magic "SPM1" (4) | version u8 = 2 | coding u8 | flags u8 (bit 0: has falls) | z_base i32 (1/256 yd)
