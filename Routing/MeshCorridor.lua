@@ -50,15 +50,15 @@ local function gPop(h)
 	return top
 end
 
--- The gate graph nodes a walk joins placed point p by, with the in-tile walking cost between them, as the bake
--- measures the graph's edges (tools/baker/mesh_costs.lua): from p to the gates and same-tile ledges of its piece, or
--- with `into` from those gates and the landings to p. fn(node, cost) for each one a walk joins; steep ground walked
--- one way leaves some out.
-local function endpoints(p, into, fn)
+-- The gate graph nodes that join placed point p to the graph, the ends the bake walks the graph's edges between
+-- (tools/baker/mesh_costs.lua): the gates and same-tile ledges of p's piece in its tile, or with `into` its gates and
+-- the landings. Returns { p, into, node = { n, ... }, at = { target, ... }, joined = {} }; joined[i] is true once a
+-- walk joins p and node i, false once none does.
+local function ends(p, into)
 	local tile = p.tile
 	local own = piece(tile, p.t)
 	T.Graph(tile)
-	local nodes, targets = {}, {}
+	local side = { p = p, into = into, node = {}, at = {}, joined = {} }
 	for n = 0, tile.nnodes - 1 do
 		local kind, ref = tile.node[n + 1], tile.ref[n + 1]
 		local q
@@ -72,24 +72,43 @@ local function endpoints(p, into, fn)
 			end
 		end
 		if q then
-			nodes[#nodes + 1] = n
-			targets[#targets + 1] = { tile = tile, t = q.t, x = q.x, y = q.y }
+			side.node[#side.node + 1] = n
+			side.at[#side.at + 1] = { tile = tile, t = q.t, x = q.x, y = q.y }
 		end
 	end
-	Mesh.Ends(p, targets, into)
-	for i, q in ipairs(targets) do
-		if q.g then
-			fn(nodes[i], q.g)
-		end
-	end
+	return side
 end
 
----The tiles a walk between two tiles searches: A* over the baked gate graphs (S2 peers and S3 edges, no geometry)
----from the nodes the start walks to, to the nodes that walk to the goal, gate midpoints as positions. `hold(row, col)`
----gives a tile the search keeps, `s` the running search's options. Returns the set of tile keys on the way, or nil
----when it has none.
-function Mesh.Corridor(a, b, hold, s)
-	local cost, parent, at, done, goal = {}, {}, {}, {}, {}
+-- Whether an in-tile walk joins the side's point and its node i (Mesh.Ends), deciding with the same search every node
+-- it settles on the way: those reached are joined, and when node i is not, the search ran out of ground, so no node
+-- left undecided is.
+local function joined(side, i)
+	if side.joined[i] == nil then
+		-- a node joins one search at most, so its .g is that search's
+		local index, targets = { i }, { side.at[i] }
+		for j, q in ipairs(side.at) do
+			if j ~= i and side.joined[j] == nil then
+				index[#index + 1], targets[#targets + 1] = j, q
+			end
+		end
+		Mesh.Ends(side.p, targets, side.into)
+		for k, q in ipairs(targets) do
+			if q.g then
+				side.joined[index[k]] = true
+			elseif not targets[1].g then
+				side.joined[index[k]] = false
+			end
+		end
+	end
+	return side.joined[i]
+end
+
+-- A* over the gate graphs from the start side's nodes to the goal side's, each joined to its point by the straight
+-- distance (a lower bound on the walk), leaving out the nodes no walk joins. Returns the set of tile keys on the way
+-- and the start and goal sides' node indexes at its ends, or nil when there is none.
+local function route(out, into, hold, s)
+	local a, b = out.p, into.p
+	local cost, parent, at, done, goal, first = {}, {}, {}, {}, {}, {}
 	local open = {}
 	local GOAL_ID = -1
 	local function graph(row, col)
@@ -119,15 +138,18 @@ function Mesh.Corridor(a, b, hold, s)
 			gPush(open, g, GOAL_ID)
 		end
 	end
-	endpoints(b, true, function(n, g)
-		goal[b.tile.id * KEY + n] = g
-	end)
-	if not next(goal) then
-		return nil
+	for i, q in ipairs(into.at) do
+		if into.joined[i] ~= false then
+			goal[b.tile.id * KEY + into.node[i]] = { i, dist(q.x, q.y, b.x, b.y) }
+		end
 	end
-	endpoints(a, false, function(n, g)
-		push(a.tile, n, g, nil)
-	end)
+	for i, q in ipairs(out.at) do
+		if out.joined[i] ~= false then
+			local id = a.tile.id * KEY + out.node[i]
+			first[id] = i
+			push(a.tile, out.node[i], dist(a.x, a.y, q.x, q.y), nil)
+		end
+	end
 	while open[1] do
 		local id = gPop(open)[2]
 		if id == GOAL_ID then
@@ -137,7 +159,7 @@ function Mesh.Corridor(a, b, hold, s)
 			done[id] = true
 			local tile, n, g = at[id], id % KEY, cost[id]
 			if goal[id] then
-				arrive(g + goal[id], id)
+				arrive(g + goal[id][2], id)
 			end
 			local kind = tile.node[n + 1]
 			for i = tile.first[n + 1], tile.first[n + 2] - 1 do
@@ -165,14 +187,32 @@ function Mesh.Corridor(a, b, hold, s)
 			Check()
 		end
 	end
-	if not cost[GOAL_ID] then
+	local id = parent[GOAL_ID]
+	if not id then
 		return nil
 	end
-	local set = { [a.tile.key] = true, [b.tile.key] = true }
-	local id = parent[GOAL_ID]
-	while id do
+	local set, last = { [a.tile.key] = true, [b.tile.key] = true }, goal[id][1]
+	while parent[id] do
 		set[at[id].key] = true
 		id = parent[id]
 	end
-	return set
+	return set, first[id], last
+end
+
+---The tiles a walk between placed points a and b in two tiles searches: A* over the baked gate graphs (S2 peers and S3
+---edges, no geometry) from the nodes the start walks to, to the nodes that walk to the goal, gate midpoints as
+---positions. A route is kept once in-tile walks join its first node to the start and its last to the goal, so the
+---graph never offers a route whose ends the walk cannot take. `hold(row, col)` gives a tile the search keeps, `s` the
+---running search's options. Returns the set of tile keys on the way, or nil when it has none.
+function Mesh.Corridor(a, b, hold, s)
+	local out, into = ends(a, false), ends(b, true)
+	while true do
+		local set, i, j = route(out, into, hold, s)
+		if not set then
+			return nil
+		end
+		if joined(out, i) and joined(into, j) then
+			return set
+		end
+	end
 end

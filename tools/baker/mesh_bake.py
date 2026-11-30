@@ -1,0 +1,155 @@
+"""Bake compiled surface builds (tools/baker/surface_bake.py) into the packed walking mesh, one process per tile, in
+parallel under tools/baker/surface_bake.py's memory rule.
+
+    python3 tools/baker/mesh_bake.py SURFDIR OUTDIR --maps 0 1 2991 [--lanes 4] [--floor-gb 6] [--cap-mb 2930]
+        [--root ROOT]
+
+Three passes, each resuming where a stopped bake left off (a tile whose output exists is skipped):
+  prune   every tile's surface less what no route can reach (tools/baker/mesh_prune.py), with its gates, to
+          OUTDIR/MAP/RR_CC.pruned and .gates; the seeds come from tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt)
+  encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its gate
+          graph costed by the runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm
+  pack    every blob into the LoadOnDemand blocks and Data/MeshIndex.lua (tools/pack_mesh.py) under ROOT
+          (OUTDIR/lua unless given)
+A pass starts only once the one before it has finished with no failures, since a tile reads its neighbours' outputs.
+One line per tile and pass, with its seconds and peak resident memory, goes to OUTDIR/bake.log. Bake only a complete
+SURFDIR, and into a fresh OUTDIR after any change to the surfaces, the seeds or the code.
+"""
+
+import argparse
+import os
+import pickle
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import mesh_gen  # noqa: E402
+import mesh_in  # noqa: E402
+import mesh_prune  # noqa: E402
+import pack_mesh  # noqa: E402
+import surface_bake  # noqa: E402
+import surface_build  # noqa: E402
+
+AROUND = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc]  # the eight neighbour tiles
+LUA_RESERVE = mesh_gen.LUA_MEMORY  # an encode's luajit cost pass, on top of the tile's own cap
+
+
+def write(path, data):
+    """Write bytes so a stopped bake never leaves a partial path."""
+    tmp = Path(f"{path}.tmp")
+    tmp.write_bytes(data)
+    os.replace(tmp, path)
+
+
+def tile_name(rc):
+    return f"{rc[0]:02d}_{rc[1]:02d}"
+
+
+def seeds(out_dir, map_id):
+    """The map's seed points from OUTDIR/seeds.txt: [(x, y, z or None, rp, zp)] world yards."""
+    points = []
+    for line in (Path(out_dir) / "seeds.txt").read_text().splitlines():
+        m, x, y, z, rp, zp = line.split()
+        if int(m) == map_id:
+            points.append((float(x), float(y), None if z == "nil" else float(z), float(rp), float(zp)))
+    return points
+
+
+def prune_tile(surf_dir, out_dir, map_id, rc):
+    surf = Path(surf_dir) / str(map_id)
+    mesh = surface_build.read_surface(surf / f"{tile_name(rc)}.surf", rc)
+    around = [surf / f"{tile_name((rc[0] + dr, rc[1] + dc))}.surf" for dr, dc in AROUND]
+    tops = [t for t in (surface_build.top(p) for p in around if p.exists()) if t is not None]
+    pruned = mesh_prune.prune(mesh, seeds(out_dir, map_id), max(tops) if tops else None)
+    print(f"{len(mesh.tris)} triangles, {pruned.stats['pruned']} unreachable, {len(pruned.gates)} gates", flush=True)
+    del mesh
+    base = Path(out_dir) / str(map_id) / tile_name(rc)
+    write(base.with_suffix(".gates"), pickle.dumps((pruned.z_base, pruned.gates), protocol=5))
+    write(base.with_suffix(".pruned"), pickle.dumps(pruned, protocol=5))
+
+
+def encode_tile(out_dir, map_id, rc):
+    base = Path(out_dir) / str(map_id)
+    mesh = pickle.loads((base / f"{tile_name(rc)}.pruned").read_bytes())
+    meshes = {rc: mesh}
+    for side in range(4):
+        other = mesh_in.neighbour(rc, side)
+        path = base / f"{tile_name(other)}.gates"
+        if path.exists():
+            z_base, gates = pickle.loads(path.read_bytes())
+            meshes[other] = mesh_in.TileMesh(other, None, z_base, *[None] * 9, gates, [], {})
+    mesh_in.match_gates(meshes)
+    with tempfile.TemporaryDirectory(dir=base) as work:
+        raw = mesh_gen.encode_all({rc: mesh}, map_id, Path(work))[rc].raw
+    size = mesh_gen.sizes(raw)
+    print(" ".join(f"{k} {v}" for k, v in size.items()), flush=True)
+    write(Path(out_dir) / "spm" / f"{map_id:04d}_{tile_name(rc)}.spm", mesh_gen.compress(raw))
+
+
+def bake(args):
+    out = Path(args.out_dir)
+    out.mkdir(parents=True, exist_ok=True)
+    seeds_txt = out / "seeds.txt"
+    if not seeds_txt.exists():
+        listing = subprocess.run(
+            ["luajit", "tools/baker/mesh_seeds.lua"], cwd=mesh_gen.ROOT, check=True, capture_output=True
+        ).stdout
+        write(seeds_txt, listing)
+    floor, cap = int(args.floor_gb * surface_bake.GB), args.cap_mb * surface_bake.MB
+    tiles = []
+    for map_id in args.maps:
+        for path in sorted((Path(args.surf_dir) / str(map_id)).glob("*.surf"), key=lambda p: -p.stat().st_size):
+            tiles.append((map_id, tuple(int(v) for v in path.stem.split("_"))))
+    me = [sys.executable, str(Path(__file__).resolve())]
+    passes = (
+        ("prune", lambda m, rc: out / str(m) / f"{tile_name(rc)}.pruned", [args.surf_dir], 0),
+        ("encode", lambda m, rc: out / "spm" / f"{m:04d}_{tile_name(rc)}.spm", [], LUA_RESERVE),
+    )
+    for name, output, extra, reserve in passes:
+        jobs = [
+            (f"{name}\t{m}\t{tile_name(rc)}", [*me, name, *extra, args.out_dir, str(m), *map(str, rc)], output(m, rc))
+            for m, rc in tiles
+            if not output(m, rc).exists()
+        ]
+        print(f"{name}: {len(jobs)} tiles", flush=True)
+        failed = surface_bake.run(jobs, args.lanes, floor, cap, out / "bake.log", reserve)
+        if failed:
+            print(f"{len(failed)} tiles failed {name}: {failed}; run again to retry them", file=sys.stderr)
+            sys.exit(1)
+    root = Path(args.root) if args.root else out / "lua"
+    blobs = pack_mesh.read_blobs(out / "spm")
+    names = pack_mesh.write(root, blobs)
+    print(f"{root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks of side {pack_mesh.SIDE}")
+
+
+def main():
+    if sys.argv[1:2] in (["prune"], ["encode"]):  # one tile's pass, as the bake runs it
+        one = argparse.ArgumentParser()
+        one.add_argument("command")
+        if sys.argv[1] == "prune":
+            one.add_argument("surf_dir")
+        one.add_argument("out_dir")
+        for name in ("map", "row", "col"):
+            one.add_argument(name, type=int)
+        args = one.parse_args()
+        if args.command == "prune":
+            prune_tile(args.surf_dir, args.out_dir, args.map, (args.row, args.col))
+        else:
+            encode_tile(args.out_dir, args.map, (args.row, args.col))
+        return
+    ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
+    ap.add_argument("surf_dir")
+    ap.add_argument("out_dir")
+    ap.add_argument("--maps", type=int, nargs="+", required=True)
+    ap.add_argument("--lanes", type=int, default=os.cpu_count(), help="most tiles at once")
+    ap.add_argument("--floor-gb", type=float, default=6.0, help="MemAvailable kept free if every tile grows to its cap")
+    ap.add_argument("--cap-mb", type=int, default=2930, help="address-space cap per tile (ulimit -v)")
+    ap.add_argument("--root", help="where the pack goes (tools/pack_mesh.py --root); OUTDIR/lua unless given")
+    bake(ap.parse_args())
+
+
+if __name__ == "__main__":
+    main()

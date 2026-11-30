@@ -57,6 +57,58 @@ def pending_tiles(raw_dir, out_dir, maps):
     return [tile[1:] for tile in tiles]
 
 
+def run(jobs, lanes, floor, cap, log_path, reserve=0):
+    """Run each job (label, argv, out) as its own process under the address-space cap, its output to out's .log, at
+    most `lanes` at once, and start one only while MemAvailable would stay above `floor` even if every running job grew
+    to cap + reserve (reserve: what a job's own children may add). One line per finished job, with its seconds and peak
+    resident memory, goes to stdout and log_path. A stopped run kills its jobs and removes their out.tmp. Returns the
+    labels of the jobs that failed."""
+    total, need = len(jobs), cap + reserve
+    log = open(log_path, "a")
+
+    def limit():
+        resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
+
+    running = {}  # pid: (Popen, label, output, start)
+    failed, done = [], 0
+    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
+    try:
+        while jobs or running:
+            growth = sum(need - resident(pid) for pid in running)
+            if jobs and len(running) < lanes and mem_available() - floor >= growth + need:
+                label, argv, out = jobs.pop(0)
+                out.parent.mkdir(parents=True, exist_ok=True)
+                with open(out.with_suffix(".log"), "w") as job_log:
+                    proc = subprocess.Popen(argv, stdout=job_log, stderr=subprocess.STDOUT, preexec_fn=limit)
+                running[proc.pid] = (proc, label, out, time.monotonic())
+                continue
+            if not running:  # the memory is held by others: look again until it frees
+                print(f"waiting for {(need + floor - mem_available()) / GB:.1f} GB more MemAvailable", flush=True)
+                time.sleep(POLL_S)
+                continue
+            pid, status, usage = os.wait4(-1, 0 if not jobs or len(running) >= lanes else os.WNOHANG)
+            if pid == 0:
+                time.sleep(POLL_S)
+                continue
+            proc, label, _, start = running.pop(pid)
+            proc.returncode = os.waitstatus_to_exitcode(status)
+            seconds, peak_mb = time.monotonic() - start, usage.ru_maxrss / 1024
+            done += 1
+            if proc.returncode:
+                failed.append(label)
+            line = f"{label}\texit {proc.returncode}\t{seconds:.1f} s\tpeak {peak_mb:.0f} MB"
+            print(f"[{done}/{total}] {line}", flush=True)
+            log.write(line + "\n")
+            log.flush()
+    finally:
+        for proc, _, out, _ in running.values():
+            proc.kill()
+            proc.wait()
+            Path(f"{out}.tmp").unlink(missing_ok=True)  # the partial output a stopped job leaves
+        log.close()
+    return failed
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("raw_dir")
@@ -68,59 +120,14 @@ def main():
     )
     parser.add_argument("--cap-mb", type=int, default=2930, help="address-space cap per tile (ulimit -v)")
     args = parser.parse_args()
-    cap, floor = args.cap_mb * MB, int(args.floor_gb * GB)
     binary = surface_build.binary()  # compiled once, before any lane starts
-    tiles = pending_tiles(args.raw_dir, args.out_dir, args.maps)
-    total = len(tiles)
-    print(f"{total} tiles to build", flush=True)
+    jobs = [
+        (f"{map_id}\t{row:02d}_{col:02d}", [binary, args.raw_dir, str(map_id), str(row), str(col), out], out)
+        for map_id, row, col, out in pending_tiles(args.raw_dir, args.out_dir, args.maps)
+    ]
+    print(f"{len(jobs)} tiles to build", flush=True)
     Path(args.out_dir).mkdir(parents=True, exist_ok=True)
-    log = open(Path(args.out_dir) / "bake.log", "a")
-
-    def limit():
-        resource.setrlimit(resource.RLIMIT_AS, (cap, cap))
-
-    running = {}  # pid: (Popen, map, row, col, output, start)
-    failed, done = [], 0
-    signal.signal(signal.SIGTERM, lambda *_: sys.exit(128 + signal.SIGTERM))
-    try:
-        while tiles or running:
-            growth = sum(cap - resident(pid) for pid in running)
-            if tiles and len(running) < args.lanes and mem_available() - floor >= growth + cap:
-                map_id, row, col, out = tiles.pop(0)
-                out.parent.mkdir(parents=True, exist_ok=True)
-                with open(out.with_suffix(".log"), "w") as tile_log:
-                    proc = subprocess.Popen(
-                        [binary, args.raw_dir, str(map_id), str(row), str(col), out],
-                        stdout=tile_log,
-                        stderr=subprocess.STDOUT,
-                        preexec_fn=limit,
-                    )
-                running[proc.pid] = (proc, map_id, row, col, out, time.monotonic())
-                continue
-            if not running:  # the memory is held by others: look again until it frees
-                print(f"waiting for {(cap + floor - mem_available()) / GB:.1f} GB more MemAvailable", flush=True)
-                time.sleep(POLL_S)
-                continue
-            pid, status, usage = os.wait4(-1, 0 if not tiles or len(running) >= args.lanes else os.WNOHANG)
-            if pid == 0:
-                time.sleep(POLL_S)
-                continue
-            proc, map_id, row, col, _, start = running.pop(pid)
-            proc.returncode = os.waitstatus_to_exitcode(status)
-            seconds, peak_mb = time.monotonic() - start, usage.ru_maxrss / 1024
-            done += 1
-            if proc.returncode:
-                failed.append((map_id, row, col))
-            line = f"{map_id}\t{row:02d}_{col:02d}\texit {proc.returncode}\t{seconds:.1f} s\tpeak {peak_mb:.0f} MB"
-            print(f"[{done}/{total}] {line}", flush=True)
-            log.write(line + "\n")
-            log.flush()
-    finally:
-        for proc, _, _, _, out, _ in running.values():
-            proc.kill()
-            proc.wait()
-            Path(f"{out}.tmp").unlink(missing_ok=True)  # the partial output a stopped tile leaves
-        log.close()
+    failed = run(jobs, args.lanes, int(args.floor_gb * GB), args.cap_mb * MB, Path(args.out_dir) / "bake.log")
     if failed:
         print(f"{len(failed)} tiles failed: {failed}; run again to retry them", file=sys.stderr)
         sys.exit(1)

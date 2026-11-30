@@ -46,9 +46,8 @@ def build(raw_dir, map_id, rc, out):
     subprocess.run([binary(), str(raw_dir), str(map_id), str(rc[0]), str(rc[1]), str(out)], check=True)
 
 
-def read_surface(path, rc):
-    """The TileMesh a compiled build wrote to path."""
-    data = Path(path).read_bytes()
+def header(path, data):
+    """A compiled build's height base and statistics, and the offset its triangles start at."""
     if data[:4] != MAGIC:
         raise ValueError(f"{path} is not a surface build")
     version, z_base, stat_count = struct.unpack_from("<iqi", data, 4)
@@ -63,6 +62,24 @@ def read_surface(path, rc):
         (is_float,) = struct.unpack_from("<i", data, at)
         (stats[key],) = struct.unpack_from("<d" if is_float else "<q", data, at + 4)
         at += 12
+    return z_base, stats, at
+
+
+def top(path):
+    """The height (yd) of the highest vertex a compiled build wrote to path, None when it has none."""
+    data = Path(path).read_bytes()
+    z_base, _, at = header(path, data)
+    (count,) = struct.unpack_from("<i", data, at)
+    if not count:
+        return None
+    z = memoryview(data)[at + 4 : at + 4 + 12 * count].cast("i")[2::3]
+    return z_base / mesh_in.Z_BASE_STEPS + max(z) / mesh_in.Z_STEPS
+
+
+def read_surface(path, rc):
+    """The TileMesh a compiled build wrote to path."""
+    data = Path(path).read_bytes()
+    z_base, stats, at = header(path, data)
 
     def ints(count):
         nonlocal at

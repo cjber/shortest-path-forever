@@ -472,7 +472,8 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 			local land = use(rec.row, rec.col)
 			if land and Mesh.FallEnds(tile, f, land) and sees(r, tile, P, rec.qx, rec.qy, ldx, ldy, rdx, rdy) then
 				local key = -(tile.id * KEY + f) * 2
-				local ledge = newRoot(rec.qx, rec.qy, rec.qz, rG[r] + cost(r, tile, rec.start, rec.qx, rec.qy), r, key - 1)
+				local ledge =
+					newRoot(rec.qx, rec.qy, rec.qz, rG[r] + cost(r, tile, rec.start, rec.qx, rec.qy), r, key - 1)
 				if ledge then
 					local damage = (S.policy.ghost or S.policy.slowFall) and 0 or T.Damage(rec.height)
 					local down = newRoot(rec.lx, rec.ly, rec.lz, rG[ledge] + rec.cost, ledge, key - 2, damage)
@@ -609,6 +610,16 @@ local function expandCone(id)
 	end
 end
 
+-- Empties the shared open list and the free node ids.
+local function clear()
+	for i = #heap, 1, -1 do
+		heap[i] = nil
+	end
+	for i = #free, 1, -1 do
+		free[i] = nil
+	end
+end
+
 local function begin(map, opts)
 	S = {
 		map = map,
@@ -627,12 +638,7 @@ local function begin(map, opts)
 		target = {},
 	}
 	weighted = opts.cost ~= nil
-	for i = #heap, 1, -1 do
-		heap[i] = nil
-	end
-	for i = #free, 1, -1 do
-		free[i] = nil
-	end
+	clear()
 end
 
 local function release()
@@ -645,8 +651,9 @@ local function release()
 end
 
 -- The search: from a placed start to placed targets, until each is reached or nothing is left. With one target the
--- search is A* toward it; with several it settles them all (h = 0).
-local function run(start, targets)
+-- search is A* toward it; with several it settles them all (h = 0), or with `first` it is A* toward the first and
+-- stops there, the others reached on the way marked as reached.
+local function run(start, targets, first)
 	local s = S
 	local found = 0
 	for i, p in ipairs(targets) do
@@ -655,7 +662,7 @@ local function run(start, targets)
 		s.targets[key] = s.targets[key] or {}
 		table.insert(s.targets[key], i)
 	end
-	if #targets == 1 then
+	if #targets == 1 or first then
 		s.hx, s.hy = targets[1].x, targets[1].y
 	end
 	pushPoint(newRoot(start.x, start.y, start.z, 0, nil, -0.5), start.tile, polyOf(start.tile, start.t))
@@ -667,7 +674,7 @@ local function run(start, targets)
 			if not p.g then
 				p.g, p.root = nF[id], root
 				found = found + 1
-				if found == #targets then
+				if found == #targets or first and p == targets[1] then
 					break
 				end
 			end
@@ -693,7 +700,8 @@ local function trace(p)
 	local chain = { { x = p.x / STEPS, y = p.y / STEPS, z = p.z } }
 	local r = p.root
 	while r do
-		chain[#chain + 1] = { x = rX[r] / STEPS, y = rY[r] / STEPS, z = rZ[r], fall = rFall[r] and true, damage = rFall[r] }
+		chain[#chain + 1] =
+			{ x = rX[r] / STEPS, y = rY[r] / STEPS, z = rZ[r], fall = rFall[r] and true, damage = rFall[r] }
 		r = rParent[r]
 	end
 	local points, flat, deep = {}, 0, 0
@@ -820,14 +828,16 @@ function Mesh.Costs(map, start, targets, allow)
 	end)
 end
 
----Inside a running walk, before its search: the in-tile walking costs between placed point p and placed targets in
----p's tile, measured as Mesh.Costs measures the gate graph's edges; from p, or with `reverse` from each target to p.
----Each target gets .g, nil when no walk joins them. The walk keeps its tiles held.
+---Inside a running walk, before its search: which placed targets in placed point p's tile an in-tile walk with no
+---falls joins p to (from p, or with `reverse` from the target to p), as Mesh.Costs walks the gate graph's edges. The
+---search heads for the first target and stops there; each target it reached gets .g. When the first has none, the
+---search ran out of ground, so no target without .g is joined to p. The walk keeps its tiles held.
 function Mesh.Ends(p, targets, reverse)
 	local outer, scaled = S, weighted
 	begin(outer.map, { policy = false, allow = { [p.tile.key] = true }, reverse = reverse })
 	S.held = outer.held
-	run(p, targets)
+	run(p, targets, true)
+	clear()
 	S, weighted = outer, scaled
 end
 
