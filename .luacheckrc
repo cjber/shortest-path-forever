@@ -263,5 +263,7 @@ files["tests/companion_maps_spec.lua"] = { globals = { "C_AddOns", "GetTime" } }
 read_globals[#read_globals + 1] = "CreateSecureDelegate"
 
 read_globals[#read_globals + 1] = "GatherMate2"
+-- UI/Route.lua: the ForeverMinimap addon's far-zoom view for the route line (types/ForeverMinimap.lua).
+read_globals[#read_globals + 1] = "ForeverMinimap"
 
 read_globals[#read_globals + 1] = "GenerateClosure"

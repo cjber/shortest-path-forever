@@ -105,6 +105,7 @@ local NO_PATHS = {}
 ---@field elapsed number
 ---@field goalRinged? boolean the goal's mark is drawn as a ring; nil until it is drawn
 ---@field idle number seconds the minimap has drawn nothing new
+---@field usesForeverMinimapView boolean read by ForeverMinimap: this frame draws through ForeverMinimap.routeView()
 ---@field ticker? FunctionContainer the slow poll while the every-frame update rests
 ---@field lastX? number
 ---@field lastY? number
@@ -625,6 +626,22 @@ end
 -- The minimap's transport pins look through the same view.
 ns.MinimapView = MinimapView
 
+-- The view the route line is drawn through. ForeverMinimap moves our route frame onto its own far-zoom map, which
+-- shows far more than the game's view radius; asked through ForeverMinimap.routeView(), it returns the yards round
+-- the player that reach every corner of what it shows, north up, so the whole trail is drawn. Anywhere else, and with
+-- no ForeverMinimap, it returns nil and the game's own view stays.
+local function MinimapRouteView()
+	local foreverMinimap = ForeverMinimap
+	if foreverMinimap and type(foreverMinimap.routeView) == "function" then
+		local ok, radius, facing = pcall(foreverMinimap.routeView)
+		if ok and type(radius) == "number" and radius > 0 then
+			return radius, type(facing) == "number" and facing or 0
+		end
+	end
+	return MinimapView()
+end
+ns.MinimapRouteView = MinimapRouteView
+
 local function IsSquareMinimap()
 	-- client-ok: GetMinimapShape is a minimap addon convention (HBD-Pins), nil without one
 	return GetMinimapShape and GetMinimapShape() == "SQUARE"
@@ -659,7 +676,7 @@ end
 local function DrawMinimap(self)
 	local x, y, _, map = ns.JourneyPosition()
 	---@type number?, number?
-	local radius, facing = MinimapView()
+	local radius, facing = MinimapRouteView()
 	if not (canaccessvalue(radius) and canaccessvalue(facing)) then
 		radius, facing = nil, nil
 	end
@@ -952,6 +969,8 @@ ns.Init(function()
 	minimap = minimapRoute
 	minimap:SetAllPoints(Minimap)
 	minimap:EnableMouse(false)
+	-- Tells ForeverMinimap that this frame draws through MinimapRouteView, so it sizes the frame to its whole map.
+	minimap.usesForeverMinimapView = true
 	minimap.lines, minimap.underlines, minimap.dots, minimap.used = {}, {}, {}, 0
 	minimap.elapsed, minimap.idle = 0, 0
 	StrokeLayer(minimap)
