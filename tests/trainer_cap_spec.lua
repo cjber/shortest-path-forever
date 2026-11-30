@@ -37,6 +37,9 @@ local env = setmetatable({
 	SlashCmdList = {},
 	ShortestPathForever = {
 		API = {
+			Resume = function()
+				return false
+			end,
 			NavigateRoute = function(_, stops)
 				destination = stops[1].npc
 				return true
