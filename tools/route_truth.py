@@ -367,8 +367,8 @@ def write_fixture(source, truth, results):
         f"-- References: tools/nav_reference.py over the raw navmesh tiles of build {source['build']}, recipe "
         f"{source['recipe'][:12]}, map {MAP} rows {source['rows']} cols {source['cols']}.",
         "-- crop = { x0, x1, y0, y1 }; walls = { { name, x1, y1, z1, x2, y2, z2, source } }; pairs = { { name, kind,",
-        "-- x1, y1, z1, x2, y2, z2, reference (false: no navmesh walk, nil: the crop cannot judge it), cost and segments",
-        "-- (on-mesh, drop, bend, no-walk, off-mesh, outside) of the route the generator checked } }",
+        "-- x1, y1, z1, x2, y2, z2, reference (false: no navmesh walk, nil: the crop cannot judge it), cost and",
+        "-- segments (on-mesh, drop, bend, no-walk, off-mesh, outside) of the route the generator checked } }",
         "-- stylua: ignore",
         "return {",
         f"\tmap = {MAP},",
@@ -403,8 +403,8 @@ def report(source, results):
             for x in xs
             if x["ref"] and x["r"]["drawn"] is not None and x["verdict"] != "end-off-map"
         )
-        seg = lambda s: sum(x["segs"].get(s, 0) for x in xs)  # noqa: E731
-        count = lambda v: sum(x["verdict"] == v for x in xs)  # noqa: E731
+        seg = lambda s, xs=xs: sum(x["segs"].get(s, 0) for x in xs)  # noqa: E731
+        count = lambda v, xs=xs: sum(x["verdict"] == v for x in xs)  # noqa: E731
         lines.append(
             f"| {kind} | {len(xs)} | {sum(x['ref'] is not None for x in xs)} | {count('end-off-map')} | "
             f"{count('no-route')} | {count('false-connection')} | {count('missing-shortcut')} | "
