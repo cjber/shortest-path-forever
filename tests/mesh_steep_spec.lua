@@ -239,7 +239,7 @@ for f = 1, FIXTURES do
 			return onMesh(x, y) and { x, y } or nil
 		end
 		local a = spot()
-		local ends, wants = {}, {}
+		local ends, wants, gots = {}, {}, {}
 		for _ = 1, a and PAIRS or 0 do
 			local b = spot()
 			if b then
@@ -262,6 +262,7 @@ for f = 1, FIXTURES do
 					end
 					assert(px == b[1] and py == b[2], what .. ": the walk ends at its goal")
 					local got = w.length * 15
+					gots[#ends] = got
 					assert(got >= want * (1 - 1e-12), string.format("%s: %.6f below the optimum %.6f", what, got, want))
 					if got > want * (1 + 1e-12) then
 						longer = longer + 1
@@ -288,6 +289,12 @@ for f = 1, FIXTURES do
 				local want, what = wants[i], string.format("fixture %d costs, end %d", f, i)
 				assert((p.g ~= nil) == (want < math.huge), string.format("%s: model %s, search %s", what, want, p.g))
 				assert(not p.g or p.g >= want * (1 - 1e-12), string.format("%s: %.6f below %.6f", what, p.g or 0, want))
+				-- and no higher than the walk Mesh.Walk returned, which the model allows
+				local walked = gots[i] or math.huge
+				assert(
+					not p.g or p.g <= walked * (1 + 1e-12),
+					string.format("%s: %.6f above %.6f", what, p.g or 0, walked)
+				)
 				costs, costlier = costs + 1, costlier + ((p.g or 0) > want * (1 + 1e-12) and 1 or 0)
 			end
 		end

@@ -58,7 +58,7 @@ local function at(col, ix, iy, z)
 end
 local ground, shelf, pit = at(COL, 1000, 4000, 50), at(COL + 1, 1000, 5300, 100), at(COL - 1, 1000, 2800, 0)
 
--- the tiles whose ground a walk searches
+-- the tiles whose ground a walk on `map` (1 unless given) searches
 local bound
 local bind = T.Bind
 T.Bind = function(tile)
@@ -67,9 +67,9 @@ T.Bind = function(tile)
 	end
 	return bind(tile)
 end
-local function walk(p, q, opts)
+local function walk(p, q, opts, map)
 	bound = {}
-	local w, why = Mesh.Walk(1, p, q, opts)
+	local w, why = Mesh.Walk(map or 1, p, q, opts)
 	local seen = bound
 	bound = nil
 	return w, why, seen
@@ -90,3 +90,114 @@ for _, case in ipairs({
 	assert(not back.stats.fallback, name .. ": the corridor holds the walk back")
 end
 print("corridor: steep ground cuts the shelf and the pit off at once, walks back down agree")
+
+-- Falls and steps on the corridor: a record from grid vertex (i, j) of `from` (vertex ids `fv`) to grid vertex (k, l)
+-- of `into` (`iv`), each end that vertex's lattice point on a triangle holding it.
+local function record(from, fv, i, j, into, iv, k, l, o)
+	local function holding(tile, v)
+		for t, tri in ipairs(tile.tris) do
+			for _, u in ipairs(tri) do
+				if u == v then
+					return build.tri(t)
+				end
+			end
+		end
+	end
+	local s, e = fv[i * 10000 + j], iv[k * 10000 + l]
+	from.falls[#from.falls + 1] = {
+		step = o.step,
+		cls = 0,
+		height = o.height,
+		cs = 150,
+		start = holding(from, s),
+		ledge = { from.verts[s][1], from.verts[s][2] },
+		drow = into.row - from.row,
+		dcol = into.col - from.col,
+		finish = holding(into, e),
+		landing = { into.verts[e][1], into.verts[e][2] },
+	}
+end
+
+-- Walks p to q on `map` under `policy`: reachable or not as `want`, and when reachable held by the corridor and as
+-- long as the walk over every tile.
+local function check(map, p, q, policy, want, what)
+	local w = Mesh.Walk(map, p, q, { policy = policy })
+	what = string.format("%s, policy %s", what, tostring(policy))
+	assert((w ~= nil) == want, what .. (want and ": a walk" or ": no walk"))
+	if w then
+		assert(w.stats.corridor == 2 and not w.stats.fallback, what .. ": the corridor holds it")
+		local all = assert(Mesh.Walk(map, p, q, { policy = policy, corridor = false }), what .. ": every tile")
+		assert(math.abs(all.length - w.length) < 1e-9, what .. ": corridor and every tile")
+	else
+		assert(not Mesh.Walk(map, p, q, { policy = policy, corridor = false }), what .. ": every tile agrees")
+	end
+end
+
+local function flat(z)
+	return function()
+		return z
+	end
+end
+
+-- A ledge in A (10 yd up, off every border) and ground in B, joined only by a record from the ledge into B: a fall
+-- crosses under a policy that allows falls only, a step under every policy.
+for map, step in pairs({ [2] = false, [3] = true }) do
+	local p, q = build.tile(ROW, COL), build.tile(ROW, COL + 1)
+	local pv = build.grid(p, { x0 = 416, y0 = 216, n = 4, m = 4, s = 200, z = flat(60) })
+	local qv = build.grid(q, { x0 = 216, y0 = 7016, n = 19, m = 5, s = 200, z = flat(50) })
+	record(p, pv, 2, 0, q, qv, 3, 4, { step = step, height = step and 0 or 10 })
+	local set = { [ROW * 100 + COL] = p, [ROW * 100 + COL + 1] = q }
+	build.gates(set)
+	build.install(env, map, set)
+	local ledge, low = at(COL, 816, 616, 60), at(COL + 1, 2016, 7516, 50)
+	local what = step and "a step across the border" or "a fall across the border"
+	for _, policy in ipairs({ { health = 1 }, false }) do
+		check(map, ledge, low, policy, step or policy ~= false, what)
+		check(map, low, ledge, policy, false, what .. ", back")
+	end
+end
+print("corridor: a fall into the next tile crosses only with falls allowed, a step under every policy")
+
+-- In A a ledge (piece 1) falls 10 yd onto the ground (piece 0, at B's border) and the ground falls 10 yd into a pit
+-- (piece 2): a walk from the ledge leaves its piece only by the fall, and one to the pit the reverse search joins to
+-- A's gates only back up the fall.
+do
+	local p, q = build.tile(ROW, COL), build.tile(ROW, COL + 1)
+	local lv = build.grid(p, { x0 = 416, y0 = 2016, n = 4, m = 5, s = 200, z = flat(60), piece = 1 })
+	local gv = build.grid(p, { x0 = 216, y0 = 16, n = 19, m = 9, s = 200, z = flat(50) })
+	local pv = build.grid(p, { x0 = 2416, y0 = 2016, n = 5, m = 5, s = 200, z = flat(40), piece = 2 })
+	build.grid(q, { x0 = 216, y0 = 7016, n = 19, m = 5, s = 200, z = flat(50) })
+	record(p, lv, 3, 0, p, gv, 4, 9, { height = 10 })
+	record(p, gv, 14, 9, p, pv, 3, 0, { height = 10 })
+	local set = { [ROW * 100 + COL] = p, [ROW * 100 + COL + 1] = q }
+	build.gates(set)
+	build.install(env, 4, set)
+	local ledge, hole, low = at(COL, 816, 2516, 60), at(COL, 2916, 2516, 40), at(COL + 1, 2016, 7516, 50)
+	for _, policy in ipairs({ { health = 1 }, false }) do
+		check(4, ledge, low, policy, policy ~= false, "off the ledge by an in-tile fall")
+		check(4, low, hole, policy, policy ~= false, "into the pit by an in-tile fall")
+	end
+end
+print("corridor: in-tile falls join a start and a goal to their gates with falls allowed, and only then")
+
+-- Three tiles in a row: the middle one's high ground (piece 1, at the first tile's border) falls 10 yd onto its low
+-- ground (piece 0, at the last tile's border), and its graph's one edge, gate to gate, is a falls edge. Without falls
+-- the graph has no route, so the walk is unreachable at once and the middle tile is never searched.
+do
+	local l, m, r = build.tile(ROW, COL - 1), build.tile(ROW, COL), build.tile(ROW, COL + 1)
+	build.grid(l, { x0 = 216, y0 = 16, n = 19, m = 5, s = 200, z = flat(60) })
+	local hv = build.grid(m, { x0 = 216, y0 = 7016, n = 19, m = 5, s = 200, z = flat(60), piece = 1 })
+	local lv = build.grid(m, { x0 = 216, y0 = 16, n = 19, m = 5, s = 200, z = flat(50) })
+	build.grid(r, { x0 = 216, y0 = 7016, n = 19, m = 5, s = 200, z = flat(50) })
+	record(m, hv, 4, 0, m, lv, 4, 5, { height = 10 })
+	local set = { [ROW * 100 + COL - 1] = l, [ROW * 100 + COL] = m, [ROW * 100 + COL + 1] = r }
+	build.gates(set)
+	assert(#m.gates == 2 and m.gates[1].side == 2 and m.gates[2].side == 3, "the low gate, then the high")
+	build.install(env, 5, set, { [ROW * 100 + COL] = { { 1, 0, 6000, 1 } } })
+	local p, q = at(COL - 1, 2016, 516, 60), at(COL + 1, 2016, 7516, 50)
+	local w = assert(walk(p, q, { policy = { health = 1 } }, 5), "down the middle tile's fall")
+	assert(w.stats.corridor == 3 and not w.stats.fallback, "the falls edge carries the corridor")
+	local w2, why, seen = walk(p, q, { policy = false }, 5)
+	assert(not w2 and why == "unreachable" and not seen[0], "no route without falls, the middle tile never searched")
+end
+print("corridor: a falls edge is taken only with falls allowed")

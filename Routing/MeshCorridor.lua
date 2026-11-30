@@ -111,7 +111,7 @@ end
 -- only under a policy that allows falls; a step or fall into another tile goes from its ledge to its landing's node at
 -- its cost, a fall only under a policy that allows it. Returns the set of tile keys on the way and the start and goal
 -- sides' node indexes at its ends, or nil when there is none.
-local function route(out, into, hold, s)
+local function route(out, into, hold)
 	local policy = out.policy
 	local a, b = out.p, into.p
 	local cost, parent, at, done, goal, first = {}, {}, {}, {}, {}, {}
@@ -216,14 +216,15 @@ end
 
 ---The tiles a walk between placed points a and b in two tiles searches: A* over the baked gate graphs (S2 peers and S3
 ---edges and cross-tile records, no geometry) from the nodes the start walks to, to the nodes that walk to the goal,
----gate midpoints, ledges and landings as positions. A route is kept once in-tile walks join its first node to the start and its last to the goal, so the
----graph never offers a route whose ends the walk cannot take. `hold(row, col)` gives a tile the search keeps, `s` the
----running search's options. Returns the set of tile keys on the way, or nil when it has none.
+---gate midpoints, ledges and landings as positions. A route is kept once in-tile walks join its first node to the start
+---and its last to the goal, so the graph never offers a route whose ends the walk cannot take. `hold(row, col)` gives
+---a tile the search keeps, `s` the running search's options. Returns the set of tile keys on the way, or nil when it
+---has none.
 function Mesh.Corridor(a, b, hold, s)
 	local policy = s.falls and T.Allowed(s.policy, 0) and s.policy
 	local out, into = ends(a, false, policy), ends(b, true, policy)
 	while true do
-		local set, i, j = route(out, into, hold, s)
+		local set, i, j = route(out, into, hold)
 		if not set then
 			return nil
 		end
