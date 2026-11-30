@@ -24,19 +24,16 @@ local TOUR_LATER_ALPHA = 0.6
 -- Screen pixels. The client draws nothing for a sliver of a line, so a flight or a solid walk passes over points
 -- closer than these (five leaves a pixel of a walk's segment cut at both ends).
 local FLIGHT_APART, WALK_APART = 3, 5
--- A looping tour's line: what each tier is drawn as (the lowest rank first, beneath), and the arrows along it.
-local ARROW_EVERY, ARROW_SIZE, ENTRANCE_SIZE = 57, 4, 8
+-- A tour's line: what each tier is drawn as (the lowest rank first, beneath).
+local ENTRANCE_SIZE = 8
 ---@class SPFTierStyle : SPFSmoothStyle
 ---@field thick number
 ---@field alpha number
----@field arrow boolean?
 ---@field color colorRGBA?
 local TIERS = {
-	walked = { rank = 1, thick = 2, alpha = 0.3 },
-	far = { rank = 2, thick = 2, alpha = 0.55, arrow = true },
 	later = { rank = 3, thick = 2, alpha = TOUR_LATER_ALPHA },
 	near = { rank = 4, thick = 2, alpha = 1 },
-	loop = { rank = 4, thick = 3, alpha = 1, arrow = true },
+	loop = { rank = 4, thick = 3, alpha = 1 },
 }
 -- Breadcrumbs stop short of each stop's mark, so the way runs up to a stop rather than under it: a dot is left out when
 -- its rim would come within STOP_GAP of the mark, on screen, at either end of a leg.
@@ -87,7 +84,7 @@ local minX, maxX, minY, maxY = 0, 1, 0, 1
 ---@field marks? {x: number, y: number, radius: number}[] -- stop marks the dots leave a gap around
 ---@field current number -- paths after this many belong to later hops
 ---@field tour? boolean -- a tour of many close stops: its walks are one flowing line, later legs receding less
----@field loop? boolean -- the tour goes round and round: every hop is drawn, in tiers, with arrows
+---@field loop? boolean -- the tour goes round and round: every hop is drawn, all alike
 ---@field highlight? table<number, boolean> -- stops whose leg is shown at full strength while the pointer is on them
 ---@field colors table<SPFMode, colorRGBA>
 
@@ -428,18 +425,14 @@ local function MiddleDot(view, path, points, color)
 end
 
 -- A tour's walks are gathered into Smooth.lua's one flowing line and drawn together once every path is in: the
--- control points of the walk in hand, and the marks and arrows to lay over the finished line.
+-- control points of the walk in hand, and the marks to lay over the finished line.
 local runX, runY, runDepth, runCount = {}, {}, {}, 0
 ---@type number[], number[], (number|false)[], number[]
 local coverX, coverY, coverDepth, coverAlpha = {}, {}, {}, {}
 local coverCount = 0
----@type number[], number[], number[], number[], number[]
-local arrowX, arrowY, arrowDX, arrowDY, arrowAlpha = {}, {}, {}, {}, {}
-local arrowCount = 0
--- Where the last chord ended, how deep, and how far along since the last arrow.
----@type number?, number?, number|false, number
-local lastX, lastY, lastDepth, along = nil, nil, false, 0
-local arrowColor
+-- Where the last chord ended, and how deep.
+---@type number?, number?, number|false
+local lastX, lastY, lastDepth = nil, nil, false
 
 -- Styles, one per tier, placeholder and colour, so a redraw allocates none.
 ---@type table<SPFTierStyle, table<colorRGBA, SPFTierStyle[]>>
@@ -464,7 +457,6 @@ local function TierStyle(tier, placeholder, color)
 			rank = tier.rank,
 			thick = tier.thick,
 			alpha = tier.alpha * (key == 2 and 0.45 or 1),
-			arrow = tier.arrow,
 			color = color,
 		}
 	end
@@ -486,7 +478,7 @@ local function Cover(x, y, depth, alpha)
 end
 
 -- One chord of the flowing line: drawn as a solid line (shaded under cover), with a mark where it goes under or
--- comes out, and an arrow every ARROW_EVERY pixels along the tiers that carry them.
+-- comes out.
 local function Chord(x1, y1, x2, y2, style, depth)
 	local continuous = lastX == x1 and lastY == y1
 	if lastDepth and not (continuous and depth) then
@@ -498,17 +490,6 @@ local function Chord(x1, y1, x2, y2, style, depth)
 	lastX, lastY, lastDepth = x2, y2, depth
 	lineWidth, later = style.thick, style.alpha
 	Line(x1 / width, -y1 / height, x2 / width, -y2 / height, depth and Shade(depth) or style.color)
-	if style.arrow then
-		local length = math.sqrt((x2 - x1) ^ 2 + (y2 - y1) ^ 2)
-		along = (continuous and along or ARROW_EVERY / 2) + length * scale
-		if along >= ARROW_EVERY and length > 0 then
-			along = 0
-			arrowCount = arrowCount + 1
-			arrowX[arrowCount], arrowY[arrowCount] = (x1 + x2) / 2, (y1 + y2) / 2
-			arrowDX[arrowCount], arrowDY[arrowCount], arrowAlpha[arrowCount] =
-				(x2 - x1) / length, (y2 - y1) / length, style.alpha
-		end
-	end
 end
 
 -- The walk in hand, handed to Smooth.lua; the next one does not carry on from it.
@@ -556,35 +537,9 @@ local function TourWalk(view, path, points, style)
 		previous, px, py = point, x, y
 	end
 	EndRun(style, path.preview)
-	ns.Smooth.Break()
 end
 
-local function Arrows()
-	if arrowCount == 0 then
-		return
-	end
-	arrowColor = arrowColor or CreateColor(1, 0.96, 0.8)
-	fade, lineWidth = 1, THICKNESS
-	local reach = ARROW_SIZE / scale
-	for i = 1, arrowCount do
-		local x, y, dx, dy = arrowX[i], arrowY[i], arrowDX[i], arrowDY[i]
-		later = arrowAlpha[i]
-		-- Two strokes back from the tip, 30 degrees either side of the way the line runs.
-		for _, side in ipairs({ -1, 1 }) do
-			local c, s = 0.866, 0.5 * side
-			local bx, by = -(dx * c - dy * s), -(dx * s + dy * c)
-			Line(
-				(x + dx * reach / 2) / width,
-				-(y + dy * reach / 2) / height,
-				(x + dx * reach / 2 + bx * reach) / width,
-				-(y + dy * reach / 2 + by * reach) / height,
-				arrowColor
-			)
-		end
-	end
-end
-
--- The whole tour's walks, lowest tier first so the near ones lie on top, then the marks and arrows over them.
+-- The whole tour's walks, lowest tier first so the near ones lie on top, then the marks over them.
 local function DrawTour(left, right, bottom, top)
 	fade, route = 1, nil
 	for rank = 1, 4 do
@@ -604,7 +559,6 @@ local function DrawTour(left, right, bottom, top)
 		later = coverAlpha[i]
 		Portal(coverX[i], coverY[i], coverDepth[i])
 	end
-	Arrows()
 end
 
 -- Smooth loading-screen bridges. The control follows the last sampled direction of travel.
@@ -779,7 +733,7 @@ end
 function Strokes.Map(buffer, paths, view)
 	Begin(buffer, view.scale, view.small, view.stitched)
 	width, height = view.width, view.height
-	coverCount, arrowCount = 0, 0
+	coverCount = 0
 	ns.Smooth.Begin(view.scale)
 	if view.clipLeft then
 		minX, maxX = math.max(minX, view.clipLeft), math.min(maxX, view.clipRight)
@@ -808,7 +762,7 @@ function Strokes.Map(buffer, paths, view)
 		if view.tour and path.mode == "walk" then
 			local name = "near"
 			if view.loop then
-				name = path.tier and not lit and path.tier or "loop"
+				name = "loop"
 			elseif behind and not lit then
 				name = "later"
 			end

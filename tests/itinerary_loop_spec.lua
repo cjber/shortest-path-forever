@@ -1,5 +1,4 @@
--- A looping route's later hops: all of them drawn, the next ones planned and walked first, the rest marked as far
--- or walked.
+-- A looping route's later hops: all of them drawn, the next ones planned and walked first.
 local queued, order = {}, {}
 local stops, index, walked
 local function Loop(count, first)
@@ -91,25 +90,6 @@ local function Settle()
 	end
 end
 
--- How many drawn paths of each tier, in drawing order.
-local function Tiers(paths)
-	local runs = {}
-	for _, path in ipairs(paths) do
-		local tier = path.tier or "near"
-		local run = runs[#runs]
-		if run and run[1] == tier then
-			run[2] = run[2] + 1
-		else
-			runs[#runs + 1] = { tier, 1 }
-		end
-	end
-	local words = {}
-	for number, run in ipairs(runs) do
-		words[number] = run[1] .. " " .. run[2]
-	end
-	return table.concat(words, ", ")
-end
-
 local function Marked()
 	return table.concat(ns.StopsToMark(), " ")
 end
@@ -117,8 +97,7 @@ end
 Loop(40)
 ns.ItineraryChanged()
 local waiting = ns.JourneyPreview(4)
-assert(Tiers(waiting) == "near 1, far 1", "placeholders break where the tier changes: " .. Tiers(waiting))
-assert(#waiting[1].points == 10 and #waiting[2].points == 32, "the placeholders go all the way round")
+assert(#waiting == 1 and #waiting[1].points == 41, "the placeholders are one line all the way round")
 Settle()
 assert(#order == 80, "every hop of the loop is planned and walked, the closing one too")
 for step = 1, 9 do
@@ -127,7 +106,7 @@ for step = 1, 9 do
 end
 assert(order[19] == "plan 9" and order[49] == "plan 39" and order[50] == "walk 9", "then the rest")
 local drawn = ns.JourneyPreview(4)
-assert(Tiers(drawn) == "near 9, far 31", "a hop limit does not cut a loop short: " .. Tiers(drawn))
+assert(#drawn == 40, "a hop limit does not cut a loop short: " .. #drawn)
 assert(drawn[40].stop == 1, "the last hop leads back to the first stop")
 assert(Marked() == "1 2 3 4 5 6 7 8 9 10", "only the near stops are marked: " .. Marked())
 
@@ -137,13 +116,13 @@ ns.ItineraryChanged()
 Settle()
 assert(#order == 0, "going round reuses every hop")
 drawn = ns.JourneyPreview()
-assert(Tiers(drawn) == "near 9, far 26, walked 4", Tiers(drawn))
+assert(#drawn == 39, #drawn)
 assert(drawn[1].stop == 7 and drawn[39].stop == 5, "from the current stop round to the one before it")
 
--- Laps later only the last stops behind are dimmed.
+-- Laps later the whole round is still drawn.
 index, walked = 38, 117
 ns.ItineraryChanged()
-assert(Tiers(ns.JourneyPreview()) == "near 9, far 5, walked 25", Tiers(ns.JourneyPreview()))
+assert(#ns.JourneyPreview() == 39)
 assert(Marked() == "38 39 40 1 2 3 4 5 6 7", "marks wrap round: " .. Marked())
 
 -- The same loop sent again from another stop is joined there: its hops are kept, and nothing counts as walked.
@@ -152,14 +131,14 @@ ns.ItineraryChanged()
 Settle()
 assert(#order == 0, "a rotated loop plans nothing again")
 drawn = ns.JourneyPreview()
-assert(Tiers(drawn) == "near 9, far 31" and drawn[1].stop == 2, Tiers(drawn))
+assert(#drawn == 40 and drawn[1].stop == 2, #drawn)
 
--- A short loop is bright all the way round.
+-- A short loop is drawn all the way round.
 Loop(8)
 index, walked = 3, 10
 ns.ItineraryChanged()
 Settle()
-assert(Tiers(ns.JourneyPreview()) == "near 7", Tiers(ns.JourneyPreview()))
+assert(#ns.JourneyPreview() == 7)
 assert(Marked() == "3 4 5 6 7 8 1 2", Marked())
 
 -- A list stops at its end and at the hop limit.
@@ -167,7 +146,7 @@ Loop(8)
 index, walked = 3, nil
 ns.ItineraryChanged()
 Settle()
-assert(Tiers(ns.JourneyPreview()) == "near 5" and Tiers(ns.JourneyPreview(2)) == "near 2", "a list has no tiers")
+assert(#ns.JourneyPreview() == 5 and #ns.JourneyPreview(2) == 2, "a list stops at the limit")
 assert(Marked() == "3 4 5 6 7 8", Marked())
 
 print("itinerary_loop_spec: ok")

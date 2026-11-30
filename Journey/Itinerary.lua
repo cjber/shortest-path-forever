@@ -27,9 +27,8 @@ local ahead = {}
 -- Every hop before planAt is planned, and every one before walkAt has no walk left to search. The first `near` hops
 -- are worked out whole before any further one.
 local planAt, walkAt, near = 1, 1, 0
--- A loop may be a whole zone's round: only the leg under way and its next NEAR hops are bright on the map, and at
--- most WALKED of the stops behind dim as walked.
-local NEAR, WALKED = 9, 25
+-- A loop may be a whole zone's round: only the leg under way and its next NEAR hops are planned first and marked.
+local NEAR = 9
 ---@type SPFRoutePolicy
 local policy = "normal"
 local scheduled, wait, dirty
@@ -243,7 +242,7 @@ end
 
 -- The drawn itinerary after the current stop, through every stop or the next `hopLimit` of them. A planned hop draws
 -- its legs; consecutive unplanned hops are one straight placeholder, which the map shows as end marks where it changes
--- continent. A loop is drawn whole whatever the limit, each path past the near hops marked as far or walked.
+-- continent. A loop is drawn whole whatever the limit.
 ---@param hopLimit integer?
 ---@return SPFDrawPath[]
 function ns.JourneyPreview(hopLimit)
@@ -259,30 +258,20 @@ function ns.JourneyPreview(hopLimit)
 		-- On the way round, the leg under way stands for the hop into the current stop.
 		last = last - 1
 	end
-	-- How many of the last hops drawn join stops already walked; the near hops and the one past them never do.
-	local behind = walked and math.min(walked - 1, WALKED, #points - NEAR - 2) or 0
-	local chain, tier = { points[index] }, nil
+	local chain = { points[index] }
 	local function Join()
 		if #chain > 1 then
 			-- The placeholder leads to the last stop it reaches (UI/Route.lua highlights a stop's own leg).
 			local stop = chain[#chain].number
-			drawn[#drawn + 1] = { mode = "walk", points = chain, preview = true, stop = stop, tier = tier }
+			drawn[#drawn + 1] = { mode = "walk", points = chain, preview = true, stop = stop }
 		end
 	end
 	for position = 1, last do
 		local hop = ahead[position]
-		local own = nil
-		if walked and position > NEAR then
-			own = position >= #points - behind and "walked" or "far"
-		end
-		if own ~= tier then
-			Join()
-			chain, tier = { hop.from }, own
-		end
 		if hop.paths then
 			Join()
 			for _, path in ipairs(hop.paths) do
-				path.stop, path.tier = hop.to.number, tier
+				path.stop = hop.to.number
 				drawn[#drawn + 1] = path
 			end
 			chain = { hop.to }
