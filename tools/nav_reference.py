@@ -167,9 +167,10 @@ class Reference:
         best = min(((poly_distance(point, self.polys[k]["pts"]), k) for k in sorted(near)), default=None)
         return best[1] if best and best[0] <= 24 else None
 
-    def walk(self, a, b):
-        """The reference walk from point a to point b, (x, y, z) each, or None when the navmesh has none."""
-        s, t = self.locate(a), self.locate(b)
+    def walk(self, a, b, polys=None):
+        """The reference walk from point a to point b, (x, y, z) each, or None when the navmesh has none. polys names
+        the two ends' polys where the caller has already chosen them."""
+        s, t = polys or (self.locate(a), self.locate(b))
         if s is None or t is None:
             return None
         goal = (b[0], b[1])

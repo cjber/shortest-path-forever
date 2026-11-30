@@ -2,8 +2,9 @@
 -- (tests/fixtures/route_truth.lua, from tools/route_truth.py over a local bake's crop). Each pair is routed live and
 -- held to the bounds tests/caves_cities_spec.lua uses: a walk shorter than the navmesh's shortest walk by more than
 -- its ends' offsets from their cells, or a walk where the navmesh has none, is a false connection; one longer than
--- the octile bound is a missing shortcut. The fixture also records, for the route the generator checked, how many
--- drawn segments the navmesh does not join (no-walk); a live route with another cost makes those counts stale.
+-- the octile bound is a missing shortcut ("shorter" counts the false connections these bounds catch). The fixture also
+-- records, for the route the generator checked, how many drawn segments the navmesh does not join (no-walk): any is a
+-- false connection too. A live route with another cost makes those counts stale.
 --
 -- A wall is two points a player could not walk between in game. Its walk must go round: a cost no more than the
 -- straight line plus the ends' offsets is the straight line through the wall, and the spec names the step it takes.
@@ -64,6 +65,7 @@ for _, w in ipairs(fixture.pairs) do
 	local name, kind, reference, cost, segs = w[1], w[2], w[9], w[10], w[11]
 	local r = truth.route(map, { w[3], w[4], w[5] }, { w[6], w[7], w[8] })
 	local v = verdict(r, reference)
+	local shorter = v == "false-connection"
 	local fresh = format("%.2f", r.cost or -1) == format("%.2f", cost or -1)
 	if not fresh then
 		stale = stale + 1
@@ -72,10 +74,11 @@ for _, w in ipairs(fixture.pairs) do
 	end
 	local row = rows[kind]
 	if not row then
-		row = { kind = kind, pairs = 0, verdicts = {}, ratios = {}, segs = { 0, 0, 0, 0, 0, 0 } }
+		row = { kind = kind, pairs = 0, shorter = 0, verdicts = {}, ratios = {}, segs = { 0, 0, 0, 0, 0, 0 } }
 		rows[kind], kinds[#kinds + 1] = row, kind
 	end
 	row.pairs = row.pairs + 1
+	row.shorter = row.shorter + (shorter and 1 or 0)
 	row.verdicts[v] = (row.verdicts[v] or 0) + 1
 	if reference and r.drawn and v ~= "end-off-map" and v ~= "unreferenced" then
 		row.ratios[#row.ratios + 1] = r.drawn / reference
@@ -108,15 +111,16 @@ local function line(row)
 	local n = #row.ratios
 	local v = row.verdicts
 	return format(
-		"%-11s %5d %8d %8d %8d %8d %8s %8s %8s %6d %6d %6d %6d",
+		"%-11s %5d %8d %8d %8d %8d %8d %8s %8s %8s %6d %6d %6d %6d",
 		row.kind,
 		row.pairs,
 		v["false-connection"] or 0,
+		row.shorter,
 		v["missing-shortcut"] or 0,
 		v["no-route"] or 0,
 		(v["end-off-map"] or 0) + (v["unreferenced"] or 0),
-		n > 0 and format("%.3f", row.ratios[math.floor((n + 1) / 2)]) or "-",
-		n > 0 and format("%.3f", row.ratios[math.floor(0.9 * (n - 1)) + 1]) or "-",
+		n > 0 and format("%.3f", (row.ratios[math.floor((n + 1) / 2)] + row.ratios[math.ceil((n + 1) / 2)]) / 2) or "-",
+		n > 0 and format("%.3f", row.ratios[math.ceil(0.9 * n)]) or "-",
 		n > 0 and format("%.3f", row.ratios[n]) or "-",
 		row.segs[1] + row.segs[2],
 		row.segs[3],
@@ -124,13 +128,14 @@ local function line(row)
 		row.segs[5]
 	)
 end
-local all = { kind = "all", pairs = 0, verdicts = {}, ratios = {}, segs = { 0, 0, 0, 0, 0, 0 } }
+local all = { kind = "all", pairs = 0, shorter = 0, verdicts = {}, ratios = {}, segs = { 0, 0, 0, 0, 0, 0 } }
 print(
 	format(
-		"%-11s %5s %8s %8s %8s %8s %8s %8s %8s %6s %6s %6s %6s",
+		"%-11s %5s %8s %8s %8s %8s %8s %8s %8s %8s %6s %6s %6s %6s",
 		"kind",
 		"pairs",
 		"false",
+		"shorter",
 		"shortcut",
 		"no-route",
 		"unjudged",
@@ -146,6 +151,7 @@ print(
 for _, kind in ipairs(kinds) do
 	local row = rows[kind]
 	all.pairs = all.pairs + row.pairs
+	all.shorter = all.shorter + row.shorter
 	for k, n in pairs(row.verdicts) do
 		all.verdicts[k] = (all.verdicts[k] or 0) + n
 	end
@@ -159,7 +165,12 @@ for _, kind in ipairs(kinds) do
 end
 print(line(all))
 if stale > 0 then
-	print(format("%d routes changed since the fixture: their segment counts are left out; rerun tools/route_truth.py", stale))
+	print(
+		format(
+			"%d routes changed since the fixture: their segment counts are left out; rerun tools/route_truth.py",
+			stale
+		)
+	)
 end
 
 for _, wall in ipairs(fixture.walls) do
@@ -200,4 +211,7 @@ for _, wall in ipairs(fixture.walls) do
 		end
 	end
 end
-assert(#problems == 0, #problems .. " route truth failures:\n" .. table.concat(problems, "\n", 1, math.min(#problems, 40)))
+assert(
+	#problems == 0,
+	#problems .. " route truth failures:\n" .. table.concat(problems, "\n", 1, math.min(#problems, 40))
+)

@@ -78,15 +78,15 @@ class Truth:
         self.inner = tile_bounds((self.rows[0] + 1, self.rows[1] - 1), (self.cols[0] + 1, self.cols[1] - 1))
 
     def on(self, p):
-        """The poly holding p's (x, y) nearest its height, and that height gap; (None, inf) when none holds it."""
+        """Every poly holding p's (x, y) within the planner's standing tolerance of its height, nearest first, and the
+        nearest gap of any poly holding it (inf when none does)."""
         x, y, z = p
-        best = (None, math.inf)
-        for k in self.g.cells.get((int(x // 8), int(y // 8)), ()):
-            if point_in_convex(x, y, self.g.polys[k]["xy"]):
-                d = abs(self.g.height(k, x, y) - z)
-                if d < best[1]:
-                    best = (k, d)
-        return best
+        held = sorted(
+            (abs(self.g.height(k, x, y) - z), k)
+            for k in self.g.cells.get((int(x // 8), int(y // 8)), ())
+            if point_in_convex(x, y, self.g.polys[k]["xy"])
+        )
+        return [k for d, k in held if d <= ZTOL], held[0][0] if held else math.inf
 
     def ray(self, start, p, q):
         """Detour's raycast from poly start at p toward q: the poly q's (x, y) is reached in, else None."""
@@ -126,18 +126,24 @@ class Truth:
         return None
 
     def segment(self, p, q, jump):
-        """("on-mesh" | "drop" | "bend" | "no-walk" | "outside", extra yards, whether an end is off the navmesh)."""
+        """("on-mesh" | "drop" | "bend" | "no-walk" | "outside", extra yards, whether an end is off the navmesh).
+
+        A drawn point stands on any poly within the planner's tolerance of its height (an overlapping islet as well as
+        the ground under it), so the segment is joined when any pair of them is."""
         if not (inside(self.crop, p) and inside(self.crop, q)):
             return "outside", 0.0, False
-        kp, dp = self.on(p)
-        kq, dq = self.on(q)
+        (ps, dp), (qs, dq) = self.on(p), self.on(q)
         off = dp > ZTOL or dq > ZTOL
-        if not (jump or off) and (kp == kq or self.ray(kp, p, q) == kq):
-            return "on-mesh", 0.0, False
-        walk = self.g.walk(p, q)  # an end off the navmesh is located as nav_reference does, on the nearest poly
-        if walk is None:
+        if off:
+            walks = [self.g.walk(p, q)]  # an end off the navmesh is located as nav_reference does, on the nearest poly
+        else:
+            if not jump and any(kp == kq or self.ray(kp, p, q) == kq for kp in ps for kq in qs):
+                return "on-mesh", 0.0, False
+            walks = [self.g.walk(p, q, (kp, kq)) for kp in ps for kq in qs]
+        walks = [w.length for w in walks if w is not None]
+        if not walks:
             return "no-walk", math.inf, off
-        return ("drop" if jump else "bend"), max(0.0, walk.length - math.dist(p[:2], q[:2])), off
+        return ("drop" if jump else "bend"), max(0.0, min(walks) - math.dist(p[:2], q[:2])), off
 
     def reference(self, a, b, points):
         """The navmesh's shortest walk, False when it has none, None when the crop cannot judge the pair."""
@@ -268,7 +274,7 @@ def planner(pairs):
             v = tok.split(",")
             points.append(((float(v[0]), float(v[1]), float(v[2])), len(v) > 3))
         rows[name] = {
-            "stands": (sa == "true", sb == "true"),
+            "stands": tuple({"true": True, "false": False, "nil": None}[v] for v in (sa, sb)),
             "cost": None if cost == "-" else float(cost),
             "drawn": None if drawn == "-" else float(drawn),
             "credit": None if credit == "-" else float(credit),
@@ -344,11 +350,23 @@ def main():
                 nowalk.append((p, q))
             elif cls == "bend" and (worst is None or extra > worst[0]):
                 worst = (extra, p, q)
-        v = verdict(r, reference)
+        v = by_length = verdict(r, reference)
         if nowalk and v in ("ok", "missing-shortcut", "unreferenced"):
             v = "false-connection"
         results.append(
-            dict(name=name, kind=kind, a=a, b=b, r=r, ref=reference, segs=segs, worst=worst, nowalk=nowalk, verdict=v)
+            dict(
+                name=name,
+                kind=kind,
+                a=a,
+                b=b,
+                r=r,
+                ref=reference,
+                segs=segs,
+                worst=worst,
+                nowalk=nowalk,
+                verdict=v,
+                by_length=by_length,
+            )
         )
         print(name, v, reference, r["cost"], r["drawn"], segs, file=sys.stderr)
 
@@ -392,9 +410,9 @@ def report(source, results):
         f"Build {source['build']}, recipe {source['recipe'][:12]}, map {MAP} crop rows {source['rows']} "
         f"cols {source['cols']}.",
         "",
-        "| kind | pairs | referenced | end off map | no route | false conn. | missing shortcut | ratio median | "
-        "ratio p90 | ratio max | segments | bend | no-walk | off-mesh |",
-        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
+        "| kind | pairs | referenced | end off map | no route | false conn. | of which shorter | missing shortcut | "
+        "ratio median | ratio p90 | ratio max | segments | bend | no-walk | off-mesh |",
+        "|---|---|---|---|---|---|---|---|---|---|---|---|---|---|---|",
     ]
     for kind in [*kinds, "all"]:
         xs = [x for x in results if kind in ("all", x["kind"])]
@@ -407,9 +425,10 @@ def report(source, results):
         count = lambda v, xs=xs: sum(x["verdict"] == v for x in xs)  # noqa: E731
         lines.append(
             f"| {kind} | {len(xs)} | {sum(x['ref'] is not None for x in xs)} | {count('end-off-map')} | "
-            f"{count('no-route')} | {count('false-connection')} | {count('missing-shortcut')} | "
+            f"{count('no-route')} | {count('false-connection')} | "
+            f"{sum(x['by_length'] == 'false-connection' for x in xs)} | {count('missing-shortcut')} | "
             + (
-                f"{statistics.median(ratios):.3f} | {ratios[int(0.9 * (len(ratios) - 1))]:.3f} | {ratios[-1]:.3f}"
+                f"{statistics.median(ratios):.3f} | {ratios[math.ceil(0.9 * len(ratios)) - 1]:.3f} | {ratios[-1]:.3f}"
                 if ratios
                 else "- | - | -"
             )

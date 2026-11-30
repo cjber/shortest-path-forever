@@ -118,7 +118,8 @@ end
 function M.describe(j)
 	local links = {}
 	for _, l in ipairs(j.links) do
-		links[#links + 1] = format("layer %d cost %d%s%s", l.layer, l.cost, l.free and " free" or "", l.walk and " walk" or "")
+		links[#links + 1] =
+			format("layer %d cost %d%s%s", l.layer, l.cost, l.free and " free" or "", l.walk and " walk" or "")
 	end
 	return format(
 		"cell (%d,%d) k=%d lc=%d node=%s value=%s z=%s -> cell (%d,%d) k=%d lc=%d value=%s z=%s; direction %s, "
@@ -156,24 +157,26 @@ if type(arg1) == "string" then
 			assert(loadfile("tools/load_nav.lua"))(map)
 			loaded[map] = true
 		end
-		local r = M.route(map, { tonumber(x1), tonumber(y1), tonumber(z1) }, { tonumber(x2), tonumber(y2), tonumber(z2) })
+		local r = M.route(
+			map,
+			{ tonumber(x1), tonumber(y1), tonumber(z1) },
+			{ tonumber(x2), tonumber(y2), tonumber(z2) }
+		)
 		local pts = {}
 		for _, p in ipairs(r.points or {}) do
 			pts[#pts + 1] = format("%.2f,%.2f,%.2f%s", p.x, p.y, p.z or 0, p.jump and ",j" or "")
 		end
-		print(
-			table.concat({
-				name,
-				tostring(r.standsA),
-				tostring(r.standsB),
-				r.cost and format("%.2f", r.cost) or "-",
-				r.drawn and format("%.2f", r.drawn) or "-",
-				r.credit and format("%.2f", r.credit) or "-",
-				format("%.2f", r.slack),
-				r.follow and format("%s@%.1f,%.1f", r.follow.kind, r.follow.x, r.follow.y) or "ok",
-				table.concat(pts, " "),
-			}, "\t")
-		)
+		print(table.concat({
+			name,
+			tostring(r.standsA),
+			tostring(r.standsB),
+			r.cost and format("%.2f", r.cost) or "-",
+			r.drawn and format("%.2f", r.drawn) or "-",
+			r.credit and format("%.2f", r.credit) or "-",
+			format("%.2f", r.slack),
+			r.follow and format("%s@%.1f,%.1f", r.follow.kind, r.follow.x, r.follow.y) or "ok",
+			table.concat(pts, " "),
+		}, "\t"))
 	end
 end
 

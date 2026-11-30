@@ -1,6 +1,7 @@
 -- Follow a drawn walk cell by cell on the baked walking map, the way the router's search expands it: every link entry
 -- of a move, not only the first. A walk passes when each drawn point stands on a surface the walk can be on there and
--- each step between them is one the search could take. Used by tests/caves_cities_spec.lua and tests/route_truth_spec.lua.
+-- each step between them is one the search could take. Used by tests/caves_cities_spec.lua and
+-- tests/route_truth_spec.lua.
 local floor, abs, sqrt = math.floor, math.abs, math.sqrt
 
 local F = {}
