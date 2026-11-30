@@ -68,6 +68,7 @@ local ARRIVAL_WIDTH, ARRIVAL_TITLE_LINES, ARRIVAL_LINE_LIMIT = 240, 2, 3
 ---@type SPFArrowFrame
 local frame
 local source, path, index, target, placeTarget, native, shared
+local caveTarget, caveInstruction
 -- suffix[i] is the walking distance from path[i] to the last bend along the bends, built when the guide's stops
 -- refresh so a moving frame reads it instead of re-walking every remaining segment (WFA-13).
 local suffix, suffixCount = {}, 0
@@ -698,6 +699,19 @@ ShowArrival = function(stop)
 	frame.ArrivalLines:SetShown(text ~= "")
 end
 
+---@param point SPFPoint
+local function CaveInstruction(point)
+	local uiMap, position, info = ns.ZoneMap(point.map, point.x, point.y)
+	local mapType = Enum.UIMapType
+	if uiMap and position and not (info and (info.mapType == mapType.Micro or info.mapType == mapType.Dungeon)) then
+		info = C_Map.GetMapInfoAtPosition(uiMap, position:GetXY())
+	end
+	if info and (info.mapType == mapType.Micro or info.mapType == mapType.Dungeon) and info.name ~= "" then
+		return L["Descend into %s"]:format(info.name)
+	end
+	return L["Descend underground"]
+end
+
 -- Share the next walking instruction with the tracker without rereading the walking map.
 ---@param x? number
 ---@param y? number
@@ -705,15 +719,19 @@ end
 ---@return string?
 function ns.GuideInstruction(x, y, map)
 	local before = index and path and path[index - 1]
-	if not (before and target and not before.depth and target.depth) then
+	local nextPoint = target
+	if not (before and nextPoint and not before.depth and nextPoint.depth) then
 		return nil
 	end
 	if not x then
 		local currentX, currentY, _, currentMap = ns.JourneyPosition()
 		x, y, map = currentX, currentY, currentMap
 	end
-	if x and y and BeforeCave(before, target, x, y, map) then
-		return L["Descend underground"]
+	if x and y and BeforeCave(before, nextPoint, x, y, map) then
+		if caveTarget ~= nextPoint then
+			caveTarget, caveInstruction = nextPoint, CaveInstruction(nextPoint)
+		end
+		return caveInstruction
 	end
 	return nil
 end
@@ -909,6 +927,7 @@ function ns.RefreshGuideStops()
 	end
 	target = path and path[index]
 	if path ~= previousPath or target ~= previousTarget then
+		caveTarget, caveInstruction = nil, nil
 		NotifyGuidance()
 	end
 	NotifyLead()
