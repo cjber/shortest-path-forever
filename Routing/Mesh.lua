@@ -309,6 +309,14 @@ local function downhill(tile, t)
 end
 Mesh.Downhill = downhill
 
+-- The steep rule, the one definition the runtime and the bake share (tools/baker/mesh_costs.lua costs the gate graph
+-- with this search): a move crosses steep ground only strictly downhill, `s` being the move's dot product with the
+-- plane's downhill direction, so a level step on steep ground is refused. docs/nav-format.md (Known limitations).
+local function descends(s)
+	return s > 0
+end
+Mesh.Descends = descends
+
 -- The way steep triangle t lets the running search's walks move: downhill, or uphill in a reverse search, whose walks
 -- run from their ends back to the root.
 local function onward(tile, t)
@@ -334,13 +342,14 @@ local function pass(r, tile, P, e, lx, ly, rx, ry, flag, ldx, ldy, rdx, rdy)
 	if t then
 		local nx, ny = onward(tile, t)
 		local sl, sr = nx * (lx - ox) + ny * (ly - oy), nx * (rx - ox) + ny * (ry - oy)
-		if sl <= 0 and sr <= 0 then
+		local keepL, keepR = descends(sl), descends(sr)
+		if not keepL and not keepR then
 			return
-		elseif sl <= 0 then
+		elseif not keepL then
 			local k = sl / (sl - sr)
 			lx, ly, flag = lx + k * (rx - lx), ly + k * (ry - ly), flag - flag % 2
 			ldx, ldy = lx - ox, ly - oy
-		elseif sr <= 0 then
+		elseif not keepR then
 			local k = sl / (sl - sr)
 			rx, ry, flag = lx + k * (rx - lx), ly + k * (ry - ly), flag % 2
 			rdx, rdy = rx - ox, ry - oy
@@ -423,7 +432,7 @@ local function sees(r, tile, P, x, y, ldx, ldy, rdx, rdy)
 	local t = steep(tile, P)
 	if t then
 		local nx, ny = onward(tile, t)
-		return nx * (x - ox) + ny * (y - oy) > 0
+		return descends(nx * (x - ox) + ny * (y - oy))
 	end
 	return true
 end

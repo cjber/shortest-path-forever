@@ -99,6 +99,8 @@ def bake(args):
         ).stdout
         write(seeds_txt, listing)
     floor, cap = int(args.floor_gb * surface_bake.GB), args.cap_mb * surface_bake.MB
+    if cap < LUA_RESERVE:  # an encode's cost pass sets its own limit, which may not exceed the one it inherits
+        sys.exit(f"--cap-mb must be at least {LUA_RESERVE // surface_bake.MB} for the encode's cost pass")
     tiles = []
     for map_id in args.maps:
         for path in sorted((Path(args.surf_dir) / str(map_id)).glob("*.surf"), key=lambda p: -p.stat().st_size):

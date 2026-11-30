@@ -218,6 +218,20 @@ class SyntheticTile(unittest.TestCase):
         self.assertEqual(got, min(inside, key=lambda q: ((q[0] - 5.4) ** 2 + (q[1] - 1.6) ** 2, q)))
         self.assertEqual(got, (5, 1))
 
+    def test_a_fall_end_attaches_to_the_nearest_triangle_in_space(self):
+        # A is nearer in the plane (0.1 yd) but 1.5 yd below the end; B is 0.3 yd away at its height
+        verts = [(60, 100, -3), (99, 80, -3), (99, 120, -3), (105, 80, 0), (140, 100, 0), (105, 120, 0)]
+        mesh = mesh_in.TileMesh((31, 31), (0, 0), 0, verts, [(0, 1, 2), (3, 4, 5)], *([[]] * 6), [], [], [], {})
+        t, d, at = mesh_in.snap(mesh, mesh_in.Index(verts, mesh.tris), 100.5, 100.0, 0.0, 0.5)
+        self.assertEqual((t, d, at), (1, Fraction(9, 2) ** 2, (105, 100)))
+
+    def test_a_fall_end_on_a_shared_edge_attaches_to_the_smaller_triangle(self):
+        # triangle 1 alone reaches the first index cell searched, so the search meets it first
+        verts = [(200, 100, 0), (300, 150, 0), (200, 200, 0), (100, 150, 0)]
+        mesh = mesh_in.TileMesh((31, 31), (0, 0), 0, verts, [(0, 1, 2), (0, 2, 3)], *([[]] * 6), [], [], [], {})
+        t, d, _at = mesh_in.snap(mesh, mesh_in.Index(verts, mesh.tris), 200.0, 150.0, 0.0, 0.5)
+        self.assertEqual((t, d), (0, 0))
+
     def test_fall_classes_follow_the_client_damage_curve(self):
         self.assertEqual([fall_class(h) for h in (2.0, 14.56, 14.57, 40.0, 69.0, 69.04, 100.0)], [0, 0, 1, 1, 1, 2, 2])
         self.assertEqual(fall_class(14.57), DAMAGING)

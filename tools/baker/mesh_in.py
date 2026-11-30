@@ -140,8 +140,9 @@ class Fall:
     cost: float  # running yards, the walk plus the fall's time at the player's speed
     cls: int
     radius: float  # yd, how far sideways Detour may attach either end to the mesh
-    ledge: tuple = None  # (x, y) steps in this tile: the lattice point of start_tri nearest the connection's start
-    landing: tuple = None  # (x, y) steps in end_tile: the lattice point of end_tri nearest the connection's end
+    # (x, y) steps: the triangle's lattice point nearest, in plan, the triangle's point nearest in space the end
+    ledge: tuple = None  # in this tile, on start_tri, for the connection's start
+    landing: tuple = None  # in end_tile, on end_tri, for the connection's end
 
 
 @dataclass
@@ -731,20 +732,64 @@ def closest(p, a, b, c):
     return best
 
 
+def nearest_3d(p, a, b, c):
+    """The point of triangle (a, b, c) nearest p in space, exactly when the coordinates are integers or Fractions:
+    the corner, edge or face region p projects into, found from the barycentric signs."""
+
+    def sub(u, v):
+        return (u[0] - v[0], u[1] - v[1], u[2] - v[2])
+
+    def dot(u, v):
+        return u[0] * v[0] + u[1] * v[1] + u[2] * v[2]
+
+    def at(o, u, k):
+        return (o[0] + k * u[0], o[1] + k * u[1], o[2] + k * u[2])
+
+    ab, ac = sub(b, a), sub(c, a)
+    ap, bp, cp = sub(p, a), sub(p, b), sub(p, c)
+    d1, d2, d3, d4, d5, d6 = dot(ab, ap), dot(ac, ap), dot(ab, bp), dot(ac, bp), dot(ab, cp), dot(ac, cp)
+    if d1 <= 0 and d2 <= 0:
+        return a
+    if d3 >= 0 and d4 <= d3:
+        return b
+    if d6 >= 0 and d5 <= d6:
+        return c
+    vc, vb, va = d1 * d4 - d3 * d2, d5 * d2 - d1 * d6, d3 * d6 - d5 * d4
+    if vc <= 0 and d1 >= 0 and d3 <= 0:
+        return at(a, ab, Fraction(d1) / (d1 - d3))
+    if vb <= 0 and d2 >= 0 and d6 <= 0:
+        return at(a, ac, Fraction(d2) / (d2 - d6))
+    if va <= 0 and d4 - d3 >= 0 and d5 - d6 >= 0:
+        return at(b, sub(c, b), Fraction(d4 - d3) / ((d4 - d3) + (d5 - d6)))
+    total = va + vb + vc
+    return at(at(a, ab, Fraction(vb) / total), ac, Fraction(vc) / total)
+
+
 def snap(mesh, index, x, y, z, radius):
-    """The triangle Detour attaches an off-mesh end to: the nearest in the plane within radius yd sideways and one
-    walkable climb (STEP_UP) up or down. Returns (triangle, plane distance in yd, its nearest point in steps), or
-    (-1, None, None)."""
+    """The triangle an off-mesh end attaches to. Candidates are Detour's attach box: the triangles within radius yd of
+    the end in the plane whose surface at their nearest point in the plane is within one walkable climb (STEP_UP) up
+    or down. Of those the nearest in space wins, ties to the smaller triangle index, computed exactly so a tie is a
+    true one (an end on an edge two triangles share). Returns (triangle, squared distance in steps squared as a
+    Fraction, the plane position of its nearest point in steps), or (-1, None, None)."""
     span = int(radius * XY_STEPS) // BUCKET + 1
-    best, best_d, best_q = -1, None, None
+    base = Fraction(mesh.z_base, Z_BASE_STEPS)
+    p = (Fraction(x), Fraction(y), Fraction(z) * XY_STEPS)  # height in plane steps, so distance is isotropic
+    best = (None, -1, None)
     for i in range(int(x) // BUCKET - span, int(x) // BUCKET + span + 1):
         for j in range(int(y) // BUCKET - span, int(y) // BUCKET + span + 1):
             for t in index.cells.get((i, j), ()):
                 q = closest((x, y), *(mesh.verts[v][:2] for v in mesh.tris[t]))
-                d = math.dist((x, y), q) / XY_STEPS
-                if d <= radius and abs(mesh.height_at(t, q[0], q[1]) - z) <= STEP_UP and (best_d is None or d < best_d):
-                    best, best_d, best_q = t, d, q
-    return best, best_d, best_q
+                if math.dist((x, y), q) / XY_STEPS > radius or abs(mesh.height_at(t, q[0], q[1]) - z) > STEP_UP:
+                    continue
+                a, b, c = (
+                    (vx, vy, (base + Fraction(vz, Z_STEPS)) * XY_STEPS)
+                    for vx, vy, vz in (mesh.verts[v] for v in mesh.tris[t])
+                )
+                n = nearest_3d(p, a, b, c)
+                d = sum((n[k] - p[k]) ** 2 for k in range(3))
+                if best[0] is None or (d, t) < best[:2]:
+                    best = (d, t, n[:2])
+    return (-1, None, None) if best[0] is None else (best[1], best[0], best[2])
 
 
 def lattice_point(mesh, tri, p):
@@ -765,7 +810,8 @@ def lattice_point(mesh, tri, p):
 
 
 def resolve_landings(meshes):
-    """Point every fall at the tile and triangle its landing lies on, among the loaded tiles."""
+    """Point every fall at the tile and triangle its landing attaches to among the loaded tiles (snap in each), the
+    nearest in space, ties to the smaller (row, col) then triangle."""
     indexes = {rc: Index(m.verts, m.tris) for rc, m in meshes.items()}
     for mesh in meshes.values():
         for fall in mesh.falls:
@@ -773,7 +819,7 @@ def resolve_landings(meshes):
             for rc, other in meshes.items():
                 x, y = other.local(fall.end[0], fall.end[1])
                 t, d, at = snap(other, indexes[rc], x, y, fall.end[2], fall.radius)
-                if t >= 0 and (best is None or d < best[0]):
+                if t >= 0 and (best is None or (d, rc, t) < best[:3]):
                     best = (d, rc, t, at)
             if best:
                 fall.end_tile, fall.end_tri = best[1], best[2]

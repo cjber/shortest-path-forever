@@ -87,7 +87,7 @@ local function climbs(tile, t)
 		return false
 	end
 	local nx, ny = Mesh.Downhill(tile, t)
-	return nx * dx + ny * dy <= 0
+	return not Mesh.Descends(nx * dx + ny * dy)
 end
 
 -- The point the walk stands at between triangles: vertex (px, py), or the crossing of edge (px, py) - (qx, qy).

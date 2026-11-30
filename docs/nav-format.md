@@ -127,7 +127,7 @@ in separate streams: `piece` (varint, connected component id in order of first u
 triangle with has_above set: `iz` of the nearest surface more than one z step over the triangle's centre).
 
 A steep triangle (class 1) may be left only downhill: the router permits a move that leaves a steep triangle only when
-the exit point is lower than the entry point. Unwalkable ground is not stored.
+the exit point is lower than the entry point (8.1). Unwalkable ground is not stored.
 
 Adjacency is not stored; the decoder recovers it from shared directed edges (`mesh_in.adjacency`). A triangle's edge
 `(a, b)` links to the triangle holding `(b, a)` only when exactly one triangle holds `(a, b)` and exactly one holds
@@ -203,9 +203,12 @@ fall: kind_class byte (bit 0 jump, bits 1-2 class) | start_tri varint | lx varin
 - The height of a ledge or landing is its triangle's plane at that point. A runtime uses these points, not a
   nearest-point search.
 
-The producer resolves each end to the triangle Detour would attach it to (`mesh_in.snap`: the nearest triangle in
-plan within the connection's radius and within one step vertically), then stores the lattice point of that triangle
-nearest the attach point, ties to the smaller `(x, y)` (`mesh_in.lattice_point`). A fall whose start or landing
+The producer resolves each end to a triangle of the mesh (`mesh_in.snap`). The candidates are Detour's attach box:
+the triangles within the connection's radius of the end in plan whose surface there is within one step (2.0 yd) up or
+down. Of those the nearest to the end in space wins, computed in exact rational arithmetic, ties to the smaller
+triangle index; a landing seen from several tiles goes to the nearest, ties to the smaller `(row, col)`
+(`mesh_in.resolve_landings`). The producer then stores the lattice point of that triangle nearest the plan position of
+the nearest point, ties to the smaller `(x, y)` (`mesh_in.lattice_point`). A fall whose start or landing
 resolves to no triangle among the tiles the encoder has is not written, which matches Detour leaving that connection
 unlinked.
 
@@ -279,3 +282,26 @@ generation near its line 526 to 720) must:
 
 `mesh_in.build_falls` reads the kind from flag bit 0 and the class from the height, so no format change follows from
 the patch. The patch is not applied in this change.
+
+## 8. Known limitations
+
+### 8.1 A level step on steep ground
+
+A move `d` (in plan) across a steep triangle is walkable only when `n . d > 0`, `n` being the horizontal part of the
+triangle's normal, which points downhill (`Mesh.Downhill`): steep ground is walked strictly downhill, and a level step
+along its contour (`n . d = 0`) is refused. `Mesh.Descends` in `Routing/Mesh.lua` is the one definition; the search, its
+sight test and `Routing/MeshSight.lua` call it, and the bake's gate graph costs come from the same search
+(`tools/baker/mesh_costs.lua`). The bake's pruning (`tools/baker/mesh_prune.py`) states a looser rule that admits a
+level step, so it keeps every triangle this rule walks. No authoritative public source was found for what the client
+does with a level step on ground from 50 to 61.6 degrees, so the stricter side is chosen: the mesh never offers a walk
+the client might refuse.
+
+The consequence is that a steep strip whose downhill direction runs across the way is never crossed, however narrow. In
+the crop fixture (rows 52 to 55, columns 31 to 35), the reference walk from tile 54_33 to 53_33 drops 14 yd in 54_32 and
+lands beside a strip of two steep triangles 4 steps (0.27 yd) wide; crossing it needs a level step, so the mesh has no
+walk for that pair. Changing the inequality to `>= 0` would not walk it on its own: the search's successors bend only at
+corners, and that walk bends inside the strip's entry edge.
+
+Switch to baked descent edges (the bake walking each such strip and storing the crossing as an edge) when more than 2
+percent of the crop fixture's reference pairs (`tests/mesh_fixture.py`) fail this way, or when any pair from an issue or
+any pair with an end in tile 54_33 does.
