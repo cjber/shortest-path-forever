@@ -18,7 +18,7 @@ ns.Mesh = Mesh
 local T = ns.MeshTile
 local vertex, corners, cornerOf, class, isCorner, polyOf, polygon, slot =
 	T.vertex, T.corners, T.cornerOf, T.class, T.corner, T.polyOf, T.polygon, T.slot
-local floor, sqrt, huge = math.floor, math.sqrt, math.huge
+local floor, sqrt = math.floor, math.sqrt
 local STEPS, TILE, OPEN = T.STEPS, T.TILE, T.OPEN
 local KEY = 16777216 -- a tile id's scale in search keys, above any vertex, polygon or fall index
 Mesh.KEY = KEY
@@ -926,64 +926,14 @@ function Mesh.Size()
 	return #nRoot, #rX
 end
 
--- Sliced requests ---------------------------------------------------------------------------------------------------
+---Drops the running search's state and unpins its tiles: Routing/MeshQueue.lua calls it when a sliced search fails or
+---is cancelled mid-search.
+Mesh.Release = release
 
--- A request runs as a coroutine within a frame budget, as Routing/PathJobs.lua runs the cell grid's. Requests run one
--- at a time: the search state is shared.
-local queue, scheduled = {}, false
-Mesh.budget = 3 -- milliseconds a frame
-
-Mesh.after = function(fn)
-	C_Timer.After(0, fn)
-end
-
-local pump
-local function schedule()
-	if not scheduled and queue[1] then
-		scheduled = true
-		Mesh.after(pump)
-	end
-end
-
-pump = function()
-	scheduled = false
-	local finish = T.clock() + Mesh.budget
-	while queue[1] and T.clock() < finish do
-		local job = queue[1]
-		T.Deadline(finish)
-		local ok, err = coroutine.resume(job.co)
-		T.Deadline(huge)
-		if coroutine.status(job.co) == "dead" then
-			table.remove(queue, 1)
-			if not ok then
-				release()
-				if geterrorhandler then
-					geterrorhandler()(err)
-				end
-				job.callback(nil, "error")
-			end
-		end
-	end
-	schedule()
-end
-Mesh.Pump = pump
-
--- Queues coroutine fn as a job; callback(nil, "error") answers it when fn fails (reported to the error handler).
-local function enqueue(callback, fn)
-	local job = { callback = callback, co = coroutine.create(fn) }
-	queue[#queue + 1] = job
-	schedule()
-	return job
-end
-
----Queues fn to run sliced in the walks' frame budget, never inside this call; callback(nil, "error") answers when fn
----fails. Returns the job, which Mesh.Cancel drops.
-Mesh.Queue = enqueue
-
----Queues a walk (arguments as Walk); callback(walk, reason) gets Walk's answer, or nil and "error" when the search
----failed (reported to the error handler).
+---Queues a walk (arguments as Walk) in the walks' frame budget (Routing/MeshQueue.lua); callback(walk, reason) gets
+---Walk's answer, or nil and "error" when the search failed (reported to the error handler).
 function Mesh.Request(map, a, b, opts, callback)
-	return enqueue(callback, function()
+	return Mesh.Queue(callback, function()
 		callback(walk(map, a, b, opts or {}))
 	end)
 end
@@ -991,33 +941,4 @@ end
 ---Whether `map` has mesh tiles loaded.
 function Mesh.Has(map)
 	return ShortestPathForeverMesh ~= nil and ShortestPathForeverMesh[map] ~= nil
-end
-
----Drops a queued walk; one already searching stops and releases its tiles. The job is marked cancelled, which
----callers test.
-function Mesh.Cancel(job)
-	job.cancelled = true
-	for i = #queue, 1, -1 do
-		if queue[i] == job then
-			table.remove(queue, i)
-			if i == 1 and coroutine.status(job.co) == "suspended" then
-				release()
-			end
-		end
-	end
-end
-
----Queues decoding tiles `keys` (row * 100 + col) of `map` for a reader outside a walk, in the walks' frame budget:
----callback(tiles) gets each prepared tile (MeshTile.Prepare) by key, none for a key the map lacks; nil on an error.
-function Mesh.Decode(map, keys, callback)
-	return enqueue(callback, function()
-		local tiles = {}
-		for _, key in ipairs(keys) do
-			local tile = T.Get(map, floor(key / 100), key % 100)
-			if tile then
-				tiles[key] = T.Prepare(tile)
-			end
-		end
-		callback(tiles)
-	end)
 end
