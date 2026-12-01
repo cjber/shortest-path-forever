@@ -1,6 +1,6 @@
 """The blob of a walking-mesh tile (docs/nav-format.md): sections S0 to S3 from its stored layout (mesh_layout).
 
-Coding 1 (the format's `coding` byte) is defined in this module: see encode_s1.
+Coding 1 (the format's `coding` byte) is defined in this module: see encode_s1, RecordColumns and edge_bound.
 """
 
 import math
@@ -16,8 +16,11 @@ import mesh_landing  # noqa: E402
 import mesh_range  # noqa: E402
 import surface_gen  # noqa: E402
 from mesh_layout import (  # noqa: E402
+    GATE,
+    INCOMING,
     LEDGE,
     OPEN_STEP,
+    RUN,
     centi,
     join_keys,
     joined_keys,
@@ -30,8 +33,9 @@ from mesh_layout import (  # noqa: E402
 )
 
 MAGIC = b"SPM1"
-VERSION = 7
-PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding encode_s1 defines
+VERSION = 8
+# the `coding` byte: plain varints, or the codings encode_s1, RecordColumns and edge_bound define
+PLAIN, PREDICTED = 0, 1
 
 
 def s1_plain(mesh, lay, reach):
@@ -520,15 +524,76 @@ def record_flags(r):
     return (r.fall.kind == mesh_in.STEP) | (r.delta[0] + 1) << 1 | (r.delta[1] + 1) << 3
 
 
-def far_values(col, r):
+def far_values(r):
     """Record r's height in quarter yards and cost in centi-seconds, which a record into another tile stores since
     the runtime cannot derive them without the other tile."""
-    varint(col, round(max(r.fall.height, 0.0) * 4))
-    varint(col, centi(r.fall.cost))
+    return round(max(r.fall.height, 0.0) * 4), centi(r.fall.cost)
 
 
-def graph_columns(col, incoming, nodes, edges):
-    """The incoming list, nodes, and edges sorted by (from, to) with from as a delta, into GRAPH_COLUMNS of col."""
+RECORD_COLUMNS = S3_COLUMNS[: S3_COLUMNS.index("dy") + 1]
+BYTE_COLUMNS = {"flags", "codes", "derived"}
+SIGNED_COLUMNS = {"first", "escapes", "dx", "dy"}
+
+
+class RecordColumns:
+    """The record columns (keys to dy). Coding 0 stores each value in its column: a byte, a zigzag or a varint.
+    Coding 1 range codes them (mesh_range) into `keys` in the order put, which is the decoder's order (link row by
+    link row), each column under its own value models with the previous value's slot as the context; the other nine
+    columns stay empty, and a tile without records stores no stream."""
+
+    def __init__(self, col, coding):
+        self.col, self.enc = col, mesh_range.Encoder() if coding == PREDICTED else None
+        self.models = {k: [mesh_range.probs(mesh_range.MODEL) for _ in range(mesh_range.CAP + 1)] for k in col}
+        self.ctx = dict.fromkeys(RECORD_COLUMNS, 0)
+        self.used = False
+
+    def put(self, k, v):
+        self.used = True
+        if self.enc:
+            self.ctx[k] = self.enc.value(self.models[k][self.ctx[k]], v)
+        elif k in BYTE_COLUMNS:
+            self.col[k].append(v)
+        elif k in SIGNED_COLUMNS:
+            zigzag(self.col[k], v)
+        else:
+            varint(self.col[k], v)
+
+    def finish(self):
+        if self.enc and self.used:
+            self.col["keys"] += self.enc.finish()
+
+
+def node_place(gates, incoming, node):
+    """Where node stands in local steps as a box (x0, x1, y0, y1): a gate its span on its side of the tile, an
+    incoming its landing; None for a ledge node, whose ledge a full tile reads off S1, which the graph does not
+    need (MeshTile.Graph)."""
+    kind, ref = node
+    if kind == GATE:
+        g = gates[ref]
+        line = mesh_in.XY_BIAS + (mesh_in.TILE_STEPS if g.side % 2 else 0)
+        return (line, line, g.lo, g.hi) if g.side < 2 else (g.lo, g.hi, line, line)
+    if kind == INCOMING:
+        x, y = incoming[ref].landing
+        return x, x, y, y
+    return None
+
+
+def edge_bound(a, b):
+    """Coding 1's floor under an edge's cost between places a and b (node_place): the centi-seconds of running the
+    straight line between their nearest points, floor(sqrt(D2) / XY_STEPS / RUN * 100) = floor(isqrt(400 * D2) / 21)
+    for D2 the squared distance in steps, exact in integers. No walk between them is shorter, so the stored excess
+    is small and almost never negative; it is zigzagged, so any cost codes. None when either place is unknown."""
+    if a is None or b is None:
+        return None
+    assert mesh_in.XY_STEPS * RUN == 105, "sqrt(400 * D2) / 21 is sqrt(D2) * 100 / 105, 105 being XY_STEPS * RUN"
+    dx = max(0, a[0] - b[1], b[0] - a[1])
+    dy = max(0, a[2] - b[3], b[2] - a[3])
+    return math.isqrt(400 * (dx * dx + dy * dy)) // 21
+
+
+def graph_columns(col, gates, incoming, nodes, edges, coding):
+    """The incoming list, nodes, and edges sorted by (from, to) with from as a delta, into GRAPH_COLUMNS of col. In
+    coding 1 an edge between two placed nodes stores its cost less edge_bound, zigzagged."""
     for c in incoming:
         zigzag(col["inc_tile"], c.delta[0])
         zigzag(col["inc_tile"], c.delta[1])
@@ -539,11 +604,16 @@ def graph_columns(col, incoming, nodes, edges):
     for kind, ref in nodes:
         col["node_kind"].append(kind)
         varint(col["node_ref"], ref)
+    places = [node_place(gates, incoming, n) for n in nodes] if coding == PREDICTED else [None] * len(nodes)
     prev = 0
     for a, b, cs, flag in sorted(edges):
         varint(col["edge_ends"], a - prev)
         varint(col["edge_ends"], b)
-        varint(col["edge_cost"], cs)
+        bound = edge_bound(places[a], places[b])
+        if bound is None:
+            varint(col["edge_cost"], cs)
+        else:
+            zigzag(col["edge_cost"], cs - bound)
         col["edge_flag"].append(flag)
         prev = a
 
@@ -558,41 +628,45 @@ def columns(col, names):
     return out
 
 
-def encode_s3(mesh, lay, records, incoming, nodes, edges, reach):
-    """S3 in coding 0: the records as link rows (link_rows), the incoming list, nodes, edges sorted by (from, to) with
+def encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding):
+    """S3: the records as link rows (link_rows), the incoming list, nodes, edges sorted by (from, to) with
     from as a delta, then the reach arcs the same way, stored as the columns of S3_COLUMNS: every column's byte length
-    as a varint, then the columns (docs/nav-format.md 4.4)."""
+    as a varint, then the columns (docs/nav-format.md 4.4). Coding 1 range codes the record columns (RecordColumns)
+    and bounds the edge costs (graph_columns)."""
     col = {k: bytearray() for k in S3_COLUMNS}
+    rc = RecordColumns({k: col[k] for k in RECORD_COLUMNS}, coding)
     adj, prev = stored_adjacency(mesh, lay), 0
     for row in link_rows(mesh, lay, records):
         head = row[0]
         if max(map(abs, head.delta)) > 1:
             raise ValueError(f"tile {mesh.rc}: a record lands {head.delta} tiles away")
         key = ledge_key(lay, head.fall)
-        varint(col["keys"], key - prev)
+        rc.put("keys", key - prev)
         prev = key
-        varint(col["counts"], len(row))
-        col["flags"].append(record_flags(head))
-        zigzag(col["first"], head.end - key // 3)
+        rc.put("counts", len(row))
+        rc.put("flags", record_flags(head))
+        rc.put("first", head.end - key // 3)
         for r in row:
             dx, dy = landing_delta(mesh, r)
             if r.here and landing_derived(lay, r):
-                col["derived"].append(1)
+                rc.put("derived", 1)
             else:
-                col["derived"].append(0)
-                zigzag(col["dx"], dx)
-                zigzag(col["dy"], dy)
+                rc.put("derived", 0)
+                rc.put("dx", dx)
+                rc.put("dy", dy)
             if not r.here:
-                far_values(col["far"], r)
+                for v in far_values(r):
+                    rc.put("far", v)
         for a, b in zip(row, row[1:], strict=False):
             if b.end == a.end:
-                col["codes"].append(0)
+                rc.put("codes", 0)
             elif b.end in adj[a.end]:
-                col["codes"].append(1 + adj[a.end].index(b.end))
+                rc.put("codes", 1 + adj[a.end].index(b.end))
             else:
-                col["codes"].append(4)
-                zigzag(col["escapes"], b.end - a.end)
-    graph_columns(col, incoming, nodes, edges)
+                rc.put("codes", 4)
+                rc.put("escapes", b.end - a.end)
+    rc.finish()
+    graph_columns(col, mesh.gates, incoming, nodes, edges, coding)
     prev = 0
     for a, b, flag in reach.arcs:
         varint(col["arc_ends"], a - prev)
@@ -607,7 +681,7 @@ def blob(mesh, lay, records, incoming, reach, edges, coding=PREDICTED):
     nodes = nodes_of(records, incoming, len(mesh.gates))
     s1 = encode_s1(mesh, lay, reach) if coding == PREDICTED else s1_plain(mesh, lay, reach)
     s2 = encode_s2(mesh, lay)
-    s3 = encode_s3(mesh, lay, records, incoming, nodes, edges, reach)
+    s3 = encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding)
     counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.gates))
     graph = (len(records), len(incoming), len(nodes), len(edges), reach.ncomp, len(reach.arcs), len(mesh.portals))
     return assemble(mesh, coding, 1 if records else 0, (*counts, *graph), s1, s2, s3)
@@ -624,23 +698,25 @@ def assemble(mesh, coding, flags, counts, s1, s2, s3):
     return bytes(head + s0 + s1 + s2 + s3)
 
 
-def far_blob(mesh, records, incoming, nodes, edges):
+def far_blob(mesh, records, incoming, nodes, edges, coding=PREDICTED):
     """The tile's far copy before compression (docs/nav-format.md 4.6): what a route that only crosses the tile reads
     (Routing/MeshCorridor.lua), the same graph as the blob's, so a route over far copies equals one over the full
     tiles. S0 counts only gates, the ledge records, incoming, nodes and edges; S1 is empty; S2 holds the gate rows;
     S3 the FAR_COLUMNS. A ledge node's record keeps its index (the node's ref), which other tiles' incoming lists
-    name, and stores its ledge point, which a full tile derives from S1."""
+    name, and stores its ledge point, which a full tile derives from S1. It takes the full blob's coding, so their
+    graph columns are the same bytes."""
     col = {k: bytearray() for k in FAR_COLUMNS}
-    graph_columns(col, incoming, nodes, edges)
+    graph_columns(col, mesh.gates, incoming, nodes, edges, coding)
     ledges = [records[i] for kind, i in nodes if kind == LEDGE]
     for r in ledges:
         col["ledge_flags"].append(record_flags(r))
         varint(col["ledge_at"], r.fall.ledge[0])
         varint(col["ledge_at"], r.fall.ledge[1])
-        far_values(col["ledge_far"], r)
+        for v in far_values(r):
+            varint(col["ledge_far"], v)
     counts = (0, 0, 0, len(mesh.gates), len(ledges), len(incoming), len(nodes), len(edges), 0, 0, 0)
     flags = (1 if records else 0) | FAR_COPY
-    return assemble(mesh, PLAIN, flags, counts, b"", gate_rows(mesh), columns(col, FAR_COLUMNS))
+    return assemble(mesh, coding, flags, counts, b"", gate_rows(mesh), columns(col, FAR_COLUMNS))
 
 
 def compress(raw):

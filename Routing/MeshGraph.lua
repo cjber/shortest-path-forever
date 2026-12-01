@@ -13,7 +13,7 @@ local T = MeshTile
 local byte, concat, floor, min, max = string.byte, table.concat, math.floor, math.min, math.max
 local varint, zigzag, u16, onLine, Check = T.varint, T.zigzag, T.u16, T.onLine, T.Check
 local wordAt, word, width, Packer = T.wordAt, T.word, T.width, T.Packer
-local vertex, abs, STEP_UP = T.vertex, math.abs, T.STEP_UP
+local vertex = T.vertex
 local across, cornerOf, class, piece = T.across, T.cornerOf, T.class, T.piece
 local OPEN, CORNER, XY_STEPS, TILE_STEPS, XY_BIAS = T.OPEN, T.CORNER, T.STEPS, T.TILE_STEPS, T.XY_BIAS
 local BORDER_TOLERANCE, SEAM_OVERLAP = T.BORDER_TOLERANCE, T.SEAM_OVERLAP
@@ -21,160 +21,7 @@ local RISE = T.STEP_UP * 2 -- the player's step in stored heights, two a yard (m
 
 -- S2: gates and joins -----------------------------------------------------------------------------------------------
 
-local PORTAL_REACH = 8 -- steps a landing edge may lie from its ledge's ends (mesh_sections.PORTAL_REACH)
-local PORTAL_CELL = 64 -- steps: the side of the landing search's cells, which change only its speed
-
--- The edges a portal may use, ascending key (mesh_sections.open_edges): no triangle across, off the tile's sides and
--- not joined. Returns their keys and their ends in tile steps (x, y and the stored height in yards), by place.
-local function openEdges(tile)
-	local Joined, gx, gy = T.Joined, tile.gx, tile.gy
-	local K, X1, Y1, Z1, X2, Y2, Z2, n = {}, {}, {}, {}, {}, {}, {}, 0
-	for t = 0, tile.nt - 1 do
-		for e = 0, 2 do
-			if across(tile, t, e) == OPEN then
-				local k = t * 3 + e
-				local ax, ay, az = vertex(tile, cornerOf(tile, t, e))
-				local bx, by, bz = vertex(tile, cornerOf(tile, t, (e + 1) % 3))
-				ax, ay, bx, by = ax - gx, ay - gy, bx - gx, by - gy
-				local _, joined = Joined(tile, k)
-				if joined == 0 and not onLine(ax, ay, bx, by) then
-					n = n + 1
-					K[n], X1[n], Y1[n], Z1[n], X2[n], Y2[n], Z2[n] = k, ax, ay, az, bx, by, bz
-				end
-			end
-		end
-		if t % 4096 == 0 then
-			Check()
-		end
-	end
-	return { K = K, X1 = X1, Y1 = Y1, Z1 = Z1, X2 = X2, Y2 = Y2, Z2 = Z2, n = n }
-end
-
--- The ledges: the places of the open edges whose bit is set, in key order; there are np.
-local function ledgesOf(tile, s, pos, opens, np)
-	local ledges, n = {}, opens.n
-	for i = 0, n - 1 do
-		local b = byte(s, pos + floor(i / 8))
-		if floor(b / 2 ^ (i % 8)) % 2 == 1 then
-			ledges[#ledges + 1] = i + 1
-		end
-	end
-	if #ledges ~= np then
-		error(string.format("mesh tile %d_%d marks %d ledges, S0 counts %d portals", tile.row, tile.col, #ledges, np))
-	end
-	return ledges, pos + floor((n + 7) / 8)
-end
-
--- The landings of the ledge at place l, nearest first, as places (mesh_sections.portal_landings): of the open edges
--- facing the ledge, every pair of ends one from each edge within the player's step in height and both ledge ends within
--- PORTAL_REACH of the edge's box, by the doubled midpoints' squared distance, then key. cells holds each open edge
--- in every cell its grown box meets, for the cells a ledge's first end lies in.
-local function landings(o, cells, l)
-	local R, C, X1, Y1, Z1, X2, Y2, Z2 = PORTAL_REACH, PORTAL_CELL, o.X1, o.Y1, o.Z1, o.X2, o.Y2, o.Z2
-	local ax, ay, az, bx, by, bz = X1[l], Y1[l], Z1[l], X2[l], Y2[l], Z2[l]
-	local found, dist, n = {}, {}, 0
-	for _, i in ipairs(cells[floor(ax / C) * 4096 + floor(ay / C)]) do
-		local cx, cy, cz, dx, dy, dz = X1[i], Y1[i], Z1[i], X2[i], Y2[i], Z2[i]
-		local x0, x1, y0, y1 = min(cx, dx) - R, max(cx, dx) + R, min(cy, dy) - R, max(cy, dy) + R
-		if
-			i ~= l
-			and ax >= x0
-			and ax <= x1
-			and bx >= x0
-			and bx <= x1
-			and ay >= y0
-			and ay <= y1
-			and by >= y0
-			and by <= y1
-			and abs(az - cz) <= STEP_UP
-			and abs(az - dz) <= STEP_UP
-			and abs(bz - cz) <= STEP_UP
-			and abs(bz - dz) <= STEP_UP
-		then
-			local s1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
-			local s2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax)
-			local u1 = (dx - cx) * (ay - cy) - (dy - cy) * (ax - cx)
-			local u2 = (dx - cx) * (by - cy) - (dy - cy) * (bx - cx)
-			if max(s1, s2) <= 0 and max(u1, u2) <= 0 and min(s1, s2) < 0 and min(u1, u2) < 0 then
-				local ex, ey = cx + dx - ax - bx, cy + dy - ay - by
-				-- insertion by (distance, key); places ascend with keys
-				local d, q = ex * ex + ey * ey, n
-				while q > 0 and (dist[q] > d or dist[q] == d and found[q] > i) do
-					found[q + 1], dist[q + 1], q = found[q], dist[q], q - 1
-				end
-				found[q + 1], dist[q + 1], n = i, d, n + 1
-			end
-		end
-	end
-	return found
-end
-
--- The cells landings reads: each open edge in every cell of PORTAL_CELL steps its box grown by PORTAL_REACH meets,
--- for the cells some ledge's first end lies in.
-local function landingCells(o, ledges)
-	local R, C, X1, Y1, X2, Y2 = PORTAL_REACH, PORTAL_CELL, o.X1, o.Y1, o.X2, o.Y2
-	local cells = {}
-	for p = 1, #ledges do
-		local l = ledges[p]
-		cells[floor(X1[l] / C) * 4096 + floor(Y1[l] / C)] = {}
-	end
-	for i = 1, o.n do
-		local cx, cy, dx, dy = X1[i], Y1[i], X2[i], Y2[i]
-		for x = floor((min(cx, dx) - R) / C), floor((max(cx, dx) + R) / C) do
-			for y = floor((min(cy, dy) - R) / C), floor((max(cy, dy) + R) / C) do
-				local list = cells[x * 4096 + y]
-				if list then
-					list[#list + 1] = i
-				end
-			end
-		end
-	end
-	return cells
-end
-
--- The np portals from S2 at pos (docs/nav-format.md 4.3): a bit per open edge on each ledge, each landing as its
--- place among the ledge's landings, then the flags. Puts each row, in stream order (by ledge key), into rows as
--- (ledge key, landing key, flags), and fills lands and landOf. Returns the position past them.
-local function portals(tile, s, pos, np, jw, rows, lands, landOf)
-	MeshTile.Geometry(tile) -- the portals' edges are read off S1, past its joins
-	local opens = openEdges(tile)
-	local ledges
-	ledges, pos = ledgesOf(tile, s, pos, opens, np)
-	local fpos = pos
-	for _ = 1, np do
-		_, fpos = varint(s, fpos)
-	end
-	local cells = landingCells(opens, ledges)
-	for p = 1, np do
-		local lk = opens.K[ledges[p]]
-		local rank
-		rank, pos = varint(s, pos)
-		local kb = opens.K[landings(opens, cells, ledges[p])[rank + 1] or 0]
-		if not kb then
-			error(string.format("mesh tile %d_%d portal %d has no landing %d", tile.row, tile.col, lk, rank))
-		end
-		rows.put(lk, jw)
-		rows.put(kb, jw)
-		local bits = byte(s, fpos + floor((p - 1) / 8))
-		rows.u8(floor(bits / 2 ^ ((p - 1) % 8)) % 2)
-		lands[p], landOf[lk] = kb * np + p - 1, kb
-		if landOf[kb] == lk then
-			error(
-				string.format(
-					"mesh tile %d_%d stores the portal between edges %d and %d twice",
-					tile.row,
-					tile.col,
-					kb,
-					lk
-				)
-			)
-		end
-	end
-	return fpos + floor((np + 7) / 8)
-end
-
 -- tests/mesh_build.lua writes built tiles' portals with these
-MeshTile.PortalEdges, MeshTile.PortalCells, MeshTile.PortalLandings = openEdges, landingCells, landings
 
 ---Decodes S2: the gate rows (side, floor, lo, hi, z0, z1 and peers) and the portals. The joins are derived with S1
 ---(Routing/MeshGeometry.lua).
@@ -204,7 +51,7 @@ function MeshTile.Gates(tile)
 	-- a pair stored both ways would cross each step twice, and the search would fork at every one.
 	local np, rows, lands, landOf = tile.nportals, Packer(), {}, {}
 	if np > 0 then
-		pos = portals(tile, s, pos, np, jw, rows, lands, landOf)
+		pos = T.DecodePortals(tile, s, pos, np, jw, rows, lands, landOf)
 	end
 	if pos ~= #s + 1 then
 		error(string.format("mesh tile %d_%d S2 ends at %d of %d", tile.row, tile.col, pos - 1, #s))
@@ -736,6 +583,68 @@ local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 	end
 end
 
+-- Each gate's side, lo and hi: the decoded rows, or S2's gate rows, which come first in a full tile's S2 and a far
+-- copy's alike.
+local function gateSpans(tile)
+	if tile.gate then
+		return tile.gate
+	end
+	local s, pos, rows = tile.s2, 1, {}
+	for g = 1, tile.ngates do
+		local head, n
+		local row = {}
+		head, pos = varint(s, pos)
+		row.side = head % 4
+		row.lo, pos = varint(s, pos)
+		row.hi, pos = varint(s, pos)
+		n, pos = varint(s, skip(s, pos, 2)) -- past z0 and z1
+		pos = skip(s, pos, 3 * n)
+		rows[g] = row
+	end
+	return rows
+end
+
+-- floor(sqrt(n)) for an integer n >= 0, corrected to exact where the double's root rounds across an integer
+local function isqrt(n)
+	local r = floor(math.sqrt(n))
+	if r * r > n then
+		r = r - 1
+	elseif (r + 1) * (r + 1) <= n then
+		r = r + 1
+	end
+	return r
+end
+
+-- Coding 1's floor under the cost of every edge between two placed nodes (mesh_sections.edge_bound): a gate is its span
+-- on its side, an incoming its landing, in local steps; the bound is the centi-seconds of running the straight line
+-- between their nearest points, floor(isqrt(400 * D2) / 21). A ledge node has no place here (nil).
+local function nodePlaces(tile, kind, ref, incoming)
+	local X0, X1, Y0, Y1, gates = {}, {}, {}, {}, gateSpans(tile)
+	for n = 1, tile.nnodes do
+		if kind[n] == 0 then
+			local g = gates[ref[n] + 1]
+			local line = XY_BIAS + (g.side % 2 == 1 and TILE_STEPS or 0)
+			if g.side < 2 then
+				X0[n], X1[n], Y0[n], Y1[n] = line, line, g.lo, g.hi
+			else
+				X0[n], X1[n], Y0[n], Y1[n] = g.lo, g.hi, line, line
+			end
+		elseif kind[n] == 3 then
+			local inc = incoming[ref[n] + 1]
+			X0[n], Y0[n] = inc.lx - tile.gx, inc.ly - tile.gy
+			X1[n], Y1[n] = X0[n], Y0[n]
+		end
+	end
+	return function(a, b)
+		if not X0[a] or not X0[b] then
+			return nil
+		end
+		local dx = max(0, X0[a] - X1[b], X0[b] - X1[a])
+		local dy = max(0, Y0[a] - Y1[b], Y0[b] - Y1[a])
+		return floor(isqrt(400 * (dx * dx + dy * dy)) / 21)
+	end
+end
+
 -- S3's incoming list, nodes and edges (columns INC_TILE to EDGE_FLAG of s, from start[c]), which a full tile and a
 -- far copy store alike: tile.incoming, tile.landingNode, tile.node and tile.ref by node, and the edges as CSR,
 -- tile.first by from node and tile.to, tile.cost and tile.flag by edge.
@@ -767,12 +676,19 @@ local function graphTables(tile, s, start)
 	end
 	local first, to, cost, flag = {}, {}, {}, {}
 	local from, ap, cp, flagAt = 0, start[EDGE_ENDS], start[EDGE_COST], start[EDGE_FLAG] - 1
+	local bound = tile.coding == 1 and nodePlaces(tile, kind, ref, incoming)
 	for i = 1, tile.nedges do
 		local d, cs
 		d, ap = varint(s, ap)
 		from = from + d
 		to[i], ap = varint(s, ap)
-		cs, cp = varint(s, cp)
+		local floorCs = bound and bound(from + 1, to[i] + 1)
+		if floorCs then
+			cs, cp = zigzag(s, cp)
+			cs = cs + floorCs
+		else
+			cs, cp = varint(s, cp)
+		end
 		cost[i] = cs * 7 / 100 * XY_STEPS
 		flag[i] = byte(s, flagAt + i)
 		first[from + 1] = first[from + 1] or i
@@ -799,6 +715,7 @@ local function graphTables(tile, s, start)
 	tile.node, tile.ref, tile.first, tile.to, tile.cost, tile.flag = kind, ref, first, to, cost, flag
 end
 MeshTile.graphTables, MeshTile.INC_TILE, MeshTile.EDGE_FLAG = graphTables, INC_TILE, EDGE_FLAG
+MeshTile.COLUMNS, MeshTile.COLUMN = COLUMNS, { KEYS, COUNTS, FLAGS, FIRST, CODES, ESCAPES, FAR, LAND_DERIVED, DX, DY }
 
 ---Decodes S3: the incoming list, the gate graph (CSR by from node) and the reach arcs, with the step and fall records
 ---left in their link rows. tile.fall[f] (1-based) decodes record f's row when read and is weak: a record stays one
@@ -820,6 +737,9 @@ function MeshTile.Graph(tile)
 	end
 	start[COLUMNS + 1] = pos
 	assert(pos == #s + 1, "S3 columns do not fill the section")
+	if tile.coding == 1 then
+		s, start = T.PlainRecords(tile, s, start)
+	end
 	-- link rows: each row's first record, first ledge edge key and its cursors into the per-record columns
 	local nfalls, firstOf, keyOf, key, nextRec, r = tile.nfalls, {}, {}, 0, 1, 0
 	local kp, np, codes, cur = start[KEYS], start[COUNTS], start[CODES], {}

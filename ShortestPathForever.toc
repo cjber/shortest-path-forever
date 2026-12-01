@@ -101,8 +101,10 @@ Routing\PathJobs.lua
 Routing\MeshTile.lua
 Routing\MeshGeometry.lua
 Routing\MeshPoly.lua
+Routing\MeshPortalDecode.lua
 Routing\MeshGraph.lua
 Routing\MeshFalls.lua
+Routing\MeshRecords.lua
 Routing\Mesh.lua
 Routing\MeshQueue.lua
 Routing\MeshCorridor.lua

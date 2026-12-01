@@ -430,6 +430,27 @@ class RoundTrip(unittest.TestCase):
             self.assertEqual(raw[6] & mesh_sections.FAR_COPY, mesh_sections.FAR_COPY)
             self.assertLess(len(raw), len(enc.raw))
 
+    def test_coding_1_records_and_graph_decode_as_coding_0(self):
+        # coding 1 range codes the record columns and stores each placed edge's cost over its straight run
+        # (mesh_sections.RecordColumns, edge_bound): the runtime reads the same records, graph and far copies
+        blobs, fars = {}, {}
+        for rc, enc in self.encoded.items():
+            mesh = self.meshes[rc]
+            raw = mesh_sections.blob(
+                mesh, enc.lay, enc.records, enc.incoming, enc.reach, enc.edges, mesh_sections.PLAIN
+            )
+            far = mesh_sections.far_blob(mesh, enc.records, enc.incoming, enc.nodes, enc.edges, mesh_sections.PLAIN)
+            self.assertEqual((raw[5], far[5], enc.raw[5]), (0, 0, 1))
+            blobs[(0, *rc)], fars[(0, *rc)] = mesh_sections.compress(raw), mesh_sections.compress(far)
+        work = Path(self.work.name) / "plain"
+        work.mkdir()
+        self.assertEqual(decode(blobs, work, fars), self.decoded)
+        self.assertEqual(crossing(work / "lua", "far"), crossing(Path(self.work.name) / "lua", "far"))
+        enc = self.encoded[A]
+        places = [mesh_sections.node_place(self.meshes[A].gates, enc.incoming, n) for n in enc.nodes]
+        bounded = [(cs, mesh_sections.edge_bound(places[a], places[b])) for a, b, cs, _ in enc.edges]
+        self.assertTrue(any(b is not None and 0 < b <= cs for cs, b in bounded))
+
     def test_reach(self):
         for mesh, enc, dec in self.each():
             reach, lay = enc.reach, enc.lay

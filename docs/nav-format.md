@@ -1,4 +1,4 @@
-# Walking mesh format, version 7
+# Walking mesh format, version 8
 
 A per-tile triangle mesh that replaces the 8-direction cell grid. Producer: `tools/baker/surface_gen.py` (compiled as
 `surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` encodes and `tools/baker/mesh_blocks.py` packs. Consumer: `Routing/MeshTile.lua`
@@ -214,7 +214,7 @@ index = { [key] = n }, tiles, far = { index, tiles } }`, so a decoder loads a bl
 tile the index lacks. A decoder inflates the literal, then reads the header below from the inflated bytes.
 
 ```
-inflated  magic "SPM1" (4) | version u8 = 7 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy) | z_base i32 (1/256 yd)
+inflated  magic "SPM1" (4) | version u8 = 8 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -393,7 +393,12 @@ in that order. A column holds one field of every row or entry in turn, so like v
 | `edge_ends`, `edge_cost`, `edge_flag` | each edge's `from` delta and `to`, cost, flag byte |
 | `arc_ends`, `arc_flag` | each arc's `from` delta and `to`, flag byte |
 
-The layouts below give each entry's fields in order; each field is read from its own column.
+The layouts below give each entry's fields in order; each field is read from its own column. Coding 1 stores the ten
+record columns (`keys` to `dy`) as one range coded stream (the coder of 4.2) in `keys`, the other nine empty, and a
+tile without records stores no stream. The stream holds every value of the link rows in decode order: per row its key
+delta, count, flags, first `end_tri`, then per record its derived byte, `dx dy` where stored and `height cost` where
+stored, then its landing codes, each code 4 followed by its escape. Each column codes under its own value models, one
+per context, the context being the slot (at most 8) of the column's previous value (`mesh_sections.RecordColumns`).
 
 Nodes, numbered in this order: every gate (index into S2), the ledge of every record that lands in another tile, and
 every entry of the incoming list. A node is `(kind u8: 0 gate, 1 ledge, 3 incoming landing) | ref varint` (the gate
@@ -414,10 +419,15 @@ to the landing tile's kind 3 node for that record, at the record's cost: a step 
 allows it.
 
 Edges are sorted by `from`, then `to`; `from` is a delta against the previous edge's from (varint), `to` a varint,
-then `cost` (varint, centi-seconds of walking at the player's speed, from the in-tile exact search at bake time),
-then one flag byte: bit 0 `falls` (the walk takes falls within the tile), bits 1-7 zero. Edges are directed. A walk
-starts at a gate or an incoming landing and ends at a gate or a ledge: it never leaves by a landing or enters by a
-ledge.
+then `cost` (varint, centi-seconds of walking at the player's speed, from the in-tile exact search at bake time), then
+one flag byte: bit 0 `falls` (the walk takes falls within the tile), bits 1-7 zero. In coding 1 an edge whose two
+nodes are each a gate or an incoming landing stores `cost - bound` (zigzag) instead, `bound` being the centi-seconds
+of running the straight line between the nodes' nearest points, `floor(sqrt(D2) * 100 / (XY_STEPS * RUN))` =
+`floor(isqrt(400 D2) / 21)` with `RUN` 7 yd/s, exact in integers (`mesh_sections.edge_bound`). `D2` is the squared
+distance in steps between the two places: a gate's span on its side of the tile (`x` or `y` on `XY_BIAS` or
+`XY_BIAS + TILE_STEPS`, `lo .. hi` along it), an incoming landing `(ex, ey)`. An edge with a ledge node stores its
+cost plainly, since a full tile reads its ledge off S1. Edges are directed. A walk starts at a gate or an incoming
+landing and ends at a gate or a ledge: it never leaves by a landing or enters by a ledge.
 
 Two cost sets are written. Walking edges (bit 0 clear) are the in-tile search with no falls (steps included: a step
 is walking) between the nodes of one piece, kept only where no path of the kept walking edges matches them. Falls
@@ -519,7 +529,7 @@ walk exists.
 
 A route that only crosses a tile reads its gate rows, nodes, edges, incoming list and the records of its ledge nodes
 (`Routing/MeshCorridor.lua`); the arcs need S1's components, so they serve the end tiles alone. The far copy
-(`mesh_sections.far_blob`) is a blob of exactly that, with flags bit 1 set and coding 0:
+(`mesh_sections.far_blob`) is a blob of exactly that, with flags bit 1 set and the full blob's coding:
 
 ```
 S0 0 | 0 | 0 | ngates | nledges | nincoming | nnodes | nedges | 0 | 0 | 0
@@ -540,7 +550,8 @@ tile's, so a corridor reads the end tiles in full and every tile between from it
 - varint: 7 bits per byte, high bit continues, little endian, any width. zigzag stores a signed `n` as the varint
   `2n` when `n >= 0` and `-2n - 1` otherwise.
 - `coding` 0 is plain varints and bytes as above; `coding` 1 is defined by `mesh_sections.encode_s1` for S1 (range
-  coded, 4.2), with S0, S2 and S3 as in coding 0. Decoders refuse a coding they do not know.
+  coded, 4.2) and in S3 range codes the record columns and stores edge costs over their bound (4.4), with S0 and S2
+  as in coding 0. Decoders refuse a coding they do not know.
 - Lua: integers only (exact up to 2^53). Reads use `string.byte`, the WoW `bit` library and the native decompressor.
   No `string.unpack`.
 

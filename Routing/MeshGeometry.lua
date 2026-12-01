@@ -46,7 +46,7 @@ local function heads(nv)
 	return head
 end
 
--- The range coder of S1 coding 1 (tools/baker/mesh_range.py) over the n bytes of s from pos. Returns bit(p, i), the
+-- The range coder of coding 1 (tools/baker/mesh_range.py) over the n bytes of s from pos. Returns bit(p, i), the
 -- next bit under probability p[i] (of being 0, out of 2048), which it adapts by 1/32 of the distance to the bit, and
 -- value(m), the next signed value under the value model m with its slot at most 8 as a context. Every product stays
 -- below 2^43, exact in doubles.
@@ -57,7 +57,7 @@ local function rangeCoder(s, pos, n)
 	local function more()
 		while range < 16777216 do
 			if at >= stop then
-				error("mesh tile S1 range coder reads past its stream")
+				error("mesh tile range coder reads past its stream")
 			end
 			range, code, at = range * 256, code * 256 + byte(s, at), at + 1
 		end
@@ -108,6 +108,8 @@ local function rangeCoder(s, pos, n)
 	return bit, value
 end
 
+MeshTile.rangeCoder = rangeCoder -- S3's record columns too (MeshGraph.lua)
+
 -- n models of size probabilities each, at even odds
 local function models(n, size)
 	local list = {}
@@ -120,6 +122,7 @@ local function models(n, size)
 	end
 	return list
 end
+MeshTile.models = models
 
 -- S1 vertices and triangles in coding 0: vertex deltas, then high-water corners. Returns the vertices' x, y, z
 -- (1-based lists), the corners (flat, 1-based), no entry list, the half-edge lists and the position after them.
