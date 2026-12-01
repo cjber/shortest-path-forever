@@ -132,7 +132,7 @@ int main(int argc, char **argv) {
 
     Out o;
     o.buf = "SURF";
-    o.i32v(2);
+    o.i32v(3);
     o.i64v(z_base);
     o.i32v((int32_t)stats.items.size());
     for (size_t i = 0; i < stats.items.size(); i++) {
@@ -163,6 +163,8 @@ int main(int argc, char **argv) {
             o.i32v((int32_t)v);
         for (auto &e : g.edges) o.i32v(e.first), o.i32v(e.second);
     }
+    // last, so a reader that stops after the joins (surface_falls.cpp) reads the rest as version 2 laid it out
+    for (int p : w.poly) o.i32v(faces.source[p] == TERRAIN);
     std::string tmp = std::string(argv[5]) + ".tmp";
     {
         std::ofstream f(tmp, std::ios::binary);

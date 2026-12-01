@@ -22,7 +22,7 @@ import mesh_in  # noqa: E402
 SOURCE = Path(__file__).resolve().with_name("surface_build.cpp")
 PARTS = sorted(SOURCE.parent.glob("surface_build_*.h"))  # the parts surface_build.cpp includes
 MAGIC = b"SURF"
-VERSION = 2
+VERSION = 3
 
 
 def binary(source=SOURCE):
@@ -100,10 +100,11 @@ def read_surface(path, rc):
         gates.append(
             mesh_in.Gate(side, lo, hi, z0, z1, floor, piece_of, cls_of, list(zip(flat[0::2], flat[1::2], strict=True)))
         )
+    terrain = [bool(v) for v in ints(len(tris))]
     if at != len(data):
         raise ValueError(f"{path} has {len(data) - at} trailing bytes")
     origin = mesh_in.tile_origin(rc)
-    return mesh_in.TileMesh(rc, origin, z_base, verts, tris, cls, poly, piece, adj, joins, gates, [], stats)
+    return mesh_in.TileMesh(rc, origin, z_base, verts, tris, cls, poly, terrain, piece, adj, joins, gates, [], stats)
 
 
 def build_tile(raw_dir, map_id, rc):

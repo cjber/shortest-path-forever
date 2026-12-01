@@ -38,7 +38,7 @@ import player  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAGIC = b"SPM1"
-VERSION = 3
+VERSION = 4
 PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding encode_s1 defines
 RUN = player.RUN  # yd/s: S3 costs are centi-seconds of running at it
 GATE, LEDGE, INCOMING = 0, 1, 3  # S3 node kinds
@@ -228,7 +228,7 @@ def nodes_of(records, incoming, ngates):
 
 
 def s1_plain(mesh, lay):
-    """S1 in coding 0: vertex deltas, high-water indices, the class bytes, then the pieces."""
+    """S1 in coding 0: vertex deltas, high-water indices, the class bytes, the pieces, then the terrain bits."""
     out = bytearray()
     px = py = pz = 0
     for x, y, z in lay.verts:
@@ -247,12 +247,22 @@ def s1_plain(mesh, lay):
     out += classes(mesh, lay)
     for p in lay.piece:
         varint(out, p)
-    return out
+    return out + terrain_bits(mesh, lay)
 
 
 def classes(mesh, lay):
     """One byte per stored triangle: its class."""
     return bytes(mesh.cls[t] for t in lay.old)
+
+
+def terrain_bits(mesh, lay):
+    """One bit per stored triangle, eight a byte from the lowest: set when it lies on the client's terrain height
+    field. S1's last ceil(nt / 8) bytes, in either coding."""
+    out = bytearray((len(lay.old) + 7) // 8)
+    for k, t in enumerate(lay.old):
+        if mesh.terrain[t]:
+            out[k // 8] |= 1 << k % 8
+    return bytes(out)
 
 
 class Rim:
@@ -286,8 +296,8 @@ def encode_s1(mesh, lay):
     Positions, in vertex order: a vertex first used across an edge is predicted as a + b - d (d the third corner of the
     triangle the walk came from), any other as the previous vertex. The residuals r follow as zigzag varints of
     r >> 2 for all x then all y, then one byte (x & 3) | (y & 3) << 2 per vertex, then zigzag varints of r for all
-    z. Then the class bytes (as coding 0) and the pieces (a varint per triangle: 0 for the piece of the triangle
-    the walk came from, else piece + 1).
+    z. Then the class bytes (as coding 0), the pieces (a varint per triangle: 0 for the piece of the triangle the
+    walk came from, else piece + 1) and the terrain bits (as coding 0).
     """
     conn = bytearray()
     basis = [None] * len(lay.verts)
@@ -334,7 +344,7 @@ def encode_s1(mesh, lay):
     out += classes(mesh, lay)
     for t, via in enumerate(lay.entry):
         varint(out, 0 if via and lay.piece[via[0]] == lay.piece[t] else lay.piece[t] + 1)
-    return out
+    return out + terrain_bits(mesh, lay)
 
 
 def join_keys(mesh, lay):

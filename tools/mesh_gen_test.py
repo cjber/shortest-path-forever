@@ -51,7 +51,7 @@ for _, key in ipairs(keys) do
 	for t = 0, tile.nt - 1 do
 		local a, b, c = T.corners(tile, t)
 		local n0, n1, n2 = T.across(tile, t, 0), T.across(tile, t, 1), T.across(tile, t, 2)
-		out("t", a, b, c, n0, n1, n2, string.byte(tile.c, t + 1), T.piece(tile, t))
+		out("t", a, b, c, n0, n1, n2, string.byte(tile.c, t + 1), T.piece(tile, t), T.IsTerrain(tile, t) and 1 or 0)
 	end
 	for g, row in ipairs(tile.gate) do
 		local edges = tile.gateEdges[g] or {}
@@ -122,7 +122,10 @@ def tile(rc, split, cls_of):
     piece = mesh_in.pieces_of(tris, adj, joins)
     gates = mesh_in.build_gates(verts, tris, adj, cls, piece)
     origin = mesh_in.tile_origin(rc)
-    return mesh_in.TileMesh(rc, origin, 0, verts, tris, cls, list(range(len(tris))), piece, adj, joins, gates, [], {})
+    terrain = [t % 3 == 0 for t in range(len(tris))]
+    return mesh_in.TileMesh(
+        rc, origin, 0, verts, tris, cls, list(range(len(tris))), terrain, piece, adj, joins, gates, [], {}
+    )
 
 
 def fall(meshes, kind, start_tile, start_tri, end_tile, end_tri, fallen):
@@ -226,6 +229,7 @@ class RoundTrip(unittest.TestCase):
                 self.assertEqual(row[:3], lay.tris[k])
                 self.assertEqual(row[6], mesh.cls[t])
                 self.assertEqual(row[7], lay.piece[k])
+                self.assertEqual(row[8], mesh.terrain[t])
 
     def test_gates_bind_to_their_edges(self):
         for mesh, enc, dec in self.each():
@@ -347,9 +351,10 @@ class Reader:
 
 def predicted_s1(raw):
     """A reference decoder of coding 1 (mesh_gen.encode_s1), kept apart from the encoder: the blob's (vertices,
-    triangles, class bytes, pieces)."""
+    triangles, class bytes, pieces, terrain flags), S1 read to its end."""
     head = Reader(raw, 11)
-    s0 = [head.varint() for _ in range(4)][0] + head.pos
+    sizes = [head.varint() for _ in range(4)]
+    s0 = sizes[0] + head.pos
     r = Reader(raw, head.pos)
     nv, nt = r.varint(), r.varint()
     r.pos = s0
@@ -419,7 +424,9 @@ def predicted_s1(raw):
     for t in range(nt):
         k = r.varint()
         pieces.append(pieces[entry[t][0]] if k == 0 else k - 1)
-    return verts, tris, attrs, pieces
+    bits = raw[r.pos : s0 + sizes[1]]
+    assert len(bits) == (nt + 7) // 8
+    return verts, tris, attrs, pieces, [bool(bits[t // 8] >> t % 8 & 1) for t in range(nt)]
 
 
 def fan(rc):
@@ -452,6 +459,7 @@ def fan(rc):
         tris,
         [i % 4 for i in range(nt)],
         [0] * nt,
+        [i % 2 == 0 for i in range(nt)],
         piece,
         adj,
         [],
@@ -467,11 +475,12 @@ class Predicted(unittest.TestCase):
             lay = mesh_gen.layout(m)
             raw = mesh_gen.blob(m, lay, [], [], [], mesh_gen.PREDICTED)
             self.assertEqual(raw[5], mesh_gen.PREDICTED)
-            verts, tris, classes, pieces = predicted_s1(raw)
+            verts, tris, classes, pieces, terrain = predicted_s1(raw)
             self.assertEqual(tris, lay.tris)
             self.assertEqual(verts, [tuple(v) for v in lay.verts])
             self.assertEqual(classes, mesh_gen.classes(m, lay))
             self.assertEqual(pieces, lay.piece)
+            self.assertEqual(terrain, [m.terrain[t] for t in lay.old])
 
 
 class LuaCoding1(unittest.TestCase):
@@ -494,6 +503,7 @@ class LuaCoding1(unittest.TestCase):
             self.assertEqual(dec["v"], [tuple(v) for v in lay.verts])
             self.assertEqual([row[:3] for row in dec["t"]], lay.tris)
             self.assertEqual([row[7] for row in dec["t"]], lay.piece)
+            self.assertEqual([row[8] for row in dec["t"]], [m.terrain[t] for t in lay.old])
             self.assertEqual([row[3:6] for row in dec["t"]], stored_adjacency(m, lay))
         self.assertIn(mesh_in.WALL, [u for row in tiles[50, 30].adj for u in row])
 

@@ -1,4 +1,4 @@
-# Walking mesh format, version 3
+# Walking mesh format, version 4
 
 A per-tile triangle mesh that replaces the 8-direction cell grid. Producer: `tools/baker/surface_gen.py` (compiled as
 `surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` and `tools/pack_mesh.py` encode. Consumer: `Routing/MeshTile.lua`
@@ -76,12 +76,13 @@ of heights take `E` as a tolerance and set no ceiling:
 The error is exact, not sampled: the difference of two piecewise planar surfaces over one footprint peaks at a corner
 of their overlay, so `simplify` evaluates it in integer arithmetic at every input vertex inside a refill triangle and
 at every crossing of a refill diagonal with an input edge, always against the input surface, not the current one.
-A vertex goes only when its star is a closed fan of one class and one bound, winding once around it; the hole is
-refilled by ear clipping, and vertices go in order of least error. A refill is refused when one of its triangles
+A vertex goes only when its star is a closed fan of one class, one bound and one source (the raw face's kind,
+`raw_extract.SOURCE_*` without the interior bit), winding once around it, so every triangle keeps the source of the
+faces under it (4.2); the hole is refilled by ear clipping, and vertices go in order of least error. A refill is refused when one of its triangles
 would hold two open edges (each star triangle holds at most one, and joins pair edges of two triangles) or when a
 refill diagonal repeats, either way, an edge a live triangle already holds (it would pair with that surface).
 
-An outline vertex `v` (its star an open fan of one class and one bound, from outline neighbour `b` round to `a`)
+An outline vertex `v` (its star an open fan of one class, one bound and one source, from outline neighbour `b` round to `a`)
 goes by the same refill with the chord `a -> b` as one more open edge, when all of these hold:
 
 - `v` is not frozen (the ends of an open edge on a tile side or of a join, found on the welded surface).
@@ -211,7 +212,7 @@ decoder loads a block on its first tile and never for a tile the index lacks. A 
 reads the header below from the inflated bytes.
 
 ```
-inflated  magic "SPM1" (4) | version u8 = 3 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)
+inflated  magic "SPM1" (4) | version u8 = 4 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -225,7 +226,7 @@ plan a corridor or take a step or fall, so each section is decoded on first use.
 
 ```
 S0 counts   nv | nt | npieces | njoins | ngates | nfalls | nincoming | nnodes | nedges   (varints)
-S1 geometry vertices, triangles, per-triangle classes
+S1 geometry vertices, triangles, per-triangle classes, pieces and terrain bits
 S2 gates    border gate rows, joins
 S3 graph    step, fall and jump records, incoming list, gate graph nodes and edges
 ```
@@ -246,7 +247,9 @@ Winding is counter-clockwise in the (X, Y) plane. The three corners are stored a
 first.
 
 Per triangle, one class byte: 0 ground, 1 steep, 2 shallow water, 3 ocean. Then, in a separate stream, `piece`
-(varint, connected component id in order of first use, over shared edges, joins and the tile's own steps).
+(varint, connected component id in order of first use, over shared edges, joins and the tile's own steps). S1 ends,
+in either coding, with `ceil(nt / 8)` bytes of terrain bits: bit `k` (least significant first) is set when stored
+triangle `k` lies on the client's terrain height field (raw source 0) rather than a building, an object or a liquid.
 
 A steep triangle (class 1) may be left only downhill: the router permits a move that leaves a steep triangle only when
 the exit point is lower than the entry point (8.1). A triangle's class follows its stored corners: a steep face's triangle
@@ -408,7 +411,7 @@ stays under 50 MB.
 
 ## 7. Producer notes
 
-`surface_gen.build_tile(raw_dir, map_id, (row, col))` yields a `TileMesh`: verts, tris (CCW), `cls`, `piece`, `poly`,
+`surface_gen.build_tile(raw_dir, map_id, (row, col))` yields a `TileMesh`: verts, tris (CCW), `cls`, `piece`, `poly`, `terrain`,
 `adj`, `joins`, `gates`, `falls`, and `stats`. `match_gates(meshes)` fills gate peers; `surface_falls.attach(mesh,
 path)` sets `falls` from the falls stage's output.
 

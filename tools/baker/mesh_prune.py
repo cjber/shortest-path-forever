@@ -333,6 +333,7 @@ def prune(mesh, points, arrivals):
         tris,
         cls,
         [mesh.poly[t] for t in keep],
+        [mesh.terrain[t] for t in keep],
         piece,
         adj,
         joins,

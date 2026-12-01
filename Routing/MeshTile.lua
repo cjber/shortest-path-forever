@@ -175,7 +175,7 @@ end
 function MeshTile.Parse(blob, row, col)
 	assert(blob:sub(1, 4) == "SPM1", "not a mesh tile")
 	local version, coding, flags = byte(blob, 5, 7)
-	assert(version == 3, "unknown mesh tile version " .. version)
+	assert(version == 4, "unknown mesh tile version " .. version)
 	assert(coding == 0 or coding == 1, "unknown mesh tile coding " .. coding)
 	local a, b, c, d = byte(blob, 8, 11)
 	local zb = a + b * 256 + c * 65536 + d * 16777216
@@ -271,6 +271,11 @@ local function piece(tile, t)
 	return word(tile.p, tile.pw, t)
 end
 MeshTile.piece = piece
+
+---Whether triangle t lies on the client's terrain height field rather than a building, object or liquid.
+function MeshTile.IsTerrain(tile, t)
+	return bitAt(tile.terrain, t)
+end
 
 -- The tile side an edge lies on, or nil: both ends within BORDER_TOLERANCE of one border line (mesh_in.on_line).
 local function onLine(ax, ay, bx, by)

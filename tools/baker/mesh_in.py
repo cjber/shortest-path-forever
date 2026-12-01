@@ -103,7 +103,8 @@ class TileMesh:
     verts: list  # (x, y, z): x, y in XY_STEPS per yd from the origin less XY_BIAS, z in Z_STEPS per yd from z_base
     tris: list  # (a, b, c) counter-clockwise in (x, y)
     cls: list  # per triangle: GROUND, STEEP, WATER or OCEAN
-    poly: list  # per triangle: the Detour polygon it came from
+    poly: list  # per triangle: the raw face it came from
+    terrain: list  # per triangle: whether that face is the client's terrain height field (raw source 0)
     piece: list  # per triangle: its connected piece of walkable surface within the tile
     adj: list  # per triangle: its three neighbours across shared edges, else OPEN or WALL (adjacency)
     joins: list
@@ -219,21 +220,22 @@ def crossing_error(u, w, a, b):
     return u[2] * den + lam * (w[2] - u[2]) - a[2] * den - mu * (b[2] - a[2]), den
 
 
-def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
+def simplify(verts, tris, cls, poly, bound, label, frozen, classify, source_of):
     """Remove vertices while the surface stays within each triangle's vertical bound of the input surface.
 
     bound[t] is the most, in z steps (an int or Fraction), the height over triangle t may move; classify(points, p)
-    is the class of a triangle of lattice points refilling a fan of polygon p. A vertex goes when its star is a
-    closed fan of one class and one bound that winds once around it; the hole is refilled by ear clipping from each
-    ring start, keeping the fill with the least error, and every refill triangle must classify as its fan.
+    is the class of a triangle of lattice points refilling a fan of polygon p, and source_of(p) the raw source of
+    polygon p. A vertex goes when its star is a closed fan of one class, one bound and one source that winds once
+    around it, so every triangle keeps the source of the faces under it; the hole is refilled by ear clipping from
+    each ring start, keeping the fill with the least error, and every refill triangle must classify as its fan.
 
     An outline vertex v, not in frozen, goes too when its star is one open chain x0 -> ... -> xk of at least two
-    triangles of one class and bound, its outline a = xk -> v -> b = x0 turns left or runs straight with every chain
-    vertex inside that turn, and the chord a -> b, an edge no live triangle holds, runs exactly on the input
-    triangles under it. The outline shrinks by at most the sliver a, v, b, never grows. Unless straight, a -> v and
-    v -> b must be drawn by one exact segment of a face's edge (label: directed edge to that segment, as weld gives
-    it), so v is a hot cell the segment crosses, not a corner the face has; the chord takes the label. Such a v is
-    within the lattice cell's half-diagonal of the segment, so the outline moves by no more than rounding moved it.
+    triangles of one class, bound and source, its outline a = xk -> v -> b = x0 turns left or runs straight with
+    every chain vertex inside that turn, and the chord a -> b, an edge no live triangle holds, runs exactly on the
+    input triangles under it. The outline shrinks by at most the sliver a, v, b, never grows. Unless straight, a -> v
+    and v -> b must be drawn by one exact segment of a face's edge (label: directed edge to that segment, as weld
+    gives it), so v is a hot cell the segment crosses, not a corner the face has; the chord takes the label. Such a v
+    is within the lattice cell's half-diagonal of the segment, so the outline moves by no more than rounding moved it.
 
     The error is exact and measured against the input triangles, not the current ones: the difference of two
     piecewise planar surfaces over one footprint peaks at a corner of their overlay, so it is taken at every input
@@ -257,7 +259,7 @@ def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
 
     def fan(v):
         ts = sorted(star[v])
-        if len(ts) < 3 or len({(cls[t], bound[t]) for t in ts}) > 1:
+        if len(ts) < 3 or len({(cls[t], bound[t], source_of(poly[t])) for t in ts}) > 1:
             return None
         nxt = {}
         for t in ts:
@@ -276,7 +278,7 @@ def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
     def open_fan(v):
         """v's star as one chain x0 -> ... -> xk, v's out-edge v -> x0 and in-edge xk -> v open, or None."""
         ts = sorted(star[v])
-        if len(ts) < 2 or len({(cls[t], bound[t]) for t in ts}) > 1:
+        if len(ts) < 2 or len({(cls[t], bound[t], source_of(poly[t])) for t in ts}) > 1:
             return None
         nxt = {}
         for t in ts:

@@ -16,6 +16,11 @@ from tools.baker.mesh_in import (
 T = mesh_in.TILE
 
 
+def one_source(face):
+    """Every face from one source, so the source never splits a fan."""
+    return 0
+
+
 def grid(n, z):
     """An n by n grid of vertices 10 steps apart with height z(i, j), as counter-clockwise triangles."""
     verts = [(10 * i, 10 * j, z(i, j)) for i in range(n) for j in range(n)]
@@ -79,7 +84,7 @@ class MeshHelpers(unittest.TestCase):
         # z rises along x only, so the height at (8, 1) is 8 steps (4 yd), wherever the point sits in y
         corners = [(0, 0, 0), (10, 0, 10), (0, 10, 0)]
         self.assertEqual(mesh_in.plane_z(corners, 8, 1), 8)
-        mesh = mesh_in.TileMesh((31, 31), (0, 0), 0, corners, [(0, 1, 2)], *([[]] * 4), [], [], [], {})
+        mesh = mesh_in.TileMesh((31, 31), (0, 0), 0, corners, [(0, 1, 2)], *([[]] * 5), [], [], [], {})
         self.assertEqual(mesh.height_at(0, 8, 1), 4.0)
 
     def test_a_gate_floor_counts_the_surfaces_under_it_not_their_edges(self):
@@ -109,11 +114,18 @@ class MeshHelpers(unittest.TestCase):
         verts, tris = grid(3, lambda i, j: 4 if (i, j) == (1, 1) else 0)
         for bound, removed in ((0, 0), (Fraction(7, 2), 0), (4, 1)):
             out = mesh_in.simplify(
-                verts, tris, [GROUND] * 8, [0] * 8, [bound] * 8, {}, set(range(9)), lambda pts, p: GROUND
+                verts, tris, [GROUND] * 8, [0] * 8, [bound] * 8, {}, set(range(9)), lambda pts, p: GROUND, one_source
             )
             self.assertEqual((out[4]["removed"], len(out[1])), (removed, 8 - 2 * removed))
         flat = mesh_in.simplify(
-            *grid(3, lambda i, j: 2 * i), [GROUND] * 8, [0] * 8, [0] * 8, {}, set(range(9)), lambda pts, p: GROUND
+            *grid(3, lambda i, j: 2 * i),
+            [GROUND] * 8,
+            [0] * 8,
+            [0] * 8,
+            {},
+            set(range(9)),
+            lambda pts, p: GROUND,
+            one_source,
         )
         self.assertEqual((flat[4], len(flat[0])), ({"removed": 1, "outline_removed": 0, "max_error": 0}, 8))
 
@@ -130,7 +142,9 @@ class MeshHelpers(unittest.TestCase):
             ((10, 11, 0), {(0, 1): 0, (1, 2): 0}, set(), 0),
         ):
             verts = [a, v, b, c, d, e]
-            out = mesh_in.simplify(verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, label, frozen, lambda pts, p: GROUND)
+            out = mesh_in.simplify(
+                verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, label, frozen, lambda pts, p: GROUND, one_source
+            )
             self.assertEqual((out[4]["removed"], out[4]["outline_removed"]), (removed, removed))
             if removed:
                 self.assertIn((a, b), boundary(out[0], out[1]))
@@ -142,7 +156,7 @@ class MeshHelpers(unittest.TestCase):
         verts, tris = [*verts, (15, 25, 20)], [*tris, (6, 18, 25)]
         n = len(tris)
         out = mesh_in.simplify(
-            verts, tris, [GROUND] * n, [0] * n, [0] * n, {}, set(range(len(verts))), lambda pts, p: GROUND
+            verts, tris, [GROUND] * n, [0] * n, [0] * n, {}, set(range(len(verts))), lambda pts, p: GROUND, one_source
         )
         self.assertEqual(out[4]["removed"], 7)
         self.assertEqual(boundary(out[0], out[1]), boundary(verts, tris))
@@ -152,20 +166,24 @@ class MeshHelpers(unittest.TestCase):
         # triangles, and a join between them would be lost, since joins pair edges of two triangles
         verts = [(0, 0, 0), (20, 0, 0), (20, 20, 0), (0, 20, 0), (10, 10, 0)]
         tris = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
-        out = mesh_in.simplify(verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, {}, set(range(5)), lambda pts, p: GROUND)
+        out = mesh_in.simplify(
+            verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, {}, set(range(5)), lambda pts, p: GROUND, one_source
+        )
         self.assertEqual(out[4]["removed"], 0)
         self.assertEqual(open_groups(out[0], out[1]), open_groups(verts, tris))
 
     def test_simplify_keeps_a_vertex_whose_fill_would_change_class(self):
         verts, tris = grid(3, lambda i, j: 0)
-        out = mesh_in.simplify(verts, tris, [GROUND] * 8, [0] * 8, [0] * 8, {}, set(range(9)), lambda pts, p: STEEP)
+        out = mesh_in.simplify(
+            verts, tris, [GROUND] * 8, [0] * 8, [0] * 8, {}, set(range(9)), lambda pts, p: STEEP, one_source
+        )
         self.assertEqual(out[4]["removed"], 0)
 
     def test_simplify_stays_within_its_bound_of_the_input_surface(self):
         verts, tris = grid(7, lambda i, j: (i * i + 3 * j + i * j) % 5)
         n = len(tris)
         out_verts, out_tris, _cls, _poly, stats = mesh_in.simplify(
-            verts, tris, [GROUND] * n, [0] * n, [2] * n, {}, set(range(len(verts))), lambda pts, p: GROUND
+            verts, tris, [GROUND] * n, [0] * n, [2] * n, {}, set(range(len(verts))), lambda pts, p: GROUND, one_source
         )
         self.assertGreater(stats["removed"], 0)
         self.assertLessEqual(stats["max_error"], 2)
