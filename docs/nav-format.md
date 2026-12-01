@@ -53,8 +53,9 @@ sets a ceiling the stored height's whole error `E` (2.2) must stay strictly unde
   floors over a point by their stored heights (`MeshTile.Locate`, `MeshTile.Stack`). They keep their order while their
   two errors stay under `H`: `E < H / 2` = 1.01564 yd on each.
 - Steep rise (8.1). Steep ground is left only where the stored surface falls, so along such a walk the client's
-  surface can rise by two errors. No walk the client refuses appears while that stays under the 2.0 yd step:
-  `E < 1.0` yd on steep. This binds steep ground; floor order binds ground.
+  surface can rise by two errors. Keeping that under the 2.0 yd step gives `E < 1.0` yd on steep. This binds steep
+  ground; floor order binds ground. It rests on the client climbing a rise under its step across steep ground, which
+  no source confirms (8.1).
 
 Lattice rounding spends `h + |g| r` of each ceiling (2.2): 0.30618 yd on ground, 0.33718 yd on steep. The rest is
 0.70946 yd on ground and 0.66282 yd on steep, irrational because `r` is. The bound is the largest multiple of the unit
@@ -168,8 +169,9 @@ limit, so `E` is not derived on them. What follows from `E`, for ground and stee
   2.0 + 2 * 0.337 = 2.674 yd or refuse one down to 1.326 yd.
 - An off-mesh end's attach decision, and a falls-stage contact's class, can change only within `E` of its limit.
 - Along a path the mesh admits on steep ground the stored surface falls strictly, so the client's surface can rise
-  by less than `2E` = 1.995 yd along it, under the 2.0 yd step. This follows exactly from `E` and adds to the
-  unsourced choice of 8.1.
+  by less than `2E` = 1.995 yd along it, nearly the full 2.0 yd step. The lattice alone allows 2 * 0.337 = 0.674 yd;
+  simplification adds the rest. A walk is right only if the client climbs such a rise across steep ground, which no
+  source confirms, so this adds to the unsourced choice of 8.1.
 
 **Measured weld height and prune.** On 22 crop tiles of the raw extract (rows 52 to 55, columns 31 to 35, plus 51_33
 and 51_34), every corner of every welded triangle was compared with its own raw face's plane, before simplification,
