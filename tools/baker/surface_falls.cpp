@@ -8,6 +8,7 @@
 // X Y Z), then that triangle's three corners as stored (x y z steps) and that tile's height base (1/256 yd).
 
 #include <gmp.h>
+#include <gmpxx.h>
 #include <mpfr.h>
 #include <zlib.h>
 
@@ -42,39 +43,53 @@ typedef __int128 i128;
 static const double FALL_SAFE = 14.57;  // yd, mesh_in.FALL_SAFE: Player::HandleFall ignores a fall below this
 static const double CELL = 4.0;         // yd, the side of a cell of the landing index: any size gives the same falls
 
-// A triangle a fall may land on, in world yards
+// A point in plan on the own tile's lattice (steps), exactly
+struct Q2 {
+    mpq_class x, y;
+};
+
+static Q2 q2(const L2 &p) { return {mpq_class(p.x), mpq_class(p.y)}; }
+
+// Twice the signed area of a, b, p: positive when p lies left of a to b
+static mpq_class cross(const Q2 &a, const Q2 &b, const Q2 &p) {
+    return (b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x);
+}
+
+// A triangle a fall may land on, its corners on the own tile's lattice with their heights in 1/Z_BASE_STEPS yd
 struct Landing {
-    P3 a, b, c;
     int dr, dc, t;
     V3 stored[3];  // its corners as its own tile stores them
     i64 z_base;    // its tile's height base
-    double x0, y0, x1, y1;  // its box in plan
+    double x0, y0, x1, y1;  // its box in plan, world yards
     L2 la, lb, lc;          // its corners on the lattice
+    i64 h[3];               // its corners' heights
 };
 
-// The point of a counter-clockwise convex polygon nearest (x, y) in plan, and whether (x, y) lies in it
-static P2 nearest_in_plan(const Poly3 &poly, double x, double y, bool &inside) {
+// The point of a counter-clockwise convex polygon nearest m in plan, and its squared distance from m
+static Q2 nearest_in_plan(const vector<Q2> &poly, const Q2 &m, mpq_class &d2) {
     size_t n = poly.size();
-    inside = true;
-    for (size_t i = 0; i < n && inside; i++)
-        inside = left_of({poly[i].x, poly[i].y}, {poly[(i + 1) % n].x, poly[(i + 1) % n].y}, x, y) >= 0;
-    if (inside) return {x, y};
-    P2 best = {poly[0].x, poly[0].y};
-    double best_d = INFINITY;
+    bool inside = true;
+    for (size_t i = 0; i < n && inside; i++) inside = cross(poly[i], poly[(i + 1) % n], m) >= 0;
+    d2 = 0;
+    if (inside) return m;
+    Q2 best;
     for (size_t i = 0; i < n; i++) {
-        P2 u = {poly[i].x, poly[i].y}, v = {poly[(i + 1) % n].x, poly[(i + 1) % n].y};
-        double ex = v.x - u.x, ey = v.y - u.y, len2 = ex * ex + ey * ey;
-        double k = len2 > 0 ? std::max(0.0, std::min(1.0, ((x - u.x) * ex + (y - u.y) * ey) / len2)) : 0.0;
-        P2 q = {u.x + k * ex, u.y + k * ey};
-        double d = std::hypot(q.x - x, q.y - y);
-        if (d < best_d) best_d = d, best = q;
+        const Q2 &u = poly[i], &v = poly[(i + 1) % n];
+        mpq_class ex = v.x - u.x, ey = v.y - u.y, len2 = ex * ex + ey * ey, k = 0;
+        if (len2 > 0) k = ((m.x - u.x) * ex + (m.y - u.y) * ey) / len2;
+        if (k < 0) k = 0;
+        if (k > 1) k = 1;
+        Q2 q = {u.x + k * ex, u.y + k * ey};
+        mpq_class d = (q.x - m.x) * (q.x - m.x) + (q.y - m.y) * (q.y - m.y);
+        if (i == 0 || d < d2) d2 = d, best = q;
     }
     return best;
 }
 
-static double height_at(const Landing &l, double x, double y) {
-    Plane pl = plane(Tri{l.a, l.b, l.c});
-    return pl.gx * x + pl.gy * y + pl.c;
+// The landing's height at n on its plane, in 1/Z_BASE_STEPS yd
+static mpq_class height_at(const Landing &l, const Q2 &n) {
+    Q2 a = q2(l.la), b = q2(l.lb), c = q2(l.lc);
+    return (l.h[0] * cross(b, c, n) + l.h[1] * cross(c, a, n) + l.h[2] * cross(a, b, n)) / cross(a, b, c);
 }
 
 struct Index {
@@ -133,14 +148,19 @@ static bool body_blocked(const Faces &faces, const Tri &floor, double x, double 
     return false;
 }
 
-// The best contact of one kind past a ledge: the highest, then the nearest in plan (d, squared), then the smaller tile
-// and triangle
+// The best contact of one kind past a ledge: the highest (z, 1/Z_BASE_STEPS yd), then the nearest in plan (d, squared
+// steps), then the smaller tile and triangle
 struct Contact {
     const Landing *best = nullptr;
-    P2 at = {0, 0};
-    double z = -INFINITY, d = INFINITY;
-    void offer(const Landing &l, P2 n, double nz, double nd) {
-        if (best && std::tie(nz, d, best->dr, best->dc, best->t) <= std::tie(z, nd, l.dr, l.dc, l.t)) return;
+    Q2 at;
+    mpq_class z, d;
+    void offer(const Landing &l, const Q2 &n, const mpq_class &nz, const mpq_class &nd) {
+        if (best) {
+            int high = cmp(nz, z), near = cmp(d, nd);
+            if (high < 0 || (high == 0 && (near < 0 || (near == 0 && std::tie(best->dr, best->dc, best->t) <=
+                                                                          std::tie(l.dr, l.dc, l.t)))))
+                return;
+        }
         best = &l, at = n, z = nz, d = nd;
     }
 };
@@ -158,6 +178,9 @@ int main(int argc, char **argv) {
     // the body polygon's corner radius (the build cuts a floor that far from a wall), and the two surfaces' ends are
     // each rounded onto the lattice by up to half a step on both axes.
     const double radius = REACH + std::sqrt(2.0) / XY_STEPS;
+    // Heights are compared exactly, in 1/Z_BASE_STEPS yd: a stored height is its tile's base plus Z_UNIT a half yard.
+    const i64 Z_UNIT = Z_BASE_STEPS / Z_STEPS;
+    const mpq_class step_up = mpq_class(STEP_UP) * Z_BASE_STEPS, fall_safe = mpq_class(FALL_SAFE) * Z_BASE_STEPS;
 
     Surf own;
     if (!read_surf(surf_dir, map_id, r, c, own)) throw std::runtime_error("no surface for the tile");
@@ -173,12 +196,13 @@ int main(int argc, char **argv) {
             }
             for (int t = 0; t < (int)s->tris.size(); t++) {
                 const ITri &tri = s->tris[t];
-                Landing l = {s->world(tri[0]), s->world(tri[1]), s->world(tri[2]), dr, dc, t,
-                             {s->verts[tri[0]], s->verts[tri[1]], s->verts[tri[2]]}, s->z_base};
+                Landing l = {dr, dc, t, {s->verts[tri[0]], s->verts[tri[1]], s->verts[tri[2]]}, s->z_base};
                 l.la = s->lattice(tri[0], -dr, -dc), l.lb = s->lattice(tri[1], -dr, -dc);
                 l.lc = s->lattice(tri[2], -dr, -dc);
-                l.x0 = std::min({l.a.x, l.b.x, l.c.x}), l.x1 = std::max({l.a.x, l.b.x, l.c.x});
-                l.y0 = std::min({l.a.y, l.b.y, l.c.y}), l.y1 = std::max({l.a.y, l.b.y, l.c.y});
+                for (int k = 0; k < 3; k++) l.h[k] = s->z_base + Z_UNIT * l.stored[k].z;
+                P3 a = s->world(tri[0]), b = s->world(tri[1]), c = s->world(tri[2]);
+                l.x0 = std::min({a.x, b.x, c.x}), l.x1 = std::max({a.x, b.x, c.x});
+                l.y0 = std::min({a.y, b.y, c.y}), l.y1 = std::max({a.y, b.y, c.y});
                 // a ledge is within the tile's border tolerance of it, and lands within the radius of its ledge
                 double margin = radius + (double)BORDER_TOLERANCE / XY_STEPS;
                 if (l.x1 < ox - margin || l.x0 > ox + TILE + margin || l.y1 < oy - margin ||
@@ -218,29 +242,36 @@ int main(int argc, char **argv) {
             // right of a to b), cut exactly on the lattice so a surface that only touches the line meets nothing.
             // Within a step of the ledge it steps onto the surface; lower, it falls. Of each kind the highest contact
             // wins, then the nearest in plan, then the smaller tile and triangle.
-            L2 la = own.lattice(own.tris[t][e], 0, 0), lb = own.lattice(own.tris[t][(e + 1) % 3], 0, 0);
+            int ea = own.tris[t][e], eb = own.tris[t][(e + 1) % 3];
+            L2 la = own.lattice(ea, 0, 0), lb = own.lattice(eb, 0, 0);
+            const Q2 m = {mpq_class(la.x + lb.x, 2), mpq_class(la.y + lb.y, 2)};
+            const mpq_class m_z(2 * own.z_base + Z_UNIT * (own.verts[ea].z + own.verts[eb].z), 2);
             Contact step, fall;
             index.near(mx, my, radius, [&](const Landing &l) {
-                const P3 corner[3] = {l.a, l.b, l.c};
+                const L2 corner[3] = {l.la, l.lb, l.lc};
                 const i64 out[3] = {-side(la, lb, l.la), -side(la, lb, l.lb), -side(la, lb, l.lc)};
                 if (out[0] <= 0 && out[1] <= 0 && out[2] <= 0) return;
-                Poly3 past;
+                vector<Q2> past;
                 for (int k = 0; k < 3; k++) {
                     int j = (k + 1) % 3;
-                    if (out[k] >= 0) past.push_back(corner[k]);
-                    if ((out[k] > 0 && out[j] < 0) || (out[k] < 0 && out[j] > 0))
-                        past.push_back(lerp(corner[k], corner[j], (double)out[k] / (double)(out[k] - out[j])));
+                    Q2 p = q2(corner[k]), q = q2(corner[j]);
+                    if (out[k] >= 0) past.push_back(p);
+                    if ((out[k] > 0 && out[j] < 0) || (out[k] < 0 && out[j] > 0)) {
+                        mpq_class f(out[k], out[k] - out[j]);
+                        f.canonicalize();
+                        past.push_back({p.x + f * (q.x - p.x), p.y + f * (q.y - p.y)});
+                    }
                 }
-                bool inside;
-                P2 n = nearest_in_plan(past, mx, my, inside);
-                if (std::hypot(n.x - mx, n.y - my) > radius) return;
-                double z = height_at(l, n.x, n.y);
-                if (z > mz + STEP_UP) return;  // a riser no step climbs
-                (z >= mz - STEP_UP ? step : fall).offer(l, n, z, (n.x - mx) * (n.x - mx) + (n.y - my) * (n.y - my));
+                mpq_class d2;
+                Q2 n = nearest_in_plan(past, m, d2);
+                if (std::sqrt(d2.get_d()) / XY_STEPS > radius) return;
+                mpq_class z = height_at(l, n);
+                if (z > m_z + step_up) return;  // a riser no step climbs
+                (z >= m_z - step_up ? step : fall).offer(l, n, z, d2);
             });
             if (!step.best) stats["no_step"]++;
             if (!fall.best) stats["no_landing"]++;
-            if (fall.best && mz - fall.z >= FALL_SAFE) {
+            if (fall.best && m_z - fall.z >= fall_safe) {
                 stats["beyond_safe"]++;
                 fall.best = nullptr;
             }
@@ -261,7 +292,8 @@ int main(int argc, char **argv) {
                 stats[std::string(kind) + "s"]++;
                 if (c->best->dr || c->best->dc) stats[std::string(kind) + "s_cross_tile"]++;
                 std::snprintf(line, sizeof line, "%s %d %.17g %.17g %.17g %d %d %d %.17g %.17g %.17g", kind, t, mx, my,
-                              mz, c->best->dr, c->best->dc, c->best->t, c->at.x, c->at.y, c->z);
+                              mz, c->best->dr, c->best->dc, c->best->t, ox + mpq_class(c->at.x / XY_STEPS).get_d(),
+                              oy + mpq_class(c->at.y / XY_STEPS).get_d(), mpq_class(c->z / Z_BASE_STEPS).get_d());
                 out += line;
                 for (const V3 &k : c->best->stored) {
                     std::snprintf(line, sizeof line, " %lld %lld %lld", (long long)k.x, (long long)k.y, (long long)k.z);

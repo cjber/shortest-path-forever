@@ -2,18 +2,19 @@
 tools/baker/surface_falls.cpp.
 
 A walker steps off an open edge of ground or steep ground: one that is not a tile border, not joined to another edge,
-and folded onto no neighbour. An edge of steep ground whose only way off climbs the face (its outward normal is
-exactly the face's uphill direction, Mesh.Descends) is never left. The body leaving the edge meets the part of each
-surface past the edge's line within the radius in plan: a wall under the ledge pushes a falling body off it by at
-most the body polygon's corner radius (the build cuts a floor that far from a wall), and the ledge's and the
-surface's ends are each rounded onto the lattice by up to half a step on both axes. Its contact with a surface is the
-surface's point nearest the edge's midpoint. A contact within STEP_UP of the ledge, above or below, is a step; one
-lower is a fall; one higher is a riser no step climbs. The edge keeps the highest contact of each kind, of equally high
-ones the nearest in plan, then the smaller tile and triangle, so an edge can be both stepped and fallen off: a body
-on the step's surface still drops past its far side where the step's surface ends. A ledge that stands at the foot
-of a wall (the build's own body test blocks the point one lattice step past the edge) is left by neither, and a fall
-of FALL_SAFE or more is not baked (the client's damaging falls). Each is the edge's midpoint to the contact; the stage
-writes both triangles, the landing's in its own tile's surface numbering, and each end is stored at
+and folded onto no neighbour. An edge of steep ground whose only way off climbs the face (its outward normal is exactly
+the face's uphill direction, Mesh.Descends) is never left. The body leaving the edge meets the part of each surface past
+the edge's line within the radius in plan: a wall under the ledge pushes a falling body off it by at most the body
+polygon's corner radius (the build cuts a floor that far from a wall), and the ledge's and the surface's ends are each
+rounded onto the lattice by up to half a step on both axes. Its contact with a surface is the surface's point nearest
+the edge's midpoint, found exactly on the lattice. A contact within STEP_UP of the ledge, above or below, is a step; one
+lower is a fall; one higher is a riser no step climbs. Heights are compared exactly in the tiles' stored units, so a
+drop of exactly STEP_UP is a step, as mesh_in's STEP_UP rule reads it. The edge keeps the highest contact of each kind,
+of equally high ones the nearest in plan, then the smaller tile and triangle, so an edge can be both stepped and fallen
+off: a body on the step's surface still drops past its far side where the step's surface ends. A ledge that stands at
+the foot of a wall (the build's own body test blocks the point one lattice step past the edge) is left by neither, and a
+fall of FALL_SAFE or more is not baked (the client's damaging falls). Each is the edge's midpoint to the contact; the
+stage writes both triangles, the landing's in its own tile's surface numbering, and each end is stored at
 mesh_in.end_point of its triangle.
 
 tools/baker/mesh_bake.py runs the stage on every tile (its falls pass). attach(mesh, path) gives a TileMesh its own

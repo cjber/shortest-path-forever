@@ -86,6 +86,15 @@ class SurfaceFallTests(unittest.TestCase):
         mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 1.5))
         self.assertEqual((mesh.falls, stats["falls"]), ([], 0))
 
+    def test_a_drop_of_exactly_a_step_is_a_step(self):
+        # a slab whose east edge looks down onto a slope starting exactly a step below it: the contact's height is
+        # interpolated on the slope, where floats put it a hair under the step and called the drop a fall
+        top = quad((212.0, 212.0, 8.5), (230.0, 212.0, 8.5), (230.0, 241.2, 8.5), (212.0, 241.2, 8.5))
+        low = quad((230.0, 212.0, 6.5), (250.0, 212.0, -2.5), (250.0, 241.2, -3.96), (230.0, 241.2, 6.5))
+        mesh, _other, _radius, stats = falls(top + low)
+        self.assertEqual(stats["falls"], 0)
+        self.assertIn(2.0, {round(f.height, 9) for f in mesh.falls if f.kind == mesh_in.STEP})
+
     def test_a_drop_that_hurts_is_counted_not_baked(self):
         mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, mesh_in.FALL_SAFE + 1))
         self.assertEqual((mesh.falls, stats["falls"]), ([], 0))
