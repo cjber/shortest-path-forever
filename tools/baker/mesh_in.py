@@ -141,8 +141,8 @@ def adjacency(tris):
     """Neighbours across shared directed edges: adj[t][e] is the triangle across edge e (v[e] to v[e+1]), OPEN or
     WALL. Edge a -> b links only when one triangle holds a -> b and one holds b -> a. A directed edge two or more
     triangles hold is folded ground: which holder meets the reverse is ambiguous, so every holder of it and of its
-    reverse is a WALL, linked by neither adjacency nor a join (the decoder's rule, Routing/MeshTile.lua). Returns adj
-    and the number of WALL edges."""
+    reverse is a WALL, linked by neither adjacency nor a join (the decoder's rule, Routing/MeshGeometry.lua). Returns
+    adj and the number of WALL edges."""
     holders = defaultdict(list)
     for t, tri in enumerate(tris):
         for e in range(3):

@@ -6,7 +6,7 @@ if ns.broken then
 end
 
 -- The convex polygons the walk search expands (Routing/Mesh.lua), merged at decode from a tile's triangles
--- (Routing/MeshTile.lua). Loads after MeshTile and before the modules that read polygons.
+-- (Routing/MeshGeometry.lua). Loads after MeshGeometry and before the modules that read polygons.
 local MeshTile = ns.MeshTile
 
 local byte, floor = string.byte, math.floor

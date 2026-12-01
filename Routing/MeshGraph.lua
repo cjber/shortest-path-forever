@@ -6,7 +6,7 @@ if ns.broken then
 end
 
 -- Walking mesh tiles, sections S2 and S3 (docs/nav-format.md): gate rows, joins and the border edges each gate binds,
--- then falls and the gate graph. Each decodes on first use, after Routing/MeshTile.lua's S1.
+-- then falls and the gate graph. Each decodes on first use, after Routing/MeshGeometry.lua's S1.
 local MeshTile = ns.MeshTile
 local T = MeshTile
 

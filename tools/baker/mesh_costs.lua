@@ -94,8 +94,8 @@ for i = 4, #arg do
 		costs(f, "edge", key, list, allow, false)
 	end
 	-- with no fall in the tile, a walk that may take falls is the walk with none
-	for i = 1, tile.nfalls do
-		local rec = tile.fall[i]
+	for k = 1, tile.nfalls do
+		local rec = tile.fall[k]
 		if rec.here and not rec.step then
 			costs(f, "fall", key, all, allow, { health = 1 })
 			break

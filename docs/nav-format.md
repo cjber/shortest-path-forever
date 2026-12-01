@@ -2,7 +2,7 @@
 
 A per-tile triangle mesh that replaces the 8-direction cell grid. Producer: `tools/baker/surface_gen.py` (compiled as
 `surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` and `tools/pack_mesh.py` encode. Consumer: `Routing/MeshTile.lua`
-(lazy decode) and `Routing/Mesh.lua` (search). All integers are little endian. All coordinates are in the world frame
+and `Routing/MeshGeometry.lua` (lazy decode) and `Routing/Mesh.lua` (search). All integers are little endian. All coordinates are in the world frame
 (X north, Y west, Z up), yards.
 
 ## 1. Addressing
