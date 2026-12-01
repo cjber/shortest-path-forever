@@ -64,7 +64,8 @@ for _, key in ipairs(keys) do
 			out("j", k, other)
 		end
 	end
-	for _, rec in ipairs(tile.fall) do
+	for f = 1, tile.nfalls do -- tile.fall decodes a record on read, which ipairs never asks for
+		local rec = tile.fall[f]
 		local cs = math.floor(rec.cost / 1.05 + 0.5)
 		local lx, ly = (31 - rec.row) * 8000 - 16, (31 - rec.col) * 8000 - 16 -- the landing tile's vertex (0, 0)
 		local ledge = (rec.qx - tile.gx) .. " " .. (rec.qy - tile.gy)
