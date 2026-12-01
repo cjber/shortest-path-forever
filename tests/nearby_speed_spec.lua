@@ -10,6 +10,7 @@ for _, f in ipairs({
 	"Data/Walks.lua",
 	"Data/TownAreas.lua",
 	"Data/Heights.lua",
+	"Routing/MeshTile.lua",
 	"Data/IdleSpawns.lua",
 	"Data/Services.lua",
 	"Routing/PathGrid.lua",

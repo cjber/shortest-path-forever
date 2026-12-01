@@ -878,4 +878,19 @@ root = QuestMenuRoot()
 questMapLogMenu({}, root)
 assert(root.onClick == nil, "a map-log owner with no quest id adds no entry")
 
-print("journey input: quest menus ok")
+-- Spawn heights are filed by walking-mesh tile (row * 100 + col, tools/gen_heights.py): the spot is rounded to whole
+-- yards, the nearest row within the radius wins, and a radius reaching over a tile border reads the next tile's rows.
+ns.MeshTile = { TILE = 1600 / 3 }
+ns.SpawnHeights = {
+	[0] = {
+		[4831] = "-8611 365 12 -8600 365 40 -8611 525 7",
+		[4830] = "-8611 536 30",
+	},
+}
+assert(ns.SpawnHeight(0, -8610.6, 365.4, 8) == 12, "the nearest row, at the rounded spot")
+assert(ns.SpawnHeight(0, -8603, 365, 8) == 40, "another row nearer")
+assert(ns.SpawnHeight(0, -8611, 533, 8) == 30, "the row across the tile border is nearer")
+assert(ns.SpawnHeight(0, -8611, 200, 8) == nil, "none within the radius")
+assert(ns.SpawnHeight(1, -8611, 365, 8) == nil, "a map with no rows")
+
+print("journey input: quest menus, spawn heights by mesh tile ok")
