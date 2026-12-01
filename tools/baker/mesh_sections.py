@@ -13,6 +13,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_in  # noqa: E402
 import mesh_landing  # noqa: E402
+import mesh_range  # noqa: E402
 import surface_gen  # noqa: E402
 from mesh_layout import (  # noqa: E402
     OPEN_STEP,
@@ -147,16 +148,22 @@ def step_in_frame(dx, dy, sx, sy):
     return sx, sy - rounded(sx * dy, dx)
 
 
-def encode_positions(lay, adj):
-    """S1 coding 1's positions: the vertices in an order the connectivity fixes, each against a prediction from
-    vertices before it. First every outline loop (outline_loops) in turn: a vertex not yet placed is its step from
-    the loop's previous vertex, in the frame of the loop's step before that (step_in_frame) once the loop has one
-    that is not zero, else as plain x and y deltas from the loop's previous vertex (the previous placed vertex for a
-    loop's first). Then every vertex left, in id order, against the rounded mean of its placed neighbours (vertices
-    sharing a triangle), or the previous placed vertex with none. Heights follow in the same order, each against the
-    rounded mean of the heights of its neighbours placed before it, or the previous height with none. Every residual
-    is a zigzag varint, x then y for a vertex: the byte length of the plain deltas, the plain deltas, the other x and
-    y residuals in order, then the heights."""
+# encode_positions' kinds of position residual, each with its own value models
+PLAIN_STEP, FRAME_STEP, MEAN_STEP = 0, 1, 2
+
+
+def encode_positions(enc, lay, adj):
+    """S1 coding 1's positions, onto the range coder enc: the vertices in an order the connectivity fixes, each against
+    a prediction from vertices before it. First every outline loop (outline_loops) in turn: a vertex not yet placed is
+    its step from the loop's previous vertex, in the frame of the loop's step before that (step_in_frame) once the loop
+    has one that is not zero, else as plain x and y deltas from the loop's previous vertex (the previous placed vertex
+    for a loop's first). Then every vertex left, in id order, against the rounded mean of its placed neighbours
+    (vertices sharing a triangle), or the previous placed vertex with none. Heights follow in the same order, each
+    against the rounded mean of the heights of its neighbours placed before it, or the previous height with none.
+
+    Each residual is a coded value (mesh_range). A vertex's x, then y: x under a model per kind (plain, frame, mean)
+    and slot of the previous vertex's x, y under a model per kind and slot of its x. A height under a model per slot
+    of the previous height's residual and count of the neighbours it was predicted from (at most NEAR)."""
     verts, nv = lay.verts, len(lay.verts)
     near = [set() for _ in range(nv)]
     for tri in lay.tris:
@@ -164,13 +171,14 @@ def encode_positions(lay, adj):
             near[v].update(tri)
     for v in range(nv):
         near[v].discard(v)
-    placed, order, xy, plain = [False] * nv, [], bytearray(), bytearray()
-    prev = (0, 0)
+    models = [[mesh_range.probs(mesh_range.MODEL) for _ in range(mesh_range.CAP + 1)] for _ in range(6)]
+    placed, order = [False] * nv, []
+    prev, sx = (0, 0), 0
 
-    def place(v, rx, ry, to=xy):
-        nonlocal prev
-        zigzag(to, rx)
-        zigzag(to, ry)
+    def place(v, kind, rx, ry):
+        nonlocal prev, sx
+        sx = enc.value(models[2 * kind][sx], rx)
+        enc.value(models[2 * kind + 1][sx], ry)
         placed[v] = True
         order.append(v)
         prev = verts[v][:2]
@@ -183,9 +191,9 @@ def encode_positions(lay, adj):
             p1 = verts[loop[i - 1]] if i else prev
             if i >= 2 and verts[loop[i - 2]][:2] != p1[:2]:
                 p2 = verts[loop[i - 2]]
-                place(v, *step_in_frame(p1[0] - p2[0], p1[1] - p2[1], x - p1[0], y - p1[1]))
+                place(v, FRAME_STEP, *step_in_frame(p1[0] - p2[0], p1[1] - p2[1], x - p1[0], y - p1[1]))
             else:
-                place(v, x - p1[0], y - p1[1], plain)
+                place(v, PLAIN_STEP, x - p1[0], y - p1[1])
     for v in range(nv):
         if not placed[v]:
             known = [verts[q] for q in near[v] if placed[q]]
@@ -194,15 +202,14 @@ def encode_positions(lay, adj):
                 if known
                 else prev
             )
-            place(v, verts[v][0] - guess[0], verts[v][1] - guess[1])
-    z, done, pz = bytearray(), [False] * nv, 0
+            place(v, MEAN_STEP, verts[v][0] - guess[0], verts[v][1] - guess[1])
+    heights = [mesh_range.probs(mesh_range.MODEL) for _ in range((mesh_range.CAP + 1) * (mesh_range.NEAR + 1))]
+    done, pz, sz = [False] * nv, 0, 0
     for v in order:
         known = [verts[q][2] for q in near[v] if done[q]]
-        zigzag(z, verts[v][2] - (rounded(sum(known), len(known)) if known else pz))
+        guess = rounded(sum(known), len(known)) if known else pz
+        sz = enc.value(heights[sz * (mesh_range.NEAR + 1) + min(len(known), mesh_range.NEAR)], verts[v][2] - guess)
         done[v], pz = True, verts[v][2]
-    head = bytearray()
-    varint(head, len(plain))
-    return head + plain + xy + z
 
 
 def first_use(out, value, count):
@@ -249,50 +256,61 @@ def region_components(mesh, lay, adj, reach):
     return out
 
 
+START = 5  # a walk's first triangle, as the decision context of what follows it
+
+
+def encode_walk(enc, lay):
+    """S1 coding 1's connectivity, onto the range coder enc, in walk order: a decision for each edge the walk crosses,
+    which a decoder replaying the walk cannot infer, and a walk's first triangle as three values, its high-water
+    corners (as coding 0). A decision is 0 (open) or the third corner c of the triangle across, which has corners
+    (b, a, c) across stored edge (a, b), stored rotated smallest first: 1 the next never-used vertex, 2 the rim vertex
+    before a, 3 the rim vertex after b (Rim), else 4 and the value highwater - c. Its bits (open, new, before, after)
+    are coded under a context of the edge's index, the decision that placed the edge's triangle and the previous
+    decision (START at a walk's first)."""
+    decide = mesh_range.probs(3 * (START + 1) * (START + 1) * 4)
+    starts, old = mesh_range.probs(mesh_range.MODEL), mesh_range.probs(mesh_range.MODEL)
+    made, high, rim, last = [START] * len(lay.tris), -1, Rim(), START
+    for step, via in lay.steps:
+        if via is None:
+            for v in lay.tris[step]:
+                enc.value(starts, 0 if v > high else high - v + 1)
+                high = max(high, v)
+            rim.place(lay.tris[step])
+            last = START
+            continue
+        p, e = via
+        q = ((e * (START + 1) + made[p]) * (START + 1) + last) * 4
+        d = 0
+        if step != OPEN_STEP:
+            a, b = lay.tris[p][e], lay.tris[p][(e + 1) % 3]
+            c = next(v for v in lay.tris[step] if v != a and v != b)
+            left, right = rim.beside(a, b)
+            d = 1 if c > high else 2 if c == left else 3 if c == right else 4
+            high = max(high, c)
+            rim.place(lay.tris[step])
+            made[step] = d
+        for k in range(min(d + 1, 4)):
+            enc.bit(decide, q + k, 1 if d > k else 0)
+        if d == 4:
+            enc.value(old, high - c)
+        last = d
+
+
 def encode_s1(mesh, lay, reach):
     """S1 in coding 1: the walk (layout) replaces the corner indices, and the positions follow the outlines.
 
-    Connectivity, a decision a decoder replaying the walk cannot infer, in two streams: a byte for each edge the walk
-    crosses, then varints, after the byte count as a varint. An edge gets 0 (open) or the third corner c of the
-    triangle across it, which has corners (b, a, c) across stored edge (a, b), stored rotated smallest first: 1 the
-    next never-used vertex, 2 the rim vertex before a, 3 the rim vertex after b (Rim), else 4 and the varint
-    highwater - c. A walk's first triangle is three varints, its high-water corners (as coding 0). Then the positions
-    (encode_positions), the class bytes (as coding 0), the pieces (walk_pieces), the components (region_components)
-    and the terrain bits (as coding 0).
+    The byte count of a range coded stream (mesh_range) as a varint, then the stream: the connectivity
+    (encode_walk), then the positions (encode_positions). Then the class bytes (as coding 0), the pieces
+    (walk_pieces), the components (region_components) and the terrain bits (as coding 0).
     """
-    sym, more = bytearray(), bytearray()
-    high = -1
-    rim = Rim()
-    for step in lay.steps:
-        if step == OPEN_STEP:
-            sym.append(0)
-            continue
-        tri = lay.tris[step]
-        if lay.entry[step] is None:
-            for v in tri:
-                varint(more, 0 if v > high else high - v + 1)
-                high = max(high, v)
-            rim.place(tri)
-            continue
-        p, e = lay.entry[step]
-        a, b = lay.tris[p][e], lay.tris[p][(e + 1) % 3]
-        c = next(v for v in tri if v != a and v != b)
-        if c > high:
-            high = c
-            sym.append(1)
-        else:
-            left, right = rim.beside(a, b)
-            if c in (left, right):
-                sym.append(2 if c == left else 3)
-            else:
-                sym.append(4)
-                varint(more, high - c)
-        rim.place(tri)
-    out = bytearray()
-    varint(out, len(sym))
+    enc = mesh_range.Encoder()
     adj = stored_adjacency(mesh, lay)
-    out += sym + more + encode_positions(lay, adj) + classes(mesh, lay)
-    out += walk_pieces(lay) + region_components(mesh, lay, adj, reach)
+    encode_walk(enc, lay)
+    encode_positions(enc, lay, adj)
+    coded = enc.finish()
+    out = bytearray()
+    varint(out, len(coded))
+    out += coded + classes(mesh, lay) + walk_pieces(lay) + region_components(mesh, lay, adj, reach)
     return out + terrain_bits(mesh, lay)
 
 

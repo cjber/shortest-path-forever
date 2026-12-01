@@ -66,8 +66,8 @@ class Layout:
     the lattice vertices by stored id; `new[t]` the stored index of the mesh's triangle t and `rot[t]` the corner its
     stored rotation starts at, so the mesh's edge e of t is stored edge (e - rot[t]) % 3; `old` inverts new. `entry`
     holds per stored triangle the stored (triangle, edge) the walk crossed to reach it, None for a walk's first;
-    `steps` the walk's decisions in order: a stored triangle placed, or OPEN_STEP for an edge it found no triangle
-    across."""
+    `steps` the walk's decisions in order, each (stored triangle placed or OPEN_STEP for an edge it found no triangle
+    across, the stored (triangle, edge) it decided on or None for a walk's first)."""
 
     verts: list
     tris: list
@@ -114,7 +114,7 @@ def layout(mesh):
         tris.append(tuple(number[v] for v in corners))
         corners_of.append(corners)
         entry.append(via)
-        steps.append(new[t])
+        steps.append((new[t], via))
         placed.update((corners[e], corners[(e + 1) % 3]) for e in range(3))
         stack.extend((new[t], e) for e in (2, 1, 0))
 
@@ -130,7 +130,7 @@ def layout(mesh):
         if across >= 0:
             place(across, (p, e))
         else:
-            steps.append(OPEN_STEP)
+            steps.append((OPEN_STEP, (p, e)))
     names = {}
     piece = [names.setdefault(mesh.piece[t], len(names)) for t in old]
     return Layout(verts, tris, old, new, rot, piece, entry, steps)

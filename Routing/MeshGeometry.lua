@@ -46,6 +46,81 @@ local function heads(nv)
 	return head
 end
 
+-- The range coder of S1 coding 1 (tools/baker/mesh_range.py) over the n bytes of s from pos. Returns bit(p, i), the
+-- next bit under probability p[i] (of being 0, out of 2048), which it adapts by 1/32 of the distance to the bit, and
+-- value(m), the next signed value under the value model m with its slot at most 8 as a context. Every product stays
+-- below 2^43, exact in doubles.
+local function rangeCoder(s, pos, n)
+	-- the stream's first byte is the encoder's empty carry byte, always 0
+	local code = ((byte(s, pos + 1) * 256 + byte(s, pos + 2)) * 256 + byte(s, pos + 3)) * 256 + byte(s, pos + 4)
+	local range, at, stop = 4294967295, pos + 5, pos + n
+	local function more()
+		while range < 16777216 do
+			if at >= stop then
+				error("mesh tile S1 range coder reads past its stream")
+			end
+			range, code, at = range * 256, code * 256 + byte(s, at), at + 1
+		end
+	end
+	local function bit(p, i)
+		local q = p[i]
+		local bound = floor(range / 2048) * q
+		if code < bound then
+			range, p[i] = bound, q + floor((2048 - q) / 32)
+			if range < 16777216 then
+				more()
+			end
+			return 0
+		end
+		code, range, p[i] = code - bound, range - bound, q - floor(q / 32)
+		if range < 16777216 then
+			more()
+		end
+		return 1
+	end
+	-- mesh_range.Encoder.value: the slot (5-bit tree), the sign, two bits under the slot's tree, the rest at even odds
+	local function value(m)
+		local node = 1
+		for _ = 1, 5 do
+			node = node * 2 + bit(m, node)
+		end
+		local slot = node - 32
+		if slot == 0 then
+			return 0, 0
+		end
+		local neg, a, k, base = bit(m, 32 + slot), 1, slot - 2, 64 + slot * 4
+		node = 1
+		while k >= 0 and k > slot - 4 do
+			local b = bit(m, base + node)
+			node, a, k = node * 2 + b, a * 2 + b, k - 1
+		end
+		for _ = 0, k do
+			range, a = floor(range / 2), a * 2
+			if code >= range then
+				code, a = code - range, a + 1
+			end
+			if range < 16777216 then
+				more()
+			end
+		end
+		return neg == 1 and -a or a, min(slot, 8)
+	end
+	return bit, value
+end
+
+-- n models of size probabilities each, at even odds
+local function models(n, size)
+	local list = {}
+	for k = 1, n do
+		local p = {}
+		for i = 0, size - 1 do
+			p[i] = 1024
+		end
+		list[k] = p
+	end
+	return list
+end
+
 -- S1 vertices and triangles in coding 0: vertex deltas, then high-water corners. Returns the vertices' x, y, z
 -- (1-based lists), the corners (flat, 1-based), no entry list, the half-edge lists and the position after them.
 local function plainS1(tile)
@@ -81,16 +156,17 @@ local function plainS1(tile)
 	return xs, ys, zs, tri, nil, head, link, pos
 end
 
--- The triangles of S1 coding 1 (mesh_sections.encode_s1): replays the encoder's depth-first walk over shared edges,
--- reading a decision only where the placed triangles do not settle it. Returns the flat corners, entry[t + 1] the
--- triangle the walk came from (false for a walk's first), the half-edge lists and the position after.
-local function walk(tile)
-	local s = tile.s1
-	-- the decision bytes at sp, then the varints at pos
-	local nsym, sp = varint(s, 1)
-	local pos = sp + nsym
-	local ends = pos
+local START = 5 -- mesh_sections.START: a walk's first triangle as a decision context
+
+-- The triangles of S1 coding 1 (mesh_sections.encode_walk): replays the encoder's depth-first walk over shared edges,
+-- decoding a decision only where the placed triangles do not settle it. Returns the flat corners, entry[t + 1] the
+-- triangle the walk came from (false for a walk's first), the half-edge lists and value, the coder's next value.
+local function walk(tile, bit, value)
 	local nv, nt = tile.nv, tile.nt
+	-- per (edge, decision that placed its triangle, previous decision): the four bits (open, new, before, after)
+	local decide = models(1, 3 * (START + 1) * (START + 1) * 4)[1]
+	local starts, old = models(1, 192)[1], models(1, 192)[1]
+	local made, last = {}, START
 	local tri, entry, head, link = {}, {}, heads(nv), {}
 	local left, right = {}, {} -- left[v + 1], right[v + 1]: the rim (mesh_sections.Rim)
 	for v = 1, nv do
@@ -139,8 +215,7 @@ local function walk(tile)
 		if top == 0 then
 			local c = {}
 			for k = 1, 3 do
-				local d
-				d, pos = varint(s, pos)
+				local d = value(starts)
 				if d == 0 then
 					high = high + 1
 					c[k] = high
@@ -148,6 +223,7 @@ local function walk(tile)
 					c[k] = high - d + 1
 				end
 			end
+			made[n + 1], last = START, START
 			place(c[1], c[2], c[3], false)
 		else
 			local key = stack[top]
@@ -155,8 +231,11 @@ local function walk(tile)
 			local p, e = floor(key / 3), key % 3
 			local a, b = tri[p * 3 + e + 1], tri[p * 3 + (e + 1) % 3 + 1]
 			if not placed(b, a) then
-				local d = byte(s, sp)
-				sp = sp + 1
+				local q, d = ((e * (START + 1) + made[p + 1]) * (START + 1) + last) * 4, 0
+				while d < 4 and bit(decide, q + d) == 1 do
+					d = d + 1
+				end
+				last = d
 				if d > 0 then
 					local c
 					if d == 1 then
@@ -167,26 +246,15 @@ local function walk(tile)
 					elseif d == 3 then
 						c = right[b + 1]
 					else
-						d, pos = varint(s, pos)
-						c = high - d
+						c = high - value(old)
 					end
+					made[n + 1] = d
 					place(b, a, c, p)
 				end
 			end
 		end
 	end
-	if sp ~= ends then
-		error(
-			string.format(
-				"mesh tile %d_%d S1 walk reads %d of %d decision bytes",
-				tile.row,
-				tile.col,
-				sp - ends + nsym,
-				nsym
-			)
-		)
-	end
-	return tri, entry, head, link, pos
+	return tri, entry, head, link
 end
 
 -- The triangle across each half-edge i (0-based, false for none): the one holding the reverse b -> a, when exactly one
@@ -211,11 +279,16 @@ local function rounded(num, den)
 	return floor((2 * num + den) / (2 * den))
 end
 
--- S1 vertices and triangles in coding 1: the walk, then the positions along the outlines
--- (mesh_sections.encode_positions). Returns as plainS1, with the walk's entry and the neighbour list.
+local PLAIN, FRAME, MEAN = 0, 1, 2 -- mesh_sections' kinds of position residual
+
+-- S1 vertices and triangles in coding 1: the range coded stream (mesh_sections.encode_s1), the walk, then the
+-- positions along the outlines (mesh_sections.encode_positions). Returns as plainS1, with the walk's entry and the
+-- neighbour list.
 local function walkedS1(tile)
 	local s, nv, nt = tile.s1, tile.nv, tile.nt
-	local tri, entry, head, link, pos = walk(tile)
+	local n, coded = varint(s, 1)
+	local bit, value = rangeCoder(s, coded, n)
+	local tri, entry, head, link = walk(tile, bit, value)
 	local nb = neighbours(tri, head, link, nt)
 	-- each vertex's open half-edges out, smallest first: first[v + 1] and after[i], 0 for none
 	local first, after, used = heads(nv), {}, {}
@@ -228,10 +301,15 @@ local function walkedS1(tile)
 			after[i], first[v] = first[v], i
 		end
 	end
-	local n
-	n, pos = varint(s, pos)
-	local pp = pos -- the plain deltas
-	pos = pos + n
+	-- x then y per kind, by the slot of the previous x and of this x; heights by the previous height's slot and the
+	-- count of placed neighbours (at most 4)
+	local xy, heights, sx = models(6 * 9, 192), models(9 * 5, 192), 0
+	local function residual(kind)
+		local rx, ry
+		rx, sx = value(xy[kind * 18 + sx + 1])
+		ry = value(xy[kind * 18 + 9 + sx + 1])
+		return rx, ry
+	end
 	-- filled in loop order, so made whole first: they stay arrays (false for not yet placed)
 	local xs, ys, zs, seen, order, nplaced = {}, {}, {}, {}, {}, 0
 	for v = 1, nv do
@@ -254,9 +332,7 @@ local function walkedS1(tile)
 		end
 		local rx, ry
 		if p1 and p2 and (xs[p1] ~= xs[p2] or ys[p1] ~= ys[p2]) then
-			local along, cross
-			along, pos = zigzag(s, pos)
-			cross, pos = zigzag(s, pos)
+			local along, cross = residual(FRAME)
 			-- mesh_sections.step_in_frame inverted: (dx, dy) mirrored and swapped so 0 <= dy <= dx
 			local dx, dy = xs[p1] - xs[p2], ys[p1] - ys[p2]
 			local fx, fy = dx < 0, dy < 0
@@ -272,8 +348,7 @@ local function walkedS1(tile)
 			rx, ry = fx and -rx or rx, fy and -ry or ry
 			put(v, xs[p1] + rx, ys[p1] + ry)
 		else
-			rx, pp = zigzag(s, pp)
-			ry, pp = zigzag(s, pp)
+			rx, ry = residual(PLAIN)
 			if p1 then
 				put(v, xs[p1] + rx, ys[p1] + ry)
 			else
@@ -323,30 +398,28 @@ local function walkedS1(tile)
 	end
 	for v = 1, nv do
 		if not xs[v] then
-			local sx, sy, m = around(v, v, xs, ys)
-			local rx, ry
-			rx, pos = zigzag(s, pos)
-			ry, pos = zigzag(s, pos)
+			local ax, ay, m = around(v, v, xs, ys)
+			local rx, ry = residual(MEAN)
 			if m > 0 then
-				put(v, rounded(sx, m) + rx, rounded(sy, m) + ry)
+				put(v, rounded(ax, m) + rx, rounded(ay, m) + ry)
 			else
 				put(v, px + rx, py + ry)
 			end
 		end
 	end
-	local pz = 0
+	local pz, slot = 0, 0
 	for o = 1, nv do
 		local v = order[o]
-		local sz, _, m = around(v, -v, zs)
+		local az, _, m = around(v, -v, zs)
 		local r
-		r, pos = zigzag(s, pos)
-		zs[v] = (m > 0 and rounded(sz, m) or pz) + r
+		r, slot = value(heights[slot * 5 + min(m, 4) + 1])
+		zs[v] = (m > 0 and rounded(az, m) or pz) + r
 		pz = zs[v]
 		if o % 4096 == 0 then
 			Check()
 		end
 	end
-	return xs, ys, zs, tri, entry, head, link, pos, nb
+	return xs, ys, zs, tri, entry, head, link, coded + n, nb
 end
 
 -- S1's vertices and triangles, with t (three corners), c (class byte), p (piece) and comp (ground component) packed

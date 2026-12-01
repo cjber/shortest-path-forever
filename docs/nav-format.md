@@ -264,8 +264,16 @@ ambiguous: every holder of it and of its reverse is a wall, linked to nothing, b
 tile border is still a border edge and belongs to its gate (4.3).
 
 Coding 1 (`mesh_sections.encode_s1`) replaces the corner indices by the walk's decisions and predicts positions; its
-stream layout is defined in that function's docstring. The walk's edge decisions are one byte each, and every other
-count and index is a varint, as in coding 0. It stores `piece` once per walk, since a walk crosses only shared edges,
+stream layout is defined in that function's docstring. The decisions, corners and position residuals go through an
+adaptive binary range coder (`mesh_range`), whose stream is a varint byte count and then the bytes; the class bytes,
+pieces, components and terrain bits follow it as in coding 0. Each coded bit has a probability of being 0 out of
+2048, kept per context and moved toward each bit coded under it by 1/32 of the distance; the coder keeps a 32-bit
+range and emits a byte whenever the range falls under 2^24, so a decoder needs only integers below 2^53. Its first
+byte is always 0. A signed value is its slot (the bit length of its magnitude) as a 5-bit tree, then for a nonzero
+value its sign, its two bits below the leading one under contexts of the slot, and its other bits at even odds. A
+decision's context is its edge's index, the decision that placed the edge's triangle and the previous decision; a
+residual's is its kind and a slot or neighbour count before it (`encode_positions`). Contexts only change the
+coded size. Coding 1 stores `piece` once per walk, since a walk crosses only shared edges,
 and `comp` once per region of non-steep triangles joined by shared edges, since a component unions them; steep
 triangles take `comp` 0 from their class. Both are numbered by first use: 0 for the next new value, else value + 1.
 
@@ -509,8 +517,8 @@ walk exists.
 
 - varint: 7 bits per byte, high bit continues, little endian, any width. zigzag stores a signed `n` as the varint
   `2n` when `n >= 0` and `-2n - 1` otherwise.
-- `coding` 0 is plain varints and bytes as above; `coding` 1 is defined by `mesh_sections.encode_s1` for S1, with S0, S2
-  and S3 as in coding 0. Decoders refuse a coding they do not know.
+- `coding` 0 is plain varints and bytes as above; `coding` 1 is defined by `mesh_sections.encode_s1` for S1 (range
+  coded, 4.2), with S0, S2 and S3 as in coding 0. Decoders refuse a coding they do not know.
 - Lua: integers only (exact up to 2^53). Reads use `string.byte`, the WoW `bit` library and the native decompressor.
   No `string.unpack`.
 

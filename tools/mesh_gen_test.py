@@ -3,6 +3,7 @@
 python3 -I tools/mesh_gen_test.py
 """
 
+import collections
 import math
 import random
 import subprocess
@@ -408,13 +409,56 @@ class Reader:
         n, self.pos = mesh_layout.read_varint(self.buf, self.pos)
         return n
 
-    def zigzag(self):
-        n = self.varint()
-        return (n >> 1) ^ -(n & 1)
+
+class Coded:
+    """A reference decoder of S1's range coded stream (docs/nav-format.md 4.2), the n bytes of buf from pos."""
+
+    def __init__(self, buf, pos, n):
+        self.buf, self.at, self.stop = buf, pos + 5, pos + n
+        self.code, self.range = int.from_bytes(buf[pos + 1 : pos + 5], "big"), 0xFFFFFFFF
+        self.models = collections.defaultdict(lambda: [1024] * 192)
+
+    def _more(self):
+        while self.range < 1 << 24:
+            assert self.at < self.stop, "the coder reads inside its stream"
+            self.range, self.code, self.at = self.range << 8, self.code << 8 | self.buf[self.at], self.at + 1
+
+    def bit(self, context, i):
+        p = self.models[context]
+        bound = (self.range >> 11) * p[i]
+        b = int(self.code >= bound)
+        if b:
+            self.code, self.range, p[i] = self.code - bound, self.range - bound, p[i] - (p[i] >> 5)
+        else:
+            self.range, p[i] = bound, p[i] + ((2048 - p[i]) >> 5)
+        self._more()
+        return b
+
+    def value(self, context):
+        """A signed value and its slot, at most 8."""
+        node = 1
+        for _ in range(5):
+            node = node * 2 + self.bit(context, node)
+        s = node - 32
+        if s == 0:
+            return 0, 0
+        neg, a, node = self.bit(context, 32 + s), 1, 1
+        for k in range(s - 2, -1, -1):
+            if k > s - 4:
+                b = self.bit(context, 64 + 4 * s + node)
+                node = node * 2 + b
+            else:
+                self.range >>= 1
+                b = int(self.code >= self.range)
+                self.code -= b * self.range
+                self._more()
+            a = a * 2 + b
+        return (-a if neg else a), min(s, 8)
 
 
-def positions(r, raw, nv, tris, cases):
-    """Coding 1's positions read from r: outline loops first, then the vertices left, then heights in that order."""
+def positions(r, nv, tris, cases):
+    """Coding 1's positions from the coded stream r: outline loops first, then the vertices left, then heights in
+    that order."""
     count = {}
     for t in tris:
         for e in range(3):
@@ -429,11 +473,12 @@ def positions(r, raw, nv, tris, cases):
     out_of = {}
     for k, a, b in opens:
         out_of.setdefault(a, []).append((k, b))
-    plain = Reader(raw, r.pos)
-    n = plain.varint()
-    plain_end = plain.pos + n
-    r.pos = plain_end
-    xy, order, last = {}, [], (0, 0)
+    xy, order, last, sx = {}, [], (0, 0), 0
+
+    def residual(kind):
+        nonlocal sx
+        rx, sx = r.value(("x", kind, sx))
+        return rx, r.value(("y", kind, sx))[0]
 
     def add(v, p):
         nonlocal last
@@ -462,7 +507,7 @@ def positions(r, raw, nv, tris, cases):
                 continue
             if i >= 2 and xy[loop[i - 2]] != xy[loop[i - 1]]:
                 (x2, y2), (x1, y1) = xy[loop[i - 2]], xy[loop[i - 1]]
-                along, cross = r.zigzag(), r.zigzag()
+                along, cross = residual("frame")
                 # the previous step as the unit frame's first octant: mirror, then swap so 0 <= dy <= dx
                 dx, dy = x1 - x2, y1 - y2
                 mx, my = (-1 if dx < 0 else 1), (-1 if dy < 0 else 1)
@@ -476,12 +521,11 @@ def positions(r, raw, nv, tris, cases):
                 add(v, (x1 + mx * u, y1 + my * w))
                 cases.add("frame")
             else:
-                base = xy[loop[i - 1]] if i else last
-                add(v, (base[0] + plain.zigzag(), base[1] + plain.zigzag()))
+                base, (rx, ry) = (xy[loop[i - 1]] if i else last), residual("plain")
+                add(v, (base[0] + rx, base[1] + ry))
                 cases.add(
                     "plain loop start" if i == 0 else "plain loop second" if i == 1 else "plain after a zero step"
                 )
-    assert plain.pos == plain_end
     near = [set() for _ in range(nv)]
     for t in tris:
         for v in t:
@@ -490,7 +534,7 @@ def positions(r, raw, nv, tris, cases):
         if v in xy:
             continue
         known = [xy[q] for q in near[v] if q in xy]
-        rx, ry = r.zigzag(), r.zigzag()
+        rx, ry = residual("mean")
         if known:
             add(
                 v,
@@ -503,10 +547,11 @@ def positions(r, raw, nv, tris, cases):
         else:
             add(v, (last[0] + rx, last[1] + ry))
             cases.add("no placed neighbour")
-    z, pz = {}, 0
+    z, pz, sz = {}, 0, 0
     for v in order:
         known = [z[q] for q in near[v] if q in z]
-        pz = z[v] = (half_up(sum(known), len(known)) if known else pz) + r.zigzag()
+        rz, sz = r.value(("z", sz, min(len(known), 4)))
+        pz = z[v] = (half_up(sum(known), len(known)) if known else pz) + rz
     return [(*xy[v], z[v]) for v in range(nv)]
 
 
@@ -521,20 +566,22 @@ def predicted_s1(raw, cases=None):
     r = Reader(raw, head.pos)
     nv, nt = r.varint(), r.varint()
     r.pos = s0
-    nsym = r.varint()
-    sym, r.pos = r.pos, r.pos + nsym
-    ends = r.pos
+    n = r.varint()
+    coded = Coded(raw, r.pos, n)
+    r.pos += n
     tris, entry, stack = [], [], []
     placed, left, right = set(), {}, {}
-    high = -1
+    high, made, last = -1, [], "start"
     while len(tris) < nt:
         if stack:
             p, e = stack.pop()
             a, b = tris[p][e], tris[p][(e + 1) % 3]
             if (b, a) in placed:
                 continue
-            k = raw[sym]
-            sym += 1
+            k = 0
+            while k < 4 and coded.bit(("decide", e, made[p], last), k):
+                k += 1
+            last = k
             if k == 0:
                 continue
             x, y = left.get(a), right.get(b)
@@ -549,15 +596,15 @@ def predicted_s1(raw, cases=None):
             else:
                 assert k == 4
                 cases.add("old corner")
-                c = high - r.varint()
+                c = high - coded.value("old")[0]
             ring = (b, a, c)
             low = ring.index(min(ring))
             tri, via = ring[low:] + ring[:low], (p, e)
         else:
-            tri = []
+            tri, k, last = [], "start", "start"
             for _ in range(3):
-                k = r.varint()
-                tri.append(high + 1 if k == 0 else high - k + 1)
+                d = coded.value("start")[0]
+                tri.append(high + 1 if d == 0 else high - d + 1)
                 high = max(high, tri[-1])
             tri, via = tuple(tri), None
         edges = [(tri[i], tri[(i + 1) % 3]) for i in range(3)]
@@ -567,9 +614,9 @@ def predicted_s1(raw, cases=None):
                 left[v], right[u] = u, v
         tris.append(tri)
         entry.append(via)
+        made.append(k)
         stack.extend((len(tris) - 1, e) for e in (2, 1, 0))
-    assert sym == ends, "every decision byte is read"
-    verts = positions(r, raw, nv, tris, cases)
+    verts = positions(coded, nv, tris, cases)
     attrs = raw[r.pos : r.pos + nt]
     r.pos += nt
 
