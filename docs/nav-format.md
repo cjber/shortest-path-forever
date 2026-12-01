@@ -35,19 +35,19 @@ face's height.
 Counts and indices have no width limit in the stored format: every one is a varint. A dense raw tile holds 90k to
 422k triangles before simplification (2.1), so a decoder must hold vertex and triangle indices of 2^16 and more.
 
-### 2.1 Terrain simplification
+### 2.1 Simplification
 
 The raw terrain is a fixed grid (65,536 triangles per tile) that is mostly far flatter than its density. Before the
 adjacency, joins, pieces, stacking and gates are derived, the producer applies `mesh_in.simplify` with this bound:
 
-- Terrain triangles: the simplified surface stays within **0.25 yd vertically** of the welded lattice surface at
-  every point of the footprint.
-- Every other source (WMO, doodad, liquid): 0, so only exactly coplanar vertices go.
+- Ground triangles of every source, and terrain's steep triangles: the simplified surface stays within **0.25 yd
+  vertically** of the welded lattice surface at every point of the footprint.
+- Steep triangles of other sources (WMO, doodad) and liquid: 0, so only exactly coplanar vertices go.
 
 The 0.25 yd bound is half the 0.5 yd z step. Simplification removes vertices and never moves one, so a stored
-height's whole error against the client's surface is the weld's vertex error plus this 0.25 yd inside terrain
-triangles: on ground and steep floor faces the bound `E` of 2.2, at most 0.587 yd (2.2 leaves liquid floors and riser
-strips out of `E`). There it is safe for every decision the format makes from heights:
+height's whole error against the client's surface is the weld's vertex error plus this 0.25 yd inside those
+triangles: on ground and steep floor faces the bound `E` of 2.2, at most 0.587 yd (2.2 leaves liquid floors out of
+`E`). There it is safe for every decision the format makes from heights:
 
 - Climbs never read an interior height. A gate's `z0`/`z1`, a join's step-height test and a gate peer's step-height
   test use vertices on open edges, and simplification removes only vertices whose star is a closed fan. Borders,
@@ -102,7 +102,7 @@ rounded point) and `h = 0.25` yd (half a z step).
 | Weld, heights | none in plan | a vertex is within `h + |g| r` of its own face's plane, plus the floating-point tie term (per face under 2.5e-11 yd on the crop tiles' floors) | derived; the tie term measured per face, no all-tile bound derived |
 | Weld, loops dropped whole | removes the loop's area | | not derived (no bound); measured 0 |
 | Coplanar merge (simplify, bound 0) | unchanged | unchanged | derived, exact |
-| Terrain simplify (2.1) | unchanged | within 0.25 yd of the welded surface | derived, exact |
+| Simplify (2.1), 0.25 yd on ground and terrain steep | unchanged | within 0.25 yd of the welded surface | derived, exact |
 | Decode polygon merge (`Routing/MeshPoly.lua`) | unchanged; lengths exact | unchanged | derived, exact |
 | Reachability prune (`mesh_prune.py`) | adds no triangle; removes what no route reaches or leaves by the runtime's moves, no yard bound | unchanged | exact to the runtime's moves |
 | Join test (`surface_gen.seam`) | links open edges on one lattice line, running opposite ways and overlapping | ends within 2.0 yd, each end rounded by up to `|g| r` | exact |
@@ -122,14 +122,13 @@ The arguments:
   within `h + |g| r` of its own face's plane at the lattice point: the lattice rounding bound. Only a rounding tie
   evaluated in floating point can add to it, by at most the plane evaluation's own error. That error, bounded per face
   from the plane's double coefficients, the evaluation, the height base and the anchor's cell, is under 2.5e-11 yd on
-  every floor face of the crop tiles below and under 2.2e-9 yd on riser strips. It grows with the coordinates and the
-  face's gradient, so a bound over every floor face follows from the map's extent and the slope limits; it is not
-  derived here. Strips have no slope limit, so none follows for them.
+  every floor face of the crop tiles below. It grows with the coordinates and the face's gradient, so a bound over
+  every floor face follows from the map's extent and the slope limits; it is not derived here.
 - **Weld, loops dropped whole.** A loop that collapses or cannot be refilled is dropped with its whole area. Nothing
   bounds that area. The builder counts both cases, and both were 0 on every crop tile below.
-- **Coplanar merge and terrain simplify.** Both remove vertices and never move one, keep the plan set (a vertex goes
+- **Coplanar merge and simplify.** Both remove vertices and never move one, keep the plan set (a vertex goes
   only from a closed one-class fan, open edges keep their vertices), keep each triangle's class, and bound the
-  height change exactly as 2.1 states: 0 off terrain, 0.25 yd on terrain.
+  height change exactly as 2.1 states: 0.25 yd on ground and on terrain steep, 0 elsewhere.
 - **Decode polygon merge.** The decoder merges non-steep triangles of one class and piece across shared edges into
   strictly convex polygons. The search's cost is plan distance (`Mesh.dist`), so the walkable set and every length
   are unchanged; steep triangles stay single, so the downhill rule (8.1) reads the same normals.
@@ -149,12 +148,9 @@ The arguments:
   derived on them.
 
 **The combined bound `E`.** A stored height on a ground or steep floor face is within `E` of the client's surface: the
-vertex bound inside non-terrain triangles (0.306 yd on ground, 0.337 yd on steep) and the vertex bound plus 0.25 yd
-inside terrain triangles (0.556 yd on ground, 0.587 yd on steep). Open-edge vertices are never simplified, so they keep
-the vertex bound. Liquid floors and riser strips (7.2) carry no slope limit, so `E` is not derived on them. A strip is
-stored as ground, but its vertex is within `h + |g| r` of its own plane, which grows with the strip's slope, and within
-`sqrt(h^2 + r^2)` = 0.254 yd of that plane measured square to it (Cauchy-Schwarz on `(h + |g| r) / sqrt(1 + g^2)`).
-What follows from `E`, for ground and steep floor faces:
+vertex bound plus 0.25 yd on ground of every source and on terrain steep (0.556 yd on ground, 0.587 yd on steep), and
+the vertex bound alone on steep of other sources (0.337 yd). Open-edge vertices are never simplified, so they keep the
+vertex bound. Liquid floors carry no slope limit, so `E` is not derived on them. What follows from `E`, for ground and steep floor faces:
 
 - Stacking (4.2) keeps its order and count: two floors over one point are at least 2.03128 yd apart, and
   2.03128 - 2 * 0.587 = 0.857 yd stays above one z step.
@@ -166,12 +162,9 @@ What follows from `E`, for ground and steep floor faces:
 
 **Measured weld height and prune.** On 22 crop tiles of the raw extract (rows 52 to 55, columns 31 to 35, plus 51_33
 and 51_34), every corner of every welded triangle was compared with its own raw face's plane, before simplification,
-in exact arithmetic (`tools/surface_weld_test.py`). None of 9,700,491 terrain corners or 6,383,493 corners on other
-sources exceeds `h + |g| r` for its own face, and the least slack is 7.5e-5 yd, far above the floating-point tie
-term. The largest errors are 0.305 yd on ground and 0.334 yd on steep, both on terrain, and 0.271 yd on water. Riser
-strips reach 7.67 yd against their own plane, inside `h + |g| r` at gradients up to 322; 197 of their 7,626 corners
-lie outside their own face's height range widened by `h`, by up to 18.7 yd, because the vertex takes the face's plane
-at its cell's anchor, which can be another polygon's corner off this face. No loop was dropped on any tile. The prune removed 27.6% of the triangles and 8.4%
+in exact arithmetic (`tools/surface_weld_test.py`). None of 9,699,222 terrain corners or 6,375,060 corners on other
+sources exceeds `h + |g| r` for its own face. The largest errors are 0.305 yd on ground and 0.334 yd on steep, both
+on terrain, and 0.271 yd on water. No loop was dropped on any tile. The prune removed 27.6% of the triangles and 8.4%
 of the plan area (7.8% of ground, 17.4% of steep, 1.3% of water) and added no triangle and no shared edge. Of the
 90,896 joins left after it (98,312 before), 5 are new: in each, a steep triangle's edge whose neighbour the prune
 removed lies on the same two lattice points as an open edge running the other way, with stored heights exactly 2.0 yd
@@ -397,7 +390,7 @@ stays under 50 MB.
 
 1. Weld the floor faces onto the lattice (2).
 2. `mesh_in.simplify` with the bounds of 2.1. With a bound of 0 it removes exactly the coplanar vertices, so it is
-   also the coplanar merge for non-terrain sources.
+   also the coplanar merge for steep ground off terrain and for liquid.
 3. Derive adjacency, joins, pieces, stacking and gates.
 
 Only floor faces enter the surface. A face steeper than the steep limit is wall wherever it lies, also a riser

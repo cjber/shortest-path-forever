@@ -280,12 +280,15 @@ for f = 1, FIXTURES do
 				local t = assert(T.Locate(tl, X, Y), "an end on the mesh")
 				return { row = ROW, col = COL, t = t, x = X, y = Y, z = T.Height(tl, t, X, Y) }
 			end
-			local targets = {}
+			local points = { placed(a) }
+			points[1].from = true
 			for i, b in ipairs(ends) do
-				targets[i] = placed(b)
+				points[i + 1] = placed(b)
+				points[i + 1].to = true
 			end
-			Mesh.Costs(22, placed(a), targets, { [ROW * 100 + COL] = true })
-			for i, p in ipairs(targets) do
+			Mesh.Costs(22, points, { [ROW * 100 + COL] = true })
+			for i = 1, #ends do
+				local p = { g = points[1].g[i + 1] }
 				local want, what = wants[i], string.format("fixture %d costs, end %d", f, i)
 				assert((p.g ~= nil) == (want < math.huge), string.format("%s: model %s, search %s", what, want, p.g))
 				assert(not p.g or p.g >= want * (1 - 1e-12), string.format("%s: %.6f below %.6f", what, p.g or 0, want))

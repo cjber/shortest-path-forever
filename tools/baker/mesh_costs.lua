@@ -40,22 +40,14 @@ end
 
 -- Writes `kind` lines for the costs from each source in `list` to every target in `list` but itself.
 local function costs(f, kind, key, list, allow, policy)
+	Mesh.Costs(map, list, allow, policy)
 	for _, from in ipairs(list) do
 		if from.from then
-			local targets = {}
-			for _, to in ipairs(list) do
-				if to ~= from and to.to then
-					targets[#targets + 1] =
-						{ row = to.row, col = to.col, t = to.t, x = to.x, y = to.y, z = to.z, n = to.n }
-				end
-			end
-			if targets[1] then
-				Mesh.Costs(map, from, targets, allow, policy)
-				for _, to in ipairs(targets) do
-					if to.g then
-						local cs = math.floor(to.g / T.STEPS / RUN * 100 + 0.5)
-						f:write(string.format("%s %d %d %d %d\n", kind, key, from.n, to.n, cs))
-					end
+			for n, to in ipairs(list) do
+				local g = from.g[n]
+				if g then
+					local cs = math.floor(g / T.STEPS / RUN * 100 + 0.5)
+					f:write(string.format("%s %d %d %d %d\n", kind, key, from.n, to.n, cs))
 				end
 			end
 		end
