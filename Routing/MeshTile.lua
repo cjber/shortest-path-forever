@@ -134,6 +134,7 @@ MeshTile.word = word
 local function width(n)
 	return n <= 255 and 1 or n <= 65535 and 2 or 3
 end
+MeshTile.width = width
 
 -- Inflating a stored tile, one zlib block, with the client's own decoder. Specs replace it.
 function MeshTile.inflate(text)

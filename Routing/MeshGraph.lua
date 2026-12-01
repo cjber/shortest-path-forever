@@ -12,6 +12,7 @@ local T = MeshTile
 
 local byte, concat, floor, min, max = string.byte, table.concat, math.floor, math.min, math.max
 local varint, zigzag, u16, onLine, Check = T.varint, T.zigzag, T.u16, T.onLine, T.Check
+local wordAt, width, Packer = T.wordAt, T.width, T.Packer
 local across, cornerOf, class, piece, polyOf = T.across, T.cornerOf, T.class, T.piece, T.polyOf
 local OPEN, CORNER, XY_STEPS, TILE_STEPS, XY_BIAS = T.OPEN, T.CORNER, T.STEPS, T.TILE_STEPS, T.XY_BIAS
 local BORDER_TOLERANCE, SEAM_OVERLAP = T.BORDER_TOLERANCE, T.SEAM_OVERLAP
@@ -215,38 +216,72 @@ function MeshTile.RecordKey(key, f)
 	return key * RECORDS + f
 end
 
----Decodes S3: step and fall records, the incoming list, and the gate graph (CSR by from node). tile.incoming[i] is
----{ row, col, f, finish, lx, ly }: record f (1-based) of tile (row, col) landing on triangle finish at (lx, ly) in
----global steps; tile.landingNode[RecordKey(key, f)] its node (0-based).
+-- Step and fall record f's fields from its bytes at pos of the records string (docs/nav-format.md S3).
+local function record(tile, s, pos)
+	local kc = byte(s, pos)
+	local rec = { jump = kc % 2 == 1, class = floor(kc / 2) % 4, step = floor(kc / 8) % 2 == 1 }
+	local lx, ly, drow, dcol, ex, ey, h, cs
+	rec.start, pos = varint(s, pos + 1)
+	lx, pos = varint(s, pos)
+	ly, pos = varint(s, pos)
+	drow, pos = zigzag(s, pos)
+	dcol, pos = zigzag(s, pos)
+	rec.finish, pos = varint(s, pos)
+	ex, pos = varint(s, pos)
+	ey, pos = varint(s, pos)
+	h, pos = varint(s, pos)
+	cs = varint(s, pos)
+	-- the landing tile, and both ends in global steps (Mesh.FallEnds adds their heights)
+	rec.row, rec.col, rec.here = tile.row + drow, tile.col + dcol, drow == 0 and dcol == 0
+	rec.qx, rec.qy = tile.gx + lx, tile.gy + ly
+	rec.lx = (31 - rec.row) * TILE_STEPS - XY_BIAS + ex
+	rec.ly = (31 - rec.col) * TILE_STEPS - XY_BIAS + ey
+	rec.height, rec.cost = h / 4, cs * 7 / 100 * XY_STEPS -- lattice steps of running
+	return rec
+end
+
+-- Fields after a record's kind byte: start, lx, ly, drow, dcol, finish, ex, ey, height, cost, each one varint.
+local RECORD_VARINTS = 10
+
+---Decodes S3: the incoming list and the gate graph (CSR by from node), with the step and fall records left in their
+---bytes. tile.fall[f] (1-based) decodes record f when read and is weak: a record stays one table while a reader holds
+---it, so a tile keeps no table a record. tile.incoming[i] is { row, col, f, finish, lx, ly }: record f (1-based) of
+---tile (row, col) landing on triangle finish at (lx, ly) in global steps; tile.landingNode[RecordKey(key, f)] its node
+---(0-based).
 function MeshTile.Graph(tile)
 	if tile.node then
 		return tile
 	end
 	local s, pos = tile.s3, 1
-	local fall = {}
+	local at = {}
 	for f = 1, tile.nfalls do
-		local kc = byte(s, pos)
-		local rec = { jump = kc % 2 == 1, class = floor(kc / 2) % 4, step = floor(kc / 8) % 2 == 1 }
-		local lx, ly, drow, dcol, ex, ey
-		rec.start, pos = varint(s, pos + 1)
-		lx, pos = varint(s, pos)
-		ly, pos = varint(s, pos)
-		drow, pos = zigzag(s, pos)
-		dcol, pos = zigzag(s, pos)
-		rec.finish, pos = varint(s, pos)
-		ex, pos = varint(s, pos)
-		ey, pos = varint(s, pos)
-		-- the landing tile, and both ends in global steps (Mesh.FallEnds adds their heights)
-		rec.row, rec.col, rec.here = tile.row + drow, tile.col + dcol, drow == 0 and dcol == 0
-		rec.qx, rec.qy = tile.gx + lx, tile.gy + ly
-		rec.lx = (31 - rec.row) * TILE_STEPS - XY_BIAS + ex
-		rec.ly = (31 - rec.col) * TILE_STEPS - XY_BIAS + ey
-		local h, cs
-		h, pos = varint(s, pos)
-		cs, pos = varint(s, pos)
-		rec.height, rec.cost = h / 4, cs * 7 / 100 * XY_STEPS -- lattice steps of running
-		fall[f] = rec
+		at[f] = pos - 1
+		pos = pos + 1
+		for _ = 1, RECORD_VARINTS do
+			_, pos = varint(s, pos)
+		end
+		if f % 4096 == 0 then
+			Check()
+		end
 	end
+	assert(pos - 1 < 2 ^ 24, "a records string too long for 3-byte offsets")
+	local records, ow = s:sub(1, pos - 1), width(pos - 1)
+	local offsets = Packer()
+	for f = 1, tile.nfalls do
+		offsets.put(at[f], ow)
+	end
+	offsets = offsets.done()
+	local nfalls = tile.nfalls
+	local fall = setmetatable({}, {
+		__mode = "v",
+		__index = function(fall, f)
+			if f >= 1 and f <= nfalls then
+				local rec = record(tile, records, wordAt(offsets, (f - 1) * ow + 1, ow) + 1)
+				rawset(fall, f, rec)
+				return rec
+			end
+		end,
+	})
 	local incoming = {}
 	for i = 1, tile.nincoming do
 		local drow, dcol, f, ex, ey
@@ -297,22 +332,60 @@ function MeshTile.Graph(tile)
 	return tile
 end
 
+-- Record indexes by polygon from keys P * RECORDS + f: the keys sorted and packed as (P, f) words, and a weak table
+-- whose list for P, { f, ... } or nil for none, is found by binary search when read.
+local function byPolygon(tile, keys)
+	table.sort(keys)
+	local pw, fw = width(tile.np), width(tile.nfalls)
+	local stride, n = pw + fw, #keys
+	local packed = Packer()
+	for _, k in ipairs(keys) do
+		packed.put(floor(k / RECORDS), pw)
+		packed.put(k % RECORDS, fw)
+	end
+	local s = packed.done()
+	return setmetatable({}, {
+		__mode = "v",
+		__index = function(lists, P)
+			local lo, hi = 0, n
+			while lo < hi do
+				local mid = floor((lo + hi) / 2)
+				if wordAt(s, mid * stride + 1, pw) < P then
+					lo = mid + 1
+				else
+					hi = mid
+				end
+			end
+			local list
+			while lo < n and wordAt(s, lo * stride + 1, pw) == P do
+				list = list or {}
+				list[#list + 1] = wordAt(s, lo * stride + 1 + pw, fw)
+				lo = lo + 1
+			end
+			if list then
+				rawset(lists, P, list)
+			end
+			return list
+		end,
+	})
+end
+
 ---The steps and falls leaving each polygon, fallFrom[P], and those landing in each polygon within the tile,
----landInto[P], as record indexes. Needs Polygons and Graph.
+---landInto[P], as lists of record indexes found when read (byPolygon), nil for none. Needs Polygons and Graph.
 function MeshTile.FallFrom(tile)
 	if not tile.fallFrom then
 		local from, into = {}, {}
-		for f, rec in ipairs(tile.fall) do
-			local P = polyOf(tile, rec.start)
-			from[P] = from[P] or {}
-			table.insert(from[P], f)
+		for f = 1, tile.nfalls do
+			local rec = tile.fall[f]
+			from[#from + 1] = polyOf(tile, rec.start) * RECORDS + f
 			if rec.here then
-				local Q = polyOf(tile, rec.finish)
-				into[Q] = into[Q] or {}
-				table.insert(into[Q], f)
+				into[#into + 1] = polyOf(tile, rec.finish) * RECORDS + f
+			end
+			if f % 4096 == 0 then
+				Check()
 			end
 		end
-		tile.fallFrom, tile.landInto = from, into
+		tile.fallFrom, tile.landInto = byPolygon(tile, from), byPolygon(tile, into)
 	end
 	return tile.fallFrom
 end
