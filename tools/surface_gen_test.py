@@ -5,6 +5,7 @@ import sys
 import tempfile
 import unittest
 from collections import defaultdict
+from fractions import Fraction
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
@@ -273,7 +274,7 @@ class SurfaceTests(unittest.TestCase):
         flat = (0.0, 0.0, 0.0)
         kept = [(0, GROUND, [[a, g, b]], flat), (1, GROUND, [[a, b, k]], flat), (2, GROUND, [[cut, h, g]], flat)]
         lattice = s.Lattice(RC, 0)
-        tris, _cls, _poly = s.weld(kept, lattice, defaultdict(int))
+        tris, _cls, _poly, _label = s.weld(kept, lattice, defaultdict(int))
         adj, _walls = mesh_in.adjacency(tris)
         line = [lattice.vertex(lattice.cell(*a), 0.0), lattice.vertex(lattice.cell(*b), 0.0)]
         (ax, ay, _), (bx, by, _) = (lattice.verts[v] for v in line)
@@ -297,7 +298,7 @@ class SurfaceTests(unittest.TestCase):
             (0, GROUND, [[w, sv, c1], [sv, n, c1], [n, w, c1]], flat),
             (1, GROUND, [[sv, e, c2], [e, n, c2], [n, sv, c2]], flat),
         ]
-        tris, _cls, _poly = s.weld(kept, s.Lattice(RC, 0), defaultdict(int))
+        tris, _cls, _poly, _label = s.weld(kept, s.Lattice(RC, 0), defaultdict(int))
         self.assertEqual(mesh_in.adjacency(tris)[1], 0)
 
     def riser_mesh(self, rise):
@@ -342,8 +343,10 @@ class SurfaceTests(unittest.TestCase):
         mesh = build({RC: grid(*GROUND_SQUARE)})
         self.assertAlmostEqual(area(mesh, range(len(mesh.tris))), 3600.0, places=6)
         self.assertEqual(len(set(mesh.piece)), 1)
-        self.assertEqual(len(mesh.verts), 4 * 15)  # only the boundary's grid vertices remain
-        self.assertEqual(len(mesh.tris), len(mesh.verts) - 2)
+        # the straight outline's vertices go, leaving the square's corners and one hub inside it: two triangles over
+        # the square would each hold two open edges, which the refill refuses
+        self.assertEqual(len(mesh.verts), 5)
+        self.assertEqual(len(mesh.tris), 4)
 
     def test_floors_of_every_source_simplify_alike(self):
         # a tilted floor whose stored corners round off one plane simplifies by its class's bound whatever its source,
@@ -381,6 +384,35 @@ class SurfaceTests(unittest.TestCase):
         for a, b in ((ground, ground), (ground, steep), (steep, steep)):
             self.assertLess(a + b, s.HEIGHT)
 
+    def test_an_outline_moves_by_no_more_than_rounding(self):
+        # nav-format 2.2: a flat ground face whose bottom bends out by one step (1/15 yd) at B, more than the lattice
+        # cell's half-diagonal r and no more than r plus a step, and whose slanted top edge crosses the hot cells of
+        # three deck corners: one on it, one just outside, one just inside. The first two go, as do the raw corners on
+        # the straight sides at y 210, and the third stays. Every corner of the face stays within r of the outline:
+        # cutting B, which a chord tolerance one step over r would allow, moves the outline a step
+        q = Fraction(1, 15)
+        face = [(200, 200), (230, 200 - q), (260, 200), (260, 230), (200, 226)]
+        a, b, c, d, e, f, g, h = ((x, y, 0.0) for x, y in (*face, (200, 210), (230, 210), (260, 210)))
+        tris = [
+            (t, s.TERRAIN, 0) for t in ((a, b, g), (a, g, f), (b, c, h), (b, h, g), (f, g, e), (g, h, d), (g, d, e))
+        ]
+        for x, y in ((230, 228), (215 + 8 * q, 227 + q), (245 + 7 * q, 229)):
+            tris.append((((x, y, 10.0), (x + 1, y + 2, 10.0), (x - 1, y + 2, 10.0)), s.TERRAIN, 0))
+        mesh = build({RC: [(tuple((float(x), float(y), z) for x, y, z in t), src, liq) for t, src, liq in tris]})
+        self.assertEqual(mesh.stats["outline_simplified_away"], 4)
+        edges = {(tri[k], tri[(k + 1) % 3]) for tri in mesh.tris for k in range(3)}
+        outline = [(mesh.verts[u][:2], mesh.verts[w][:2]) for u, w in edges if (w, u) not in edges]
+
+        def gap2(p, u, w):  # squared distance, in steps, from p to segment u-w
+            dx, dy = w[0] - u[0], w[1] - u[1]
+            t = min(max(Fraction((p[0] - u[0]) * dx + (p[1] - u[1]) * dy, dx * dx + dy * dy), 0), 1)
+            return (p[0] - u[0] - t * dx) ** 2 + (p[1] - u[1] - t * dy) ** 2
+
+        r2 = Fraction(1, 2)  # (r in steps) squared: the cell's half-diagonal is sqrt 2 / 2 steps
+        for x, y in face:
+            p = (Fraction(x) * mesh_in.XY_STEPS + mesh_in.XY_BIAS, Fraction(y) * mesh_in.XY_STEPS + mesh_in.XY_BIAS)
+            self.assertLessEqual(min(gap2(p, u, w) for u, w in outline), r2)
+
     def test_a_deck_just_over_the_body_height_stays_over_a_pit(self):
         # a pit 4.5 yd deep under a deck that follows it just over the least height the builder keeps ground under (the
         # collision height at the tilted body's edge), open over the pit's bottom: the pit's bottom vertex is further
@@ -411,7 +443,7 @@ class SurfaceTests(unittest.TestCase):
             for t in range(len(mesh.tris))
             if centroid(mesh, t)[2] > pit(*centroid(mesh, t)[:2]) + 1 and inside(centroid(mesh, t), 228, 228, 236, 236)
         ]
-        self.assertEqual(len(deck), 12)
+        self.assertEqual(len(deck), 8)  # the frame between the two squares, by its eight corners alone
         for t in deck:
             pts = [mesh.verts[v] for v in mesh.tris[t]]
             for x, y, z in [*pts, tuple(sum(p[k] for p in pts) / 3 for k in range(3))]:
@@ -424,8 +456,10 @@ class SurfaceTests(unittest.TestCase):
                 self.assertLess(max(ground), z)
 
     def test_simplification_keeps_a_step_edge_and_its_join(self):
-        # a block whose top rounds to one step (2.0 yd) over tilted ground: the open edges, their stored heights and the
-        # join over the step are the ones the coplanar merge alone leaves (nav-format 2.1)
+        # a block whose top rounds to one step (2.0 yd) over tilted ground: the open edges off the ground's outline,
+        # their stored heights and the join over the step are the ones the coplanar merge alone leaves (nav-format
+        # 2.1). On the outline the stored heights round off the tilted plane, so the bound lets straight vertices go
+        # there that the coplanar merge keeps.
         def z(x, y):
             return 0.11 * (x - 200) + 0.07 * (y - 200)
 
@@ -437,12 +471,14 @@ class SurfaceTests(unittest.TestCase):
         tris += box(228, 228, 232, 232, top, bottom=z(228, 228) - 1)
 
         def open_edges(mesh):
-            return {
+            sides = [{min(p[k] for p in mesh.verts), max(p[k] for p in mesh.verts)} for k in (0, 1)]
+            edges = {
                 (mesh.verts[v], mesh.verts[tri[(e + 1) % 3]])
                 for tri, row in zip(mesh.tris, mesh.adj, strict=True)
                 for e, v in enumerate(tri)
                 if row[e] == mesh_in.OPEN
             }
+            return {e for e in edges if not any(e[0][k] == e[1][k] in sides[k] for k in (0, 1))}
 
         mesh = build({RC: tris})
         saved = dict(s.SIMPLIFY_BOUND)

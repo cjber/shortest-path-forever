@@ -204,10 +204,15 @@ struct Stats {
     }
 };
 
+static i64 edge_key(int u, int w) { return ((i64)u << 32) | (uint32_t)w; }
+
 struct Welded {
     vector<V3> verts;
     vector<ITri> tris;
     vector<int> cls, poly;
+    // surface_gen.weld's label: each directed edge drawn between two hot cells one exact segment crosses, by
+    // edge_key, to that segment's index (-1 while two segments draw it, dropped before simplify reads it)
+    std::unordered_map<i64, int> label;
 };
 
 // surface_gen.cells_near: every lattice cell within one cell of segment p-q, one column at a time
@@ -257,6 +262,7 @@ static void weld(const vector<Kept> &kept, double ox, double oy, i64 z_base, Sta
         double t0, t1;
         i64 hx, hy;
     };
+    int segment = 0;
     for (const Kept &k : kept) {
         const Plane &pl = k.plane;
         for (const Poly2 &piece : k.pieces) {
@@ -277,10 +283,17 @@ static void weld(const vector<Kept> &kept, double ox, double oy, i64 z_base, Sta
                 std::sort(crossed.begin(), crossed.end(), [](const Cross &a, const Cross &b) {
                     return std::tie(a.t0, a.t1, a.hx, a.hy) < std::tie(b.t0, b.t1, b.hx, b.hy);
                 });
+                size_t from = ring.size();
                 for (const Cross &c : crossed) {
                     const P2 &a = anchor.at(cell_key(c.hx, c.hy));
                     ring.push_back(vertex(c.hx, c.hy, pl.gx * a.x + pl.gy * a.y + pl.c));
                 }
+                for (size_t i = from; i + 1 < ring.size(); i++)
+                    if (ring[i] != ring[i + 1]) {
+                        auto r = w.label.emplace(edge_key(ring[i], ring[i + 1]), segment);
+                        if (!r.second && r.first->second != segment) r.first->second = -1;
+                    }
+                segment++;
             }
             vector<int> dedup;
             for (size_t n = 0; n < ring.size(); n++)
@@ -349,5 +362,7 @@ static void weld_tile(const std::string &dir, int map_id, int r, int c, Faces &f
     z_base = any ? (i64)std::floor(zmin * Z_BASE_STEPS) : 0;
     double ox = tile_origin_x(r), oy = tile_origin_x(c);
     weld(kept, ox, oy, z_base, stats, w);
+    for (auto it = w.label.begin(); it != w.label.end();)
+        it = it->second < 0 ? w.label.erase(it) : std::next(it);
     stats.set("welded_tris", (double)w.tris.size());
 }

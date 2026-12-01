@@ -516,14 +516,17 @@ def weld(kept, lattice, stats):
     cell keep different vertices. Two faces along one raw edge evaluate their planes at the same anchor and so
     share a vertex wherever their heights there round alike; elsewhere their edges meet by an exact join
     (find_joins). The cell is the lattice's own rounding cell (half a step either way), so no edge moves further than
-    rounding already moves a corner, and a sliver narrower than a cell closes up."""
+    rounding already moves a corner, and a sliver narrower than a cell closes up.
+    Each drawn edge is labelled by the piece side it was drawn along (labels: (u, w) to its side's index), or none
+    where two sides draw it; simplify straightens an outline only within one side."""
     anchor = {}
     for _f, _c, pieces, _plane in kept:
         for piece in pieces:
             for x, y in piece:
                 h = lattice.cell(x, y)
                 anchor[h] = min(anchor.get(h, (x, y)), (x, y))
-    tris, cls, poly = [], [], []
+    tris, cls, poly, label = [], [], [], {}
+    segment = 0
     for f, c, pieces, (gx, gy, k) in kept:
         for piece in pieces:
             corners = [lattice.steps(x, y) for x, y in piece]
@@ -535,7 +538,12 @@ def weld(kept, lattice, stats):
                     for h in set(cells_near(p, q))
                     if h in anchor and (span := pixel_span(p, q, h)) is not None
                 )
-                ring += [lattice.vertex(h, gx * anchor[h][0] + gy * anchor[h][1] + k) for _span, h in crossed]
+                drawn = [lattice.vertex(h, gx * anchor[h][0] + gy * anchor[h][1] + k) for _span, h in crossed]
+                for u, w in zip(drawn, drawn[1:], strict=False):
+                    if u != w:
+                        label[u, w] = segment if label.get((u, w), segment) == segment else None
+                ring += drawn
+                segment += 1
             ring = [v for n, v in enumerate(ring) if v != ring[n - 1]]
             for loop in simple_rings(ring):
                 if area2([lattice.verts[v] for v in loop]) <= 0:
@@ -549,7 +557,7 @@ def weld(kept, lattice, stats):
                 # a steep face's triangle whose stored corners round to one height is level ground as stored (4.2)
                 cls += [GROUND if c == STEEP and len({lattice.verts[v][2] for v in t}) == 1 else c for t in fill]
                 poly += [f] * len(fill)
-    return tris, cls, poly
+    return tris, cls, poly, {e: g for e, g in label.items() if g is not None}
 
 
 def build_surface(faces, own, rc):
@@ -561,16 +569,30 @@ def build_surface(faces, own, rc):
     zs = [gx * x + gy * y + k for _f, _c, pieces, (gx, gy, k) in kept for piece in pieces for x, y in piece]
     z_base = math.floor(min(zs) * Z_BASE_STEPS) if zs else 0
     lattice = Lattice(rc, z_base)
-    tris, cls, poly = weld(kept, lattice, stats)
+    tris, cls, poly, label = weld(kept, lattice, stats)
     stats["welded_tris"] = len(tris)
     bound = [SIMPLIFY_BOUND.get(c, 0) for c in cls]
+    # gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces
+    adj, _walls = mesh_in.adjacency(tris)
+    frozen = {
+        tri[(e + k) % 3]
+        for t, tri in enumerate(tris)
+        for e in range(3)
+        if adj[t][e] == mesh_in.OPEN and mesh_in.on_line(lattice.verts, tri, e) is not None
+        for k in (0, 1)
+    }
+    for j in find_joins(lattice.verts, tris, adj):
+        frozen |= {tris[t][(e + k) % 3] for t, e in (j.a, j.b) for k in (0, 1)}
 
     def classify(points, p):
         yards = [(x / XY_STEPS, y / XY_STEPS, z / Z_STEPS) for x, y, z in points]
         return floor_class(yards, faces.source[p], faces.liquid[p])
 
-    verts, tris, cls, poly, simplified = mesh_in.simplify(lattice.verts, tris, cls, poly, bound, classify)
+    verts, tris, cls, poly, simplified = mesh_in.simplify(
+        lattice.verts, tris, cls, poly, bound, label, frozen, classify
+    )
     stats["simplified_away"] = simplified["removed"]
+    stats["outline_simplified_away"] = simplified["outline_removed"]
     stats["simplify_error_yd"] = float(simplified["max_error"]) / Z_STEPS
     return z_base, verts, tris, cls, poly, dict(stats)
 

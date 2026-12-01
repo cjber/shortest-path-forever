@@ -63,10 +63,10 @@ the weld's vertex error plus this bound: `E` = 1.01321 yd on ground and 0.33718 
 out of `E`). Floor order then holds for every pair: 2 * 1.01321 and 1.01321 + 0.33718 are under `H`. The other readers
 of heights take `E` as a tolerance and set no ceiling:
 
-- Climbs never read an interior height. A gate's `z0`/`z1`, a join's step-height test and a gate peer's step-height
-  test use vertices on open edges, and simplification removes only vertices whose star is a closed fan. Borders,
-  open edges, joins, pieces and gate rows are identical before and after: closed fans only and the two refusals
-  below guarantee it, and it was measured identical on the crop tiles in the table.
+- Climbs read no simplified height. A gate's `z0`/`z1`, a join's step-height test and a gate peer's step-height
+  test use vertices on open edges. The ends of every open edge on a tile side and of every join are frozen, so
+  borders and joins are identical before and after. Elsewhere an open edge loses a vertex only to a chord that lies
+  exactly on the surface it replaces (below), so every height along an open edge keeps the vertex bound.
 - A triangle's class (ground, steep, water, ocean) is kept: a refill triangle must classify as the triangles it
   replaces.
 - The height band (`Band.Holds`) widens by `E`, so a floor whose client height may lie in the band is held.
@@ -80,6 +80,22 @@ A vertex goes only when its star is a closed fan of one class and one bound, win
 refilled by ear clipping, and vertices go in order of least error. A refill is refused when one of its triangles
 would hold two open edges (each star triangle holds at most one, and joins pair edges of two triangles) or when a
 refill diagonal repeats, either way, an edge a live triangle already holds (it would pair with that surface).
+
+An outline vertex `v` (its star an open fan of one class and one bound, from outline neighbour `b` round to `a`)
+goes by the same refill with the chord `a -> b` as one more open edge, when all of these hold:
+
+- `v` is not frozen (the ends of an open edge on a tile side or of a join, found on the welded surface).
+- The corner is convex or straight, and every star vertex lies within the wedge `b, v, a`: the chord only cuts
+  area off, never adds it.
+- `a -> v` and `v -> b` were drawn by the weld along one side of one face piece (each drawn edge is labelled by its
+  side, `surface_gen.weld`), so `v` is a lattice point the side's exact segment crosses, not a corner the face has;
+  or the three are collinear, which moves nothing in plan.
+- No live triangle holds the chord either way.
+- The chord is exact: no input edge under its refill triangle crosses it off the input surface, and every input
+  vertex on it lies at the chord's height.
+
+Every drawn point of one side is within `r` of that side's exact segment, so the chord is too, and the outline stays
+within `r` of the exact outline (2.2), the band the weld already allows.
 
 Measured on crop tiles of the raw extract (rawtri v2, welded by `surface_gen.build_surface` with the simplification
 as the only merge), with mesh_gen's encoders (S1 coding 0 and 1, S2) under zlib level 9. "Welded" is the surface
@@ -113,7 +129,7 @@ rounded point) and `h = 0.25` yd (half a z step).
 | Weld, heights | none in plan | a vertex is within `h + |g| r` of its own face's plane, plus the floating-point tie term (per face under 2.5e-11 yd on the crop tiles' floors) | derived; the tie term measured per face, no all-tile bound derived |
 | Weld, loops dropped whole | removes the loop's area | | not derived (no bound); measured 0 |
 | Coplanar merge (simplify, bound 0) | unchanged | unchanged | derived, exact |
-| Simplify (2.1) | unchanged | within 181/256 yd on ground, 0 on steep, of the welded surface | derived, exact |
+| Simplify (2.1) | removes at most the band `r` = 0.047 yd wide along an open edge off tile sides and joins; adds none | within 181/256 yd on ground, 0 on steep, of the welded surface; exact along open edges | derived, exact |
 | Decode polygon merge (`Routing/MeshPoly.lua`) | unchanged; lengths exact | unchanged | derived, exact |
 | Reachability prune (`mesh_prune.py`) | adds no triangle; removes what no route reaches or leaves by the runtime's moves, no yard bound | unchanged | exact to the runtime's moves |
 | Join test (`surface_gen.seam`) | links open edges on one lattice line, running opposite ways and overlapping | ends within 2.0 yd, each end rounded by up to `|g| r` | exact |
@@ -137,9 +153,11 @@ The arguments:
   every floor face follows from the map's extent and the slope limits; it is not derived here.
 - **Weld, loops dropped whole.** A loop that collapses or cannot be refilled is dropped with its whole area. Nothing
   bounds that area. The builder counts both cases, and both were 0 on every crop tile below.
-- **Coplanar merge and simplify.** Both remove vertices and never move one, keep the plan set (a vertex goes
-  only from a closed one-class fan, open edges keep their vertices), keep each triangle's class, and bound the
-  height change exactly as 2.1 states: 181/256 yd on ground, 0 on steep and liquid.
+- **Coplanar merge and simplify.** Both remove vertices and never move one, keep each triangle's class, and bound
+  the height change exactly as 2.1 states: 181/256 yd on ground, 0 on steep and liquid. A closed fan's removal keeps
+  the plan set. An outline vertex's removal cuts a convex or straight corner by a chord between two points drawn
+  along one exact side: both ends are within `r` of that side, so the chord is, and the outline stays within `r` of
+  the exact outline, only ever losing area.
 - **Decode polygon merge.** The decoder merges non-steep triangles of one class and piece across shared edges into
   strictly convex polygons. The search's cost is plan distance (`Mesh.dist`), so the walkable set and every length
   are unchanged; steep triangles stay single, so the downhill rule (8.1) reads the same normals.
@@ -160,7 +178,8 @@ The arguments:
 
 **The combined bound `E`.** A stored height on a ground or steep floor face is within `E` of the client's surface: the
 vertex bound plus the simplify bound of 2.1, 1.01321 yd on ground and 0.33718 yd on steep, under the ceilings of 2.1
-by construction. Open-edge vertices are never simplified, so they keep the vertex bound. Liquid floors carry no slope
+by construction. Heights along open edges keep the vertex bound: open-edge vertices never move, and a chord that
+replaces some lies exactly on the surface it replaces. Liquid floors carry no slope
 limit, so `E` is not derived on them. What follows from `E`, for ground and steep floor faces:
 
 - Floors over one point keep their order: two errors sum to at most 2.02642 yd, under `H` = 2.03128 yd.
@@ -361,7 +380,7 @@ landing's tile has a surface and is encoded; the encoder refuses a landing on a 
 since the prune seeds every landing it is given.
 
 Class from the fall height `h` yd: safe below 14.57, lethal at 69.03 or more (damage fraction `0.018*h - 0.2426`
-reaches 1), damaging between. Cost is `gen_nav.drop_cost` (the horizontal run plus the fall time). The falls stage
+reaches 1), damaging between. Cost is `player.drop_cost` (the horizontal run plus the fall time). The falls stage
 writes only safe falls, and the encoder refuses a record of any other class (`mesh_gen.fall_records`), so the class
 bits of a fall are 0.
 

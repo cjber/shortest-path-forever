@@ -78,10 +78,26 @@ int main(int argc, char **argv) {
     for (size_t t = 0; t < w.poly.size(); t++)
         bound.push_back(w.cls[t] == GROUND ? BOUND_GROUND : Frac{0, 1});
     Classifier classify{&faces};
-    i64 removed;
+    // gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces
+    vector<char> frozen(w.verts.size(), 0);
+    {
+        vector<std::array<int, 3>> adj;
+        adjacency(w.tris, adj);
+        for (size_t t = 0; t < w.tris.size(); t++)
+            for (int e = 0; e < 3; e++)
+                if (adj[t][e] == OPEN && on_line(w.verts, w.tris[t], e) >= 0)
+                    frozen[w.tris[t][e]] = frozen[w.tris[t][(e + 1) % 3]] = 1;
+        for (const Join &j : find_joins(w.verts, w.tris, adj))
+            for (int k = 0; k < 2; k++) {
+                frozen[w.tris[j.t][(j.e + k) % 3]] = 1;
+                frozen[w.tris[j.u][(j.f + k) % 3]] = 1;
+            }
+    }
+    i64 removed, outline;
     Frac worst;
-    simplify(w, bound, classify, removed, worst);
+    simplify(w, bound, frozen, classify, removed, outline, worst);
     stats.set("simplified_away", (double)removed);
+    stats.set("outline_simplified_away", (double)outline);
     double worst_d;
     {
         mpq_t q;

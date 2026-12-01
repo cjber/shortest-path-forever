@@ -71,9 +71,10 @@ struct PairHash {
     }
 };
 
-static void simplify(Welded &w, const vector<Frac> &bound_in, const Classifier &classify, i64 &removed_out,
-                     Frac &worst_out) {
+static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char> &frozen, const Classifier &classify,
+                     i64 &removed_out, i64 &outline_out, Frac &worst_out) {
     const vector<V3> &verts = w.verts;
+    std::unordered_map<i64, int> label = w.label;
     vector<ITri> tris = w.tris;
     vector<int> cls = w.cls, poly = w.poly;
     vector<Frac> bound = bound_in;
@@ -129,11 +130,56 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const Classifier &
         return true;
     };
 
+    // an open fan: one chain x0 -> ... -> xk of ring vertices, v's out-edge v->x0 and in-edge xk->v open
+    auto open_fan = [&](int v, vector<int> &ts, vector<int> &chain) {
+        ts.assign(star[v].begin(), star[v].end());
+        if (ts.size() < 2) return false;
+        for (int t : ts)
+            if (cls[t] != cls[ts[0]] || !frac_eq(bound[t], bound[ts[0]])) return false;
+        std::unordered_map<int, int> nxt;
+        std::unordered_set<int> ends;
+        for (int t : ts) {
+            int k = tris[t][0] == v ? 0 : tris[t][1] == v ? 1 : 2;
+            int a = tris[t][(k + 1) % 3], b = tris[t][(k + 2) % 3];
+            if (!nxt.emplace(a, b).second || !ends.insert(b).second) return false;
+        }
+        chain.clear();
+        for (int t : ts) {
+            int k = tris[t][0] == v ? 0 : tris[t][1] == v ? 1 : 2;
+            int a = tris[t][(k + 1) % 3];
+            if (!ends.count(a)) {
+                if (!chain.empty()) return false;
+                chain.push_back(a);
+            }
+        }
+        if (chain.empty()) return false;
+        for (auto it = nxt.find(chain.back()); it != nxt.end(); it = nxt.find(chain.back())) chain.push_back(it->second);
+        return chain.size() == ts.size() + 1;
+    };
+
+    // whether outline chord a->b runs exactly on the source triangles `under`: no vertical gap where it crosses one's
+    // edge, and every source vertex strictly inside it at its height
+    auto exact_chord = [&](int a, int b, const vector<int> &under) {
+        const V3 &pa = verts[a], &pb = verts[b];
+        i64 lx = pb.x - pa.x, ly = pb.y - pa.y, len2 = lx * lx + ly * ly;
+        for (int o : under)
+            for (int k = 0; k < 3; k++) {
+                const V3 &p = source[o][k];
+                Frac gap;
+                if (crossing_error_abs(pa, pb, p, source[o][(k + 1) % 3], gap) && gap.n != 0) return false;
+                if (icross(pa, pb, p) != 0) continue;
+                i64 along = (p.x - pa.x) * lx + (p.y - pa.y) * ly;
+                if (0 < along && along < len2 && (p.z - pa.z) * len2 != along * (pb.z - pa.z)) return false;
+            }
+        return true;
+    };
+
     struct Plan {
         Frac err;
         vector<int> ts;
         vector<ITri> fill;
         vector<vector<int>> unders;
+        int chord_a = -1, chord_b = -1, chord_label = -1;  // an outline removal's new open edge and its segment
     };
 
     auto error = [&](const ITri &tri, const vector<int> &under, const std::set<std::pair<int, int>> &edges,
@@ -166,7 +212,23 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const Classifier &
 
     auto plan = [&](int v, Plan &best) {
         vector<int> ts, ring;
-        if (!has_star[v] || !fan(v, ts, ring)) return false;
+        if (!has_star[v]) return false;
+        int ca = -1, cb = -1, chord_label = -1;
+        if (!fan(v, ts, ring)) {
+            if (frozen[v] || !open_fan(v, ts, ring)) return false;
+            ca = ring.back(), cb = ring[0];
+            const V3 &pv = verts[v], &pa = verts[ca], &pb = verts[cb];
+            i64 turn = icross(pv, pb, pa);
+            if (turn < 0) return false;
+            for (int r : ring)
+                if (icross(pv, pb, verts[r]) < 0 || icross(pv, verts[r], pa) < 0) return false;
+            auto in = label.find(edge_key(ca, v)), out = label.find(edge_key(v, cb));
+            if (in != label.end() && out != label.end() && in->second == out->second)
+                chord_label = in->second;
+            else if (turn != 0)
+                return false;
+            if (live_of(ca, cb) || live_of(cb, ca)) return false;
+        }
         Frac limit = bound[ts[0]];
         int c = cls[ts[0]];
         vector<int> under;
@@ -216,12 +278,16 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const Classifier &
                 Frac e = error(fill[k], under, sides, unders[k]);
                 if (first || frac_lt(worst, e)) worst = e;
                 first = false;
+                for (int j = 0; j < 3 && ca >= 0; j++)
+                    if (fill[k][j] == ca && fill[k][(j + 1) % 3] == cb && !exact_chord(ca, cb, unders[k])) ok = false;
             }
+            if (!ok) continue;
             if (frac_le(worst, limit) && (!found || frac_lt(worst, best.err))) {
                 best.err = worst;
                 best.ts = ts;
                 best.fill = fill;
                 best.unders = std::move(unders);
+                best.chord_a = ca, best.chord_b = cb, best.chord_label = chord_label;
                 found = true;
                 if (worst.n == 0) break;
             }
@@ -250,7 +316,7 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const Classifier &
             heap.push({plans.back().err, (int)v, 0, plans.size() - 1});
         }
     }
-    i64 removed = 0;
+    i64 removed = 0, outline = 0;
     Frac worst{0, 1};
     while (!heap.empty()) {
         Entry top = heap.top();
@@ -284,6 +350,10 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const Classifier &
         star[v].clear();
         has_star[v] = 0;
         removed++;
+        if (p.chord_a >= 0) {
+            outline++;
+            if (p.chord_label >= 0) label[edge_key(p.chord_a, p.chord_b)] = p.chord_label;
+        }
         if (frac_lt(worst, top.e)) worst = top.e;
         std::set<int> touched;
         for (auto &t : p.fill) touched.insert(t.begin(), t.end());
@@ -319,6 +389,7 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const Classifier &
     }
     w = std::move(out);
     removed_out = removed;
+    outline_out = outline;
     worst_out = worst;
 }
 

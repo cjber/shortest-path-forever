@@ -13,7 +13,7 @@ local Mesh, T, MeshSight = ns.Mesh, ns.MeshTile, ns.MeshSight
 
 local floor, sqrt = math.floor, math.sqrt
 local STEPS, TILE = T.STEPS, T.TILE
--- tools/baker/gen_nav.py: a swum yard counts as three running ones. Beyond the slower pace (4.7 against 7 yd/s),
+-- A swum yard counts as three running ones. Beyond the slower pace (4.7 against 7 yd/s),
 -- swimming means climbing out at a bank that may be a cliff, aggro from things that cannot be outrun, and fatigue far
 -- from shore. Walking on water is running.
 local SWIM = 3.0
