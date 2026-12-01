@@ -49,6 +49,11 @@ def on_triangle(mesh, t, point):
     return mesh_in.contains(point, *(mesh.verts[v][:2] for v in mesh.tris[t]))
 
 
+def inside(box, x, y):
+    """Is (x, y) strictly inside the plan box (x0, y0, x1, y1)."""
+    return box[0] < x < box[2] and box[1] < y < box[3]
+
+
 class SurfaceFallTests(unittest.TestCase):
     def test_a_cliff_drops_off_each_side_onto_the_ground_its_walls_cut_back(self):
         # a block 8 yd high standing on wider ground: the build cuts the ground back from each wall by the body's
@@ -94,6 +99,21 @@ class SurfaceFallTests(unittest.TestCase):
         mesh, _other, _radius, stats = falls(top + low)
         self.assertEqual(stats["falls"], 0)
         self.assertIn(2.0, {round(f.height, 9) for f in mesh.falls if f.kind == mesh_in.STEP})
+
+    def test_a_gap_narrower_than_the_body_is_not_fallen_through(self):
+        # a floor 5 yd over the ground with one square hole: a hole 0.6 yd across leaves no point a body of radius
+        # 0.389 yd can stand over clear of its rim, so its edges fall nowhere; a hole 1.2 yd across keeps its falls.
+        # The floor's outer sides fall either way.
+        for side, narrow in ((0.6, True), (1.2, False)):
+            hole = (220.0, 220.0, 220.0 + side, 220.0 + side)
+            floor = grid(220.0 - 4 * side, 220.0 - 4 * side, 220.0 + 5 * side, 220.0 + 5 * side, z=5.0, step=side)
+            floor = [tri for tri in floor if not inside(hole, *(sum(c[k] for c in tri[0]) / 3 for k in (0, 1)))]
+            mesh, _other, _radius, stats = falls(GROUND + floor)
+            rim = (hole[0] - 0.01, hole[1] - 0.01, hole[2] + 0.01, hole[3] + 0.01)
+            through = [f for f in mesh.falls if f.kind == mesh_in.FALL and inside(rim, *f.start[:2])]
+            outer = [f for f in mesh.falls if f.kind == mesh_in.FALL and f not in through]
+            self.assertTrue(outer)
+            self.assertEqual((through == [], stats["narrow_gap"] > 0), (narrow, narrow))
 
     def test_a_drop_that_hurts_is_counted_not_baked(self):
         mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, mesh_in.FALL_SAFE + 1))

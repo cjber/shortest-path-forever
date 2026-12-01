@@ -488,15 +488,19 @@ the two share: the step enters its landing at the landing's own height, where st
 reaches more than an entry at the corner's height, and it crosses the notch at the corner straight, shorter than the
 walk round it.
 
-The producer takes the ledge edge and both triangles from the falls stage (`tools/baker/surface_falls.cpp`), which
-finds the step and the fall on them: the ledge's edge belongs to `start_tri`, and of the surfaces past that edge within the radius and no
-more than `STEP_UP` above it, the step lands on the highest within `STEP_UP` below it and the fall on the highest
-lower than that, the nearest in plan of equally high ones, then the smaller `(row, col)` and triangle. One wall test,
-the body standing one lattice step past the edge, refuses both. The ledge is the edge's ledge point; the landing is stored at the
-triangle's point nearest the end in space, computed in exact rational arithmetic with heights in plan steps, rounded
-to the triangle's lattice point nearest that point in plan, ties to the smaller `(x, y)` (`mesh_in.end_point`). Every
-landing's tile has a surface and is encoded; the encoder refuses a landing on a triangle its tile's prune dropped,
-since the prune seeds every landing it is given.
+The producer takes the ledge edge and both triangles from the falls stage (`tools/baker/surface_falls.cpp`), which finds
+the step and the fall on them: the ledge's edge belongs to `start_tri`, and of the surfaces past that edge within the
+radius and no more than `STEP_UP` above it, the step lands on the highest within `STEP_UP` below it and the fall on the
+highest lower than that, the nearest in plan of equally high ones, then the smaller `(row, col)` and triangle. One wall
+test, the body standing one lattice step past the edge, refuses both. A fall through a gap narrower than the body is not
+written: a hole of the tile's surface (a ring of open and wall edges on no tile border, winding 0 or -1 at every plan
+point, so it bounds one gap even where two levels touch along a step) every point of which lies strictly within the
+radius of its ring, decided exactly by branch and bound, gives no fall landing below the ring's lowest corner. The
+body's axis cannot stand over such a gap clear of the rim, so the body rests on it. A tie at the radius counts as
+passable. The ledge is the edge's ledge point; the landing is stored at the triangle's point nearest the end in space,
+computed in exact rational arithmetic with heights in plan steps, rounded to the triangle's lattice point nearest that
+point in plan, ties to the smaller `(x, y)` (`mesh_in.end_point`). Every landing's tile has a surface and is encoded;
+the encoder refuses a landing on a triangle its tile's prune dropped, since the prune seeds every landing it is given.
 
 Class from the fall height `h` yd: safe below 14.57, lethal at 69.03 or more (damage fraction `0.018*h - 0.2426`
 reaches 1), damaging between. The falls stage writes only safe falls, and the encoder refuses a record of any other
