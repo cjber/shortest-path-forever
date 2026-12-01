@@ -468,10 +468,15 @@ end
 ---among those less than FALL_SAFE below z and at most STEP_UP above it, so a falling player lands on the ground under
 ---them, not the ledge they left. A stored height is within HEIGHT_ERROR of the client's surface (docs/nav-format.md
 ---2.2), so an end standing on its floor may lie under it; the player's step lifts them onto it, the bound off-mesh
----ends attach within. With no such triangle, an end whose lowest surface overhead is a liquid's is in that liquid,
----swimming, and stands on its surface above it (the client's liquid status: a point under a liquid's surface with
----nothing solid between is submerged in it); a dry surface lower than any liquid over it, the bed of a lake over a
----cave, keeps the end out of the water. An exact tie goes to the smaller triangle.
+---ends attach within. An end's height has an error of its own besides: a spawn's or another navmesh's height stands
+---off the client's surface by its source's bounds, under a sloped floor most, and nothing here knows which source gave
+---it. So where the lowest surface overhead is dry, the end is either in the air under that floor or on it with its
+---height low, and it takes whichever surface, that floor or the one it would land on, its height is nearer: the one
+---that needs the smaller error to explain it. With nothing in reach below, an end whose lowest surface overhead is a
+---liquid's is in that liquid, swimming, and stands on its surface above it (the client's liquid status: a point under
+---a liquid's surface with nothing solid between is submerged in it); under a liquid with ground in reach below, it
+---stands on that ground; a dry surface lower than any liquid over it, the bed of a lake over a cave, keeps the end out
+---of the water. An exact tie goes to the smaller triangle.
 function MeshTile.Stand(tile, x, y, z)
 	local best, bestD
 	local over, overH, wet -- the lowest triangle overhead, its height there, and whether a liquid's lies that low
@@ -484,14 +489,16 @@ function MeshTile.Stand(tile, x, y, z)
 			end
 		elseif h > z + STEP_UP then
 			local liquid = class(tile, t) >= LIQUID
-			if not over or h < overH then
-				over, overH, wet = liquid and t or nil, h, liquid
-			elseif h == overH and liquid then
-				over, wet = (not wet or t < over) and t or over, true
+			if not over or h < overH or h == overH and (liquid and not wet or liquid == wet and t < over) then
+				over, overH, wet = t, h, liquid
 			end
 		end
 	end)
 	if best then
+		local d = over and not wet and (overH - z) ^ 2
+		if d and (d < bestD or d == bestD and over < best) then
+			return over
+		end
 		return best
 	elseif wet then
 		return over

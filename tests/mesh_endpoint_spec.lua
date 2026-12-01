@@ -1,7 +1,8 @@
 -- Where Mesh.Walk puts its ends (MeshTile.Locate and Mesh.lua's place) on a built tile: ground, with a shelf 10 yd up
 -- over one corner of it and joined to it nowhere. An end with a height lands on the surface under it less than a safe
 -- fall (14.57 yd) down or a step (2 yd) up, nearest in height: an end in the air just off the shelf's edge lands on the
--- ground, not the shelf it left; an end on or a little under the shelf stands on the shelf. With nothing under it in
+-- ground, not the shelf it left; an end on or a little under the shelf stands on the shelf. An end further under a dry
+-- floor than a step, with ground in reach below, takes whichever its height is nearer. With nothing under it in
 -- that reach, it attaches to the triangle nearest it in space; an end with no triangle in its cell still attaches to
 -- the nearest; an end with no height takes the floor at its spot that the player's height band (Band.lua) holds; and a
 -- tie goes to the smaller triangle. Under a liquid's surface with nothing in reach below, an end swims: it stands on
@@ -101,6 +102,34 @@ do
 	assert(why2 == "unreachable", "so the ground, which the shelf never reaches, is not walked to")
 end
 
+-- Under the shelf by more than a step, with the ground in reach below: the end's height comes from a source with an
+-- error of its own (a spawn, another navmesh, low under a sloped floor), so it stands on the surface it is nearer, the
+-- shelf 3 yd over it rather than the ground 7 yd under it, and the ground once it is nearer that. Every reader of an
+-- end's floor takes it from here: Locate, a walk's start and goal, and the spawn-height bake (tools/mesh_heights.lua).
+do
+	local g = T.Get(MAP, ROW, COL)
+	T.Bind(g)
+	local X, Y = g.gx + 300, g.gy + 300
+	for _, p in ipairs({ { SHELF - 3, true }, { SHELF - 4.9, true }, { SHELF - 5, false }, { SHELF - 6, false } }) do
+		local t, d = T.Locate(g, X, Y, p[1])
+		assert(
+			d == 0 and (t >= SHELF_FIRST) == p[2],
+			string.format("%.1f yd stands on the %s", p[1], p[2] and "shelf" or "ground")
+		)
+		assert(T.Stand(g, X, Y, p[1]) == t, "Stand gives Locate's triangle")
+	end
+	local under = at(300, 300, SHELF - 3)
+	local walk, why = Mesh.Walk(MAP, under, onShelf)
+	assert(walk, "a start 3 yd under the shelf starts on the shelf: " .. tostring(why))
+	near(walk.points[1].z, SHELF, "on its surface")
+	assert(not walk.startOff, "straight over the end")
+	local back, why2 = Mesh.Walk(MAP, onShelf, under)
+	assert(back, "a goal 3 yd under the shelf ends on the shelf: " .. tostring(why2))
+	near(back.points[#back.points].z, SHELF, "on its surface")
+	local _, why3 = Mesh.Walk(MAP, under, onGround)
+	assert(why3 == "unreachable", "so the ground, which the shelf never reaches, is not walked to")
+end
+
 -- Nothing under the end less than a safe fall down: 2 yd out from the shelf's edge and 10 yd above it, or 14.57 yd over
 -- the ground, a fall that hurts. The end attaches to the triangle nearest it in space, the shelf.
 do
@@ -171,6 +200,15 @@ do
 	assert(walk, "a deep swimmer starts on the water over them: " .. tostring(why))
 	near(walk.points[1].z, SEA, "on its surface")
 	assert(not walk.startOff, "straight over the end")
+end
+
+-- Under a lake's water with its bed in reach below, nearer the water: the end stands on the bed, not the water, as a
+-- liquid overhead never competes with ground in reach.
+do
+	local g = T.Get(MAP, ROW, SWIM_COL)
+	T.Bind(g)
+	local t, d = T.Locate(g, g.gx + 1216, g.gy + 300, SEA - 4)
+	assert(T.class(g, t) == 0 and d == 0, "Locate names the lake's bed under the end")
 end
 
 -- The lowest surface overhead is dry: under a lake's bed in the cave below it, 20 yd under the bed, or 2.79 yd under
