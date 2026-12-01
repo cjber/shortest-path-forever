@@ -16,6 +16,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import mesh_gen  # noqa: E402
 import mesh_in  # noqa: E402
+import mesh_landing  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
 import pack_mesh  # noqa: E402
@@ -133,12 +134,18 @@ def tile(rc, split, cls_of):
     )
 
 
-def fall(meshes, kind, start_tile, start_tri, edge, end_tile, end_tri, fallen):
+def fall(meshes, kind, start_tile, start_tri, edge, end_tile, end_tri, fallen, contact=False):
     """A fall off edge `edge` of start_tri of start_tile to end_tri of end_tile: the ledge at the edge's ledge point,
-    the landing at the triangle's first corner (a lattice point of it)."""
+    the landing at the triangle's first corner (a lattice point of it), or with `contact` where the falls stage's
+    contact rule puts it (mesh_landing), which S3 then leaves to the runtime."""
     src, land = meshes[start_tile], meshes[end_tile]
-    ledge = mesh_in.ledge_point([src.verts[v] for v in src.tris[start_tri]], edge)
+    corners = [src.verts[v] for v in src.tris[start_tri]]
+    ledge = mesh_in.ledge_point(corners, edge)
     landing = land.verts[land.tris[end_tri][0]][:2]
+    if contact:
+        tri = [land.verts[v][:2] for v in land.tris[end_tri]]
+        nx, ny, _ = mesh_landing.contact(corners[edge][:2], corners[(edge + 1) % 3][:2], tri)
+        landing = mesh_landing.nearest_two(tri, nx, ny)[0]
     cost = 3.0 + fallen / 4
     cls = mesh_in.fall_class(fallen)
     return mesh_in.Fall(
@@ -158,7 +165,7 @@ def pair():
     # the bridge's outline: its first triangle's edges 0 and 1, then its second's 1 and 2
     a.falls = [
         fall(meshes, mesh_in.STEP, A, bridge + 1, 2, B, 4, 0.0),
-        fall(meshes, mesh_in.FALL, A, bridge + 1, 1, A, 12, 9.0),
+        fall(meshes, mesh_in.FALL, A, bridge + 1, 1, A, 12, 9.0, contact=True),
         fall(meshes, mesh_in.FALL, A, bridge, 0, A, 5, 9.0),
         fall(meshes, mesh_in.FALL, A, bridge + 1, 2, B, 3, 10.0),
         fall(meshes, mesh_in.FALL, A, bridge, 1, A, 12, 9.0),
@@ -299,6 +306,16 @@ class RoundTrip(unittest.TestCase):
             [(0, False), (0, False), (0, False), (0, True), (1, True)],
         )
         self.assertEqual(len(mesh_sections.link_rows(self.meshes[A], self.encoded[A].lay, self.encoded[A].records)), 3)
+        # the landing placed by the contact rule is left to the runtime, the one at a first corner is stored
+        enc = self.encoded[A]
+        derived = {
+            (r.fall.start_tri, r.fall.edge, r.fall.end_tri): mesh_sections.landing_derived(enc.lay, r)
+            for r in enc.records
+            if r.here
+        }
+        bridge = len(self.meshes[A].tris) - 2
+        self.assertTrue(derived[bridge + 1, 1, 12])
+        self.assertFalse(derived[bridge, 0, 5])
 
     def test_a_fall_that_is_not_safe_is_refused(self):
         meshes = pair()

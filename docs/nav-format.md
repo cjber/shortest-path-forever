@@ -374,7 +374,7 @@ in that order. A column holds one field of every row or entry in turn, so like v
 |---|---|
 | `keys`, `counts`, `flags`, `first` | each link row's key delta, count, flags byte and first `end_tri` |
 | `codes`, `escapes` | each link row's landing codes, and the zigzag delta after each code 4 |
-| `far`, `dx`, `dy` | each record's `height` and `cost` (a record into another tile only), `dx`, `dy` |
+| `far`, `derived`, `dx`, `dy` | each record's `height` and `cost` (into another tile only), derived byte, `dx dy` |
 | `inc_tile`, `inc_ref`, `inc_land` | each incoming entry's `drow dcol`, `record end_tri`, `ex ey` |
 | `node_kind`, `node_ref` | each node's kind byte and ref |
 | `edge_ends`, `edge_cost`, `edge_flag` | each edge's `from` delta and `to`, cost, flag byte |
@@ -422,7 +422,8 @@ records of one kind landing in this tile, each leaving the outline edge after th
 
 ```
 link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow + 1, bits 3-4 dcol + 1)
-          | first end_tri zigzag (against key / 3) | per record: dx zigzag | dy zigzag [| height varint | cost varint]
+          | first end_tri zigzag (against key / 3) | per record: derived u8 [| dx zigzag | dy zigzag]
+          [| height varint | cost varint]
           | count - 1 landing codes u8 (0 the previous end_tri, 1-3 the triangle across its edge 0-2, 4 then a zigzag
           delta against it)
 ```
@@ -437,8 +438,14 @@ link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow 
 - The ledge `(qx, qy)` is the ledge edge's ledge point: the lattice point of `start_tri` (closed) nearest the edge's
   midpoint, ties to the smaller `(x, y)` (`mesh_in.ledge_point`). It is not stored.
 - `(dx, dy)` is the landing less the ledge in global steps, so the landing is a lattice point of `end_tri` (closed)
-  at `(qx + dx, qy + dy)`. `(drow, dcol)` is the landing tile minus this tile, one of the eight neighbours or `(0, 0)`;
-  `end_tri` is in the landing tile's stored numbering.
+  at `(qx + dx, qy + dy)`. A record whose derived byte is 1 (in the tile only) stores no `(dx, dy)`: the landing is
+  the falls stage's contact rule run in doubles on tile-local steps, with the operations of `mesh_landing.contact` in
+  their order (`landingPoint` in `Routing/MeshGraph.lua`). The contact is the point of `end_tri`, cut to its part on
+  the outer side of the ledge edge's line, nearest the edge's midpoint in plan; the landing is the lattice point of
+  `end_tri` (closed) nearest the contact. The encoder sets the byte only where that gives the stored landing and the
+  next lattice point is `mesh_landing.GAP` steps farther from the contact, a margin no rounding difference between
+  runtimes crosses, so the result needs no tie rule. `(drow, dcol)` is the landing tile minus this tile, one of the
+  eight neighbours or `(0, 0)`; `end_tri` is in the landing tile's stored numbering.
 - A record's height is the difference of its ledge's and landing's heights on their triangles' planes at those
   points. The falls stage judges `FALL_SAFE` on that height (`tools/baker/surface_falls.cpp`), so every reader sees
   the height the bake accepted.

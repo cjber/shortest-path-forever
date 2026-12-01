@@ -290,12 +290,12 @@ function build.blob(tile, edges, incoming)
 		return p[1] < q[1]
 	end)
 	-- S3 columns in stored order (mesh_sections.S3_COLUMNS); a row per record, so columns 5 and 6 (landing codes and
-	-- escapes) stay empty
-	local KEYS, COUNTS, FLAGS, FIRST, FAR, DX, DY = 1, 2, 3, 4, 7, 8, 9
-	local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 10, 11, 12, 13, 14
-	local EDGE_ENDS, EDGE_COST, EDGE_FLAG, ARC_ENDS, ARC_FLAG = 15, 16, 17, 18, 19
+	-- escapes) stay empty, and every landing is stored (LAND_DERIVED 0)
+	local KEYS, COUNTS, FLAGS, FIRST, FAR, LAND_DERIVED, DX, DY = 1, 2, 3, 4, 7, 8, 9, 10
+	local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 11, 12, 13, 14, 15
+	local EDGE_ENDS, EDGE_COST, EDGE_FLAG, ARC_ENDS, ARC_FLAG = 16, 17, 18, 19, 20
 	local col, ledges = {}, {}
-	for c = 1, 19 do
+	for c = 1, 20 do
 		col[c] = {}
 	end
 	local function put(c, v)
@@ -311,6 +311,7 @@ function build.blob(tile, edges, incoming)
 		put(COUNTS, varint(1))
 		put(FLAGS, string.char((f.step and 1 or 0) + (f.drow + 1) * 2 + (f.dcol + 1) * 8))
 		put(FIRST, zigzag(f.finish - f.start))
+		put(LAND_DERIVED, "\0")
 		put(DX, zigzag(f.landing[1] - ledge[1] - f.drow * 8000))
 		put(DY, zigzag(f.landing[2] - ledge[2] - f.dcol * 8000))
 		if not here then
@@ -380,11 +381,11 @@ function build.blob(tile, edges, incoming)
 		prev = a[1]
 	end
 	local s3 = {}
-	for c = 1, 19 do
+	for c = 1, 20 do
 		col[c] = table.concat(col[c])
 		s3[c] = varint(#col[c])
 	end
-	for c = 1, 19 do
+	for c = 1, 20 do
 		s3[#s3 + 1] = col[c]
 	end
 	local counts = {

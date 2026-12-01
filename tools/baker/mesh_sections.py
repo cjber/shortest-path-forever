@@ -12,6 +12,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_in  # noqa: E402
+import mesh_landing  # noqa: E402
 import surface_gen  # noqa: E402
 from mesh_layout import (  # noqa: E402
     OPEN_STEP,
@@ -442,6 +443,14 @@ def link_rows(mesh, lay, records):
     return rows
 
 
+def landing_derived(lay, r):
+    """Does the runtime derive record r's landing (mesh_landing.derived), so S3 stores none."""
+    t, e = lay.edge(r.fall.start_tri, r.fall.edge)
+    ledge = [lay.verts[v][:2] for v in lay.tris[t]]
+    land = [lay.verts[v][:2] for v in lay.tris[r.end]]
+    return mesh_landing.derived(ledge, e, land, r.fall.landing)
+
+
 def landing_delta(mesh, r):
     """Record r's landing less its ledge, in steps: the ledge is mesh_in.ledge_point of its edge, as the runtime finds
     it, so a ledge stored anywhere else is refused."""
@@ -461,6 +470,7 @@ S3_COLUMNS = (
     "codes",
     "escapes",
     "far",
+    "derived",
     "dx",
     "dy",
     "inc_tile",
@@ -494,8 +504,12 @@ def encode_s3(mesh, lay, records, incoming, nodes, edges, reach):
         zigzag(col["first"], head.end - key // 3)
         for r in row:
             dx, dy = landing_delta(mesh, r)
-            zigzag(col["dx"], dx)
-            zigzag(col["dy"], dy)
+            if r.here and landing_derived(lay, r):
+                col["derived"].append(1)
+            else:
+                col["derived"].append(0)
+                zigzag(col["dx"], dx)
+                zigzag(col["dy"], dy)
             if not r.here:
                 varint(col["far"], round(max(r.fall.height, 0.0) * 4))
                 varint(col["far"], centi(r.fall.cost))
