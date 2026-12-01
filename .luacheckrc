@@ -260,6 +260,8 @@ files["Data/WalkZones.lua"] = { max_line_length = false }
 files["tests/fixtures/caves_cities.lua"] = { max_line_length = false } -- generated, one walk per row
 
 files["tests/companion_maps_spec.lua"] = { globals = { "C_AddOns", "GetTime" } }
+-- The walks bake stands in for the client's error handler, so a failed search fails the bake with its message.
+files["tools/mesh_walks.lua"] = { globals = { "geterrorhandler" } }
 -- The client's secure delegate: map pins set their restricted button passthrough through it (#645).
 read_globals[#read_globals + 1] = "CreateSecureDelegate"
 
