@@ -16,6 +16,7 @@ The layout is mesh_layout's and the blob's sections are mesh_sections'.
 import argparse
 import math
 import multiprocessing
+import os
 import resource
 import subprocess
 import sys
@@ -51,7 +52,12 @@ from mesh_sections import blob, compress, far_blob  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 FALLS = 1  # S3 edge flag: the walk takes the tile's own falls
 COST_MEMORY = 1536 << 20  # bytes of address space each program of a cost pass may take
-COST_THREADS = 6  # searches each tile's cost program runs at once: its share of a machine other bakes share
+# searches each tile's cost program runs at once (SPF_COST_THREADS, else every CPU): the output is the same for any
+# count, since each search is independent and the lines are written in job order
+COST_THREADS = int(os.environ.get("SPF_COST_THREADS") or os.cpu_count())
+# processes the tile's reach floods (mesh_reach.reach) share: each grows by ~250 MB on a large tile, and on 52_35 four
+# take the reach from 88 s to 34 s against 26 s for sixteen at 5 GB, its longest floods bounding it
+REACH_JOBS = min(4, COST_THREADS)
 FLOOD = Path(__file__).resolve().with_name("mesh_flood.cpp")  # the cost search
 
 
@@ -167,7 +173,7 @@ def encode(meshes, layouts, records, incoming, map_id, work, jobs=1):
     the search does not cross portals; the blob stores the kept ones. Dropping only records within the tile leaves
     the S3 nodes as they were."""
     every = {rc: every_record(m, layouts[rc], records[rc]) for rc, m in meshes.items()}
-    reaches = {rc: reach_of(m, layouts[rc], every[rc], incoming[rc]) for rc, m in meshes.items()}
+    reaches = {rc: reach_of(m, layouts[rc], every[rc], incoming[rc], REACH_JOBS) for rc, m in meshes.items()}
     walks, falls = run_costs(meshes, layouts, every, incoming, reaches, map_id, work, jobs)
     out = {}
     for rc, m in meshes.items():

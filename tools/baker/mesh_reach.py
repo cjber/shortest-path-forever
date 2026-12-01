@@ -19,7 +19,9 @@ edge's highest end. The runtime's search bends only at corners (8.1), so it find
 miss one it allows: a router may prune by the arcs, never conclude a walk exists from them.
 """
 
+import gc
 import math
+import multiprocessing
 import sys
 from collections import defaultdict, deque
 from fractions import Fraction
@@ -215,60 +217,73 @@ def _merge(comp, walking):
     return {c: names[rep[c]] for c in ids}
 
 
-def reach(verts, tris, cls, adj, joins, links, portals, nodes):
+_shared = None  # (tile, comp, members, nodes) for the processes `reach` forks, which inherit it
+
+
+def _arcs(job):
+    """The arcs of one flood: job (falls, ("c", component) or ("n", node index))."""
+    m, comp, members, nodes = _shared
+    falls, source = job
+    f = _Flood(m, comp, falls)
+    if source[0] == "c":
+        for t in members[source[1]]:
+            f.h[t] = INF
+            f.todo.append(t)
+    elif nodes[source[1]][0] == "gate":
+        for t, e in nodes[source[1]][1]:
+            f.corner(m.tris[t][e])
+            f.corner(m.tris[t][(e + 1) % 3])
+            f.rise(t, max(m.verts[m.tris[t][e]][2], m.verts[m.tris[t][(e + 1) % 3]][2]))
+    else:
+        f.enter(*nodes[source[1]][1:])
+    f.run()
+    out = {("c", comp[t]) for t in f.ground}
+    for i, node in enumerate(nodes):
+        if node[0] == "gate":
+            hit = any(f.edge(t, e) for t, e in node[1])
+        elif node[0] == "ledge":
+            hit = any(f.reached(u, node[2]) for u in m.at(node[1], node[2]))
+        else:
+            hit = False
+        if hit:
+            out.add(("n", i))
+    return falls, {(source, b) for b in out - {source}}
+
+
+def reach(verts, tris, cls, adj, joins, links, portals, nodes, jobs=1):
     """A tile's components and arcs. verts (x, y, z) are lattice integers, tris counter-clockwise, cls and adj as
     mesh_in's, joins mesh_in.Join, links (ledge triangle, ledge point, landing triangle, landing point, is a fall) the
     steps and falls within the tile, portals the tile's mesh_in.Portal, and nodes the S3 nodes: ("gate", [(triangle,
     edge)]), ("ledge", triangle, point), ("landing", triangle, point). A walk may start at a gate or a landing and end
-    at a gate or a ledge.
+    at a gate or a ledge. Each flood is independent of the others, so `jobs` processes share them out; the result is
+    the same for any count.
 
     Returns comp (per triangle: 0 on steep ground, else its component from 1, in first-triangle order) and the arcs,
     a set of (from, to, falls) with ("c", component) or ("n", node index) ends: falls is 1 for an arc only a walk with
     falls draws. A walk ends at a node, so no arc leaves a ledge, none enters a landing, and the flood that draws a
     component's arcs stops at every other component."""
+    global _shared
     m = _Tile(verts, tris, cls, adj, joins, links, portals)
     comp = _components(m)
     members = defaultdict(list)
     for t, c in enumerate(comp):
         if c:
             members[c].append(t)
-
-    def contacts(flood, source):
-        out = {("c", comp[t]) for t in flood.ground}
-        for i, node in enumerate(nodes):
-            if node[0] == "gate":
-                hit = any(flood.edge(t, e) for t, e in node[1])
-            elif node[0] == "ledge":
-                hit = any(flood.reached(u, node[2]) for u in m.at(node[1], node[2]))
-            else:
-                hit = False
-            if hit:
-                out.add(("n", i))
-        return out - {source}
-
-    def floods(falls):
-        arcs = set()
-        for c, ts in members.items():
-            f = _Flood(m, comp, falls)
-            for t in ts:
-                f.h[t] = INF
-                f.todo.append(t)
-            arcs |= {(("c", c), b) for b in contacts(f.run(), ("c", c))}
-        for i, node in enumerate(nodes):
-            if node[0] == "ledge":
-                continue
-            f = _Flood(m, comp, falls)
-            if node[0] == "gate":
-                for t, e in node[1]:
-                    f.corner(m.tris[t][e])
-                    f.corner(m.tris[t][(e + 1) % 3])
-                    f.rise(t, max(m.verts[m.tris[t][e]][2], m.verts[m.tris[t][(e + 1) % 3]][2]))
-            else:
-                f.enter(node[1], node[2])
-            arcs |= {(("n", i), b) for b in contacts(f.run(), ("n", i))}
-        return arcs
-
-    walking, falling = floods(False), floods(True)
+    sources = [("c", c) for c in members] + [("n", i) for i, node in enumerate(nodes) if node[0] != "ledge"]
+    work = [(falls, source) for falls in (False, True) for source in sources]
+    _shared = (m, comp, members, nodes)
+    try:
+        if jobs > 1 and len(work) > 1:
+            gc.freeze()  # the forked processes' collections then leave the inherited pages unwritten, so unshared
+            with multiprocessing.get_context("fork").Pool(min(jobs, len(work))) as pool:
+                done = pool.map(_arcs, work, chunksize=1)
+        else:
+            done = [_arcs(job) for job in work]
+    finally:
+        gc.unfreeze()
+        _shared = None
+    walking = set().union(*(arcs for falls, arcs in done if not falls))
+    falling = set().union(*(arcs for falls, arcs in done if falls))
     graph = defaultdict(set)
     for a, b in walking:
         if a[0] == b[0] == "c":

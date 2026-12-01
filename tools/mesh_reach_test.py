@@ -220,6 +220,13 @@ class ReachTest(unittest.TestCase):
         self.assertEqual(self.of("P"), self.of("Q"))  # a two-way portal
         self.assertEqual(len({self.of(n) for n in "ABCDEGMLPHJ"}), 11)
 
+    def test_processes_give_the_same_reach(self):
+        fx = self.fx
+        shared = mesh_reach.reach(
+            fx.verts, fx.tris, fx.cls, fx.adj, self.joins, self.links, self.portals, self.nodes, jobs=3
+        )
+        self.assertEqual(shared, (self.comp, self.arcs))
+
     def test_named_contacts(self):
         self.assertIn(self.of("B"), self.closure(self.of("A"), False))
         self.assertNotIn(self.of("A"), self.closure(self.of("B"), True))

@@ -301,8 +301,9 @@ class Reach:
     arcs: list
 
 
-def reach_of(mesh, lay, records, incoming):
-    """The tile's Reach: every S3 node, the tile's own steps and falls as links, and its portals."""
+def reach_of(mesh, lay, records, incoming, jobs=1):
+    """The tile's Reach: every S3 node, the tile's own steps and falls as links, and its portals, its floods shared
+    out among `jobs` processes (mesh_reach.reach)."""
     spec = []
     for kind, i in nodes_of(records, incoming, len(mesh.gates)):
         if kind == GATE:
@@ -316,7 +317,9 @@ def reach_of(mesh, lay, records, incoming):
         for r in records
         if r.here
     ]
-    comp, arcs = mesh_reach.reach(mesh.verts, mesh.tris, mesh.cls, mesh.adj, mesh.joins, links, mesh.portals, spec)
+    comp, arcs = mesh_reach.reach(
+        mesh.verts, mesh.tris, mesh.cls, mesh.adj, mesh.joins, links, mesh.portals, spec, jobs
+    )
     names = {}
     for t in lay.old:
         if comp[t]:
