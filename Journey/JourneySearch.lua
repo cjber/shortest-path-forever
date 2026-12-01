@@ -115,6 +115,7 @@ local function CancelPaths()
 		if batch.job then
 			ns.Path.Pause(batch.job)
 		end
+		batch.probing = nil
 	end
 	pendingCosts = 0
 	probeJobs, replanning = {}, nil
@@ -792,8 +793,9 @@ local function RefreshCosts(includeGoal, forced, replace)
 		-- Cost probes let easy routes prove themselves before the batches measure every place. Bound their total work,
 		-- then let the batches settle harder alternatives. Finish an active probe: abandoning it near completion would
 		-- make the batch repeat its work.
+		-- A probe still searching is waited for, not queued again by a later plan that needs the same walk.
 		if probeCPU < PROBE_BUDGET then
-			local probes = {}
+			local probes, waiting = {}, false
 			for _, leg in ipairs(planned and planned.pendingWalks or {}) do
 				local batch = leg.from.kind == "start" and startBatch or goalBatch
 				local target = batch.reverse and leg.from or leg.to
@@ -803,12 +805,18 @@ local function RefreshCosts(includeGoal, forced, replace)
 						and batch.costs[i] == nil
 						and (not batch.probes or batch.probes[i] == nil)
 					then
-						probes[#probes + 1] = { batch = batch, index = i, leg = leg }
+						batch.probing = batch.probing or {}
+						if batch.probing[i] then
+							waiting = true
+						else
+							batch.probing[i] = true
+							probes[#probes + 1] = { batch = batch, index = i, leg = leg }
+						end
 						break
 					end
 				end
 			end
-			if #probes > 0 then
+			if #probes > 0 or waiting then
 				offerFeasible(feasible, planned)
 				if stale() then
 					return
@@ -824,6 +832,7 @@ local function RefreshCosts(includeGoal, forced, replace)
 						if version ~= pathVersion then
 							return
 						end
+						batch.probing[probe.index] = nil
 						if cost or reason == "unreachable" or reason == "offmesh" or reason == "outside" then
 							batch.probes = batch.probes or {}
 							batch.probes[probe.index] = cost or false

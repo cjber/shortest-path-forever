@@ -65,4 +65,18 @@ Mesh.Cancel(c)
 frame()
 Mesh.Resume(c)
 assert(pending == nil and #ran == 3, "a cancelled job stays out")
-print("mesh queue: pause before start, a running search keeps its slot, resume, done, busy")
+-- A drawn job runs before cost walks queued ahead of it, never before one already searching.
+ran = {}
+local cost1 = job("cost", 2)
+frame()
+local cost2 = job("next", 1)
+local drawn = job("draw", 1)
+drawn.draw = true
+for _ = 1, 6 do
+	frame()
+end
+assert(
+	table.concat(ran, " ") == "cost1 cost2 draw1 next1" and cost1.done and cost2.done and drawn.done,
+	"the started cost walk finishes, then the drawn job overtakes the queued one"
+)
+print("mesh queue: pause before start, a running search keeps its slot, resume, done, busy, drawn first")

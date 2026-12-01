@@ -710,6 +710,7 @@ ShortestPathForeverMesh = nil
 ---@field current? SPFPathJob the walk a batch is measuring
 ---@field offmesh? boolean a batch's own point is off the mesh
 ---@field offSide? "start"|"goal"|"both" the end of a cost walk off the mesh (Routing/MeshPath.lua)
+---@field draw? boolean a walk or decode someone waits to see: it runs before cost walks not yet started (MeshQueue.lua)
 ---@field co? thread
 ---@field callback? function
 ---@field progress? function

@@ -6,7 +6,8 @@ if ns.broken then
 end
 
 -- Sliced jobs for the walk search (Routing/Mesh.lua) and tile decoding. A job runs as a coroutine within a frame
--- budget. Jobs run one at a time: the search state is shared.
+-- budget. Jobs run one at a time: the search state is shared. A job someone waits to see (`draw`: a drawn walk, a
+-- decode) runs before the cost walks queued ahead of it that have not started.
 local Mesh = ns.Mesh
 local T = ns.MeshTile
 local floor, huge = math.floor, math.huge
@@ -26,6 +27,21 @@ local function schedule()
 	end
 end
 
+-- The job to run: the front one, unless it has not started and a drawn job waits behind it.
+local function front()
+	local job = queue[1]
+	if not job.started and not job.draw then
+		for i = 2, #queue do
+			if queue[i].draw then
+				job = table.remove(queue, i)
+				table.insert(queue, 1, job)
+				break
+			end
+		end
+	end
+	return job
+end
+
 -- Walks wait until combat ends.
 pump = function()
 	scheduled, pumped = false, true
@@ -42,7 +58,7 @@ pump = function()
 	end
 	local finish = T.clock() + Mesh.budget
 	while queue[1] and T.clock() < finish do
-		local job = queue[1]
+		local job = front()
 		local t0 = T.clock()
 		T.Deadline(finish)
 		job.started = true
@@ -130,7 +146,7 @@ end
 ---Queues decoding tiles `keys` (row * 100 + col) of `map` for a reader outside a walk, in the walks' frame budget:
 ---callback(tiles) gets each prepared tile (MeshTile.Prepare) by key, none for a key the map lacks; nil on an error.
 function Mesh.Decode(map, keys, callback)
-	return enqueue(callback, function()
+	local job = enqueue(callback, function()
 		local tiles = {}
 		for _, key in ipairs(keys) do
 			local tile = T.Get(map, floor(key / 100), key % 100)
@@ -140,4 +156,6 @@ function Mesh.Decode(map, keys, callback)
 		end
 		callback(tiles)
 	end)
+	job.draw = true
+	return job
 end

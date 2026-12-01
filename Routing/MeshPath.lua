@@ -46,10 +46,15 @@ local function stretches(tile, t, x0, y0, x1, y1, get, run)
 	end
 end
 
--- opts.cost for a weighted search: the steps from (x, y) in triangle t of `tile` back to the root at (ox, oy), each
--- swum stretch times `swim`, and each stretch times the hazard profile's mean factor along it where the profile
--- charges anything.
+-- opts.cost and opts.plain for a weighted search. cost: the steps from (x, y) in triangle t of `tile` back to the root
+-- at (ox, oy), each swum stretch times `swim`, and each stretch times the hazard profile's mean factor along it where
+-- the profile charges anything. plain: whether ground of triangle t's class inside a box (global steps) costs its
+-- length, being neither swum nor charged.
 local function weigher(map, swim, hz)
+	local function plain(tile, t, x0, y0, x1, y1)
+		return (swim == 1 or T.class(tile, t) < WATER)
+			and not (hz and hz.Charged(map, x0 / STEPS, y0 / STEPS, x1 / STEPS, y1 / STEPS))
+	end
 	return function(tile, t, x, y, ox, oy, use)
 		local dx, dy = ox - x, oy - y
 		local length = sqrt(dx * dx + dy * dy)
@@ -66,7 +71,8 @@ local function weigher(map, swim, hz)
 			total = total + (s1 - s0) * length * factor
 		end)
 		return total
-	end
+	end,
+		plain
 end
 
 -- The walk's cost in running yards and its yards over water, the walk's own points measured over the mesh again
@@ -105,7 +111,7 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 	local swim = waterWalking and 1 or SWIM
 	local opts = {}
 	if swim ~= 1 or hazards then
-		opts.cost = weigher(map, swim, hazards)
+		opts.cost, opts.plain = weigher(map, swim, hazards)
 	end
 	return Mesh.Request(map, from, to, opts, function(answer, reason, side)
 		if not answer then
@@ -159,6 +165,7 @@ function Mesh.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
 	job = search(map, from, to, waterWalking, hazards, snapGoal, function(points, cost)
 		callback(points, cost, job)
 	end)
+	job.draw = true
 	return job
 end
 

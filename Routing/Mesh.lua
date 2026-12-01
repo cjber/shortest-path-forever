@@ -44,20 +44,21 @@ Mesh.dist = dist
 -- polygon through the interval, POINT has its root on the polygon and sees all of it, GOAL is a target reached in a
 -- straight line. A cone's rays run from the root along exact directions (nLdx, nLdy toward L; nRdx, nRdy toward R):
 -- a mesh corner less the root, or the direction of the ray an end was cut from, never a rounded crossing, so a ray
--- through a corner tests exactly on it.
+-- through a corner tests exactly on it. A weighted search marks a node nPlain when every polygon from its root to its
+-- own is plain ground (`plain`), so a walk from that root into the node's polygon costs its length.
 -- Coordinates are global lattice steps (docs/nav-format.md 2), costs steps of horizontal distance.
 local CONE, POINT, GOAL = 0, 1, 2
 local LV, RV = 1, 2 -- flags: the interval's L (R) end is the corner of the edge it lies on
 -- The arrays live for one search, then go with it (`release`): kept, they would hold a long search's size and its
 -- tiles (nTile) after the tile cache let them go.
 local nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF
-local nLdx, nLdy, nRdx, nRdy
+local nLdx, nLdy, nRdx, nRdy, nPlain
 local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap
 local heap, free -- free: node ids done with, for reuse
 local mostNodes, mostRoots = 0, 0 -- the largest search's node and root counts (Mesh.Size)
 local function fresh()
 	nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}
-	nLdx, nLdy, nRdx, nRdy = {}, {}, {}, {}
+	nLdx, nLdy, nRdx, nRdy, nPlain = {}, {}, {}, {}, {}
 	rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap = {}, {}, {}, {}, {}, {}, {}, {}, {}
 	heap, free = {}, {}
 end
@@ -67,6 +68,8 @@ fresh()
 -- to bend at, so both prunes are off.
 local weighted = false
 local S -- the running search
+-- Whether the ground the expansion running now walks from its root is plain (nPlain): its costs are lengths.
+local plainChain = false
 
 -- Whether a walk may bend at vertex v: a corner (MeshTile.Geometry), or weighted also a shore vertex, where turning
 -- can trade swimming for running.
@@ -173,12 +176,33 @@ local function pushNode(kind, r, tile, P, k, flag, f)
 	return id
 end
 
+-- Whether polygon P is plain ground to a weighted search, asked once a search: opts.plain on a triangle of it and its
+-- box in global steps.
+local function plain(tile, P)
+	local key = tile.id * KEY + P
+	local known = S.plain[key]
+	if known == nil then
+		local first, m = polygon(tile, P)
+		local t = slot(tile, first)
+		local x0, y0 = vertex(tile, cornerOf(tile, slot(tile, first)))
+		local x1, y1 = x0, y0
+		for k = 1, m - 1 do
+			local x, y = vertex(tile, cornerOf(tile, slot(tile, first + k)))
+			x0, y0, x1, y1 = math.min(x0, x), math.min(y0, y), math.max(x1, x), math.max(y1, y)
+		end
+		known = S.isPlain(tile, t, x0, y0, x1, y1)
+		S.plain[key] = known
+	end
+	return known
+end
+
 local function pushCone(r, lx, ly, rx, ry, tile, P, k, flag, ldx, ldy, rdx, rdy)
 	if lx == rx and ly == ry then
 		return
 	end
 	local id = pushNode(CONE, r, tile, P, k, flag, rG[r] + bound(r, lx, ly, rx, ry))
 	nLdx[id], nLdy[id], nRdx[id], nRdy[id] = ldx, ldy, rdx, rdy
+	nPlain[id] = plainChain and plain(tile, P)
 end
 
 -- A root on polygon P sees all of it; each (root, polygon) is pushed once, which ends a rotation round a corner.
@@ -512,20 +536,41 @@ function Mesh.FallEnds(tile, f, land)
 end
 
 -- The cost of the straight walk from root r to (x, y) in triangle t of `tile`, in steps: its length, or with opts.cost
--- the weighted length opts.cost(tile, t, x, y, ox, oy, use) measures from that end back to the root.
+-- the weighted length opts.cost(tile, t, x, y, ox, oy, use) measures from that end back to the root, unless the
+-- ground between is plain (`plainChain`): the walk runs inside the polygons the expansion came through.
 local function cost(r, tile, t, x, y)
 	local ox, oy = rX[r], rY[r]
-	if S.cost then
-		return S.cost(tile, t, x, y, ox, oy, use)
+	local length = dist(ox, oy, x, y)
+	if S.cost and not plainChain then
+		-- no factor is under 1, so only rounding takes a weight under the length `reached` prunes by
+		local g = math.max(S.cost(tile, t, x, y, ox, oy, use), length)
+		Check() -- a weighed walk runs back to the root, however far: no count of them bounds a slice
+		return g
 	end
-	return dist(ox, oy, x, y)
+	return length
+end
+
+-- A root at (x, y, z) in triangle t of `tile` reached straight from root r, as newRoot. A walk costs at least its
+-- length (opts.cost too), so one whose length alone is over the key's best is not weighed; one root's weight to a key
+-- is kept for the next cone of that root that reaches it.
+local function reached(r, tile, t, x, y, z, key, turn)
+	local best = S.best[key]
+	if best and best < rG[r] + dist(rX[r], rY[r], x, y) then
+		return nil
+	end
+	local g = S.weighed[key] == r and S.weight[key]
+	if not g then
+		g = rG[r] + cost(r, tile, t, x, y)
+		S.weighed[key], S.weight[key] = r, g
+	end
+	return newRoot(x, y, z, g, r, key, nil, turn)
 end
 
 -- One step or fall link from root r: a root at its near end `a` (the ledge, or in a reverse search the landing) on
 -- triangle ta, then one at its far end b, whose search goes on in polygon Q of tile far. `damage` is the fall mark.
 local function link(r, tile, f, ta, ax, ay, az, bx, by, bz, far, Q, damage)
 	local key = -(tile.id * KEY + f) * 2
-	local near = newRoot(ax, ay, az, rG[r] + cost(r, tile, ta, ax, ay), r, key - 1)
+	local near = reached(r, tile, ta, ax, ay, az, key - 1)
 	if near then
 		local down = newRoot(bx, by, bz, rG[near] + tile.fall[f].cost, near, key - 2, damage)
 		if down then
@@ -607,7 +652,7 @@ local function rootSlope(r, tile, P, k, a, entry)
 	end
 	local first, m = polygon(tile, P)
 	local _, _, vz = vertex(tile, v)
-	local b = newRoot(vx, vy, vz, rG[r] + cost(r, tile, slot(tile, first + (k + a) % m), vx, vy), r, tile.id * KEY + v)
+	local b = reached(r, tile, (slot(tile, first + (k + a) % m)), vx, vy, vz, tile.id * KEY + v)
 	if b then
 		pushPoint(b, tile, P)
 	end
@@ -635,8 +680,7 @@ function portalRoot(r, tile, p, i, Q, turn, far)
 	local row = T.Portal(tile, p)
 	local q = row[i]
 	local t = floor((i <= 2 and row.ledge or row.land) / 3)
-	local g = rG[r] + cost(r, tile, t, q.x, q.y)
-	local b = newRoot(q.x, q.y, T.Height(tile, t, q.x, q.y), g, r, tile.id * KEY + q.v, nil, turn)
+	local b = reached(r, tile, t, q.x, q.y, T.Height(tile, t, q.x, q.y), tile.id * KEY + q.v, turn)
 	if b then
 		rGap[b] = far and tile.id * KEY + p or nil
 		pushPoint(b, tile, Q)
@@ -804,13 +848,14 @@ local function expandCone(id)
 	end
 	-- what a mesh corner at an end of the interval sees round it, out of the root's sight: B sees edges q1 .. up to
 	-- the R ray's crossing, A from the L ray's crossing to qm
-	local first = polygon(tile, P)
+	-- a corner root walks on from P alone
+	local first, through, own = polygon(tile, P), plainChain, weighted and plain(tile, P)
 	if rv and (i > 2 or weighted) and bends(tile, qv[1]) then
 		local bx, by, bz = vertex(tile, qv[1])
 		local tb = slot(tile, first + (k + 1) % m)
-		local b = newRoot(bx, by, bz, rG[r] + cost(r, tile, tb, bx, by), r, tile.id * KEY + qv[1], nil, -1)
+		local b = reached(r, tile, tb, bx, by, bz, tile.id * KEY + qv[1], -1)
 		if b then
-			S.seen[b] = { [tile.id * KEY + P] = true }
+			S.seen[b], plainChain = { [tile.id * KEY + P] = true }, own
 			reach(b, tile, P)
 			rotate(b, tile, P, (k + 1) % m)
 			for a = 2, i - 2 do
@@ -819,14 +864,15 @@ local function expandCone(id)
 			if pf == 0 then
 				pass(b, tile, P, (k + i - 1) % m, px, py, qx[i - 1], qy[i - 1], RV, rdx, rdy)
 			end
+			plainChain = through
 		end
 	end
 	if lv and (j < m - 1 or weighted) and bends(tile, qv[m]) then
 		local ax, ay, az = vertex(tile, qv[m])
 		local ta = slot(tile, first + k)
-		local a = newRoot(ax, ay, az, rG[r] + cost(r, tile, ta, ax, ay), r, tile.id * KEY + qv[m], nil, 1)
+		local a = reached(r, tile, ta, ax, ay, az, tile.id * KEY + qv[m], 1)
 		if a then
-			S.seen[a] = { [tile.id * KEY + P] = true }
+			S.seen[a], plainChain = { [tile.id * KEY + P] = true }, own
 			reach(a, tile, P)
 			rotate(a, tile, P, (k + m - 1) % m)
 			if sf == 0 then
@@ -856,10 +902,14 @@ local function begin(map, opts, held)
 		policy = opts.policy or { health = 1 },
 		falls = opts.policy ~= false,
 		cost = opts.cost,
+		isPlain = opts.plain,
+		plain = {},
 		allow = opts.allow,
 		reverse = opts.reverse,
 		held = held or {},
 		best = {},
+		weighed = {},
+		weight = {},
 		seen = {},
 		nodes = 0,
 		roots = 0,
@@ -916,8 +966,10 @@ local function run(start, targets, first)
 		elseif rG[root] <= s.best[rKey[root]] then
 			s.expanded = s.expanded + 1
 			if nKind[id] == CONE then
+				plainChain = weighted and nPlain[id]
 				expandCone(id)
 			else
+				plainChain = weighted and plain(nTile[id], nPoly[id])
 				expandPoint(id)
 			end
 			if s.expanded % 256 == 0 then
