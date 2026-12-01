@@ -1,0 +1,68 @@
+-- Routing/MeshQueue.lua: a paused job keeps its coroutine and runs on when resumed, a search already under way keeps
+-- its slot (the search state is shared), a finished job is done, and Busy reports frames the queue ran.
+local t = 0
+local ns = {
+	Mesh = { Release = function() end },
+	MeshTile = {
+		clock = function()
+			t = t + 1
+			return t
+		end,
+		Deadline = function() end,
+	},
+}
+assert(loadfile("Routing/MeshQueue.lua"))("SPF", ns)
+local Mesh = ns.Mesh
+local pending
+Mesh.after = function(fn)
+	pending = fn
+end
+Mesh.budget = 1.5 -- one resume a frame under the clock above
+
+local function frame()
+	local fn = pending
+	pending = nil
+	if fn then
+		fn()
+	end
+end
+
+local ran = {}
+local function job(name, steps)
+	return Mesh.Queue(function() end, function()
+		for i = 1, steps do
+			ran[#ran + 1] = name .. i
+			coroutine.yield()
+		end
+	end)
+end
+
+local a = job("a", 2)
+local b = job("b", 1)
+Mesh.Pause(b)
+assert(b.paused, "a job not yet started pauses")
+frame()
+assert(ran[1] == "a1", "the first job starts")
+Mesh.Pause(a)
+assert(not a.paused, "a started search keeps its slot")
+frame()
+frame()
+frame()
+assert(a.done and #ran == 2 and ran[2] == "a2", "it runs to the end; the paused job does not run")
+assert(Mesh.Busy(), "a frame ran")
+assert(not Mesh.Busy(), "nothing since")
+Mesh.Resume(b)
+assert(not b.paused, "resumed")
+frame()
+frame()
+assert(b.done and ran[3] == "b1", "the resumed job runs on its own coroutine")
+Mesh.Resume(b)
+assert(pending == nil, "a done job is not queued again")
+Mesh.Cancel(a)
+local c = job("c", 1)
+Mesh.Pause(c)
+Mesh.Cancel(c)
+frame()
+Mesh.Resume(c)
+assert(pending == nil and #ran == 3, "a cancelled job stays out")
+print("mesh queue: pause before start, a running search keeps its slot, resume, done, busy")

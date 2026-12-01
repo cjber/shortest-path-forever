@@ -10,8 +10,22 @@ local function stub(name)
 end
 local ns = {
 	db = { walkMesh = true },
-	Path = { Find = stub("grid"), FindCost = stub("gridCost"), Cancel = stub("gridCancel"), Sight = stub("gridSight") },
-	Mesh = { Find = stub("mesh"), FindCost = stub("meshCost"), Cancel = stub("meshCancel"), Sight = stub("meshSight") },
+	Path = {
+		Find = stub("grid"),
+		FindCost = stub("gridCost"),
+		Cancel = stub("gridCancel"),
+		Sight = stub("gridSight"),
+		Pause = stub("gridPause"),
+		Resume = stub("gridResume"),
+	},
+	Mesh = {
+		Find = stub("mesh"),
+		FindCost = stub("meshCost"),
+		Cancel = stub("meshCancel"),
+		Sight = stub("meshSight"),
+		Pause = stub("meshPause"),
+		Resume = stub("meshResume"),
+	},
 }
 assert(loadfile("Routing/WalkSwitch.lua"))("SPF", ns)
 local Path = ns.Path
@@ -36,4 +50,37 @@ Path.Cancel(mesh)
 assert(calls[#calls].by == "meshCancel" and calls[#calls].args[1] == mesh, "a mesh job cancels")
 Path.Cancel(grid)
 assert(calls[#calls].by == "gridCancel" and calls[#calls].args[1] == grid, "a grid job cancels on the grid")
-print("walk switch: mesh walks and sight under the setting, grid otherwise, cancel by owner")
+for _, verb in ipairs({ "Pause", "Resume" }) do
+	Path[verb](mesh)
+	assert(calls[#calls].by == "mesh" .. verb and calls[#calls].args[1] == mesh, "a mesh job " .. verb)
+	Path[verb](grid)
+	assert(
+		calls[#calls].by == "grid" .. verb and calls[#calls].args[1] == grid,
+		"a grid job " .. verb .. " on the grid"
+	)
+end
+
+-- Busy is either queue's frames, and asks both so each forgets its own.
+local gridBusy, meshBusy, asked = false, false, {}
+ns.Path.Busy = nil
+ns.Mesh.Busy = function()
+	asked.mesh = true
+	return meshBusy
+end
+local switch = { db = ns.db, Path = {
+	Busy = function()
+		asked.grid = true
+		return gridBusy
+	end,
+}, Mesh = ns.Mesh }
+for _, name in ipairs({ "Find", "FindCost", "Cancel", "Sight", "Pause", "Resume" }) do
+	switch.Path[name] = stub(name)
+end
+assert(loadfile("Routing/WalkSwitch.lua"))("SPF", switch)
+meshBusy = true
+assert(switch.Path.Busy() and asked.grid and asked.mesh, "mesh work is busy; both queues asked")
+meshBusy, gridBusy, asked = false, true, {}
+assert(switch.Path.Busy() and asked.mesh, "grid work is busy; the mesh still asked")
+gridBusy = false
+assert(not switch.Path.Busy(), "neither")
+print("walk switch: mesh under the setting, grid otherwise; cancel, pause, resume by owner; busy over both")

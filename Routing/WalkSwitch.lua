@@ -5,11 +5,12 @@ if ns.broken then
 	return
 end
 
--- The branch's walk selector: ns.Path.Find, FindCost, Cancel and Sight go to the mesh (Routing/MeshPath.lua,
+-- The branch's walk selector: ns.Path.Find, FindCost and Sight go to the mesh (Routing/MeshPath.lua,
 -- Routing/MeshSight.lua) when the walkMesh setting selects it, else to the cell grid's (Routing/PathJobs.lua,
--- Routing/PathGrid.lua). Cutover deletes this file with the grid.
+-- Routing/PathGrid.lua). Cancel, Pause and Resume go to the queue that owns the job, and Busy asks both queues.
+-- Cutover deletes this file with the grid.
 local Path, Mesh = ns.Path, ns.Mesh
-local find, findCost, cancel, sight = Path.Find, Path.FindCost, Path.Cancel, Path.Sight
+local find, findCost, sight, busy = Path.Find, Path.FindCost, Path.Sight, Path.Busy
 local meshJobs = setmetatable({}, { __mode = "k" })
 
 local function onMesh()
@@ -34,11 +35,17 @@ function Path.FindCost(...)
 	return findCost(...)
 end
 
-function Path.Cancel(job)
-	if meshJobs[job] then
-		return Mesh.Cancel(job)
+for _, verb in ipairs({ "Cancel", "Pause", "Resume" }) do
+	local grid = Path[verb]
+	Path[verb] = function(job)
+		return (meshJobs[job] and Mesh[verb] or grid)(job)
 	end
-	return cancel(job)
+end
+
+-- Both queues are asked every time, so each forgets the frames it reported.
+function Path.Busy()
+	local onGrid = busy()
+	return Mesh.Busy() or onGrid
 end
 
 function Path.Sight(...)

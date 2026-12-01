@@ -11,7 +11,7 @@ local Mesh = ns.Mesh
 local T = ns.MeshTile
 local floor, huge = math.floor, math.huge
 
-local queue, scheduled = {}, false
+local queue, scheduled, pumped = {}, false, false
 Mesh.budget = 3 -- milliseconds a frame
 
 Mesh.after = function(fn)
@@ -27,15 +27,17 @@ local function schedule()
 end
 
 pump = function()
-	scheduled = false
+	scheduled, pumped = false, true
 	local finish = T.clock() + Mesh.budget
 	while queue[1] and T.clock() < finish do
 		local job = queue[1]
 		T.Deadline(finish)
+		job.started = true
 		local ok, err = coroutine.resume(job.co)
 		T.Deadline(huge)
 		if coroutine.status(job.co) == "dead" then
 			table.remove(queue, 1)
+			job.done = true
 			if not ok then
 				Mesh.Release()
 				if geterrorhandler then
@@ -72,6 +74,36 @@ function Mesh.Cancel(job)
 			end
 		end
 	end
+end
+
+---Takes a job out of the queue until Mesh.Resume. A search already under way holds the search state, which is
+---shared, so it keeps its slot and runs to its end.
+function Mesh.Pause(job)
+	if job.started then
+		return
+	end
+	for i = #queue, 1, -1 do
+		if queue[i] == job then
+			table.remove(queue, i)
+			job.paused = true
+		end
+	end
+end
+
+---Queues a paused job again to run on where it stopped.
+function Mesh.Resume(job)
+	if job.paused and not job.cancelled then
+		job.paused = false
+		queue[#queue + 1] = job
+		schedule()
+	end
+end
+
+---Whether a frame ran a job since the last call, or one is queued: idle work skips such frames, as Path.Busy.
+function Mesh.Busy()
+	local busy = pumped or queue[1] ~= nil
+	pumped = false
+	return busy
 end
 
 ---Queues decoding tiles `keys` (row * 100 + col) of `map` for a reader outside a walk, in the walks' frame budget:
