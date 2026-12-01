@@ -536,27 +536,72 @@ def encode_positions(lay, adj):
     return head + plain + xy + z
 
 
+def first_use(out, value, count):
+    """A value numbered in order of first use, count values seen so far: 0 when it is the next new one (count), else
+    value + 1."""
+    varint(out, 0 if value == count else value + 1)
+    return max(count, value + 1)
+
+
+def walk_pieces(lay):
+    """S1 coding 1's pieces: a varint per walk (first_use), in stored order of its first triangle. A walk crosses only
+    shared edges, which pieces join (mesh_in.pieces_of), so its triangles share a piece."""
+    out, count = bytearray(), 0
+    for t, via in enumerate(lay.entry):
+        if via is None:
+            count = first_use(out, lay.piece[t], count)
+        elif lay.piece[via[0]] != lay.piece[t]:
+            raise ValueError(f"stored triangle {t} leaves its walk's piece")
+    return out
+
+
+def region_components(mesh, lay, adj, reach):
+    """S1 coding 1's components: steep triangles are 0 by their class; the rest fall into regions, the non-steep
+    triangles joined by shared edges (adj), each within one component (mesh_reach: a component unions them). A
+    varint per region, in stored order of its first triangle: its component numbered by first use from 1 (first_use
+    on component - 1)."""
+    out, count, seen = bytearray(), 0, [False] * len(lay.old)
+    flat = [mesh.cls[t] != mesh_in.STEEP for t in lay.old]
+    for t in range(len(lay.old)):
+        if (reach.comp[t] == 0) == flat[t]:
+            raise ValueError(f"stored triangle {t}: component {reach.comp[t]} on class {mesh.cls[lay.old[t]]}")
+        if not flat[t] or seen[t]:
+            continue
+        c = reach.comp[t]
+        count = first_use(out, c - 1, count)
+        seen[t], todo = True, [t]
+        while todo:
+            for u in adj[todo.pop()]:
+                if u >= 0 and flat[u] and not seen[u]:
+                    if reach.comp[u] != c:
+                        raise ValueError(f"stored triangles {t} and {u}: one region, components {c}, {reach.comp[u]}")
+                    seen[u] = True
+                    todo.append(u)
+    return out
+
+
 def encode_s1(mesh, lay, reach):
     """S1 in coding 1: the walk (layout) replaces the corner indices, and the positions follow the outlines.
 
-    Connectivity, one varint per decision a decoder replaying the walk cannot infer: a walk's first triangle as three
-    high-water corners (as coding 0); an edge then gets 0 (open) or the third corner c of the triangle across it,
-    which has corners (b, a, c) across stored edge (a, b), stored rotated smallest first: 1 the next never-used
-    vertex, 2 the rim vertex before a, 3 the rim vertex after b (Rim), k >= 4 vertex highwater - k + 4.
-    Then the positions (encode_positions), the class bytes (as coding 0), the pieces (a varint per triangle: 0 for
-    the piece of the triangle the walk came from, else piece + 1), the components and the terrain bits (as coding 0).
+    Connectivity, a decision a decoder replaying the walk cannot infer, in two streams: a byte for each edge the walk
+    crosses, then varints, after the byte count as a varint. An edge gets 0 (open) or the third corner c of the
+    triangle across it, which has corners (b, a, c) across stored edge (a, b), stored rotated smallest first: 1 the
+    next never-used vertex, 2 the rim vertex before a, 3 the rim vertex after b (Rim), else 4 and the varint
+    highwater - c. A walk's first triangle is three varints, its high-water corners (as coding 0). Then the positions
+    (encode_positions), the class bytes (as coding 0), the pieces (walk_pieces), the components (region_components)
+    and the terrain bits (as coding 0).
     """
-    conn = bytearray()
+    sym, more = bytearray(), bytearray()
     high = -1
     rim = Rim()
     for step in lay.steps:
         if step == OPEN_STEP:
-            varint(conn, 0)
+            sym.append(0)
             continue
         tri = lay.tris[step]
         if lay.entry[step] is None:
             for v in tri:
-                varint(conn, 0 if v > high else high - v + 1)
+                varint(more, 0 if v > high else high - v + 1)
                 high = max(high, v)
             rim.place(tri)
             continue
@@ -565,16 +610,21 @@ def encode_s1(mesh, lay, reach):
         c = next(v for v in tri if v != a and v != b)
         if c > high:
             high = c
-            varint(conn, 1)
+            sym.append(1)
         else:
             left, right = rim.beside(a, b)
-            varint(conn, 2 if c == left else 3 if c == right else high - c + 4)
+            if c in (left, right):
+                sym.append(2 if c == left else 3)
+            else:
+                sym.append(4)
+                varint(more, high - c)
         rim.place(tri)
-    out = conn + encode_positions(lay, stored_adjacency(mesh, lay))
-    out += classes(mesh, lay)
-    for t, via in enumerate(lay.entry):
-        varint(out, 0 if via and lay.piece[via[0]] == lay.piece[t] else lay.piece[t] + 1)
-    return out + components(reach) + terrain_bits(mesh, lay)
+    out = bytearray()
+    varint(out, len(sym))
+    adj = stored_adjacency(mesh, lay)
+    out += sym + more + encode_positions(lay, adj) + classes(mesh, lay)
+    out += walk_pieces(lay) + region_components(mesh, lay, adj, reach)
+    return out + terrain_bits(mesh, lay)
 
 
 def join_keys(mesh, lay):

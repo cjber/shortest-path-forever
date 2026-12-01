@@ -264,7 +264,10 @@ ambiguous: every holder of it and of its reverse is a wall, linked to nothing, b
 tile border is still a border edge and belongs to its gate (4.3).
 
 Coding 1 (`mesh_gen.encode_s1`) replaces the corner indices by the walk's decisions and predicts positions; its
-stream layout is defined in that function's docstring. Every count and index in it is a varint, as in coding 0.
+stream layout is defined in that function's docstring. The walk's edge decisions are one byte each, and every other
+count and index is a varint, as in coding 0. It stores `piece` once per walk, since a walk crosses only shared edges,
+and `comp` once per region of non-steep triangles joined by shared edges, since a component unions them; steep
+triangles take `comp` 0 from their class. Both are numbered by first use: 0 for the next new value, else value + 1.
 
 ### 4.3 Gates, joins and portals (S2)
 

@@ -491,13 +491,17 @@ def positions(r, raw, nv, tris, cases):
 def predicted_s1(raw, cases=None):
     """A reference decoder of coding 1 (mesh_gen.encode_s1), kept apart from the encoder: the blob's (vertices,
     triangles, class bytes, pieces, components, terrain flags), S1 read to its end. `cases` (a set) collects the
-    position predictions the tile used."""
+    position predictions and attribute codes the tile used."""
+    cases = set() if cases is None else cases
     head = Reader(raw, 11)
     sizes = [head.varint() for _ in range(4)]
     s0 = sizes[0] + head.pos
     r = Reader(raw, head.pos)
     nv, nt = r.varint(), r.varint()
     r.pos = s0
+    nsym = r.varint()
+    sym, r.pos = r.pos, r.pos + nsym
+    ends = r.pos
     tris, entry, stack = [], [], []
     placed, left, right = set(), {}, {}
     high = -1
@@ -507,7 +511,8 @@ def predicted_s1(raw, cases=None):
             a, b = tris[p][e], tris[p][(e + 1) % 3]
             if (b, a) in placed:
                 continue
-            k = r.varint()
+            k = raw[sym]
+            sym += 1
             if k == 0:
                 continue
             x, y = left.get(a), right.get(b)
@@ -520,7 +525,9 @@ def predicted_s1(raw, cases=None):
                 assert y is not None and (y, b) not in placed
                 c = y
             else:
-                c = high - k + 4
+                assert k == 4
+                cases.add("old corner")
+                c = high - r.varint()
             ring = (b, a, c)
             low = ring.index(min(ring))
             tri, via = ring[low:] + ring[:low], (p, e)
@@ -539,14 +546,47 @@ def predicted_s1(raw, cases=None):
         tris.append(tri)
         entry.append(via)
         stack.extend((len(tris) - 1, e) for e in (2, 1, 0))
-    verts = positions(r, raw, nv, tris, cases if cases is not None else set())
+    assert sym == ends, "every decision byte is read"
+    verts = positions(r, raw, nv, tris, cases)
     attrs = raw[r.pos : r.pos + nt]
     r.pos += nt
-    pieces = []
-    for t in range(nt):
+
+    def first_use(count, what):
         k = r.varint()
-        pieces.append(pieces[entry[t][0]] if k == 0 else k - 1)
-    comps = [r.varint() for _ in range(nt)]
+        cases.add(f"{what} {'new' if k == 0 else 'seen'}")
+        value = count if k == 0 else k - 1
+        return value, max(count, value + 1)
+
+    pieces, count = [], 0
+    for t in range(nt):
+        if entry[t]:
+            pieces.append(pieces[entry[t][0]])
+        else:
+            piece, count = first_use(count, "piece")
+            pieces.append(piece)
+    # components: a varint per region of non-steep triangles joined by shared edges, steep triangles 0
+    holders = {}
+    for t, tri in enumerate(tris):
+        for i in range(3):
+            holders.setdefault((tri[i], tri[(i + 1) % 3]), []).append(t)
+
+    def across(t, i):
+        a, b = tris[t][i], tris[t][(i + 1) % 3]
+        there, here = holders.get((b, a), []), holders[(a, b)]
+        return there[0] if len(there) == 1 and len(here) == 1 else -1
+
+    comps, count = [None if attrs[t] != mesh_in.STEEP else 0 for t in range(nt)], 0
+    for t in range(nt):
+        if comps[t] is None:
+            c, count = first_use(count, "component")
+            comps[t], todo = c + 1, [t]
+            while todo:
+                u = todo.pop()
+                for i in range(3):
+                    w = across(u, i)
+                    if w >= 0 and comps[w] is None:
+                        comps[w] = c + 1
+                        todo.append(w)
     bits = raw[r.pos : s0 + sizes[1]]
     assert len(bits) == (nt + 7) // 8
     return verts, tris, attrs, pieces, comps, [bool(bits[t // 8] >> t % 8 & 1) for t in range(nt)]
@@ -629,6 +669,11 @@ class Predicted(unittest.TestCase):
                 "plain after a zero step",
                 "mean",
                 "no placed neighbour",
+                "old corner",
+                "piece new",
+                "piece seen",
+                "component new",
+                "component seen",
             },
         )
 

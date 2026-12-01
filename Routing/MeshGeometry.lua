@@ -9,7 +9,7 @@ end
 -- the adjacency, the corners and the shore. Loads after Routing/MeshTile.lua and before the modules that read them.
 local MeshTile = ns.MeshTile
 
-local floor, min, max, abs = math.floor, math.min, math.max, math.abs
+local floor, min, max, abs, byte = math.floor, math.min, math.max, math.abs, string.byte
 local OPEN, CORNER = MeshTile.OPEN, MeshTile.CORNER
 local STEEP = 1
 local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player walks on water
@@ -85,7 +85,11 @@ end
 -- reading a decision only where the placed triangles do not settle it. Returns the flat corners, entry[t + 1] the
 -- triangle the walk came from (false for a walk's first), the half-edge lists and the position after.
 local function walk(tile)
-	local s, pos = tile.s1, 1
+	local s = tile.s1
+	-- the decision bytes at sp, then the varints at pos
+	local nsym, sp = varint(s, 1)
+	local pos = sp + nsym
+	local ends = pos
 	local nv, nt = tile.nv, tile.nt
 	local tri, entry, head, link = {}, {}, heads(nv), {}
 	local left, right = {}, {} -- left[v + 1], right[v + 1]: the rim (mesh_gen.Rim)
@@ -151,8 +155,8 @@ local function walk(tile)
 			local p, e = floor(key / 3), key % 3
 			local a, b = tri[p * 3 + e + 1], tri[p * 3 + (e + 1) % 3 + 1]
 			if not placed(b, a) then
-				local d
-				d, pos = varint(s, pos)
+				local d = byte(s, sp)
+				sp = sp + 1
 				if d > 0 then
 					local c
 					if d == 1 then
@@ -163,12 +167,24 @@ local function walk(tile)
 					elseif d == 3 then
 						c = right[b + 1]
 					else
-						c = high - d + 4
+						d, pos = varint(s, pos)
+						c = high - d
 					end
 					place(b, a, c, p)
 				end
 			end
 		end
+	end
+	if sp ~= ends then
+		error(
+			string.format(
+				"mesh tile %d_%d S1 walk reads %d of %d decision bytes",
+				tile.row,
+				tile.col,
+				sp - ends + nsym,
+				nsym
+			)
+		)
 	end
 	return tri, entry, head, link, pos
 end
@@ -345,25 +361,67 @@ local function triangles(tile)
 	tile.t = tris.done()
 	tile.c = s:sub(pos, pos + nt - 1)
 	pos = pos + nt
-	-- pieces: coding 1 stores 0 for the piece of the triangle the walk came from, else piece + 1. entry[t] becomes
-	-- t's piece once read: the triangle a walk came from is placed, so read, before it.
-	local pieces = Packer()
+	-- pieces: coding 0 stores a varint a triangle; coding 1 one a walk (mesh_gen.walk_pieces), numbered by first use
+	-- (0 the next new one, else piece + 1), which the walk's other triangles take from the one it came from. entry[t]
+	-- becomes t's piece: the triangle a walk came from is placed, so read, before it.
+	local pieces, count = Packer(), 0
 	for t = 1, nt do
 		local p
-		p, pos = varint(s, pos)
+		if not entry then
+			p, pos = varint(s, pos)
+		elseif entry[t] then
+			p = entry[entry[t] + 1]
+		else
+			p, pos = varint(s, pos)
+			p = p == 0 and count or p - 1
+			count = max(count, p + 1)
+		end
 		if entry then
-			p = p == 0 and entry[entry[t] + 1] or p - 1
 			entry[t] = p
 		end
 		pieces.put(p, tile.pw)
 	end
 	tile.p = pieces.done()
-	-- components: plain varints in either coding
+	-- components: coding 0 stores a varint a triangle; coding 1 one a region (mesh_gen.region_components), the non-steep
+	-- triangles joined by shared edges, numbered by first use from 1, steep triangles 0 by their class
 	local comps = Packer()
-	for _ = 1, nt do
-		local c
-		c, pos = varint(s, pos)
-		comps.put(c, tile.cw)
+	if entry then
+		local comp, todo, c = {}, {}, tile.c
+		count = 0
+		for t = 1, nt do
+			comp[t] = byte(c, t) ~= STEEP and -1 or 0
+		end
+		for t = 1, nt do
+			if comp[t] < 0 then
+				local v
+				v, pos = varint(s, pos)
+				v = v == 0 and count or v - 1
+				count = max(count, v + 1)
+				comp[t], todo[1] = v + 1, t
+				local n = 1
+				while n > 0 do
+					local u = todo[n]
+					n = n - 1
+					for i = u * 3 - 2, u * 3 do
+						local w = nb[i]
+						if w and comp[w + 1] < 0 then
+							comp[w + 1], n = v + 1, n + 1
+							todo[n] = w + 1
+						end
+					end
+				end
+			end
+			comps.put(comp[t], tile.cw)
+			if t % 4096 == 0 then
+				Check()
+			end
+		end
+	else
+		for _ = 1, nt do
+			local c
+			c, pos = varint(s, pos)
+			comps.put(c, tile.cw)
+		end
 	end
 	tile.comp = comps.done()
 	-- terrain: a bit a triangle, the rest of S1
