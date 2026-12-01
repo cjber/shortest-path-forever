@@ -31,19 +31,18 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
-import gen_nav  # noqa: E402
 import mesh_in  # noqa: E402
 import mesh_raw  # noqa: E402
 import pack_mesh  # noqa: E402
+import player  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAGIC = b"SPM1"
 VERSION = 3
 PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding encode_s1 defines
-RUN = gen_nav.RUN  # yd/s: S3 costs are centi-seconds of running at it
+RUN = player.RUN  # yd/s: S3 costs are centi-seconds of running at it
 GATE, LEDGE, INCOMING = 0, 1, 3  # S3 node kinds
 FALLS = 1  # S3 edge flag: the walk takes the tile's own falls
-FORK = multiprocessing.get_context("fork")  # workers inherit the configured gen_nav globals
 LUA_MEMORY = 1536 << 20  # bytes of address space a cost pass may take
 
 
@@ -500,9 +499,9 @@ def run_costs(meshes, layouts, records, incoming, map_id, work, jobs):
 # Baking
 
 
-def read_tiles(tiles, jobs):
-    with FORK.Pool(jobs) as pool:
-        found = dict(zip(tiles, pool.map(mesh_raw.read_raw_mesh, tiles), strict=True))
+def read_tiles(map_id, tiles, jobs):
+    with multiprocessing.Pool(jobs) as pool:
+        found = dict(zip(tiles, pool.starmap(mesh_raw.read_raw_mesh, [(map_id, rc) for rc in tiles]), strict=True))
     mesh_in.match_gates(found)
     return found
 
@@ -567,10 +566,9 @@ def raw_tiles(map_id, rows, cols):
 def bake(args):
     out = Path(args.out)
     out.mkdir(parents=True, exist_ok=True)
-    gen_nav.MAP = args.map
     tiles = raw_tiles(args.map, args.rows, args.cols)
     started = time.time()
-    meshes = read_tiles(tiles, args.jobs)
+    meshes = read_tiles(args.map, tiles, args.jobs)
     read_s = time.time() - started
     with tempfile.TemporaryDirectory(dir=out) as work:
         encoded = encode_all(meshes, args.map, Path(work), args.jobs)

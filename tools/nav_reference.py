@@ -1,7 +1,7 @@
 """Reference walks on the raw navmesh a walking map is baked from, to check the planner's costs against.
 
 A walk is Detour's own recipe: A* over the walkable polys between portal midpoints, then funnel string-pulling of the
-corridor (dtNavMeshQuery::findPath and findStraightPath). Polys gen_nav.walkable refuses are left out; steep ground
+corridor (dtNavMeshQuery::findPath and findStraightPath). Polys detour.walkable refuses are left out; steep ground
 (50 to 61.6 degrees) is left by a portal no higher than where the walk entered it, as gen_nav's linked() does, so it
 is walked down only; the local bake's one-way ledge drops are followed in their own direction. Lengths are
 horizontal yards, as the planner charges no slope; the 3D length is reported too.
@@ -16,14 +16,14 @@ locate(graph, x, y, z) -> poly; graph.adj[poly] -> neighbouring polys, graph.dro
 import heapq
 import json
 import math
-import os
 import sys
 from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import gen_nav  # noqa: E402
+import detour  # noqa: E402
+import mesh_in  # noqa: E402
 from baker.geometry import height, plane, point_in_convex, poly_distance  # noqa: E402
 
 
@@ -76,17 +76,16 @@ class Walk:
 
 class Reference:
     def __init__(self, map_id, tiles=None):
-        gen_nav.MM = os.environ.get("NAV_MM", gen_nav.MM)
-        gen_nav.configure(map_id)
-        manifest = Path(gen_nav.MM) / "source.json"
+        found = detour.tiles(map_id)
+        manifest = Path(detour.MM) / "source.json"
         source = json.loads(manifest.read_text()) if manifest.is_file() else {}
         self.source = {k: source.get(k) for k in ("map", "build", "recipe", "product")}
         self.polys, self.adj, self.portal, self.drops = {}, {}, {}, {}
         self.cells = {}  # 8 yd bucket -> the polys over it, so a point is located without a scan of the map
         border, drops = {}, []
-        for rc in sorted(tiles or gen_nav.TILES):
-            if rc in gen_nav.TILES:
-                drops += self._tile(rc, border)
+        for rc in sorted(tiles or found):
+            if rc in found:
+                drops += self._tile(rc, found[rc], border)
         for start, end in drops:
             a, b = self.nearest(start), self.nearest(end)
             if a and b and a != b:
@@ -106,8 +105,8 @@ class Reference:
                         self.adj.setdefault(w, set()).add(u)
                         self.portal[(u, w)] = self.portal[(w, u)] = ends
 
-    def _tile(self, rc, border):
-        tp, links, edges, drops = gen_nav.read_tile(rc)
+    def _tile(self, rc, path, border):
+        tp, links, edges, drops = detour.read_tile(path)
         for i, pts, _, s in tp:
             c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
             self.polys[(rc, i)] = {
@@ -258,8 +257,8 @@ def path(graph, a, b):
 
 
 def tiles_around(a, b, pad=2):
-    rows = sorted(int(32 - p[0] / gen_nav.T) for p in (a, b))
-    cols = sorted(int(32 - p[1] / gen_nav.T) for p in (a, b))
+    rows = sorted(int(32 - p[0] / mesh_in.TILE) for p in (a, b))
+    cols = sorted(int(32 - p[1] / mesh_in.TILE) for p in (a, b))
     return [(r, c) for r in range(rows[0] - pad, rows[1] + pad + 1) for c in range(cols[0] - pad, cols[1] + pad + 1)]
 
 
@@ -267,7 +266,6 @@ def main():
     map_id, vals = int(sys.argv[1]), [float(v) for v in sys.argv[2:]]
     for n in range(0, len(vals), 6):
         a, b = tuple(vals[n : n + 3]), tuple(vals[n + 3 : n + 6])
-        gen_nav.configure(map_id)
         walk = path(load(map_id, tiles_around(a, b)), a, b)
         print(f"{a} -> {b}: " + ("unreachable" if walk is None else f"{walk.length:.1f} yd ({len(walk.polys)} polys)"))
 

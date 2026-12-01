@@ -23,7 +23,6 @@ y grows west (world Y).
 
 import base64
 import bisect
-import glob
 import heapq
 import json
 import math
@@ -40,6 +39,8 @@ from textwrap import wrap
 from typing import cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+from baker import detour  # noqa: E402
+from baker.detour import read_tile  # noqa: E402
 from baker.geometry import (
     centroid,
     clip_convex,
@@ -54,12 +55,12 @@ from baker.geometry import (
 from baker.inputs import arguments, generator_digest, source_label  # noqa: E402
 from baker.measure import record, tile_hashes  # noqa: E402
 from baker.overhead import ClusterSurfaces  # noqa: E402
+from baker.player import FALL_LIMIT, drop_cost  # noqa: E402
 from baker.terrain import encode_sparse as encode_terrain  # noqa: E402
 from baker.terrain import sample_cluster  # noqa: E402
-from baker.tiles import PLAYER_STEP, load_tile, subtile_links  # noqa: E402
+from baker.tiles import PLAYER_STEP  # noqa: E402
 from forever_tools.fsio import atomic_write  # noqa: E402
 
-MM = os.environ.get("NAV_MM", "mm")
 MAPS = os.environ.get("NAV_MAPS", "")  # the extractor's maps/ directory; absent for historical bakes without terrain
 ROOT = Path(__file__).resolve().parents[2]
 T = 1600 / 3
@@ -84,17 +85,8 @@ WALK_SAMPLES = 8  # points along each portal a walk round a corner is measured t
 MARGIN = 1.0  # a step between cells may use navmesh this far outside the two cells (yd)
 CLIMB = 3.0  # two surfaces at one point are the same layer within this height (yd)
 ZQ = 2  # base heights are stored to this step (yd)
-AREA_GROUND, AREA_GROUND_STEEP, AREA_WATER, AREA_OCEAN = 11, 10, 9, 6
-# The player's own limits (benilla-re systems/collision/walking.md, the Forever client's float pool, TrinityCore
-# Player::HandleFall): ground from 50 to 61.6 degrees is steep and walked only downhill, a step reaches 2.0 yards, and
-# falling hurts past 14.57 yards. A drop's fall costs the time free fall takes, and a slope costs nothing.
-GRAVITY = 19.2911  # yards per second squared
-RUN = 7.0  # the player's run speed, yards per second
-FALL_LIMIT = 14.57  # the longest fall that does not hurt, yards
 DROP_COLUMNS = 4  # how far (8-yard cells) from a ledge a baked connection may land
 LAYER_MARGIN = DROP_COLUMNS
-FLAG_UNDER_HAZARD = 0x80  # Mappster: ground under magma or slime
-FLAG_UNDER_LIQUID = 0x40  # Mappster: ground under liquid
 SOURCE = source_label(None)
 B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 
@@ -144,13 +136,7 @@ def configure(map_id, rows=None, cols=None):
     WET_STEPS.clear()
     NARROW_STEPS.clear()
     MAP = map_id
-    TILES = {}
-    for path in glob.glob(os.path.join(MM, f"{map_id:04d}_??_??.mmtile")):
-        rr, cc = map(int, re.findall(r"_(\d\d)_(\d\d)\.mmtile$", path)[0])
-        if (rows is None or rows[0] <= rr <= rows[1]) and (cols is None or cols[0] <= cc <= cols[1]):
-            TILES[(rr, cc)] = path
-    if not TILES:
-        sys.exit(f"no {map_id:04d}_RR_CC.mmtile files in {MM}")
+    TILES = detour.tiles(map_id, rows, cols)
     ROWS = range(min(r for r, _ in TILES), max(r for r, _ in TILES) + 1)
     COLS = range(min(c for _, c in TILES), max(c for _, c in TILES) + 1)
     CX0, CY0 = 31 - max(ROWS), 31 - max(COLS)
@@ -253,58 +239,6 @@ def read_roads(map_id):
     return roads
 
 
-def drop_cost(horizontal, fall):
-    """A drop's cost in running yards: the horizontal step plus the time free fall takes at the client's gravity,
-    run at the player's speed. Slope never changes how fast ground is crossed, so a fall is the only extra."""
-    return horizontal + RUN * math.sqrt(2 * fall / GRAVITY)
-
-
-def walkable(pts, flags, area, typ):
-    # Ground under liquid is a hidden floor, such as the bare terrain about 35 yards under Stormwind. The player's
-    # height is unknown when a walk starts, so a route could pick it. The TrinityCore patch bakes it as area 7 with
-    # flag 0x40, the flag Mappster gave it, and both are refused here. Steep ground is kept and its steps become
-    # downhill-only links.
-    return (
-        typ == 0
-        and area in (AREA_GROUND, AREA_GROUND_STEEP, AREA_WATER, AREA_OCEAN)
-        and not flags & (FLAG_UNDER_HAZARD | FLAG_UNDER_LIQUID)
-        and pts
-    )
-
-
-def read_tile(rc):
-    """One tile's walkable polys as (local index, pts (X, Y, Z), water, steep), its intra-tile links, border edges
-    and the one-way drops the local bake emitted as off-mesh connections, as ((start X, Y, Z), (end X, Y, Z))."""
-    verts, tile_polys, connections = load_tile(TILES[rc])
-    pts_of = [[(verts[v * 3 + 2], verts[v * 3], verts[v * 3 + 1]) for v in pv] for pv, *_ in tile_polys]  # (X, Y, Z)
-    ok = [bool(walkable(pts_of[i], flags, area, typ)) for i, (_, _, flags, area, typ) in enumerate(tile_polys)]
-    # Detour holds (west, up, north); a connection's ends are in the same frame as the vertices
-    drops = [((pos[2], pos[0], pos[1]), (pos[5], pos[3], pos[4])) for pos, _, _, _ in connections]
-    polys, links, border, open_edges = [], [], [], []
-    for i, (_pv, pn, _flags, area, _typ) in enumerate(tile_polys):
-        if not ok[i]:
-            continue
-        pts = pts_of[i]
-        polys.append((i, pts, area in (AREA_WATER, AREA_OCEAN), area == AREA_GROUND_STEEP))
-        n = len(pts)
-        for e, nb in enumerate(pn):
-            p1, p2 = pts[e], pts[(e + 1) % n]
-            if nb == 0:
-                open_edges.append((i, p1, p2))
-                continue
-            if nb & 0x8000:  # tile-border edge; detour side 0/4 is an x (= world Y) border
-                side = nb & 0xFF
-                if side in (0, 4):
-                    key, lo, hi = ("y", round(p1[1], 1)), *sorted((p1[0], p2[0]))
-                else:
-                    key, lo, hi = ("x", round(p1[0], 1)), *sorted((p1[1], p2[1]))
-                border.append((key, i, lo, hi, (p1[2] + p2[2]) / 2))
-            elif ok[nb - 1]:
-                links.append((i, nb - 1, p1[:2], p2[:2]))
-    links.extend(subtile_links(open_edges))
-    return polys, links, border, drops
-
-
 def match_borders(border):
     """Cross-tile links from border edges keyed by line: [(a, b, ends)] for overlapping edges of different tiles."""
     out = []
@@ -395,7 +329,7 @@ def components(spots, joins=(), lift_stops=()):
         return int(32 - point[0] / T), int(32 - point[1] / T)
 
     for rc in sorted(TILES):
-        polys, links, edges, drops = read_tile(rc)
+        polys, links, edges, drops = read_tile(TILES[rc])
         BASE[rc] = base = len(parent)
         loc = {i: base + n for n, (i, _, _, _) in enumerate(polys)}
         drops = [(ledge, land) for ledge, land in drops if tile_of(land) in TILES]
@@ -432,7 +366,9 @@ def components(spots, joins=(), lift_stops=()):
             border[key].append((g, lo, hi, z))
     for rc in sorted(landing):  # drops landing in a tile read before the ledge's
         ends = landing[rc]
-        arcs += zip([a for a, _ in ends], nearest(read_tile(rc)[0], BASE[rc], [land for _, land in ends]), strict=True)
+        arcs += zip(
+            [a for a, _ in ends], nearest(read_tile(TILES[rc])[0], BASE[rc], [land for _, land in ends]), strict=True
+        )
     for a, b, _ in match_borders(border):
         parent[find(dense[a])] = find(dense[b])
     ends = len(spots) - 2 * len(joins)
@@ -477,7 +413,7 @@ def load_window(tiles):
     """Kept polys of some tiles keyed by gid, with their adjacency and portals (world coordinates)."""
     polys, adj, portal, border = {}, defaultdict(set), {}, defaultdict(list)
     for rc in sorted(tiles, key=ORD.__getitem__):
-        tp, links, edges, _ = read_tile(rc)
+        tp, links, edges, _ = read_tile(TILES[rc])
         base = BASE[rc]
         kept = set()
         for n, (i, pts, water, steep) in enumerate(tp):
@@ -1043,7 +979,7 @@ def rasterize_tile(rc):
         cell boundary), so look one cell out."""
         return pick_surface(layers, polys, around(x, y), x, y, z)
 
-    for (x0, y0, z0), (x1, y1, z1) in read_tile(rc)[3]:
+    for (x0, y0, z0), (x1, y1, z1) in read_tile(TILES[rc])[3]:
         ledge, landing = surface_at(x0, y0, z0), surface_at(x1, y1, z1)
         if ledge is None or landing is None:
             continue
@@ -2309,7 +2245,7 @@ def encode_directed_floors(k, lnode):
 
 def main():
     global SOURCE, LINKS, LINKED_OF
-    args, provenance = arguments(Path(MM))
+    args, provenance = arguments(Path(detour.MM))
     if provenance:
         vmaps = Path(MAPS).parent / "vmaps"
         map_name = f"{args.map:04d}"

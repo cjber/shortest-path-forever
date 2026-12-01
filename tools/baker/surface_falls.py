@@ -27,8 +27,8 @@ from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import gen_nav  # noqa: E402
 import mesh_in  # noqa: E402
+import player  # noqa: E402
 
 SOURCE = Path(__file__).resolve().with_name("surface_falls.cpp")
 KINDS = {"step": mesh_in.STEP, "fall": mesh_in.FALL}
@@ -97,7 +97,7 @@ def make_fall(mesh, row):
         rc,
         row.end_tri,
         height,
-        horizontal if step else gen_nav.drop_cost(horizontal, height),
+        horizontal if step else player.drop_cost(horizontal, height),
         mesh_in.SAFE if step else mesh_in.fall_class(height),
         mesh_in.end_point([mesh.verts[v] for v in mesh.tris[row.start_tri]], mesh.z_base, sx, sy, row.start[2]),
         landing(row, rc),

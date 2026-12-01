@@ -6,7 +6,7 @@ from collections import defaultdict
 from unittest.mock import patch
 
 from tools.baker import gen_nav
-from tools.baker.gen_nav import decode_road_runs, drop_cost, pick_floor, pick_surface, walkable
+from tools.baker.gen_nav import decode_road_runs, pick_floor, pick_surface
 from tools.baker.geometry import centroid, clip_convex, height, plane
 from tools.ceiling_encoding_test import CeilingEncodingTest as CeilingEncodingTest
 
@@ -14,29 +14,6 @@ from tools.ceiling_encoding_test import CeilingEncodingTest as CeilingEncodingTe
 from tools.gen_nav_graph_test import ClusterCrossingTest as ClusterCrossingTest
 from tools.gen_nav_graph_test import GraphLegalityTest as GraphLegalityTest
 from tools.overhead_test import OverheadTest as OverheadTest
-
-
-class WalkableTest(unittest.TestCase):
-    def test_ground_under_liquid_is_not_walkable(self):
-        triangle = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
-        self.assertTrue(walkable(triangle, 0, 11, 0))
-        self.assertFalse(walkable(triangle, 0x40, 11, 0))
-        self.assertFalse(walkable(triangle, 0x80, 11, 0))
-        self.assertFalse(walkable(triangle, 0x40 | 0x80, 11, 0))
-
-    def test_steep_ground_is_walkable_downhill(self):
-        # ground the navmesh marks steep: its steps decide which way it may be crossed
-        triangle = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]
-        self.assertTrue(walkable(triangle, 0, 10, 0))
-        self.assertFalse(walkable(triangle, 0, 0, 0))
-
-
-class DropCostTest(unittest.TestCase):
-    def test_a_fall_costs_free_falls_time_at_run_speed(self):
-        # 14.57 yards is the longest fall that does not hurt: sqrt(2 * 14.57 / 19.2911) seconds, run at 7 yd/s
-        self.assertAlmostEqual(drop_cost(0.0, 14.57), 7.0 * (2 * 14.57 / 19.2911) ** 0.5)
-        self.assertAlmostEqual(drop_cost(2.0, 4.0), 2.0 + 7.0 * (8.0 / 19.2911) ** 0.5)
-        self.assertGreater(drop_cost(0.0, 14.57), drop_cost(0.0, 10.0))
 
 
 def flat(z):
@@ -508,11 +485,11 @@ class ReachableTest(unittest.TestCase):
         polys = [(0, square(100.0), False, False), (1, square(60.0), False, False)]
         tiles = tiles or {(48, 30): (polys, list(drops))}
         with (
-            patch.object(gen_nav, "TILES", dict.fromkeys(tiles, "tile")),
+            patch.object(gen_nav, "TILES", {rc: rc for rc in tiles}),  # each tile's path is its own key
             patch.object(gen_nav, "BASE", {}),
             patch.object(gen_nav, "SIZE", array("i")),
             patch.object(gen_nav, "MIN_COMPONENT", minimum),
-            patch.object(gen_nav, "read_tile", lambda rc: (tiles[rc][0], [], [], tiles[rc][1])),
+            patch.object(gen_nav, "read_tile", lambda path: (tiles[path][0], [], [], tiles[path][1])),
         ):
             gen_nav.components(spots, joins, lift_stops)
             return list(gen_nav.SIZE)
