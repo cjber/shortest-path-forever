@@ -87,6 +87,7 @@ for _, file in ipairs({
 	"MeshGraph",
 	"MeshFalls",
 	"MeshRecords",
+	"MeshEdges",
 	"Mesh",
 	"MeshQueue",
 	"MeshCorridor",

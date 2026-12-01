@@ -33,6 +33,7 @@ for _, file in ipairs({
 	"Routing/MeshGraph.lua",
 	"Routing/MeshFalls.lua",
 	"Routing/MeshRecords.lua",
+	"Routing/MeshEdges.lua",
 	"Routing/Mesh.lua",
 	"Routing/MeshQueue.lua",
 	"Routing/MeshCorridor.lua",

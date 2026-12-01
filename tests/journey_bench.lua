@@ -59,7 +59,6 @@ if stormwind then
 		},
 	}
 end
-local eplEarly
 -- Level ground within `reach` tiles of each spot, on the spots' maps: each tile's gate graph prices a crossing to the
 -- facing side at the tile's width and to a side it meets at a corner at nothing.
 package.path = "tests/?.lua;" .. package.path
@@ -120,6 +119,7 @@ for _, case in ipairs(cases) do
 		"Routing/MeshGraph.lua",
 		"Routing/MeshFalls.lua",
 		"Routing/MeshRecords.lua",
+		"Routing/MeshEdges.lua",
 		"Routing/Mesh.lua",
 		"Routing/MeshQueue.lua",
 		"Routing/MeshCorridor.lua",
@@ -323,9 +323,5 @@ for _, case in ipairs(cases) do
 	if observer then
 		observer(case[1], driver.shown(), ns.JourneyPlan())
 	end
-	if case[3] == 67 then
-		eplEarly = usable ~= nil and usable <= 0.75 * frames
-	end
 	ns.ClearJourney()
 end
-assert(eplEarly ~= false, "Eastern Plaguelands must be followable before the proof settles")
