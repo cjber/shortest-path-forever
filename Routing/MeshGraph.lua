@@ -14,7 +14,7 @@ local byte, concat, floor, min, max = string.byte, table.concat, math.floor, mat
 local varint, zigzag, u16, onLine, Check = T.varint, T.zigzag, T.u16, T.onLine, T.Check
 local wordAt, word, width, Packer = T.wordAt, T.word, T.width, T.Packer
 local vertex, abs, STEP_UP = T.vertex, math.abs, T.STEP_UP
-local across, cornerOf, class, piece, polyOf = T.across, T.cornerOf, T.class, T.piece, T.polyOf
+local across, cornerOf, class, piece = T.across, T.cornerOf, T.class, T.piece
 local OPEN, CORNER, XY_STEPS, TILE_STEPS, XY_BIAS = T.OPEN, T.CORNER, T.STEPS, T.TILE_STEPS, T.XY_BIAS
 local BORDER_TOLERANCE, SEAM_OVERLAP = T.BORDER_TOLERANCE, T.SEAM_OVERLAP
 local RISE = T.STEP_UP * 2 -- the player's step in stored heights, two a yard (mesh_in.py STEP_UP * Z_STEPS)
@@ -482,6 +482,7 @@ end
 
 -- A record of another tile by that tile's key and the record's index: the key of tile.landingNode.
 local RECORDS = 2 ^ 24
+T.RECORDS = RECORDS
 
 ---The key in tile.landingNode of record f (1-based) of tile `key` (row * 100 + col).
 function MeshTile.RecordKey(key, f)
@@ -938,95 +939,4 @@ function MeshTile.Graph(tile)
 	tile.node, tile.ref, tile.first, tile.to, tile.cost, tile.flag = kind, ref, first, to, cost, flag
 	tile.s3 = nil
 	return tile
-end
-
--- Record indexes by polygon from keys P * RECORDS + f: the keys sorted and packed as (P, f) words, and a weak table
--- whose list for P, { f, ... } or nil for none, is found by binary search when read.
-local function byPolygon(tile, keys)
-	table.sort(keys)
-	local pw, fw = width(tile.np), width(tile.nfalls)
-	local stride, n = pw + fw, #keys
-	local packed = Packer()
-	for _, k in ipairs(keys) do
-		packed.put(floor(k / RECORDS), pw)
-		packed.put(k % RECORDS, fw)
-	end
-	local s = packed.done()
-	return setmetatable({}, {
-		__mode = "v",
-		__index = function(lists, P)
-			local lo, hi = 0, n
-			while lo < hi do
-				local mid = floor((lo + hi) / 2)
-				if wordAt(s, mid * stride + 1, pw) < P then
-					lo = mid + 1
-				else
-					hi = mid
-				end
-			end
-			local list
-			while lo < n and wordAt(s, lo * stride + 1, pw) == P do
-				list = list or {}
-				list[#list + 1] = wordAt(s, lo * stride + 1 + pw, fw)
-				lo = lo + 1
-			end
-			if list then
-				rawset(lists, P, list)
-			end
-			return list
-		end,
-	})
-end
-
----The steps and falls leaving each polygon, fallFrom[P], and those landing in each polygon within the tile,
----landInto[P], as lists of record indexes found when read (byPolygon), nil for none. Needs Polygons and Graph.
-function MeshTile.FallFrom(tile)
-	if not tile.fallFrom then
-		local from, into = {}, {}
-		for f = 1, tile.nfalls do
-			local rec = tile.fall[f]
-			from[#from + 1] = polyOf(tile, rec.start) * RECORDS + f
-			if rec.here then
-				into[#into + 1] = polyOf(tile, rec.finish) * RECORDS + f
-			end
-			if f % 4096 == 0 then
-				Check()
-			end
-		end
-		tile.fallFrom, tile.landInto = byPolygon(tile, from), byPolygon(tile, into)
-	end
-	return tile.fallFrom
-end
-
--- Neighbouring tiles by side: 0 = -X (row + 1), 1 = +X (row - 1), 2 = -Y (col + 1), 3 = +Y (col - 1).
-function MeshTile.Beside(row, col, side)
-	if side == 0 then
-		return row + 1, col
-	elseif side == 1 then
-		return row - 1, col
-	elseif side == 2 then
-		return row, col + 1
-	end
-	return row, col - 1
-end
-
--- Fall policy, mesh_in.fall_fraction: a fall below FALL_SAFE yards takes nothing; from there the damage as a share of
--- maximum health is FALL_RATE * height - FALL_OFFSET.
-local FALL_SAFE = MeshTile.FALL_SAFE
-local FALL_RATE, FALL_OFFSET = 0.018, 0.2426
-
-function MeshTile.Damage(height)
-	if height < FALL_SAFE then
-		return 0
-	end
-	return max(0, FALL_RATE * height - FALL_OFFSET)
-end
-
----Whether a fall of `height` yards is allowed: a ghost or a slow-falling player takes no damage; otherwise the damage
----must stay below the health share the plan may spend.
-function MeshTile.Allowed(policy, height)
-	if policy.ghost or policy.slowFall then
-		return true
-	end
-	return MeshTile.Damage(height) < (policy.health or 1)
 end

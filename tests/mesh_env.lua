@@ -56,6 +56,7 @@ function env.load()
 		"MeshGeometry",
 		"MeshPoly",
 		"MeshGraph",
+		"MeshFalls",
 		"Mesh",
 		"MeshQueue",
 		"MeshCorridor",
