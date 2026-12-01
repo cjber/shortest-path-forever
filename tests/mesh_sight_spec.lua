@@ -49,9 +49,16 @@ end
 -- Flat ground on a regular lattice: lines along edges and through vertices ------------------------------------------
 do
 	local tile = build.tile(ROW, COL)
-	build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 75, skip = function(i, j)
-		return i == 20 and j == 20
-	end })
+	build.grid(tile, {
+		x0 = 16,
+		y0 = 16,
+		n = 40,
+		m = 40,
+		s = 75,
+		skip = function(i, j)
+			return i == 20 and j == 20
+		end,
+	})
 	build.install(env, 1, { [ROW * 100 + COL] = tile })
 	assert(line(1, 166, 100, 166, 2900), "along a lattice line, edge after edge")
 	assert(line(1, 166, 166, 1366, 1366), "through the lattice's vertices")

@@ -5,7 +5,8 @@
 -- One line per point: MAP X Y Z RP ZP, world yards, Z "nil" where the data has no height. RP is how far in plan the
 -- stored point may lie from the true one and ZP how far in height: the spawn tables round to whole yards.
 local ns = {}
-for _, file in ipairs({ "IdleSpawns", "Heights", "Taxi", "Portals", "Routes", "Transports", "Teleports", "Services" }) do
+local DATA = { "IdleSpawns", "Heights", "Taxi", "Portals", "Routes", "Transports", "Teleports", "Services" }
+for _, file in ipairs(DATA) do
 	assert(loadfile("Data/" .. file .. ".lua"))("ShortestPathForever", ns)
 end
 
@@ -13,7 +14,17 @@ local WHOLE_RP, WHOLE_ZP = math.sqrt(2) * 0.5, 0.5 -- whole yards: up to half a 
 
 local function point(p, rp, zp)
 	if p and p.map and p.x then
-		print(string.format("%d %.17g %.17g %s %.17g %.17g", p.map, p.x, p.y, p.z and string.format("%.17g", p.z) or "nil", rp, zp))
+		print(
+			string.format(
+				"%d %.17g %.17g %s %.17g %.17g",
+				p.map,
+				p.x,
+				p.y,
+				p.z and string.format("%.17g", p.z) or "nil",
+				rp,
+				zp
+			)
+		)
 	end
 end
 
