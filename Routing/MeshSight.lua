@@ -9,7 +9,8 @@ end
 -- (Mesh.Sight) and the weighted walks (Routing/MeshPath.lua). The walk reads only which side of the line each mesh
 -- vertex lies on, one expression per vertex, so every triangle that shares a vertex agrees where the line passes it:
 -- the line leaves a triangle (corners counter-clockwise) through the edge from a vertex right of it to one left of
--- it, or through a vertex on it. Steep ground passes only downhill, as the search walks it (Routing/Mesh.lua).
+-- it, or through a vertex on it. A step across a gap is a portal between two open edges, crossed straight. Steep
+-- ground passes only downhill, as the search walks it (Routing/Mesh.lua).
 local Mesh, T = ns.Mesh, ns.MeshTile
 local MeshSight = {}
 ns.MeshSight = MeshSight
@@ -132,10 +133,75 @@ local function cornerAtCrossing()
 	end
 end
 
+-- Where the line crosses the segment (x0, y0) - (x1, y1), ends included: the share of the walked segment there, or
+-- nil when the line misses it or runs along it.
+local function crossing(x0, y0, x1, y1)
+	local s0, s1 = side(x0, y0), side(x1, y1)
+	if s0 == s1 or s0 * s1 > 0 then
+		return nil
+	end
+	local k = s0 / (s0 - s1)
+	return (dx * (x0 + k * (x1 - x0) - ax) + dy * (y0 + k * (y1 - y0) - ay)) / (dx * dx + dy * dy)
+end
+
+local pastVertex
+
+-- The triangle past portal `row` of `tile` (MeshTile.Portal) the line goes on into from the row's ends `near` and
+-- near + 1 to its other two, its tile, and the share of the segment where the line reaches the far edge; nil when the
+-- line misses either edge or ends in the gap. Sets the walk's point to the far edge's crossing or corner.
+local function jump(tile, row, near, get)
+	local a, b, c, d = row[near], row[near + 1], row[4 - near], row[5 - near]
+	local s0, s1 = crossing(a.x, a.y, b.x, b.y), crossing(c.x, c.y, d.x, d.y)
+	if not s0 or not s1 or s1 <= s0 or s1 > 1 then
+		return nil
+	end
+	local kb = near == 1 and row.land or row.ledge
+	local u, j = floor(kb / 3), kb % 3
+	if not load(tile, u) then
+		return nil
+	end
+	kind, px, py, qx, qy = EDGE, cx[j], cy[j], cx[(j + 1) % 3], cy[(j + 1) % 3]
+	local k = cornerAtCrossing()
+	if k then
+		kind, px, py = VERTEX, cx[k], cy[k]
+	end
+	if onward() and not climbs(tile, u) then
+		return tile, u, s1
+	elseif k then
+		local far, v = pastVertex(tile, u, get)
+		return far, v, far and s1
+	end
+end
+
+-- The triangle past the portals (docs/nav-format.md 4.3) on edge e of `tile`'s triangle t the line goes on into, its
+-- tile and the share of the segment where it lands, or nil. The line crosses a ledge to its landing, and a landing
+-- back to its ledge where the step is walkable both ways or under `either`.
+local function across(tile, t, e, get)
+	local k = t * 3 + e
+	local first, m = T.Portals(tile, k)
+	for p = first, first + m - 1 do
+		local far, u, s = jump(tile, T.Portal(tile, p), 1, get)
+		if far then
+			return far, u, s
+		end
+	end
+	first, m = T.PortalsInto(tile, k)
+	for i = first, first + m - 1 do
+		local row = T.Portal(tile, T.PortalInto(tile, i))
+		if either or row.both then
+			local far, u, s = jump(tile, row, 3, get)
+			if far then
+				return far, u, s
+			end
+		end
+	end
+end
+
 -- The triangle past vertex (px, py) the line goes on into, among those holding it that edges through it join to
--- `tile`'s triangle t, and that triangle's tile; nil when none does (a wall, or steep ground uphill).
-local function pastVertex(tile, t, get)
-	local queue, seen = { tile, t }, { [tile.id * KEY + t] = true }
+-- `tile`'s triangle t, or past a portal from an edge holding it, and that triangle's tile, with the share of the
+-- segment where a portal lands; nil when none does (a wall, or steep ground uphill).
+function pastVertex(tile, t, get)
+	local queue, seen, edges = { tile, t }, { [tile.id * KEY + t] = true }, {}
 	local i = 1
 	while queue[i] do
 		local qt, qu = queue[i], queue[i + 1]
@@ -146,6 +212,8 @@ local function pastVertex(tile, t, get)
 		end
 		for e = 0, 2 do
 			if holds(e, (e + 1) % 3) then
+				edges[#edges + 1] = qu * 3 + e
+				edges[#edges + 1] = qt
 				T.Beyond(qt, qu, e, get, function(far, u)
 					local key = far.id * KEY + u
 					if not seen[key] then
@@ -156,11 +224,18 @@ local function pastVertex(tile, t, get)
 			end
 		end
 	end
+	for n = 1, #edges, 2 do
+		local far, u, s = across(edges[n + 1], floor(edges[n] / 3), edges[n] % 3, get)
+		if far then
+			return far, u, s
+		end
+	end
 end
 
--- The triangle past the crossing of edge e of `tile`'s triangle t the line goes on into, and its tile, or nil.
+-- The triangle past the crossing of edge e of `tile`'s triangle t the line goes on into, its tile, and the share of
+-- the segment where a portal lands, or nil.
 local function pastEdge(tile, t, e, get)
-	local nextTile, nextT
+	local nextTile, nextT, landed
 	local ex, ey = px, py
 	T.Beyond(tile, t, e, get, function(far, u)
 		if nextTile or not load(far, u) then
@@ -169,7 +244,7 @@ local function pastEdge(tile, t, e, get)
 		local k = cornerAtCrossing()
 		if k then
 			kind, px, py = VERTEX, cx[k], cy[k]
-			nextTile, nextT = pastVertex(far, u, get)
+			nextTile, nextT, landed = pastVertex(far, u, get)
 			if not nextTile then
 				kind, px, py = EDGE, ex, ey
 			end
@@ -177,11 +252,15 @@ local function pastEdge(tile, t, e, get)
 			nextTile, nextT = far, u
 		end
 	end)
-	return nextTile, nextT
+	if nextTile then
+		return nextTile, nextT, landed
+	end
+	return across(tile, t, e, get)
 end
 
 ---Walks the segment from (x0, y0) in triangle t of `tile` to (x1, y1), global steps, over the triangles it crosses:
----fn(tile, t, s0, s1), when given, for each with the shares of the segment where it enters and leaves. `get(row,
+---fn(tile, t, s0, s1), when given, for each with the shares of the segment where it enters and leaves, a portal's gap
+---between two of them in neither. `get(row,
 ---col)` gives the tiles a border gate leads into (nil: not entered). Returns the tile and triangle holding the far end,
 ---or nil when a wall or steep ground uphill stops the line first. `either`: steep ground passes both ways, to measure
 ---a line the search already walked from its far end.
@@ -239,17 +318,18 @@ function MeshSight.Walk(tile, t, x0, y0, x1, y1, get, fn, either_)
 		if fn then
 			fn(tile, t, s, cut)
 		end
-		s = cut
+		local landed
 		if how == EDGE then
 			kind, px, py, qx, qy = EDGE, cx[i], cy[i], cx[j], cy[j]
-			tile, t = pastEdge(tile, t, edgeOf(i, j), get)
+			tile, t, landed = pastEdge(tile, t, edgeOf(i, j), get)
 		else
 			kind, px, py = VERTEX, cx[i], cy[i]
-			tile, t = pastVertex(tile, t, get)
+			tile, t, landed = pastVertex(tile, t, get)
 		end
 		if not tile then
 			return nil
 		end
+		s = landed or cut
 	end
 end
 

@@ -31,7 +31,7 @@ MeshTile.OPEN = OPEN
 MeshTile.CORNER = CORNER
 MeshTile.TILE_STEPS, MeshTile.XY_BIAS = TILE_STEPS, XY_BIAS
 MeshTile.BORDER_TOLERANCE, MeshTile.SEAM_OVERLAP = BORDER_TOLERANCE, SEAM_OVERLAP
-MeshTile.FALL_SAFE = FALL_SAFE
+MeshTile.FALL_SAFE, MeshTile.STEP_UP = FALL_SAFE, STEP_UP
 -- yd, E of nav-format 2.2: a stored height on a ground or steep floor is within this of the client's surface, the
 -- vertex bound plus the simplify bound (tools/baker/surface_gen.py simplify_bound); the larger, ground's, serves both
 MeshTile.HEIGHT_ERROR = 1.01321
@@ -175,7 +175,7 @@ end
 function MeshTile.Parse(blob, row, col)
 	assert(blob:sub(1, 4) == "SPM1", "not a mesh tile")
 	local version, coding, flags = byte(blob, 5, 7)
-	assert(version == 5, "unknown mesh tile version " .. version)
+	assert(version == 6, "unknown mesh tile version " .. version)
 	assert(coding == 0 or coding == 1, "unknown mesh tile coding " .. coding)
 	local a, b, c, d = byte(blob, 8, 11)
 	local zb = a + b * 256 + c * 65536 + d * 16777216
@@ -216,7 +216,8 @@ function MeshTile.Parse(blob, row, col)
 	tile.nnodes, p = varint(s0, p)
 	tile.nedges, p = varint(s0, p)
 	tile.ncomp, p = varint(s0, p)
-	tile.narcs = varint(s0, p)
+	tile.narcs, p = varint(s0, p)
+	tile.nportals = varint(s0, p)
 	-- index strings hold w bytes an index, and 256^w - 1 stands for OPEN in them
 	tile.w = max(2, width(max(tile.nv, tile.nt)))
 	tile.open = 256 ^ tile.w - 1

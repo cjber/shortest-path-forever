@@ -136,19 +136,28 @@ class PortalTests(unittest.TestCase):
         self.assertEqual(stats["portals"], len(mesh.portals))
         self.assertTrue(mesh.portals)
         self.assertTrue(all(g.both for g in mesh.portals))
-        pairs = {(g.ledge[0], g.landing[0]) for g in mesh.portals}
-        self.assertEqual({(f.start_tri, f.end_tri) for f in mesh.falls}, pairs)
+        # a step walked from either edge is one row: each unordered pair of edges once
+        pairs = [frozenset((g.ledge, g.landing)) for g in mesh.portals]
+        self.assertEqual(len(set(pairs)), len(pairs))
+        tris = {frozenset((g.ledge[0], g.landing[0])) for g in mesh.portals}
+        self.assertEqual({frozenset((f.start_tri, f.end_tri)) for f in mesh.falls}, tris)
         self.assertEqual(mesh_portals.admitted(mesh), set(range(len(mesh.falls))))
 
     def crosses(self, mesh, f):
-        """Does the step's walk from its ledge to its landing cross a portal's ledge edge, then its landing edge: the
-        segment meets each closed edge (orientation tests) and reaches the ledge edge no later along the segment."""
+        """Does the step's walk from its ledge to its landing cross a portal's ledge edge, then its landing edge (either
+        way round for a portal walkable both ways): the segment meets each closed edge (orientation tests) and reaches
+        the first edge no later along the segment. A fall, or a step into another tile, crosses none: a fall can land
+        across a two-way portal's gap from the step up it makes."""
+        if f.kind != mesh_in.STEP or f.end_tile != mesh.rc:
+            return False
         p, q = f.ledge, f.landing
-        for g in mesh.portals:
-            if (g.ledge[0], g.landing[0]) != (f.start_tri, f.end_tri):
+        ways = [(g.ledge, g.landing) for g in mesh.portals]
+        ways += [(g.landing, g.ledge) for g in mesh.portals if g.both]
+        for near, far in ways:
+            if (near[0], far[0]) != (f.start_tri, f.end_tri):
                 continue
             hits = []
-            for t, e in (g.ledge, g.landing):
+            for t, e in (near, far):
                 a, b = ends(mesh, t, e)
                 if (
                     side(p, q, a) * side(p, q, b) > 0

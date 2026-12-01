@@ -313,8 +313,8 @@ int main(int argc, char **argv) {
     for (const char *key : {"steps", "cross_tile", "no_facing", "height", "width", "walled", "portals",
                             "two_way"})
         stats[key] = 0;
-    std::string out;
-    char buf[128];
+    // the steps' portals, one per ledge: ledge triangle and edge, landing triangle and edge, walkable back
+    vector<std::array<int, 5>> found;
     for (int row = 0; std::getline(in, line); row++) {
         std::istringstream s(line);
         std::string kind;
@@ -410,14 +410,28 @@ int main(int argc, char **argv) {
                 refused = "walled";
                 continue;
             }
-            stats["portals"]++;
-            if (back) stats["two_way"]++;
-            std::snprintf(buf, sizeof buf, "%d %d %d %d %d\n", t, e, u, f, back ? 1 : 0);
-            out += buf;
+            found.push_back({t, e, u, f, back ? 1 : 0});
             refused = nullptr;
             break;
         }
         if (refused) stats[refused]++;
+    }
+    // A pair of edges is stored once: a step walked from each of the two edges is one row, the one whose ledge has
+    // the lower key, walkable both ways since each way passed as a step.
+    std::map<std::array<int, 4>, size_t> at;
+    for (size_t i = 0; i < found.size(); i++) at[{found[i][0], found[i][1], found[i][2], found[i][3]}] = i;
+    std::string out;
+    char buf[128];
+    for (auto [t, e, u, f, back] : found) {
+        auto mirror = at.find({u, f, t, e});
+        if (mirror != at.end()) {
+            if (u * 3 + f < t * 3 + e) continue;
+            back = 1;
+        }
+        stats["portals"]++;
+        if (back) stats["two_way"]++;
+        std::snprintf(buf, sizeof buf, "%d %d %d %d %d\n", t, e, u, f, back);
+        out += buf;
     }
     std::string tmp = std::string(argv[7]) + ".tmp";
     {

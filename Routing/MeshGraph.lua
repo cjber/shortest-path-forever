@@ -16,6 +16,7 @@ local wordAt, word, width, Packer = T.wordAt, T.word, T.width, T.Packer
 local across, cornerOf, class, piece, polyOf = T.across, T.cornerOf, T.class, T.piece, T.polyOf
 local OPEN, CORNER, XY_STEPS, TILE_STEPS, XY_BIAS = T.OPEN, T.CORNER, T.STEPS, T.TILE_STEPS, T.XY_BIAS
 local BORDER_TOLERANCE, SEAM_OVERLAP = T.BORDER_TOLERANCE, T.SEAM_OVERLAP
+local RISE = T.STEP_UP * 2 -- the player's step in stored heights, two a yard (mesh_in.py STEP_UP * Z_STEPS)
 
 -- S2: gates and joins -----------------------------------------------------------------------------------------------
 
@@ -60,6 +61,38 @@ function MeshTile.Gates(tile)
 		keys.put(floor(k / n), jw)
 		tos.put(to[k % n + 1], jw)
 	end
+	-- portals: rows in stream order, which is by ledge key, packed as (ledge key, landing key, flags), and the row
+	-- indexes sorted by landing key. An edge pair is stored once, so a crossing has one row: a pair stored both ways
+	-- would cross each step twice, and the search would fork at every one.
+	local np, rows, lands, landOf, lk = tile.nportals, Packer(), {}, {}, 0
+	for p = 1, np do
+		local d, kb
+		d, pos = varint(s, pos)
+		lk = lk + d
+		rows.put(lk, jw)
+		kb, pos = varint(s, pos)
+		rows.put(kb, jw)
+		rows.u8(byte(s, pos))
+		pos = pos + 1
+		lands[p], landOf[lk] = kb * np + p - 1, kb
+		if landOf[kb] == lk then
+			error(
+				string.format(
+					"mesh tile %d_%d stores the portal between edges %d and %d twice",
+					tile.row,
+					tile.col,
+					kb,
+					lk
+				)
+			)
+		end
+	end
+	table.sort(lands)
+	local iw, into = width(np), Packer()
+	for i = 1, np do
+		into.put(lands[i] % np, iw)
+	end
+	tile.portalRows, tile.portalInto, tile.portalWidth = rows.done(), into.done(), iw
 	tile.gate, tile.joinKey, tile.joinTo, tile.jw, tile.s2 = gate, keys.done(), tos.done(), jw, nil
 	return tile
 end
@@ -85,6 +118,78 @@ end
 ---The edge key join i meets.
 function MeshTile.JoinTo(tile, i)
 	return word(tile.joinTo, tile.jw, i)
+end
+
+-- Portal rows (docs/nav-format.md 4.3): the bytes of a row, and the first of the n sorted rows (0-based) whose key,
+-- `key(i)` for row index i, is k, with their count.
+local function portalBytes(tile)
+	return tile.jw * 2 + 1
+end
+
+local function keyRun(n, k, key)
+	local lo, hi = 0, n
+	while lo < hi do
+		local mid = floor((lo + hi) / 2)
+		if key(mid) < k then
+			lo = mid + 1
+		else
+			hi = mid
+		end
+	end
+	local first = lo
+	while hi < n and key(hi) == k do
+		hi = hi + 1
+	end
+	return first, hi - first
+end
+
+---The portals whose ledge is edge key k: the first row (0-based) and the count.
+function MeshTile.Portals(tile, k)
+	local s, w, st = tile.portalRows, tile.jw, portalBytes(tile)
+	return keyRun(tile.nportals, k, function(i)
+		return wordAt(s, i * st + 1, w)
+	end)
+end
+
+---The portals whose landing is edge key k: the first index (0-based) into the landing order and the count; PortalInto
+---gives the row at an index.
+function MeshTile.PortalsInto(tile, k)
+	local s, w, st, iw = tile.portalRows, tile.jw, portalBytes(tile), tile.portalWidth
+	return keyRun(tile.nportals, k, function(i)
+		return wordAt(s, word(tile.portalInto, iw, i) * st + w + 1, w)
+	end)
+end
+
+function MeshTile.PortalInto(tile, i)
+	return word(tile.portalInto, tile.portalWidth, i)
+end
+
+---Portal row p (0-based) as a table: ledge and land (edge keys), both (walkable both ways), and the ends of the two
+---edges { x, y, v }, global steps and the vertex: [1] and [2] the ledge's, [3] and [4] the landing's. Weak: a row stays
+---one table while a reader holds it.
+function MeshTile.Portal(tile, p)
+	local cache = tile.portal
+	if not cache then
+		cache = setmetatable({}, { __mode = "v" })
+		tile.portal = cache
+	end
+	local row = cache[p]
+	if not row then
+		local s, w = tile.portalRows, tile.jw
+		local o = p * portalBytes(tile) + 1
+		local ledge, land = wordAt(s, o, w), wordAt(s, o + w, w)
+		row = { ledge = ledge, land = land, both = byte(s, o + w * 2) % 2 == 1 }
+		for i, k in ipairs({ ledge, land }) do
+			local t, e = floor(k / 3), k % 3
+			for j = 0, 1 do
+				local v = cornerOf(tile, t, (e + j) % 3)
+				local x, y = T.vertex(tile, v)
+				row[2 * i - 1 + j] = { x = x, y = y, v = v }
+			end
+		end
+		cache[p] = row
+	end
+	return row
 end
 
 ---The gate row's midpoint: global x, y in steps and z in yards.
@@ -125,7 +230,8 @@ function MeshTile.GatePoint(tile, g)
 end
 
 ---Binds the tile's open border edges to its gate rows, by the rule the encoder groups them with (mesh_in.build_gates:
----the edge's floor is the number of distinct pieces under it, a gate a run of one floor, piece and class).
+---the edge's floor is the number of distinct pieces under it, a gate a run of one floor, piece and class, going on
+---only to an edge starting within the player's step of its end's height, the nearest such run first).
 ---Fills tile.edgeGate[t * 3 + e] = gate, tile.gateEdges[g] = { t * 3 + e, ... } and tile.gatePiece[g].
 function MeshTile.Bind(tile)
 	if tile.edgeGate then
@@ -202,8 +308,23 @@ function MeshTile.Bind(tile)
 				end
 			end
 			local key = below .. "," .. piece(tile, ed[5]) .. "," .. class(tile, ed[5])
-			local run = runs[key]
-			if run and math.abs(lo - run.hi) <= BORDER_TOLERANCE + 1 then
+			local open = runs[key]
+			if not open then
+				open = {}
+				runs[key] = open
+			end
+			local run, rise
+			for _, r in ipairs(open) do
+				local d = math.abs(z0 - r.z1)
+				if
+					math.abs(lo - r.hi) <= BORDER_TOLERANCE + 1
+					and d <= RISE
+					and (not run or d < rise or d == rise and r.lo < run.lo)
+				then
+					run, rise = r, d
+				end
+			end
+			if run then
 				run.hi, run.z1 = hi, z1
 				run.edges[#run.edges + 1] = ed[5] * 3 + ed[6]
 			else
@@ -216,7 +337,7 @@ function MeshTile.Bind(tile)
 					piece = piece(tile, ed[5]),
 					edges = { ed[5] * 3 + ed[6] },
 				}
-				runs[key] = run
+				open[#open + 1] = run
 				list[#list + 1] = run
 			end
 		end

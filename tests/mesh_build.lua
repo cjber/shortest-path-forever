@@ -27,7 +27,8 @@ end
 -- A tile under construction: verts { ix, iy, iz } (local steps, half yards above z_base), tris { a, b, c } (1-based,
 -- counter-clockwise), cls and piece per triangle, joins { t, e, u, f } (1-based triangles, edge e from corner e + 1 to
 -- the next), falls { jump, step, cls, start, ledge, drow, dcol, finish, landing, height,
--- cs } (start and finish 0-based triangles, ledge and landing { ix, iy } lattice points of them).
+-- cs } (start and finish 0-based triangles, ledge and landing { ix, iy } lattice points of them), portals { t, e, u, f,
+-- both } (the ledge's triangle and edge and the landing's as a join's, and whether the step is walkable both ways).
 function build.tile(row, col)
 	return {
 		row = row,
@@ -39,6 +40,7 @@ function build.tile(row, col)
 		joins = {},
 		falls = {},
 		gates = {},
+		portals = {},
 		zbase = 0,
 	}
 end
@@ -249,6 +251,19 @@ function build.blob(tile, edges, incoming)
 		s2[#s2 + 1] = varint(k[1] - ka) .. varint(k[2] - k[1])
 		ka = k[1]
 	end
+	local portals = {}
+	for i, q in ipairs(tile.portals) do
+		local kl, kd = (q[1] - 1) * 3 + (q[2] - rot[q[1]]) % 3, (q[3] - 1) * 3 + (q[4] - rot[q[3]]) % 3
+		portals[i] = { kl, kd, q[5] and 1 or 0 }
+	end
+	table.sort(portals, function(p, q)
+		return p[1] < q[1]
+	end)
+	ka = 0
+	for _, q in ipairs(portals) do
+		s2[#s2 + 1] = varint(q[1] - ka) .. varint(q[2]) .. string.char(q[3])
+		ka = q[1]
+	end
 	local s3, ledges = {}, {}
 	for i, f in ipairs(tile.falls) do
 		s3[#s3 + 1] = string.char((f.jump and 1 or 0) + f.cls * 2 + (f.step and 8 or 0)) .. varint(f.start)
@@ -313,13 +328,14 @@ function build.blob(tile, edges, incoming)
 		s3[#s3 + 1] = varint(a[1] - prev) .. varint(a[2]) .. string.char(a[3] and 1 or 0)
 		prev = a[1]
 	end
-	local counts = { #order, #tris, npieces, #keys, #tile.gates, #tile.falls, #incoming, nodes, #edges, ncomp, #arcs }
+	local counts =
+		{ #order, #tris, npieces, #keys, #tile.gates, #tile.falls, #incoming, nodes, #edges, ncomp, #arcs, #portals }
 	local s0 = {}
 	for i, n in ipairs(counts) do
 		s0[i] = varint(n)
 	end
 	local sections = { table.concat(s0), table.concat(s1), table.concat(s2), table.concat(s3) }
-	local head = "SPM1" .. string.char(5, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
+	local head = "SPM1" .. string.char(6, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
 	for _, s in ipairs(sections) do
 		head = head .. varint(#s)
 	end

@@ -19,7 +19,7 @@ local T = ns.MeshTile
 local vertex, corners, cornerOf, class, isCorner, polyOf, polygon, slot, bitAt =
 	T.vertex, T.corners, T.cornerOf, T.class, T.corner, T.polyOf, T.polygon, T.slot, T.bitAt
 local floor, sqrt = math.floor, math.sqrt
-local STEPS, TILE, OPEN = T.STEPS, T.TILE, T.OPEN
+local STEPS, OPEN = T.STEPS, T.OPEN
 local KEY = 16777216 -- a tile id's scale in search keys, above any vertex, polygon or fall index
 Mesh.KEY = KEY
 local STEEP = 1
@@ -219,9 +219,13 @@ end
 
 -- The far polygon edges beyond edge e of polygon P, into the reused buffer: far tile, polygon and edge, the far edge's
 -- ends c (its corner) and d, the stretch u0..u1 of c -> d that touches this edge, and how to measure along it (SHARED:
--- the same edge reversed; JOIN: projection; ALONG_X, ALONG_Y: the border coordinate). Returns the count.
-local SHARED, JOIN, ALONG_X, ALONG_Y = 0, 1, 2, 3
+-- the same edge reversed; JOIN: projection; ALONG_X, ALONG_Y: the border coordinate). A PORTAL entry is a step across
+-- a gap (docs/nav-format.md 4.3), from this whole edge to the whole far edge: bRow is the portal row, bP its index,
+-- and bNL, bNR, bFL, bFR the row's ends at this edge's L and R sides (L toward corner e + 1) and the far edge's L and
+-- R sides (L at c). Returns the count.
+local SHARED, JOIN, ALONG_X, ALONG_Y, PORTAL = 0, 1, 2, 3, 4
 local bTile, bPoly, bEdge, bCx, bCy, bDx, bDy, bU0, bU1, bMode = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+local bRow, bP, bNL, bNR, bFL, bFR = {}, {}, {}, {}, {}, {}
 
 local function put(n, far, Q, j, u0, u1, mode)
 	n = n + 1
@@ -239,53 +243,84 @@ local function putKey(n, far, kb, mode)
 	return put(n, far, Q, T.EdgeIn(far, Q, u, j), 0, 1, mode)
 end
 
+-- Portal row p as entry n + 1, crossing from its ends `near` and near + 1 on edge e of P to the others on edge key kb.
+local function putPortal(n, tile, P, e, p, row, kb, near)
+	n = putKey(n, tile, kb, PORTAL)
+	local far = 4 - near
+	local first, m = polygon(tile, P)
+	local ax, ay = vertex(tile, cornerOf(tile, slot(tile, first + e)))
+	local bx, by = vertex(tile, cornerOf(tile, slot(tile, first + (e + 1) % m)))
+	local a, b = row[near], row[near + 1]
+	local nl = (a.x - b.x) * (bx - ax) + (a.y - b.y) * (by - ay) > 0 and near or near + 1
+	local c, d = row[far], row[far + 1]
+	local fl = (c.x - d.x) * (bDx[n] - bCx[n]) + (c.y - d.y) * (bDy[n] - bCy[n]) < 0 and far or far + 1
+	bRow[n], bP[n], bNL[n], bNR[n], bFL[n], bFR[n] = row, p, nl, 2 * near + 1 - nl, fl, 2 * far + 1 - fl
+	return n
+end
+
+-- The portals across edge key k (of edge e of P) after entry n: a forward search crosses a ledge to its landing, and a
+-- landing back to its ledge where the step is walkable both ways; a reverse search, whose walks run from their ends,
+-- the other way round.
+local function portals(n, tile, P, e, k)
+	local first, m = T.Portals(tile, k)
+	for p = first, first + m - 1 do
+		local row = T.Portal(tile, p)
+		if not S.reverse or row.both then
+			n = putPortal(n, tile, P, e, p, row, row.land, 1)
+		end
+	end
+	first, m = T.PortalsInto(tile, k)
+	for i = first, first + m - 1 do
+		local p = T.PortalInto(tile, i)
+		local row = T.Portal(tile, p)
+		if S.reverse or row.both then
+			n = putPortal(n, tile, P, e, p, row, row.ledge, 3)
+		end
+	end
+	return n
+end
+
 local function beyond(tile, P, e)
 	local t, te = slot(tile, polygon(tile, P) + e)
 	local Q, j = T.Across(tile, t, te)
 	if Q ~= OPEN then
 		return put(0, tile, Q, j, 0, 1, SHARED)
 	end
-	local n, first, m = 0, T.Joined(tile, t * 3 + te)
-	if m > 0 then
-		for k = first, first + m - 1 do
-			n = putKey(n, tile, T.JoinTo(tile, k), JOIN)
-		end
-		return n
+	local k = t * 3 + te
+	local n, first, m = 0, T.Joined(tile, k)
+	for i = first, first + m - 1 do
+		n = putKey(n, tile, T.JoinTo(tile, i), JOIN)
 	end
-	local g = tile.edgeGate[t * 3 + te]
-	if not g then
-		return 0
-	end
-	local row = tile.gate[g]
-	local other = use(T.Beside(tile.row, tile.col, row.side))
-	if not other then
-		return 0
-	end
-	local alongY = row.side < 2
-	local base = alongY and other.gy or other.gx
-	local peers = row.peers
-	for i = 1, #peers, 3 do
-		local edges = other.gateEdges[peers[i] + 1]
-		if edges then
-			local lo, hi = base + peers[i + 1], base + peers[i + 2]
-			for _, kb in ipairs(edges) do
-				n = putKey(n, other, kb, alongY and ALONG_Y or ALONG_X)
-				-- the peer overlap as a stretch of the far edge
-				local ca = alongY and bCy[n] or bCx[n]
-				local da = alongY and bDy[n] or bDx[n]
-				local u0, u1 = (lo - ca) / (da - ca), (hi - ca) / (da - ca)
-				if u0 > u1 then
-					u0, u1 = u1, u0
-				end
-				if u1 <= 0 or u0 >= 1 then
-					n = n - 1
-				else
-					bU0[n], bU1[n] = u0 > 0 and u0 or 0, u1 < 1 and u1 or 1
+	local g = m == 0 and tile.edgeGate[k]
+	local row = g and tile.gate[g]
+	local other = row and use(T.Beside(tile.row, tile.col, row.side))
+	if other then
+		local alongY = row.side < 2
+		local base = alongY and other.gy or other.gx
+		local peers = row.peers
+		for i = 1, #peers, 3 do
+			local edges = other.gateEdges[peers[i] + 1]
+			if edges then
+				local lo, hi = base + peers[i + 1], base + peers[i + 2]
+				for _, kb in ipairs(edges) do
+					n = putKey(n, other, kb, alongY and ALONG_Y or ALONG_X)
+					-- the peer overlap as a stretch of the far edge
+					local ca = alongY and bCy[n] or bCx[n]
+					local da = alongY and bDy[n] or bDx[n]
+					local u0, u1 = (lo - ca) / (da - ca), (hi - ca) / (da - ca)
+					if u0 > u1 then
+						u0, u1 = u1, u0
+					end
+					if u1 <= 0 or u0 >= 1 then
+						n = n - 1
+					else
+						bU0[n], bU1[n] = u0 > 0 and u0 or 0, u1 < 1 and u1 or 1
+					end
 				end
 			end
 		end
 	end
-	return n
+	return portals(n, tile, P, e, k)
 end
 
 -- Where on far edge n (0 at its corner, 1 at the other end) the point (x, y) of this edge falls.
@@ -334,6 +369,8 @@ local function onward(tile, t)
 	return nx, ny
 end
 
+local portalRoot, crossPortal -- below `hit`
+
 -- Successors of root r across edge e of polygon P through the interval (L, R) on that edge, L toward corner e + 1.
 -- The rays' directions come with the ends cut from a ray (nil: the end itself less the root). Steep ground is only
 -- walked downhill: the interval keeps the part the plane falls toward from the root (rises toward, in reverse).
@@ -365,6 +402,8 @@ local function pass(r, tile, P, e, lx, ly, rx, ry, flag, ldx, ldy, rdx, rdy)
 	for n = 1, beyond(tile, P, e) do
 		if bMode[n] == SHARED then
 			pushCone(r, lx, ly, rx, ry, bTile[n], bPoly[n], bEdge[n], flag, ldx, ldy, rdx, rdy)
+		elseif bMode[n] == PORTAL then
+			crossPortal(r, n, P, ldx, ldy, rdx, rdy)
 		else
 			-- the interval as a stretch of the far edge, cut to where that edge touches this one
 			local u0, u1 = bU0[n], bU1[n]
@@ -408,8 +447,10 @@ local function rotate(r, tile, P, e)
 	local ox, oy, turn = rX[r], rY[r], rTurn[r]
 	local px, py = turn and rX[rParent[r]], turn and rY[rParent[r]]
 	for n = 1, beyond(tile, P, e) do
-		local s = bMode[n] ~= SHARED and along(n, ox, oy)
-		if not s or (s >= bU0[n] and s <= bU1[n]) then
+		local s = bMode[n] ~= SHARED and bMode[n] ~= PORTAL and along(n, ox, oy)
+		if bMode[n] == PORTAL then
+			crossPortal(r, n, P)
+		elseif not s or (s >= bU0[n] and s <= bU1[n]) then
 			local far, Q = bTile[n], bPoly[n]
 			local shade = weighted or not turn
 			if not shade then
@@ -558,6 +599,86 @@ local function rootSlope(r, tile, P, k, a, entry)
 	end
 end
 
+-- Where the ray from o along d crosses edge u -> w, u on its right or on it and w on its left or on it. The cone's
+-- geometry fixes those sides; only a root off the lattice (a start, a landing) can round a side test against them,
+-- and then the rounded corner is on the ray, so the crossing is that corner.
+local function hit(ox, oy, dx, dy, ux, uy, wx, wy)
+	local cu, cw = side(ox, oy, dx, dy, ux, uy), side(ox, oy, dx, dy, wx, wy)
+	if cu >= 0 then
+		return ux, uy
+	elseif cw <= 0 then
+		return wx, wy
+	end
+	local s = cu / (cu - cw)
+	return ux + s * (wx - ux), uy + s * (wy - uy)
+end
+
+-- A root at end i of portal row p, a vertex, reached from root r in a straight line, seeing all of polygon Q, the
+-- polygon whose edge that end is on. A walk across a gap is bounded by the quad between the two edges, so it bends at
+-- the quad's corners, flagged or not.
+function portalRoot(r, tile, p, i, Q)
+	local row = T.Portal(tile, p)
+	local q = row[i]
+	local t = floor((i <= 2 and row.ledge or row.land) / 3)
+	local b = newRoot(q.x, q.y, T.Height(tile, t, q.x, q.y), rG[r] + cost(r, tile, t, q.x, q.y), r, tile.id * KEY + q.v)
+	if b then
+		pushPoint(b, tile, Q)
+	end
+end
+
+-- Root r's successors across portal entry n of `beyond` from edge e of P, in the cone of rays along L and R (none for
+-- a root on the ledge's line): the cone cut to this edge and to the far one, put on the far edge where its rays cross
+-- it. A step's cost is its horizontal run, so the walk goes on straight across the gap. A side the cone is cut to by
+-- an edge's end roots there (`portalRoot`), a far edge's corner too: the mesh flags a corner where its own ground
+-- bends round it, not where a walk from across a gap does.
+function crossPortal(r, n, P, ldx, ldy, rdx, rdy)
+	local ox, oy = rX[r], rY[r]
+	local tile, row = bTile[n], bRow[n]
+	local cx, cy, dx, dy = bCx[n], bCy[n], bDx[n], bDy[n]
+	-- the walk enters the far polygon through its edge only from outside that edge's line
+	if cross(cx, cy, dx, dy, ox, oy) >= 0 then
+		return
+	end
+	local fl, fr = row[bFL[n]], row[bFR[n]]
+	local lb, rb -- the row end bounding each side, nil where the given ray does
+	if ldx then
+		local nl, nr = row[bNL[n]], row[bNR[n]]
+		if side(ox, oy, ldx, ldy, nl.x, nl.y) <= 0 then
+			lb, ldx, ldy = bNL[n], nl.x - ox, nl.y - oy
+		end
+		if side(ox, oy, rdx, rdy, nr.x, nr.y) >= 0 then
+			rb, rdx, rdy = bNR[n], nr.x - ox, nr.y - oy
+		end
+	end
+	if not ldx or side(ox, oy, ldx, ldy, fl.x, fl.y) <= 0 then
+		lb, ldx, ldy = bFL[n], fl.x - ox, fl.y - oy
+	end
+	if not rdx or side(ox, oy, rdx, rdy, fr.x, fr.y) >= 0 then
+		rb, rdx, rdy = bFR[n], fr.x - ox, fr.y - oy
+	end
+	if side(ox, oy, rdx, rdy, ox + ldx, oy + ldy) <= 0 then
+		return
+	end
+	local ax, ay, bx, by, f = fl.x, fl.y, fr.x, fr.y, 0
+	if lb ~= bFL[n] then
+		ax, ay = hit(ox, oy, ldx, ldy, dx, dy, cx, cy)
+	else
+		f = LV
+	end
+	if rb ~= bFR[n] then
+		bx, by = hit(ox, oy, rdx, rdy, dx, dy, cx, cy)
+	else
+		f = f + RV
+	end
+	pushCone(r, ax, ay, bx, by, tile, bPoly[n], bEdge[n], f, ldx, ldy, rdx, rdy)
+	if lb then
+		portalRoot(r, tile, bP[n], lb, lb == bNL[n] and P or bPoly[n])
+	end
+	if rb then
+		portalRoot(r, tile, bP[n], rb, rb == bNR[n] and P or bPoly[n])
+	end
+end
+
 local function expandPoint(id)
 	local r, tile, P = nRoot[id], nTile[id], nPoly[id]
 	local ox, oy = rX[r], rY[r]
@@ -575,20 +696,6 @@ local function expandPoint(id)
 			rotate(r, tile, P, e)
 		end
 	end
-end
-
--- Where the ray from o along d crosses edge u -> w, u on its right or on it and w on its left or on it. The cone's
--- geometry fixes those sides; only a root off the lattice (a start, a landing) can round a side test against them,
--- and then the rounded corner is on the ray, so the crossing is that corner.
-local function hit(ox, oy, dx, dy, ux, uy, wx, wy)
-	local cu, cw = side(ox, oy, dx, dy, ux, uy), side(ox, oy, dx, dy, wx, wy)
-	if cu >= 0 then
-		return ux, uy
-	elseif cw <= 0 then
-		return wx, wy
-	end
-	local s = cu / (cu - cw)
-	return ux + s * (wx - ux), uy + s * (wy - uy)
 end
 
 -- A cone entering polygon P on edge k from A (corner k) to B (corner k + 1). Counter-clockwise from B the corners
@@ -686,7 +793,8 @@ local function clear()
 	end
 end
 
-local function begin(map, opts)
+-- A new search on `map` with walk options `opts`, keeping `held` (a search's held tiles) when given.
+local function begin(map, opts, held)
 	S = {
 		map = map,
 		policy = opts.policy or { health = 1 },
@@ -694,7 +802,7 @@ local function begin(map, opts)
 		cost = opts.cost,
 		allow = opts.allow,
 		reverse = opts.reverse,
-		held = {},
+		held = held or {},
 		best = {},
 		seen = {},
 		nodes = 0,
@@ -784,89 +892,6 @@ local function trace(p)
 	return points, flat, deep
 end
 
--- Walks -------------------------------------------------------------------------------------------------------------
-
--- A world point { x, y, z, band } (yards, z and band optional) on the mesh: its tile, triangle and global position in
--- steps, on the triangle of the tile under it that the point stands or lands on (MeshTile.Locate), moved onto it when
--- the point stands off the mesh (`off`), or nil. Start and goal take the same rule: a goal is a place to stand. With
--- no height, the player's height band (Band.lua) picks among the floors holding the point the smallest triangle it
--- holds; a band holding none of them is no measurement, as in MeshFloor.lua.
-local function place(p)
-	local tile = use(31 - floor(p.x / TILE), 31 - floor(p.y / TILE))
-	if not tile then
-		return nil
-	end
-	local X, Y = p.x * STEPS, p.y * STEPS
-	local t
-	if p.z == nil and p.band then
-		T.Stack(tile, X, Y, function(u)
-			if (not t or u < t) and ns.Band.Holds(p.band, T.Height(tile, u, X, Y), T.HEIGHT_ERROR) then
-				t = u
-			end
-		end)
-	end
-	t = t or T.Locate(tile, X, Y, p.z)
-	if not t then
-		return nil
-	end
-	local x, y, d = T.Nearest(tile, t, X, Y)
-	return { tile = tile, t = t, x = x, y = y, z = T.Height(tile, t, x, y), off = d > 0 }
-end
-
-local function count(set)
-	local n = 0
-	for _ in pairs(set) do
-		n = n + 1
-	end
-	return n
-end
-
-local function walk(map, a, b, opts)
-	begin(map, opts)
-	local start, goal = place(a), place(b)
-	if not start or not goal then
-		release()
-		return nil, "offmesh"
-	end
-	local stats = { expanded = 0 }
-	if opts.corridor ~= false and start.tile ~= goal.tile then
-		local set = Mesh.Corridor(start, goal, hold, S)
-		if not set then
-			-- every walk between tiles leaves through a gate the graph holds, so none exists
-			release()
-			return nil, "unreachable"
-		end
-		stats.corridor = count(set)
-		S.allow = set
-		if run(start, { goal }) == 0 then
-			-- the corridor's tiles hold no walk the gate graph promised: search them all
-			stats.expanded, stats.fallback = S.expanded, true
-			local held = S.held
-			begin(map, opts)
-			S.held = held
-		end
-	end
-	if not goal.g then
-		run(start, { goal })
-	end
-	stats.expanded = stats.expanded + S.expanded
-	stats.tiles = count(S.held)
-	local result
-	if goal.g then
-		local points, flat, deep = trace(goal)
-		result = {
-			length = flat,
-			length3d = deep,
-			points = points,
-			stats = stats,
-			startOff = start.off,
-			goalOff = goal.off,
-		}
-	end
-	release()
-	return result, not result and "unreachable" or nil
-end
-
 local function guarded(fn, ...)
 	assert(not S, "a mesh search is already running")
 	local ok, result, reason = pcall(fn, ...)
@@ -875,15 +900,6 @@ local function guarded(fn, ...)
 		error(result, 0)
 	end
 	return result, reason
-end
-
----The walk on `map` from a to b, each { x, y, z } in world yards: { length (horizontal yards, falls excluded),
----length3d, points, stats }, or nil and "offmesh" (an end has no tile) or "unreachable". Runs to completion; the game
----uses Request. opts: policy { ghost, slowFall, health } for falls (false for none); corridor = false to search every
----tile, for data without S3 edges. With the corridor, a walk between tiles the gate graph cannot join is unreachable at
----once.
-function Mesh.Walk(map, a, b, opts)
-	return guarded(walk, map, a, b, opts or {})
 end
 
 ---Costs in steps from a start to each target inside the allowed tiles (the bake's gate graph edges). Start and targets
@@ -914,8 +930,7 @@ end
 ---tiles held.
 function Mesh.Ends(p, targets, reverse, policy)
 	local outer, scaled = S, weighted
-	begin(outer.map, { policy = policy or false, allow = { [p.tile.key] = true }, reverse = reverse })
-	S.held = outer.held
+	begin(outer.map, { policy = policy or false, allow = { [p.tile.key] = true }, reverse = reverse }, outer.held)
 	run(p, targets, true)
 	clear()
 	S, weighted = outer, scaled
@@ -930,15 +945,10 @@ end
 ---is cancelled mid-search.
 Mesh.Release = release
 
----Queues a walk (arguments as Walk) in the walks' frame budget (Routing/MeshQueue.lua); callback(walk, reason) gets
----Walk's answer, or nil and "error" when the search failed (reported to the error handler).
-function Mesh.Request(map, a, b, opts, callback)
-	return Mesh.Queue(callback, function()
-		callback(walk(map, a, b, opts or {}))
-	end)
-end
+-- The search for walks between world points (Routing/MeshWalk.lua).
+Mesh.Begin, Mesh.Run, Mesh.Trace, Mesh.Use, Mesh.Hold, Mesh.Guarded = begin, run, trace, use, hold, guarded
 
----Whether `map` has mesh tiles loaded.
-function Mesh.Has(map)
-	return ShortestPathForeverMesh ~= nil and ShortestPathForeverMesh[map] ~= nil
+---The running search's state: its options, allowed and held tiles and counts; nil between searches.
+function Mesh.Running()
+	return S
 end

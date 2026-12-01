@@ -319,7 +319,9 @@ point of the landing is walkable. Portals follow the joins, one per ledge, sorte
 portal: ledge_key delta varint (minus the previous portal's ledge key, 0 for the first) | land_key varint | flags u8
 ```
 
-Keys are `tri * 3 + edge` in stored numbering, as for joins. Flags bit 0: the step is walkable both ways.
+Keys are `tri * 3 + edge` in stored numbering, as for joins. Flags bit 0: the step is walkable both ways. An edge pair
+is stored once: when each edge is a step's ledge with the other its landing, the row whose ledge has the lower key
+stays, with bit 0. A decoder refuses a tile that stores a pair twice.
 
 The search crosses a portal straight, from any point of the ledge edge to any point of the landing edge, costing the
 gap as the ground before it (`Routing/Mesh.lua` `crossPortal`). A walk the edges bound bends at an edge's end, which

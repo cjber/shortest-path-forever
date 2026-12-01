@@ -22,9 +22,13 @@ Coordinates are the lattice's integers and the vertex heights' half yards; the b
 the doubles the build uses, taken as exact rationals. The hull test proves each answer exactly: a parting plane, or a
 meeting point, proposed by a double simplex and checked in rationals, else an exact simplex decides.
 
+A pair of edges is stored once: when each edge is a step's ledge with the other its landing, the row whose ledge has
+the lower key stays, walkable both ways since each way passed.
+
 A step the tile's own portal admits is not stored as a record (admitted): its straight walk from ledge point to
 landing point leaves the ledge triangle through the portal's ledge edge and enters the landing triangle through its
-landing edge, so it is one of the crossings the portal holds and the search finds it, or one no dearer, by the portal.
+landing edge (or, both ways, the other way round), so it is one of the crossings the portal holds and the search finds
+it, or one no dearer, by the portal.
 
 tools/baker/mesh_bake.py runs the stage on every tile (its portals pass); attach(mesh, path) gives a TileMesh its
 portals (mesh.portals, mesh_in.Portal).
@@ -69,17 +73,20 @@ def crossing(mesh, p, q, t, e):
 
 def admitted(mesh):
     """The indices in mesh.falls of the steps within the tile a portal of the tile admits: the step's walk from its
-    ledge point to its landing point crosses the portal's ledge edge, then (or at the same point) its landing edge."""
+    ledge point to its landing point crosses the portal's ledge edge, then (or at the same point) its landing edge,
+    or for a portal walkable both ways its landing edge, then its ledge edge."""
     by = {}
     for g in mesh.portals:
-        by.setdefault((g.ledge[0], g.landing[0]), []).append(g)
+        by.setdefault((g.ledge[0], g.landing[0]), []).append((g.ledge, g.landing))
+        if g.both:
+            by.setdefault((g.landing[0], g.ledge[0]), []).append((g.landing, g.ledge))
     out = set()
     for i, f in enumerate(mesh.falls):
         if f.kind != mesh_in.STEP or f.end_tile != mesh.rc:
             continue
-        for g in by.get((f.start_tri, f.end_tri), ()):
-            s = crossing(mesh, f.ledge, f.landing, *g.ledge)
-            r = crossing(mesh, f.ledge, f.landing, *g.landing)
+        for near, far in by.get((f.start_tri, f.end_tri), ()):
+            s = crossing(mesh, f.ledge, f.landing, *near)
+            r = crossing(mesh, f.ledge, f.landing, *far)
             if s is not None and r is not None and s <= r:
                 out.add(i)
                 break
