@@ -146,21 +146,24 @@ function MeshTile.inflate(text)
 	return C_EncodingUtil.DecompressString(text, Enum.CompressionMethod.Zlib)
 end
 
----The LoadOnDemand addon holding block `n` of `map` (tools/baker/mesh_blocks.py names them).
-function MeshTile.Block(map, n)
-	return string.format("ShortestPathForeverMesh%d_%03d", map, n)
+---The LoadOnDemand addon holding block `n` of `map`, or of its far copies with `far` (tools/baker/mesh_blocks.py
+---names them).
+function MeshTile.Block(map, n, far)
+	return string.format("ShortestPathForeverMesh%s%d_%03d", far and "Far" or "", map, n)
 end
 
--- The stored text of tile `key` on `map`, or nil when the map has no such tile. Data/MeshIndex.lua maps each tile to
--- its block; the block addon loads on the tile's first read and fills `tiles` with every tile of the block.
-function MeshTile.source(map, key)
+-- The stored text of tile `key` on `map`, or with `far` its far copy, or nil when the map has no such tile.
+-- Data/MeshIndex.lua maps each tile to its block; the block addon loads on the tile's first read and fills `tiles`
+-- with every tile of the block.
+function MeshTile.source(map, key, far)
 	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[map]
+	data = data and far and data.far or data
 	local n = data and data.index[key]
 	if not n then
 		return nil
 	end
 	if data.tiles[key] == nil then
-		C_AddOns.LoadAddOn(MeshTile.Block(map, n))
+		C_AddOns.LoadAddOn(MeshTile.Block(map, n, far))
 	end
 	return data.tiles[key]
 end
@@ -200,6 +203,8 @@ function MeshTile.Parse(blob, row, col)
 		zb = zb / 256,
 		coding = coding,
 		falls = flags % 2 == 1,
+		-- a far copy (docs/nav-format.md 4.6): the gate graph alone, which Graph decodes as MeshFalls.lua FarGraph
+		far = floor(flags / 2) % 2 == 1,
 		s1 = sections[2],
 		s2 = sections[3],
 		s3 = sections[4],
@@ -622,26 +627,43 @@ local function touch(id)
 	order[#order + 1] = id
 end
 
----Tile (row, col) of `map` with its header parsed (sections decode on first use), or false when the map has none.
-function MeshTile.Get(map, row, col)
+-- Tile (row, col) of `map`, or its far copy, from `into` (a cache by id) or else parsed into it; false when the map
+-- has none.
+local function load(into, map, row, col, far)
 	if row < 0 or row > 63 or col < 0 or col > 63 then
 		return false
 	end
 	local id = map * 10000 + row * 100 + col
-	local tile = cache[id]
+	local tile = into[id]
 	if tile == nil then
-		local text = MeshTile.source(map, row * 100 + col)
+		local text = MeshTile.source(map, row * 100 + col, far)
 		tile = text and MeshTile.Parse(MeshTile.inflate(text), row, col) or false
 		if tile then
 			tile.id = id
 		end
-		cache[id] = tile
+		into[id] = tile
 	end
+	return tile
+end
+
+---Tile (row, col) of `map` with its header parsed (sections decode on first use), or false when the map has none.
+function MeshTile.Get(map, row, col)
+	local tile = load(cache, map, row, col)
 	if tile then
-		touch(id)
+		touch(tile.id)
 		evict()
 	end
 	return tile
+end
+
+-- Far copies by id. Weak: a corridor search holds the far copies it reads until it ends, so they take no place among
+-- the `limit` decoded tiles, and the collector frees them after.
+local farCache = setmetatable({}, { __mode = "v" })
+
+---The far copy of tile (row, col) of `map` (docs/nav-format.md 4.6): its header and gate graph, which a route that
+---only crosses the tile reads (Routing/MeshCorridor.lua); its id is the tile's. False when the map has none.
+function MeshTile.GetFar(map, row, col)
+	return load(farCache, map, row, col, true)
 end
 
 ---Pins a tile against eviction until Unpin; pins count.
@@ -657,6 +679,7 @@ end
 
 function MeshTile.Clear()
 	cache, order, pins = {}, {}, {}
+	farCache = setmetatable({}, { __mode = "v" })
 end
 
 function MeshTile.Resident()

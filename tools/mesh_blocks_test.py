@@ -1,5 +1,5 @@
 """Tests for tools/baker/mesh_blocks.py: blocks round-trip through the runtime loader, stay within CAP, follow the
-curve, and far copies keep every section but S1.
+curve, and carry each tile's far copy beside it.
 
 python3 -I tools/mesh_blocks_test.py
 """
@@ -11,13 +11,13 @@ import subprocess
 import sys
 import tempfile
 import unittest
-import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import mesh_blocks  # noqa: E402
+import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
 
 # Prints every tile of map 0 and its far copy, as hex, read through Routing/MeshTile.lua's loader after loading the
@@ -51,7 +51,7 @@ PKGMETA = "package-as: ShortestPathForever\n\nignore:\n  - tools\n"
 def varints(values):
     out = bytearray()
     for v in values:
-        mesh_blocks.put_varint(out, v)
+        mesh_layout.varint(out, v)
     return bytes(out)
 
 
@@ -82,15 +82,16 @@ class MeshBlocksTest(unittest.TestCase):
 
     def test_every_byte_survives_the_literal_and_the_loader(self):
         blobs = {(0, 52, c): blob(b"s0", noise(c, 4000), noise(-c, 300), b"s3") for c in (30, 31, 36)}
-        stored = b"".join(blobs.values())
+        fars = {k: blob(b"s0", b"", noise(k[2] + 100, 300), b"s3") for k in blobs}
+        stored = b"".join(blobs.values()) + b"".join(fars.values())
         self.assertEqual(set(stored), set(range(256)))  # every byte value is written through the escapes
         pairs = zip(stored, stored[1:], strict=False)
         self.assertTrue(any(a == 0 and 48 <= b <= 57 for a, b in pairs))  # a NUL before a digit
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
-            mesh_blocks.write(root, blobs)
+            mesh_blocks.write(root, blobs, fars)
             got = self.dump(root)
-        self.assertEqual(got, {r * 100 + c: (b, mesh_blocks.far(b)) for (_m, r, c), b in blobs.items()})
+        self.assertEqual(got, {r * 100 + c: (b, fars[(m, r, c)]) for (m, r, c), b in blobs.items()})
 
     def test_the_literal_escapes_only_what_the_lexer_reads_otherwise(self):
         data = bytes(range(256)) + b"\x001\x00a\\0\r\n"
@@ -99,14 +100,6 @@ class MeshBlocksTest(unittest.TestCase):
         # each of the five escaped bytes costs one more byte, the NUL before a digit three: 5 in the range, 7 after it
         self.assertEqual(len(text), len(data) + 12)
         self.assertEqual(set(text), set(range(256)) - {0, 10, 13})  # every byte but these is written raw
-
-    def test_a_far_copy_drops_only_s1(self):
-        s0, s1, s2, s3 = b"counts", noise(1, 500), b"gates" * 30, b"graph" * 40
-        raw = zlib.decompress(mesh_blocks.far(blob(s0, s1, s2, s3)))
-        head = zlib.decompress(blob(s0, s1, s2, s3))[: mesh_blocks.FIXED]
-        self.assertEqual(raw, head + varints((len(s0), 0, len(s2), len(s3))) + s0 + s2 + s3)
-        with self.assertRaises(ValueError):
-            mesh_blocks.far(zlib.compress(b"XXXX" + bytes(20)))
 
     def test_the_curve_visits_every_tile_once_stepping_to_a_neighbour(self):
         order = sorted(
@@ -125,7 +118,7 @@ class MeshBlocksTest(unittest.TestCase):
             for c in (20, 21)
         }
         blobs[(0, 40, 40)] = blob(b"", noise(9, mesh_blocks.CAP * 11 // 10), b"", b"")  # a literal over the cap alone
-        files = mesh_blocks.pack(blobs, "16001")
+        files = mesh_blocks.pack(blobs, {}, "16001")
         blocks = {}
         for path, text in files.items():
             if path.endswith("Tiles.lua") and "Far" not in path:
@@ -141,8 +134,8 @@ class MeshBlocksTest(unittest.TestCase):
         self.assertIn("[4040] = 3,", index)
 
     def test_each_map_digest_names_its_tiles(self):
-        def digests(blobs):
-            index = mesh_blocks.pack(blobs, "16001")["Data/MeshIndex.lua"]
+        def digests(blobs, far=b"far"):
+            index = mesh_blocks.pack(blobs, {k: far for k in blobs}, "16001")["Data/MeshIndex.lua"]
             return dict(re.findall(r'\[(\d+)\] = \{ digest = "([0-9a-f]{16})"', index))
 
         a, b, c = blob(b"a", b"", b"", b""), blob(b"b", b"", b"", b""), blob(b"c", b"", b"", b"")
@@ -151,13 +144,16 @@ class MeshBlocksTest(unittest.TestCase):
         rebaked = digests({(0, 1, 1): a, (0, 1, 2): blob(b"B", b"", b"", b""), (1, 2, 2): c})
         self.assertNotEqual(rebaked["0"], base["0"])
         self.assertEqual(rebaked["1"], base["1"])
+        self.assertNotEqual(digests({(0, 1, 1): a, (0, 1, 2): b, (1, 2, 2): c}, b"other far copy"), base)
 
     def test_repack_replaces_blocks_and_the_package_section(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / ".pkgmeta").write_text(PKGMETA)
-            mesh_blocks.write(root, {(0, 1, 1): blob(b"a", b"", b"", b""), (1, 62, 62): blob(b"b", b"", b"", b"")})
-            mesh_blocks.write(root, {(0, 1, 1): blob(b"c", b"", b"", b"")})
+            two = {(0, 1, 1): blob(b"a", b"", b"", b""), (1, 62, 62): blob(b"b", b"", b"", b"")}
+            mesh_blocks.write(root, two, two)
+            one = {(0, 1, 1): blob(b"c", b"", b"", b"")}
+            mesh_blocks.write(root, one, one)
             names = ["ShortestPathForeverMesh0_001", "ShortestPathForeverMeshFar0_001"]
             self.assertEqual(sorted(p.name for p in (root / "Mesh").iterdir()), names)
             block = root / "Mesh" / names[0]
@@ -168,13 +164,13 @@ class MeshBlocksTest(unittest.TestCase):
                 + "\n# Mesh blocks, written by tools/baker/mesh_blocks.py.\nmove-folders:\n"
                 + "".join(f"  ShortestPathForever/Mesh/{n}: {n}\n" for n in names),
             )
-            mesh_blocks.write(root, {})
+            mesh_blocks.write(root, {}, {})
             self.assertEqual((root / ".pkgmeta").read_text(), PKGMETA)
             self.assertEqual(list((root / "Mesh").iterdir()), [])
 
     def test_a_map_without_a_name_is_refused(self):
         with self.assertRaises(ValueError):
-            mesh_blocks.pack({(9, 0, 0): blob(b"", b"", b"", b"")}, "16001")
+            mesh_blocks.pack({(9, 0, 0): blob(b"", b"", b"", b"")}, {}, "16001")
 
 
 if __name__ == "__main__":

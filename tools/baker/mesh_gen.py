@@ -7,7 +7,7 @@ own exact in-tile search (Routing/Mesh.lua, compiled as tools/baker/mesh_flood.c
 and the walk it searches agree. An edge whose cost another path of stored edges already matches is left out, which
 keeps every gate graph distance.
 
-    NAV_RAW=<rawtri> python3 tools/baker/mesh_gen.py bake OUT --rows 52 55 --cols 31 35    # OUT/<map>_<row>_<col>.spm
+    NAV_RAW=<rawtri> python3 tools/baker/mesh_gen.py bake OUT --rows 52 55 --cols 31 35  # OUT/<map>_<r>_<c>.spm, .far
     python3 tools/baker/mesh_blocks.py OUT --root OUT/lua
 
 The layout is mesh_layout's and the blob's sections are mesh_sections'.
@@ -46,7 +46,7 @@ from mesh_layout import (  # noqa: E402
     reach_of,
     read_varint,
 )
-from mesh_sections import blob, compress  # noqa: E402
+from mesh_sections import blob, compress, far_blob  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 FALLS = 1  # S3 edge flag: the walk takes the tile's own falls
@@ -99,7 +99,7 @@ def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs):
         for rc, m in meshes.items()
     }
     lua = work / "lua"
-    mesh_blocks.write(lua, blobs)
+    mesh_blocks.write(lua, blobs, {})  # the cost search reads no far copy
     flood = surface_build.binary(FLOOD)
 
     def limit():
@@ -147,7 +147,7 @@ def read_tiles(map_id, tiles, jobs):
 @dataclass
 class Encoded:
     """A tile as written: its stored order, fall records, incoming list, reachability, S3 nodes and edges, the walking
-    and falls costs they were pruned from, and the blob before compression."""
+    and falls costs they were pruned from, and the blob and its far copy before compression."""
 
     lay: Layout
     records: list
@@ -158,6 +158,7 @@ class Encoded:
     falls: list
     edges: list
     raw: bytes
+    far: bytes
 
 
 def encode(meshes, layouts, records, incoming, map_id, work, jobs=1):
@@ -173,8 +174,8 @@ def encode(meshes, layouts, records, incoming, map_id, work, jobs=1):
         lay, rec, inc, reach = layouts[rc], kept_records(m, layouts[rc], records[rc]), incoming[rc], reaches[rc]
         nodes = nodes_of(rec, inc, len(m.gates))
         edges = graph_edges(len(nodes), walks[rc], falls[rc])
-        raw = blob(m, lay, rec, inc, reach, edges)
-        out[rc] = Encoded(lay, rec, inc, reach, nodes, walks[rc], falls[rc], edges, raw)
+        raw, far = blob(m, lay, rec, inc, reach, edges), far_blob(m, rec, inc, nodes, edges)
+        out[rc] = Encoded(lay, rec, inc, reach, nodes, walks[rc], falls[rc], edges, raw, far)
     return out
 
 
@@ -218,15 +219,17 @@ def bake(args):
     read_s = time.time() - started
     with tempfile.TemporaryDirectory(dir=out) as work:
         encoded = encode_all(meshes, args.map, Path(work), args.jobs)
-    blobs = {}
+    blobs, fars = {}, {}
     print("tile      verts   tris  gates falls  walks edges     raw    mesh   gates  graph   zlib")
     table = {}
     for rc, enc in sorted(encoded.items()):
         m, packed, size = meshes[rc], compress(enc.raw), sizes(enc.raw)
         walks, edges = len(enc.walks), len(enc.edges)
         table[rc] = size
-        blobs[(args.map, *rc)] = packed
-        (out / f"{args.map:04d}_{rc[0]:02d}_{rc[1]:02d}.spm").write_bytes(packed)
+        blobs[(args.map, *rc)], fars[(args.map, *rc)] = packed, compress(enc.far)
+        name = f"{args.map:04d}_{rc[0]:02d}_{rc[1]:02d}"
+        (out / f"{name}.spm").write_bytes(packed)
+        (out / f"{name}.far").write_bytes(fars[(args.map, *rc)])
         print(
             f"{rc[0]:02d}_{rc[1]:02d} {len(m.verts):9d} {len(m.tris):6d} {len(m.gates):6d} {len(m.falls):5d} "
             f"{walks:6d} {edges:5d} {size['raw']:7d} {size['mesh']:7d} {size['gates']:7d} "
@@ -236,14 +239,14 @@ def bake(args):
     if n:
         mean = {k: sum(e[k] for e in table.values()) / n for k in ("raw", "mesh", "gates", "graph", "zlib")}
         print("mean      " + " ".join(f"{k} {v:,.0f}" for k, v in mean.items()))
-    mesh_blocks.write(out / "lua", blobs)
+    mesh_blocks.write(out / "lua", blobs, fars)
     print(f"{n} tiles, read {read_s:.0f} s, total {time.time() - started:.0f} s", file=sys.stderr)
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     sub = ap.add_subparsers(dest="command", required=True)
-    b = sub.add_parser("bake", help="encode tiles as OUT/<map>_<row>_<col>.spm and OUT/lua")
+    b = sub.add_parser("bake", help="encode tiles as OUT/<map>_<row>_<col>.spm and .far, and OUT/lua")
     b.add_argument("out")
     b.add_argument("--map", type=int, default=0)
     b.add_argument("--rows", type=int, nargs=2)

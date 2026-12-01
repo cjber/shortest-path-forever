@@ -16,6 +16,7 @@ import mesh_landing  # noqa: E402
 import mesh_range  # noqa: E402
 import surface_gen  # noqa: E402
 from mesh_layout import (  # noqa: E402
+    LEDGE,
     OPEN_STEP,
     centi,
     join_keys,
@@ -433,8 +434,8 @@ def encode_portals(mesh, lay):
     return bits + ranks + flags
 
 
-def encode_s2(mesh, lay):
-    """S2: gate rows, then the portals (encode_portals). The joins are derived at decode (check_joins)."""
+def gate_rows(mesh):
+    """S2's gate rows, each with its peers."""
     out = bytearray()
     for g in mesh.gates:
         for n in (g.side | g.floor << 2, g.lo, g.hi, g.z0, g.z1, len(g.peers)):
@@ -442,8 +443,13 @@ def encode_s2(mesh, lay):
         for index, lo, hi in g.peers:
             for n in (index, lo, hi):
                 varint(out, n)
+    return out
+
+
+def encode_s2(mesh, lay):
+    """S2: gate rows, then the portals (encode_portals). The joins are derived at decode (check_joins)."""
     check_joins(mesh, lay)
-    return out + encode_portals(mesh, lay)
+    return gate_rows(mesh) + encode_portals(mesh, lay)
 
 
 def link_rows(mesh, lay, records):
@@ -502,43 +508,27 @@ S3_COLUMNS = (
     "arc_ends",
     "arc_flag",
 )
+# The S3 columns a route crossing the tile reads besides its records (MeshCorridor.lua): incoming, nodes and edges.
+GRAPH_COLUMNS = S3_COLUMNS[S3_COLUMNS.index("inc_tile") : S3_COLUMNS.index("edge_flag") + 1]
+# A far copy's S3 (far_blob): the graph columns, then each ledge node's record: flags, ledge point, height and cost.
+FAR_COLUMNS = (*GRAPH_COLUMNS, "ledge_flags", "ledge_at", "ledge_far")
+FAR_COPY = 2  # flags bit 1: the blob is a far copy (far_blob)
 
 
-def encode_s3(mesh, lay, records, incoming, nodes, edges, reach):
-    """S3 in coding 0: the records as link rows (link_rows), the incoming list, nodes, edges sorted by (from, to) with
-    from as a delta, then the reach arcs the same way, stored as the columns of S3_COLUMNS: every column's byte length
-    as a varint, then the columns (docs/nav-format.md 4.4)."""
-    col = {k: bytearray() for k in S3_COLUMNS}
-    adj, prev = stored_adjacency(mesh, lay), 0
-    for row in link_rows(mesh, lay, records):
-        head = row[0]
-        if max(map(abs, head.delta)) > 1:
-            raise ValueError(f"tile {mesh.rc}: a record lands {head.delta} tiles away")
-        key = ledge_key(lay, head.fall)
-        varint(col["keys"], key - prev)
-        prev = key
-        varint(col["counts"], len(row))
-        col["flags"].append((head.fall.kind == mesh_in.STEP) | (head.delta[0] + 1) << 1 | (head.delta[1] + 1) << 3)
-        zigzag(col["first"], head.end - key // 3)
-        for r in row:
-            dx, dy = landing_delta(mesh, r)
-            if r.here and landing_derived(lay, r):
-                col["derived"].append(1)
-            else:
-                col["derived"].append(0)
-                zigzag(col["dx"], dx)
-                zigzag(col["dy"], dy)
-            if not r.here:
-                varint(col["far"], round(max(r.fall.height, 0.0) * 4))
-                varint(col["far"], centi(r.fall.cost))
-        for a, b in zip(row, row[1:], strict=False):
-            if b.end == a.end:
-                col["codes"].append(0)
-            elif b.end in adj[a.end]:
-                col["codes"].append(1 + adj[a.end].index(b.end))
-            else:
-                col["codes"].append(4)
-                zigzag(col["escapes"], b.end - a.end)
+def record_flags(r):
+    """A link row's flags byte, from its first record r: a step, and the tile it lands in (drow and dcol + 1)."""
+    return (r.fall.kind == mesh_in.STEP) | (r.delta[0] + 1) << 1 | (r.delta[1] + 1) << 3
+
+
+def far_values(col, r):
+    """Record r's height in quarter yards and cost in centi-seconds, which a record into another tile stores since
+    the runtime cannot derive them without the other tile."""
+    varint(col, round(max(r.fall.height, 0.0) * 4))
+    varint(col, centi(r.fall.cost))
+
+
+def graph_columns(col, incoming, nodes, edges):
+    """The incoming list, nodes, and edges sorted by (from, to) with from as a delta, into GRAPH_COLUMNS of col."""
     for c in incoming:
         zigzag(col["inc_tile"], c.delta[0])
         zigzag(col["inc_tile"], c.delta[1])
@@ -556,18 +546,60 @@ def encode_s3(mesh, lay, records, incoming, nodes, edges, reach):
         varint(col["edge_cost"], cs)
         col["edge_flag"].append(flag)
         prev = a
+
+
+def columns(col, names):
+    """Every column's byte length as a varint, then the columns, in the order of names."""
+    out = bytearray()
+    for k in names:
+        varint(out, len(col[k]))
+    for k in names:
+        out += col[k]
+    return out
+
+
+def encode_s3(mesh, lay, records, incoming, nodes, edges, reach):
+    """S3 in coding 0: the records as link rows (link_rows), the incoming list, nodes, edges sorted by (from, to) with
+    from as a delta, then the reach arcs the same way, stored as the columns of S3_COLUMNS: every column's byte length
+    as a varint, then the columns (docs/nav-format.md 4.4)."""
+    col = {k: bytearray() for k in S3_COLUMNS}
+    adj, prev = stored_adjacency(mesh, lay), 0
+    for row in link_rows(mesh, lay, records):
+        head = row[0]
+        if max(map(abs, head.delta)) > 1:
+            raise ValueError(f"tile {mesh.rc}: a record lands {head.delta} tiles away")
+        key = ledge_key(lay, head.fall)
+        varint(col["keys"], key - prev)
+        prev = key
+        varint(col["counts"], len(row))
+        col["flags"].append(record_flags(head))
+        zigzag(col["first"], head.end - key // 3)
+        for r in row:
+            dx, dy = landing_delta(mesh, r)
+            if r.here and landing_derived(lay, r):
+                col["derived"].append(1)
+            else:
+                col["derived"].append(0)
+                zigzag(col["dx"], dx)
+                zigzag(col["dy"], dy)
+            if not r.here:
+                far_values(col["far"], r)
+        for a, b in zip(row, row[1:], strict=False):
+            if b.end == a.end:
+                col["codes"].append(0)
+            elif b.end in adj[a.end]:
+                col["codes"].append(1 + adj[a.end].index(b.end))
+            else:
+                col["codes"].append(4)
+                zigzag(col["escapes"], b.end - a.end)
+    graph_columns(col, incoming, nodes, edges)
     prev = 0
     for a, b, flag in reach.arcs:
         varint(col["arc_ends"], a - prev)
         varint(col["arc_ends"], b)
         col["arc_flag"].append(flag)
         prev = a
-    out = bytearray()
-    for k in S3_COLUMNS:
-        varint(out, len(col[k]))
-    for k in S3_COLUMNS:
-        out += col[k]
-    return out
+    return columns(col, S3_COLUMNS)
 
 
 def blob(mesh, lay, records, incoming, reach, edges, coding=PREDICTED):
@@ -576,15 +608,39 @@ def blob(mesh, lay, records, incoming, reach, edges, coding=PREDICTED):
     s1 = encode_s1(mesh, lay, reach) if coding == PREDICTED else s1_plain(mesh, lay, reach)
     s2 = encode_s2(mesh, lay)
     s3 = encode_s3(mesh, lay, records, incoming, nodes, edges, reach)
-    s0 = bytearray()
     counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.gates))
     graph = (len(records), len(incoming), len(nodes), len(edges), reach.ncomp, len(reach.arcs), len(mesh.portals))
-    for n in (*counts, *graph):
+    return assemble(mesh, coding, 1 if records else 0, (*counts, *graph), s1, s2, s3)
+
+
+def assemble(mesh, coding, flags, counts, s1, s2, s3):
+    """The header, then S0 holding `counts`, then the sections."""
+    s0 = bytearray()
+    for n in counts:
         varint(s0, n)
-    head = bytearray(MAGIC + bytes((VERSION, coding, 1 if records else 0)) + struct.pack("<i", mesh.z_base))
+    head = bytearray(MAGIC + bytes((VERSION, coding, flags)) + struct.pack("<i", mesh.z_base))
     for s in (s0, s1, s2, s3):
         varint(head, len(s))
     return bytes(head + s0 + s1 + s2 + s3)
+
+
+def far_blob(mesh, records, incoming, nodes, edges):
+    """The tile's far copy before compression (docs/nav-format.md 4.6): what a route that only crosses the tile reads
+    (Routing/MeshCorridor.lua), the same graph as the blob's, so a route over far copies equals one over the full
+    tiles. S0 counts only gates, the ledge records, incoming, nodes and edges; S1 is empty; S2 holds the gate rows;
+    S3 the FAR_COLUMNS. A ledge node's record keeps its index (the node's ref), which other tiles' incoming lists
+    name, and stores its ledge point, which a full tile derives from S1."""
+    col = {k: bytearray() for k in FAR_COLUMNS}
+    graph_columns(col, incoming, nodes, edges)
+    ledges = [records[i] for kind, i in nodes if kind == LEDGE]
+    for r in ledges:
+        col["ledge_flags"].append(record_flags(r))
+        varint(col["ledge_at"], r.fall.ledge[0])
+        varint(col["ledge_at"], r.fall.ledge[1])
+        far_values(col["ledge_far"], r)
+    counts = (0, 0, 0, len(mesh.gates), len(ledges), len(incoming), len(nodes), len(edges), 0, 0, 0)
+    flags = (1 if records else 0) | FAR_COPY
+    return assemble(mesh, PLAIN, flags, counts, b"", gate_rows(mesh), columns(col, FAR_COLUMNS))
 
 
 def compress(raw):

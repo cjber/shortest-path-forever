@@ -992,7 +992,7 @@ end
 Mesh.Release = release
 
 -- The search for walks between world points (Routing/MeshWalk.lua).
-Mesh.Begin, Mesh.Run, Mesh.Trace, Mesh.Use, Mesh.Hold, Mesh.Guarded = begin, run, trace, use, hold, guarded
+Mesh.Begin, Mesh.Run, Mesh.Trace, Mesh.Use, Mesh.Guarded = begin, run, trace, use, guarded
 
 ---The running search's state: its options, allowed and held tiles and counts; nil between searches.
 function Mesh.Running()

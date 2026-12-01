@@ -57,7 +57,7 @@ local function walk(map, a, b, opts)
 	local stats = { expanded = 0 }
 	if opts.corridor ~= false and start.tile ~= goal.tile then
 		local S = Mesh.Running()
-		local set = Mesh.Corridor(start, goal, Mesh.Hold, S)
+		local set = Mesh.Corridor(start, goal, S)
 		if not set then
 			-- every walk between tiles leaves through a gate the graph holds, so none exists
 			Mesh.Release()

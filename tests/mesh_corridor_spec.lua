@@ -221,3 +221,88 @@ do
 	assert(not w2 and why == "unreachable" and not seen[0], "no route without falls, the middle tile never searched")
 end
 print("corridor: a falls edge is taken only with falls allowed")
+
+-- Every built tile's far copy (docs/nav-format.md 4.6) decodes the full tile's graph: the same gates, incoming list,
+-- nodes and edges, and for each ledge node the record the corridor reads, with its ledge point, landing tile, height
+-- and cost. So a route over far copies is the route over full tiles: the gate to gate costs are the same.
+local function costs(tile)
+	local out = {}
+	for g = 0, tile.ngates - 1 do
+		local cost, open = { [g] = 0 }, { g }
+		while #open > 0 do
+			table.sort(open, function(p, q)
+				return cost[p] > cost[q]
+			end)
+			local n = table.remove(open)
+			for i = tile.first[n + 1], tile.first[n + 2] - 1 do
+				local to, g2 = tile.to[i], cost[n] + tile.cost[i]
+				if not cost[to] or g2 < cost[to] then
+					cost[to], open[#open + 1] = g2, to
+				end
+			end
+		end
+		for h = 0, tile.ngates - 1 do
+			out[g * tile.ngates + h] = cost[h] or false
+		end
+	end
+	return out
+end
+local function same(x, y, what)
+	assert(type(x) == type(y), what)
+	if type(x) ~= "table" then
+		assert(x == y, what .. ": " .. tostring(x) .. " against " .. tostring(y))
+		return
+	end
+	for k, v in pairs(x) do
+		same(v, y[k], what .. "." .. tostring(k))
+	end
+	for k in pairs(y) do
+		assert(x[k] ~= nil, what .. "." .. tostring(k) .. " only in the far copy")
+	end
+end
+local checked, ledges, routes = 0, 0, 0
+for map = 1, 5 do
+	for key in pairs(ShortestPathForeverMesh[map].index) do
+		local row, col = math.floor(key / 100), key % 100
+		T.Clear()
+		local full = T.Graph(T.Gates(T.Geometry(T.Get(map, row, col))))
+		local far = T.Graph(T.Gates(T.GetFar(map, row, col)))
+		local what = string.format("map %d tile %d", map, key)
+		assert(far.far and not far.s1:find(".") and far.nportals == 0, what .. ": a far copy holds no geometry")
+		for _, k in ipairs({ "ngates", "nincoming", "nnodes", "nedges", "incoming", "landingNode" }) do
+			same(full[k], far[k], what .. " " .. k)
+		end
+		for _, k in ipairs({ "node", "ref", "first", "to", "cost", "flag" }) do
+			same(full[k], far[k], what .. " " .. k)
+		end
+		for g = 1, full.ngates do
+			same(full.gate[g], far.gate[g], what .. " gate " .. g)
+			same({ T.GateMid(full, g) }, { T.GateMid(far, g) }, what .. " gate midpoint " .. g)
+		end
+		for n = 1, full.nnodes do
+			if full.node[n] == 1 then
+				local f = full.ref[n] + 1
+				local fr, cr = full.fall[f], far.fall[f]
+				for _, k in ipairs({ "step", "row", "col", "here", "qx", "qy", "height", "cost" }) do
+					assert(fr[k] == cr[k], string.format("%s record %d %s: %s against %s", what, f, k, fr[k], cr[k]))
+				end
+				ledges = ledges + 1
+			end
+		end
+		local fc = costs(far)
+		same(costs(full), fc, what .. " gate to gate costs")
+		for _, g in pairs(fc) do
+			routes = routes + (g and 1 or 0)
+		end
+		checked = checked + 1
+	end
+end
+assert(ledges > 0 and routes > 0, "the far copies hold cross-tile records and gate to gate routes")
+print(
+	string.format(
+		"corridor: %d far copies decode their tiles' graphs (%d ledges, %d gate routes)",
+		checked,
+		ledges,
+		routes
+	)
+)

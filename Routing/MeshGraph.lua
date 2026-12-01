@@ -736,6 +736,70 @@ local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 	end
 end
 
+-- S3's incoming list, nodes and edges (columns INC_TILE to EDGE_FLAG of s, from start[c]), which a full tile and a
+-- far copy store alike: tile.incoming, tile.landingNode, tile.node and tile.ref by node, and the edges as CSR,
+-- tile.first by from node and tile.to, tile.cost and tile.flag by edge.
+local function graphTables(tile, s, start)
+	local incoming = {}
+	local tp, rp, lp = start[INC_TILE], start[INC_REF], start[INC_LAND]
+	for i = 1, tile.nincoming do
+		local drow, dcol, f, ex, ey
+		local inc = {}
+		drow, tp = zigzag(s, tp)
+		dcol, tp = zigzag(s, tp)
+		f, rp = varint(s, rp)
+		inc.finish, rp = varint(s, rp)
+		ex, lp = varint(s, lp)
+		ey, lp = varint(s, lp)
+		inc.row, inc.col, inc.f = tile.row + drow, tile.col + dcol, f + 1
+		inc.lx, inc.ly = tile.gx + ex, tile.gy + ey
+		incoming[i] = inc
+	end
+	local kind, ref, landingNode = {}, {}, {}
+	local kindAt, np2 = start[NODE_KIND] - 1, start[NODE_REF]
+	for n = 1, tile.nnodes do
+		kind[n] = byte(s, kindAt + n)
+		ref[n], np2 = varint(s, np2)
+		if kind[n] == 3 then
+			local inc = incoming[ref[n] + 1]
+			landingNode[MeshTile.RecordKey(inc.row * 100 + inc.col, inc.f)] = n - 1
+		end
+	end
+	local first, to, cost, flag = {}, {}, {}, {}
+	local from, ap, cp, flagAt = 0, start[EDGE_ENDS], start[EDGE_COST], start[EDGE_FLAG] - 1
+	for i = 1, tile.nedges do
+		local d, cs
+		d, ap = varint(s, ap)
+		from = from + d
+		to[i], ap = varint(s, ap)
+		cs, cp = varint(s, cp)
+		cost[i] = cs * 7 / 100 * XY_STEPS
+		flag[i] = byte(s, flagAt + i)
+		first[from + 1] = first[from + 1] or i
+	end
+	-- CSR: edges of node n (0-based) run from first[n + 1] to the next node's first
+	local nextFirst = tile.nedges + 1
+	for n = tile.nnodes, 1, -1 do
+		first[n] = first[n] or nextFirst
+		nextFirst = first[n]
+	end
+	first[tile.nnodes + 1] = tile.nedges + 1
+	assert(
+		tp == start[INC_REF]
+			and rp == start[INC_LAND]
+			and lp == start[NODE_KIND]
+			and kindAt + tile.nnodes + 1 == start[NODE_REF]
+			and np2 == start[EDGE_ENDS]
+			and ap == start[EDGE_COST]
+			and cp == start[EDGE_FLAG]
+			and flagAt + tile.nedges + 1 == start[EDGE_FLAG + 1],
+		"S3 graph columns disagree"
+	)
+	tile.incoming, tile.landingNode = incoming, landingNode
+	tile.node, tile.ref, tile.first, tile.to, tile.cost, tile.flag = kind, ref, first, to, cost, flag
+end
+MeshTile.graphTables, MeshTile.INC_TILE, MeshTile.EDGE_FLAG = graphTables, INC_TILE, EDGE_FLAG
+
 ---Decodes S3: the incoming list, the gate graph (CSR by from node) and the reach arcs, with the step and fall records
 ---left in their link rows. tile.fall[f] (1-based) decodes record f's row when read and is weak: a record stays one
 ---table while a reader holds it, so a tile keeps no table a record. tile.incoming[i] is { row, col, f, finish, lx, ly
@@ -744,6 +808,8 @@ end
 function MeshTile.Graph(tile)
 	if tile.node then
 		return tile
+	elseif tile.far then
+		return T.FarGraph(tile)
 	end
 	local s, pos, start = tile.s3, 1, {}
 	for c = 1, COLUMNS do
@@ -844,58 +910,14 @@ function MeshTile.Graph(tile)
 			end
 		end,
 	})
-	local incoming = {}
-	local tp, rp, lp = start[INC_TILE], start[INC_REF], start[INC_LAND]
-	for i = 1, tile.nincoming do
-		local drow, dcol, f, ex, ey
-		local inc = {}
-		drow, tp = zigzag(s, tp)
-		dcol, tp = zigzag(s, tp)
-		f, rp = varint(s, rp)
-		inc.finish, rp = varint(s, rp)
-		ex, lp = varint(s, lp)
-		ey, lp = varint(s, lp)
-		inc.row, inc.col, inc.f = tile.row + drow, tile.col + dcol, f + 1
-		inc.lx, inc.ly = tile.gx + ex, tile.gy + ey
-		incoming[i] = inc
-	end
-	local kind, ref, landingNode = {}, {}, {}
-	local kindAt, np2 = start[NODE_KIND] - 1, start[NODE_REF]
-	for n = 1, tile.nnodes do
-		kind[n] = byte(s, kindAt + n)
-		ref[n], np2 = varint(s, np2)
-		if kind[n] == 3 then
-			local inc = incoming[ref[n] + 1]
-			landingNode[MeshTile.RecordKey(inc.row * 100 + inc.col, inc.f)] = n - 1
-		end
-	end
-	local first, to, cost, flag = {}, {}, {}, {}
-	local from, ap, cp, flagAt = 0, start[EDGE_ENDS], start[EDGE_COST], start[EDGE_FLAG] - 1
-	for i = 1, tile.nedges do
-		local d, cs
-		d, ap = varint(s, ap)
-		from = from + d
-		to[i], ap = varint(s, ap)
-		cs, cp = varint(s, cp)
-		cost[i] = cs * 7 / 100 * XY_STEPS
-		flag[i] = byte(s, flagAt + i)
-		first[from + 1] = first[from + 1] or i
-	end
-	-- CSR: edges of node n (0-based) run from first[n + 1] to the next node's first
-	local nextFirst = tile.nedges + 1
-	for n = tile.nnodes, 1, -1 do
-		first[n] = first[n] or nextFirst
-		nextFirst = first[n]
-	end
-	first[tile.nnodes + 1] = tile.nedges + 1
+	graphTables(tile, s, start)
 	-- reach arcs (4.5) over vertices 1 .. ncomp + nnodes, sorted by from: arcFirst[v] .. arcFirst[v + 1] - 1 are v's
 	-- arcs out, and backFirst[v] .. backFirst[v + 1] - 1 index (in backArc) its arcs in
-	local nverts, narcs = tile.ncomp + tile.nnodes, tile.narcs
+	local nverts, narcs, from = tile.ncomp + tile.nnodes, tile.narcs, 0
 	local arcFrom, arcTo, arcFalls, arcFirst, backFirst, backArc, into = {}, {}, {}, {}, {}, {}, {}
 	for v = 1, nverts do
 		into[v] = 0
 	end
-	from = 0
 	local vp, arcFlagAt = start[ARC_ENDS], start[ARC_FLAG] - 1
 	for k = 1, narcs do
 		local d
@@ -906,19 +928,7 @@ function MeshTile.Graph(tile)
 		arcFalls[k] = byte(s, arcFlagAt + k) % 2 == 1
 		into[arcTo[k]] = into[arcTo[k]] + 1
 	end
-	assert(
-		tp == start[INC_REF]
-			and rp == start[INC_LAND]
-			and lp == start[NODE_KIND]
-			and kindAt + tile.nnodes + 1 == start[NODE_REF]
-			and np2 == start[EDGE_ENDS]
-			and ap == start[EDGE_COST]
-			and cp == start[EDGE_FLAG]
-			and flagAt + tile.nedges + 1 == start[ARC_ENDS]
-			and vp == start[ARC_FLAG]
-			and arcFlagAt + narcs + 1 == start[ARC_FLAG + 1],
-		"S3 table columns disagree"
-	)
+	assert(vp == start[ARC_FLAG] and arcFlagAt + narcs + 1 == start[ARC_FLAG + 1], "S3 arc columns disagree")
 	local k, next = 1, 1
 	for v = 1, nverts + 1 do
 		while k <= narcs and arcFrom[k] < v do
@@ -935,8 +945,6 @@ function MeshTile.Graph(tile)
 	end
 	tile.arcFrom, tile.arcTo, tile.arcFalls, tile.arcFirst = arcFrom, arcTo, arcFalls, arcFirst
 	tile.backFirst, tile.backArc = backFirst, backArc
-	tile.fall, tile.incoming, tile.landingNode = fall, incoming, landingNode
-	tile.node, tile.ref, tile.first, tile.to, tile.cost, tile.flag = kind, ref, first, to, cost, flag
-	tile.s3 = nil
+	tile.fall, tile.s3 = fall, nil
 	return tile
 end

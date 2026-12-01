@@ -176,10 +176,60 @@ def pair():
     return meshes
 
 
-def decode(blobs, work):
-    """Run DUMP over the packed blobs: {key: {"head", "v", "t", "g", "j", "f", "i", "n", "e", "a"}}."""
+# Prints each tile's crossing graph, as Routing/MeshCorridor.lua reads it, from the full tile (arg[3] "full") or its
+# far copy ("far"): gate rows, incoming list, nodes, edges and each ledge node's record.
+CROSSING = r"""
+package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+local T = env.load().MeshTile
+local dir, map, copy = arg[1], tonumber(arg[2]), arg[3]
+env.unpack(dir)
+local keys = {}
+for key in pairs(ShortestPathForeverMesh[map].index) do
+	keys[#keys + 1] = key
+end
+table.sort(keys)
+local function out(...)
+	print(table.concat({ ... }, " "))
+end
+for _, key in ipairs(keys) do
+	local row, col = math.floor(key / 100), key % 100
+	local tile = copy == "far" and T.GetFar(map, row, col) or T.Geometry(T.Get(map, row, col))
+	T.Graph(T.Gates(tile))
+	out("tile", key, tile.far and 1 or 0)
+	for _, g in ipairs(tile.gate) do
+		out("g", g.side, g.floor, g.lo, g.hi, g.z0, g.z1, table.concat(g.peers, " "))
+	end
+	for _, inc in ipairs(tile.incoming) do
+		out("i", inc.row, inc.col, inc.f, inc.finish, inc.lx, inc.ly)
+	end
+	for n = 1, tile.nnodes do
+		out("n", tile.node[n], tile.ref[n])
+		for i = tile.first[n], tile.first[n + 1] - 1 do
+			out("e", tile.to[i], string.format("%.17g", tile.cost[i]), tile.flag[i])
+		end
+		if tile.node[n] == 1 then
+			local r = tile.fall[tile.ref[n] + 1]
+			local far = string.format("%.17g %.17g", r.height, r.cost)
+			out("f", r.step and 1 or 0, r.row, r.col, tostring(r.here), r.qx, r.qy, far)
+		end
+	end
+end
+"""
+
+
+def crossing(lua, copy):
+    script = lua.parent / "crossing.lua"
+    script.write_text(CROSSING)
+    return subprocess.run(
+        ["luajit", str(script), str(lua), "0", copy], cwd=ROOT, check=True, capture_output=True, text=True
+    ).stdout
+
+
+def decode(blobs, work, fars):
+    """Run DUMP over the packed blobs and far copies: {key: {"head", "v", "t", "g", "j", "f", "i", "n", "e", "a"}}."""
     lua = work / "lua"
-    mesh_blocks.write(lua, blobs)
+    mesh_blocks.write(lua, blobs, fars)
     script = work / "dump.lua"
     script.write_text(DUMP)
     text = subprocess.run(
@@ -224,7 +274,8 @@ class RoundTrip(unittest.TestCase):
         work = Path(cls.work.name)
         cls.encoded = mesh_gen.encode_all(cls.meshes, 0, work / "bake")
         blobs = {(0, *rc): mesh_sections.compress(e.raw) for rc, e in cls.encoded.items()}
-        cls.decoded = decode(blobs, work)
+        fars = {(0, *rc): mesh_sections.compress(e.far) for rc, e in cls.encoded.items()}
+        cls.decoded = decode(blobs, work, fars)
 
     @classmethod
     def tearDownClass(cls):
@@ -364,6 +415,20 @@ class RoundTrip(unittest.TestCase):
         walked = {g for g in gates if any(walking[h][g] < math.inf for h in gates if h != g)}
         self.assertTrue(walked)
         self.assertEqual({g for g in gates if every[landing][g] < math.inf}, walked)
+
+    def test_a_far_copy_crosses_as_the_full_tile(self):
+        # A route that only crosses a tile reads its far copy (docs/nav-format.md 4.6): the same gates, graph and
+        # ledge records, so every gate to gate cost over it is the full tile's.
+        lua = Path(self.work.name) / "lua"
+        full, far = crossing(lua, "full").splitlines(), crossing(lua, "far").splitlines()
+        self.assertTrue(all(line.endswith(" 1") for line in far if line.startswith("tile")))  # read as far copies
+        self.assertEqual(full, [line[:-1] + "0" if line.startswith("tile") else line for line in far])
+        self.assertTrue(any(line.startswith("f ") for line in far))  # a cross-tile record is read
+        self.assertTrue(any(line.startswith("e ") for line in far))
+        for enc in self.encoded.values():
+            raw = enc.far
+            self.assertEqual(raw[6] & mesh_sections.FAR_COPY, mesh_sections.FAR_COPY)
+            self.assertLess(len(raw), len(enc.raw))
 
     def test_reach(self):
         for mesh, enc, dec in self.each():
@@ -760,7 +825,7 @@ class LuaCoding1(unittest.TestCase):
                     self.assertEqual(raw[5], coding)
                     blobs[(0, *rc)] = mesh_sections.compress(raw)
                 (Path(work) / str(coding)).mkdir()
-                dumps.append(decode(blobs, Path(work) / str(coding)))
+                dumps.append(decode(blobs, Path(work) / str(coding), {}))
         self.assertEqual(dumps[1], dumps[0])
         for rc, m in tiles.items():
             lay = mesh_layout.layout(m)

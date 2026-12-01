@@ -128,7 +128,7 @@ class Flood(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             lua = work / "lua"
-            mesh_blocks.write(lua, blobs)
+            mesh_blocks.write(lua, blobs, {})  # the cost search reads no far copy
             script = work / "reference.lua"
             script.write_text(REFERENCE)
             for rc in meshes:

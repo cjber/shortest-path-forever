@@ -222,8 +222,8 @@ def bake(args):
             print(f"{len(failed)} tiles failed {name}: {failed}; run again to retry them", file=sys.stderr)
             sys.exit(1)
     root = Path(args.root) if args.root else out / "lua"
-    blobs = mesh_blocks.read_blobs(out / "spm")
-    names = mesh_blocks.write(root, blobs)
+    blobs, fars = mesh_blocks.read_blobs(out / "spm")
+    names = mesh_blocks.write(root, blobs, fars)
     print(f"{root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks")
 
 

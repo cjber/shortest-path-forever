@@ -294,7 +294,7 @@ function build.blob(tile, edges, incoming)
 	local KEYS, COUNTS, FLAGS, FIRST, FAR, LAND_DERIVED, DX, DY = 1, 2, 3, 4, 7, 8, 9, 10
 	local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 11, 12, 13, 14, 15
 	local EDGE_ENDS, EDGE_COST, EDGE_FLAG, ARC_ENDS, ARC_FLAG = 16, 17, 18, 19, 20
-	local col, ledges = {}, {}
+	local col, ledges, far = {}, {}, { {}, {}, {} } -- far: the far copy's ledge flags, points, heights and costs
 	for c = 1, 20 do
 		col[c] = {}
 	end
@@ -309,14 +309,19 @@ function build.blob(tile, edges, incoming)
 		local here = f.drow == 0 and f.dcol == 0
 		put(KEYS, varint(key - prevKey))
 		put(COUNTS, varint(1))
-		put(FLAGS, string.char((f.step and 1 or 0) + (f.drow + 1) * 2 + (f.dcol + 1) * 8))
+		local flags = string.char((f.step and 1 or 0) + (f.drow + 1) * 2 + (f.dcol + 1) * 8)
+		put(FLAGS, flags)
 		put(FIRST, zigzag(f.finish - f.start))
 		put(LAND_DERIVED, "\0")
 		put(DX, zigzag(f.landing[1] - ledge[1] - f.drow * 8000))
 		put(DY, zigzag(f.landing[2] - ledge[2] - f.dcol * 8000))
 		if not here then
-			put(FAR, varint(math.floor(math.max(f.height, 0) * 4 + 0.5)) .. varint(f.cs))
+			local values = varint(math.floor(math.max(f.height, 0) * 4 + 0.5)) .. varint(f.cs)
+			put(FAR, values)
 			ledges[#ledges + 1] = i - 1
+			table.insert(far[1], flags)
+			table.insert(far[2], varint(ledge[1]) .. varint(ledge[2]))
+			table.insert(far[3], values)
 		end
 		prevKey = key
 	end
@@ -405,19 +410,38 @@ function build.blob(tile, edges, incoming)
 	for i, n in ipairs(counts) do
 		s0[i] = varint(n)
 	end
-	local function assemble()
-		local sections = { table.concat(s0), table.concat(s1), table.concat(s2), table.concat(s3) }
-		local head = "SPM1" .. string.char(7, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
+	local function assemble(flags, sections)
+		local head = "SPM1" .. string.char(7, 0, (#tile.falls > 0 and 1 or 0) + flags) .. i32(tile.zbase)
 		for _, s in ipairs(sections) do
 			head = head .. varint(#s)
 		end
 		return head .. table.concat(sections)
 	end
+	-- the far copy (docs/nav-format.md 4.6): gate rows, the graph columns and the ledge columns
+	local farCounts, farColumns = { 0, 0, 0, #tile.gates, #ledges, #incoming, nodes, #edges, 0, 0, 0 }, {}
+	for c = INC_TILE, EDGE_FLAG do
+		farColumns[#farColumns + 1] = col[c]
+	end
+	for c = 1, 3 do
+		farColumns[#farColumns + 1] = table.concat(far[c])
+	end
+	local farS0, farS3 = {}, {}
+	for i, n in ipairs(farCounts) do
+		farS0[i] = varint(n)
+	end
+	for i, c in ipairs(farColumns) do
+		farS3[i] = varint(#c)
+	end
+	local farBlob =
+		assemble(2, { table.concat(farS0), "", table.concat(s2), table.concat(farS3) .. table.concat(farColumns) })
+	local function full()
+		return assemble(0, { table.concat(s0), table.concat(s1), table.concat(s2), table.concat(s3) })
+	end
 	if #portals > 0 then
 		-- the portals' edges and landings are read off the decoded geometry, as Routing/MeshGraph.lua reads them
 		s0[#s0] = varint(0)
 		local T = mesh().MeshTile
-		local built = T.Geometry(T.Parse(assemble(), tile.row, tile.col))
+		local built = T.Geometry(T.Parse(full(), tile.row, tile.col))
 		s0[#s0] = varint(#portals)
 		local opens = T.PortalEdges(built)
 		local place = {}
@@ -451,7 +475,7 @@ function build.blob(tile, edges, incoming)
 		end
 		s2[#s2 + 1] = string.char(unpack(bits)) .. table.concat(ranks) .. string.char(unpack(flags))
 	end
-	return assemble(), rot
+	return full(), rot, farBlob
 end
 
 -- The 0-based triangle index a built triangle keeps (the builder keeps the order).
@@ -463,7 +487,7 @@ end
 -- that land in it as its incoming list.
 function build.install(env, map, tiles, edgesByKey)
 	ShortestPathForeverMesh = ShortestPathForeverMesh or {}
-	local data = { side = 64, digest = "built", index = {}, tiles = {} }
+	local data = { side = 64, digest = "built", index = {}, tiles = {}, far = { index = {}, tiles = {} } }
 	local incoming = {}
 	local keys = {}
 	for key in pairs(tiles) do
@@ -487,8 +511,9 @@ function build.install(env, map, tiles, edgesByKey)
 		end
 	end
 	for key, tile in pairs(tiles) do
-		data.index[key] = true
-		data.tiles[key] = env.store((build.blob(tile, edgesByKey and edgesByKey[key], incoming[key])))
+		local blob, _, far = build.blob(tile, edgesByKey and edgesByKey[key], incoming[key])
+		data.index[key], data.far.index[key] = true, true
+		data.tiles[key], data.far.tiles[key] = env.store(blob), env.store(far)
 	end
 	ShortestPathForeverMesh[map] = data
 end

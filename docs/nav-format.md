@@ -209,13 +209,12 @@ literal of its raw bytes, `T[row * 100 + col] = "..."`: only NUL, LF, CR, `"` an
 `\"`, `\\`; a NUL before a digit as `\000`), so a literal is about 1.02 bytes per blob byte. Per map it orders
 the tiles along a Hilbert curve over (row, col) and fills LoadOnDemand addons `ShortestPathForeverMesh<map>_<nnn>` in
 that order, each up to 1.5 MB of `Tiles.lua`; every block's TOC carries `## Group: ShortestPathForever`. Each tile's far
-copy, the same blob with S1 dropped and its length written as 0, fills `ShortestPathForeverMeshFar<map>_<nnn>` the same
-way. The main addon's `Data/MeshIndex.lua` maps every tile to its block, `ShortestPathForeverMesh[map] = { digest,
+copy (4.6), the gate graph alone, fills `ShortestPathForeverMeshFar<map>_<nnn>` the same way. The main addon's `Data/MeshIndex.lua` maps every tile to its block, `ShortestPathForeverMesh[map] = { digest,
 index = { [key] = n }, tiles, far = { index, tiles } }`, so a decoder loads a block on its first tile and never for a
-tile the index lacks. A decoder of a far copy never reads S1. A decoder inflates the literal, then reads the header below from the inflated bytes.
+tile the index lacks. A decoder inflates the literal, then reads the header below from the inflated bytes.
 
 ```
-inflated  magic "SPM1" (4) | version u8 = 7 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)
+inflated  magic "SPM1" (4) | version u8 = 7 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -515,6 +514,26 @@ set only on an arc no walk without falls draws. The walking arcs between compone
 `tools/baker/mesh_reach.py` floods each start exactly, in rationals. The runtime's search bends only at corners (8.1),
 so it may miss a walk the flood draws: a router prunes a target no arc reaches, and never takes an arc as proof that a
 walk exists.
+
+### 4.6 Far copy
+
+A route that only crosses a tile reads its gate rows, nodes, edges, incoming list and the records of its ledge nodes
+(`Routing/MeshCorridor.lua`); the arcs need S1's components, so they serve the end tiles alone. The far copy
+(`mesh_sections.far_blob`) is a blob of exactly that, with flags bit 1 set and coding 0:
+
+```
+S0 0 | 0 | 0 | ngates | nledges | nincoming | nnodes | nedges | 0 | 0 | 0
+S1 empty
+S2 the gate rows (4.3), no portals
+S3 columns inc_tile .. edge_flag (4.4), then ledge_flags, ledge_at, ledge_far
+```
+
+The graph columns are the full blob's bytes, so a route over far copies takes the same edges at the same costs as one
+over the full tiles. `nledges` counts the ledge nodes; for each, in node order, `ledge_flags` holds its link row's
+flags byte, `ledge_at` its ledge point `x y` (varints, lattice steps from the tile's vertex (0, 0)), which a full tile
+derives from S1, and `ledge_far` its `height` and `cost` as the `far` column holds them. A ledge node's ref stays the
+record's index, which other tiles' incoming entries name. `MeshTile.GetFar` reads a far copy; its tile id is the full
+tile's, so a corridor reads the end tiles in full and every tile between from its far copy.
 
 ## 5. Integer coding
 

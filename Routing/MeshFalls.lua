@@ -103,3 +103,49 @@ function MeshTile.Allowed(policy, height)
 	end
 	return MeshTile.Damage(height) < (policy.health or 1)
 end
+
+-- Far copies -------------------------------------------------------------------------------------------------------
+
+---Decodes a far copy's S3 (docs/nav-format.md 4.6): the graph columns as a full tile's, then for each ledge node in
+---node order its record's flags, ledge point (local lattice steps) and stored height and cost. tile.fall[f] holds
+---record f for every ledge node, f being the node's ref + 1 as in the full tile, with what Routing/MeshCorridor.lua
+---reads of it; a far copy holds no other record.
+function MeshTile.FarGraph(tile)
+	local s, pos, start, varint, base = tile.s3, 1, {}, T.varint, T.INC_TILE - 1
+	local AT, FAR = T.EDGE_FLAG + 2, T.EDGE_FLAG + 3 -- the ledge columns after the graph's; ledge flags come first
+	for c = 1, FAR - base do
+		start[base + c], pos = varint(s, pos)
+	end
+	for c = base + 1, FAR do
+		start[c], pos = pos, pos + start[c]
+	end
+	start[FAR + 1] = pos
+	assert(pos == #s + 1, "far copy columns do not fill the section")
+	T.graphTables(tile, s, start)
+	local fall, flagAt, ap, hp, steps = {}, start[AT - 1] - 1, start[AT], start[FAR], T.STEPS
+	for n = 1, tile.nnodes do
+		if tile.node[n] == 1 then
+			local x, y, h, cs
+			local flags = string.byte(s, flagAt + 1)
+			flagAt = flagAt + 1
+			x, ap = varint(s, ap)
+			y, ap = varint(s, ap)
+			h, hp = varint(s, hp)
+			cs, hp = varint(s, hp)
+			fall[tile.ref[n] + 1] = {
+				tile = tile,
+				step = flags % 2 == 1,
+				row = tile.row + floor(flags / 2) % 4 - 1,
+				col = tile.col + floor(flags / 8) % 4 - 1,
+				here = false,
+				qx = tile.gx + x,
+				qy = tile.gy + y,
+				height = h / 4,
+				cost = cs * 7 / 100 * steps, -- lattice steps of running, as decodeRow
+			}
+		end
+	end
+	assert(flagAt + 1 == start[AT] and ap == start[FAR] and hp == start[FAR + 1], "far copy ledge columns disagree")
+	tile.fall, tile.s3 = fall, nil
+	return tile
+end
