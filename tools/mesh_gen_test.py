@@ -59,10 +59,8 @@ for _, key in ipairs(keys) do
 		local peers, bound = table.concat(row.peers, " "), table.concat(edges, " ")
 		out("g", row.side, row.floor, row.lo, row.hi, row.z0, row.z1, #row.peers / 3, peers, "|", bound)
 	end
-	for k, list in pairs(tile.join) do
-		for _, other in ipairs(list) do
-			out("j", k, other)
-		end
+	for i = 0, tile.njoins * 2 - 1 do
+		out("j", T.word(tile.joinKey, tile.jw, i), T.JoinTo(tile, i))
 	end
 	for f = 1, tile.nfalls do -- tile.fall decodes a record on read, which ipairs never asks for
 		local rec = tile.fall[f]

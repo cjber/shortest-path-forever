@@ -12,7 +12,7 @@ local T = MeshTile
 
 local byte, concat, floor, min, max = string.byte, table.concat, math.floor, math.min, math.max
 local varint, zigzag, u16, onLine, Check = T.varint, T.zigzag, T.u16, T.onLine, T.Check
-local wordAt, width, Packer = T.wordAt, T.width, T.Packer
+local wordAt, word, width, Packer = T.wordAt, T.word, T.width, T.Packer
 local across, cornerOf, class, piece, polyOf = T.across, T.cornerOf, T.class, T.piece, T.polyOf
 local OPEN, CORNER, XY_STEPS, TILE_STEPS, XY_BIAS = T.OPEN, T.CORNER, T.STEPS, T.TILE_STEPS, T.XY_BIAS
 local BORDER_TOLERANCE, SEAM_OVERLAP = T.BORDER_TOLERANCE, T.SEAM_OVERLAP
@@ -41,21 +41,50 @@ function MeshTile.Gates(tile)
 		end
 		gate[g] = row
 	end
-	-- joins: edge keys t * 3 + e, key_a as a delta on the previous join's, then key_b - key_a
-	local joins, ka = {}, 0
-	for _ = 1, tile.njoins do
+	-- joins: edge keys t * 3 + e, key_a as a delta on the previous join's, then key_b - key_a. Each is held both ways,
+	-- sorted by key and then by stream order, as two strings of words: joinKey (the key) and joinTo (the key it meets).
+	local n, order, to, ka = tile.njoins * 2, {}, {}, 0
+	for j = 1, tile.njoins do
 		local d, gap
 		d, pos = varint(s, pos)
 		gap, pos = varint(s, pos)
 		ka = ka + d
 		local kb = ka + gap
-		joins[ka] = joins[ka] or {}
-		joins[kb] = joins[kb] or {}
-		joins[ka][#joins[ka] + 1] = kb
-		joins[kb][#joins[kb] + 1] = ka
+		order[j * 2 - 1], to[j * 2 - 1] = ka * n + j * 2 - 2, kb
+		order[j * 2], to[j * 2] = kb * n + j * 2 - 1, ka
 	end
-	tile.gate, tile.join, tile.s2 = gate, joins, nil
+	table.sort(order)
+	local jw, keys, tos = width(tile.nt * 3), Packer(), Packer()
+	for i = 1, n do
+		local k = order[i]
+		keys.put(floor(k / n), jw)
+		tos.put(to[k % n + 1], jw)
+	end
+	tile.gate, tile.joinKey, tile.joinTo, tile.jw, tile.s2 = gate, keys.done(), tos.done(), jw, nil
 	return tile
+end
+
+---The joins on edge key k: the index of the first in joinKey and joinTo (0-based) and their count.
+function MeshTile.Joined(tile, k)
+	local s, w, n = tile.joinKey, tile.jw, tile.njoins * 2
+	local lo, hi = 0, n
+	while lo < hi do
+		local mid = floor((lo + hi) / 2)
+		if word(s, w, mid) < k then
+			lo = mid + 1
+		else
+			hi = mid
+		end
+	end
+	while hi < n and word(s, w, hi) == k do
+		hi = hi + 1
+	end
+	return lo, hi - lo
+end
+
+---The edge key join i meets.
+function MeshTile.JoinTo(tile, i)
+	return word(tile.joinTo, tile.jw, i)
 end
 
 ---The gate row's midpoint: global x, y in steps and z in yards.

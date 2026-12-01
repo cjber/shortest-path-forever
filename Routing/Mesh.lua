@@ -16,8 +16,8 @@ local Mesh = {}
 ns.Mesh = Mesh
 
 local T = ns.MeshTile
-local vertex, corners, cornerOf, class, isCorner, polyOf, polygon, slot =
-	T.vertex, T.corners, T.cornerOf, T.class, T.corner, T.polyOf, T.polygon, T.slot
+local vertex, corners, cornerOf, class, isCorner, polyOf, polygon, slot, bitAt =
+	T.vertex, T.corners, T.cornerOf, T.class, T.corner, T.polyOf, T.polygon, T.slot, T.bitAt
 local floor, sqrt = math.floor, math.sqrt
 local STEPS, TILE, OPEN = T.STEPS, T.TILE, T.OPEN
 local KEY = 16777216 -- a tile id's scale in search keys, above any vertex, polygon or fall index
@@ -61,7 +61,7 @@ local S -- the running search
 -- Whether a walk may bend at vertex v: a corner (MeshTile.Geometry), or weighted also a shore vertex, where turning
 -- can trade swimming for running.
 local function bends(tile, v)
-	return isCorner(tile, v) or weighted and tile.shore[v] == true
+	return isCorner(tile, v) or weighted and bitAt(tile.shore, v)
 end
 
 local function less(a, b)
@@ -245,11 +245,10 @@ local function beyond(tile, P, e)
 	if Q ~= OPEN then
 		return put(0, tile, Q, j, 0, 1, SHARED)
 	end
-	local n = 0
-	local list = tile.join[t * 3 + te]
-	if list then
-		for _, kb in ipairs(list) do
-			n = putKey(n, tile, kb, JOIN)
+	local n, first, m = 0, T.Joined(tile, t * 3 + te)
+	if m > 0 then
+		for k = first, first + m - 1 do
+			n = putKey(n, tile, T.JoinTo(tile, k), JOIN)
 		end
 		return n
 	end
@@ -547,7 +546,7 @@ end
 -- reached across the polygon before, so P's own steep rule does not apply to it.
 local function rootSlope(r, tile, P, k, a, entry)
 	local v, vx, vy = qv[a], qx[a], qy[a]
-	if not tile.slope[v] or vx == rX[r] and vy == rY[r] or not entry and not sees(r, tile, P, vx, vy) then
+	if not bitAt(tile.slope, v) or vx == rX[r] and vy == rY[r] or not entry and not sees(r, tile, P, vx, vy) then
 		return
 	end
 	local first, m = polygon(tile, P)

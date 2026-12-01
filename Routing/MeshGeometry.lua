@@ -13,7 +13,8 @@ local byte, floor = string.byte, math.floor
 local OPEN, CORNER = MeshTile.OPEN, MeshTile.CORNER
 local STEEP = 1
 local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player walks on water
-local Check, Packer, varint, zigzag = MeshTile.Check, MeshTile.Packer, MeshTile.varint, MeshTile.zigzag
+local Check, Packer, varint, zigzag, word =
+	MeshTile.Check, MeshTile.Packer, MeshTile.varint, MeshTile.zigzag, MeshTile.word
 local cornerOf, across, class, onLine = MeshTile.cornerOf, MeshTile.across, MeshTile.class, MeshTile.onLine
 
 -- Half-edges: entry i of the flat corner list (1-based, of triangle floor((i - 1) / 3)) stands for the edge from that
@@ -289,21 +290,18 @@ function MeshTile.Geometry(tile)
 	local nv = tile.nv
 	local xs, ys, zs, flag, out, shore, slope = adjacency(tile)
 	MeshTile.Gates(tile)
-	local join = tile.join
+	local Joined, JoinTo = MeshTile.Joined, MeshTile.JoinTo
 	-- a join carries a cone across on its edges' common line (Routing/Mesh.lua pass); with an end off that line the cone
 	-- can turn inside out and re-cover the tile without end, so the encoder refuses such a join (mesh_gen.join_keys)
-	for ka, list in pairs(join) do
-		for _, kb in ipairs(list) do
-			local t, e, u, f = floor(ka / 3), ka % 3, floor(kb / 3), kb % 3
-			local a, b = cornerOf(tile, t, e) + 1, cornerOf(tile, t, (e + 1) % 3) + 1
-			local c, d = cornerOf(tile, u, f) + 1, cornerOf(tile, u, (f + 1) % 3) + 1
-			local ux, uy = xs[b] - xs[a], ys[b] - ys[a]
-			for _, p in ipairs({ c, d }) do
-				if ux * (ys[p] - ys[a]) - uy * (xs[p] - xs[a]) ~= 0 then
-					error(
-						string.format("mesh tile %d_%d joins edges %d and %d off one line", tile.row, tile.col, ka, kb)
-					)
-				end
+	for i = 0, tile.njoins * 2 - 1 do
+		local ka, kb = word(tile.joinKey, tile.jw, i), JoinTo(tile, i)
+		local t, e, u, f = floor(ka / 3), ka % 3, floor(kb / 3), kb % 3
+		local a, b = cornerOf(tile, t, e) + 1, cornerOf(tile, t, (e + 1) % 3) + 1
+		local c, d = cornerOf(tile, u, f) + 1, cornerOf(tile, u, (f + 1) % 3) + 1
+		local ux, uy = xs[b] - xs[a], ys[b] - ys[a]
+		for _, p in ipairs({ c, d }) do
+			if ux * (ys[p] - ys[a]) - uy * (xs[p] - xs[a]) ~= 0 then
+				error(string.format("mesh tile %d_%d joins edges %d and %d off one line", tile.row, tile.col, ka, kb))
 			end
 		end
 	end
@@ -316,10 +314,10 @@ function MeshTile.Geometry(tile)
 	-- in, and the corner juts when it turns through more than half a circle between them; a walk only touches the
 	-- others. The turn is followed edge by edge, not read from the two walls, as the fan can pass a whole circle. A
 	-- vertex on two open edges out keeps its flag, as the search cannot pass between its fans, and so does one whose fan
-	-- meets two joins over the same ground. The shore's vertices are kept apart in tile.shore: only a weighted walk bends
-	-- there (a swum yard costs more than a run one, Routing/MeshPath.lua); a walk whose cost is its length bends only
-	-- where something blocks it. The vertices of steep ground are kept in tile.slope as well: the search roots each
-	-- one it reaches (Routing/Mesh.lua rootSlope).
+	-- meets two joins over the same ground. The shore's vertices are kept apart in tile.shore, one bit a vertex
+	-- (MeshTile.bitAt): only a weighted walk bends there (a swum yard costs more than a run one, Routing/MeshPath.lua);
+	-- a walk whose cost is its length bends only where something blocks it. The vertices of steep ground are kept in
+	-- tile.slope's bits as well: the search roots each one it reaches (Routing/Mesh.lua rootSlope).
 	local fanSteep, fanWet, fanDry
 	-- One way round the point (ax, ay) from corner e of triangle t, counter-clockwise when ccw. Each sector is a
 	-- triangle with the point at its corner j, or inside its edge j; a step leaves by the edge on the turning side and
@@ -343,7 +341,9 @@ function MeshTile.Geometry(tile)
 				-- a join's edge runs the other way along the line; it covers the point when it holds it and goes on
 				-- from it towards q
 				local n, nu, nj, ni = 0, nil, nil, nil
-				for _, kb in ipairs(join[u * 3 + g] or {}) do
+				local first, m = Joined(tile, u * 3 + g)
+				for i = first, first + m - 1 do
+					local kb = JoinTo(tile, i)
 					local o, h = floor(kb / 3), kb % 3
 					local cv, dv = cornerOf(tile, o, h) + 1, cornerOf(tile, o, (h + 1) % 3) + 1
 					local sc = (xs[cv] - ax) * qx + (ys[cv] - ay) * qy
@@ -428,16 +428,24 @@ function MeshTile.Geometry(tile)
 			shore[a] = shore[a] or fanWet and fanDry
 		end
 	end
-	local verts = Packer()
+	local verts, shores, slopes = Packer(), Packer(), Packer()
+	local shoreBits, slopeBits, bit = 0, 0, 1
 	for i = 1, nv do
 		assert(zs[i] >= 0 and zs[i] < CORNER, "mesh tile height out of range")
 		verts.u16(xs[i])
 		verts.u16(ys[i])
 		verts.u16(zs[i] + (flag[i - 1] and CORNER or 0))
+		shoreBits = shoreBits + (shore[i - 1] and bit or 0)
+		slopeBits = slopeBits + (slope[i - 1] and bit or 0)
+		if bit == 128 or i == nv then
+			shores.u8(shoreBits)
+			slopes.u8(slopeBits)
+			shoreBits, slopeBits, bit = 0, 0, 1
+		else
+			bit = bit * 2
+		end
 	end
-	tile.v = verts.done()
-	tile.shore = shore
-	tile.slope = slope
+	tile.v, tile.shore, tile.slope = verts.done(), shores.done(), slopes.done()
 	tile.s1 = nil
 	return tile
 end

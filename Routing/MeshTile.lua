@@ -129,6 +129,12 @@ local function word(s, w, k)
 end
 MeshTile.word = word
 
+-- Bit k (0-based) of a string of bits, eight a byte from the lowest.
+local function bitAt(s, k)
+	return floor(byte(s, floor(k / 8) + 1) / 2 ^ (k % 8)) % 2 == 1
+end
+MeshTile.bitAt = bitAt
+
 -- Bytes a word needs to hold 0 to n.
 local function width(n)
 	return n <= 255 and 1 or n <= 65535 and 2 or 3
@@ -680,10 +686,10 @@ function MeshTile.Beyond(tile, t, e, get, fn)
 	if u ~= OPEN then
 		return fn(tile, u)
 	end
-	local list = tile.join[t * 3 + e]
-	if list then
-		for _, kb in ipairs(list) do
-			fn(tile, floor(kb / 3))
+	local first, n = MeshTile.Joined(tile, t * 3 + e)
+	if n > 0 then
+		for j = first, first + n - 1 do
+			fn(tile, floor(MeshTile.JoinTo(tile, j) / 3))
 		end
 		return
 	end

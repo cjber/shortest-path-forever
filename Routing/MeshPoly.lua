@@ -86,10 +86,13 @@ function MeshTile.Polygons(tile)
 		return tile
 	end
 	MeshTile.Geometry(tile)
-	local nt = tile.nt
-	local own = {} -- own[t + 1]: the polygon holding triangle t
-	local fk, start = {}, {} -- corners' edge keys (t * 3 + e), flat; start[P + 1]: P's first
+	local nt, iw = tile.nt, tile.w
+	local own = {} -- own[t + 1]: the polygon holding triangle t, false for none yet
+	for t = 1, nt do
+		own[t] = false
+	end
 	local vs, ks, xs, ys = {}, {}, {}, {} -- the polygon growing
+	local slots, ps, q = Packer(), Packer(), Packer() -- each polygon's corners are packed as it closes
 	local np, total = 0, 0
 	for t0 = 0, nt - 1 do
 		if not own[t0 + 1] then
@@ -141,9 +144,11 @@ function MeshTile.Polygons(tile)
 				m = m + 1
 				own[bu + 1] = np
 			end
-			start[np + 1] = total
+			ps.u16(total % 65536)
+			ps.u16(floor(total / 65536))
 			for k = 1, m do
-				fk[total + k] = ks[k]
+				slots.put(floor(ks[k] / 3), iw)
+				slots.u8(ks[k] % 3)
 			end
 			total = total + m
 			np = np + 1
@@ -152,23 +157,10 @@ function MeshTile.Polygons(tile)
 			Check()
 		end
 	end
-	start[np + 1] = total
-	local slots, ps, q = Packer(), Packer(), Packer()
-	for i = 1, total do
-		local key = fk[i]
-		slots.put(floor(key / 3), tile.w)
-		slots.u8(key % 3)
-		if i % 4096 == 0 then
-			Check()
-		end
-	end
-	for P = 0, np do
-		local first = start[P + 1]
-		ps.u16(first % 65536)
-		ps.u16(floor(first / 65536))
-	end
-	for t = 0, nt - 1 do
-		q.put(own[t + 1], tile.w)
+	ps.u16(total % 65536)
+	ps.u16(floor(total / 65536))
+	for t = 1, nt do
+		q.put(own[t], iw)
 	end
 	tile.np, tile.slots, tile.ps, tile.q = np, slots.done(), ps.done(), q.done()
 	return tile
