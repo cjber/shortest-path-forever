@@ -463,44 +463,58 @@ local function apart(tile, t, x, y, z)
 	)
 end
 
+---The triangle of `tile` an end at global (x, y) steps and height z yards stands on, or nil when it stands on none. An
+---end in the air lands where it would fall: on the triangle holding (x, y) whose surface there is nearest in height
+---among those less than FALL_SAFE below z and at most STEP_UP above it, so a falling player lands on the ground under
+---them, not the ledge they left. A stored height is within HEIGHT_ERROR of the client's surface (docs/nav-format.md
+---2.2), so an end standing on its floor may lie under it; the player's step lifts them onto it, the bound off-mesh
+---ends attach within. With no such triangle, an end whose lowest surface overhead is a liquid's is in that liquid,
+---swimming, and stands on its surface above it (the client's liquid status: a point under a liquid's surface with
+---nothing solid between is submerged in it); a dry surface lower than any liquid over it, the bed of a lake over a
+---cave, keeps the end out of the water. An exact tie goes to the smaller triangle.
+function MeshTile.Stand(tile, x, y, z)
+	local best, bestD
+	local over, overH, wet -- the lowest triangle overhead, its height there, and whether a liquid's lies that low
+	MeshTile.Stack(tile, x, y, function(t)
+		local h = MeshTile.Height(tile, t, x, y)
+		if h <= z + STEP_UP and z - h < FALL_SAFE then
+			local d = (h - z) ^ 2
+			if not best or d < bestD or d == bestD and t < best then
+				best, bestD = t, d
+			end
+		elseif h > z + STEP_UP then
+			local liquid = class(tile, t) >= LIQUID
+			if not over or h < overH then
+				over, overH, wet = liquid and t or nil, h, liquid
+			elseif h == overH and liquid then
+				over, wet = (not wet or t < over) and t or over, true
+			end
+		end
+	end)
+	if best then
+		return best
+	elseif wet then
+		return over
+	end
+end
+
 ---The triangle of `tile` an end at global (x, y) steps and height z yards (nil: unknown) stands on, and its distance
----in the plane from (x, y) in steps; nil for a tile with no triangles. An end in the air lands where it would fall:
----on the triangle holding (x, y) whose surface there is nearest in height among those less than FALL_SAFE below z and
----at most STEP_UP above it, so a falling player lands on the ground under them, not the ledge they left. A stored
----height is within HEIGHT_ERROR of the client's surface (docs/nav-format.md 2.2), so an end standing on its floor may
----lie under it; the player's step lifts them onto it, the bound off-mesh ends attach within. With no such triangle, an
----end whose lowest surface overhead is a liquid's is in that liquid, swimming, and stands on its surface above it (the
----client's liquid status: a point under a liquid's surface with nothing solid between is submerged in it); a dry
----surface lower than any liquid over it, the bed of a lake over a cave, keeps the end out of the water. Otherwise the
----triangle nearest in space (heights in steps, as tools/baker/mesh_in.py snap ranks a fall's ends); with no height,
----the nearest in the plane. An exact tie goes to the smaller triangle.
+---in the plane from (x, y) in steps; nil for a tile with no triangles. With a height, the triangle MeshTile.Stand
+---gives, at distance 0; otherwise, or where it gives none, the triangle nearest in space (heights in steps, as
+---tools/baker/mesh_in.py snap ranks a fall's ends); with no height, the nearest in the plane. An exact tie goes to the
+---smaller triangle.
 function MeshTile.Locate(tile, x, y, z)
+	if z then
+		local t = MeshTile.Stand(tile, x, y, z)
+		if t then
+			return t, 0
+		end
+	end
 	local bi, bo = buckets(tile)
 	local best, bestD = nil, huge
 	local function consider(t, d)
 		if d < bestD or d == bestD and t < best then
 			best, bestD = t, d
-		end
-	end
-	if z then
-		local over, overH, wet -- the lowest triangle overhead, its height there, and whether a liquid's lies that low
-		MeshTile.Stack(tile, x, y, function(t)
-			local h = MeshTile.Height(tile, t, x, y)
-			if h <= z + STEP_UP and z - h < FALL_SAFE then
-				consider(t, (h - z) ^ 2)
-			elseif h > z + STEP_UP then
-				local liquid = class(tile, t) >= LIQUID
-				if not over or h < overH then
-					over, overH, wet = liquid and t or nil, h, liquid
-				elseif h == overH and liquid then
-					over, wet = (not wet or t < over) and t or over, true
-				end
-			end
-		end)
-		if best then
-			return best, 0
-		elseif wet then
-			return over, 0
 		end
 	end
 	local ci, cj = cellOf(x - tile.gx), cellOf(y - tile.gy)
