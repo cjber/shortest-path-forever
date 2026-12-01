@@ -612,9 +612,101 @@ def portal_rows(mesh, lay):
     )
 
 
+# How far a portal's landing edge may lie from its ledge's ends, in lattice steps: the falls stage's radius
+# (surface_falls.cpp: the body polygon's corner radius and half a step's rounding on both axes) rounded up
+PORTAL_REACH = math.ceil((surface_gen.REACH + math.sqrt(2) / mesh_in.XY_STEPS) * mesh_in.XY_STEPS)
+PORTAL_CELL = 64  # steps: the side of portal_landings' search cells, which change only its speed
+
+
+def open_edges(mesh, lay):
+    """The edges a portal may use, ascending key: no triangle across (open or a folded wall), off the tile's sides and
+    not joined (mesh_portals: a portal's edges are open, not a tile border, not joined)."""
+    adj, _ = mesh_in.adjacency(lay.tris)
+    joined = {k for pair in join_keys(mesh, lay) for k in pair}
+    return [
+        3 * t + e
+        for t, tri in enumerate(lay.tris)
+        for e in range(3)
+        if adj[t][e] < 0 and 3 * t + e not in joined and mesh_in.on_line(lay.verts, tri, e) is None
+    ]
+
+
+def portal_landings(lay, opens, ledges):
+    """Per ledge, the open edges its landing may be, nearest first: each faces the ledge (each edge's ends on or beyond
+    the other's line on its outward side, not both on it), every pair of ends one from each edge differs in height by
+    at most STEP_UP, and both ledge ends lie within PORTAL_REACH of the edge's box. The producer's portal rule passes
+    every one of these tests (mesh_portals), so a landing is among them. Order: the square of the distance between
+    the two edges' midpoints (doubled, so integer), then the key. Routing/MeshGraph.lua lists them the same way."""
+    V, T, R, rise = lay.verts, lay.tris, PORTAL_REACH, mesh_in.STEP_UP * mesh_in.Z_STEPS
+
+    def ends(k):
+        t, e = divmod(k, 3)
+        return V[T[t][e]], V[T[t][(e + 1) % 3]]
+
+    def cross(a, b, p):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+    def faces(a, b, c, d):
+        s, u = (cross(a, b, c), cross(a, b, d)), (cross(c, d, a), cross(c, d, b))
+        return max(s) <= 0 and max(u) <= 0 and min(s) < 0 and min(u) < 0
+
+    # each open edge in every cell of PORTAL_CELL steps its box grown by PORTAL_REACH meets; a ledge looks in its first
+    # end's cell, which every edge passing the box test reaches
+    cells = {}
+    for k in opens:
+        c, d = ends(k)
+        for cx in range((min(c[0], d[0]) - R) // PORTAL_CELL, (max(c[0], d[0]) + R) // PORTAL_CELL + 1):
+            for cy in range((min(c[1], d[1]) - R) // PORTAL_CELL, (max(c[1], d[1]) + R) // PORTAL_CELL + 1):
+                cells.setdefault((cx, cy), []).append(k)
+    out = {}
+    for ledge in ledges:
+        a, b = ends(ledge)
+        found = []
+        for k in cells.get((a[0] // PORTAL_CELL, a[1] // PORTAL_CELL), ()):
+            c, d = ends(k)
+            if (
+                k != ledge
+                and all(min(c[i], d[i]) - R <= p[i] <= max(c[i], d[i]) + R for p in (a, b) for i in (0, 1))
+                and all(abs(p[2] - q[2]) <= rise for p in (a, b) for q in (c, d))
+                and faces(a, b, c, d)
+            ):
+                dx, dy = c[0] + d[0] - a[0] - b[0], c[1] + d[1] - a[1] - b[1]
+                found.append((dx * dx + dy * dy, k))
+        out[ledge] = [k for _, k in sorted(found)]
+    return out
+
+
+def encode_portals(mesh, lay):
+    """The portals: a bit per open edge (open_edges, bit i of byte i // 8) set on each ledge, then each portal's
+    landing as its place among the ledge's landings (portal_landings) in ledge order, then the flags a bit a portal.
+    A tile without portals stores none of it."""
+    rows = portal_rows(mesh, lay)
+    if not rows:
+        return bytearray()
+    opens = open_edges(mesh, lay)
+    place = {k: i for i, k in enumerate(opens)}
+    bits = bytearray((len(opens) + 7) // 8)
+    flags = bytearray((len(rows) + 7) // 8)
+    ranks = bytearray()
+    ledges = []
+    for i, (a, _b, f) in enumerate(rows):
+        if a not in place:
+            raise ValueError(f"tile {mesh.rc}: portal ledge {a} is not an open edge")
+        bits[place[a] >> 3] |= 1 << (place[a] & 7)
+        flags[i >> 3] |= f << (i & 7)
+        ledges.append(a)
+    if len(set(ledges)) != len(ledges):
+        raise ValueError(f"tile {mesh.rc}: two portals share a ledge")
+    landings = portal_landings(lay, opens, ledges)
+    for a, b, _f in rows:
+        if b not in landings[a]:
+            raise ValueError(f"tile {mesh.rc}: portal {a} -> {b} lands off its ledge's landings")
+        varint(ranks, landings[a].index(b))
+    return bits + ranks + flags
+
+
 def encode_s2(mesh, lay):
-    """S2: gate rows, then portals as ledge key deltas, landing keys and flags. The joins are derived at decode
-    (check_joins)."""
+    """S2: gate rows, then the portals (encode_portals). The joins are derived at decode (check_joins)."""
     out = bytearray()
     for g in mesh.gates:
         for n in (g.side | g.floor << 2, g.lo, g.hi, g.z0, g.z1, len(g.peers)):
@@ -623,13 +715,7 @@ def encode_s2(mesh, lay):
             for n in (index, lo, hi):
                 varint(out, n)
     check_joins(mesh, lay)
-    prev = 0
-    for a, b, flags in portal_rows(mesh, lay):
-        varint(out, a - prev)
-        varint(out, b)
-        out.append(flags)
-        prev = a
-    return out
+    return out + encode_portals(mesh, lay)
 
 
 def link_rows(mesh, lay, records):

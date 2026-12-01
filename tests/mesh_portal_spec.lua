@@ -9,6 +9,10 @@ local Mesh, T, MeshSight = ns.Mesh, ns.MeshTile, ns.MeshSight
 
 local ROW, COL = 40, 40
 local O, S = 400, 10 -- local steps of the fixture's origin, and of one fixture unit
+-- The gap between a ledge at x = 100 and its landing at XB: 7 steps, within the reach a step's landing may lie from its
+-- ledge (mesh_gen.PORTAL_REACH)
+local G = 7 / S
+local XB = 100 + G
 
 local function at(x, y, z)
 	local wx, wy = build.world(ROW, COL, O + x * S, O + y * S)
@@ -27,7 +31,8 @@ end
 local function fixture(map, o)
 	local tile = build.tile(ROW, COL)
 	local function vert(x, y, z)
-		tile.verts[#tile.verts + 1] = { O + x * S, O + y * S, math.floor(z * 2 + 0.5) }
+		tile.verts[#tile.verts + 1] =
+			{ O + math.floor(x * S + 0.5), O + math.floor(y * S + 0.5), math.floor(z * 2 + 0.5) }
 		return #tile.verts
 	end
 	-- the fan from ring[1] over the ring, and the triangle and edge (as a join's) of the ring's edge from k to k + 1
@@ -77,33 +82,34 @@ local function flat(z)
 		return z
 	end
 end
-local GAP = { { 110, 0 }, { 210, 0 }, { 210, 100 }, { 110, 100 } }
+local GAP = { { XB, 0 }, { XB + 100, 0 }, { XB + 100, 100 }, { XB, 100 } }
 
--- A gap of 10 units, one way, the ledge and landing y 20 to 80.
+-- A gap of G, one way, the ledge and landing y 20 to 80.
 fixture(1, { b = GAP, z = flat(19), l0 = 20, l1 = 80, v0 = 20, v1 = 80 })
 do
 	local w = assert(Mesh.Walk(1, at(50, 45, 20), at(160, 45, 19)), "straight across the gap")
 	assert(#w.points == 2 and near(w.length, 110 * S / 15), "the step is crossed straight: " .. w.length)
 	-- above them: the walk bends at the ledge's upper end and the landing's, neither a mesh corner
 	w = assert(Mesh.Walk(1, at(50, 95, 20), at(160, 95, 19)), "round the edges' ends")
-	local want = (2 * math.sqrt(50 ^ 2 + 15 ^ 2) + 10) * S / 15
+	local want = (math.sqrt(50 ^ 2 + 15 ^ 2) + G + math.sqrt((160 - XB) ^ 2 + 15 ^ 2)) * S / 15
 	assert(#w.points == 4 and near(w.length, want), string.format("%.9f vs %.9f", w.length, want))
 	local _, why = Mesh.Walk(1, at(160, 45, 19), at(50, 45, 20))
 	assert(why == "unreachable", "a one-way step is not climbed back")
 	print("portal: crossed straight, bending at the edges' ends, one way")
 end
 
--- A landing shorter than the ledge, y 20 to 60: a walk the ledge passes bends once, at the landing's upper end.
-fixture(7, { b = GAP, z = flat(19), l0 = 20, l1 = 80, v0 = 20, v1 = 60 })
+-- A landing shorter than the ledge, y 20 to 60, the ledge passing its end by G: a walk the ledge passes bends once, at
+-- the landing's upper end.
+fixture(7, { b = GAP, z = flat(19), l0 = 20, l1 = 60 + G, v0 = 20, v1 = 60 })
 do
 	local w = assert(Mesh.Walk(7, at(50, 42, 20), at(160, 98, 19)), "round the landing's end")
-	local want = (math.sqrt(60 ^ 2 + 18 ^ 2) + math.sqrt(50 ^ 2 + 38 ^ 2)) * S / 15
+	local want = (math.sqrt((XB - 50) ^ 2 + 18 ^ 2) + math.sqrt((160 - XB) ^ 2 + 38 ^ 2)) * S / 15
 	assert(#w.points == 3 and near(w.length, want), string.format("%.9f vs %.9f", w.length, want))
 	print("portal: a walk bends at the landing's end alone")
 end
 
--- A landing whose upper end V = (110, 60) is fanned to a zigzag rim, so its ground at V is three polygons: the walk
--- from (80, 8) reaches V across the gap, and the two polygons from the landing round to 55 degrees lie wholly right of
+-- A landing whose upper end V = (XB, 60) is fanned to a zigzag rim, so its ground at V is three polygons: the walk from
+-- (XB - 30, 8) reaches V across the gap, and the two polygons from the landing round to 55 degrees lie wholly right of
 -- its line, so the goal left of it, in the third, is reached only by turning round V through both.
 do
 	local tile = build.tile(ROW, COL)
@@ -116,19 +122,22 @@ do
 		tile.cls[#tile.tris], tile.piece[#tile.tris] = 0, piece
 		return #tile.tris
 	end
+	local D = XB - 110
 	local a1, a2, a3, a4 = vert(0, 0, 20), vert(100, 0, 20), vert(100, 100, 20), vert(0, 100, 20)
-	local ledge = tri(a1, a2, a3, 0)
+	local a5 = vert(100, 60, 20)
+	local ledge = tri(a1, a2, a5, 0)
+	tri(a1, a5, a3, 0)
 	tri(a1, a3, a4, 0)
-	local v = vert(110, 60, 19)
-	local rim = { vert(110, 0, 19), vert(152.4, 17.6, 19), vert(130, 60, 19), vert(162, 90, 19) }
-	rim[5], rim[6] = vert(121.5, 76.4, 19), vert(110, 100, 19)
+	local v = vert(XB, 60, 19)
+	local rim = { vert(XB, 0, 19), vert(152.4 + D, 17.6, 19), vert(130 + D, 60, 19), vert(162 + D, 90, 19) }
+	rim[5], rim[6] = vert(121.5 + D, 76.4, 19), vert(XB, 100, 19)
 	local landing = tri(v, rim[1], rim[2], 1)
 	for i = 2, 5 do
 		tri(v, rim[i], rim[i + 1], 1)
 	end
 	tile.portals = { { ledge, 1, landing, 0, false } }
 	build.install(env, 10, { [ROW * 100 + COL] = tile })
-	local w = assert(Mesh.Walk(10, at(80, 8, 20), at(112, 85, 19)), "round the landing's end through its fan")
+	local w = assert(Mesh.Walk(10, at(80 + D, 8, 20), at(112 + D, 85, 19)), "round the landing's end through its fan")
 	local want = (math.sqrt(30 ^ 2 + 52 ^ 2) + math.sqrt(2 ^ 2 + 25 ^ 2)) * S / 15
 	assert(#w.points == 3 and near(w.length, want), string.format("%d points, %.9f vs %.9f", #w.points, w.length, want))
 	print("portal: a walk turns round the landing's end through the ground beside it")
@@ -138,7 +147,8 @@ end
 fixture(2, { b = GAP, z = flat(19), l0 = 20, l1 = 80, v0 = 20, v1 = 80, both = true })
 do
 	local w = assert(Mesh.Walk(2, at(160, 95, 19), at(50, 95, 20)), "back across a two-way step")
-	assert(near(w.length, (2 * math.sqrt(50 ^ 2 + 15 ^ 2) + 10) * S / 15), "the mirrored bend: " .. w.length)
+	local want = (math.sqrt(50 ^ 2 + 15 ^ 2) + G + math.sqrt((160 - XB) ^ 2 + 15 ^ 2)) * S / 15
+	assert(near(w.length, want), "the mirrored bend: " .. w.length)
 	print("portal: a two-way step is crossed back")
 end
 
@@ -151,7 +161,7 @@ do
 	print("portal: a pair of edges stored twice is refused at load")
 end
 
--- A chain of k two-way steps, strips 100 wide across gaps of 10 at heights 20 and 19 in turn, searched to exhaustion
+-- A chain of k two-way steps, strips 100 wide across gaps of G at heights 20 and 19 in turn, searched to exhaustion
 -- (a second target stands on ground nothing reaches) forward from the first strip and in reverse from the last. The
 -- start sees the whole chain, so a step's ends root turned to what it cannot see, which is nothing: every strip added
 -- costs the search the same expansions. A pair stored twice would double the cones at every crossing.
@@ -161,7 +171,7 @@ do
 		local function quad(x0, y0, z, piece)
 			local n = #tile.verts
 			for _, p in ipairs({ { x0, y0 }, { x0 + 100, y0 }, { x0 + 100, y0 + 100 }, { x0, y0 + 100 } }) do
-				tile.verts[#tile.verts + 1] = { O + p[1] * S, O + p[2] * S, z * 2 }
+				tile.verts[#tile.verts + 1] = { O + math.floor(p[1] * S + 0.5), O + p[2] * S, z * 2 }
 			end
 			local t = #tile.tris
 			tile.tris[t + 1], tile.tris[t + 2] = { n + 1, n + 2, n + 3 }, { n + 1, n + 3, n + 4 }
@@ -169,7 +179,7 @@ do
 			return t
 		end
 		for i = 1, k + 1 do
-			local t = quad((i - 1) * 110, 0, i % 2 == 1 and 20 or 19, i - 1)
+			local t = quad((i - 1) * XB, 0, i % 2 == 1 and 20 or 19, i - 1)
 			if last then
 				-- the right edge of the last strip (its first triangle's edge 1) to this one's left (its second's edge 2)
 				tile.portals[#tile.portals + 1] = { last, 1, t + 2, 2, true }
@@ -188,13 +198,13 @@ do
 				end
 				local goal = point(to[1], 50, to[2])
 				Mesh.Run(point(from[1], 50, from[2]), { goal, point(50, 250, 20) })
-				assert(near(goal.g, k * 110 * S), "straight along the chain: " .. tostring(goal.g))
+				assert(near(goal.g, k * XB * S), "straight along the chain: " .. tostring(goal.g))
 				local n = Mesh.Running().expanded
 				Mesh.Release()
 				return n
 			end)
 		end
-		local first, final = { 50, 20 }, { k * 110 + 50, k % 2 == 0 and 20 or 19 }
+		local first, final = { 50, 20 }, { k * XB + 50, k % 2 == 0 and 20 or 19 }
 		return search(first, final), search(final, first, true)
 	end
 	local there, back = {}, {}
@@ -222,15 +232,15 @@ end
 -- A steep landing, walked only downhill: falling away from the ledge it is walked on, rising from it it is not.
 local function tilt(k)
 	return function(x)
-		return 19 + k * (x - 110) / 100
+		return 19 + k * (x - XB) / 100
 	end
 end
 fixture(4, { b = GAP, z = tilt(-14), cls = 1, l0 = 20, l1 = 80, v0 = 20, v1 = 80 })
 fixture(5, { b = GAP, z = tilt(14), cls = 1, l0 = 20, l1 = 80, v0 = 20, v1 = 80 })
 do
-	local w = assert(Mesh.Walk(4, at(50, 45, 20), at(160, 45, 12)), "down a steep landing")
+	local w = assert(Mesh.Walk(4, at(50, 45, 20), at(160, 45, tilt(-14)(160))), "down a steep landing")
 	assert(near(w.length, 110 * S / 15), "straight down the landing: " .. w.length)
-	local _, why = Mesh.Walk(5, at(50, 45, 20), at(160, 45, 26))
+	local _, why = Mesh.Walk(5, at(50, 45, 20), at(160, 45, tilt(14)(160)))
 	assert(why == "unreachable", "a steep landing is not walked uphill")
 	print("portal: a steep landing is walked downhill only")
 end
@@ -251,8 +261,9 @@ do
 		pending = nil
 		fn()
 	end
-	assert(points and near(cost, (60 + 3 * 50) * S / 15), "the swim is weighed past the gap: " .. tostring(cost))
-	assert(near(points.wet, 50 * S / 15), "the yards over water: " .. tostring(points.wet))
+	local swim = 160 - XB
+	assert(points and near(cost, (50 + G + 3 * swim) * S / 15), "the swim is weighed past the gap: " .. tostring(cost))
+	assert(near(points.wet, swim * S / 15), "the yards over water: " .. tostring(points.wet))
 	print("portal: a weighted walk swims on past the gap")
 end
 
@@ -273,7 +284,7 @@ do
 	end
 	quad(a, 16, 16, 2016, 2016, 20)
 	quad(b, 16, 6016, 2016, 8016, 20) -- the ledge ground, at A's border
-	quad(b, 16, 5016, 2016, 5916, 19) -- the landing ground, across a gap of 100 steps
+	quad(b, 16, 5016, 2016, 6009, 19) -- the landing ground, across a gap of 7 steps
 	b.portals = { { 1, 0, 4, 1 } }
 	local tiles = { [ROW * 100 + COL] = a, [ROW * 100 + COL + 1] = b }
 	build.gates(tiles)

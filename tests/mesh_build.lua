@@ -212,6 +212,13 @@ end
 -- { from, to, cs, flag } when given. The reach (docs/nav-format.md 4.5) is tile.comp (per triangle) with tile.ncomp and
 -- tile.arcs { from, to, falls } when given; otherwise every triangle off steep ground is component 1, joined both ways
 -- to every node, which over-approximates any walk and so prunes no node.
+-- The runtime's mesh modules, loaded once, for reading a built tile back (its portals).
+local loaded
+local function mesh()
+	loaded = loaded or require("mesh_env").load()
+	return loaded
+end
+
 function build.blob(tile, edges, incoming)
 	local new, order, rot, tris = {}, {}, {}, {}
 	for t, tri in ipairs(tile.tris) do
@@ -282,11 +289,6 @@ function build.blob(tile, edges, incoming)
 	table.sort(portals, function(p, q)
 		return p[1] < q[1]
 	end)
-	local ka = 0
-	for _, q in ipairs(portals) do
-		s2[#s2 + 1] = varint(q[1] - ka) .. varint(q[2]) .. string.char(q[3])
-		ka = q[1]
-	end
 	-- S3 columns in stored order (mesh_gen.S3_COLUMNS); a row per record, so columns 5 and 6 (landing codes and
 	-- escapes) stay empty
 	local KEYS, COUNTS, FLAGS, FIRST, FAR, DX, DY = 1, 2, 3, 4, 7, 8, 9
@@ -402,12 +404,53 @@ function build.blob(tile, edges, incoming)
 	for i, n in ipairs(counts) do
 		s0[i] = varint(n)
 	end
-	local sections = { table.concat(s0), table.concat(s1), table.concat(s2), table.concat(s3) }
-	local head = "SPM1" .. string.char(7, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
-	for _, s in ipairs(sections) do
-		head = head .. varint(#s)
+	local function assemble()
+		local sections = { table.concat(s0), table.concat(s1), table.concat(s2), table.concat(s3) }
+		local head = "SPM1" .. string.char(7, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
+		for _, s in ipairs(sections) do
+			head = head .. varint(#s)
+		end
+		return head .. table.concat(sections)
 	end
-	return head .. table.concat(sections), rot
+	if #portals > 0 then
+		-- the portals' edges and landings are read off the decoded geometry, as Routing/MeshGraph.lua reads them
+		s0[#s0] = varint(0)
+		local T = mesh().MeshTile
+		local built = T.Geometry(T.Parse(assemble(), tile.row, tile.col))
+		s0[#s0] = varint(#portals)
+		local opens = T.PortalEdges(built)
+		local place = {}
+		for i = 1, opens.n do
+			place[opens.K[i]] = i
+		end
+		local bits, sides, flags, ranks = {}, {}, {}, {}
+		for i = 1, math.floor((opens.n + 7) / 8) do
+			bits[i] = 0
+		end
+		for i = 1, math.floor((#portals + 7) / 8) do
+			flags[i] = 0
+		end
+		for p, q in ipairs(portals) do
+			local i = assert(place[q[1]], "a portal's ledge is an open edge")
+			local b = math.floor((i - 1) / 8) + 1
+			bits[b] = bits[b] + 2 ^ ((i - 1) % 8)
+			sides[p] = i
+			b = math.floor((p - 1) / 8) + 1
+			flags[b] = flags[b] + q[3] * 2 ^ ((p - 1) % 8)
+		end
+		local cells = T.PortalCells(opens, sides)
+		for p, q in ipairs(portals) do
+			local list, rank = T.PortalLandings(opens, cells, sides[p]), nil
+			for r, i in ipairs(list) do
+				if opens.K[i] == q[2] then
+					rank = r - 1
+				end
+			end
+			ranks[p] = varint(assert(rank, "a portal's landing is among its ledge's landings"))
+		end
+		s2[#s2 + 1] = string.char(unpack(bits)) .. table.concat(ranks) .. string.char(unpack(flags))
+	end
+	return assemble(), rot
 end
 
 -- The 0-based triangle index a built triangle keeps (the builder keeps the order).

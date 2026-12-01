@@ -309,11 +309,21 @@ Joins count as adjacency.
 
 A portal is a step (4.4) stored as two facing open edges of one triangle each, the ledge and the landing, rather than
 as one point on each. Its stretches are the two whole edges: every straight crossing from a point of the ledge to a
-point of the landing is walkable. Portals follow the gates, one per ledge, sorted by ledge key:
+point of the landing is walkable. Portals follow the gates, one per ledge, as three runs over the tile's open edges
+(no neighbour, not joined, not on the tile border) taken in key order. The section is empty when `nportals` is 0:
 
 ```
-portal: ledge_key delta varint (minus the previous portal's ledge key, 0 for the first) | land_key varint | flags u8
+ledges:  one bit per open edge, LSB first, set where the edge is a portal's ledge; portals are in ledge order
+ranks:   varint per portal: the landing's place among its ledge's landings
+flags:   one bit per portal, LSB first
 ```
+
+A ledge's landings are the open edges the producer may pick, derived from the geometry alone: every other open edge
+facing the ledge (each edge's ends on or outward of the other's line, not both on it), with every pair of ends, one
+from each edge, within `STEP_UP` in height, and both ledge ends within `PORTAL_REACH` steps of the landing's box on
+each axis. `PORTAL_REACH` is 8, the steps' radius (below) plus a lattice cell's diagonal, rounded up. They are ranked
+by the squared distance between the doubled edge midpoints, then key. The bake refuses a portal whose landing is not
+among them.
 
 Keys are `tri * 3 + edge` in stored numbering, as for joins. Flags bit 0: the step is walkable both ways. An edge pair
 is stored once: when each edge is a step's ledge with the other its landing, the row whose ledge has the lower key
