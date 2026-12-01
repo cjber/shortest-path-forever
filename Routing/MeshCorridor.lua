@@ -51,7 +51,7 @@ local function gPop(h)
 end
 
 -- The gate graph nodes that join placed point p to the graph, the ends the bake walks the graph's edges between
--- (tools/baker/mesh_costs.lua): the gates of p's tile and the ledges of its records into other tiles, or with `into`
+-- (tools/baker/mesh_flood.cpp): the gates of p's tile and the ledges of its records into other tiles, or with `into`
 -- its gates and the landings of other tiles' records in it. A walk with no falls stays in p's piece, so only then are
 -- the nodes limited to it; a fall leaves the piece. Returns { p, into, policy, node = { n, ... }, at = { target, ... },
 -- joined = {} }; joined[i] is true once a walk under `policy` (false for no falls) joins p and node i, false once none

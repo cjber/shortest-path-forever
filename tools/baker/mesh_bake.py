@@ -40,7 +40,7 @@ import surface_build  # noqa: E402
 import surface_falls  # noqa: E402
 
 AROUND = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc]  # the eight neighbour tiles
-LUA_RESERVE = mesh_gen.LUA_MEMORY  # an encode's luajit cost pass, on top of the tile's own cap
+COST_RESERVE = mesh_gen.COST_MEMORY  # an encode's cost pass, on top of the tile's own cap
 
 
 def write(path, data):
@@ -141,9 +141,10 @@ def bake(args):
         ).stdout
         write(seeds_txt, listing)
     floor, cap = int(args.floor_gb * surface_bake.GB), args.cap_mb * surface_bake.MB
-    if cap < LUA_RESERVE:  # an encode's cost pass sets its own limit, which may not exceed the one it inherits
-        sys.exit(f"--cap-mb must be at least {LUA_RESERVE // surface_bake.MB} for the encode's cost pass")
+    if cap < COST_RESERVE:  # an encode's cost pass sets its own limit, which may not exceed the one it inherits
+        sys.exit(f"--cap-mb must be at least {COST_RESERVE // surface_bake.MB} for the encode's cost pass")
     binary = surface_build.binary(surface_falls.SOURCE)  # compiled once, before any lane starts
+    surface_build.binary(mesh_gen.FLOOD)  # as is the encode's cost search
     tiles = []
     for map_id in args.maps:
         for path in sorted((Path(args.surf_dir) / str(map_id)).glob("*.surf"), key=lambda p: -p.stat().st_size):
@@ -166,7 +167,7 @@ def bake(args):
             "encode",
             lambda m, rc: out / "spm" / f"{m:04d}_{tile_name(rc)}.spm",
             lambda m, rc: [*me, "encode", args.out_dir, str(m), *map(str, rc)],
-            LUA_RESERVE,
+            COST_RESERVE,
         ),
     )
     for name, output, argv, reserve in passes:

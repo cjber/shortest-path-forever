@@ -3,9 +3,9 @@
 A tile is a mesh_in.TileMesh built from the client's raw triangles (mesh_raw.read_raw_mesh, NAV_RAW). Per tile the
 encoder fixes the stored triangle order (a depth-first walk over shared edges), numbers vertices by first use, writes
 the sections S0 to S3 and compresses the blob as one zlib block. The gate graph's walking costs come from the runtime's
-own exact in-tile search (tools/baker/mesh_costs.lua runs Routing/Mesh.lua), so the corridor the router picks and the
-walk it searches agree. An edge whose cost another path of stored edges already matches is left out, which keeps every
-gate graph distance.
+own exact in-tile search (Routing/Mesh.lua, compiled as tools/baker/mesh_flood.cpp), so the corridor the router picks
+and the walk it searches agree. An edge whose cost another path of stored edges already matches is left out, which
+keeps every gate graph distance.
 
     NAV_RAW=<rawtri> python3 tools/baker/mesh_gen.py bake OUT --rows 52 55 --cols 31 35    # OUT/<map>_<row>_<col>.spm
     python3 tools/pack_mesh.py OUT --root OUT/lua
@@ -35,6 +35,7 @@ import mesh_in  # noqa: E402
 import mesh_raw  # noqa: E402
 import pack_mesh  # noqa: E402
 import player  # noqa: E402
+import surface_build  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAGIC = b"SPM1"
@@ -43,7 +44,8 @@ PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding encod
 RUN = player.RUN  # yd/s: S3 costs are centi-seconds of running at it
 GATE, LEDGE, INCOMING = 0, 1, 3  # S3 node kinds
 FALLS = 1  # S3 edge flag: the walk takes the tile's own falls
-LUA_MEMORY = 1536 << 20  # bytes of address space a cost pass may take
+COST_MEMORY = 1536 << 20  # bytes of address space each program of a cost pass may take
+FLOOD = Path(__file__).resolve().with_name("mesh_flood.cpp")  # the cost search
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -471,24 +473,27 @@ def graph_edges(n, walks, falls):
 
 
 def run_costs(meshes, layouts, records, incoming, map_id, work, jobs):
-    """Every tile's costs between its S3 nodes, from tools/baker/mesh_costs.lua over the tiles encoded without edges,
-    one luajit per tile and `jobs` at a time. Returns {rc: [(from, to, centi-seconds)]} twice: walking, and walking
-    with the tile's falls."""
+    """Every tile's costs between its S3 nodes over the tiles encoded without edges: tools/baker/mesh_flood.lua writes
+    a tile as the runtime decodes it and tools/baker/mesh_flood.cpp searches it, one tile per pair and `jobs` at a
+    time. Returns {rc: [(from, to, centi-seconds)]} twice: walking, and walking with the tile's falls."""
     blobs = {(map_id, *rc): compress(blob(m, layouts[rc], records[rc], incoming[rc], [])) for rc, m in meshes.items()}
     lua = work / "lua"
     pack_mesh.write(lua, blobs)
+    flood = surface_build.binary(FLOOD)
+
+    def limit():
+        resource.setrlimit(resource.RLIMIT_AS, (COST_MEMORY, COST_MEMORY))
 
     def one(rc):
-        out = work / f"costs_{rc[0]:02d}_{rc[1]:02d}.txt"
+        name = f"{rc[0]:02d}_{rc[1]:02d}"
+        tile, out = work / f"flood_{name}.txt", work / f"costs_{name}.txt"
         started = time.time()
-        subprocess.run(
-            ["nice", "-n", "10", "luajit", "tools/baker/mesh_costs.lua", str(lua), str(map_id), str(out)]
-            + [str(rc[0] * 100 + rc[1])],
-            cwd=ROOT,
-            check=True,
-            preexec_fn=lambda: resource.setrlimit(resource.RLIMIT_AS, (LUA_MEMORY, LUA_MEMORY)),
-        )
-        print(f"costs {rc[0]:02d}_{rc[1]:02d} {time.time() - started:.0f} s", file=sys.stderr, flush=True)
+        key = str(rc[0] * 100 + rc[1])
+        export = ["luajit", "tools/baker/mesh_flood.lua", str(lua), str(map_id), key, str(tile)]
+        subprocess.run(["nice", "-n", "10", *export], cwd=ROOT, check=True, preexec_fn=limit)
+        subprocess.run(["nice", "-n", "10", flood, tile, out], check=True, preexec_fn=limit)
+        tile.unlink()
+        print(f"costs {name} {time.time() - started:.0f} s", file=sys.stderr, flush=True)
         return out.read_text().splitlines()
 
     walks, falls, unbound = {rc: [] for rc in meshes}, {rc: [] for rc in meshes}, []
@@ -499,7 +504,9 @@ def run_costs(meshes, layouts, records, incoming, map_id, work, jobs):
                 if kind == "unbound":
                     unbound.append((rc, int(rest[0])))
                 else:
-                    (walks if kind == "edge" else falls)[rc].append(tuple(int(v) for v in rest))
+                    a, b, g = rest  # g in lattice steps, the double the search computes
+                    cs = math.floor(float(g) / mesh_in.XY_STEPS / RUN * 100 + 0.5)
+                    (walks if kind == "edge" else falls)[rc].append((int(a), int(b), cs))
     if unbound:
         raise ValueError(f"gate rows the decoder binds to no border edge: {unbound[:10]}")
     return walks, falls

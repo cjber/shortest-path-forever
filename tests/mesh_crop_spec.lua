@@ -16,7 +16,7 @@ end
 T.limit = 64
 io.stdout:setvbuf("line")
 
--- Without S3 edges out of gates (mesh_gen bake writes them from tools/baker/mesh_costs.lua; fall edges alone join no
+-- Without S3 edges out of gates (mesh_gen bake writes them from tools/baker/mesh_flood.cpp; fall edges alone join no
 -- tiles) the gate graph cannot join three tiles, so walks search every tile, and a pair with no reference
 -- walk would be an exhaustive search: skipped.
 local edges = false

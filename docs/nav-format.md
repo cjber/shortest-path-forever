@@ -345,7 +345,7 @@ edges (bit 0 set) are the search with every fall within the tile, between any tw
 no path of the kept walking and falls edges together matches them. So the walking edges alone keep every walking
 distance, and all edges every distance with falls. Every fall written is safe (below `FALL_SAFE`, no damage), so a
 policy allows every fall or none and one falls set is exact: a route takes falls edges only under a policy that
-allows falls (`mesh_gen.graph_edges`, `tools/baker/mesh_costs.lua`).
+allows falls (`mesh_gen.graph_edges`, `tools/baker/mesh_flood.cpp`).
 
 Record, one per step or fall of the tile, every one, since the in-tile search takes them all:
 
@@ -432,9 +432,9 @@ such a riser by a join (4.3) where the two floors' open edges lie on one lattice
 
 A move `d` (in plan) across a steep triangle is walkable only when `n . d > 0`, `n` being the horizontal part of the
 triangle's normal, which points downhill (`Mesh.Downhill`): steep ground is walked strictly downhill, and a level step
-along its contour (`n . d = 0`) is refused. `Mesh.Descends` in `Routing/Mesh.lua` is the one definition; the search, its
-sight test and `Routing/MeshSight.lua` call it, and the bake's gate graph costs come from the same search
-(`tools/baker/mesh_costs.lua`). The bake's pruning (`tools/baker/mesh_prune.py`) walks steep ground by the same rule:
+along its contour (`n . d = 0`) is refused. `Mesh.Descends` in `Routing/Mesh.lua` is the runtime's one definition; the search, its
+sight test and `Routing/MeshSight.lua` call it. The bake's gate graph costs come from the same search ported line for
+line (`tools/baker/mesh_flood.cpp`, with its own copy of the rule; `tools/mesh_flood_test.py` holds the two equal). The bake's pruning (`tools/baker/mesh_prune.py`) walks steep ground by the same rule:
 a steep triangle is reached only strictly below the height it was entered at. No authoritative public source was found for what the client
 does with a level step on ground from 50 to 61.6 degrees, so the stricter side is chosen: the mesh never offers a walk
 the client might refuse. Steep distances are valid, not proven shortest: a walk across steep ground is one the rule

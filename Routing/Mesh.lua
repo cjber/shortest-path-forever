@@ -315,9 +315,10 @@ local function downhill(tile, t)
 end
 Mesh.Downhill = downhill
 
--- The steep rule, the one definition the runtime and the bake share (tools/baker/mesh_costs.lua costs the gate graph
--- with this search): a move crosses steep ground only strictly downhill, `s` being the move's dot product with the
--- plane's downhill direction, so a level step on steep ground is refused. docs/nav-format.md (Known limitations).
+-- The steep rule: a move crosses steep ground only strictly downhill, `s` being the move's dot product with the plane's
+-- downhill direction, so a level step on steep ground is refused. docs/nav-format.md (Known limitations). The bake
+-- costs the gate graph with tools/baker/mesh_flood.cpp, a line for line port of this search with its own copy of the
+-- rule; tools/mesh_flood_test.py holds the two equal.
 local function descends(s)
 	return s > 0
 end
