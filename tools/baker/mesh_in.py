@@ -514,7 +514,9 @@ def floors(edges, piece):
 def build_gates(verts, tris, adj, cls, piece):
     """Group a tile's border edges into gates: runs along one side of one floor, piece and class. Edges on one side
     that overlap along the border are stacked surfaces, and an edge's floor is the number of distinct pieces under it
-    (floors), so the rule needs no threshold."""
+    (floors). A run goes on only to an edge starting at its end's height within the player's step, the bound
+    match_gates crosses the seam by: stacked edges too short to count under one another (SEAM_OVERLAP) are kept in
+    gates of their own, since every edge of a gate is reached across the seam from each of its peers."""
     by_side = defaultdict(list)
     for t, tri in enumerate(tris):
         for e in range(3):
@@ -528,16 +530,19 @@ def build_gates(verts, tris, adj, cls, piece):
     gates = []
     for side in sorted(by_side):
         edges = sorted(by_side[side])
-        runs = {}
+        runs = defaultdict(list)  # (floor, piece, class) -> its runs, each open to the next edge along
         for (lo, hi, z0, z1, t, e), floor in zip(edges, floors(edges, piece), strict=True):
             key = (floor, piece[t], cls[t])
-            run = runs.get(key)
-            if run is not None and abs(lo - run.hi) <= BORDER_TOLERANCE + 1:
+            ends = [
+                r for r in runs[key] if abs(lo - r.hi) <= BORDER_TOLERANCE + 1 and abs(z0 - r.z1) <= STEP_UP * Z_STEPS
+            ]
+            if ends:
+                run = min(ends, key=lambda r: (abs(z0 - r.z1), r.lo))
                 run.hi, run.z1 = hi, z1
                 run.edges.append((t, e))
             else:
                 run = Gate(side, lo, hi, z0, z1, floor, piece[t], cls[t], [(t, e)])
-                runs[key] = run
+                runs[key].append(run)
                 gates.append(run)
     gates.sort(key=lambda g: (g.side, g.floor, g.lo))
     return gates

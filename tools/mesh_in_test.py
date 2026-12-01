@@ -99,6 +99,17 @@ class MeshHelpers(unittest.TestCase):
             self.assertEqual(max(g.floor for g in gates if g.side == 0), upper)
             self.assertEqual(min(g.floor for g in gates if g.side == 0), 0)
 
+    def test_stacked_border_edges_never_share_a_gate(self):
+        # one surface passing over itself three times on side 0, each pass a border edge one step long (shorter than
+        # SEAM_OVERLAP) at z 10, 20 and 30: a gate holding two of them lets a walk cross the seam onto another floor
+        # (Stranglethorn's y = -1066.67 seam: a 97 yd floor joined to floors at 105 and 109 yd)
+        x = mesh_in.XY_BIAS
+        verts = [v for z in (10, 20, 30) for v in ((x, 100, z), (x, 101, z), (40, 100, z))]
+        tris = [(3 * k + 1, 3 * k, 3 * k + 2) for k in range(3)]
+        adj, _twice = mesh_in.adjacency(tris)
+        gates = mesh_in.build_gates(verts, tris, adj, [GROUND] * 3, [0, 0, 0])
+        self.assertEqual(sorted(len(g.edges) for g in gates if g.side == 0), [1, 1, 1])
+
     def test_a_directed_edge_two_triangles_hold_links_nothing(self):
         # A and C both hold 0 -> 1 (folded ground) and B holds 1 -> 0: no holder links, by adjacency or by a join;
         # D across A's next edge still links
