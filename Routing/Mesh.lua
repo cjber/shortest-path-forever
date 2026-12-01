@@ -48,10 +48,20 @@ Mesh.dist = dist
 -- Coordinates are global lattice steps (docs/nav-format.md 2), costs steps of horizontal distance.
 local CONE, POINT, GOAL = 0, 1, 2
 local LV, RV = 1, 2 -- flags: the interval's L (R) end is the corner of the edge it lies on
-local nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}
-local nLdx, nLdy, nRdx, nRdy = {}, {}, {}, {}
-local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap = {}, {}, {}, {}, {}, {}, {}, {}, {}
-local heap, free = {}, {} -- free: node ids done with, for reuse
+-- The arrays live for one search, then go with it (`release`): kept, they would hold a long search's size and its
+-- tiles (nTile) after the tile cache let them go.
+local nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF
+local nLdx, nLdy, nRdx, nRdy
+local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap
+local heap, free -- free: node ids done with, for reuse
+local mostNodes, mostRoots = 0, 0 -- the largest search's node and root counts (Mesh.Size)
+local function fresh()
+	nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}
+	nLdx, nLdy, nRdx, nRdy = {}, {}, {}, {}
+	rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap = {}, {}, {}, {}, {}, {}, {}, {}, {}
+	heap, free = {}, {}
+end
+fresh()
 -- Whether the search weighs its walks (opts.cost). The turn shading in `rotate` and the corner roots `expandCone`
 -- leaves out both assume a walk's cost is its length; with weights a corner the root sees past can still be cheaper
 -- to bend at, so both prunes are off.
@@ -867,6 +877,11 @@ local function release()
 			T.Unpin(tile)
 		end
 		S = nil
+		mostNodes, mostRoots = math.max(mostNodes, #nRoot), math.max(mostRoots, #rX)
+		fresh()
+		for i = #bTile, 1, -1 do
+			bTile[i], bRow[i] = nil, nil
+		end
 	end
 end
 
@@ -984,7 +999,7 @@ end
 
 ---The search arrays' sizes: the most nodes open at once and the most roots one search made.
 function Mesh.Size()
-	return #nRoot, #rX
+	return math.max(mostNodes, #nRoot), math.max(mostRoots, #rX)
 end
 
 ---Drops the running search's state and unpins its tiles: Routing/MeshQueue.lua calls it when a sliced search fails or
