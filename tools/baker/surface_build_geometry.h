@@ -49,7 +49,7 @@ static Frac simplify_bound(const mpq_t gradient2, const mpq_t ceiling) {
     return Frac{n * Z_STEPS, Z_BASE_STEPS};
 }
 // nav-format 2.1; liquid floors carry no slope limit, so they keep the coplanar merge only
-static Frac BOUND_GROUND, BOUND_STEEP;
+static Frac BOUND_GROUND;
 
 static void init_constants() {
     uint32_t bits = 0x3F248DBB;
@@ -65,21 +65,17 @@ static void init_constants() {
     REACH = RADIUS / std::cos(M_PI / SIDES);
     for (int k = 0; k < SIDES; k++)
         BODY_XY.push_back({REACH * std::cos(2 * M_PI * k / SIDES), REACH * std::sin(2 * M_PI * k / SIDES)});
-    // surface_gen.SIMPLIFY_BOUND's ceilings: HEIGHT / 2 on ground, min(HEIGHT, STEP) / 2 on steep
-    mpq_t g2, c2, half_height, half_step;
-    mpq_inits(g2, c2, half_height, half_step, NULL);
+    // surface_gen.SIMPLIFY_BOUND: ground's ceiling is HEIGHT / 2; every other class keeps the coplanar merge only
+    mpq_t g2, c2, half_height;
+    mpq_inits(g2, c2, half_height, NULL);
     mpq_set_d(half_height, HEIGHT / 2);
-    mpq_set_d(half_step, std::min(HEIGHT, STEP) / 2);
     mpq_set_d(c2, COS_WALK);
     mpq_mul(c2, c2, c2);
     mpq_set_ui(g2, 1, 1);
     mpq_sub(g2, g2, c2);
     mpq_div(g2, g2, c2);  // (1 - cos^2) / cos^2, tan^2 of the walk limit
     BOUND_GROUND = simplify_bound(g2, half_height);
-    mpq_set_d(g2, TAN_STEEP);
-    mpq_mul(g2, g2, g2);
-    BOUND_STEEP = simplify_bound(g2, half_step);
-    mpq_clears(g2, c2, half_height, half_step, NULL);
+    mpq_clears(g2, c2, half_height, NULL);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

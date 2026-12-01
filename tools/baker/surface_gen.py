@@ -91,13 +91,10 @@ def simplify_bound(gradient2, ceiling):
 
 # The readers of a stored height away from open edges set each ceiling (nav-format 2.1). Floors over one point are at
 # least HEIGHT apart (covered) and the runtime picks among them by height, so two errors must stay under HEIGHT: half
-# of it each. Steep ground is left only where the stored surface falls, so the client's surface may rise by two errors
-# along such a walk, which must stay under the step STEP. Liquid floors carry no slope limit, so no height bound
-# follows for them: they keep the coplanar merge only.
-SIMPLIFY_BOUND = {
-    GROUND: simplify_bound((1 - Fraction(COS_WALK) ** 2) / Fraction(COS_WALK) ** 2, Fraction(HEIGHT) / 2),
-    STEEP: simplify_bound(Fraction(TAN_STEEP) ** 2, min(Fraction(HEIGHT), Fraction(STEP)) / 2),
-}
+# of it each. Steep ground is left only where the stored surface falls (nav-format 8.1), and no source says the client
+# climbs any rise across steep ground, so its surface must not rise there by more than lattice rounding makes it:
+# steep floors, like liquid floors, which carry no slope limit, keep the coplanar merge only (a bound of 0).
+SIMPLIFY_BOUND = {GROUND: simplify_bound((1 - Fraction(COS_WALK) ** 2) / Fraction(COS_WALK) ** 2, Fraction(HEIGHT) / 2)}
 
 # rawtri liquid byte: TrinityCore map_liquidHeaderTypeFlags (MapDefines.h)
 LIQUID_WATER, LIQUID_OCEAN, LIQUID_MAGMA, LIQUID_SLIME = 0x01, 0x02, 0x04, 0x08

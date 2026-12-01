@@ -40,10 +40,10 @@ Counts and indices have no width limit in the stored format: every one is a vari
 The raw terrain is a fixed grid (65,536 triangles per tile) that is mostly far flatter than its density. Before the
 adjacency, joins, pieces and gates are derived, the producer applies `mesh_in.simplify` with this bound:
 
-- Ground triangles of every source: the simplified surface stays within **181/256 yd (0.707 yd)**, and steep
-  triangles within **169/256 yd (0.660 yd)**, vertically, of the welded lattice surface at every point of the
-  footprint.
-- Liquid: 0, so only exactly coplanar vertices go. A liquid floor has no slope limit, so no height bound follows.
+- Ground triangles of every source: the simplified surface stays within **181/256 yd (0.707 yd)**, vertically, of
+  the welded lattice surface at every point of the footprint.
+- Steep and liquid: 0, so only exactly coplanar vertices go. A liquid floor has no slope limit, so no height bound
+  follows; steep ground's reader admits no error past rounding (below).
 
 The bound is derived from the readers of a stored height away from open edges (`surface_gen.simplify_bound`). Each
 sets a ceiling the stored height's whole error `E` (2.2) must stay strictly under:
@@ -53,16 +53,15 @@ sets a ceiling the stored height's whole error `E` (2.2) must stay strictly unde
   floors over a point by their stored heights (`MeshTile.Locate`, `MeshTile.Stack`). They keep their order while their
   two errors stay under `H`: `E < H / 2` = 1.01564 yd on each.
 - Steep rise (8.1). Steep ground is left only where the stored surface falls, so along such a walk the client's
-  surface can rise by two errors. Keeping that under the 2.0 yd step gives `E < 1.0` yd on steep. This binds steep
-  ground; floor order binds ground. It rests on the client climbing a rise under its step across steep ground, which
-  no source confirms (8.1).
+  surface can rise by two errors. No source says the client climbs any rise across steep ground, so no simplify
+  error is allowed there: steep keeps lattice rounding's error alone.
 
-Lattice rounding spends `h + |g| r` of each ceiling (2.2): 0.30618 yd on ground, 0.33718 yd on steep. The rest is
-0.70946 yd on ground and 0.66282 yd on steep, irrational because `r` is. The bound is the largest multiple of the unit
-`z_base` is stored in (1/256 yd) strictly under it, found by comparing squares exactly. Simplification removes
-vertices and never moves one, so a stored height's whole error is the weld's vertex error plus this bound: `E` =
-1.01321 yd on ground and 0.99734 yd on steep (2.2 leaves liquid floors out of `E`). The other readers of heights take
-`E` as a tolerance and set no ceiling:
+Lattice rounding spends `h + |g| r` of ground's ceiling (2.2): 0.30618 yd. The rest is 0.70946 yd, irrational
+because `r` is. The bound is the largest multiple of the unit `z_base` is stored in (1/256 yd) strictly under it, found
+by comparing squares exactly. Simplification removes vertices and never moves one, so a stored height's whole error is
+the weld's vertex error plus this bound: `E` = 1.01321 yd on ground and 0.33718 yd on steep (2.2 leaves liquid floors
+out of `E`). Floor order then holds for every pair: 2 * 1.01321 and 1.01321 + 0.33718 are under `H`. The other readers
+of heights take `E` as a tolerance and set no ceiling:
 
 - Climbs never read an interior height. A gate's `z0`/`z1`, a join's step-height test and a gate peer's step-height
   test use vertices on open edges, and simplification removes only vertices whose star is a closed fan. Borders,
@@ -114,7 +113,7 @@ rounded point) and `h = 0.25` yd (half a z step).
 | Weld, heights | none in plan | a vertex is within `h + |g| r` of its own face's plane, plus the floating-point tie term (per face under 2.5e-11 yd on the crop tiles' floors) | derived; the tie term measured per face, no all-tile bound derived |
 | Weld, loops dropped whole | removes the loop's area | | not derived (no bound); measured 0 |
 | Coplanar merge (simplify, bound 0) | unchanged | unchanged | derived, exact |
-| Simplify (2.1) | unchanged | within 181/256 yd on ground, 169/256 yd on steep, of the welded surface | derived, exact |
+| Simplify (2.1) | unchanged | within 181/256 yd on ground, 0 on steep, of the welded surface | derived, exact |
 | Decode polygon merge (`Routing/MeshPoly.lua`) | unchanged; lengths exact | unchanged | derived, exact |
 | Reachability prune (`mesh_prune.py`) | adds no triangle; removes what no route reaches or leaves by the runtime's moves, no yard bound | unchanged | exact to the runtime's moves |
 | Join test (`surface_gen.seam`) | links open edges on one lattice line, running opposite ways and overlapping | ends within 2.0 yd, each end rounded by up to `|g| r` | exact |
@@ -140,7 +139,7 @@ The arguments:
   bounds that area. The builder counts both cases, and both were 0 on every crop tile below.
 - **Coplanar merge and simplify.** Both remove vertices and never move one, keep the plan set (a vertex goes
   only from a closed one-class fan, open edges keep their vertices), keep each triangle's class, and bound the
-  height change exactly as 2.1 states: 181/256 yd on ground, 169/256 yd on steep, 0 on liquid.
+  height change exactly as 2.1 states: 181/256 yd on ground, 0 on steep and liquid.
 - **Decode polygon merge.** The decoder merges non-steep triangles of one class and piece across shared edges into
   strictly convex polygons. The search's cost is plan distance (`Mesh.dist`), so the walkable set and every length
   are unchanged; steep triangles stay single, so the downhill rule (8.1) reads the same normals.
@@ -160,7 +159,7 @@ The arguments:
   derived on them.
 
 **The combined bound `E`.** A stored height on a ground or steep floor face is within `E` of the client's surface: the
-vertex bound plus the simplify bound of 2.1, 1.01321 yd on ground and 0.99734 yd on steep, under the ceilings of 2.1
+vertex bound plus the simplify bound of 2.1, 1.01321 yd on ground and 0.33718 yd on steep, under the ceilings of 2.1
 by construction. Open-edge vertices are never simplified, so they keep the vertex bound. Liquid floors carry no slope
 limit, so `E` is not derived on them. What follows from `E`, for ground and steep floor faces:
 
@@ -169,9 +168,8 @@ limit, so `E` is not derived on them. What follows from `E`, for ground and stee
   2.0 + 2 * 0.337 = 2.674 yd or refuse one down to 1.326 yd.
 - An off-mesh end's attach decision, and a falls-stage contact's class, can change only within `E` of its limit.
 - Along a path the mesh admits on steep ground the stored surface falls strictly, so the client's surface can rise
-  by less than `2E` = 1.995 yd along it, nearly the full 2.0 yd step. The lattice alone allows 2 * 0.337 = 0.674 yd;
-  simplification adds the rest. A walk is right only if the client climbs such a rise across steep ground, which no
-  source confirms, so this adds to the unsourced choice of 8.1.
+  by less than `2E` = 0.674 yd along it, lattice rounding's alone, since steep ground is not simplified. This
+  follows exactly from `E` and adds to the unsourced choice of 8.1.
 
 **Measured weld height and prune.** On 22 crop tiles of the raw extract (rows 52 to 55, columns 31 to 35, plus 51_33
 and 51_34), every corner of every welded triangle was compared with its own raw face's plane, before simplification,

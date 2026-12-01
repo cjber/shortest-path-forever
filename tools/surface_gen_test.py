@@ -369,23 +369,17 @@ class SurfaceTests(unittest.TestCase):
 
     def test_simplify_bound_is_what_its_readers_leave_after_rounding(self):
         # nav-format 2.1: rounding moves a stored height by up to h + |g| r and simplification by the bound, E in all.
-        # Two floors HEIGHT apart keep their order while the two errors stay under HEIGHT, and steep ground's walk rises
-        # by under the step STEP while two steep errors stay under it; each bound is the last 1/256 yd under its ceiling
+        # Two floors HEIGHT apart keep their order while the two errors stay under HEIGHT, so ground's bound is the last
+        # 1/256 yd under HEIGHT / 2. Steep ground may rise across a walk by no more than rounding makes it (8.1), so
+        # steep keeps the coplanar merge only, as liquid does
         h, r = 0.25, math.sqrt(2) / 30
-        error = {}
-        for cls, g, ceiling in (
-            (GROUND, math.tan(math.acos(s.COS_WALK)), s.HEIGHT / 2),
-            (STEEP, s.TAN_STEEP, min(s.HEIGHT, s.STEP) / 2),
-        ):
-            bound = float(s.SIMPLIFY_BOUND[cls]) / mesh_in.Z_STEPS
-            error[cls] = bound + h + g * r
-            self.assertLess(error[cls], ceiling)
-            self.assertGreaterEqual(error[cls] + 1 / mesh_in.Z_BASE_STEPS, ceiling)
-        self.assertEqual(set(s.SIMPLIFY_BOUND), {GROUND, STEEP})
-        for a in error.values():
-            for b in error.values():
-                self.assertLess(a + b, s.HEIGHT)
-        self.assertLess(2 * error[STEEP], s.STEP)
+        self.assertEqual(set(s.SIMPLIFY_BOUND), {GROUND})
+        ground = float(s.SIMPLIFY_BOUND[GROUND]) / mesh_in.Z_STEPS + h + math.tan(math.acos(s.COS_WALK)) * r
+        self.assertLess(ground, s.HEIGHT / 2)
+        self.assertGreaterEqual(ground + 1 / mesh_in.Z_BASE_STEPS, s.HEIGHT / 2)
+        steep = h + s.TAN_STEEP * r
+        for a, b in ((ground, ground), (ground, steep), (steep, steep)):
+            self.assertLess(a + b, s.HEIGHT)
 
     def test_a_deck_just_over_the_body_height_stays_over_a_pit(self):
         # a pit 4.5 yd deep under a deck that follows it just over the least height the builder keeps ground under (the
