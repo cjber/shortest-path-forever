@@ -145,16 +145,25 @@ class PortalTests(unittest.TestCase):
 
     def crosses(self, mesh, f):
         """Does the step's walk from its ledge to its landing cross a portal's ledge edge, then its landing edge (either
-        way round for a portal walkable both ways): the segment meets each closed edge (orientation tests) and reaches
-        the first edge no later along the segment. A fall, or a step into another tile, crosses none: a fall can land
-        across a two-way portal's gap from the step up it makes."""
+        way round for a portal walkable both ways): the portal leaves the step's ledge triangle into its landing
+        triangle, or into a ground triangle of the same piece holding the landing (on these surfaces, the landing's
+        star), the segment meets each closed edge (orientation tests) and reaches the first edge no later along the
+        segment. A fall, or a step into another tile, crosses none: a fall can land across a two-way portal's gap from
+        the step up it makes."""
         if f.kind != mesh_in.STEP or f.end_tile != mesh.rc:
             return False
         p, q = f.ledge, f.landing
         ways = [(g.ledge, g.landing) for g in mesh.portals]
         ways += [(g.landing, g.ledge) for g in mesh.portals if g.both]
         for near, far in ways:
-            if (near[0], far[0]) != (f.start_tri, f.end_tri):
+            w = far[0]
+            if near[0] != f.start_tri:
+                continue
+            if w != f.end_tri and not (
+                mesh.cls[w] == mesh_in.GROUND
+                and mesh.piece[w] == mesh.piece[f.end_tri]
+                and mesh_in.contains(f.landing, *(mesh.verts[v] for v in mesh.tris[w]))
+            ):
                 continue
             hits = []
             for t, e in (near, far):
@@ -170,6 +179,21 @@ class PortalTests(unittest.TestCase):
                 if hits[0] <= hits[1]:
                     return True
         return False
+
+    def test_a_step_landing_on_a_corner_takes_the_portal_of_a_ground_triangle_around_it(self):
+        # a short ledge facing the middle corner of a floor's edge: the step lands on the wedge between the two
+        # triangles along the edge, which touches the edge only at that corner and has no open edge facing the ledge,
+        # so its portal is one of theirs and still admits the step
+        x = 220.0 + GAP
+        v, a, b, c, d = (x, 230.0, 1.5), (x, 212.0, 1.5), (240.0, 212.0, 1.0), (240.0, 248.0, 0.8), (x, 248.0, 1.5)
+        floor = [((v, b, c), WMO, 0), ((a, b, v), WMO, 0), ((v, c, d), WMO, 0)]
+        ground = quad((200.0, 229.7, 1.5), (220.0, 229.7, 1.5), (220.0, 230.3, 1.5), (200.0, 230.3, 1.5))
+        mesh, radius, stats = portals(ground + floor)
+        self.check(mesh, radius)
+        (step,) = mesh.falls
+        self.assertEqual(stats["star"], 1)
+        self.assertNotEqual(mesh.portals[0].landing[0], step.end_tri)
+        self.assertEqual(mesh_portals.admitted(mesh), {0})
 
     def test_a_ramp_too_high_at_one_end_is_refused(self):
         # a floor rising from 1 yd to 3 yd along the gap: the step rows near its low end find landing edges whose far

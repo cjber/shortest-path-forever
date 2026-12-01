@@ -24,6 +24,7 @@
 #include <sstream>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -267,6 +268,55 @@ static Q dist2(const L2 &p, const L2 &a, const L2 &b) {
     return Q(cross) * Q(cross) / Q(len2);
 }
 
+// The point of triangle (a, b, c) nearest p in space, exactly: the corner, edge or face region p projects into, found
+// from the barycentric signs (mesh_in.nearest_3d, operation for operation)
+static Q3 nearest(const Q3 &p, const Q3 &a, const Q3 &b, const Q3 &c) {
+    auto sub = [](const Q3 &u, const Q3 &v) { return Q3{u.x - v.x, u.y - v.y, u.z - v.z}; };
+    auto dot = [](const Q3 &u, const Q3 &v) { return u.x * v.x + u.y * v.y + u.z * v.z; };
+    auto at = [](const Q3 &o, const Q3 &u, const Q &k) { return Q3{o.x + k * u.x, o.y + k * u.y, o.z + k * u.z}; };
+    Q3 ab = sub(b, a), ac = sub(c, a), ap = sub(p, a), bp = sub(p, b), cp = sub(p, c);
+    Q d1 = dot(ab, ap), d2 = dot(ac, ap), d3 = dot(ab, bp), d4 = dot(ac, bp), d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (sgn(d1) <= 0 && sgn(d2) <= 0) return a;
+    if (sgn(d3) >= 0 && d4 <= d3) return b;
+    if (sgn(d6) >= 0 && d5 <= d6) return c;
+    Q vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+    if (sgn(vc) <= 0 && sgn(d1) >= 0 && sgn(d3) <= 0) return at(a, ab, d1 / (d1 - d3));
+    if (sgn(vb) <= 0 && sgn(d2) >= 0 && sgn(d6) <= 0) return at(a, ac, d2 / (d2 - d6));
+    if (sgn(va) <= 0 && sgn(d4 - d3) >= 0 && sgn(d5 - d6) >= 0)
+        return at(b, sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    Q total = va + vb + vc;
+    return at(at(a, ab, vb / total), ac, vc / total);
+}
+
+// The lattice point in the closed counter-clockwise triangle of plan corners a, b, c nearest (px, py), ties to the
+// smaller (x, y) (mesh_in.lattice_point): squares of growing radius around p, until every point outside the square is
+// farther than the best found, since p is within half a step of the square's centre
+static L2 lattice_point(const L2 &a, const L2 &b, const L2 &c, const Q &px, const Q &py) {
+    auto round = [](const Q &q) {
+        Q h = q + Q::frac(1, 2);
+        mpz_t f;
+        mpz_init(f);
+        mpz_fdiv_q(f, mpq_numref(h.v), mpq_denref(h.v));
+        i64 n = mpz_get_si(f);
+        mpz_clear(f);
+        return n;
+    };
+    i64 cx = round(px), cy = round(py);
+    bool found = false;
+    Q best;
+    L2 at{0, 0};
+    for (i64 r = 0; !found || less(Q::frac((2 * r - 1) * (2 * r - 1), 4), best); r++)
+        for (i64 i = cx - r; i <= cx + r; i++)
+            for (i64 j = cy - r; j <= cy + r; j += std::llabs(i - cx) < r ? 2 * r : 1) {
+                L2 p{i, j};
+                if (side(a, b, p) < 0 || side(b, c, p) < 0 || side(c, a, p) < 0) continue;
+                Q d = (Q(i) - px) * (Q(i) - px) + (Q(j) - py) * (Q(j) - py);
+                if (!found || less(d, best) || (!less(best, d) && (i < at.x || (i == at.x && j < at.y))))
+                    found = true, best = d, at = p;
+            }
+    return at;
+}
+
 int main(int argc, char **argv) {
     if (argc != 8) {
         std::fprintf(stderr, "usage: mesh_portals SURFDIR RAWDIR FALLS MAP ROW COL OUT\n");
@@ -311,7 +361,7 @@ int main(int argc, char **argv) {
 
     std::map<std::string, i64> stats;
     for (const char *key : {"steps", "cross_tile", "no_facing", "height", "width", "walled", "portals",
-                            "two_way"})
+                            "two_way", "star"})
         stats[key] = 0;
     // the steps' portals, one per ledge: ledge triangle and edge, landing triangle and edge, walkable back
     vector<std::array<int, 5>> found;
@@ -336,19 +386,50 @@ int main(int argc, char **argv) {
         if (e < 0) throw std::runtime_error("row " + std::to_string(row) + ": no edge of its triangle at its ledge");
         int va = own.tris[t][e], vb = own.tris[t][(e + 1) % 3];
         L2 a = lat(va), b = lat(vb);
+        // the landing as the step stores it (surface_falls.landing): u's lattice point nearest, in plan, u's point
+        // nearest the row's landing in space, from the same doubles
+        double ex = (lx - tile_origin_x(r)) * XY_STEPS + XY_BIAS, ey = (ly - tile_origin_x(c)) * XY_STEPS + XY_BIAS;
+        Q3 corner[3];
+        for (int k = 0; k < 3; k++) {
+            const V3 &v = own.verts[own.tris[u][k]];
+            corner[k] = {Q(v.x), Q(v.y), (Q::frac(own.z_base, Z_BASE_STEPS) + Q::frac(v.z, Z_STEPS)) * Q(XY_STEPS)};
+        }
+        Q3 near = nearest({Q::of(ex), Q::of(ey), Q::of(lz) * Q(XY_STEPS)}, corner[0], corner[1], corner[2]);
+        L2 stored = lattice_point({own.verts[own.tris[u][0]].x, own.verts[own.tris[u][0]].y},
+                                  {own.verts[own.tris[u][1]].x, own.verts[own.tris[u][1]].y},
+                                  {own.verts[own.tris[u][2]].x, own.verts[own.tris[u][2]].y}, near.x, near.y);
+        L2 land{stored.x - XY_BIAS, stored.y - XY_BIAS};
+        // the landing's star: the triangles reached from u across edges through the landing, so the surface around it
+        // by its own adjacency, never a floor that only touches it. A landing triangle other than u is ground, where
+        // the walk from the crossing on to the landing is free, and the landing leads on into u at no length.
+        vector<int> star{u};
+        for (size_t i = 0; i < star.size(); i++) {
+            int w = star[i];
+            for (int k = 0; k < 3; k++) {
+                int n = own.adj[w][k];
+                if (n < 0 || std::find(star.begin(), star.end(), n) != star.end()) continue;
+                L2 p = lat(own.tris[w][k]), q = lat(own.tris[w][(k + 1) % 3]);
+                if (side(p, q, land) == 0 && std::min(p.x, q.x) <= land.x && land.x <= std::max(p.x, q.x) &&
+                    std::min(p.y, q.y) <= land.y && land.y <= std::max(p.y, q.y))
+                    star.push_back(n);
+            }
+        }
         // landing edges that face the ledge (each on the other's outward side), nearest the row's landing first
         double px = (lx - tile_origin_x(r)) * XY_STEPS, py = (ly - tile_origin_x(c)) * XY_STEPS;
-        vector<std::pair<double, int>> facing;
-        for (int f = 0; f < 3; f++) {
-            if (own.adj[u][f] != OPEN || own.joined.count({u, f}) || on_line(own.verts, own.tris[u], f) >= 0)
-                continue;
-            L2 p = lat(own.tris[u][f]), q = lat(own.tris[u][(f + 1) % 3]);
-            if (side(a, b, p) > 0 || side(a, b, q) > 0 || side(p, q, a) > 0 || side(p, q, b) > 0) continue;
-            // the quad a, b, p, q turns one way at each corner (its turns are these four signs) and has area
-            if (side(a, b, p) == 0 && side(a, b, q) == 0) continue;
-            double ex = q.x - p.x, ey = q.y - p.y, len2 = ex * ex + ey * ey;
-            double k = std::max(0.0, std::min(1.0, ((px - p.x) * ex + (py - p.y) * ey) / len2));
-            facing.push_back({std::hypot(p.x + k * ex - px, p.y + k * ey - py), f});
+        vector<std::tuple<double, int, int>> facing;
+        for (int w : star) {
+            if (w != u && own.cls[w] != GROUND) continue;
+            for (int f = 0; f < 3; f++) {
+                if (own.adj[w][f] != OPEN || own.joined.count({w, f}) || on_line(own.verts, own.tris[w], f) >= 0)
+                    continue;
+                L2 p = lat(own.tris[w][f]), q = lat(own.tris[w][(f + 1) % 3]);
+                if (side(a, b, p) > 0 || side(a, b, q) > 0 || side(p, q, a) > 0 || side(p, q, b) > 0) continue;
+                // the quad a, b, p, q turns one way at each corner (its turns are these four signs) and has area
+                if (side(a, b, p) == 0 && side(a, b, q) == 0) continue;
+                double dx = q.x - p.x, dy = q.y - p.y, len2 = dx * dx + dy * dy;
+                double k = std::max(0.0, std::min(1.0, ((px - p.x) * dx + (py - p.y) * dy) / len2));
+                facing.push_back({std::hypot(p.x + k * dx - px, p.y + k * dy - py), w, f});
+            }
         }
         if (facing.empty()) {
             stats["no_facing"]++;
@@ -356,8 +437,8 @@ int main(int argc, char **argv) {
         }
         std::sort(facing.begin(), facing.end());
         const char *refused = nullptr;
-        for (auto [d, f] : facing) {
-            int vc = own.tris[u][f], vd = own.tris[u][(f + 1) % 3];
+        for (auto [d, w, f] : facing) {
+            int vc = own.tris[w][f], vd = own.tris[w][(f + 1) % 3];
             L2 p = lat(vc), q = lat(vd);
             // a crossing's rise is a ledge height less a landing height, each linear along its edge: extreme at the
             // four pairs of ends
@@ -375,14 +456,14 @@ int main(int argc, char **argv) {
                 continue;
             }
             bool back = dist2(p, a, b) <= reach2 && dist2(q, a, b) <= reach2 &&
-                        (own.cls[u] == GROUND || (own.cls[u] == STEEP && !uphill_only(own, u, f)));
+                        (own.cls[w] == GROUND || (own.cls[w] == STEEP && !uphill_only(own, w, f)));
             // the swept body: every crossing's body lies in the hull of the bodies standing at the four ends
             Hull hull;
             for (int v : {va, vb, vc, vd}) stand(v, hull);
             double x0 = INFINITY, y0 = INFINITY, x1 = -INFINITY, y1 = -INFINITY;
             for (int v : {va, vb, vc, vd}) {
-                P3 w = own.world(v);
-                x0 = std::min(x0, w.x), y0 = std::min(y0, w.y), x1 = std::max(x1, w.x), y1 = std::max(y1, w.y);
+                P3 o = own.world(v);
+                x0 = std::min(x0, o.x), y0 = std::min(y0, o.y), x1 = std::max(x1, o.x), y1 = std::max(y1, o.y);
             }
             double zlo = INFINITY, zhi = -INFINITY;
             for (const Q3 &h : hull.pts) {
@@ -410,7 +491,8 @@ int main(int argc, char **argv) {
                 refused = "walled";
                 continue;
             }
-            found.push_back({t, e, u, f, back ? 1 : 0});
+            found.push_back({t, e, w, f, back ? 1 : 0});
+            if (w != u) stats["star"]++;
             refused = nullptr;
             break;
         }

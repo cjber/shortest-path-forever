@@ -332,9 +332,11 @@ from landing to ledge only when the step is walkable both ways (flags bit 0). A 
 round. The line of sight (`Routing/MeshSight.lua`) crosses the same way, or either way when measuring a line the
 search walked.
 
-The bake (`tools/baker/mesh_portals.cpp`) tries each step within the tile: its ledge is the step's edge, and the
-landing triangle's open edges (not on the tile border, not joined) are tried nearest the step's landing first. The
-first that passes every test, each exact in the lattice's integers and rationals, is the portal:
+The bake (`tools/baker/mesh_portals.cpp`) tries each step within the tile. Its ledge is the step's edge. The
+landing edges tried are the open edges (not on the tile border, not joined) of the landing's star: the landing
+triangle, and the ground triangles reached from it across edges through the step's stored landing point. They are
+tried nearest the step's landing first. The first that passes every test, each exact in the lattice's integers and
+rationals, is the portal:
 
 - Facing: both landing ends lie on or outward of the ledge's line, both ledge ends on or outward of the landing's, and
   not both landing ends on the ledge's line. The four ends then make a convex quad with area holding every crossing.
@@ -345,11 +347,14 @@ first that passes every test, each exact in the lattice's integers and rationals
 - Walls: no raw face but liquid meets the convex hull of the body standing at the four ends: the build's body
   polygon from `STEP_UP` to the collision height over each end's height. A body crossing straight from a ledge point
   to a landing point is a convex combination of the four. A face that only touches the hull refuses the portal.
-- The way back (flags bit 0) also needs the landing triangle to be ground, or steep ground the landing edge leaves
-  without climbing the face.
+- The way back (flags bit 0) also needs the portal's landing triangle to be ground, or steep ground the landing edge
+  leaves without climbing the face.
 
-A step within the tile whose straight walk from its ledge point to its landing point crosses its portal's ledge edge,
-then (or at the same point) its landing edge, is one of the portal's crossings and is not stored as a record (4.4).
+A portal admits a step within the tile when it leaves the step's ledge triangle into the step's landing triangle or a
+ground triangle of its star, and the step's straight walk from its ledge point to its landing point crosses the
+portal's ledge edge, then (or at the same point) its landing edge. The walk is then one of the portal's crossings and a
+free walk on ground to the landing point, which leads into the landing triangle at no length, so the step is not
+stored as a record (4.4).
 
 ### 4.4 Gate graph, steps, falls and jumps (S3)
 
