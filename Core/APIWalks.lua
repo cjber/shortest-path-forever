@@ -20,27 +20,25 @@ local paths = {}
 ---@type table<string, fun()>
 local routes = {}
 
--- The walking data a cost is measured against. A release ships its navigation maps and baked walks in the zip, so
--- the build's own version names them, and every new build can change a cost. An unpackaged checkout has no version
--- token, so its loaded maps' shape stands in, which changes when a map is rebaked.
+-- The walking data a cost is measured against. A release ships its walking mesh and baked walks in the zip, so the
+-- build's own version names them, and every new build can change a cost. An unpackaged checkout has no version
+-- token, so each map's digest of its mesh tiles (Data/MeshIndex.lua) stands in, which changes when a tile is rebaked.
 ---@return string
 function ns.NavVersion()
 	local version = C_AddOns and C_AddOns.GetAddOnMetadata and C_AddOns.GetAddOnMetadata(addonName, "Version")
 	if type(version) == "string" and version ~= "" and not version:find("@", 1, true) then
 		return version
 	end
-	local data = ShortestPathForeverPathData or {}
+	local data = ShortestPathForeverMesh or {}
 	local maps = {}
 	for id in pairs(data) do
 		maps[#maps + 1] = id
 	end
 	table.sort(maps)
 	for index, id in ipairs(maps) do
-		local map = data[id]
-		local counts = map.counts or {}
-		maps[index] = string.format("%d.%d.%d", id, map.format or 1, counts.graph or 0)
+		maps[index] = id .. "." .. data[id].digest
 	end
-	return "nav/" .. table.concat(maps, ",")
+	return "mesh/" .. table.concat(maps, ",")
 end
 
 -- One walking search from `from` to every target on its map, under the path queue's own frame budget. Costs are the

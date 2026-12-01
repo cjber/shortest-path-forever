@@ -534,6 +534,14 @@ ShortestPathForeverCharDB = nil
 ---@type table<number, SPFNavData>
 ShortestPathForeverPathData = nil
 
+---@class SPFMeshIndex
+---@field side integer tiles per block edge of the map's LoadOnDemand addons
+---@field digest string the digest of every tile of the map, which names the walking data
+---@field index table<integer, true> every tile the map has, by row * 100 + col
+---@field tiles table<integer, string> each loaded tile's stored text, filled as its block loads
+---@type table<number, SPFMeshIndex>
+ShortestPathForeverMesh = nil
+
 ---@class SPFBandItem
 ---@field range number the on-use spell's max range in yards, from the client's own spell data
 ---@field friendly boolean? the spell targets an ally or any unit

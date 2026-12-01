@@ -34,14 +34,14 @@ do
 	equal(API.NavVersion() ~= "", true, "with a name")
 	equal(API.NavVersion(), API.NavVersion(), "and the same name twice")
 	local bare = API.NavVersion()
-	env.ShortestPathForeverPathData = {
-		[0] = { format = 3, counts = { graph = 12 } },
-		[1] = { format = 2, counts = { graph = 7 } },
+	env.ShortestPathForeverMesh = {
+		[0] = { side = 4, digest = "0123456789abcdef", tiles = {}, index = {} },
+		[1] = { side = 4, digest = "fedcba9876543210", tiles = {}, index = {} },
 	}
-	equal(API.NavVersion():find("nav/", 1, true), 1, "an unpackaged checkout names its loaded maps")
+	equal(API.NavVersion(), "mesh/0.0123456789abcdef,1.fedcba9876543210", "an unpackaged checkout names its meshes")
 	equal(API.NavVersion() ~= bare, true, "which is not the empty name")
 	local maps = API.NavVersion()
-	env.ShortestPathForeverPathData[1].counts.graph = 8
+	env.ShortestPathForeverMesh[1].digest = "fedcba9876543211"
 	equal(API.NavVersion() ~= maps, true, "a rebaked map changes the name")
 	env.C_AddOns = {
 		GetAddOnMetadata = function(_, field)
@@ -54,7 +54,7 @@ do
 	end
 	equal(API.NavVersion() ~= "1.38.0", true, "the packager's token is no version")
 	env.C_AddOns = nil
-	env.ShortestPathForeverPathData = nil
+	env.ShortestPathForeverMesh = nil
 end
 
 -- A batch asks the private searcher once, answers once with fresh costs, and can be cancelled twice.

@@ -6,10 +6,12 @@
 Every blob is already one zlib block (the client's native decoder inflates it). A block is SIDE x SIDE tiles of one
 map; its addon `ShortestPathForeverMesh<map>_<brow>_<bcol>` (Mesh/ in the checkout, moved to a top-level folder by
 .pkgmeta) holds the tiles as raw string literals. `Data/MeshIndex.lua`, in the main addon, lists every tile, so
-Routing/MeshTile.lua loads a block on its first tile and never for a tile that does not exist.
+Routing/MeshTile.lua loads a block on its first tile and never for a tile that does not exist, and gives each map the
+digest of its tiles, which names the walking data (Core/APIWalks.lua NavVersion).
 """
 
 import argparse
+import hashlib
 import re
 from pathlib import Path
 
@@ -57,7 +59,14 @@ def pack(blobs, interface):
     for map_id in sorted({k[0] for k in blobs}):
         keys = [r * 100 + c for m, r, c in sorted(blobs) if m == map_id]
         rows = "".join(f"\t\t[{key}] = true,\n" for key in keys)
-        index.append(f"\t[{map_id}] = {{ side = {SIDE}, tiles = {{}}, index = {{\n{rows}\t}} }},\n")
+        digest = hashlib.sha256()
+        for m, r, c in sorted(blobs):
+            if m == map_id:
+                digest.update(f"{r * 100 + c} {len(blobs[(m, r, c)])}\n".encode() + blobs[(m, r, c)])
+        index.append(
+            f'\t[{map_id}] = {{ side = {SIDE}, digest = "{digest.hexdigest()[:16]}", tiles = {{}}, index = {{\n'
+            f"{rows}\t}} }},\n"
+        )
     files["Data/MeshIndex.lua"] = HEADER + "-- stylua: ignore\nShortestPathForeverMesh = {\n" + "".join(index) + "}\n"
     for name, keys in blocks.items():
         map_id = keys[0][0]

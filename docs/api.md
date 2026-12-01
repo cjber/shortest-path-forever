@@ -18,6 +18,8 @@ the addon can use it once it shows the requested map.
 
 ## Minor history
 
+- Addon 2.0.0, no minor change: `NavVersion()` names the walking mesh that replaces the cell grid, so every walk
+  path and cost cached under a 1.x value is stale.
 - Version 2, `minor = 16` adds `MountboundFollowing`.
 - Version 2, `minor = 15` adds `PlanRoute`.
 - Version 2, `minor = 14` adds `NavigateRoute`'s `loop` option.
@@ -94,8 +96,9 @@ the addon can use it once it shows the requested map.
   pending one, and the returned function cancels it. On failure `route` is `nil` and `reason` is `"unreachable"` or
   `"error"`.
 
-- `NavVersion()` returns a string naming the walking data this build ships. Drop cached walk paths and costs when
-  it changes. Compare a path's `navVersion` with `NavVersion()` to check the data version. For `"player"` origins,
+- `NavVersion()` returns a string naming the walking data (the walking mesh and baked walks) this build ships: the
+  addon's version, or in a checkout without one, `mesh/` and each map's tile digest. Drop cached walk paths and
+  costs when it changes. Compare a path's `navVersion` with `NavVersion()` to check the data version. For `"player"` origins,
   request a fresh path or costs whenever you need the current position and floor, even if the version stays
   the same.
 - `NavigateRoute(owner, stops, options)` guides through 1 to 64 `{map, x, y, title, tooltip, z}` stops in order, advancing on arrival

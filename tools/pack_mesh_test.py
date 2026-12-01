@@ -1,3 +1,4 @@
+import re
 import subprocess
 import tempfile
 import unittest
@@ -51,6 +52,20 @@ class MeshPackingTest(unittest.TestCase):
             self.assertEqual(names, ["ShortestPathForeverMesh0_13_07", "ShortestPathForeverMesh0_13_09"])
             got = self.dump(root)
         self.assertEqual(got, {r * 100 + c: blob for (_m, r, c), blob in blobs.items()})
+
+    def test_each_map_digest_names_its_tiles(self):
+        def digests(blobs):
+            index = pack_mesh.pack(blobs, "16001")["Data/MeshIndex.lua"]
+            return dict(re.findall(r'\[(\d+)\] = \{ side = \d+, digest = "([0-9a-f]{16})"', index))
+
+        base = digests({(0, 1, 1): b"a", (0, 1, 2): b"b", (1, 2, 2): b"c"})
+        self.assertEqual(base, digests({(0, 1, 2): b"b", (1, 2, 2): b"c", (0, 1, 1): b"a"}))
+        rebaked = digests({(0, 1, 1): b"a", (0, 1, 2): b"B", (1, 2, 2): b"c"})
+        self.assertNotEqual(rebaked["0"], base["0"])
+        self.assertEqual(rebaked["1"], base["1"])
+        self.assertNotEqual(
+            digests({(0, 1, 1): b"ab", (0, 1, 2): b""})["0"], digests({(0, 1, 1): b"a", (0, 1, 2): b"b"})["0"]
+        )
 
     def test_repack_replaces_blocks_and_the_package_section(self):
         with tempfile.TemporaryDirectory() as temporary:
