@@ -3,7 +3,7 @@ local ok = os.execute("bash tools/fetch_blizzard_ui.sh")
 assert(ok == true or ok == 0, "could not fetch the pinned Blizzard UI fixture")
 
 local source = {}
-for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_map.lua" }) do
+for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_client_apis.lua", "tests/ui_map.lua" }) do
 	local file = assert(io.open(part))
 	source[#source + 1] = file:read("*a")
 	file:close()

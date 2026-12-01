@@ -111,6 +111,8 @@ Routing\MeshFloor.lua
 Routing\Band.lua
 Journey\JourneySteps.lua
 Journey\Hazards.lua
+Journey\JourneyEstimate.lua
+Journey\JourneyBatches.lua
 Journey\JourneySearch.lua
 Journey\JourneyWalks.lua
 Journey\JourneyGuide.lua

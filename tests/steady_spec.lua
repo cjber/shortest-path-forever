@@ -4,7 +4,7 @@
 -- Trace compilation allocates independently of addon work; measure the interpreter path.
 jit.off()
 local source = "local work = 0\n"
-for _, part in ipairs({ "ui_client.lua", "ui_map.lua" }) do
+for _, part in ipairs({ "ui_client.lua", "ui_client_apis.lua", "ui_map.lua" }) do
 	local file = assert(io.open("tests/" .. part))
 	source = source .. file:read("*a")
 	file:close()

@@ -11,7 +11,7 @@ local function read(path)
 	return source
 end
 
-assert(loadstring(read("tests/ui_client.lua") .. read("tests/ui_map.lua") .. [[
+assert(loadstring(read("tests/ui_client.lua") .. read("tests/ui_client_apis.lua") .. read("tests/ui_map.lua") .. [[
 package.path = "tests/?.lua;" .. package.path
 local meshEnv = require("mesh_env")
 local build = require("mesh_build")

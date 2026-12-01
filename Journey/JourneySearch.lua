@@ -1,4 +1,3 @@
--- rule-ignore: file-size-no-growth - the journey search, its leg policy and the zone exemptions it builds stay together
 ---@class SPFNamespace
 local ns = select(2, ...)
 
@@ -13,17 +12,9 @@ end
 -- Journey.lua starts, steps and cancels the search and follows what it publishes.
 local PROBE_BUDGET = 60 -- ms before switching from candidate costs to shared endpoint searches
 local REFRESH_EVERY = 60
--- Timed replans replace the followed route only for a worthwhile gain; endpoint costs stay unchanged between
--- the infrequent batches, except for Remaining() along the walk you are following.
-local SWITCH_GAIN, SWITCH_SHARE = 30000, 0.1
-
--- A followed route yields to a challenger for a gain worth the change: a tenth of the trip left, or 30 seconds,
--- whichever is the smaller. The floor alone is unreachable on a trip under half a minute, so there the share decides.
-local function Worthwhile(gain, remaining)
-	return gain >= SWITCH_GAIN or gain >= remaining * SWITCH_SHARE
-end
-
-local Context = ns.PlanContext
+local Context, Estimate, Batches = ns.PlanContext, ns.JourneyEstimate, ns.JourneyBatches
+local Worthwhile, SamePlace = Estimate.Worthwhile, Estimate.SamePlace
+local Remaining, CopyPlan, Elapsed = Estimate.Remaining, Estimate.CopyPlan, Estimate.Elapsed
 ---@class SPFJourneySearch
 ---@field timing {at: number, frames: integer, cpu: number, first: table?, last: table?}? the last search's timings
 local Search = {}
@@ -32,6 +23,7 @@ ns.JourneySearch = Search
 ---@class SPFJourneyWalks
 local Walks = {}
 Search.Walks = Walks
+Search.SamePlace = SamePlace
 
 ---@alias SPFSearchNews
 ---| "searching" a first search began: nothing to follow yet
@@ -68,11 +60,6 @@ local pendingCosts, settleRound = 0, 0
 local costError
 local costsWaiting
 
-local function SamePlace(a, b)
-	return a.map == b.map and a.x == b.x and a.y == b.y and a.z == b.z
-end
-Search.SamePlace = SamePlace
-
 -- Where you stand, with the height of your floor when MeshFloor.lua knows it: the walks then start on that floor rather
 -- than the cheapest surface near you. Where the floor is not known, the range checks to the NPCs around you bound the
 -- height instead, and the walks start on the surfaces inside that band (Band.lua, #737).
@@ -92,17 +79,6 @@ local function Here(heightOnly)
 	return { map = map, x = x, y = y, z = z, band = band }
 end
 Search.Here = Here
-
--- Both directions only search fixed places on the endpoint's own landmass.
-function Search.EndpointTargets(point, places)
-	local list, mass = {}, Context.Landmass(point)
-	for _, place in ipairs(places) do
-		if place.map == point.map and Context.Landmass(place) == mass then
-			list[#list + 1] = place
-		end
-	end
-	return list, mass
-end
 
 -- Cancelled searches leave both batches paused with their settled costs.
 local function CancelPaths()
@@ -133,14 +109,6 @@ function Search.JobFailed()
 	plannerCache = {}
 	costError = "error"
 	ns.core.SafeCall("journey search failure", listener, nil, "route")
-end
-
--- Rejoin the walk at the projected point, then price its remaining share in running yards so water keeps its weight.
-local function Remaining(leg, here, basis)
-	local found, _, after, total, rejoin = ns.OnWalk(leg.walkPoints, here)
-	if found and total > 0 then
-		return rejoin + basis * (after / total)
-	end
 end
 
 -- The measured walks from where the batch started, moved to here, and back from the goal, with the rest of the walk
@@ -184,79 +152,12 @@ local function PrepareWalks(planned)
 	)
 end
 
--- Only the timings move, so the drawn route, Guide and any walk still being searched carry on undisturbed.
-local function Retime(planned)
-	followed.now, followed.arrive = planned.now, planned.arrive
-	for index, leg in ipairs(planned.legs) do
-		local kept = followed.legs[index + progress.index - 1]
-		kept.depart, kept.arrive, kept.wait, kept.estimated = leg.depart, leg.arrive, leg.wait, leg.estimated
-		kept.aboard, kept.yards, kept.ready = leg.aboard, leg.yards, leg.ready
-	end
-end
-
--- Compare against this route's own measured legs, at the same departure time as the challenger.
--- Reusing an earlier arrival would make the first offered route unfairly hard to replace.
+-- Compare against this route's own measured legs, at the same departure time as the challenger (JourneyEstimate.lua).
 local function EstimateKept(now)
 	if not followed then
 		return nil
 	end
-	local here = Here()
-	local estimate = { now = now, arrive = now, legs = {} }
-	for index = progress.index, #followed.legs do
-		local leg = followed.legs[index]
-		if
-			index == progress.index
-			and leg.route
-			and not progress.departed
-			and (leg.mode == "boat" and (not here or not SamePlace(leg.from, here)) or leg.depart < now)
-		then
-			-- An unboarded boat still needs an approach from here. This estimate starts at the boat and has
-			-- no measured approach, so only a fresh plan can price the walk back to its dock.
-			return nil
-		end
-		local duration, wait = leg.arrive - leg.depart, leg.wait or 0
-		local yards = leg.yards or duration / 1000 * lastRunSpeed
-		if leg.walkError then
-			return nil
-		end
-		if leg.mode == "walk" then
-			local entry = Walks.Measured(leg)
-			if entry and entry.reason then
-				return nil
-			end
-			local basis = entry and entry.cost or leg.walkCost or yards
-			if index == progress.index and leg.measured then
-				yards = Remaining(leg, here, basis)
-				if not yards then
-					return nil
-				end
-			else
-				yards = basis
-			end
-			duration, wait = yards / lastRunSpeed * 1000, 0
-		elseif leg.route and not leg.aboard then
-			wait = ns.Routes[leg.route].period / 2
-			if leg.boarding then
-				local _, _, departIn = ns.Timetable.Visit(leg.route, leg.boarding, estimate.arrive)
-				wait = departIn or wait
-			end
-		elseif index == progress.index and leg.aboard then
-			duration, wait = math.max(0, leg.arrive - now), 0
-		elseif leg.ready then
-			wait = math.max(0, leg.ready - estimate.arrive)
-		end
-		local depart = estimate.arrive + wait
-		estimate.arrive = depart + duration
-		estimate.legs[#estimate.legs + 1] = {
-			depart = depart,
-			arrive = estimate.arrive,
-			wait = wait,
-			yards = yards,
-			estimated = leg.estimated,
-			aboard = leg.aboard,
-		}
-	end
-	return estimate
+	return Estimate.Kept(followed, progress, Here(), now, lastRunSpeed, Walks.Measured)
 end
 
 -- The drawn route's own timings from where you stand: what a timed tick owes the player, without a search, a plan or
@@ -275,51 +176,9 @@ local function RetimeKept()
 			return false
 		end
 	end
-	Retime(estimate)
+	Estimate.Retime(followed, estimate, progress.index)
 	publish(followed, "times")
 	return true
-end
-
--- Since the journey's search started: wall milliseconds, frames that ran path work, their milliseconds and the
--- frame rate, for the report.
-local function Elapsed(timing)
-	local work = ns.Path.work
-	return {
-		ms = ns.Path.clock() - timing.at,
-		frames = work.frames - timing.frames,
-		cpu = work.cpu - timing.cpu,
-		fps = GetFramerate and GetFramerate() or nil,
-	}
-end
-
--- The displayed plan has its own legs, so drawing geometry cannot change the proof's candidate.
----@param planned SPFPlan
----@return SPFPlan
-local function CopyPlan(planned)
-	local copy = {}
-	for key, value in pairs(planned) do
-		copy[key] = value
-	end
-	copy.legs = {}
-	for index, leg in ipairs(planned.legs) do
-		local legCopy = {}
-		for key, value in pairs(leg) do
-			legCopy[key] = value
-		end
-		copy.legs[index] = legCopy
-	end
-	return copy
-end
-
-local function Rough(planned)
-	local rough = CopyPlan(planned)
-	for _, leg in ipairs(rough.legs) do
-		if leg.mode == "walk" and not leg.measured then
-			leg.walkPlaceholder = true
-		end
-	end
-	rough.preview, rough.rough = nil, true
-	return rough
 end
 
 ---@param planned SPFPlan?
@@ -425,35 +284,10 @@ FinishSearch = function()
 	search = nil
 	ReleaseCosts()
 	if keep then
-		followed.provisional = nil
-		if same then
-			followed.unknownFlight, followed.unknownFlightMaps = planned.unknownFlight, planned.unknownFlightMaps
-			followed.rideNote = planned.rideNote
-		end
-		local retimed = same and planned or estimate
-		if retimed then
-			Retime(retimed)
-		end
 		if provisional and Search.timing then
 			Search.timing.last = Elapsed(Search.timing)
 		end
-		local changedWater = followed.waterMode ~= waterMode
-		followed.waterMode = waterMode
-		if refine or changedWater then
-			for _, leg in ipairs(followed.legs) do
-				if leg.mode == "walk" then
-					local entry = Walks.Measured(leg)
-					if entry then
-						if refine then
-							leg.walkPoints = entry.points or {}
-						end
-						leg.walkError, leg.wet = entry.reason, entry.points and entry.points.wet
-						leg.measured, leg.walkCost = entry.reason == nil, entry.cost or leg.walkCost
-					end
-				end
-			end
-			followed.prepared = true
-		end
+		Estimate.Keep(followed, planned, estimate, same, refine, waterMode, progress.index, Walks.Measured)
 		return publish(followed, refine and "walks" or "times")
 	end
 	return Commit(planned)
@@ -556,57 +390,20 @@ local function RefreshCosts(includeGoal, forced, replace)
 	local options = Context.Options(here, goal, routePolicy)
 	local teleports, partyPortals = options.teleports, options.partyPortals
 	local places, faction = Context.Places(teleports, partyPortals, routePolicy)
-	local function targets(point, withGoal)
-		local list, mass = Search.EndpointTargets(point, places)
-		if withGoal and goal.map == point.map and Context.Landmass(goal) == mass then
-			list[#list + 1] = goal
-		end
-		return list
-	end
-	local hazardKey = hazards and hazards.key
-	local function reuse(batch, point, reverse)
-		if
-			not batch
-			or batch.policy ~= routePolicy
-			or batch.water ~= waterMode
-			or batch.faction ~= faction
-			or batch.teleports ~= teleports
-			or batch.partyPortals ~= partyPortals
-			or batch.portals ~= options.portals
-			or batch.hazards ~= hazardKey
-		then
-			return false
-		end
-		if not reverse and not SamePlace(batch.goal, goal) then
-			return false
-		end
-		return SamePlace(batch.point, point) or (not reverse and ns.Path.ReuseMany(batch.job, point))
-	end
-	local function create(previous, point, reverse)
-		if reuse(previous, point, reverse) then
-			return previous
-		end
-		if previous and previous.job then
-			ns.Path.Cancel(previous.job)
-		end
-		return {
-			point = point,
-			goal = goal,
-			targets = targets(point, not reverse),
-			reverse = reverse,
-			policy = routePolicy,
-			water = waterMode,
-			faction = faction,
-			teleports = teleports,
-			partyPortals = partyPortals,
-			portals = options.portals,
-			hazards = hazardKey,
-			costs = {},
-		}
-	end
-	startBatch = create(startBatch, here, false)
+	local scope = {
+		goal = goal,
+		places = places,
+		faction = faction,
+		teleports = teleports,
+		partyPortals = partyPortals,
+		portals = options.portals,
+		policy = routePolicy,
+		water = waterMode,
+		hazardKey = hazards and hazards.key,
+	}
+	startBatch = Batches.Create(scope, startBatch, here, false)
 	if includeGoal then
-		goalBatch = create(goalBatch, goal, true)
+		goalBatch = Batches.Create(scope, goalBatch, goal, true)
 	end
 	startAt, refreshedAt = here, GetTime()
 	pendingCosts, costError = 2, nil
@@ -614,67 +411,8 @@ local function RefreshCosts(includeGoal, forced, replace)
 		publish(nil, "searching")
 	end
 	local slices, lastRevision, probeCPU = 0, -1, 0
-	local function fixedPlace(batch)
-		if batch.fixedChecked or not (batch.job and batch.job.valid) then
-			return
-		end
-		batch.fixedChecked = true
-		for _, place in ipairs(places) do
-			if
-				place.map == batch.point.map
-				and math.abs(place.x - batch.point.x) < 0.00001
-				and math.abs(place.y - batch.point.y) < 0.00001
-				and ns.Path.ReuseMany(batch.job, place, true)
-			then
-				batch.fixedKey = place.kind .. place.id
-				return
-			end
-		end
-	end
-	local function bakedBound(batch, target)
-		local first = batch.fixedKey
-		local last = target.kind and target.kind .. target.id or target == goal and goalBatch.fixedKey
-		local baked = first and last and ns.Walks[batch.point.map]
-		if not baked then
-			return 0
-		end
-		if first == last then
-			return 0
-		end
-		if batch.reverse then
-			first, last = last, first
-		end
-		local pair = baked[first < last and first .. " " .. last or last .. " " .. first]
-		local cost = pair and pair[(waterMode and 2 or 1) + (first > last and pair[3] ~= nil and 2 or 0)]
-		-- Baked costs round to whole yards. They strengthen the bound but never stand in for exact endpoint costs.
-		return cost and math.max(0, cost - 0.5) or 0
-	end
 	local function walks(batch)
-		local list = {}
-		if not ns.Path.HasData(batch.point.map) then
-			return list
-		end
-		local radius = batch.job and batch.job.radius or 0
-		for i, target in ipairs(batch.reason ~= "nodata" and batch.targets or {}) do
-			local cost = batch.probes and batch.probes[i]
-			if cost == nil then
-				cost = batch.costs[i]
-			end
-			local estimated = cost == nil
-			if estimated then
-				local lower = ns.Path.LowerBound(batch.point.map, batch.point, target)
-				cost = math.max(lower, radius, bakedBound(batch, target))
-			end
-			list[#list + 1] = {
-				from = batch.reverse and target or batch.point,
-				to = batch.reverse and batch.point or target,
-				cost = cost,
-				estimated = estimated,
-				-- The batch settles the targets where its point stands first: an unmeasured one is a real walk away.
-				apart = estimated and batch.job and batch.job.valid or nil,
-			}
-		end
-		return list
+		return Batches.Walks(batch, goal, goalBatch, waterMode)
 	end
 	local function active(batch, needed)
 		if needed then
@@ -738,8 +476,8 @@ local function RefreshCosts(includeGoal, forced, replace)
 			return
 		end
 		local hadFixed = startBatch.fixedKey or goalBatch.fixedKey
-		fixedPlace(startBatch)
-		fixedPlace(goalBatch)
+		Batches.FixedPlace(startBatch, places)
+		Batches.FixedPlace(goalBatch, places)
 		if stale() then
 			return
 		end
@@ -795,27 +533,7 @@ local function RefreshCosts(includeGoal, forced, replace)
 		-- make the batch repeat its work.
 		-- A probe still searching is waited for, not queued again by a later plan that needs the same walk.
 		if probeCPU < PROBE_BUDGET then
-			local probes, waiting = {}, false
-			for _, leg in ipairs(planned and planned.pendingWalks or {}) do
-				local batch = leg.from.kind == "start" and startBatch or goalBatch
-				local target = batch.reverse and leg.from or leg.to
-				for i, point in ipairs(batch.targets) do
-					if
-						SamePlace(point, target)
-						and batch.costs[i] == nil
-						and (not batch.probes or batch.probes[i] == nil)
-					then
-						batch.probing = batch.probing or {}
-						if batch.probing[i] then
-							waiting = true
-						else
-							batch.probing[i] = true
-							probes[#probes + 1] = { batch = batch, index = i, leg = leg }
-						end
-						break
-					end
-				end
-			end
+			local probes, waiting = Batches.Probes(planned, startBatch, goalBatch)
 			if #probes > 0 or waiting then
 				offerFeasible(feasible, planned)
 				if stale() then
@@ -910,7 +628,7 @@ local function RefreshCosts(includeGoal, forced, replace)
 				-- An estimate whose zero walks left no legs would read as arrival, so it waits for the proof.
 				if not followed and search.initial and not search.rough and #preview.legs > 0 then
 					search.rough = true
-					publish(Rough(preview), "rough")
+					publish(Estimate.Rough(preview), "rough")
 					if stale() then
 						return
 					end
@@ -934,24 +652,12 @@ local function RefreshCosts(includeGoal, forced, replace)
 		again, againFinal = true, againFinal or final == true
 		schedule()
 	end
-	-- A finished batch's answer: its costs, why it found none, and false for each target it never reached.
-	local function settle(batch, costs, reason, job)
-		batch.costs, batch.reason, batch.job = costs or {}, reason, job
-		if job.done then
-			batch.done = true
-			for i = 1, #batch.targets do
-				if batch.costs[i] == nil then
-					batch.costs[i] = false
-				end
-			end
-		end
-	end
 	local function attach(batch)
 		local function update(costs, reason, job)
 			if version ~= pathVersion or not goal then
 				return
 			end
-			settle(batch, costs, reason, job)
+			Batches.Settle(batch, costs, reason, job)
 			request(batch.done)
 		end
 		local job = batch.job
@@ -961,7 +667,7 @@ local function RefreshCosts(includeGoal, forced, replace)
 			-- lost its queued answer to the pause, so it is taken from the job; one never yet valid runs again, or
 			-- nothing would ever answer. A valid one waits for consider, which resumes it only if it is needed.
 			if job.done and not batch.done then
-				settle(batch, job.costs, job.reason, job)
+				Batches.Settle(batch, job.costs, job.reason, job)
 			elseif not job.valid and not batch.done then
 				ns.Path.Resume(job)
 			end

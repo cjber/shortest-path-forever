@@ -1,7 +1,7 @@
 -- Exercise real module lifecycles against the same offline UI fixture as runtime_bench.
 local dir = arg[0]:match("^(.*)/") or "tests"
 local source = ""
-for _, part in ipairs({ "ui_client.lua", "ui_map.lua" }) do
+for _, part in ipairs({ "ui_client.lua", "ui_client_apis.lua", "ui_map.lua" }) do
 	local file = assert(io.open(dir .. "/" .. part))
 	source = source .. file:read("*a")
 	file:close()

@@ -1,6 +1,17 @@
 std = "lua51"
 max_line_length = 120
-exclude_files = { "forever-core/**", ".claude/**", "tools/.cache/**", ".types/**", "types/**", ".release/**", "Mesh/**", ".bugpatrol/runs/**", ".speedpatrol/runs/**", ".sloppatrol/runs/**" }
+exclude_files = {
+	"forever-core/**",
+	".claude/**",
+	"tools/.cache/**",
+	".types/**",
+	"types/**",
+	".release/**",
+	"Mesh/**",
+	".bugpatrol/runs/**",
+	".speedpatrol/runs/**",
+	".sloppatrol/runs/**",
+}
 globals = {
 	"EventUtil",
 	"ShortestPathForever",
@@ -203,16 +214,17 @@ read_globals[#read_globals + 1] = "GetBindLocation"
 -- MeshFloor.lua: swimming, you are on water, and falling, a floor is not yet known.
 read_globals[#read_globals + 1] = "IsSwimming"
 read_globals[#read_globals + 1] = "IsFalling"
--- tests/ui_client.lua and tests/ui_map.lua are one chunk defining the client for the UI checks, which append code
--- reading their locals. 2xx: locals and arguments only the appended checks use; 43x: stub methods named like the
--- client's.
+-- tests/ui_client.lua, ui_client_apis.lua and ui_map.lua are one chunk defining the client for the UI checks,
+-- which append code reading their locals. 2xx: locals and arguments only the appended checks use; 43x: stub methods
+-- named like the client's.
 files["tests/ui_client.lua"] = {
 	allow_defined_top = true,
 	ignore = { "2", "43" },
 	-- Blizzard_SharedXML/Spinner.lua defines SpinnerMixin.
 	read_globals = { "SpinnerMixin" },
 }
--- ui_map.lua continues ui_client.lua's chunk, so its "globals" are ui_client.lua's locals.
+-- The other two continue ui_client.lua's chunk, so their "globals" are its locals.
+files["tests/ui_client_apis.lua"] = { ignore = { "1", "2", "43" } }
 files["tests/ui_map.lua"] = { ignore = { "1", "2", "43" } }
 read_globals[#read_globals + 1] = "EventRegistry"
 

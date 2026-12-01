@@ -2,7 +2,7 @@
 -- native art through UI/Art.lua, left-click opens Nearby services, right-click opens a scrollable checkbox menu
 -- bound to the same service filter settings as the Nearby services panel.
 local source = ""
-for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_map.lua" }) do
+for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_client_apis.lua", "tests/ui_map.lua" }) do
 	local file = assert(io.open(part))
 	source = source .. file:read("*a")
 	file:close()

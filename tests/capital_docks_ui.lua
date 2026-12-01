@@ -5,7 +5,7 @@
 -- The map frame and pins are the real ones; only the client's UiMap tables are modelled here.
 local dir = arg[0]:match("^(.*)/") or "tests"
 local source = ""
-for _, part in ipairs({ "ui_client.lua", "ui_map.lua" }) do
+for _, part in ipairs({ "ui_client.lua", "ui_client_apis.lua", "ui_map.lua" }) do
 	local file = assert(io.open(dir .. "/" .. part))
 	source = source .. file:read("*a")
 	file:close()
