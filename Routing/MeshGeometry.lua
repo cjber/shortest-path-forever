@@ -9,7 +9,7 @@ end
 -- the adjacency, the corners and the shore. Loads after Routing/MeshTile.lua and before the modules that read them.
 local MeshTile = ns.MeshTile
 
-local byte, floor = string.byte, math.floor
+local floor = math.floor
 local OPEN, CORNER = MeshTile.OPEN, MeshTile.CORNER
 local STEEP = 1
 local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player walks on water
@@ -84,15 +84,14 @@ end
 
 -- The triangles of S1 coding 1 (mesh_gen.encode_s1): replays the encoder's depth-first walk over shared edges,
 -- reading a decision only where the placed triangles do not settle it. Returns the flat corners, entry[t + 1] the
--- triangle the walk came from (false for a walk's first), basis[v + 1] the edge p * 3 + e whose corners e, e + 1 and
--- e + 2 (a, b, d) predict a new vertex v as a + b - d (false for none), the half-edge lists and the position after.
+-- triangle the walk came from (false for a walk's first), the half-edge lists and the position after.
 local function walk(tile)
 	local s, pos = tile.s1, 1
 	local nv, nt = tile.nv, tile.nt
 	local tri, entry, head, link = {}, {}, heads(nv), {}
-	local basis, left, right = {}, {}, {} -- left[v + 1], right[v + 1]: the rim (mesh_gen.Rim)
+	local left, right = {}, {} -- left[v + 1], right[v + 1]: the rim (mesh_gen.Rim)
 	for v = 1, nv do
-		basis[v], left[v], right[v] = false, false, false
+		left[v], right[v] = false, false
 	end
 	local stack, top, n, high = {}, 0, 0, -1
 	local function placed(a, b)
@@ -160,7 +159,6 @@ local function walk(tile)
 					if d == 1 then
 						high = high + 1
 						c = high
-						basis[c + 1] = key
 					elseif d == 2 then
 						c = left[a + 1]
 					elseif d == 3 then
@@ -173,52 +171,174 @@ local function walk(tile)
 			end
 		end
 	end
-	return tri, entry, basis, head, link, pos
+	return tri, entry, head, link, pos
 end
 
--- S1 vertices and triangles in coding 1: the walk, then the position residuals against the parallelogram
--- prediction. Returns as plainS1, with the walk's entry.
-local function walkedS1(tile)
-	local s, nv = tile.s1, tile.nv
-	local tri, entry, basis, head, link, pos = walk(tile)
-	-- residuals: x and y as zigzag(r >> 2), then a byte (x & 3) + (y & 3) * 4 per vertex, z as zigzag
-	local xs, ys, zs = {}, {}, {}
-	for i = 1, nv do
-		xs[i], pos = zigzag(s, pos)
-	end
-	for i = 1, nv do
-		ys[i], pos = zigzag(s, pos)
-	end
-	for i = 1, nv do
-		local lo = byte(s, pos)
-		xs[i] = xs[i] * 4 + lo % 4
-		ys[i] = ys[i] * 4 + floor(lo / 4)
-		pos = pos + 1
-	end
-	local px, py, pz = 0, 0, 0
-	for v = 0, nv - 1 do
-		local dz
-		dz, pos = zigzag(s, pos)
-		local key = basis[v + 1]
-		if key then
-			local o, e = key - key % 3, key % 3
-			local a, b, d = tri[o + e + 1] + 1, tri[o + (e + 1) % 3 + 1] + 1, tri[o + (e + 2) % 3 + 1] + 1
-			px, py, pz = xs[a] + xs[b] - xs[d], ys[a] + ys[b] - ys[d], zs[a] + zs[b] - zs[d]
-		end
-		px, py, pz = px + xs[v + 1], py + ys[v + 1], pz + dz
-		xs[v + 1], ys[v + 1], zs[v + 1] = px, py, pz
-		if v % 4096 == 0 then
+-- The triangle across each half-edge i (0-based, false for none): the one holding the reverse b -> a, when exactly one
+-- triangle holds it and exactly one holds a -> b. A directed edge two triangles hold (folded ground the bake left in
+-- one piece) is ambiguous, so it joins nothing and stays a wall on both.
+local function neighbours(tri, head, link, nt)
+	local nb = {}
+	for i = 1, nt * 3 do
+		local k = (i - 1) % 3
+		local a, b = tri[i], tri[i - k + (k + 1) % 3]
+		local n, j = holders(tri, head, link, b, a)
+		nb[i] = n == 1 and holders(tri, head, link, a, b) == 1 and floor((j - 1) / 3)
+		if i % 6144 == 0 then
 			Check()
 		end
 	end
-	return xs, ys, zs, tri, entry, head, link, pos
+	return nb
+end
+
+-- num / den rounded half up (mesh_gen.rounded): exact in doubles at these sizes.
+local function rounded(num, den)
+	return floor((2 * num + den) / (2 * den))
+end
+
+-- S1 vertices and triangles in coding 1: the walk, then the positions along the outlines (mesh_gen.encode_positions).
+-- Returns as plainS1, with the walk's entry and the neighbour list.
+local function walkedS1(tile)
+	local s, nv, nt = tile.s1, tile.nv, tile.nt
+	local tri, entry, head, link, pos = walk(tile)
+	local nb = neighbours(tri, head, link, nt)
+	-- each vertex's open half-edges out, smallest first: first[v + 1] and after[i], 0 for none
+	local first, after, used = heads(nv), {}, {}
+	for i = 1, nt * 3 do
+		after[i], used[i] = 0, false
+	end
+	for i = nt * 3, 1, -1 do
+		if not nb[i] then
+			local v = tri[i] + 1
+			after[i], first[v] = first[v], i
+		end
+	end
+	local n
+	n, pos = varint(s, pos)
+	local pp = pos -- the plain deltas
+	pos = pos + n
+	-- filled in loop order, so made whole first: they stay arrays (false for not yet placed)
+	local xs, ys, zs, seen, order, nplaced = {}, {}, {}, {}, {}, 0
+	for v = 1, nv do
+		xs[v], ys[v], zs[v], seen[v] = false, false, false, 0
+	end
+	local px, py = 0, 0
+	local function put(v, x, y)
+		xs[v], ys[v] = x, y
+		nplaced = nplaced + 1
+		order[nplaced] = v
+		px, py = x, y
+		if nplaced % 4096 == 0 then
+			Check()
+		end
+	end
+	-- vertex v (1-based) of a loop whose previous two vertices are p1 and p2 (nil before the loop has them)
+	local function visit(v, p1, p2)
+		if xs[v] then
+			return
+		end
+		local rx, ry
+		if p1 and p2 and (xs[p1] ~= xs[p2] or ys[p1] ~= ys[p2]) then
+			local along, cross
+			along, pos = zigzag(s, pos)
+			cross, pos = zigzag(s, pos)
+			-- mesh_gen.step_in_frame inverted: (dx, dy) mirrored and swapped so 0 <= dy <= dx
+			local dx, dy = xs[p1] - xs[p2], ys[p1] - ys[p2]
+			local fx, fy = dx < 0, dy < 0
+			dx, dy = fx and -dx or dx, fy and -dy or dy
+			local swap = dy > dx
+			if swap then
+				dx, dy = dy, dx
+			end
+			rx, ry = along, cross + rounded(along * dy, dx)
+			if swap then
+				rx, ry = ry, rx
+			end
+			rx, ry = fx and -rx or rx, fy and -ry or ry
+			put(v, xs[p1] + rx, ys[p1] + ry)
+		else
+			rx, pp = zigzag(s, pp)
+			ry, pp = zigzag(s, pp)
+			if p1 then
+				put(v, xs[p1] + rx, ys[p1] + ry)
+			else
+				put(v, px + rx, py + ry)
+			end
+		end
+	end
+	for i = 1, nt * 3 do
+		if not nb[i] and not used[i] then
+			used[i] = true
+			local k = (i - 1) % 3
+			local start, cur = tri[i] + 1, tri[i - k + (k + 1) % 3] + 1
+			visit(start)
+			local p2, p1 = nil, start
+			while cur ~= start do
+				visit(cur, p1, p2)
+				p2, p1 = p1, cur
+				local j = first[cur]
+				while j > 0 and used[j] do
+					j = after[j]
+				end
+				if j == 0 then
+					break
+				end
+				used[j] = true
+				local h = (j - 1) % 3
+				cur = tri[j - h + (h + 1) % 3] + 1
+			end
+		end
+	end
+	-- the rest against the rounded mean of their placed neighbours: the corners of the triangles at v, each once
+	-- (seen[q] holds the mark of the last sum that took q)
+	local function around(v, mark, a, b)
+		local sa, sb, m, i = 0, 0, 0, head[v]
+		while i > 0 do
+			local k = (i - 1) % 3
+			for d = 1, 2 do
+				local q = tri[i - k + (k + d) % 3] + 1
+				if seen[q] ~= mark and a[q] then
+					seen[q] = mark
+					sa, sb, m = sa + a[q], b and sb + b[q] or sb, m + 1
+				end
+			end
+			i = link[i]
+		end
+		return sa, sb, m
+	end
+	for v = 1, nv do
+		if not xs[v] then
+			local sx, sy, m = around(v, v, xs, ys)
+			local rx, ry
+			rx, pos = zigzag(s, pos)
+			ry, pos = zigzag(s, pos)
+			if m > 0 then
+				put(v, rounded(sx, m) + rx, rounded(sy, m) + ry)
+			else
+				put(v, px + rx, py + ry)
+			end
+		end
+	end
+	local pz = 0
+	for o = 1, nv do
+		local v = order[o]
+		local sz, _, m = around(v, -v, zs)
+		local r
+		r, pos = zigzag(s, pos)
+		zs[v] = (m > 0 and rounded(sz, m) or pz) + r
+		pz = zs[v]
+		if o % 4096 == 0 then
+			Check()
+		end
+	end
+	return xs, ys, zs, tri, entry, head, link, pos, nb
 end
 
 -- S1's vertices and triangles, with t (three corners), c (class byte), p (piece) and comp (ground component) packed
 -- into the tile. Returns the positions, the corners and the half-edge lists; the walk's entry list ends here.
 local function triangles(tile)
 	local nt, s = tile.nt, tile.s1
-	local xs, ys, zs, tri, entry, head, link, pos = (tile.coding == 1 and walkedS1 or plainS1)(tile)
+	local xs, ys, zs, tri, entry, head, link, pos, nb = (tile.coding == 1 and walkedS1 or plainS1)(tile)
 	local tris = Packer()
 	for i = 1, nt * 3 do
 		tris.put(tri[i], tile.w)
@@ -250,17 +370,15 @@ local function triangles(tile)
 	-- terrain: a bit a triangle, the rest of S1
 	tile.terrain = s:sub(pos)
 	assert(#tile.terrain == floor((nt + 7) / 8), "mesh tile S1 ends off its terrain bits")
-	return xs, ys, zs, tri, head, link
+	return xs, ys, zs, tri, nb or neighbours(tri, head, link, nt)
 end
 
--- The tile's a (three neighbours), with the vertices the corner pass starts from: flag (steep ground's), out (the
--- open edge leaving a vertex, t * 3 + e, false for more than one), shore (where liquid meets dry ground) and slope
--- (steep ground's). Returns them with the positions; the corners and half-edge lists end here.
--- Triangles join across an edge one holds a -> b and the other b -> a. A directed edge two triangles hold (folded
--- ground the bake left in one piece) is ambiguous, so it joins nothing and stays a wall on both.
+-- The tile's a (three neighbours, as neighbours finds them), with the vertices the corner pass starts from: flag
+-- (steep ground's), out (the open edge leaving a vertex, t * 3 + e, false for more than one), shore (where liquid
+-- meets dry ground) and slope (steep ground's). Returns them with the positions; the corners and neighbours end here.
 local function adjacency(tile)
 	local nt, w = tile.nt, tile.w
-	local xs, ys, zs, tri, head, link = triangles(tile)
+	local xs, ys, zs, tri, nb = triangles(tile)
 	local adj = Packer()
 	local flag, out, shore, slope = {}, {}, {}, {}
 	for t = 0, nt - 1 do
@@ -268,9 +386,8 @@ local function adjacency(tile)
 		local steep, liquid = class(tile, t) == STEEP, class(tile, t) >= LIQUID
 		for e = 0, 2 do
 			local a, b = tri[o + e + 1], tri[o + (e + 1) % 3 + 1]
-			local n, i = holders(tri, head, link, b, a)
-			if n == 1 and holders(tri, head, link, a, b) == 1 then
-				local u = floor((i - 1) / 3)
+			local u = nb[o + e + 1]
+			if u then
 				adj.put(u, w)
 				if (class(tile, u) >= LIQUID) ~= liquid then
 					shore[a], shore[b] = true, true

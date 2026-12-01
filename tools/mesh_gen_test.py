@@ -391,22 +391,120 @@ class Reader:
         return (n >> 1) ^ -(n & 1)
 
 
-def predicted_s1(raw):
+def positions(r, raw, nv, tris, cases):
+    """Coding 1's positions read from r: outline loops first, then the vertices left, then heights in that order."""
+    count = {}
+    for t in tris:
+        for e in range(3):
+            count[t[e], t[(e + 1) % 3]] = count.get((t[e], t[(e + 1) % 3]), 0) + 1
+    # an open edge: its reverse not held exactly once, or itself held more than once (mesh_in.adjacency's walls)
+    opens = [
+        (3 * i + e, t[e], t[(e + 1) % 3])
+        for i, t in enumerate(tris)
+        for e in range(3)
+        if count.get((t[(e + 1) % 3], t[e])) != 1 or count[t[e], t[(e + 1) % 3]] != 1
+    ]
+    out_of = {}
+    for k, a, b in opens:
+        out_of.setdefault(a, []).append((k, b))
+    plain = Reader(raw, r.pos)
+    n = plain.varint()
+    plain_end = plain.pos + n
+    r.pos = plain_end
+    xy, order, last = {}, [], (0, 0)
+
+    def add(v, p):
+        nonlocal last
+        xy[v], last = p, p
+        order.append(v)
+
+    def half_up(n, d):
+        q, m = divmod(n, d)
+        return q + (2 * m >= d)
+
+    used = set()
+    for k, a, b in opens:
+        if k in used:
+            continue
+        used.add(k)
+        loop = [a]
+        while b != a:
+            loop.append(b)
+            nxt = [(kk, bb) for kk, bb in out_of[b] if kk not in used] if b in out_of else []
+            if not nxt:
+                break
+            used.add(nxt[0][0])
+            b = nxt[0][1]
+        for i, v in enumerate(loop):
+            if v in xy:
+                continue
+            if i >= 2 and xy[loop[i - 2]] != xy[loop[i - 1]]:
+                (x2, y2), (x1, y1) = xy[loop[i - 2]], xy[loop[i - 1]]
+                along, cross = r.zigzag(), r.zigzag()
+                # the previous step as the unit frame's first octant: mirror, then swap so 0 <= dy <= dx
+                dx, dy = x1 - x2, y1 - y2
+                mx, my = (-1 if dx < 0 else 1), (-1 if dy < 0 else 1)
+                dx, dy = abs(dx), abs(dy)
+                swap = dy > dx
+                if swap:
+                    dx, dy = dy, dx
+                u, w = along, cross + half_up(along * dy, dx)
+                if swap:
+                    u, w = w, u
+                add(v, (x1 + mx * u, y1 + my * w))
+                cases.add("frame")
+            else:
+                base = xy[loop[i - 1]] if i else last
+                add(v, (base[0] + plain.zigzag(), base[1] + plain.zigzag()))
+                cases.add(
+                    "plain loop start" if i == 0 else "plain loop second" if i == 1 else "plain after a zero step"
+                )
+    assert plain.pos == plain_end
+    near = [set() for _ in range(nv)]
+    for t in tris:
+        for v in t:
+            near[v].update(q for q in t if q != v)
+    for v in range(nv):
+        if v in xy:
+            continue
+        known = [xy[q] for q in near[v] if q in xy]
+        rx, ry = r.zigzag(), r.zigzag()
+        if known:
+            add(
+                v,
+                (
+                    half_up(sum(p[0] for p in known), len(known)) + rx,
+                    half_up(sum(p[1] for p in known), len(known)) + ry,
+                ),
+            )
+            cases.add("mean")
+        else:
+            add(v, (last[0] + rx, last[1] + ry))
+            cases.add("no placed neighbour")
+    z, pz = {}, 0
+    for v in order:
+        known = [z[q] for q in near[v] if q in z]
+        pz = z[v] = (half_up(sum(known), len(known)) if known else pz) + r.zigzag()
+    return [(*xy[v], z[v]) for v in range(nv)]
+
+
+def predicted_s1(raw, cases=None):
     """A reference decoder of coding 1 (mesh_gen.encode_s1), kept apart from the encoder: the blob's (vertices,
-    triangles, class bytes, pieces, components, terrain flags), S1 read to its end."""
+    triangles, class bytes, pieces, components, terrain flags), S1 read to its end. `cases` (a set) collects the
+    position predictions the tile used."""
     head = Reader(raw, 11)
     sizes = [head.varint() for _ in range(4)]
     s0 = sizes[0] + head.pos
     r = Reader(raw, head.pos)
     nv, nt = r.varint(), r.varint()
     r.pos = s0
-    tris, entry, basis, stack = [], [], [None] * nv, []
+    tris, entry, stack = [], [], []
     placed, left, right = set(), {}, {}
     high = -1
     while len(tris) < nt:
         if stack:
             p, e = stack.pop()
-            a, b, d = tris[p][e], tris[p][(e + 1) % 3], tris[p][(e + 2) % 3]
+            a, b = tris[p][e], tris[p][(e + 1) % 3]
             if (b, a) in placed:
                 continue
             k = r.varint()
@@ -415,7 +513,6 @@ def predicted_s1(raw):
             x, y = left.get(a), right.get(b)
             if k == 1:
                 high = c = high + 1
-                basis[c] = (a, b, d)
             elif k == 2:
                 assert x is not None and (a, x) not in placed
                 c = x
@@ -442,24 +539,7 @@ def predicted_s1(raw):
         tris.append(tri)
         entry.append(via)
         stack.extend((len(tris) - 1, e) for e in (2, 1, 0))
-    res = [[0, 0, 0] for _ in range(nv)]
-    for i in (0, 1):
-        for v in range(nv):
-            res[v][i] = r.zigzag() << 2
-    for v in range(nv):
-        res[v][0] |= raw[r.pos] & 3
-        res[v][1] |= raw[r.pos] >> 2
-        r.pos += 1
-    for v in range(nv):
-        res[v][2] = r.zigzag()
-    verts, prev = [], (0, 0, 0)
-    for v in range(nv):
-        guess = prev
-        if basis[v]:
-            a, b, d = (verts[i] for i in basis[v])
-            guess = tuple(a[i] + b[i] - d[i] for i in range(3))
-        prev = tuple(guess[i] + res[v][i] for i in range(3))
-        verts.append(prev)
+    verts = positions(r, raw, nv, tris, cases if cases is not None else set())
     attrs = raw[r.pos : r.pos + nt]
     r.pos += nt
     pieces = []
@@ -473,8 +553,9 @@ def predicted_s1(raw):
 
 
 def fan(rc):
-    """A tile whose walk meets every coding 1 case: a fan closing on old corners, an interior hole and a directed edge
-    two triangles hold."""
+    """A tile whose walk meets every coding 1 case: a fan closing on old corners, an interior hole, a directed edge two
+    triangles hold, a closed surface (no outline, so its first vertex has no placed neighbour) and an upright triangle
+    (an outline step of zero in plan)."""
     n = 7
     ring = [
         (
@@ -491,8 +572,20 @@ def fan(rc):
     base = len(ring) + 1
     tris += [(base, base + 1, base + 2), (base + 1, base + 3, base + 2), (base + 2, base + 3, base + 4)]
     tris += [(base + 1, base + 5, base + 3), (base + 1, base + 3, base + 4)]  # (base + 1, base + 3) held twice
+    shell = len(verts)
+    verts += [
+        (LO + 3000, LO + 3000, 10),
+        (LO + 3600, LO + 3000, 10),
+        (LO + 3000, LO + 3600, 10),
+        (LO + 3200, LO + 3200, 30),
+    ]
+    tris += [(shell, shell + 2, shell + 1), (shell, shell + 1, shell + 3), (shell + 1, shell + 2, shell + 3)]
+    tris += [(shell + 2, shell, shell + 3)]
+    upright = len(verts)
+    verts += [(LO + 5000, LO + 3000, 10), (LO + 5000, LO + 3000, 20), (LO + 5500, LO + 3000, 10)]
+    tris += [(upright, upright + 1, upright + 2)]
     nt = len(tris)
-    piece = [0] * (n - 1) + [1] * (nt - n + 1)
+    piece = [0] * (n - 1) + [1] * 5 + [2] * 4 + [3]
     adj = mesh_in.adjacency(tris)[0]
     return mesh_in.TileMesh(
         rc,
@@ -514,18 +607,30 @@ def fan(rc):
 
 class Predicted(unittest.TestCase):
     def test_decodes_to_the_stored_tile(self):
+        cases = set()
         for m in [*pair().values(), fan(A)]:
             lay = mesh_gen.layout(m)
             reach = mesh_gen.reach_of(m, lay, [], [])
             raw = mesh_gen.blob(m, lay, [], [], reach, [], mesh_gen.PREDICTED)
             self.assertEqual(raw[5], mesh_gen.PREDICTED)
-            verts, tris, classes, pieces, comps, terrain = predicted_s1(raw)
+            verts, tris, classes, pieces, comps, terrain = predicted_s1(raw, cases)
             self.assertEqual(tris, lay.tris)
             self.assertEqual(verts, [tuple(v) for v in lay.verts])
             self.assertEqual(classes, mesh_gen.classes(m, lay))
             self.assertEqual(pieces, lay.piece)
             self.assertEqual(comps, reach.comp)
             self.assertEqual(terrain, [m.terrain[t] for t in lay.old])
+        self.assertEqual(
+            cases,
+            {
+                "frame",
+                "plain loop start",
+                "plain loop second",
+                "plain after a zero step",
+                "mean",
+                "no placed neighbour",
+            },
+        )
 
 
 class LuaCoding1(unittest.TestCase):

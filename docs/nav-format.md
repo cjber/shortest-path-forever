@@ -359,8 +359,21 @@ stored as a record (4.4).
 ### 4.4 Gate graph, steps and falls (S3)
 
 The graph links the tile's border gates and the ends of the steps and falls that cross its border, so a route crosses
-a tile without decoding S1. In order, S3 holds the records (as link rows), the incoming list, the nodes, the edges and the reach
-arcs (4.5).
+a tile without decoding S1. S3 holds the records (as link rows), the incoming list, the nodes, the edges and the reach
+arcs (4.5), stored column by column: the byte length of each column as a varint, in the order below, then the columns
+in that order. A column holds one field of every row or entry in turn, so like values sit together.
+
+| columns | fields |
+|---|---|
+| `keys`, `counts`, `flags`, `first` | each link row's key delta, count, flags byte and first `end_tri` |
+| `codes`, `escapes` | each link row's landing codes, and the zigzag delta after each code 4 |
+| `far`, `dx`, `dy` | each record's `height` and `cost` (a record into another tile only), `dx`, `dy` |
+| `inc_tile`, `inc_ref`, `inc_land` | each incoming entry's `drow dcol`, `record end_tri`, `ex ey` |
+| `node_kind`, `node_ref` | each node's kind byte and ref |
+| `edge_ends`, `edge_cost`, `edge_flag` | each edge's `from` delta and `to`, cost, flag byte |
+| `arc_ends`, `arc_flag` | each arc's `from` delta and `to`, flag byte |
+
+The layouts below give each entry's fields in order; each field is read from its own column.
 
 Nodes, numbered in this order: every gate (index into S2), the ledge of every record that lands in another tile, and
 every entry of the incoming list. A node is `(kind u8: 0 gate, 1 ledge, 3 incoming landing) | ref varint` (the gate

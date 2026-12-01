@@ -457,27 +457,46 @@ local Derived = {
 	end,
 }
 
--- Decodes the link row at pos of the records string s, whose first ledge edge has key `key`, into records first,
--- first + 1, ... of fall (docs/nav-format.md 4.4). A record into another tile stores its height (quarter yards) and
--- cost (centi-seconds of running), so the corridor reads it without the tile's geometry; its row holds it alone.
-local function decodeRow(tile, s, pos, key, first, fall)
-	local n, finish
-	n, pos = varint(s, pos)
-	local flags = byte(s, pos)
+-- The S3 columns in stored order (docs/nav-format.md 4.4, mesh_gen.S3_COLUMNS), each after its byte length.
+local KEYS, COUNTS, FLAGS, FIRST, CODES, ESCAPES, FAR, DX, DY = 1, 2, 3, 4, 5, 6, 7, 8, 9
+local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 10, 11, 12, 13, 14
+local EDGE_ENDS, EDGE_COST, EDGE_FLAG, ARC_ENDS, ARC_FLAG = 15, 16, 17, 18, 19
+local COLUMNS = 19
+-- The cursors a link row keeps into the columns with a varint per row or per record, after its first record and key.
+local CURSORS = { FIRST, ESCAPES, FAR, DX, DY }
+
+-- The position after the next k varints of s from pos.
+local function skip(s, pos, k)
+	while k > 0 do
+		if byte(s, pos) < 128 then
+			k = k - 1
+		end
+		pos = pos + 1
+	end
+	return pos
+end
+
+-- Decodes the n records of link row r of the records string s, whose first ledge edge has key `key` and whose column
+-- cursors are at[FIRST] ... at[DY], into records first, first + 1, ... of fall (docs/nav-format.md 4.4). A record into
+-- another tile stores its height (quarter yards) and cost (centi-seconds of running), so the corridor reads it without
+-- the tile's geometry; its row holds it alone.
+local function decodeRow(tile, s, start, r, n, key, first, at, fall)
+	local flags = byte(s, start[FLAGS] + r - 1)
 	local step, drow, dcol = flags % 2 == 1, floor(flags / 2) % 4 - 1, floor(flags / 8) % 4 - 1
 	local here = drow == 0 and dcol == 0
 	local t, e = floor(key / 3), key % 3
-	finish, pos = zigzag(s, pos + 1)
-	finish = finish + t
+	local finish = zigzag(s, at[FIRST]) + t
+	local xp, yp, hp, ep = at[DX], at[DY], at[FAR], at[ESCAPES]
+	local codes = start[CODES] + first - r - 1 -- a code per record after each earlier row's first
 	local recs = {}
 	for i = 1, n do
 		local rec = { tile = tile, step = step, row = tile.row + drow, col = tile.col + dcol, here = here }
-		rec.dx, pos = zigzag(s, pos)
-		rec.dy, pos = zigzag(s, pos)
+		rec.dx, xp = zigzag(s, xp)
+		rec.dy, yp = zigzag(s, yp)
 		if not here then
 			local h, cs
-			h, pos = varint(s, pos)
-			cs, pos = varint(s, pos)
+			h, hp = varint(s, hp)
+			cs, hp = varint(s, hp)
 			rec.height, rec.cost = h / 4, cs * 7 / 100 * XY_STEPS -- lattice steps of running
 		end
 		recs[i] = setmetatable(rec, Derived)
@@ -487,11 +506,10 @@ local function decodeRow(tile, s, pos, key, first, fall)
 	end
 	for i = 1, n do
 		if i > 1 then
-			local c = byte(s, pos)
-			pos = pos + 1
+			local c = byte(s, codes + i - 1)
 			if c == 4 then
 				local d
-				d, pos = zigzag(s, pos)
+				d, ep = zigzag(s, ep)
 				finish = finish + d
 			elseif c > 0 then
 				finish = across(tile, finish, c - 1)
@@ -514,50 +532,70 @@ function MeshTile.Graph(tile)
 	if tile.node then
 		return tile
 	end
-	local s, pos = tile.s3, 1
-	-- link rows: each row's first record, first ledge edge key and the offset of its count in s
-	local nfalls, firstOf, keyOf, at, key, nextRec = tile.nfalls, {}, {}, {}, 0, 1
-	local _
+	local s, pos, start = tile.s3, 1, {}
+	for c = 1, COLUMNS do
+		start[c], pos = varint(s, pos)
+	end
+	for c = 1, COLUMNS do
+		start[c], pos = pos, pos + start[c]
+	end
+	start[COLUMNS + 1] = pos
+	assert(pos == #s + 1, "S3 columns do not fill the section")
+	-- link rows: each row's first record, first ledge edge key and its cursors into the per-record columns
+	local nfalls, firstOf, keyOf, key, nextRec, r = tile.nfalls, {}, {}, 0, 1, 0
+	local kp, np, codes, cur = start[KEYS], start[COUNTS], start[CODES], {}
+	local fp, ep, hp, xp, yp = start[FIRST], start[ESCAPES], start[FAR], start[DX], start[DY]
+	for c = 1, #CURSORS do
+		cur[c] = {}
+	end
+	local cf, ce, ch, cx, cy = cur[1], cur[2], cur[3], cur[4], cur[5]
 	while nextRec <= nfalls do
 		local d, n
-		d, pos = varint(s, pos)
-		key = key + d
-		firstOf[#firstOf + 1], keyOf[#keyOf + 1], at[#at + 1] = nextRec, key, pos - 1
-		n, pos = varint(s, pos)
-		local flags = byte(s, pos)
-		local here = floor(flags / 2) == 5 -- drow + 1 == 1 and dcol + 1 == 1
-		_, pos = zigzag(s, pos + 1)
-		for _ = 1, n do
-			_, pos = zigzag(s, pos)
-			_, pos = zigzag(s, pos)
-			if not here then
-				_, pos = varint(s, pos)
-				_, pos = varint(s, pos)
-			end
+		d, kp = varint(s, kp)
+		n, np = varint(s, np)
+		key, r = key + d, r + 1
+		firstOf[r], keyOf[r] = nextRec, key
+		cf[r], ce[r], ch[r], cx[r], cy[r] = fp, ep, hp, xp, yp
+		fp, xp, yp = skip(s, fp, 1), skip(s, xp, n), skip(s, yp, n)
+		if floor(byte(s, start[FLAGS] + r - 1) / 2) ~= 5 then -- drow + 1 == 1 and dcol + 1 == 1 is a row in the tile
+			hp = skip(s, hp, 2 * n)
 		end
 		for _ = 2, n do
-			local c = byte(s, pos)
-			pos = pos + 1
-			if c == 4 then
-				_, pos = zigzag(s, pos)
+			if byte(s, codes) == 4 then
+				ep = skip(s, ep, 1)
 			end
+			codes = codes + 1
 		end
 		nextRec = nextRec + n
-		if #at % 4096 == 0 then
+		if r % 4096 == 0 then
 			Check()
 		end
 	end
 	assert(nextRec == nfalls + 1, "link rows hold more records than the tile counts")
-	local records, nrows = s:sub(1, pos - 1), #at
-	local fw, kw, ow = width(nfalls), width(tile.nt * 3), width(pos - 1)
+	assert(
+		kp == start[KEYS + 1]
+			and np == start[COUNTS + 1]
+			and start[FLAGS] + r == start[FLAGS + 1]
+			and fp == start[FIRST + 1]
+			and codes == start[CODES + 1]
+			and ep == start[ESCAPES + 1]
+			and hp == start[FAR + 1]
+			and xp == start[DX + 1]
+			and yp == start[DY + 1],
+		"S3 link row columns disagree"
+	)
+	local records, nrows = s:sub(1, start[INC_TILE] - 1), r
+	local fw, kw, ow = width(nfalls), width(tile.nt * 3), width(start[INC_TILE])
 	local rows = Packer()
-	for r = 1, nrows do
-		rows.put(firstOf[r], fw)
-		rows.put(keyOf[r], kw)
-		rows.put(at[r], ow)
+	for q = 1, nrows do
+		rows.put(firstOf[q], fw)
+		rows.put(keyOf[q], kw)
+		for c = 1, #CURSORS do
+			rows.put(cur[c][q], ow)
+		end
 	end
 	rows = rows.done()
-	local stride = fw + kw + ow
+	local stride = fw + kw + #CURSORS * ow
 	local fall = setmetatable({}, {
 		__mode = "v",
 		__index = function(fall, f)
@@ -574,8 +612,13 @@ function MeshTile.Graph(tile)
 				end
 				local o = lo * stride + 1
 				local first, k = wordAt(rows, o, fw), wordAt(rows, o + fw, kw)
+				local nxt = lo + 1 < nrows and wordAt(rows, o + stride, fw) or nfalls + 1
+				local at = {}
+				for c = 1, #CURSORS do
+					at[CURSORS[c]] = wordAt(rows, o + fw + kw + (c - 1) * ow, ow)
+				end
 				local row = {}
-				decodeRow(tile, records, wordAt(rows, o + fw + kw, ow) + 1, k, first, row)
+				decodeRow(tile, records, start, lo + 1, nxt - first, k, first, at, row)
 				for g, rec in pairs(row) do
 					rawset(fall, g, rec)
 				end
@@ -584,40 +627,40 @@ function MeshTile.Graph(tile)
 		end,
 	})
 	local incoming = {}
+	local tp, rp, lp = start[INC_TILE], start[INC_REF], start[INC_LAND]
 	for i = 1, tile.nincoming do
 		local drow, dcol, f, ex, ey
 		local inc = {}
-		drow, pos = zigzag(s, pos)
-		dcol, pos = zigzag(s, pos)
-		f, pos = varint(s, pos)
-		inc.finish, pos = varint(s, pos)
-		ex, pos = varint(s, pos)
-		ey, pos = varint(s, pos)
+		drow, tp = zigzag(s, tp)
+		dcol, tp = zigzag(s, tp)
+		f, rp = varint(s, rp)
+		inc.finish, rp = varint(s, rp)
+		ex, lp = varint(s, lp)
+		ey, lp = varint(s, lp)
 		inc.row, inc.col, inc.f = tile.row + drow, tile.col + dcol, f + 1
 		inc.lx, inc.ly = tile.gx + ex, tile.gy + ey
 		incoming[i] = inc
 	end
 	local kind, ref, landingNode = {}, {}, {}
+	local kindAt, np2 = start[NODE_KIND] - 1, start[NODE_REF]
 	for n = 1, tile.nnodes do
-		kind[n] = byte(s, pos)
-		ref[n], pos = varint(s, pos + 1)
+		kind[n] = byte(s, kindAt + n)
+		ref[n], np2 = varint(s, np2)
 		if kind[n] == 3 then
 			local inc = incoming[ref[n] + 1]
 			landingNode[MeshTile.RecordKey(inc.row * 100 + inc.col, inc.f)] = n - 1
 		end
 	end
 	local first, to, cost, flag = {}, {}, {}, {}
-	local from = 0
+	local from, ap, cp, flagAt = 0, start[EDGE_ENDS], start[EDGE_COST], start[EDGE_FLAG] - 1
 	for i = 1, tile.nedges do
-		local d
-		d, pos = varint(s, pos)
+		local d, cs
+		d, ap = varint(s, ap)
 		from = from + d
-		to[i], pos = varint(s, pos)
-		local cs
-		cs, pos = varint(s, pos)
+		to[i], ap = varint(s, ap)
+		cs, cp = varint(s, cp)
 		cost[i] = cs * 7 / 100 * XY_STEPS
-		flag[i] = byte(s, pos)
-		pos = pos + 1
+		flag[i] = byte(s, flagAt + i)
 		first[from + 1] = first[from + 1] or i
 	end
 	-- CSR: edges of node n (0-based) run from first[n + 1] to the next node's first
@@ -635,16 +678,29 @@ function MeshTile.Graph(tile)
 		into[v] = 0
 	end
 	from = 0
+	local vp, arcFlagAt = start[ARC_ENDS], start[ARC_FLAG] - 1
 	for k = 1, narcs do
 		local d
-		d, pos = varint(s, pos)
+		d, vp = varint(s, vp)
 		from = from + d
 		arcFrom[k] = from
-		arcTo[k], pos = varint(s, pos)
-		arcFalls[k] = byte(s, pos) % 2 == 1
-		pos = pos + 1
+		arcTo[k], vp = varint(s, vp)
+		arcFalls[k] = byte(s, arcFlagAt + k) % 2 == 1
 		into[arcTo[k]] = into[arcTo[k]] + 1
 	end
+	assert(
+		tp == start[INC_REF]
+			and rp == start[INC_LAND]
+			and lp == start[NODE_KIND]
+			and kindAt + tile.nnodes + 1 == start[NODE_REF]
+			and np2 == start[EDGE_ENDS]
+			and ap == start[EDGE_COST]
+			and cp == start[EDGE_FLAG]
+			and flagAt + tile.nedges + 1 == start[ARC_ENDS]
+			and vp == start[ARC_FLAG]
+			and arcFlagAt + narcs + 1 == start[ARC_FLAG + 1],
+		"S3 table columns disagree"
+	)
 	local k, next = 1, 1
 	for v = 1, nverts + 1 do
 		while k <= narcs and arcFrom[k] < v do

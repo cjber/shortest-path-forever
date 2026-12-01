@@ -304,41 +304,56 @@ function build.blob(tile, edges, incoming)
 		s2[#s2 + 1] = varint(q[1] - ka) .. varint(q[2]) .. string.char(q[3])
 		ka = q[1]
 	end
-	local s3, ledges = {}, {}
+	-- S3 columns in stored order (mesh_gen.S3_COLUMNS); a row per record, so columns 5 and 6 (landing codes and
+	-- escapes) stay empty
+	local KEYS, COUNTS, FLAGS, FIRST, FAR, DX, DY = 1, 2, 3, 4, 7, 8, 9
+	local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 10, 11, 12, 13, 14
+	local EDGE_ENDS, EDGE_COST, EDGE_FLAG, ARC_ENDS, ARC_FLAG = 15, 16, 17, 18, 19
+	local col, ledges = {}, {}
+	for c = 1, 19 do
+		col[c] = {}
+	end
+	local function put(c, v)
+		col[c][#col[c] + 1] = v
+	end
 	local prevKey = 0
 	for i, f in ipairs(tile.falls) do
 		local key = f.start * 3 + (f.edge - rot[f.start + 1]) % 3
 		assert(key >= prevKey, "falls out of ledge edge key order at record " .. i)
 		local ledge = build.ledge(tile, f.start + 1, f.edge)
 		local here = f.drow == 0 and f.dcol == 0
-		s3[#s3 + 1] = varint(key - prevKey)
-			.. varint(1)
-			.. string.char((f.step and 1 or 0) + (f.drow + 1) * 2 + (f.dcol + 1) * 8)
-		s3[#s3 + 1] = zigzag(f.finish - f.start)
-		s3[#s3 + 1] = zigzag(f.landing[1] - ledge[1] - f.drow * 8000) .. zigzag(f.landing[2] - ledge[2] - f.dcol * 8000)
+		put(KEYS, varint(key - prevKey))
+		put(COUNTS, varint(1))
+		put(FLAGS, string.char((f.step and 1 or 0) + (f.drow + 1) * 2 + (f.dcol + 1) * 8))
+		put(FIRST, zigzag(f.finish - f.start))
+		put(DX, zigzag(f.landing[1] - ledge[1] - f.drow * 8000))
+		put(DY, zigzag(f.landing[2] - ledge[2] - f.dcol * 8000))
 		if not here then
-			s3[#s3 + 1] = varint(math.floor(math.max(f.height, 0) * 4 + 0.5)) .. varint(f.cs)
+			put(FAR, varint(math.floor(math.max(f.height, 0) * 4 + 0.5)) .. varint(f.cs))
 			ledges[#ledges + 1] = i - 1
 		end
 		prevKey = key
 	end
 	incoming = incoming or {}
 	for _, inc in ipairs(incoming) do
-		s3[#s3 + 1] = zigzag(inc.drow) .. zigzag(inc.dcol) .. varint(inc.record) .. varint(inc.finish)
-		s3[#s3 + 1] = varint(inc.landing[1]) .. varint(inc.landing[2])
+		put(INC_TILE, zigzag(inc.drow) .. zigzag(inc.dcol))
+		put(INC_REF, varint(inc.record) .. varint(inc.finish))
+		put(INC_LAND, varint(inc.landing[1]) .. varint(inc.landing[2]))
 	end
 	local nodes = 0
-	for g = 0, #tile.gates - 1 do
-		s3[#s3 + 1] = string.char(0) .. varint(g)
+	local function node(kind, ref)
+		put(NODE_KIND, string.char(kind))
+		put(NODE_REF, varint(ref))
 		nodes = nodes + 1
+	end
+	for g = 0, #tile.gates - 1 do
+		node(0, g)
 	end
 	for _, i in ipairs(ledges) do
-		s3[#s3 + 1] = string.char(1) .. varint(i)
-		nodes = nodes + 1
+		node(1, i)
 	end
 	for i = 0, #incoming - 1 do
-		s3[#s3 + 1] = string.char(3) .. varint(i)
-		nodes = nodes + 1
+		node(3, i)
 	end
 	edges = edges or {}
 	table.sort(edges, function(p, q)
@@ -349,7 +364,9 @@ function build.blob(tile, edges, incoming)
 	end)
 	local prev = 0
 	for _, e in ipairs(edges) do
-		s3[#s3 + 1] = varint(e[1] - prev) .. varint(e[2]) .. varint(e[3]) .. string.char(e[4])
+		put(EDGE_ENDS, varint(e[1] - prev) .. varint(e[2]))
+		put(EDGE_COST, varint(e[3]))
+		put(EDGE_FLAG, string.char(e[4]))
 		prev = e[1]
 	end
 	local ncomp, arcs = tile.ncomp or 1, tile.arcs
@@ -373,8 +390,17 @@ function build.blob(tile, edges, incoming)
 	end)
 	prev = 0
 	for _, a in ipairs(arcs) do
-		s3[#s3 + 1] = varint(a[1] - prev) .. varint(a[2]) .. string.char(a[3] and 1 or 0)
+		put(ARC_ENDS, varint(a[1] - prev) .. varint(a[2]))
+		put(ARC_FLAG, string.char(a[3] and 1 or 0))
 		prev = a[1]
+	end
+	local s3 = {}
+	for c = 1, 19 do
+		col[c] = table.concat(col[c])
+		s3[c] = varint(#col[c])
+	end
+	for c = 1, 19 do
+		s3[#s3 + 1] = col[c]
 	end
 	local counts =
 		{ #order, #tris, npieces, #keys, #tile.gates, #tile.falls, #incoming, nodes, #edges, ncomp, #arcs, #portals }

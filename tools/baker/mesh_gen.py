@@ -431,21 +431,121 @@ class Rim:
         return (None if x is None or (a, x) in self.placed else x), (None if y is None or (y, b) in self.placed else y)
 
 
+def rounded(num, den):
+    """num / den rounded half up, in integers: the position pass's one rounding (Lua: floor((2 num + den) / (2 den)),
+    exact in doubles at these sizes)."""
+    return (2 * num + den) // (2 * den)
+
+
+def outline_loops(lay, adj):
+    """The open edges (adj -1, a wall included) traced into loops: from each unused open edge in key order (3 t + e),
+    each next edge the unused open edge of smallest key leaving the vertex reached, until the loop is back at its
+    start or no edge leaves. Returns each loop's vertices in order, its start first and not repeated."""
+    leaving = {}
+    for t, tri in enumerate(lay.tris):
+        for e in range(3):
+            if adj[t][e] < 0:
+                leaving.setdefault(tri[e], []).append(3 * t + e)
+    used, loops = set(), []
+    for t, tri in enumerate(lay.tris):
+        for e in range(3):
+            k = 3 * t + e
+            if adj[t][e] >= 0 or k in used:
+                continue
+            used.add(k)
+            start, loop, cur = tri[e], [tri[e]], tri[(e + 1) % 3]
+            while cur != start:
+                loop.append(cur)
+                k = next((k for k in leaving.get(cur, ()) if k not in used), None)
+                if k is None:
+                    break
+                used.add(k)
+                cur = lay.tris[k // 3][(k % 3 + 1) % 3]
+            loops.append(loop)
+    return loops
+
+
+def step_in_frame(dx, dy, sx, sy):
+    """Step (sx, sy) in the frame of the step (dx, dy) before it, not zero: both mirrored and swapped so that
+    0 <= dy <= dx, then (along, across) = (sx, sy less sx * dy / dx rounded). Exact, so a decoder inverts it."""
+    if dx < 0:
+        dx, sx = -dx, -sx
+    if dy < 0:
+        dy, sy = -dy, -sy
+    if dy > dx:
+        dx, dy, sx, sy = dy, dx, sy, sx
+    return sx, sy - rounded(sx * dy, dx)
+
+
+def encode_positions(lay, adj):
+    """S1 coding 1's positions: the vertices in an order the connectivity fixes, each against a prediction from
+    vertices before it. First every outline loop (outline_loops) in turn: a vertex not yet placed is its step from
+    the loop's previous vertex, in the frame of the loop's step before that (step_in_frame) once the loop has one
+    that is not zero, else as plain x and y deltas from the loop's previous vertex (the previous placed vertex for a
+    loop's first). Then every vertex left, in id order, against the rounded mean of its placed neighbours (vertices
+    sharing a triangle), or the previous placed vertex with none. Heights follow in the same order, each against the
+    rounded mean of the heights of its neighbours placed before it, or the previous height with none. Every residual
+    is a zigzag varint, x then y for a vertex: the byte length of the plain deltas, the plain deltas, the other x and
+    y residuals in order, then the heights."""
+    verts, nv = lay.verts, len(lay.verts)
+    near = [set() for _ in range(nv)]
+    for tri in lay.tris:
+        for v in tri:
+            near[v].update(tri)
+    for v in range(nv):
+        near[v].discard(v)
+    placed, order, xy, plain = [False] * nv, [], bytearray(), bytearray()
+    prev = (0, 0)
+
+    def place(v, rx, ry, to=xy):
+        nonlocal prev
+        zigzag(to, rx)
+        zigzag(to, ry)
+        placed[v] = True
+        order.append(v)
+        prev = verts[v][:2]
+
+    for loop in outline_loops(lay, adj):
+        for i, v in enumerate(loop):
+            if placed[v]:
+                continue
+            x, y = verts[v][:2]
+            p1 = verts[loop[i - 1]] if i else prev
+            if i >= 2 and verts[loop[i - 2]][:2] != p1[:2]:
+                p2 = verts[loop[i - 2]]
+                place(v, *step_in_frame(p1[0] - p2[0], p1[1] - p2[1], x - p1[0], y - p1[1]))
+            else:
+                place(v, x - p1[0], y - p1[1], plain)
+    for v in range(nv):
+        if not placed[v]:
+            known = [verts[q] for q in near[v] if placed[q]]
+            guess = (
+                (rounded(sum(q[0] for q in known), len(known)), rounded(sum(q[1] for q in known), len(known)))
+                if known
+                else prev
+            )
+            place(v, verts[v][0] - guess[0], verts[v][1] - guess[1])
+    z, done, pz = bytearray(), [False] * nv, 0
+    for v in order:
+        known = [verts[q][2] for q in near[v] if done[q]]
+        zigzag(z, verts[v][2] - (rounded(sum(known), len(known)) if known else pz))
+        done[v], pz = True, verts[v][2]
+    head = bytearray()
+    varint(head, len(plain))
+    return head + plain + xy + z
+
+
 def encode_s1(mesh, lay, reach):
-    """S1 in coding 1: the walk (layout) replaces the corner indices and predicts the positions.
+    """S1 in coding 1: the walk (layout) replaces the corner indices, and the positions follow the outlines.
 
     Connectivity, one varint per decision a decoder replaying the walk cannot infer: a walk's first triangle as three
     high-water corners (as coding 0); an edge then gets 0 (open) or the third corner c of the triangle across it,
     which has corners (b, a, c) across stored edge (a, b), stored rotated smallest first: 1 the next never-used
     vertex, 2 the rim vertex before a, 3 the rim vertex after b (Rim), k >= 4 vertex highwater - k + 4.
-    Positions, in vertex order: a vertex first used across an edge is predicted as a + b - d (d the third corner of the
-    triangle the walk came from), any other as the previous vertex. The residuals r follow as zigzag varints of
-    r >> 2 for all x then all y, then one byte (x & 3) | (y & 3) << 2 per vertex, then zigzag varints of r for all
-    z. Then the class bytes (as coding 0), the pieces (a varint per triangle: 0 for the piece of the triangle the
-    walk came from, else piece + 1), the components and the terrain bits (as coding 0).
+    Then the positions (encode_positions), the class bytes (as coding 0), the pieces (a varint per triangle: 0 for
+    the piece of the triangle the walk came from, else piece + 1), the components and the terrain bits (as coding 0).
     """
     conn = bytearray()
-    basis = [None] * len(lay.verts)
     high = -1
     rim = Rim()
     for step in lay.steps:
@@ -460,32 +560,16 @@ def encode_s1(mesh, lay, reach):
             rim.place(tri)
             continue
         p, e = lay.entry[step]
-        a, b, d = lay.tris[p][e], lay.tris[p][(e + 1) % 3], lay.tris[p][(e + 2) % 3]
+        a, b = lay.tris[p][e], lay.tris[p][(e + 1) % 3]
         c = next(v for v in tri if v != a and v != b)
         if c > high:
             high = c
             varint(conn, 1)
-            basis[c] = (a, b, d)
         else:
             left, right = rim.beside(a, b)
             varint(conn, 2 if c == left else 3 if c == right else high - c + 4)
         rim.place(tri)
-    residuals = []
-    prev = (0, 0, 0)
-    for v, xyz in enumerate(lay.verts):
-        guess = prev
-        if basis[v]:
-            a, b, d = (lay.verts[i] for i in basis[v])
-            guess = tuple(a[i] + b[i] - d[i] for i in range(3))
-        residuals.append(tuple(xyz[i] - guess[i] for i in range(3)))
-        prev = xyz
-    out = conn
-    for i in (0, 1):
-        for r in residuals:
-            zigzag(out, r[i] >> 2)
-    out += bytes((r[0] & 3) | (r[1] & 3) << 2 for r in residuals)
-    for r in residuals:
-        zigzag(out, r[2])
+    out = conn + encode_positions(lay, stored_adjacency(mesh, lay))
     out += classes(mesh, lay)
     for t, via in enumerate(lay.entry):
         varint(out, 0 if via and lay.piece[via[0]] == lay.piece[t] else lay.piece[t] + 1)
@@ -568,58 +652,88 @@ def landing_delta(mesh, r):
     return f.landing[0] - ledge[0] - r.delta[0] * ts, f.landing[1] - ledge[1] - r.delta[1] * ts
 
 
+S3_COLUMNS = (
+    "keys",
+    "counts",
+    "flags",
+    "first",
+    "codes",
+    "escapes",
+    "far",
+    "dx",
+    "dy",
+    "inc_tile",
+    "inc_ref",
+    "inc_land",
+    "node_kind",
+    "node_ref",
+    "edge_ends",
+    "edge_cost",
+    "edge_flag",
+    "arc_ends",
+    "arc_flag",
+)
+
+
 def encode_s3(mesh, lay, records, incoming, nodes, edges, reach):
     """S3 in coding 0: the records as link rows (link_rows), the incoming list, nodes, edges sorted by (from, to) with
-    from as a delta, then the reach arcs the same way."""
-    out = bytearray()
+    from as a delta, then the reach arcs the same way, stored as the columns of S3_COLUMNS: every column's byte length
+    as a varint, then the columns (docs/nav-format.md 4.4)."""
+    col = {k: bytearray() for k in S3_COLUMNS}
     adj, prev = stored_adjacency(mesh, lay), 0
     for row in link_rows(mesh, lay, records):
         head = row[0]
         if max(map(abs, head.delta)) > 1:
             raise ValueError(f"tile {mesh.rc}: a record lands {head.delta} tiles away")
         key = ledge_key(lay, head.fall)
-        varint(out, key - prev)
+        varint(col["keys"], key - prev)
         prev = key
-        varint(out, len(row))
-        out.append((head.fall.kind == mesh_in.STEP) | (head.delta[0] + 1) << 1 | (head.delta[1] + 1) << 3)
-        zigzag(out, head.end - key // 3)
+        varint(col["counts"], len(row))
+        col["flags"].append((head.fall.kind == mesh_in.STEP) | (head.delta[0] + 1) << 1 | (head.delta[1] + 1) << 3)
+        zigzag(col["first"], head.end - key // 3)
         for r in row:
-            for d in landing_delta(mesh, r):
-                zigzag(out, d)
+            dx, dy = landing_delta(mesh, r)
+            zigzag(col["dx"], dx)
+            zigzag(col["dy"], dy)
             if not r.here:
-                varint(out, round(max(r.fall.height, 0.0) * 4))
-                varint(out, centi(r.fall.cost))
+                varint(col["far"], round(max(r.fall.height, 0.0) * 4))
+                varint(col["far"], centi(r.fall.cost))
         for a, b in zip(row, row[1:], strict=False):
             if b.end == a.end:
-                out.append(0)
+                col["codes"].append(0)
             elif b.end in adj[a.end]:
-                out.append(1 + adj[a.end].index(b.end))
+                col["codes"].append(1 + adj[a.end].index(b.end))
             else:
-                out.append(4)
-                zigzag(out, b.end - a.end)
+                col["codes"].append(4)
+                zigzag(col["escapes"], b.end - a.end)
     for c in incoming:
-        zigzag(out, c.delta[0])
-        zigzag(out, c.delta[1])
-        varint(out, c.record)
-        varint(out, c.end)
-        varint(out, c.landing[0])
-        varint(out, c.landing[1])
+        zigzag(col["inc_tile"], c.delta[0])
+        zigzag(col["inc_tile"], c.delta[1])
+        varint(col["inc_ref"], c.record)
+        varint(col["inc_ref"], c.end)
+        varint(col["inc_land"], c.landing[0])
+        varint(col["inc_land"], c.landing[1])
     for kind, ref in nodes:
-        out.append(kind)
-        varint(out, ref)
+        col["node_kind"].append(kind)
+        varint(col["node_ref"], ref)
     prev = 0
     for a, b, cs, flag in sorted(edges):
-        varint(out, a - prev)
-        varint(out, b)
-        varint(out, cs)
-        out.append(flag)
+        varint(col["edge_ends"], a - prev)
+        varint(col["edge_ends"], b)
+        varint(col["edge_cost"], cs)
+        col["edge_flag"].append(flag)
         prev = a
     prev = 0
     for a, b, flag in reach.arcs:
-        varint(out, a - prev)
-        varint(out, b)
-        out.append(flag)
+        varint(col["arc_ends"], a - prev)
+        varint(col["arc_ends"], b)
+        col["arc_flag"].append(flag)
         prev = a
+    out = bytearray()
+    for k in S3_COLUMNS:
+        varint(out, len(col[k]))
+    for k in S3_COLUMNS:
+        out += col[k]
     return out
 
 
