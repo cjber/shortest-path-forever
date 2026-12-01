@@ -121,12 +121,9 @@ def tile(rc, split, cls_of):
     adj, _walls = mesh_in.adjacency(tris)
     joins = surface_gen.find_joins(verts, tris, adj)
     piece = mesh_in.pieces_of(tris, adj, joins)
-    layer, above = mesh_in.stacking(verts, tris)
     gates = mesh_in.build_gates(verts, tris, adj, cls, piece)
     origin = mesh_in.tile_origin(rc)
-    return mesh_in.TileMesh(
-        rc, origin, 0, verts, tris, cls, list(range(len(tris))), piece, layer, above, adj, joins, gates, [], {}
-    )
+    return mesh_in.TileMesh(rc, origin, 0, verts, tris, cls, list(range(len(tris))), piece, adj, joins, gates, [], {})
 
 
 def fall(meshes, kind, start_tile, start_tri, end_tile, end_tri, fallen):
@@ -228,12 +225,8 @@ class RoundTrip(unittest.TestCase):
             for k, row in enumerate(dec["t"]):
                 t = lay.old[k]
                 self.assertEqual(row[:3], lay.tris[k])
-                self.assertEqual(row[6], mesh.cls[t] | min(mesh.layer[t], 15) << 2 | (mesh.above[t] is not None) << 6)
+                self.assertEqual(row[6], mesh.cls[t])
                 self.assertEqual(row[7], lay.piece[k])
-
-    def test_stacked(self):
-        mesh = self.meshes[A]
-        self.assertTrue(any(n > 0 for n in mesh.layer) and any(a is not None for a in mesh.above))
 
     def test_gates_bind_to_their_edges(self):
         for mesh, enc, dec in self.each():
@@ -355,7 +348,7 @@ class Reader:
 
 def predicted_s1(raw):
     """A reference decoder of coding 1 (mesh_gen.encode_s1), kept apart from the encoder: the blob's (vertices,
-    triangles, attribute bytes, pieces)."""
+    triangles, class bytes, pieces)."""
     head = Reader(raw, 11)
     s0 = [head.varint() for _ in range(4)][0] + head.pos
     r = Reader(raw, head.pos)
@@ -461,8 +454,6 @@ def fan(rc):
         [i % 4 for i in range(nt)],
         [0] * nt,
         piece,
-        [0] * nt,
-        [None] * nt,
         adj,
         [],
         [],
@@ -477,10 +468,10 @@ class Predicted(unittest.TestCase):
             lay = mesh_gen.layout(m)
             raw = mesh_gen.blob(m, lay, [], [], [], mesh_gen.PREDICTED)
             self.assertEqual(raw[5], mesh_gen.PREDICTED)
-            verts, tris, attrs, pieces = predicted_s1(raw)
+            verts, tris, classes, pieces = predicted_s1(raw)
             self.assertEqual(tris, lay.tris)
             self.assertEqual(verts, [tuple(v) for v in lay.verts])
-            self.assertEqual(attrs, mesh_gen.attributes(m, lay))
+            self.assertEqual(classes, mesh_gen.classes(m, lay))
             self.assertEqual(pieces, lay.piece)
 
 

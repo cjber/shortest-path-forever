@@ -22,7 +22,7 @@ import mesh_in  # noqa: E402
 SOURCE = Path(__file__).resolve().with_name("surface_build.cpp")
 PARTS = sorted(SOURCE.parent.glob("surface_build_*.h"))  # the parts surface_build.cpp includes
 MAGIC = b"SURF"
-VERSION = 1
+VERSION = 2
 
 
 def binary(source=SOURCE):
@@ -82,11 +82,10 @@ def read_surface(path, rc):
     flat = ints(3 * count)
     verts = list(zip(flat[0::3], flat[1::3], flat[2::3], strict=True))
     (count,) = ints(1)
-    rows = ints(12 * count)
-    tris = list(zip(rows[0::12], rows[1::12], rows[2::12], strict=True))
-    cls, poly, piece, layer = list(rows[3::12]), list(rows[4::12]), list(rows[5::12]), list(rows[6::12])
-    above = [step if has else None for has, step in zip(rows[7::12], rows[8::12], strict=True)]
-    adj = [list(row) for row in zip(rows[9::12], rows[10::12], rows[11::12], strict=True)]
+    rows = ints(9 * count)
+    tris = list(zip(rows[0::9], rows[1::9], rows[2::9], strict=True))
+    cls, poly, piece = list(rows[3::9]), list(rows[4::9]), list(rows[5::9])
+    adj = [list(row) for row in zip(rows[6::9], rows[7::9], rows[8::9], strict=True)]
     (count,) = ints(1)
     flat = ints(8 * count)
     joins = [
@@ -104,9 +103,7 @@ def read_surface(path, rc):
     if at != len(data):
         raise ValueError(f"{path} has {len(data) - at} trailing bytes")
     origin = mesh_in.tile_origin(rc)
-    return mesh_in.TileMesh(
-        rc, origin, z_base, verts, tris, cls, poly, piece, layer, above, adj, joins, gates, [], stats
-    )
+    return mesh_in.TileMesh(rc, origin, z_base, verts, tris, cls, poly, piece, adj, joins, gates, [], stats)
 
 
 def build_tile(raw_dir, map_id, rc):

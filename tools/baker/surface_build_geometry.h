@@ -18,7 +18,6 @@ static const double RADIUS = 0.388999998569489;
 static const double HEIGHT = 2.03128;
 static const double BUCKET = 8.0;
 static const i64 JOIN_CELL = 16;
-static const i64 INDEX_BUCKET = 128;
 static double COS_WALK, COS_STEEP, REACH;
 static int SIDES;
 static vector<std::pair<double, double>> BODY_XY;  // the body polygon's corners, (dx, dy)
@@ -28,16 +27,12 @@ struct Frac {
     i64 n = 0, d = 1;
 };
 
-// surface_gen.simplify_bound: the largest multiple of 1/Z_BASE_STEPS yd under (HEIGHT - 1 z step) / 2 less h and the
+// surface_gen.simplify_bound: the largest multiple of 1/Z_BASE_STEPS yd under the ceiling (yd) less h and the
 // gradient's rise over r = sqrt(2) / 30, compared exactly on squares; in z steps
-static Frac simplify_bound(const mpq_t gradient2) {
+static Frac simplify_bound(const mpq_t gradient2, const mpq_t ceiling) {
     mpq_t rest, rise2, left, t;
     mpq_inits(rest, rise2, left, t, NULL);
-    mpq_set_d(rest, HEIGHT);
-    mpq_set_si(t, 1, Z_STEPS);
-    mpq_sub(rest, rest, t);
-    mpq_set_si(t, 1, 2);
-    mpq_mul(rest, rest, t);
+    mpq_set(rest, ceiling);
     mpq_set_si(t, 1, 2 * Z_STEPS);
     mpq_sub(rest, rest, t);
     mpq_set_si(t, 2, (2 * XY_STEPS) * (2 * XY_STEPS));
@@ -70,18 +65,21 @@ static void init_constants() {
     REACH = RADIUS / std::cos(M_PI / SIDES);
     for (int k = 0; k < SIDES; k++)
         BODY_XY.push_back({REACH * std::cos(2 * M_PI * k / SIDES), REACH * std::sin(2 * M_PI * k / SIDES)});
-    mpq_t g2, c2;
-    mpq_inits(g2, c2, NULL);
+    // surface_gen.SIMPLIFY_BOUND's ceilings: HEIGHT / 2 on ground, min(HEIGHT, STEP) / 2 on steep
+    mpq_t g2, c2, half_height, half_step;
+    mpq_inits(g2, c2, half_height, half_step, NULL);
+    mpq_set_d(half_height, HEIGHT / 2);
+    mpq_set_d(half_step, std::min(HEIGHT, STEP) / 2);
     mpq_set_d(c2, COS_WALK);
     mpq_mul(c2, c2, c2);
     mpq_set_ui(g2, 1, 1);
     mpq_sub(g2, g2, c2);
     mpq_div(g2, g2, c2);  // (1 - cos^2) / cos^2, tan^2 of the walk limit
-    BOUND_GROUND = simplify_bound(g2);
+    BOUND_GROUND = simplify_bound(g2, half_height);
     mpq_set_d(g2, TAN_STEEP);
     mpq_mul(g2, g2, g2);
-    BOUND_STEEP = simplify_bound(g2);
-    mpq_clears(g2, c2, NULL);
+    BOUND_STEEP = simplify_bound(g2, half_step);
+    mpq_clears(g2, c2, half_height, half_step, NULL);
 }
 
 // ---------------------------------------------------------------------------------------------------------------

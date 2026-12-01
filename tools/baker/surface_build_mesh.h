@@ -1,4 +1,4 @@
-// surface_build.cpp, part: simplify, adjacency, joins, pieces, stacking and gates. Included once, in order, by surface_build.cpp, which holds the includes.
+// surface_build.cpp, part: simplify, adjacency, joins, pieces and gates. Included once, in order, by surface_build.cpp, which holds the includes.
 #pragma once
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -323,7 +323,7 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const Classifier &
 }
 
 // ---------------------------------------------------------------------------------------------------------------
-// adjacency, joins, pieces, stacking, gates: mesh_in.py and surface_gen.find_joins
+// adjacency, joins, pieces, gates: mesh_in.py and surface_gen.find_joins
 
 static int adjacency(const vector<ITri> &tris, vector<std::array<int, 3>> &adj) {
     std::unordered_map<std::pair<int, int>, vector<int>, PairHash> holders;
@@ -469,63 +469,6 @@ static vector<int> pieces_of(size_t n, const vector<std::array<int, 3>> &adj, co
     vector<int> out(n);
     for (size_t t = 0; t < n; t++) out[t] = names.emplace(root((int)t), (int)names.size()).first->second;
     return out;
-}
-
-static double plane_z(const V3 &a, const V3 &b, const V3 &c, double x, double y) {
-    i64 det = (b.y - a.y) * (c.x - a.x) - (b.x - a.x) * (c.y - a.y);
-    double u = ((double)(b.y - a.y) * (x - (double)a.x) - (double)(b.x - a.x) * (y - (double)a.y)) / (double)det;
-    double w = ((y - (double)a.y) * (double)(c.x - a.x) - (x - (double)a.x) * (double)(c.y - a.y)) / (double)det;
-    return (double)a.z + u * (double)(c.z - a.z) + w * (double)(b.z - a.z);
-}
-
-static void stacking(const vector<V3> &verts, const vector<ITri> &tris, vector<int> &layer, vector<i64> &above,
-                     vector<char> &has_above) {
-    std::unordered_map<i64, vector<int>> cells;
-    auto key = [](i64 i, i64 j) { return (i << 32) ^ (j & 0xffffffff); };
-    for (size_t t = 0; t < tris.size(); t++) {
-        i64 x0 = INT64_MAX, x1 = INT64_MIN, y0 = INT64_MAX, y1 = INT64_MIN;
-        for (int v : tris[t]) {
-            x0 = std::min(x0, verts[v].x), x1 = std::max(x1, verts[v].x);
-            y0 = std::min(y0, verts[v].y), y1 = std::max(y1, verts[v].y);
-        }
-        for (i64 i = floordiv(x0, INDEX_BUCKET); i <= floordiv(x1, INDEX_BUCKET); i++)
-            for (i64 j = floordiv(y0, INDEX_BUCKET); j <= floordiv(y1, INDEX_BUCKET); j++)
-                cells[key(i, j)].push_back((int)t);
-    }
-    layer.assign(tris.size(), 0);
-    above.assign(tris.size(), 0);
-    has_above.assign(tris.size(), 0);
-    for (size_t t = 0; t < tris.size(); t++) {
-        const V3 &a = verts[tris[t][0]], &b = verts[tris[t][1]], &c = verts[tris[t][2]];
-        double cx = (double)(a.x + b.x + c.x) / 3, cy = (double)(a.y + b.y + c.y) / 3;
-        double z = (double)(a.z + b.z + c.z) / 3;
-        int under = 0;
-        bool has = false;
-        double over = 0;
-        auto it = cells.find(key(floordiv((i64)cx, INDEX_BUCKET), floordiv((i64)cy, INDEX_BUCKET)));
-        if (it != cells.end())
-            for (int u : it->second) {
-                const V3 &p = verts[tris[u][0]], &q = verts[tris[u][1]], &r = verts[tris[u][2]];
-                // contains((cx, cy), p, q, r): cross(p, q, pt) >= 0 and cross(q, r, pt) >= 0 and cross(r, p, pt) >= 0
-                auto cr = [&](const V3 &o, const V3 &s) {
-                    return (double)(s.x - o.x) * (cy - (double)o.y) - (double)(s.y - o.y) * (cx - (double)o.x);
-                };
-                if (!(cr(p, q) >= 0 && cr(q, r) >= 0 && cr(r, p) >= 0)) continue;
-                if ((size_t)u == t) continue;
-                double zu = plane_z(p, q, r, cx, cy);
-                if (zu < z - 1)
-                    under++;
-                else if (zu > z + 1 && (!has || zu < over)) {
-                    over = zu;
-                    has = true;
-                }
-            }
-        layer[t] = under;
-        if (has) {
-            above[t] = py_round(over);
-            has_above[t] = 1;
-        }
-    }
 }
 
 struct Gate {

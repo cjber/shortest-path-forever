@@ -35,7 +35,7 @@ MeshTile.BORDER_TOLERANCE, MeshTile.SEAM_OVERLAP = BORDER_TOLERANCE, SEAM_OVERLA
 MeshTile.FALL_SAFE = FALL_SAFE
 -- yd, E of nav-format 2.2: a stored height on a ground or steep floor is within this of the client's surface, the
 -- vertex bound plus the simplify bound (tools/baker/surface_gen.py simplify_bound); the larger, ground's, serves both
-MeshTile.HEIGHT_ERROR = 0.76321
+MeshTile.HEIGHT_ERROR = 1.01321
 
 -- Slicing: decoding and searching yield at the shared deadline, as Routing/PathJobs.lua does for the cell grid.
 -- Nothing yields while the deadline is infinite, so the same code runs to completion outside a coroutine.
@@ -430,7 +430,7 @@ local function walkedS1(tile)
 	return xs, ys, zs, tri, entry, pos
 end
 
----Decodes S1 into the tile's strings: v (6 bytes a vertex), t (three corners), a (three neighbours), c (attribute
+---Decodes S1 into the tile's strings: v (6 bytes a vertex), t (three corners), a (three neighbours), c (class
 ---byte), p (piece). Adjacency comes from shared directed edges; the edge hash is scratch.
 function MeshTile.Geometry(tile)
 	if tile.t then
@@ -462,7 +462,6 @@ function MeshTile.Geometry(tile)
 			pieces.put(p, tile.pw)
 		end
 		tile.p = pieces.done()
-		-- the above stream (heights of the next surface over has_above triangles) is not read by the router
 
 		-- adjacency: triangles join across an edge one holds a -> b and the other b -> a. A directed edge two triangles
 		-- hold (folded ground the bake left in one piece) is ambiguous, so it joins nothing and stays a wall on both.

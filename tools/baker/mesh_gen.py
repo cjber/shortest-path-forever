@@ -229,7 +229,7 @@ def nodes_of(records, incoming, ngates):
 
 
 def s1_plain(mesh, lay):
-    """S1 in coding 0: vertex deltas, high-water indices, the attribute byte, pieces, then the above heights."""
+    """S1 in coding 0: vertex deltas, high-water indices, the class bytes, then the pieces."""
     out = bytearray()
     px = py = pz = 0
     for x, y, z in lay.verts:
@@ -245,18 +245,15 @@ def s1_plain(mesh, lay):
                 varint(out, 0)
             else:
                 varint(out, high - v + 1)
-    out += attributes(mesh, lay)
+    out += classes(mesh, lay)
     for p in lay.piece:
         varint(out, p)
-    for t in lay.old:
-        if mesh.above[t] is not None:
-            varint(out, mesh.above[t])
     return out
 
 
-def attributes(mesh, lay):
-    """One byte per stored triangle: class, layer (capped at 15) and has_above."""
-    return bytes(mesh.cls[t] | min(mesh.layer[t], 15) << 2 | (mesh.above[t] is not None) << 6 for t in lay.old)
+def classes(mesh, lay):
+    """One byte per stored triangle: its class."""
+    return bytes(mesh.cls[t] for t in lay.old)
 
 
 class Rim:
@@ -290,8 +287,8 @@ def encode_s1(mesh, lay):
     Positions, in vertex order: a vertex first used across an edge is predicted as a + b - d (d the third corner of the
     triangle the walk came from), any other as the previous vertex. The residuals r follow as zigzag varints of
     r >> 2 for all x then all y, then one byte (x & 3) | (y & 3) << 2 per vertex, then zigzag varints of r for all
-    z. Then the attribute bytes (as coding 0), the pieces (a varint per triangle: 0 for the piece of the triangle
-    the walk came from, else piece + 1) and the above heights (as coding 0).
+    z. Then the class bytes (as coding 0) and the pieces (a varint per triangle: 0 for the piece of the triangle
+    the walk came from, else piece + 1).
     """
     conn = bytearray()
     basis = [None] * len(lay.verts)
@@ -335,12 +332,9 @@ def encode_s1(mesh, lay):
     out += bytes((r[0] & 3) | (r[1] & 3) << 2 for r in residuals)
     for r in residuals:
         zigzag(out, r[2])
-    out += attributes(mesh, lay)
+    out += classes(mesh, lay)
     for t, via in enumerate(lay.entry):
         varint(out, 0 if via and lay.piece[via[0]] == lay.piece[t] else lay.piece[t] + 1)
-    for t in lay.old:
-        if mesh.above[t] is not None:
-            varint(out, mesh.above[t])
     return out
 
 

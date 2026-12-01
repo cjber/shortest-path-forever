@@ -1,6 +1,6 @@
 """The triangle mesh docs/nav-format.md describes, and what the baker and the runtime need of it beyond the
-surface build (tools/baker/surface_gen.py, surface_build.cpp): adjacency, simplification, stacked floors, tile-border
-gates, the encoder's join guard and the stored ends of falls."""
+surface build (tools/baker/surface_gen.py, surface_build.cpp): adjacency, simplification, tile-border gates, the
+encoder's join guard and the stored ends of falls."""
 
 import heapq
 import math
@@ -22,7 +22,6 @@ BORDER_TOLERANCE = 1  # steps: a vertex this near a tile line is on it
 SEAM_OVERLAP = 2  # steps: two border edges must overlap this much to count as stacked or to match as gate peers
 FALL_SAFE = 14.57  # yd, Player::HandleFall ignores a fall below this
 FALL_PERCENT = (0.018, 0.2426)  # damage as a share of maximum health: 0.018 * fall - 0.2426, from FALL_SAFE up
-BUCKET = 128  # steps (8.5 yd), the side of a spatial-index cell
 
 GROUND, STEEP, WATER, OCEAN = 0, 1, 2, 3
 SIDES = ("-X", "+X", "-Y", "+Y")  # a tile's four borders; X is the world's north axis, Y its west axis
@@ -106,8 +105,6 @@ class TileMesh:
     cls: list  # per triangle: GROUND, STEEP, WATER or OCEAN
     poly: list  # per triangle: the Detour polygon it came from
     piece: list  # per triangle: its connected piece of walkable surface within the tile
-    layer: list  # per triangle: how many surfaces lie under its centre
-    above: list  # per triangle: height step of the next surface over its centre, or None
     adj: list  # per triangle: its three neighbours across shared edges, else OPEN or WALL (adjacency)
     joins: list
     gates: list
@@ -138,28 +135,6 @@ def cross(o, a, b):
 def contains(p, a, b, c):
     """Is p inside or on the boundary of a counter-clockwise triangle."""
     return cross(a, b, p) >= 0 and cross(b, c, p) >= 0 and cross(c, a, p) >= 0
-
-
-class Index:
-    """A bucket grid over a tile's triangles for point queries."""
-
-    def __init__(self, verts, tris):
-        self.verts, self.tris = verts, tris
-        self.cells = defaultdict(list)
-        self.box = []  # per triangle: its corners' (min x, min y, max x, max y) in steps
-        for t, tri in enumerate(tris):
-            xs, ys = [verts[v][0] for v in tri], [verts[v][1] for v in tri]
-            self.box.append((min(xs), min(ys), max(xs), max(ys)))
-            for i in range(min(xs) // BUCKET, max(xs) // BUCKET + 1):
-                for j in range(min(ys) // BUCKET, max(ys) // BUCKET + 1):
-                    self.cells[i, j].append(t)
-
-    def at(self, x, y):
-        """Every triangle containing the point (steps)."""
-        for t in self.cells.get((int(x) // BUCKET, int(y) // BUCKET), ()):
-            a, b, c = (self.verts[v][:2] for v in self.tris[t])
-            if contains((x, y), a, b, c):
-                yield t
 
 
 def adjacency(tris):
@@ -418,29 +393,6 @@ def pieces_of(tris, adj, joins, steps=()):
         parent[root(a)] = root(b)
     names = {}
     return [names.setdefault(root(t), len(names)) for t in range(len(tris))]
-
-
-def stacking(verts, tris):
-    """Per triangle, how many surfaces lie under its centre and the height step of the nearest one over it."""
-    index = Index(verts, tris)
-    layer, above = [], []
-    for t, tri in enumerate(tris):
-        pts = [verts[v] for v in tri]
-        cx, cy = sum(p[0] for p in pts) / 3, sum(p[1] for p in pts) / 3
-        z = sum(p[2] for p in pts) / 3
-        under, over = 0, None
-        for u in index.at(cx, cy):
-            if u == t:
-                continue
-            q = [verts[v] for v in tris[u]]
-            zu = plane_z(q, cx, cy)
-            if zu < z - 1:
-                under += 1
-            elif zu > z + 1 and (over is None or zu < over):
-                over = zu
-        layer.append(under)
-        above.append(None if over is None else round(over))
-    return layer, above
 
 
 def plane_z(pts, x, y):

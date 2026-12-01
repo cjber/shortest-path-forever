@@ -223,9 +223,6 @@ class SurfaceTests(unittest.TestCase):
         lower = [t for t in range(len(mesh.tris)) if t not in upper]
         self.assertAlmostEqual(area(mesh, upper), 240.0, places=6)
         self.assertAlmostEqual(area(mesh, lower), 3600.0, places=6)
-        self.assertTrue(all(mesh.layer[t] >= 1 for t in upper))
-        # mesh_in.stacking looks over each triangle's centre: 5 yd in half-yard steps from the ground's base
-        self.assertEqual({mesh.above[t] for t in lower}, {None, 10})
 
     def test_neighbour_tile_blocks_across_the_border(self):
         edge = TILE
@@ -370,23 +367,31 @@ class SurfaceTests(unittest.TestCase):
             for source in (raw_extract.SOURCE_DOODAD, raw_extract.SOURCE_WMO):
                 self.assertEqual(count(g, source), terrain)
 
-    def test_simplify_bound_is_what_stacking_leaves_after_rounding(self):
-        # nav-format 2.1: rounding moves a stored height by up to h + |g| r and simplification by the bound; two floors
-        # HEIGHT apart stay more than one z step apart while each moves less than half of HEIGHT less that step, and
-        # the bound is the last 1/256 yd under that
+    def test_simplify_bound_is_what_its_readers_leave_after_rounding(self):
+        # nav-format 2.1: rounding moves a stored height by up to h + |g| r and simplification by the bound, E in all.
+        # Two floors HEIGHT apart keep their order while the two errors stay under HEIGHT, and steep ground's walk rises
+        # by under the step STEP while two steep errors stay under it; each bound is the last 1/256 yd under its ceiling
         h, r = 0.25, math.sqrt(2) / 30
-        rest = (s.HEIGHT - 1 / mesh_in.Z_STEPS) / 2
-        for cls, g in ((GROUND, math.tan(math.acos(s.COS_WALK))), (STEEP, s.TAN_STEEP)):
+        error = {}
+        for cls, g, ceiling in (
+            (GROUND, math.tan(math.acos(s.COS_WALK)), s.HEIGHT / 2),
+            (STEEP, s.TAN_STEEP, min(s.HEIGHT, s.STEP) / 2),
+        ):
             bound = float(s.SIMPLIFY_BOUND[cls]) / mesh_in.Z_STEPS
-            self.assertLess(bound + h + g * r, rest)
-            self.assertGreaterEqual(bound + 1 / mesh_in.Z_BASE_STEPS + h + g * r, rest)
+            error[cls] = bound + h + g * r
+            self.assertLess(error[cls], ceiling)
+            self.assertGreaterEqual(error[cls] + 1 / mesh_in.Z_BASE_STEPS, ceiling)
         self.assertEqual(set(s.SIMPLIFY_BOUND), {GROUND, STEEP})
+        for a in error.values():
+            for b in error.values():
+                self.assertLess(a + b, s.HEIGHT)
+        self.assertLess(2 * error[STEEP], s.STEP)
 
-    def test_a_deck_just_over_the_body_height_stacks_over_a_pit(self):
+    def test_a_deck_just_over_the_body_height_stays_over_a_pit(self):
         # a pit 4.5 yd deep under a deck that follows it just over the least height the builder keeps ground under (the
         # collision height at the tilted body's edge), open over the pit's bottom: the pit's bottom vertex is further
-        # off its refill than the bound, so it stays, and every deck triangle counts the ground under it. A bound past
-        # the pit's depth would flatten the pit to its rim and bring the ground within one z step of the deck.
+        # off its refill than the bound, so it stays, and the ground stays under every deck triangle's corners and
+        # centre. A bound past the pit's depth would flatten the pit to its rim, over the deck.
         cx, cy, w, d, hole = 232.0, 232.0, 4.0, 4.5, 1.0
         lift = s.HEIGHT + d / w * s.REACH + 1 / mesh_in.Z_BASE_STEPS
 
@@ -413,7 +418,16 @@ class SurfaceTests(unittest.TestCase):
             if centroid(mesh, t)[2] > pit(*centroid(mesh, t)[:2]) + 1 and inside(centroid(mesh, t), 228, 228, 236, 236)
         ]
         self.assertEqual(len(deck), 12)
-        self.assertTrue(all(mesh.layer[t] >= 1 for t in deck))
+        for t in deck:
+            pts = [mesh.verts[v] for v in mesh.tris[t]]
+            for x, y, z in [*pts, tuple(sum(p[k] for p in pts) / 3 for k in range(3))]:
+                ground = [
+                    mesh_in.plane_z(corners, x, y)
+                    for u in range(len(mesh.tris))
+                    if u not in deck and mesh_in.contains((x, y), *(corners := [mesh.verts[v] for v in mesh.tris[u]]))
+                ]
+                self.assertTrue(ground)
+                self.assertLess(max(ground), z)
 
     def test_simplification_keeps_a_step_edge_and_its_join(self):
         # a block whose top rounds to one step (2.0 yd) over tilted ground: the open edges, their stored heights and the

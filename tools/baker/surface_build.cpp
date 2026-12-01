@@ -101,15 +101,10 @@ int main(int argc, char **argv) {
     int walls = adjacency(w.tris, adj);
     vector<Join> joins = find_joins(w.verts, w.tris, adj);
     vector<int> piece = pieces_of(w.tris.size(), adj, joins);
-    vector<int> layer;
-    vector<i64> above;
-    vector<char> has_above;
-    stacking(w.verts, w.tris, layer, above, has_above);
     vector<Gate> gates = build_gates(w.verts, w.tris, adj, w.cls, piece);
-    i64 open_edges = 0, stacked = 0;
+    i64 open_edges = 0;
     for (auto &row : adj)
         for (int u : row) open_edges += u == OPEN;
-    for (int n : layer) stacked += n != 0;
     std::set<int> distinct(piece.begin(), piece.end());
     stats.set("verts", (double)w.verts.size());
     stats.set("tris", (double)w.tris.size());
@@ -118,11 +113,10 @@ int main(int argc, char **argv) {
     stats.set("joins", (double)joins.size());
     stats.set("gates", (double)gates.size());
     stats.set("pieces", (double)distinct.size());
-    stats.set("stacked", (double)stacked);
 
     Out o;
     o.buf = "SURF";
-    o.i32v(1);
+    o.i32v(2);
     o.i64v(z_base);
     o.i32v((int32_t)stats.items.size());
     for (size_t i = 0; i < stats.items.size(); i++) {
@@ -141,9 +135,6 @@ int main(int argc, char **argv) {
         o.i32v(w.cls[t]);
         o.i32v(w.poly[t]);
         o.i32v(piece[t]);
-        o.i32v(layer[t]);
-        o.i32v(has_above[t]);
-        o.i32v((int32_t)above[t]);
         for (int u : adj[t]) o.i32v(u);
     }
     o.i32v((int32_t)joins.size());

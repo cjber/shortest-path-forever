@@ -18,7 +18,6 @@ Heights compare exactly, as Mesh.Descends compares: every height the walk meets 
 the tile's base), the step 2.0 yd, a shipped point's height, or a fall end's height on its triangle's plane, rounded
 once from its exact value, which no lattice height lies close enough to for the rounding to change an order.
 
-The kept triangles keep their stacking (layer, above): a dropped surface still stands over the ones under it.
 Adjacency, joins, pieces and gates are derived again from the kept triangles, as tools/baker/surface_gen.py derives
 them; a piece also holds what the tile's own steps link.
 """
@@ -335,8 +334,6 @@ def prune(mesh, points, arrivals):
         cls,
         [mesh.poly[t] for t in keep],
         piece,
-        [mesh.layer[t] for t in keep],
-        [mesh.above[t] for t in keep],
         adj,
         joins,
         gates,

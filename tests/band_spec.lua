@@ -229,9 +229,12 @@ do
 	assert(Band.Holds(band, 97), "a surface a yard under the player is in the band")
 	assert(not Band.Holds(band, 74), "the floor under the Keep is not")
 	assert(not Band.Holds(band, 106), "nor the one above the bound")
-	local E = 0.76321 -- MeshTile.HEIGHT_ERROR
+	local E = 1.01321 -- MeshTile.HEIGHT_ERROR
 	assert(not Band.Holds(band, band.lo - 0.5), "a height half a yard under the band is outside it")
-	assert(Band.Holds(band, band.lo - 0.5, E), "but a stored floor that far under may be the client's floor in the band")
+	assert(
+		Band.Holds(band, band.lo - 0.5, E),
+		"but a stored floor that far under may be the client's floor in the band"
+	)
 	assert(Band.Holds(band, band.hi + E, E), "over the band by its error, too")
 	assert(not Band.Holds(band, band.hi + E + 0.01, E), "and no further")
 	assert(asked[1] == ANY and asked[2] == ALLY, "the tightest range is the only one that has to answer")

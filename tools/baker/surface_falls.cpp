@@ -87,7 +87,7 @@ static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s)
     };
     if (data.compare(0, 4, "SURF") != 0) throw std::runtime_error(dir + name + " is not a surface build");
     at = 4;
-    if (i32() != 1) throw std::runtime_error(dir + name + " is not surface build version 1");
+    if (i32() != 2) throw std::runtime_error(dir + name + " is not surface build version 2");
     std::memcpy(&s.z_base, data.data() + at, 8);
     at += 8;
     for (int n = i32(); n > 0; n--) at += i32() + 12;  // statistics: a key, its float flag and its 8 byte value
@@ -99,7 +99,7 @@ static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s)
     for (int t = 0; t < ntris; t++) {
         for (int k = 0; k < 3; k++) s.tris[t][k] = i32();
         s.cls[t] = i32();
-        at += 5 * 4;  // poly, piece, layer, has_above, above
+        at += 2 * 4;  // poly, piece
         for (int k = 0; k < 3; k++) s.adj[t][k] = i32();
     }
     for (int n = i32(); n > 0; n--) {

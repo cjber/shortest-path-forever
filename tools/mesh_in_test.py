@@ -79,7 +79,7 @@ class MeshHelpers(unittest.TestCase):
         # z rises along x only, so the height at (8, 1) is 8 steps (4 yd), wherever the point sits in y
         corners = [(0, 0, 0), (10, 0, 10), (0, 10, 0)]
         self.assertEqual(mesh_in.plane_z(corners, 8, 1), 8)
-        mesh = mesh_in.TileMesh((31, 31), (0, 0), 0, corners, [(0, 1, 2)], *([[]] * 6), [], [], [], {})
+        mesh = mesh_in.TileMesh((31, 31), (0, 0), 0, corners, [(0, 1, 2)], *([[]] * 4), [], [], [], {})
         self.assertEqual(mesh.height_at(0, 8, 1), 4.0)
 
     def test_a_gate_floor_counts_the_surfaces_under_it_not_their_edges(self):
