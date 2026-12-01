@@ -33,6 +33,9 @@ MeshTile.CORNER = CORNER
 MeshTile.TILE_STEPS, MeshTile.XY_BIAS = TILE_STEPS, XY_BIAS
 MeshTile.BORDER_TOLERANCE, MeshTile.SEAM_OVERLAP = BORDER_TOLERANCE, SEAM_OVERLAP
 MeshTile.FALL_SAFE = FALL_SAFE
+-- yd, E of nav-format 2.2: a stored height on a ground or steep floor is within this of the client's surface, the
+-- vertex bound plus the simplify bound (tools/baker/surface_gen.py simplify_bound); the larger, ground's, serves both
+MeshTile.HEIGHT_ERROR = 0.76321
 
 -- Slicing: decoding and searching yield at the shared deadline, as Routing/PathJobs.lua does for the cell grid.
 -- Nothing yields while the deadline is infinite, so the same code runs to completion outside a coroutine.

@@ -382,33 +382,38 @@ class SurfaceTests(unittest.TestCase):
             self.assertGreaterEqual(bound + 1 / mesh_in.Z_BASE_STEPS + h + g * r, rest)
         self.assertEqual(set(s.SIMPLIFY_BOUND), {GROUND, STEEP})
 
-    def test_a_deck_just_over_the_body_height_stacks_over_simplified_ground(self):
-        # tilted ground whose corners round off its plane, and a deck parallel to it just over the least height the
-        # builder keeps ground under (the collision height at the tilted body's edge): both simplify, and every deck
-        # triangle still counts the ground under it and every ground triangle under the deck the deck over it
-        # (mesh_in.stacking: more than one z step)
-        gx, gy = 0.37, 0.29
+    def test_a_deck_just_over_the_body_height_stacks_over_a_pit(self):
+        # a pit 4.5 yd deep under a deck that follows it just over the least height the builder keeps ground under (the
+        # collision height at the tilted body's edge), open over the pit's bottom: the pit's bottom vertex is further
+        # off its refill than the bound, so it stays, and every deck triangle counts the ground under it. A bound past
+        # the pit's depth would flatten the pit to its rim and bring the ground within one z step of the deck.
+        cx, cy, w, d, hole = 232.0, 232.0, 4.0, 4.5, 1.0
+        lift = s.HEIGHT + d / w * s.REACH + 1 / mesh_in.Z_BASE_STEPS
 
-        def z(x, y):
-            return gx * (x - 200) + gy * (y - 200)
+        def pit(x, y):
+            return -d * (1 - max(abs(x - cx), abs(y - cy)) / w)
 
-        lift = s.HEIGHT + math.hypot(gx, gy) * s.REACH + 1 / mesh_in.Z_BASE_STEPS
-        tris = []
-        for x in range(200, 260, 4):
-            for y in range(200, 260, 4):
-                corners = [(px, py) for px, py in ((x, y), (x + 4, y), (x + 4, y + 4), (x, y + 4))]
-                tris += quad(*((px, py, z(px, py)) for px, py in corners))
-                if 220 <= x < 240:
-                    tris += quad(*((px, py, z(px, py) + lift) for px, py in corners), raw_extract.SOURCE_WMO)
+        def square(r):
+            return [(cx - r, cy - r), (cx + r, cy - r), (cx + r, cy + r), (cx - r, cy + r)]
+
+        def inner(t):
+            return all(cx - w <= p[0] <= cx + w and cy - w <= p[1] <= cy + w for p in t[0])
+
+        tris = [t for t in grid(*GROUND_SQUARE) if not inner(t)]
+        outer, opening = square(w), square(hole)
+        for k in range(4):
+            a, b = outer[k], outer[(k + 1) % 4]
+            tris.append((((*a, 0.0), (*b, 0.0), (cx, cy, -d)), s.TERRAIN, 0))
+            p, q = opening[k], opening[(k + 1) % 4]
+            tris += quad(*((x, y, pit(x, y) + lift) for x, y in (a, b, q, p)), raw_extract.SOURCE_WMO)
         mesh = build({RC: tris})
-        deck = [t for t in range(len(mesh.tris)) if centroid(mesh, t)[2] > z(*centroid(mesh, t)[:2]) + 1]
-        under = [
-            t for t in range(len(mesh.tris)) if t not in deck and inside(centroid(mesh, t), 220.5, 200.5, 239.5, 259.5)
+        deck = [
+            t
+            for t in range(len(mesh.tris))
+            if centroid(mesh, t)[2] > pit(*centroid(mesh, t)[:2]) + 1 and inside(centroid(mesh, t), 228, 228, 236, 236)
         ]
-        self.assertGreater(mesh.stats["simplified_away"], 0)
-        self.assertTrue(deck and under)
+        self.assertEqual(len(deck), 12)
         self.assertTrue(all(mesh.layer[t] >= 1 for t in deck))
-        self.assertTrue(all(mesh.above[t] is not None for t in under))
 
     def test_simplification_keeps_a_step_edge_and_its_join(self):
         # a block whose top rounds to one step (2.0 yd) over tilted ground: the open edges, their stored heights and the
@@ -435,7 +440,9 @@ class SurfaceTests(unittest.TestCase):
         saved = dict(s.SIMPLIFY_BOUND)
         s.SIMPLIFY_BOUND.clear()
         try:
-            coplanar = build({RC: tris})
+            with tempfile.TemporaryDirectory() as raw:  # surface_gen's own build: the compiled one has its own bound
+                write_rawtri(s.tile_path(raw, 0, RC), tris)
+                coplanar = s.build_tile(raw, 0, RC)
         finally:
             s.SIMPLIFY_BOUND.update(saved)
         self.assertLess(len(mesh.tris), len(coplanar.tris))

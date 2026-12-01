@@ -79,9 +79,9 @@ def simplify_bound(gradient2):
     """How far, in z steps, simplification may move the height of a floor whose gradient squared is at most gradient2
     (nav-format 2.1). Two floors over one point are at least HEIGHT apart (covered) and stacking counts a surface only
     more than one z step away (mesh_in.stacking), so a stored height must stay strictly within (HEIGHT - 1 z step) / 2
-    of the client's surface. Lattice rounding spends h + |g| r of that (nav-format 2.2: h half a z step, r = sqrt(2) / 30
-    yd the largest plan move of a rounded point). The bound is the largest multiple of the height base's unit
-    (1 / Z_BASE_STEPS yd) under the rest, compared exactly on squares since r is irrational."""
+    of the client's surface. Lattice rounding spends h + |g| r of that (nav-format 2.2: h half a z step,
+    r = sqrt(2) / 30 yd the largest plan move of a rounded point). The bound is the largest multiple of the height
+    base's unit (1 / Z_BASE_STEPS yd) under the rest, compared exactly on squares since r is irrational."""
     rest = (Fraction(HEIGHT) - Fraction(1, Z_STEPS)) / 2 - Fraction(1, 2 * Z_STEPS)
     rise2 = gradient2 * Fraction(2, (2 * XY_STEPS) ** 2)  # (|g| r)^2
     n = 0

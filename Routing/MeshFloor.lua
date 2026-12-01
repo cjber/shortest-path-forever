@@ -276,7 +276,7 @@ local function recheck(h)
 	if #list > 1 and ns.Band then
 		local band = ns.Band.Measure(h.map, h.x, h.y)
 		local inside = band and only(list, function(f)
-			return ns.Band.Holds(band, f.z)
+			return ns.Band.Holds(band, f.z, T.HEIGHT_ERROR)
 		end)
 		list = inside and #inside > 0 and inside or list
 	end
