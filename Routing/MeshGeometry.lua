@@ -9,12 +9,11 @@ end
 -- the adjacency, the corners and the shore. Loads after Routing/MeshTile.lua and before the modules that read them.
 local MeshTile = ns.MeshTile
 
-local floor = math.floor
+local floor, min, max, abs = math.floor, math.min, math.max, math.abs
 local OPEN, CORNER = MeshTile.OPEN, MeshTile.CORNER
 local STEEP = 1
 local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player walks on water
-local Check, Packer, varint, zigzag, word =
-	MeshTile.Check, MeshTile.Packer, MeshTile.varint, MeshTile.zigzag, MeshTile.word
+local Check, Packer, varint, zigzag = MeshTile.Check, MeshTile.Packer, MeshTile.varint, MeshTile.zigzag
 local cornerOf, across, class, onLine = MeshTile.cornerOf, MeshTile.across, MeshTile.class, MeshTile.onLine
 
 -- Half-edges: entry i of the flat corner list (1-based, of triangle floor((i - 1) / 3)) stands for the edge from that
@@ -373,6 +372,133 @@ local function triangles(tile)
 	return xs, ys, zs, tri, nb or neighbours(tri, head, link, nt)
 end
 
+-- The tile's joins (docs/nav-format.md 4.2), which S2 does not store: every pair of open edges off the tile's sides
+-- that form a seam (tools/baker/surface_gen.py seam): on one lattice line, running opposite ways, overlapping for a
+-- positive length, and within STEP_UP in height at both ends of the overlap. A folded ground wall, an open edge over
+-- the same two vertices as another open edge, is never joined. Edges are bucketed by line (the reduced direction with
+-- its sign fixed, and the cross product of a point with it); a line of one edge stays a number, and each line of more
+-- is swept along its major axis. Packs each join both ways, sorted by key and then by the pair's place in (key_a,
+-- key_b) order, as tile.joinKey (the key) and tile.joinTo (the key it meets), words of tile.jw bytes.
+local function joins(tile, xs, ys, zs, tri, nb)
+	local nt, rise = tile.nt, MeshTile.STEP_UP * 2 -- the step in stored heights, two a yard
+	local lines, multi, multiAxis = {}, {}, {}
+	for i = 1, nt * 3 do
+		if not nb[i] then
+			local k = (i - 1) % 3
+			local a, b = tri[i] + 1, tri[i - k + (k + 1) % 3] + 1
+			local ax, ay, bx, by = xs[a], ys[a], xs[b], ys[b]
+			if (ax ~= bx or ay ~= by) and not onLine(ax, ay, bx, by) then
+				local ux, uy = bx - ax, by - ay
+				local g, r = abs(ux), abs(uy)
+				while r > 0 do
+					g, r = r, g % r
+				end
+				ux, uy = ux / g, uy / g
+				if ux < 0 or ux == 0 and uy < 0 then
+					ux, uy = -ux, -uy
+				end
+				local dir, off = ux * 65536 + uy, ux * ay - uy * ax -- |uy| < 2 ^ 15: coordinates are under 8032
+				local byOff = lines[dir]
+				if not byOff then
+					byOff = {}
+					lines[dir] = byOff
+				end
+				local line = byOff[off]
+				if not line then
+					byOff[off] = i
+				elseif type(line) == "number" then
+					line = { line, i }
+					byOff[off] = line
+					multi[#multi + 1], multiAxis[#multi + 1] = line, abs(ux) >= abs(uy) and xs or ys
+				else
+					line[#line + 1] = i
+				end
+			end
+		end
+		if i % 6144 == 0 then
+			Check()
+		end
+	end
+	-- per line, in scratch arrays by place p: each edge's ends, extent along the axis and wall mark, and the places
+	-- in order of the extent's low end
+	local K, pairs_, A, B, LO, HI, WALL, ORD = nt * 3, {}, {}, {}, {}, {}, {}, {}
+	for li = 1, #multi do
+		local line, axis = multi[li], multiAxis[li]
+		local n = #line
+		for p = 1, n do
+			local i = line[p]
+			local k = (i - 1) % 3
+			local a, b = tri[i] + 1, tri[i - k + (k + 1) % 3] + 1
+			local lo = min(axis[a], axis[b])
+			A[p], B[p], LO[p], HI[p], WALL[p] = a, b, lo, max(axis[a], axis[b]), false
+			local q = p - 1
+			while q > 0 and LO[ORD[q]] > lo do
+				ORD[q + 1], q = ORD[q], q - 1
+			end
+			ORD[q + 1] = p
+		end
+		-- a wall's edges share both vertices, so both ends along the axis
+		for x = 1, n - 1 do
+			local p = ORD[x]
+			for y = x + 1, n do
+				local q = ORD[y]
+				if LO[q] ~= LO[p] then
+					break
+				end
+				if A[p] == A[q] and B[p] == B[q] or A[p] == B[q] and B[p] == A[q] then
+					WALL[p], WALL[q] = true, true
+				end
+			end
+		end
+		for x = 1, n - 1 do
+			local p = ORD[x]
+			if not WALL[p] then
+				local a, b = A[p], B[p]
+				local pa, la, za, dz = axis[a], axis[b] - axis[a], zs[a], zs[b] - zs[a]
+				for y = x + 1, n do
+					local q = ORD[y]
+					if LO[q] >= HI[p] then
+						break
+					end
+					local c, d = A[q], B[q]
+					local pc, lc = axis[c], axis[d] - axis[c]
+					if not WALL[q] and la * lc < 0 then
+						-- each edge's height at s is h / l, l its run along the axis; the two compare cross-multiplied
+						local zc, dc, limit = zs[c], zs[d] - zs[c], rise * abs(la * lc)
+						local s, t = LO[q], min(HI[p], HI[q])
+						if
+							abs((za * la + (s - pa) * dz) * lc - (zc * lc + (s - pc) * dc) * la) <= limit
+							and abs((za * la + (t - pa) * dz) * lc - (zc * lc + (t - pc) * dc) * la) <= limit
+						then
+							local i, j = line[p], line[q]
+							pairs_[#pairs_ + 1] = (min(i, j) - 1) * K + max(i, j) - 1
+						end
+					end
+				end
+			end
+		end
+	end
+	local n = #pairs_
+	tile.njoins = n
+	table.sort(pairs_)
+	local order, to = {}, {}
+	n = n * 2
+	for j = 1, n / 2 do
+		local ka = floor(pairs_[j] / K)
+		local kb = pairs_[j] - ka * K
+		order[j * 2 - 1], to[j * 2 - 1] = ka * n + j * 2 - 2, kb
+		order[j * 2], to[j * 2] = kb * n + j * 2 - 1, ka
+	end
+	table.sort(order)
+	local jw, keys, tos = MeshTile.width(K), Packer(), Packer()
+	for i = 1, n do
+		local k = order[i]
+		keys.put(floor(k / n), jw)
+		tos.put(to[k % n + 1], jw)
+	end
+	tile.joinKey, tile.joinTo, tile.jw = keys.done(), tos.done(), jw
+end
+
 -- The tile's a (three neighbours, as neighbours finds them), with the vertices the corner pass starts from: flag
 -- (steep ground's), out (the open edge leaving a vertex, t * 3 + e, false for more than one), shore (where liquid
 -- meets dry ground) and slope (steep ground's). Returns them with the positions; the corners and neighbours end here.
@@ -405,6 +531,7 @@ local function adjacency(tile)
 		end
 	end
 	tile.a = adj.done()
+	joins(tile, xs, ys, zs, tri, nb)
 	return xs, ys, zs, flag, out, shore, slope
 end
 
@@ -417,22 +544,7 @@ function MeshTile.Geometry(tile)
 	end
 	local nv = tile.nv
 	local xs, ys, zs, flag, out, shore, slope = adjacency(tile)
-	MeshTile.Gates(tile)
 	local Joined, JoinTo = MeshTile.Joined, MeshTile.JoinTo
-	-- a join carries a cone across on its edges' common line (Routing/Mesh.lua pass); with an end off that line the cone
-	-- can turn inside out and re-cover the tile without end, so the encoder refuses such a join (mesh_gen.join_keys)
-	for i = 0, tile.njoins * 2 - 1 do
-		local ka, kb = word(tile.joinKey, tile.jw, i), JoinTo(tile, i)
-		local t, e, u, f = floor(ka / 3), ka % 3, floor(kb / 3), kb % 3
-		local a, b = cornerOf(tile, t, e) + 1, cornerOf(tile, t, (e + 1) % 3) + 1
-		local c, d = cornerOf(tile, u, f) + 1, cornerOf(tile, u, (f + 1) % 3) + 1
-		local ux, uy = xs[b] - xs[a], ys[b] - ys[a]
-		for _, p in ipairs({ c, d }) do
-			if ux * (ys[p] - ys[a]) - uy * (xs[p] - xs[a]) ~= 0 then
-				error(string.format("mesh tile %d_%d joins edges %d and %d off one line", tile.row, tile.col, ka, kb))
-			end
-		end
-	end
 	-- Corners, where a shortest walk can bend: the vertices of steep ground (walked one way only), the ends of open edges
 	-- on a tile border (a walk goes on into the next tile), and the obstacle corners that jut into the walkable ground.
 	-- A vertex's ground is its fan in plan, followed across shared edges and across the joins that cover the point (a

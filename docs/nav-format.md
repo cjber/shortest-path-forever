@@ -225,9 +225,9 @@ plan a corridor or take a step or fall, so each section is decoded on first use.
 ### Tile sections
 
 ```
-S0 counts   nv | nt | npieces | njoins | ngates | nfalls | nincoming | nnodes | nedges | ncomp | narcs | nportals   (varints)
+S0 counts   nv | nt | npieces | ngates | nfalls | nincoming | nnodes | nedges | ncomp | narcs | nportals   (varints)
 S1 geometry vertices, triangles, per-triangle classes, pieces, components and terrain bits
-S2 gates    border gate rows, joins, portals
+S2 gates    border gate rows, portals
 S3 graph    step and fall link rows, incoming list, gate graph nodes and edges, reach arcs
 ```
 
@@ -295,27 +295,21 @@ A gate is always the whole run that rule makes: `MeshTile.Bind` regroups a tile'
 any other way binds to no edge. Changing the grouping is a format change: the producer and `Bind` move together.
 
 A join links two open triangle edges that overlap on one lattice line (a seam between surfaces whose shared
-boundary rounds to different heights). An edge is the key `tri * 3 + edge` in stored numbering, where `edge` is
-the stored rotation's edge index (corners `edge` to `edge + 1`). Each join is stored once with `key_a < key_b`;
-joins are sorted by `key_a`, then `key_b`:
-
-```
-join: key_a delta varint (key_a minus the previous join's key_a, 0 for the first) | key_b - key_a varint
-```
-
-Joins are found exactly (`surface_gen.seam`): two open edges `a -> b` and `c -> d` join when all four ends lie on one
-lattice line (every cross product is 0 in integers), the edges run opposite ways along it, their intervals along the
-line's major axis overlap in more than a point, and at both ends of the overlap their heights differ by at most
-`STEP_UP` (2.0 yd), each height interpolated along its own edge and compared by cross-multiplying, so no rounding
-enters. The test is symmetric in the two edges, and only open edges take part: a folded ground wall (4.2) is never
-joined. The search carries a cone across a join on the edges' common line, so a join with an end off that line could
-turn the cone inside out and re-cover the tile without end: the encoder (`mesh_gen.join_keys`) refuses a tile holding
-one and the decoder fails on one.
+boundary rounds to different heights). Joins are not stored: the decoder derives them from S1 by the producer's rule
+(`surface_gen.seam`), and the encoder (`mesh_gen.check_joins`) refuses a tile whose stored geometry derives any other
+set. Two open edges `a -> b` and `c -> d`, neither on a tile side nor a folded ground wall (4.2, an edge whose vertex
+pair another open edge also holds), join when all four ends lie on one lattice line (every cross product is 0 in
+integers), the edges run opposite ways along it, their intervals along the line's major axis overlap in more than a
+point, and at both ends of the overlap their heights differ by at most `STEP_UP` (2.0 yd), each height interpolated
+along its own edge and compared by cross-multiplying, so no rounding enters. The test is symmetric in the two edges,
+so a derived join always has all four ends on its line, which the search needs to carry a cone across it. An edge is
+the key `tri * 3 + edge` in stored numbering, where `edge` is the stored rotation's edge index (corners `edge` to
+`edge + 1`).
 Joins count as adjacency.
 
 A portal is a step (4.4) stored as two facing open edges of one triangle each, the ledge and the landing, rather than
 as one point on each. Its stretches are the two whole edges: every straight crossing from a point of the ledge to a
-point of the landing is walkable. Portals follow the joins, one per ledge, sorted by ledge key:
+point of the landing is walkable. Portals follow the gates, one per ledge, sorted by ledge key:
 
 ```
 portal: ledge_key delta varint (minus the previous portal's ledge key, 0 for the first) | land_key varint | flags u8

@@ -259,14 +259,14 @@ class RoundTrip(unittest.TestCase):
             want |= {(ka, kb), (kb, ka)}
         self.assertEqual(set(dec["j"]), want)
 
-    def test_a_join_off_one_line_is_refused(self):
+    def test_a_join_off_the_seams_is_refused(self):
         mesh = tile(A, True, lambda t: mesh_in.GROUND)
         lay = mesh_gen.layout(mesh)
-        mesh_gen.join_keys(mesh, lay)
-        # two edges of one triangle meet at a corner and lie on two lines
+        mesh_gen.check_joins(mesh, lay)
+        # two edges of one triangle meet at a corner and lie on two lines, which the seam rule never joins
         mesh.joins.append(mesh_in.Join((0, 0), (0, 1), ()))
-        with self.assertRaisesRegex(ValueError, "off one line"):
-            mesh_gen.join_keys(mesh, lay)
+        with self.assertRaisesRegex(ValueError, "differ from the seams"):
+            mesh_gen.check_joins(mesh, lay)
 
     def test_falls(self):
         # in blob order: the stored edge, ledge, landing tile, triangle and point as written; a record in the tile has
@@ -567,7 +567,7 @@ def fan(rc):
     ]
     verts = [(LO + 9000, LO + 9000, 40), *ring]
     tris = [(0, 1 + i, 1 + (i + 1) % n) for i in range(n) if i != 3]
-    outer = [(LO + 13000 + 600 * i, LO + 13000 + 900 * (i % 3), 30 * i) for i in range(6)]
+    outer = [(LO + 13000 + 600 * i, LO + 13000 + 900 * (i % 3) + 200 * (i % 2), 30 * i) for i in range(6)]
     verts += outer
     base = len(ring) + 1
     tris += [(base, base + 1, base + 2), (base + 1, base + 3, base + 2), (base + 2, base + 3, base + 4)]
@@ -598,7 +598,7 @@ def fan(rc):
         [i % 2 == 0 for i in range(nt)],
         piece,
         adj,
-        [],
+        surface_gen.find_joins(verts, tris, adj),
         [],
         [],
         {},

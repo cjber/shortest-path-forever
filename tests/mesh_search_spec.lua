@@ -353,40 +353,39 @@ end
 
 -- A join whose ends are off one line. Across one, pass carries a cone to ends that can lie outside it, so the cone
 -- turns inside out and re-covers the tile without end (tile 53_31: a crack one step wide; a sliver whose two edges
--- meet at a corner and bound the same ground, joined to each other). The bake refuses such a join
--- (mesh_gen.join_keys); a tile holding one fails to decode rather than loop -------------------------------------------
+-- meet at a corner and bound the same ground). Joins are derived at decode only between edges on one line, so both
+-- shapes decode and a walk to ground nothing reaches ends unreachable -------------------------------------------------
 do
-	local function refused(map, verts, tris, piece, joins)
+	local function ends(map, verts, tris, piece)
 		local tile = build.tile(ROW, COL)
 		for _, v in ipairs(verts) do
 			tile.verts[#tile.verts + 1] = { v[1] + 16, v[2] + 16, 0 }
 		end
-		tile.tris, tile.piece, tile.joins = tris, piece, joins
+		tile.tris, tile.piece = tris, piece
 		tile.cls = {}
 		for t = 1, #tris do
 			tile.cls[t] = 0
 		end
 		build.install(env, map, { [ROW * 100 + COL] = tile })
-		local ok, err = pcall(Mesh.Walk, map, world(36, 121), world(320, 320))
-		return not ok and err:find("off one line") ~= nil, err
+		local ok, w, reason = pcall(Mesh.Walk, map, world(36, 121), world(320, 320))
+		return ok and not w and reason == "unreachable", ok and reason or w
 	end
 	-- a floor, then a far triangle no walk reaches, so the search would run until nothing is left
 	local floor = { { 0, 100 }, { 100, 100 }, { 100, 110 }, { 0, 110 } }
 	local far = { { 300, 300 }, { 320, 300 }, { 300, 320 } }
-	-- the sliver east of the floor, its west edge on the floor's east edge (a seam), joined also from its west edge to
-	-- its south-east edge, which share corner (100, 102)
+	-- the sliver east of the floor, its west edge on the floor's east edge, its south-east edge sharing corner (100, 102)
 	local verts = { floor[1], floor[2], floor[3], floor[4], { 100, 107 }, { 100, 102 }, { 101, 104 }, { 101, 105 } }
 	verts[9], verts[10], verts[11] = far[1], far[2], far[3]
 	local tris = { { 1, 2, 3 }, { 1, 3, 4 }, { 5, 6, 8 }, { 8, 6, 7 }, { 9, 10, 11 } }
-	local ok, err = refused(6, verts, tris, { 0, 0, 0, 0, 1 }, { { 1, 1, 3, 0 }, { 3, 0, 4, 1 } })
-	assert(ok, "a self-joined sliver is refused: " .. tostring(err))
-	-- a second floor one step east of the first, the crack between them joined
+	local ok, why = ends(6, verts, tris, { 0, 0, 0, 0, 1 })
+	assert(ok, "a sliver beside a floor ends unreachable: " .. tostring(why))
+	-- a second floor one step east of the first, a crack between them
 	verts = { floor[1], floor[2], floor[3], floor[4], { 101, 100 }, { 200, 100 }, { 200, 110 }, { 101, 110 } }
 	verts[9], verts[10], verts[11] = far[1], far[2], far[3]
 	tris = { { 1, 2, 3 }, { 1, 3, 4 }, { 5, 6, 7 }, { 5, 7, 8 }, { 9, 10, 11 } }
-	ok, err = refused(7, verts, tris, { 0, 0, 0, 0, 1 }, { { 1, 1, 4, 2 } })
-	assert(ok, "a join across a crack is refused: " .. tostring(err))
-	print("off line: a join with an end off its edges' line fails the tile's decode")
+	ok, why = ends(7, verts, tris, { 0, 0, 0, 0, 1 })
+	assert(ok, "floors across a crack end unreachable: " .. tostring(why))
+	print("off line: no join is derived off its edges' line, and the search ends")
 end
 
 -- A corner whose fan turns through more than a whole circle: four triangles round (100, 100) from its open edge out
@@ -420,11 +419,9 @@ do
 		local verts = { { 0, 100 }, { 100, 100 }, { 100, 200 }, { 0, 200 }, { 100, 100 }, { 200, 100 }, { 100, 150 } }
 		verts[8] = { 200, top }
 		tile.tris = { { 1, 2, 3 }, { 1, 3, 4 }, { 7, 5, 6 }, { 7, 6, 8 } }
-		tile.joins = { { 1, 1, 3, 0 } }
 		if top > 150 then
 			verts[9] = { 100, top }
 			tile.tris[5] = { 7, 8, 9 }
-			tile.joins[2] = { 1, 1, 5, 2 }
 		end
 		for _, v in ipairs(verts) do
 			tile.verts[#tile.verts + 1] = { v[1] + 16, v[2] + 16, 0 }

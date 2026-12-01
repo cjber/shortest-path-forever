@@ -38,6 +38,7 @@ import mesh_reach  # noqa: E402
 import pack_mesh  # noqa: E402
 import player  # noqa: E402
 import surface_build  # noqa: E402
+import surface_gen  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAGIC = b"SPM1"
@@ -577,19 +578,28 @@ def encode_s1(mesh, lay, reach):
 
 
 def join_keys(mesh, lay):
-    """Every join as (key_a, key_b), key = tri * 3 + edge in stored numbering, key_a < key_b, sorted. A join whose four
-    ends are not on one lattice line is refused: the runtime carries a cone across a join on that line, and off it the
-    cone can turn inside out and re-cover the tile without end."""
-    keys = []
-    for j in mesh.joins:
-        (t, e), (u, f) = j.a, j.b
-        a, b, c, d = (mesh.verts[mesh.tris[s][k % 3]] for s, k in ((t, e), (t, e + 1), (u, f), (u, f + 1)))
-        ux, uy = b[0] - a[0], b[1] - a[1]
-        if any(ux * (p[1] - a[1]) - uy * (p[0] - a[0]) for p in (c, d)):
-            raise ValueError(f"tile {mesh.rc}: join {j.a} {j.b} has ends off one line")
-        a, b = (3 * t + e for t, e in (lay.edge(*j.a), lay.edge(*j.b)))
-        keys.append((min(a, b), max(a, b)))
-    return sorted(keys)
+    """Every join as (key_a, key_b), key = tri * 3 + edge in stored numbering, key_a < key_b, sorted."""
+    return sorted(
+        (min(a, b), max(a, b))
+        for j in mesh.joins
+        for a, b in [(3 * t + e for t, e in (lay.edge(*j.a), lay.edge(*j.b)))]
+    )
+
+
+def check_joins(mesh, lay):
+    """Refuses a tile whose joins are not exactly the seams of its stored mesh. The blob stores no joins: a decoder
+    derives every seam (surface_gen.seam) between open edges off the tile's sides, folded ground walls excluded
+    (docs/nav-format.md 4.3, Routing/MeshGeometry.lua joins), so the bake's joins must be that set."""
+    adj, _ = mesh_in.adjacency(lay.tris)
+    derived = sorted(
+        (min(a, b), max(a, b))
+        for j in surface_gen.find_joins(lay.verts, lay.tris, adj)
+        for a, b in [(3 * j.a[0] + j.a[1], 3 * j.b[0] + j.b[1])]
+    )
+    stored = join_keys(mesh, lay)
+    if stored != derived:
+        odd = sorted(set(stored) ^ set(derived))
+        raise ValueError(f"tile {mesh.rc}: {len(odd)} joins differ from the seams of the stored mesh, first {odd[:3]}")
 
 
 def portal_rows(mesh, lay):
@@ -603,8 +613,8 @@ def portal_rows(mesh, lay):
 
 
 def encode_s2(mesh, lay):
-    """S2: gate rows, joins as key_a deltas and key_b - key_a, then portals as ledge key deltas, landing keys and
-    flags."""
+    """S2: gate rows, then portals as ledge key deltas, landing keys and flags. The joins are derived at decode
+    (check_joins)."""
     out = bytearray()
     for g in mesh.gates:
         for n in (g.side | g.floor << 2, g.lo, g.hi, g.z0, g.z1, len(g.peers)):
@@ -612,11 +622,7 @@ def encode_s2(mesh, lay):
         for index, lo, hi in g.peers:
             for n in (index, lo, hi):
                 varint(out, n)
-    prev = 0
-    for a, b in join_keys(mesh, lay):
-        varint(out, a - prev)
-        varint(out, b - a)
-        prev = a
+    check_joins(mesh, lay)
     prev = 0
     for a, b, flags in portal_rows(mesh, lay):
         varint(out, a - prev)
@@ -744,7 +750,7 @@ def blob(mesh, lay, records, incoming, reach, edges, coding=PREDICTED):
     s2 = encode_s2(mesh, lay)
     s3 = encode_s3(mesh, lay, records, incoming, nodes, edges, reach)
     s0 = bytearray()
-    counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.joins), len(mesh.gates))
+    counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.gates))
     graph = (len(records), len(incoming), len(nodes), len(edges), reach.ncomp, len(reach.arcs), len(mesh.portals))
     for n in (*counts, *graph):
         varint(s0, n)
@@ -891,7 +897,7 @@ def encode_all(meshes, map_id, work, jobs=1):
 
 
 def sizes(raw):
-    """Zlib bytes of the blob through S1 (the mesh), then what S2 and S3 add (gates and joins, falls and graph)."""
+    """Zlib bytes of the blob through S1 (the mesh), then what S2 and S3 add (gates and portals, falls and graph)."""
     pos = 11
     lengths = []
     for _ in range(4):

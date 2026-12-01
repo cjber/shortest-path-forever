@@ -20,7 +20,8 @@ local RISE = T.STEP_UP * 2 -- the player's step in stored heights, two a yard (m
 
 -- S2: gates and joins -----------------------------------------------------------------------------------------------
 
----Decodes S2: the gate rows (side, floor, lo, hi, z0, z1 and peers) and the joins, keyed by triangle edge.
+---Decodes S2: the gate rows (side, floor, lo, hi, z0, z1 and peers) and the portals. The joins are derived with S1
+---(Routing/MeshGeometry.lua).
 function MeshTile.Gates(tile)
 	if tile.gate then
 		return tile
@@ -42,25 +43,7 @@ function MeshTile.Gates(tile)
 		end
 		gate[g] = row
 	end
-	-- joins: edge keys t * 3 + e, key_a as a delta on the previous join's, then key_b - key_a. Each is held both ways,
-	-- sorted by key and then by stream order, as two strings of words: joinKey (the key) and joinTo (the key it meets).
-	local n, order, to, ka = tile.njoins * 2, {}, {}, 0
-	for j = 1, tile.njoins do
-		local d, gap
-		d, pos = varint(s, pos)
-		gap, pos = varint(s, pos)
-		ka = ka + d
-		local kb = ka + gap
-		order[j * 2 - 1], to[j * 2 - 1] = ka * n + j * 2 - 2, kb
-		order[j * 2], to[j * 2] = kb * n + j * 2 - 1, ka
-	end
-	table.sort(order)
-	local jw, keys, tos = width(tile.nt * 3), Packer(), Packer()
-	for i = 1, n do
-		local k = order[i]
-		keys.put(floor(k / n), jw)
-		tos.put(to[k % n + 1], jw)
-	end
+	local jw = width(tile.nt * 3)
 	-- portals: rows in stream order, which is by ledge key, packed as (ledge key, landing key, flags), and the row
 	-- indexes sorted by landing key. An edge pair is stored once, so a crossing has one row: a pair stored both ways
 	-- would cross each step twice, and the search would fork at every one.
@@ -93,7 +76,7 @@ function MeshTile.Gates(tile)
 		into.put(lands[i] % np, iw)
 	end
 	tile.portalRows, tile.portalInto, tile.portalWidth = rows.done(), into.done(), iw
-	tile.gate, tile.joinKey, tile.joinTo, tile.jw, tile.s2 = gate, keys.done(), tos.done(), jw, nil
+	tile.gate, tile.jw, tile.s2 = gate, jw, nil
 	return tile
 end
 
@@ -500,9 +483,6 @@ local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 			rec.height, rec.cost = h / 4, cs * 7 / 100 * XY_STEPS -- lattice steps of running
 		end
 		recs[i] = setmetatable(rec, Derived)
-	end
-	if n > 1 then
-		MeshTile.Gates(tile)
 	end
 	for i = 1, n do
 		if i > 1 then

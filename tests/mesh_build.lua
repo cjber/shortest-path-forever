@@ -25,11 +25,11 @@ local function i32(v)
 end
 
 -- A tile under construction: verts { ix, iy, iz } (local steps, half yards above z_base), tris { a, b, c } (1-based,
--- counter-clockwise), cls and piece per triangle, joins { t, e, u, f } (1-based triangles, edge e from corner e + 1 to
--- the next), falls { step, start, edge, drow, dcol, finish, landing, height, cs } (start and finish 0-based triangles,
--- edge the ledge's edge of start as a join's, landing an { ix, iy } lattice point of finish; height and cs are stored
--- only for a record into another tile, the runtime derives them in the tile), portals { t, e, u, f,
--- both } (the ledge's triangle and edge and the landing's as a join's, and whether the step is walkable both ways).
+-- counter-clockwise), cls and piece per triangle, falls { step, start, edge, drow, dcol, finish, landing, height, cs }
+-- (start and finish 0-based triangles, edge the ledge's edge of start, from corner edge + 1 to the next, landing an
+-- { ix, iy } lattice point of finish; height and cs are stored only for a record into another tile, the runtime
+-- derives them in the tile), portals { t, e, u, f, both } (1-based triangles, edge e from corner e + 1 to the next: the
+-- ledge's triangle and edge and the landing's, and whether the step is walkable both ways). Joins are derived.
 function build.tile(row, col)
 	return {
 		row = row,
@@ -38,7 +38,6 @@ function build.tile(row, col)
 		tris = {},
 		cls = {},
 		piece = {},
-		joins = {},
 		falls = {},
 		gates = {},
 		portals = {},
@@ -275,22 +274,6 @@ function build.blob(tile, edges, incoming)
 			s2[#s2 + 1] = varint(p[1]) .. varint(p[2]) .. varint(p[3])
 		end
 	end
-	local keys = {}
-	for i, j in ipairs(tile.joins) do
-		local ka, kb = (j[1] - 1) * 3 + (j[2] - rot[j[1]]) % 3, (j[3] - 1) * 3 + (j[4] - rot[j[3]]) % 3
-		keys[i] = { math.min(ka, kb), math.max(ka, kb) }
-	end
-	table.sort(keys, function(p, q)
-		if p[1] ~= q[1] then
-			return p[1] < q[1]
-		end
-		return p[2] < q[2]
-	end)
-	local ka = 0
-	for _, k in ipairs(keys) do
-		s2[#s2 + 1] = varint(k[1] - ka) .. varint(k[2] - k[1])
-		ka = k[1]
-	end
 	local portals = {}
 	for i, q in ipairs(tile.portals) do
 		local kl, kd = (q[1] - 1) * 3 + (q[2] - rot[q[1]]) % 3, (q[3] - 1) * 3 + (q[4] - rot[q[3]]) % 3
@@ -299,7 +282,7 @@ function build.blob(tile, edges, incoming)
 	table.sort(portals, function(p, q)
 		return p[1] < q[1]
 	end)
-	ka = 0
+	local ka = 0
 	for _, q in ipairs(portals) do
 		s2[#s2 + 1] = varint(q[1] - ka) .. varint(q[2]) .. string.char(q[3])
 		ka = q[1]
@@ -402,8 +385,19 @@ function build.blob(tile, edges, incoming)
 	for c = 1, 19 do
 		s3[#s3 + 1] = col[c]
 	end
-	local counts =
-		{ #order, #tris, npieces, #keys, #tile.gates, #tile.falls, #incoming, nodes, #edges, ncomp, #arcs, #portals }
+	local counts = {
+		#order,
+		#tris,
+		npieces,
+		#tile.gates,
+		#tile.falls,
+		#incoming,
+		nodes,
+		#edges,
+		ncomp,
+		#arcs,
+		#portals,
+	}
 	local s0 = {}
 	for i, n in ipairs(counts) do
 		s0[i] = varint(n)
