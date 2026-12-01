@@ -33,13 +33,14 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_in  # noqa: E402
 import mesh_raw  # noqa: E402
+import mesh_reach  # noqa: E402
 import pack_mesh  # noqa: E402
 import player  # noqa: E402
 import surface_build  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAGIC = b"SPM1"
-VERSION = 4
+VERSION = 5
 PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding encode_s1 defines
 RUN = player.RUN  # yd/s: S3 costs are centi-seconds of running at it
 GATE, LEDGE, INCOMING = 0, 1, 3  # S3 node kinds
@@ -229,8 +230,48 @@ def nodes_of(records, incoming, ngates):
     )
 
 
-def s1_plain(mesh, lay):
-    """S1 in coding 0: vertex deltas, high-water indices, the class bytes, the pieces, then the terrain bits."""
+@dataclass
+class Reach:
+    """A tile's directed reachability (tools/baker/mesh_reach.py) as stored: `comp` per stored triangle (0 on steep
+    ground, else its component from 1 in stored order) and `arcs` sorted (from, to, flag) over vertices 1..ncomp, the
+    components, and ncomp + 1 + n, S3 node n."""
+
+    comp: list
+    ncomp: int
+    arcs: list
+
+
+def reach_of(mesh, lay, records, incoming):
+    """The tile's Reach: every S3 node, the tile's own steps and falls as links."""
+    spec = []
+    for kind, i in nodes_of(records, incoming, len(mesh.gates)):
+        if kind == GATE:
+            spec.append(("gate", mesh.gates[i].edges))
+        elif kind == LEDGE:
+            spec.append(("ledge", records[i].fall.start_tri, records[i].fall.ledge))
+        else:
+            spec.append(("landing", lay.old[incoming[i].end], incoming[i].landing))
+    links = [
+        (r.fall.start_tri, r.fall.ledge, r.fall.end_tri, r.fall.landing, r.fall.kind != mesh_in.STEP)
+        for r in records
+        if r.here
+    ]
+    comp, arcs = mesh_reach.reach(mesh.verts, mesh.tris, mesh.cls, mesh.adj, mesh.joins, links, spec)
+    names = {}
+    for t in lay.old:
+        if comp[t]:
+            names.setdefault(comp[t], len(names) + 1)
+    ncomp = len(names)
+
+    def vertex(v):
+        return names[v[1]] if v[0] == "c" else ncomp + 1 + v[1]
+
+    return Reach([names.get(comp[t], 0) for t in lay.old], ncomp, sorted((vertex(a), vertex(b), f) for a, b, f in arcs))
+
+
+def s1_plain(mesh, lay, reach):
+    """S1 in coding 0: vertex deltas, high-water indices, the class bytes, the pieces, the components, then the
+    terrain bits."""
     out = bytearray()
     px = py = pz = 0
     for x, y, z in lay.verts:
@@ -249,12 +290,21 @@ def s1_plain(mesh, lay):
     out += classes(mesh, lay)
     for p in lay.piece:
         varint(out, p)
-    return out + terrain_bits(mesh, lay)
+    return out + components(reach) + terrain_bits(mesh, lay)
 
 
 def classes(mesh, lay):
     """One byte per stored triangle: its class."""
     return bytes(mesh.cls[t] for t in lay.old)
+
+
+def components(reach):
+    """A varint per stored triangle: its component, 0 on steep ground. S1's, before the terrain bits, in either
+    coding."""
+    out = bytearray()
+    for c in reach.comp:
+        varint(out, c)
+    return out
 
 
 def terrain_bits(mesh, lay):
@@ -288,7 +338,7 @@ class Rim:
         return (None if x is None or (a, x) in self.placed else x), (None if y is None or (y, b) in self.placed else y)
 
 
-def encode_s1(mesh, lay):
+def encode_s1(mesh, lay, reach):
     """S1 in coding 1: the walk (layout) replaces the corner indices and predicts the positions.
 
     Connectivity, one varint per decision a decoder replaying the walk cannot infer: a walk's first triangle as three
@@ -299,7 +349,7 @@ def encode_s1(mesh, lay):
     triangle the walk came from), any other as the previous vertex. The residuals r follow as zigzag varints of
     r >> 2 for all x then all y, then one byte (x & 3) | (y & 3) << 2 per vertex, then zigzag varints of r for all
     z. Then the class bytes (as coding 0), the pieces (a varint per triangle: 0 for the piece of the triangle the
-    walk came from, else piece + 1) and the terrain bits (as coding 0).
+    walk came from, else piece + 1), the components and the terrain bits (as coding 0).
     """
     conn = bytearray()
     basis = [None] * len(lay.verts)
@@ -346,7 +396,7 @@ def encode_s1(mesh, lay):
     out += classes(mesh, lay)
     for t, via in enumerate(lay.entry):
         varint(out, 0 if via and lay.piece[via[0]] == lay.piece[t] else lay.piece[t] + 1)
-    return out + terrain_bits(mesh, lay)
+    return out + components(reach) + terrain_bits(mesh, lay)
 
 
 def join_keys(mesh, lay):
@@ -382,8 +432,9 @@ def encode_s2(mesh, lay):
     return out
 
 
-def encode_s3(records, incoming, nodes, edges):
-    """S3 in coding 0: fall records, the incoming list, nodes, then edges sorted by (from, to) with from as a delta."""
+def encode_s3(records, incoming, nodes, edges, reach):
+    """S3 in coding 0: fall records, the incoming list, nodes, edges sorted by (from, to) with from as a delta, then
+    the reach arcs the same way."""
     out = bytearray()
     for r in records:
         f = r.fall
@@ -415,18 +466,24 @@ def encode_s3(records, incoming, nodes, edges):
         varint(out, cs)
         out.append(flag)
         prev = a
+    prev = 0
+    for a, b, flag in reach.arcs:
+        varint(out, a - prev)
+        varint(out, b)
+        out.append(flag)
+        prev = a
     return out
 
 
-def blob(mesh, lay, records, incoming, edges, coding=PREDICTED):
+def blob(mesh, lay, records, incoming, reach, edges, coding=PREDICTED):
     """The tile's blob before compression."""
     nodes = nodes_of(records, incoming, len(mesh.gates))
-    s1 = encode_s1(mesh, lay) if coding == PREDICTED else s1_plain(mesh, lay)
+    s1 = encode_s1(mesh, lay, reach) if coding == PREDICTED else s1_plain(mesh, lay, reach)
     s2 = encode_s2(mesh, lay)
-    s3 = encode_s3(records, incoming, nodes, edges)
+    s3 = encode_s3(records, incoming, nodes, edges, reach)
     s0 = bytearray()
     counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.joins), len(mesh.gates))
-    for n in (*counts, len(records), len(incoming), len(nodes), len(edges)):
+    for n in (*counts, len(records), len(incoming), len(nodes), len(edges), reach.ncomp, len(reach.arcs)):
         varint(s0, n)
     head = bytearray(MAGIC + bytes((VERSION, coding, 1 if records else 0)) + struct.pack("<i", mesh.z_base))
     for s in (s0, s1, s2, s3):
@@ -472,11 +529,14 @@ def graph_edges(n, walks, falls):
     return kept + prune(n, [(a, b, cs, FALLS) for a, b, cs in falls], dist)
 
 
-def run_costs(meshes, layouts, records, incoming, map_id, work, jobs):
+def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs):
     """Every tile's costs between its S3 nodes over the tiles encoded without edges: tools/baker/mesh_flood.lua writes
     a tile as the runtime decodes it and tools/baker/mesh_flood.cpp searches it, one tile per pair and `jobs` at a
     time. Returns {rc: [(from, to, centi-seconds)]} twice: walking, and walking with the tile's falls."""
-    blobs = {(map_id, *rc): compress(blob(m, layouts[rc], records[rc], incoming[rc], [])) for rc, m in meshes.items()}
+    blobs = {
+        (map_id, *rc): compress(blob(m, layouts[rc], records[rc], incoming[rc], reaches[rc], []))
+        for rc, m in meshes.items()
+    }
     lua = work / "lua"
     pack_mesh.write(lua, blobs)
     flood = surface_build.binary(FLOOD)
@@ -525,12 +585,13 @@ def read_tiles(map_id, tiles, jobs):
 
 @dataclass
 class Encoded:
-    """A tile as written: its stored order, fall records, incoming list, S3 nodes and edges, the walking and falls
-    costs they were pruned from, and the blob before compression."""
+    """A tile as written: its stored order, fall records, incoming list, reachability, S3 nodes and edges, the walking
+    and falls costs they were pruned from, and the blob before compression."""
 
     lay: Layout
     records: list
     incoming: list
+    reach: Reach
     nodes: list
     walks: list
     falls: list
@@ -540,13 +601,15 @@ class Encoded:
 
 def encode(meshes, layouts, records, incoming, map_id, work, jobs=1):
     """{rc: Encoded} for every tile of `meshes`, given its stored order, records and incoming list."""
-    walks, falls = run_costs(meshes, layouts, records, incoming, map_id, work, jobs)
+    reaches = {rc: reach_of(m, layouts[rc], records[rc], incoming[rc]) for rc, m in meshes.items()}
+    walks, falls = run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs)
     out = {}
     for rc, m in meshes.items():
-        lay, rec, inc = layouts[rc], records[rc], incoming[rc]
+        lay, rec, inc, reach = layouts[rc], records[rc], incoming[rc], reaches[rc]
         nodes = nodes_of(rec, inc, len(m.gates))
         edges = graph_edges(len(nodes), walks[rc], falls[rc])
-        out[rc] = Encoded(lay, rec, inc, nodes, walks[rc], falls[rc], edges, blob(m, lay, rec, inc, edges))
+        raw = blob(m, lay, rec, inc, reach, edges)
+        out[rc] = Encoded(lay, rec, inc, reach, nodes, walks[rc], falls[rc], edges, raw)
     return out
 
 

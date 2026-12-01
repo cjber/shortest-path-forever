@@ -160,25 +160,44 @@ print("corridor: a fall into the next tile crosses only with falls allowed, a st
 
 -- In A a ledge (piece 1) falls 10 yd onto the ground (piece 0, at B's border) and the ground falls 10 yd into a pit
 -- (piece 2): a walk from the ledge leaves its piece only by the fall, and one to the pit the reverse search joins to
--- A's gates only back up the fall.
+-- A's gates only back up the fall. A's reach is the bake's: components ledge 1, ground 2 and pit 3, its one gate
+-- vertex 4, falls arcs 1 -> 2 -> 3, and the gate and the ground joined both ways. Nothing leaves the pit, so a walk out
+-- of it is unreachable before any in-tile search.
 do
 	local p, q = build.tile(ROW, COL), build.tile(ROW, COL + 1)
 	local lv = build.grid(p, { x0 = 416, y0 = 2016, n = 4, m = 5, s = 200, z = flat(60), piece = 1 })
+	local ledgeTris = #p.tris
 	local gv = build.grid(p, { x0 = 216, y0 = 16, n = 19, m = 9, s = 200, z = flat(50) })
+	local groundTris = #p.tris
 	local pv = build.grid(p, { x0 = 2416, y0 = 2016, n = 5, m = 5, s = 200, z = flat(40), piece = 2 })
+	p.comp, p.ncomp = {}, 3
+	for t = 1, #p.tris do
+		p.comp[t] = t <= ledgeTris and 1 or t <= groundTris and 2 or 3
+	end
+	p.arcs = { { 1, 2, true }, { 2, 3, true }, { 2, 4 }, { 4, 2 } }
 	build.grid(q, { x0 = 216, y0 = 7016, n = 19, m = 5, s = 200, z = flat(50) })
 	record(p, lv, 3, 0, p, gv, 4, 9, { height = 10 })
 	record(p, gv, 14, 9, p, pv, 3, 0, { height = 10 })
 	local set = { [ROW * 100 + COL] = p, [ROW * 100 + COL + 1] = q }
 	build.gates(set)
+	assert(#p.gates == 1, "A's one gate, at B's border")
 	build.install(env, 4, set)
 	local ledge, hole, low = at(COL, 816, 2516, 60), at(COL, 2916, 2516, 40), at(COL + 1, 2016, 7516, 50)
 	for _, policy in ipairs({ { health = 1 }, false }) do
 		check(4, ledge, low, policy, policy ~= false, "off the ledge by an in-tile fall")
 		check(4, low, hole, policy, policy ~= false, "into the pit by an in-tile fall")
 	end
+	local ends, searched = Mesh.Ends, 0
+	Mesh.Ends = function(...)
+		searched = searched + 1
+		return ends(...)
+	end
+	local w, why = Mesh.Walk(4, hole, low, { policy = { health = 1 } })
+	Mesh.Ends = ends
+	assert(not w and why == "unreachable" and searched == 0, "out of the pit: no arc, so no in-tile search")
 end
 print("corridor: in-tile falls join a start and a goal to their gates with falls allowed, and only then")
+print("corridor: the reach arcs rule a start's gates out before any in-tile search")
 
 -- Three tiles in a row: the middle one's high ground (piece 1, at the first tile's border) falls 10 yd onto its low
 -- ground (piece 0, at the last tile's border), and its graph's one edge, gate to gate, is a falls edge. Without falls

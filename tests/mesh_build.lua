@@ -168,7 +168,9 @@ end
 -- The tile's blob: vertices renumbered in first use, corners rotated smallest first. S3 holds the steps and falls, the
 -- `incoming` list { drow, dcol, record, finish, landing } (other tiles' records landing here, record 0-based) and, as
 -- node list, the gates, the ledge of each record into another tile and each incoming landing; `edges`
--- { from, to, cs, flag } when given.
+-- { from, to, cs, flag } when given. The reach (docs/nav-format.md 4.5) is tile.comp (per triangle) with tile.ncomp and
+-- tile.arcs { from, to, falls } when given; otherwise every triangle off steep ground is component 1, joined both ways
+-- to every node, which over-approximates any walk and so prunes no node.
 function build.blob(tile, edges, incoming)
 	local new, order, rot, tris = {}, {}, {}, {}
 	for t, tri in ipairs(tile.tris) do
@@ -217,6 +219,9 @@ function build.blob(tile, edges, incoming)
 	end
 	for t = 1, #tris do
 		s1[#s1 + 1] = varint(tile.piece[t])
+	end
+	for t = 1, #tris do
+		s1[#s1 + 1] = varint(tile.comp and tile.comp[t] or tile.cls[t] == 1 and 0 or 1)
 	end
 	-- the terrain bits: no spec reads them, so every triangle is off the terrain height field
 	s1[#s1 + 1] = string.rep("\0", math.floor((#tris + 7) / 8))
@@ -284,13 +289,37 @@ function build.blob(tile, edges, incoming)
 		s3[#s3 + 1] = varint(e[1] - prev) .. varint(e[2]) .. varint(e[3]) .. string.char(e[4])
 		prev = e[1]
 	end
-	local counts = { #order, #tris, npieces, #keys, #tile.gates, #tile.falls, #incoming, nodes, #edges }
+	local ncomp, arcs = tile.ncomp or 1, tile.arcs
+	if not arcs then
+		arcs = {}
+		local gates, outs = #tile.gates, #ledges
+		for n = 0, nodes - 1 do
+			if n < gates + outs then
+				arcs[#arcs + 1] = { 1, 2 + n }
+			end
+			if n < gates or n >= gates + outs then
+				arcs[#arcs + 1] = { 2 + n, 1 }
+			end
+		end
+	end
+	table.sort(arcs, function(p, q)
+		if p[1] ~= q[1] then
+			return p[1] < q[1]
+		end
+		return p[2] < q[2]
+	end)
+	prev = 0
+	for _, a in ipairs(arcs) do
+		s3[#s3 + 1] = varint(a[1] - prev) .. varint(a[2]) .. string.char(a[3] and 1 or 0)
+		prev = a[1]
+	end
+	local counts = { #order, #tris, npieces, #keys, #tile.gates, #tile.falls, #incoming, nodes, #edges, ncomp, #arcs }
 	local s0 = {}
 	for i, n in ipairs(counts) do
 		s0[i] = varint(n)
 	end
 	local sections = { table.concat(s0), table.concat(s1), table.concat(s2), table.concat(s3) }
-	local head = "SPM1" .. string.char(4, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
+	local head = "SPM1" .. string.char(5, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
 	for _, s in ipairs(sections) do
 		head = head .. varint(#s)
 	end

@@ -175,7 +175,7 @@ end
 function MeshTile.Parse(blob, row, col)
 	assert(blob:sub(1, 4) == "SPM1", "not a mesh tile")
 	local version, coding, flags = byte(blob, 5, 7)
-	assert(version == 4, "unknown mesh tile version " .. version)
+	assert(version == 5, "unknown mesh tile version " .. version)
 	assert(coding == 0 or coding == 1, "unknown mesh tile coding " .. coding)
 	local a, b, c, d = byte(blob, 8, 11)
 	local zb = a + b * 256 + c * 65536 + d * 16777216
@@ -214,11 +214,14 @@ function MeshTile.Parse(blob, row, col)
 	tile.nfalls, p = varint(s0, p)
 	tile.nincoming, p = varint(s0, p)
 	tile.nnodes, p = varint(s0, p)
-	tile.nedges = varint(s0, p)
+	tile.nedges, p = varint(s0, p)
+	tile.ncomp, p = varint(s0, p)
+	tile.narcs = varint(s0, p)
 	-- index strings hold w bytes an index, and 256^w - 1 stands for OPEN in them
 	tile.w = max(2, width(max(tile.nv, tile.nt)))
 	tile.open = 256 ^ tile.w - 1
 	tile.pw = width(tile.npieces - 1)
+	tile.cw = width(tile.ncomp)
 	return tile
 end
 
@@ -271,6 +274,12 @@ local function piece(tile, t)
 	return word(tile.p, tile.pw, t)
 end
 MeshTile.piece = piece
+
+-- Triangle t's ground component (docs/nav-format.md 4.5), 0 on steep ground.
+local function comp(tile, t)
+	return word(tile.comp, tile.cw, t)
+end
+MeshTile.comp = comp
 
 ---Whether triangle t lies on the client's terrain height field rather than a building, object or liquid.
 function MeshTile.IsTerrain(tile, t)

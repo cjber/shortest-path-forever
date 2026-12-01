@@ -1,4 +1,4 @@
-# Walking mesh format, version 4
+# Walking mesh format, version 5
 
 A per-tile triangle mesh that replaces the 8-direction cell grid. Producer: `tools/baker/surface_gen.py` (compiled as
 `surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` and `tools/pack_mesh.py` encode. Consumer: `Routing/MeshTile.lua`
@@ -212,7 +212,7 @@ decoder loads a block on its first tile and never for a tile the index lacks. A 
 reads the header below from the inflated bytes.
 
 ```
-inflated  magic "SPM1" (4) | version u8 = 4 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)
+inflated  magic "SPM1" (4) | version u8 = 5 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -225,10 +225,10 @@ plan a corridor or take a step or fall, so each section is decoded on first use.
 ### Tile sections
 
 ```
-S0 counts   nv | nt | npieces | njoins | ngates | nfalls | nincoming | nnodes | nedges   (varints)
-S1 geometry vertices, triangles, per-triangle classes, pieces and terrain bits
+S0 counts   nv | nt | npieces | njoins | ngates | nfalls | nincoming | nnodes | nedges | ncomp | narcs   (varints)
+S1 geometry vertices, triangles, per-triangle classes, pieces, components and terrain bits
 S2 gates    border gate rows, joins
-S3 graph    step, fall and jump records, incoming list, gate graph nodes and edges
+S3 graph    step, fall and jump records, incoming list, gate graph nodes and edges, reach arcs
 ```
 
 ## 4. Sections
@@ -247,7 +247,8 @@ Winding is counter-clockwise in the (X, Y) plane. The three corners are stored a
 first.
 
 Per triangle, one class byte: 0 ground, 1 steep, 2 shallow water, 3 ocean. Then, in a separate stream, `piece`
-(varint, connected component id in order of first use, over shared edges, joins and the tile's own steps). S1 ends,
+(varint, connected component id in order of first use, over shared edges, joins and the tile's own steps), then
+`comp` (a varint per triangle, 4.5). S1 ends,
 in either coding, with `ceil(nt / 8)` bytes of terrain bits: bit `k` (least significant first) is set when stored
 triangle `k` lies on the client's terrain height field (raw source 0) rather than a building, an object or a liquid.
 
@@ -313,7 +314,8 @@ Joins count as adjacency.
 ### 4.4 Gate graph, steps, falls and jumps (S3)
 
 The graph links the tile's border gates and the ends of the steps and falls that cross its border, so a route crosses
-a tile without decoding S1. In order, S3 holds the records, the incoming list, the nodes and the edges.
+a tile without decoding S1. In order, S3 holds the records, the incoming list, the nodes, the edges and the reach
+arcs (4.5).
 
 Nodes, numbered in this order: every gate (index into S2), the ledge of every record that lands in another tile, and
 every entry of the incoming list. A node is `(kind u8: 0 gate, 1 ledge, 3 incoming landing) | ref varint` (the gate
@@ -387,6 +389,29 @@ reaches 1), damaging between. Cost is `player.drop_cost` (the horizontal run plu
 writes only safe falls, and the encoder refuses a record of any other class (`mesh_gen.fall_records`), so the class
 bits of a fall are 0.
 
+### 4.5 Reachability (S1 comp, S3 arcs)
+
+A component is a maximal set of non-steep triangles joined by shared edges and joins, merged with every component a
+walk without falls reaches and returns from. S1's `comp` stream holds one varint per stored triangle, in either
+coding: 0 on steep ground, else its component, numbered from 1 in stored order.
+
+The arcs follow the edges in S3, sorted by `from`, then `to`:
+
+```
+arc: from varint (delta against the previous arc's, the first against 0) | to varint | flag u8 (bit 0 falls)
+```
+
+Vertices 1 to `ncomp` are components, and `ncomp + 1 + n` is S3 node `n`. An arc `a -> b` exists when a walk starting
+in `a` reaches a point of `b` over steep ground (strictly downhill, 8.1), joins, the tile's steps and, with bit 0 set,
+its falls: a point of a component's triangles, of a gate's edges or a ledge's point. A walk starts in a component, at
+a gate or at an incoming landing, and a walk from a component stops at every other one, so a route through several
+components takes an arc per component. No arc leaves a ledge, enters a landing or returns to its start, and bit 0 is
+set only on an arc no walk without falls draws. The walking arcs between components form a DAG.
+
+`tools/baker/mesh_reach.py` floods each start exactly, in rationals. The runtime's search bends only at corners (8.1),
+so it may miss a walk the flood draws: a router prunes a target no arc reaches, and never takes an arc as proof that a
+walk exists.
+
 ## 5. Integer coding
 
 - varint: 7 bits per byte, high bit continues, little endian, any width. zigzag stores a signed `n` as the varint
@@ -435,7 +460,7 @@ triangle's normal, which points downhill (`Mesh.Downhill`): steep ground is walk
 along its contour (`n . d = 0`) is refused. `Mesh.Descends` in `Routing/Mesh.lua` is the runtime's one definition; the search, its
 sight test and `Routing/MeshSight.lua` call it. The bake's gate graph costs come from the same search ported line for
 line (`tools/baker/mesh_flood.cpp`, with its own copy of the rule; `tools/mesh_flood_test.py` holds the two equal). The bake's pruning (`tools/baker/mesh_prune.py`) walks steep ground by the same rule:
-a steep triangle is reached only strictly below the height it was entered at. No authoritative public source was found for what the client
+a steep triangle is reached only strictly below the height it was entered at, as are the reach arcs (4.5). No authoritative public source was found for what the client
 does with a level step on ground from 50 to 61.6 degrees, so the stricter side is chosen: the mesh never offers a walk
 the client might refuse. Steep distances are valid, not proven shortest: a walk across steep ground is one the rule
 allows, never below the shortest, and may be longer (`tests/mesh_steep_spec.lua`).

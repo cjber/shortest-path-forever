@@ -109,8 +109,9 @@ class Flood(unittest.TestCase):
         layouts = {rc: mesh_gen.layout(m) for rc, m in meshes.items()}
         records = {rc: mesh_gen.fall_records(m, lambda tile, t: layouts[tile].new[t]) for rc, m in meshes.items()}
         incoming = {rc: mesh_gen.incoming_of(rc, records) for rc in meshes}
+        reaches = {rc: mesh_gen.reach_of(m, layouts[rc], records[rc], incoming[rc]) for rc, m in meshes.items()}
         blobs = {
-            (0, *rc): mesh_gen.compress(mesh_gen.blob(m, layouts[rc], records[rc], incoming[rc], []))
+            (0, *rc): mesh_gen.compress(mesh_gen.blob(m, layouts[rc], records[rc], incoming[rc], reaches[rc], []))
             for rc, m in meshes.items()
         }
         flood = surface_build.binary(mesh_gen.FLOOD)

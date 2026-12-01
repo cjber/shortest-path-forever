@@ -214,8 +214,8 @@ local function walkedS1(tile)
 	return xs, ys, zs, tri, entry, head, link, pos
 end
 
--- S1's vertices and triangles, with t (three corners), c (class byte) and p (piece) packed into the tile. Returns
--- the positions, the corners and the half-edge lists; the walk's entry list ends here.
+-- S1's vertices and triangles, with t (three corners), c (class byte), p (piece) and comp (ground component) packed
+-- into the tile. Returns the positions, the corners and the half-edge lists; the walk's entry list ends here.
 local function triangles(tile)
 	local nt, s = tile.nt, tile.s1
 	local xs, ys, zs, tri, entry, head, link, pos = (tile.coding == 1 and walkedS1 or plainS1)(tile)
@@ -239,6 +239,14 @@ local function triangles(tile)
 		pieces.put(p, tile.pw)
 	end
 	tile.p = pieces.done()
+	-- components: plain varints in either coding
+	local comps = Packer()
+	for _ = 1, nt do
+		local c
+		c, pos = varint(s, pos)
+		comps.put(c, tile.cw)
+	end
+	tile.comp = comps.done()
 	-- terrain: a bit a triangle, the rest of S1
 	tile.terrain = s:sub(pos)
 	assert(#tile.terrain == floor((nt + 7) / 8), "mesh tile S1 ends off its terrain bits")
@@ -283,7 +291,7 @@ local function adjacency(tile)
 	return xs, ys, zs, flag, out, shore, slope
 end
 
----Decodes S1 into the tile's strings: v (6 bytes a vertex), t, a, c, p and terrain. Adjacency comes from shared
+---Decodes S1 into the tile's strings: v (6 bytes a vertex), t, a, c, p, comp and terrain. Adjacency comes from shared
 ---directed edges, found along the half-edge lists; each scratch list lives in the function that last reads it, so the
 ---decode holds the corners, the half-edge lists and the positions at most.
 function MeshTile.Geometry(tile)

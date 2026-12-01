@@ -9,7 +9,7 @@ end
 local Mesh = ns.Mesh
 local T = ns.MeshTile
 local floor = math.floor
-local piece, Check, dist, KEY = T.piece, T.Check, Mesh.dist, Mesh.KEY
+local piece, comp, Check, dist, KEY = T.piece, T.comp, T.Check, Mesh.dist, Mesh.KEY
 
 -- A small binary heap of { key, id } pairs for the gate graph.
 local function gPush(h, key, id)
@@ -50,24 +50,50 @@ local function gPop(h)
 	return top
 end
 
+-- The reach vertices (docs/nav-format.md 4.5) a walk from component c reaches, or with `into` those that reach it, c
+-- included: the arcs' closure, taking falls arcs only under a policy that allows falls.
+local function reach(tile, c, into, policy)
+	local seen, stack, n = { [c] = true }, { c }, 1
+	local first = into and tile.backFirst or tile.arcFirst
+	local arcTo, arcFrom, arcFalls, backArc = tile.arcTo, tile.arcFrom, tile.arcFalls, tile.backArc
+	while n > 0 do
+		local v = stack[n]
+		n = n - 1
+		for i = first[v], first[v + 1] - 1 do
+			local k = into and backArc[i] or i
+			local u = into and arcFrom[k] or arcTo[k]
+			if not seen[u] and (policy or not arcFalls[k]) then
+				seen[u] = true
+				n = n + 1
+				stack[n] = u
+			end
+		end
+	end
+	return seen
+end
+
 -- The gate graph nodes that join placed point p to the graph, the ends the bake walks the graph's edges between
 -- (tools/baker/mesh_flood.cpp): the gates of p's tile and the ledges of its records into other tiles, or with `into`
--- its gates and the landings of other tiles' records in it. A walk with no falls stays in p's piece, so only then are
--- the nodes limited to it; a fall leaves the piece. Returns { p, into, policy, node = { n, ... }, at = { target, ... },
--- joined = {} }; joined[i] is true once a walk under `policy` (false for no falls) joins p and node i, false once none
--- does.
+-- its gates and the landings of other tiles' records in it. A node no reach arc joins to p's component is left out:
+-- the arcs over-approximate every walk, so no walk joins it. A point on steep ground has no component, and then only a
+-- walk with no falls is limited, to p's piece, which a fall leaves. Returns { p, into, policy, node = { n, ... },
+-- at = { target, ... }, joined = {} }; joined[i] is true once a walk under `policy` (false for no falls) joins p and
+-- node i, false once none does.
 local function ends(p, into, policy)
 	local tile = p.tile
-	local own = not policy and piece(tile, p.t)
 	T.Graph(tile)
+	local c = comp(tile, p.t)
+	local seen = c > 0 and reach(tile, c, into, policy)
+	local own = c == 0 and not policy and piece(tile, p.t)
 	local side = { p = p, into = into, policy = policy, node = {}, at = {}, joined = {} }
 	for n = 0, tile.nnodes - 1 do
 		local kind, ref = tile.node[n + 1], tile.ref[n + 1]
 		local q
-		if kind == 0 then
+		local joins = not seen or seen[tile.ncomp + 1 + n]
+		if joins and kind == 0 then
 			q = T.GatePoint(tile, ref + 1)
 			q = q and (not own or tile.gatePiece[ref + 1] == own) and q
-		elseif kind == (into and 3 or 1) then
+		elseif joins and kind == (into and 3 or 1) then
 			local rec = into and tile.incoming[ref + 1] or tile.fall[ref + 1]
 			local t = into and rec.finish or rec.start
 			if not own or piece(tile, t) == own then

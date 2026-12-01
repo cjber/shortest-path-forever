@@ -272,11 +272,11 @@ end
 -- Fields after a record's kind byte: start, lx, ly, drow, dcol, finish, ex, ey, height, cost, each one varint.
 local RECORD_VARINTS = 10
 
----Decodes S3: the incoming list and the gate graph (CSR by from node), with the step and fall records left in their
----bytes. tile.fall[f] (1-based) decodes record f when read and is weak: a record stays one table while a reader holds
----it, so a tile keeps no table a record. tile.incoming[i] is { row, col, f, finish, lx, ly }: record f (1-based) of
----tile (row, col) landing on triangle finish at (lx, ly) in global steps; tile.landingNode[RecordKey(key, f)] its node
----(0-based).
+---Decodes S3: the incoming list, the gate graph (CSR by from node) and the reach arcs, with the step and fall records
+---left in their bytes. tile.fall[f] (1-based) decodes record f when read and is weak: a record stays one table while a
+---reader holds it, so a tile keeps no table a record. tile.incoming[i] is { row, col, f, finish, lx, ly }: record f
+---(1-based) of tile (row, col) landing on triangle finish at (lx, ly) in global steps; tile.landingNode[RecordKey(key,
+---f)] its node (0-based).
 function MeshTile.Graph(tile)
 	if tile.node then
 		return tile
@@ -355,6 +355,40 @@ function MeshTile.Graph(tile)
 		nextFirst = first[n]
 	end
 	first[tile.nnodes + 1] = tile.nedges + 1
+	-- reach arcs (4.5) over vertices 1 .. ncomp + nnodes, sorted by from: arcFirst[v] .. arcFirst[v + 1] - 1 are v's
+	-- arcs out, and backFirst[v] .. backFirst[v + 1] - 1 index (in backArc) its arcs in
+	local nverts, narcs = tile.ncomp + tile.nnodes, tile.narcs
+	local arcFrom, arcTo, arcFalls, arcFirst, backFirst, backArc, into = {}, {}, {}, {}, {}, {}, {}
+	for v = 1, nverts do
+		into[v] = 0
+	end
+	from = 0
+	for k = 1, narcs do
+		local d
+		d, pos = varint(s, pos)
+		from = from + d
+		arcFrom[k] = from
+		arcTo[k], pos = varint(s, pos)
+		arcFalls[k] = byte(s, pos) % 2 == 1
+		pos = pos + 1
+		into[arcTo[k]] = into[arcTo[k]] + 1
+	end
+	local k, next = 1, 1
+	for v = 1, nverts + 1 do
+		while k <= narcs and arcFrom[k] < v do
+			k = k + 1
+		end
+		arcFirst[v], backFirst[v] = k, next
+		if v <= nverts then
+			next, into[v] = next + into[v], next
+		end
+	end
+	for j = 1, narcs do
+		local v = arcTo[j]
+		backArc[into[v]], into[v] = j, into[v] + 1
+	end
+	tile.arcFrom, tile.arcTo, tile.arcFalls, tile.arcFirst = arcFrom, arcTo, arcFalls, arcFirst
+	tile.backFirst, tile.backArc = backFirst, backArc
 	tile.fall, tile.incoming, tile.landingNode = fall, incoming, landingNode
 	tile.node, tile.ref, tile.first, tile.to, tile.cost, tile.flag = kind, ref, first, to, cost, flag
 	tile.s3 = nil
