@@ -6,7 +6,7 @@
 local _, ns = ...
 
 -- [dock] = { map = continent, x = world x (north), y = world y (west), z = the transport's height there }
--- walk is the nearby dry boarding surface from the bundled navigation map, when available.
+-- walk is the dry boarding surface beside a dock over water (BOARDING in tools/gen_routes.py).
 -- stylua: ignore
 ns.Docks = {
 	{ map = 1, x = -1005.6, y = -3841.6, z = 0.0, walk = { map = 1, x = -999.0, y = -3832.8, z = 7.0 } },

@@ -142,7 +142,7 @@ assert(not spinner.Anim:IsPlaying() and spinner.hidden)
 begin()
 proving = true
 for _, batch in ipairs(batches()) do
- batch.valid, batch.snapped, batch.revision = true, true, 1
+ batch.valid, batch.revision = true, 1
  batch.progress(batch.costs, nil, batch)
 end
 path.runAll()

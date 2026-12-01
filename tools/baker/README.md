@@ -1,9 +1,8 @@
 # Shortest Path Forever baker
 
-Bakes walking maps from a local WoW: Forever client. `tools/pack_nav.py` compresses them into `Nav/` inside the
-main addon, where `PathGrid.lua` decodes them on demand with the client's native zlib decoder, in blocks of at
-most 16 KiB. The extractor is TrinityCore at the commit in `trinitycore.rev`, with three patches: `trinitycore-client.patch` for Forever tables and local CASC reads,
-`trinitycore.patch` for bounded terrain and model extraction, and `trinitycore-nav.patch` for navigation
+Bakes the walking mesh from a local WoW: Forever client. `bake.sh` extracts the client's terrain with TrinityCore at the
+commit in `trinitycore.rev`, with three patches: `trinitycore-client.patch` for Forever tables and local CASC reads,
+`trinitycore.patch` for bounded terrain and model extraction, and `trinitycore-nav.patch` for the reference navmesh's
 completeness, the player's own slope and step limits, liquid hazards and ledge drops.
 
 ## Usage
@@ -34,7 +33,7 @@ All sources, builds, logs and output stay under `OUT`, which must be outside the
 | `MAPS` | `0 1 2991` | space-separated map IDs |
 | `MAP_NAME` | known map title | name of an additional map |
 | `THREADS` | `8` | native extraction and navigation workers |
-| `JOBS` | `6` | build and Python rasterizer workers |
+| `JOBS` | `6` | build workers |
 | `OUT` | `tools/baker/work` | sources, builds, extraction scratch and output |
 | `ROWS`, `COLS` | whole map | inclusive tile bounds, each written as `"lo hi"` |
 | `BUILD_ONLY` | `0` | `1` builds tools without requiring a client, as CI does |
@@ -45,10 +44,10 @@ A small crop, with neighbouring tiles extracted for collision at its edges:
 OUT=/tmp/spf-terrain MAPS=0 ROWS="48 49" COLS="30 31" THREADS=2 JOBS=2 tools/baker/bake.sh
 ```
 
-The stages are `mapextractor`, `vmap4extractor`, `vmap4assembler`, `mmaps_generator`, `gen_nav.py` and
-`pack_nav.py`. Each extraction gets a fresh `extract<map>-*` scratch directory. Navigation tiles live in
-`trinity<map>/mmaps`; the bundle lives in `addons/ShortestPathForever/Nav/`, laid out as the main addon's
-`Nav/` directory. Scratch directories are retained for inspection and can be removed after a successful bake. The script never copies output into the game or the repository.
+The stages are `mapextractor`, `vmap4extractor`, `vmap4assembler` and `mmaps_generator`. Each extraction gets a fresh
+`extract<map>-*` directory holding `maps/`, `vmaps/` and `dbc/`, the input of the mesh bake below. Detour navigation
+tiles live in `trinity<map>/mmaps`: they are not shipped, only walked by `tools/nav_reference.py` as a reference the
+planner's costs are checked against. The script never copies output into the game or the repository.
 
 ## Completeness and repeatability
 
@@ -56,150 +55,48 @@ The map extractor inventories selected tiles from the WDT before converting thei
 the active client version, product, pinned source, patch and binary hashes, commands, crop and expected tiles
 in `source.json` before navigation generation. It also records the skipped Map table sections and the models the build
 does not ship, which extraction skips and logs as `SPF-MODEL-NOT-IN-BUILD`. Every expected tile needs a terminal `ok` or `empty` status;
-missing and failed statuses block Python generation. The tile files must exactly match the `ok` statuses.
+missing and failed statuses fail the run. The tile files must exactly match the `ok` statuses.
 The portable recipe hashes source, patches, build and commands. Exact binary hashes remain in provenance,
 so rebuilt executables still require a fresh `OUT`. Worker counts can change when resuming.
 A different build, recipe or crop requires a fresh `OUT`. Files without provenance cannot be resumed.
 
-Each map's header names its build, TrinityCore commit and recipe, and a `Generator` digest over `gen_nav.py` and
-the baker modules it imports. CI runs `tools/check_nav.py`, which recomputes both from the checkout and fails when a
-change to the pin, a patch, an extractor command or the generator code leaves a map stale: rebake the maps in the
-same PR. The daily data refresh runs it with `--build` against the newest Forever build and keeps the issue "Walking
-maps are behind the client" open until the maps are rebaked from that build.
+A rerun extracts inputs afresh and resumes navigation tiles with terminal statuses. Native stages record
+fresh-process wall time, CPU and Linux largest-process peak RSS in `trinity<map>.metrics.json`. Peak RSS does not
+measure aggregate concurrent memory. `bake<map>.log` retains commands and stage output.
 
-A rerun extracts inputs afresh and resumes navigation tiles with terminal statuses. It verifies completeness
-before generating or packing a map. The generator writes raw Lua into the scratch directory, and the packer
-builds a complete bundle there: the baked map plus every other map `Nav.xml` in `OUT` lists, each one
-validated. Only that complete bundle replaces the files under `addons/`, as one batch that is rolled back if a
-replace fails; files it leaves out are removed afterwards, and an unrecognised file in the output stops the
-publish. Native stages record fresh-process wall time, CPU and Linux largest-process
-peak RSS in `trinity<map>.metrics.json`; `nav<map>.metrics.json` adds Python phase timings and input/output hashes.
-Peak RSS does not measure aggregate concurrent memory. `bake<map>.log` retains commands and stage output.
+## Walking mesh
 
-To generate from existing terrain independently:
+The walking map is a triangle mesh per 533-yard tile, in the format [docs/nav-format.md](../../docs/nav-format.md)
+describes. From an extraction, the bake runs in four steps, each resuming where a stopped run left off:
 
 ```sh
-NAV_MM=/path/to/mmaps python3 tools/baker/gen_nav.py /tmp/Nav0.lua --map 0 --name "Eastern Kingdoms" \
-  --require-complete --metrics /tmp/nav0.json
+python3 -m tools.baker.raw_extract --extract OUT/extract0-* --map 0 --out RAWDIR       # every surface triangle
+python3 tools/baker/surface_bake.py RAWDIR SURFDIR --maps 0 1 2991                      # compiled surfaces
+python3 tools/baker/mesh_bake.py SURFDIR RAWDIR MESHDIR --maps 0 1 2991 --root PACK     # falls, portals, prune, encode, pack
 ```
 
-An existing source manifest is always validated and supplies the source label, including for direct generator runs.
-Historical Mappster tiles use the same pinned Detour layout. They remain usable without `--require-complete`,
-but lack an authoritative tile inventory and cannot prove extraction completeness. The generator keeps their
-original source label by default; new TrinityCore bakes supply their own source and recipe label.
-A bake never regenerates the walking maps shipped in the repository.
+`raw_extract.py` writes the exact triangles the client collides with and stands on: terrain, ADT and WMO liquid, and
+WMO and M2 collision, nothing voxelised. `surface_bake.py` builds each tile's walkable surfaces from them (compiled
+`surface_build.cpp`). `mesh_bake.py` then bakes every tile's steps and falls (`surface_falls.cpp`) and step portals
+(`mesh_portals.cpp`), drops what no route can use from the shipped places `mesh_seeds.lua` lists (`mesh_prune.py`),
+encodes each tile (`mesh_gen.py`, its gate graph costed by the runtime's own search compiled as `mesh_flood.cpp`) and
+packs the blobs (`mesh_blocks.py`). Both bake drivers start a tile only while the machine can hold it, and keep
+MemAvailable above `--floor-gb`.
 
-For a graph-only change, the stored grids can supply the graph builder without extracting or rasterizing terrain:
+The pack under `PACK` is `Data/MeshIndex.lua` and the LoadOnDemand block addons in `Mesh/`, which `.pkgmeta` moves to
+the top level of the release. `Routing/MeshTile.lua` loads a block on its first tile.
 
-```sh
-python3 tools/refresh_nav_graph.py Nav/Nav0.lua "$HOME/.cache/agent-scratch/spf-graph/Nav0.lua" --jobs 1
-```
+The bake uses the player's own movement limits (`player.py`): ground from 50 to 61.6 degrees is steep and walked only
+downhill, a step reaches 2.0 yards, and a fall hurts past 14.57 yards. A fall costs the walk plus free fall's time at
+the client's gravity (19.2911 yd/s²) run at 7 yd/s; slope never changes speed.
 
-Repeat for each map, then pass the resulting raw files to `tools/pack_nav.py`. The output directory must exist.
-`--inspect` counts the entrances and changed clusters without running the intra-cluster searches. Grid, height,
-floor and terrain fields stay byte-identical. The graph uses stored heights and whole-yard drop costs, as the
-runtime does, so its costs can differ from a native bake's unrounded intermediate costs.
-
-The original `Generator` stays attached to the collision fields. `Graph generator` hashes the current generator,
-refresh decoder, packed reader, road data and compatibility declaration; `Graph input` hashes the collision fields.
-`tools/check_nav.py` verifies these hashes. `graph_compatibility.json` permits only reviewed exact producer
-transitions with unchanged collision output. Any further producer edit invalidates that declaration. A geometry
-change requires a terrain bake, rather than a graph refresh.
-
-## Walking maps
-
-The Python generator builds HPA* graphs and 8-yard grids from Detour polygons. It keeps overlapping walkable
-floors, drops underwater floors, and stores directed costs for ordinary swimming and walking on water.
-Ground a player cannot reach is removed over the supplied crop or map: every disconnected component that holds
-none of the map's fixed places with a height (flight masters, docks and lift ends, portal ends and teleport landings,
-read from `Data/` by `places.lua`), such as the sealed terrain under Stormwind, and small components such as
-rooftops. A dry boarding lip within a walking cell and a step of a lift stop is kept regardless of component size.
-Inside each ADT, overlapping open edges at Recast's subtile seams become portals when both ends are within a
-player step. A crop holding no fixed place is refused, and a crop has different global pruning from a continent;
-compare identical bounds when measuring.
-
-The bake uses the player's own collision limits, not a server creature's:
-
-| Limit | Setting | Player (source) |
-|---|---|---|
-| Walkable slope | `walkableSlopeAngleNotSteep` 50 | a face is walkable while its normal's z is above cos 50 (benilla-re `systems/collision/walking.md`, cos 50 `0x3f248dbb`; the Forever client's float pool holds the same constant) |
-| Steep ground, walked down only | `walkableSlopeAngle` 61.6 | the settle sweep reaches `t * tan 61.6 + 1/36` below the move (tan 61.6 `1.8493990`, also in the Forever client's pool); ground from 50 to 61.6 degrees is `NAV_AREA_GROUND_STEEP`, area 10 |
-| Step height | `walkableClimb` 4 x `ch` 0.5 = 2.0 yd | H = 2.0 yd (`0x617430` in the 1.12.1 client; the same value in Forever's build) |
-| Agent clearance | `walkableHeight` 3 x 0.5 = 1.5 yd | close to the 1.6 yd the older 0.533 yd voxel reached; a player is not a tall creature |
-| Falling | `NAV_DROP_REACH` 14.57 yd | fall damage starts here (TrinityCore `Player::HandleFall` at the pinned commit) |
-
-The horizontal cell is 0.2667 yd to preserve narrow doorways at the same 0.5333-yard agent radius. The vertical cell
-is 0.5 yd so the player's 2-yard step is four vertical cells. The nav patch also corrects Recast's span merge in
-`dep/recastnavigation`: a merged span keeps the area of the surface on top, so a low unwalkable face rasterized under a
-stair tread no longer turns the tread unwalkable and cuts the stair (the Undercity stairs were cut this way). Ground
-below the top liquid surface of its own voxel column is a bed nobody stands on: the patched `TileBuilder` gives it
-`NAV_AREA_UNDER_LIQUID` (area 7) and flag `0x40`, so Recast splits it into polygons of its own and the generator never
-joins sealed terrain to the world through a canal floor (Stormwind's under-city ground was reached this way). Slope
-never changes speed, so no slope cost is charged. Ground from 50 to 61.6 degrees is `NAV_AREA_GROUND_STEEP` (area 10),
-which the generator keeps as a distinct layer and turns into downhill-only steps: its search between cells never
-climbs through it, so a route goes around a face the player would slide back down. A
-landing between 2.0 and 14.57 yards below a ledge is baked as a one-way Detour
-off-mesh connection (`DT_OFFMESH_CON_BIDIR` never set) by the patched `TileBuilder`, which looks outwards from every
-walkable span with no walkable neighbour, rejects a landing whose fall column or path crosses a wall or a shelf, and
-emits one connection per ledge run. A connection belongs to the tile its start is in, as Detour requires, so its
-landing may lie in the next tile; the heightfield border bounds how far out it can be. The connection carries the two
-floor surfaces, and the generator charges the walk plus free fall's time at the client's gravity (19.2911 yd/s²) run
-at 7 yd/s. `tools/baker/check_drops.py` compiles and exercises that helper alongside `check_hazards.py`.
-
-Maps are written in format 4. Base cells and floors store outgoing masks in eight directions. Diagonals come
-from the navmesh walk, and each direction that reaches a floor stores the exact set of layers it reaches.
-Base-to-base masks share runs through a per-cluster palette. The floor field groups its landing sets after the
-headers so zlib can compress them together. Slope is part of the navmesh walk, so the map needs no steep flag
-or per-step height test. Dry refinement checks sparse annotations for steps that require water between
-dry endpoints. Drops store [node, x, y, layer, cost in whole yards]. An offset of (0, 0) lets a drop
-land on another layer of the same cell. The tile graph stores directed edges and their costs. The runtime
-continues to decode formats 1 through 3.
-
-The generator emits raw base64 cluster fields. `pack_nav.py --root <addon root> NavN.lua...` compresses them
-with zlib into blocks that expand to at most 16 KiB and bundles them under `Nav/`, each Lua file at most
-512 KiB, with a `Nav.xml` that lists every file. Maps already in the bundle and not named on the command line
-are kept. The main addon's TOC loads `Nav/Nav.xml`; `PathGrid.lua` decodes fields on demand, with asynchronous
-checkpoints between blocks. Packing a bundle again leaves it unchanged. Offline Lua tools load the same
-bundle through `tools/load_nav.lua`.
-
-Each cluster also carries a terrain field: the cells whose ground is one of their floors, sampled from the
-extractor's `maps/` directory (`NAV_MAPS`) at the centre of every walking-map cell with the same layout as the
-walking grid and quantized to the grid's 2-yard step. A cell with no floor is left out: it has one place to stand,
-and the route walks the player onto it. A cell with floors takes the layer nearest the terrain at its centre (ties
-to the base) and stores an exception only when that ground layer is not the base; a cell with floors over an ADT
-hole or with no extracted tile stores the no-ground marker. `PathGrid.ground` snaps a stop to its cell's nearest
-surface, takes the stored ground layer (or the base when the cell is left out), and says "up" above it and "down"
-below it; a floorless cell and a no-ground cell say nothing. A cluster's exceptions are decoded on the first hover
-rather than with its walking fields, so a tower top reads "up" and a city floor under the ruins reads "down"
-without route decoding paying for the field. `gen_nav.py` emits it for a fresh bake; an existing bundle's walking
-fields can gain it without being re-baked:
+The fixed-place walking costs, spawn heights and idle spawns are read from a pack. After a rebake, regenerate them from
+the repository root:
 
 ```sh
-python3 tools/baker/terrain_field.py --root . --maps-dir /path/to/extract/maps --maps 0 1 2991
-```
-
-This rewrites only the `terrain` field, leaving graph, grid, height and floor byte-identical. `tools/baker/terrain.py`
-reads the pinned extractor's format (flat, float, uint16 and uint8 heights, and holes).
-
-The packer compacts the format 4 clearance tail without changing the raw bake. After the floor and drop
-records, `!` introduces two byte planes for layer-zero landings, one for blocked directions and one for
-centre-line-only directions. Each byte is one source node's mask. The remaining records keep their
-original encoding. Unpacking for a graph refresh restores all clearance records in bake order.
-
-Format 4 stores cover at each walkable layer's anchor. The baker records the ADT surface and the nearest
-overhead collision surface from WMO or doodad geometry in the extraction's sibling `vmaps/` directory.
-A layer can have both kinds of cover, such as a cave with a WMO ceiling under the terrain. Both heights
-are quantized to one eighth of a yard. For a decoded cell, `PathGrid.ceiling` returns the terrain height
-and source when terrain covers the layer, with a third return value for the structure height when present.
-When only a structure covers the layer, it returns the structure height and source.
-
-Boat and zeppelin walking endpoints are generated from nearby dry boarding surfaces in the bundled map. Transport coordinates remain the boat or airship position for timetable calculations.
-
-After intentionally replacing shipped terrain, regenerate boarding endpoints and fixed-place walking costs from the repository root:
-
-```sh
-python3 tools/gen_routes.py --offline
-luajit tools/bake_walks.lua > Data/Walks.lua
+luajit tools/bake_mesh_walks.lua PACK > Data/Walks.lua
+python3 tools/gen_heights.py PACK
+luajit tools/bake_walk_zones.lua > Data/WalkZones.lua
 ```
 
 TrinityCore replaces terrain extraction only. Route timings, lifts, portals and teleport destinations still
@@ -214,7 +111,6 @@ use the separately pinned CMaNGOS sources documented in `AGENTS.md`.
 | CascLib | MIT | TrinityCore's pinned vendored dependency |
 | Recast/Detour | zlib | TrinityCore's pinned vendored dependency |
 | [WoWDBDefs](https://github.com/wowdev/WoWDBDefs/tree/7539907c14f9ac88c6db20f5fa699425ad35ac84) | CC BY-SA 4.0 | reference for supported Forever table layouts |
-| Generated navigation Lua | GPL-3.0-or-later | derived walkable cells; Blizzard's EULA applies to client source data |
+| Generated walking mesh | GPL-3.0-or-later | derived walkable triangles; Blizzard's EULA applies to client source data |
 
-See [the benchmark report](../../docs/tooling-benchmarks.md) for measurements and
-[live verification](../../docs/live-navigation-verification.md) for checks requiring the client.
+See [live verification](../../docs/live-navigation-verification.md) for checks requiring the client.

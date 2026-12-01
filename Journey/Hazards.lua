@@ -11,7 +11,6 @@ local L = ns.L
 -- hazard count several times over while the route is chosen, but the walk's displayed time uses its real travel
 -- cost. The zones and towns the journey starts and ends in are never avoided, though a hostile town there is still
 -- named, and the walk straight to a goal inside a high-level zone pays for its yards in it (#1007).
-local ROAD_DETOUR_MAX = 200
 local FLIGHT_ALLOWANCE_MAX = 10
 local LEVEL_GAP, LEVEL_CAP = 4, 10
 local ZONE_CAP, TOWN_COST = 6, 6
@@ -41,7 +40,7 @@ local KEEP = 50000
 ---@class SPFHazards
 ---@field key string -- identifies the costs, for the searches' caches
 ---@field Point fun(map: number, x: number, y: number): number -- the factor at a world point, at least 1
--- Whether anything it charges for can lie in a box: the walking search's per-cluster test.
+-- Whether anything it charges for can lie in a box: the walking search's per-stretch test.
 ---@field Charged fun(map: number, minX: number, minY: number, maxX: number, maxY: number): boolean
 ---@field Chord fun(map: number, ax: number, ay: number, bx: number, by: number): number -- towns along a segment
 ---@field Near fun(map: number, minX: number, minY: number, maxX: number, maxY: number): boolean -- a town in the box
@@ -52,8 +51,6 @@ local KEEP = 50000
 ---@field goalZone? number -- the goal's high-level zone, charged on the walk straight there
 -- The mean factor along it; shares are its baked Hazards.Shares, when it has them.
 ---@field Segment fun(map: number, ax: number, ay: number, bx: number, by: number, shares: number[]?): number
----@field roads? true -- Follow roads is on: walks prefer road cells (Path.lua)
----@field roadFactor? number -- cost of an off-road yard while choosing a walk, at least 1
 ---@field flightAllowance? number -- extra minutes a journey may spend to fly instead of walking
 ---@field zones table<number, number> -- [uiMap] = factor, for the avoided zones and hostile capitals
 ---@field cities table<number, boolean> -- every hostile capital, exempt ones included
@@ -71,7 +68,7 @@ local KEEP = 50000
 ---@field y1 number
 
 ---@class SPFHazardsModule
-local Hazards = { ROAD_DETOUR_MAX = ROAD_DETOUR_MAX, FLIGHT_ALLOWANCE_MAX = FLIGHT_ALLOWANCE_MAX }
+local Hazards = { FLIGHT_ALLOWANCE_MAX = FLIGHT_ALLOWANCE_MAX }
 ns.Hazards = Hazards
 
 -- The zone map under a world point, kept per CELL square: a search asks for thousands of points.
@@ -220,7 +217,7 @@ local function InTown(town, map, x, y)
 	return Cells(area)[i * area.h + j] == true
 end
 
--- The box a town's ground fits in, which is all the walking search's per-cluster test needs.
+-- The box a town's ground fits in, which is all the walking search's per-stretch test needs.
 ---@param town SPFHazardTown
 ---@return number, number, number, number
 local function TownBox(town)
@@ -612,12 +609,6 @@ function Hazards.Profile(from, goal, here, landing)
 		end
 		return 1 + extra
 	end
-	-- A saved percentage is an explicit cost tradeoff, not a hard limit on the whole walk's length.
-	local detour = ns.db.roadDetour
-	if type(detour) ~= "number" or detour ~= detour then
-		detour = 50
-	end
-	local roadFactor = ns.db.followRoads and (1 + math.max(0, math.min(ROAD_DETOUR_MAX, detour)) / 100) or nil
 	local allowance = ns.db.flightAllowance
 	if type(allowance) ~= "number" or allowance ~= allowance then
 		allowance = 0
@@ -633,11 +624,7 @@ function Hazards.Profile(from, goal, here, landing)
 	end
 	return {
 		-- Profiles with the same costs share cached searches across levels.
-		key = (faction or "")
-			.. ":"
-			.. table.concat(keys, ",")
-			.. (roadFactor and ":roads:" .. roadFactor or "")
-			.. (allowance > 0 and ":flight:" .. allowance or ""),
+		key = (faction or "") .. ":" .. table.concat(keys, ",") .. (allowance > 0 and ":flight:" .. allowance or ""),
 		flightAllowance = allowance,
 		Point = Point,
 		Charged = Charged,
@@ -648,8 +635,6 @@ function Hazards.Profile(from, goal, here, landing)
 		Segment = Segment,
 		Direct = Direct,
 		goalZone = goalCharge,
-		roads = ns.db.followRoads and true or nil,
-		roadFactor = roadFactor,
 		zones = zones,
 		cities = cities,
 		towns = towns,

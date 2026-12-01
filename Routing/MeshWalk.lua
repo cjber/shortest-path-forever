@@ -52,7 +52,7 @@ local function walk(map, a, b, opts)
 	local start, goal = place(a), place(b)
 	if not start or not goal then
 		Mesh.Release()
-		return nil, "offmesh"
+		return nil, "offmesh", not start and (goal and "start" or "both") or "goal"
 	end
 	local stats = { expanded = 0 }
 	if opts.corridor ~= false and start.tile ~= goal.tile then
@@ -94,7 +94,8 @@ local function walk(map, a, b, opts)
 end
 
 ---The walk on `map` from a to b, each { x, y, z } in world yards: { length (horizontal yards, falls excluded),
----length3d, points, stats }, or nil and "offmesh" (an end has no tile) or "unreachable". Runs to completion; the game
+---length3d, points, stats }, or nil and "offmesh" with the end that has no tile ("start", "goal" or "both"), or nil
+---and "unreachable". Runs to completion; the game
 ---uses Request. opts: policy { ghost, slowFall, health } for falls (false for none); corridor = false to search every
 ---tile, for data without S3 edges. With the corridor, a walk between tiles the gate graph cannot join is unreachable at
 ---once.
@@ -102,8 +103,8 @@ function Mesh.Walk(map, a, b, opts)
 	return Mesh.Guarded(walk, map, a, b, opts or {})
 end
 
----Queues a walk (arguments as Walk) in the walks' frame budget (Routing/MeshQueue.lua); callback(walk, reason) gets
----Walk's answer, or nil and "error" when the search failed (reported to the error handler).
+---Queues a walk (arguments as Walk) in the walks' frame budget (Routing/MeshQueue.lua); callback(walk, reason, side)
+---gets Walk's answer, or nil and "error" when the search failed (reported to the error handler).
 function Mesh.Request(map, a, b, opts, callback)
 	return Mesh.Queue(callback, function()
 		callback(walk(map, a, b, opts or {}))

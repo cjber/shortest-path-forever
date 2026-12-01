@@ -40,12 +40,9 @@ Search.Walks = Walks
 ---| "walks" the followed route was retimed and its walks redrawn
 ---| "times" the followed route was retimed
 
--- The journey being searched for, as Start received it, or the nearest ground a player can walk to when nobody can
--- walk onto it (grounded, #1113). followed is the route Journey is on: the one Start passed or the last one published
--- as "route". progress is Journey's own record, read here and never written.
+-- The journey being searched for, as Start received it. followed is the route Journey is on: the one Start passed or
+-- the last one published as "route". progress is Journey's own record, read here and never written.
 local goal, followed
----@type {from: SPFPoint, to: SPFPoint}?
-local grounded
 ---@type {index: integer, departed?: boolean}
 local progress
 ---@type fun(route: SPFPlan?, news: SPFSearchNews)
@@ -76,7 +73,7 @@ local function SamePlace(a, b)
 end
 Search.SamePlace = SamePlace
 
--- Where you stand, with the height of your floor when Floor.lua knows it: the walks then start on that floor rather
+-- Where you stand, with the height of your floor when MeshFloor.lua knows it: the walks then start on that floor rather
 -- than the cheapest surface near you. Where the floor is not known, the range checks to the NPCs around you bound the
 -- height instead, and the walks start on the surfaces inside that band (Band.lua, #737).
 ---@param heightOnly? boolean skip range checks for estimates that do not search terrain
@@ -539,7 +536,7 @@ local function Plan(feasible, incumbent, job)
 	return planned
 end
 
--- Reuse only the last two endpoint searches, with starts confirmed by the pathfinder as the same snapped node.
+-- Reuse only the last two endpoint searches, from the same place (Path.ReuseMany).
 -- One search owns the callbacks' shared revision, preview and probe budget across resumes
 ---@param includeGoal boolean?
 ---@param forced boolean?
@@ -672,8 +669,8 @@ local function RefreshCosts(includeGoal, forced, replace)
 				to = batch.reverse and batch.point or target,
 				cost = cost,
 				estimated = estimated,
-				-- Once the batch has settled every target on its own node, an unmeasured one is a real walk away.
-				apart = estimated and batch.job and batch.job.snapped or nil,
+				-- The batch settles the targets where its point stands first: an unmeasured one is a real walk away.
+				apart = estimated and batch.job and batch.job.valid or nil,
 			}
 		end
 		return list
@@ -693,25 +690,6 @@ local function RefreshCosts(includeGoal, forced, replace)
 	-- A search that has published (FinishSearch forgets it) or was replaced is never heard from again.
 	local function stale()
 		return version ~= pathVersion or search ~= owner or not goal
-	end
-	-- Does the walk from here reach the goal itself? true when it does (a cost or a successful probe), false once
-	-- the start batch or the goal batch has ruled it out or never measured the goal (another landmass), nil while it
-	-- may still.
-	local function Direct()
-		for i, point in ipairs(startBatch.targets) do
-			if SamePlace(point, goal) then
-				if startBatch.costs[i] or (startBatch.probes and startBatch.probes[i]) then
-					return true
-				end
-				-- A goal batch that spent its frontier holds every entrance that walks to the goal, so whether here
-				-- leaves through one is known without waiting for the start batch to search the whole landmass.
-				if startBatch.done or ns.Path.WalksInto(goalBatch.job, startBatch.point) == false then
-					return false
-				end
-				return nil
-			end
-		end
-		return false
 	end
 	-- An offer starts with a walk the player can retrace, the walk the best route the bounds still allow starts with
 	-- too: a transport-first fallback, or a walk to a ride that an unmeasured walk may beat, can send the player away
@@ -736,7 +714,6 @@ local function RefreshCosts(includeGoal, forced, replace)
 		end
 	end
 	local consider, request
-	local ruleOutDirect
 	-- Asks again once a bind point's walks have gone far enough that it cannot beat the plan (LandingPending). One
 	-- function per search, so each consider moves its radius rather than adding a listener.
 	local function landed()
@@ -812,28 +789,9 @@ local function RefreshCosts(includeGoal, forced, replace)
 		if stale() then
 			return
 		end
-		-- A batch that has not yet settled the targets on its own node may still find a zero, a transfer, for a walk
-		-- this candidate needs: it learns that sooner than a probe would, so it runs first.
-		-- A zero joined into a transfer leaves no pending walk behind, so every batch the plan used is checked.
-		local unsnapped = {}
-		if planned then
-			for _, batch in ipairs({ startBatch, goalBatch }) do
-				if batch.job and not batch.job.snapped and not batch.done then
-					unsnapped[batch] = true
-				end
-			end
-		end
-		if next(unsnapped) then
-			active(startBatch, unsnapped[startBatch] or false)
-			active(goalBatch, unsnapped[goalBatch] or false)
-			return
-		end
-		if ruleOutDirect then
-			return
-		end
-		-- Short A* cost probes let easy routes prove themselves before expanding a wide frontier. Bound
-		-- their total work, then let shared Dijkstras settle harder alternatives. Finish an active probe:
-		-- abandoning it near completion would make the batch repeat its work.
+		-- Cost probes let easy routes prove themselves before the batches measure every place. Bound their total work,
+		-- then let the batches settle harder alternatives. Finish an active probe: abandoning it near completion would
+		-- make the batch repeat its work.
 		if probeCPU < PROBE_BUDGET then
 			local probes = {}
 			for _, leg in ipairs(planned and planned.pendingWalks or {}) do
@@ -857,18 +815,7 @@ local function RefreshCosts(includeGoal, forced, replace)
 				end
 				planned.preview, search.candidate = true, planned
 				active(startBatch, false)
-				local only = #probes == 1 and probes[1]
-				local direct = only and only.batch == startBatch and SamePlace(only.leg.to, goal) and not goalBatch.done
-				if direct then
-					for _, cost in pairs(goalBatch.costs) do
-						if cost then
-							direct = false
-							break
-						end
-					end
-				end
-				-- A reverse frontier may prove the direct walk impossible before its forward probe does.
-				active(goalBatch, direct)
+				active(goalBatch, false)
 				local left = #probes
 				for _, probe in ipairs(probes) do
 					local leg, batch = probe.leg, probe.batch
@@ -876,9 +823,6 @@ local function RefreshCosts(includeGoal, forced, replace)
 						probeJobs[finished] = nil
 						if version ~= pathVersion then
 							return
-						end
-						if direct then
-							ruleOutDirect = nil
 						end
 						if cost or reason == "unreachable" or reason == "offmesh" or reason == "outside" then
 							batch.probes = batch.probes or {}
@@ -892,12 +836,6 @@ local function RefreshCosts(includeGoal, forced, replace)
 					end
 					local probeJob = ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterMode, hazards)
 					probeJobs[probeJob], probeJob.onError = true, Search.JobFailed
-					if direct then
-						ruleOutDirect = function()
-							ns.Path.Cancel(probeJob)
-							answer(nil, "unreachable", probeJob)
-						end
-					end
 				end
 				return
 			end
@@ -912,17 +850,8 @@ local function RefreshCosts(includeGoal, forced, replace)
 		local needGoal = planned and planned.needsGoal and ns.Path.HasData(goal.map)
 		-- Missing-map estimates remain the existing terminal fallback, never an endless search.
 		needStart = needStart and not startBatch.done
-		-- A goal no place walks to waits on the walk from here before it moves (Ground).
-		needStart = (needStart or goalBatch.done and goalBatch.job.moved and Direct() == nil) and not startBatch.done
-		-- A goal batch whose frontier is spent is finishing, and one that no place walked to still moves its goal to the
-		-- ground they reach (Ground): it runs to its end rather than leaving the goal where nobody can stand.
+		-- A goal batch with every target measuring is finishing: it runs to its end.
 		needGoal = (needGoal or goalBatch.job.radius == math.huge) and not goalBatch.done
-		-- Nor does here (Direct): no route ends at this goal, so the walks from here wait for the ground it moves to.
-		-- A goal with no ground to move to, or moved once already (Ground), keeps them: they still answer the search.
-		local moves = goalBatch.job.moved and not (grounded and SamePlace(goal, grounded.to))
-		if goalBatch.job.into and moves and Direct() == false then
-			needStart = false
-		end
 		active(startBatch, needStart)
 		active(goalBatch, needGoal)
 		-- A bind point's walks still being searched, for a teleport that could be faster: settle when they end.
@@ -967,34 +896,12 @@ local function RefreshCosts(includeGoal, forced, replace)
 			end
 			if preview then
 				preview.preview, search.candidate = true, preview
-				-- A first search draws this estimate at once, before it has a measured route to follow.
+				-- A first search draws this estimate at once, its walks as straight lines, before it has a measured route
+				-- to follow.
 				-- An estimate whose zero walks left no legs would read as arrival, so it waits for the proof.
 				if not followed and search.initial and not search.rough and #preview.legs > 0 then
 					search.rough = true
-					local rough = Rough(preview)
-					publish(rough, "rough")
-					if not stale() then
-						for _, leg in ipairs(rough.legs) do
-							if leg.mode == "walk" then
-								local sketch = ns.Path.FindCoarse(
-									leg.from.map,
-									leg.from,
-									leg.to,
-									function(points, _, finished)
-										probeJobs[finished] = nil
-										if points and not stale() and not followed then
-											leg.walkPoints = points
-											publish(rough, "rough")
-										end
-									end,
-									waterMode,
-									hazards
-								)
-								probeJobs[sketch] = true
-								break
-							end
-						end
-					end
+					publish(Rough(preview), "rough")
 					if stale() then
 						return
 					end
@@ -1030,46 +937,13 @@ local function RefreshCosts(includeGoal, forced, replace)
 			end
 		end
 	end
-	-- No place on the goal's landmass walks to it: a plateau ringed by faces past the player's slope and step limits
-	-- (#1113). The route ends instead at the nearest ground those places reach, the closest a player can stand, unless
-	-- the walk from here reaches the goal itself (a player already on the plateau), so the move waits until that walk
-	-- is ruled out. The search starts again toward that ground.
-	local function Ground()
-		local moved = goalBatch.done and goalBatch.job and goalBatch.job.moved
-		-- A goal moved once is not moved again: it has no route, and moving it onto itself restarted the search forever
-		-- (#1141).
-		if not moved or Direct() ~= false or (grounded and SamePlace(goal, grounded.to)) then
-			return false
-		end
-		local point = {}
-		for key, value in pairs(goal) do
-			point[key] = value
-		end
-		point.x, point.y, point.z = moved.x, moved.y, moved.z
-		grounded, goal = { from = goal, to = point }, point
-		-- The rough route already drawn stays until the proved route replaces it, so a journey draws one estimate.
-		local drew = search and search.rough
-		RefreshCosts(true, true, search and search.replace)
-		if search then
-			search.rough = drew
-		end
-		return true
-	end
 	local function attach(batch)
 		local function update(costs, reason, job)
 			if version ~= pathVersion or not goal then
 				return
 			end
 			settle(batch, costs, reason, job)
-			if batch == goalBatch and ruleOutDirect and ns.Path.WalksInto(job, startBatch.point) == false then
-				ruleOutDirect()
-			end
-			if Ground() then
-				return
-			end
-			if batch ~= goalBatch or not ruleOutDirect then
-				request(batch.done)
-			end
+			request(batch.done)
 		end
 		local job = batch.job
 		if job then
@@ -1098,11 +972,6 @@ local function RefreshCosts(includeGoal, forced, replace)
 	end
 	attach(startBatch)
 	attach(goalBatch)
-	-- Both batches may have finished while no search listened (a replan drops queued answers): attach took their
-	-- results from the jobs, so the move a callback would have made is made here.
-	if Ground() then
-		return
-	end
 	Walks.LandingPending(teleports, waterMode, function()
 		request(true)
 	end)
@@ -1149,13 +1018,10 @@ function Search.Reset()
 	end
 	startBatch, goalBatch = nil, nil
 	search = nil
-	-- A goal moved for this journey is not moved for the next: the player may stand on it by then.
-	grounded = nil
 	-- plannerCache is kept: Planner.Plan rebuilds the graph itself whenever an input it was built from differs (its
 	-- CACHE_KEYS, waterWalking and hazards among them) and rewrites the two endpoints for the new journey, so a
 	-- journey started after this one plans against a warm graph instead of paying the whole build on its first
-	-- click. The decoded walking grids are still released here.
-	ns.Path.ClearCaches()
+	-- click.
 	goal, followed = nil, nil
 end
 
@@ -1214,9 +1080,6 @@ local function Start(point, route, state, listener, replace, policy)
 		route = nil
 	end
 	routePolicy = policy
-	if grounded and SamePlace(point, grounded.from) then
-		point = grounded.to
-	end
 	goal, followed, progress, publish = point, route, state, listener
 	search = nil
 	waterMode = (ns.JourneyWaterWalking())

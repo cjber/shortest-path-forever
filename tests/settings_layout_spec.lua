@@ -51,8 +51,6 @@ local expected = {
 	"@Dugi Guides",
 	"#Route choices",
 	"avoidHighZones",
-	"followRoads",
-	"roadDetour",
 	"flightAllowance",
 	"useWaterWalking",
 	"@Avoided transport",

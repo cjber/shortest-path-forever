@@ -397,7 +397,6 @@ L["Hide the journey tracker"] = "隱藏旅程追蹤"
 
 -- Travel stats.
 
-L["Follow roads"] = "沿道路行走" -- mt
 L["A flight would be quicker. Open a flight master's map in %s once to sync your flight points."] =
 	"飛行會更快。在%s開啟一次飛行管理員的地圖，以同步你的飛行點。" -- mt
 L["Eastern Kingdoms"] = "東部王國" -- mt
@@ -545,11 +544,6 @@ L["Ordering stopped while you are dead. Start again when you are alive."] =
 	"你已死亡，排序已停止。請在復活後重新開始。" -- mt
 L["Travel options changed. Start again to order these stops."] =
 	"旅行選項已變更。請重新開始以排列這些停靠點。" -- mt
-L["Prefer roads and paved streets. Roads painted with a zone's plain dirt are not known."] =
-	"優先選擇道路和鋪設街道。無法辨識使用區域一般泥土地表紋理的道路。" -- mt
-L["Road detour allowance"] = "道路繞行餘量" -- mt
-L["With Follow roads on, how much extra distance is worth taking to avoid the same distance off-road. 50% keeps the usual preference; 0% gives no road preference. This is not a limit on the whole walk."] =
-	"啟用沿道路行走時，為避開等長的非道路路段，願意多走的距離。50%保留一般的道路偏好；0%不優先選擇道路。這不是整段步行距離的上限。" -- mt
 L["Point straight to the destination"] = "直接指向目的地" -- mt
 L["The game's navigation marker points straight to the destination, or to the current travel step on another map; the arrow does the same when that marker is off. Map marks and journey time keep following the route."] =
 	"遊戲的導航標記直接指向目的地，若目的地在另一張地圖上，則指向目前的旅程步驟；關閉該標記時，箭頭也會指向同一目標。地圖標記和旅程時間仍沿用路線。" -- mt

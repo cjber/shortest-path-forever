@@ -74,8 +74,6 @@ local DEFAULTS = {
 	townServiceGear = false,
 	-- Show only the profession trainers and profession supply vendors of professions this character has learned.
 	onlyMyProfessions = false,
-	-- Walks search the triangle mesh instead of the cell grid on maps that have its tiles. Off by default; no UI.
-	walkMesh = false,
 	mapPinScale = 100,
 	flightPinScale = 100,
 	minimapPinScale = 100,
@@ -181,8 +179,6 @@ local DEFAULTS = {
 	compassBackground = 0,
 	corpse = true,
 	avoidHighZones = true,
-	followRoads = true,
-	roadDetour = 50,
 	flightAllowance = 0,
 	whatsNew = true,
 }
@@ -401,10 +397,10 @@ end
 local stacks
 
 -- Which of the landings stacked at the nearest dock you are at. The client gives no player height (UnitPosition's is a
--- placeholder 0), so it comes from your followed floor (Floor.lua). At a landing, where the floor is not followed, the
--- range checks' height band (Band.lua) names it, and a band that holds more than one landing leaves the floor you
--- walked onto it on (Floor.Landing) to choose among those. Band is measured only there: away from a landing it is
--- not needed to follow the floor. With none of them known, the lowest dock ID stands.
+-- placeholder 0), so it comes from your followed floor (Routing/MeshFloor.lua). At a landing, where the floor is not
+-- followed, the range checks' height band (Band.lua) names it, and a band that holds more than one landing leaves the
+-- floor you walked onto it on (Floor.Landing) to choose among those. Band is measured only there: away from a landing
+-- it is not needed to follow the floor. With none of them known, the lowest dock ID stands.
 ---@param nearest number
 ---@param map number
 ---@param x number
@@ -460,7 +456,7 @@ end
 
 local dockX, dockY, dockMap, nearestDock, nearestYards
 -- The nearest dock spot by map distance, a lift's stacked landings tied at the lowest ID: enough to tell you are
--- beside a lift (Floor.lua), without weighing which landing.
+-- beside a lift (Routing/MeshFloor.lua), without weighing which landing.
 ---@return number? dockID, number? yards, number? x, number? y, number? map
 function ns.NearestDockSpot()
 	local x, y, _, map = ns.JourneyPosition()
@@ -582,9 +578,11 @@ frame:SetScript("OnEvent", function(self, _, name)
 			ns.db[key] = value
 		end
 	end
-	-- Departure-time sharing is retired, and no other player's sighting can reach this save now. Clear the switch
-	-- once so an old save carries no dead setting.
-	rawset(ns.db, "share", nil)
+	-- Settings no walk reads any more: departure-time sharing, and the road preference and mesh switch of the
+	-- walking map before the mesh. Cleared so an old save carries no dead setting.
+	for _, key in ipairs({ "share", "followRoads", "roadDetour", "walkMesh" }) do
+		rawset(ns.db, key, nil)
+	end
 	-- ForeverCore keeps the shared error journal under `errors` and the debug log under `log` in this saved table, so
 	-- the report lists earlier sessions' errors and the lines that led to them after a /reload. Attach also merges
 	-- what the shared files saw before the saved variables arrived.
@@ -657,7 +655,7 @@ ns.Init(function()
 			if ns.db.compass and ns.db.compassWithoutJourney then
 				ns.RefreshCompass()
 			end
-			-- A loading screen or a portal: the floor followed before it is not yours after (Routing/Floor.lua).
+			-- A loading screen or a portal: the floor followed before it is not yours after (Routing/MeshFloor.lua).
 			if ns.Floor then
 				ns.Floor.Forget()
 			end

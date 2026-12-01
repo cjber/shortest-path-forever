@@ -1,9 +1,9 @@
 -- Routing/Band.lua bounds the player's height from the client's own range checks to NPCs that stand still at a spawn
--- whose height Data/IdleSpawns.lua holds, so a walk from where they stand starts on the floor they are on: on
--- Stormwind Keep's upper floor, not on the ground 46 yards under it that today's search starts from and runs along
--- (#602's shape). An NPC is named by the creature ID in its GUID, because UnitPosition answers only for the player's
--- group (#737). A friendly NPC answers spells and items that target an ally or any unit; a hostile one those that
--- target an enemy or any unit, and a carried item's range comes from its on-use spell in Data/SpellTargets.lua.
+-- whose height Data/IdleSpawns.lua holds, so a walk from where they stand can start on the floor they are on: on
+-- Stormwind Keep's upper floor, not on the ground 46 yards under it (#602's shape). An NPC is named by the creature
+-- ID in its GUID, because UnitPosition answers only for the player's group (#737). A friendly NPC answers spells and
+-- items that target an ally or any unit; a hostile one those that target an enemy or any unit, and a carried item's
+-- range comes from its on-use spell in Data/SpellTargets.lua.
 local ns = {}
 -- The bag and spellbook events Band.lua watches.
 local onEvent, watched = nil, {}
@@ -20,19 +20,14 @@ _G.CreateFrame = function()
 		end,
 	}
 end
-assert(loadfile("tools/load_nav.lua"))(0)
 for _, file in ipairs({
-	"Routing/PathGrid.lua",
-	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 	"Data/IdleSpawns.lua",
 	"Data/SpellTargets.lua",
 	"Routing/Band.lua",
 }) do
 	assert(loadfile(file))("ShortestPathForever", ns)
 end
-local Path, Band = ns.Path, ns.Band
-Path.after = function() end
+local Band = ns.Band
 
 local sqrt, abs = math.sqrt, math.abs
 local function near(actual, expected, what)
@@ -420,28 +415,6 @@ do
 	assert(asked[1] == MIN, "the 10 yd check is skipped: the spawn is 11.4 yd off")
 	assert(Band.Holds(band, 152) and Band.Holds(band, 150), "the Keep's floor is in the band")
 	assert(not Band.Holds(band, 106) and not Band.Holds(band, 112), "the ground under it is not")
-
-	-- Walked from the Keep's floor, the walk starts on a surface inside that band; without a band it starts below it,
-	-- on the cheapest surface at the same spot, which is the shape of #602's walks under the city.
-	local GOAL = { x = -8832.77, y = 478.623 } -- the flight master
-	local heard = assert(Band.At(0, HERE.x, HERE.y), "the kept band is the measured one")
-	local banded = assert(Path.FindSync(0, { x = HERE.x, y = HERE.y, band = heard }, GOAL))
-	local today = assert(Path.FindSync(0, { x = HERE.x, y = HERE.y }, GOAL))
-	assert(
-		today[2].z < heard.lo,
-		"with no measurement the walk starts under the Keep's floor: " .. tostring(today[2].z)
-	)
-	assert(Band.Holds(heard, banded[2].z), "with the band it starts inside it: " .. tostring(banded[2].z))
-	assert(banded[2].z > today[2].z, "and above the ground, not on it")
-
-	-- A band that holds one floor only starts the walk on that floor.
-	local keep = { lo = 148, hi = 156 }
-	local tight = assert(Path.FindSync(0, { x = HERE.x, y = HERE.y, band = keep }, GOAL))
-	assert(Band.Holds(keep, tight[2].z), "the Keep's floor within it: " .. tostring(tight[2].z))
-
-	-- A band that fits no surface is no measurement: the surfaces are all still there to start from.
-	local other = assert(Path.FindSync(0, { x = HERE.x, y = HERE.y, band = { lo = 10, hi = 20 } }, GOAL))
-	assert(other[2].z == today[2].z, "a band with no surface in it leaves today's start: " .. tostring(other[2].z))
 end
 
 -- A replan measures every few seconds: between bag and spellbook events that reads neither, and each event reads
@@ -473,4 +446,4 @@ do
 	_G.C_Item.GetItemCount, _G.C_SpellBook.GetSpellBookItemInfo = count, info
 end
 
-print("band: the creature ID in UnitGUID bounds the player's height, and a walk starts on the floor inside it: ok")
+print("band: the creature ID in UnitGUID bounds the player's height: ok")

@@ -181,7 +181,22 @@ assert(
 )
 
 -- The real queue must park a ranking and wake it from a FindMany callback, even for a terminal fallback.
-for _, file in ipairs({ "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
+for _, file in ipairs({
+	"Routing/MeshTile.lua",
+	"Routing/MeshGeometry.lua",
+	"Routing/MeshPoly.lua",
+	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGraph.lua",
+	"Routing/MeshFalls.lua",
+	"Routing/MeshRecords.lua",
+	"Routing/Mesh.lua",
+	"Routing/MeshQueue.lua",
+	"Routing/MeshCorridor.lua",
+	"Routing/MeshWalk.lua",
+	"Routing/MeshSight.lua",
+	"Routing/MeshPath.lua",
+	"Routing/Path.lua",
+}) do
 	driver.load(file)
 end
 local frames, resumed = {}, false
@@ -190,6 +205,7 @@ ns.Path.after = function(fn, delay)
 		frames[#frames + 1] = fn
 	end
 end
+ns.Mesh.after = ns.Path.after
 ns.Path.Run(function(job)
 	ns.Path.FindMany(999, here, {}, function(_, reason)
 		assert(reason == "nodata" and job.paused)

@@ -400,7 +400,6 @@ L["Hide the journey tracker"] = "Reiseverfolgung ausblenden"
 
 -- Travel stats.
 
-L["Follow roads"] = "Straßen folgen" -- mt
 L["A flight would be quicker. Open a flight master's map in %s once to sync your flight points."] =
 	"Ein Flug wäre schneller. Öffnet einmal die Karte eines Flugmeisters in %s, um Eure Flugpunkte abzugleichen." -- mt
 L["Eastern Kingdoms"] = "Östliche Königreiche" -- mt
@@ -553,11 +552,6 @@ L["Ordering stopped while you are dead. Start again when you are alive."] =
 	"Das Ordnen wurde unterbrochen, weil du tot bist. Starte erneut, wenn du wieder lebst." -- mt
 L["Travel options changed. Start again to order these stops."] =
 	"Die Reiseoptionen haben sich geändert. Starte erneut, um diese Halte zu ordnen." -- mt
-L["Prefer roads and paved streets. Roads painted with a zone's plain dirt are not known."] =
-	"Straßen und gepflasterte Wege bevorzugen. Straßen mit der normalen Bodentextur einer Zone sind nicht bekannt." -- mt
-L["Road detour allowance"] = "Erlaubter Umweg für Straßen" -- mt
-L["With Follow roads on, how much extra distance is worth taking to avoid the same distance off-road. 50% keeps the usual preference; 0% gives no road preference. This is not a limit on the whole walk."] =
-	"Bei aktivierter Option Straßen folgen: wie viel zusätzliche Strecke sich lohnt, um dieselbe Strecke abseits der Straße zu vermeiden. 50% behält die übliche Bevorzugung bei; 0% bevorzugt Straßen nicht. Dies begrenzt nicht die Länge des gesamten Wegs." -- mt
 L["Point straight to the destination"] = "Direkt zum Ziel zeigen" -- mt
 L["The game's navigation marker points straight to the destination, or to the current travel step on another map; the arrow does the same when that marker is off. Map marks and journey time keep following the route."] =
 	"Die Navigationsmarkierung des Spiels zeigt direkt zum Ziel oder zum aktuellen Reiseabschnitt auf einer anderen Karte; der Pfeil tut dasselbe, wenn diese Markierung ausgeschaltet ist. Kartenmarkierungen und Reisezeit folgen weiterhin der Route." -- mt

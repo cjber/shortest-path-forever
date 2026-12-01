@@ -65,13 +65,13 @@ the addon can use it once it shows the requested map.
   take, or `false` when there is no way there with what this character knows, and `reason` is `nil` unless the whole
   batch could not answer. A second call from the same `owner` cancels the one still running. `opts.waterWalking` plans
   over water as if the player can cross it; without it the same setting and spell as journeys decide. These are plain
-  walking costs: unlike journeys they neither avoid hostile towns nor prefer roads.
+  walking costs: unlike journeys they do not avoid hostile towns.
 - `WalkPath(owner, from, to, callback, opts)` finds a plain walking path between two `{map, x, y}` places on the
   same walking map, without starting a journey or drawing guidance. It returns a cancel function that is safe to
   call twice and suppresses the callback. A new path request replaces the same owner's pending path request.
   The owner's `EstimateWalks` requests run independently. As with `EstimateWalks`, the search shares the addon's frame
   budget, waits out combat and never calls back inside the call. It uses the same `opts.waterWalking` and ignores
-  hostile-town avoidance and road preference. On success, `callback(path, reason)` receives a fresh
+  hostile-town avoidance. On success, `callback(path, reason)` receives a fresh
   `{waypoints, yards, navVersion}` table and a nil reason. Each waypoint is a fresh `{map, x, y}` in uiMapID and
   0-1 fractions. The list starts at `from`, includes the bends in order, and ends at the destination's snapped
   point. `yards` is the running-yard cost used by `EstimateWalks`.

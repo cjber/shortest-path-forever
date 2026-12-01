@@ -47,8 +47,8 @@ local pendingTracking
 -- Whether the waypoint slot holds another addon's pin, or one whose ownership is still being resolved. That pin
 -- going is not the player's doing.
 local foreignPin = false
--- A walk whose drawn line runs this many yards above or below the floor you are on (Floor.lua) is not the one you are
--- on: it is on another floor of the same spot. The walking search's own height tolerance.
+-- A walk whose drawn line runs this many yards above or below the floor you are on (Routing/MeshFloor.lua) is not the
+-- one you are on: it is on another floor of the same spot.
 local OTHER_FLOOR = 10
 -- Water Walking, Levitate and the Elixir of Water Walking make water ground. A spell you know counts too: the step
 -- asks you to cast it.

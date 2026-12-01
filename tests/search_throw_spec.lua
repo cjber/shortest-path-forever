@@ -1,5 +1,8 @@
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns = driver.ns
+package.path = "tests/?.lua;" .. package.path
+local mesh = require("mesh_env")
+local build = require("mesh_build")
 for _, file in ipairs({
 	"Data/Routes.lua",
 	"Data/Transports.lua",
@@ -7,44 +10,71 @@ for _, file in ipairs({
 	"Data/Portals.lua",
 	"Data/Walks.lua",
 	"Data/TownAreas.lua",
-	"Routing/PathGrid.lua",
+	"Routing/MeshTile.lua",
+	"Routing/MeshGeometry.lua",
+	"Routing/MeshPoly.lua",
+	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGraph.lua",
+	"Routing/MeshFalls.lua",
+	"Routing/MeshRecords.lua",
+	"Routing/Mesh.lua",
+	"Routing/MeshQueue.lua",
+	"Routing/MeshCorridor.lua",
+	"Routing/MeshWalk.lua",
+	"Routing/MeshSight.lua",
+	"Routing/MeshPath.lua",
 	"Routing/Path.lua",
 }) do
 	driver.load(file)
 end
+ns.MeshTile.inflate = mesh.inflate
+-- Stormwind's tile of Eastern Kingdoms as level ground, so both ends of the walk stand on the mesh.
+local ROW, COL = 48, 30
+local tile = build.tile(ROW, COL)
+build.grid(tile, {
+	x0 = 16,
+	y0 = 16,
+	n = 40,
+	m = 40,
+	s = 199,
+	z = function()
+		return 94
+	end,
+})
+build.install(mesh, 0, { [ROW * 100 + COL] = tile })
+-- A throw inside a queued walk's own coroutine.
 local throwInPath
-local start = ns.PathSearch.start
-ns.PathSearch.start = function(job)
-	if throwInPath and job.targets then
-		error("injected path throw")
+local request = ns.Mesh.Request
+ns.Mesh.Request = function(map, a, b, opts, callback)
+	if throwInPath then
+		return ns.Mesh.Queue(callback, function()
+			error("injected path throw")
+		end)
 	end
-	return start(job)
+	return request(map, a, b, opts, callback)
 end
-driver.load("Routing/PathJobs.lua")
-assert(loadfile("tools/load_nav.lua"))(0)
 ns.faction, ns.level = "Alliance", 40
 
-local nextFrame
+local frames = {}
 ns.Path.after = function(fn, seconds)
 	if not seconds then
-		nextFrame = fn
+		frames[#frames + 1] = fn
 	end
 end
+ns.Mesh.after = ns.Path.after
 -- Keep driving after a reported Lua error, as the client does.
 driver.env.geterrorhandler = function()
 	return function() end
 end
 
 local from = { map = 0, x = -8833, y = 628, z = 94 }
-local to = { map = 0, x = -9449, y = 64, z = 56 }
+local to = { map = 0, x = -8600, y = 1000, z = 94 }
 local function drain()
 	for _ = 1, 2000 do
-		if not nextFrame then
+		if #frames == 0 then
 			return
 		end
-		local step = nextFrame
-		nextFrame = nil
-		step()
+		table.remove(frames, 1)()
 	end
 	error("path queue did not drain")
 end

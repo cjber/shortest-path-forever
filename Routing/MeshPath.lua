@@ -5,7 +5,7 @@ if ns.broken then
 	return
 end
 
--- ns.Path's walk contract (Routing/PathJobs.lua) on the walking mesh: Mesh.Find, FindCost and Cancel take Path's
+-- ns.Path's walk contract (Routing/Path.lua) on the walking mesh: Mesh.Find, FindCost and Cancel take Path's
 -- arguments and answer as it does. Points run from the start to the goal as given; the cost is real running yards,
 -- a swum yard counted as SWIM unless the player walks on water; a hazard profile changes the route chosen, never the
 -- cost; points.wet is the drawn yards over water.
@@ -70,7 +70,8 @@ local function weigher(map, swim, hz)
 end
 
 -- The walk's cost in running yards and its yards over water, the walk's own points measured over the mesh again
--- (the search's tiles are released by now; these are still cached). A fall is no walking.
+-- (the search's tiles are released by now; these are still cached). A fall counts its yards in the plane, covered at
+-- running pace in the air, so no walk costs less than its length in the plane (Path.LowerBound).
 local function measure(map, points, swim)
 	local function get(row, col)
 		local tile = T.Get(map, row, col)
@@ -79,8 +80,10 @@ local function measure(map, points, swim)
 	local cost, wet = 0, 0
 	for i = 2, #points do
 		local a, b = points[i - 1], points[i]
-		if not b.fall then
-			local length = dist(a, b)
+		local length = dist(a, b)
+		if b.fall then
+			cost = cost + length
+		else
 			local tile = get(31 - floor(a.x / TILE), 31 - floor(a.y / TILE))
 			local X, Y = a.x * STEPS, a.y * STEPS
 			stretches(tile, T.Locate(tile, X, Y, a.z), X, Y, b.x * STEPS, b.y * STEPS, get, function(s0, s1, w)
@@ -93,7 +96,8 @@ local function measure(map, points, swim)
 	return cost, wet
 end
 
--- The walk from `from` to `to` as Path.Find answers it: callback(points, cost) or callback(nil, reason).
+-- The walk from `from` to `to` as Path.Find answers it: callback(points, cost) or callback(nil, reason, side), side
+-- the end off the mesh when reason is "offmesh" (Mesh.Walk).
 local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 	if hazards and hazards.ConnectorWalk(from, to) then
 		hazards = nil
@@ -103,9 +107,9 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 	if swim ~= 1 or hazards then
 		opts.cost = weigher(map, swim, hazards)
 	end
-	return Mesh.Request(map, from, to, opts, function(answer, reason)
+	return Mesh.Request(map, from, to, opts, function(answer, reason, side)
 		if not answer then
-			return callback(nil, reason)
+			return callback(nil, reason, side)
 		end
 		local cost, wet = measure(map, answer.points, swim)
 		local points = {}
@@ -158,13 +162,15 @@ function Mesh.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
 	return job
 end
 
----Path.FindCost on the mesh: callback(cost, reason, job), cost as Mesh.Find's or nil with the reason.
+---Path.FindCost on the mesh: callback(cost, reason, job), cost as Mesh.Find's or nil with the reason; job.offSide
+---names the end off the mesh when the reason is "offmesh" (Mesh.Walk).
 function Mesh.FindCost(map, from, to, callback, waterWalking, hazards)
 	if not Mesh.Has(map) then
 		return noData(callback)
 	end
 	local job
-	job = search(map, from, to, waterWalking, hazards, nil, function(points, cost)
+	job = search(map, from, to, waterWalking, hazards, nil, function(points, cost, side)
+		job.offSide = side
 		callback(points and cost, not points and cost or nil, job)
 	end)
 	return job

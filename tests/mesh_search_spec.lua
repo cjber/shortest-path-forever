@@ -696,5 +696,23 @@ do
 		fn()
 	end
 	assert(missed == "offmesh", "Find passes the reason on")
+	-- A batch whose targets are all off the mesh still stands on it; one standing off it says so.
+	assert(loadfile("Routing/Path.lua"))("ShortestPathForever", ns)
+	ns.Path.after = Mesh.after
+	local far = { map = 2, x = -5000, y = -5000 }
+	local reasons = {}
+	for _, case in ipairs({ { p, { far, far }, false }, { p, { far }, true }, { world(-5000, -5000), { q }, false } }) do
+		ns.Path.FindMany(2, case[1], case[2], function(costs, reason)
+			reasons[#reasons + 1] = { costs[1], reason }
+		end, nil, case[3])
+		while pending do
+			local fn = pending
+			pending = nil
+			fn()
+		end
+	end
+	assert(reasons[1][1] == false and reasons[1][2] == nil, "targets off the mesh leave the batch's point on it")
+	assert(reasons[2][1] == false and reasons[2][2] == nil, "and so do they reversed")
+	assert(reasons[3][1] == false and reasons[3][2] == "offmesh", "a point off the mesh fails its batch")
 	print(string.format("requests: sliced walk in %d frames, cancel releases, Find and FindCost answer", frames))
 end

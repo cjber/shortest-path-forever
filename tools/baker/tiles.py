@@ -55,7 +55,7 @@ def load_tile(path):
     """Detour tile -> (vertices, [(vertex IDs, neighbours, flags, area, type)], off-mesh connections).
 
     Connections are the last block of the tile data, (pos(6) radius poly flags) each, in Detour's (west, up, north)
-    frame; gen_nav reads the one-way ledge drops the local bake emitted from them.
+    frame; tools/nav_reference.py follows the one-way ledge drops the local bake emitted from them.
     """
     data = Path(path).read_bytes()
     if len(data) < 120:

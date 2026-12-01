@@ -1,6 +1,5 @@
--- Reported walks for tests/mesh_repros_spec.lua, from the issues and the fixtures they cite
--- (tests/fixtures/caves_cities.lua rows, tests/barrens_ridge_spec.lua, the in-game wall pair of the route truth
--- harness). World yards; a nil z is an end whose height the report does not give.
+-- Reported walks for tests/mesh_repros_spec.lua, from the issues, the caves and cities reference walks and the
+-- in-game wall pairs of the route truth harness. World yards; a nil z is an end whose height the report does not give.
 -- walls[name] = { x1, y1, z1, x2, y2, z2, source }: two points players found a wall between in game.
 -- walks = { { issue, name, map, x1, y1, z1, x2, y2, z2, checks } }, checks any of:
 --   ref     the raw navmesh's walk in yards (tools/nav_reference.py); the mesh walk may be at most 5% longer, the

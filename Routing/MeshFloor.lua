@@ -11,7 +11,7 @@ end
 --
 -- The candidates are the floors holding your position: its triangles, one floor per set joined across shared edges,
 -- joins or gates. The height band (Band.lua) narrows them first; a band that holds none of them is no measurement and
--- every floor stays, as Path.lua narrows its surfaces. The rest are weighed by the walk: each floor scores the number
+-- every floor stays. The rest are weighed by the walk: each floor scores the number
 -- of your last TRAIL positions it explains without a break, a position explained when a triangle holding it is reached
 -- from one holding the position before, across triangles that meet the box around the two. The replay runs forward:
 -- every triangle under you keeps the oldest position a walk reaches it from, so a re-check reads the scores without
@@ -36,9 +36,9 @@ local TRAIL = 1000 -- walked positions a floor is weighed over (the brief: the l
 local RECHECK = 1 -- seconds between re-checks (the brief)
 local CONFIRM = 2 -- re-checks in a row before a switch: the fewest that tell a lasting contradiction from one sample's
 local DOUBTS = 2 -- doubtful re-checks in a row before a replan: the fewest that make doubt repeated
-local NEAR = 8 -- yd from the last sample within which Height answers (Floor.lua's)
-local JUMP = 30 -- yd between samples: a hearth, teleport or loading screen; the floor is unknown again (Floor.lua's)
-local LIFT = 10 -- yd from a lift's landing, where the floor changes without moving (Floor.lua's)
+local NEAR = 8 -- yd from the last sample within which Height answers
+local JUMP = 30 -- yd between samples: a hearth, teleport or loading screen; the floor is unknown again
+local LIFT = 10 -- yd from a lift's landing, where the floor changes without moving
 local FIRST_LIFT = 1001 -- Data/Transports.lua numbers lift and tram landings from here
 local WATER = 2 -- triangle classes from here are water (docs/nav-format.md)
 
@@ -56,7 +56,7 @@ local here
 -- Tiles a step reads, pinned in the tile cache while it does, and those the map lacks.
 local held, absent = {}, {}
 local decoding
--- The lift landing you stand at and the height of the floor you walked onto it on (Floor.lua's rule).
+-- The lift landing you stand at and the height of the floor you walked onto it on.
 ---@type { map: number, z: number? }?
 local landing
 
@@ -75,7 +75,10 @@ end
 function Floor.Forget()
 	here, landing = nil, nil
 	release()
-	absent = {}
+	-- Cleared in place: off the mesh this runs on every progress tick, which allocates nothing.
+	for tid in pairs(absent) do
+		absent[tid] = nil
+	end
 end
 
 -- Tiles under the box [x0, x1] by [y0, y1] (yards) by key, and whether each one the map has is held.

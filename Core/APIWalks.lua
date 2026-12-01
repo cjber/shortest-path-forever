@@ -9,8 +9,8 @@ local Input = assert(ns.APIInput, "Core/APIInput.lua loads first")
 -- Walking costs and paths for other addons, over the same data journeys use. The path queue owns frame scheduling
 -- and the wait for combat. Each public search keeps its own requests by owner.
 
--- The most places one estimate may ask for. The searches share one frontier, so this bounds an answer rather than a
--- frame's work, which the path queue's own budget already does.
+-- The most places one estimate may ask for. Each place is a walk of its own, so this bounds how long an answer takes
+-- rather than a frame's work, which the walks' own budget already does.
 local MAX_TARGETS = 256
 
 ---@type table<string, fun()>

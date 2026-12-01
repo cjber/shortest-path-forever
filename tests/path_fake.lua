@@ -30,10 +30,6 @@ return function()
 		new.to = to
 		return new
 	end
-	function Path.FindCoarse()
-		return {}
-	end
-
 	function Path.FindCost(map, from, to, callback, water, hazards)
 		local new = job(fake.probes, map, from, callback, water, hazards)
 		new.to, new.costOnly = to, true
@@ -66,7 +62,10 @@ return function()
 	function Path.Cancel(cancelled)
 		cancelled.paused, cancelled.cancelled = true, true
 	end
-	function Path.ClearCaches() end
+	function Path.Ground() end
+	function Path.Sight()
+		return true
+	end
 	function Path.Busy()
 		return false
 	end

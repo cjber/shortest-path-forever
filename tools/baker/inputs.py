@@ -1,10 +1,6 @@
-"""Verify an extractor's expected tile inventory before publishing a navigation map."""
+"""Verify an extraction's expected tile inventory and statuses before its output is used."""
 
-import argparse
-import ast
-import hashlib
 import json
-import os
 import re
 from pathlib import Path
 
@@ -32,82 +28,3 @@ def complete(directory: Path, map_id: int) -> dict:
     if actual != populated:
         raise ValueError(f"Tile files disagree with extraction statuses: {sorted(actual ^ populated)}")
     return manifest
-
-
-def arguments(directory):
-    parser = argparse.ArgumentParser(description="Bake a map's walking-route data as an addon Lua file.")
-    parser.add_argument("out", nargs="?", help="output file (default Nav<map>.lua)")
-    parser.add_argument("--map", type=int, required=True)
-    parser.add_argument("--name")
-    parser.add_argument("--rows", nargs=2, type=int)
-    parser.add_argument("--cols", nargs=2, type=int)
-    parser.add_argument("--jobs", type=int, default=int(os.environ.get("NAV_JOBS", "6")))
-    parser.add_argument("--metrics", type=Path, help="write timing, hashes and resource metrics as JSON")
-    parser.add_argument("--build", help="client build the input tiles were extracted from")
-    parser.add_argument(
-        "--require-complete", action="store_true", help="require a complete extractor manifest and tile statuses"
-    )
-    args = parser.parse_args()
-    if args.jobs < 1:
-        parser.error("--jobs must be positive")
-    provenance = (
-        complete(directory, args.map) if args.require_complete or (directory / "source.json").is_file() else None
-    )
-    if provenance and args.build and args.build != provenance["build"]:
-        parser.error("--build disagrees with extractor provenance")
-    if provenance:
-        args.build = provenance["build"]
-    return args, provenance
-
-
-def source_label(provenance: dict | None) -> str:
-    """Prefer an explicit label, then verified native provenance, preserving unmanifested historical output."""
-    if "NAV_SOURCE" in os.environ:
-        return os.environ["NAV_SOURCE"]
-    if provenance:
-        rev = provenance.get("provenance", {}).get("code", {}).get("trinitycore")
-        if rev:
-            return (
-                f"local {provenance['product']} {provenance['build']}, TrinityCore {rev}, recipe {provenance['recipe']}"
-            )
-    return "own bake of the World of Warcraft client (wow_classic_beta), Mappster/DotRecast"
-
-
-def generator_files() -> list[Path]:
-    """gen_nav.py and every tools/baker module it imports, directly or through another: the code that turns an
-    extract into a walking map, read from the import statements so the list cannot drift from the code."""
-    baker = Path(__file__).resolve().parent
-    seen, todo = set(), [baker / "gen_nav.py"]
-    while todo:
-        path = todo.pop()
-        if path in seen:
-            continue
-        seen.add(path)
-        for node in ast.walk(ast.parse(path.read_text())):
-            if isinstance(node, ast.ImportFrom) and node.module:
-                names = [node.module]
-            elif isinstance(node, ast.Import):
-                names = [alias.name for alias in node.names]
-            else:
-                continue
-            for name in names:
-                parts = name.split(".")
-                if parts[0] == "baker" and len(parts) > 1:
-                    todo.append(baker / f"{parts[1]}.py")
-    return sorted(seen | {baker.parents[1] / "Journey/Hazards.lua"})
-
-
-def generator_bytes(path: Path) -> bytes:
-    """What a generator file contributes to a digest: Journey/Hazards.lua only through the one constant gen_nav.py
-    reads from it, so the runtime's other hazard edits leave every walking map current."""
-    if path.name == "Hazards.lua":
-        return re.search(rb"^local ROAD_DETOUR_MAX = .*$", path.read_bytes(), re.M)[0]
-    return path.read_bytes()
-
-
-def generator_digest() -> str:
-    """The sha256 over the generator's files, each by name and content."""
-    digest = hashlib.sha256()
-    for path in generator_files():
-        digest.update(path.name.encode() + b"\0" + generator_bytes(path) + b"\0")
-    return digest.hexdigest()

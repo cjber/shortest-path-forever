@@ -86,7 +86,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - run: python3 -m unittest tools.bake_inputs_test tools.bake_tiles_test tools.gen_nav_test tools.refresh_nav_graph_test tools.check_nav_test tools.nav_reference_test tools.mesh_in_test tools.mesh_blocks_test tools.mesh_gen_test tools.mesh_portals_test
+      - run: python3 -m unittest tools.bake_inputs_test tools.bake_tiles_test tools.nav_reference_test tools.mesh_in_test tools.mesh_blocks_test tools.mesh_gen_test tools.mesh_portals_test
 
   bake-native:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
@@ -131,10 +131,6 @@ jobs:
           key: regeneration-${{ runner.os }}-${{ hashFiles('tools/gen_*.py') }}
           restore-keys: regeneration-${{ runner.os }}-
       - run: python3 tools/check_generated.py
-      # The walking maps name the baker pins and generator code they came from; fails when either moved.
-      - run: python3 tools/check_nav.py
-      # A step the bake joined both ways on ordinary ground is walkable both ways at runtime, on every map.
-      - run: luajit tools/check_nav_steps.lua
       # Data/Credits.lua and the README and store thanks blocks are generated from THIRD_PARTY.md (WFA-31).
       - run: python3 tools/forever_tools/credits.py --check
 

@@ -1,6 +1,6 @@
 # Walking mesh format, version 8
 
-A per-tile triangle mesh that replaces the 8-direction cell grid. Producer: `tools/baker/surface_gen.py` (compiled as
+A per-tile triangle mesh, the walking map. Producer: `tools/baker/surface_gen.py` (compiled as
 `surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` encodes and `tools/baker/mesh_blocks.py` packs. Consumer: `Routing/MeshTile.lua`
 and `Routing/MeshGeometry.lua` (lazy decode) and `Routing/Mesh.lua` (search). All integers are little endian. All coordinates are in the world frame
 (X north, Y west, Z up), yards.

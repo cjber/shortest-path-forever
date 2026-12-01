@@ -401,7 +401,6 @@ L["Hide the journey tracker"] = "Ocultar el seguimiento del viaje"
 
 -- Travel stats.
 
-L["Follow roads"] = "Seguir caminos" -- mt
 L["A flight would be quicker. Open a flight master's map in %s once to sync your flight points."] =
 	"Volar sería más rápido. Abre una vez el mapa de un maestro de vuelo en %s para sincronizar tus puntos de vuelo." -- mt
 L["Eastern Kingdoms"] = "Reinos del Este" -- mt
@@ -554,11 +553,6 @@ L["Ordering stopped while you are dead. Start again when you are alive."] =
 	"La ordenación se detuvo porque has muerto. Vuelve a empezar cuando estés con vida." -- mt
 L["Travel options changed. Start again to order these stops."] =
 	"Las opciones de viaje cambiaron. Vuelve a empezar para ordenar estas paradas." -- mt
-L["Prefer roads and paved streets. Roads painted with a zone's plain dirt are not known."] =
-	"Prefiere carreteras y calles pavimentadas. No se reconocen los caminos que usan la textura de tierra normal de la zona." -- mt
-L["Road detour allowance"] = "Desvío permitido por carretera" -- mt
-L["With Follow roads on, how much extra distance is worth taking to avoid the same distance off-road. 50% keeps the usual preference; 0% gives no road preference. This is not a limit on the whole walk."] =
-	"Con Seguir carreteras activado, cuánta distancia adicional merece la pena para evitar la misma distancia fuera de la carretera. 50% mantiene la preferencia habitual; 0% no da preferencia a las carreteras. No es un límite para el trayecto completo." -- mt
 L["Point straight to the destination"] = "Apuntar directamente al destino" -- mt
 L["The game's navigation marker points straight to the destination, or to the current travel step on another map; the arrow does the same when that marker is off. Map marks and journey time keep following the route."] =
 	"El marcador de navegación del juego apunta directamente al destino o al paso actual del viaje en otro mapa; la flecha hace lo mismo cuando ese marcador está desactivado. Las marcas del mapa y el tiempo de viaje siguen la ruta." -- mt

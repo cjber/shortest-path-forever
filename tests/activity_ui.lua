@@ -189,10 +189,11 @@ setMapShown(false)
 ns.Path = actualPath
 local nextFrame
 actualPath.after = function(fn) nextFrame = fn end
+ns.Mesh.after = actualPath.after
 combat = true
 local job = actualPath.Find(999999, {x=0,y=0}, {x=100,y=100}, noop)
 local pump = assert(nextFrame) nextFrame = nil pump()
-assert(job.frames == 0 and not nextFrame, "combat search must not reschedule frames")
+assert(not job.started and not nextFrame, "combat search must not reschedule frames")
 combat = false fireEvent("PLAYER_REGEN_ENABLED")
 local count = 0
 while nextFrame do local fn = nextFrame nextFrame = nil fn() count = count + 1 assert(count < 100) end

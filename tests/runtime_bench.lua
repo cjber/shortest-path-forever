@@ -11,8 +11,7 @@ local driver = assert(loadstring(source .. [[
 ns.Path = actualPath
 ns.db.debug = false
 WorldMapFrame.shown = false
-local nextFrame, displayed, ticks, usable = nil, nil, 0, nil
-local terrainCPU, terrainKB = 0, 0
+local queued, displayed, ticks, usable = {}, nil, 0, nil
 local plannerStats = { calls = 0, cpu = 0, worst = 0, kb = 0 }
 local plan = ns.Planner.Plan
 ns.Planner.Plan = function(options)
@@ -24,13 +23,10 @@ ns.Planner.Plan = function(options)
  plannerStats.kb = plannerStats.kb + collectgarbage("count") - before
  return result
 end
-if arg[1] == "cold" then
- local started, memory = os.clock(), collectgarbage("count")
- for _, map in ipairs({0, 1, 2991}) do assert(loadfile("tools/load_nav.lua"))(map, nil, nil, true) end
- terrainCPU, terrainKB = (os.clock() - started) * 1000, collectgarbage("count") - memory
-end
 local miniEnabled = true
-actualPath.after = function(fn) nextFrame = fn end
+-- Both queues run on the next frame: plain jobs and walks.
+actualPath.after = function(fn) queued[#queued + 1] = fn end
+ns.Mesh.after = actualPath.after
 local draw = ns.SetJourneyRoute
 ns.SetJourneyRoute = function(g, r)
  displayed = r
@@ -41,7 +37,6 @@ end
 return {
  ns = ns,
  stats = plannerStats,
- terrain = function() return terrainCPU, terrainKB end,
  usable = function() return usable end,
  move = function(point) posX, posY, posMap = point.x, point.y, point.map end,
  wake = function() fireEvent("PLAYER_ENTERING_WORLD") end,
@@ -56,14 +51,14 @@ return {
  frame = function()
   ticks = ticks + 1
   T = T + 1/60
-  local fn = nextFrame nextFrame = nil if fn then fn() end
+  local due = queued queued = {} for _, fn in ipairs(due) do fn() end
   for _, f in ipairs(frames) do
    if f:IsVisible() and f.scripts.OnUpdate
     and (miniEnabled or f ~= ShortestPathForeverMinimapRoute) then f.scripts.OnUpdate(f, 1/60) end
   end
   for _, t in ipairs(tickers) do if not t.cancelled and T >= t.next then t.next = T + t.every t.fn() end end
  end,
- pending = function() return nextFrame end,
+ pending = function() return queued[1] end,
  shown = function() return displayed end,
  refresh = function() refreshMap() end,
  open = function(value) setMapShown(value) end,
@@ -75,21 +70,100 @@ return {
  check = function() assert(#errors == 0, table.concat(errors, "\n")) end,
 }
 ]]))()
+-- Level walking tiles, packed as the client loads them: a tile is inflated and decoded when a search first reads it.
+-- One tile round every flight master and dock, and a strip three tiles wide along each land walk the scenarios take:
+-- Theramore's dock to Tanaris, the Hillsbrad dock to Eastern Plaguelands, and the Darkshore walk. A hole on the
+-- Darkshore walk and on Auberdine's walk to its dock makes each bend; a tile with a hole is finely cut. Each tile's
+-- gate graph prices a crossing to the facing side at the tile's width and to a side it meets at a corner at nothing.
+package.path = dir .. "/?.lua;" .. package.path
+local meshEnv, build = require("mesh_env"), require("mesh_build")
+local TILE = 1600 / 3
+local STRIPS = {
+	{ { map = 1, x = -4008, y = -4732 }, { map = 1, x = -7224, y = -3735 } },
+	{ { map = 0, x = -1087, y = -553 }, { map = 0, x = 2271, y = -5341 } },
+	{ { map = 1, x = 6341.38, y = 557.68 }, { map = 1, x = 5068.4, y = -337.22 } },
+}
+local HOLES = {
+	{ map = 1, x = (6341.38 + 5068.4) / 2, y = (557.68 - 337.22) / 2, radius = 150 },
+	{ map = 1, x = (6341.38 + 6420) / 2, y = (557.68 + 824) / 2, radius = 40 },
+}
+local function ground(ns)
+	ns.MeshTile.inflate = meshEnv.inflate
+	local spots = {}
+	for _, node in pairs(ns.TaxiNodes) do
+		spots[#spots + 1] = node
+	end
+	for _, dock in ipairs(ns.Docks) do
+		spots[#spots + 1] = dock.walk or dock
+	end
+	for _, strip in ipairs(STRIPS) do
+		local a, b = strip[1], strip[2]
+		local steps = math.ceil(math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) / (TILE / 2))
+		for i = 0, steps do
+			spots[#spots + 1] = { map = a.map, x = a.x + (b.x - a.x) * i / steps, y = a.y + (b.y - a.y) * i / steps }
+		end
+	end
+	local byMap = {}
+	for _, point in ipairs(spots) do
+		local tiles = byMap[point.map] or {}
+		byMap[point.map] = tiles
+		local row, col = 31 - math.floor(point.x / TILE), 31 - math.floor(point.y / TILE)
+		for r = row - 1, row + 1 do
+			for c = col - 1, col + 1 do
+				if not tiles[r * 100 + c] then
+					local tile = build.tile(r, c)
+					local holes = {}
+					for _, hole in ipairs(HOLES) do
+						local hr, hc = 31 - math.floor(hole.x / TILE), 31 - math.floor(hole.y / TILE)
+						if hole.map == point.map and hr == r and hc == c then
+							holes[#holes + 1] = hole
+						end
+					end
+					local n = #holes > 0 and 40 or 4
+					build.grid(tile, {
+						x0 = 16,
+						y0 = 16,
+						n = n,
+						m = n,
+						s = 8000 / n,
+						skip = function(i, j)
+							local x, y = build.world(r, c, 16 + (i + 0.5) * 8000 / n, 16 + (j + 0.5) * 8000 / n)
+							for _, hole in ipairs(holes) do
+								if (x - hole.x) ^ 2 + (y - hole.y) ^ 2 < hole.radius ^ 2 then
+									return true
+								end
+							end
+						end,
+					})
+					tiles[r * 100 + c] = tile
+				end
+			end
+		end
+	end
+	for map, tiles in pairs(byMap) do
+		build.gates(tiles)
+		local edges = {}
+		for key, tile in pairs(tiles) do
+			local list = {}
+			for i, g in ipairs(tile.gates) do
+				for j, h in ipairs(tile.gates) do
+					if i ~= j then
+						local across = math.floor(g.side / 2) == math.floor(h.side / 2)
+						list[#list + 1] = { i - 1, j - 1, across and math.floor(8000 * 100 / (15 * 7)) or 0, 0 }
+					end
+				end
+			end
+			edges[key] = list
+		end
+		build.install(meshEnv, map, tiles, edges)
+	end
+end
 local scenario = arg[1] or "idle"
 local ns = driver.ns
 collectgarbage("collect")
 local base = collectgarbage("count")
-if
-	scenario ~= "idle"
-	and scenario ~= "observer"
-	and scenario ~= "refresh"
-	and scenario ~= "boat"
-	and scenario ~= "cold"
-then
-	assert(loadfile("tools/load_nav.lua"))(1)
-	if scenario == "cross" or scenario == "aboard" then
-		assert(loadfile("tools/load_nav.lua"))(0)
-	end
+if scenario ~= "idle" and scenario ~= "observer" and scenario ~= "refresh" and scenario ~= "boat" then
+	ground(ns)
 end
 collectgarbage("collect")
 local packed = math.max(0, collectgarbage("count") - base)
@@ -135,10 +209,6 @@ if scenario == "tanaris" or scenario == "cross" or scenario == "cold" then
 	print(
 		string.format("click %.3f ms, first usable frame %s, proof frame %d", click, tostring(driver.usable()), frames)
 	)
-	if scenario == "cold" then
-		local startupCPU, startupKB = driver.terrain()
-		print(string.format("bundled terrain startup: %.3f ms, %.1f KB before collection", startupCPU, startupKB))
-	end
 elseif scenario == "closed" or scenario == "open" or scenario == "minimap" or scenario == "stationary" then
 	if scenario ~= "stationary" then
 		driver.move({ map = 1, x = 6341.38, y = 557.68 })
@@ -220,9 +290,6 @@ else
 		end
 		measure(driver.frame)
 	end
-end
-if ns.Path.decodes then
-	print("decoded grids", ns.Path.decodes)
 end
 if scenario == "aboard" then
 	local leg = assert(driver.shown()).legs[1]

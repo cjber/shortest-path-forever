@@ -637,7 +637,7 @@ end
 _G.UnitOnTaxi = function()
 	return onTaxi
 end
--- Floor.lua: outdoors and dry unless a UI check says otherwise.
+-- Routing/MeshFloor.lua: outdoors and dry unless a UI check says otherwise.
 _G.IsIndoors = function()
 	return false
 end

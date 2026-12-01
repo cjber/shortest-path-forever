@@ -562,37 +562,6 @@ ns.Init(function()
 		-- luacheck: pop
 		ns.TravelPolicyChanged
 	)
-	Checkbox(
-		"followRoads",
-		L["Follow roads"],
-		L["Prefer roads and paved streets. Roads painted with a zone's plain dirt are not known."],
-		ns.TravelPolicyChanged
-	)
-	local roadDetour = Settings.RegisterAddOnSetting(
-		page,
-		"ShortestPathForever_roadDetour",
-		"roadDetour",
-		ns.db,
-		Settings.VarType.Number,
-		L["Road detour allowance"],
-		ns.Defaults.roadDetour
-	)
-	roadDetour:SetValueChangedCallback(ns.TravelPolicyChanged)
-	settings.roadDetour = roadDetour
-	local roadOptions = Secure(Settings.CreateSliderOptions)(0, ns.Hazards.ROAD_DETOUR_MAX, 25)
-	Label(roadOptions, function(value)
-		return value .. "%"
-	end)
-	Settings.RegisterInitializer(
-		page,
-		Secure(Settings.CreateSliderInitializer)(
-			roadDetour,
-			roadOptions,
-			-- luacheck: push ignore 631
-			L["With Follow roads on, how much extra distance is worth taking to avoid the same distance off-road. 50% keeps the usual preference; 0% gives no road preference. This is not a limit on the whole walk."]
-			-- luacheck: pop
-		)
-	)
 	local flightAllowance = Settings.RegisterAddOnSetting(
 		page,
 		"ShortestPathForever_flightAllowance",

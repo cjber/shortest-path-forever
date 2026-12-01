@@ -10,14 +10,8 @@ for _, file in ipairs({
 	"Data/Taxi.lua",
 	"Data/Portals.lua",
 	"Data/Walks.lua",
-	"Routing/PathGrid.lua",
-	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 }) do
 	driver.load(file)
-end
-for _, map in ipairs({ 0, 1, 2991 }) do
-	assert(loadfile("tools/load_nav.lua"))(map)
 end
 driver.load("Journey/Follow.lua")
 

@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Bake local client terrain with pinned TrinityCore tools and bundle it, compressed, for the main addon.
-# All output stays under OUT.
+# Extract local client terrain with pinned TrinityCore tools, the input of the walking-mesh bake, and build the
+# Detour reference navmesh. All output stays under OUT.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$(realpath -m "${OUT:-$HERE/work}")
@@ -60,8 +60,7 @@ if [ "${BUILD_ONLY:-0}" = 1 ]; then
 fi
 read -r -a maps <<<"$MAPS"
 args=(--wow "$WOW" --product "$PRODUCT" --out "$OUT" --bin "$OUT/build/bin/Release/bin"
-	--maps "${maps[@]}" --threads "$THREADS" --jobs "$JOBS"
-	--name "0=Eastern Kingdoms" --name "1=Kalimdor" --name "2991=Zephras Isle")
+	--maps "${maps[@]}" --threads "$THREADS")
 if [ -n "${ROWS:-}" ]; then
 	read -r -a rows <<<"$ROWS"
 	args+=(--rows "${rows[@]}")

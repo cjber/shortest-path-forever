@@ -169,7 +169,53 @@ assert(
 )
 ns.ClearJourney()
 
--- Real Auberdine geometry and the actual Guide consumer, with synchronous waypoint notifications.
+-- Auberdine on built mesh tiles (Eastern Kingdoms has none) and the actual Guide consumer, with synchronous waypoint
+-- notifications.
+local MESH = {
+	"Routing/MeshTile.lua",
+	"Routing/MeshGeometry.lua",
+	"Routing/MeshPoly.lua",
+	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGraph.lua",
+	"Routing/MeshFalls.lua",
+	"Routing/MeshRecords.lua",
+	"Routing/Mesh.lua",
+	"Routing/MeshQueue.lua",
+	"Routing/MeshCorridor.lua",
+	"Routing/MeshWalk.lua",
+	"Routing/MeshSight.lua",
+	"Routing/MeshPath.lua",
+	"Routing/Path.lua",
+}
+package.path = "tests/?.lua;" .. package.path
+local mesh, build = require("mesh_env"), require("mesh_build")
+do
+	-- Flat ground over Auberdine, its docks and the shore to the south: rows 19 and 20, columns 30 and 31. A wall
+	-- south of the town leaves a gap only to the west, so the walk south bends around it.
+	local tiles = {}
+	for row = 19, 20 do
+		for col = 30, 31 do
+			local tile = build.tile(row, col)
+			build.grid(tile, {
+				x0 = 16,
+				y0 = 16,
+				n = 40,
+				m = 40,
+				s = 200,
+				z = function()
+					return 10
+				end,
+				skip = function(i, j)
+					local x, y = build.world(row, col, 16 + (i + 0.5) * 200, 16 + (j + 0.5) * 200)
+					return x > 6340 and y > 280 and y < 320
+				end,
+			})
+			tiles[row * 100 + col] = tile
+		end
+	end
+	build.gates(tiles)
+	build.install(mesh, 1, tiles)
+end
 for _, destination in ipairs({ { map = 1, x = 6400, y = 100 }, { map = 0, x = 2271.09, y = -5340.8 } }) do
 	local live = assert(loadfile("tests/journey_driver.lua"))()
 	local addon = live.ns
@@ -196,9 +242,6 @@ for _, destination in ipairs({ { map = 1, x = 6400, y = 100 }, { map = 0, x = 22
 		"Data/Taxi.lua",
 		"Data/Portals.lua",
 		"Data/Walks.lua",
-		"Routing/PathGrid.lua",
-		"Routing/Path.lua",
-		"Routing/PathJobs.lua",
 		"UI/Art.lua",
 		"UI/Mover.lua",
 		"UI/TurnAround.lua",
@@ -207,29 +250,43 @@ for _, destination in ipairs({ { map = 1, x = 6400, y = 100 }, { map = 0, x = 22
 	}) do
 		live.load(file)
 	end
-	for _, mapID in ipairs({ 0, 1, 2991 }) do
-		assert(loadfile("tools/load_nav.lua"))(mapID)
+	local due, searches = {}, 0
+	-- The real walking engine, its slices run one per frame.
+	local function engine()
+		for _, file in ipairs(MESH) do
+			live.load(file)
+		end
+		addon.MeshTile.inflate = mesh.inflate
+		-- Every clock read costs a tenth of the budget, so slices end alike however loaded the machine is.
+		local now = 0
+		addon.Path.clock = function()
+			now = now + addon.Path.budget / 10
+			return now
+		end
+		addon.MeshTile.clock = addon.Path.clock
+		addon.Path.after = function(fn)
+			due[#due + 1] = fn
+		end
+		addon.Mesh.after = addon.Path.after
 	end
-	local nextFrame, searches = nil, 0
-	addon.Path.after = function(fn)
-		nextFrame = fn
-	end
+	engine()
+	live.env.ShortestPathForeverMesh = ShortestPathForeverMesh
 	local findMany = addon.Path.FindMany
 	addon.Path.FindMany = function(...)
 		searches = searches + 1
 		return findMany(...)
 	end
 	local function frame()
-		local fn = nextFrame
-		nextFrame = nil
-		if fn then
+		local slices = due
+		due = {}
+		for _, fn in ipairs(slices) do
 			fn()
 		end
 		live.update(1 / 60)
 	end
 	local function drain()
 		local frames = 0
-		while nextFrame do
+		while #due > 0 do
 			frame()
 			frames = frames + 1
 			assert(frames < 20000, "Auberdine search must settle")
@@ -330,21 +387,16 @@ for _, destination in ipairs({ { map = 1, x = 6400, y = 100 }, { map = 0, x = 22
 	assert(live.waypoint() == manual, "the player's pin stays, and is now the journey's goal (#1336)")
 	addon.ClearJourney()
 	-- A fresh engine ensures the recovery test cannot pass using an already settled endpoint cache.
-	live.load("Routing/PathGrid.lua")
-	live.load("Routing/Path.lua")
-	live.load("Routing/PathJobs.lua")
-	addon.Path.after = function(fn)
-		nextFrame = fn
-	end
+	engine()
 	live.begin({}, destination)
 	assert(addon.IsJourneyGuided() and not live.shown())
 	live.move(position)
 	live.update(0.1)
-	assert(nextFrame and addon.JourneyStatus())
+	assert(#due > 0 and addon.JourneyStatus())
 	-- Finishing endpoint callbacks without a readable player position must not strand pendingCosts.
 	live.move({})
 	local waitingFrames = 0
-	while nextFrame do
+	while #due > 0 do
 		frame()
 		waitingFrames = waitingFrames + 1
 		assert(waitingFrames < 20000)
@@ -381,6 +433,4 @@ relabel.path.settle()
 assert(select(2, relabel.ns.JourneyInfo())[1].text:find("Collect 5/6", 1, true), "settled walk has stale progress")
 relabel.ns.ClearJourney()
 
--- The durable long-route regression uses real Journey, Path and all three nav maps.
-assert(loadfile("tests/journey_bench.lua"))()
 print("journey_spec: ok")

@@ -23,7 +23,8 @@ Things reached indirectly: none of them is dead code, even when no file calls it
   the module with `ObjectiveTrackerManager`.
 - `ns.X` / `function ns.X` exports are the cross-file API; a symbol defined in one file is used in another
   (and by specs via `loadfile(...)("ShortestPathForever", ns)`). Search every `.lua`, not just the file.
-- `Nav/Nav.xml` loads compressed walking-map fields; `Routing/PathGrid.lua` decodes them on demand.
+- `Data/MeshIndex.lua` maps each walking-mesh tile to its LoadOnDemand block (`tools/baker/mesh_blocks.py`);
+  `Routing/MeshTile.lua` loads a block on its first tile.
 - SavedVariables `ShortestPathForeverDB` / `ShortestPathForeverCharDB`: keys (settings in Core/Core.lua
   `DEFAULTS`, account-wide `anchors` owned by Transport/Timetable.lua, debug trace) persist in players' saved files.
 - Slash commands `/path`, `/shortestpath` (`SLASH_SHORTESTPATHFOREVER*`, `SlashCmdList`) and `/spfnear`
@@ -32,8 +33,8 @@ Things reached indirectly: none of them is dead code, even when no file calls it
 - `tools/*.py` are run by hand (README), except those a workflow runs: `ci.yml` runs `check_generated.py`,
   `changelog.py --check`, `repo_rules.py`, `check_core_shared.py` and `typecheck.sh`; `release.yml` runs
   `release_check.py` and `changelog.py`.
-  `tools/bake_walks.lua` writes `Data/Walks.lua`; `tools/baker/bake.sh` builds pinned TrinityCore tools
-  and runs `trinity.py`, `gen_nav.py` and `pack_nav.py`.
+  `tools/bake_mesh_walks.lua` writes `Data/Walks.lua` from a mesh pack; `tools/baker/bake.sh` builds pinned
+  TrinityCore tools and runs `trinity.py`.
 - Test seams: `Path.after`, `Path.clock` and `Path.budget` are replaced by specs. Specs that load Journey without
   the walking search get `tests/path_fake.lua`, the whole `ns.Path` surface Journey calls; Journey has no
   branch for a missing or partial `ns.Path`. Planner.Plan's
@@ -41,14 +42,10 @@ Things reached indirectly: none of them is dead code, even when no file calls it
   plans, so it stays.
 - The `taxiLog` / debug trace in SavedVariables is read by a human after `/path debug`; a bounded,
   debug-gated write there is a live output, not residue.
-- `tests/journey_driver.lua` is a helper loaded by the journey specs; `journey_bench.lua` and
-  `walk_sim.lua` are run by hand (README), `memory_bench.lua` and `nav_compare.lua` likewise
-  (`tests/*_performance.md`). `journey_bench.lua` reads `job.frames` and `settleRound`, and specs replace
-  `Path.clusters`, `Path.cacheKB` and `Path.graphKB`, so those stay.
+- `tests/journey_driver.lua` is a helper loaded by the journey specs; `journey_bench.lua` runs in CI and by hand
+  (README). `journey_bench.lua` reads `settleRound` (JourneyStatus), so it stays.
 - `tests/api_ui.lua` rebinds `ns.Routes`/`ns.Docks` after load, which keeps UI/Route.lua's geometry-cache
-  identity reset and the `ns.JourneyStops` guard live. `Path.decodes` exists for `runtime_bench.lua`.
-- `tools/pack_nav.py`'s chunk-table `pack()` converts older shipped maps; `tools/baker/README.md` documents it,
-  so it is live even though current bakes never need it.
+  identity reset and the `ns.JourneyStops` guard live.
 - `tools/.cache` from the primary checkout is not enough for `gen_transit.py --offline`: it looks for
   `InFlight-<rev>-Defaults.lua`/`-LICENSE` and the cache holds unversioned names. `gen_routes.py --offline` works.
 

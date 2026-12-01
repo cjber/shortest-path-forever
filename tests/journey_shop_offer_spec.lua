@@ -14,13 +14,9 @@ for _, file in ipairs({
 	"Data/TownAreas.lua",
 	"Data/Heights.lua",
 	"Routing/MeshTile.lua",
-	"Routing/PathGrid.lua",
-	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 }) do
 	driver.load(file)
 end
-assert(loadfile("tools/load_nav.lua"))(0)
 driver.load("Core/APIInput.lua")
 driver.load("Core/APIStops.lua")
 driver.load("Core/API.lua")
@@ -50,9 +46,15 @@ local NOW = 123456
 ns.NowMs = function()
 	return NOW
 end
-local nextFrame
-ns.Path.after = function(fn)
-	nextFrame = fn
+-- Walks are the fake's straight lines (tests/path_fake.lua). A batch answers for a point where it was searched from, as
+-- the real Path.ReuseMany does, finished or still searching.
+local fake = driver.path
+-- A walk's lower bound is its length in the plane, as the real Path.LowerBound answers.
+fake.bound = function(_, a, b)
+	return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+end
+ns.Path.ReuseMany = function(job, point)
+	return job.map == point.map and job.from.x == point.x and job.from.y == point.y and not job.reason
 end
 ns.faction, ns.water, ns.speed, ns.known = "Alliance", false, 7, {}
 for id in pairs(ns.TaxiNodes) do
@@ -68,8 +70,7 @@ local ryback = { map = 0, x = -8611, y = 365 }
 ryback.z = ns.SpawnHeight(0, ryback.x, ryback.y, 8)
 assert(ryback.z, "Ryback stands over another surface")
 
--- The walk out of the shop is the slow search: hold it for HOLD frames while the rest settles.
-local HOLD = 300
+-- The walk out of the shop is the slow search: hold it while the rest settles.
 local held = {}
 local many = ns.Path.FindMany
 ns.Path.FindMany = function(map, from, targets, ...)
@@ -81,35 +82,25 @@ ns.Path.FindMany = function(map, from, targets, ...)
 	return job
 end
 
-local function drain(each)
-	local frames = 0
-	while nextFrame do
-		local fn = nextFrame
-		nextFrame = nil
-		fn()
-		frames = frames + 1
-		assert(frames < 20000, "the search ends")
-		if each then
-			each(frames)
-		end
-	end
-end
+local drain = fake.settle
 
+-- Every route shown, while the walk out is held and after.
+local offered = {}
+local show = ns.SetJourneyRoute
+ns.SetJourneyRoute = function(goal, route)
+	if route then
+		offered[#offered + 1] = route.legs[1].mode
+	end
+	return show(goal, route)
+end
 driver.move(shop)
 ns.StartJourney(ryback)
-driver.path.settle()
-local offered = {}
-drain(function(frames)
-	if frames == HOLD then
-		for _, job in ipairs(held) do
-			ns.Path.Resume(job)
-		end
-	end
-	local shown = driver.shown()
-	if shown then
-		offered[#offered + 1] = shown.legs[1].mode
-	end
-end)
+drain()
+for _, job in ipairs(held) do
+	ns.Path.Resume(job)
+end
+drain()
+ns.SetJourneyRoute = show
 assert(#held > 0, "the walk out of the shop was held")
 assert(#offered > 0, "a route is shown")
 for _, mode in ipairs(offered) do
@@ -144,12 +135,7 @@ end, 1453, from.x, from.y)
 drain()
 assert(listed, "Nearby lists a time")
 assert(math.abs(listed - journey) < 1, string.format("Nearby lists %.0f s, the journey takes %.0f s", listed, journey))
--- The panel measures again every tick: standing still, the last walks answer without a new search. Floor keeps the
--- clusters around you decoded, so that answer needs no decode in the asking frame.
-driver.load("Routing/Floor.lua")
-ns.Floor.Sample(0, shop.x, shop.y)
-drain()
-ns.Floor.Sample(0, shop.x, shop.y)
+-- The panel measures again every tick: standing still, the last walks answer without a new search.
 local searched = false
 ns.Path.FindMany = function(...)
 	searched = true
@@ -162,15 +148,15 @@ end, 1453, from.x, from.y)
 drain()
 assert(not searched and again, "standing still reuses the walks")
 -- A setting the walks were searched under changes: the same spot needs a new search.
-ns.db.followRoads = not ns.db.followRoads
+ns.water = not ns.water
 again = nil
 ns.NearbyServices.MeasureWalks({ place }, function(walks)
 	again = walks[place]
 end, 1453, from.x, from.y)
 drain()
-assert(searched and again, "a new road setting searches again")
+assert(searched and again, "a new water walking setting searches again")
 -- A place no walk reaches is measured as such (false), not left to the straight line: the stub search finds none.
-ns.db.followRoads = not ns.db.followRoads
+ns.water = not ns.water
 ns.Path.FindMany = function(_, _, targets, callback)
 	local costs = {}
 	for at in ipairs(targets) do
@@ -193,16 +179,31 @@ local profile, handler = ns.Hazards.Profile, driver.env.geterrorhandler
 ns.Hazards.Profile = function()
 	error("profile")
 end
+local caught
 driver.env.geterrorhandler = function()
-	return function() end
+	return function(message)
+		caught = message
+	end
+end
+-- As the real queue does, a job that throws goes to the error handler and its callback answers (nil, "error").
+local run = ns.Path.Run
+ns.Path.Run = function(fn, callback)
+	return run(function(job)
+		local ok, a, b = pcall(fn, job)
+		if not ok then
+			driver.env.geterrorhandler()(a)
+			return nil, "error"
+		end
+		return a, b
+	end, callback)
 end
 local answered
 ns.NearbyServices.MeasureWalks({ place }, function(walks, pending)
 	answered = not pending and next(walks) == nil
 end, 1453, from.x, from.y)
 drain()
-ns.Hazards.Profile, driver.env.geterrorhandler = profile, handler
-assert(answered, "a failed grouping answers with no walks")
+ns.Hazards.Profile, driver.env.geterrorhandler, ns.Path.Run = profile, handler, run
+assert(answered and caught, "a failed grouping answers with no walks")
 -- A place the map cannot project yet is asked again by the next measure, not left out for the session.
 local other = { map = 1453, id = 1, name = "later" }
 other.x, other.y = place.x, place.y
@@ -233,10 +234,9 @@ drain()
 assert(pruned, "the Ironforge flight master is neither pending nor measured as a walk")
 ns.Path.FindMany = many
 
--- A same-node requeue resumes an unfinished, reusable batch. The first progress notification exposes its source
--- node before it has settled the walk, so pausing here tests the actual Path.Resume frontier.
+-- A requeue from the same spot resumes an unfinished, reusable batch: paused before it settled the walk, the
+-- replacement measure resumes it with Path.Resume and reads it, starting no new search.
 local paused, resumed, firstMeasure
-ns.db.followRoads, ns.db.roadDetour = true, 17
 local resume = ns.Path.Resume
 ns.Path.Resume = function(job)
 	if job.paused then
@@ -244,24 +244,22 @@ ns.Path.Resume = function(job)
 	end
 	resume(job)
 end
-ns.Path.FindMany = function(map, start, targets, callback, water, reverse, progress, hazards)
+ns.Path.FindMany = function(...)
 	assert(not paused, "the requeue starts no new FindMany")
-	return many(map, start, targets, callback, water, reverse, function(costs, reason, job)
-		progress(costs, reason, job)
-		if job.sourceNode and not paused then
-			assert(costs[1] == nil, "the walk is still pending")
-			paused = job
-			ns.NearbyServices.Pause(firstMeasure)
-		end
-	end, hazards)
+	paused = many(...)
+	return paused
 end
+fake.auto = false
 firstMeasure = ns.NearbyServices.MeasureWalks({ other }, function() end, 1453, from.x, from.y)
-drain()
-assert(paused and paused.paused and ns.NearbyServices.Holds(firstMeasure), "the unfinished batch still holds")
+fake.runAll()
+assert(paused and not paused.done, "the walk is still pending")
+ns.NearbyServices.Pause(firstMeasure)
+assert(paused.paused and ns.NearbyServices.Holds(firstMeasure), "the unfinished batch still holds")
 local replacement = ns.NearbyServices.MeasureWalks({ other }, function(walks)
 	again = walks[other]
 end, 1453, from.x, from.y, firstMeasure)
 ns.NearbyServices.Cancel(firstMeasure)
+fake.auto = true
 drain()
 assert(resumed == paused and again, "the replacement resumes and reads the kept batch")
 ns.NearbyServices.Cancel(replacement)

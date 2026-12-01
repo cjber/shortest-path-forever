@@ -64,8 +64,8 @@ ns.ClearJourney()
 -- A stop above or below the terrain wears the map's floor arrow at the pin's upper right, and its tooltip says which.
 -- A stop on the ground wears neither; a pin whose stops disagree wears no arrow.
 do
- local ground = ns.PathGrid.ground
- ns.PathGrid.ground = function(_, _, _, z)
+ local ground = ns.Path.Ground
+ ns.Path.Ground = function(_, _, _, z)
   if z == 60 then
    return "up"
   elseif z == -60 then
@@ -110,7 +110,7 @@ assert(high.Arrow.anchor[4] > 0 and high.Arrow.anchor[5] > 0, "the arrow stands 
  settle()
  local mixed = active[goalTemplate][1]
  assert(mixed.Arrow.hidden, "a pin whose stops disagree wears no arrow")
- ns.PathGrid.ground = ground
+ ns.Path.Ground = ground
  ns.ClearJourney()
 end
 

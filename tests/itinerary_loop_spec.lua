@@ -48,7 +48,6 @@ local ns = {
 		HasData = function()
 			return true
 		end,
-		ClearCaches = function() end,
 	},
 	JourneyStops = function()
 		return stops, index, walked

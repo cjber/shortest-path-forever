@@ -12,30 +12,28 @@ local function read(path)
 end
 
 assert(loadstring(read("tests/ui_client.lua") .. read("tests/ui_map.lua") .. [[
-local fixture = dofile("tests/nav_fixture.lua")
-local cells = {}
-for x = 8, 55 do
-	cells[x] = {}
-	for y = 8, 55 do
-		cells[x][y] = { z = 0 }
-	end
-end
-fixture.install(1, fixture.format1_cells({ nx = 1, ny = 1, cell = cells }))
+package.path = "tests/?.lua;" .. package.path
+local meshEnv = require("mesh_env")
+local build = require("mesh_build")
+-- Level ground over the first 530 yards of map 1 each way.
+local tile = build.tile(31, 31)
+build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 199 })
+build.install(meshEnv, 1, { [3131] = tile })
+ns.MeshTile.inflate = meshEnv.inflate
 ns.Path = actualPath
-local nextFrame
+local frames = {}
 actualPath.after = function(fn, seconds)
 	if not seconds then
-		nextFrame = fn
+		frames[#frames + 1] = fn
 	end
 end
+ns.Mesh.after = actualPath.after
 local function pump()
 	for _ = 1, 100 do
-		if not nextFrame then
+		if #frames == 0 then
 			return
 		end
-		local fn = nextFrame
-		nextFrame = nil
-		fn()
+		table.remove(frames, 1)()
 	end
 	error("path pump did not settle")
 end

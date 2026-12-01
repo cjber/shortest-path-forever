@@ -26,9 +26,20 @@ env.CreateColor = function(r, g, b)
 end
 ns.db.corpse = true
 for _, file in ipairs({
-	"Routing/PathGrid.lua",
+	"Routing/MeshTile.lua",
+	"Routing/MeshGeometry.lua",
+	"Routing/MeshPoly.lua",
+	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGraph.lua",
+	"Routing/MeshFalls.lua",
+	"Routing/MeshRecords.lua",
+	"Routing/Mesh.lua",
+	"Routing/MeshQueue.lua",
+	"Routing/MeshCorridor.lua",
+	"Routing/MeshWalk.lua",
+	"Routing/MeshSight.lua",
+	"Routing/MeshPath.lua",
 	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 	"UI/Looks.lua",
 	"Core/APIInput.lua",
 	"Core/APIStops.lua",

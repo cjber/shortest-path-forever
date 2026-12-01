@@ -8,9 +8,20 @@ for _, file in ipairs({
 	"Data/Taxi.lua",
 	"Data/Portals.lua",
 	"Data/Walks.lua",
-	"Routing/PathGrid.lua",
+	"Routing/MeshTile.lua",
+	"Routing/MeshGeometry.lua",
+	"Routing/MeshPoly.lua",
+	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGraph.lua",
+	"Routing/MeshFalls.lua",
+	"Routing/MeshRecords.lua",
+	"Routing/Mesh.lua",
+	"Routing/MeshQueue.lua",
+	"Routing/MeshCorridor.lua",
+	"Routing/MeshWalk.lua",
+	"Routing/MeshSight.lua",
+	"Routing/MeshPath.lua",
 	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 	"UI/Looks.lua",
 	"Core/APIInput.lua",
 	"Core/APIStops.lua",
@@ -19,10 +30,42 @@ for _, file in ipairs({
 }) do
 	driver.load(file)
 end
--- Both maps are bundled at startup; neither is decoded until a walk needs it.
-for _, map in ipairs({ 0, 1 }) do
-	assert(loadfile("tools/load_nav.lua"))(map, nil, env, true)
+-- Level ground on both continents wherever this route walks, coarse so the walks stay quick; neither map is
+-- decoded until a walk needs it.
+package.path = "tests/?.lua;" .. package.path
+local meshEnv, build = require("mesh_env"), require("mesh_build")
+ns.MeshTile.inflate = meshEnv.inflate
+local TILE = ns.MeshTile.TILE
+local function ground(map, x1, y1, x2, y2)
+	local tiles = {}
+	for row = 31 - math.floor(math.max(x1, x2) / TILE), 31 - math.floor(math.min(x1, x2) / TILE) do
+		for col = 31 - math.floor(math.max(y1, y2) / TILE), 31 - math.floor(math.min(y1, y2) / TILE) do
+			local tile = build.tile(row, col)
+			build.grid(tile, { x0 = 16, y0 = 16, n = 4, m = 4, s = 2000 })
+			tiles[row * 100 + col] = tile
+		end
+	end
+	build.gates(tiles)
+	-- Each tile's gate graph: a gate to the facing side costs the tile's width run, to a side it meets at a corner
+	-- nothing.
+	local edges = {}
+	for key, tile in pairs(tiles) do
+		local list = {}
+		for i, g in ipairs(tile.gates) do
+			for j, h in ipairs(tile.gates) do
+				if i ~= j then
+					local across = math.floor(g.side / 2) == math.floor(h.side / 2)
+					list[#list + 1] = { i - 1, j - 1, across and math.floor(8000 * 100 / (15 * 7)) or 0, 0 }
+				end
+			end
+		end
+		edges[key] = list
+	end
+	build.install(meshEnv, map, tiles, edges)
 end
+ground(1, 6000, 200, 6700, 1100)
+ground(0, -9500, -2400, -8600, 1400)
+env.ShortestPathForeverMesh = ShortestPathForeverMesh
 env.C_AddOns = {
 	LoadAddOn = function()
 		error("bundled terrain must not load helper addons")
@@ -34,6 +77,12 @@ local function check(value, label)
 end
 local frames = {}
 ns.Path.after = function(fn)
+	frames[#frames + 1] = fn
+end
+-- The walk queue's frames, told apart from the plain job queue's.
+local meshFrames = setmetatable({}, { __mode = "k" })
+ns.Mesh.after = function(fn)
+	meshFrames[fn] = true
 	frames[#frames + 1] = fn
 end
 local slowest, frame = 0, 0
@@ -163,7 +212,12 @@ end
 check(refreshed == 2, "within a second, drawn once for the first hop and once when every hop is ready")
 -- The replaced hop draws the walking map's own path between its two stops, not a straight stand-in line.
 local atStops, stopAt = ns.JourneyStops()
-local hopPath = assert(ns.Path.FindSync(atStops[stopAt].map, atStops[stopAt], atStops[stopAt + 1]))
+local hopPath
+ns.Path.Find(atStops[stopAt].map, atStops[stopAt], atStops[stopAt + 1], function(points)
+	hopPath = points
+end)
+drain()
+assert(hopPath, "the hop's own walk is found")
 local replaced = #first.points == #hopPath
 for at = 1, #hopPath do
 	local drawn, found = first.points[at], hopPath[at]
@@ -220,20 +274,25 @@ while #jobs == 0 do
 	check(step(), "the fresh route searches")
 end
 local job = jobs[#jobs]
--- A thin slice keeps this short walk in flight across frames.
-local budget = ns.Path.budget
-ns.Path.budget = 0.01
--- While the journey replans, an in-flight later walk pauses; it resumes once the journey settles.
+-- While the journey replans, a later walk not yet started pauses; it resumes once the journey settles.
 local status = ns.JourneyStatus
 ns.JourneyStatus = function()
 	return true
 end
-step()
-check(job.paused and not job.done, "a later walk yields to the journey's search")
+-- The walk queue's own frame waits, so the itinerary's step sees the walk still queued.
+local due = frames
+frames = {}
+for _, fn in ipairs(due) do
+	if meshFrames[fn] then
+		frames[#frames + 1] = fn
+	else
+		fn()
+	end
+end
+check(job.paused and not job.started, "a later walk yields to the journey's search")
 ns.JourneyStatus = status
 step()
 check(not job.paused, "then resumes")
-ns.Path.budget = budget
 ns.ClearJourney()
 check(job.cancelled, "cancelling the journey cancels the later walk")
 check(#ns.JourneyPreview() == 0, "a cancelled route previews nothing")

@@ -36,7 +36,7 @@ MeshTile.FALL_SAFE, MeshTile.STEP_UP = FALL_SAFE, STEP_UP
 -- vertex bound plus the simplify bound (tools/baker/surface_gen.py simplify_bound); the larger, ground's, serves both
 MeshTile.HEIGHT_ERROR = 1.01321
 
--- Slicing: decoding and searching yield at the shared deadline, as Routing/PathJobs.lua does for the cell grid.
+-- Slicing: decoding and searching yield at the shared deadline.
 -- Nothing yields while the deadline is infinite, so the same code runs to completion outside a coroutine.
 MeshTile.clock = debugprofilestop or function()
 	return os.clock() * 1000
@@ -656,6 +656,12 @@ function MeshTile.Get(map, row, col)
 	return tile
 end
 
+---Tile (row, col) of `map` when it is already decoded and prepared (MeshTile.Prepare), else nil: never decodes.
+function MeshTile.Ready(map, row, col)
+	local tile = cache[map * 10000 + row * 100 + col]
+	return tile and tile.bi and tile or nil
+end
+
 -- Far copies by id. Weak: a corridor search holds the far copies it reads until it ends, so they take no place among
 -- the `limit` decoded tiles, and the collector frees them after.
 local farCache = setmetatable({}, { __mode = "v" })
@@ -684,6 +690,16 @@ end
 
 function MeshTile.Resident()
 	return #order
+end
+
+---Whether any tile of `map` is decoded.
+function MeshTile.Loaded(map)
+	for _, id in ipairs(order) do
+		if math.floor(id / 10000) == map then
+			return true
+		end
+	end
+	return false
 end
 
 -- Floors ------------------------------------------------------------------------------------------------------------

@@ -6,7 +6,7 @@ if ns.broken then
 end
 
 -- Sliced jobs for the walk search (Routing/Mesh.lua) and tile decoding. A job runs as a coroutine within a frame
--- budget, as Routing/PathJobs.lua runs the cell grid's. Jobs run one at a time: the search state is shared.
+-- budget. Jobs run one at a time: the search state is shared.
 local Mesh = ns.Mesh
 local T = ns.MeshTile
 local floor, huge = math.floor, math.huge
@@ -18,7 +18,7 @@ Mesh.after = function(fn)
 	C_Timer.After(0, fn)
 end
 
-local pump
+local pump, combatWait
 local function schedule()
 	if not scheduled and queue[1] then
 		scheduled = true
@@ -26,24 +26,45 @@ local function schedule()
 	end
 end
 
+-- Walks wait until combat ends.
 pump = function()
 	scheduled, pumped = false, true
+	if InCombatLockdown and InCombatLockdown() then
+		if not combatWait then
+			combatWait = CreateFrame("Frame")
+			combatWait:SetScript("OnEvent", function(self)
+				self:UnregisterEvent("PLAYER_REGEN_ENABLED")
+				schedule()
+			end)
+		end
+		combatWait:RegisterEvent("PLAYER_REGEN_ENABLED")
+		return
+	end
 	local finish = T.clock() + Mesh.budget
 	while queue[1] and T.clock() < finish do
 		local job = queue[1]
+		local t0 = T.clock()
 		T.Deadline(finish)
 		job.started = true
 		local ok, err = coroutine.resume(job.co)
 		T.Deadline(huge)
+		job.cpu = job.cpu + T.clock() - t0
 		if coroutine.status(job.co) == "dead" then
 			table.remove(queue, 1)
 			job.done = true
 			if not ok then
 				Mesh.Release()
-				if geterrorhandler then
-					geterrorhandler()(err)
+				-- A job a journey owns tells the journey, which records the error and searches again.
+				local failed = (job.owner or job).onError
+				if failed then
+					ns.core.RecordError("walk", err)
+					failed()
+				else
+					if geterrorhandler then
+						geterrorhandler()(err)
+					end
+					job.callback(nil, "error")
 				end
-				job.callback(nil, "error")
 			end
 		end
 	end
@@ -52,7 +73,7 @@ end
 
 -- Queues coroutine fn as a job; callback(nil, "error") answers it when fn fails (reported to the error handler).
 local function enqueue(callback, fn)
-	local job = { callback = callback, co = coroutine.create(fn) }
+	local job = { callback = callback, co = coroutine.create(fn), cpu = 0 }
 	queue[#queue + 1] = job
 	schedule()
 	return job

@@ -9,7 +9,6 @@ import math
 
 GRAVITY = 19.2911  # yards per second squared
 RUN = 7.0  # the player's run speed, yards per second
-FALL_LIMIT = 14.57  # the longest fall that does not hurt, yards
 
 
 def drop_cost(horizontal, fall):

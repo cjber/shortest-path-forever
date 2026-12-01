@@ -42,68 +42,6 @@ def point_in_convex(px, py, pts):
     return True
 
 
-def clip_segment(a, b, box):
-    """The part of segment a-b inside (x0, x1, y0, y1), or None (Liang-Barsky clip)."""
-    x0, x1, y0, y1 = box
-    t0, t1 = 0.0, 1.0
-    dx, dy = b[0] - a[0], b[1] - a[1]
-    for p, q in ((-dx, a[0] - x0), (dx, x1 - a[0]), (-dy, a[1] - y0), (dy, y1 - a[1])):
-        if p == 0:
-            if q < 0:
-                return None
-            continue
-        r = q / p
-        if p < 0:
-            t0 = max(t0, r)
-        else:
-            t1 = min(t1, r)
-        if t0 > t1:
-            return None
-    return ((a[0] + t0 * dx, a[1] + t0 * dy), (a[0] + t1 * dx, a[1] + t1 * dy))
-
-
-def clip_convex(pts, box):
-    """The part of convex outline pts inside the box (x0, x1, y0, y1), as an outline (Sutherland-Hodgman)."""
-    x0, x1, y0, y1 = box
-    out = list(pts)
-    for inside, cut in (
-        (lambda p: p[0] >= x0, lambda a, b: (x0, a[1] + (b[1] - a[1]) * (x0 - a[0]) / (b[0] - a[0]))),
-        (lambda p: p[0] <= x1, lambda a, b: (x1, a[1] + (b[1] - a[1]) * (x1 - a[0]) / (b[0] - a[0]))),
-        (lambda p: p[1] >= y0, lambda a, b: (a[0] + (b[0] - a[0]) * (y0 - a[1]) / (b[1] - a[1]), y0)),
-        (lambda p: p[1] <= y1, lambda a, b: (a[0] + (b[0] - a[0]) * (y1 - a[1]) / (b[1] - a[1]), y1)),
-    ):
-        src, out = out, []
-        for i, b in enumerate(src):
-            a = src[i - 1]
-            if inside(b):
-                if not inside(a):
-                    out.append(cut(a, b))
-                out.append(b)
-            elif inside(a):
-                out.append(cut(a, b))
-    return out
-
-
-def centroid(pts):
-    """The area centroid of a simple outline in the horizontal plane, or None when it has no area. The sums run
-    relative to the first vertex: on world coordinates (thousands of yards) a thin piece's cross products cancel, and
-    a clipped corner of a sliver put its centroid 16 yards outside the outline."""
-    if not pts:
-        return None
-    ox, oy = pts[0]
-    a = cx = cy = 0.0
-    for i, (x2, y2) in enumerate(pts):
-        x1, y1 = pts[i - 1]
-        x1, y1, x2, y2 = x1 - ox, y1 - oy, x2 - ox, y2 - oy
-        w = x1 * y2 - x2 * y1
-        a += w
-        cx += (x1 + x2) * w
-        cy += (y1 + y2) * w
-    if abs(a) < 1e-12:
-        return None
-    return (ox + cx / (3 * a), oy + cy / (3 * a))
-
-
 def nearest_point2(px, py, pts):
     """The point of a convex polygon nearest a point in the horizontal plane: the point itself inside its outline,
     else the nearest point of its edges."""

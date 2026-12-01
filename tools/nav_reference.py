@@ -1,10 +1,10 @@
-"""Reference walks on the raw navmesh a walking map is baked from, to check the planner's costs against.
+"""Reference walks on TrinityCore's Detour navmesh of the same terrain, to check the planner's costs against.
 
 A walk is Detour's own recipe: A* over the walkable polys between portal midpoints, then funnel string-pulling of the
 corridor (dtNavMeshQuery::findPath and findStraightPath). Polys detour.walkable refuses are left out; steep ground
-(50 to 61.6 degrees) is left by a portal no higher than where the walk entered it, as gen_nav's linked() does, so it
-is walked down only; the local bake's one-way ledge drops are followed in their own direction. Lengths are
-horizontal yards, as the planner charges no slope; the 3D length is reported too.
+(50 to 61.6 degrees) is left by a portal no higher than where the walk entered it, so it is walked down only; the local
+bake's one-way ledge drops are followed in their own direction. Lengths are horizontal yards, as the planner charges no
+slope; the 3D length is reported too.
 
     python3 tools/nav_reference.py MAP x1 y1 z1 x2 y2 z2 [...]   # one line per pair of points
     NAV_MM=<extract>/trinity<MAP>/mmaps, the tiles the map was baked from (their source.json names the build)
@@ -153,7 +153,7 @@ class Reference:
         return best[1]
 
     def nearest(self, point):
-        """The poly nearest a point in 3D within 24 yd, as gen_nav ties a drop's ledge and landing. A drop's ledge lies
+        """The poly nearest a point in 3D within 24 yd, where a drop's ledge and landing are tied. A drop's ledge lies
         on the edge of its poly, often just off the simplified outline, so locate()'s preference for a containing
         poly put the Apothecarium's ledge on the floor twenty yards under it, a way out the navmesh has not (#1015)."""
         x, y, _ = point

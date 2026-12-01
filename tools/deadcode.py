@@ -7,7 +7,7 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-IGNORED = ("types/", "tests/", "tools/", "docs/", ".agents/", "Nav/", ".types/", "reference/")
+IGNORED = ("types/", "tests/", "tools/", "docs/", ".agents/", ".types/", "reference/")
 # forever-core/ is the ForeverCore checkout a consumer's specs and CI load (FOREVER_CORE), not the consumer's source.
 SCRATCH_ROOTS = {".git", ".venv", "scratch", ".release", "forever-core"}
 SCRATCH_RUNS = {".bugpatrol", ".sloppatrol", ".speedpatrol"}

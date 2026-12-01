@@ -2,7 +2,7 @@
 ## Title: Shortest Path Forever
 ## Notes: The fastest way anywhere: walking paths, flight points, boats, zeppelins, lifts, the tram and portals, with live departure times.
 ## Author: cjber
-## Version: @project-version@
+## Version: 2.0.0
 ## Category: Map
 ## OptionalDeps: QuestieDB, TweaksForever, RXPGuides, Guidelime, !KalielsTracker, GatherMate2, DugisGuideViewerZ, ForeverCore
 ## X-License: GPL-3.0-or-later
@@ -41,8 +41,7 @@ Data\ZoneCells.lua
 Data\Services.lua
 Data\Walks.lua
 Data\WalkZones.lua
-Data\RoadCells.lua
-Data\RoadEdges.lua
+Data\MeshIndex.lua
 Data\Heights.lua
 Data\IdleSpawns.lua
 Data\SpellTargets.lua
@@ -93,11 +92,6 @@ UI\TurnAround.lua
 UI\CastButton.lua
 UI\Arrow.lua
 UI\Compass.lua
-Nav\Nav.xml
-Routing\PathCeiling.lua
-Routing\PathGrid.lua
-Routing\Path.lua
-Routing\PathJobs.lua
 Routing\MeshTile.lua
 Routing\MeshGeometry.lua
 Routing\MeshPoly.lua
@@ -111,9 +105,7 @@ Routing\MeshCorridor.lua
 Routing\MeshWalk.lua
 Routing\MeshSight.lua
 Routing\MeshPath.lua
-Routing\WalkSwitch.lua
-Routing\Floor.lua
-Routing\FloorSwitch.lua
+Routing\Path.lua
 Routing\MeshFloor.lua
 Routing\Band.lua
 Journey\JourneySteps.lua
