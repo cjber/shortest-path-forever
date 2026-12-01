@@ -489,20 +489,14 @@ end
 -- Targets, and the step and fall ledges, in polygon P that root r sees, through the cone of rays along L and R when
 -- given. Steps are walking and taken under every fall policy; a fall only under one that allows it, its far root
 -- keeping its fall mark. A reverse search takes the steps and falls within the tile from their landings back to their
--- ledges under the same test. A target reached is a GOAL node, or in Mesh.Costs's searches its cheapest cost in S.hit.
+-- ledges under the same test.
 local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 	local list = S.targets[tile.id * KEY + P]
 	if list then
-		local hit = S.hit
 		for _, i in ipairs(list) do
 			local p = S.target[i]
-			if (hit or not p.g) and sees(r, tile, P, p.x, p.y, ldx, ldy, rdx, rdy) then
-				local g = rG[r] + cost(r, tile, p.t, p.x, p.y)
-				if not hit then
-					pushNode(GOAL, r, tile, P, i, 0, g)
-				elseif not hit[i] or g < hit[i] then
-					hit[i] = g
-				end
+			if not p.g and sees(r, tile, P, p.x, p.y, ldx, ldy, rdx, rdy) then
+				pushNode(GOAL, r, tile, P, i, 0, rG[r] + cost(r, tile, p.t, p.x, p.y))
 			end
 		end
 	end
@@ -550,8 +544,7 @@ end
 -- through its root (`pass`), and a walk on past the cut can bend at any steep vertex inside the cone, not only at an
 -- end of its interval. So each vertex of steep ground (tile.slope) that root r reaches, here corner a of the reused
 -- buffer (corner k + a of P), roots with a full expansion. A corner on the edge the cone entered by (`entry`) was
--- reached across the polygon before, so P's own steep rule does not apply to it. Mesh.Costs's searches (S.slopes) keep
--- the root's key and cost instead of expanding it, with where it is in S.at.
+-- reached across the polygon before, so P's own steep rule does not apply to it.
 local function rootSlope(r, tile, P, k, a, entry)
 	local v, vx, vy = qv[a], qx[a], qy[a]
 	if not tile.slope[v] or vx == rX[r] and vy == rY[r] or not entry and not sees(r, tile, P, vx, vy) then
@@ -559,12 +552,8 @@ local function rootSlope(r, tile, P, k, a, entry)
 	end
 	local first, m = polygon(tile, P)
 	local _, _, vz = vertex(tile, v)
-	local key = tile.id * KEY + v
-	local b = newRoot(vx, vy, vz, rG[r] + cost(r, tile, slot(tile, first + (k + a) % m), vx, vy), r, key)
-	if b and S.slopes then
-		S.slopes[key] = rG[b]
-		S.at[key] = S.at[key] or { tile = tile, P = P, x = vx, y = vy, z = vz }
-	elseif b then
+	local b = newRoot(vx, vy, vz, rG[r] + cost(r, tile, slot(tile, first + (k + a) % m), vx, vy), r, tile.id * KEY + v)
+	if b then
 		pushPoint(b, tile, P)
 	end
 end
@@ -727,39 +716,18 @@ local function release()
 	end
 end
 
--- The search's placed targets, listed by the polygon each lies in.
-local function aim(targets)
-	for i, p in ipairs(targets) do
-		S.target[i] = p
-		local key = p.tile.id * KEY + polyOf(p.tile, p.t)
-		S.targets[key] = S.targets[key] or {}
-		table.insert(S.targets[key], i)
-	end
-end
-
--- Expands node id unless a cheaper root has the same key since.
-local function expand(id)
-	local root = nRoot[id]
-	if rG[root] <= S.best[rKey[root]] then
-		S.expanded = S.expanded + 1
-		if nKind[id] == CONE then
-			expandCone(id)
-		else
-			expandPoint(id)
-		end
-		if S.expanded % 256 == 0 then
-			Check()
-		end
-	end
-end
-
 -- The search: from a placed start to placed targets, until each is reached or nothing is left. With one target the
 -- search is A* toward it; with several it settles them all (h = 0), or with `first` it is A* toward the first and
 -- stops there, the others reached on the way marked as reached.
 local function run(start, targets, first)
 	local s = S
 	local found = 0
-	aim(targets)
+	for i, p in ipairs(targets) do
+		s.target[i] = p
+		local key = p.tile.id * KEY + polyOf(p.tile, p.t)
+		s.targets[key] = s.targets[key] or {}
+		table.insert(s.targets[key], i)
+	end
 	if #targets == 1 or first then
 		s.hx, s.hy = targets[1].x, targets[1].y
 	end
@@ -776,8 +744,16 @@ local function run(start, targets, first)
 					break
 				end
 			end
-		else
-			expand(id)
+		elseif rG[root] <= s.best[rKey[root]] then
+			s.expanded = s.expanded + 1
+			if nKind[id] == CONE then
+				expandCone(id)
+			else
+				expandPoint(id)
+			end
+			if s.expanded % 256 == 0 then
+				Check()
+			end
 		end
 		free[#free + 1] = id
 	end
@@ -824,7 +800,7 @@ local function place(p)
 	local t
 	if p.z == nil and p.band then
 		T.Stack(tile, X, Y, function(u)
-			if (not t or u < t) and ns.Band.Holds(p.band, T.Height(tile, u, X, Y)) then
+			if (not t or u < t) and ns.Band.Holds(p.band, T.Height(tile, u, X, Y), T.HEIGHT_ERROR) then
 				t = u
 			end
 		end)
@@ -910,139 +886,22 @@ function Mesh.Walk(map, a, b, opts)
 	return guarded(walk, map, a, b, opts or {})
 end
 
--- Costs below: one search from a root at (x, y, z) with key `key` on polygon P of `tile`, run until nothing is left. It
--- expands no steep vertex: it returns the ones it rooted, as keys ks with costs gs, and the targets it reached (target
--- index to cost). A steep vertex rooted and then rooted cheaper at the same key by a corner turned round is left out,
--- as the search expands only a key's cheapest root.
-local function flood(x, y, z, key, tile, P)
-	S.best, S.seen, S.slopes, S.hit, S.nodes, S.roots = {}, {}, {}, {}, 0, 0
-	clear()
-	pushPoint(newRoot(x, y, z, 0, nil, key), tile, P)
-	while heap[1] do
-		local id = heapPop()
-		expand(id)
-		free[#free + 1] = id
-	end
-	local ks, gs = {}, {}
-	for k, g in pairs(S.slopes) do
-		if g == S.best[k] then
-			ks[#ks + 1], gs[#gs + 1] = k, g
-		end
-	end
-	return ks, gs, S.hit
-end
-
----Costs in steps between points inside the allowed tiles (the bake's gate graph edges). Each point is
----{ row, col, t, x, y, z, from, to }, x and y in global steps; each point with `from` gets .g, its cost to each point
----with `to` it reaches, by index in `points`. policy is the falls policy, as Mesh.Walk's; nil or false takes no falls.
----
----A walk bends at any steep vertex it reaches (`rootSlope`), and what a walk from a steep vertex reaches up to the next
----steep vertices is the same whatever the walk came from. So each steep vertex's search runs once, the first time a
----walk reaches it, and keeps the steep vertices and targets it reaches with their costs; a point's search stops at the
----steep vertices it reaches and joins those kept searches, cheapest first, to its targets.
-function Mesh.Costs(map, points, allow, policy)
+---Costs in steps from a start to each target inside the allowed tiles (the bake's gate graph edges). Start and targets
+---are { row, col, t, x, y, z }, x and y in global steps; each target gets .g, nil when not reached. policy is the falls
+---policy, as Mesh.Walk's; nil or false takes no falls.
+function Mesh.Costs(map, start, targets, allow, policy)
 	guarded(function()
 		begin(map, { policy = policy or false, allow = allow })
-		S.at = {}
-		local placed, to, targets = {}, {}, {}
-		for i, p in ipairs(points) do
-			placed[i] = { tile = use(p.row, p.col), t = p.t, x = p.x, y = p.y, z = p.z }
-			if p.to then
-				to[#to + 1] = i
-				targets[#to] = placed[i]
-			end
+		local function placed(p)
+			return { tile = use(p.row, p.col), t = p.t, x = p.x, y = p.y, z = p.z }
 		end
-		aim(targets)
-		local memo = {}
-		local hg, hk, cheapest, done = {}, {}, {}, {}
-		local function push(k, g)
-			if cheapest[k] and cheapest[k] <= g then
-				return
-			end
-			cheapest[k] = g
-			local n = #hg + 1
-			while n > 1 do
-				local q = floor(n / 2)
-				if hg[q] <= g then
-					break
-				end
-				hg[n], hk[n] = hg[q], hk[q]
-				n = q
-			end
-			hg[n], hk[n] = g, k
+		local list = {}
+		for i, p in ipairs(targets) do
+			list[i] = placed(p)
 		end
-		local function pop()
-			local g, k, n = hg[1], hk[1], #hg
-			local lg, lk = hg[n], hk[n]
-			hg[n], hk[n] = nil, nil
-			n = n - 1
-			if n > 0 then
-				local i = 1
-				while true do
-					local c = i * 2
-					if c > n then
-						break
-					end
-					if c < n and hg[c + 1] < hg[c] then
-						c = c + 1
-					end
-					if lg <= hg[c] then
-						break
-					end
-					hg[i], hk[i] = hg[c], hk[c]
-					i = c
-				end
-				hg[i], hk[i] = lg, lk
-			end
-			return g, k
-		end
-		for i, p in ipairs(points) do
-			if p.from then
-				local a = placed[i]
-				local ks, gs, hits = flood(a.x, a.y, a.z, -0.5, a.tile, polyOf(a.tile, a.t))
-				local got = {}
-				for j, g in pairs(hits) do
-					got[j] = g
-				end
-				for k in pairs(cheapest) do
-					cheapest[k], done[k] = nil, nil
-				end
-				for n, k in ipairs(ks) do
-					push(k, gs[n])
-				end
-				while hg[1] do
-					local d, k = pop()
-					if not done[k] and d == cheapest[k] then
-						done[k] = true
-						local m = memo[k]
-						if not m then
-							local at = S.at[k]
-							local mk, mg, mh = flood(at.x, at.y, at.z, k, at.tile, at.P)
-							m = { k = mk, g = mg, t = {}, tg = {} }
-							for j, g in pairs(mh) do
-								local n = #m.t + 1
-								m.t[n], m.tg[n] = j, g
-							end
-							memo[k] = m
-						end
-						for n, j in ipairs(m.t) do
-							local g = d + m.tg[n]
-							if not got[j] or g < got[j] then
-								got[j] = g
-							end
-						end
-						for n, w in ipairs(m.k) do
-							push(w, d + m.g[n])
-						end
-					end
-				end
-				p.g = {}
-				for j, g in pairs(got) do
-					if to[j] ~= i then
-						p.g[to[j]] = g
-					end
-				end
-			end
+		run(placed(start), list)
+		for i, p in ipairs(list) do
+			targets[i].g = p.g
 		end
 		release()
 	end)
