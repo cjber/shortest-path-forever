@@ -30,7 +30,7 @@ end
 
 -- Map 7 with tiles (row, col) at side `side`: each block addon fills its own tiles, as pack_mesh's Tiles.lua does.
 local function pack(T, side, keys)
-	ShortestPathForeverMesh = { [7] = { side = side, index = {}, tiles = {} } }
+	ShortestPathForeverMesh = { [7] = { side = side, digest = "packed", index = {}, tiles = {} } }
 	local data = ShortestPathForeverMesh[7]
 	blocks = {}
 	for _, key in ipairs(keys) do

@@ -304,7 +304,7 @@ end
 -- that land in it as its incoming list.
 function build.install(env, map, tiles, edgesByKey)
 	ShortestPathForeverMesh = ShortestPathForeverMesh or {}
-	local data = { side = 64, index = {}, tiles = {} }
+	local data = { side = 64, digest = "built", index = {}, tiles = {} }
 	local incoming = {}
 	local keys = {}
 	for key in pairs(tiles) do
