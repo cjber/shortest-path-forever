@@ -15,12 +15,12 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
+import mesh_blocks  # noqa: E402
 import mesh_gen  # noqa: E402
 import mesh_in  # noqa: E402
 import mesh_landing  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
-import pack_mesh  # noqa: E402
 import surface_gen  # noqa: E402
 
 A, B = (54, 33), (55, 33)  # B is across A's -X side (mesh_in.neighbour(A, 0))
@@ -179,7 +179,7 @@ def pair():
 def decode(blobs, work):
     """Run DUMP over the packed blobs: {key: {"head", "v", "t", "g", "j", "f", "i", "n", "e", "a"}}."""
     lua = work / "lua"
-    pack_mesh.write(lua, blobs)
+    mesh_blocks.write(lua, blobs)
     script = work / "dump.lua"
     script.write_text(DUMP)
     text = subprocess.run(

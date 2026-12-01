@@ -30,11 +30,11 @@ function env.inflate(raw)
 	end
 end
 
--- The stored text of a blob, as tools/pack_mesh.py writes it.
+-- The stored text of a blob, as tools/baker/mesh_blocks.py writes it.
 env.store = env.deflate
 
--- A pack written by tools/pack_mesh.py under `root`: its index read as the main addon loads it, and LoadAddOn reading
--- a block's Tiles.lua as the client loads a LoadOnDemand addon.
+-- A pack written by tools/baker/mesh_blocks.py under `root`: its index read as the main addon loads it, and LoadAddOn
+-- reading a block's Tiles.lua as the client loads a LoadOnDemand addon.
 function env.unpack(root)
 	ShortestPathForeverMesh = nil
 	assert(loadfile(root .. "/Data/MeshIndex.lua"))()

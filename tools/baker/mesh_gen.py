@@ -8,7 +8,7 @@ and the walk it searches agree. An edge whose cost another path of stored edges 
 keeps every gate graph distance.
 
     NAV_RAW=<rawtri> python3 tools/baker/mesh_gen.py bake OUT --rows 52 55 --cols 31 35    # OUT/<map>_<row>_<col>.spm
-    python3 tools/pack_mesh.py OUT --root OUT/lua
+    python3 tools/baker/mesh_blocks.py OUT --root OUT/lua
 
 The layout is mesh_layout's and the blob's sections are mesh_sections'.
 """
@@ -29,9 +29,9 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import mesh_blocks  # noqa: E402
 import mesh_in  # noqa: E402
 import mesh_raw  # noqa: E402
-import pack_mesh  # noqa: E402
 import surface_build  # noqa: E402
 from mesh_layout import (  # noqa: E402
     RUN,
@@ -99,7 +99,7 @@ def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs):
         for rc, m in meshes.items()
     }
     lua = work / "lua"
-    pack_mesh.write(lua, blobs)
+    mesh_blocks.write(lua, blobs)
     flood = surface_build.binary(FLOOD)
 
     def limit():
@@ -236,7 +236,7 @@ def bake(args):
     if n:
         mean = {k: sum(e[k] for e in table.values()) / n for k in ("raw", "mesh", "gates", "graph", "zlib")}
         print("mean      " + " ".join(f"{k} {v:,.0f}" for k, v in mean.items()))
-    pack_mesh.write(out / "lua", blobs)
+    mesh_blocks.write(out / "lua", blobs)
     print(f"{n} tiles, read {read_s:.0f} s, total {time.time() - started:.0f} s", file=sys.stderr)
 
 

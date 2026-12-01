@@ -25,7 +25,9 @@ import re
 import sys
 from pathlib import Path
 
-SKIPPED_DIRS = frozenset({"tests", "tools", "types", "docs", "Libs", "libs", "node_modules"})
+# Folders of no addon Lua to check. Mesh/ holds the generated walking-map blocks (tools/baker/mesh_blocks.py): data,
+# whose string literals hold raw bytes that are not UTF-8.
+SKIPPED_DIRS = frozenset({"tests", "tools", "types", "docs", "Libs", "libs", "node_modules", "Mesh"})
 FONTS_FILE = Path(__file__).resolve().with_name("blizzard_fonts.txt")
 # The Lua calls whose argument (0-based) names a font object.
 FONT_CALLS = {

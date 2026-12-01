@@ -1,7 +1,7 @@
 # Walking mesh format, version 7
 
 A per-tile triangle mesh that replaces the 8-direction cell grid. Producer: `tools/baker/surface_gen.py` (compiled as
-`surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` and `tools/pack_mesh.py` encode. Consumer: `Routing/MeshTile.lua`
+`surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` encodes and `tools/baker/mesh_blocks.py` packs. Consumer: `Routing/MeshTile.lua`
 and `Routing/MeshGeometry.lua` (lazy decode) and `Routing/Mesh.lua` (search). All integers are little endian. All coordinates are in the world frame
 (X north, Y west, Z up), yards.
 
@@ -204,12 +204,15 @@ removed lies on the same two lattice points as an open edge running the other wa
 ## 3. Container and tile blob
 
 The unit is one blob per tile. The blob is one zlib stream (the client's native inflate) holding the header and all
-four sections; nothing precedes or follows it. `tools/pack_mesh.py` writes each blob as a raw Lua string literal
-(printable ASCII as is, every other byte as a `\ddd` escape), `T[row * 100 + col] = "..."`, into one LoadOnDemand addon
-per block of `side` x `side` tiles, `ShortestPathForeverMesh<map>_<brow>_<bcol>`. The main addon's
-`Data/MeshIndex.lua` lists every tile and the side, `ShortestPathForeverMesh[map] = { side, index, tiles }`, so a
-decoder loads a block on its first tile and never for a tile the index lacks. A decoder inflates the literal, then
-reads the header below from the inflated bytes.
+four sections; nothing precedes or follows it. `tools/baker/mesh_blocks.py` writes each blob as a raw Lua string
+literal of its raw bytes, `T[row * 100 + col] = "..."`: only NUL, LF, CR, `"` and `\` are escaped (`\0`, `\n`, `\r`,
+`\"`, `\\`; a NUL before a digit as `\000`), so a literal is about 1.02 bytes per blob byte. Per map it orders
+the tiles along a Hilbert curve over (row, col) and fills LoadOnDemand addons `ShortestPathForeverMesh<map>_<nnn>` in
+that order, each up to 1.5 MB of `Tiles.lua`; every block's TOC carries `## Group: ShortestPathForever`. Each tile's far
+copy, the same blob with S1 dropped and its length written as 0, fills `ShortestPathForeverMeshFar<map>_<nnn>` the same
+way. The main addon's `Data/MeshIndex.lua` maps every tile to its block, `ShortestPathForeverMesh[map] = { digest,
+index = { [key] = n }, tiles, far = { index, tiles } }`, so a decoder loads a block on its first tile and never for a
+tile the index lacks. A decoder of a far copy never reads S1. A decoder inflates the literal, then reads the header below from the inflated bytes.
 
 ```
 inflated  magic "SPM1" (4) | version u8 = 7 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)

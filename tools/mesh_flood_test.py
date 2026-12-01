@@ -14,11 +14,11 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
+import mesh_blocks  # noqa: E402
 import mesh_gen  # noqa: E402
 import mesh_gen_test  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
-import pack_mesh  # noqa: E402
 import surface_build  # noqa: E402
 
 # The walks mesh_flood.cpp costs, each by Mesh.Costs: from every node but a ledge to every node but a landing, within
@@ -128,7 +128,7 @@ class Flood(unittest.TestCase):
         with tempfile.TemporaryDirectory() as work:
             work = Path(work)
             lua = work / "lua"
-            pack_mesh.write(lua, blobs)
+            mesh_blocks.write(lua, blobs)
             script = work / "reference.lua"
             script.write_text(REFERENCE)
             for rc in meshes:

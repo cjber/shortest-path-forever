@@ -146,22 +146,21 @@ function MeshTile.inflate(text)
 	return C_EncodingUtil.DecompressString(text, Enum.CompressionMethod.Zlib)
 end
 
----The LoadOnDemand addon holding tile `key` (row * 100 + col) of `map` when blocks are `side` tiles square
----(tools/pack_mesh.py names them).
-function MeshTile.Block(map, key, side)
-	local row, col = floor(key / 100), key % 100
-	return string.format("ShortestPathForeverMesh%d_%02d_%02d", map, floor(row / side), floor(col / side))
+---The LoadOnDemand addon holding block `n` of `map` (tools/baker/mesh_blocks.py names them).
+function MeshTile.Block(map, n)
+	return string.format("ShortestPathForeverMesh%d_%03d", map, n)
 end
 
--- The stored text of tile `key` on `map`, or nil when the map has no such tile. Data/MeshIndex.lua lists the tiles;
--- a tile's block addon loads on its first read and fills `tiles` with every tile of the block.
+-- The stored text of tile `key` on `map`, or nil when the map has no such tile. Data/MeshIndex.lua maps each tile to
+-- its block; the block addon loads on the tile's first read and fills `tiles` with every tile of the block.
 function MeshTile.source(map, key)
 	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[map]
-	if not (data and data.index[key]) then
+	local n = data and data.index[key]
+	if not n then
 		return nil
 	end
 	if data.tiles[key] == nil then
-		C_AddOns.LoadAddOn(MeshTile.Block(map, key, data.side))
+		C_AddOns.LoadAddOn(MeshTile.Block(map, n))
 	end
 	return data.tiles[key]
 end

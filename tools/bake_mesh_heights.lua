@@ -1,7 +1,7 @@
 -- tools/bake_heights.lua's rows from the walking mesh: reads "map id x y z idle" lines on stdin (classic-db spawns,
 -- world yards; id the creature's ID, 0 for a quest object; idle 1 for a creature that stands at its spawn) and writes
 -- "H map x y z" for each spot Data/Heights.lua keeps and "I map id x y z" for each Data/IdleSpawns.lua keeps, by
--- tools/mesh_heights.lua's rules. Run from the repo root on a pack tools/pack_mesh.py wrote:
+-- tools/mesh_heights.lua's rules. Run from the repo root on a pack tools/baker/mesh_blocks.py wrote:
 -- luajit tools/bake_mesh_heights.lua PACK < spawns.tsv
 -- Data/Heights.lua files its rows by mesh tile (row * 100 + col, the same 1600/3-yard square as a Nav cluster), and the
 -- reader (Journey/JourneyInput.lua ns.SpawnHeight) looks them up by it.

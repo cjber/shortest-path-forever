@@ -16,7 +16,7 @@ Five passes, each resuming where a stopped bake left off (a tile whose output ex
   encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its steps
           and falls across a border linked through the eight neighbours' .links, its gate graph costed by the
           runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm
-  pack    every blob into the LoadOnDemand blocks and Data/MeshIndex.lua (tools/pack_mesh.py) under ROOT
+  pack    every blob into the LoadOnDemand blocks and Data/MeshIndex.lua (tools/baker/mesh_blocks.py) under ROOT
           (OUTDIR/lua unless given)
 A pass starts only once the one before it has finished with no failures, since a tile reads its neighbours' outputs.
 One line per tile and pass, with its seconds and peak resident memory, goes to OUTDIR/bake.log. Bake only a complete
@@ -33,13 +33,13 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import mesh_blocks  # noqa: E402
 import mesh_gen  # noqa: E402
 import mesh_in  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_portals  # noqa: E402
 import mesh_prune  # noqa: E402
 import mesh_sections  # noqa: E402
-import pack_mesh  # noqa: E402
 import surface_bake  # noqa: E402
 import surface_build  # noqa: E402
 import surface_falls  # noqa: E402
@@ -222,9 +222,9 @@ def bake(args):
             print(f"{len(failed)} tiles failed {name}: {failed}; run again to retry them", file=sys.stderr)
             sys.exit(1)
     root = Path(args.root) if args.root else out / "lua"
-    blobs = pack_mesh.read_blobs(out / "spm")
-    names = pack_mesh.write(root, blobs)
-    print(f"{root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks of side {pack_mesh.SIDE}")
+    blobs = mesh_blocks.read_blobs(out / "spm")
+    names = mesh_blocks.write(root, blobs)
+    print(f"{root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks")
 
 
 def main():
@@ -250,7 +250,7 @@ def main():
     ap.add_argument("--lanes", type=int, default=os.cpu_count(), help="most tiles at once")
     ap.add_argument("--floor-gb", type=float, default=6.0, help="MemAvailable kept free if every tile grows to its cap")
     ap.add_argument("--cap-mb", type=int, default=2930, help="address-space cap per tile (ulimit -v)")
-    ap.add_argument("--root", help="where the pack goes (tools/pack_mesh.py --root); OUTDIR/lua unless given")
+    ap.add_argument("--root", help="where the pack goes (tools/baker/mesh_blocks.py --root); OUTDIR/lua unless given")
     bake(ap.parse_args())
 
 

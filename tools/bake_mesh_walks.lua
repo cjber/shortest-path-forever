@@ -1,5 +1,5 @@
 -- Walking costs between every pair of fixed places the planner routes through, searched on the walking mesh by the
--- runtime's own search (tools/mesh_walks.lua). Run from the repo root on a pack tools/pack_mesh.py wrote:
+-- runtime's own search (tools/mesh_walks.lua). Run from the repo root on a pack tools/baker/mesh_blocks.py wrote:
 -- luajit tools/bake_mesh_walks.lua PACK > Data/Walks.lua
 -- A place on no tile of the pack is left out and named on stderr, so a crop of the world bakes the walks it covers.
 package.path = "tests/?.lua;" .. package.path

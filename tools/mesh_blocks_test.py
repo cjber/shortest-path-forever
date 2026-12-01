@@ -1,0 +1,181 @@
+"""Tests for tools/baker/mesh_blocks.py: blocks round-trip through the runtime loader, stay within CAP, follow the
+curve, and far copies keep every section but S1.
+
+python3 -I tools/mesh_blocks_test.py
+"""
+
+import hashlib
+import re
+import struct
+import subprocess
+import sys
+import tempfile
+import unittest
+import zlib
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / "tools"))
+sys.path.insert(0, str(ROOT / "tools" / "baker"))
+import mesh_blocks  # noqa: E402
+import mesh_sections  # noqa: E402
+
+# Prints every tile of map 0 and its far copy, as hex, read through Routing/MeshTile.lua's loader after loading the
+# pack the way the client does (tests/mesh_env.lua).
+DUMP = r"""
+package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+env.unpack(arg[1])
+local T = env.load().MeshTile
+local data = ShortestPathForeverMesh[0]
+local keys = {}
+for key in pairs(data.index) do
+	keys[#keys + 1] = key
+end
+table.sort(keys)
+local function hex(s)
+	return (s:gsub(".", function(c) return string.format("%02x", c:byte()) end))
+end
+for _, key in ipairs(keys) do
+	local text = T.source(0, key)
+	if data.far.tiles[key] == nil then
+		assert(C_AddOns.LoadAddOn(string.format("ShortestPathForeverMeshFar0_%03d", data.far.index[key])))
+	end
+	print(key, hex(text), hex(data.far.tiles[key]))
+end
+"""
+
+PKGMETA = "package-as: ShortestPathForever\n\nignore:\n  - tools\n"
+
+
+def varints(values):
+    out = bytearray()
+    for v in values:
+        mesh_blocks.put_varint(out, v)
+    return bytes(out)
+
+
+def blob(*sections):
+    """A tile blob holding `sections` (S0 to S3) behind a real header."""
+    head = mesh_sections.MAGIC + bytes((mesh_sections.VERSION, 1, 1)) + struct.pack("<i", -512)
+    return mesh_sections.compress(head + varints(len(s) for s in sections) + b"".join(sections))
+
+
+def noise(seed, n):
+    """`n` bytes zlib cannot shrink, so the stored blob is about `n` bytes long and holds every byte value."""
+    out = b""
+    while len(out) < n:
+        out += hashlib.sha256(f"{seed} {len(out)}".encode()).digest()
+    return out[:n]
+
+
+class MeshBlocksTest(unittest.TestCase):
+    def dump(self, root):
+        script = root / "dump.lua"
+        script.write_text(DUMP)
+        text = subprocess.run(
+            ["luajit", str(script), str(root)], cwd=ROOT, check=True, capture_output=True, text=True
+        ).stdout
+        return {
+            int(k): (bytes.fromhex(a), bytes.fromhex(b)) for k, a, b in (line.split("\t") for line in text.splitlines())
+        }
+
+    def test_every_byte_survives_the_literal_and_the_loader(self):
+        blobs = {(0, 52, c): blob(b"s0", noise(c, 4000), noise(-c, 300), b"s3") for c in (30, 31, 36)}
+        stored = b"".join(blobs.values())
+        self.assertEqual(set(stored), set(range(256)))  # every byte value is written through the escapes
+        pairs = zip(stored, stored[1:], strict=False)
+        self.assertTrue(any(a == 0 and 48 <= b <= 57 for a, b in pairs))  # a NUL before a digit
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mesh_blocks.write(root, blobs)
+            got = self.dump(root)
+        self.assertEqual(got, {r * 100 + c: (b, mesh_blocks.far(b)) for (_m, r, c), b in blobs.items()})
+
+    def test_the_literal_escapes_only_what_the_lexer_reads_otherwise(self):
+        data = bytes(range(256)) + b"\x001\x00a\\0\r\n"
+        text = mesh_blocks.literal(data)
+        self.assertEqual(text.count(b"\\000"), 1)  # the NUL before "1"; the NUL before "a" stays short
+        # each of the five escaped bytes costs one more byte, the NUL before a digit three: 5 in the range, 7 after it
+        self.assertEqual(len(text), len(data) + 12)
+        self.assertEqual(set(text), set(range(256)) - {0, 10, 13})  # every byte but these is written raw
+
+    def test_a_far_copy_drops_only_s1(self):
+        s0, s1, s2, s3 = b"counts", noise(1, 500), b"gates" * 30, b"graph" * 40
+        raw = zlib.decompress(mesh_blocks.far(blob(s0, s1, s2, s3)))
+        head = zlib.decompress(blob(s0, s1, s2, s3))[: mesh_blocks.FIXED]
+        self.assertEqual(raw, head + varints((len(s0), 0, len(s2), len(s3))) + s0 + s2 + s3)
+        with self.assertRaises(ValueError):
+            mesh_blocks.far(zlib.compress(b"XXXX" + bytes(20)))
+
+    def test_the_curve_visits_every_tile_once_stepping_to_a_neighbour(self):
+        order = sorted(
+            ((r, c) for r in range(mesh_blocks.GRID) for c in range(mesh_blocks.GRID)),
+            key=lambda rc: mesh_blocks.hilbert(*rc),
+        )
+        self.assertEqual(sorted(mesh_blocks.hilbert(r, c) for r, c in order), list(range(mesh_blocks.GRID**2)))
+        for (r0, c0), (r1, c1) in zip(order, order[1:], strict=False):
+            self.assertEqual(abs(r0 - r1) + abs(c0 - c1), 1)
+
+    def test_blocks_fill_to_the_cap_in_curve_order(self):
+        # A literal is about 1.02 bytes per stored byte: each small tile is about 0.4 of the cap, two fit, three do not.
+        blobs = {
+            (0, r, c): blob(b"", noise(r * 100 + c, mesh_blocks.CAP * 2 // 5), b"", b"")
+            for r in (10, 11)
+            for c in (20, 21)
+        }
+        blobs[(0, 40, 40)] = blob(b"", noise(9, mesh_blocks.CAP * 11 // 10), b"", b"")  # a literal over the cap alone
+        files = mesh_blocks.pack(blobs, "16001")
+        blocks = {}
+        for path, text in files.items():
+            if path.endswith("Tiles.lua") and "Far" not in path:
+                self.assertTrue(len(text) <= mesh_blocks.CAP or text.count(b"\nT[") == 1, path)
+                blocks[path.split("/")[1]] = sorted(
+                    int(line[2:6]) for line in text.split(b"\n") if line.startswith(b"T[")
+                )
+        # The curve runs 10_20, 11_20, 11_21, 10_21, then 40_40.
+        self.assertEqual(sorted(blocks.values()), [[1020, 1120], [1021, 1121], [4040]])
+        toc = files["Mesh/ShortestPathForeverMesh0_001/ShortestPathForeverMesh0_001.toc"]
+        self.assertIn("## Group: ShortestPathForever\n## LoadOnDemand: 1\n", toc)
+        index = files["Data/MeshIndex.lua"]
+        self.assertIn("[4040] = 3,", index)
+
+    def test_each_map_digest_names_its_tiles(self):
+        def digests(blobs):
+            index = mesh_blocks.pack(blobs, "16001")["Data/MeshIndex.lua"]
+            return dict(re.findall(r'\[(\d+)\] = \{ digest = "([0-9a-f]{16})"', index))
+
+        a, b, c = blob(b"a", b"", b"", b""), blob(b"b", b"", b"", b""), blob(b"c", b"", b"", b"")
+        base = digests({(0, 1, 1): a, (0, 1, 2): b, (1, 2, 2): c})
+        self.assertEqual(base, digests({(0, 1, 2): b, (1, 2, 2): c, (0, 1, 1): a}))
+        rebaked = digests({(0, 1, 1): a, (0, 1, 2): blob(b"B", b"", b"", b""), (1, 2, 2): c})
+        self.assertNotEqual(rebaked["0"], base["0"])
+        self.assertEqual(rebaked["1"], base["1"])
+
+    def test_repack_replaces_blocks_and_the_package_section(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            (root / ".pkgmeta").write_text(PKGMETA)
+            mesh_blocks.write(root, {(0, 1, 1): blob(b"a", b"", b"", b""), (1, 62, 62): blob(b"b", b"", b"", b"")})
+            mesh_blocks.write(root, {(0, 1, 1): blob(b"c", b"", b"", b"")})
+            names = ["ShortestPathForeverMesh0_001", "ShortestPathForeverMeshFar0_001"]
+            self.assertEqual(sorted(p.name for p in (root / "Mesh").iterdir()), names)
+            block = root / "Mesh" / names[0]
+            self.assertEqual(sorted(p.name for p in block.iterdir()), ["LICENSE", names[0] + ".toc", "Tiles.lua"])
+            self.assertEqual(
+                (root / ".pkgmeta").read_text(),
+                PKGMETA
+                + "\n# Mesh blocks, written by tools/baker/mesh_blocks.py.\nmove-folders:\n"
+                + "".join(f"  ShortestPathForever/Mesh/{n}: {n}\n" for n in names),
+            )
+            mesh_blocks.write(root, {})
+            self.assertEqual((root / ".pkgmeta").read_text(), PKGMETA)
+            self.assertEqual(list((root / "Mesh").iterdir()), [])
+
+    def test_a_map_without_a_name_is_refused(self):
+        with self.assertRaises(ValueError):
+            mesh_blocks.pack({(9, 0, 0): blob(b"", b"", b"", b"")}, "16001")
+
+
+if __name__ == "__main__":
+    unittest.main()

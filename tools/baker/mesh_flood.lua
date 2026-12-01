@@ -2,7 +2,7 @@
 -- read through the runtime's own accessors (Routing/MeshTile.lua and the modules it loads), and its S3 nodes. Run
 -- from the repository root:
 --     luajit tools/baker/mesh_flood.lua LUADIR MAP KEY OUT
--- LUADIR is a tools/pack_mesh.py --root, KEY is row * 100 + col.
+-- LUADIR is a tools/baker/mesh_blocks.py --root, KEY is row * 100 + col.
 --
 -- The cost search is confined to its tile (allow holds the tile alone), so a gate edge leads nowhere and a record
 -- landing in another tile is never taken: OUT holds the tile's own polygons, the edges beyond each polygon edge

@@ -177,7 +177,7 @@ root = Path.cwd()
 files = {p for p in packaged_runtime_files(root).values() if p.suffix == ".lua"}
 files.update(localization_toc_files(root))
 for path in sorted(files):
-    if "@" + "localization" in path.read_text(encoding="utf-8-sig"):
+    if b"@" + b"localization" in path.read_bytes():
         print(path.relative_to(root))
 print("scan-ok")
 PYSCAN
