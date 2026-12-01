@@ -50,7 +50,7 @@ local CONE, POINT, GOAL = 0, 1, 2
 local LV, RV = 1, 2 -- flags: the interval's L (R) end is the corner of the edge it lies on
 local nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}
 local nLdx, nLdy, nRdx, nRdy = {}, {}, {}, {}
-local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn = {}, {}, {}, {}, {}, {}, {}, {}
+local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap = {}, {}, {}, {}, {}, {}, {}, {}, {}
 local heap, free = {}, {} -- free: node ids done with, for reuse
 -- Whether the search weighs its walks (opts.cost). The turn shading in `rotate` and the corner roots `expandCone`
 -- leaves out both assume a walk's cost is its length; with weights a corner the root sees past can still be cheaper
@@ -125,6 +125,7 @@ local function newRoot(x, y, z, g, parent, key, fall, turn)
 	local r = S.roots + 1
 	S.roots = r
 	rX[r], rY[r], rZ[r], rG[r], rParent[r], rKey[r], rFall[r], rTurn[r] = x, y, z, g, parent, key, fall, turn
+	rGap[r] = nil
 	return r
 end
 
@@ -442,7 +443,10 @@ end
 
 -- A root on edge e of P (a corner, or a start on the edge) sees all of each polygon beyond it that it touches. A
 -- corner turned round sees only what its parent cannot: the rotation stops at polygons wholly on the parent's side
--- of the line through both, which a walk reaches straight from the parent or round some other corner.
+-- of the line through both, which a walk reaches straight from the parent or round some other corner. A root on a
+-- gap's far edge was reached from across the gap, outside its fan: the fan begins at that edge on the parent's side
+-- and reaches the turned side only past the line, so its rotation goes on through polygons on the parent's side,
+-- where expandPoint passes nothing.
 local function rotate(r, tile, P, e)
 	local ox, oy, turn = rX[r], rY[r], rTurn[r]
 	local px, py = turn and rX[rParent[r]], turn and rY[rParent[r]]
@@ -452,7 +456,7 @@ local function rotate(r, tile, P, e)
 			crossPortal(r, n, P)
 		elseif not s or (s >= bU0[n] and s <= bU1[n]) then
 			local far, Q = bTile[n], bPoly[n]
-			local shade = weighted or not turn
+			local shade = weighted or not turn or rGap[r]
 			if not shade then
 				local first, m = polygon(far, Q)
 				for k = 0, m - 1 do
@@ -613,24 +617,30 @@ local function hit(ox, oy, dx, dy, ux, uy, wx, wy)
 	return ux + s * (wx - ux), uy + s * (wy - uy)
 end
 
--- A root at end i of portal row p, a vertex, reached from root r in a straight line, seeing all of polygon Q, the
--- polygon whose edge that end is on. A walk across a gap is bounded by the quad between the two edges, so it bends at
--- the quad's corners, flagged or not.
-function portalRoot(r, tile, p, i, Q)
+-- A root at end i of portal row p, a vertex, reached from root r in a straight line and turned round to side `turn`
+-- of it, as a corner is: it sees what r cannot of polygon Q, the polygon whose edge that end is on, and of what lies
+-- beyond. A walk across a gap is bounded by the quad between the two edges, so it bends at the quad's corners, flagged
+-- or not. A root on the far edge, which the walk reached across the gap, keeps the row (`rGap`) for `crossPortal`.
+function portalRoot(r, tile, p, i, Q, turn, far)
 	local row = T.Portal(tile, p)
 	local q = row[i]
 	local t = floor((i <= 2 and row.ledge or row.land) / 3)
-	local b = newRoot(q.x, q.y, T.Height(tile, t, q.x, q.y), rG[r] + cost(r, tile, t, q.x, q.y), r, tile.id * KEY + q.v)
+	local g = rG[r] + cost(r, tile, t, q.x, q.y)
+	local b = newRoot(q.x, q.y, T.Height(tile, t, q.x, q.y), g, r, tile.id * KEY + q.v, nil, turn)
 	if b then
+		rGap[b] = far and tile.id * KEY + p or nil
 		pushPoint(b, tile, Q)
 	end
 end
 
 -- Root r's successors across portal entry n of `beyond` from edge e of P, in the cone of rays along L and R (none for
--- a root on the ledge's line): the cone cut to this edge and to the far one, put on the far edge where its rays cross
--- it. A step's cost is its horizontal run, so the walk goes on straight across the gap. A side the cone is cut to by
--- an edge's end roots there (`portalRoot`), a far edge's corner too: the mesh flags a corner where its own ground
--- bends round it, not where a walk from across a gap does.
+-- a root on the ledge's line, which a turned root cuts to its side of the line from its parent through it, as
+-- `rotate` does): the cone cut to this edge and to the far one, put on the far edge where its rays cross it. A step's
+-- cost is its horizontal run, so the walk goes on straight across the gap. A side the cone is cut to by an edge's end
+-- roots there (`portalRoot`), a far edge's corner too: the mesh flags a corner where its own ground bends round it,
+-- not where a walk from across a gap does. A root that came across this row does not cross it back when its length is
+-- its cost: the walk meets the edge it would cross back to where it first crossed it (w) and where it would land
+-- (y), and along that edge from w to y is shorter, unless the edge's polygon is steep and may not be walked that way.
 function crossPortal(r, n, P, ldx, ldy, rdx, rdy)
 	local ox, oy = rX[r], rY[r]
 	local tile, row = bTile[n], bRow[n]
@@ -639,9 +649,13 @@ function crossPortal(r, n, P, ldx, ldy, rdx, rdy)
 	if cross(cx, cy, dx, dy, ox, oy) >= 0 then
 		return
 	end
+	if rGap[r] == tile.id * KEY + bP[n] and not weighted and not steep(tile, bPoly[n]) then
+		return
+	end
 	local fl, fr = row[bFL[n]], row[bFR[n]]
-	local lb, rb -- the row end bounding each side, nil where the given ray does
-	if ldx then
+	local lb, rb -- the row end bounding each side, nil where a ray does
+	local given = ldx ~= nil
+	if given then
 		local nl, nr = row[bNL[n]], row[bNR[n]]
 		if side(ox, oy, ldx, ldy, nl.x, nl.y) <= 0 then
 			lb, ldx, ldy = bNL[n], nl.x - ox, nl.y - oy
@@ -655,6 +669,20 @@ function crossPortal(r, n, P, ldx, ldy, rdx, rdy)
 	end
 	if not rdx or side(ox, oy, rdx, rdy, fr.x, fr.y) >= 0 then
 		rb, rdx, rdy = bFR[n], fr.x - ox, fr.y - oy
+	end
+	local turn = not given and not weighted and rTurn[r]
+	if turn then
+		-- the turn side is left of u, from u counter-clockwise to -u; the cone, under a half turn, leaves it at no more
+		-- than one end, or lies wholly outside it
+		local ux, uy = turn * (ox - rX[rParent[r]]), turn * (oy - rY[rParent[r]])
+		if side(ox, oy, ux, uy, ox + rdx, oy + rdy) < 0 then
+			if side(ox, oy, ux, uy, ox + ldx, oy + ldy) < 0 then
+				return
+			end
+			rb, rdx, rdy = nil, ux, uy
+		elseif side(ox, oy, ux, uy, ox + ldx, oy + ldy) < 0 then
+			lb, ldx, ldy = nil, -ux, -uy
+		end
 	end
 	if side(ox, oy, rdx, rdy, ox + ldx, oy + ldy) <= 0 then
 		return
@@ -672,16 +700,20 @@ function crossPortal(r, n, P, ldx, ldy, rdx, rdy)
 	end
 	pushCone(r, ax, ay, bx, by, tile, bPoly[n], bEdge[n], f, ldx, ldy, rdx, rdy)
 	if lb then
-		portalRoot(r, tile, bP[n], lb, lb == bNL[n] and P or bPoly[n])
+		portalRoot(r, tile, bP[n], lb, lb == bNL[n] and P or bPoly[n], 1, lb ~= bNL[n])
 	end
 	if rb then
-		portalRoot(r, tile, bP[n], rb, rb == bNR[n] and P or bPoly[n])
+		portalRoot(r, tile, bP[n], rb, rb == bNR[n] and P or bPoly[n], -1, rb ~= bNR[n])
 	end
 end
 
+-- A point root's successors in P: every edge facing away from it, a turned root's cut to its side of the line from
+-- its parent through it, and round each edge it stands on (`rotate`).
 local function expandPoint(id)
 	local r, tile, P = nRoot[id], nTile[id], nPoly[id]
 	local ox, oy = rX[r], rY[r]
+	local turn = not weighted and rTurn[r]
+	local px, py = turn and rX[rParent[r]], turn and rY[rParent[r]]
 	reach(r, tile, P)
 	local m = load(tile, P, -1)
 	for a = 1, m do
@@ -691,7 +723,21 @@ local function expandPoint(id)
 		local n = (e + 1) % m + 1
 		local ax, ay, bx, by = qx[e + 1], qy[e + 1], qx[n], qy[n]
 		if cross(ax, ay, bx, by, ox, oy) > 0 then
-			pass(r, tile, P, e, bx, by, ax, ay, LV + RV)
+			-- the interval runs from L = b to R = a; a cut end is no corner
+			local sl, sr, f = 0, 0, LV + RV
+			if turn then
+				sl, sr = turn * cross(px, py, ox, oy, bx, by), turn * cross(px, py, ox, oy, ax, ay)
+			end
+			if sl < 0 and sr >= 0 then
+				local k = sl / (sl - sr)
+				bx, by, f = bx + k * (ax - bx), by + k * (ay - by), RV
+			elseif sr < 0 and sl >= 0 then
+				local k = sl / (sl - sr)
+				ax, ay, f = bx + k * (ax - bx), by + k * (ay - by), LV
+			end
+			if sl >= 0 or sr >= 0 then
+				pass(r, tile, P, e, bx, by, ax, ay, f)
+			end
 		else
 			rotate(r, tile, P, e)
 		end

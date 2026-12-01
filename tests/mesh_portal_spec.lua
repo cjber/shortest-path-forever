@@ -102,6 +102,38 @@ do
 	print("portal: a walk bends at the landing's end alone")
 end
 
+-- A landing whose upper end V = (110, 60) is fanned to a zigzag rim, so its ground at V is three polygons: the walk
+-- from (80, 8) reaches V across the gap, and the two polygons from the landing round to 55 degrees lie wholly right of
+-- its line, so the goal left of it, in the third, is reached only by turning round V through both.
+do
+	local tile = build.tile(ROW, COL)
+	local function vert(x, y, z)
+		tile.verts[#tile.verts + 1] = { O + math.floor(x * S + 0.5), O + math.floor(y * S + 0.5), z * 2 }
+		return #tile.verts
+	end
+	local function tri(a, b, c, piece)
+		tile.tris[#tile.tris + 1] = { a, b, c }
+		tile.cls[#tile.tris], tile.piece[#tile.tris] = 0, piece
+		return #tile.tris
+	end
+	local a1, a2, a3, a4 = vert(0, 0, 20), vert(100, 0, 20), vert(100, 100, 20), vert(0, 100, 20)
+	local ledge = tri(a1, a2, a3, 0)
+	tri(a1, a3, a4, 0)
+	local v = vert(110, 60, 19)
+	local rim = { vert(110, 0, 19), vert(152.4, 17.6, 19), vert(130, 60, 19), vert(162, 90, 19) }
+	rim[5], rim[6] = vert(121.5, 76.4, 19), vert(110, 100, 19)
+	local landing = tri(v, rim[1], rim[2], 1)
+	for i = 2, 5 do
+		tri(v, rim[i], rim[i + 1], 1)
+	end
+	tile.portals = { { ledge, 1, landing, 0, false } }
+	build.install(env, 10, { [ROW * 100 + COL] = tile })
+	local w = assert(Mesh.Walk(10, at(80, 8, 20), at(112, 85, 19)), "round the landing's end through its fan")
+	local want = (math.sqrt(30 ^ 2 + 52 ^ 2) + math.sqrt(2 ^ 2 + 25 ^ 2)) * S / 15
+	assert(#w.points == 3 and near(w.length, want), string.format("%d points, %.9f vs %.9f", #w.points, w.length, want))
+	print("portal: a walk turns round the landing's end through the ground beside it")
+end
+
 -- The same gap walkable both ways.
 fixture(2, { b = GAP, z = flat(19), l0 = 20, l1 = 80, v0 = 20, v1 = 80, both = true })
 do
@@ -120,9 +152,9 @@ do
 end
 
 -- A chain of k two-way steps, strips 100 wide across gaps of 10 at heights 20 and 19 in turn, searched to exhaustion
--- (a second target stands on ground nothing reaches) forward from the first strip and in reverse from the last. Each
--- step's ends root and see every strip beyond them, so the expansions grow as k squared; a pair stored twice would
--- double the cones at every crossing.
+-- (a second target stands on ground nothing reaches) forward from the first strip and in reverse from the last. The
+-- start sees the whole chain, so a step's ends root turned to what it cannot see, which is nothing: every strip added
+-- costs the search the same expansions. A pair stored twice would double the cones at every crossing.
 do
 	local function chain(map, k)
 		local tile, last = build.tile(ROW, COL), nil
@@ -169,17 +201,11 @@ do
 	for k = 1, 6 do
 		there[k], back[k] = chain(20 + k, k)
 	end
-	local function grows(n)
-		for k = 4, 6 do
-			if n[k] - 2 * n[k - 1] + n[k - 2] ~= n[3] - 2 * n[2] + n[1] then
-				return false
-			end
-		end
-		return true
+	for k = 3, 6 do
+		assert(there[k] - there[k - 1] == there[2] - there[1], "expansions forward: " .. table.concat(there, " "))
+		assert(back[k] - back[k - 1] == back[2] - back[1], "expansions in reverse: " .. table.concat(back, " "))
 	end
-	assert(grows(there), "expansions forward: " .. table.concat(there, " "))
-	assert(grows(back), "expansions in reverse: " .. table.concat(back, " "))
-	print("portal: a chain of two-way steps grows the search as its length squared")
+	print("portal: a chain of two-way steps costs the search the same expansions a step")
 end
 
 -- A notch: the landing edge leaves the ledge edge's lower corner at a slant, so the gap is a triangle.
