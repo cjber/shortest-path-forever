@@ -89,6 +89,22 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(ref.locate((5, 5, 0)), "floor")
         self.assertEqual(ref.nearest((5, 5, 0)), "ledge")
 
+    def test_a_long_drop_lifts_the_walk_from_its_landing(self):
+        # A ledge a hundred yards above the ground. Looked up from the ledge's height, the landing locates on the
+        # ledge beside it, or on no poly at all, so the walk past it must take the landing's own height.
+        ref = mesh(
+            {
+                "ledge": (square(0, 10, 0, 10, lambda x, y: 100.0), False),
+                "low": (square(10, 30, 0, 10), False),
+            },
+            {},
+        )
+        ref.drops["ledge"] = [("low", (10.0, 5.0, 100.0), (12.0, 5.0, 0.0))]
+        walk = ref.walk((5, 5, 100), (25, 5, 0))
+        self.assertEqual(walk.polys, ["ledge", "low"])
+        self.assertAlmostEqual(walk.length, 20)
+        self.assertAlmostEqual(walk.length3d, 5 + math.hypot(2, 100) + 13)
+
     def test_ends_off_the_mesh_have_no_walk(self):
         self.assertIsNone(self.ref.walk((5, -40, 0), (15, 9, 9)))
         self.assertIsNone(self.ref.walk((100000, 100000, 0), (100100, 100100, 0)))

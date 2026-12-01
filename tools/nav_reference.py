@@ -217,25 +217,30 @@ class Reference:
             corridor.append((su, None))
         corridor.reverse()
         corridor = [(su[0], drop) for su, drop in corridor]
-        # A drop has no portal: pull the string to its ledge, then on from its landing.
-        points, portals, start = [], [], (a[0], a[1])
+        # A drop has no portal: pull the string to its ledge, then on from its landing. Each piece runs between two
+        # points whose heights are known: the walk's ends and the drops' ledges and landings.
+        pieces, portals, start = [], [], tuple(a)
         for (u, _), (w, drop) in zip(corridor, corridor[1:], strict=False):
             if drop:
-                points += funnel(start, drop[0][:2], portals)
-                portals, start = [], drop[1][:2]
+                pieces.append((start, tuple(drop[0]), portals))
+                portals, start = [], tuple(drop[1])
                 continue
             p1, p2 = self.portal[(u, w)]
             m = ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
             c = self.polys[u]["plane"][:2]
             portals.append((p1[:2], p2[:2]) if tri2(c, m, p1) < 0 else (p2[:2], p1[:2]))
-        points += funnel(start, goal, portals)
+        pieces.append((start, tuple(b), portals))
+        points, lifted = [], []
+        for first, last, piece in pieces:
+            corners = funnel(first[:2], last[:2], piece)
+            points += corners
+            # Each corner is looked up from the previous one's height: a corner sits on a poly edge, and on a long
+            # walk the piece's start height can be far beyond the nearest-poly fallback.
+            lifted.append(first)
+            for x, y in corners[1:-1]:
+                lifted.append((x, y, self.height(self.locate((x, y, lifted[-1][2])), x, y)))
+            lifted.append(last)
         flat = sum(math.dist(p, q) for p, q in zip(points, points[1:], strict=False) if p != q)
-        # Each corner is looked up from the previous one's height: a corner sits on a poly edge, and on a long walk
-        # the start's height can be far beyond the nearest-poly fallback.
-        lifted = [tuple(a)]
-        for x, y in points[1:]:
-            lifted.append((x, y, self.height(self.locate((x, y, lifted[-1][2])), x, y)))
-        lifted[-1] = tuple(b)
         return Walk(
             flat,
             sum(math.dist(p, q) for p, q in zip(lifted, lifted[1:], strict=False)),
