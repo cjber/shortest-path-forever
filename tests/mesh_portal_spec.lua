@@ -10,7 +10,7 @@ local Mesh, T, MeshSight = ns.Mesh, ns.MeshTile, ns.MeshSight
 local ROW, COL = 40, 40
 local O, S = 400, 10 -- local steps of the fixture's origin, and of one fixture unit
 -- The gap between a ledge at x = 100 and its landing at XB: 7 steps, within the reach a step's landing may lie from its
--- ledge (mesh_gen.PORTAL_REACH)
+-- ledge (mesh_sections.PORTAL_REACH)
 local G = 7 / S
 local XB = 100 + G
 

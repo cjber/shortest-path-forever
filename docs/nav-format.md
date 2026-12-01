@@ -99,7 +99,7 @@ Every drawn point of one side is within `r` of that side's exact segment, so the
 within `r` of the exact outline (2.2), the band the weld already allows.
 
 Measured on crop tiles of the raw extract (rawtri v2, welded by `surface_gen.build_surface` with the simplification
-as the only merge), with mesh_gen's encoders (S1 coding 0 and 1, S2) under zlib level 9. "Welded" is the surface
+as the only merge), with mesh_sections' encoders (S1 coding 0 and 1, S2) under zlib level 9. "Welded" is the surface
 before this stage:
 
 | tile | triangles welded / simplified | terrain triangles | vertices | S1 coding 1, zlib | S1 coding 0, zlib | S2, zlib | simplify |
@@ -241,7 +241,7 @@ One vertex per lattice point per surface.
 
 ### 4.2 Triangles (S1b)
 
-Triangles are listed in a depth first walk of the adjacency (`mesh_gen.layout`). In coding 0, indices use high-water
+Triangles are listed in a depth first walk of the adjacency (`mesh_layout.layout`). In coding 0, indices use high-water
 coding: per corner a varint `k`; `k = 0` means "the next never-used vertex", else `k` means `highwater - k + 1`.
 Winding is counter-clockwise in the (X, Y) plane. The three corners are stored as a rotation with the oldest corner
 first.
@@ -263,7 +263,7 @@ Adjacency is not stored; the decoder recovers it from shared directed edges (`me
 ambiguous: every holder of it and of its reverse is a wall, linked to nothing, by adjacency or by a join. A wall on a
 tile border is still a border edge and belongs to its gate (4.3).
 
-Coding 1 (`mesh_gen.encode_s1`) replaces the corner indices by the walk's decisions and predicts positions; its
+Coding 1 (`mesh_sections.encode_s1`) replaces the corner indices by the walk's decisions and predicts positions; its
 stream layout is defined in that function's docstring. The walk's edge decisions are one byte each, and every other
 count and index is a varint, as in coding 0. It stores `piece` once per walk, since a walk crosses only shared edges,
 and `comp` once per region of non-steep triangles joined by shared edges, since a component unions them; steep
@@ -299,8 +299,8 @@ any other way binds to no edge. Changing the grouping is a format change: the pr
 
 A join links two open triangle edges that overlap on one lattice line (a seam between surfaces whose shared
 boundary rounds to different heights). Joins are not stored: the decoder derives them from S1 by the producer's rule
-(`surface_gen.seam`), and the encoder (`mesh_gen.check_joins`) refuses a tile whose stored geometry derives any other
-set. Two open edges `a -> b` and `c -> d`, neither on a tile side nor a folded ground wall (4.2, an edge whose vertex
+(`surface_gen.seam`), and the encoder (`mesh_sections.check_joins`) refuses a tile whose stored geometry derives any
+other set. Two open edges `a -> b` and `c -> d`, neither on a tile side nor a folded ground wall (4.2, an edge whose vertex
 pair another open edge also holds), join when all four ends lie on one lattice line (every cross product is 0 in
 integers), the edges run opposite ways along it, their intervals along the line's major axis overlap in more than a
 point, and at both ends of the overlap their heights differ by at most `STEP_UP` (2.0 yd), each height interpolated
@@ -432,7 +432,7 @@ link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow 
   record's place in this expansion.
 - The outline edge after edge e of triangle t: turn about the edge's end vertex v, from edge e + 1 of t across each
   edge at v to the triangle beyond, until an edge with no triangle across it. That edge is the next, unless it is
-  joined; a turn that comes back to t ends the outline (`mesh_gen.outline_next`, `outlineNext` in
+  joined; a turn that comes back to t ends the outline (`mesh_layout.outline_next`, `outlineNext` in
   `Routing/MeshGraph.lua`). A row's second and later records leave these edges in turn.
 - The ledge `(qx, qy)` is the ledge edge's ledge point: the lattice point of `start_tri` (closed) nearest the edge's
   midpoint, ties to the smaller `(x, y)` (`mesh_in.ledge_point`). It is not stored.
@@ -470,7 +470,7 @@ since the prune seeds every landing it is given.
 
 Class from the fall height `h` yd: safe below 14.57, lethal at 69.03 or more (damage fraction `0.018*h - 0.2426`
 reaches 1), damaging between. The falls stage writes only safe falls, and the encoder refuses a record of any other
-class or of a kind other than step or fall (`mesh_gen.fall_records`), so a link row stores no class.
+class or of a kind other than step or fall (`mesh_layout.fall_records`), so a link row stores no class.
 
 ### 4.5 Reachability (S1 comp, S3 arcs)
 
@@ -499,7 +499,7 @@ walk exists.
 
 - varint: 7 bits per byte, high bit continues, little endian, any width. zigzag stores a signed `n` as the varint
   `2n` when `n >= 0` and `-2n - 1` otherwise.
-- `coding` 0 is plain varints and bytes as above; `coding` 1 is defined by `mesh_gen.encode_s1` for S1, with S0, S2
+- `coding` 0 is plain varints and bytes as above; `coding` 1 is defined by `mesh_sections.encode_s1` for S1, with S0, S2
   and S3 as in coding 0. Decoders refuse a coding they do not know.
 - Lua: integers only (exact up to 2^53). Reads use `string.byte`, the WoW `bit` library and the native decompressor.
   No `string.unpack`.

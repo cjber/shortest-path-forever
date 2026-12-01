@@ -289,7 +289,7 @@ function build.blob(tile, edges, incoming)
 	table.sort(portals, function(p, q)
 		return p[1] < q[1]
 	end)
-	-- S3 columns in stored order (mesh_gen.S3_COLUMNS); a row per record, so columns 5 and 6 (landing codes and
+	-- S3 columns in stored order (mesh_sections.S3_COLUMNS); a row per record, so columns 5 and 6 (landing codes and
 	-- escapes) stay empty
 	local KEYS, COUNTS, FLAGS, FIRST, FAR, DX, DY = 1, 2, 3, 4, 7, 8, 9
 	local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 10, 11, 12, 13, 14

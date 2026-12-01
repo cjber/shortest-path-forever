@@ -15,8 +15,8 @@ from fractions import Fraction
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
-import mesh_gen  # noqa: E402
 import mesh_in  # noqa: E402
+import mesh_layout  # noqa: E402
 import mesh_portals  # noqa: E402
 import surface_build  # noqa: E402
 import surface_falls  # noqa: E402
@@ -99,8 +99,8 @@ class PortalTests(unittest.TestCase):
     def check(self, mesh, radius, post=None):
         """Every portal against the rule, and every step no portal admits kept as a record; post: a column (x0, y0,
         x1, y1) yd spanning the body's height."""
-        records = mesh_gen.fall_records(mesh, lambda _rc, t: t)
-        kept = mesh_gen.kept_records(mesh, mesh_gen.layout(mesh), records)
+        records = mesh_layout.fall_records(mesh, lambda _rc, t: t)
+        kept = mesh_layout.kept_records(mesh, mesh_layout.layout(mesh), records)
         want = [i for i, f in enumerate(mesh.falls) if not self.crosses(mesh, f)]
         self.assertEqual(sorted(mesh.falls.index(r.fall) for r in kept), want)
         r2 = Fraction(radius * XY) ** 2

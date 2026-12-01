@@ -81,7 +81,7 @@ local function plainS1(tile)
 	return xs, ys, zs, tri, nil, head, link, pos
 end
 
--- The triangles of S1 coding 1 (mesh_gen.encode_s1): replays the encoder's depth-first walk over shared edges,
+-- The triangles of S1 coding 1 (mesh_sections.encode_s1): replays the encoder's depth-first walk over shared edges,
 -- reading a decision only where the placed triangles do not settle it. Returns the flat corners, entry[t + 1] the
 -- triangle the walk came from (false for a walk's first), the half-edge lists and the position after.
 local function walk(tile)
@@ -92,7 +92,7 @@ local function walk(tile)
 	local ends = pos
 	local nv, nt = tile.nv, tile.nt
 	local tri, entry, head, link = {}, {}, heads(nv), {}
-	local left, right = {}, {} -- left[v + 1], right[v + 1]: the rim (mesh_gen.Rim)
+	local left, right = {}, {} -- left[v + 1], right[v + 1]: the rim (mesh_sections.Rim)
 	for v = 1, nv do
 		left[v], right[v] = false, false
 	end
@@ -206,13 +206,13 @@ local function neighbours(tri, head, link, nt)
 	return nb
 end
 
--- num / den rounded half up (mesh_gen.rounded): exact in doubles at these sizes.
+-- num / den rounded half up (mesh_sections.rounded): exact in doubles at these sizes.
 local function rounded(num, den)
 	return floor((2 * num + den) / (2 * den))
 end
 
--- S1 vertices and triangles in coding 1: the walk, then the positions along the outlines (mesh_gen.encode_positions).
--- Returns as plainS1, with the walk's entry and the neighbour list.
+-- S1 vertices and triangles in coding 1: the walk, then the positions along the outlines
+-- (mesh_sections.encode_positions). Returns as plainS1, with the walk's entry and the neighbour list.
 local function walkedS1(tile)
 	local s, nv, nt = tile.s1, tile.nv, tile.nt
 	local tri, entry, head, link, pos = walk(tile)
@@ -257,7 +257,7 @@ local function walkedS1(tile)
 			local along, cross
 			along, pos = zigzag(s, pos)
 			cross, pos = zigzag(s, pos)
-			-- mesh_gen.step_in_frame inverted: (dx, dy) mirrored and swapped so 0 <= dy <= dx
+			-- mesh_sections.step_in_frame inverted: (dx, dy) mirrored and swapped so 0 <= dy <= dx
 			local dx, dy = xs[p1] - xs[p2], ys[p1] - ys[p2]
 			local fx, fy = dx < 0, dy < 0
 			dx, dy = fx and -dx or dx, fy and -dy or dy
@@ -361,7 +361,7 @@ local function triangles(tile)
 	tile.t = tris.done()
 	tile.c = s:sub(pos, pos + nt - 1)
 	pos = pos + nt
-	-- pieces: coding 0 stores a varint a triangle; coding 1 one a walk (mesh_gen.walk_pieces), numbered by first use
+	-- pieces: coding 0 stores a varint a triangle; coding 1 one a walk (mesh_sections.walk_pieces), numbered by first use
 	-- (0 the next new one, else piece + 1), which the walk's other triangles take from the one it came from. entry[t]
 	-- becomes t's piece: the triangle a walk came from is placed, so read, before it.
 	local pieces, count = Packer(), 0
@@ -382,8 +382,8 @@ local function triangles(tile)
 		pieces.put(p, tile.pw)
 	end
 	tile.p = pieces.done()
-	-- components: coding 0 stores a varint a triangle; coding 1 one a region (mesh_gen.region_components), the non-steep
-	-- triangles joined by shared edges, numbered by first use from 1, steep triangles 0 by their class
+	-- components: coding 0 stores a varint a triangle; coding 1 one a region (mesh_sections.region_components), the
+	-- non-steep triangles joined by shared edges, numbered by first use from 1, steep triangles 0 by their class
 	local comps = Packer()
 	if entry then
 		local comp, todo, c = {}, {}, tile.c

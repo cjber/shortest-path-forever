@@ -35,8 +35,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_gen  # noqa: E402
 import mesh_in  # noqa: E402
+import mesh_layout  # noqa: E402
 import mesh_portals  # noqa: E402
 import mesh_prune  # noqa: E402
+import mesh_sections  # noqa: E402
 import pack_mesh  # noqa: E402
 import surface_bake  # noqa: E402
 import surface_build  # noqa: E402
@@ -82,11 +84,13 @@ def prune_tile(surf_dir, out_dir, map_id, rc):
     mesh_portals.attach(mesh, portals_path(out_dir, map_id, rc))
     arrivals = surface_falls.arrivals(rc, falls_path(out_dir, map_id, rc).parent)
     pruned, keep = mesh_prune.prune(mesh, seeds(out_dir, map_id), arrivals)
-    lay = mesh_gen.layout(pruned)
+    lay = mesh_layout.layout(pruned)
     stored = [-1] * len(mesh.tris)
     for t, s in zip(keep, lay.new, strict=True):
         stored[t] = s
-    kept = mesh_gen.kept_records(pruned, lay, pruned.falls)  # the encoder's records, so `out` indexes them as it stores
+    kept = mesh_layout.kept_records(
+        pruned, lay, pruned.falls
+    )  # the encoder's records, so `out` indexes them as it stores
     out = [(i, f.end_tile, f.end_tri, f.landing) for i, f in enumerate(kept) if f.end_tile != rc]
     keys = (
         "pruned",
@@ -127,7 +131,7 @@ def encode_tile(out_dir, map_id, rc):
             path = base / f"{tile_name((rc[0] + dr, rc[1] + dc))}.links"
             if path.exists():
                 links[rc[0] + dr, rc[1] + dc] = pickle.loads(path.read_bytes())
-    lay = mesh_gen.layout(mesh)
+    lay = mesh_layout.layout(mesh)
 
     def stored(tile, t):
         """The stored index of surface triangle t of a neighbour (a landing the neighbour's prune kept, seeded by
@@ -137,9 +141,9 @@ def encode_tile(out_dir, map_id, rc):
             raise ValueError(f"tile {rc}: a landing on triangle {t} of {tile}, which its prune dropped")
         return s
 
-    records = mesh_gen.fall_records(mesh, lambda tile, t: lay.new[t] if tile == rc else stored(tile, t))
+    records = mesh_layout.fall_records(mesh, lambda tile, t: lay.new[t] if tile == rc else stored(tile, t))
     incoming = [
-        mesh_gen.Incoming((src[0] - rc[0], src[1] - rc[1]), i, stored(rc, end_tri), landing)
+        mesh_layout.Incoming((src[0] - rc[0], src[1] - rc[1]), i, stored(rc, end_tri), landing)
         for src, (_stored, out) in sorted(links.items())
         for i, end_tile, end_tri, landing in out
         if end_tile == rc
@@ -149,7 +153,7 @@ def encode_tile(out_dir, map_id, rc):
         raw = enc[rc].raw
     size = mesh_gen.sizes(raw)
     print(" ".join(f"{k} {v}" for k, v in size.items()), flush=True)
-    write(Path(out_dir) / "spm" / f"{map_id:04d}_{tile_name(rc)}.spm", mesh_gen.compress(raw))
+    write(Path(out_dir) / "spm" / f"{map_id:04d}_{tile_name(rc)}.spm", mesh_sections.compress(raw))
 
 
 def bake(args):

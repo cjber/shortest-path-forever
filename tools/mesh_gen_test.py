@@ -16,6 +16,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import mesh_gen  # noqa: E402
 import mesh_in  # noqa: E402
+import mesh_layout  # noqa: E402
+import mesh_sections  # noqa: E402
 import pack_mesh  # noqa: E402
 import surface_gen  # noqa: E402
 
@@ -213,7 +215,7 @@ class RoundTrip(unittest.TestCase):
         cls.work = tempfile.TemporaryDirectory()
         work = Path(cls.work.name)
         cls.encoded = mesh_gen.encode_all(cls.meshes, 0, work / "bake")
-        blobs = {(0, *rc): mesh_gen.compress(e.raw) for rc, e in cls.encoded.items()}
+        blobs = {(0, *rc): mesh_sections.compress(e.raw) for rc, e in cls.encoded.items()}
         cls.decoded = decode(blobs, work)
 
     @classmethod
@@ -261,12 +263,12 @@ class RoundTrip(unittest.TestCase):
 
     def test_a_join_off_the_seams_is_refused(self):
         mesh = tile(A, True, lambda t: mesh_in.GROUND)
-        lay = mesh_gen.layout(mesh)
-        mesh_gen.check_joins(mesh, lay)
+        lay = mesh_layout.layout(mesh)
+        mesh_sections.check_joins(mesh, lay)
         # two edges of one triangle meet at a corner and lie on two lines, which the seam rule never joins
         mesh.joins.append(mesh_in.Join((0, 0), (0, 1), ()))
         with self.assertRaisesRegex(ValueError, "differ from the seams"):
-            mesh_gen.check_joins(mesh, lay)
+            mesh_sections.check_joins(mesh, lay)
 
     def test_falls(self):
         # in blob order: the stored edge, ledge, landing tile, triangle and point as written; a record in the tile has
@@ -282,7 +284,10 @@ class RoundTrip(unittest.TestCase):
                     run = math.dist(f.ledge, f.landing)
                     cost = run if f.kind == mesh_in.STEP else run + RUN_FALL * math.sqrt(2 * h / GRAVITY)
                 else:
-                    h, cost = round(f.height * 4) / 4, mesh_gen.centi(f.cost) * mesh_gen.RUN / 100 * mesh_in.XY_STEPS
+                    h, cost = (
+                        round(f.height * 4) / 4,
+                        mesh_layout.centi(f.cost) * mesh_layout.RUN / 100 * mesh_in.XY_STEPS,
+                    )
                 want.append((int(f.kind == mesh_in.STEP), t, e, *f.ledge, *r.delta, end, *f.landing, h, cost))
             self.assertEqual([row[:-2] for row in dec["f"]], [row[:-2] for row in want])
             for got, row in zip(dec["f"], want, strict=True):
@@ -293,20 +298,20 @@ class RoundTrip(unittest.TestCase):
             sorted((r[0], r[5:7] != (0, 0)) for r in self.decoded[A[0] * 100 + A[1]]["f"]),
             [(0, False), (0, False), (0, False), (0, True), (1, True)],
         )
-        self.assertEqual(len(mesh_gen.link_rows(self.meshes[A], self.encoded[A].lay, self.encoded[A].records)), 3)
+        self.assertEqual(len(mesh_sections.link_rows(self.meshes[A], self.encoded[A].lay, self.encoded[A].records)), 3)
 
     def test_a_fall_that_is_not_safe_is_refused(self):
         meshes = pair()
         meshes[A].falls.append(fall(meshes, mesh_in.FALL, A, 2, 0, A, 3, 30.0))
         with self.assertRaisesRegex(ValueError, "not safe"):
-            mesh_gen.fall_records(meshes[A], lambda tile, t: t)
+            mesh_layout.fall_records(meshes[A], lambda tile, t: t)
 
     def test_incoming(self):
         # each tile's incoming list is the other's records that land in it, decoded as written
         for mesh, enc, dec in self.each():
             other = B if mesh.rc == A else A
             want = [
-                mesh_gen.Incoming((other[0] - mesh.rc[0], other[1] - mesh.rc[1]), i, r.end, r.fall.landing)
+                mesh_layout.Incoming((other[0] - mesh.rc[0], other[1] - mesh.rc[1]), i, r.end, r.fall.landing)
                 for i, r in enumerate(self.encoded[other].records)
                 if r.fall.end_tile == mesh.rc
             ]
@@ -319,9 +324,9 @@ class RoundTrip(unittest.TestCase):
             self.assertEqual(dec["n"], enc.nodes)
             self.assertEqual(dec["e"], sorted(enc.edges))
             index = {n: i for i, n in enumerate(enc.nodes)}
-            ledges = {index[n] for n in enc.nodes if n[0] == mesh_gen.LEDGE}
-            landings = {index[n] for n in enc.nodes if n[0] == mesh_gen.INCOMING}
-            self.assertEqual(ledges, {index[mesh_gen.LEDGE, i] for i, r in enumerate(enc.records) if not r.here})
+            ledges = {index[n] for n in enc.nodes if n[0] == mesh_layout.LEDGE}
+            landings = {index[n] for n in enc.nodes if n[0] == mesh_layout.INCOMING}
+            self.assertEqual(ledges, {index[mesh_layout.LEDGE, i] for i, r in enumerate(enc.records) if not r.here})
             # a walk is never left at a ledge or entered at a landing
             self.assertFalse({a for a, *_ in enc.edges} & ledges)
             self.assertFalse({b for _, b, *_ in enc.edges} & landings)
@@ -333,8 +338,8 @@ class RoundTrip(unittest.TestCase):
         # in A the step onto the bridge lands where no walk leads off it: falls edges alone join it to the gates
         enc = self.encoded[A]
         index = {n: i for i, n in enumerate(enc.nodes)}
-        landing, n = index[mesh_gen.INCOMING, 0], len(enc.nodes)
-        gates = [index[mesh_gen.GATE, g] for g in range(len(self.meshes[A].gates))]
+        landing, n = index[mesh_layout.INCOMING, 0], len(enc.nodes)
+        gates = [index[mesh_layout.GATE, g] for g in range(len(self.meshes[A].gates))]
         walking, every = distances(n, [e for e in enc.edges if e[3] == 0]), distances(n, enc.edges)
         self.assertTrue(all(walking[landing][g] == math.inf for g in gates))
         # the gates it reaches are those another gate walks to (a steep gate is left only downhill)
@@ -350,15 +355,15 @@ class RoundTrip(unittest.TestCase):
             self.assertEqual(first, list(range(1, reach.ncomp + 1)))  # numbered in stored order
             node = {reach.ncomp + 1 + n: kind for n, (kind, _ref) in enumerate(enc.nodes)}
             self.assertTrue(all(1 <= a <= reach.ncomp + len(enc.nodes) and a != b for a, b, _ in reach.arcs))
-            self.assertFalse([a for a, _, _ in reach.arcs if node.get(a) == mesh_gen.LEDGE])
-            self.assertFalse([b for _, b, _ in reach.arcs if node.get(b) == mesh_gen.INCOMING])
+            self.assertFalse([a for a, _, _ in reach.arcs if node.get(a) == mesh_layout.LEDGE])
+            self.assertFalse([b for _, b, _ in reach.arcs if node.get(b) == mesh_layout.INCOMING])
             self.assertEqual(reach.arcs, sorted(set(reach.arcs)))
             self.assertEqual(dec["a"], reach.arcs)
         # in A, B's step lands on the bridge, which A's ground reaches back only by its in-tile falls
         mesh, enc = self.meshes[A], self.encoded[A]
         reach, lay = enc.reach, enc.lay
         bridge, ground = (reach.comp[lay.new[t]] for t in (len(mesh.tris) - 2, 5))
-        landing = reach.ncomp + 1 + enc.nodes.index((mesh_gen.INCOMING, 0))
+        landing = reach.ncomp + 1 + enc.nodes.index((mesh_layout.INCOMING, 0))
         self.assertIn((landing, bridge, 0), reach.arcs)
         self.assertIn((bridge, ground, 1), reach.arcs)
         self.assertNotIn((ground, bridge, 0), reach.arcs)
@@ -375,7 +380,7 @@ class RoundTrip(unittest.TestCase):
         for a in range(len(mids)):
             for b in range(len(mids)):
                 if a != b:
-                    self.assertEqual(costs[a, b], mesh_gen.centi(math.dist(mids[a], mids[b]) / mesh_in.XY_STEPS))
+                    self.assertEqual(costs[a, b], mesh_layout.centi(math.dist(mids[a], mids[b]) / mesh_in.XY_STEPS))
 
 
 class Reader:
@@ -383,7 +388,7 @@ class Reader:
         self.buf, self.pos = buf, pos
 
     def varint(self):
-        n, self.pos = mesh_gen.read_varint(self.buf, self.pos)
+        n, self.pos = mesh_layout.read_varint(self.buf, self.pos)
         return n
 
     def zigzag(self):
@@ -489,7 +494,7 @@ def positions(r, raw, nv, tris, cases):
 
 
 def predicted_s1(raw, cases=None):
-    """A reference decoder of coding 1 (mesh_gen.encode_s1), kept apart from the encoder: the blob's (vertices,
+    """A reference decoder of coding 1 (mesh_sections.encode_s1), kept apart from the encoder: the blob's (vertices,
     triangles, class bytes, pieces, components, terrain flags), S1 read to its end. `cases` (a set) collects the
     position predictions and attribute codes the tile used."""
     cases = set() if cases is None else cases
@@ -649,14 +654,14 @@ class Predicted(unittest.TestCase):
     def test_decodes_to_the_stored_tile(self):
         cases = set()
         for m in [*pair().values(), fan(A)]:
-            lay = mesh_gen.layout(m)
-            reach = mesh_gen.reach_of(m, lay, [], [])
-            raw = mesh_gen.blob(m, lay, [], [], reach, [], mesh_gen.PREDICTED)
-            self.assertEqual(raw[5], mesh_gen.PREDICTED)
+            lay = mesh_layout.layout(m)
+            reach = mesh_layout.reach_of(m, lay, [], [])
+            raw = mesh_sections.blob(m, lay, [], [], reach, [], mesh_sections.PREDICTED)
+            self.assertEqual(raw[5], mesh_sections.PREDICTED)
             verts, tris, classes, pieces, comps, terrain = predicted_s1(raw, cases)
             self.assertEqual(tris, lay.tris)
             self.assertEqual(verts, [tuple(v) for v in lay.verts])
-            self.assertEqual(classes, mesh_gen.classes(m, lay))
+            self.assertEqual(classes, mesh_sections.classes(m, lay))
             self.assertEqual(pieces, lay.piece)
             self.assertEqual(comps, reach.comp)
             self.assertEqual(terrain, [m.terrain[t] for t in lay.old])
@@ -683,24 +688,24 @@ class LuaCoding1(unittest.TestCase):
         tiles = {**pair(), (50, 30): fan((50, 30))}
         with tempfile.TemporaryDirectory() as work:
             dumps = []
-            for coding in (mesh_gen.PLAIN, mesh_gen.PREDICTED):
+            for coding in (mesh_sections.PLAIN, mesh_sections.PREDICTED):
                 blobs = {}
                 for rc, m in tiles.items():
-                    lay = mesh_gen.layout(m)
-                    raw = mesh_gen.blob(m, lay, [], [], mesh_gen.reach_of(m, lay, [], []), [], coding)
+                    lay = mesh_layout.layout(m)
+                    raw = mesh_sections.blob(m, lay, [], [], mesh_layout.reach_of(m, lay, [], []), [], coding)
                     self.assertEqual(raw[5], coding)
-                    blobs[(0, *rc)] = mesh_gen.compress(raw)
+                    blobs[(0, *rc)] = mesh_sections.compress(raw)
                 (Path(work) / str(coding)).mkdir()
                 dumps.append(decode(blobs, Path(work) / str(coding)))
         self.assertEqual(dumps[1], dumps[0])
         for rc, m in tiles.items():
-            lay = mesh_gen.layout(m)
+            lay = mesh_layout.layout(m)
             dec = dumps[1][rc[0] * 100 + rc[1]]
             self.assertEqual(dec["v"], [tuple(v) for v in lay.verts])
             self.assertEqual([row[:3] for row in dec["t"]], lay.tris)
             self.assertEqual([row[7] for row in dec["t"]], lay.piece)
             self.assertEqual([row[8] for row in dec["t"]], [m.terrain[t] for t in lay.old])
-            self.assertEqual([row[9] for row in dec["t"]], mesh_gen.reach_of(m, lay, [], []).comp)
+            self.assertEqual([row[9] for row in dec["t"]], mesh_layout.reach_of(m, lay, [], []).comp)
             self.assertEqual([row[3:6] for row in dec["t"]], stored_adjacency(m, lay))
         self.assertIn(mesh_in.WALL, [u for row in tiles[50, 30].adj for u in row])
 
@@ -732,7 +737,7 @@ class Prune(unittest.TestCase):
                     self.assertLess(cs, walking[a][b])
 
 
-RUN_FALL = mesh_gen.RUN * mesh_in.XY_STEPS  # a fall's air time in lattice steps of running
+RUN_FALL = mesh_layout.RUN * mesh_in.XY_STEPS  # a fall's air time in lattice steps of running
 GRAVITY = 19.2911
 
 

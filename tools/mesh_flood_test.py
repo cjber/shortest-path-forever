@@ -16,6 +16,8 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import mesh_gen  # noqa: E402
 import mesh_gen_test  # noqa: E402
+import mesh_layout  # noqa: E402
+import mesh_sections  # noqa: E402
 import pack_mesh  # noqa: E402
 import surface_build  # noqa: E402
 
@@ -106,15 +108,19 @@ def parse(text):
 class Flood(unittest.TestCase):
     def test_every_cost_is_the_runtime_search(self):
         meshes = mesh_gen_test.pair()
-        layouts = {rc: mesh_gen.layout(m) for rc, m in meshes.items()}
+        layouts = {rc: mesh_layout.layout(m) for rc, m in meshes.items()}
         records = {
-            rc: mesh_gen.every_record(m, layouts[rc], mesh_gen.fall_records(m, lambda tile, t: layouts[tile].new[t]))
+            rc: mesh_layout.every_record(
+                m, layouts[rc], mesh_layout.fall_records(m, lambda tile, t: layouts[tile].new[t])
+            )
             for rc, m in meshes.items()
         }
-        incoming = {rc: mesh_gen.incoming_of(rc, records) for rc in meshes}
-        reaches = {rc: mesh_gen.reach_of(m, layouts[rc], records[rc], incoming[rc]) for rc, m in meshes.items()}
+        incoming = {rc: mesh_layout.incoming_of(rc, records) for rc in meshes}
+        reaches = {rc: mesh_layout.reach_of(m, layouts[rc], records[rc], incoming[rc]) for rc, m in meshes.items()}
         blobs = {
-            (0, *rc): mesh_gen.compress(mesh_gen.blob(m, layouts[rc], records[rc], incoming[rc], reaches[rc], []))
+            (0, *rc): mesh_sections.compress(
+                mesh_sections.blob(m, layouts[rc], records[rc], incoming[rc], reaches[rc], [])
+            )
             for rc, m in meshes.items()
         }
         flood = surface_build.binary(mesh_gen.FLOOD)

@@ -1,0 +1,559 @@
+"""The blob of a walking-mesh tile (docs/nav-format.md): sections S0 to S3 from its stored layout (mesh_layout).
+
+Coding 1 (the format's `coding` byte) is defined in this module: see encode_s1.
+"""
+
+import math
+import struct
+import sys
+import zlib
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import mesh_in  # noqa: E402
+import surface_gen  # noqa: E402
+from mesh_layout import (  # noqa: E402
+    OPEN_STEP,
+    centi,
+    join_keys,
+    joined_keys,
+    ledge_key,
+    nodes_of,
+    outline_next,
+    stored_adjacency,
+    varint,
+    zigzag,
+)
+
+MAGIC = b"SPM1"
+VERSION = 7
+PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding encode_s1 defines
+
+
+def s1_plain(mesh, lay, reach):
+    """S1 in coding 0: vertex deltas, high-water indices, the class bytes, the pieces, the components, then the
+    terrain bits."""
+    out = bytearray()
+    px = py = pz = 0
+    for x, y, z in lay.verts:
+        zigzag(out, x - px)
+        zigzag(out, y - py)
+        zigzag(out, z - pz)
+        px, py, pz = x, y, z
+    high = -1
+    for tri in lay.tris:
+        for v in tri:
+            if v > high:
+                high = v
+                varint(out, 0)
+            else:
+                varint(out, high - v + 1)
+    out += classes(mesh, lay)
+    for p in lay.piece:
+        varint(out, p)
+    return out + components(reach) + terrain_bits(mesh, lay)
+
+
+def classes(mesh, lay):
+    """One byte per stored triangle: its class."""
+    return bytes(mesh.cls[t] for t in lay.old)
+
+
+def components(reach):
+    """A varint per stored triangle: its component, 0 on steep ground. S1's, before the terrain bits, in either
+    coding."""
+    out = bytearray()
+    for c in reach.comp:
+        varint(out, c)
+    return out
+
+
+def terrain_bits(mesh, lay):
+    """One bit per stored triangle, eight a byte from the lowest: set when it lies on the client's terrain height
+    field. S1's last ceil(nt / 8) bytes, in either coding."""
+    out = bytearray((len(lay.old) + 7) // 8)
+    for k, t in enumerate(lay.old):
+        if mesh.terrain[t]:
+            out[k // 8] |= 1 << k % 8
+    return bytes(out)
+
+
+class Rim:
+    """The rim of the placed triangles as coding 1 tracks it: `left[v]` the start of the latest placed edge into v whose
+    reverse is not placed, `right[u]` the end of the latest such edge out of u."""
+
+    def __init__(self):
+        self.placed, self.left, self.right = set(), {}, {}
+
+    def place(self, tri):
+        edges = [(tri[e], tri[(e + 1) % 3]) for e in range(3)]
+        self.placed.update(edges)
+        for u, v in edges:
+            if (v, u) not in self.placed:
+                self.left[v], self.right[u] = u, v
+
+    def beside(self, a, b):
+        """For a triangle placed across the placed edge (a, b): the rim vertex before a and the one after b, each None
+        when that rim edge has since been closed."""
+        x, y = self.left.get(a), self.right.get(b)
+        return (None if x is None or (a, x) in self.placed else x), (None if y is None or (y, b) in self.placed else y)
+
+
+def rounded(num, den):
+    """num / den rounded half up, in integers: the position pass's one rounding (Lua: floor((2 num + den) / (2 den)),
+    exact in doubles at these sizes)."""
+    return (2 * num + den) // (2 * den)
+
+
+def outline_loops(lay, adj):
+    """The open edges (adj -1, a wall included) traced into loops: from each unused open edge in key order (3 t + e),
+    each next edge the unused open edge of smallest key leaving the vertex reached, until the loop is back at its
+    start or no edge leaves. Returns each loop's vertices in order, its start first and not repeated."""
+    leaving = {}
+    for t, tri in enumerate(lay.tris):
+        for e in range(3):
+            if adj[t][e] < 0:
+                leaving.setdefault(tri[e], []).append(3 * t + e)
+    used, loops = set(), []
+    for t, tri in enumerate(lay.tris):
+        for e in range(3):
+            k = 3 * t + e
+            if adj[t][e] >= 0 or k in used:
+                continue
+            used.add(k)
+            start, loop, cur = tri[e], [tri[e]], tri[(e + 1) % 3]
+            while cur != start:
+                loop.append(cur)
+                k = next((k for k in leaving.get(cur, ()) if k not in used), None)
+                if k is None:
+                    break
+                used.add(k)
+                cur = lay.tris[k // 3][(k % 3 + 1) % 3]
+            loops.append(loop)
+    return loops
+
+
+def step_in_frame(dx, dy, sx, sy):
+    """Step (sx, sy) in the frame of the step (dx, dy) before it, not zero: both mirrored and swapped so that
+    0 <= dy <= dx, then (along, across) = (sx, sy less sx * dy / dx rounded). Exact, so a decoder inverts it."""
+    if dx < 0:
+        dx, sx = -dx, -sx
+    if dy < 0:
+        dy, sy = -dy, -sy
+    if dy > dx:
+        dx, dy, sx, sy = dy, dx, sy, sx
+    return sx, sy - rounded(sx * dy, dx)
+
+
+def encode_positions(lay, adj):
+    """S1 coding 1's positions: the vertices in an order the connectivity fixes, each against a prediction from
+    vertices before it. First every outline loop (outline_loops) in turn: a vertex not yet placed is its step from
+    the loop's previous vertex, in the frame of the loop's step before that (step_in_frame) once the loop has one
+    that is not zero, else as plain x and y deltas from the loop's previous vertex (the previous placed vertex for a
+    loop's first). Then every vertex left, in id order, against the rounded mean of its placed neighbours (vertices
+    sharing a triangle), or the previous placed vertex with none. Heights follow in the same order, each against the
+    rounded mean of the heights of its neighbours placed before it, or the previous height with none. Every residual
+    is a zigzag varint, x then y for a vertex: the byte length of the plain deltas, the plain deltas, the other x and
+    y residuals in order, then the heights."""
+    verts, nv = lay.verts, len(lay.verts)
+    near = [set() for _ in range(nv)]
+    for tri in lay.tris:
+        for v in tri:
+            near[v].update(tri)
+    for v in range(nv):
+        near[v].discard(v)
+    placed, order, xy, plain = [False] * nv, [], bytearray(), bytearray()
+    prev = (0, 0)
+
+    def place(v, rx, ry, to=xy):
+        nonlocal prev
+        zigzag(to, rx)
+        zigzag(to, ry)
+        placed[v] = True
+        order.append(v)
+        prev = verts[v][:2]
+
+    for loop in outline_loops(lay, adj):
+        for i, v in enumerate(loop):
+            if placed[v]:
+                continue
+            x, y = verts[v][:2]
+            p1 = verts[loop[i - 1]] if i else prev
+            if i >= 2 and verts[loop[i - 2]][:2] != p1[:2]:
+                p2 = verts[loop[i - 2]]
+                place(v, *step_in_frame(p1[0] - p2[0], p1[1] - p2[1], x - p1[0], y - p1[1]))
+            else:
+                place(v, x - p1[0], y - p1[1], plain)
+    for v in range(nv):
+        if not placed[v]:
+            known = [verts[q] for q in near[v] if placed[q]]
+            guess = (
+                (rounded(sum(q[0] for q in known), len(known)), rounded(sum(q[1] for q in known), len(known)))
+                if known
+                else prev
+            )
+            place(v, verts[v][0] - guess[0], verts[v][1] - guess[1])
+    z, done, pz = bytearray(), [False] * nv, 0
+    for v in order:
+        known = [verts[q][2] for q in near[v] if done[q]]
+        zigzag(z, verts[v][2] - (rounded(sum(known), len(known)) if known else pz))
+        done[v], pz = True, verts[v][2]
+    head = bytearray()
+    varint(head, len(plain))
+    return head + plain + xy + z
+
+
+def first_use(out, value, count):
+    """A value numbered in order of first use, count values seen so far: 0 when it is the next new one (count), else
+    value + 1."""
+    varint(out, 0 if value == count else value + 1)
+    return max(count, value + 1)
+
+
+def walk_pieces(lay):
+    """S1 coding 1's pieces: a varint per walk (first_use), in stored order of its first triangle. A walk crosses only
+    shared edges, which pieces join (mesh_in.pieces_of), so its triangles share a piece."""
+    out, count = bytearray(), 0
+    for t, via in enumerate(lay.entry):
+        if via is None:
+            count = first_use(out, lay.piece[t], count)
+        elif lay.piece[via[0]] != lay.piece[t]:
+            raise ValueError(f"stored triangle {t} leaves its walk's piece")
+    return out
+
+
+def region_components(mesh, lay, adj, reach):
+    """S1 coding 1's components: steep triangles are 0 by their class; the rest fall into regions, the non-steep
+    triangles joined by shared edges (adj), each within one component (mesh_reach: a component unions them). A
+    varint per region, in stored order of its first triangle: its component numbered by first use from 1 (first_use
+    on component - 1)."""
+    out, count, seen = bytearray(), 0, [False] * len(lay.old)
+    flat = [mesh.cls[t] != mesh_in.STEEP for t in lay.old]
+    for t in range(len(lay.old)):
+        if (reach.comp[t] == 0) == flat[t]:
+            raise ValueError(f"stored triangle {t}: component {reach.comp[t]} on class {mesh.cls[lay.old[t]]}")
+        if not flat[t] or seen[t]:
+            continue
+        c = reach.comp[t]
+        count = first_use(out, c - 1, count)
+        seen[t], todo = True, [t]
+        while todo:
+            for u in adj[todo.pop()]:
+                if u >= 0 and flat[u] and not seen[u]:
+                    if reach.comp[u] != c:
+                        raise ValueError(f"stored triangles {t} and {u}: one region, components {c}, {reach.comp[u]}")
+                    seen[u] = True
+                    todo.append(u)
+    return out
+
+
+def encode_s1(mesh, lay, reach):
+    """S1 in coding 1: the walk (layout) replaces the corner indices, and the positions follow the outlines.
+
+    Connectivity, a decision a decoder replaying the walk cannot infer, in two streams: a byte for each edge the walk
+    crosses, then varints, after the byte count as a varint. An edge gets 0 (open) or the third corner c of the
+    triangle across it, which has corners (b, a, c) across stored edge (a, b), stored rotated smallest first: 1 the
+    next never-used vertex, 2 the rim vertex before a, 3 the rim vertex after b (Rim), else 4 and the varint
+    highwater - c. A walk's first triangle is three varints, its high-water corners (as coding 0). Then the positions
+    (encode_positions), the class bytes (as coding 0), the pieces (walk_pieces), the components (region_components)
+    and the terrain bits (as coding 0).
+    """
+    sym, more = bytearray(), bytearray()
+    high = -1
+    rim = Rim()
+    for step in lay.steps:
+        if step == OPEN_STEP:
+            sym.append(0)
+            continue
+        tri = lay.tris[step]
+        if lay.entry[step] is None:
+            for v in tri:
+                varint(more, 0 if v > high else high - v + 1)
+                high = max(high, v)
+            rim.place(tri)
+            continue
+        p, e = lay.entry[step]
+        a, b = lay.tris[p][e], lay.tris[p][(e + 1) % 3]
+        c = next(v for v in tri if v != a and v != b)
+        if c > high:
+            high = c
+            sym.append(1)
+        else:
+            left, right = rim.beside(a, b)
+            if c in (left, right):
+                sym.append(2 if c == left else 3)
+            else:
+                sym.append(4)
+                varint(more, high - c)
+        rim.place(tri)
+    out = bytearray()
+    varint(out, len(sym))
+    adj = stored_adjacency(mesh, lay)
+    out += sym + more + encode_positions(lay, adj) + classes(mesh, lay)
+    out += walk_pieces(lay) + region_components(mesh, lay, adj, reach)
+    return out + terrain_bits(mesh, lay)
+
+
+def check_joins(mesh, lay):
+    """Refuses a tile whose joins are not exactly the seams of its stored mesh. The blob stores no joins: a decoder
+    derives every seam (surface_gen.seam) between open edges off the tile's sides, folded ground walls excluded
+    (docs/nav-format.md 4.3, Routing/MeshGeometry.lua joins), so the bake's joins must be that set."""
+    adj, _ = mesh_in.adjacency(lay.tris)
+    derived = sorted(
+        (min(a, b), max(a, b))
+        for j in surface_gen.find_joins(lay.verts, lay.tris, adj)
+        for a, b in [(3 * j.a[0] + j.a[1], 3 * j.b[0] + j.b[1])]
+    )
+    stored = join_keys(mesh, lay)
+    if stored != derived:
+        odd = sorted(set(stored) ^ set(derived))
+        raise ValueError(f"tile {mesh.rc}: {len(odd)} joins differ from the seams of the stored mesh, first {odd[:3]}")
+
+
+def portal_rows(mesh, lay):
+    """Every portal as (ledge key, landing key, flags), key = tri * 3 + edge in stored numbering, sorted: flags bit 0
+    when it is two-way."""
+    return sorted(
+        (3 * t + e, 3 * u + f, 1 if g.both else 0)
+        for g in mesh.portals
+        for (t, e), (u, f) in [(lay.edge(*g.ledge), lay.edge(*g.landing))]
+    )
+
+
+# How far a portal's landing edge may lie from its ledge's ends, in lattice steps: the falls stage's radius
+# (surface_falls.cpp: the body polygon's corner radius and half a step's rounding on both axes) rounded up
+PORTAL_REACH = math.ceil((surface_gen.REACH + math.sqrt(2) / mesh_in.XY_STEPS) * mesh_in.XY_STEPS)
+PORTAL_CELL = 64  # steps: the side of portal_landings' search cells, which change only its speed
+
+
+def open_edges(mesh, lay):
+    """The edges a portal may use, ascending key: no triangle across (open or a folded wall), off the tile's sides and
+    not joined (mesh_portals: a portal's edges are open, not a tile border, not joined)."""
+    adj, _ = mesh_in.adjacency(lay.tris)
+    joined = {k for pair in join_keys(mesh, lay) for k in pair}
+    return [
+        3 * t + e
+        for t, tri in enumerate(lay.tris)
+        for e in range(3)
+        if adj[t][e] < 0 and 3 * t + e not in joined and mesh_in.on_line(lay.verts, tri, e) is None
+    ]
+
+
+def portal_landings(lay, opens, ledges):
+    """Per ledge, the open edges its landing may be, nearest first: each faces the ledge (each edge's ends on or beyond
+    the other's line on its outward side, not both on it), every pair of ends one from each edge differs in height by
+    at most STEP_UP, and both ledge ends lie within PORTAL_REACH of the edge's box. The producer's portal rule passes
+    every one of these tests (mesh_portals), so a landing is among them. Order: the square of the distance between
+    the two edges' midpoints (doubled, so integer), then the key. Routing/MeshGraph.lua lists them the same way."""
+    V, T, R, rise = lay.verts, lay.tris, PORTAL_REACH, mesh_in.STEP_UP * mesh_in.Z_STEPS
+
+    def ends(k):
+        t, e = divmod(k, 3)
+        return V[T[t][e]], V[T[t][(e + 1) % 3]]
+
+    def cross(a, b, p):
+        return (b[0] - a[0]) * (p[1] - a[1]) - (b[1] - a[1]) * (p[0] - a[0])
+
+    def faces(a, b, c, d):
+        s, u = (cross(a, b, c), cross(a, b, d)), (cross(c, d, a), cross(c, d, b))
+        return max(s) <= 0 and max(u) <= 0 and min(s) < 0 and min(u) < 0
+
+    # each open edge in every cell of PORTAL_CELL steps its box grown by PORTAL_REACH meets; a ledge looks in its first
+    # end's cell, which every edge passing the box test reaches
+    cells = {}
+    for k in opens:
+        c, d = ends(k)
+        for cx in range((min(c[0], d[0]) - R) // PORTAL_CELL, (max(c[0], d[0]) + R) // PORTAL_CELL + 1):
+            for cy in range((min(c[1], d[1]) - R) // PORTAL_CELL, (max(c[1], d[1]) + R) // PORTAL_CELL + 1):
+                cells.setdefault((cx, cy), []).append(k)
+    out = {}
+    for ledge in ledges:
+        a, b = ends(ledge)
+        found = []
+        for k in cells.get((a[0] // PORTAL_CELL, a[1] // PORTAL_CELL), ()):
+            c, d = ends(k)
+            if (
+                k != ledge
+                and all(min(c[i], d[i]) - R <= p[i] <= max(c[i], d[i]) + R for p in (a, b) for i in (0, 1))
+                and all(abs(p[2] - q[2]) <= rise for p in (a, b) for q in (c, d))
+                and faces(a, b, c, d)
+            ):
+                dx, dy = c[0] + d[0] - a[0] - b[0], c[1] + d[1] - a[1] - b[1]
+                found.append((dx * dx + dy * dy, k))
+        out[ledge] = [k for _, k in sorted(found)]
+    return out
+
+
+def encode_portals(mesh, lay):
+    """The portals: a bit per open edge (open_edges, bit i of byte i // 8) set on each ledge, then each portal's
+    landing as its place among the ledge's landings (portal_landings) in ledge order, then the flags a bit a portal.
+    A tile without portals stores none of it."""
+    rows = portal_rows(mesh, lay)
+    if not rows:
+        return bytearray()
+    opens = open_edges(mesh, lay)
+    place = {k: i for i, k in enumerate(opens)}
+    bits = bytearray((len(opens) + 7) // 8)
+    flags = bytearray((len(rows) + 7) // 8)
+    ranks = bytearray()
+    ledges = []
+    for i, (a, _b, f) in enumerate(rows):
+        if a not in place:
+            raise ValueError(f"tile {mesh.rc}: portal ledge {a} is not an open edge")
+        bits[place[a] >> 3] |= 1 << (place[a] & 7)
+        flags[i >> 3] |= f << (i & 7)
+        ledges.append(a)
+    if len(set(ledges)) != len(ledges):
+        raise ValueError(f"tile {mesh.rc}: two portals share a ledge")
+    landings = portal_landings(lay, opens, ledges)
+    for a, b, _f in rows:
+        if b not in landings[a]:
+            raise ValueError(f"tile {mesh.rc}: portal {a} -> {b} lands off its ledge's landings")
+        varint(ranks, landings[a].index(b))
+    return bits + ranks + flags
+
+
+def encode_s2(mesh, lay):
+    """S2: gate rows, then the portals (encode_portals). The joins are derived at decode (check_joins)."""
+    out = bytearray()
+    for g in mesh.gates:
+        for n in (g.side | g.floor << 2, g.lo, g.hi, g.z0, g.z1, len(g.peers)):
+            varint(out, n)
+        for index, lo, hi in g.peers:
+            for n in (index, lo, hi):
+                varint(out, n)
+    check_joins(mesh, lay)
+    return out + encode_portals(mesh, lay)
+
+
+def link_rows(mesh, lay, records):
+    """The records as link rows, in their order: a record joins the row before it when both land in the tile, share
+    kind and its ledge edge is the outline edge after the row's last (outline_next)."""
+    adj, joined = stored_adjacency(mesh, lay), joined_keys(mesh, lay)
+    rows = []
+    for r in records:
+        if rows and r.here and rows[-1][-1].here and r.fall.kind == rows[-1][-1].fall.kind:
+            last = lay.edge(rows[-1][-1].fall.start_tri, rows[-1][-1].fall.edge)
+            if outline_next(lay, adj, joined, *last) == lay.edge(r.fall.start_tri, r.fall.edge):
+                rows[-1].append(r)
+                continue
+        rows.append([r])
+    return rows
+
+
+def landing_delta(mesh, r):
+    """Record r's landing less its ledge, in steps: the ledge is mesh_in.ledge_point of its edge, as the runtime finds
+    it, so a ledge stored anywhere else is refused."""
+    f = r.fall
+    ledge = mesh_in.ledge_point([mesh.verts[v] for v in mesh.tris[f.start_tri]], f.edge)
+    if ledge != tuple(f.ledge):
+        raise ValueError(f"tile {mesh.rc}: a ledge at {f.ledge}, not its edge's ledge point {ledge}")
+    ts = mesh_in.TILE_STEPS
+    return f.landing[0] - ledge[0] - r.delta[0] * ts, f.landing[1] - ledge[1] - r.delta[1] * ts
+
+
+S3_COLUMNS = (
+    "keys",
+    "counts",
+    "flags",
+    "first",
+    "codes",
+    "escapes",
+    "far",
+    "dx",
+    "dy",
+    "inc_tile",
+    "inc_ref",
+    "inc_land",
+    "node_kind",
+    "node_ref",
+    "edge_ends",
+    "edge_cost",
+    "edge_flag",
+    "arc_ends",
+    "arc_flag",
+)
+
+
+def encode_s3(mesh, lay, records, incoming, nodes, edges, reach):
+    """S3 in coding 0: the records as link rows (link_rows), the incoming list, nodes, edges sorted by (from, to) with
+    from as a delta, then the reach arcs the same way, stored as the columns of S3_COLUMNS: every column's byte length
+    as a varint, then the columns (docs/nav-format.md 4.4)."""
+    col = {k: bytearray() for k in S3_COLUMNS}
+    adj, prev = stored_adjacency(mesh, lay), 0
+    for row in link_rows(mesh, lay, records):
+        head = row[0]
+        if max(map(abs, head.delta)) > 1:
+            raise ValueError(f"tile {mesh.rc}: a record lands {head.delta} tiles away")
+        key = ledge_key(lay, head.fall)
+        varint(col["keys"], key - prev)
+        prev = key
+        varint(col["counts"], len(row))
+        col["flags"].append((head.fall.kind == mesh_in.STEP) | (head.delta[0] + 1) << 1 | (head.delta[1] + 1) << 3)
+        zigzag(col["first"], head.end - key // 3)
+        for r in row:
+            dx, dy = landing_delta(mesh, r)
+            zigzag(col["dx"], dx)
+            zigzag(col["dy"], dy)
+            if not r.here:
+                varint(col["far"], round(max(r.fall.height, 0.0) * 4))
+                varint(col["far"], centi(r.fall.cost))
+        for a, b in zip(row, row[1:], strict=False):
+            if b.end == a.end:
+                col["codes"].append(0)
+            elif b.end in adj[a.end]:
+                col["codes"].append(1 + adj[a.end].index(b.end))
+            else:
+                col["codes"].append(4)
+                zigzag(col["escapes"], b.end - a.end)
+    for c in incoming:
+        zigzag(col["inc_tile"], c.delta[0])
+        zigzag(col["inc_tile"], c.delta[1])
+        varint(col["inc_ref"], c.record)
+        varint(col["inc_ref"], c.end)
+        varint(col["inc_land"], c.landing[0])
+        varint(col["inc_land"], c.landing[1])
+    for kind, ref in nodes:
+        col["node_kind"].append(kind)
+        varint(col["node_ref"], ref)
+    prev = 0
+    for a, b, cs, flag in sorted(edges):
+        varint(col["edge_ends"], a - prev)
+        varint(col["edge_ends"], b)
+        varint(col["edge_cost"], cs)
+        col["edge_flag"].append(flag)
+        prev = a
+    prev = 0
+    for a, b, flag in reach.arcs:
+        varint(col["arc_ends"], a - prev)
+        varint(col["arc_ends"], b)
+        col["arc_flag"].append(flag)
+        prev = a
+    out = bytearray()
+    for k in S3_COLUMNS:
+        varint(out, len(col[k]))
+    for k in S3_COLUMNS:
+        out += col[k]
+    return out
+
+
+def blob(mesh, lay, records, incoming, reach, edges, coding=PREDICTED):
+    """The tile's blob before compression."""
+    nodes = nodes_of(records, incoming, len(mesh.gates))
+    s1 = encode_s1(mesh, lay, reach) if coding == PREDICTED else s1_plain(mesh, lay, reach)
+    s2 = encode_s2(mesh, lay)
+    s3 = encode_s3(mesh, lay, records, incoming, nodes, edges, reach)
+    s0 = bytearray()
+    counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.gates))
+    graph = (len(records), len(incoming), len(nodes), len(edges), reach.ncomp, len(reach.arcs), len(mesh.portals))
+    for n in (*counts, *graph):
+        varint(s0, n)
+    head = bytearray(MAGIC + bytes((VERSION, coding, 1 if records else 0)) + struct.pack("<i", mesh.z_base))
+    for s in (s0, s1, s2, s3):
+        varint(head, len(s))
+    return bytes(head + s0 + s1 + s2 + s3)
+
+
+def compress(raw):
+    return zlib.compress(raw, 9)

@@ -21,11 +21,11 @@ local RISE = T.STEP_UP * 2 -- the player's step in stored heights, two a yard (m
 
 -- S2: gates and joins -----------------------------------------------------------------------------------------------
 
-local PORTAL_REACH = 8 -- steps a landing edge may lie from its ledge's ends (mesh_gen.PORTAL_REACH)
+local PORTAL_REACH = 8 -- steps a landing edge may lie from its ledge's ends (mesh_sections.PORTAL_REACH)
 local PORTAL_CELL = 64 -- steps: the side of the landing search's cells, which change only its speed
 
--- The edges a portal may use, ascending key (mesh_gen.open_edges): no triangle across, off the tile's sides and not
--- joined. Returns their keys and their ends in tile steps (x, y and the stored height in yards), by place.
+-- The edges a portal may use, ascending key (mesh_sections.open_edges): no triangle across, off the tile's sides and
+-- not joined. Returns their keys and their ends in tile steps (x, y and the stored height in yards), by place.
 local function openEdges(tile)
 	local Joined, gx, gy = T.Joined, tile.gx, tile.gy
 	local K, X1, Y1, Z1, X2, Y2, Z2, n = {}, {}, {}, {}, {}, {}, {}, 0
@@ -65,8 +65,8 @@ local function ledgesOf(tile, s, pos, opens, np)
 	return ledges, pos + floor((n + 7) / 8)
 end
 
--- The landings of the ledge at place l, nearest first, as places (mesh_gen.portal_landings): of the open edges facing
--- the ledge, every pair of ends one from each edge within the player's step in height and both ledge ends within
+-- The landings of the ledge at place l, nearest first, as places (mesh_sections.portal_landings): of the open edges
+-- facing the ledge, every pair of ends one from each edge within the player's step in height and both ledge ends within
 -- PORTAL_REACH of the edge's box, by the doubled midpoints' squared distance, then key. cells holds each open edge
 -- in every cell its grown box meets, for the cells a ledge's first end lies in.
 local function landings(o, cells, l)
@@ -531,7 +531,7 @@ local function ledgePoint(tile, t, e)
 	return qx, qy
 end
 
--- The outline edge after edge e of triangle t (mesh_gen.outline_next): turning about the edge's end v through the
+-- The outline edge after edge e of triangle t (mesh_layout.outline_next): turning about the edge's end v through the
 -- triangles that share an edge at v, the first edge leaving v with no triangle across it, as t, e. Nil when that edge
 -- is joined, or when the turn comes back to t.
 local function outlineNext(tile, t, e)
@@ -579,7 +579,7 @@ local Derived = {
 	end,
 }
 
--- The S3 columns in stored order (docs/nav-format.md 4.4, mesh_gen.S3_COLUMNS), each after its byte length.
+-- The S3 columns in stored order (docs/nav-format.md 4.4, mesh_sections.S3_COLUMNS), each after its byte length.
 local KEYS, COUNTS, FLAGS, FIRST, CODES, ESCAPES, FAR, DX, DY = 1, 2, 3, 4, 5, 6, 7, 8, 9
 local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 10, 11, 12, 13, 14
 local EDGE_ENDS, EDGE_COST, EDGE_FLAG, ARC_ENDS, ARC_FLAG = 15, 16, 17, 18, 19
