@@ -541,8 +541,11 @@ def build_surface(faces, own, rc):
     lattice = Lattice(rc, z_base)
     tris, cls, poly = weld(kept, lattice, stats)
     stats["welded_tris"] = len(tris)
-    # nav-format 2.1: terrain may move 0.25 yd vertically, every other source only when coplanar
-    bound = [Fraction(Z_STEPS, 4) if faces.source[p] == TERRAIN else 0 for p in poly]
+    # nav-format 2.1: ground of every source and terrain's steep ground may move 0.25 yd vertically, the rest only
+    # when coplanar
+    bound = [
+        Fraction(Z_STEPS, 4) if c == GROUND or faces.source[p] == TERRAIN else 0 for c, p in zip(cls, poly, strict=True)
+    ]
 
     def classify(points, p):
         yards = [(x / XY_STEPS, y / XY_STEPS, z / Z_STEPS) for x, y, z in points]

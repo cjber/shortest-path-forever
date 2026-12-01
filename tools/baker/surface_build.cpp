@@ -75,7 +75,8 @@ int main(int argc, char **argv) {
     i64 z_base;
     weld_tile(dir, map_id, r, c, faces, stats, w, z_base);
     vector<Frac> bound;
-    for (int p : w.poly) bound.push_back(faces.source[p] == TERRAIN ? Frac{1, 2} : Frac{0, 1});
+    for (size_t t = 0; t < w.poly.size(); t++)
+        bound.push_back(w.cls[t] == GROUND || faces.source[w.poly[t]] == TERRAIN ? Frac{1, 2} : Frac{0, 1});
     Classifier classify{&faces};
     i64 removed;
     Frac worst;

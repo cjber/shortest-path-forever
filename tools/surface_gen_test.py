@@ -348,6 +348,29 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(len(mesh.verts), 4 * 15)  # only the boundary's grid vertices remain
         self.assertEqual(len(mesh.tris), len(mesh.verts) - 2)
 
+    def test_ground_of_every_source_simplifies_alike_and_only_terrain_steep_moves(self):
+        # a tilted floor whose stored corners round off one plane: ground simplifies within 0.25 yd whatever its source,
+        # steep ground only on terrain, every other source's steep ground only where coplanar (nav-format 2.1)
+        def count(g, source):
+            def z(x, y):
+                return g * (x - 210) + 0.75 * g * (y - 210)
+
+            tris = []
+            for x in range(210, 250, 4):
+                for y in range(210, 250, 4):
+                    tris += quad(
+                        *((px, py, z(px, py)) for px, py in ((x, y), (x + 4, y), (x + 4, y + 4), (x, y + 4))), source
+                    )
+            mesh = build({RC: tris})
+            return len(mesh.tris), set(mesh.cls)
+
+        for source in (raw_extract.SOURCE_DOODAD, raw_extract.SOURCE_WMO):
+            self.assertEqual(count(0.13, source), count(0.13, s.TERRAIN))
+        terrain, cls = count(1.13, s.TERRAIN)
+        doodad, _ = count(1.13, raw_extract.SOURCE_DOODAD)
+        self.assertEqual(cls, {STEEP})
+        self.assertGreater(doodad, terrain)
+
 
 if __name__ == "__main__":
     unittest.main()
