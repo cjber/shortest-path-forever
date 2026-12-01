@@ -1,0 +1,271 @@
+"""Directed reachability within a tile: its ground components and the arcs steep ground, steps and falls draw
+between them and the tile's S3 nodes, so a router answers "can this start reach that node" without a geometric
+flood.
+
+A component is a maximal set of non-steep triangles (ground and liquid, walked every way) joined by shared edges and
+joins. Steep ground is walked only strictly downhill (docs/nav-format.md 8.1), so it links components one way: an arc
+A -> B exists when a walk from A that stays on steep ground, its steps and (flagged) its falls reaches a point of B.
+Components a walk joins both ways without falls are merged, so the walking arcs between components form a DAG.
+
+The flood is exact. On one steep triangle, a walk entering at a point p goes on to every point strictly lower in the
+triangle's plane (the triangle is convex and its plane descends along every such line), so the walk's reach in a
+triangle is "lower than H", H the highest point it entered at, plus the entry points themselves. H only rises, over
+the finite set of heights the corners, the joins' ends and the links' landings give, so the flood ends. Heights are
+exact rationals of the lattice's integers. A walk crosses a shared edge, a corner it reached (into every triangle
+around it, as the search rotates round a corner) and a join, and takes a step, or a fall when flagged, from a ledge it
+reached. The runtime's search bends only at corners (8.1), so it finds no walk this flood refuses, and may miss one it
+allows: a router may prune by the arcs, never conclude a walk exists from them.
+"""
+
+import math
+import sys
+from collections import defaultdict, deque
+from fractions import Fraction
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import mesh_in  # noqa: E402
+from mesh_in import STEEP  # noqa: E402
+
+INF = math.inf
+
+
+class _Tile:
+    def __init__(self, verts, tris, cls, adj, joins, links):
+        self.verts, self.tris, self.cls, self.adj = verts, tris, cls, adj
+        self.fan = defaultdict(list)  # vertex -> the triangles holding it
+        for t, tri in enumerate(tris):
+            for v in tri:
+                self.fan[v].append(t)
+        self.joins = defaultdict(list)  # triangle -> (other triangle, overlap ends)
+        for j in joins:
+            self.joins[j.a[0]].append((j.b[0], j.ends))
+            self.joins[j.b[0]].append((j.a[0], j.ends))
+        self.links = defaultdict(list)  # ledge triangle -> (ledge, landing triangle, landing, falls)
+        for t, p, u, q, falls in links:
+            self.links[t].append((p, u, q, falls))
+
+    def z(self, t, p):
+        """Triangle t's plane height at plan point p, exactly."""
+        (ax, ay, az), (bx, by, bz), (cx, cy, cz) = (self.verts[v] for v in self.tris[t])
+        x, y = p
+        det = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+        u = Fraction((x - ax) * (cy - ay) - (cx - ax) * (y - ay), det)
+        w = Fraction((bx - ax) * (y - ay) - (x - ax) * (by - ay), det)
+        return az + u * (bz - az) + w * (cz - az)
+
+    def corner(self, t, p):
+        """The vertex of triangle t at plan point p, or None."""
+        return next((v for v in self.tris[t] if self.verts[v][:2] == p), None)
+
+    def at(self, t, p):
+        """The triangles a walk standing at point p of triangle t stands on: t and those sharing a corner with it that
+        hold p at the same height."""
+        z = self.z(t, p)
+        out = {t}
+        for v in self.tris[t]:
+            for u in self.fan[v]:
+                if u not in out and mesh_in.contains(p, *(self.verts[w] for w in self.tris[u])) and self.z(u, p) == z:
+                    out.add(u)
+        return out
+
+
+class _Flood:
+    """One flood from a source: whole triangles (a component) or entry points."""
+
+    def __init__(self, m, comp, falls):
+        self.m, self.comp, self.falls = m, comp, falls
+        self.h = {}  # triangle -> the highest height it was entered at; INF for the source component's
+        self.corners, self.points, self.ground = set(), set(), set()
+        self.todo = deque()
+
+    def rise(self, t, h, again=False):
+        m = self.m
+        if m.cls[t] != STEEP and self.h.get(t) != INF:
+            self.ground.add(t)  # another component: the walk ends here, an arc
+            return
+        if h > self.h.get(t, -INF):
+            self.h[t] = h
+            again = True
+        if again:
+            self.todo.append(t)
+
+    def corner(self, v):
+        if v not in self.corners:
+            self.corners.add(v)
+            for t in self.m.fan[v]:
+                self.rise(t, self.m.verts[v][2], again=True)
+
+    def enter(self, t, p):
+        """A walk stands at point p of triangle t, at its height there."""
+        m = self.m
+        for u in m.at(t, p):
+            v = m.corner(u, p)
+            if v is not None:
+                self.corner(v)
+            elif (u, p) not in self.points:
+                self.points.add((u, p))
+                self.rise(u, m.z(u, p), again=True)
+
+    def reached(self, t, p):
+        """Has the walk reached point p of triangle t."""
+        m = self.m
+        h = self.h.get(t, -INF)
+        v = m.corner(t, p)
+        return h == INF or m.z(t, p) < h or (t, p) in self.points or (v is not None and v in self.corners)
+
+    def edge(self, t, e):
+        """Has the walk reached a point of triangle t's edge e."""
+        m = self.m
+        a, b = m.tris[t][e], m.tris[t][(e + 1) % 3]
+        if self.h.get(t) == INF or min(m.verts[a][2], m.verts[b][2]) < self.h.get(t, -INF):
+            return True
+        if a in self.corners or b in self.corners:
+            return True
+        pa, pb = m.verts[a], m.verts[b]
+        return any(u == t and mesh_in.cross(pa, pb, p) == 0 for u, p in self.points)
+
+    def run(self):
+        m = self.m
+        while self.todo:
+            t = self.todo.popleft()
+            h = self.h[t]
+            tri = m.tris[t]
+            for e in range(3):
+                a, b = m.verts[tri[e]], m.verts[tri[(e + 1) % 3]]
+                if a[2] < h:
+                    self.corner(tri[e])
+                u = m.adj[t][e]
+                if u >= 0 and min(a[2], b[2]) < h:
+                    self.rise(u, min(h, max(a[2], b[2])))
+            for u, (p0, p1) in m.joins[t]:
+                z0, z1 = m.z(t, p0), m.z(t, p1)
+                if z0 > z1:
+                    p0, p1, z0, z1 = p1, p0, z1, z0
+                if z0 >= h:
+                    continue
+                w0, w1 = m.z(u, p0), m.z(u, p1)
+                self.enter(u, p0)
+                if z1 < h:
+                    self.enter(u, p1)
+                    self.rise(u, max(w0, w1))
+                else:
+                    # the walk crosses the overlap up to where t's edge reaches h, not including it
+                    s = (h - z0) / (z1 - z0)
+                    self.rise(u, max(w0, w0 + s * (w1 - w0)))
+            for p, u, q, falls in m.links[t]:
+                if (self.falls or not falls) and self.reached(t, p):
+                    self.enter(u, q)
+        return self
+
+
+def _components(m):
+    """Union of the non-steep triangles over shared edges and joins: a list, 0 for steep, else a provisional id."""
+    parent = list(range(len(m.tris)))
+
+    def root(x):
+        while parent[x] != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    flat = [c != STEEP for c in m.cls]
+    for t, row in enumerate(m.adj):
+        for u in row:
+            if u >= 0 and flat[t] and flat[u]:
+                parent[root(t)] = root(u)
+    for t, others in m.joins.items():
+        for u, _ in others:
+            if flat[t] and flat[u]:
+                parent[root(t)] = root(u)
+    names = {}
+    return [names.setdefault(root(t), len(names) + 1) if flat[t] else 0 for t in range(len(m.tris))]
+
+
+def _merge(comp, walking):
+    """Components the walking arcs join both ways become one, numbered from 1 in first-triangle order."""
+    ids = sorted({c for c in comp if c})
+    reach = {}
+    for c in ids:
+        seen, todo = {c}, [c]
+        while todo:
+            for b in walking.get(todo.pop(), ()):
+                if b not in seen:
+                    seen.add(b)
+                    todo.append(b)
+        reach[c] = seen
+    rep = {c: min(d for d in reach[c] if c in reach[d]) for c in ids}
+    names = {}
+    for c in comp:
+        if c:
+            names.setdefault(rep[c], len(names) + 1)
+    return {c: names[rep[c]] for c in ids}
+
+
+def reach(verts, tris, cls, adj, joins, links, nodes):
+    """A tile's components and arcs. verts (x, y, z) are lattice integers, tris counter-clockwise, cls and adj as
+    mesh_in's, joins mesh_in.Join, links (ledge triangle, ledge point, landing triangle, landing point, is a fall) the
+    steps and falls within the tile, and nodes the S3 nodes: ("gate", [(triangle, edge)]), ("ledge", triangle,
+    point), ("landing", triangle, point). A walk may start at a gate or a landing and end at a gate or a ledge.
+
+    Returns comp (per triangle: 0 on steep ground, else its component from 1, in first-triangle order) and the arcs,
+    a set of (from, to, falls) with ("c", component) or ("n", node index) ends: falls is 1 for an arc only a walk with
+    falls draws. A walk ends at a node, so no arc leaves a ledge, none enters a landing, and the flood that draws a
+    component's arcs stops at every other component."""
+    m = _Tile(verts, tris, cls, adj, joins, links)
+    comp = _components(m)
+    members = defaultdict(list)
+    for t, c in enumerate(comp):
+        if c:
+            members[c].append(t)
+
+    def contacts(flood, source):
+        out = {("c", comp[t]) for t in flood.ground}
+        for i, node in enumerate(nodes):
+            if node[0] == "gate":
+                hit = any(flood.edge(t, e) for t, e in node[1])
+            elif node[0] == "ledge":
+                hit = any(flood.reached(u, node[2]) for u in m.at(node[1], node[2]))
+            else:
+                hit = False
+            if hit:
+                out.add(("n", i))
+        return out - {source}
+
+    def floods(falls):
+        arcs = set()
+        for c, ts in members.items():
+            f = _Flood(m, comp, falls)
+            for t in ts:
+                f.h[t] = INF
+                f.todo.append(t)
+            arcs |= {(("c", c), b) for b in contacts(f.run(), ("c", c))}
+        for i, node in enumerate(nodes):
+            if node[0] == "ledge":
+                continue
+            f = _Flood(m, comp, falls)
+            if node[0] == "gate":
+                for t, e in node[1]:
+                    f.corner(m.tris[t][e])
+                    f.corner(m.tris[t][(e + 1) % 3])
+                    f.rise(t, max(m.verts[m.tris[t][e]][2], m.verts[m.tris[t][(e + 1) % 3]][2]))
+            else:
+                f.enter(node[1], node[2])
+            arcs |= {(("n", i), b) for b in contacts(f.run(), ("n", i))}
+        return arcs
+
+    walking, falling = floods(False), floods(True)
+    graph = defaultdict(set)
+    for a, b in walking:
+        if a[0] == b[0] == "c":
+            graph[a[1]].add(b[1])
+    name = _merge(comp, graph)
+
+    def renamed(v):
+        return ("c", name[v[1]]) if v[0] == "c" else v
+
+    walk = {(renamed(a), renamed(b)) for a, b in walking}
+    fall = {(renamed(a), renamed(b)) for a, b in falling} - walk
+    return [name[c] if c else 0 for c in comp], {(a, b, 0) for a, b in walk if a != b} | {
+        (a, b, 1) for a, b in fall if a != b
+    }
