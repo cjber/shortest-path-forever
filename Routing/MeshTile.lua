@@ -827,8 +827,8 @@ end
 ---in the plane from (x, y) in steps; nil for a tile with no triangles. An end in the air lands where it would fall:
 ---on the triangle holding (x, y) whose surface there is nearest in height among those less than FALL_SAFE below z and
 ---at most STEP_UP above it, so a falling player lands on the ground under them, not the ledge they left. A stored
----height is within half a yard of the client's surface (docs/nav-format.md), so an end standing on its floor may lie
----under it; the player's step lifts them onto it, the bound off-mesh ends attach within. With no such triangle, an end
+---height is within HEIGHT_ERROR of the client's surface (docs/nav-format.md 2.2), so an end standing on its floor may
+---lie under it; the player's step lifts them onto it, the bound off-mesh ends attach within. With no such triangle, an end
 ---whose lowest surface overhead is a liquid's is in that liquid, swimming, and stands on its surface above it (the
 ---client's liquid status: a point under a liquid's surface with nothing solid between is submerged in it); a dry
 ---surface lower than any liquid over it, the bed of a lake over a cave, keeps the end out of the water. Otherwise the
