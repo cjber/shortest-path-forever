@@ -26,7 +26,7 @@ FALL_PERCENT = (0.018, 0.2426)  # damage as a share of maximum health: 0.018 * f
 GROUND, STEEP, WATER, OCEAN = 0, 1, 2, 3
 SIDES = ("-X", "+X", "-Y", "+Y")  # a tile's four borders; X is the world's north axis, Y its west axis
 SAFE, DAMAGING, LETHAL = 0, 1, 2  # fall classes
-WALK, FALL, JUMP, STEP = 0, 1, 2, 3  # edge kinds
+WALK, FALL, STEP = 0, 1, 3  # edge kinds
 OPEN, WALL = -1, -2  # adjacency with no neighbour: an open edge (a join or gate may link it), or folded ground's wall
 
 
@@ -85,14 +85,17 @@ class Fall:
     start: tuple  # world (X, Y, Z)
     end: tuple
     start_tri: int  # the ledge's triangle in this tile
+    edge: int  # the ledge's edge of start_tri, an open edge of the tile's outline
     end_tile: tuple  # (row, col) holding the landing
     end_tri: int  # the landing's triangle in end_tile
     height: float  # yd fallen (negative for a step up)
     cost: float  # running yards, the walk plus the fall's time at the player's speed
     cls: int
-    # (x, y) steps: the triangle's lattice point nearest, in plan, the triangle's point nearest in space the end
-    ledge: tuple  # in this tile, on start_tri, for the connection's start
-    landing: tuple  # in end_tile, on end_tri, for the connection's end
+    # (x, y) steps
+    ledge: tuple  # in this tile: ledge_point of start_tri's edge, for the connection's start
+    # in end_tile, on end_tri, for the connection's end: the triangle's lattice point nearest, in plan, the
+    # triangle's point nearest the end in space
+    landing: tuple
 
 
 @dataclass
@@ -615,18 +618,28 @@ def nearest_3d(p, a, b, c):
 
 def lattice_point(a, b, c, p):
     """The lattice point (steps) in the closed counter-clockwise triangle of plan corners a, b, c nearest p, ties to the
-    smaller (x, y): where a fall's end is stored. Squares of growing radius around p are searched until no nearer point
-    can remain; the triangle's corners are lattice points, so the search ends."""
+    smaller (x, y): where a fall's end is stored. Squares of growing radius around p are searched until no point as near
+    can remain; the triangle's corners are lattice points, so the search ends. The answer is the same from any centre
+    within half a step of p, so the runtime's own search (Routing/MeshGraph.lua) finds it too."""
     cx, cy = round(p[0]), round(p[1])
     best, r = None, 0
-    # every point outside square r lies at least r + 0.5 from p, since p is within half a step of (cx, cy)
-    while best is None or (r - 0.5) ** 2 < best[0]:
+    # every point outside square r - 1 lies at least r - 0.5 from p, since p is within half a step of (cx, cy); one
+    # exactly that far may tie the best and be the smaller (x, y), so the search goes on through equality
+    while best is None or (r - 0.5) ** 2 <= best[0]:
         for i in range(cx - r, cx + r + 1):
             for j in (cy - r, cy + r) if abs(i - cx) < r else range(cy - r, cy + r + 1):
                 if contains((i, j), a, b, c):
                     best = min(best or (math.inf,), ((i - p[0]) ** 2 + (j - p[1]) ** 2, i, j))
         r += 1
     return best[1], best[2]
+
+
+def ledge_point(corners, e):
+    """Where a step or fall leaving edge e of the triangle with these corners is stored: the triangle's lattice point
+    nearest the edge's midpoint, ties to the smaller (x, y). The runtime finds it from the edge alone
+    (docs/nav-format.md 4.4), so a record stores no ledge."""
+    a, b = corners[e], corners[(e + 1) % 3]
+    return lattice_point(*(v[:2] for v in corners), (Fraction(a[0] + b[0], 2), Fraction(a[1] + b[1], 2)))
 
 
 def end_point(corners, z_base, x, y, z):

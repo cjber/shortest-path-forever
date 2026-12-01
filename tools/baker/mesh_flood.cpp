@@ -1,10 +1,10 @@
 // The gate graph costs of one tile for tools/baker/mesh_gen.py: Mesh.Costs (Routing/Mesh.lua) between the tile's S3
 // nodes, ported line for line so every cost is the double the runtime's search computes, and the corridor the router
 // plans and the walk it searches price a stretch alike.
-//     mesh_flood IN OUT
+//     mesh_flood IN OUT THREADS
 // IN is the tile as tools/baker/mesh_flood.lua writes it. OUT gets "edge KEY FROM TO G" for walks with no falls,
 // "fall KEY FROM TO G" for walks that may take the tile's falls, G the cost in lattice steps to 17 significant
-// digits, and "unbound KEY GATE" for a gate row the decoder binds to no border edge.
+// digits, and "unbound KEY GATE" for a gate row the decoder binds to no border edge. THREADS searches run at once.
 //
 // Walks start at gates and the landings of other tiles' records in the tile, and end at gates and the ledges of the
 // tile's records into other tiles, the nodes the corridor (Routing/MeshCorridor.lua) enters and leaves by. A walk with
@@ -14,6 +14,7 @@
 // only to the polygon across it or to its joins. Expansion order and
 // tie-breaking are Lua's: the same binary heap, pushed in the same order. Build with -ffp-contract=off and no fast
 // math, so each expression rounds as LuaJIT rounds it.
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <cstdio>
@@ -22,6 +23,7 @@
 #include <limits>
 #include <map>
 #include <string>
+#include <thread>
 #include <vector>
 
 namespace {
@@ -830,40 +832,48 @@ struct Search {
 };
 
 // From each source node of `list` to every target node of `list` but itself.
-void costs(FILE *out, const char *kind, const Tile &tile, Search &search, const std::vector<int> &list, bool falls) {
-    for (int from : list) {
-        const Tile::Node &a = tile.nodes[from];
-        if (a.kind == 1) {
-            continue;  // a ledge of the tile's own record is left, never started from
-        }
-        std::vector<Target> targets;
-        std::vector<int> ns;
-        for (int to : list) {
-            const Tile::Node &b = tile.nodes[to];
-            if (to != from && b.kind != 3) {
-                targets.push_back({b.x, b.y, b.poly, 0, false});
-                ns.push_back(b.n);
-            }
-        }
-        if (targets.empty()) {
-            continue;
-        }
-        search.run(a.x, a.y, a.poly, targets, falls);
-        for (size_t i = 0; i < targets.size(); i++) {
-            if (targets[i].reached) {
-                std::fprintf(out, "%s %ld %d %d %.17g\n", kind, tile.key, a.n, ns[i], targets[i].g);
-            }
+// one search: the costs from node `from` to every other node of `list`, as lines in target order
+struct Job {
+    const char *kind;
+    const std::vector<int> *list;
+    bool falls;
+    int from;
+};
+
+std::string costs(const Job &job, const Tile &tile, Search &search) {
+    std::string text;
+    const Tile::Node &a = tile.nodes[job.from];
+    std::vector<Target> targets;
+    std::vector<int> ns;
+    for (int to : *job.list) {
+        const Tile::Node &b = tile.nodes[to];
+        if (to != job.from && b.kind != 3) {
+            targets.push_back({b.x, b.y, b.poly, 0, false});
+            ns.push_back(b.n);
         }
     }
+    if (targets.empty()) {
+        return text;
+    }
+    search.run(a.x, a.y, a.poly, targets, job.falls);
+    char line[128];
+    for (size_t i = 0; i < targets.size(); i++) {
+        if (targets[i].reached) {
+            std::snprintf(line, sizeof line, "%s %ld %d %d %.17g\n", job.kind, tile.key, a.n, ns[i], targets[i].g);
+            text += line;
+        }
+    }
+    return text;
 }
 
 }  // namespace
 
 int main(int argc, char **argv) {
-    if (argc != 3) {
-        std::fprintf(stderr, "usage: mesh_flood IN OUT\n");
+    if (argc != 4) {
+        std::fprintf(stderr, "usage: mesh_flood IN OUT THREADS\n");
         return 2;
     }
+    int threads = std::atoi(argv[3]);
     Tile tile = readTile(argv[1]);
     FILE *out = std::fopen(argv[2], "w");
     if (!out) {
@@ -873,15 +883,22 @@ int main(int argc, char **argv) {
     for (long g : tile.unbound) {
         std::fprintf(out, "unbound %ld %ld\n", tile.key, g);
     }
-    Search search(tile);
     std::map<int, std::vector<int>> byPiece;
     std::vector<int> all;
     for (size_t i = 0; i < tile.nodes.size(); i++) {
         all.push_back(static_cast<int>(i));
         byPiece[tile.nodes[i].piece].push_back(static_cast<int>(i));
     }
+    std::vector<Job> jobs;
+    auto add = [&](const char *kind, const std::vector<int> &list, bool falls) {
+        for (int from : list) {
+            if (tile.nodes[from].kind != 1) {  // a ledge of the tile's own record is left, never started from
+                jobs.push_back({kind, &list, falls, from});
+            }
+        }
+    };
     for (const auto &piece : byPiece) {
-        costs(out, "edge", tile, search, piece.second, false);
+        add("edge", piece.second, false);
     }
     // with no fall in the tile, a walk that may take falls is the walk with none
     bool fall = false;
@@ -889,7 +906,27 @@ int main(int argc, char **argv) {
         fall = fall || !tile.rStep[r];
     }
     if (fall) {
-        costs(out, "fall", tile, search, all, true);
+        add("fall", all, true);
+    }
+    // each search is independent of the others (run resets its state), so threads share them out and the lines are
+    // written in job order: the output is the one a single search object gives
+    std::vector<std::string> text(jobs.size());
+    std::atomic<size_t> next{0};
+    auto work = [&]() {
+        Search search(tile);
+        for (size_t j = next++; j < jobs.size(); j = next++) {
+            text[j] = costs(jobs[j], tile, search);
+        }
+    };
+    std::vector<std::thread> pool;
+    for (int t = 0; t < threads; t++) {
+        pool.emplace_back(work);
+    }
+    for (auto &t : pool) {
+        t.join();
+    }
+    for (const auto &t : text) {
+        std::fputs(t.c_str(), out);
     }
     std::fclose(out);
     return 0;

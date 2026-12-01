@@ -82,10 +82,11 @@ def prune_tile(surf_dir, out_dir, map_id, rc):
     mesh_portals.attach(mesh, portals_path(out_dir, map_id, rc))
     arrivals = surface_falls.arrivals(rc, falls_path(out_dir, map_id, rc).parent)
     pruned, keep = mesh_prune.prune(mesh, seeds(out_dir, map_id), arrivals)
+    lay = mesh_gen.layout(pruned)
     stored = [-1] * len(mesh.tris)
-    for t, s in zip(keep, mesh_gen.layout(pruned).new, strict=True):
+    for t, s in zip(keep, lay.new, strict=True):
         stored[t] = s
-    kept = mesh_gen.kept_records(pruned, pruned.falls)  # the encoder's records, so `out` indexes them as it stores
+    kept = mesh_gen.kept_records(pruned, lay, pruned.falls)  # the encoder's records, so `out` indexes them as it stores
     out = [(i, f.end_tile, f.end_tri, f.landing) for i, f in enumerate(kept) if f.end_tile != rc]
     keys = (
         "pruned",

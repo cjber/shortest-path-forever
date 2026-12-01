@@ -100,8 +100,9 @@ class PortalTests(unittest.TestCase):
         """Every portal against the rule, and every step no portal admits kept as a record; post: a column (x0, y0,
         x1, y1) yd spanning the body's height."""
         records = mesh_gen.fall_records(mesh, lambda _rc, t: t)
-        kept = mesh_gen.kept_records(mesh, records)
-        self.assertEqual([r.fall for r in kept], [f for f in mesh.falls if not self.crosses(mesh, f)])
+        kept = mesh_gen.kept_records(mesh, mesh_gen.layout(mesh), records)
+        want = [i for i, f in enumerate(mesh.falls) if not self.crosses(mesh, f)]
+        self.assertEqual(sorted(mesh.falls.index(r.fall) for r in kept), want)
         r2 = Fraction(radius * XY) ** 2
         for g in mesh.portals:
             (t, e), (u, f) = g.ledge, g.landing

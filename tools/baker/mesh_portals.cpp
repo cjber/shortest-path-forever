@@ -290,7 +290,8 @@ static Q3 nearest(const Q3 &p, const Q3 &a, const Q3 &b, const Q3 &c) {
 
 // The lattice point in the closed counter-clockwise triangle of plan corners a, b, c nearest (px, py), ties to the
 // smaller (x, y) (mesh_in.lattice_point): squares of growing radius around p, until every point outside the square is
-// farther than the best found, since p is within half a step of the square's centre
+// farther than the best found (not merely as far: a tie there may be the smaller), since p is within half a step of
+// the square's centre
 static L2 lattice_point(const L2 &a, const L2 &b, const L2 &c, const Q &px, const Q &py) {
     auto round = [](const Q &q) {
         Q h = q + Q::frac(1, 2);
@@ -305,7 +306,7 @@ static L2 lattice_point(const L2 &a, const L2 &b, const L2 &c, const Q &px, cons
     bool found = false;
     Q best;
     L2 at{0, 0};
-    for (i64 r = 0; !found || less(Q::frac((2 * r - 1) * (2 * r - 1), 4), best); r++)
+    for (i64 r = 0; !found || !less(best, Q::frac((2 * r - 1) * (2 * r - 1), 4)); r++)
         for (i64 i = cx - r; i <= cx + r; i++)
             for (i64 j = cy - r; j <= cy + r; j += std::llabs(i - cx) < r ? 2 * r : 1) {
                 L2 p{i, j};
@@ -368,22 +369,16 @@ int main(int argc, char **argv) {
     for (int row = 0; std::getline(in, line); row++) {
         std::istringstream s(line);
         std::string kind;
-        int t, dr, dc, u;
+        int t, e, dr, dc, u;
         double mx, my, mz, lx, ly, lz;
-        s >> kind >> t >> mx >> my >> mz >> dr >> dc >> u >> lx >> ly >> lz;
+        s >> kind >> t >> e >> mx >> my >> mz >> dr >> dc >> u >> lx >> ly >> lz;
         if (kind != "step") continue;
         stats["steps"]++;
         if (dr || dc) {
             stats["cross_tile"]++;
             continue;
         }
-        // the ledge: the edge of t whose midpoint the falls stage wrote, in the same doubles
-        int e = -1;
-        for (int k = 0; k < 3; k++) {
-            P3 a = own.world(own.tris[t][k]), b = own.world(own.tris[t][(k + 1) % 3]);
-            if ((a.x + b.x) / 2 == mx && (a.y + b.y) / 2 == my && (a.z + b.z) / 2 == mz) e = k;
-        }
-        if (e < 0) throw std::runtime_error("row " + std::to_string(row) + ": no edge of its triangle at its ledge");
+        if (e < 0 || e > 2) throw std::runtime_error("row " + std::to_string(row) + ": no edge " + std::to_string(e));
         int va = own.tris[t][e], vb = own.tris[t][(e + 1) % 3];
         L2 a = lat(va), b = lat(vb);
         // the landing as the step stores it (surface_falls.landing): u's lattice point nearest, in plan, u's point

@@ -42,13 +42,23 @@ local function install(height)
 			end
 		end
 	end
-	local ledge, landing = { 766, 391 }, { 1216, 391 }
+	-- the ledge: the high ground's outline edge at x = 766 that leaves (766, 391)
+	local start, edge
+	for t = 1, first do
+		local tri = tile.tris[t]
+		for c = 1, 3 do
+			local a, b = tile.verts[tri[c]], tile.verts[tri[c % 3 + 1]]
+			if a[1] == 766 and a[2] == 391 and b[1] == 766 then
+				start, edge = t, c - 1
+			end
+		end
+	end
+	local landing = { 1216, 391 }
 	tile.falls[1] = {
-		cls = height < 14.57 and 0 or height < 69.03 and 1 or 2,
 		height = height,
 		cs = 150,
-		start = build.tri(at(1, first, ledge[1], ledge[2])),
-		ledge = ledge,
+		start = build.tri(start),
+		edge = edge,
 		drow = 0,
 		dcol = 0,
 		finish = build.tri(at(first + 1, #tile.tris, landing[1], landing[2])),

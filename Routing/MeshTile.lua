@@ -175,7 +175,7 @@ end
 function MeshTile.Parse(blob, row, col)
 	assert(blob:sub(1, 4) == "SPM1", "not a mesh tile")
 	local version, coding, flags = byte(blob, 5, 7)
-	assert(version == 6, "unknown mesh tile version " .. version)
+	assert(version == 7, "unknown mesh tile version " .. version)
 	assert(coding == 0 or coding == 1, "unknown mesh tile coding " .. coding)
 	local a, b, c, d = byte(blob, 8, 11)
 	local zb = a + b * 256 + c * 65536 + d * 16777216

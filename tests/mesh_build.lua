@@ -26,8 +26,9 @@ end
 
 -- A tile under construction: verts { ix, iy, iz } (local steps, half yards above z_base), tris { a, b, c } (1-based,
 -- counter-clockwise), cls and piece per triangle, joins { t, e, u, f } (1-based triangles, edge e from corner e + 1 to
--- the next), falls { jump, step, cls, start, ledge, drow, dcol, finish, landing, height,
--- cs } (start and finish 0-based triangles, ledge and landing { ix, iy } lattice points of them), portals { t, e, u, f,
+-- the next), falls { step, start, edge, drow, dcol, finish, landing, height, cs } (start and finish 0-based triangles,
+-- edge the ledge's edge of start as a join's, landing an { ix, iy } lattice point of finish; height and cs are stored
+-- only for a record into another tile, the runtime derives them in the tile), portals { t, e, u, f,
 -- both } (the ledge's triangle and edge and the landing's as a join's, and whether the step is walkable both ways).
 function build.tile(row, col)
 	return {
@@ -167,7 +168,46 @@ function build.gates(tiles)
 	end
 end
 
--- The tile's blob: vertices renumbered in first use, corners rotated smallest first. S3 holds the steps and falls, the
+-- The ledge point of edge e (0-based, from corner e + 1) of triangle t (1-based): the triangle's lattice point nearest
+-- the edge's midpoint, ties to the smaller (x, y) (docs/nav-format.md 4.4). Distances in doubled steps stay integers.
+function build.ledge(tile, t, e)
+	local tri = tile.tris[t]
+	local p = {}
+	for k = 1, 3 do
+		p[k] = tile.verts[tri[k]]
+	end
+	local a, b = p[e + 1], p[(e + 1) % 3 + 1]
+	local mx, my = a[1] + b[1], a[2] + b[2]
+	local function inside(x, y)
+		for k = 1, 3 do
+			local u, v = p[k], p[k % 3 + 1]
+			if (v[1] - u[1]) * (y - u[2]) - (v[2] - u[2]) * (x - u[1]) < 0 then
+				return false
+			end
+		end
+		return true
+	end
+	local best, bx, by
+	local r = 0
+	while not best or (2 * r - 1) * (2 * r - 1) <= best do
+		local cx, cy = math.floor(mx / 2), math.floor(my / 2)
+		for x = cx - r, cx + r + 1 do
+			for y = cy - r, cy + r + 1 do
+				if inside(x, y) then
+					local d = (2 * x - mx) ^ 2 + (2 * y - my) ^ 2
+					if not best or d < best or d == best and (x < bx or x == bx and y < by) then
+						best, bx, by = d, x, y
+					end
+				end
+			end
+		end
+		r = r + 1
+	end
+	return { bx, by }
+end
+
+-- The tile's blob: vertices renumbered in first use, corners rotated smallest first. S3 holds the steps and falls, one
+-- link row each, in the order given, which must be by stored ledge edge key (docs/nav-format.md 4.4), the
 -- `incoming` list { drow, dcol, record, finish, landing } (other tiles' records landing here, record 0-based) and, as
 -- node list, the gates, the ledge of each record into another tile and each incoming landing; `edges`
 -- { from, to, cs, flag } when given. The reach (docs/nav-format.md 4.5) is tile.comp (per triangle) with tile.ncomp and
@@ -265,14 +305,22 @@ function build.blob(tile, edges, incoming)
 		ka = q[1]
 	end
 	local s3, ledges = {}, {}
+	local prevKey = 0
 	for i, f in ipairs(tile.falls) do
-		s3[#s3 + 1] = string.char((f.jump and 1 or 0) + f.cls * 2 + (f.step and 8 or 0)) .. varint(f.start)
-		s3[#s3 + 1] = varint(f.ledge[1]) .. varint(f.ledge[2]) .. zigzag(f.drow) .. zigzag(f.dcol) .. varint(f.finish)
-		s3[#s3 + 1] = varint(f.landing[1]) .. varint(f.landing[2])
-		s3[#s3 + 1] = varint(math.floor(math.max(f.height, 0) * 4 + 0.5)) .. varint(f.cs)
-		if f.drow ~= 0 or f.dcol ~= 0 then
+		local key = f.start * 3 + (f.edge - rot[f.start + 1]) % 3
+		assert(key >= prevKey, "falls out of ledge edge key order at record " .. i)
+		local ledge = build.ledge(tile, f.start + 1, f.edge)
+		local here = f.drow == 0 and f.dcol == 0
+		s3[#s3 + 1] = varint(key - prevKey)
+			.. varint(1)
+			.. string.char((f.step and 1 or 0) + (f.drow + 1) * 2 + (f.dcol + 1) * 8)
+		s3[#s3 + 1] = zigzag(f.finish - f.start)
+		s3[#s3 + 1] = zigzag(f.landing[1] - ledge[1] - f.drow * 8000) .. zigzag(f.landing[2] - ledge[2] - f.dcol * 8000)
+		if not here then
+			s3[#s3 + 1] = varint(math.floor(math.max(f.height, 0) * 4 + 0.5)) .. varint(f.cs)
 			ledges[#ledges + 1] = i - 1
 		end
+		prevKey = key
 	end
 	incoming = incoming or {}
 	for _, inc in ipairs(incoming) do
@@ -335,7 +383,7 @@ function build.blob(tile, edges, incoming)
 		s0[i] = varint(n)
 	end
 	local sections = { table.concat(s0), table.concat(s1), table.concat(s2), table.concat(s3) }
-	local head = "SPM1" .. string.char(6, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
+	local head = "SPM1" .. string.char(7, 0, #tile.falls > 0 and 1 or 0) .. i32(tile.zbase)
 	for _, s in ipairs(sections) do
 		head = head .. varint(#s)
 	end

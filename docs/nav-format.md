@@ -1,4 +1,4 @@
-# Walking mesh format, version 6
+# Walking mesh format, version 7
 
 A per-tile triangle mesh that replaces the 8-direction cell grid. Producer: `tools/baker/surface_gen.py` (compiled as
 `surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` and `tools/pack_mesh.py` encode. Consumer: `Routing/MeshTile.lua`
@@ -212,7 +212,7 @@ decoder loads a block on its first tile and never for a tile the index lacks. A 
 reads the header below from the inflated bytes.
 
 ```
-inflated  magic "SPM1" (4) | version u8 = 6 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)
+inflated  magic "SPM1" (4) | version u8 = 7 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -228,7 +228,7 @@ plan a corridor or take a step or fall, so each section is decoded on first use.
 S0 counts   nv | nt | npieces | njoins | ngates | nfalls | nincoming | nnodes | nedges | ncomp | narcs | nportals   (varints)
 S1 geometry vertices, triangles, per-triangle classes, pieces, components and terrain bits
 S2 gates    border gate rows, joins, portals
-S3 graph    step, fall and jump records, incoming list, gate graph nodes and edges, reach arcs
+S3 graph    step and fall link rows, incoming list, gate graph nodes and edges, reach arcs
 ```
 
 ## 4. Sections
@@ -356,10 +356,10 @@ portal's ledge edge, then (or at the same point) its landing edge. The walk is t
 free walk on ground to the landing point, which leads into the landing triangle at no length, so the step is not
 stored as a record (4.4).
 
-### 4.4 Gate graph, steps, falls and jumps (S3)
+### 4.4 Gate graph, steps and falls (S3)
 
 The graph links the tile's border gates and the ends of the steps and falls that cross its border, so a route crosses
-a tile without decoding S1. In order, S3 holds the records, the incoming list, the nodes, the edges and the reach
+a tile without decoding S1. In order, S3 holds the records (as link rows), the incoming list, the nodes, the edges and the reach
 arcs (4.5).
 
 Nodes, numbered in this order: every gate (index into S2), the ledge of every record that lands in another tile, and
@@ -396,22 +396,39 @@ allows falls (`mesh_gen.graph_edges`, `tools/baker/mesh_flood.cpp`). The cost se
 stored or admitted by a portal, and crosses no portal, so each edge costs a walk the runtime also finds; across a
 portal the runtime may find one no dearer.
 
-Record, one per step or fall of the tile, but for the steps a portal admits (4.3):
+Records, one per step or fall of the tile but the steps a portal admits (4.3), stored as link rows. A record leaves
+an edge of `start_tri` (its ledge edge, stored key `3 start_tri + e`) and lands on `end_tri`. A link row is a run of
+records of one kind landing in this tile, each leaving the outline edge after the one before:
 
 ```
-fall: kind_class byte (bit 0 jump, bits 1-2 class, bit 3 step) | start_tri varint | lx varint | ly varint
-      | drow zigzag | dcol zigzag | end_tri varint | ex varint | ey varint
-      | height varint (0.25 yd) | cost varint (centi-seconds)
+link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow + 1, bits 3-4 dcol + 1)
+          | first end_tri zigzag (against key / 3) | per record: dx zigzag | dy zigzag [| height varint | cost varint]
+          | count - 1 landing codes u8 (0 the previous end_tri, 1-3 the triangle across its edge 0-2, 4 then a zigzag
+          delta against it)
 ```
 
-- `(lx, ly)` is the ledge: a lattice point of `start_tri` (closed), in this tile's steps.
-- `(drow, dcol)` is the landing tile minus this tile; `(0, 0)` is this tile. Any tile is expressible, diagonal and
-  farther ones included.
-- `end_tri` is in the landing tile's stored numbering, and `(ex, ey)` is the landing: a lattice point of `end_tri`
-  (closed), in the landing tile's steps.
-- The height of a ledge or landing is its triangle's plane at that point. A runtime uses these points, not a
-  nearest-point search.
-- A step's `height` is 0 for a step up; its class is safe and its cost is its horizontal run.
+- Rows are sorted by their first ledge edge's key (a delta against the previous row's key), then kind, then landing
+  tile and triangle. Records are numbered in row order, so the record index the nodes and the incoming list use is a
+  record's place in this expansion.
+- The outline edge after edge e of triangle t: turn about the edge's end vertex v, from edge e + 1 of t across each
+  edge at v to the triangle beyond, until an edge with no triangle across it. That edge is the next, unless it is
+  joined; a turn that comes back to t ends the outline (`mesh_gen.outline_next`, `outlineNext` in
+  `Routing/MeshGraph.lua`). A row's second and later records leave these edges in turn.
+- The ledge `(qx, qy)` is the ledge edge's ledge point: the lattice point of `start_tri` (closed) nearest the edge's
+  midpoint, ties to the smaller `(x, y)` (`mesh_in.ledge_point`). It is not stored.
+- `(dx, dy)` is the landing less the ledge in global steps, so the landing is a lattice point of `end_tri` (closed)
+  at `(qx + dx, qy + dy)`. `(drow, dcol)` is the landing tile minus this tile, one of the eight neighbours or `(0, 0)`;
+  `end_tri` is in the landing tile's stored numbering.
+- A record's height is the difference of its ledge's and landing's heights on their triangles' planes at those
+  points. The falls stage judges `FALL_SAFE` on that height (`tools/baker/surface_falls.cpp`), so every reader sees
+  the height the bake accepted.
+- A record into another tile is a row of its own and stores `height` (0.25 yd, 0 for a step up) and `cost`
+  (centi-seconds of running), so the corridor reads it without either tile's geometry.
+- A record in the tile stores neither: it derives `height`, and its cost in steps is the run `sqrt(dx^2 + dy^2)`,
+  plus for a fall `RUN * sqrt(2 height / GRAVITY) * XY_STEPS` (`RUN` 7.0 yd/s, `GRAVITY` 19.2911 yd/s^2), the
+  fall's air time at the player's speed (`player.drop_cost`). The producer refuses an in-tile fall whose height is
+  not above 0 and below `FALL_SAFE` (`tools/baker/mesh_flood.lua`).
+- A runtime uses these points, not a nearest-point search.
 
 A step links an open edge that no join links to the surface just past it, within `STEP_UP` (2.0 yd) of the edge: the
 walk across a gap or onto a ledge the lattice does not put on the edge's line. The runtime takes every step under
@@ -421,20 +438,19 @@ the two share: the step enters its landing at the landing's own height, where st
 reaches more than an entry at the corner's height, and it crosses the notch at the corner straight, shorter than the
 walk round it.
 
-The producer takes both triangles from the falls stage (`tools/baker/surface_falls.cpp`), which finds the step and the
-fall on them: the ledge's edge belongs to `start_tri`, and of the surfaces past that edge within the radius and no
+The producer takes the ledge edge and both triangles from the falls stage (`tools/baker/surface_falls.cpp`), which
+finds the step and the fall on them: the ledge's edge belongs to `start_tri`, and of the surfaces past that edge within the radius and no
 more than `STEP_UP` above it, the step lands on the highest within `STEP_UP` below it and the fall on the highest
 lower than that, the nearest in plan of equally high ones, then the smaller `(row, col)` and triangle. One wall test,
-the body standing one lattice step past the edge, refuses both. Each end is stored at the
+the body standing one lattice step past the edge, refuses both. The ledge is the edge's ledge point; the landing is stored at the
 triangle's point nearest the end in space, computed in exact rational arithmetic with heights in plan steps, rounded
 to the triangle's lattice point nearest that point in plan, ties to the smaller `(x, y)` (`mesh_in.end_point`). Every
 landing's tile has a surface and is encoded; the encoder refuses a landing on a triangle its tile's prune dropped,
 since the prune seeds every landing it is given.
 
 Class from the fall height `h` yd: safe below 14.57, lethal at 69.03 or more (damage fraction `0.018*h - 0.2426`
-reaches 1), damaging between. Cost is `player.drop_cost` (the horizontal run plus the fall time). The falls stage
-writes only safe falls, and the encoder refuses a record of any other class (`mesh_gen.fall_records`), so the class
-bits of a fall are 0.
+reaches 1), damaging between. The falls stage writes only safe falls, and the encoder refuses a record of any other
+class or of a kind other than step or fall (`mesh_gen.fall_records`), so a link row stores no class.
 
 ### 4.5 Reachability (S1 comp, S3 arcs)
 

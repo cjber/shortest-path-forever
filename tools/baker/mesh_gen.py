@@ -41,12 +41,13 @@ import surface_build  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAGIC = b"SPM1"
-VERSION = 6
+VERSION = 7
 PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding encode_s1 defines
 RUN = player.RUN  # yd/s: S3 costs are centi-seconds of running at it
 GATE, LEDGE, INCOMING = 0, 1, 3  # S3 node kinds
 FALLS = 1  # S3 edge flag: the walk takes the tile's own falls
 COST_MEMORY = 1536 << 20  # bytes of address space each program of a cost pass may take
+COST_THREADS = 6  # searches each tile's cost program runs at once: its share of a machine other bakes share
 FLOOD = Path(__file__).resolve().with_name("mesh_flood.cpp")  # the cost search
 
 
@@ -201,9 +202,11 @@ class Incoming:
 def fall_records(mesh, stored):
     """Every step and fall of the tile, in the mesh's order. stored(rc, t): the stored index of triangle t of tile rc,
     which must be encoded (a landing's tile always is). The encoder refuses a fall that is not safe: the corridor's
-    falls edges take every in-tile fall under one policy (4.4)."""
+    falls edges take every in-tile fall under one policy (4.4). A link row stores a step or a fall, nothing else."""
     out = []
     for f in mesh.falls:
+        if f.kind not in (mesh_in.STEP, mesh_in.FALL):
+            raise ValueError(f"tile {mesh.rc}: a record of kind {f.kind} is neither a step nor a fall")
         if f.kind != mesh_in.STEP and f.cls != mesh_in.SAFE:
             raise ValueError(f"tile {mesh.rc}: a fall of {f.height} yd is not safe")
         delta = (f.end_tile[0] - mesh.rc[0], f.end_tile[1] - mesh.rc[1])
@@ -211,11 +214,93 @@ def fall_records(mesh, stored):
     return out
 
 
-def kept_records(mesh, records):
-    """The records the blob stores: every one but the steps a portal of the tile admits (mesh_portals.admitted).
-    records: one per fall of the mesh, in its order (fall_records, or mesh.falls itself)."""
+def stored_adjacency(mesh, lay):
+    """Per stored triangle, the stored triangle across each of its stored edges, -1 for none: the decoder's adjacency
+    (Routing/MeshTile.lua across), where an open edge and a folded ground wall are alike."""
+    return [
+        [lay.new[u] if u >= 0 else -1 for u in (mesh.adj[t][(e + lay.rot[t]) % 3] for e in range(3))] for t in lay.old
+    ]
+
+
+def joined_keys(mesh, lay):
+    """The stored keys (3 t + e) of every joined edge."""
+    return {k for pair in join_keys(mesh, lay) for k in pair}
+
+
+def outline_next(lay, adj, joined, t, e):
+    """The outline edge after stored edge e of stored triangle t (4.4): turning about the edge's end v through the
+    triangles that share an edge at v, the first edge leaving v with no triangle across it, as (triangle, edge). None
+    when that edge is joined, or when the turn comes back to t. Routing/MeshGraph.lua follows the same turn."""
+    v = lay.tris[t][(e + 1) % 3]
+    w, k = t, (e + 1) % 3
+    while True:
+        n = adj[w][k]
+        if n < 0:
+            return None if 3 * w + k in joined else (w, k)
+        w, k = n, lay.tris[n].index(v)
+        if w == t:
+            return None
+
+
+def ledge_key(lay, f):
+    """The stored key (3 t + e) of fall f's ledge edge."""
+    t, e = lay.edge(f.start_tri, f.edge)
+    return 3 * t + e
+
+
+def seam_order(mesh, lay, keep):
+    """The indices `keep` of mesh.falls in the order the blob stores them: as link rows (4.4), each a run of in-tile
+    records of one kind on successive outline edges (outline_next) and each record into another tile a row of its own,
+    sorted by the first edge's key, then kind, then landing tile and triangle. A run starts at an edge whose outline
+    predecessor holds no record of its kind; the runs left are closed outlines, started at their smallest key."""
+    adj, joined = stored_adjacency(mesh, lay), joined_keys(mesh, lay)
+    here, rows = {}, []
+    for i in keep:
+        f = mesh.falls[i]
+        k = (ledge_key(lay, f), f.kind)
+        if f.end_tile != mesh.rc:
+            rows.append(((*k, f.end_tile, f.end_tri), [i]))
+        elif k in here:
+            raise ValueError(f"tile {mesh.rc}: two in-tile records of kind {f.kind} leave edge key {k[0]}")
+        else:
+            here[k] = i
+
+    def after(k):
+        n = outline_next(lay, adj, joined, k[0] // 3, k[0] % 3)
+        return n and (3 * n[0] + n[1], k[1])
+
+    done = set()
+
+    def run(k):
+        first, out = k, []
+        while k in here and k not in done:
+            done.add(k)
+            out.append(here[k])
+            k = after(k)
+        rows.append(((*first, mesh.rc, -1), out))
+
+    followed = {after(k) for k in here}
+    for k in sorted(here):
+        if k not in followed:
+            run(k)
+    for k in sorted(here):
+        if k not in done:
+            run(k)
+    rows.sort(key=lambda row: row[0])
+    return [i for _, row in rows for i in row]
+
+
+def kept_records(mesh, lay, records):
+    """The records the blob stores, in its order (seam_order): every one but the steps a portal of the tile admits
+    (mesh_portals.admitted). records: one per fall of the mesh, in its order (fall_records, or mesh.falls itself)."""
     drop = mesh_portals.admitted(mesh)
-    return [r for i, r in enumerate(records) if i not in drop]
+    return [records[i] for i in seam_order(mesh, lay, [i for i in range(len(records)) if i not in drop])]
+
+
+def every_record(mesh, lay, records):
+    """Every record, admitted steps too, in the order the blob stores them (seam_order). Records into another tile
+    keep their order among themselves, so their ledge nodes are the kept records' (nodes_of)."""
+    return [records[i] for i in seam_order(mesh, lay, range(len(records)))]
 
 
 def incoming_of(rc, records):
@@ -457,23 +542,61 @@ def encode_s2(mesh, lay):
     return out
 
 
-def encode_s3(records, incoming, nodes, edges, reach):
-    """S3 in coding 0: fall records, the incoming list, nodes, edges sorted by (from, to) with from as a delta, then
-    the reach arcs the same way."""
-    out = bytearray()
+def link_rows(mesh, lay, records):
+    """The records as link rows, in their order: a record joins the row before it when both land in the tile, share
+    kind and its ledge edge is the outline edge after the row's last (outline_next)."""
+    adj, joined = stored_adjacency(mesh, lay), joined_keys(mesh, lay)
+    rows = []
     for r in records:
-        f = r.fall
-        out.append((1 if f.kind == mesh_in.JUMP else 0) | f.cls << 1 | (8 if f.kind == mesh_in.STEP else 0))
-        varint(out, r.start)
-        varint(out, f.ledge[0])
-        varint(out, f.ledge[1])
-        zigzag(out, r.delta[0])
-        zigzag(out, r.delta[1])
-        varint(out, r.end)
-        varint(out, f.landing[0])
-        varint(out, f.landing[1])
-        varint(out, round(max(f.height, 0.0) * 4))
-        varint(out, centi(f.cost))
+        if rows and r.here and rows[-1][-1].here and r.fall.kind == rows[-1][-1].fall.kind:
+            last = lay.edge(rows[-1][-1].fall.start_tri, rows[-1][-1].fall.edge)
+            if outline_next(lay, adj, joined, *last) == lay.edge(r.fall.start_tri, r.fall.edge):
+                rows[-1].append(r)
+                continue
+        rows.append([r])
+    return rows
+
+
+def landing_delta(mesh, r):
+    """Record r's landing less its ledge, in steps: the ledge is mesh_in.ledge_point of its edge, as the runtime finds
+    it, so a ledge stored anywhere else is refused."""
+    f = r.fall
+    ledge = mesh_in.ledge_point([mesh.verts[v] for v in mesh.tris[f.start_tri]], f.edge)
+    if ledge != tuple(f.ledge):
+        raise ValueError(f"tile {mesh.rc}: a ledge at {f.ledge}, not its edge's ledge point {ledge}")
+    ts = mesh_in.TILE_STEPS
+    return f.landing[0] - ledge[0] - r.delta[0] * ts, f.landing[1] - ledge[1] - r.delta[1] * ts
+
+
+def encode_s3(mesh, lay, records, incoming, nodes, edges, reach):
+    """S3 in coding 0: the records as link rows (link_rows), the incoming list, nodes, edges sorted by (from, to) with
+    from as a delta, then the reach arcs the same way."""
+    out = bytearray()
+    adj, prev = stored_adjacency(mesh, lay), 0
+    for row in link_rows(mesh, lay, records):
+        head = row[0]
+        if max(map(abs, head.delta)) > 1:
+            raise ValueError(f"tile {mesh.rc}: a record lands {head.delta} tiles away")
+        key = ledge_key(lay, head.fall)
+        varint(out, key - prev)
+        prev = key
+        varint(out, len(row))
+        out.append((head.fall.kind == mesh_in.STEP) | (head.delta[0] + 1) << 1 | (head.delta[1] + 1) << 3)
+        zigzag(out, head.end - key // 3)
+        for r in row:
+            for d in landing_delta(mesh, r):
+                zigzag(out, d)
+            if not r.here:
+                varint(out, round(max(r.fall.height, 0.0) * 4))
+                varint(out, centi(r.fall.cost))
+        for a, b in zip(row, row[1:], strict=False):
+            if b.end == a.end:
+                out.append(0)
+            elif b.end in adj[a.end]:
+                out.append(1 + adj[a.end].index(b.end))
+            else:
+                out.append(4)
+                zigzag(out, b.end - a.end)
     for c in incoming:
         zigzag(out, c.delta[0])
         zigzag(out, c.delta[1])
@@ -505,7 +628,7 @@ def blob(mesh, lay, records, incoming, reach, edges, coding=PREDICTED):
     nodes = nodes_of(records, incoming, len(mesh.gates))
     s1 = encode_s1(mesh, lay, reach) if coding == PREDICTED else s1_plain(mesh, lay, reach)
     s2 = encode_s2(mesh, lay)
-    s3 = encode_s3(records, incoming, nodes, edges, reach)
+    s3 = encode_s3(mesh, lay, records, incoming, nodes, edges, reach)
     s0 = bytearray()
     counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.joins), len(mesh.gates))
     graph = (len(records), len(incoming), len(nodes), len(edges), reach.ncomp, len(reach.arcs), len(mesh.portals))
@@ -558,7 +681,8 @@ def graph_edges(n, walks, falls):
 def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs):
     """Every tile's costs between its S3 nodes over the tiles encoded without edges: tools/baker/mesh_flood.lua writes
     a tile as the runtime decodes it and tools/baker/mesh_flood.cpp searches it, one tile per pair and `jobs` at a
-    time. Returns {rc: [(from, to, centi-seconds)]} twice: walking, and walking with the tile's falls."""
+    time, each running COST_THREADS searches at once. Returns {rc: [(from, to, centi-seconds)]} twice: walking, and
+    walking with the tile's falls."""
     blobs = {
         (map_id, *rc): compress(blob(m, layouts[rc], records[rc], incoming[rc], reaches[rc], []))
         for rc, m in meshes.items()
@@ -577,7 +701,7 @@ def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs):
         key = str(rc[0] * 100 + rc[1])
         export = ["luajit", "tools/baker/mesh_flood.lua", str(lua), str(map_id), key, str(tile)]
         subprocess.run(["nice", "-n", "10", *export], cwd=ROOT, check=True, preexec_fn=limit)
-        subprocess.run(["nice", "-n", "10", flood, tile, out], check=True, preexec_fn=limit)
+        subprocess.run(["nice", "-n", "10", flood, tile, out, str(COST_THREADS)], check=True, preexec_fn=limit)
         tile.unlink()
         print(f"costs {name} {time.time() - started:.0f} s", file=sys.stderr, flush=True)
         return out.read_text().splitlines()
@@ -630,11 +754,12 @@ def encode(meshes, layouts, records, incoming, map_id, work, jobs=1):
     list, whose indices are into the sources' kept records. The reach and the cost search take every record, since
     the search does not cross portals; the blob stores the kept ones. Dropping only records within the tile leaves
     the S3 nodes as they were."""
-    reaches = {rc: reach_of(m, layouts[rc], records[rc], incoming[rc]) for rc, m in meshes.items()}
-    walks, falls = run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs)
+    every = {rc: every_record(m, layouts[rc], records[rc]) for rc, m in meshes.items()}
+    reaches = {rc: reach_of(m, layouts[rc], every[rc], incoming[rc]) for rc, m in meshes.items()}
+    walks, falls = run_costs(meshes, layouts, every, incoming, reaches, map_id, work, jobs)
     out = {}
     for rc, m in meshes.items():
-        lay, rec, inc, reach = layouts[rc], kept_records(m, records[rc]), incoming[rc], reaches[rc]
+        lay, rec, inc, reach = layouts[rc], kept_records(m, layouts[rc], records[rc]), incoming[rc], reaches[rc]
         nodes = nodes_of(rec, inc, len(m.gates))
         edges = graph_edges(len(nodes), walks[rc], falls[rc])
         raw = blob(m, lay, rec, inc, reach, edges)
@@ -646,7 +771,7 @@ def encode_all(meshes, map_id, work, jobs=1):
     """{rc: Encoded} for tiles that hold every landing of their steps and falls."""
     layouts = {rc: layout(m) for rc, m in meshes.items()}
     records = {rc: fall_records(m, lambda tile, t: layouts[tile].new[t]) for rc, m in meshes.items()}
-    kept = {rc: kept_records(m, records[rc]) for rc, m in meshes.items()}
+    kept = {rc: kept_records(m, layouts[rc], records[rc]) for rc, m in meshes.items()}
     incoming = {rc: incoming_of(rc, kept) for rc in meshes}
     return encode(meshes, layouts, records, incoming, map_id, work, jobs)
 

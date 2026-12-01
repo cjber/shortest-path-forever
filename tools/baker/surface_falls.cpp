@@ -3,8 +3,8 @@
 //
 //     surface_falls SURFDIR RAWDIR MAP ROW COL OUT     # writes OUT: the radius line, then one step or fall per line
 //
-// A line: its kind (step or fall), the ledge's triangle in this tile's surface, the ledge (world X Y Z), the
-// landing tile less this tile (rows, columns), the landing's triangle in that tile's surface, the landing (world
+// A line: its kind (step or fall), the ledge's triangle in this tile's surface and its edge, the ledge (world X Y Z),
+// the landing tile less this tile (rows, columns), the landing's triangle in that tile's surface, the landing (world
 // X Y Z), then that triangle's three corners as stored (x y z steps) and that tile's height base (1/256 yd).
 
 #include <gmp.h>
@@ -47,6 +47,13 @@ static const double CELL = 4.0;         // yd, the side of a cell of the landing
 struct Q2 {
     mpq_class x, y;
 };
+
+// n / d in lowest terms, as gmp's arithmetic requires of its operands
+static mpq_class frac(i64 n, i64 d) {
+    mpq_class q(n, d);
+    q.canonicalize();
+    return q;
+}
 
 static Q2 q2(const L2 &p) { return {mpq_class(p.x), mpq_class(p.y)}; }
 
@@ -165,6 +172,88 @@ struct Contact {
     }
 };
 
+// The lattice point (stored steps) in the closed counter-clockwise triangle of plan corners a, b, c nearest (px, py),
+// ties to the smaller (x, y): mesh_in.lattice_point, squares of growing radius around p until every point outside the
+// square is farther than the best found (not merely as far: a tie there may be the smaller)
+static L2 lattice_point(const L2 &a, const L2 &b, const L2 &c, const mpq_class &px, const mpq_class &py) {
+    auto round = [](const mpq_class &q) {
+        mpq_class h = q + mpq_class(1, 2);
+        mpz_class f;
+        mpz_fdiv_q(f.get_mpz_t(), h.get_num_mpz_t(), h.get_den_mpz_t());
+        return (i64)f.get_si();
+    };
+    i64 cx = round(px), cy = round(py);
+    bool found = false;
+    mpq_class best;
+    L2 at{0, 0};
+    for (i64 r = 0; !found || !(best < frac((2 * r - 1) * (2 * r - 1), 4)); r++)
+        for (i64 i = cx - r; i <= cx + r; i++)
+            for (i64 j = cy - r; j <= cy + r; j += std::llabs(i - cx) < r ? 2 * r : 1) {
+                L2 p{i, j};
+                if (side(a, b, p) < 0 || side(b, c, p) < 0 || side(c, a, p) < 0) continue;
+                mpq_class d = (i - px) * (i - px) + (j - py) * (j - py);
+                if (!found || d < best || (d == best && (i < at.x || (i == at.x && j < at.y))))
+                    found = true, best = d, at = p;
+            }
+    return at;
+}
+
+struct Q3 {
+    mpq_class x, y, z;
+};
+
+// The point of triangle (a, b, c) nearest p in space, exactly: mesh_in.nearest_3d, operation for operation
+static Q3 nearest_3d(const Q3 &p, const Q3 &a, const Q3 &b, const Q3 &c) {
+    auto sub = [](const Q3 &u, const Q3 &v) { return Q3{u.x - v.x, u.y - v.y, u.z - v.z}; };
+    auto dot = [](const Q3 &u, const Q3 &v) { return mpq_class(u.x * v.x + u.y * v.y + u.z * v.z); };
+    auto at = [](const Q3 &o, const Q3 &u, const mpq_class &k) {
+        return Q3{o.x + k * u.x, o.y + k * u.y, o.z + k * u.z};
+    };
+    Q3 ab = sub(b, a), ac = sub(c, a), ap = sub(p, a), bp = sub(p, b), cp = sub(p, c);
+    mpq_class d1 = dot(ab, ap), d2 = dot(ac, ap), d3 = dot(ab, bp), d4 = dot(ac, bp);
+    mpq_class d5 = dot(ab, cp), d6 = dot(ac, cp);
+    if (d1 <= 0 && d2 <= 0) return a;
+    if (d3 >= 0 && d4 <= d3) return b;
+    if (d6 >= 0 && d5 <= d6) return c;
+    mpq_class vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
+    if (vc <= 0 && d1 >= 0 && d3 <= 0) return at(a, ab, d1 / (d1 - d3));
+    if (vb <= 0 && d2 >= 0 && d6 <= 0) return at(a, ac, d2 / (d2 - d6));
+    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return at(b, sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6)));
+    mpq_class total = va + vb + vc;
+    return at(at(a, ab, vb / total), ac, vc / total);
+}
+
+// The height in yards at stored (x, y) steps of the plane of a triangle with these stored corners on a tile of this
+// height base: mesh_in.plane_z
+static mpq_class plane_yards(const V3 s[3], i64 z_base, const L2 &p) {
+    mpq_class det = (s[1].y - s[0].y) * (s[2].x - s[0].x) - (s[1].x - s[0].x) * (s[2].y - s[0].y);
+    mpq_class u = mpq_class((s[1].y - s[0].y) * (p.x - s[0].x) - (s[1].x - s[0].x) * (p.y - s[0].y)) / det;
+    mpq_class w = mpq_class((p.y - s[0].y) * (s[2].x - s[0].x) - (p.x - s[0].x) * (s[2].y - s[0].y)) / det;
+    mpq_class z = s[0].z + u * (s[2].z - s[0].z) + w * (s[1].z - s[0].z);
+    return frac(z_base, Z_BASE_STEPS) + z / Z_STEPS;
+}
+
+// How far a row falls between its stored ends, as the runtime derives it (Routing/MeshGraph.lua derive): the ledge at
+// mesh_in.ledge_point of edge e of own triangle t, the landing where surface_falls.landing stores the row's written end
+// on l (its triangle's lattice point nearest, in plan, its point nearest the end in space, from the same doubles),
+// each on its triangle's plane. The landing tile is (r + l.dr, c + l.dc).
+static mpq_class stored_drop(const Surf &own, int t, int e, const Landing &l, const double end[3], int r, int c) {
+    const V3 s[3] = {own.verts[own.tris[t][0]], own.verts[own.tris[t][1]], own.verts[own.tris[t][2]]};
+    const V3 &a = s[e], &b = s[(e + 1) % 3];
+    L2 ledge = lattice_point({s[0].x, s[0].y}, {s[1].x, s[1].y}, {s[2].x, s[2].y}, frac(a.x + b.x, 2),
+                             frac(a.y + b.y, 2));
+    double ex = (end[0] - tile_origin_x(r + l.dr)) * XY_STEPS + XY_BIAS;
+    double ey = (end[1] - tile_origin_x(c + l.dc)) * XY_STEPS + XY_BIAS;
+    Q3 corner[3];
+    for (int k = 0; k < 3; k++)
+        corner[k] = {l.stored[k].x, l.stored[k].y,
+                     (frac(l.z_base, Z_BASE_STEPS) + frac(l.stored[k].z, Z_STEPS)) * XY_STEPS};
+    Q3 n = nearest_3d({ex, ey, mpq_class(end[2]) * XY_STEPS}, corner[0], corner[1], corner[2]);
+    L2 landing = lattice_point({l.stored[0].x, l.stored[0].y}, {l.stored[1].x, l.stored[1].y},
+                               {l.stored[2].x, l.stored[2].y}, n.x, n.y);
+    return plane_yards(s, own.z_base, ledge) - plane_yards(l.stored, l.z_base, landing);
+}
+
 int main(int argc, char **argv) {
     if (argc != 7) {
         std::fprintf(stderr, "usage: surface_falls SURFDIR RAWDIR MAP ROW COL OUT\n");
@@ -180,7 +269,7 @@ int main(int argc, char **argv) {
     const double radius = REACH + std::sqrt(2.0) / XY_STEPS;
     // Heights are compared exactly, in 1/Z_BASE_STEPS yd: a stored height is its tile's base plus Z_UNIT a half yard.
     const i64 Z_UNIT = Z_BASE_STEPS / Z_STEPS;
-    const mpq_class step_up = mpq_class(STEP_UP) * Z_BASE_STEPS, fall_safe = mpq_class(FALL_SAFE) * Z_BASE_STEPS;
+    const mpq_class step_up = mpq_class(STEP_UP) * Z_BASE_STEPS, fall_safe = FALL_SAFE;  // fall_safe in yd
     const mpq_class reach2 = mpq_class(radius) * XY_STEPS * mpq_class(radius) * XY_STEPS;  // radius squared, in steps
 
     Surf own;
@@ -245,8 +334,8 @@ int main(int argc, char **argv) {
             // wins, then the nearest in plan, then the smaller tile and triangle.
             int ea = own.tris[t][e], eb = own.tris[t][(e + 1) % 3];
             L2 la = own.lattice(ea, 0, 0), lb = own.lattice(eb, 0, 0);
-            const Q2 m = {mpq_class(la.x + lb.x, 2), mpq_class(la.y + lb.y, 2)};
-            const mpq_class m_z(2 * own.z_base + Z_UNIT * (own.verts[ea].z + own.verts[eb].z), 2);
+            const Q2 m = {frac(la.x + lb.x, 2), frac(la.y + lb.y, 2)};
+            const mpq_class m_z = frac(2 * own.z_base + Z_UNIT * (own.verts[ea].z + own.verts[eb].z), 2);
             Contact step, fall;
             index.near(mx, my, radius, [&](const Landing &l) {
                 const L2 corner[3] = {l.la, l.lb, l.lc};
@@ -272,9 +361,22 @@ int main(int argc, char **argv) {
             });
             if (!step.best) stats["no_step"]++;
             if (!fall.best) stats["no_landing"]++;
-            if (fall.best && m_z - fall.z >= fall_safe) {
-                stats["beyond_safe"]++;
-                fall.best = nullptr;
+            // a contact's end as the row writes it, world yards
+            auto written = [&](const Contact &k, double end[3]) {
+                end[0] = ox + mpq_class(k.at.x / XY_STEPS).get_d(), end[1] = oy + mpq_class(k.at.y / XY_STEPS).get_d();
+                end[2] = mpq_class(k.z / Z_BASE_STEPS).get_d();
+            };
+            // a fall is judged as the runtime reads it, between its stored ends: one of FALL_SAFE or more is not
+            // baked, and the stored ends of a contact lower than a step always drop
+            if (fall.best) {
+                double end[3];
+                written(fall, end);
+                mpq_class drop = stored_drop(own, t, e, *fall.best, end, r, c);
+                if (drop <= 0) throw std::runtime_error("a fall that does not drop between its stored ends");
+                if (drop >= fall_safe) {
+                    stats["beyond_safe"]++;
+                    fall.best = nullptr;
+                }
             }
             if (!step.best && !fall.best) continue;
             if (!faces_loaded) {
@@ -292,9 +394,10 @@ int main(int argc, char **argv) {
                 if (!c->best) continue;
                 stats[std::string(kind) + "s"]++;
                 if (c->best->dr || c->best->dc) stats[std::string(kind) + "s_cross_tile"]++;
-                std::snprintf(line, sizeof line, "%s %d %.17g %.17g %.17g %d %d %d %.17g %.17g %.17g", kind, t, mx, my,
-                              mz, c->best->dr, c->best->dc, c->best->t, ox + mpq_class(c->at.x / XY_STEPS).get_d(),
-                              oy + mpq_class(c->at.y / XY_STEPS).get_d(), mpq_class(c->z / Z_BASE_STEPS).get_d());
+                double end[3];
+                written(*c, end);
+                std::snprintf(line, sizeof line, "%s %d %d %.17g %.17g %.17g %d %d %d %.17g %.17g %.17g", kind, t, e,
+                              mx, my, mz, c->best->dr, c->best->dc, c->best->t, end[0], end[1], end[2]);
                 out += line;
                 for (const V3 &k : c->best->stored) {
                     std::snprintf(line, sizeof line, " %lld %lld %lld", (long long)k.x, (long long)k.y, (long long)k.z);

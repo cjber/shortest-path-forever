@@ -91,29 +91,30 @@ for _, case in ipairs({
 end
 print("corridor: steep ground cuts the shelf and the pit off at once, walks back down agree")
 
--- Falls and steps on the corridor: a record from grid vertex (i, j) of `from` (vertex ids `fv`) to grid vertex (k, l)
--- of `into` (`iv`), each end that vertex's lattice point on a triangle holding it.
+-- Falls and steps on the corridor: a record off the edge that leaves grid vertex (i, j) of `from` (vertex ids `fv`),
+-- its ledge at that edge's ledge point, to grid vertex (k, l) of `into` (`iv`), the landing that vertex's lattice point
+-- on a triangle holding it.
 local function record(from, fv, i, j, into, iv, k, l, o)
 	local function holding(tile, v)
 		for t, tri in ipairs(tile.tris) do
-			for _, u in ipairs(tri) do
+			for n, u in ipairs(tri) do
 				if u == v then
-					return build.tri(t)
+					return build.tri(t), n - 1
 				end
 			end
 		end
 	end
 	local s, e = fv[i * 10000 + j], iv[k * 10000 + l]
+	local start, edge = holding(from, s)
 	from.falls[#from.falls + 1] = {
 		step = o.step,
-		cls = 0,
 		height = o.height,
 		cs = 150,
-		start = holding(from, s),
-		ledge = { from.verts[s][1], from.verts[s][2] },
+		start = start,
+		edge = edge,
 		drow = into.row - from.row,
 		dcol = into.col - from.col,
-		finish = holding(into, e),
+		finish = (holding(into, e)),
 		landing = { into.verts[e][1], into.verts[e][2] },
 	}
 end

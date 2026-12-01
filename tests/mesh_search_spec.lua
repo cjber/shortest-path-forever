@@ -516,22 +516,18 @@ do
 			end
 			return bt
 		end
-		-- each end at its triangle's first corner, a lattice point of it
-		local function corner(t)
-			local v = tile.verts[tile.tris[t][1]]
-			return { v[1], v[2] }
-		end
+		-- the ledge off the start's first edge, the landing at its triangle's first corner, a lattice point of it
 		local start, finish = nearest(1, first, 766, 400), nearest(first + 1, #tile.tris, 1216, 400)
+		local v = tile.verts[tile.tris[finish][1]]
 		tile.falls[1] = {
-			cls = 1,
 			height = height,
 			cs = 150,
 			start = build.tri(start),
-			ledge = corner(start),
+			edge = 0,
 			drow = 0,
 			dcol = 0,
 			finish = build.tri(finish),
-			landing = corner(finish),
+			landing = { v[1], v[2] },
 		}
 		return tile
 	end
@@ -582,38 +578,43 @@ do
 				return 1.5
 			end,
 		})
-		-- a triangle holding vertex v, from lo to hi, and v's lattice point
-		local function at(lo, hi, v)
+		-- the triangle from lo to hi with the edge between vertices v and w, that edge, and its midpoint, a lattice
+		-- point and the edge's ledge point
+		local function at(lo, hi, v, w)
 			for t = lo, hi do
-				for _, u in ipairs(tile.tris[t]) do
-					if u == v then
-						return build.tri(t), { tile.verts[v][1], tile.verts[v][2] }
+				local tri = tile.tris[t]
+				for c = 1, 3 do
+					local a, b = tri[c], tri[c % 3 + 1]
+					if a == v and b == w or a == w and b == v then
+						local p, q = tile.verts[v], tile.verts[w]
+						return build.tri(t), c - 1, { (p[1] + q[1]) / 2, (p[2] + q[2]) / 2 }
 					end
 				end
 			end
 		end
 		if steps then
-			local ft, fp = at(first + 1, #tile.tris, above[5 * 10000 + 10])
-			local gt, gp = at(1, first, below[5 * 10000])
-			for _, s in ipairs({ { ft, fp, gt, gp, 1.5 }, { gt, gp, ft, fp, -1.5 } }) do
+			-- each edge's ledge point at x = 1116, across the one-step gap from the other's
+			local ft, fe, fp = at(first + 1, #tile.tris, above[5 * 10000 + 10], above[6 * 10000 + 10])
+			local gt, ge, gp = at(1, first, below[5 * 10000], below[6 * 10000])
+			for _, s in ipairs({ { ft, fe, gt, gp }, { gt, ge, ft, fp } }) do
 				tile.falls[#tile.falls + 1] = {
 					step = true,
-					cls = 0,
-					height = s[5],
-					cs = 1,
 					start = s[1],
-					ledge = s[2],
+					edge = s[2],
 					drow = 0,
 					dcol = 0,
 					finish = s[3],
 					landing = s[4],
 				}
 			end
+			table.sort(tile.falls, function(p, q)
+				return p.start < q.start
+			end)
 		end
 		return tile
 	end
-	local ground = world(1016, 1000)
-	local x, y = build.world(ROW, COL + 1, 1016, 5000)
+	local ground = world(1116, 1000)
+	local x, y = build.world(ROW, COL + 1, 1116, 5000)
 	local floor = { x = x, y = y, z = 1.5 }
 	local straight = math.sqrt((ground.x - floor.x) ^ 2 + (ground.y - floor.y) ^ 2)
 	for _, steps in ipairs({ true, false }) do

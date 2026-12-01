@@ -366,69 +366,220 @@ function MeshTile.RecordKey(key, f)
 	return key * RECORDS + f
 end
 
--- Step and fall record f's fields from its bytes at pos of the records string (docs/nav-format.md S3).
-local function record(tile, s, pos)
-	local kc = byte(s, pos)
-	local rec = { jump = kc % 2 == 1, class = floor(kc / 2) % 4, step = floor(kc / 8) % 2 == 1 }
-	local lx, ly, drow, dcol, ex, ey, h, cs
-	rec.start, pos = varint(s, pos + 1)
-	lx, pos = varint(s, pos)
-	ly, pos = varint(s, pos)
-	drow, pos = zigzag(s, pos)
-	dcol, pos = zigzag(s, pos)
-	rec.finish, pos = varint(s, pos)
-	ex, pos = varint(s, pos)
-	ey, pos = varint(s, pos)
-	h, pos = varint(s, pos)
-	cs = varint(s, pos)
-	-- the landing tile, and both ends in global steps (Mesh.FallEnds adds their heights)
-	rec.row, rec.col, rec.here = tile.row + drow, tile.col + dcol, drow == 0 and dcol == 0
-	rec.qx, rec.qy = tile.gx + lx, tile.gy + ly
-	rec.lx = (31 - rec.row) * TILE_STEPS - XY_BIAS + ex
-	rec.ly = (31 - rec.col) * TILE_STEPS - XY_BIAS + ey
-	rec.height, rec.cost = h / 4, cs * 7 / 100 * XY_STEPS -- lattice steps of running
-	return rec
+-- The run speed (yd/s) and the client's gravity (yd/s^2): tools/baker/player.py RUN and GRAVITY, which price a fall.
+local RUN, GRAVITY = 7.0, 19.2911
+
+-- The lattice point of triangle t nearest the midpoint of its edge e, ties to the smaller (x, y): where a step or fall
+-- leaving that edge starts (mesh_in.ledge_point). Distances are kept doubled, so every one is an integer and the search
+-- exact: squares of growing radius r about a lattice point within half a step of the midpoint, until a point outside
+-- the last square (at least r - 0.5 steps away) can no longer be as near as the best, a tie included.
+local function ledgePoint(tile, t, e)
+	local a, b, c = T.corners(tile, t)
+	local ax, ay = T.vertex(tile, a)
+	local bx, by = T.vertex(tile, b)
+	local cx, cy = T.vertex(tile, c)
+	local px, py
+	if e == 0 then
+		px, py = ax + bx, ay + by
+	elseif e == 1 then
+		px, py = bx + cx, by + cy
+	else
+		px, py = cx + ax, cy + ay
+	end
+	local ox, oy = floor(px / 2), floor(py / 2)
+	local best, qx, qy, r = nil, nil, nil, 0
+	while not best or (2 * r - 1) * (2 * r - 1) <= best do
+		for i = ox - r, ox + r do
+			for j = oy - r, oy + r, (i == ox - r or i == ox + r) and 1 or 2 * r do
+				if
+					(bx - ax) * (j - ay) - (by - ay) * (i - ax) >= 0
+					and (cx - bx) * (j - by) - (cy - by) * (i - bx) >= 0
+					and (ax - cx) * (j - cy) - (ay - cy) * (i - cx) >= 0
+				then
+					local dx, dy = 2 * i - px, 2 * j - py
+					local d = dx * dx + dy * dy
+					if not best or d < best or d == best and (i < qx or i == qx and j < qy) then
+						best, qx, qy = d, i, j
+					end
+				end
+			end
+		end
+		r = r + 1
+	end
+	return qx, qy
 end
 
--- Fields after a record's kind byte: start, lx, ly, drow, dcol, finish, ex, ey, height, cost, each one varint.
-local RECORD_VARINTS = 10
+-- The outline edge after edge e of triangle t (mesh_gen.outline_next): turning about the edge's end v through the
+-- triangles that share an edge at v, the first edge leaving v with no triangle across it, as t, e. Nil when that edge
+-- is joined, or when the turn comes back to t.
+local function outlineNext(tile, t, e)
+	local k = (e + 1) % 3
+	local v, w = cornerOf(tile, t, k), t
+	repeat
+		local n = across(tile, w, k)
+		if n == OPEN then
+			local _, joins = MeshTile.Joined(tile, w * 3 + k)
+			if joins > 0 then
+				return nil
+			end
+			return w, k
+		end
+		w = n
+		k = cornerOf(tile, n, 0) == v and 0 or cornerOf(tile, n, 1) == v and 1 or 2
+	until w == t
+	return nil
+end
+
+-- What a record derives from the tile's geometry on first read: the ledge (qx, qy), the ledge point of its edge, and
+-- the landing (lx, ly) as the ledge plus the stored delta, in global steps; for a record within the tile also both
+-- ends' plane heights (qz, lz, yards), the height it falls and its cost in steps of running: the walk from ledge to
+-- landing, and for a fall the time it falls at the client's gravity, run (player.drop_cost).
+local function derive(rec)
+	local tile = rec.tile
+	local qx, qy = ledgePoint(tile, rec.start, rec.edge)
+	rec.qx, rec.qy, rec.lx, rec.ly = qx, qy, qx + rec.dx, qy + rec.dy
+	if rec.here then
+		local qz, lz = T.Height(tile, rec.start, qx, qy), T.Height(tile, rec.finish, rec.lx, rec.ly)
+		local run = math.sqrt(rec.dx * rec.dx + rec.dy * rec.dy)
+		rec.qz, rec.lz, rec.height = qz, lz, qz - lz
+		rec.cost = rec.step and run or run + RUN * math.sqrt(2 * (qz - lz) / GRAVITY) * XY_STEPS
+	end
+end
+
+local DERIVED = { qx = true, qy = true, lx = true, ly = true }
+local DERIVED_HERE = { qx = true, qy = true, lx = true, ly = true, qz = true, lz = true, height = true, cost = true }
+local Derived = {
+	__index = function(rec, k)
+		if (rawget(rec, "here") and DERIVED_HERE or DERIVED)[k] then
+			derive(rec)
+			return rawget(rec, k)
+		end
+	end,
+}
+
+-- Decodes the link row at pos of the records string s, whose first ledge edge has key `key`, into records first,
+-- first + 1, ... of fall (docs/nav-format.md 4.4). A record into another tile stores its height (quarter yards) and
+-- cost (centi-seconds of running), so the corridor reads it without the tile's geometry; its row holds it alone.
+local function decodeRow(tile, s, pos, key, first, fall)
+	local n, finish
+	n, pos = varint(s, pos)
+	local flags = byte(s, pos)
+	local step, drow, dcol = flags % 2 == 1, floor(flags / 2) % 4 - 1, floor(flags / 8) % 4 - 1
+	local here = drow == 0 and dcol == 0
+	local t, e = floor(key / 3), key % 3
+	finish, pos = zigzag(s, pos + 1)
+	finish = finish + t
+	local recs = {}
+	for i = 1, n do
+		local rec = { tile = tile, step = step, row = tile.row + drow, col = tile.col + dcol, here = here }
+		rec.dx, pos = zigzag(s, pos)
+		rec.dy, pos = zigzag(s, pos)
+		if not here then
+			local h, cs
+			h, pos = varint(s, pos)
+			cs, pos = varint(s, pos)
+			rec.height, rec.cost = h / 4, cs * 7 / 100 * XY_STEPS -- lattice steps of running
+		end
+		recs[i] = setmetatable(rec, Derived)
+	end
+	if n > 1 then
+		MeshTile.Gates(tile)
+	end
+	for i = 1, n do
+		if i > 1 then
+			local c = byte(s, pos)
+			pos = pos + 1
+			if c == 4 then
+				local d
+				d, pos = zigzag(s, pos)
+				finish = finish + d
+			elseif c > 0 then
+				finish = across(tile, finish, c - 1)
+			end
+			t, e = outlineNext(tile, t, e)
+			assert(t, "a link row runs past its outline")
+		end
+		local rec = recs[i]
+		rec.start, rec.edge, rec.finish = t, e, finish
+		rawset(fall, first + i - 1, rec)
+	end
+end
 
 ---Decodes S3: the incoming list, the gate graph (CSR by from node) and the reach arcs, with the step and fall records
----left in their bytes. tile.fall[f] (1-based) decodes record f when read and is weak: a record stays one table while a
----reader holds it, so a tile keeps no table a record. tile.incoming[i] is { row, col, f, finish, lx, ly }: record f
----(1-based) of tile (row, col) landing on triangle finish at (lx, ly) in global steps; tile.landingNode[RecordKey(key,
----f)] its node (0-based).
+---left in their link rows. tile.fall[f] (1-based) decodes record f's row when read and is weak: a record stays one
+---table while a reader holds it, so a tile keeps no table a record. tile.incoming[i] is { row, col, f, finish, lx, ly
+---}: record f (1-based) of tile (row, col) landing on triangle finish at (lx, ly) in global steps;
+---tile.landingNode[RecordKey(key, f)] its node (0-based).
 function MeshTile.Graph(tile)
 	if tile.node then
 		return tile
 	end
 	local s, pos = tile.s3, 1
-	local at = {}
-	for f = 1, tile.nfalls do
-		at[f] = pos - 1
-		pos = pos + 1
-		for _ = 1, RECORD_VARINTS do
-			_, pos = varint(s, pos)
+	-- link rows: each row's first record, first ledge edge key and the offset of its count in s
+	local nfalls, firstOf, keyOf, at, key, nextRec = tile.nfalls, {}, {}, {}, 0, 1
+	local _
+	while nextRec <= nfalls do
+		local d, n
+		d, pos = varint(s, pos)
+		key = key + d
+		firstOf[#firstOf + 1], keyOf[#keyOf + 1], at[#at + 1] = nextRec, key, pos - 1
+		n, pos = varint(s, pos)
+		local flags = byte(s, pos)
+		local here = floor(flags / 2) == 5 -- drow + 1 == 1 and dcol + 1 == 1
+		_, pos = zigzag(s, pos + 1)
+		for _ = 1, n do
+			_, pos = zigzag(s, pos)
+			_, pos = zigzag(s, pos)
+			if not here then
+				_, pos = varint(s, pos)
+				_, pos = varint(s, pos)
+			end
 		end
-		if f % 4096 == 0 then
+		for _ = 2, n do
+			local c = byte(s, pos)
+			pos = pos + 1
+			if c == 4 then
+				_, pos = zigzag(s, pos)
+			end
+		end
+		nextRec = nextRec + n
+		if #at % 4096 == 0 then
 			Check()
 		end
 	end
-	assert(pos - 1 < 2 ^ 24, "a records string too long for 3-byte offsets")
-	local records, ow = s:sub(1, pos - 1), width(pos - 1)
-	local offsets = Packer()
-	for f = 1, tile.nfalls do
-		offsets.put(at[f], ow)
+	assert(nextRec == nfalls + 1, "link rows hold more records than the tile counts")
+	local records, nrows = s:sub(1, pos - 1), #at
+	local fw, kw, ow = width(nfalls), width(tile.nt * 3), width(pos - 1)
+	local rows = Packer()
+	for r = 1, nrows do
+		rows.put(firstOf[r], fw)
+		rows.put(keyOf[r], kw)
+		rows.put(at[r], ow)
 	end
-	offsets = offsets.done()
-	local nfalls = tile.nfalls
+	rows = rows.done()
+	local stride = fw + kw + ow
 	local fall = setmetatable({}, {
 		__mode = "v",
 		__index = function(fall, f)
 			if f >= 1 and f <= nfalls then
-				local rec = record(tile, records, wordAt(offsets, (f - 1) * ow + 1, ow) + 1)
-				rawset(fall, f, rec)
-				return rec
+				-- the last row whose first record is at most f
+				local lo, hi = 0, nrows - 1
+				while lo < hi do
+					local mid = floor((lo + hi + 1) / 2)
+					if wordAt(rows, mid * stride + 1, fw) <= f then
+						lo = mid
+					else
+						hi = mid - 1
+					end
+				end
+				local o = lo * stride + 1
+				local first, k = wordAt(rows, o, fw), wordAt(rows, o + fw, kw)
+				local row = {}
+				decodeRow(tile, records, wordAt(rows, o + fw + kw, ow) + 1, k, first, row)
+				for g, rec in pairs(row) do
+					rawset(fall, g, rec)
+				end
+				return row[f]
 			end
 		end,
 	})

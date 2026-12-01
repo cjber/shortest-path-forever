@@ -14,8 +14,10 @@ of equally high ones the nearest in plan, then the smaller tile and triangle, so
 off: a body on the step's surface still drops past its far side where the step's surface ends. A ledge that stands at
 the foot of a wall (the build's own body test blocks the point one lattice step past the edge) is left by neither, and a
 fall of FALL_SAFE or more is not baked (the client's damaging falls). Each is the edge's midpoint to the contact; the
-stage writes both triangles, the landing's in its own tile's surface numbering, and each end is stored at
-mesh_in.end_point of its triangle.
+stage writes the ledge's triangle and edge and the landing's triangle, in its own tile's surface numbering. The ledge
+is stored at mesh_in.ledge_point of its edge, the landing at mesh_in.end_point of its triangle, and a fall's height is
+taken between those stored ends on their triangles' planes, exactly as the runtime derives it, so the stage judges
+FALL_SAFE on the height every reader sees.
 
 tools/baker/mesh_bake.py runs the stage on every tile (its falls pass). attach(mesh, path) gives a TileMesh its own
 steps and falls (mesh.falls, by kind); arrivals(rc, falls_dir) gives the landings of the neighbours' steps and falls
@@ -25,6 +27,7 @@ into tile rc.
 import math
 import sys
 from dataclasses import dataclass
+from fractions import Fraction
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -41,6 +44,7 @@ class Row:
 
     kind: int  # mesh_in.STEP or mesh_in.FALL
     start_tri: int
+    edge: int  # the ledge's edge of start_tri
     start: tuple  # (X, Y, Z), the ledge's edge's midpoint
     delta: tuple  # the landing tile less this tile, (rows, columns)
     end_tri: int
@@ -58,15 +62,16 @@ def read(path):
     rows = []
     for line in lines[1:]:
         kind, *v = line.split()
-        n = [int(k) for k in v[10:]]
+        n = [int(k) for k in v[11:]]
         rows.append(
             Row(
                 KINDS[kind],
                 int(v[0]),
-                tuple(float(k) for k in v[1:4]),
-                (int(v[4]), int(v[5])),
-                int(v[6]),
-                tuple(float(k) for k in v[7:10]),
+                int(v[1]),
+                tuple(float(k) for k in v[2:5]),
+                (int(v[5]), int(v[6])),
+                int(v[7]),
+                tuple(float(k) for k in v[8:11]),
                 (tuple(n[0:3]), tuple(n[3:6]), tuple(n[6:9])),
                 n[9],
             )
@@ -82,12 +87,22 @@ def landing(row, rc):
     return mesh_in.end_point(row.corners, row.z_base, ex, ey, row.end[2])
 
 
+def stored_height(corners, z_base, point):
+    """Yards, exactly, at stored point (x, y) steps of the plane of a triangle with these stored corners on a tile of
+    height base z_base."""
+    z = mesh_in.plane_z(corners, Fraction(point[0]), point[1])
+    return Fraction(z_base, mesh_in.Z_BASE_STEPS) + z / mesh_in.Z_STEPS
+
+
 def make_fall(mesh, row):
     """The mesh_in.Fall of one row, from a tile of the surface build mesh: its triangles in their tiles' surface
-    numbering, each end stored at mesh_in.end_point of its triangle. A step costs its run, as a walk does."""
+    numbering, the ledge at mesh_in.ledge_point of its edge and the landing at mesh_in.end_point of its triangle. A
+    step costs its run, as a walk does."""
     rc = (mesh.rc[0] + row.delta[0], mesh.rc[1] + row.delta[1])
-    sx, sy = mesh.local(row.start[0], row.start[1])
-    height = row.start[2] - row.end[2]
+    corners = [mesh.verts[v] for v in mesh.tris[row.start_tri]]
+    ledge, end = mesh_in.ledge_point(corners, row.edge), landing(row, rc)
+    # the height between the stored ends, as the stage judged it and the runtime derives it
+    height = float(stored_height(corners, mesh.z_base, ledge) - stored_height(row.corners, row.z_base, end))
     horizontal = math.hypot(row.end[0] - row.start[0], row.end[1] - row.start[1])
     step = row.kind == mesh_in.STEP
     return mesh_in.Fall(
@@ -95,13 +110,14 @@ def make_fall(mesh, row):
         row.start,
         row.end,
         row.start_tri,
+        row.edge,
         rc,
         row.end_tri,
         height,
         horizontal if step else player.drop_cost(horizontal, height),
         mesh_in.SAFE if step else mesh_in.fall_class(height),
-        mesh_in.end_point([mesh.verts[v] for v in mesh.tris[row.start_tri]], mesh.z_base, sx, sy, row.start[2]),
-        landing(row, rc),
+        ledge,
+        end,
     )
 
 

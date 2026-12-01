@@ -107,7 +107,10 @@ class Flood(unittest.TestCase):
     def test_every_cost_is_the_runtime_search(self):
         meshes = mesh_gen_test.pair()
         layouts = {rc: mesh_gen.layout(m) for rc, m in meshes.items()}
-        records = {rc: mesh_gen.fall_records(m, lambda tile, t: layouts[tile].new[t]) for rc, m in meshes.items()}
+        records = {
+            rc: mesh_gen.every_record(m, layouts[rc], mesh_gen.fall_records(m, lambda tile, t: layouts[tile].new[t]))
+            for rc, m in meshes.items()
+        }
         incoming = {rc: mesh_gen.incoming_of(rc, records) for rc in meshes}
         reaches = {rc: mesh_gen.reach_of(m, layouts[rc], records[rc], incoming[rc]) for rc, m in meshes.items()}
         blobs = {
@@ -127,7 +130,7 @@ class Flood(unittest.TestCase):
                 tile, out = work / f"{key}.flood", work / f"{key}.costs"
                 export = ["luajit", "tools/baker/mesh_flood.lua", str(lua), "0", key, str(tile)]
                 subprocess.run(export, cwd=ROOT, check=True)
-                subprocess.run([flood, tile, out], check=True)
+                subprocess.run([flood, tile, out, str(mesh_gen.COST_THREADS)], check=True)
                 reference = subprocess.run(
                     ["luajit", str(script), str(lua), "0", key], cwd=ROOT, check=True, capture_output=True, text=True
                 ).stdout

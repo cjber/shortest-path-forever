@@ -65,12 +65,11 @@ for _, key in ipairs(keys) do
 	end
 	for f = 1, tile.nfalls do -- tile.fall decodes a record on read, which ipairs never asks for
 		local rec = tile.fall[f]
-		local cs = math.floor(rec.cost / 1.05 + 0.5)
 		local lx, ly = (31 - rec.row) * 8000 - 16, (31 - rec.col) * 8000 - 16 -- the landing tile's vertex (0, 0)
 		local ledge = (rec.qx - tile.gx) .. " " .. (rec.qy - tile.gy)
 		local into = (rec.row - tile.row) .. " " .. (rec.col - tile.col)
-		out("f", rec.jump and 1 or 0, rec.class, rec.step and 1 or 0, rec.start, ledge, into, rec.finish, rec.lx - lx,
-			rec.ly - ly, rec.height * 4, cs)
+		out("f", rec.step and 1 or 0, rec.start, rec.edge, ledge, into, rec.finish, rec.lx - lx, rec.ly - ly,
+			string.format("%.17g %.17g", rec.height, rec.cost))
 	end
 	for _, inc in ipairs(tile.incoming) do
 		out("i", inc.row - tile.row, inc.col - tile.col, inc.f - 1, inc.finish, inc.lx - tile.gx, inc.ly - tile.gy)
@@ -117,7 +116,7 @@ def tile(rc, split, cls_of):
     if split:
         grid(verts, tris, LO, LO + 2 * CELL, LO, HI)
         grid(verts, tris, LO + 2 * CELL, HI, LO, HI)
-        grid(verts, tris, LO + CELL, LO + 2 * CELL, LO + CELL, LO + 2 * CELL, z=60)
+        grid(verts, tris, LO + CELL, LO + 2 * CELL, LO + CELL, LO + 2 * CELL, z=40)
     else:
         grid(verts, tris, LO, HI, LO, HI)
     cls = [cls_of(t) for t in range(len(tris))]
@@ -132,34 +131,37 @@ def tile(rc, split, cls_of):
     )
 
 
-def fall(meshes, kind, start_tile, start_tri, end_tile, end_tri, fallen):
-    """A fall from start_tri of start_tile to end_tri of end_tile, each end at its triangle's first corner (a lattice
-    point of it)."""
+def fall(meshes, kind, start_tile, start_tri, edge, end_tile, end_tri, fallen):
+    """A fall off edge `edge` of start_tri of start_tile to end_tri of end_tile: the ledge at the edge's ledge point,
+    the landing at the triangle's first corner (a lattice point of it)."""
     src, land = meshes[start_tile], meshes[end_tile]
-    ledge = src.verts[src.tris[start_tri][0]][:2]
+    ledge = mesh_in.ledge_point([src.verts[v] for v in src.tris[start_tri]], edge)
     landing = land.verts[land.tris[end_tri][0]][:2]
     cost = 3.0 + fallen / 4
     cls = mesh_in.fall_class(fallen)
-    return mesh_in.Fall(kind, (0, 0, 0), (0, 0, 0), start_tri, end_tile, end_tri, fallen, cost, cls, ledge, landing)
+    return mesh_in.Fall(
+        kind, (0, 0, 0), (0, 0, 0), start_tri, edge, end_tile, end_tri, fallen, cost, cls, ledge, landing
+    )
 
 
 def pair():
-    """Tiles A and B. A's records: a fall and a jump off the bridge within A, a fall and a step off it into B, and a
-    fall onto ground a short walk reaches; B's: a step from its ground up onto A's bridge, the bridge's only way in,
-    so A's graph leaves the bridge only by a falls edge."""
+    """Tiles A and B. A's records: falls off three successive outline edges of the bridge within A, one link row, the
+    last two onto one triangle, and a fall and a step off its fourth edge into B; B's: a step from its ground up onto
+    A's bridge, the bridge's only way in, so A's graph leaves the bridge only by a falls edge."""
     steep = {0, 1}  # A's first square is steep, so A's -X side holds two gates
     a = tile(A, True, lambda t: mesh_in.STEEP if t in steep else mesh_in.WATER if t == 9 else mesh_in.GROUND)
     b = tile(B, False, lambda t: mesh_in.GROUND)
     bridge = len(a.tris) - 2
     meshes = {A: a, B: b}
+    # the bridge's outline: its first triangle's edges 0 and 1, then its second's 1 and 2
     a.falls = [
-        fall(meshes, mesh_in.FALL, A, bridge, A, 5, 6.0),
-        fall(meshes, mesh_in.JUMP, A, bridge + 1, A, 12, 2.0),
-        fall(meshes, mesh_in.FALL, A, bridge, B, 3, 10.0),
-        fall(meshes, mesh_in.STEP, A, bridge + 1, B, 4, 0.0),
-        fall(meshes, mesh_in.FALL, A, 2, A, 3, 4.0),
+        fall(meshes, mesh_in.STEP, A, bridge + 1, 2, B, 4, 0.0),
+        fall(meshes, mesh_in.FALL, A, bridge + 1, 1, A, 12, 9.0),
+        fall(meshes, mesh_in.FALL, A, bridge, 0, A, 5, 9.0),
+        fall(meshes, mesh_in.FALL, A, bridge + 1, 2, B, 3, 10.0),
+        fall(meshes, mesh_in.FALL, A, bridge, 1, A, 12, 9.0),
     ]
-    b.falls = [fall(meshes, mesh_in.STEP, B, 0, A, bridge, 0.0)]
+    b.falls = [fall(meshes, mesh_in.STEP, B, 0, 0, A, bridge, 0.0)]
     mesh_in.match_gates(meshes)
     return meshes
 
@@ -188,6 +190,8 @@ def decode(blobs, work):
                     sorted(int(v) for v in rest[bar + 1 :] if v),
                 )
             )
+        elif kind == "f":
+            cur["f"].append((*(int(v) for v in rest[:-2]), *(float(v) for v in rest[-2:])))
         else:
             cur[kind].append(tuple(int(float(v)) for v in rest))
     return tiles
@@ -265,23 +269,35 @@ class RoundTrip(unittest.TestCase):
             mesh_gen.join_keys(mesh, lay)
 
     def test_falls(self):
+        # in blob order: the stored edge, ledge, landing tile, triangle and point as written; a record in the tile has
+        # its height and cost derived from its two ends on their triangles' planes, one into another tile reads both
         for mesh, enc, dec in self.each():
             want = []
-            for f in mesh.falls:
-                into = (f.end_tile[0] - mesh.rc[0], f.end_tile[1] - mesh.rc[1])
+            for r in enc.records:
+                f = r.fall
                 end = self.encoded[f.end_tile].lay.new[f.end_tri]
-                jump, step = int(f.kind == mesh_in.JUMP), int(f.kind == mesh_in.STEP)
-                h, cs = round(f.height * 4), mesh_gen.centi(f.cost)
-                want.append((jump, f.cls, step, enc.lay.new[f.start_tri], *f.ledge, *into, end, *f.landing, h, cs))
-            self.assertEqual(dec["f"], want)
+                t, e = enc.lay.edge(f.start_tri, f.edge)
+                if r.here:
+                    h = plane_z(mesh, f.start_tri, f.ledge) - plane_z(mesh, f.end_tri, f.landing)
+                    run = math.dist(f.ledge, f.landing)
+                    cost = run if f.kind == mesh_in.STEP else run + RUN_FALL * math.sqrt(2 * h / GRAVITY)
+                else:
+                    h, cost = round(f.height * 4) / 4, mesh_gen.centi(f.cost) * mesh_gen.RUN / 100 * mesh_in.XY_STEPS
+                want.append((int(f.kind == mesh_in.STEP), t, e, *f.ledge, *r.delta, end, *f.landing, h, cost))
+            self.assertEqual([row[:-2] for row in dec["f"]], [row[:-2] for row in want])
+            for got, row in zip(dec["f"], want, strict=True):
+                self.assertAlmostEqual(got[-2], row[-2], places=9)
+                self.assertAlmostEqual(got[-1], row[-1], places=6)
+        # A: two link rows' worth of in-tile falls plus a step and a fall into B, each a row of its own
         self.assertEqual(
-            {(r[0], r[2], r[6:8] != (0, 0)) for r in self.decoded[A[0] * 100 + A[1]]["f"]},
-            {(0, 0, False), (1, 0, False), (0, 0, True), (0, 1, True)},
+            sorted((r[0], r[5:7] != (0, 0)) for r in self.decoded[A[0] * 100 + A[1]]["f"]),
+            [(0, False), (0, False), (0, False), (0, True), (1, True)],
         )
+        self.assertEqual(len(mesh_gen.link_rows(self.meshes[A], self.encoded[A].lay, self.encoded[A].records)), 3)
 
     def test_a_fall_that_is_not_safe_is_refused(self):
         meshes = pair()
-        meshes[A].falls.append(fall(meshes, mesh_in.FALL, A, 2, A, 3, 30.0))
+        meshes[A].falls.append(fall(meshes, mesh_in.FALL, A, 2, 0, A, 3, 30.0))
         with self.assertRaisesRegex(ValueError, "not safe"):
             mesh_gen.fall_records(meshes[A], lambda tile, t: t)
 
@@ -290,9 +306,9 @@ class RoundTrip(unittest.TestCase):
         for mesh, enc, dec in self.each():
             other = B if mesh.rc == A else A
             want = [
-                mesh_gen.Incoming((other[0] - mesh.rc[0], other[1] - mesh.rc[1]), i, enc.lay.new[f.end_tri], f.landing)
-                for i, f in enumerate(self.meshes[other].falls)
-                if f.end_tile == mesh.rc
+                mesh_gen.Incoming((other[0] - mesh.rc[0], other[1] - mesh.rc[1]), i, r.end, r.fall.landing)
+                for i, r in enumerate(self.encoded[other].records)
+                if r.fall.end_tile == mesh.rc
             ]
             self.assertEqual(enc.incoming, want)
             self.assertEqual(dec["i"], [(*c.delta, c.record, c.end, *c.landing) for c in want])
@@ -564,6 +580,19 @@ class Prune(unittest.TestCase):
             for a, b, cs, flag in kept:
                 if flag == mesh_gen.FALLS:
                     self.assertLess(cs, walking[a][b])
+
+
+RUN_FALL = mesh_gen.RUN * mesh_in.XY_STEPS  # a fall's air time in lattice steps of running
+GRAVITY = 19.2911
+
+
+def plane_z(mesh, t, p):
+    """The height (yd, from the tile's base) of triangle t's plane at lattice point p."""
+    (ax, ay, az), (bx, by, bz), (cx, cy, cz) = (mesh.verts[v] for v in mesh.tris[t])
+    den = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+    u = ((p[0] - ax) * (cy - ay) - (cx - ax) * (p[1] - ay)) / den
+    w = ((bx - ax) * (p[1] - ay) - (p[0] - ax) * (by - ay)) / den
+    return (az + u * (bz - az) + w * (cz - az)) / mesh_in.Z_STEPS
 
 
 def distances(n, edges):
