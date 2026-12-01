@@ -181,6 +181,7 @@ int main(int argc, char **argv) {
     // Heights are compared exactly, in 1/Z_BASE_STEPS yd: a stored height is its tile's base plus Z_UNIT a half yard.
     const i64 Z_UNIT = Z_BASE_STEPS / Z_STEPS;
     const mpq_class step_up = mpq_class(STEP_UP) * Z_BASE_STEPS, fall_safe = mpq_class(FALL_SAFE) * Z_BASE_STEPS;
+    const mpq_class reach2 = mpq_class(radius) * XY_STEPS * mpq_class(radius) * XY_STEPS;  // radius squared, in steps
 
     Surf own;
     if (!read_surf(surf_dir, map_id, r, c, own)) throw std::runtime_error("no surface for the tile");
@@ -264,7 +265,7 @@ int main(int argc, char **argv) {
                 }
                 mpq_class d2;
                 Q2 n = nearest_in_plan(past, m, d2);
-                if (std::sqrt(d2.get_d()) / XY_STEPS > radius) return;
+                if (d2 > reach2) return;
                 mpq_class z = height_at(l, n);
                 if (z > m_z + step_up) return;  // a riser no step climbs
                 (z >= m_z - step_up ? step : fall).offer(l, n, z, d2);
