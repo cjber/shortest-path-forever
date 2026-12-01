@@ -12,6 +12,8 @@ from tools.baker.mesh_in import GROUND, STEEP
 #   B and F step to each other; F falls to G, so G is reached from F only with falls.
 #   M (ground, 20) | K (steep, 20 down to 12) joined to L (ground, 10) on one line: M reaches L, L never M.
 #   K2 and R2 (steep) joined on a sloped line: a walk in K2 below part of the line crosses only that part.
+#   P (ground, 8) and Q (ground, 9) across a gap, a two-way portal between their facing edges: one component.
+#   H (ground, 12) and J (ground, 11) across a gap, a one-way portal from H: H reaches J, J never H.
 QUADS = {
     "A": ([(0, 0, 20), (12, 0, 20), (12, 12, 20), (0, 12, 20)], GROUND),
     "S": ([(12, 0, 20), (24, 0, 8), (24, 12, 8), (12, 12, 20)], STEEP),
@@ -25,6 +27,10 @@ QUADS = {
     "L": ([(104, 0, 10), (116, 0, 10), (116, 12, 10), (104, 12, 10)], GROUND),
     "K2": ([(120, 0, 24), (132, 0, 12), (132, 12, 18), (120, 12, 30)], STEEP),
     "R2": ([(132, 0, 14), (144, 0, 2), (144, 12, 8), (132, 12, 20)], STEEP),
+    "P": ([(150, 0, 8), (162, 0, 8), (162, 12, 8), (150, 12, 8)], GROUND),
+    "Q": ([(163, 0, 9), (175, 0, 9), (175, 12, 9), (163, 12, 9)], GROUND),
+    "H": ([(180, 0, 12), (192, 0, 12), (192, 12, 12), (180, 12, 12)], GROUND),
+    "J": ([(193, 0, 11), (205, 0, 11), (205, 12, 11), (193, 12, 11)], GROUND),
 }
 TRIS = {
     "T": ([(52, 0, 16), (58, -12, 4), (64, 0, 16)], STEEP),
@@ -101,9 +107,10 @@ def height(fx, t, x, y):
 class Brute:
     """Reachability over every lattice point of the fixture: within a triangle a point reaches every other on ground,
     and only a strictly lower one on steep ground; a point is one across the triangles sharing a corner with it at
-    its height; joins and links join their points."""
+    its height; joins and links join their points, and a portal every point of its ledge edge to every point of its
+    landing edge."""
 
-    def __init__(self, fx, joins, links, falls):
+    def __init__(self, fx, joins, links, portals, falls):
         self.fx = fx
         self.points = fx.points
         self.same = {}
@@ -124,6 +131,10 @@ class Brute:
         for t, p, u, q, fall in links:
             if falls or not fall:
                 self.jump.setdefault((t, p), set()).add((u, q))
+        for g in portals:
+            for ledge, landing in [(g.ledge, g.landing)] + [(g.landing, g.ledge)] * g.both:
+                for p in fx.on_edge(*ledge):
+                    self.jump.setdefault(p, set()).update(fx.on_edge(*landing))
 
     def flood(self, seeds):
         seen, todo = set(seeds), deque(seeds)
@@ -154,6 +165,10 @@ class ReachTest(unittest.TestCase):
             (f, (30, 22), b, (30, 10), False),
             (fx.holder("F", 30, 30), (30, 30), fx.holder("G", 30, 42), (30, 42), True),
         ]
+        cls.portals = [
+            mesh_in.Portal(fx.edge((162, 0), (162, 12)), fx.edge((163, 12), (163, 0)), True),
+            mesh_in.Portal(fx.edge((192, 0), (192, 12)), fx.edge((193, 12), (193, 0)), False),
+        ]
         cls.nodes = [
             ("gate", [fx.edge((24, 12), (12, 12))]),
             ("ledge", fx.holder("S", 18, 6), (18, 6)),
@@ -164,7 +179,9 @@ class ReachTest(unittest.TestCase):
             ("landing", fx.holder("K2", 130, 4), (130, 4)),  # 16: crosses the join where K2's side is below 16
             ("ledge", fx.holder("R2", 133, 11), (133, 11)),  # 18.5: above R2's side of that crossing (14 to 18)
         ]
-        cls.comp, cls.arcs = mesh_reach.reach(fx.verts, fx.tris, fx.cls, fx.adj, cls.joins, cls.links, cls.nodes)
+        cls.comp, cls.arcs = mesh_reach.reach(
+            fx.verts, fx.tris, fx.cls, fx.adj, cls.joins, cls.links, cls.portals, cls.nodes
+        )
 
     def of(self, name):
         return ("c", self.comp[self.fx.name.index(name)])
@@ -183,7 +200,7 @@ class ReachTest(unittest.TestCase):
         return seen - {start}
 
     def brute(self, seeds, falls):
-        reached = Brute(self.fx, self.joins, self.links, falls).flood(seeds)
+        reached = Brute(self.fx, self.joins, self.links, self.portals, falls).flood(seeds)
         out = {("c", self.comp[t]) for t, _ in reached if self.fx.cls[t] != STEEP}
         for i, node in enumerate(self.nodes):
             if node[0] == "gate":
@@ -200,7 +217,8 @@ class ReachTest(unittest.TestCase):
         fx = self.fx
         self.assertTrue(all((c == 0) == (k == STEEP) for c, k in zip(self.comp, fx.cls, strict=True)))
         self.assertEqual(self.of("B"), self.of("F"))  # one step each way
-        self.assertEqual(len({self.of(n) for n in "ABCDEGML"}), 8)
+        self.assertEqual(self.of("P"), self.of("Q"))  # a two-way portal
+        self.assertEqual(len({self.of(n) for n in "ABCDEGMLPHJ"}), 11)
 
     def test_named_contacts(self):
         self.assertIn(self.of("B"), self.closure(self.of("A"), False))
@@ -213,6 +231,8 @@ class ReachTest(unittest.TestCase):
         self.assertIn((self.of("F"), self.of("G"), 1), self.arcs)
         self.assertIn(self.of("L"), self.closure(self.of("M"), False))
         self.assertNotIn(self.of("M"), self.closure(self.of("L"), True))
+        self.assertIn((self.of("H"), self.of("J"), 0), self.arcs)  # a one-way portal is a step, not a fall
+        self.assertNotIn(self.of("H"), self.closure(self.of("J"), True))
 
     def test_arcs_match_a_brute_force_flood(self):
         fx = self.fx

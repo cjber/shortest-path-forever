@@ -32,6 +32,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_in  # noqa: E402
+import mesh_portals  # noqa: E402
 import mesh_raw  # noqa: E402
 import mesh_reach  # noqa: E402
 import pack_mesh  # noqa: E402
@@ -40,7 +41,7 @@ import surface_build  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 MAGIC = b"SPM1"
-VERSION = 5
+VERSION = 6
 PLAIN, PREDICTED = 0, 1  # the `coding` byte: plain varints, or the coding encode_s1 defines
 RUN = player.RUN  # yd/s: S3 costs are centi-seconds of running at it
 GATE, LEDGE, INCOMING = 0, 1, 3  # S3 node kinds
@@ -210,6 +211,13 @@ def fall_records(mesh, stored):
     return out
 
 
+def kept_records(mesh, records):
+    """The records the blob stores: every one but the steps a portal of the tile admits (mesh_portals.admitted).
+    records: one per fall of the mesh, in its order (fall_records, or mesh.falls itself)."""
+    drop = mesh_portals.admitted(mesh)
+    return [r for i, r in enumerate(records) if i not in drop]
+
+
 def incoming_of(rc, records):
     """The records of the tiles in `records` ({rc: [Record]}) that land in tile rc, by source tile then index."""
     return [
@@ -242,7 +250,7 @@ class Reach:
 
 
 def reach_of(mesh, lay, records, incoming):
-    """The tile's Reach: every S3 node, the tile's own steps and falls as links."""
+    """The tile's Reach: every S3 node, the tile's own steps and falls as links, and its portals."""
     spec = []
     for kind, i in nodes_of(records, incoming, len(mesh.gates)):
         if kind == GATE:
@@ -256,7 +264,7 @@ def reach_of(mesh, lay, records, incoming):
         for r in records
         if r.here
     ]
-    comp, arcs = mesh_reach.reach(mesh.verts, mesh.tris, mesh.cls, mesh.adj, mesh.joins, links, spec)
+    comp, arcs = mesh_reach.reach(mesh.verts, mesh.tris, mesh.cls, mesh.adj, mesh.joins, links, mesh.portals, spec)
     names = {}
     for t in lay.old:
         if comp[t]:
@@ -415,8 +423,19 @@ def join_keys(mesh, lay):
     return sorted(keys)
 
 
+def portal_rows(mesh, lay):
+    """Every portal as (ledge key, landing key, flags), key = tri * 3 + edge in stored numbering, sorted: flags bit 0
+    when it is two-way."""
+    return sorted(
+        (3 * t + e, 3 * u + f, 1 if g.both else 0)
+        for g in mesh.portals
+        for (t, e), (u, f) in [(lay.edge(*g.ledge), lay.edge(*g.landing))]
+    )
+
+
 def encode_s2(mesh, lay):
-    """S2: gate rows, then joins as key_a deltas and key_b - key_a."""
+    """S2: gate rows, joins as key_a deltas and key_b - key_a, then portals as ledge key deltas, landing keys and
+    flags."""
     out = bytearray()
     for g in mesh.gates:
         for n in (g.side | g.floor << 2, g.lo, g.hi, g.z0, g.z1, len(g.peers)):
@@ -428,6 +447,12 @@ def encode_s2(mesh, lay):
     for a, b in join_keys(mesh, lay):
         varint(out, a - prev)
         varint(out, b - a)
+        prev = a
+    prev = 0
+    for a, b, flags in portal_rows(mesh, lay):
+        varint(out, a - prev)
+        varint(out, b)
+        out.append(flags)
         prev = a
     return out
 
@@ -483,7 +508,8 @@ def blob(mesh, lay, records, incoming, reach, edges, coding=PREDICTED):
     s3 = encode_s3(records, incoming, nodes, edges, reach)
     s0 = bytearray()
     counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.joins), len(mesh.gates))
-    for n in (*counts, len(records), len(incoming), len(nodes), len(edges), reach.ncomp, len(reach.arcs)):
+    graph = (len(records), len(incoming), len(nodes), len(edges), reach.ncomp, len(reach.arcs), len(mesh.portals))
+    for n in (*counts, *graph):
         varint(s0, n)
     head = bytearray(MAGIC + bytes((VERSION, coding, 1 if records else 0)) + struct.pack("<i", mesh.z_base))
     for s in (s0, s1, s2, s3):
@@ -600,12 +626,15 @@ class Encoded:
 
 
 def encode(meshes, layouts, records, incoming, map_id, work, jobs=1):
-    """{rc: Encoded} for every tile of `meshes`, given its stored order, records and incoming list."""
+    """{rc: Encoded} for every tile of `meshes`, given its stored order, every record (fall_records) and its incoming
+    list, whose indices are into the sources' kept records. The reach and the cost search take every record, since
+    the search does not cross portals; the blob stores the kept ones. Dropping only records within the tile leaves
+    the S3 nodes as they were."""
     reaches = {rc: reach_of(m, layouts[rc], records[rc], incoming[rc]) for rc, m in meshes.items()}
     walks, falls = run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs)
     out = {}
     for rc, m in meshes.items():
-        lay, rec, inc, reach = layouts[rc], records[rc], incoming[rc], reaches[rc]
+        lay, rec, inc, reach = layouts[rc], kept_records(m, records[rc]), incoming[rc], reaches[rc]
         nodes = nodes_of(rec, inc, len(m.gates))
         edges = graph_edges(len(nodes), walks[rc], falls[rc])
         raw = blob(m, lay, rec, inc, reach, edges)
@@ -617,7 +646,8 @@ def encode_all(meshes, map_id, work, jobs=1):
     """{rc: Encoded} for tiles that hold every landing of their steps and falls."""
     layouts = {rc: layout(m) for rc, m in meshes.items()}
     records = {rc: fall_records(m, lambda tile, t: layouts[tile].new[t]) for rc, m in meshes.items()}
-    incoming = {rc: incoming_of(rc, records) for rc in meshes}
+    kept = {rc: kept_records(m, records[rc]) for rc, m in meshes.items()}
+    incoming = {rc: incoming_of(rc, kept) for rc in meshes}
     return encode(meshes, layouts, records, incoming, map_id, work, jobs)
 
 

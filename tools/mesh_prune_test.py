@@ -10,8 +10,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
 import mesh_prune  # noqa: E402
 
+from tools.mesh_portals_test import GAP, WMO, portals  # noqa: E402
 from tools.surface_falls_test import GROUND, falls, on_triangle  # noqa: E402
-from tools.surface_gen_test import box  # noqa: E402
+from tools.surface_gen_test import box, grid  # noqa: E402
 
 TOP = [(222.0, 230.0, 8.0, 0.0, 0.0)]  # a shipped point on the block's top
 FOOT = [(205.0, 205.0, 0.0, 0.0, 0.0)]  # a shipped point on the ground off the block
@@ -60,6 +61,27 @@ class PruneTests(unittest.TestCase):
         pruned = mesh_prune.prune(mesh, [], [(0, mesh.verts[landing][:2])])[0]
         self.assertEqual(len(pruned.tris), len(mesh.tris))
         self.assertEqual(len(mesh_prune.prune(mesh, [], [])[0].tris), 0)
+
+    def test_ground_reached_only_by_a_portal_is_kept_and_its_portals_renumbered(self):
+        # ground one lattice step below a floor and an island no walk reaches, numbered before them: with the steps
+        # gone the portals alone carry the walk from the floor onto the ground, and the island's triangles are cut
+        floor = grid(220.0 + GAP, 212.0, 240.0, 248.0, z=1.5, source=WMO)
+        island = grid(200.0, 190.0, 240.0, 206.0, z=5.0)
+        mesh, _radius, _stats = portals(grid(200.0, 212.0, 220.0, 248.0) + floor + island)
+        mesh.falls = []
+        seed = [(230.0, 230.0, 1.5, 0.0, 0.0)]
+        pruned = mesh_prune.prune(mesh, seed, [])[0]
+        self.assertLess(lowest(pruned), 1.0)
+        self.assertLess(len(pruned.tris), len(mesh.tris))
+        self.assertEqual(pruned.stats["portals"], len(mesh.portals))
+        self.assertNotEqual(pruned.portals, mesh.portals)
+
+        def world(m, g):
+            return [m.world(m.tris[t][k % 3]) for t, e in (g.ledge, g.landing) for k in (e, e + 1)], g.both
+
+        self.assertEqual([world(pruned, g) for g in pruned.portals], [world(mesh, g) for g in mesh.portals])
+        mesh.portals = []
+        self.assertGreater(lowest(mesh_prune.prune(mesh, seed, [])[0]), 1.0)
 
 
 if __name__ == "__main__":

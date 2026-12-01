@@ -9,12 +9,14 @@ Components a walk joins both ways without falls are merged, so the walking arcs 
 
 The flood is exact. On one steep triangle, a walk entering at a point p goes on to every point strictly lower in the
 triangle's plane (the triangle is convex and its plane descends along every such line), so the walk's reach in a
-triangle is "lower than H", H the highest point it entered at, plus the entry points themselves. H only rises, over
-the finite set of heights the corners, the joins' ends and the links' landings give, so the flood ends. Heights are
-exact rationals of the lattice's integers. A walk crosses a shared edge, a corner it reached (into every triangle
-around it, as the search rotates round a corner) and a join, and takes a step, or a fall when flagged, from a ledge it
-reached. The runtime's search bends only at corners (8.1), so it finds no walk this flood refuses, and may miss one it
-allows: a router may prune by the arcs, never conclude a walk exists from them.
+triangle is "lower than H", H the highest point it entered at, plus the entry points themselves. H only rises, over the
+finite set of heights the corners, the joins' ends and the links' landings give, so the flood ends. Heights are exact
+rationals of the lattice's integers. A walk crosses a shared edge, a corner it reached (into every triangle around it,
+as the search rotates round a corner) and a join, and takes a step, or a fall when flagged, from a ledge it reached. A
+portal (tools/baker/mesh_portals.py) is a step from every point of its ledge edge to every point of its landing edge,
+and back when two-way: a walk that reached a point of the ledge edge reaches both landing ends and the landing below the
+edge's highest end. The runtime's search bends only at corners (8.1), so it finds no walk this flood refuses, and may
+miss one it allows: a router may prune by the arcs, never conclude a walk exists from them.
 """
 
 import math
@@ -31,7 +33,7 @@ INF = math.inf
 
 
 class _Tile:
-    def __init__(self, verts, tris, cls, adj, joins, links):
+    def __init__(self, verts, tris, cls, adj, joins, links, portals):
         self.verts, self.tris, self.cls, self.adj = verts, tris, cls, adj
         self.fan = defaultdict(list)  # vertex -> the triangles holding it
         for t, tri in enumerate(tris):
@@ -44,6 +46,11 @@ class _Tile:
         self.links = defaultdict(list)  # ledge triangle -> (ledge, landing triangle, landing, falls)
         for t, p, u, q, falls in links:
             self.links[t].append((p, u, q, falls))
+        self.portals = defaultdict(list)  # ledge triangle -> (ledge edge, landing triangle, landing edge)
+        for g in portals:
+            self.portals[g.ledge[0]].append((g.ledge[1], *g.landing))
+            if g.both:
+                self.portals[g.landing[0]].append((g.landing[1], *g.ledge))
 
     def z(self, t, p):
         """Triangle t's plane height at plan point p, exactly."""
@@ -156,6 +163,12 @@ class _Flood:
             for p, u, q, falls in m.links[t]:
                 if (self.falls or not falls) and self.reached(t, p):
                     self.enter(u, q)
+            for e, u, f in m.portals[t]:
+                if self.edge(t, e):
+                    a, b = m.tris[u][f], m.tris[u][(f + 1) % 3]
+                    self.corner(a)
+                    self.corner(b)
+                    self.rise(u, max(m.verts[a][2], m.verts[b][2]))
         return self
 
 
@@ -202,17 +215,18 @@ def _merge(comp, walking):
     return {c: names[rep[c]] for c in ids}
 
 
-def reach(verts, tris, cls, adj, joins, links, nodes):
+def reach(verts, tris, cls, adj, joins, links, portals, nodes):
     """A tile's components and arcs. verts (x, y, z) are lattice integers, tris counter-clockwise, cls and adj as
     mesh_in's, joins mesh_in.Join, links (ledge triangle, ledge point, landing triangle, landing point, is a fall) the
-    steps and falls within the tile, and nodes the S3 nodes: ("gate", [(triangle, edge)]), ("ledge", triangle,
-    point), ("landing", triangle, point). A walk may start at a gate or a landing and end at a gate or a ledge.
+    steps and falls within the tile, portals the tile's mesh_in.Portal, and nodes the S3 nodes: ("gate", [(triangle,
+    edge)]), ("ledge", triangle, point), ("landing", triangle, point). A walk may start at a gate or a landing and end
+    at a gate or a ledge.
 
     Returns comp (per triangle: 0 on steep ground, else its component from 1, in first-triangle order) and the arcs,
     a set of (from, to, falls) with ("c", component) or ("n", node index) ends: falls is 1 for an arc only a walk with
     falls draws. A walk ends at a node, so no arc leaves a ledge, none enters a landing, and the flood that draws a
     component's arcs stops at every other component."""
-    m = _Tile(verts, tris, cls, adj, joins, links)
+    m = _Tile(verts, tris, cls, adj, joins, links, portals)
     comp = _components(m)
     members = defaultdict(list)
     for t, c in enumerate(comp):

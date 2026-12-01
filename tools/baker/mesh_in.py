@@ -96,6 +96,16 @@ class Fall:
 
 
 @dataclass
+class Portal:
+    """A step stored as two facing open edges of one tile (tools/baker/mesh_portals.py): every straight crossing from
+    a point of the ledge's edge to a point of the landing's is walkable, and back as well when `both`."""
+
+    ledge: tuple  # (triangle, edge)
+    landing: tuple
+    both: bool
+
+
+@dataclass
 class TileMesh:
     rc: tuple
     origin: tuple  # world (X, Y) of the minimum corner
@@ -111,6 +121,7 @@ class TileMesh:
     gates: list
     falls: list
     stats: dict
+    portals: list = field(default_factory=list)
 
     def world(self, v):
         x, y, z = self.verts[v]

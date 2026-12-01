@@ -1,4 +1,4 @@
-# Walking mesh format, version 5
+# Walking mesh format, version 6
 
 A per-tile triangle mesh that replaces the 8-direction cell grid. Producer: `tools/baker/surface_gen.py` (compiled as
 `surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` and `tools/pack_mesh.py` encode. Consumer: `Routing/MeshTile.lua`
@@ -212,7 +212,7 @@ decoder loads a block on its first tile and never for a tile the index lacks. A 
 reads the header below from the inflated bytes.
 
 ```
-inflated  magic "SPM1" (4) | version u8 = 5 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)
+inflated  magic "SPM1" (4) | version u8 = 6 | coding u8 | flags u8 (bit 0: has records) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -225,9 +225,9 @@ plan a corridor or take a step or fall, so each section is decoded on first use.
 ### Tile sections
 
 ```
-S0 counts   nv | nt | npieces | njoins | ngates | nfalls | nincoming | nnodes | nedges | ncomp | narcs   (varints)
+S0 counts   nv | nt | npieces | njoins | ngates | nfalls | nincoming | nnodes | nedges | ncomp | narcs | nportals   (varints)
 S1 geometry vertices, triangles, per-triangle classes, pieces, components and terrain bits
-S2 gates    border gate rows, joins
+S2 gates    border gate rows, joins, portals
 S3 graph    step, fall and jump records, incoming list, gate graph nodes and edges, reach arcs
 ```
 
@@ -266,7 +266,7 @@ tile border is still a border edge and belongs to its gate (4.3).
 Coding 1 (`mesh_gen.encode_s1`) replaces the corner indices by the walk's decisions and predicts positions; its
 stream layout is defined in that function's docstring. Every count and index in it is a varint, as in coding 0.
 
-### 4.3 Gates and joins (S2)
+### 4.3 Gates, joins and portals (S2)
 
 A gate is a maximal run of border edges on one side of the tile at one floor, piece and class.
 
@@ -311,6 +311,42 @@ turn the cone inside out and re-cover the tile without end: the encoder (`mesh_g
 one and the decoder fails on one.
 Joins count as adjacency.
 
+A portal is a step (4.4) stored as two facing open edges of one triangle each, the ledge and the landing, rather than
+as one point on each. Its stretches are the two whole edges: every straight crossing from a point of the ledge to a
+point of the landing is walkable. Portals follow the joins, one per ledge, sorted by ledge key:
+
+```
+portal: ledge_key delta varint (minus the previous portal's ledge key, 0 for the first) | land_key varint | flags u8
+```
+
+Keys are `tri * 3 + edge` in stored numbering, as for joins. Flags bit 0: the step is walkable both ways.
+
+The search crosses a portal straight, from any point of the ledge edge to any point of the landing edge, costing the
+gap as the ground before it (`Routing/Mesh.lua` `crossPortal`). A walk the edges bound bends at an edge's end, which
+the search roots whether or not the mesh marks it a corner. A forward search crosses from ledge to landing, and
+from landing to ledge only when the step is walkable both ways (flags bit 0). A reverse search crosses the other way
+round. The line of sight (`Routing/MeshSight.lua`) crosses the same way, or either way when measuring a line the
+search walked.
+
+The bake (`tools/baker/mesh_portals.cpp`) tries each step within the tile: its ledge is the step's edge, and the
+landing triangle's open edges (not on the tile border, not joined) are tried nearest the step's landing first. The
+first that passes every test, each exact in the lattice's integers and rationals, is the portal:
+
+- Facing: both landing ends lie on or outward of the ledge's line, both ledge ends on or outward of the landing's, and
+  not both landing ends on the ledge's line. The four ends then make a convex quad with area holding every crossing.
+- Height: every pair of ends, one from each edge, differs by at most `STEP_UP` (2.0 yd). Heights are linear along
+  each edge, so the four pairs bound every crossing's rise.
+- Width: both ledge ends lie within the steps' radius of the landing edge in plan (distance to a segment is convex,
+  so the ends bound the edge); the way back also needs both landing ends within the radius of the ledge.
+- Walls: no raw face but liquid meets the convex hull of the body standing at the four ends: the build's body
+  polygon from `STEP_UP` to the collision height over each end's height. A body crossing straight from a ledge point
+  to a landing point is a convex combination of the four. A face that only touches the hull refuses the portal.
+- The way back (flags bit 0) also needs the landing triangle to be ground, or steep ground the landing edge leaves
+  without climbing the face.
+
+A step within the tile whose straight walk from its ledge point to its landing point crosses its portal's ledge edge,
+then (or at the same point) its landing edge, is one of the portal's crossings and is not stored as a record (4.4).
+
 ### 4.4 Gate graph, steps, falls and jumps (S3)
 
 The graph links the tile's border gates and the ends of the steps and falls that cross its border, so a route crosses
@@ -347,9 +383,11 @@ edges (bit 0 set) are the search with every fall within the tile, between any tw
 no path of the kept walking and falls edges together matches them. So the walking edges alone keep every walking
 distance, and all edges every distance with falls. Every fall written is safe (below `FALL_SAFE`, no damage), so a
 policy allows every fall or none and one falls set is exact: a route takes falls edges only under a policy that
-allows falls (`mesh_gen.graph_edges`, `tools/baker/mesh_flood.cpp`).
+allows falls (`mesh_gen.graph_edges`, `tools/baker/mesh_flood.cpp`). The cost search takes every step's record,
+stored or admitted by a portal, and crosses no portal, so each edge costs a walk the runtime also finds; across a
+portal the runtime may find one no dearer.
 
-Record, one per step or fall of the tile, every one, since the in-tile search takes them all:
+Record, one per step or fall of the tile, but for the steps a portal admits (4.3):
 
 ```
 fall: kind_class byte (bit 0 jump, bits 1-2 class, bit 3 step) | start_tri varint | lx varint | ly varint
@@ -402,8 +440,8 @@ arc: from varint (delta against the previous arc's, the first against 0) | to va
 ```
 
 Vertices 1 to `ncomp` are components, and `ncomp + 1 + n` is S3 node `n`. An arc `a -> b` exists when a walk starting
-in `a` reaches a point of `b` over steep ground (strictly downhill, 8.1), joins, the tile's steps and, with bit 0 set,
-its falls: a point of a component's triangles, of a gate's edges or a ledge's point. A walk starts in a component, at
+in `a` reaches a point of `b` over steep ground (strictly downhill, 8.1), joins, the tile's steps and portals and,
+with bit 0 set, its falls: a point of a component's triangles, of a gate's edges or a ledge's point. A walk starts in a component, at
 a gate or at an incoming landing, and a walk from a component stops at every other one, so a route through several
 components takes an arc per component. No arc leaves a ledge, enters a landing or returns to its start, and bit 0 is
 set only on an arc no walk without falls draws. The walking arcs between components form a DAG.
@@ -463,7 +501,12 @@ line (`tools/baker/mesh_flood.cpp`, with its own copy of the rule; `tools/mesh_f
 a steep triangle is reached only strictly below the height it was entered at, as are the reach arcs (4.5). No authoritative public source was found for what the client
 does with a level step on ground from 50 to 61.6 degrees, so the stricter side is chosen: the mesh never offers a walk
 the client might refuse. Steep distances are valid, not proven shortest: a walk across steep ground is one the rule
-allows, never below the shortest, and may be longer (`tests/mesh_steep_spec.lua`).
+allows, never below the shortest, and may be longer (`tests/mesh_steep_spec.lua`). The shortest walk can bend where
+no corner is: at a vertex inside walkable ground, or at the point of a steep triangle's edge level with where the walk
+leaves it, entered there so the rest falls. The search bends only at corners and steep vertices. In tile 53_31, from
+(-171250, 2750) to (-171438, 2187) in steps, the search walks 595.398 steps; a bend at a plain vertex gives 594.933,
+and a bend on the entry edge of the steep triangle at the goal gives 593.754, 0.3 percent shorter. Bending at points
+on steep edges would need successors of its own.
 
 The consequence is that a steep strip whose downhill direction runs across the way is never crossed, however narrow. In
 the crop fixture (rows 52 to 55, columns 31 to 35), the reference walk from tile 54_33 to 53_33 drops 14 yd in 54_32 and

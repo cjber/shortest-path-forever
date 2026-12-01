@@ -4,11 +4,13 @@ parallel under tools/baker/surface_bake.py's memory rule.
     python3 tools/baker/mesh_bake.py SURFDIR RAWDIR OUTDIR --maps 0 1 2991 [--lanes 4] [--floor-gb 6]
         [--cap-mb 2930] [--root ROOT]
 
-Four passes, each resuming where a stopped bake left off (a tile whose output exists is skipped):
+Five passes, each resuming where a stopped bake left off (a tile whose output exists is skipped):
   falls   every tile's steps and falls (tools/baker/surface_falls.cpp), from its surface, its neighbours' and the raw
           faces in RAWDIR, to OUTDIR/falls/MAP/RR_CC.falls
+  portals every tile's step portals (tools/baker/mesh_portals.cpp), from its surface, its steps and the raw faces, to
+          OUTDIR/portals/MAP/RR_CC.portals
   prune   every tile's surface less what no route can reach (tools/baker/mesh_prune.py), by its steps and falls and
-          its neighbours' into it, with its gates and the steps and falls from what it keeps, to
+          its neighbours' into it and its portals, with its gates and the steps and falls from what it keeps, to
           OUTDIR/MAP/RR_CC.pruned and .gates, and to .links the stored triangle of each surface triangle and the kept
           steps and falls into other tiles; the seeds come from tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt)
   encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its steps
@@ -33,6 +35,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_gen  # noqa: E402
 import mesh_in  # noqa: E402
+import mesh_portals  # noqa: E402
 import mesh_prune  # noqa: E402
 import pack_mesh  # noqa: E402
 import surface_bake  # noqa: E402
@@ -46,6 +49,7 @@ COST_RESERVE = mesh_gen.COST_MEMORY  # an encode's cost pass, on top of the tile
 def write(path, data):
     """Write bytes so a stopped bake never leaves a partial path."""
     tmp = Path(f"{path}.tmp")
+    tmp.parent.mkdir(parents=True, exist_ok=True)
     tmp.write_bytes(data)
     os.replace(tmp, path)
 
@@ -68,20 +72,36 @@ def falls_path(out_dir, map_id, rc):
     return Path(out_dir) / "falls" / str(map_id) / f"{tile_name(rc)}.falls"
 
 
+def portals_path(out_dir, map_id, rc):
+    return Path(out_dir) / "portals" / str(map_id) / f"{tile_name(rc)}.portals"
+
+
 def prune_tile(surf_dir, out_dir, map_id, rc):
     mesh = surface_build.read_surface(Path(surf_dir) / str(map_id) / f"{tile_name(rc)}.surf", rc)
     surface_falls.attach(mesh, falls_path(out_dir, map_id, rc))
+    mesh_portals.attach(mesh, portals_path(out_dir, map_id, rc))
     arrivals = surface_falls.arrivals(rc, falls_path(out_dir, map_id, rc).parent)
     pruned, keep = mesh_prune.prune(mesh, seeds(out_dir, map_id), arrivals)
     stored = [-1] * len(mesh.tris)
     for t, s in zip(keep, mesh_gen.layout(pruned).new, strict=True):
         stored[t] = s
-    out = [(i, f.end_tile, f.end_tri, f.landing) for i, f in enumerate(pruned.falls) if f.end_tile != rc]
-    keys = ("pruned", "tris", "gates", "falls", "steps", "falls_unreached", "falls_steep", "arrivals", "leaving")
-    print(" ".join(f"{k} {pruned.stats[k]}" for k in keys), flush=True)
+    kept = mesh_gen.kept_records(pruned, pruned.falls)  # the encoder's records, so `out` indexes them as it stores
+    out = [(i, f.end_tile, f.end_tri, f.landing) for i, f in enumerate(kept) if f.end_tile != rc]
+    keys = (
+        "pruned",
+        "tris",
+        "gates",
+        "falls",
+        "steps",
+        "falls_unreached",
+        "falls_steep",
+        "arrivals",
+        "leaving",
+        "portals",
+    )
+    print(" ".join(f"{k} {pruned.stats[k]}" for k in keys), f"admitted {len(pruned.falls) - len(kept)}", flush=True)
     del mesh
     base = Path(out_dir) / str(map_id) / tile_name(rc)
-    base.parent.mkdir(parents=True, exist_ok=True)
     write(base.with_suffix(".gates"), pickle.dumps((pruned.z_base, pruned.gates), protocol=5))
     write(base.with_suffix(".links"), pickle.dumps((stored, out), protocol=5))
     write(base.with_suffix(".pruned"), pickle.dumps(pruned, protocol=5))
@@ -144,6 +164,7 @@ def bake(args):
     if cap < COST_RESERVE:  # an encode's cost pass sets its own limit, which may not exceed the one it inherits
         sys.exit(f"--cap-mb must be at least {COST_RESERVE // surface_bake.MB} for the encode's cost pass")
     binary = surface_build.binary(surface_falls.SOURCE)  # compiled once, before any lane starts
+    portals = surface_build.binary(mesh_portals.SOURCE)
     surface_build.binary(mesh_gen.FLOOD)  # as is the encode's cost search
     tiles = []
     for map_id in args.maps:
@@ -155,6 +176,20 @@ def bake(args):
             "falls",
             lambda m, rc: falls_path(out, m, rc),
             lambda m, rc: [binary, args.surf_dir, args.raw_dir, str(m), *map(str, rc), falls_path(out, m, rc)],
+            0,
+        ),
+        (
+            "portals",
+            lambda m, rc: portals_path(out, m, rc),
+            lambda m, rc: [
+                portals,
+                args.surf_dir,
+                args.raw_dir,
+                falls_path(out, m, rc),
+                str(m),
+                *map(str, rc),
+                portals_path(out, m, rc),
+            ],
             0,
         ),
         (

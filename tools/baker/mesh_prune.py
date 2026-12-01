@@ -8,11 +8,14 @@ climb onto stays while the player can walk or fall off it. The moves are the run
 corners and joins; on a steep triangle only strictly downhill (Mesh.Descends in Routing/Mesh.lua, which refuses a level
 step), so a steep triangle is reached only strictly below the height it was entered at; the tile's baked steps and falls
 (tools/baker/surface_falls.py), each taken from a ledge strictly below the height its triangle was entered at and
-entering its landing at the landing's height; and swimming, down through water to any surface in its column and up out
-of it onto a surface within a step of its top. Leaving is the same moves searched backward, each triangle holding the
-least entry height that still reaches a target. A player may stand anywhere on a kept triangle, so the kept steps and
-falls are those whose ledge lies below the top of a kept triangle and whose landing is kept, renumbered with the kept
-triangles; one into another tile keeps that tile's surface numbering.
+entering its landing at the landing's height; the tile's portals (tools/baker/mesh_portals.py), taken from the lowest
+end of the ledge edge when it is strictly below that height and entering the landing at the landing edge's highest end
+(any crossing of the two edges is walkable), and back the same way when the portal is two-way; and swimming, down
+through water to any surface in its column and up out of it onto a surface within a step of its top. Leaving is the same
+moves searched backward, each triangle holding the least entry height that still reaches a target. A player may stand
+anywhere on a kept triangle, so the kept steps and falls are those whose ledge lies below the top of a kept triangle and
+whose landing is kept, and the kept portals those whose two triangles are kept, renumbered with the kept triangles; a
+fall into another tile keeps that tile's surface numbering.
 
 Heights compare exactly, as Mesh.Descends compares: every height the walk meets is a lattice height (half yards from
 the tile's base), the step 2.0 yd, a shipped point's height, or a fall end's height on its triangle's plane, rounded
@@ -280,18 +283,31 @@ def local_points(mesh, points):
 
 
 def prune(mesh, points, arrivals):
-    """The TileMesh of the triangles reachable from the seeds or able to reach a target, with their falls, and the
-    surface triangle of each of its triangles. A fall into another tile keeps that tile's surface numbering. mesh: a
-    surface build with its falls attached; points: the map's world points (mesh_seeds.lua); arrivals: [(triangle,
-    stored landing)] of the neighbour tiles' falls into this one (surface_falls.arrivals)."""
+    """The TileMesh of the triangles reachable from the seeds or able to reach a target, with their falls and
+    portals, and the surface triangle of each of its triangles. A fall into another tile keeps that tile's surface
+    numbering. mesh: a surface build with its falls and portals attached; points: the map's world points
+    (mesh_seeds.lua); arrivals: [(triangle, stored landing)] of the neighbour tiles' falls into this one
+    (surface_falls.arrivals)."""
     S = Surface(mesh)
     ledges = [end_height(mesh, f.start_tri, f.ledge) for f in mesh.falls]
     inside, into = defaultdict(list), defaultdict(list)
+
+    def move(s, ledge, u, landing):
+        inside[s].append((ledge, u, landing))
+        into[u].append((s, ledge, landing))
+
     for f, ledge in zip(mesh.falls, ledges, strict=True):
         if f.end_tile == mesh.rc:
-            landing = end_height(mesh, f.end_tri, f.landing)
-            inside[f.start_tri].append((ledge, f.end_tri, landing))
-            into[f.end_tri].append((f.start_tri, ledge, landing))
+            move(f.start_tri, ledge, f.end_tri, end_height(mesh, f.end_tri, f.landing))
+
+    def ends(t, e):
+        return S.p[S.t[t, e], 2], S.p[S.t[t, (e + 1) % 3], 2]
+
+    for g in mesh.portals:
+        (t, e), (u, f) = g.ledge, g.landing
+        move(t, min(ends(t, e)), u, max(ends(u, f)))
+        if g.both:
+            move(u, min(ends(u, f)), t, max(ends(t, e)))
     borders, under = border_seeds(S), point_seeds(S, local_points(mesh, points))
     height = reached(S, borders + under + [(u, end_height(mesh, u, at)) for u, at in arrivals], inside)
     targets = [(s, (min(S.p[S.t[s, e], 2], S.p[S.t[s, (e + 1) % 3], 2]), True)) for s, e in S.border]
@@ -311,6 +327,11 @@ def prune(mesh, points, arrivals):
         for f, ledge in zip(mesh.falls, ledges, strict=True)
         if f.start_tri in new and ledge < top[f.start_tri] and (f.end_tile != mesh.rc or f.end_tri in new)
     ]
+    portals = [
+        mesh_in.Portal((new[g.ledge[0]], g.ledge[1]), (new[g.landing[0]], g.landing[1]), g.both)
+        for g in mesh.portals
+        if g.ledge[0] in new and g.landing[0] in new
+    ]
     used = sorted({v for t in keep for v in mesh.tris[t]})
     number = {v: i for i, v in enumerate(used)}
     verts = [mesh.verts[v] for v in used]
@@ -324,7 +345,7 @@ def prune(mesh, points, arrivals):
     stats = dict(mesh.stats, pruned=len(mesh.tris) - len(keep), tris=len(tris), verts=len(verts), walls=walls)
     stats.update(joins=len(joins), gates=len(gates), pieces=len(set(piece)), falls=len(falls), steps=len(steps))
     stats.update(falls_unreached=len(mesh.falls) - len(falls), arrivals=len(arrivals), leaving=int(leaving.sum()))
-    stats.update(falls_steep=sum(cls[f.start_tri] == mesh_in.STEEP for f in falls))
+    stats.update(falls_steep=sum(cls[f.start_tri] == mesh_in.STEEP for f in falls), portals=len(portals))
     pruned = mesh_in.TileMesh(
         mesh.rc,
         mesh.origin,
@@ -340,5 +361,6 @@ def prune(mesh, points, arrivals):
         gates,
         falls,
         stats,
+        portals,
     )
     return pruned, keep
