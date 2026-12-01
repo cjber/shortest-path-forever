@@ -168,6 +168,16 @@ class MeshBlocksTest(unittest.TestCase):
             self.assertEqual((root / ".pkgmeta").read_text(), PKGMETA)
             self.assertEqual(list((root / "Mesh").iterdir()), [])
 
+    def test_a_bake_directory_reads_each_blob_with_its_far_copy_past_the_logs(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            spm = Path(temporary)
+            for name, data in (("0000_01_02.spm", b"near"), ("0000_01_02.far", b"far"), ("0000_01_02.log", b"x")):
+                (spm / name).write_bytes(data)
+            self.assertEqual(mesh_blocks.read_blobs(spm), ({(0, 1, 2): b"near"}, {(0, 1, 2): b"far"}))
+            (spm / "0000_01_02.far").unlink()
+            with self.assertRaises(ValueError):
+                mesh_blocks.read_blobs(spm)
+
     def test_a_map_without_a_name_is_refused(self):
         with self.assertRaises(ValueError):
             mesh_blocks.pack({(9, 0, 0): blob(b"", b"", b"", b"")}, {}, "16001")

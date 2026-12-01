@@ -15,7 +15,7 @@ Five passes, each resuming where a stopped bake left off (a tile whose output ex
           steps and falls into other tiles; the seeds come from tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt)
   encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its steps
           and falls across a border linked through the eight neighbours' .links, its gate graph costed by the
-          runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm
+          runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm, and its far copy to .far
   pack    every blob into the LoadOnDemand blocks and Data/MeshIndex.lua (tools/baker/mesh_blocks.py) under ROOT
           (OUTDIR/lua unless given)
 A pass starts only once the one before it has finished with no failures, since a tile reads its neighbours' outputs.
@@ -150,10 +150,12 @@ def encode_tile(out_dir, map_id, rc):
     ]
     with tempfile.TemporaryDirectory(dir=base) as work:
         enc = mesh_gen.encode({rc: mesh}, {rc: lay}, {rc: records}, {rc: incoming}, map_id, Path(work))
-        raw = enc[rc].raw
+        raw, far = enc[rc].raw, enc[rc].far
     size = mesh_gen.sizes(raw)
     print(" ".join(f"{k} {v}" for k, v in size.items()), flush=True)
     write(Path(out_dir) / "spm" / f"{map_id:04d}_{tile_name(rc)}.spm", mesh_sections.compress(raw))
+    # the far copy last: the encode pass counts a tile done once its .far exists
+    write(Path(out_dir) / "spm" / f"{map_id:04d}_{tile_name(rc)}.far", mesh_sections.compress(far))
 
 
 def bake(args):
@@ -205,7 +207,7 @@ def bake(args):
         ),
         (
             "encode",
-            lambda m, rc: out / "spm" / f"{m:04d}_{tile_name(rc)}.spm",
+            lambda m, rc: out / "spm" / f"{m:04d}_{tile_name(rc)}.far",
             lambda m, rc: [*me, "encode", args.out_dir, str(m), *map(str, rc)],
             COST_RESERVE,
         ),

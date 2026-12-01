@@ -135,9 +135,10 @@ def pack(blobs, fars, interface):
 
 
 def read_blobs(directory):
-    """The blobs and far copies under `directory`; every tile has both."""
+    """The blobs and far copies under `directory`; every tile has both. Other files there (a bake's per-tile logs)
+    are not read."""
     found = {"spm": {}, "far": {}}
-    for path in sorted(Path(directory).glob("*.*")):
+    for path in sorted(p for suffix in found for p in Path(directory).glob(f"*.{suffix}")):
         m = NAME.match(path.name)
         if not m:
             raise ValueError(f"Unrecognized mesh tile: {path}")
