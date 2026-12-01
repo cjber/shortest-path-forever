@@ -23,6 +23,39 @@ static double COS_WALK, COS_STEEP, REACH;
 static int SIDES;
 static vector<std::pair<double, double>> BODY_XY;  // the body polygon's corners, (dx, dy)
 
+// An exact non-negative-denominator fraction of integers, compared exactly
+struct Frac {
+    i64 n = 0, d = 1;
+};
+
+// surface_gen.simplify_bound: the largest multiple of 1/Z_BASE_STEPS yd under (HEIGHT - 1 z step) / 2 less h and the
+// gradient's rise over r = sqrt(2) / 30, compared exactly on squares; in z steps
+static Frac simplify_bound(const mpq_t gradient2) {
+    mpq_t rest, rise2, left, t;
+    mpq_inits(rest, rise2, left, t, NULL);
+    mpq_set_d(rest, HEIGHT);
+    mpq_set_si(t, 1, Z_STEPS);
+    mpq_sub(rest, rest, t);
+    mpq_set_si(t, 1, 2);
+    mpq_mul(rest, rest, t);
+    mpq_set_si(t, 1, 2 * Z_STEPS);
+    mpq_sub(rest, rest, t);
+    mpq_set_si(t, 2, (2 * XY_STEPS) * (2 * XY_STEPS));
+    mpq_mul(rise2, gradient2, t);
+    i64 n = 0;
+    for (;; n++) {
+        mpq_set_si(t, n + 1, Z_BASE_STEPS);
+        mpq_sub(left, rest, t);
+        if (mpq_sgn(left) <= 0) break;
+        mpq_mul(t, left, left);
+        if (mpq_cmp(t, rise2) <= 0) break;
+    }
+    mpq_clears(rest, rise2, left, t, NULL);
+    return Frac{n * Z_STEPS, Z_BASE_STEPS};
+}
+// nav-format 2.1; liquid floors carry no slope limit, so they keep the coplanar merge only
+static Frac BOUND_GROUND, BOUND_STEEP;
+
 static void init_constants() {
     uint32_t bits = 0x3F248DBB;
     float f;
@@ -37,6 +70,18 @@ static void init_constants() {
     REACH = RADIUS / std::cos(M_PI / SIDES);
     for (int k = 0; k < SIDES; k++)
         BODY_XY.push_back({REACH * std::cos(2 * M_PI * k / SIDES), REACH * std::sin(2 * M_PI * k / SIDES)});
+    mpq_t g2, c2;
+    mpq_inits(g2, c2, NULL);
+    mpq_set_d(c2, COS_WALK);
+    mpq_mul(c2, c2, c2);
+    mpq_set_ui(g2, 1, 1);
+    mpq_sub(g2, g2, c2);
+    mpq_div(g2, g2, c2);  // (1 - cos^2) / cos^2, tan^2 of the walk limit
+    BOUND_GROUND = simplify_bound(g2);
+    mpq_set_d(g2, TAN_STEEP);
+    mpq_mul(g2, g2, g2);
+    BOUND_STEEP = simplify_bound(g2);
+    mpq_clears(g2, c2, NULL);
 }
 
 // ---------------------------------------------------------------------------------------------------------------
@@ -103,10 +148,6 @@ static inline i64 floordiv(i64 a, i64 b) {
     return q;
 }
 
-// An exact non-negative-denominator fraction of integers, compared exactly
-struct Frac {
-    i64 n = 0, d = 1;
-};
 static inline bool frac_lt(const Frac &a, const Frac &b) { return (i128)a.n * b.d < (i128)b.n * a.d; }
 static inline bool frac_le(const Frac &a, const Frac &b) { return (i128)a.n * b.d <= (i128)b.n * a.d; }
 static inline bool frac_eq(const Frac &a, const Frac &b) { return (i128)a.n * b.d == (i128)b.n * a.d; }

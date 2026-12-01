@@ -348,9 +348,9 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(len(mesh.verts), 4 * 15)  # only the boundary's grid vertices remain
         self.assertEqual(len(mesh.tris), len(mesh.verts) - 2)
 
-    def test_ground_of_every_source_simplifies_alike_and_only_terrain_steep_moves(self):
-        # a tilted floor whose stored corners round off one plane: ground simplifies within 0.25 yd whatever its source,
-        # steep ground only on terrain, every other source's steep ground only where coplanar (nav-format 2.1)
+    def test_floors_of_every_source_simplify_alike(self):
+        # a tilted floor whose stored corners round off one plane simplifies by its class's bound whatever its source,
+        # on ground and on steep ground (nav-format 2.1)
         def count(g, source):
             def z(x, y):
                 return g * (x - 210) + 0.75 * g * (y - 210)
@@ -364,12 +364,84 @@ class SurfaceTests(unittest.TestCase):
             mesh = build({RC: tris})
             return len(mesh.tris), set(mesh.cls)
 
-        for source in (raw_extract.SOURCE_DOODAD, raw_extract.SOURCE_WMO):
-            self.assertEqual(count(0.13, source), count(0.13, s.TERRAIN))
-        terrain, cls = count(1.13, s.TERRAIN)
-        doodad, _ = count(1.13, raw_extract.SOURCE_DOODAD)
-        self.assertEqual(cls, {STEEP})
-        self.assertGreater(doodad, terrain)
+        for g, cls in ((0.13, GROUND), (1.13, STEEP)):
+            terrain = count(g, s.TERRAIN)
+            self.assertEqual(terrain[1], {cls})
+            for source in (raw_extract.SOURCE_DOODAD, raw_extract.SOURCE_WMO):
+                self.assertEqual(count(g, source), terrain)
+
+    def test_simplify_bound_is_what_stacking_leaves_after_rounding(self):
+        # nav-format 2.1: rounding moves a stored height by up to h + |g| r and simplification by the bound; two floors
+        # HEIGHT apart stay more than one z step apart while each moves less than half of HEIGHT less that step, and
+        # the bound is the last 1/256 yd under that
+        h, r = 0.25, math.sqrt(2) / 30
+        rest = (s.HEIGHT - 1 / mesh_in.Z_STEPS) / 2
+        for cls, g in ((GROUND, math.tan(math.acos(s.COS_WALK))), (STEEP, s.TAN_STEEP)):
+            bound = float(s.SIMPLIFY_BOUND[cls]) / mesh_in.Z_STEPS
+            self.assertLess(bound + h + g * r, rest)
+            self.assertGreaterEqual(bound + 1 / mesh_in.Z_BASE_STEPS + h + g * r, rest)
+        self.assertEqual(set(s.SIMPLIFY_BOUND), {GROUND, STEEP})
+
+    def test_a_deck_just_over_the_body_height_stacks_over_simplified_ground(self):
+        # tilted ground whose corners round off its plane, and a deck parallel to it just over the least height the
+        # builder keeps ground under (the collision height at the tilted body's edge): both simplify, and every deck
+        # triangle still counts the ground under it and every ground triangle under the deck the deck over it
+        # (mesh_in.stacking: more than one z step)
+        gx, gy = 0.37, 0.29
+
+        def z(x, y):
+            return gx * (x - 200) + gy * (y - 200)
+
+        lift = s.HEIGHT + math.hypot(gx, gy) * s.REACH + 1 / mesh_in.Z_BASE_STEPS
+        tris = []
+        for x in range(200, 260, 4):
+            for y in range(200, 260, 4):
+                corners = [(px, py) for px, py in ((x, y), (x + 4, y), (x + 4, y + 4), (x, y + 4))]
+                tris += quad(*((px, py, z(px, py)) for px, py in corners))
+                if 220 <= x < 240:
+                    tris += quad(*((px, py, z(px, py) + lift) for px, py in corners), raw_extract.SOURCE_WMO)
+        mesh = build({RC: tris})
+        deck = [t for t in range(len(mesh.tris)) if centroid(mesh, t)[2] > z(*centroid(mesh, t)[:2]) + 1]
+        under = [
+            t for t in range(len(mesh.tris)) if t not in deck and inside(centroid(mesh, t), 220.5, 200.5, 239.5, 259.5)
+        ]
+        self.assertGreater(mesh.stats["simplified_away"], 0)
+        self.assertTrue(deck and under)
+        self.assertTrue(all(mesh.layer[t] >= 1 for t in deck))
+        self.assertTrue(all(mesh.above[t] is not None for t in under))
+
+    def test_simplification_keeps_a_step_edge_and_its_join(self):
+        # a block whose top rounds to one step (2.0 yd) over tilted ground: the open edges, their stored heights and the
+        # join over the step are the ones the coplanar merge alone leaves (nav-format 2.1)
+        def z(x, y):
+            return 0.11 * (x - 200) + 0.07 * (y - 200)
+
+        tris = []
+        for x in range(200, 260, 4):
+            for y in range(200, 260, 4):
+                tris += quad(*((px, py, z(px, py)) for px, py in ((x, y), (x + 4, y), (x + 4, y + 4), (x, y + 4))))
+        top = z(230, 230) + 1.99
+        tris += box(228, 228, 232, 232, top, bottom=z(228, 228) - 1)
+
+        def open_edges(mesh):
+            return {
+                (mesh.verts[v], mesh.verts[tri[(e + 1) % 3]])
+                for tri, row in zip(mesh.tris, mesh.adj, strict=True)
+                for e, v in enumerate(tri)
+                if row[e] == mesh_in.OPEN
+            }
+
+        mesh = build({RC: tris})
+        saved = dict(s.SIMPLIFY_BOUND)
+        s.SIMPLIFY_BOUND.clear()
+        try:
+            coplanar = build({RC: tris})
+        finally:
+            s.SIMPLIFY_BOUND.update(saved)
+        self.assertLess(len(mesh.tris), len(coplanar.tris))
+        self.assertTrue(mesh.joins)
+        self.assertEqual(open_edges(mesh), open_edges(coplanar))
+        self.assertEqual(sorted(sorted(j.ends) for j in mesh.joins), sorted(sorted(j.ends) for j in coplanar.joins))
 
 
 if __name__ == "__main__":

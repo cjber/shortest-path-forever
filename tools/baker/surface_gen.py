@@ -74,6 +74,28 @@ HEIGHT = 2.03128
 SIDES = next(n for n in count(3) if RADIUS * (1 / math.cos(math.pi / n) - 1) <= 0.5 / XY_STEPS)
 REACH = RADIUS / math.cos(math.pi / SIDES)  # the polygon's corner radius
 
+
+def simplify_bound(gradient2):
+    """How far, in z steps, simplification may move the height of a floor whose gradient squared is at most gradient2
+    (nav-format 2.1). Two floors over one point are at least HEIGHT apart (covered) and stacking counts a surface only
+    more than one z step away (mesh_in.stacking), so a stored height must stay strictly within (HEIGHT - 1 z step) / 2
+    of the client's surface. Lattice rounding spends h + |g| r of that (nav-format 2.2: h half a z step, r = sqrt(2) / 30
+    yd the largest plan move of a rounded point). The bound is the largest multiple of the height base's unit
+    (1 / Z_BASE_STEPS yd) under the rest, compared exactly on squares since r is irrational."""
+    rest = (Fraction(HEIGHT) - Fraction(1, Z_STEPS)) / 2 - Fraction(1, 2 * Z_STEPS)
+    rise2 = gradient2 * Fraction(2, (2 * XY_STEPS) ** 2)  # (|g| r)^2
+    n = 0
+    while (left := rest - Fraction(n + 1, Z_BASE_STEPS)) > 0 and left * left > rise2:
+        n += 1
+    return Fraction(n * Z_STEPS, Z_BASE_STEPS)
+
+
+# Liquid floors carry no slope limit, so no height bound follows for them: they keep the coplanar merge only.
+SIMPLIFY_BOUND = {
+    GROUND: simplify_bound((1 - Fraction(COS_WALK) ** 2) / Fraction(COS_WALK) ** 2),
+    STEEP: simplify_bound(Fraction(TAN_STEEP) ** 2),
+}
+
 # rawtri liquid byte: TrinityCore map_liquidHeaderTypeFlags (MapDefines.h)
 LIQUID_WATER, LIQUID_OCEAN, LIQUID_MAGMA, LIQUID_SLIME = 0x01, 0x02, 0x04, 0x08
 BUCKET = 8.0  # yd, the side of a spatial-index cell
@@ -541,11 +563,7 @@ def build_surface(faces, own, rc):
     lattice = Lattice(rc, z_base)
     tris, cls, poly = weld(kept, lattice, stats)
     stats["welded_tris"] = len(tris)
-    # nav-format 2.1: ground of every source and terrain's steep ground may move 0.25 yd vertically, the rest only
-    # when coplanar
-    bound = [
-        Fraction(Z_STEPS, 4) if c == GROUND or faces.source[p] == TERRAIN else 0 for c, p in zip(cls, poly, strict=True)
-    ]
+    bound = [SIMPLIFY_BOUND.get(c, 0) for c in cls]
 
     def classify(points, p):
         yards = [(x / XY_STEPS, y / XY_STEPS, z / Z_STEPS) for x, y, z in points]
