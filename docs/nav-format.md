@@ -268,7 +268,10 @@ stream layout is defined in that function's docstring. Every count and index in 
 
 ### 4.3 Gates, joins and portals (S2)
 
-A gate is a maximal run of border edges on one side of the tile at one floor, piece and class.
+A gate is a maximal run of border edges on one side of the tile at one floor, piece and class, each edge starting
+within `BORDER_TOLERANCE + 1` steps along the border and `STEP_UP` (2.0 yd) in height of where the run ends; of
+several such runs an edge goes on the nearest in height, ties to the smaller `lo`. Stacked edges too short to count
+under one another (`SEAM_OVERLAP`) so stay in separate gates: every edge of a gate is reached from each of its peers.
 
 ```
 gate: side_floor varint (side | floor << 2) | lo varint | hi varint | z0 varint | z1 varint | npeers varint | peers
@@ -287,10 +290,9 @@ Peers are matched by overlap of at least 2 steps and a height difference of at m
 Each tile stores its own rows and the peers it found, so a peer reference is symmetric and needs the neighbour's S2
 only to follow it. A decoder that rebuilds floors (to look up a gate by its geometry) uses this rule exactly.
 
-A gate is always the whole maximal run: `MeshTile.Bind` regroups a tile's border edges into maximal runs (the
-`mesh_in.build_gates` rule) and binds each stored row by its exact `(side, floor, lo, hi, z0, z1)` key, so a row split
-into narrower runs binds to no edge. Narrower gates were not pursued for that reason: any other width is a format
-change.
+A gate is always the whole run that rule makes: `MeshTile.Bind` regroups a tile's border edges by the same rule
+(`mesh_in.build_gates`) and binds each stored row by its exact `(side, floor, lo, hi, z0, z1)` key, so a row grouped
+any other way binds to no edge. Changing the grouping is a format change: the producer and `Bind` move together.
 
 A join links two open triangle edges that overlap on one lattice line (a seam between surfaces whose shared
 boundary rounds to different heights). An edge is the key `tri * 3 + edge` in stored numbering, where `edge` is
