@@ -278,7 +278,7 @@ under one another (`SEAM_OVERLAP`) so stay in separate gates: every edge of a ga
 
 ```
 gate: side_floor varint (side | floor << 2) | lo varint | hi varint | z0 varint | z1 varint | npeers varint | peers
-peer: gate_index varint | lo varint | hi varint        // overlap interval along the shared border, in steps
+peer: gate_index varint | lo varint | hi varint        // a stretch of the shared border, in steps
 ```
 
 `lo`/`hi` are lattice steps along the border; `z0`/`z1` the surface's `iz` at `lo` and `hi`.
@@ -289,7 +289,10 @@ lower at the middle of the overlap. The comparison is exact in integers: with th
 `(lo, hi, z0, z1)` has height `2*z0*(hi-lo) + (l+r-2*lo)*(z1-z0)` scaled by `2*(hi-lo)`. Many short edges of one
 surface count once, so the floor does not grow with the number of edges, and a varint holds any count.
 
-Peers are matched by overlap of at least 2 steps and a height difference of at most 2.0 yd at the overlap's middle.
+A gate has a peer for each stretch of at least 2 steps (`SEAM_OVERLAP`) where its edges and the far gate's
+overlap and differ in height by at most 2.0 yd (`mesh_in.match_gates`), found exactly from the edges' own heights,
+a gap the run steps over (up to `BORDER_TOLERANCE + 1`) spanned from height to height. A run's `z0`/`z1` line is
+no height for it: a run may climb many yards along the border. The stretch's ends round inward to whole steps.
 Each tile stores its own rows and the peers it found, so a peer reference is symmetric and needs the neighbour's S2
 only to follow it. A decoder that rebuilds floors (to look up a gate by its geometry) uses this rule exactly.
 

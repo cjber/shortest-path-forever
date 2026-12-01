@@ -8,6 +8,7 @@ from bisect import bisect_left
 from collections import defaultdict
 from dataclasses import dataclass, field
 from fractions import Fraction
+from itertools import pairwise
 
 TILE = 1600 / 3  # yards, one ADT tile
 XY_STEPS = 15  # lattice steps per yard: Recast's 0.2667 yd cell is 4 steps, so polygon corners are exact
@@ -64,7 +65,8 @@ class Gate:
     piece: int
     cls: int
     edges: list  # (triangle, edge) pairs in order along the border
-    peers: list = field(default_factory=list)  # (gate index in the neighbour tile, overlap lo, overlap hi)
+    spans: list = field(default_factory=list)  # per edge (lo, hi, z at lo, z at hi), the heights match_gates reads
+    peers: list = field(default_factory=list)  # (gate index in the neighbour tile, stretch lo, stretch hi)
 
 
 @dataclass
@@ -543,8 +545,9 @@ def build_gates(verts, tris, adj, cls, piece):
                 run = min(ends, key=lambda r: (abs(z0 - r.z1), r.lo))
                 run.hi, run.z1 = hi, z1
                 run.edges.append((t, e))
+                run.spans.append((lo, hi, z0, z1))
             else:
-                run = Gate(side, lo, hi, z0, z1, floor, piece[t], cls[t], [(t, e)])
+                run = Gate(side, lo, hi, z0, z1, floor, piece[t], cls[t], [(t, e)], [(lo, hi, z0, z1)])
                 runs[key].append(run)
                 gates.append(run)
     gates.sort(key=lambda g: (g.side, g.floor, g.lo))
@@ -552,35 +555,67 @@ def build_gates(verts, tris, adj, cls, piece):
 
 
 def match_gates(meshes):
-    """Fill every gate's peers: the gates across the border, by overlap along it and a step's height difference."""
+    """Fill every gate's peers: the gates across the border it meets, one per stretch along it where the two gates'
+    edges overlap and their heights differ by at most a step, for at least SEAM_OVERLAP. A gate's run may climb many
+    yards along the border, so the straight line from its z0 to its z1 is no height for it: the edges' own are."""
     for rc, mesh in meshes.items():
         for gate in mesh.gates:
+            if not gate.spans:
+                raise ValueError(f"tile {rc}: a gate with no edge spans (gates are matched as build_gates makes them)")
             other = meshes.get(neighbour(rc, gate.side))
             if other is None:
                 continue
+            # the tiles' height bases differ, so compare in yards
+            base = Fraction(mesh.z_base - other.z_base, Z_BASE_STEPS)
             for index, peer in enumerate(other.gates):
-                if peer.side != gate.side ^ 1:
-                    continue
-                lo, hi = max(gate.lo, peer.lo), min(gate.hi, peer.hi)
-                if hi - lo < SEAM_OVERLAP:
-                    continue
-                mid = (lo + hi) / 2
-                # the tiles' height bases differ, so compare in yards
-                if (
-                    abs(
-                        gate_z(gate, mid) / Z_STEPS
-                        - gate_z(peer, mid) / Z_STEPS
-                        + (mesh.z_base - other.z_base) / Z_BASE_STEPS
-                    )
-                    <= STEP_UP
-                ):
-                    gate.peers.append((index, lo, hi))
+                if peer.side == gate.side ^ 1:
+                    for lo, hi in stretches(gate.spans, peer.spans, base):
+                        gate.peers.append((index, lo, hi))
 
 
-def gate_z(gate, s):
-    if gate.hi == gate.lo:
-        return gate.z0
-    return gate.z0 + (s - gate.lo) / (gate.hi - gate.lo) * (gate.z1 - gate.z0)
+def stretches(mine, theirs, base):
+    """The whole-step stretches, ascending and at least SEAM_OVERLAP long, where edge spans mine and theirs (lo, hi, z0,
+    z1 in steps along the border and height steps) overlap and mine stand within STEP_UP of theirs, base yards added
+    to mine. On each pair's overlap the height difference is linear, so where it holds is one interval, found exactly;
+    intervals that touch join, and each end rounds inward to a whole step."""
+    found = []
+    for m in bridged(mine):
+        for t in bridged(theirs):
+            left, right = max(m[0], t[0]), min(m[1], t[1])
+            if left >= right:
+                continue
+            d0, d1 = ((span_z(m, s) - span_z(t, s)) / Z_STEPS + base for s in (left, right))
+            # d runs linearly from d0 to d1 across [left, right]: where |d| <= STEP_UP, as fractions of the overlap
+            if d0 == d1:
+                u0, u1 = (0, 1) if abs(d0) <= STEP_UP else (1, 0)
+            else:
+                ua, ub = ((bound - d0) / (d1 - d0) for bound in (Fraction(-STEP_UP), Fraction(STEP_UP)))
+                u0, u1 = max(0, min(ua, ub)), min(1, max(ua, ub))
+            if u0 <= u1:
+                found.append((left + u0 * (right - left), left + u1 * (right - left)))
+    out = []
+    for a, b in sorted(found):
+        if out and a <= out[-1][1]:
+            out[-1][1] = max(out[-1][1], b)
+        else:
+            out.append([a, b])
+    return [(math.ceil(a), math.floor(b)) for a, b in out if math.floor(b) - math.ceil(a) >= SEAM_OVERLAP]
+
+
+def span_z(span, s):
+    """The height steps of an edge span (lo, hi, z0, z1) at border step s, exactly."""
+    lo, hi, z0, z1 = span
+    return z0 + Fraction(s - lo, hi - lo) * (z1 - z0)
+
+
+def bridged(spans):
+    """A gate's spans with each gap between one edge's end and the next edge's start spanned from height to height:
+    build_gates runs an edge on across such a gap (up to BORDER_TOLERANCE + 1 steps), so the gate covers it."""
+    out = list(spans)
+    for (_, hi, _, z1), (lo, _, z0, _) in pairwise(spans):
+        if lo > hi:
+            out.append((hi, lo, z1, z0))
+    return out
 
 
 def nearest_3d(p, a, b, c):

@@ -1,5 +1,8 @@
+import json
 import unittest
 from fractions import Fraction
+from itertools import pairwise
+from pathlib import Path
 
 from tools.baker import mesh_in, surface_gen
 from tools.baker.mesh_in import (
@@ -109,6 +112,60 @@ class MeshHelpers(unittest.TestCase):
         adj, _twice = mesh_in.adjacency(tris)
         gates = mesh_in.build_gates(verts, tris, adj, [GROUND] * 3, [0, 0, 0])
         self.assertEqual(sorted(len(g.edges) for g in gates if g.side == 0), [1, 1, 1])
+
+    def test_gate_peers_follow_the_edges_heights_along_a_seam(self):
+        # Three real seams of the Stranglethorn crop (54_32 | 53_32, 54_32 | 54_33, 53_33 | 54_33): runs whose
+        # straight z0..z1 line strays yards from their edges where those meet the far side's within a step. Every
+        # whole step a stored stretch covers is a step the two gates' edges meet at (STEP_UP), every run of such steps
+        # SEAM_OVERLAP long lies in one stretch, and each stretch is stored from both sides.
+        fixture = json.loads((Path(__file__).parent / "mesh_in_seams.json").read_text())
+        meshes = {}
+        for name, tile in fixture.items():
+            rc = tuple(map(int, name.split("_")))
+            gates = [
+                mesh_in.Gate(side, spans[0][0], spans[-1][1], spans[0][2], spans[-1][3], 0, 0, GROUND, [], spans)
+                for side, spans in tile["gates"]
+            ]
+            meshes[rc] = mesh_in.TileMesh(rc, None, tile["z_base"], *[None] * 8, gates, [], {})
+        mesh_in.match_gates(meshes)
+
+        def heights(spans, s):
+            # the gate's height steps at border step s: each edge over it, and the run's own bridge over a gap
+            gaps = [(hi, lo, z1, z0) for (_, hi, _, z1), (lo, _, z0, _) in pairwise(spans) if lo > hi]
+            return [z0 + Fraction(s - lo, hi - lo) * (z1 - z0) for lo, hi, z0, z1 in spans + gaps if lo <= s <= hi]
+
+        stored = 0
+        for rc, mesh in meshes.items():
+            for i, gate in enumerate(mesh.gates):
+                other = meshes.get(mesh_in.neighbour(rc, gate.side))
+                if other is None:
+                    continue
+                base = Fraction(mesh.z_base - other.z_base, mesh_in.Z_BASE_STEPS)
+                for j, peer in enumerate(other.gates):
+                    if peer.side != gate.side ^ 1:
+                        continue
+                    meet = {
+                        s
+                        for s in range(max(gate.lo, peer.lo), min(gate.hi, peer.hi) + 1)
+                        if any(
+                            abs((a - b) / mesh_in.Z_STEPS + base) <= mesh_in.STEP_UP
+                            for a in heights(gate.spans, s)
+                            for b in heights(peer.spans, s)
+                        )
+                    }
+                    found = [(lo, hi) for k, lo, hi in gate.peers if k == j]
+                    for lo, hi in found:
+                        stored += 1
+                        self.assertTrue(set(range(lo, hi + 1)) <= meet, (rc, i, j, lo, hi))
+                        self.assertIn((i, lo, hi), other.gates[j].peers)
+                    for s in sorted(meet):
+                        if s - 1 not in meet:
+                            end = s
+                            while end + 1 in meet:
+                                end += 1
+                            if end - s >= mesh_in.SEAM_OVERLAP:
+                                self.assertTrue(any(lo <= s and end <= hi for lo, hi in found), (rc, i, j, s, end))
+        self.assertGreater(stored, 0)
 
     def test_a_directed_edge_two_triangles_hold_links_nothing(self):
         # A and C both hold 0 -> 1 (folded ground) and B holds 1 -> 0: no holder links, by adjacency or by a join;
