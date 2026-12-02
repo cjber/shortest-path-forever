@@ -130,6 +130,17 @@ class SurfaceFallTests(unittest.TestCase):
         self.assertGreater(stats["uphill"], 0)
         self.assertEqual([f for f in mesh.falls if f.start[0] > 217.0 and f.end[0] > f.start[0]], [])
 
+    def test_a_steep_ledge_is_left_only_below_its_stored_point(self):
+        # a 55 degree ramp rising northward with a floor beside its upper half, a yard above the ramp's side edge at its
+        # midpoint, where the record stores the ledge: reaching the floor means walking up the steep edge, so the edge
+        # has no step onto it (Mesh.Descends)
+        rise = 4.0 * math.tan(math.radians(55.0))
+        ramp = quad((212.0, 220.0, 0.0), (218.0, 220.0, 0.0), (218.0, 224.0, rise), (212.0, 224.0, rise))
+        floor = grid(204.0, 223.0, 212.0, 232.0, z=rise / 2 + 1.0, source=raw_extract.SOURCE_WMO)
+        mesh, _other, _radius, _stats = falls(GROUND + ramp + floor)
+        onto = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and f.end[2] > f.start[2]]
+        self.assertEqual(onto, [])
+
     def test_a_fall_lands_in_the_neighbouring_tile_by_its_own_numbering(self):
         # a block whose +Y side stands just short of the tile border: its fall that way lands on the next tile's
         # ground, attached to that tile's triangle in that tile's numbering

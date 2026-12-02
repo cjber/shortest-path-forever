@@ -545,6 +545,14 @@ int main(int argc, char **argv) {
             L2 la = own.lattice(ea, 0, 0), lb = own.lattice(eb, 0, 0);
             const Q2 m = {frac(la.x + lb.x, 2), frac(la.y + lb.y, 2)};
             const mpq_class m_z = frac(2 * own.z_base + Z_UNIT * (own.verts[ea].z + own.verts[eb].z), 2);
+            // the body leaves from the part of the edge it reaches from the stored ledge: on steep ground it moves only
+            // strictly downhill (Mesh.Descends), and along the edge's line that is toward its lower end, so a steep ledge
+            // is left between m and its lower end (only at m on a level edge); ground is left anywhere along it
+            Q2 from = q2(la), to = q2(lb);
+            if (own.cls[t] == STEEP) {
+                const int lower = own.verts[ea].z < own.verts[eb].z ? 0 : own.verts[eb].z < own.verts[ea].z ? 1 : -1;
+                from = m, to = lower == 0 ? q2(la) : lower == 1 ? q2(lb) : m;
+            }
             Contact step, fall;
             index.near(mx, my, radius + length / 2, [&](const Landing &l) {
                 const L2 corner[3] = {l.la, l.lb, l.lc};
@@ -563,7 +571,7 @@ int main(int argc, char **argv) {
                 }
                 mpq_class d2;
                 Q2 s;
-                Q2 n = nearest_to_segment(past, q2(la), q2(lb), m, d2, s);
+                Q2 n = nearest_to_segment(past, from, to, m, d2, s);
                 if (d2 > reach2) return;
                 mpq_class z = height_at(l, n);
                 if (z > m_z + step_up) return;  // a riser no step climbs
