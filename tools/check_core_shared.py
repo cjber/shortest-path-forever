@@ -19,6 +19,7 @@ only when that gate or the lint script changes.
 """
 
 import argparse
+import functools
 import hashlib
 import shlex
 import subprocess
@@ -206,8 +207,36 @@ def changed_since(base):
     return set(result.stdout.split())
 
 
+CORE_URL = "https://github.com/cjber/forever-core"
+
+
+@functools.cache
+def core_main_commit():
+    """Main's current commit. The raw host caches a branch path for minutes, so files are read at this SHA.
+
+    A failed lookup is cached as its error, so one network failure costs one `ls-remote`, not one per file.
+    """
+    try:
+        result = subprocess.run(
+            ["git", "ls-remote", CORE_URL, "refs/heads/main"],
+            capture_output=True,
+            text=True,
+            timeout=60,
+            check=False,
+        )
+    except subprocess.TimeoutExpired:
+        return OSError(f"git ls-remote {CORE_URL} timed out")
+    fields = result.stdout.split()
+    if result.returncode or not fields:
+        return OSError(f"git ls-remote {CORE_URL} failed: {result.stderr.strip()}")
+    return fields[0]
+
+
 def core_main(path):
-    url = f"https://raw.githubusercontent.com/cjber/forever-core/main/{source(path)}"
+    commit = core_main_commit()
+    if isinstance(commit, OSError):
+        raise commit
+    url = f"https://raw.githubusercontent.com/cjber/forever-core/{commit}/{source(path)}"
     with urllib.request.urlopen(url, timeout=60) as response:
         return response.read()
 
