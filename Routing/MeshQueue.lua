@@ -74,6 +74,14 @@ pump = function()
 				end
 			end
 			job.done = true
+			if ok and job.finish then
+				-- The decode's answer leaves the coroutine and the callback runs here, so an error in the callback
+				-- is not taken for a failed decode (which would call it a second time).
+				local answered, failure = pcall(job.finish, err)
+				if not answered and geterrorhandler then
+					geterrorhandler()(failure)
+				end
+			end
 			if not ok then
 				Mesh.Release()
 				-- A job a journey owns tells the journey, which records the error and searches again.
@@ -94,8 +102,9 @@ pump = function()
 end
 
 -- Queues coroutine fn as a job; callback(nil, "error") answers it when fn fails (reported to the error handler).
-local function enqueue(callback, fn)
-	local job = { callback = callback, co = coroutine.create(fn), cpu = 0 }
+-- With `finish`, fn's return value goes to finish(value) once the job has ended.
+local function enqueue(callback, fn, finish)
+	local job = { callback = callback, co = coroutine.create(fn), cpu = 0, finish = finish }
 	queue[#queue + 1] = job
 	schedule()
 	return job
@@ -160,8 +169,8 @@ function Mesh.Decode(map, keys, callback)
 				tiles[key] = T.Prepare(tile)
 			end
 		end
-		callback(tiles)
-	end)
+		return tiles
+	end, callback)
 	job.draw = true
 	return job
 end

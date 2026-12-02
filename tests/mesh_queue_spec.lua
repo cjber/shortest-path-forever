@@ -91,3 +91,29 @@ frame()
 frame()
 frame()
 assert(behind.done, "a job cancelling itself does not drop the one behind it")
+
+-- A Decode callback that errors is called once: the error is the callback's, not the decode's.
+ns.MeshTile.Get = function()
+	return {}
+end
+ns.MeshTile.Prepare = function(tile)
+	return tile
+end
+local reported = {}
+_G.geterrorhandler = function()
+	return function(err)
+		reported[#reported + 1] = err
+	end
+end
+local answers = 0
+Mesh.Decode(1, { 4141 }, function(tiles)
+	answers = answers + 1
+	if tiles then
+		error("callback broke")
+	end
+end)
+frame()
+frame()
+assert(answers == 1, "the callback ran " .. answers .. " times")
+assert(#reported == 1 and tostring(reported[1]):find("callback broke"), "its error reaches the error handler once")
+print("mesh queue: a Decode callback that errors answers once")
