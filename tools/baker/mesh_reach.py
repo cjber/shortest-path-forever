@@ -98,12 +98,24 @@ class _Tile:
 class _Flood:
     """One flood from a source: whole triangles (a component) or entry points."""
 
-    def __init__(self, m, comp, falls):
-        self.m, self.comp, self.falls = m, comp, falls
+    def __init__(self, m, comp):
+        self.m, self.comp, self.falls = m, comp, False
         self.h = {}  # triangle -> the highest height it was entered at; INF for the source component's
         self.rec = {}  # steep triangle -> how its height came: (triangle, height, parent record, carry, join targets)
         self.corners, self.points, self.ground = set(), set(), set()
         self.todo = deque()
+
+    def fall(self):
+        """Let the walk take falls too, from the walk without them run to its end: every triangle it reached that
+        holds a fall's ledge goes back on the queue, so run() goes on to what a flood with falls from the start
+        reaches. That is the same set, since every rule only ever adds to the reach (heights only rise, points and
+        corners are only added, and each change queues the triangle it touches), so the end is the least set the
+        rules close, whatever order they ran in. True when a triangle went back, else the reach is already the
+        flood with falls: no fall leaves a triangle it reached."""
+        self.falls = True
+        back = [t for t in self.h if any(falls for *_, falls in self.m.links[t])]
+        self.todo.extend(back)
+        return bool(back)
 
     def rise(self, t, h, again=False, via=None):
         """Raise triangle t's height to h. via is None when h is one of the set's constants, else (record, k, c, cap,
@@ -272,11 +284,11 @@ def _merge(comp, walking):
 _shared = None  # (tile, comp, members, nodes) for the processes `reach` forks, which inherit it
 
 
-def _arcs(job):
-    """The arcs of one flood: job (falls, ("c", component) or ("n", node index))."""
+def _arcs(source):
+    """The arcs of one source's floods, ("c", component) or ("n", node index): the walk without falls, then on with
+    them (_Flood.fall). Returns (walking arcs, arcs with falls)."""
     m, comp, members, nodes = _shared
-    falls, source = job
-    f = _Flood(m, comp, falls)
+    f = _Flood(m, comp)
     if source[0] == "c":
         for t in members[source[1]]:
             f.h[t] = INF
@@ -288,18 +300,26 @@ def _arcs(job):
             f.rise(t, max(m.verts[m.tris[t][e]][2], m.verts[m.tris[t][(e + 1) % 3]][2]))
     else:
         f.enter(*nodes[source[1]][1:])
+
+    def contacts():
+        out = {("c", comp[t]) for t in f.ground}
+        for i, node in enumerate(nodes):
+            if node[0] == "gate":
+                hit = any(f.edge(t, e) for t, e in node[1])
+            elif node[0] == "ledge":
+                hit = any(f.reached(u, node[2]) for u in m.at(node[1], node[2]))
+            else:
+                hit = False
+            if hit:
+                out.add(("n", i))
+        return {(source, b) for b in out - {source}}
+
     f.run()
-    out = {("c", comp[t]) for t in f.ground}
-    for i, node in enumerate(nodes):
-        if node[0] == "gate":
-            hit = any(f.edge(t, e) for t, e in node[1])
-        elif node[0] == "ledge":
-            hit = any(f.reached(u, node[2]) for u in m.at(node[1], node[2]))
-        else:
-            hit = False
-        if hit:
-            out.add(("n", i))
-    return falls, {(source, b) for b in out - {source}}
+    walking = contacts()
+    if not f.fall():
+        return walking, walking
+    f.run()
+    return walking, contacts()
 
 
 def reach(verts, tris, cls, adj, joins, links, portals, nodes, jobs=1):
@@ -322,20 +342,19 @@ def reach(verts, tris, cls, adj, joins, links, portals, nodes, jobs=1):
         if c:
             members[c].append(t)
     sources = [("c", c) for c in members] + [("n", i) for i, node in enumerate(nodes) if node[0] != "ledge"]
-    work = [(falls, source) for falls in (False, True) for source in sources]
     _shared = (m, comp, members, nodes)
     try:
-        if jobs > 1 and len(work) > 1:
+        if jobs > 1 and len(sources) > 1:
             gc.freeze()  # the forked processes' collections then leave the inherited pages unwritten, so unshared
-            with multiprocessing.get_context("fork").Pool(min(jobs, len(work))) as pool:
-                done = pool.map(_arcs, work, chunksize=1)
+            with multiprocessing.get_context("fork").Pool(min(jobs, len(sources))) as pool:
+                done = pool.map(_arcs, sources, chunksize=1)
         else:
-            done = [_arcs(job) for job in work]
+            done = [_arcs(source) for source in sources]
     finally:
         gc.unfreeze()
         _shared = None
-    walking = set().union(*(arcs for falls, arcs in done if not falls))
-    falling = set().union(*(arcs for falls, arcs in done if falls))
+    walking = set().union(*(w for w, _ in done))
+    falling = set().union(*(f for _, f in done))
     graph = defaultdict(set)
     for a, b in walking:
         if a[0] == b[0] == "c":

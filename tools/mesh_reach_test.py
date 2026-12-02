@@ -301,7 +301,7 @@ class JoinLapTest(unittest.TestCase):
             mesh_in.Join((t["A2"], 1), (t["B2"], 0), ((0, 20), (5, 20))),
         ]
         m = mesh_reach._Tile(verts, tris, [STEEP] * len(tris), adj, joins, [], [])
-        f = mesh_reach._Flood(m, [0] * len(tris), False)
+        f = mesh_reach._Flood(m, [0] * len(tris))
         f.enter(t["A1"], (9, 13))  # 13 / 2 high, below every lap
         f.run()
         a, b = Fraction(347, 21), Fraction(178, 9)
