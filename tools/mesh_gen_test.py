@@ -143,9 +143,7 @@ def tile(rc, split, cls_of):
     piece = mesh_in.pieces_of(tris, adj, joins)
     gates = mesh_in.build_gates(verts, tris, adj, cls, piece)
     origin = mesh_in.tile_origin(rc)
-    return mesh_in.TileMesh(
-        rc, origin, 0, verts, tris, cls, list(range(len(tris))), piece, adj, joins, gates, [], {}
-    )
+    return mesh_in.TileMesh(rc, origin, 0, verts, tris, cls, list(range(len(tris))), piece, adj, joins, gates, [], {})
 
 
 def fall(meshes, kind, start_tile, start_tri, edge, end_tile, end_tri, fallen, contact=False):
@@ -950,6 +948,16 @@ def distances(n, edges):
             for j in range(n):
                 d[i][j] = min(d[i][j], d[i][k] + d[k][j])
     return d
+
+
+class LandingChoice(unittest.TestCase):
+    def test_equal_heights_go_to_the_contact_nearest_the_edges_midpoint(self):
+        # map 0 47_39: two landings at one height under a ledge; the far one has the smaller index and a contact
+        # nearer the edge, the near one a contact nearer the midpoint, which the runtime (landingTriangle) takes
+        ledge = ((7204, 1659, 114.5), (7202, 1623, 115.0), (7230, 1640, 114.5))
+        far = (7, ((7199, 1623, 100.0), (7171, 1851, 103.0), (7164, 1666, 103.0)))
+        near = (9, ((7196, 1655, 100.0), (7198, 1636, 100.0), (7196, 1656, 100.5)))
+        self.assertEqual(mesh_landing.landing_triangle(ledge, 0, [far, near], False), (9, False))
 
 
 if __name__ == "__main__":

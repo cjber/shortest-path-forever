@@ -184,7 +184,7 @@ def landing_triangle(ledge, e, candidates, step):
     hi = max(z for _, z, _ in found)
     for _, z, _ in found:
         fr.gap(hi - z)
-    top = [(u, d) for u, z, _ in found if z >= hi - EPS]
+    top = [(u, mid) for u, z, mid in found if z >= hi - EPS]
     lo = min(d for _, d in top)
     for _, d in top:
         fr.gap(d - lo)
