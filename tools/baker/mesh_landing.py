@@ -4,7 +4,8 @@ The falls stage's contact rule (surface_falls.cpp): a candidate is a triangle wi
 edge's line, cut to its part past the line; its contact is that part's point nearest the edge in plan, of equally near
 points the one nearest the edge's midpoint. A contact farther than the body's reach, or higher than a step above the
 edge's midpoint, is no landing; within a step below it is a step, lower a fall. Of each kind the highest contact wins,
-then the nearest, then the smaller triangle. The landing is the winning triangle's lattice point nearest its contact.
+then the nearest the edge's midpoint (where the record stores its ledge and from which it measures its cost), then the
+smaller triangle. The landing is the winning triangle's lattice point nearest its contact.
 
 The runtime (Routing/MeshGraph.lua landingTriangle, contactOn, landingPoint) runs this in doubles with the operations
 below, in the same order, on stored triangles and tile-local steps, heights in yards over the tile's base. Two values
@@ -108,9 +109,20 @@ def nearest_in_plan(poly, x, y, fr):
     return qs[i][0], qs[i][1], ds[i]
 
 
+def on_segment(px, py, ax, ay, bx, by):
+    """The point of the segment a b nearest (px, py)."""
+    sx, sy = bx - ax, by - ay
+    l2 = sx * sx + sy * sy
+    k = ((px - ax) * sx + (py - ay) * sy) / l2 if l2 > 0 else 0.0
+    k = min(max(k, 0.0), 1.0)
+    return ax + k * sx, ay + k * sy
+
+
 def contact(a, b, corners, fr):
     """The contact on the triangle `corners` of a body leaving the edge a -> b: (x, y, d), d the squared distance from
-    the edge; None when no corner lies past the edge's line."""
+    the edge; None when no corner lies past the edge's line. The equally near points are one stretch of one side of the
+    part (distance to a segment is convex); its point nearest the midpoint is an end of the stretch or that side's point
+    nearest the midpoint, so both are offered."""
     ax, ay, bx, by = a[0], a[1], b[0], b[1]
     poly = past(ax, ay, bx, by, corners)
     if poly is None:
@@ -121,12 +133,10 @@ def contact(a, b, corners, fr):
         nx, ny, d = nearest_in_plan(poly, ex, ey, fr)
         ns.append((nx, ny))
         ds.append(d)
-    sx, sy = bx - ax, by - ay
-    l2 = sx * sx + sy * sy
-    for vx, vy in poly:
-        k = ((vx - ax) * sx + (vy - ay) * sy) / l2 if l2 > 0 else 0.0
-        k = min(max(k, 0.0), 1.0)
-        qx, qy = ax + k * sx, ay + k * sy
+    n = len(poly)
+    sides = [on_segment(mx, my, *poly[k], *poly[(k + 1) % n]) for k in range(n)]
+    for vx, vy in poly + sides:
+        qx, qy = on_segment(vx, vy, ax, ay, bx, by)
         ns.append((vx, vy))
         ds.append((vx - qx) * (vx - qx) + (vy - qy) * (vy - qy))
     lo = ds[least(ds, fr)]
@@ -151,7 +161,7 @@ def landing_triangle(ledge, e, candidates, step):
     tile-local steps and yards), and whether the choice is fragile; None when no candidate is a landing of the kind."""
     fr = Fragile()
     a, b = ledge[e], ledge[(e + 1) % 3]
-    mz = (a[2] + b[2]) / 2
+    mx, my, mz = (a[0] + b[0]) / 2, (a[1] + b[1]) / 2, (a[2] + b[2]) / 2
     found = []
     for u, corners in candidates:
         got = contact(a[:2], b[:2], [c[:2] for c in corners], fr)
@@ -168,7 +178,7 @@ def landing_triangle(ledge, e, candidates, step):
         fr.cut(mz - STEP_UP, z)
         if (z >= mz - STEP_UP) != step:
             continue
-        found.append((u, z, d))
+        found.append((u, z, (nx - mx) * (nx - mx) + (ny - my) * (ny - my)))
     if not found:
         return None, fr.hit
     hi = max(z for _, z, _ in found)

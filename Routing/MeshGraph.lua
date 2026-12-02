@@ -453,9 +453,19 @@ local function nearestInPlan(px, py, n, x, y)
 	return qx[i], qy[i], ds[i]
 end
 
+-- The point of the segment a b nearest (px, py).
+local function onSegment(px, py, ax, ay, bx, by)
+	local sx, sy = bx - ax, by - ay
+	local l2 = sx * sx + sy * sy
+	local k = l2 > 0 and ((px - ax) * sx + (py - ay) * sy) / l2 or 0
+	k = min(max(k, 0), 1)
+	return ax + k * sx, ay + k * sy
+end
+
 -- The contact on the triangle with plan corners X, Y of a body leaving the edge a -> b (mesh_landing.contact): the
 -- point of its part strictly past the edge's line nearest the edge, of equally near ones the one nearest the edge's
--- midpoint, and its squared distance from the edge; nil when no corner lies past the line.
+-- midpoint (an end of the equally near stretch, or its side's point nearest the midpoint), and its squared distance
+-- from the edge; nil when no corner lies past the line.
 local function contactOn(ax, ay, bx, by, X, Y)
 	local out, past = {}, false
 	for k = 1, 3 do
@@ -482,18 +492,17 @@ local function contactOn(ax, ay, bx, by, X, Y)
 	local NX, NY, D = {}, {}, {}
 	NX[1], NY[1], D[1] = nearestInPlan(px, py, n, ax, ay)
 	NX[2], NY[2], D[2] = nearestInPlan(px, py, n, bx, by)
-	local sx, sy = bx - ax, by - ay
-	local l2 = sx * sx + sy * sy
 	for i = 1, n do
-		local vx, vy = px[i], py[i]
-		local k = l2 > 0 and ((vx - ax) * sx + (vy - ay) * sy) / l2 or 0
-		k = min(max(k, 0), 1)
-		local qx, qy = ax + k * sx, ay + k * sy
-		NX[i + 2], NY[i + 2], D[i + 2] = vx, vy, (vx - qx) * (vx - qx) + (vy - qy) * (vy - qy)
+		NX[i + 2], NY[i + 2] = px[i], py[i]
+		NX[i + n + 2], NY[i + n + 2] = onSegment(mx, my, px[i], py[i], px[i % n + 1], py[i % n + 1])
 	end
-	local lo = D[least(D, n + 2)]
+	for i = 3, 2 * n + 2 do
+		local qx, qy = onSegment(NX[i], NY[i], ax, ay, bx, by)
+		D[i] = (NX[i] - qx) * (NX[i] - qx) + (NY[i] - qy) * (NY[i] - qy)
+	end
+	local lo = D[least(D, 2 * n + 2)]
 	local near, tm, m = {}, {}, 0
-	for i = 1, n + 2 do
+	for i = 1, 2 * n + 2 do
 		if D[i] <= lo + EPS then
 			m = m + 1
 			near[m], tm[m] = i, (NX[i] - mx) * (NX[i] - mx) + (NY[i] - my) * (NY[i] - my)
@@ -515,13 +524,13 @@ end
 
 -- The triangle a step (step true) or fall from edge e of triangle t lands on within the tile (mesh_landing.
 -- landing_triangle): of the triangles whose contact lies within reach and no higher than a step over the edge's
--- midpoint, those of the record's kind (a step within a step below), the highest contact, then the nearest, then the
--- smaller triangle.
+-- midpoint, those of the record's kind (a step within a step below), the highest contact, then the nearest the edge's
+-- midpoint, then the smaller triangle.
 local function landingTriangle(tile, t, e, step)
 	local X, Y, Z = localCorners(tile, t)
 	local i, j = e + 1, (e + 1) % 3 + 1
 	local ax, ay, bx, by = X[i], Y[i], X[j], Y[j]
-	local mz = (Z[i] + Z[j]) / 2
+	local mx, my, mz = (ax + bx) / 2, (ay + by) / 2, (Z[i] + Z[j]) / 2
 	local U, ZS, DS, n = {}, {}, {}, 0
 	T.Near(tile, min(ax, bx) - REACH, min(ay, by) - REACH, max(ax, bx) + REACH, max(ay, by) + REACH, function(u)
 		local CX, CY, CZ = localCorners(tile, u)
@@ -538,7 +547,7 @@ local function landingTriangle(tile, t, e, step)
 			return
 		end
 		n = n + 1
-		U[n], ZS[n], DS[n] = u, z, d
+		U[n], ZS[n], DS[n] = u, z, (nx - mx) * (nx - mx) + (ny - my) * (ny - my)
 	end)
 	if n == 0 then
 		return nil

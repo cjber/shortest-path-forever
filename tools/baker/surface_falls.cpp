@@ -93,11 +93,29 @@ static Q2 nearest_in_plan(const vector<Q2> &poly, const Q2 &m, mpq_class &d2) {
     return best;
 }
 
+// The point of the segment a b nearest p in plan
+static Q2 nearest_on_segment(const Q2 &p, const Q2 &a, const Q2 &b) {
+    mpq_class ex = b.x - a.x, ey = b.y - a.y, len2 = ex * ex + ey * ey, k = 0;
+    if (len2 > 0) k = ((p.x - a.x) * ex + (p.y - a.y) * ey) / len2;
+    if (k < 0) k = 0;
+    if (k > 1) k = 1;
+    return {a.x + k * ex, a.y + k * ey};
+}
+
+// The squared plan distance from p to the segment a b
+static mpq_class segment_d2(const Q2 &p, const Q2 &a, const Q2 &b) {
+    Q2 q = nearest_on_segment(p, a, b);
+    mpq_class dx = q.x - p.x, dy = q.y - p.y;
+    return dx * dx + dy * dy;
+}
+
 // The nearest points in plan of the segment a b and a convex polygon lying in the closed half plane right of a to b:
 // the pair (s on the segment, n on the polygon) at the least distance, its square in d2. Two disjoint convex sets are
 // nearest at a corner of one of them, and a polygon that meets the segment does so at a corner or contains a or b, so
-// the corners decide it exactly. Of equally near pairs the one whose n lies nearest m (the edge's midpoint) wins, then
-// the first found.
+// the corners decide the distance exactly. Of equally near points the one nearest m (the edge's midpoint, where the
+// record stores its ledge) wins, then the first found. The equally near points are one stretch of one side (distance
+// to a segment is convex), whose point nearest m is an end of the stretch, offered above, or that side's point nearest
+// m, offered below.
 static Q2 nearest_to_segment(const vector<Q2> &poly, const Q2 &a, const Q2 &b, const Q2 &m, mpq_class &d2, Q2 &s) {
     bool found = false;
     mpq_class tie;
@@ -119,6 +137,10 @@ static Q2 nearest_to_segment(const vector<Q2> &poly, const Q2 &a, const Q2 &b, c
         if (k > 1) k = 1;
         Q2 q = {a.x + k * ex, a.y + k * ey};
         offer(q, v, (v.x - q.x) * (v.x - q.x) + (v.y - q.y) * (v.y - q.y));
+    }
+    for (size_t i = 0, n = poly.size(); i < n; i++) {
+        Q2 q = nearest_on_segment(m, poly[i], poly[(i + 1) % n]);
+        offer(nearest_on_segment(q, a, b), q, segment_d2(q, a, b));
     }
     return best;
 }
@@ -185,8 +207,9 @@ static bool body_blocked(const Faces &faces, const Tri &floor, double x, double 
     return false;
 }
 
-// The best contact of one kind past a ledge: the highest (z, 1/Z_BASE_STEPS yd), then the nearest in plan (d, squared
-// steps), then the smaller tile and triangle
+// The best contact of one kind past a ledge: the highest (z, 1/Z_BASE_STEPS yd), then the nearest in plan to the edge's
+// midpoint (d, squared steps), where the record stores its ledge and from which it measures its cost, then the smaller
+// tile and triangle
 struct Contact {
     const Landing *best = nullptr;
     Q2 at, from;  // the contact, and the point of the ledge's edge nearest it
@@ -290,16 +313,6 @@ static mpq_class stored_drop(const Surf &own, int t, int e, const Landing &l, co
 // on no tile border, winding over itself nowhere in plan) every point of which is strictly within RADIUS of the ring,
 // decided exactly. A fall off such a ring that lands lower than the ring's lowest corner is not baked; a step across it
 // is.
-
-// The squared plan distance from p to the segment a b
-static mpq_class segment_d2(const Q2 &p, const Q2 &a, const Q2 &b) {
-    mpq_class ex = b.x - a.x, ey = b.y - a.y, len2 = ex * ex + ey * ey, k = 0;
-    if (len2 > 0) k = ((p.x - a.x) * ex + (p.y - a.y) * ey) / len2;
-    if (k < 0) k = 0;
-    if (k > 1) k = 1;
-    mpq_class dx = a.x + k * ex - p.x, dy = a.y + k * ey - p.y;
-    return dx * dx + dy * dy;
-}
 
 // Is p strictly inside the gap (even-odd, which one_gap makes the gap; a point on the ring is within any radius of it)
 static bool inside_ring(const vector<Q2> &ring, const Q2 &p) {
@@ -527,7 +540,7 @@ int main(int argc, char **argv) {
             // surface that only touches the line meets nothing. The contact is that part's point nearest the edge;
             // its height is compared with the edge's at its midpoint, where the record stores its ledge.
             // Within a step of the ledge it steps onto the surface; lower, it falls. Of each kind the highest contact
-            // wins, then the nearest in plan, then the smaller tile and triangle.
+            // wins, then the nearest the edge's midpoint in plan, then the smaller tile and triangle.
             int ea = own.tris[t][e], eb = own.tris[t][(e + 1) % 3];
             L2 la = own.lattice(ea, 0, 0), lb = own.lattice(eb, 0, 0);
             const Q2 m = {frac(la.x + lb.x, 2), frac(la.y + lb.y, 2)};
@@ -554,7 +567,8 @@ int main(int argc, char **argv) {
                 if (d2 > reach2) return;
                 mpq_class z = height_at(l, n);
                 if (z > m_z + step_up) return;  // a riser no step climbs
-                (z >= m_z - step_up ? step : fall).offer(l, n, s, z, d2);
+                mpq_class to_m = (n.x - m.x) * (n.x - m.x) + (n.y - m.y) * (n.y - m.y);
+                (z >= m_z - step_up ? step : fall).offer(l, n, s, z, to_m);
             });
             if (!step.best) stats["no_step"]++;
             if (!fall.best) stats["no_landing"]++;

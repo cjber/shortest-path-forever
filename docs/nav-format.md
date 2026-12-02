@@ -478,7 +478,8 @@ link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow 
   the edge in plan, of equally near ones the one nearest the edge's midpoint. The landing triangle: of the stored
   triangles whose contact lies within `mesh_landing.REACH2` of the edge and no higher than a step over the edge's
   midpoint, those of the record's kind (a step lands within a step below the midpoint, a fall lower), the highest
-  contact, then the nearest, then the smallest index. Values within `mesh_landing.EPS` of each other count as equal,
+  contact, then the nearest the edge's midpoint (where the record stores its ledge and from which it measures its
+  cost), then the smallest index. Values within `mesh_landing.EPS` of each other count as equal,
   so the choice does not depend on the order triangles are met.
 - The encoder sets a bit only where the rule gives the stored value and no comparison deciding it lies near the edge
   of an `EPS` window (`mesh_landing.Fragile`), and for bit 0 where the next lattice point is `mesh_landing.GAP` steps
@@ -506,7 +507,8 @@ walk round it.
 The producer takes the ledge edge and both triangles from the falls stage (`tools/baker/surface_falls.cpp`), which finds
 the step and the fall on them: the ledge's edge belongs to `start_tri`, and of the surfaces past that edge within the
 radius and no more than `STEP_UP` above it, the step lands on the highest within `STEP_UP` below it and the fall on the
-highest lower than that, the nearest in plan of equally high ones, then the smaller `(row, col)` and triangle. One wall
+highest lower than that, the nearest the edge's midpoint in plan of equally high ones, then the smaller `(row, col)`
+and triangle. One wall
 test, the body standing one lattice step past the edge, refuses both. A fall through a gap narrower than the body is not
 written: a hole of the tile's surface (a ring of open and wall edges on no tile border, winding 0 or -1 at every plan
 point, so it bounds one gap even where two levels touch along a step) every point of which lies strictly within the

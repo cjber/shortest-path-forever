@@ -184,17 +184,18 @@ class PortalTests(unittest.TestCase):
     def test_a_step_landing_on_a_corner_takes_the_portal_of_a_ground_triangle_around_it(self):
         # a short ledge facing the middle corner of a floor's edge: the step lands on the wedge between the two
         # triangles along the edge, which touches the edge only at that corner and has no open edge facing the ledge,
-        # so its portal is one of theirs and still admits the step
+        # so its portal is one of theirs and still admits the step. The strip's long sides and the floor's edge step
+        # across too, each from its end within reach of the other surface (a body leaves from any point of its edge).
         x = 220.0 + GAP
         v, a, b, c, d = (x, 230.0, 1.5), (x, 212.0, 1.5), (240.0, 212.0, 1.0), (240.0, 248.0, 0.8), (x, 248.0, 1.5)
         floor = [((v, b, c), WMO, 0), ((a, b, v), WMO, 0), ((v, c, d), WMO, 0)]
         ground = quad((200.0, 229.7, 1.5), (220.0, 229.7, 1.5), (220.0, 230.3, 1.5), (200.0, 230.3, 1.5))
         mesh, radius, stats = portals(ground + floor)
         self.check(mesh, radius)
-        (step,) = mesh.falls
+        (step,) = [f for f in mesh.falls if f.start[:2] == (220.0, 230.0)]  # the strip's end, facing v
         self.assertEqual(stats["star"], 1)
         self.assertNotEqual(mesh.portals[0].landing[0], step.end_tri)
-        self.assertEqual(mesh_portals.admitted(mesh), {0})
+        self.assertIn(mesh.falls.index(step), mesh_portals.admitted(mesh))
 
     def test_a_ramp_too_high_at_one_end_is_refused(self):
         # a floor rising from 1 yd to 3 yd along the gap: the step rows near its low end find landing edges whose far
