@@ -16,6 +16,7 @@ for _, f in ipairs({
 	"Routing/MeshGeometry.lua",
 	"Routing/MeshPoly.lua",
 	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGates.lua",
 	"Routing/MeshGraph.lua",
 	"Routing/MeshFalls.lua",
 	"Routing/MeshRecords.lua",

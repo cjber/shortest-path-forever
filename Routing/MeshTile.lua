@@ -8,7 +8,7 @@ end
 -- Walking mesh tiles (docs/nav-format.md): the blob decoder, the tile cache and the per-tile indexes the search reads.
 -- A tile keeps its geometry in binary strings read with string.byte, so a dense tile costs a few hundred kilobytes
 -- instead of a table slot per number. Sections decode on first use: S1 to enter a tile, S2 to cross its border, S3
--- for the gate graph (S2 and S3 in Routing/MeshGraph.lua).
+-- for the gate graph (S2 in Routing/MeshGates.lua, S3 in Routing/MeshGraph.lua).
 ---@class SPFMeshTile
 local MeshTile = {}
 ns.MeshTile = MeshTile

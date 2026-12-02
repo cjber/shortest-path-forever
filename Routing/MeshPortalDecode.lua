@@ -6,7 +6,7 @@ if ns.broken then
 end
 
 -- Walking mesh tiles, S2's portals (docs/nav-format.md): the open edges, ledges and landings a gate row's portals are
--- derived from. Decoded by Routing/MeshGraph.lua's MeshTile.Gates.
+-- derived from. Decoded by Routing/MeshGates.lua's MeshTile.Gates.
 local MeshTile = ns.MeshTile
 local T = MeshTile
 

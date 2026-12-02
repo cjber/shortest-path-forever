@@ -116,6 +116,7 @@ for _, case in ipairs(cases) do
 		"Routing/MeshGeometry.lua",
 		"Routing/MeshPoly.lua",
 		"Routing/MeshPortalDecode.lua",
+		"Routing/MeshGates.lua",
 		"Routing/MeshGraph.lua",
 		"Routing/MeshFalls.lua",
 		"Routing/MeshRecords.lua",

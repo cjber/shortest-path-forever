@@ -56,6 +56,7 @@ function env.load()
 		"MeshGeometry",
 		"MeshPoly",
 		"MeshPortalDecode",
+		"MeshGates",
 		"MeshGraph",
 		"MeshFalls",
 		"MeshRecords",
