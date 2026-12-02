@@ -47,8 +47,14 @@ function MeshTile.Deadline(limit)
 	deadline = limit
 end
 
+-- Each yield pays back some of the decode's garbage, so it never piles up over a whole tile and the peak heap stays
+-- near what the tile holds. A client that refuses a collector step is left to its own collector.
+local stepping = true
 local function Check()
 	if deadline < huge and MeshTile.clock() > deadline then
+		if stepping then
+			stepping = pcall(collectgarbage, "step", 64)
+		end
 		yield()
 	end
 end
@@ -364,7 +370,8 @@ local function buckets(tile)
 	for i = 1, CELLS * CELLS do
 		count[i] = 0
 	end
-	local function each(t, fn)
+	-- the cells (columns i0 to i1, rows j0 to j1, 0-based) triangle t's box meets
+	local function span(t)
 		local a, b, c = corners(tile, t)
 		local s = tile.v
 		local pa, pb, pc = a * 6 + 1, b * 6 + 1, c * 6 + 1
@@ -374,16 +381,16 @@ local function buckets(tile)
 		local xb, yb = x1 + x2 * 256, y1 + y2 * 256
 		x1, x2, y1, y2 = byte(s, pc, pc + 3)
 		local xc, yc = x1 + x2 * 256, y1 + y2 * 256
-		for i = cellOf(min(xa, xb, xc)), cellOf(max(xa, xb, xc)) do
-			for j = cellOf(min(ya, yb, yc)), cellOf(max(ya, yb, yc)) do
-				fn(i * CELLS + j + 1)
-			end
-		end
+		return cellOf(min(xa, xb, xc)), cellOf(max(xa, xb, xc)), cellOf(min(ya, yb, yc)), cellOf(max(ya, yb, yc))
 	end
 	for t = 0, nt - 1 do
-		each(t, function(k)
-			count[k] = count[k] + 1
-		end)
+		local i0, i1, j0, j1 = span(t)
+		for i = i0, i1 do
+			for j = j0, j1 do
+				local k = i * CELLS + j + 1
+				count[k] = count[k] + 1
+			end
+		end
 		if t % 2048 == 0 then
 			Check()
 		end
@@ -399,11 +406,18 @@ local function buckets(tile)
 	offsets.u16(total % 65536)
 	offsets.u16(floor(total / 65536))
 	local slots = {}
+	for i = 1, total do
+		slots[i] = 0
+	end
 	for t = 0, nt - 1 do
-		each(t, function(k)
-			at[k] = at[k] + 1
-			slots[at[k]] = t
-		end)
+		local i0, i1, j0, j1 = span(t)
+		for i = i0, i1 do
+			for j = j0, j1 do
+				local k = i * CELLS + j + 1
+				at[k] = at[k] + 1
+				slots[at[k]] = t
+			end
+		end
 		if t % 2048 == 0 then
 			Check()
 		end

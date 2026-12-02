@@ -11,30 +11,39 @@ local MeshTile = ns.MeshTile
 local T = MeshTile
 
 local byte, floor, min, max = string.byte, math.floor, math.min, math.max
-local varint, onLine, Check = T.varint, T.onLine, T.Check
-local vertex, abs, STEP_UP = T.vertex, math.abs, T.STEP_UP
+local varint, onLine, Check, Packer = T.varint, T.onLine, T.Check, T.Packer
+local abs, STEP_UP = math.abs, T.STEP_UP
 local across, cornerOf = T.across, T.cornerOf
 local OPEN = T.OPEN
 
 local PORTAL_REACH = 8 -- steps a landing edge may lie from its ledge's ends (mesh_sections.PORTAL_REACH)
 local PORTAL_CELL = 64 -- steps: the side of the landing search's cells, which change only its speed
 
+-- The ends of open edge i (1-based place) in opens.E, 12 bytes an edge: x, y and twice the height (a half yard) of
+-- each end, in tile steps.
+local function endsOf(E, i)
+	local o = i * 12 - 11
+	local a, b, c, d, e, f, g, h, j, k, l, m = byte(E, o, o + 11)
+	return a + b * 256, c + d * 256, (e + f * 256) / 2, g + h * 256, j + k * 256, (l + m * 256) / 2
+end
+
 -- The edges a portal may use, ascending key (mesh_sections.open_edges): no triangle across, off the tile's sides and
--- not joined. Returns their keys and their ends in tile steps (x, y and the stored height in yards), by place.
+-- not joined. Returns their keys K and their ends E (endsOf), by place, and their count n.
 local function openEdges(tile)
-	local Joined, gx, gy = T.Joined, tile.gx, tile.gy
-	local K, X1, Y1, Z1, X2, Y2, Z2, n = {}, {}, {}, {}, {}, {}, {}, 0
+	local Joined = T.Joined
+	local lv, ends, K, n = T.LocalVertex, Packer(), {}, 0
 	for t = 0, tile.nt - 1 do
 		for e = 0, 2 do
 			if across(tile, t, e) == OPEN then
 				local k = t * 3 + e
-				local ax, ay, az = vertex(tile, cornerOf(tile, t, e))
-				local bx, by, bz = vertex(tile, cornerOf(tile, t, (e + 1) % 3))
-				ax, ay, bx, by = ax - gx, ay - gy, bx - gx, by - gy
+				local ax, ay, az = lv(tile, cornerOf(tile, t, e))
+				local bx, by, bz = lv(tile, cornerOf(tile, t, (e + 1) % 3))
 				local _, joined = Joined(tile, k)
 				if joined == 0 and not onLine(ax, ay, bx, by) then
 					n = n + 1
-					K[n], X1[n], Y1[n], Z1[n], X2[n], Y2[n], Z2[n] = k, ax, ay, az, bx, by, bz
+					K[n] = k
+					ends.u16x3(ax, ay, az * 2)
+					ends.u16x3(bx, by, bz * 2)
 				end
 			end
 		end
@@ -42,7 +51,7 @@ local function openEdges(tile)
 			Check()
 		end
 	end
-	return { K = K, X1 = X1, Y1 = Y1, Z1 = Z1, X2 = X2, Y2 = Y2, Z2 = Z2, n = n }
+	return { K = K, E = ends.done(), n = n }
 end
 
 -- The ledges: the places of the open edges whose bit is set, in key order; there are np.
@@ -63,13 +72,15 @@ end
 -- The landings of the ledge at place l, nearest first, as places (mesh_sections.portal_landings): of the open edges
 -- facing the ledge, every pair of ends one from each edge within the player's step in height and both ledge ends within
 -- PORTAL_REACH of the edge's box, by the doubled midpoints' squared distance, then key. cells holds each open edge
--- in every cell its grown box meets, for the cells a ledge's first end lies in.
-local function landings(o, cells, l)
-	local R, C, X1, Y1, Z1, X2, Y2, Z2 = PORTAL_REACH, PORTAL_CELL, o.X1, o.Y1, o.Z1, o.X2, o.Y2, o.Z2
-	local ax, ay, az, bx, by, bz = X1[l], Y1[l], Z1[l], X2[l], Y2[l], Z2[l]
-	local found, dist, n = {}, {}, 0
+-- in every cell its grown box meets, for the cells a ledge's first end lies in. Fills found (and dist, scratch) from 1
+-- when given, else new lists; returns found and how many it holds.
+local function landings(o, cells, l, found, dist)
+	local R, C, E = PORTAL_REACH, PORTAL_CELL, o.E
+	local ax, ay, az, bx, by, bz = endsOf(E, l)
+	found, dist = found or {}, dist or {}
+	local n = 0
 	for _, i in ipairs(cells[floor(ax / C) * 4096 + floor(ay / C)]) do
-		local cx, cy, cz, dx, dy, dz = X1[i], Y1[i], Z1[i], X2[i], Y2[i], Z2[i]
+		local cx, cy, cz, dx, dy, dz = endsOf(E, i)
 		local x0, x1, y0, y1 = min(cx, dx) - R, max(cx, dx) + R, min(cy, dy) - R, max(cy, dy) + R
 		if
 			i ~= l
@@ -101,20 +112,20 @@ local function landings(o, cells, l)
 			end
 		end
 	end
-	return found
+	return found, n
 end
 
 -- The cells landings reads: each open edge in every cell of PORTAL_CELL steps its box grown by PORTAL_REACH meets,
 -- for the cells some ledge's first end lies in.
 local function landingCells(o, ledges)
-	local R, C, X1, Y1, X2, Y2 = PORTAL_REACH, PORTAL_CELL, o.X1, o.Y1, o.X2, o.Y2
+	local R, C, E = PORTAL_REACH, PORTAL_CELL, o.E
 	local cells = {}
 	for p = 1, #ledges do
-		local l = ledges[p]
-		cells[floor(X1[l] / C) * 4096 + floor(Y1[l] / C)] = {}
+		local x, y = endsOf(E, ledges[p])
+		cells[floor(x / C) * 4096 + floor(y / C)] = {}
 	end
 	for i = 1, o.n do
-		local cx, cy, dx, dy = X1[i], Y1[i], X2[i], Y2[i]
+		local cx, cy, _, dx, dy = endsOf(E, i)
 		for x = floor((min(cx, dx) - R) / C), floor((max(cx, dx) + R) / C) do
 			for y = floor((min(cy, dy) - R) / C), floor((max(cy, dy) + R) / C) do
 				local list = cells[x * 4096 + y]
@@ -143,11 +154,13 @@ function MeshTile.DecodePortals(tile, s, pos, np, jw, rows, lands, landOf)
 		_, fpos = varint(s, fpos)
 	end
 	local cells = landingCells(opens, ledges)
+	local found, dist = {}, {}
 	for p = 1, np do
 		local lk = opens.K[ledges[p]]
 		local rank
 		rank, pos = varint(s, pos)
-		local kb = opens.K[landings(opens, cells, ledges[p])[rank + 1] or 0]
+		local _, n = landings(opens, cells, ledges[p], found, dist)
+		local kb = rank < n and opens.K[found[rank + 1]]
 		if not kb then
 			error(string.format("mesh tile %d_%d portal %d has no landing %d", tile.row, tile.col, lk, rank))
 		end
