@@ -2,7 +2,7 @@
 parallel under tools/baker/surface_bake.py's memory rule.
 
     python3 tools/baker/mesh_bake.py SURFDIR RAWDIR OUTDIR --maps 0 1 2991 [--lanes 4] [--floor-gb 6]
-        [--cap-mb 2930] [--root ROOT]
+        [--cap-mb 2930] [--cost-threads N] [--root ROOT]
 
 Five passes, each resuming where a stopped bake left off (a tile whose output exists is skipped):
   falls   every tile's steps and falls (tools/baker/surface_falls.cpp), from its surface, its neighbours' and the raw
@@ -112,7 +112,7 @@ def prune_tile(surf_dir, out_dir, map_id, rc):
     write(base.with_suffix(".pruned"), pickle.dumps(pruned, protocol=5))
 
 
-def encode_tile(out_dir, map_id, rc):
+def encode_tile(out_dir, map_id, rc, threads):
     base = Path(out_dir) / str(map_id)
     mesh = pickle.loads((base / f"{tile_name(rc)}.pruned").read_bytes())
     meshes = {rc: mesh}
@@ -149,7 +149,7 @@ def encode_tile(out_dir, map_id, rc):
         if end_tile == rc
     ]
     with tempfile.TemporaryDirectory(dir=base) as work:
-        enc = mesh_gen.encode({rc: mesh}, {rc: lay}, {rc: records}, {rc: incoming}, map_id, Path(work))
+        enc = mesh_gen.encode({rc: mesh}, {rc: lay}, {rc: records}, {rc: incoming}, map_id, Path(work), threads=threads)
         raw, far = enc[rc].raw, enc[rc].far
     size = mesh_gen.sizes(raw)
     print(" ".join(f"{k} {v}" for k, v in size.items()), flush=True)
@@ -208,7 +208,7 @@ def bake(args):
         (
             "encode",
             lambda m, rc: out / "spm" / f"{m:04d}_{tile_name(rc)}.far",
-            lambda m, rc: [*me, "encode", args.out_dir, str(m), *map(str, rc)],
+            lambda m, rc: [*me, "encode", args.out_dir, str(m), *map(str, rc), str(args.cost_threads)],
             COST_RESERVE,
         ),
     )
@@ -238,11 +238,13 @@ def main():
         one.add_argument("out_dir")
         for name in ("map", "row", "col"):
             one.add_argument(name, type=int)
+        if sys.argv[1] == "encode":
+            one.add_argument("threads", type=int)
         args = one.parse_args()
         if args.command == "prune":
             prune_tile(args.surf_dir, args.out_dir, args.map, (args.row, args.col))
         else:
-            encode_tile(args.out_dir, args.map, (args.row, args.col))
+            encode_tile(args.out_dir, args.map, (args.row, args.col), args.threads)
         return
     ap = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     ap.add_argument("surf_dir")
@@ -252,6 +254,12 @@ def main():
     ap.add_argument("--lanes", type=int, default=os.cpu_count(), help="most tiles at once")
     ap.add_argument("--floor-gb", type=float, default=6.0, help="MemAvailable kept free if every tile grows to its cap")
     ap.add_argument("--cap-mb", type=int, default=2930, help="address-space cap per tile (ulimit -v)")
+    ap.add_argument(
+        "--cost-threads",
+        type=int,
+        default=mesh_gen.COST_THREADS,
+        help="searches each encode's cost program runs at once (tools/baker/mesh_flood.cpp)",
+    )
     ap.add_argument("--root", help="where the pack goes (tools/baker/mesh_blocks.py --root); OUTDIR/lua unless given")
     bake(ap.parse_args())
 

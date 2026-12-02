@@ -98,7 +98,7 @@ job() { # PASS MAP TILE: one tile's pass, unless its output exists
 	falls) argv=("$FALLS" "$SURF" "$RAW" "$map" "$r" "$c" "$out") ;;
 	portals) argv=("$PORTALS" "$SURF" "$RAW" "$(output falls "$map" "$tile")" "$map" "$r" "$c" "$out") ;;
 	prune) argv=(python3 tools/baker/mesh_bake.py prune "$SURF" "$OUT" "$map" "$r" "$c") ;;
-	encode) argv=(python3 tools/baker/mesh_bake.py encode "$OUT" "$map" "$r" "$c") ;;
+	encode) argv=(python3 tools/baker/mesh_bake.py encode "$OUT" "$map" "$r" "$c" "$COST_THREADS") ;;
 	esac
 	while (($(available_mb) < FLOOR_GB * 1024 + $(need "$pass"))); do
 		sleep 20
@@ -137,8 +137,8 @@ run_pass() {
 	local n
 	n=$(lanes "$pass")
 	echo "$(date +%T) map $map rows $lo-$hi: $pass ${#todo[@]} tiles, $n at once"
-	SPF_COST_THREADS=$(($(nproc) / n > 0 ? $(nproc) / n : 1))
-	export SPF_COST_THREADS
+	COST_THREADS=$(($(nproc) / n > 0 ? $(nproc) / n : 1))
+	export COST_THREADS
 	printf '%s\n' "${todo[@]}" | xargs -P "$n" -I{} bash -c 'job "$@"' _ "$pass" "$map" {}
 }
 

@@ -52,12 +52,12 @@ from mesh_sections import blob, compress, far_blob  # noqa: E402
 ROOT = Path(__file__).resolve().parents[2]
 FALLS = 1  # S3 edge flag: the walk takes the tile's own falls
 COST_MEMORY = 1536 << 20  # bytes of address space each program of a cost pass may take
-# searches each tile's cost program runs at once (SPF_COST_THREADS, else every CPU): the output is the same for any
-# count, since each search is independent and the lines are written in job order
-COST_THREADS = int(os.environ.get("SPF_COST_THREADS") or os.cpu_count())
-# processes the tile's reach floods (mesh_reach.reach) share: each grows by ~250 MB on a large tile, and on 52_35 four
-# take the reach from 88 s to 34 s against 26 s for sixteen at 5 GB, its longest floods bounding it
-REACH_JOBS = min(4, COST_THREADS)
+# searches each tile's cost program runs at once unless the bake sets it (mesh_bake.py --cost-threads): the output is
+# the same for any count, since each search is independent and the lines are written in job order
+COST_THREADS = os.cpu_count()
+# most processes a tile's reach floods (mesh_reach.reach) share: each grows by ~250 MB on a large tile, and on 52_35
+# four take the reach from 88 s to 34 s against 26 s for sixteen at 5 GB, its longest floods bounding it
+REACH_JOBS = 4
 FLOOD = Path(__file__).resolve().with_name("mesh_flood.cpp")  # the cost search
 
 
@@ -95,10 +95,10 @@ def graph_edges(n, walks, falls):
     return kept + prune(n, [(a, b, cs, FALLS) for a, b, cs in falls], dist)
 
 
-def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs):
+def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs, threads):
     """Every tile's costs between its S3 nodes over the tiles encoded without edges: tools/baker/mesh_flood.lua writes
     a tile as the runtime decodes it and tools/baker/mesh_flood.cpp searches it, one tile per pair and `jobs` at a
-    time, each running COST_THREADS searches at once. Returns {rc: [(from, to, centi-seconds)]} twice: walking, and
+    time, each running `threads` searches at once. Returns {rc: [(from, to, centi-seconds)]} twice: walking, and
     walking with the tile's falls."""
     blobs = {
         (map_id, *rc): compress(blob(m, layouts[rc], records[rc], incoming[rc], reaches[rc], []))
@@ -118,7 +118,7 @@ def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs):
         key = str(rc[0] * 100 + rc[1])
         export = ["luajit", "tools/baker/mesh_flood.lua", str(lua), str(map_id), key, str(tile)]
         subprocess.run(["nice", "-n", "10", *export], cwd=ROOT, check=True, preexec_fn=limit)
-        subprocess.run(["nice", "-n", "10", flood, tile, out, str(COST_THREADS)], check=True, preexec_fn=limit)
+        subprocess.run(["nice", "-n", "10", flood, tile, out, str(threads)], check=True, preexec_fn=limit)
         tile.unlink()
         print(f"costs {name} {time.time() - started:.0f} s", file=sys.stderr, flush=True)
         return out.read_text().splitlines()
@@ -167,14 +167,15 @@ class Encoded:
     far: bytes
 
 
-def encode(meshes, layouts, records, incoming, map_id, work, jobs=1):
+def encode(meshes, layouts, records, incoming, map_id, work, jobs=1, threads=COST_THREADS):
     """{rc: Encoded} for every tile of `meshes`, given its stored order, every record (fall_records) and its incoming
     list, whose indices are into the sources' kept records. The reach and the cost search take every record, since
     the search does not cross portals; the blob stores the kept ones. Dropping only records within the tile leaves
     the S3 nodes as they were."""
     every = {rc: every_record(m, layouts[rc], records[rc]) for rc, m in meshes.items()}
-    reaches = {rc: reach_of(m, layouts[rc], every[rc], incoming[rc], REACH_JOBS) for rc, m in meshes.items()}
-    walks, falls = run_costs(meshes, layouts, every, incoming, reaches, map_id, work, jobs)
+    reach_jobs = min(REACH_JOBS, threads)
+    reaches = {rc: reach_of(m, layouts[rc], every[rc], incoming[rc], reach_jobs) for rc, m in meshes.items()}
+    walks, falls = run_costs(meshes, layouts, every, incoming, reaches, map_id, work, jobs, threads)
     out = {}
     for rc, m in meshes.items():
         lay, rec, inc, reach = layouts[rc], kept_records(m, layouts[rc], records[rc]), incoming[rc], reaches[rc]
