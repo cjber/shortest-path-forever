@@ -49,6 +49,7 @@ end
 
 local function Check()
 	if deadline < huge and MeshTile.clock() > deadline then
+		collectgarbage("step", 64)
 		yield()
 	end
 end
