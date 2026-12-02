@@ -108,6 +108,48 @@ class ConstantTests(unittest.TestCase):
         self.assertLessEqual(s.REACH - s.RADIUS, 0.5 / 15)
 
 
+class ClipTests(unittest.TestCase):
+    def test_a_crossing_that_rounds_onto_a_corner_repeats_no_vertex(self):
+        poly = [(1e6, 0.0), (0.0, 0.0), (0.0, 1.0)]
+        f = lambda p: p[0] - 1e6 + 1e-11  # noqa: E731
+        t = f(poly[0]) / (f(poly[0]) - f(poly[1]))
+        self.assertEqual(poly[0][0] + t * (poly[1][0] - poly[0][0]), poly[0][0])  # the crossing rounds onto the corner
+        out = s.clip(poly, f)
+        self.assertFalse([p for i, p in enumerate(out) if p == out[i - 1]])
+
+    def test_shallow_water_drops_the_ground_under_it_where_a_clip_rounds_onto_a_corner(self):
+        # map 0 tile 56_27: water 0.05 to 0.14 yd over the ground face. Its bed less the shield of
+        # a neighbouring face repeated a vertex, subtract took the whole face as outside that edge of no length, and
+        # the ground stayed under the water, the two stored as one triangle twice (two gates with one key).
+        ground = (
+            (-13095.8330078125, 2666.666748046875, -33.60848617553711),
+            (-13100.0, 2666.666748046875, -33.514671325683594),
+            (-13097.9169921875, 2664.583251953125, -33.52323532104492),
+        )
+        shields = [
+            (
+                (-13100.0, 2662.5, -33.5105094909668),
+                (-13095.8330078125, 2662.5, -33.498451232910156),
+                (-13097.9169921875, 2664.583251953125, -33.52323532104492),
+            ),
+            (
+                (-13095.8330078125, 2662.5, -33.498451232910156),
+                (-13095.8330078125, 2666.666748046875, -33.60848617553711),
+                (-13097.9169921875, 2664.583251953125, -33.52323532104492),
+            ),
+        ]
+        water = (
+            (-13095.8330078125, 2666.666748046875, -33.47214126586914),
+            (-13100.0, 2666.666748046875, -33.46358871459961),
+            (-13100.0, 2662.5, -33.4614372253418),
+        )
+        faces = s.Faces()
+        for tri in [ground, *shields]:
+            faces.add(tri, s.TERRAIN, 0)
+        faces.add(water, s.LIQUID, s.LIQUID_WATER)
+        self.assertEqual(s.floor_pieces(faces, 0, GROUND)[0], [])
+
+
 class SurfaceTests(unittest.TestCase):
     def test_low_box_drops_the_ground_under_it_and_joins_its_top(self):
         mesh = build({RC: grid(*GROUND_SQUARE) + box(228, 228, 232, 232, 1.5)})

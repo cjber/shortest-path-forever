@@ -8,6 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
+import mesh_in  # noqa: E402
 import mesh_prune  # noqa: E402
 
 from tools.mesh_portals_test import GAP, WMO, portals  # noqa: E402
@@ -82,6 +83,23 @@ class PruneTests(unittest.TestCase):
         self.assertEqual([world(pruned, g) for g in pruned.portals], [world(mesh, g) for g in mesh.portals])
         mesh.portals = []
         self.assertGreater(lowest(mesh_prune.prune(mesh, seed, [])[0]), 1.0)
+
+    def test_two_triangles_on_one_place_keep_the_ground_and_link_it(self):
+        # map 0 56_27: shallow water and the ground under it welded onto one vertex set, every edge of both a folded
+        # wall, a sealed island with a gate of its own on each shared border
+        mesh, _other, _radius, _stats = falls(GROUND)
+        mesh.falls = []
+        n = len(mesh.tris)
+        mesh.tris.append(tuple(mesh.tris[0][k % 3] for k in (1, 2, 3)))  # the same place, another first corner
+        mesh.cls.append(mesh_in.WATER)
+        mesh.poly.append(mesh.poly[0])
+        mesh.adj, walls = mesh_in.adjacency(mesh.tris)
+        self.assertGreater(walls, 0)
+        pruned, keep, twin = mesh_prune.prune(mesh, FOOT, [])
+        self.assertEqual(twin, {n: 0})
+        self.assertEqual(len(pruned.tris), n)
+        self.assertEqual(pruned.stats["walls"], 0)
+        self.assertEqual(set(pruned.cls), {mesh_in.GROUND})
 
 
 if __name__ == "__main__":

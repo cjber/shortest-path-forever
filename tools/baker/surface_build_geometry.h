@@ -160,7 +160,6 @@ typedef vector<P2> Poly2;
 typedef vector<P3> Poly3;
 
 static inline bool p2_less(const P2 &a, const P2 &b) { return a.x < b.x || (a.x == b.x && a.y < b.y); }
-static inline bool p2_eq(const P2 &a, const P2 &b) { return a.x == b.x && a.y == b.y; }
 static inline bool p3_eq(const P3 &a, const P3 &b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
 
 static void normal(const Tri &t, double &nx, double &ny, double &nz) {
@@ -199,7 +198,10 @@ static inline P3 lerp(const P3 &a, const P3 &b, double t) {
     return {a.x + t * (b.x - a.x), a.y + t * (b.y - a.y), a.z + t * (b.z - a.z)};
 }
 
-// clip: the part of a polygon where the linear function f is at least zero
+static inline bool same(const P2 &a, const P2 &b) { return a.x == b.x && a.y == b.y; }
+static inline bool same(const P3 &a, const P3 &b) { return a.x == b.x && a.y == b.y && a.z == b.z; }
+
+// clip: the part of a polygon where the linear function f is at least zero, with no vertex repeated (surface_gen.clip)
 template <class P, class F>
 static vector<P> clip(const vector<P> &poly, F f) {
     vector<P> out;
@@ -213,7 +215,11 @@ static vector<P> clip(const vector<P> &poly, F f) {
             out.push_back(lerp(p, q, t));
         }
     }
-    return out;
+    if (out.size() < 2) return out;
+    vector<P> kept;
+    for (size_t i = 0; i < out.size(); i++)
+        if (!same(out[i], out[(i + out.size() - 1) % out.size()])) kept.push_back(out[i]);
+    return kept;
 }
 
 template <class P>
@@ -234,7 +240,7 @@ static inline double left_of(const P2 &a, const P2 &b, double px, double py) {
 // Counter-clockwise convex hull (monotone chain) of points deduplicated as Python's set keeps them (first equal wins)
 static Poly2 hull(Poly2 pts) {
     std::stable_sort(pts.begin(), pts.end(), p2_less);
-    pts.erase(std::unique(pts.begin(), pts.end(), p2_eq), pts.end());
+    pts.erase(std::unique(pts.begin(), pts.end(), [](const P2 &a, const P2 &b) { return same(a, b); }), pts.end());
     if (pts.size() < 3) return pts;
     Poly2 out;
     auto half = [&](auto begin, auto end) {

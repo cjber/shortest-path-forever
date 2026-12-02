@@ -317,18 +317,27 @@ def prune(mesh, points, arrivals):
     ]
     need = leaves(S, targets, into)
     leaving = (height == -np.inf) & np.array([k is not None for k in need], bool)
-    keep = np.nonzero((height > -np.inf) | leaving)[0].tolist()
+    keep, twin = one_per_place(mesh, np.nonzero((height > -np.inf) | leaving)[0].tolist())
     new = {t: i for i, t in enumerate(keep)}
+    new.update((t, new[u]) for t, u in twin.items())
+
+    def edge(t, e):
+        """Edge e of surface triangle t as the kept triangle's (t's twin's) edge."""
+        return mesh.tris[twin.get(t, t)].index(mesh.tris[t][e])  # both counter-clockwise: the same directed edge
+
     top = np.where(S.steep, S.zmax, np.inf)  # a player stands anywhere on a kept triangle
     falls = [
         dataclasses.replace(
-            f, start_tri=new[f.start_tri], end_tri=new[f.end_tri] if f.end_tile == mesh.rc else f.end_tri
+            f,
+            start_tri=new[f.start_tri],
+            edge=edge(f.start_tri, f.edge),
+            end_tri=new[f.end_tri] if f.end_tile == mesh.rc else f.end_tri,
         )
         for f, ledge in zip(mesh.falls, ledges, strict=True)
         if f.start_tri in new and ledge < top[f.start_tri] and (f.end_tile != mesh.rc or f.end_tri in new)
     ]
     portals = [
-        mesh_in.Portal((new[g.ledge[0]], g.ledge[1]), (new[g.landing[0]], g.landing[1]), g.both)
+        mesh_in.Portal((new[g.ledge[0]], edge(*g.ledge)), (new[g.landing[0]], edge(*g.landing)), g.both)
         for g in mesh.portals
         if g.ledge[0] in new and g.landing[0] in new
     ]
@@ -339,6 +348,14 @@ def prune(mesh, points, arrivals):
     cls = [mesh.cls[t] for t in keep]
     adj, walls = mesh_in.adjacency(tris)
     joins = surface_gen.find_joins(verts, tris, adj)
+    # a twin's edges were folded walls and now link where its neighbours do: a step or fall across one is walked
+    merged, joined = {new[u] for u in twin.values()}, {k for j in joins for k in (j.a, j.b)}
+
+    def still_open(t, e):
+        return t not in merged or (adj[t][e] < 0 and (t, e) not in joined)
+
+    falls = [f for f in falls if still_open(f.start_tri, f.edge)]
+    portals = [g for g in portals if still_open(*g.ledge) and still_open(*g.landing)]
     steps = [(f.start_tri, f.end_tri) for f in falls if f.kind == mesh_in.STEP and f.end_tile == mesh.rc]
     piece = mesh_in.pieces_of(tris, adj, joins, steps)
     gates = mesh_in.build_gates(verts, tris, adj, cls, piece)
@@ -362,4 +379,19 @@ def prune(mesh, points, arrivals):
         stats,
         portals,
     )
-    return pruned, keep
+    return pruned, keep, twin
+
+
+def one_per_place(mesh, keep):
+    """keep less every triangle on the same three vertices as another, and {dropped: the one kept}. Weld rounds a
+    liquid surface and the ground under it onto one stored triangle where they lie within the lattice's half z step
+    (surface_gen.bed leaves such ground where its float clipping misses the bed), and two triangles on one vertex set
+    fold every edge into a wall (mesh_in.adjacency), each a sealed island to the walk. The format holds one floor per
+    place: the lowest class stays, ground before steep before liquid, since such water is less than one z step
+    (0.5 yd) deep, which the player wades and never swims."""
+    first, twin = {}, {}
+    for t in sorted(keep, key=lambda t: (mesh.cls[t], t)):
+        u = first.setdefault(frozenset(mesh.tris[t]), t)
+        if u != t:
+            twin[t] = u
+    return [t for t in keep if t not in twin], twin

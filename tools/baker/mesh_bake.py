@@ -84,11 +84,13 @@ def prune_tile(surf_dir, out_dir, map_id, rc):
     surface_falls.attach(mesh, falls_path(out_dir, map_id, rc))
     mesh_portals.attach(mesh, portals_path(out_dir, map_id, rc))
     arrivals = surface_falls.arrivals(rc, falls_path(out_dir, map_id, rc).parent)
-    pruned, keep = mesh_prune.prune(mesh, seeds(out_dir, map_id), arrivals)
+    pruned, keep, twin = mesh_prune.prune(mesh, seeds(out_dir, map_id), arrivals)
     lay = mesh_layout.layout(pruned)
     stored = [-1] * len(mesh.tris)
     for t, s in zip(keep, lay.new, strict=True):
         stored[t] = s
+    for t, u in twin.items():
+        stored[t] = stored[u]  # a neighbour's fall onto a dropped twin lands on the one kept
     kept = mesh_layout.kept_records(
         pruned, lay, pruned.falls
     )  # the encoder's records, so `out` indexes them as it stores

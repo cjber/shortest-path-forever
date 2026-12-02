@@ -138,7 +138,9 @@ def floor_class(tri, source, liquid):
 
 
 def clip(poly, f):
-    """The part of a polygon (points of any dimension) where the linear function f is at least zero."""
+    """The part of a polygon (points of any dimension) where the linear function f is at least zero, with no vertex
+    repeated: a crossing near an end rounds onto that end, and a repeat is an edge of no length, which bounds no
+    half-plane (subtract would take all of a polygon as outside it)."""
     out = []
     n = len(poly)
     for i in range(n):
@@ -149,7 +151,7 @@ def clip(poly, f):
         if (fp > 0 > fq) or (fp < 0 < fq):
             t = fp / (fp - fq)
             out.append(tuple(a + t * (b - a) for a, b in zip(p, q, strict=True)))
-    return out
+    return [p for i, p in enumerate(out) if p != out[i - 1]] if len(out) > 1 else out
 
 
 def area2(poly):
