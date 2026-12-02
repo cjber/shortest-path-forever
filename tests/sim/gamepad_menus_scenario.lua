@@ -69,6 +69,8 @@ scenario(
 			G.SlashCmdList.SPFNEAR("")
 		end)
 		sim:advance(0.1)
+		-- ForeverCore's own tab opens on a map the player has up, with no Blizzard menu or gamepad focus taken.
+		assert(G.ForeverCore.QuestLogTabs.Selected() == "services", "Nearby services opens over the open map")
 		-- Show on map with the map already open: the game's own code turns it.
 		sim:input(function()
 			ns.OpenWorldMap(1415)

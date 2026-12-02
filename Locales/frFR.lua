@@ -177,7 +177,6 @@ L["Rides to spend less time walking through %s (level %s)"] =
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"Réduit les trajets à pied dans les zones dont le niveau minimum dépasse le vôtre d’au moins 5, d’autant plus qu’il est élevé, même si votre destination s’y trouve." -- mt
 L["Turn the world map to %s to see it."] = "Tournez la carte du monde vers %s pour le voir." -- mt
-L["This menu needs mouse and keyboard."] = "Ce menu nécessite la souris et le clavier." -- mt
 L["Other Faction's Routes"] = "Routes de l'autre faction" -- mt
 L["Plan journey"] = "Planifier un trajet" -- mt
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =
@@ -635,6 +634,7 @@ L["Shows a notice the first time you log in after an update."] =
 L["Minimap walking route size"] = "Taille de l’itinéraire à pied sur la minicarte" -- mt
 L["Sizes the walking dots on the minimap."] = "Règle la taille des points de l’itinéraire à pied sur la minicarte." -- mt
 L["Descend underground"] = "Descendez sous terre" -- mt
+L["Descend into %s"] = "Descendez dans %s" -- mt
 L["%s-click to plan a journey to this flight master"] = "%s-clic pour planifier un trajet jusqu’à ce maître de vol" -- mt
 L["Alt-click a Questie quest-start icon to plan a journey to the quest giver, whichever key you choose here."] =
 	"Alt-clic sur une icône de début de quête Questie planifie un trajet jusqu’au donneur de quête, quelle que soit la touche choisie ici." -- mt
@@ -663,4 +663,5 @@ L["Follow Mountbound guides"] = "Suivre les guides Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Planifie les trajets vers l'étape actuelle du guide Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "Un circuit en boucle est une ligne uniforme." -- mt
+L["Controller players can open the map button menu and Nearby services again."] =
+	"À la manette, le menu du bouton de la carte et les services à proximité s'ouvrent de nouveau." -- mt

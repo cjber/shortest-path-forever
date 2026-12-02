@@ -7,7 +7,8 @@ end
 
 -- The planner's remaining-time bound: the least time from each node to the goal, ignoring arrival modes, revisits and
 -- flight knowledge, with every unanchored route waiting half its period. It is admissible, and keeps the labels the
--- search needs for correctness from exploring unrelated routes before reaching the destination.
+-- search needs for correctness from exploring unrelated routes before reaching the destination. The label-chain
+-- checks the search prunes by (revisits, rides, dominance by subset) live here too.
 local PlanBounds = {}
 ns.PlanBounds = PlanBounds
 
@@ -99,4 +100,38 @@ function PlanBounds.Lower(topology, edges, goal, options, check)
 		end
 	end
 	return lower
+end
+
+-- A cheaper arrival only dominates another if it leaves at least the same onward choices. The no-revisit
+-- rule depends on the path taken, so keeping just one arrival per travel mode can discard the fastest route.
+function PlanBounds.Revisits(labels, current, target)
+	while current do
+		if labels.node[current] == target then
+			return true
+		end
+		current = labels.parent[current]
+	end
+	return false
+end
+
+-- Whether anything but walking led here: a place standing where the journey starts is no ride.
+function PlanBounds.Rode(labels, current)
+	while labels.parent[current] do
+		if labels.edge[current].mode ~= "walk" then
+			return true
+		end
+		current = labels.parent[current]
+	end
+	return false
+end
+
+function PlanBounds.Subset(labels, first, second, target)
+	while first do
+		local node = labels.node[first]
+		if node ~= target and not PlanBounds.Revisits(labels, second, node) then
+			return false
+		end
+		first = labels.parent[first]
+	end
+	return true
 end

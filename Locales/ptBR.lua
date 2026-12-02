@@ -172,7 +172,6 @@ L["Rides to spend less time walking through %s (level %s)"] = "Usa transporte pa
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"Reduz o percurso a pé em áreas cujo nível mínimo é pelo menos 5 acima do seu, e ainda mais quanto mais alto, mesmo se o destino estiver lá." -- mt
 L["Turn the world map to %s to see it."] = "Mude o mapa-múndi para %s para ver." -- mt
-L["This menu needs mouse and keyboard."] = "Este menu precisa de mouse e teclado." -- mt
 L["Other Faction's Routes"] = "Rotas da outra facção"
 L["Plan journey"] = "Planejar jornada"
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =
@@ -628,6 +627,7 @@ L["Shows a notice the first time you log in after an update."] =
 L["Minimap walking route size"] = "Tamanho da rota a pé no minimapa" -- mt
 L["Sizes the walking dots on the minimap."] = "Ajusta o tamanho dos pontos da rota a pé no minimapa." -- mt
 L["Descend underground"] = "Desça para o subsolo" -- mt
+L["Descend into %s"] = "Desça para %s" -- mt
 L["%s-click to plan a journey to this flight master"] = "%s-clique para planejar uma jornada até este mestre de voo" -- mt
 L["Alt-click a Questie quest-start icon to plan a journey to the quest giver, whichever key you choose here."] =
 	"Alt-clique em um ícone de início de missão do Questie para planejar uma jornada até quem dá a missão, seja qual for a tecla escolhida aqui." -- mt
@@ -655,4 +655,5 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "Seguir guias do Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "Planeja viagens até a etapa atual do guia do Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "Um percurso em circuito é uma linha uniforme." -- mt
+L["Controller players can open the map button menu and Nearby services again."] =
+	"Com controle, o menu do botão do mapa e os serviços próximos voltam a abrir." -- mt

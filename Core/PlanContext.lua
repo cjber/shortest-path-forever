@@ -101,14 +101,68 @@ local function Transport(faction)
 	return routes, taxiPaths, portals
 end
 
--- Run speed stays meaningful while standing still. Secret combat values retain the last readable speed.
+-- The speed on foot, which a mount skill or a form's percent adds to.
+local BASE_SPEED = 7
+-- Mounts and forms are read from the client at most this often; a plan, and the journey's tick, ask far more
+-- often than the answer changes.
+local REACH_EVERY = 1000
+local reachAt, reachSpeed = -math.huge, 0
+
+-- The percent a mount skill adds, for the best one this character knows.
+---@return number
+local function MountPercent()
+	local best = 0
+	for spell, percent in pairs(ns.MountSkills or empty) do
+		if percent > best and C_SpellBook.IsSpellKnown(spell) then
+			best = percent
+		end
+	end
+	return best
+end
+
+---@return boolean
+local function MountUsable()
+	for _, id in ipairs(C_MountJournal.GetMountIDs()) do
+		-- isUsable is the client's own answer for here: riding skill, indoors, combat and zone included.
+		local _, _, _, _, usable, _, _, _, _, _, collected = C_MountJournal.GetMountInfoByID(id)
+		if collected and usable then
+			return true
+		end
+	end
+	return false
+end
+
+-- The fastest ground speed this character can reach from where it stands: its best usable mount, or a known and
+-- usable travel form, each as the shipped percent over running. Zero when it can only run.
+---@return number
+local function ReachableSpeed()
+	local now = ns.NowMs()
+	if now - reachAt < REACH_EVERY then
+		return reachSpeed
+	end
+	local percent = MountPercent()
+	if percent > 0 and not MountUsable() then
+		percent = 0
+	end
+	for spell, formPercent in pairs(ns.TravelForms or empty) do
+		if formPercent > percent and C_SpellBook.IsSpellKnown(spell) and C_Spell.IsSpellUsable(spell) then
+			percent = formPercent
+		end
+	end
+	reachAt, reachSpeed = now, percent > 0 and BASE_SPEED * (1 + percent / 100) or 0
+	return reachSpeed
+end
+
+-- The speed the character will travel an outdoor walk at: what it runs at now, or the best mount or form it can
+-- reach, so standing in a city or just off a flight plans the same walk as sitting on the mount. Secret combat
+-- values retain the last readable speed.
 ---@return number
 function Context.RunSpeed()
 	local _, speed = GetUnitSpeed("player")
 	if canaccessvalue(speed) and type(speed) == "number" and speed > 0 and speed < math.huge then
 		lastSpeed = speed
 	end
-	return lastSpeed
+	return math.max(lastSpeed, ReachableSpeed())
 end
 
 -- The inputs every plan from here shares, read now. The caller adds what is its own: cache (topology is never

@@ -179,7 +179,6 @@ L["Rides to spend less time walking through %s (level %s)"] =
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"최소 레벨이 내 레벨보다 5 이상 높은 지역에서는 걷는 구간을 줄이며, 더 높을수록 더 줄입니다. 목적지가 그 지역에 있어도 적용됩니다." -- mt
 L["Turn the world map to %s to see it."] = "%s 지역으로 세계 지도를 돌려 확인하십시오." -- mt
-L["This menu needs mouse and keyboard."] = "이 메뉴는 마우스와 키보드가 필요합니다." -- mt
 L["Other Faction's Routes"] = "다른 진영의 노선"
 L["Plan journey"] = "여정 계획"
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =
@@ -640,6 +639,7 @@ L["Minimap walking route size"] = "미니맵 도보 경로 크기" -- mt
 L["Sizes the walking dots on the minimap."] =
 	"미니맵에 표시되는 도보 경로 점의 크기를 조절합니다." -- mt
 L["Descend underground"] = "지하로 내려가세요" -- mt
+L["Descend into %s"] = "%s(으)로 내려가세요" -- mt
 L["%s-click to plan a journey to this flight master"] =
 	"%s-클릭하여 이 비행 조련사까지 여정을 계획합니다" -- mt
 L["Alt-click a Questie quest-start icon to plan a journey to the quest giver, whichever key you choose here."] =
@@ -669,4 +669,5 @@ L["Follow Mountbound guides"] = "Mountbound 가이드 따르기" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Mountbound의 현재 가이드 단계까지의 여정을 계획합니다." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "순환 투어가 하나의 고른 선으로 표시됩니다." -- mt
+L["Controller players can open the map button menu and Nearby services again."] =
+	"게임패드로 지도 버튼 메뉴와 주변 편의시설을 다시 열 수 있습니다." -- mt

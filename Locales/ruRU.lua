@@ -185,7 +185,6 @@ L["Walk less in zones with a minimum level 5 or more above yours, and less still
 	"Сокращает путь пешком через зоны, минимальный уровень которых выше вашего на 5 или больше, и тем сильнее, чем он выше, даже если цель находится там." -- mt
 L["Turn the world map to %s to see it."] =
 	"Переключите карту мира на %s, чтобы увидеть." -- mt
-L["This menu needs mouse and keyboard."] = "Для этого меню нужны мышь и клавиатура." -- mt
 L["Other Faction's Routes"] = "Маршруты другой фракции"
 L["Plan journey"] = "Проложить маршрут"
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =
@@ -667,6 +666,7 @@ L["Minimap walking route size"] = "Размер пешего маршрута н
 L["Sizes the walking dots on the minimap."] =
 	"Меняет размер точек пешего маршрута на мини-карте." -- mt
 L["Descend underground"] = "Спуститесь под землю" -- mt
+L["Descend into %s"] = "Спуститесь в %s" -- mt
 L["%s-click to plan a journey to this flight master"] =
 	"%s-щелчок: проложить путь к этому распорядителю полетов" -- mt
 L["Alt-click a Questie quest-start icon to plan a journey to the quest giver, whichever key you choose here."] =
@@ -698,5 +698,5 @@ L["Follow Mountbound guides"] = "Следовать гайдам Mountbound" -- 
 L["Plan journeys to Mountbound's current guide step."] =
 	"Планирует маршруты к текущему шагу гайда Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] =
-	"Маршрут по кругу рисуется одной ровной линией." -- mt
+L["Controller players can open the map button menu and Nearby services again."] =
+	"С геймпада снова открываются меню кнопки карты и ближайшие услуги." -- mt

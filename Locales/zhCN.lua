@@ -172,7 +172,6 @@ L["Rides to spend less time walking through %s (level %s)"] =
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"尽量缩短在最低等级比你高至少5级的区域内步行的路程，等级越高越少走，即使目的地也在该区域内。" -- mt
 L["Turn the world map to %s to see it."] = "将世界地图切换到%s查看。" -- mt
-L["This menu needs mouse and keyboard."] = "此菜单需要鼠标和键盘。" -- mt
 L["Other Faction's Routes"] = "另一阵营的航线"
 L["Plan journey"] = "规划旅程"
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =
@@ -617,6 +616,7 @@ L["Shows a notice the first time you log in after an update."] = "更新后首�
 L["Minimap walking route size"] = "小地图步行路线大小" -- mt
 L["Sizes the walking dots on the minimap."] = "调整小地图上步行路线圆点的大小。" -- mt
 L["Descend underground"] = "下到地下" -- mt
+L["Descend into %s"] = "下到%s" -- mt
 L["%s-click to plan a journey to this flight master"] = "%s-点击以规划前往此飞行管理员的旅程" -- mt
 L["Alt-click a Questie quest-start icon to plan a journey to the quest giver, whichever key you choose here."] =
 	"无论此处选择哪个按键，Alt-点击 Questie 任务起点图标都会规划前往任务发布者的旅程。" -- mt
@@ -644,4 +644,5 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "跟随 Mountbound 攻略" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "规划前往 Mountbound 当前攻略步骤的行程。" -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "环形路线现在是一条均匀的线。" -- mt
+L["Controller players can open the map button menu and Nearby services again."] =
+	"手柄玩家可以重新打开地图按钮菜单和附近服务。" -- mt

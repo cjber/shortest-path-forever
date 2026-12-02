@@ -174,7 +174,6 @@ L["Rides to spend less time walking through %s (level %s)"] = "Usa transporte pa
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"Camina menos por zonas cuyo nivel mínimo supera al tuyo en al menos 5 niveles, y aún menos cuanto más alto sea, incluso si tu destino está allí." -- mt
 L["Turn the world map to %s to see it."] = "Cambia el mapa del mundo a %s para verlo." -- mt
-L["This menu needs mouse and keyboard."] = "Este menú necesita mouse y teclado." -- mt
 L["Other Faction's Routes"] = "Rutas de la otra facción"
 L["Plan journey"] = "Planear viaje"
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =
@@ -629,6 +628,7 @@ L["Shows a notice the first time you log in after an update."] =
 L["Minimap walking route size"] = "Tamaño de la ruta a pie en el minimapa" -- mt
 L["Sizes the walking dots on the minimap."] = "Ajusta el tamaño de los puntos de la ruta a pie en el minimapa." -- mt
 L["Descend underground"] = "Desciende al subsuelo" -- mt
+L["Descend into %s"] = "Desciende a %s" -- mt
 L["%s-click to plan a journey to this flight master"] = "%s-clic para planear un viaje hasta este maestro de vuelo" -- mt
 L["Alt-click a Questie quest-start icon to plan a journey to the quest giver, whichever key you choose here."] =
 	"Alt-clic en un ícono de inicio de misión de Questie planea un viaje hasta quien da la misión, elijas la tecla que elijas aquí." -- mt
@@ -656,4 +656,5 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "Seguir guías de Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "Planifica viajes al paso actual de la guía de Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "Un recorrido en bucle es una línea uniforme." -- mt
+L["Controller players can open the map button menu and Nearby services again."] =
+	"Con control ya puedes volver a abrir el menú del botón del mapa y los servicios cercanos." -- mt

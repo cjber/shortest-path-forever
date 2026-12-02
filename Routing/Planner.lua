@@ -195,40 +195,6 @@ function Planner.PortalDestination(portal)
 	return (portal.name:gsub("^%a+ to ", ""))
 end
 
--- A cheaper arrival only dominates another if it leaves at least the same onward choices. The no-revisit
--- rule depends on the path taken, so keeping just one arrival per travel mode can discard the fastest route.
-local function Revisits(labels, current, target)
-	while current do
-		if labels.node[current] == target then
-			return true
-		end
-		current = labels.parent[current]
-	end
-	return false
-end
-
--- Whether anything but walking led here: a place standing where the journey starts is no ride.
-local function Rode(labels, current)
-	while labels.parent[current] do
-		if labels.edge[current].mode ~= "walk" then
-			return true
-		end
-		current = labels.parent[current]
-	end
-	return false
-end
-
-local function Subset(labels, first, second, target)
-	while first do
-		local node = labels.node[first]
-		if node ~= target and not Revisits(labels, second, node) then
-			return false
-		end
-		first = labels.parent[first]
-	end
-	return true
-end
-
 -- Replacing immutable transport data rebuilds topology. Taxi discovery is read each plan.
 local CACHE_KEYS = {
 	"docks",
@@ -536,8 +502,11 @@ local function Solve(options, cache, check, weigh)
 			})
 		end
 	end
-	-- The walk straight from the start to the goal pays the charge on the goal's high-level zone (Hazards.Profile).
+	-- Every walk into the goal pays the goal zone's charge (Hazards.Charge), so a ride wins only by shortening it (#1300).
 	local direct
+	-- The most any walk's charge adds to an arrival the search weighs: a real-time cutoff stays this far from the label
+	-- scores it is compared with.
+	local maxCharge = 0
 	for pair = 1, #topology.pairs, 2 do
 		check()
 		local from, to = topology.pairs[pair], topology.pairs[pair + 1]
@@ -551,13 +520,13 @@ local function Solve(options, cache, check, weigh)
 					yards, estimated, apart = WalkCost(options, origin, destination, walkIndex)
 				end
 				if yards then
-					local factor = 1
-					if first == start and last == goal and options.hazards and options.hazards.goalZone then
-						factor = options.hazards.Direct(origin.map, origin.x, origin.y, destination.x, destination.y)
+					local extra = 0
+					if last == goal and options.hazards and options.hazards.goalZone then
+						extra = options.hazards.Charge(origin.map, origin.x, origin.y, destination.x, destination.y)
 					end
 					local edge = {
 						mode = "walk",
-						duration = yards * factor / speed * 1000,
+						duration = (yards + extra) / speed * 1000,
 						yards = yards,
 						estimated = estimated,
 						-- Zero yards join two walks unless the walk's batch knows the ends are on different nodes: an
@@ -565,8 +534,12 @@ local function Solve(options, cache, check, weigh)
 						transfer = yards == 0 and not apart or nil,
 					}
 					Edge(first, last, edge)
-					if factor > 1 then
-						direct = edge
+					if extra > 0 then
+						edge.charge = extra / speed * 1000
+						maxCharge = math.max(maxCharge, edge.charge)
+						if first == start then
+							direct = edge
+						end
 					end
 				end
 			end
@@ -614,6 +587,9 @@ local function Solve(options, cache, check, weigh)
 		labels.node[1], labels.state[1], labels.time[1] = start, start, options.now
 		labels.walking[1] = 0
 		local walkingLimit = ridden and (cutoff - options.now) / 2
+		-- The cutoff is a real arrival; labels are scored with the goal-zone charge, so they are pruned by a score that
+		-- no route arriving before the cutoff can exceed.
+		local scoreCutoff = cutoff and cutoff + maxCharge
 		labels.key[1], labels.parent[1] = options.now + (lower[start] or math.huge), nil
 		local labelCount = 1
 		labels.count = 1
@@ -651,7 +627,7 @@ local function Solve(options, cache, check, weigh)
 		while #heap > 0 do
 			check()
 			local current = pop()
-			if cutoff and labels.key[current] >= cutoff then
+			if scoreCutoff and labels.key[current] >= scoreCutoff then
 				return nil
 			end
 			if not labels.discarded[current] then
@@ -689,10 +665,15 @@ local function Solve(options, cache, check, weigh)
 					if walked and edge.mode == "walk" and not edge.transfer then
 						canLeave = false
 					end
-					if ridden and edge.to == goal and edge.mode == "walk" and not Rode(labels, current) then
+					if
+						ridden
+						and edge.to == goal
+						and edge.mode == "walk"
+						and not ns.PlanBounds.Rode(labels, current)
+					then
 						canLeave = false
 					end
-					if canLeave and lower[edge.to] and not Revisits(labels, current, edge.to) then
+					if canLeave and lower[edge.to] and not ns.PlanBounds.Revisits(labels, current, edge.to) then
 						local wait, estimated = 0, edge.estimated or false
 						if edge.route and not edge.aboard then
 							local route = options.routes[edge.route]
@@ -728,7 +709,7 @@ local function Solve(options, cache, check, weigh)
 						local peers = states[target] or {}
 						-- A label that cannot arrive before the cutoff leads nowhere, and dominates nothing that could: a peer
 						-- at the same node has the same remaining bound.
-						local dominated = cutoff ~= nil and finish + lower[edge.to] >= cutoff
+						local dominated = scoreCutoff ~= nil and finish + lower[edge.to] >= scoreCutoff
 						local walking
 						if ridden and not dominated then
 							walking = labels.walking[current] + (edge.mode == "walk" and finish - earliest or 0)
@@ -750,7 +731,7 @@ local function Solve(options, cache, check, weigh)
 									and labels.time[peer] <= finish
 									and (not ridden or labels.walking[peer] <= walking)
 									and (not sameTime or labels.time[peer] == finish)
-									and (options.feasibleOnly or Subset(labels, peer, current, edge.to))
+									and (options.feasibleOnly or ns.PlanBounds.Subset(labels, peer, current, edge.to))
 								then
 									dominated = true
 									break
@@ -773,7 +754,7 @@ local function Solve(options, cache, check, weigh)
 									and finish <= labels.time[peer]
 									and (not ridden or walking <= labels.walking[peer])
 									and (not sameTime or finish == labels.time[peer])
-									and (options.feasibleOnly or Subset(labels, id, peer))
+									and (options.feasibleOnly or ns.PlanBounds.Subset(labels, id, peer))
 								then
 									labels.discarded[peer] = true
 								end
@@ -848,12 +829,15 @@ local function Solve(options, cache, check, weigh)
 			end
 		end
 		local arrive, charged = labels.time[finishAt], nil
-		if #legs == 1 and labels.edge[finishAt] == direct then
-			-- The charge only weighs the choice: the walk itself takes its real time. A later search bounded by this plan
-			-- compares charged labels, so it is bounded by the charged arrival.
+		local final = labels.edge[finishAt]
+		if final and final.charge and legs[#legs] then
+			-- The charge only weighs the choice: the walk takes its real time, and a later search is bounded by the charged one.
 			charged = arrive
-			arrive = legs[1].depart + direct.yards / speed * 1000
-			legs[1].arrive = arrive
+			arrive = labels.depart[finishAt] + final.yards / speed * 1000
+			legs[#legs].arrive = arrive
+		end
+		if cutoff and arrive >= cutoff then
+			return nil
 		end
 		return {
 			arrive = arrive,
@@ -902,7 +886,12 @@ local function Solve(options, cache, check, weigh)
 	end
 	-- options.incumbent, an arrival already in hand, ends the search for anything that cannot beat it: no route
 	-- then means the incumbent stands. Its plan still passes through hearth, teleport and long-walk preferences below.
-	local planned = Search(withoutHearth, withoutTeleports, options.incumbent) or options.incumbentPlan
+	local planned = Search(withoutHearth, withoutTeleports, options.incumbent)
+	-- The incumbent is a score, never below the arrival of what beats it, and what beats it must beat that score.
+	if planned and options.incumbent and (planned.charged or planned.arrive) >= options.incumbent then
+		planned = nil
+	end
+	planned = planned or options.incumbentPlan
 	-- options.lowerBound asks how soon any route could arrive. The preferences below trade arrival for a cooldown or a
 	-- ride, so a walk measured longer could unlock a faster route they dropped here: a bound skips them.
 	if options.lowerBound then

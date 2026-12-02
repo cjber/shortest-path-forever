@@ -173,7 +173,6 @@ L["Rides to spend less time walking through %s (level %s)"] =
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"Verkürzt Fußwege durch Gebiete, deren Mindeststufe mindestens 5 über deiner liegt, und umso mehr, je höher sie ist, auch wenn dein Ziel dort liegt." -- mt
 L["Turn the world map to %s to see it."] = "Dreht die Weltkarte auf %s, um es zu sehen." -- mt
-L["This menu needs mouse and keyboard."] = "Dieses Menü braucht Maus und Tastatur." -- mt
 L["Other Faction's Routes"] = "Routen der anderen Fraktion"
 L["Plan journey"] = "Reise planen"
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =
@@ -629,6 +628,7 @@ L["Shows a notice the first time you log in after an update."] =
 L["Minimap walking route size"] = "Größe der Laufroute auf der Minikarte" -- mt
 L["Sizes the walking dots on the minimap."] = "Ändert die Größe der Punkte der Laufroute auf der Minikarte." -- mt
 L["Descend underground"] = "Steigt in den Untergrund hinab" -- mt
+L["Descend into %s"] = "Steigt in %s hinab" -- mt
 L["%s-click to plan a journey to this flight master"] = "%s-Klick plant eine Reise zu diesem Flugmeister" -- mt
 L["Alt-click a Questie quest-start icon to plan a journey to the quest giver, whichever key you choose here."] =
 	"Alt-Klick auf ein Questie-Questsymbol plant eine Reise zum Questgeber, egal welche Taste Ihr hier wählt." -- mt
@@ -656,4 +656,5 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "Mountbound-Leitfäden folgen" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "Plant Reisen zum aktuellen Leitfadenschritt von Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["A looping tour is one even line."] = "Eine Rundtour ist eine gleichmäßige Linie." -- mt
+L["Controller players can open the map button menu and Nearby services again."] =
+	"Mit Controller lassen sich das Menü der Kartenschaltfläche und Dienste in der Nähe wieder öffnen." -- mt

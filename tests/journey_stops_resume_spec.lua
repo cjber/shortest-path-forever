@@ -112,6 +112,7 @@ do
 		end,
 	}
 	driver.fire("PLAYER_REGEN_ENABLED")
+	driver.path.settle()
 	local c = driver.ns.JourneyStopsEditor.Current()
 	assert(api.CurrentStop(c.owner) == 1 and not driver.ns.JourneyPlan(), "the route queues behind the corpse run")
 	corpse = false

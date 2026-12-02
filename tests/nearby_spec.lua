@@ -330,10 +330,9 @@ ns.OpenWorldMap = function(uiMap)
 	return true
 end
 -- ForeverCore's quest log tab registry: /spfnear and the tracking entry select this key.
-local selectedTab
 env.ForeverCore.QuestLogTabs = {
 	Select = function(key)
-		selectedTab = key
+		env.selectedTab = key
 	end,
 }
 -- UI/MenuModifier.lua's guard, with errors left to surface here rather than reported.
@@ -372,7 +371,7 @@ for _, fn in ipairs(initializers) do
 end
 env.SlashCmdList.SPFNEAR("")
 assert(mapOpens == 1, "opening the panel asks the game to open the map")
-assert(selectedTab == "services", "and selects the Nearby services tab")
+assert(env.selectedTab == "services", "and selects the Nearby services tab")
 assert(ns.NearbyServices.State() == "building" and calls == 0, "index does not block click")
 local trackingMenu = assert(trackingMenus.MENU_WORLD_MAP_TRACKING, "registers the native world-map tracking dropdown")
 local minimapMenu = assert(trackingMenus.MENU_MINIMAP_TRACKING, "registers the native minimap tracking dropdown")
@@ -424,7 +423,7 @@ assert(
 	menuEntry(tracking.children, "Open Nearby services").callback() == env.MenuResponse.CloseAll,
 	"the way into the tab closes every menu"
 )
-assert(mapOpens == opensBeforeEntry + 1 and selectedTab == "services", "and opens the map on the services tab")
+assert(mapOpens == opensBeforeEntry + 1 and env.selectedTab == "services", "and opens the map on the services tab")
 menuEntry(tracking.children, "Repair").callback()
 assert(navigated[#navigated][5] == "Neutral repairs", "tracking repair action routes nearest")
 assert(navigated[#navigated][7] == 10, "the row passes the NPC id along with the place")

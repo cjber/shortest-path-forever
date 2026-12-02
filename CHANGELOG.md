@@ -30,6 +30,28 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 - `NavVersion()` names the walking mesh, so it changes with this release and every walk path and cost cached under an earlier value is stale. A checkout without a version token reports `mesh/` and each map's tile digest. The function and its contract are unchanged.
 
+## [1.51.5] - 2026-12-02
+
+### Fixed
+
+- **Controller players can open the map button menu and Nearby services again.** With the gamepad interface on, the map button's right-click menu and the Nearby services panel opened nothing and said they needed mouse and keyboard. Both now open (the panel on a map you already have open), drawn in the addon's own frames so the controller's focus is left alone.
+
+## [1.51.4] - 2026-11-30
+
+### Added
+
+- **The Shaper's Terrace.** The planner can route to this dungeon door. (#1456)
+
+### Changed
+
+- **Walks match the speed you can reach.** Standing in a city or just off a flight, a character with a usable mount, Ghost Wolf or Aspect of the Cheetah plans the same route as when already riding. (#1198)
+- **Cave directions name the cave.** The tracker and arrow say which cave to descend into when the client provides a local map name. (#1263)
+
+### Fixed
+
+- **No hitch when a saved multi-stop route resumes.** After login its stops are checked a few at a time, within the frame budget, instead of all at once. (#1431)
+- **Far-above-level zones no longer pick a pointless ride.** A journey into such a zone no longer takes a hearthstone and a flight back to where you started: every walk into that zone is weighed the same. (#1300, #1432, #1414, #1229)
+
 ## [1.51.3] - 2026-11-30
 
 ### Changed

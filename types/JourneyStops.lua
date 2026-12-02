@@ -34,7 +34,8 @@
 ---@class SPFJourneyStopsModule
 ---@field new fun(): SPFJourneyStopsController
 ---@field Current fun(): SPFJourneyStopsController
----@field Restore fun(points: SPFAPIStop[]): boolean?
+---@field Validate fun(points: any, checkpoint: fun()): SPFAPIStop[]?, SPFPoint[]?
+---@field Restore fun(snapshot: SPFAPIStop[], checked: SPFPoint[]): boolean
 ---@field WaypointReceiver fun(owned: boolean): (fun(): boolean)?
 
 ---@class SPFJourneyStopsWindow : Frame

@@ -5,7 +5,8 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen_transit import LIFT_GUARDS, hops, lift_guard_factions, location, taxis
+from gen_transit import LIFT_GUARDS, entrances, hops, lift_guard_factions, location, taxis
+from instance_doors import forever_doors
 
 
 class LiftGuardTest(unittest.TestCase):
@@ -91,3 +92,26 @@ class TaxiVisibilityTest(unittest.TestCase):
                 else:
                     self.assertEqual(generated, {})
                     self.assertEqual(connections, [])
+
+
+class ForeverDoorTest(unittest.TestCase):
+    def setUp(self):
+        self.triggers = {
+            10556: {"ID": "10556", "ContinentID": "3001", "Pos_0": "-5800", "Pos_1": "-1280", "Pos_2": "-7"},
+            10557: {"ID": "10557", "ContinentID": "1", "Pos_0": "-2108", "Pos_1": "-437", "Pos_2": "-8"},
+        }
+        self.maps = {3001: {"ID": "3001", "InstanceType": "1", "MapName_lang": "The Shaper's Terrace",
+                            "CorpseMapID": "-1", "Corpse_0": "0", "Corpse_1": "0"}}  # fmt: skip
+        self.zone = [{"MapID": "1", "UiMapID": "7", "WMOGroupID": "0", "AreaID": "17", "Region_0": "-9000",
+                      "Region_1": "-9000", "Region_3": "9000", "Region_4": "9000"}]  # fmt: skip
+
+    def test_a_forever_door_is_its_outside_trigger(self):
+        found = forever_doors(self.triggers)
+        self.assertEqual(found, {10557: 3001})
+        door = entrances(self.triggers, found, self.maps, self.zone)[3001]
+        self.assertEqual((door["map"], door["x"], door["y"]), (1, -2108, -437))
+
+    def test_a_door_whose_exit_is_not_in_the_instance_fails(self):
+        self.triggers[10556]["ContinentID"] = "1"
+        with self.assertRaisesRegex(ValueError, "exit"):
+            forever_doors(self.triggers)

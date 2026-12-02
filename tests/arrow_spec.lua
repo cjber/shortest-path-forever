@@ -702,17 +702,45 @@ local cave = {
 }
 ns.db.arrowObjectives = false
 driver.move({ map = 1, x = 0, y = 0, z = 0 })
+local caveMapType = env.Enum.UIMapType
+local zoneMap, mapInfoAt = ns.ZoneMap, env.C_Map.GetMapInfoAtPosition
+local zoneType, dungeonType, microType = caveMapType.Zone, caveMapType.Dungeon, caveMapType.Micro
+caveMapType.Zone, caveMapType.Dungeon, caveMapType.Micro = 3, 4, 5
+local caveLookups = 0
+ns.ZoneMap = function(map, x, y)
+	assert(map == 1 and x == 20 and y == 0, "look up the underground point, ahead of the player")
+	return 37, {
+		GetXY = function()
+			return 0.25, 0.5
+		end,
+	}
+end
+env.C_Map.GetMapInfoAtPosition = function(map, x, y)
+	assert(map == 37 and x == 0.25 and y == 0.5, "look up a local map at the cave coordinates")
+	caveLookups = caveLookups + 1
+	return { name = "Jasperlode Mine", mapType = caveMapType.Micro }
+end
 ns.PointGuideArrow(cave, place)
-assert(frame.Lines.text == "Descend underground", "the entrance has one line even with objectives off")
+assert(frame.Lines.text == "Descend into Jasperlode Mine", "the named entrance has one line with objectives off")
 assert(frame.Lines.maxLines == 4, "the cave cue gets a line beyond the three objective lines")
 driver.move({ map = 1, x = 13, y = 0, z = 0 })
 assert(not ns.AdvanceGuide(), "being near the next bend cannot pass the entrance early")
-assert(ns.GuideInstruction() == "Descend underground", "the cue stays up to the actual mouth")
+assert(ns.GuideInstruction() == "Descend into Jasperlode Mine", "the same cue stays up to the actual mouth")
+assert(caveLookups == 1, "the arrow and tracker share the active entrance name")
 driver.move({ map = 1, x = 16, y = 0, z = 0 })
 assert(ns.AdvanceGuide(), "crossing the mouth advances guidance")
 ns.RefreshArrowLines()
 assert(not ns.GuideInstruction() and not frame.Lines:IsShown(), "the cue clears after crossing")
 assert(frame.Lines.maxLines == 3, "ordinary travel returns to the three-line cap")
+env.C_Map.GetMapInfoAtPosition = function()
+	return { name = "Elwynn Forest", mapType = caveMapType.Zone }
+end
+ns.PointGuideArrow(nil)
+driver.move({ map = 1, x = 0, y = 0, z = 0 })
+ns.PointGuideArrow(cave, place)
+assert(ns.GuideInstruction() == "Descend underground", "a zone name does not stand in for an unnamed cave")
+ns.ZoneMap, env.C_Map.GetMapInfoAtPosition = zoneMap, mapInfoAt
+caveMapType.Zone, caveMapType.Dungeon, caveMapType.Micro = zoneType, dungeonType, microType
 ns.PointGuideArrow(points, place)
 assert(not ns.GuideInstruction(), "rerouting to a surface path clears the cue")
 print("arrow_spec: ok")

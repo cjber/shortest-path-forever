@@ -62,6 +62,7 @@ jobs:
           python3 tools/gen_towns.py
           python3 tools/gen_services.py
           python3 tools/gen_targets.py
+          python3 tools/gen_speeds.py
           python3 tools/phrases.py > "$RUNNER_TEMP/phrases.txt"
           mv "$RUNNER_TEMP/phrases.txt" Locales/phrases.txt
       - if: steps.pins.outputs.changed == 'true'

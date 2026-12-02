@@ -44,6 +44,11 @@
         {
           "font": "ObjectiveTrackerLineFont",
           "widget": "RefreshTracker current walk row via ShortestPathForeverTrackerLineTemplate",
+          "phrase": "Descend into %s"
+        },
+        {
+          "font": "ObjectiveTrackerLineFont",
+          "widget": "RefreshTracker current walk row via ShortestPathForeverTrackerLineTemplate",
           "phrase": "Descend underground"
         }
       ]
@@ -92,7 +97,7 @@
     },
     {
       "source": "UI/Arrow.lua",
-      "sha256": "0da93df48b78d7eb37ce8490753c27fc934f364221a4cf4cf6e10d25de571aeb",
+      "sha256": "83cbca890c6a1d6aed01472d3597511cdf8576aab30607312776b717d78db5d9",
       "review": "Read Create, ArrowLabel, distance updates, arrival labels, progress and cast prompt. MoverHint uses GameFontHighlightSmall and Distance uses GameFontNormal, including the formatted time-distance phrase. No later font override occurs. Dynamic objective lines, arrival titles, route titles and actions from helpers are excluded; this review does not claim coverage for their inserted text. Reviewed #1161: NativeMarkerAt and the shared-marker stand-down read C_Navigation and C_Map only; no FontString, FontObject or text change. Reviewed #1035: the cast prompt's secure button moved to UI/CastButton.lua and writes only GameTooltip text; no FontString, FontObject or text change here. Reviewed RestedXP arrow ownership: direction visibility changes without changing text, font objects or bindings. Reviewed #1251: the corpse-run exception in DirectionsShown is removed; visibility only, no FontString, FontObject or text change. Reviewed #1254: ArrowShown is split out of DirectionsShown, and the hidden-for-RestedXP path now places the native marker without drawing the frame; visibility and marker placement only, no FontString, FontObject or text change. The RestedXP arrow mode controls visibility and leaves the existing font bindings in place. Reviewed #1263: GuideInstruction is displayed by RefreshTravelLines on frame.Lines using GameFontHighlightSmall. The travel widget adds a fourth line only while the cave instruction is visible. The font and text binding stay the same. Reviewed #1350: ArrowShown and ArrowLeads gate visibility and lead on ns.TomTomArrowActive, PointGuideArrow syncs TomTom ownership before ArrowShown, and ArrowBearingChanged lazily creates the frame on fallback; no FontString, FontObject or text change. Reviewed #1349: Update shows the frame and notifies ArrowLeadChanged when DirectionsShown transitions and PointArrivalPin preserves held-stop arrival state while hidden; visibility and lead state only, no FontString, FontObject or text change. Reviewed #1308: SetArrowShown lets another addon's arrow stand in for ours, and ArrowBearingChanged creates the frame while that arrow keeps it hidden; visibility and lead state only, no FontString, FontObject or text change. Reviewed #1404: RefreshArrowLines wakes the update loop only while the frame is shown and RedrawGuideMarker clears the rendered point so the next tick places the native marker again; no FontString, FontObject or text change. Reviewed #1390: ArrowLeads no longer returns early with Show direction arrow off; no FontString, FontObject or text change. Reviewed the mesh path contract: SightAim aims at the farthest point ns.Path.Sight sees; aim only, no FontString, FontObject or text change.",
       "bindings": [
         {
@@ -104,6 +109,11 @@
           "font": "GameFontNormal",
           "widget": "ArrowLabel via frame.Distance",
           "phrase": "%s · %s"
+        },
+        {
+          "font": "GameFontHighlightSmall",
+          "widget": "RefreshTravelLines via frame.Lines",
+          "phrase": "Descend into %s"
         },
         {
           "font": "GameFontHighlightSmall",
@@ -146,7 +156,7 @@
     },
     {
       "source": "UI/JourneyStops.lua",
-      "sha256": "86dcc5892e10aaabce509f259fbfda694d5ed23be0da17856b0e7b7d22a7272c",
+      "sha256": "08dc3e5a6d0e825a5d8e01d00ad43fa0af59ed932a6cf951e87c242a0bb2aa0a",
       "review": "Read Text, Build and refresh. Text creates help and status with GameFontHighlight. Restored journeys fill in the existing progress phrase with the number of remaining stops. SharedButtonSmallTemplate buttons and row labels, PortraitFrameTemplate title, tooltip text and dynamic stop names are excluded because this producer does not establish their font objects. Reviewed the player clear and pick calls: they set no text.",
       "bindings": [
         {

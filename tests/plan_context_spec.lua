@@ -40,6 +40,8 @@ local ns = {
 			return key
 		end,
 	}),
+	MountSkills = { [86457] = 60, [86458] = 100 },
+	TravelForms = { [2645] = 40, [5118] = 30 },
 	Init = function() end,
 	UsableTeleports = function(now)
 		assert(now == client.now, "teleport readiness is read at the plan's own time")
@@ -49,7 +51,31 @@ local ns = {
 		return client.ride
 	end,
 }
+client.mounts, client.skills, client.forms = {}, {}, {}
 local env = setmetatable({
+	C_MountJournal = {
+		GetMountIDs = function()
+			local ids = {}
+			for id in ipairs(client.mounts) do
+				ids[id] = id
+			end
+			return ids
+		end,
+		GetMountInfoByID = function(id)
+			local mount = client.mounts[id]
+			return "Mount", 1, 0, false, mount.usable, 0, false, false, nil, false, mount.collected, id
+		end,
+	},
+	C_SpellBook = {
+		IsSpellKnown = function(spell)
+			return client.skills[spell] or client.forms[spell] or false
+		end,
+	},
+	C_Spell = {
+		IsSpellUsable = function(spell)
+			return client.forms[spell] == "usable"
+		end,
+	},
 	GetUnitSpeed = function()
 		return client.moving, client.speed
 	end,
@@ -95,6 +121,36 @@ for _, invalid in ipairs({ 0, -1, math.huge, 0 / 0, "14", false }) do
 end
 client.speed = 7
 assert(Context.RunSpeed() == 7, "dismounting or a slow expiring restores base speed")
+
+-- A character that can ride plans the walk it would ride, standing in a city on foot or sitting on the mount.
+client.mounts[1] = { usable = true, collected = true }
+client.skills[86457] = true
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 7 * (1 + 60 / 100), "a usable mount at the known riding skill")
+client.skills[86458] = true
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 14, "the best known riding skill")
+client.speed = 14
+assert(Context.RunSpeed() == 14, "mounted, the same speed it planned on foot")
+client.speed = 7
+client.mounts[1].usable = false
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 7, "no usable mount, as indoors or without riding skill, runs")
+client.mounts[1].usable, client.mounts[2] = true, { usable = true, collected = false }
+client.mounts[1] = { usable = false, collected = true }
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 7, "an uncollected mount does not count")
+client.mounts, client.skills = {}, {}
+client.forms[2645], client.forms[5118] = "usable", "usable"
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 7 * (1 + 40 / 100), "the best usable travel form")
+client.forms[2645] = true
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 7 * (1 + 30 / 100), "a form the client cannot use here is passed over")
+client.forms = {}
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 7, "nothing to reach")
+client.now = 100000 + 6000
 
 local from, to = { map = 1, x = 0, y = 0 }, { map = 1, x = 70, y = 0 }
 local options = Context.Options(from, to)

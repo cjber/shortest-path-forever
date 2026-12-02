@@ -14,6 +14,7 @@ from collections import defaultdict
 from itertools import pairwise
 
 from gen_routes import BUILD, CACHE, ROOT, STOP, db2, download
+from instance_doors import forever_doors
 
 try:
     from tools.forever_tools.fsio import publish
@@ -872,11 +873,10 @@ def main():
     )
     license_text = download(f"{INFLIGHT_URL}/LICENSE", f"InFlight-{INFLIGHT_REV}-LICENSE", args.refresh, args.offline)
     nodes, paths = taxis(tables["TaxiNodes"], tables["TaxiPath"], tables["TaxiPathNode"], durations)
-    islands = landmasses(tables["UiMapAssignment"], {int(r["ID"]): r for r in tables["Map"]})
+    islands = landmasses(tables["UiMapAssignment"], instance_maps := {int(r["ID"]): r for r in tables["Map"]})
     passages = portals(triggers, teleports)
     walks = hops(triggers, teleports)
-    instance_maps = {int(r["ID"]): r for r in tables["Map"]}
-    doors = entrances(triggers, instance_triggers, instance_maps, tables["UiMapAssignment"])
+    doors = entrances(triggers, instance_triggers | forever_doors(triggers), instance_maps, tables["UiMapAssignment"])
     transport_lines = transport_output(docks, routes)
     covered = sum(not p.get("estimated") for p in paths)
     taxi_lines = header("TaxiNodes/TaxiPath/TaxiPathNode; InFlight classic directed durations (seconds).")

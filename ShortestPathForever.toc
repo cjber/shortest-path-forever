@@ -45,6 +45,7 @@ Data\MeshIndex.lua
 Data\Heights.lua
 Data\IdleSpawns.lua
 Data\SpellTargets.lua
+Data\TravelSpeeds.lua
 Data\Credits.lua
 Transport\Model.lua
 Routing\Savings.lua

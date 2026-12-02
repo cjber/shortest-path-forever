@@ -353,7 +353,13 @@ eq(api.Navigate("Hidden external", 1, 0.52, 0.5), true, "journey changes while e
 eq(#timers, 0, "hidden editor has unsubscribed from API changes")
 api.Cancel("Hidden external")
 eq(#timers, 0, "hidden cancellation schedules no UI refresh")
-ns.JourneyStopsEditor.Restore({ { map = 1, x = 0.504, y = 0.5, title = "Remaining" } })
+-- A kept route restores as the resume does: validated first, then started from its checked points.
+local function restore(points)
+	local snapshot, checked = ns.JourneyStopsEditor.Validate(points, function() end)
+	return snapshot and checked and ns.JourneyStopsEditor.Restore(snapshot, checked)
+end
+
+restore({ { map = 1, x = 0.504, y = 0.5, title = "Remaining" } })
 ns.ShowJourneyStops()
 eq(window.children[2].text:find("Stop 1 of 1.", 1, true), 1, "progress counts the remaining route")
 eq(find("1. Remaining (50.4, 50.0)"):IsShown(), true, "the remaining route is visible")
@@ -363,7 +369,7 @@ eq(find("Resume").enabled, true, "resumed route can be resumed from pause")
 find("Stop"):Click()
 eq(ns.HasJourney(), false, "resumed route can be stopped")
 driver.move({ map = 1, x = 0, y = 0, z = 0 })
-ns.JourneyStopsEditor.Restore({
+restore({
 	{ map = 1, x = 0.502, y = 0.5, title = "Near" },
 	{ map = 1, x = 0.504, y = 0.5, title = "Far" },
 })
@@ -428,7 +434,7 @@ ns.ClearJourney()
 
 for _, paused in ipairs({ false, true }) do
 	find("Close"):Click()
-	assert(ns.JourneyStopsEditor.Restore({ { map = 1, x = 0.509, y = 0.5 } }))
+	assert(restore({ { map = 1, x = 0.509, y = 0.5 } }))
 	ns.ShowJourneyStops()
 	if paused then
 		find("Pause"):Click()
