@@ -16,6 +16,7 @@ local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player w
 local Check, Packer, varint, zigzag = MeshTile.Check, MeshTile.Packer, MeshTile.varint, MeshTile.zigzag
 local cornerOf, across, class, onLine = MeshTile.cornerOf, MeshTile.across, MeshTile.class, MeshTile.onLine
 local bitAt = MeshTile.bitAt
+local word, width = MeshTile.word, MeshTile.width
 
 -- Half-edges: entry i of the flat corner list (1-based, of triangle floor((i - 1) / 3)) stands for the edge from that
 -- corner to the next. Each vertex lists the half-edges leaving it in two flat arrays, head[v + 1] (0 for none) and
@@ -302,23 +303,6 @@ local function walkedS1(tile)
 	local bit, value = rangeCoder(s, coded, n)
 	local tri, entry, head, link = walk(tile, bit, value)
 	local nb = neighbours(tri, head, link, nt)
-	-- the open half-edges (their keys, ascending) and, per vertex, the open ones out, smallest first: first[v + 1] and
-	-- after[r] (r the place among the open ones), 0 for none
-	local opens, nopen = {}, 0
-	for i = 1, nt * 3 do
-		if not nb[i] then
-			nopen = nopen + 1
-			opens[nopen] = i
-		end
-	end
-	local first, after, used = heads(nv), {}, {}
-	for r = 1, nopen do
-		after[r], used[r] = 0, false
-	end
-	for r = nopen, 1, -1 do
-		local v = tri[opens[r]] + 1
-		after[r], first[v] = first[v], r
-	end
 	-- x then y per kind, by the slot of the previous x and of this x; heights by the previous height's slot and the
 	-- count of placed neighbours (at most 4)
 	local xy, heights, sx = models(6 * 9, 192), models(9 * 5, 192), 0
@@ -329,7 +313,8 @@ local function walkedS1(tile)
 		return rx, ry
 	end
 	-- filled in loop order, so made whole first: they stay arrays (false for not yet placed)
-	local xs, ys, zs, seen, order, nplaced = {}, {}, {}, {}, {}, 0
+	local xs, ys, zs, seen, order, nplaced = {}, {}, {}, {}, Packer(), 0
+	local ow = width(nv)
 	for v = 1, nv do
 		xs[v], ys[v], zs[v], seen[v] = false, false, false, 0
 	end
@@ -337,7 +322,7 @@ local function walkedS1(tile)
 	local function put(v, x, y)
 		xs[v], ys[v] = x, y
 		nplaced = nplaced + 1
-		order[nplaced] = v
+		order.put(v, ow)
 		px, py = x, y
 		if nplaced % 4096 == 0 then
 			Check()
@@ -374,10 +359,21 @@ local function walkedS1(tile)
 			end
 		end
 	end
-	for r = 1, nopen do
-		if not used[r] then
-			used[r] = true
-			local i = opens[r]
+	-- the outlines: an open half-edge, then on from its head by the smallest open one leaving it that is not walked yet;
+	-- walked ones are nil in nb until the end
+	local function nextOpen(v)
+		local best, i = 0, head[v]
+		while i > 0 do
+			if nb[i] == false and (best == 0 or i < best) then
+				best = i
+			end
+			i = link[i]
+		end
+		return best
+	end
+	for i = 1, nt * 3 do
+		if nb[i] == false then
+			nb[i] = nil
 			local k = (i - 1) % 3
 			local start, cur = tri[i] + 1, tri[i - k + (k + 1) % 3] + 1
 			visit(start)
@@ -385,18 +381,19 @@ local function walkedS1(tile)
 			while cur ~= start do
 				visit(cur, p1, p2)
 				p2, p1 = p1, cur
-				local j = first[cur]
-				while j > 0 and used[j] do
-					j = after[j]
-				end
+				local j = nextOpen(cur)
 				if j == 0 then
 					break
 				end
-				used[j] = true
-				local jk = opens[j]
-				local h = (jk - 1) % 3
-				cur = tri[jk - h + (h + 1) % 3] + 1
+				nb[j] = nil
+				local h = (j - 1) % 3
+				cur = tri[j - h + (h + 1) % 3] + 1
 			end
+		end
+	end
+	for i = 1, nt * 3 do
+		if nb[i] == nil then
+			nb[i] = false
 		end
 	end
 	-- the rest against the rounded mean of their placed neighbours: the corners of the triangles at v, each once
@@ -427,9 +424,10 @@ local function walkedS1(tile)
 			end
 		end
 	end
+	order = order.done()
 	local pz, slot = 0, 0
 	for o = 1, nv do
-		local v = order[o]
+		local v = word(order, ow, o - 1)
 		local az, _, m = around(v, -v, zs)
 		local r
 		r, slot = value(heights[slot * 5 + min(m, 4) + 1])
