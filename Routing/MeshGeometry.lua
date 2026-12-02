@@ -165,13 +165,14 @@ local START = 5 -- mesh_sections.START: a walk's first triangle as a decision co
 
 -- The triangles of S1 coding 1 (mesh_sections.encode_walk): replays the encoder's depth-first walk over shared edges,
 -- decoding a decision only where the placed triangles do not settle it. Returns the flat corners, entry[t + 1] the
--- triangle the walk came from (false for a walk's first), the half-edge lists and value, the coder's next value.
+-- triangle the walk came from plus one, times 8, plus the decision that placed t (START for a walk's first, from zero),
+-- and the half-edge lists.
 local function walk(tile, bit, value)
 	local nv, nt = tile.nv, tile.nt
 	-- per (edge, decision that placed its triangle, previous decision): the four bits (open, new, before, after)
 	local decide = models(1, 3 * (START + 1) * (START + 1) * 4)[1]
 	local starts, old = models(1, 192)[1], models(1, 192)[1]
-	local made, last = {}, START
+	local last = START
 	local tri, entry, head, link = {}, {}, heads(nv), {}
 	local left, right = {}, {} -- left[v + 1], right[v + 1]: the rim (mesh_sections.Rim)
 	for v = 1, nv do
@@ -189,7 +190,7 @@ local function walk(tile, bit, value)
 		end
 		return false
 	end
-	local function place(a, b, c, from)
+	local function place(a, b, c, from, made)
 		if b < a and b < c then
 			a, b, c = b, c, a
 		elseif c < a and c < b then
@@ -209,7 +210,7 @@ local function walk(tile, bit, value)
 		if not placed(a, c) then
 			left[a + 1], right[c + 1] = c, a
 		end
-		entry[n + 1] = from
+		entry[n + 1] = (from + 1) * 8 + made
 		stack[top + 1], stack[top + 2], stack[top + 3] = o + 2, o + 1, o
 		top, n = top + 3, n + 1
 		if n % 4096 == 0 then
@@ -228,15 +229,15 @@ local function walk(tile, bit, value)
 					c[k] = high - d + 1
 				end
 			end
-			made[n + 1], last = START, START
-			place(c[1], c[2], c[3], false)
+			last = START
+			place(c[1], c[2], c[3], -1, START)
 		else
 			local key = stack[top]
 			top = top - 1
 			local p, e = floor(key / 3), key % 3
 			local a, b = tri[p * 3 + e + 1], tri[p * 3 + (e + 1) % 3 + 1]
 			if not placed(b, a) then
-				local q, d = ((e * (START + 1) + made[p + 1]) * (START + 1) + last) * 4, 0
+				local q, d = ((e * (START + 1) + entry[p + 1] % 8) * (START + 1) + last) * 4, 0
 				while d < 4 and bit(decide, q + d) == 1 do
 					d = d + 1
 				end
@@ -253,8 +254,7 @@ local function walk(tile, bit, value)
 					else
 						c = high - value(old)
 					end
-					made[n + 1] = d
-					place(b, a, c, p)
+					place(b, a, c, p, d)
 				end
 			end
 		end
@@ -463,8 +463,8 @@ local function triangles(tile)
 		local p
 		if not entry then
 			p, pos = varint(s, pos)
-		elseif entry[t] then
-			p = entry[entry[t] + 1]
+		elseif entry[t] >= 8 then
+			p = entry[floor(entry[t] / 8)]
 		else
 			p, pos = varint(s, pos)
 			p = p == 0 and count or p - 1
@@ -660,11 +660,12 @@ local function adjacency(tile)
 	local xs, ys, zs, tri, nb = triangles(tile)
 	local adj = Packer()
 	local swept, nv = tile.swept, tile.nv
-	-- per vertex (v + 1): steep ground's, whether liquid meets dry ground there, and the open edge leaving it
-	-- (t * 3 + e + 1, 0 for none, -1 for more than one); a swept tile stores flag and shore, so they are not found
+	-- per vertex (v + 1): steep ground's (flag), whether liquid meets dry ground there (shore) and the open edge
+	-- leaving it (out: t * 3 + e + 1, 0 for none, -1 for more than one); a swept tile stores flag and shore, so they
+	-- are not found. slope is steep ground's vertices as the stored bytes of bits.
 	local flag, out, shore, slope = {}, {}, {}, {}
-	for v = 1, nv do
-		slope[v] = false
+	for k = 1, floor((nv + 7) / 8) do
+		slope[k] = 0
 	end
 	if not swept then
 		for v = 1, nv do
@@ -694,7 +695,10 @@ local function adjacency(tile)
 				end
 			end
 			if steep then
-				slope[a + 1] = true
+				local k, m = floor(a / 8) + 1, 2 ^ (a % 8)
+				if floor(slope[k] / m) % 2 == 0 then
+					slope[k] = slope[k] + m
+				end
 				if not swept then
 					flag[a + 1] = true
 				end
@@ -852,23 +856,20 @@ function MeshTile.Geometry(tile)
 		end
 	end
 	local verts, shores, slopes = Packer(), Packer(), Packer()
-	local shoreBits, slopeBits, bit = 0, 0, 1
+	local shoreBits, bit = 0, 1
 	for i = 1, nv do
 		assert(zs[i] >= 0 and zs[i] < CORNER, "mesh tile height out of range")
 		verts.u16x3(xs[i], ys[i], zs[i] + ((swept and bitAt(swept, i - 1) or flag[i]) and CORNER or 0))
 		if not swept and shore[i] then
 			shoreBits = shoreBits + bit
 		end
-		if slope[i] then
-			slopeBits = slopeBits + bit
-		end
 		if i % 4096 == 0 then
 			Check()
 		end
 		if bit == 128 or i == nv then
 			shores.u8(shoreBits)
-			slopes.u8(slopeBits)
-			shoreBits, slopeBits, bit = 0, 0, 1
+			slopes.u8(slope[floor((i - 1) / 8) + 1])
+			shoreBits, bit = 0, 1
 		else
 			bit = bit * 2
 		end
