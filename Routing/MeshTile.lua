@@ -406,6 +406,7 @@ local function buckets(tile)
 		list.put(slots[i], tile.w)
 	end
 	tile.bi, tile.bo = list.done(), offsets.done()
+	MeshTile.Grew(tile)
 	return tile.bi, tile.bo
 end
 
@@ -722,6 +723,8 @@ local function load(into, map, row, col, far)
 	return tile
 end
 
+local OVER = "the mesh tiles a search holds pass the heap budget"
+
 ---Tile (row, col) of `map` with its header parsed (sections decode on first use), or false when the map has none.
 function MeshTile.Get(map, row, col)
 	local tile = load(cache, map, row, col)
@@ -730,7 +733,20 @@ function MeshTile.Get(map, row, col)
 		if not evict() then
 			table.remove(order)
 			cache[tile.id] = nil
-			error("the mesh tiles a search holds pass the heap budget", 0)
+			error(OVER, 0)
+		end
+	end
+	return tile
+end
+
+---Holds the budget after `tile` grew: every lazy decode and every record a tile keeps calls it, as Get weighs a tile
+---by its header alone. A decoded tile is the one in use, so it stays; a search whose pinned tiles have grown past the
+---budget fails as Get does. A far copy (its own weak cache) is left alone.
+function MeshTile.Grew(tile)
+	if cache[tile.id] == tile then
+		touch(tile.id)
+		if not evict() then
+			error(OVER, 0)
 		end
 	end
 	return tile

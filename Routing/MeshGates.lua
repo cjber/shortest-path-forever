@@ -62,7 +62,7 @@ function MeshTile.Gates(tile)
 	end
 	tile.portalRows, tile.portalInto, tile.portalWidth = rows.done(), into.done(), iw
 	tile.gate, tile.jw, tile.s2 = gate, jw, nil
-	return tile
+	return MeshTile.Grew(tile)
 end
 
 ---The joins on edge key k: the index of the first in joinKey and joinTo (0-based) and their count.
@@ -321,5 +321,5 @@ function MeshTile.Bind(tile)
 		Check()
 	end
 	tile.edgeGate, tile.gateEdges, tile.gatePiece = edgeGate, gateEdges, gatePiece
-	return tile
+	return MeshTile.Grew(tile)
 end

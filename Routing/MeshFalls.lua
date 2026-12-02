@@ -64,6 +64,7 @@ function MeshTile.FallFrom(tile)
 			end
 		end
 		tile.fallFrom = byPolygon(tile, from)
+		T.Grew(tile)
 	end
 	return tile.fallFrom
 end
@@ -83,6 +84,7 @@ function MeshTile.LandInto(tile)
 			end
 		end
 		tile.landInto = byPolygon(tile, into)
+		T.Grew(tile)
 	end
 	return tile.landInto
 end

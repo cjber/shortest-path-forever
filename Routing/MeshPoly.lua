@@ -163,5 +163,5 @@ function MeshTile.Polygons(tile)
 		q.put(own[t], iw)
 	end
 	tile.np, tile.slots, tile.ps, tile.q = np, slots.done(), ps.done(), q.done()
-	return tile
+	return MeshTile.Grew(tile)
 end

@@ -41,5 +41,18 @@ assert(not ok and tostring(err):find("budget"), "pins past the budget raise, got
 assert(T.Resident() == 2, "the failed read cached nothing")
 T.Unpin(a)
 T.Unpin(b)
+
+-- a pinned tile that grows past the budget as its sections decode raises too: Get weighs the header alone
+T.Clear()
+T.budget = one * 2 + 1
+a = T.Get(3, ROW, 40)
+T.Pin(a)
+b = T.Get(3, ROW, 41)
+T.Pin(b)
+ok, err = pcall(T.Prepare, a)
+assert(not ok and tostring(err):find("budget"), "a pinned tile decoding past the budget raises, got " .. tostring(err))
+T.Unpin(a)
+T.Unpin(b)
+T.Clear()
 T.budget = 50 * 1024 * 1024
-print("mesh budget: tiles held under a byte budget, pins past it raise")
+print("mesh budget: tiles held under a byte budget, pins and decodes past it raise")

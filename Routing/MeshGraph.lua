@@ -350,6 +350,7 @@ local function derive(rec)
 	end
 	read[#read + 1] = rec
 	tile.readBytes = tile.readBytes + T.Weigh(rec, tile)
+	T.Grew(tile)
 end
 
 local DERIVED = { qx = true, qy = true, lx = true, ly = true }
@@ -740,5 +741,5 @@ function MeshTile.Graph(tile)
 	tile.arcFrom, tile.arcTo, tile.arcFalls, tile.arcFirst = arcFrom, arcTo, arcFalls, arcFirst
 	tile.backFirst, tile.backArc = backFirst, backArc
 	tile.fall, tile.s3 = fall, nil
-	return tile
+	return T.Grew(tile)
 end

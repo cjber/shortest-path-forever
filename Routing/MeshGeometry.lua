@@ -827,5 +827,5 @@ function MeshTile.Geometry(tile)
 	-- stored shore bits are already the packed ones
 	tile.v, tile.shore, tile.slope = verts.done(), swept and swept:sub(-#swept / 2) or shores.done(), slopes.done()
 	tile.s1 = nil
-	return tile
+	return MeshTile.Grew(tile)
 end
