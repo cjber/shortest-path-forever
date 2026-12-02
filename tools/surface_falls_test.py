@@ -141,6 +141,19 @@ class SurfaceFallTests(unittest.TestCase):
         onto = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and f.end[2] > f.start[2]]
         self.assertEqual(onto, [])
 
+    def test_a_steep_ledge_step_is_judged_from_where_the_body_leaves_it(self):
+        # a 55 degree ramp rising northward with a floor 3.9 yd up beside only the low end of one of its side edge's
+        # pieces (1.5 to 2.5 yd, stored at its midpoint, 2.0): the body reaches the floor leaving the edge at its low
+        # end, a 2.4 yd riser, though the stored ledge is within a step of the floor
+        rise = 4.0 * math.tan(math.radians(55.0))
+        ramp = quad((212.0, 220.0, 0.0), (218.0, 220.0, 0.0), (218.0, 224.0, rise), (212.0, 224.0, rise))
+        floor = quad(
+            (218.2, 212.0, 3.9), (226.0, 212.0, 3.9), (226.0, 220.7, 3.9), (218.2, 220.7, 3.9), raw_extract.SOURCE_WMO
+        )
+        mesh, _other, _radius, _stats = falls(GROUND + ramp + floor)
+        steps = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and f.kind == mesh_in.STEP]
+        self.assertEqual([f for f in steps if f.end[2] > 3.0], [])
+
     def test_a_fall_lands_in_the_neighbouring_tile_by_its_own_numbering(self):
         # a block whose +Y side stands just short of the tile border: its fall that way lands on the next tile's
         # ground, attached to that tile's triangle in that tile's numbering

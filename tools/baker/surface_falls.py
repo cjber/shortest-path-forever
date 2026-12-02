@@ -9,7 +9,8 @@ the part of each surface past the edge's line within the radius in plan: a wall 
 off it by at most the body polygon's corner radius (the build cuts a floor that far from a wall), and the ledge's and
 the surface's ends are each rounded onto the lattice by up to half a step on both axes. Its contact with a surface is
 the surface's point nearest the edge's midpoint, found exactly on the lattice. A contact within STEP_UP of the ledge,
-above or below, is a step; one lower is a fall; one higher is a riser no step climbs. Heights are compared exactly in
+above or below, is a step; one lower is a fall; one higher is a riser no step climbs, the rise being measured from the
+point of the edge the body leaves from (on a steep edge below the ledge), not from the ledge. Heights are compared exactly in
 the tiles' stored units, so a drop of exactly STEP_UP is a step, as mesh_in's STEP_UP rule reads it. The edge keeps the
 highest contact of each kind, of equally high ones the nearest in plan, then the smaller tile and triangle, so an edge
 can be both stepped and fallen off: a body on the step's surface still drops past its far side where the step's surface
