@@ -13,8 +13,8 @@ local T = MeshTile
 local byte, concat, floor, min, max = string.byte, table.concat, math.floor, math.min, math.max
 local varint, u16, onLine, Check = T.varint, T.u16, T.onLine, T.Check
 local wordAt, word, width, Packer = T.wordAt, T.word, T.width, T.Packer
-local across, cornerOf, class, piece = T.across, T.cornerOf, T.class, T.piece
-local OPEN, CORNER, TILE_STEPS, XY_BIAS = T.OPEN, T.CORNER, T.TILE_STEPS, T.XY_BIAS
+local cornerOf, class, piece = T.across, T.cornerOf, T.class, T.piece
+local CORNER, TILE_STEPS, XY_BIAS = T.OPEN, T.CORNER, T.TILE_STEPS, T.XY_BIAS
 local BORDER_TOLERANCE, SEAM_OVERLAP = T.BORDER_TOLERANCE, T.SEAM_OVERLAP
 local RISE = T.STEP_UP * 2 -- the player's step in stored heights, two a yard (mesh_in.py STEP_UP * Z_STEPS)
 
@@ -209,30 +209,26 @@ function MeshTile.Bind(tile)
 	MeshTile.Gates(tile)
 	local bySide = { {}, {}, {}, {} }
 	local s = tile.v
-	for t = 0, tile.nt - 1 do
-		for e = 0, 2 do
-			if across(tile, t, e) == OPEN then
-				local pa, pb = cornerOf(tile, t, e) * 6 + 1, cornerOf(tile, t, (e + 1) % 3) * 6 + 1
-				local ax, ay, az = u16(s, pa), u16(s, pa + 2), u16(s, pa + 4) % CORNER
-				local bx, by, bz = u16(s, pb), u16(s, pb + 2), u16(s, pb + 4) % CORNER
-				local side = onLine(ax, ay, bx, by)
-				if side then
-					local ua, ub = side < 2 and ay or ax, side < 2 and by or bx
-					local lo, hi, z0, z1 = ua, ub, az, bz
-					if ua > ub then
-						lo, hi, z0, z1 = ub, ua, bz, az
-					end
-					if hi - lo >= 1 and (ub < ua) == (side % 3 == 0) then
-						local list = bySide[side + 1]
-						list[#list + 1] = { lo, hi, z0, z1, t, e }
-					end
-				end
-			end
+	for i, k in ipairs(tile.border) do
+		local t, e = floor(k / 3), k % 3
+		local pa, pb = cornerOf(tile, t, e) * 6 + 1, cornerOf(tile, t, (e + 1) % 3) * 6 + 1
+		local ax, ay, az = u16(s, pa), u16(s, pa + 2), u16(s, pa + 4) % CORNER
+		local bx, by, bz = u16(s, pb), u16(s, pb + 2), u16(s, pb + 4) % CORNER
+		local side = onLine(ax, ay, bx, by)
+		local ua, ub = side < 2 and ay or ax, side < 2 and by or bx
+		local lo, hi, z0, z1 = ua, ub, az, bz
+		if ua > ub then
+			lo, hi, z0, z1 = ub, ua, bz, az
 		end
-		if t % 4096 == 0 then
+		if hi - lo >= 1 and (ub < ua) == (side % 3 == 0) then
+			local list = bySide[side + 1]
+			list[#list + 1] = { lo, hi, z0, z1, t, e }
+		end
+		if i % 4096 == 0 then
 			Check()
 		end
 	end
+	tile.border = nil
 	local rowOf = {}
 	for g, row in ipairs(tile.gate) do
 		rowOf[concat({ row.side, row.floor, row.lo, row.hi, row.z0, row.z1 }, ",")] = g

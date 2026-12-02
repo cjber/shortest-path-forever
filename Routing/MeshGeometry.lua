@@ -654,6 +654,8 @@ local function adjacency(tile)
 	local xs, ys, zs, tri, nb = triangles(tile)
 	local adj = Packer()
 	local flag, out, shore, slope = {}, {}, {}, {}
+	-- the open edges that lie on a tile side (key t * 3 + e), which MeshTile.Bind groups into gates
+	local border = {}
 	for t = 0, nt - 1 do
 		local o = t * 3
 		local steep, liquid = class(tile, t) == STEEP, class(tile, t) >= LIQUID
@@ -668,6 +670,9 @@ local function adjacency(tile)
 			else
 				adj.put(tile.open, w)
 				out[a] = out[a] == nil and o + e
+				if onLine(xs[a + 1], ys[a + 1], xs[b + 1], ys[b + 1]) then
+					border[#border + 1] = o + e
+				end
 			end
 			if steep then
 				flag[a], slope[a] = true, true
@@ -677,7 +682,7 @@ local function adjacency(tile)
 			Check()
 		end
 	end
-	tile.a = adj.done()
+	tile.a, tile.border = adj.done(), border
 	joins(tile, xs, ys, zs, tri, nb)
 	return xs, ys, zs, flag, out, shore, slope
 end
