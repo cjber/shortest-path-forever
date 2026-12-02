@@ -204,10 +204,21 @@ function MeshTile.Parse(blob, row, col)
 	for i = 1, 4 do
 		sizes[i], pos = varint(blob, pos)
 	end
+	-- a finished blob's S1 ends in the corner and shore bits the pack stored (4.7), which Geometry reads in place of its
+	-- sweep: they are cut off as S1 is, so each byte is copied once. S0 opens with nv.
+	local swept
+	if floor(flags / 8) % 2 == 1 then
+		local n = 2 * floor((varint(blob, pos) + 7) / 8)
+		sizes[2] = sizes[2] - n
+		swept = blob:sub(pos + sizes[1] + sizes[2], pos + sizes[1] + sizes[2] + n - 1)
+	end
 	local sections = {}
 	for i = 1, 4 do
 		sections[i] = blob:sub(pos, pos + sizes[i] - 1)
 		pos = pos + sizes[i]
+		if i == 2 and swept then
+			pos = pos + #swept
+		end
 	end
 	local tile = {
 		row = row,
@@ -239,11 +250,7 @@ function MeshTile.Parse(blob, row, col)
 	tile.ncomp, p = varint(s0, p)
 	tile.narcs, p = varint(s0, p)
 	tile.nportals = varint(s0, p)
-	if floor(flags / 8) % 2 == 1 then
-		-- S1 ends in the corner and shore bits the pack stored (4.7), which Geometry reads in place of its sweep
-		local s1, n = tile.s1, 2 * floor((tile.nv + 7) / 8)
-		tile.swept, tile.s1 = s1:sub(#s1 - n + 1), s1:sub(1, #s1 - n)
-	end
+	tile.swept = swept
 	-- index strings hold w bytes an index, and 256^w - 1 stands for OPEN in them
 	tile.w = max(2, width(max(tile.nv, tile.nt)))
 	tile.open = 256 ^ tile.w - 1

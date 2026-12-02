@@ -263,14 +263,22 @@ end
 
 -- The triangle across each half-edge i (0-based, false for none): the one holding the reverse b -> a, when exactly one
 -- triangle holds it and exactly one holds a -> b. A directed edge two triangles hold (folded ground the bake left in
--- one piece) is ambiguous, so it joins nothing and stays a wall on both.
+-- one piece) is ambiguous, so it joins nothing and stays a wall on both. Each undirected edge is looked up once, from
+-- its half-edge with the smaller tail: a pair found sets both of its entries, and an edge held one way only has none.
 local function neighbours(tri, head, link, nt)
 	local nb = {}
 	for i = 1, nt * 3 do
+		nb[i] = false
+	end
+	for i = 1, nt * 3 do
 		local k = (i - 1) % 3
 		local a, b = tri[i], tri[i - k + (k + 1) % 3]
-		local n, j = holders(tri, head, link, b, a)
-		nb[i] = n == 1 and holders(tri, head, link, a, b) == 1 and floor((j - 1) / 3)
+		if a < b then
+			local n, j = holders(tri, head, link, b, a)
+			if n == 1 and holders(tri, head, link, a, b) == 1 then
+				nb[i], nb[j] = floor((j - 1) / 3), floor((i - 1) / 3)
+			end
+		end
 		if i % 6144 == 0 then
 			Check()
 		end
