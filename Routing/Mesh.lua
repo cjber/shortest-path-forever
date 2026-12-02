@@ -133,11 +133,10 @@ end
 -- A new root, unless one with the same key already has a cost no higher (root-level pruning). Vertex roots are keyed
 -- by tile and vertex, so each mesh corner is expanded from its cheapest root only. A corner turned round has `turn`,
 -- the side of the line from its parent through it that the parent cannot see (-1 right, 1 left). Weighted, a corner
--- also roots where its parent sees past it, expanding only that cone's side, so a root that ties it keeps its own
--- expansion.
+-- root sees all round it (`expandCone`), so a root that ties it would only repeat its expansion.
 local function newRoot(x, y, z, g, parent, key, fall, turn)
 	local best = S.best[key]
-	if best and (best < g or best == g and not weighted) then
+	if best and best <= g then
 		return nil
 	end
 	S.best[key] = g
@@ -767,7 +766,9 @@ local function expandCone(id)
 		local bx, by, bz = vertex(tile, qv[1])
 		local tb = slot(tile, first + (k + 1) % m)
 		local b = reached(r, tile, tb, bx, by, bz, tile.id * KEY + qv[1], -1)
-		if b then
+		if b and weighted then
+			pushPoint(b, tile, P)
+		elseif b then
 			S.seen[b], plainChain = { [tile.id * KEY + P] = true }, own
 			reach(b, tile, P)
 			rotate(b, tile, P, (k + 1) % m)
@@ -784,7 +785,9 @@ local function expandCone(id)
 		local ax, ay, az = vertex(tile, qv[m])
 		local ta = slot(tile, first + k)
 		local a = reached(r, tile, ta, ax, ay, az, tile.id * KEY + qv[m], 1)
-		if a then
+		if a and weighted then
+			pushPoint(a, tile, P)
+		elseif a then
 			S.seen[a], plainChain = { [tile.id * KEY + P] = true }, own
 			reach(a, tile, P)
 			rotate(a, tile, P, (k + m - 1) % m)
