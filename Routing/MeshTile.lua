@@ -165,7 +165,8 @@ end
 
 -- The stored text of tile `key` on `map`, or with `far` its far copy, or nil when the map has no such tile.
 -- Data/MeshIndex.lua maps each tile to its block; the block addon loads on the tile's first read and fills `tiles`
--- with every tile of the block.
+-- with every tile of the block. A block that fails to load is an error (the caller reports it and the next read tries
+-- again), never a tile the map lacks.
 function MeshTile.source(map, key, far)
 	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[map]
 	data = data and far and data.far or data
@@ -174,7 +175,11 @@ function MeshTile.source(map, key, far)
 		return nil
 	end
 	if data.tiles[key] == nil then
-		C_AddOns.LoadAddOn(MeshTile.Block(map, n, far))
+		local name = MeshTile.Block(map, n, far)
+		local loaded, reason = C_AddOns.LoadAddOn(name)
+		if not loaded then
+			error(string.format("mesh block %s did not load: %s", name, tostring(reason)), 0)
+		end
 	end
 	return data.tiles[key]
 end
