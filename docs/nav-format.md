@@ -86,17 +86,16 @@ An outline vertex `v` (its star an open fan of one class and one bound, from out
 goes by the same refill with the chord `a -> b` as one more open edge, when all of these hold:
 
 - `v` is not frozen (the ends of an open edge on a tile side or of a join, found on the welded surface).
-- The corner is convex or straight, and every star vertex lies within the wedge `b, v, a`: the chord only cuts
-  area off, never adds it.
-- `a -> v` and `v -> b` were drawn by the weld along one side of one face piece (each drawn edge is labelled by its
-  side, `surface_gen.weld`), so `v` is a lattice point the side's exact segment crosses, not a corner the face has;
-  or the three are collinear, which moves nothing in plan.
+- The corner is convex or straight with every star vertex within the wedge `b, v, a`, so the chord cuts the sliver
+  `a, v, b` away; or it is reflex with every other star vertex strictly left of the chord, so the chord adds it.
+- `v` and every outline vertex already removed between `a` and `b` lie within 0.3 yd of the chord on its right
+  (`mesh_in.OUTLINE_IN`, cutting ground away) and within half a plan step on its left (`OUTLINE_OUT`, adding it).
 - No live triangle holds the chord either way.
-- The chord is exact: no input edge under its refill triangle crosses it off the input surface, and every input
-  vertex on it lies at the chord's height.
 
-Every drawn point of one side is within `r` of that side's exact segment, so the chord is too, and the outline stays
-within `r` of the exact outline (2.2), the band the weld already allows.
+The refill's error check (above) covers the chord where it crosses input edges, so its heights stay within the bound.
+The inward tolerance sits under the body's radius and matches the outline gap of an independent walking map of the
+same terrain (90% of its outline within 0.33 yd of ours); the outward one is the error the body polygon's corners
+already spend (2.2).
 
 Measured on crop tiles of the raw extract (rawtri v2, welded by `surface_gen.build_surface` with the simplification
 as the only merge), with mesh_sections' encoders (S1 coding 0 and 1, S2) under zlib level 9. "Welded" is the surface
@@ -156,9 +155,9 @@ The arguments:
   bounds that area. The builder counts both cases, and both were 0 on every crop tile below.
 - **Coplanar merge and simplify.** Both remove vertices and never move one, keep each triangle's class, and bound
   the height change exactly as 2.1 states: 181/256 yd on ground, 0 on steep and liquid. A closed fan's removal keeps
-  the plan set. An outline vertex's removal cuts a convex or straight corner by a chord between two points drawn
-  along one exact side: both ends are within `r` of that side, so the chord is, and the outline stays within `r` of
-  the exact outline, only ever losing area.
+  the plan set. An outline vertex's removal replaces a run of outline vertices by a chord within 0.3 yd of each on
+  the walkable side and half a plan step on the other, so the outline stays within `r` plus 0.3 yd of the exact
+  outline inward and `r` plus half a step outward.
 - **Decode polygon merge.** The decoder merges non-steep triangles of one class and piece across shared edges into
   strictly convex polygons. The search's cost is plan distance (`Mesh.dist`), so the walkable set and every length
   are unchanged; steep triangles stay single, so the downhill rule (8.1) reads the same normals.

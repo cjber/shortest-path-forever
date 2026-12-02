@@ -188,7 +188,7 @@ class MeshHelpers(unittest.TestCase):
         verts, tris = grid(3, lambda i, j: 4 if (i, j) == (1, 1) else 0)
         for bound, removed in ((0, 0), (Fraction(7, 2), 0), (4, 1)):
             out = mesh_in.simplify(
-                verts, tris, [GROUND] * 8, [0] * 8, [bound] * 8, {}, set(range(9)), lambda pts, p: GROUND
+                verts, tris, [GROUND] * 8, [0] * 8, [bound] * 8, set(range(9)), lambda pts, p: GROUND
             )
             self.assertEqual((out[4]["removed"], len(out[1])), (removed, 8 - 2 * removed))
         flat = mesh_in.simplify(
@@ -196,28 +196,26 @@ class MeshHelpers(unittest.TestCase):
             [GROUND] * 8,
             [0] * 8,
             [0] * 8,
-            {},
             set(range(9)),
             lambda pts, p: GROUND,
         )
         self.assertEqual((flat[4], len(flat[0])), ({"removed": 1, "outline_removed": 0, "max_error": 0}, 8))
 
-    def test_simplify_cuts_an_outline_corner_only_inside_one_segment(self):
-        # a bottom outline a -> v -> b under two strips: v goes when one exact segment drew both its edges (a hot cell
-        # that segment crossed) and stays when two did (the segments' corner), when it is frozen, or when the outline
-        # turns right there, since the chord would add ground
+    def test_simplify_cuts_an_outline_corner_only_within_its_tolerance(self):
+        # a bottom outline a -> v -> b under two strips: v goes when it is within OUTLINE_IN (4.5 steps) below the
+        # chord a -> b, and stays when further, when it is frozen, or when it is above the chord by more than
+        # OUTLINE_OUT (half a step), since the chord would add that much ground
         a, b, c, d, e = (0, 10, 0), (20, 10, 0), (0, 20, 0), (10, 21, 0), (20, 20, 0)
         tris = [(1, 2, 4), (1, 4, 0), (0, 4, 3), (2, 5, 4)]
-        for v, label, frozen, removed in (
-            ((10, 9, 0), {(0, 1): 0, (1, 2): 0}, set(), 1),
-            ((10, 9, 0), {(0, 1): 0, (1, 2): 1}, set(), 0),
-            ((10, 9, 0), {(0, 1): 0, (1, 2): 0}, {1}, 0),
-            ((10, 11, 0), {(0, 1): 0, (1, 2): 0}, set(), 0),
+        for v, frozen, removed in (
+            ((10, 9, 0), set(), 1),
+            ((10, 6, 0), set(), 1),
+            ((10, 5, 0), set(), 0),
+            ((10, 9, 0), {1}, 0),
+            ((10, 11, 0), set(), 0),
         ):
             verts = [a, v, b, c, d, e]
-            out = mesh_in.simplify(
-                verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, label, frozen, lambda pts, p: GROUND
-            )
+            out = mesh_in.simplify(verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, frozen, lambda pts, p: GROUND)
             self.assertEqual((out[4]["removed"], out[4]["outline_removed"]), (removed, removed))
             if removed:
                 self.assertIn((a, b), boundary(out[0], out[1]))
@@ -229,7 +227,7 @@ class MeshHelpers(unittest.TestCase):
         verts, tris = [*verts, (15, 25, 20)], [*tris, (6, 18, 25)]
         n = len(tris)
         out = mesh_in.simplify(
-            verts, tris, [GROUND] * n, [0] * n, [0] * n, {}, set(range(len(verts))), lambda pts, p: GROUND
+            verts, tris, [GROUND] * n, [0] * n, [0] * n, set(range(len(verts))), lambda pts, p: GROUND
         )
         self.assertEqual(out[4]["removed"], 7)
         self.assertEqual(boundary(out[0], out[1]), boundary(verts, tris))
@@ -240,7 +238,7 @@ class MeshHelpers(unittest.TestCase):
         verts = [(0, 0, 0), (20, 0, 0), (20, 20, 0), (0, 20, 0), (10, 10, 0)]
         tris = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
         out = mesh_in.simplify(
-            verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, {}, set(range(5)), lambda pts, p: GROUND
+            verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, set(range(5)), lambda pts, p: GROUND
         )
         self.assertEqual(out[4]["removed"], 0)
         self.assertEqual(open_groups(out[0], out[1]), open_groups(verts, tris))
@@ -248,7 +246,7 @@ class MeshHelpers(unittest.TestCase):
     def test_simplify_keeps_a_vertex_whose_fill_would_change_class(self):
         verts, tris = grid(3, lambda i, j: 0)
         out = mesh_in.simplify(
-            verts, tris, [GROUND] * 8, [0] * 8, [0] * 8, {}, set(range(9)), lambda pts, p: STEEP
+            verts, tris, [GROUND] * 8, [0] * 8, [0] * 8, set(range(9)), lambda pts, p: STEEP
         )
         self.assertEqual(out[4]["removed"], 0)
 
@@ -256,7 +254,7 @@ class MeshHelpers(unittest.TestCase):
         verts, tris = grid(7, lambda i, j: (i * i + 3 * j + i * j) % 5)
         n = len(tris)
         out_verts, out_tris, _cls, _poly, stats = mesh_in.simplify(
-            verts, tris, [GROUND] * n, [0] * n, [2] * n, {}, set(range(len(verts))), lambda pts, p: GROUND
+            verts, tris, [GROUND] * n, [0] * n, [2] * n, set(range(len(verts))), lambda pts, p: GROUND
         )
         self.assertGreater(stats["removed"], 0)
         self.assertLessEqual(stats["max_error"], 2)

@@ -71,10 +71,13 @@ struct PairHash {
     }
 };
 
+// mesh_in.OUTLINE_IN and OUTLINE_OUT: how far, in sixteenths of a lattice step, an outline chord may pass from the
+// outline vertices it replaces, inward (cutting walkable area away) and outward (adding it)
+static const i64 OUTLINE_IN = 72, OUTLINE_OUT = 8;
+
 static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char> &frozen, const Classifier &classify,
                      i64 &removed_out, i64 &outline_out, Frac &worst_out) {
     const vector<V3> &verts = w.verts;
-    std::unordered_map<i64, int> label = w.label;
     vector<ITri> tris = w.tris;
     vector<int> cls = w.cls, poly = w.poly;
     vector<Frac> bound = bound_in;
@@ -159,20 +162,31 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         return chain.size() == ts.size() + 1;
     };
 
-    // whether outline chord a->b runs exactly on the source triangles `under`: no vertical gap where it crosses one's
-    // edge, and every source vertex strictly inside it at its height
-    auto exact_chord = [&](int a, int b, const vector<int> &under) {
+    // the outline vertices each open edge stands for: those removed between its ends
+    std::unordered_map<i64, vector<int>> skipped;
+    // whether p is within the outline tolerance of chord a -> b: OUTLINE_IN on its right (the chord cuts walkable area
+    // away), OUTLINE_OUT on its left (the chord adds area)
+    auto near_seg = [&](const V3 &p, const V3 &a, const V3 &b) {
+        i64 lx = b.x - a.x, ly = b.y - a.y, len2 = lx * lx + ly * ly;
+        i64 along = (p.x - a.x) * lx + (p.y - a.y) * ly;
+        i128 c = icross(a, b, p);
+        i128 e = c > 0 ? OUTLINE_OUT : OUTLINE_IN;
+        if (along <= 0 || along >= len2) {
+            const V3 &q = along <= 0 ? a : b;
+            i64 dx = p.x - q.x, dy = p.y - q.y;
+            return (i128)256 * (dx * dx + dy * dy) <= e * e;
+        }
+        return (i128)256 * c * c <= e * e * len2;
+    };
+    auto within_cut = [&](int a, int v, int b) {
         const V3 &pa = verts[a], &pb = verts[b];
-        i64 lx = pb.x - pa.x, ly = pb.y - pa.y, len2 = lx * lx + ly * ly;
-        for (int o : under)
-            for (int k = 0; k < 3; k++) {
-                const V3 &p = source[o][k];
-                Frac gap;
-                if (crossing_error_abs(pa, pb, p, source[o][(k + 1) % 3], gap) && gap.n != 0) return false;
-                if (icross(pa, pb, p) != 0) continue;
-                i64 along = (p.x - pa.x) * lx + (p.y - pa.y) * ly;
-                if (0 < along && along < len2 && (p.z - pa.z) * len2 != along * (pb.z - pa.z)) return false;
-            }
+        if (!near_seg(verts[v], pa, pb)) return false;
+        for (i64 k : {edge_key(a, v), edge_key(v, b)}) {
+            auto it = skipped.find(k);
+            if (it != skipped.end())
+                for (int u : it->second)
+                    if (!near_seg(verts[u], pa, pb)) return false;
+        }
         return true;
     };
 
@@ -181,7 +195,7 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         vector<int> ts;
         vector<ITri> fill;
         vector<vector<int>> unders;
-        int chord_a = -1, chord_b = -1, chord_label = -1;  // an outline removal's new open edge and its segment
+        int chord_a = -1, chord_b = -1;  // an outline removal's new open edge
     };
 
     auto error = [&](const ITri &tri, const vector<int> &under, const std::set<std::pair<int, int>> &edges,
@@ -215,21 +229,20 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
     auto plan = [&](int v, Plan &best) {
         vector<int> ts, ring;
         if (!has_star[v]) return false;
-        int ca = -1, cb = -1, chord_label = -1;
+        int ca = -1, cb = -1;
         if (!fan(v, ts, ring)) {
             if (frozen[v] || !open_fan(v, ts, ring)) return false;
             ca = ring.back(), cb = ring[0];
             const V3 &pv = verts[v], &pa = verts[ca], &pb = verts[cb];
-            i64 turn = icross(pv, pb, pa);
-            if (turn < 0) return false;
-            for (int r : ring)
-                if (icross(pv, pb, verts[r]) < 0 || icross(pv, verts[r], pa) < 0) return false;
-            auto in = label.find(edge_key(ca, v)), out = label.find(edge_key(v, cb));
-            if (in != label.end() && out != label.end() && in->second == out->second)
-                chord_label = in->second;
-            else if (turn != 0)
-                return false;
-            if (live_of(ca, cb) || live_of(cb, ca)) return false;
+            if (icross(pv, pb, pa) < 0) {
+                // a reflex v: the chord passes outside it, every other chain vertex strictly inside the chord
+                for (size_t i = 1; i + 1 < ring.size(); i++)
+                    if (icross(pa, pb, verts[ring[i]]) <= 0) return false;
+            } else {
+                for (int r : ring)
+                    if (icross(pv, pb, verts[r]) < 0 || icross(pv, verts[r], pa) < 0) return false;
+            }
+            if (!within_cut(ca, v, cb) || live_of(ca, cb) || live_of(cb, ca)) return false;
         }
         Frac limit = bound[ts[0]];
         int c = cls[ts[0]];
@@ -242,6 +255,9 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         for (size_t i = 0; i < n; i++) sides.insert({ring[i], ring[(i + 1) % n]});
         for (auto &s : sides)
             if (!live_of(s.second, s.first)) opened.insert(s);
+        // the edges that keep their heights: every ring side but an outline removal's new chord
+        std::set<std::pair<int, int>> kept = sides;
+        if (ca >= 0) kept.erase({ca, cb});
         bool found = false;
         vector<int> rotated(n);
         vector<ITri> fill;
@@ -277,19 +293,16 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
             vector<vector<int>> unders(fill.size());
             bool first = true;
             for (size_t k = 0; k < fill.size(); k++) {
-                Frac e = error(fill[k], under, sides, unders[k]);
+                Frac e = error(fill[k], under, kept, unders[k]);
                 if (first || frac_lt(worst, e)) worst = e;
                 first = false;
-                for (int j = 0; j < 3 && ca >= 0; j++)
-                    if (fill[k][j] == ca && fill[k][(j + 1) % 3] == cb && !exact_chord(ca, cb, unders[k])) ok = false;
             }
-            if (!ok) continue;
             if (frac_le(worst, limit) && (!found || frac_lt(worst, best.err))) {
                 best.err = worst;
                 best.ts = ts;
                 best.fill = fill;
                 best.unders = std::move(unders);
-                best.chord_a = ca, best.chord_b = cb, best.chord_label = chord_label;
+                best.chord_a = ca, best.chord_b = cb;
                 found = true;
                 if (worst.n == 0) break;
             }
@@ -354,7 +367,16 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         removed++;
         if (p.chord_a >= 0) {
             outline++;
-            if (p.chord_label >= 0) label[edge_key(p.chord_a, p.chord_b)] = p.chord_label;
+            vector<int> run;
+            for (i64 k : {edge_key(p.chord_a, v), edge_key(v, p.chord_b)}) {
+                auto it = skipped.find(k);
+                if (it != skipped.end()) {
+                    run.insert(run.end(), it->second.begin(), it->second.end());
+                    skipped.erase(it);
+                }
+                if (k == edge_key(p.chord_a, v)) run.push_back(v);
+            }
+            skipped[edge_key(p.chord_a, p.chord_b)] = std::move(run);
         }
         if (frac_lt(worst, top.e)) worst = top.e;
         std::set<int> touched;

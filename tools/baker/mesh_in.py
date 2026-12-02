@@ -28,6 +28,10 @@ GROUND, STEEP, WATER, OCEAN = 0, 1, 2, 3
 SIDES = ("-X", "+X", "-Y", "+Y")  # a tile's four borders; X is the world's north axis, Y its west axis
 SAFE, DAMAGING, LETHAL = 0, 1, 2  # fall classes
 WALK, FALL, STEP = 0, 1, 3  # edge kinds
+# How far, in sixteenths of a lattice step, an outline chord may pass from the outline vertices it replaces. Inward
+# (cutting walkable area away) 72 is 0.3 yd, under the body's RADIUS. Outward (adding area) 8 is half a step, the
+# error the body polygon's corners are allowed (surface_gen.SIDES), so the outline never grows past rounding.
+OUTLINE_IN, OUTLINE_OUT = 72, 8
 OPEN, WALL = -1, -2  # adjacency with no neighbour: an open edge (a join or gate may link it), or folded ground's wall
 
 
@@ -235,7 +239,7 @@ def crossing_error(u, w, a, b):
     return u[2] * den + lam * (w[2] - u[2]) - a[2] * den - mu * (b[2] - a[2]), den
 
 
-def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
+def simplify(verts, tris, cls, poly, bound, frozen, classify):
     """Remove vertices while the surface stays within each triangle's vertical bound of the input surface.
 
     bound[t] is the most, in z steps (an int or Fraction), the height over triangle t may move; classify(points, p)
@@ -245,12 +249,12 @@ def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
     each ring start, keeping the fill with the least error, and every refill triangle must classify as its fan.
 
     An outline vertex v, not in frozen, goes too when its star is one open chain x0 -> ... -> xk of at least two
-    triangles of one class and bound, its outline a = xk -> v -> b = x0 turns left or runs straight with
-    every chain vertex inside that turn, and the chord a -> b, an edge no live triangle holds, runs exactly on the
-    input triangles under it. The outline shrinks by at most the sliver a, v, b, never grows. Unless straight, a -> v
-    and v -> b must be drawn by one exact segment of a face's edge (label: directed edge to that segment, as weld
-    gives it), so v is a hot cell the segment crosses, not a corner the face has; the chord takes the label. Such a v
-    is within the lattice cell's half-diagonal of the segment, so the outline moves by no more than rounding moved it.
+    triangles of one class and bound and the chord a = xk -> b = x0 is an edge no live triangle holds. Where the
+    outline a -> v -> b turns left or runs straight, every chain vertex lies inside that turn and the chord cuts the
+    sliver a, v, b away; where it turns right, every other chain vertex lies strictly left of the chord, which adds
+    the sliver. v and every outline vertex removed before it between a and b (skipped) must lie within OUTLINE_IN of
+    the chord on its right and OUTLINE_OUT on its left, so the outline as a whole stays within those of the welded
+    one. The refill's error check covers the chord where it crosses input edges.
 
     The error is exact and measured against the input triangles, not the current ones: the difference of two
     piecewise planar surfaces over one footprint peaks at a corner of their overlay, so it is taken at every input
@@ -261,7 +265,7 @@ def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
 
     Returns (verts, tris, cls, poly, stats) with unused vertices dropped and the rest in their input order."""
     source = [tuple(verts[v] for v in tri) for tri in tris]
-    label = dict(label)
+    skipped = {}  # open edge (a, b): the outline vertices removed between a and b, in order
     tris, cls, poly, bound = list(tris), list(cls), list(poly), list(bound)
     cover = [[t] for t in range(len(tris))]
     alive = [True] * len(tris)
@@ -307,28 +311,25 @@ def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
             chain.append(nxt[chain[-1]])
         return (ts, chain) if len(chain) == len(ts) + 1 else None
 
-    def exact_chord(a, b, under):
-        """Whether chord a -> b runs exactly on the input triangles under: no height gap where it crosses one's edge,
-        and every input vertex strictly inside it at its height."""
-        pa, pb = verts[a], verts[b]
+    def near_chord(p, pa, pb):
+        """Whether p is within OUTLINE_IN right of segment pa -> pb or OUTLINE_OUT left of it, in sixteenth steps."""
         lx, ly = pb[0] - pa[0], pb[1] - pa[1]
         length2 = lx * lx + ly * ly
-        for o in under:
-            for k, p in enumerate(source[o]):
-                gap = crossing_error(pa, pb, p, source[o][(k + 1) % 3])
-                if gap is not None and gap[0] != 0:
-                    return False
-                along = (p[0] - pa[0]) * lx + (p[1] - pa[1]) * ly
-                if (
-                    cross(pa, pb, p) == 0
-                    and 0 < along < length2
-                    and (p[2] - pa[2]) * length2 != along * (pb[2] - pa[2])
-                ):
-                    return False
-        return True
+        along = (p[0] - pa[0]) * lx + (p[1] - pa[1]) * ly
+        c = cross(pa, pb, p)
+        e = OUTLINE_OUT if c > 0 else OUTLINE_IN
+        if along <= 0 or along >= length2:
+            q = pa if along <= 0 else pb
+            return 256 * ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) <= e * e
+        return 256 * c * c <= e * e * length2
 
-    def error(tri, under, ring):
-        """The refill triangle's exact error against the input triangles under it, and those triangles."""
+    def within_cut(a, v, b):
+        pa, pb = verts[a], verts[b]
+        return all(near_chord(verts[u], pa, pb) for u in (*skipped.get((a, v), ()), v, *skipped.get((v, b), ())))
+
+    def error(tri, under, kept):
+        """The refill triangle's exact error against the input triangles under it, and those triangles. kept holds
+        the edges that keep their heights: the ring's sides, an outline removal's chord excepted."""
         pts = tuple(verts[u] for u in tri)
         under = [o for o in under if not apart(pts, source[o])]
         worst = Fraction(0)
@@ -336,10 +337,9 @@ def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
             if contains(p, *pts):
                 n, d = plane_error(pts, p)
                 worst = max(worst, Fraction(abs(n), d))
-        edges = {(a, b) for a, b in zip(ring, ring[1:] + ring[:1], strict=True)}
         for i in range(3):
-            if (tri[i], tri[(i + 1) % 3]) in edges:
-                continue  # a ring edge keeps its heights
+            if (tri[i], tri[(i + 1) % 3]) in kept:
+                continue
             u, w = pts[i], pts[(i + 1) % 3]
             for o in under:
                 for k in range(3):
@@ -350,7 +350,7 @@ def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
 
     def plan(v):
         """(error, star, fill, the input triangles under each, outline chord) for removing v, or None when it may not
-        go. The chord is (a, b, its label or None) for an outline vertex, else None."""
+        go. The chord is (a, b) for an outline vertex, else None."""
         found, chord = fan(v), None
         if found is None:
             found = None if v in frozen else open_fan(v)
@@ -358,17 +358,14 @@ def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
                 return None
             a, b = found[1][-1], found[1][0]
             pv, pa, pb = verts[v], verts[a], verts[b]
-            turn = cross(pv, pb, pa)
-            if turn < 0 or any(cross(pv, pb, verts[r]) < 0 or cross(pv, verts[r], pa) < 0 for r in found[1]):
-                return None
-            shared = label.get((a, v))
-            if shared is None or shared != label.get((v, b)):
-                if turn:
+            if cross(pv, pb, pa) < 0:
+                if any(cross(pa, pb, verts[r]) <= 0 for r in found[1][1:-1]):
                     return None
-                shared = None
-            if live[a, b] or live[b, a]:
+            elif any(cross(pv, pb, verts[r]) < 0 or cross(pv, verts[r], pa) < 0 for r in found[1]):
                 return None
-            chord = (a, b, shared)
+            if not within_cut(a, v, b) or live[a, b] or live[b, a]:
+                return None
+            chord = (a, b)
         ts, ring = found
         limit, c = bound[ts[0]], cls[ts[0]]
         under = sorted({o for t in ts for o in cover[t]})
@@ -387,13 +384,7 @@ def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
             diagonals = {(tri[e], tri[(e + 1) % 3]) for tri in fill for e in range(3)} - sides
             if any(live[d] or live[d[1], d[0]] for d in diagonals):
                 continue
-            checked = [error(tri, under, ring) for tri in fill]
-            if chord is not None and not all(
-                exact_chord(chord[0], chord[1], o)
-                for tri, (_, o) in zip(fill, checked, strict=True)
-                if chord[:2] in ((tri[0], tri[1]), (tri[1], tri[2]), (tri[2], tri[0]))
-            ):
-                continue
+            checked = [error(tri, under, sides - {chord}) for tri in fill]
             worst = max(e for e, _ in checked)
             if worst <= limit and (best is None or worst < best[0]):
                 best = (worst, ts, fill, [o for _, o in checked], chord)
@@ -432,8 +423,8 @@ def simplify(verts, tris, cls, poly, bound, label, frozen, classify):
         removed, worst = removed + 1, max(worst, e)
         if chord is not None:
             outline += 1
-            if chord[2] is not None:
-                label[chord[:2]] = chord[2]
+            a, b = chord
+            skipped[a, b] = [*skipped.pop((a, v), ()), v, *skipped.pop((v, b), ())]
         for u in {u for tri in fill for u in tri}:
             version[u] += 1
             again = plan(u)
