@@ -75,6 +75,40 @@ struct PairHash {
 // outline vertices it replaces, inward (cutting walkable area away) and outward (adding it)
 static const i64 OUTLINE_IN = 72, OUTLINE_OUT = 8;
 
+// mesh_in.segments_meet: whether closed segments p-q and a-b share a point
+static bool segments_meet(const V3 &p, const V3 &q, const V3 &a, const V3 &b) {
+    i64 d[4] = {icross(a, b, p), icross(a, b, q), icross(p, q, a), icross(p, q, b)};
+    auto sgn = [](i64 x) { return (x > 0) - (x < 0); };
+    if (sgn(d[0]) * sgn(d[1]) < 0 && sgn(d[2]) * sgn(d[3]) < 0) return true;
+    const V3 *o[4][3] = {{&p, &a, &b}, {&q, &a, &b}, {&a, &p, &q}, {&b, &p, &q}};
+    for (int k = 0; k < 4; k++) {
+        const V3 &x = *o[k][0], &s = *o[k][1], &t = *o[k][2];
+        if (d[k] == 0 && std::min(s.x, t.x) <= x.x && x.x <= std::max(s.x, t.x) && std::min(s.y, t.y) <= x.y &&
+            x.y <= std::max(s.y, t.y))
+            return true;
+    }
+    return false;
+}
+
+// mesh_in.simple_ring: a simple polygon in (x, y): distinct points, no side doubling back along the one before it, no
+// two other sides touching
+static bool simple_ring(const vector<V3> &verts, const vector<int> &ring) {
+    size_t n = ring.size();
+    std::set<std::pair<i64, i64>> seen;
+    for (int u : ring)
+        if (!seen.insert({verts[u].x, verts[u].y}).second) return false;
+    for (size_t i = 0; i < n; i++) {
+        const V3 &p = verts[ring[(i + n - 1) % n]], &q = verts[ring[i]], &r = verts[ring[(i + 1) % n]];
+        if (icross(p, q, r) == 0 && (q.x - p.x) * (r.x - q.x) + (q.y - p.y) * (r.y - q.y) < 0) return false;
+        for (size_t j = i + 2; j < n; j++) {
+            if (i == 0 && j == n - 1) continue;
+            if (segments_meet(verts[ring[i]], verts[ring[(i + 1) % n]], verts[ring[j]], verts[ring[(j + 1) % n]]))
+                return false;
+        }
+    }
+    return true;
+}
+
 static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char> &frozen,
                      const vector<std::pair<int, int>> &twins, const Classifier &classify, i64 &removed_out,
                      i64 &outline_out, i64 &paired_out, Frac &worst_out) {
@@ -139,32 +173,43 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         return true;
     };
 
-    // an open fan: one chain x0 -> ... -> xk of ring vertices, v's out-edge v->x0 and in-edge xk->v open
-    auto open_fan = [&](int v, vector<int> &ts, vector<int> &chain) {
-        ts.assign(star[v].begin(), star[v].end());
-        if (ts.size() < 2) return false;
-        for (int t : ts)
-            if (cls[t] != cls[ts[0]] || !frac_eq(bound[t], bound[ts[0]]))
-                return false;
-        std::unordered_map<int, int> nxt;
+    // v's star as open chains x0 -> ... -> xk, one per place v is on the outline, each with its triangles (sorted);
+    // chains of one triangle or of mixed class or bound left out; none when the star is not such chains
+    auto open_fans = [&](int v, vector<vector<int>> &tss, vector<vector<int>> &chains) {
+        tss.clear();
+        chains.clear();
+        vector<int> ts(star[v].begin(), star[v].end());
+        std::unordered_map<int, std::pair<int, int>> nxt;  // a -> (b, triangle)
         std::unordered_set<int> ends;
         for (int t : ts) {
             int k = tris[t][0] == v ? 0 : tris[t][1] == v ? 1 : 2;
             int a = tris[t][(k + 1) % 3], b = tris[t][(k + 2) % 3];
-            if (!nxt.emplace(a, b).second || !ends.insert(b).second) return false;
+            if (!nxt.emplace(a, std::make_pair(b, t)).second) return;
+            ends.insert(b);
         }
-        chain.clear();
+        if (ends.size() != nxt.size()) return;
+        size_t total = 0;
+        vector<vector<int>> all_ts, all_chains;
         for (int t : ts) {
             int k = tris[t][0] == v ? 0 : tris[t][1] == v ? 1 : 2;
-            int a = tris[t][(k + 1) % 3];
-            if (!ends.count(a)) {
-                if (!chain.empty()) return false;
-                chain.push_back(a);
+            vector<int> chain = {tris[t][(k + 1) % 3]}, held;
+            if (ends.count(chain[0])) continue;
+            for (auto it = nxt.find(chain.back()); it != nxt.end(); it = nxt.find(chain.back())) {
+                held.push_back(it->second.second);
+                chain.push_back(it->second.first);
             }
+            std::sort(held.begin(), held.end());
+            total += held.size();
+            all_ts.push_back(std::move(held));
+            all_chains.push_back(std::move(chain));
         }
-        if (chain.empty()) return false;
-        for (auto it = nxt.find(chain.back()); it != nxt.end(); it = nxt.find(chain.back())) chain.push_back(it->second);
-        return chain.size() == ts.size() + 1;
+        if (total != ts.size()) return;  // a closed fan as well
+        for (size_t i = 0; i < all_ts.size(); i++) {
+            const vector<int> &h = all_ts[i];
+            bool one = h.size() > 1;
+            for (int t : h) one = one && cls[t] == cls[h[0]] && frac_eq(bound[t], bound[h[0]]);
+            if (one) tss.push_back(h), chains.push_back(all_chains[i]);
+        }
     };
 
     // the outline vertices each open edge stands for: those removed between its ends
@@ -238,24 +283,9 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         return worst;
     };
 
-    auto plan_side = [&](int v, Plan &best, bool paired) {
-        vector<int> ts, ring;
-        if (!has_star[v]) return false;
-        int ca = -1, cb = -1;
-        if (!fan(v, ts, ring)) {
-            if ((frozen[v] && !paired) || !open_fan(v, ts, ring)) return false;
-            ca = ring.back(), cb = ring[0];
-            const V3 &pv = verts[v], &pa = verts[ca], &pb = verts[cb];
-            if (icross(pv, pb, pa) < 0) {
-                // a reflex v: the chord passes outside it, every other chain vertex strictly inside the chord
-                for (size_t i = 1; i + 1 < ring.size(); i++)
-                    if (icross(pa, pb, verts[ring[i]]) <= 0) return false;
-            } else {
-                for (int r : ring)
-                    if (icross(pv, pb, verts[r]) < 0 || icross(pv, verts[r], pa) < 0) return false;
-            }
-            if (!within_cut(ca, v, cb, paired) || live_of(ca, cb) || live_of(cb, ca)) return false;
-        }
+    // best, or the refill of ring over star triangles ts when it has less error; (ca, cb) is the outline chord of an
+    // outline vertex, whose refill takes the class of its star, or (-1, -1)
+    auto plan_ring = [&](const vector<int> &ts, const vector<int> &ring, int ca, int cb, Plan &best, bool &found) {
         Frac limit = bound[ts[0]];
         int c = cls[ts[0]];
         vector<int> under;
@@ -270,18 +300,18 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         // the edges that keep their heights: every ring side but an outline removal's new chord
         std::set<std::pair<int, int>> kept = sides;
         if (ca >= 0) kept.erase({ca, cb});
-        bool found = false;
         vector<int> rotated(n);
         vector<ITri> fill;
         for (size_t r = 0; r < n; r++) {
             for (size_t i = 0; i < n; i++) rotated[i] = ring[(r + i) % n];
             if (!ear_clip(verts, rotated, fill)) continue;
             bool ok = true;
-            for (auto &t : fill)
-                if (classify(verts[t[0]], verts[t[1]], verts[t[2]], poly[ts[0]]) != c) {
-                    ok = false;
-                    break;
-                }
+            if (ca < 0)
+                for (auto &t : fill)
+                    if (classify(verts[t[0]], verts[t[1]], verts[t[2]], poly[ts[0]]) != c) {
+                        ok = false;
+                        break;
+                    }
             if (!ok) continue;
             for (auto &t : fill) {
                 int k = 0;
@@ -318,6 +348,24 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
                 found = true;
                 if (worst.n == 0) break;
             }
+        }
+    };
+
+    auto plan_side = [&](int v, Plan &best, bool paired) {
+        vector<int> ts, ring;
+        if (!has_star[v]) return false;
+        bool found = false;
+        if (fan(v, ts, ring)) {
+            plan_ring(ts, ring, -1, -1, best, found);
+            return found;
+        }
+        if (frozen[v] && !paired) return false;
+        vector<vector<int>> tss, chains;
+        open_fans(v, tss, chains);
+        for (size_t i = 0; i < chains.size(); i++) {
+            int ca = chains[i].back(), cb = chains[i][0];
+            if (within_cut(ca, v, cb, paired) && !live_of(ca, cb) && !live_of(cb, ca) && simple_ring(verts, chains[i]))
+                plan_ring(tss[i], chains[i], ca, cb, best, found);
         }
         return found;
     };
@@ -394,8 +442,7 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
                     live[{tri[e], tri[(e + 1) % 3]}]++;
                 }
             }
-            star[v].clear();
-            has_star[v] = 0;
+            has_star[v] = !star[v].empty();  // else v stays on the outline where it pinches
             version[v]++;  // a plan of v's twin made v go too
             removed++;
             if (ca >= 0) {
@@ -421,6 +468,8 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         std::set<int> touched;
         for (auto *fill : {&p.fill, &p.fill_w})
             for (auto &t : *fill) touched.insert(t.begin(), t.end());
+        for (int u : {top.v, p.w})
+            if (u >= 0 && has_star[u]) touched.insert(u);
         // a paired plan reads its twin's star too
         for (int u : std::set<int>(touched))
             if (twin[u] >= 0) touched.insert(twin[u]);

@@ -239,6 +239,36 @@ def crossing_error(u, w, a, b):
     return u[2] * den + lam * (w[2] - u[2]) - a[2] * den - mu * (b[2] - a[2]), den
 
 
+def simple_ring(verts, ring):
+    """Whether a ring of vertices is a simple polygon in (x, y): distinct points, no side doubling back along the
+    one before it, and no two other sides touching."""
+    pts = [verts[u][:2] for u in ring]
+    n = len(pts)
+    if len(set(pts)) != n:
+        return False
+    for i in range(n):
+        p, q, r = pts[i - 1], pts[i], pts[(i + 1) % n]
+        if cross(p, q, r) == 0 and (q[0] - p[0]) * (r[0] - q[0]) + (q[1] - p[1]) * (r[1] - q[1]) < 0:
+            return False
+        for j in range(i + 2, n):
+            if i == 0 and j == n - 1:
+                continue
+            if segments_meet(pts[i], pts[(i + 1) % n], pts[j], pts[(j + 1) % n]):
+                return False
+    return True
+
+
+def segments_meet(p, q, a, b):
+    """Whether closed segments p-q and a-b share a point."""
+    d = [cross(a, b, p), cross(a, b, q), cross(p, q, a), cross(p, q, b)]
+    if d[0] * d[1] < 0 and d[2] * d[3] < 0:
+        return True
+    return any(
+        d[k] == 0 and min(s[0], t[0]) <= o[0] <= max(s[0], t[0]) and min(s[1], t[1]) <= o[1] <= max(s[1], t[1])
+        for k, (o, s, t) in enumerate(((p, a, b), (q, a, b), (a, p, q), (b, p, q)))
+    )
+
+
 def simplify(verts, tris, cls, poly, bound, frozen, classify, twins=()):
     """Remove vertices while the surface stays within each triangle's vertical bound of the input surface.
 
@@ -248,13 +278,14 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify, twins=()):
     reader asks its class and height, never its source); the hole is refilled by ear clipping from
     each ring start, keeping the fill with the least error, and every refill triangle must classify as its fan.
 
-    An outline vertex v, not in frozen, goes too when its star is one open chain x0 -> ... -> xk of at least two
-    triangles of one class and bound and the chord a = xk -> b = x0 is an edge no live triangle holds. Where the
-    outline a -> v -> b turns left or runs straight, every chain vertex lies inside that turn and the chord cuts the
-    sliver a, v, b away; where it turns right, every other chain vertex lies strictly left of the chord, which adds
-    the sliver. v and every outline vertex removed before it between a and b (skipped) must lie within OUTLINE_IN of
-    the chord on its right and OUTLINE_OUT on its left, so the outline as a whole stays within those of the welded
-    one. The refill's error check covers the chord where it crosses input edges.
+    An outline vertex v, not in frozen, goes too where its star splits into open chains x0 -> ... -> xk, one per time
+    the outline passes through v (more than one at a pinch), each of at least two triangles of one class and bound.
+    Each chain is planned on its own: the chord a = xk -> b = x0 must be an edge no live triangle holds, and the ring
+    a, x0 .. xk must be a simple polygon, so the refill covers exactly the chain's footprint less or plus the sliver
+    a, v, b. v and every outline vertex removed before it between a and b (skipped) must lie within OUTLINE_IN of the
+    chord on its right and OUTLINE_OUT on its left, so the outline as a whole stays within those of the welded one.
+    An outline refill takes its chain's class: the chain is one class, and the sliver it gains is within OUTLINE_OUT
+    of it. The refill's error check covers the chord where it crosses input edges.
 
     The error is exact and measured against the input triangles, not the current ones: the difference of two
     piecewise planar surfaces over one footprint peaks at a corner of their overlay, so it is taken at every input
@@ -302,22 +333,33 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify, twins=()):
             return None  # an open fan (v is on the surface's boundary) or one folded over itself
         return ts, ring
 
-    def open_fan(v):
-        """v's star as one chain x0 -> ... -> xk, v's out-edge v -> x0 and in-edge xk -> v open, or None."""
+    def open_fans(v):
+        """v's star as open chains x0 -> ... -> xk, one per place v is on the outline (more than one where the outline
+        pinches at v), each with its triangles: v's out-edge v -> x0 and in-edge xk -> v are open. A chain of one
+        triangle, or of mixed class or bound, is left out; none when the star is not such chains."""
         ts = sorted(star[v])
-        if len(ts) < 2 or len({(cls[t], bound[t]) for t in ts}) > 1:
-            return None
-        nxt = {}
+        nxt, held = {}, {}
         for t in ts:
             k = tris[t].index(v)
-            nxt[tris[t][(k + 1) % 3]] = tris[t][(k + 2) % 3]
-        starts = set(nxt) - set(nxt.values())
-        if len(nxt) != len(ts) or len(set(nxt.values())) != len(ts) or len(starts) != 1:
-            return None  # pinched, or closed
-        chain = [*starts]
-        while chain[-1] in nxt:
-            chain.append(nxt[chain[-1]])
-        return (ts, chain) if len(chain) == len(ts) + 1 else None
+            a = tris[t][(k + 1) % 3]
+            if a in nxt:
+                return []
+            nxt[a], held[a] = tris[t][(k + 2) % 3], t
+        ends = set(nxt.values())
+        if len(ends) != len(nxt):
+            return []
+        chains = []
+        for t in ts:
+            k = tris[t].index(v)
+            chain = [tris[t][(k + 1) % 3]]
+            if chain[0] in ends:
+                continue
+            while chain[-1] in nxt:
+                chain.append(nxt[chain[-1]])
+            chains.append((sorted(held[u] for u in chain[:-1]), chain))
+        if sum(len(c) - 1 for _, c in chains) != len(ts):
+            return []  # a closed fan as well
+        return [(c_ts, c) for c_ts, c in chains if len(c_ts) > 1 and len({(cls[t], bound[t]) for t in c_ts}) == 1]
 
     def near_chord(p, pa, pb, paired):
         """Whether p is within OUTLINE_IN right of segment pa -> pb or OUTLINE_OUT left of it, in sixteenth steps."""
@@ -357,33 +399,18 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify, twins=()):
                         worst = max(worst, Fraction(abs(gap[0]), gap[1]))
         return worst, under
 
-    def plan_side(v, paired):
-        """(error, star, fill, the input triangles under each, outline chord, None) for removing v, or None when it
-        may not go. The chord is (a, b) for an outline vertex, else None."""
-        found, chord = fan(v), None
-        if found is None:
-            found = None if v in frozen and not paired else open_fan(v)
-            if found is None:
-                return None
-            a, b = found[1][-1], found[1][0]
-            pv, pa, pb = verts[v], verts[a], verts[b]
-            if cross(pv, pb, pa) < 0:
-                if any(cross(pa, pb, verts[r]) <= 0 for r in found[1][1:-1]):
-                    return None
-            elif any(cross(pv, pb, verts[r]) < 0 or cross(pv, verts[r], pa) < 0 for r in found[1]):
-                return None
-            if not within_cut(a, v, b, paired) or live[a, b] or live[b, a]:
-                return None
-            chord = (a, b)
-        ts, ring = found
+    def plan_ring(ts, ring, chord, best):
+        """best, or the refill of ring over star triangles ts when it has less error; chord is the outline chord
+        (a, b), a refill of an outline vertex, which takes the class of its star, or None."""
         limit, c = bound[ts[0]], cls[ts[0]]
         under = sorted({o for t in ts for o in cover[t]})
-        best = None
         sides = set(zip(ring, ring[1:] + ring[:1], strict=True))
         opened = {(a, b) for a, b in sides if not live[b, a]}
         for r in range(len(ring)):
             fill = ear_clip(verts, ring[r:] + ring[:r])
-            if fill is None or any(classify([verts[u] for u in tri], poly[ts[0]]) != c for tri in fill):
+            if fill is None or (
+                chord is None and any(classify([verts[u] for u in tri], poly[ts[0]]) != c for tri in fill)
+            ):
                 continue
             # each star triangle holds at most its one ring side open; a refill triangle holding two open edges
             # would lose a join between them, since joins pair edges of two triangles
@@ -399,6 +426,21 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify, twins=()):
                 best = (worst, ts, fill, [o for _, o in checked], chord, None)
                 if worst == 0:
                     break
+        return best
+
+    def plan_side(v, paired):
+        """(error, star, fill, the input triangles under each, outline chord, None) for removing v, or None when it
+        may not go. The chord is (a, b) for an outline vertex, else None."""
+        found = fan(v)
+        if found is not None:
+            return plan_ring(*found, None, None)
+        if v in frozen and not paired:
+            return None
+        best = None
+        for ts, chain in open_fans(v):
+            a, b = chain[-1], chain[0]
+            if within_cut(a, v, b, paired) and not live[a, b] and not live[b, a] and simple_ring(verts, chain):
+                best = plan_ring(ts, chain, (a, b), best)
         return best
 
     def plan(v):
@@ -442,7 +484,8 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify, twins=()):
             for k, u in enumerate(tri):
                 star[u].add(t)
                 live[u, tri[(k + 1) % 3]] += 1
-        del star[v]
+        if not star[v]:
+            del star[v]  # else v stays on the outline where it pinches
         version[v] += 1  # a plan of v's twin made v go too
         removed += 1
         if chord is not None:
@@ -461,6 +504,7 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify, twins=()):
             paired += 1
             touched |= {u for tri in pair[3] for u in tri}
         worst = max(worst, e)
+        touched |= {u for u in (v, pair and pair[0]) if u is not None and star.get(u)}
         # a paired plan reads its twin's star too
         touched |= {twin[u] for u in touched if twin.get(u) is not None}
         for u in touched:

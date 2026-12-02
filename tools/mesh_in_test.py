@@ -221,6 +221,28 @@ class MeshHelpers(unittest.TestCase):
             if removed:
                 self.assertIn((a, b), boundary(out[0], out[1]))
 
+    def test_simplify_cuts_an_outline_corner_whatever_the_fill_would_classify_as(self):
+        # an outline refill takes its chain's class: classify asks about the whole fill, which may span another
+        # class's ground beside a one-class chain
+        verts = [(0, 10, 0), (10, 9, 0), (20, 10, 0), (0, 20, 0), (10, 21, 0), (20, 20, 0)]
+        tris = [(1, 2, 4), (1, 4, 0), (0, 4, 3), (2, 5, 4)]
+        out = mesh_in.simplify(verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, set(), lambda pts, p: STEEP)
+        self.assertEqual((out[4]["outline_removed"], set(out[2])), (1, {GROUND}))
+
+    def test_simplify_cuts_an_outline_pinch_on_each_side(self):
+        # two sheets touching at v: the upper sheet's bottom outline a -> v -> b bends half a step down to v, the
+        # lower sheet's top outline runs straight through it; each side's chain is planned on its own and v goes
+        a, v, b, c, d, e = (0, 10, 0), (10, 9, 0), (20, 10, 0), (0, 20, 0), (10, 21, 0), (20, 20, 0)
+        verts = [a, v, b, c, d, e, (0, 9, 0), (20, 9, 0), (0, 0, 0), (10, -1, 0), (20, 0, 0)]
+        tris = [(1, 2, 4), (1, 4, 0), (0, 4, 3), (2, 5, 4), (6, 9, 1), (9, 7, 1), (6, 8, 9), (9, 10, 7)]
+        n = len(tris)
+        frozen = set(range(len(verts))) - {1}
+        out = mesh_in.simplify(verts, tris, [GROUND] * n, [0] * n, [0] * n, frozen, lambda pts, p: GROUND)
+        self.assertNotIn(v, out[0])
+        edges = boundary(out[0], out[1])
+        self.assertIn((a, b), edges)
+        self.assertIn(((20, 9, 0), (0, 9, 0)), edges)
+
     def test_simplify_removes_join_vertices_with_their_twins(self):
         # a step: strip A at height 0 below y = 10, strip B at height 2 above it, every vertex frozen, and the rows
         # off the seam on another bound, so only seam vertices may go; given the seam's vertices as twins, its middle
