@@ -1,2 +1,9 @@
 [extend]
 useDefault = true
+
+# The walking maps are generated data ("do not edit"): their long runs of base64 or raw bytes match the generic key
+# patterns and can hold no secret. Nav/ is the retired grid map, still in the history gitleaks scans; Mesh/ holds
+# the triangle-mesh blocks of tools/baker/mesh_blocks.py.
+[[allowlists]]
+description = "generated walking-map data"
+paths = ['''^Nav/Nav\d+(?:_\d+)?\.lua$''', '''^Mesh/[^/]+/Tiles\.lua$''']
