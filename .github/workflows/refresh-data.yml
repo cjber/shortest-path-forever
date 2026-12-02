@@ -52,7 +52,7 @@ jobs:
       # verifies each pin from.
       - name: Install the Lua toolchain
         if: steps.pins.outputs.changed == 'true'
-        uses: cjber/forever-core/.github/actions/toolchain@bf018c8b0703221fb9d65773c4fb0b3b4b98b5db # main
+        uses: cjber/forever-core/.github/actions/toolchain@1f0f17b55ae7fb82377632f412e884cb61a3de74 # main
         with:
           tools: lua stylua
       - name: Regenerate

@@ -40,10 +40,10 @@ jobs:
           persist-credentials: false
       # Every tool version lives in this checkout's tools/toolchain.json, which the action reads and installs and
       # verifies each pin from.
-      - uses: cjber/forever-core/.github/actions/toolchain@bf018c8b0703221fb9d65773c4fb0b3b4b98b5db # main
+      - uses: cjber/forever-core/.github/actions/toolchain@1f0f17b55ae7fb82377632f412e884cb61a3de74 # main
         with:
           tools: lua
-      - uses: agent-labs-dev/speedpatrol@078b917c62c9c3107134739810dc31fae7ccaddf # v0
+      - uses: agent-labs-dev/speedpatrol@cb528b4dd63590bbae6999968334f6ab66425eb4 # v0
         with:
           benchmarks: planner.journey planner.hearth
           fail-on-regression: true
