@@ -98,6 +98,17 @@ local function Packer()
 	function self.u16(v)
 		self.put(v, 2)
 	end
+	-- three 16-bit words at once, as a vertex is packed
+	function self.u16x3(a, b, c)
+		local ha, hb, hc = floor(a / 256), floor(b / 256), floor(c / 256)
+		buf[n + 1], buf[n + 2], buf[n + 3], buf[n + 4], buf[n + 5], buf[n + 6] =
+			a - ha * 256, ha, b - hb * 256, hb, c - hc * 256, hc
+		n = n + 6
+		if n >= 4000 then
+			parts[#parts + 1] = char(unpack(buf, 1, n))
+			n = 0
+		end
+	end
 	function self.u8(v)
 		self.put(v, 1)
 	end

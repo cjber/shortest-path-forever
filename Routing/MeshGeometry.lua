@@ -677,11 +677,11 @@ function MeshTile.Geometry(tile)
 	end
 	local nv = tile.nv
 	local xs, ys, zs, flag, out, shore, slope = adjacency(tile)
-	if tile.swept then
+	local swept = tile.swept
+	if swept then
 		-- the corners and the shore as the sweep below finds them, which the pack stored (docs/nav-format.md 4.7)
-		local s, nb = tile.swept, floor((nv + 7) / 8) * 8
 		for v = 0, nv - 1 do
-			flag[v], shore[v] = bitAt(s, v), bitAt(s, nb + v)
+			flag[v] = bitAt(swept, v)
 		end
 		out, tile.swept = {}, nil
 	end
@@ -813,9 +813,7 @@ function MeshTile.Geometry(tile)
 	local shoreBits, slopeBits, bit = 0, 0, 1
 	for i = 1, nv do
 		assert(zs[i] >= 0 and zs[i] < CORNER, "mesh tile height out of range")
-		verts.u16(xs[i])
-		verts.u16(ys[i])
-		verts.u16(zs[i] + (flag[i - 1] and CORNER or 0))
+		verts.u16x3(xs[i], ys[i], zs[i] + (flag[i - 1] and CORNER or 0))
 		shoreBits = shoreBits + (shore[i - 1] and bit or 0)
 		slopeBits = slopeBits + (slope[i - 1] and bit or 0)
 		if bit == 128 or i == nv then
@@ -826,7 +824,8 @@ function MeshTile.Geometry(tile)
 			bit = bit * 2
 		end
 	end
-	tile.v, tile.shore, tile.slope = verts.done(), shores.done(), slopes.done()
+	-- stored shore bits are already the packed ones
+	tile.v, tile.shore, tile.slope = verts.done(), swept and swept:sub(-#swept / 2) or shores.done(), slopes.done()
 	tile.s1 = nil
 	return tile
 end
