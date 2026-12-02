@@ -18,7 +18,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 - **Walks follow the ground you can walk.** Every walk is planned on a detailed walking map of floors, stairs, ramps and lifts. In Undercity, Ironforge, Stormwind, Orgrimmar, Thunder Bluff and in caves and mines, a walk keeps to the real floors and passages and ends on the floor you asked for. (#1015, #1328)
 - **Slopes and walls.** Walks keep to ground you can climb and go round mountains, cliffs and walls, taking a steep slope only downhill when that is shorter. Beside water, such as the Stormwind canals, they keep to the banks unless water walking is on. (#1108, #1283, #1329, #1347, #1415)
-- **Safe drops.** A route can drop from a ledge or cliff when the fall is safe or your health allows it, and the journey warns before a drop that costs health. It never takes a fall you would not survive. (#1474)
+- **Safe drops.** A route can drop from a ledge or cliff when the fall is under 14.57 yards, the height the game lets you survive unharmed. It never takes a longer fall. (#1474)
 - **The walking map loads as you need it.** Logging in reads only a list of areas, and each area loads when a route first needs it, so memory stays low and the first route is ready within seconds. Later routes reuse the areas already read. (#971, #1280, #1330, #1431)
 - **Short walks.** A route under 200 yards is planned and shown, planning the same route again picks up where it left off, and a goal close by is walked to rather than reached by a ride out and back. (#1300, #1358, #1414)
 
