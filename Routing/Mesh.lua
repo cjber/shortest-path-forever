@@ -59,12 +59,14 @@ local LV, RV = 1, 2 -- flags: the interval's L (R) end is the corner of the edge
 -- tiles (nTile) after the tile cache let them go.
 local nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF
 local nLdx, nLdy, nRdx, nRdy, nPlain
+local nLo, nHi, nSeen -- a cone's interval on its edge (`beaten`), and its edge's expanded cones when it was pushed
 local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap, rLink
 local heap, free -- free: node ids done with, for reuse
 local mostNodes, mostRoots = 0, 0 -- the largest search's node and root counts (Mesh.Size)
 local function fresh()
 	nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}
 	nLdx, nLdy, nRdx, nRdy, nPlain = {}, {}, {}, {}, {}
+	nLo, nHi, nSeen = {}, {}, {}
 	rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap, rLink = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 	heap, free = {}, {}
 end
@@ -201,12 +203,155 @@ local function plain(tile, P)
 	return known
 end
 
+-- Dominance on an edge. A cone B enters an edge on an interval of it from a root b at cost gB; a cone A the search has
+-- expanded on the same edge reaches each point x of its own interval in a straight line, at gA + |a - x|. A walk on
+-- from b through x costs gB + |b - x| + |x - y|, and a walk from a to x and on the same way costs no more where
+-- gA + |a - x| <= gB + |b - x|. So B is worthless once every point of its interval is won by an expanded cone, and no
+-- shortest walk is lost: none runs through a point another root reaches at least as cheaply. Costs here are lengths,
+-- so a weighted search keeps every cone. A position on an edge is steps from its first corner; the edge's record
+-- holds that corner, the unit direction and the expanded cones' (lo, hi, root), `n` of them.
+local DOM = 1e-7 -- steps of slack in a comparison: a cone better by less is not told from its rival
+local won, wonN = {}, 0 -- the parts of the interval under test that expanded cones win: lo, hi pairs
+
+local function edgeOf(tile, P, k)
+	local key = tile.id * KEY + P
+	local list = S.edge[key]
+	if not list then
+		list = {}
+		S.edge[key] = list
+	end
+	local e = list[k]
+	if not e then
+		local first, m = polygon(tile, P)
+		local cx, cy = vertex(tile, cornerOf(tile, slot(tile, first + k)))
+		local dx, dy = vertex(tile, cornerOf(tile, slot(tile, first + (k + 1) % m)))
+		local length = dist(cx, cy, dx, dy)
+		e = { cx, cy, (dx - cx) / length, (dy - cy) / length, n = 0 }
+		list[k] = e
+	end
+	return e
+end
+
+-- The positions in [u0, u1] where root a (cost gA) reaches the edge no dearer than root b (cost gB), added to `won`.
+-- With sa, ha the position of a's foot on the edge and its height over it (sb, hb for b), the two reach position s
+-- at gA + da(s) and gB + db(s). The winner changes only where db - da = D = gA - gB, found by squaring twice, so the
+-- positions between those are each all won or all lost, told apart at their ends and middle.
+local function winning(sa, ha, gA, sb, hb, gB, u0, u1)
+	local D = gA - gB
+	local m1 = 2 * (sa - sb)
+	local m0 = sb * sb - sa * sa + hb * hb - ha * ha - D * D
+	local qa, qb, qc = m1 * m1 - 4 * D * D, 2 * m1 * m0 + 8 * D * D * sa, m0 * m0 - 4 * D * D * (sa * sa + ha * ha)
+	local cuts, n = { u0 }, 1
+	local r1, r2
+	if math.abs(qa) > 1e-12 then
+		local disc = qb * qb - 4 * qa * qc
+		if disc >= 0 then
+			disc = sqrt(disc)
+			r1, r2 = (-qb - disc) / (2 * qa), (-qb + disc) / (2 * qa)
+			if r1 > r2 then
+				r1, r2 = r2, r1
+			end
+		end
+	elseif math.abs(qb) > 1e-12 then
+		r1 = -qc / qb
+	end
+	if r1 and r1 > u0 and r1 < u1 then
+		n = n + 1
+		cuts[n] = r1
+	end
+	if r2 and r2 > u0 and r2 < u1 then
+		n = n + 1
+		cuts[n] = r2
+	end
+	cuts[n + 1] = u1
+	local function margin(s)
+		local x, y = s - sa, s - sb
+		return sqrt(y * y + hb * hb) - sqrt(x * x + ha * ha) - D
+	end
+	for i = 1, n do
+		local p, q = cuts[i], cuts[i + 1]
+		if margin(p) >= -DOM and margin(q) >= -DOM and margin((p + q) / 2) >= -DOM then
+			wonN = wonN + 2
+			won[wonN - 1], won[wonN] = p, q
+		end
+	end
+end
+
+-- Whether every point of the interval [s0, s1] of edge record e is won by the cones expanded there, root r's rivals.
+local function beaten(e, r, s0, s1)
+	if e.n == 0 then
+		return false
+	end
+	local cx, cy, ux, uy = e[1], e[2], e[3], e[4]
+	local bx, by, gB = rX[r], rY[r], rG[r]
+	local sb = (bx - cx) * ux + (by - cy) * uy
+	local hb = math.abs((bx - cx) * uy - (by - cy) * ux)
+	wonN = 0
+	for i = 5, 4 + 3 * e.n, 3 do
+		local lo, hi = e[i], e[i + 1]
+		if hi >= s0 and lo <= s1 then
+			local a = e[i + 2]
+			local ax, ay, gA = rX[a], rY[a], rG[a]
+			if gA - gB <= dist(ax, ay, bx, by) + DOM then
+				local sa = (ax - cx) * ux + (ay - cy) * uy
+				local ha = math.abs((ax - cx) * uy - (ay - cy) * ux)
+				winning(sa, ha, gA, sb, hb, gB, math.max(lo, s0), math.min(hi, s1))
+			end
+		end
+	end
+	-- swept from s0, the won parts leave no gap
+	local at = s0
+	while at < s1 - DOM do
+		local far = at
+		for i = 1, wonN, 2 do
+			if won[i] <= at + DOM and won[i + 1] > far then
+				far = won[i + 1]
+			end
+		end
+		if far <= at then
+			return false
+		end
+		at = far
+	end
+	return true
+end
+
+-- Dominance between roots (`beaten`) holds only where every walk is a straight line from its last corner: steep ground
+-- refuses a level move, so a walk bending at an interval point there is not one the mesh allows. A search that holds
+-- a tile with steep triangles leaves it off.
+local function anySteep(tile)
+	if tile.anySteep == nil then
+		tile.anySteep = false
+		for t = 0, #tile.c - 1 do
+			if class(tile, t) == STEEP then
+				tile.anySteep = true
+				break
+			end
+		end
+	end
+	return tile.anySteep
+end
+
 local function pushCone(r, lx, ly, rx, ry, tile, P, k, flag, ldx, ldy, rdx, rdy)
 	if lx == rx and ly == ry then
 		return
 	end
+	S.steep = S.steep or anySteep(tile)
+	local s0, s1, e
+	if not weighted and not S.steep then
+		e = edgeOf(tile, P, k)
+		local ox, oy, dx, dy = e[1], e[2], e[3], e[4]
+		s0, s1 = (lx - ox) * dx + (ly - oy) * dy, (rx - ox) * dx + (ry - oy) * dy
+		if s0 > s1 then
+			s0, s1 = s1, s0
+		end
+		if beaten(e, r, s0, s1) then
+			return
+		end
+	end
 	local id = pushNode(CONE, r, tile, P, k, flag, rG[r] + bound(r, lx, ly, rx, ry))
 	nLdx[id], nLdy[id], nRdx[id], nRdy[id] = ldx, ldy, rdx, rdy
+	nLo[id], nHi[id], nSeen[id] = s0, s1, e and e.n
 	nPlain[id] = plainChain and plain(tile, P)
 end
 
@@ -820,6 +965,7 @@ local function begin(map, opts, held)
 		isPlain = opts.plain,
 		plain = {},
 		allow = opts.allow,
+		edge = {},
 		reverse = opts.reverse,
 		held = held or {},
 		best = {},
@@ -879,16 +1025,30 @@ local function run(start, targets, first)
 				end
 			end
 		elseif rG[root] <= s.best[rKey[root]] then
-			s.expanded = s.expanded + 1
+			local expand = true
+			local e
 			if nKind[id] == CONE then
-				plainChain = weighted and nPlain[id]
-				expandCone(id)
-			else
-				plainChain = weighted and plain(nTile[id], nPoly[id])
-				expandPoint(id)
+				e = nSeen[id] and edgeOf(nTile[id], nPoly[id], nEdge[id])
+				-- cones expanded on its edge since it was pushed may win all of it
+				expand = not (e and e.n ~= nSeen[id] and beaten(e, root, nLo[id], nHi[id]))
 			end
-			if s.expanded % 256 == 0 then
-				Check()
+			if expand then
+				s.expanded = s.expanded + 1
+				if nKind[id] == CONE then
+					plainChain = weighted and nPlain[id]
+					if e then
+						local n = e.n * 3 + 5
+						e[n], e[n + 1], e[n + 2] = nLo[id], nHi[id], root
+						e.n = e.n + 1
+					end
+					expandCone(id)
+				else
+					plainChain = weighted and plain(nTile[id], nPoly[id])
+					expandPoint(id)
+				end
+				if s.expanded % 256 == 0 then
+					Check()
+				end
 			end
 		end
 		free[#free + 1] = id
