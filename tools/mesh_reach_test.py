@@ -261,5 +261,52 @@ class ReachTest(unittest.TestCase):
                     self.assertEqual(self.closure(("n", i), falls), self.brute(seeds, falls) - {("n", i)})
 
 
+# A ring of two joins on steep ground: A1 and A2 (sharing an edge) joined to B1 along x = 10 (y 10 to 20) and to B2
+# along y = 20 (x 0 to 5), and B1, B3, B4, B5, B2 a fan of shared edges round (10, 20). Each join lifts the walk a
+# little (B lies above A along J1, A above B along J2), so laps of the ring enter A ever higher, towards a limit no lap
+# reaches. Along J1 A rises 2 to 17 and B1 13 to 20: a walk in A below H crosses J1 where A is below H and enters B as
+# high as 13 + (H - 2) * 7 / 15. The fan carries that height to B2 (every shared edge's high end is 20 or 22, above
+# it). Along J2 B2 rises 8 to 22 and A2 14 to 17: back into A as high as 14 + (G - 8) * 3 / 14. One lap is
+# F(H) = H / 10 + 1041 / 70, whose fixed point is A's height, 347 / 21, and B's, 13 + (347 / 21 - 2) * 7 / 15 = 178 / 9.
+RING = {
+    "A1": ([(10, 10, 2), (10, 20, 17), (5, 20, 17)], "A"),
+    "A2": ([(10, 10, 2), (5, 20, 17), (0, 20, 14)], "A"),
+    "B1": ([(10, 10, 13), (20, 20, 3), (10, 20, 20)], "B"),
+    "B3": ([(10, 20, 20), (20, 20, 3), (10, 30, 6)], "B"),
+    "B4": ([(10, 20, 20), (10, 30, 6), (5, 20, 22)], "B"),
+    "B5": ([(5, 20, 22), (10, 30, 6), (5, 30, 2)], "B"),
+    "B2": ([(0, 20, 8), (5, 20, 22), (5, 30, 2)], "B"),
+}
+
+
+class JoinLapTest(unittest.TestCase):
+    def test_a_ring_of_joins_ends_at_its_limit(self):
+        verts, tris, vid, edges = [], [], {}, {}
+        for corners, surface in RING.values():
+            tri = []
+            for c in corners:
+                if (surface, c) not in vid:
+                    vid[surface, c] = len(verts)
+                    verts.append(c)
+                tri.append(vid[surface, c])
+            for e in range(3):
+                edges[tri[e], tri[(e + 1) % 3]] = (len(tris), e)
+            tris.append(tri)
+        adj = [[-1] * 3 for _ in tris]
+        for (a, b), (t, e) in edges.items():
+            adj[t][e] = edges.get((b, a), (-1,))[0]
+        t = {name: i for i, name in enumerate(RING)}
+        joins = [
+            mesh_in.Join((t["A1"], 0), (t["B1"], 2), ((10, 10), (10, 20))),
+            mesh_in.Join((t["A2"], 1), (t["B2"], 0), ((0, 20), (5, 20))),
+        ]
+        m = mesh_reach._Tile(verts, tris, [STEEP] * len(tris), adj, joins, [], [])
+        f = mesh_reach._Flood(m, [0] * len(tris), False)
+        f.enter(t["A1"], (9, 13))  # 13 / 2 high, below every lap
+        f.run()
+        a, b = Fraction(347, 21), Fraction(178, 9)
+        self.assertEqual(f.h, {i: a if name[0] == "A" else b for name, i in t.items()})
+
+
 if __name__ == "__main__":
     unittest.main()

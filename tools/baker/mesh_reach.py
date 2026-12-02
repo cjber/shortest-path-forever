@@ -9,14 +9,29 @@ Components a walk joins both ways without falls are merged, so the walking arcs 
 
 The flood is exact. On one steep triangle, a walk entering at a point p goes on to every point strictly lower in the
 triangle's plane (the triangle is convex and its plane descends along every such line), so the walk's reach in a
-triangle is "lower than H", H the highest point it entered at, plus the entry points themselves. H only rises, over the
-finite set of heights the corners, the joins' ends and the links' landings give, so the flood ends. Heights are exact
-rationals of the lattice's integers. A walk crosses a shared edge, a corner it reached (into every triangle around it,
-as the search rotates round a corner) and a join, and takes a step, or a fall when flagged, from a ledge it reached. A
-portal (tools/baker/mesh_portals.py) is a step from every point of its ledge edge to every point of its landing edge,
-and back when two-way: a walk that reached a point of the ledge edge reaches both landing ends and the landing below the
-edge's highest end. The runtime's search bends only at corners (8.1), so it finds no walk this flood refuses, and may
-miss one it allows: a router may prune by the arcs, never conclude a walk exists from them.
+triangle is "lower than H", H the highest point it entered at, plus the entry points themselves. A walk crosses a shared
+edge, a corner it reached (into every triangle around it, as the search rotates round a corner) and a join, and takes a
+step, or a fall when flagged, from a ledge it reached. A portal (tools/baker/mesh_portals.py) is a step from every point
+of its ledge edge to every point of its landing edge, and back when two-way: a walk that reached a point of the ledge
+edge reaches both landing ends and the landing below the edge's highest end. The runtime's search bends only at corners
+(8.1), so it finds no walk this flood refuses, and may miss one it allows: a router may prune by the arcs, never
+conclude a walk exists from them.
+
+H only rises, over a finite set, so the flood ends. Heights are exact rationals of the lattice's integers. A corner, an
+entry point, a link's landing, a portal or a join crossed whole gives a constant. The rest carry a height on: across a
+shared edge below its high end H passes unchanged, and across a join t's edge partly below H the walk crosses the join
+up to the position where t's edge reaches H, so u's H is u's height at that position, k * H + c with k > 0. Each such
+height keeps the chain of carries it came by. A chain that comes back through a join to a triangle it already holds is
+a lap, an affine map F(x) = a * x + b while every carry on it holds (x < top), and the walk can go round it without
+end, each lap entering higher. When a < 1 and F's fixed point b / (1 - a) is below top, the laps rise towards it and
+never reach it: the limit is open, the triangle's H is that fixed point, and its reach is every point strictly lower,
+as for any H, while a point exactly at the limit is not reached. Otherwise the laps pass top in finitely many, so H
+takes top and the carry that ends there turns constant on the next lap. Either way the lap's height is a constant of
+the lap, so every H is a constant, or one carried along a chain no lap repeats, from finitely many chains. For a
+capsule on steep ground (50 to 61.6 degrees, walked only downhill) a lap is a seam crossed twice: the two surfaces a
+join meets differ in height along it, so each crossing gives a little height back, less on each lap as the reach
+narrows towards the fixed point. A finite walk makes finitely many laps, so it stands at every height below the limit
+and none at it.
 """
 
 import gc
@@ -32,6 +47,7 @@ import mesh_in  # noqa: E402
 from mesh_in import STEEP  # noqa: E402
 
 INF = math.inf
+_NONE = frozenset()
 
 
 class _Tile:
@@ -85,19 +101,48 @@ class _Flood:
     def __init__(self, m, comp, falls):
         self.m, self.comp, self.falls = m, comp, falls
         self.h = {}  # triangle -> the highest height it was entered at; INF for the source component's
+        self.rec = {}  # steep triangle -> how its height came: (triangle, height, parent record, carry, join targets)
         self.corners, self.points, self.ground = set(), set(), set()
         self.todo = deque()
 
-    def rise(self, t, h, again=False):
+    def rise(self, t, h, again=False, via=None):
+        """Raise triangle t's height to h. via is None when h is one of the set's constants, else (record, k, c, cap,
+        join): h = k * x + c of the height x the record holds, a carry that holds while x < cap."""
         m = self.m
         if m.cls[t] != STEEP and self.h.get(t) != INF:
             self.ground.add(t)  # another component: the walk ends here, an arc
             return
         if h > self.h.get(t, -INF):
+            if via is None:
+                self.rec[t] = (t, h, None, None, _NONE)
+            else:
+                src, k, c, cap, join = via
+                if join and t in src[4]:
+                    h = self._lap(t, src, (k, c, cap), h)
+                    self.rec[t] = (t, h, None, None, _NONE)
+                else:
+                    self.rec[t] = (t, h, src, (k, c, cap), src[4] | {t} if join else src[4])
             self.h[t] = h
             again = True
         if again:
             self.todo.append(t)
+
+    def _lap(self, u, src, link, h):
+        """h is u's height carried through a join from src's record, whose chain holds an earlier record of u's: the
+        chain from that record to h is a lap, F(x) = a * x + b while x < top, and the walk can go round it again and
+        again. Returns the height the laps lead to: F's fixed point b / (1 - a) when a < 1 and it is below top, the
+        limit of heights the laps rise to and never reach; else top, which the laps pass in finitely many, where a
+        carry on the lap turns constant and the flood goes on from there; never below h, the first lap's own."""
+        links, r = [link], src
+        while r[0] != u:
+            links.append(r[3])
+            r = r[2]
+        a, b, top = Fraction(1), Fraction(0), INF
+        for k, c, cap in reversed(links):
+            top = min(top, (cap - b) / a)  # a > 0: every carry rises with its height
+            a, b = k * a, k * b + c
+        limit = b / (1 - a) if a < 1 else INF
+        return max(h, min(limit, top))
 
     def corner(self, v):
         if v not in self.corners:
@@ -146,7 +191,11 @@ class _Flood:
                     self.corner(tri[e])
                 u = m.adj[t][e]
                 if u >= 0 and min(a[2], b[2]) < h:
-                    self.rise(u, min(h, max(a[2], b[2])))
+                    top = max(a[2], b[2])
+                    if h < top:
+                        self.rise(u, h, via=(self.rec[t], 1, 0, top, False))
+                    else:
+                        self.rise(u, top)
             for u, (p0, p1) in m.joins[t]:
                 z0, z1 = m.z(t, p0), m.z(t, p1)
                 if z0 > z1:
@@ -157,11 +206,14 @@ class _Flood:
                 self.enter(u, p0)
                 if z1 < h:
                     self.enter(u, p1)
-                    self.rise(u, max(w0, w1))
+                if z1 <= h or w1 <= w0:
+                    self.rise(u, max(w0, w1) if z1 <= h else w0)
                 else:
-                    # the walk crosses the overlap up to where t's edge reaches h, not including it
-                    s = (h - z0) / (z1 - z0)
-                    self.rise(u, max(w0, w0 + s * (w1 - w0)))
+                    # the walk crosses the overlap up to where t's edge reaches h, not including it: u's height
+                    # there, a position on the join carried as k * h + c
+                    k = (w1 - w0) / (z1 - z0)
+                    c = w0 - k * z0
+                    self.rise(u, k * h + c, via=(self.rec[t], k, c, z1, True))
             for p, u, q, falls in m.links[t]:
                 if (self.falls or not falls) and self.reached(t, p):
                     self.enter(u, q)
