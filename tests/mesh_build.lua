@@ -29,7 +29,8 @@ end
 -- (start and finish 0-based triangles, edge the ledge's edge of start, from corner edge + 1 to the next, landing an
 -- { ix, iy } lattice point of finish; height and cs are stored only for a record into another tile, the runtime
 -- derives them in the tile), portals { t, e, u, f, both } (1-based triangles, edge e from corner e + 1 to the next: the
--- ledge's triangle and edge and the landing's, and whether the step is walkable both ways). Joins are derived.
+-- ledge's triangle and edge and the landing's, and whether the step is walkable both ways). Joins are derived. A
+-- record's `derived` (LAND_DERIVED bits: 1 the landing point, 2 the landing triangle) leaves those for the runtime.
 function build.tile(row, col)
 	return {
 		row = row,
@@ -288,7 +289,7 @@ function build.blob(tile, edges, incoming)
 		return p[1] < q[1]
 	end)
 	-- S3 columns in stored order (mesh_sections.S3_COLUMNS); a row per record, so columns 5 and 6 (landing codes and
-	-- escapes) stay empty, and every landing is stored (LAND_DERIVED 0)
+	-- escapes) stay empty, and every landing is stored (LAND_DERIVED 0) unless the record's `derived` says otherwise
 	local KEYS, COUNTS, FLAGS, FIRST, FAR, LAND_DERIVED, DX, DY = 1, 2, 3, 4, 7, 8, 9, 10
 	local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 11, 12, 13, 14, 15
 	local EDGE_ENDS, EDGE_COST, EDGE_FLAG, ARC_ENDS, ARC_FLAG = 16, 17, 18, 19, 20
@@ -309,10 +310,15 @@ function build.blob(tile, edges, incoming)
 		put(COUNTS, varint(1))
 		local flags = string.char((f.step and 1 or 0) + (f.drow + 1) * 2 + (f.dcol + 1) * 8)
 		put(FLAGS, flags)
-		put(FIRST, zigzag(f.finish - f.start))
-		put(LAND_DERIVED, "\0")
-		put(DX, zigzag(f.landing[1] - ledge[1] - f.drow * 8000))
-		put(DY, zigzag(f.landing[2] - ledge[2] - f.dcol * 8000))
+		local derived = f.derived or 0
+		if derived < 2 then
+			put(FIRST, zigzag(f.finish - f.start))
+		end
+		put(LAND_DERIVED, string.char(derived))
+		if derived % 2 == 0 then
+			put(DX, zigzag(f.landing[1] - ledge[1] - f.drow * 8000))
+			put(DY, zigzag(f.landing[2] - ledge[2] - f.dcol * 8000))
+		end
 		if not here then
 			local values = varint(math.floor(math.max(f.height, 0) * 4 + 0.5)) .. varint(f.cs)
 			put(FAR, values)

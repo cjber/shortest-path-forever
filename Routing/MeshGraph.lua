@@ -612,7 +612,15 @@ local function derive(rec)
 	local tile = rec.tile
 	local qx, qy = ledgePoint(tile, rec.start, rec.edge)
 	if not rawget(rec, "finish") then
-		rec.finish = landingTriangle(tile, rec.start, rec.edge, rec.step)
+		-- The bake marks a landing derived only where its own rule finds this triangle (mesh_landing.py), so none here
+		-- means baker and runtime disagree: fail naming the record, before reading finish re-enters this function.
+		local finish = landingTriangle(tile, rec.start, rec.edge, rec.step)
+		if not finish then
+			local what = rec.step and "step" or "fall"
+			local msg = "mesh tile %d_%d: no landing for the derived %s from triangle %d edge %d"
+			error(msg:format(tile.row, tile.col, what, rec.start, rec.edge))
+		end
+		rec.finish = finish
 	end
 	if not rawget(rec, "dx") then
 		local lx, ly = landingPoint(tile, rec.start, rec.edge, rec.finish)
