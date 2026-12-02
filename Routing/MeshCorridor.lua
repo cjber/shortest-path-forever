@@ -51,9 +51,11 @@ local function gPop(h)
 end
 
 -- The reach vertices (docs/nav-format.md 4.5) a walk from component c reaches, or with `into` those that reach it, c
--- included: the arcs' closure, taking falls arcs only when falls are allowed.
+-- included: the arcs' closure, taking falls arcs only when falls are allowed. The closure passes through components
+-- only: a node is where an in-tile walk ends, and a walk that crosses a node's place keeps going in the flood that
+-- reached it, so that flood's own arcs already name everything past it.
 local function reach(tile, c, into, falls)
-	local seen, stack, n = { [c] = true }, { c }, 1
+	local seen, stack, n, ncomp = { [c] = true }, { c }, 1, tile.ncomp
 	local first = into and tile.backFirst or tile.arcFirst
 	local arcTo, arcFrom, arcFalls, backArc = tile.arcTo, tile.arcFrom, tile.arcFalls, tile.backArc
 	while n > 0 do
@@ -64,8 +66,10 @@ local function reach(tile, c, into, falls)
 			local u = into and arcFrom[k] or arcTo[k]
 			if not seen[u] and (falls or not arcFalls[k]) then
 				seen[u] = true
-				n = n + 1
-				stack[n] = u
+				if u <= ncomp then
+					n = n + 1
+					stack[n] = u
+				end
 			end
 		end
 	end
