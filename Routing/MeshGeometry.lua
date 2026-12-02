@@ -500,9 +500,7 @@ local function triangles(tile)
 		end
 	end
 	tile.comp = comps.done()
-	-- terrain: a bit a triangle, the rest of S1
-	tile.terrain = s:sub(pos)
-	assert(#tile.terrain == floor((nt + 7) / 8), "mesh tile S1 ends off its terrain bits")
+	assert(pos == #s + 1, "mesh tile S1 ends off its components")
 	return xs, ys, zs, tri, nb or neighbours(tri, head, link, nt)
 end
 
@@ -669,7 +667,7 @@ local function adjacency(tile)
 	return xs, ys, zs, flag, out, shore, slope
 end
 
----Decodes S1 into the tile's strings: v (6 bytes a vertex), t, a, c, p, comp and terrain. Adjacency comes from shared
+---Decodes S1 into the tile's strings: v (6 bytes a vertex), t, a, c, p and comp. Adjacency comes from shared
 ---directed edges, found along the half-edge lists; each scratch list lives in the function that last reads it, so the
 ---decode holds the corners, the half-edge lists and the positions at most.
 function MeshTile.Geometry(tile)

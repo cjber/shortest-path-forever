@@ -348,15 +348,13 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual(len(mesh.verts), 5)
         self.assertEqual(len(mesh.tris), 4)
 
-    def test_a_fan_never_spans_two_sources(self):
-        # coplanar terrain beside a coplanar floor of a building, sharing the line x = 232: a fan across that line
-        # would refill one source's ground under the other's, so every triangle keeps the source of the faces under it
-        # and the line stays (nav-format 2.1)
+    def test_a_fan_spans_two_sources(self):
+        # coplanar terrain beside a coplanar floor of a building, sharing the line x = 232: no reader asks a floor's
+        # source, so the seam goes and the square simplifies as one source's would (nav-format 2.1)
         x0, y0, x1, y1 = GROUND_SQUARE
         mesh = build({RC: grid(x0, y0, 232.0, y1) + grid(232.0, y0, x1, y1, source=raw_extract.SOURCE_WMO)})
         self.assertAlmostEqual(area(mesh, range(len(mesh.tris))), 3600.0, places=6)
-        sides = {(centroid(mesh, t)[0] < 232, mesh.terrain[t]) for t in range(len(mesh.tris))}
-        self.assertEqual(sides, {(True, True), (False, False)})
+        self.assertEqual((len(mesh.verts), len(mesh.tris)), (5, 4))
 
     def test_floors_of_every_source_simplify_alike(self):
         # a tilted floor whose stored corners round off one plane simplifies by its class's bound whatever its source,

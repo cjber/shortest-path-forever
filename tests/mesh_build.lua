@@ -271,8 +271,6 @@ function build.blob(tile, edges, incoming)
 	for t = 1, #tris do
 		s1[#s1 + 1] = varint(tile.comp and tile.comp[t] or tile.cls[t] == 1 and 0 or 1)
 	end
-	-- the terrain bits: no spec reads them, so every triangle is off the terrain height field
-	s1[#s1 + 1] = string.rep("\0", math.floor((#tris + 7) / 8))
 	local s2 = {}
 	for _, g in ipairs(tile.gates) do
 		s2[#s2 + 1] = varint(g.side + g.floor * 4) .. varint(g.lo) .. varint(g.hi) .. varint(g.z0) .. varint(g.z1)
@@ -411,7 +409,7 @@ function build.blob(tile, edges, incoming)
 		s0[i] = varint(n)
 	end
 	local function assemble(flags, sections)
-		local head = "SPM1" .. string.char(9, 0, (#tile.falls > 0 and 1 or 0) + flags) .. i32(tile.zbase)
+		local head = "SPM1" .. string.char(10, 0, (#tile.falls > 0 and 1 or 0) + flags) .. i32(tile.zbase)
 		for _, s in ipairs(sections) do
 			head = head .. varint(#s)
 		end

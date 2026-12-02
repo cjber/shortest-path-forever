@@ -33,14 +33,13 @@ from mesh_layout import (  # noqa: E402
 )
 
 MAGIC = b"SPM1"
-VERSION = 9
+VERSION = 10
 # the `coding` byte: plain varints, or the codings encode_s1, RecordColumns and edge_bound define
 PLAIN, PREDICTED = 0, 1
 
 
 def s1_plain(mesh, lay, reach):
-    """S1 in coding 0: vertex deltas, high-water indices, the class bytes, the pieces, the components, then the
-    terrain bits."""
+    """S1 in coding 0: vertex deltas, high-water indices, the class bytes, the pieces, then the components."""
     out = bytearray()
     px = py = pz = 0
     for x, y, z in lay.verts:
@@ -59,7 +58,7 @@ def s1_plain(mesh, lay, reach):
     out += classes(mesh, lay)
     for p in lay.piece:
         varint(out, p)
-    return out + components(reach) + terrain_bits(mesh, lay)
+    return out + components(reach)
 
 
 def classes(mesh, lay):
@@ -68,22 +67,12 @@ def classes(mesh, lay):
 
 
 def components(reach):
-    """A varint per stored triangle: its component, 0 on steep ground. S1's, before the terrain bits, in either
-    coding."""
+    """A varint per stored triangle: its component, 0 on steep ground. S1's last field in coding 0."""
     out = bytearray()
     for c in reach.comp:
         varint(out, c)
     return out
 
-
-def terrain_bits(mesh, lay):
-    """One bit per stored triangle, eight a byte from the lowest: set when it lies on the client's terrain height
-    field. S1's last ceil(nt / 8) bytes, in either coding."""
-    out = bytearray((len(lay.old) + 7) // 8)
-    for k, t in enumerate(lay.old):
-        if mesh.terrain[t]:
-            out[k // 8] |= 1 << k % 8
-    return bytes(out)
 
 
 class Rim:
@@ -306,7 +295,7 @@ def encode_s1(mesh, lay, reach):
 
     The byte count of a range coded stream (mesh_range) as a varint, then the stream: the connectivity
     (encode_walk), then the positions (encode_positions). Then the class bytes (as coding 0), the pieces
-    (walk_pieces), the components (region_components) and the terrain bits (as coding 0).
+    (walk_pieces) and the components (region_components).
     """
     enc = mesh_range.Encoder()
     adj = stored_adjacency(mesh, lay)
@@ -315,8 +304,7 @@ def encode_s1(mesh, lay, reach):
     coded = enc.finish()
     out = bytearray()
     varint(out, len(coded))
-    out += coded + classes(mesh, lay) + walk_pieces(lay) + region_components(mesh, lay, adj, reach)
-    return out + terrain_bits(mesh, lay)
+    return out + coded + classes(mesh, lay) + walk_pieces(lay) + region_components(mesh, lay, adj, reach)
 
 
 def check_joins(mesh, lay):

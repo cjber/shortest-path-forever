@@ -77,8 +77,6 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
     std::unordered_map<i64, int> label = w.label;
     vector<ITri> tris = w.tris;
     vector<int> cls = w.cls, poly = w.poly;
-    // a fan stays within one source, so every triangle keeps the source of the faces under it (nav-format 4.2)
-    auto source_of = [&](int t) { return classify.faces->source[poly[t]]; };
     vector<Frac> bound = bound_in;
     vector<std::array<V3, 3>> source;
     for (auto &t : tris) source.push_back({verts[t[0]], verts[t[1]], verts[t[2]]});
@@ -104,7 +102,7 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         ts.assign(star[v].begin(), star[v].end());
         if (ts.size() < 3) return false;
         for (int t : ts)
-            if (cls[t] != cls[ts[0]] || !frac_eq(bound[t], bound[ts[0]]) || source_of(t) != source_of(ts[0]))
+            if (cls[t] != cls[ts[0]] || !frac_eq(bound[t], bound[ts[0]]))
                 return false;
         // nxt: insertion-ordered map of the ring's next vertex
         vector<std::pair<int, int>> nxt;
@@ -138,7 +136,7 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         ts.assign(star[v].begin(), star[v].end());
         if (ts.size() < 2) return false;
         for (int t : ts)
-            if (cls[t] != cls[ts[0]] || !frac_eq(bound[t], bound[ts[0]]) || source_of(t) != source_of(ts[0]))
+            if (cls[t] != cls[ts[0]] || !frac_eq(bound[t], bound[ts[0]]))
                 return false;
         std::unordered_map<int, int> nxt;
         std::unordered_set<int> ends;

@@ -1,4 +1,4 @@
-# Walking mesh format, version 9
+# Walking mesh format, version 10
 
 A per-tile triangle mesh, the walking map. Producer: `tools/baker/surface_gen.py` (compiled as
 `surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` encodes and `tools/baker/mesh_blocks.py` packs. Consumer: `Routing/MeshTile.lua`
@@ -76,13 +76,13 @@ of heights take `E` as a tolerance and set no ceiling:
 The error is exact, not sampled: the difference of two piecewise planar surfaces over one footprint peaks at a corner
 of their overlay, so `simplify` evaluates it in integer arithmetic at every input vertex inside a refill triangle and
 at every crossing of a refill diagonal with an input edge, always against the input surface, not the current one.
-A vertex goes only when its star is a closed fan of one class, one bound and one source (the raw face's kind,
-`raw_extract.SOURCE_*` without the interior bit), winding once around it, so every triangle keeps the source of the
-faces under it (4.2); the hole is refilled by ear clipping, and vertices go in order of least error. A refill is refused when one of its triangles
+A vertex goes only when its star is a closed fan of one class and one bound, winding once around it, whatever the
+sources of the faces under it: a floor's readers ask its class and stored height, never whether it is terrain, a
+building or an object, so a seam between two coplanar floors of different sources goes like any other; the hole is refilled by ear clipping, and vertices go in order of least error. A refill is refused when one of its triangles
 would hold two open edges (each star triangle holds at most one, and joins pair edges of two triangles) or when a
 refill diagonal repeats, either way, an edge a live triangle already holds (it would pair with that surface).
 
-An outline vertex `v` (its star an open fan of one class, one bound and one source, from outline neighbour `b` round to `a`)
+An outline vertex `v` (its star an open fan of one class and one bound, from outline neighbour `b` round to `a`)
 goes by the same refill with the chord `a -> b` as one more open edge, when all of these hold:
 
 - `v` is not frozen (the ends of an open edge on a tile side or of a join, found on the welded surface).
@@ -232,7 +232,7 @@ plan a corridor or take a step or fall, so each section is decoded on first use.
 
 ```
 S0 counts   nv | nt | npieces | ngates | nfalls | nincoming | nnodes | nedges | ncomp | narcs | nportals   (varints)
-S1 geometry vertices, triangles, per-triangle classes, pieces, components and terrain bits
+S1 geometry vertices, triangles, per-triangle classes, pieces and components
 S2 gates    border gate rows, portals
 S3 graph    step and fall link rows, incoming list, gate graph nodes and edges, reach arcs
 ```
@@ -254,9 +254,7 @@ first.
 
 Per triangle, one class byte: 0 ground, 1 steep, 2 shallow water, 3 ocean. Then, in a separate stream, `piece`
 (varint, connected component id in order of first use, over shared edges, joins and the tile's own steps), then
-`comp` (a varint per triangle, 4.5). S1 ends,
-in either coding, with `ceil(nt / 8)` bytes of terrain bits: bit `k` (least significant first) is set when stored
-triangle `k` lies on the client's terrain height field (raw source 0) rather than a building, an object or a liquid.
+`comp` (a varint per triangle, 4.5), which ends S1 in either coding.
 
 A steep triangle (class 1) may be left only downhill: the router permits a move that leaves a steep triangle only when
 the exit point is lower than the entry point (8.1). A triangle's class follows its stored corners: a steep face's triangle
@@ -272,7 +270,7 @@ tile border is still a border edge and belongs to its gate (4.3).
 Coding 1 (`mesh_sections.encode_s1`) replaces the corner indices by the walk's decisions and predicts positions; its
 stream layout is defined in that function's docstring. The decisions, corners and position residuals go through an
 adaptive binary range coder (`mesh_range`), whose stream is a varint byte count and then the bytes; the class bytes,
-pieces, components and terrain bits follow it as in coding 0. Each coded bit has a probability of being 0 out of
+pieces and components follow it as in coding 0. Each coded bit has a probability of being 0 out of
 2048, kept per context and moved toward each bit coded under it by 1/32 of the distance; the coder keeps a 32-bit
 range and emits a byte whenever the range falls under 2^24, so a decoder needs only integers below 2^53. Its first
 byte is always 0. A signed value is its slot (the bit length of its magnitude) as a 5-bit tree, then for a nonzero

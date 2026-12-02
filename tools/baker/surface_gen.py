@@ -589,7 +589,7 @@ def build_surface(faces, own, rc):
         return floor_class(yards, faces.source[p], faces.liquid[p])
 
     verts, tris, cls, poly, simplified = mesh_in.simplify(
-        lattice.verts, tris, cls, poly, bound, label, frozen, classify, lambda p: faces.source[p]
+        lattice.verts, tris, cls, poly, bound, label, frozen, classify
     )
     stats["simplified_away"] = simplified["removed"]
     stats["outline_simplified_away"] = simplified["outline_removed"]
@@ -662,7 +662,6 @@ def build_tile(raw_dir, map_id, rc):
     """One tile of raw triangles as a mesh_in.TileMesh: no falls, since the raw faces carry no drop connections."""
     faces, own = load_faces(raw_dir, map_id, rc)
     z_base, verts, tris, cls, poly, stats = build_surface(faces, own, rc)
-    terrain = [faces.source[p] == TERRAIN for p in poly]
     adj, walls = mesh_in.adjacency(tris)
     joins = find_joins(verts, tris, adj)
     piece = mesh_in.pieces_of(tris, adj, joins)
@@ -677,7 +676,7 @@ def build_tile(raw_dir, map_id, rc):
         pieces=len(set(piece)),
     )
     origin = mesh_in.tile_origin(rc)
-    return TileMesh(rc, origin, z_base, verts, tris, cls, poly, terrain, piece, adj, joins, gates, [], stats)
+    return TileMesh(rc, origin, z_base, verts, tris, cls, poly, piece, adj, joins, gates, [], stats)
 
 
 def main():

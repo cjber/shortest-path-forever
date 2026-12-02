@@ -121,7 +121,7 @@ def encode_tile(out_dir, map_id, rc):
         path = base / f"{tile_name(other)}.gates"
         if path.exists():
             z_base, gates = pickle.loads(path.read_bytes())
-            meshes[other] = mesh_in.TileMesh(other, None, z_base, *[None] * 8, gates, [], {})
+            meshes[other] = mesh_in.TileMesh(other, None, z_base, *[None] * 7, gates, [], {})
     mesh_in.match_gates(meshes)
     # every landing tile has a surface, so the prune pass wrote its links: a missing one is an error, not a filter,
     # since the receiver finds a record by its index in this tile's records
