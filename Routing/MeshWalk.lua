@@ -55,11 +55,11 @@ local function walk(map, a, b, opts)
 		return nil, "offmesh", not start and (goal and "start" or "both") or "goal"
 	end
 	local stats = { expanded = 0 }
-	if opts.corridor ~= false and start.tile ~= goal.tile then
-		local S = Mesh.Running()
+	local S = Mesh.Running()
+	if opts.corridor ~= false and (start.tile ~= goal.tile or Mesh.Apart(start, goal, S.falls)) then
 		local set = Mesh.Corridor(start, goal, S)
 		if not set then
-			-- every walk between tiles leaves through a gate the graph holds, so none exists
+			-- every walk out of a tile leaves through a gate the graph holds, so none exists
 			Mesh.Release()
 			return nil, "unreachable"
 		end
@@ -74,7 +74,7 @@ local function walk(map, a, b, opts)
 	if not goal.g then
 		Mesh.Run(start, { goal })
 	end
-	local S = Mesh.Running()
+	S = Mesh.Running()
 	stats.expanded = stats.expanded + S.expanded
 	stats.tiles = count(S.held)
 	local result

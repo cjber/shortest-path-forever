@@ -242,11 +242,22 @@ local function route(out, into, map)
 	return set, first[id], last
 end
 
----The tiles a walk between placed points a and b in two tiles searches: A* over the baked gate graphs (S2 peers and S3
----edges and cross-tile records, no geometry) from the nodes the start walks to, to the nodes that walk to the goal,
----gate midpoints, ledges and landings as positions. A route is kept once in-tile walks join its first node to the start
----and its last to the goal, so the graph never offers a route whose ends the walk cannot take. The tiles between are
----read from their far copies (MeshTile.GetFar), so a crossing loads no geometry. `s` is the running search's options.
+---Whether the reach arcs prove no walk inside their tile joins placed points a and b of one tile, taking falls only
+---if `falls`: both stand off steep ground and b's component is outside a's closure. A point on steep ground has no
+---component, so nothing is proved.
+function Mesh.Apart(a, b, falls)
+	local tile = a.tile
+	T.Graph(tile)
+	local c, d = comp(tile, a.t), comp(tile, b.t)
+	return c > 0 and d > 0 and not reach(tile, c, false, falls)[d]
+end
+
+---The tiles a walk between placed points a and b searches, in two tiles or in one tile Apart splits: A* over the
+---baked gate graphs (S2 peers and S3 edges and cross-tile records, no geometry) from the nodes the start walks to, to
+---the nodes that walk to the goal, gate midpoints, ledges and landings as positions. A route is kept once in-tile walks
+---join its first node to the start and its last to the goal, so the graph never offers a route whose ends the walk
+---cannot take. The tiles between are read from their far copies (MeshTile.GetFar), so a crossing loads no geometry. `s`
+---is the running search's options.
 ---Returns the set of tile keys on the way, or nil when it has none.
 function Mesh.Corridor(a, b, s)
 	local out, into = ends(a, false, s.falls), ends(b, true, s.falls)

@@ -222,6 +222,46 @@ do
 end
 print("corridor: a falls edge is taken only with falls allowed")
 
+-- Two strips of A (components 1 and 2, no ground between them) each reach B's border, and B joins them: the reach arcs
+-- prove no walk inside A joins the strips, so a walk between them takes the corridor out through B and back. With A
+-- alone, no gate leaves either strip, so the walk is unreachable before any search.
+for map, beside in pairs({ [6] = true, [7] = false }) do
+	local p = build.tile(ROW, COL)
+	build.grid(p, { x0 = 216, y0 = 16, n = 4, m = 10, s = 200, z = flat(50) })
+	local first = #p.tris
+	build.grid(p, { x0 = 2216, y0 = 16, n = 4, m = 10, s = 200, z = flat(50) })
+	p.comp, p.ncomp = {}, 2
+	for t = 1, #p.tris do
+		p.comp[t] = t <= first and 1 or 2
+	end
+	local set = { [ROW * 100 + COL] = p }
+	if beside then
+		local q = build.tile(ROW, COL + 1)
+		build.grid(q, { x0 = 216, y0 = 7016, n = 15, m = 5, s = 200, z = flat(50) })
+		set[ROW * 100 + COL + 1] = q
+	end
+	build.gates(set)
+	p.arcs = beside and { { 1, 3 }, { 3, 1 }, { 2, 4 }, { 4, 2 } } or {}
+	build.install(env, map, set)
+	local one, two = at(COL, 616, 1016, 50), at(COL, 2616, 1016, 50)
+	local run, runs = Mesh.Run, 0
+	Mesh.Run = function(...)
+		runs = runs + 1
+		return run(...)
+	end
+	local w, why = Mesh.Walk(map, one, two)
+	Mesh.Run = run
+	if beside then
+		assert(w and w.stats.corridor == 2 and not w.stats.fallback, "between the strips: the corridor through B")
+		local all = assert(Mesh.Walk(map, one, two, { corridor = false }), "between the strips: every tile")
+		assert(math.abs(all.length - w.length) < 1e-9, "between the strips: corridor and every tile")
+	else
+		assert(not w and why == "unreachable" and runs == 0, "between the strips, A alone: unreachable, no search")
+		assert(not Mesh.Walk(map, one, two, { corridor = false }), "between the strips, A alone: every tile agrees")
+	end
+end
+print("corridor: a walk inside one tile the reach arcs split takes the corridor, or is unreachable at once")
+
 -- Every built tile's far copy (docs/nav-format.md 4.6) decodes the full tile's graph: the same gates, incoming list,
 -- nodes and edges, and for each ledge node the record the corridor reads, with its ledge point, landing tile, height
 -- and cost. So a route over far copies is the route over full tiles: the gate to gate costs are the same.

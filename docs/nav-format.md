@@ -548,6 +548,8 @@ set only on an arc no walk without falls draws. The walking arcs between compone
 `tools/baker/mesh_reach.py` floods each start exactly, in rationals. The runtime's search bends only at corners (8.1),
 so it may miss a walk the flood draws: a router prunes a target no arc reaches, and never takes an arc as proof that a
 walk exists.
+A walk between two components of one tile that no arcs join leaves the tile, so the router plans it over the gate graph
+like a walk between tiles.
 
 ### 4.6 Far copy
 
