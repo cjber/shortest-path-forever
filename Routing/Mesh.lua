@@ -23,6 +23,7 @@ local STEPS = T.STEPS
 local KEY = 16777216 -- a tile id's scale in search keys, above any vertex, polygon or fall index
 Mesh.KEY = KEY
 local STEEP = 1
+local comp = T.comp
 local Check = T.Check
 local E = ns.MeshEdges
 local beyond, along = E.Beyond, E.Along
@@ -332,8 +333,21 @@ local function anySteep(tile)
 	return tile.anySteep
 end
 
+-- Whether polygon P is flat ground in the target's tile that no walk leaves for the target: its component is
+-- outside the reverse closure of the target's (S.alive, Mesh.Reaching). The arcs only name what may be reachable, so
+-- a component they miss is skipped and one they name is kept, never taken as proof of a walk. A search for one
+-- target, with the walk's direction forward, only.
+local function doomed(tile, P)
+	local alive = S.alive
+	if not alive or tile.id ~= S.aliveTile then
+		return false
+	end
+	local c = comp(tile, (slot(tile, (polygon(tile, P)))))
+	return c > 0 and not alive[c]
+end
+
 local function pushCone(r, lx, ly, rx, ry, tile, P, k, flag, ldx, ldy, rdx, rdy)
-	if lx == rx and ly == ry then
+	if lx == rx and ly == ry or doomed(tile, P) then
 		return
 	end
 	S.steep = S.steep or anySteep(tile)
@@ -357,6 +371,9 @@ end
 
 -- A root on polygon P sees all of it; each (root, polygon) is pushed once, which ends a rotation round a corner.
 local function pushPoint(r, tile, P)
+	if doomed(tile, P) then
+		return
+	end
 	local seen = S.seen[r]
 	if not seen then
 		seen = {}
@@ -1035,6 +1052,9 @@ local function run(start, targets, first)
 	end
 	if #targets == 1 or first then
 		s.hx, s.hy = targets[1].x, targets[1].y
+	end
+	if #targets == 1 and not s.reverse then
+		s.alive, s.aliveTile = Mesh.Reaching(targets[1], s.falls), targets[1].tile.id
 	end
 	pushPoint(newRoot(start.x, start.y, start.z, 0, nil, -0.5), start.tile, polyOf(start.tile, start.t))
 	while heap[1] do

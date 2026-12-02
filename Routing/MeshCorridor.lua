@@ -256,6 +256,32 @@ function Mesh.Apart(a, b, falls)
 	return c > 0 and d > 0 and not reach(tile, c, false, falls)[d]
 end
 
+---The components of goal's tile whose walks may reach placed point `goal`, taking falls only if `falls`, or nil where
+---it stands on steep ground and nothing is proved: the reverse closure of its component and every component with an
+---arc to a node, since a walk out through a gate may come back into the tile where no arc says (4.5). What is left
+---is ground a walk can neither leave the tile from nor reach the goal from.
+function Mesh.Reaching(goal, falls)
+	local tile = goal.tile
+	T.Graph(tile)
+	local d = comp(tile, goal.t)
+	if d == 0 then
+		return nil
+	end
+	local alive = reach(tile, d, true, falls)
+	local first, arcTo, arcFalls, ncomp = tile.arcFirst, tile.arcTo, tile.arcFalls, tile.ncomp
+	for c = 1, ncomp do
+		if not alive[c] then
+			for i = first[c], first[c + 1] - 1 do
+				if arcTo[i] > ncomp and (falls or not arcFalls[i]) then
+					alive[c] = true
+					break
+				end
+			end
+		end
+	end
+	return alive
+end
+
 ---The tiles a walk between placed points a and b searches, in two tiles or in one tile Apart splits: A* over the
 ---baked gate graphs (S2 peers and S3 edges and cross-tile records, no geometry) from the nodes the start walks to, to
 ---the nodes that walk to the goal, gate midpoints, ledges and landings as positions. A route is kept once in-tile walks
