@@ -13,8 +13,8 @@ local T = MeshTile
 local byte, concat, floor, min, max = string.byte, table.concat, math.floor, math.min, math.max
 local varint, u16, onLine, Check = T.varint, T.u16, T.onLine, T.Check
 local wordAt, word, width, Packer = T.wordAt, T.word, T.width, T.Packer
-local cornerOf, class, piece = T.across, T.cornerOf, T.class, T.piece
-local CORNER, TILE_STEPS, XY_BIAS = T.OPEN, T.CORNER, T.TILE_STEPS, T.XY_BIAS
+local cornerOf, class, piece = T.cornerOf, T.class, T.piece
+local CORNER, TILE_STEPS, XY_BIAS = T.CORNER, T.TILE_STEPS, T.XY_BIAS
 local BORDER_TOLERANCE, SEAM_OVERLAP = T.BORDER_TOLERANCE, T.SEAM_OVERLAP
 local RISE = T.STEP_UP * 2 -- the player's step in stored heights, two a yard (mesh_in.py STEP_UP * Z_STEPS)
 
