@@ -124,7 +124,7 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 			points[1] = { map = map, x = from.x, y = from.y, z = from.z }
 		end
 		for _, p in ipairs(answer.points) do
-			points[#points + 1] = { map = map, x = p.x, y = p.y, z = p.z, fall = p.fall, damage = p.damage }
+			points[#points + 1] = { map = map, x = p.x, y = p.y, z = p.z, fall = p.fall }
 		end
 		if answer.startOff then
 			cost = cost + dist(from, points[2])

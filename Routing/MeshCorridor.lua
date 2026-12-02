@@ -51,8 +51,8 @@ local function gPop(h)
 end
 
 -- The reach vertices (docs/nav-format.md 4.5) a walk from component c reaches, or with `into` those that reach it, c
--- included: the arcs' closure, taking falls arcs only under a policy that allows falls.
-local function reach(tile, c, into, policy)
+-- included: the arcs' closure, taking falls arcs only when falls are allowed.
+local function reach(tile, c, into, falls)
 	local seen, stack, n = { [c] = true }, { c }, 1
 	local first = into and tile.backFirst or tile.arcFirst
 	local arcTo, arcFrom, arcFalls, backArc = tile.arcTo, tile.arcFrom, tile.arcFalls, tile.backArc
@@ -62,7 +62,7 @@ local function reach(tile, c, into, policy)
 		for i = first[v], first[v + 1] - 1 do
 			local k = into and backArc[i] or i
 			local u = into and arcFrom[k] or arcTo[k]
-			if not seen[u] and (policy or not arcFalls[k]) then
+			if not seen[u] and (falls or not arcFalls[k]) then
 				seen[u] = true
 				n = n + 1
 				stack[n] = u
@@ -76,16 +76,16 @@ end
 -- (tools/baker/mesh_flood.cpp): the gates of p's tile and the ledges of its records into other tiles, or with `into`
 -- its gates and the landings of other tiles' records in it. A node no reach arc joins to p's component is left out:
 -- the arcs over-approximate every walk, so no walk joins it. A point on steep ground has no component, and then only a
--- walk with no falls is limited, to p's piece, which a fall leaves. Returns { p, into, policy, node = { n, ... },
--- at = { target, ... }, joined = {} }; joined[i] is true once a walk under `policy` (false for no falls) joins p and
+-- walk with no falls is limited, to p's piece, which a fall leaves. Returns { p, into, falls, node = { n, ... },
+-- at = { target, ... }, joined = {} }; joined[i] is true once a walk that takes falls only if `falls` joins p and
 -- node i, false once none does.
-local function ends(p, into, policy)
+local function ends(p, into, falls)
 	local tile = p.tile
 	T.Graph(tile)
 	local c = comp(tile, p.t)
-	local seen = c > 0 and reach(tile, c, into, policy)
-	local own = c == 0 and not policy and piece(tile, p.t)
-	local side = { p = p, into = into, policy = policy, node = {}, at = {}, joined = {} }
+	local seen = c > 0 and reach(tile, c, into, falls)
+	local own = c == 0 and not falls and piece(tile, p.t)
+	local side = { p = p, into = into, falls = falls, node = {}, at = {}, joined = {} }
 	for n = 0, tile.nnodes - 1 do
 		local kind, ref = tile.node[n + 1], tile.ref[n + 1]
 		local q
@@ -120,7 +120,7 @@ local function joined(side, i)
 				index[#index + 1], targets[#targets + 1] = j, q
 			end
 		end
-		Mesh.Ends(side.p, targets, side.into, side.policy)
+		Mesh.Ends(side.p, targets, side.into, side.falls)
 		for k, q in ipairs(targets) do
 			if q.g then
 				side.joined[index[k]] = true
@@ -134,12 +134,12 @@ end
 
 -- A* over the gate graphs from the start side's nodes to the goal side's, each joined to its point by the straight
 -- distance (a lower bound on the walk), leaving out the nodes no walk joins. An edge whose walk takes falls is taken
--- only under a policy that allows falls; a step or fall into another tile goes from its ledge to its landing's node at
--- its cost, a fall only under a policy that allows it. Returns the set of tile keys on the way and the start and goal
+-- only when falls are allowed; a step or fall into another tile goes from its ledge to its landing's node at
+-- its cost, a fall only when falls are allowed. Returns the set of tile keys on the way and the start and goal
 -- sides' node indexes at its ends, or nil when there is none. The end tiles are the placed points' own; every other
 -- tile is its far copy, which holds the same graph without the geometry.
 local function route(out, into, map)
-	local policy = out.policy
+	local falls = out.falls
 	local a, b = out.p, into.p
 	local cost, parent, at, done, goal, first = {}, {}, {}, {}, {}, {}
 	local open = {}
@@ -201,14 +201,14 @@ local function route(out, into, map)
 			end
 			local kind = tile.node[n + 1]
 			for i = tile.first[n + 1], tile.first[n + 2] - 1 do
-				if policy or tile.flag[i] % 2 == 0 then
+				if falls or tile.flag[i] % 2 == 0 then
 					push(tile, tile.to[i], g + tile.cost[i], id)
 				end
 			end
 			if kind == 1 then
 				local f = tile.ref[n + 1] + 1
 				local rec = tile.fall[f]
-				if rec.step or policy and T.Allowed(policy, rec.height) then
+				if rec.step or falls then
 					local land = graph(rec.row, rec.col)
 					if land then
 						local m = assert(land.landingNode[T.RecordKey(tile.key, f)], "a record with no landing node")
@@ -249,8 +249,7 @@ end
 ---read from their far copies (MeshTile.GetFar), so a crossing loads no geometry. `s` is the running search's options.
 ---Returns the set of tile keys on the way, or nil when it has none.
 function Mesh.Corridor(a, b, s)
-	local policy = s.falls and T.Allowed(s.policy, 0) and s.policy
-	local out, into = ends(a, false, policy), ends(b, true, policy)
+	local out, into = ends(a, false, s.falls), ends(b, true, s.falls)
 	while true do
 		local set, i, j = route(out, into, s.map)
 		if not set then

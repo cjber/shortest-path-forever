@@ -9,8 +9,8 @@ end
 -- the tiles' triangles: a search node is a root point and an interval of a polygon edge the root sees through, so a
 -- walk bends only at mesh corners and is as short as the mesh allows; across steep ground it is a walk the mesh allows,
 -- not proven the shortest (tests/mesh_steep_spec.lua). A long walk first picks its tiles on the gate graph each tile
--- bakes (S3) and searches only those. Steps and falls take the baked off-mesh records: every step, and the falls the
--- walk's fall policy allows.
+-- bakes (S3) and searches only those. Steps and falls take the baked off-mesh records: every step and every fall
+-- (the bake keeps only safe drops), unless the walk takes no falls (opts.falls = false).
 ---@class SPFMesh
 local Mesh = {}
 ns.Mesh = Mesh
@@ -456,13 +456,14 @@ local function reached(r, tile, t, x, y, z, key, turn)
 end
 
 -- One step or fall link from root r: a root at its near end `a` (the ledge, or in a reverse search the landing) on
--- triangle ta, then one at its far end b, whose search goes on in polygon Q of tile far. `damage` is the fall mark.
-local function link(r, tile, f, ta, ax, ay, az, bx, by, bz, far, Q, damage)
+-- triangle ta, then one at its far end b, whose search goes on in polygon Q of tile far. `fall` marks the far root
+-- of a fall.
+local function link(r, tile, f, ta, ax, ay, az, bx, by, bz, far, Q, fall)
 	local key = -(tile.id * KEY + f) * 2
 	local near = reached(r, tile, ta, ax, ay, az, key - 1)
 	if near then
 		local linkCost = tile.fall[f].cost
-		local down = newRoot(bx, by, bz, rG[near] + linkCost, near, key - 2, damage)
+		local down = newRoot(bx, by, bz, rG[near] + linkCost, near, key - 2, fall)
 		if down then
 			rLink[down] = linkCost
 			pushPoint(down, far, Q)
@@ -470,17 +471,10 @@ local function link(r, tile, f, ta, ax, ay, az, bx, by, bz, far, Q, damage)
 	end
 end
 
--- The fall mark of record rec: the share of maximum health its fall costs (0 for a ghost or slow fall), nil for a step.
-local function damage(rec)
-	if not rec.step then
-		return (S.policy.ghost or S.policy.slowFall) and 0 or T.Damage(rec.height)
-	end
-end
-
 -- Targets, and the step and fall ledges, in polygon P that root r sees, through the cone of rays along L and R when
--- given. Steps are walking and taken under every fall policy; a fall only under one that allows it, its far root
--- keeping its fall mark. A reverse search takes the steps and falls within the tile from their landings back to their
--- ledges under the same test.
+-- given. Steps are walking and always taken; a fall only when the search takes falls, its far root keeping its
+-- fall mark. A reverse search takes the steps and falls within the tile from their landings back to their ledges
+-- under the same test.
 local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 	local list = S.targets[tile.id * KEY + P]
 	if list then
@@ -497,11 +491,25 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 	if S.reverse then
 		for _, f in ipairs(tile.landInto[P] or {}) do
 			local rec = tile.fall[f]
-			if rec.step or S.falls and T.Allowed(S.policy, rec.height) then
+			if rec.step or S.falls then
 				Mesh.FallEnds(tile, f, tile)
 				if sees(r, tile, P, rec.lx, rec.ly, ldx, ldy, rdx, rdy) then
 					local Q = polyOf(tile, rec.start)
-					link(r, tile, f, rec.finish, rec.lx, rec.ly, rec.lz, rec.qx, rec.qy, rec.qz, tile, Q, damage(rec))
+					link(
+						r,
+						tile,
+						f,
+						rec.finish,
+						rec.lx,
+						rec.ly,
+						rec.lz,
+						rec.qx,
+						rec.qy,
+						rec.qz,
+						tile,
+						Q,
+						not rec.step or nil
+					)
 				end
 			end
 		end
@@ -509,11 +517,25 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 	end
 	for _, f in ipairs(tile.fallFrom[P] or {}) do
 		local rec = tile.fall[f]
-		if rec.step or S.falls and T.Allowed(S.policy, rec.height) then
+		if rec.step or S.falls then
 			local land = use(rec.row, rec.col)
 			if land and Mesh.FallEnds(tile, f, land) and sees(r, tile, P, rec.qx, rec.qy, ldx, ldy, rdx, rdy) then
 				local Q = polyOf(land, rec.finish)
-				link(r, tile, f, rec.start, rec.qx, rec.qy, rec.qz, rec.lx, rec.ly, rec.lz, land, Q, damage(rec))
+				link(
+					r,
+					tile,
+					f,
+					rec.start,
+					rec.qx,
+					rec.qy,
+					rec.qz,
+					rec.lx,
+					rec.ly,
+					rec.lz,
+					land,
+					Q,
+					not rec.step or nil
+				)
 			end
 		end
 	end
@@ -790,8 +812,7 @@ end
 local function begin(map, opts, held)
 	S = {
 		map = map,
-		policy = opts.policy or { health = 1 },
-		falls = opts.policy ~= false,
+		falls = opts.falls ~= false,
 		cost = opts.cost,
 		isPlain = opts.plain,
 		plain = {},
@@ -873,7 +894,7 @@ local function run(start, targets, first)
 end
 
 -- The walk to a reached target: world points from the start, horizontal and 3D lengths in yards. A fall's landing
--- point has `fall` and `damage`, the share of maximum health the fall costs, and `link`, the link's cost in yards of
+-- point has `fall` and `link`, the link's cost in yards of
 -- running (the run and the time falling) that the walk's cost counts instead of the landing's plane distance.
 local function trace(p)
 	local chain = { { x = p.x / STEPS, y = p.y / STEPS, z = p.z } }
@@ -883,9 +904,8 @@ local function trace(p)
 			x = rX[r] / STEPS,
 			y = rY[r] / STEPS,
 			z = rZ[r],
-			fall = rFall[r] and true,
-			damage = rFall[r],
-			link = rLink[r] and rLink[r] / STEPS,
+			fall = rFall[r],
+			link = rFall[r] and rLink[r] / STEPS,
 		}
 		r = rParent[r]
 	end
@@ -914,11 +934,11 @@ local function guarded(fn, ...)
 end
 
 ---Costs in steps from a start to each target inside the allowed tiles (the bake's gate graph edges). Start and targets
----are { row, col, t, x, y, z }, x and y in global steps; each target gets .g, nil when not reached. policy is the falls
----policy, as Mesh.Walk's; nil or false takes no falls.
-function Mesh.Costs(map, start, targets, allow, policy)
+---are { row, col, t, x, y, z }, x and y in global steps; each target gets .g, nil when not reached. falls is true to
+---take falls; nil or false takes none.
+function Mesh.Costs(map, start, targets, allow, falls)
 	guarded(function()
-		begin(map, { policy = policy or false, allow = allow })
+		begin(map, { falls = falls or false, allow = allow })
 		local function placed(p)
 			return { tile = use(p.row, p.col), t = p.t, x = p.x, y = p.y, z = p.z }
 		end
@@ -935,13 +955,13 @@ function Mesh.Costs(map, start, targets, allow, policy)
 end
 
 ---Inside a running walk, before its search: which placed targets in placed point p's tile an in-tile walk joins p to
----(from p, or with `reverse` from the target to p), under falls policy `policy` (nil or false for none), as Mesh.Costs
+---(from p, or with `reverse` from the target to p), taking falls when `falls` is true, as Mesh.Costs
 ---walks the gate graph's edges. The search heads for the first target and stops there; each target it reached gets .g.
 ---When the first has none, the search ran out of ground, so no target without .g is joined to p. The walk keeps its
 ---tiles held.
-function Mesh.Ends(p, targets, reverse, policy)
+function Mesh.Ends(p, targets, reverse, falls)
 	local outer, scaled = S, weighted
-	begin(outer.map, { policy = policy or false, allow = { [p.tile.key] = true }, reverse = reverse }, outer.held)
+	begin(outer.map, { falls = falls or false, allow = { [p.tile.key] = true }, reverse = reverse }, outer.held)
 	run(p, targets, true)
 	clear()
 	S, weighted = outer, scaled

@@ -116,16 +116,15 @@ for P = 0, tile.np - 1 do
 		end
 	end
 end
-local policy = { health = 1 } -- the policy of walks that may fall: every baked fall is safe, so it allows each one
 for _, k in ipairs(here) do
 	local rec = tile.fall[k]
-	-- a fall's height is derived from the stored ends (MeshGraph.lua derive): one the corridor's single falls policy
-	-- cannot take, or that does not drop, is a bake error (docs/nav-format.md 4.4)
+	-- a fall's height is derived from the stored ends (MeshGraph.lua derive): one that does not drop or is not safe
+	-- (the corridor takes every baked fall), is a bake error (docs/nav-format.md 4.4)
 	if not rec.step and not (rec.height > 0 and rec.height < T.FALL_SAFE) then
 		error(string.format("tile %d: record %d falls %.17g yd from its stored ends", key, k, rec.height))
 	end
 	put(k, polyOf(tile, rec.start), polyOf(tile, rec.finish), rec.step and 1 or 0)
-	put(T.Allowed(policy, rec.height) and 1 or 0, num(rec.qx), num(rec.qy), num(rec.lx), num(rec.ly), num(rec.cost))
+	put(1, num(rec.qx), num(rec.qy), num(rec.lx), num(rec.ly), num(rec.cost))
 end
 for k = 0, tile.nnodes - 1 do
 	local t, x, y = point(k)

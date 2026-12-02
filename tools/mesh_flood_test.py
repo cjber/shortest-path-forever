@@ -62,7 +62,7 @@ for n = 0, tile.nnodes - 1 do
 		table.insert(byPiece[k], p)
 	end
 end
-local function costs(kind, list, policy)
+local function costs(kind, list, falls)
 	for _, from in ipairs(list) do
 		local targets = {}
 		for _, to in ipairs(list) do
@@ -71,7 +71,7 @@ local function costs(kind, list, policy)
 			end
 		end
 		if from.from and targets[1] then
-			Mesh.Costs(map, from, targets, { [key] = true }, policy)
+			Mesh.Costs(map, from, targets, { [key] = true }, falls)
 			for _, to in ipairs(targets) do
 				if to.g then
 					print(string.format("%s %d %d %d %.17g", kind, key, from.n, to.n, to.g))
@@ -86,7 +86,7 @@ end
 for k = 1, tile.nfalls do
 	local rec = tile.fall[k]
 	if rec.here and not rec.step then
-		costs("fall", all, { health = 1 })
+		costs("fall", all, true)
 		break
 	end
 end

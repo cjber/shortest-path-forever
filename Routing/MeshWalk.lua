@@ -96,7 +96,7 @@ end
 ---The walk on `map` from a to b, each { x, y, z } in world yards: { length (horizontal yards, falls excluded),
 ---length3d, points, stats }, or nil and "offmesh" with the end that has no tile ("start", "goal" or "both"), or nil
 ---and "unreachable". Runs to completion; the game
----uses Request. opts: policy { ghost, slowFall, health } for falls (false for none); corridor = false to search every
+---uses Request. opts: falls = false to take none; corridor = false to search every
 ---tile, for data without S3 edges. With the corridor, a walk between tiles the gate graph cannot join is unreachable at
 ---once.
 function Mesh.Walk(map, a, b, opts)

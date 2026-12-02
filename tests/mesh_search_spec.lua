@@ -1,5 +1,5 @@
 -- Routing/Mesh.lua on built tiles (tests/mesh_build.lua): the exact search against the analytic shortest walk on flat
--- ground, round walls, across tile borders, down steep ground, and over falls under each fall policy; the sliced
+-- ground, round walls, across tile borders, down steep ground, and over falls; the sliced
 -- request and the tile cache. The crop specs (mesh_crop_spec.lua) hold the real terrain.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
@@ -531,19 +531,16 @@ do
 	local top, bottom = world(300, 400), world(2000, 400)
 	top.z = 30
 	for _, case in ipairs({
-		{ 30, nil, true },
-		{ 30, { health = 0.2 }, false },
-		{ 30, { ghost = true }, true },
-		{ 30, false, false },
-		{ 80, nil, false },
-		{ 80, { slowFall = true, health = 0.1 }, true },
+		{ 10, nil, true },
+		{ 14, true, true },
+		{ 10, false, false },
 	}) do
 		ShortestPathForeverMesh[5] = nil
 		T.Clear()
 		top.z = case[1]
 		build.install(env, 5, { [ROW * 100 + COL] = fallTile(case[1]) })
-		local w = Mesh.Walk(5, top, bottom, { policy = case[2] })
-		assert((w ~= nil) == case[3], string.format("fall %d yd with policy %s", case[1], tostring(case[2])))
+		local w = Mesh.Walk(5, top, bottom, { falls = case[2] })
+		assert((w ~= nil) == case[3], string.format("fall %d yd with falls %s", case[1], tostring(case[2])))
 		if w then
 			local landed = false
 			for _, p in ipairs(w.points) do
@@ -551,13 +548,13 @@ do
 			end
 			assert(landed, "the walk takes the fall")
 		end
-		assert(not Mesh.Walk(5, bottom, top, { policy = case[2] }), "no walk up a fall")
+		assert(not Mesh.Walk(5, bottom, top, { falls = case[2] }), "no walk up a fall")
 	end
-	print("falls: policy cases hold")
+	print("falls: taken unless the walk takes none")
 end
 
 -- Steps: ground and a floor 1.5 yd above it, one lattice step apart in the next tile, with no join across the gap:
--- the baked steps are the only way on and off the floor, taken under every fall policy, and a walk onto the floor
+-- the baked steps are the only way on and off the floor, always taken, and a walk onto the floor
 -- reaches the border from its end by the reverse search --------------------------------------------------------------
 do
 	local function stepTile(steps)
@@ -623,22 +620,22 @@ do
 		T.Clear()
 		build.install(env, 10, tiles)
 		for _, case in ipairs({ { ground, floor, "onto" }, { floor, ground, "off" } }) do
-			for _, opts in ipairs({ {}, { policy = false } }) do
-				local policy = opts.policy
-				local what = string.format("a step %s the floor, policy %s", case[3], tostring(policy))
-				local w = Mesh.Walk(10, case[1], case[2], { policy = policy })
+			for _, opts in ipairs({ {}, { falls = false } }) do
+				local falls = opts.falls
+				local what = string.format("a step %s the floor, falls %s", case[3], tostring(falls))
+				local w = Mesh.Walk(10, case[1], case[2], { falls = falls })
 				if not steps then
 					assert(not w, what .. ": no way without the steps")
 				else
 					assert(w and w.stats.corridor == 2 and not w.stats.fallback, what .. ": the corridor holds it")
 					near(w.length, straight, 1e-9, what .. ": straight through the step")
-					local all = assert(Mesh.Walk(10, case[1], case[2], { policy = policy, corridor = false }), what)
+					local all = assert(Mesh.Walk(10, case[1], case[2], { falls = falls, corridor = false }), what)
 					near(all.length, w.length, 1e-9, what .. ": corridor and every tile")
 				end
 			end
 		end
 	end
-	print("steps: on and off a floor a lattice step away, under every policy, corridor and reverse search agree")
+	print("steps: on and off a floor a lattice step away, with and without falls, corridor and reverse search agree")
 end
 
 -- Sliced requests answer as Walk does, a frame budget at a time; a cancelled one releases its tiles ----------------

@@ -190,7 +190,7 @@ do
 		build.install(env, map, { [ROW * 100 + COL] = tile })
 		local function search(from, to, reverse)
 			return Mesh.Guarded(function()
-				Mesh.Begin(map, { policy = false, reverse = reverse })
+				Mesh.Begin(map, { falls = false, reverse = reverse })
 				local held = Mesh.Use(ROW, COL)
 				local function point(x, y, z)
 					local X, Y = held.gx + O + x * S, held.gy + O + y * S

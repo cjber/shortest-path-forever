@@ -10,7 +10,7 @@ end
 local MeshTile = ns.MeshTile
 local T = MeshTile
 
-local floor, max = math.floor, math.max
+local floor = math.floor
 local Check, wordAt, width, Packer, polyOf, RECORDS = T.Check, T.wordAt, T.width, T.Packer, T.polyOf, T.RECORDS
 
 -- Record indexes by polygon from keys P * RECORDS + f: the keys sorted and packed as (P, f) words, and a weak table
@@ -81,27 +81,6 @@ function MeshTile.Beside(row, col, side)
 		return row, col + 1
 	end
 	return row, col - 1
-end
-
--- Fall policy, mesh_in.fall_fraction: a fall below FALL_SAFE yards takes nothing; from there the damage as a share of
--- maximum health is FALL_RATE * height - FALL_OFFSET.
-local FALL_SAFE = MeshTile.FALL_SAFE
-local FALL_RATE, FALL_OFFSET = 0.018, 0.2426
-
-function MeshTile.Damage(height)
-	if height < FALL_SAFE then
-		return 0
-	end
-	return max(0, FALL_RATE * height - FALL_OFFSET)
-end
-
----Whether a fall of `height` yards is allowed: a ghost or a slow-falling player takes no damage; otherwise the damage
----must stay below the health share the plan may spend.
-function MeshTile.Allowed(policy, height)
-	if policy.ghost or policy.slowFall then
-		return true
-	end
-	return MeshTile.Damage(height) < (policy.health or 1)
 end
 
 -- Far copies -------------------------------------------------------------------------------------------------------
