@@ -51,14 +51,30 @@ local function byPolygon(tile, keys)
 	})
 end
 
----The steps and falls leaving each polygon, fallFrom[P], and those landing in each polygon within the tile,
----landInto[P], as lists of record indexes found when read (byPolygon), nil for none. Needs Polygons and Graph.
+---The steps and falls leaving each polygon, fallFrom[P], as lists of record indexes found when read (byPolygon), nil
+---for none. Needs Polygons and Graph. It reads each record's ledge triangle only: a landing is derived from the
+---tile's geometry (Routing/MeshGraph.lua `derive`), so the index leaves it to the records a walk reads.
 function MeshTile.FallFrom(tile)
 	if not tile.fallFrom then
-		local from, into = {}, {}
+		local from = {}
+		for f = 1, tile.nfalls do
+			from[#from + 1] = polyOf(tile, tile.fall[f].start) * RECORDS + f
+			if f % 4096 == 0 then
+				Check()
+			end
+		end
+		tile.fallFrom = byPolygon(tile, from)
+	end
+	return tile.fallFrom
+end
+
+---The steps and falls landing in each polygon within the tile, landInto[P], as FallFrom's lists. A reverse search
+---reads it; it finds every landing, which a forward walk never does. Needs Polygons and Graph.
+function MeshTile.LandInto(tile)
+	if not tile.landInto then
+		local into = {}
 		for f = 1, tile.nfalls do
 			local rec = tile.fall[f]
-			from[#from + 1] = polyOf(tile, rec.start) * RECORDS + f
 			if rec.here then
 				into[#into + 1] = polyOf(tile, rec.finish) * RECORDS + f
 			end
@@ -66,9 +82,9 @@ function MeshTile.FallFrom(tile)
 				Check()
 			end
 		end
-		tile.fallFrom, tile.landInto = byPolygon(tile, from), byPolygon(tile, into)
+		tile.landInto = byPolygon(tile, into)
 	end
-	return tile.fallFrom
+	return tile.landInto
 end
 
 -- Neighbouring tiles by side: 0 = -X (row + 1), 1 = +X (row - 1), 2 = -Y (col + 1), 3 = +Y (col - 1).

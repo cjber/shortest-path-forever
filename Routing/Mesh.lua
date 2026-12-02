@@ -488,7 +488,7 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 		return
 	end
 	if S.reverse then
-		for _, f in ipairs(tile.landInto[P] or {}) do
+		for _, f in ipairs(T.LandInto(tile)[P] or {}) do
 			local rec = tile.fall[f]
 			if rec.step or S.falls then
 				Mesh.FallEnds(tile, f, tile)
