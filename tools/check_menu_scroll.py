@@ -28,6 +28,10 @@ import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+from check_client_load import SKIPPED_DIRS  # noqa: E402
+
 # The Menu API's inserters (Blizzard_Menu/MenuUtil.lua, MenuUtilPrivate.Inserters) but CreateFrame, a name too
 # common outside menus to read as one here.
 INSERTERS = frozenset(
@@ -49,7 +53,6 @@ INSERTERS = frozenset(
 GENERATOR_CALLS = frozenset({"CreateContextMenu", "SetupMenu", "ModifyMenu"})
 LEGACY_ADD = "UIDropDownMenu_AddButton"
 SCROLL = "SetScrollMode"
-SKIPPED_DIRS = frozenset({"tests", "tools", "types", "docs", "Libs", "libs", "node_modules"})
 MARKER = re.compile(r"menu-scroll-ok\b:?\s*(.*)")
 MIN_REASON_WORDS = 3
 OPENERS = {"(": ")", "{": "}", "[": "]"}
