@@ -126,8 +126,33 @@ local function models(n, size)
 end
 MeshTile.models = models
 
+-- The triangle across each half-edge i (0-based, false for none): the one holding the reverse b -> a, when exactly one
+-- triangle holds it and exactly one holds a -> b. A directed edge two triangles hold (folded ground the bake left in
+-- one piece) is ambiguous, so it joins nothing and stays a wall on both. Each undirected edge is looked up once, from
+-- its half-edge with the smaller tail: a pair found sets both of its entries, and an edge held one way only has none.
+local function neighbours(tri, head, link, nt)
+	local nb = {}
+	for i = 1, nt * 3 do
+		nb[i] = false
+	end
+	for i = 1, nt * 3 do
+		local k = (i - 1) % 3
+		local a, b = tri[i], tri[i - k + (k + 1) % 3]
+		if a < b then
+			local n, j = holders(tri, head, link, b, a)
+			if n == 1 and holders(tri, head, link, a, b) == 1 then
+				nb[i], nb[j] = floor((j - 1) / 3), floor((i - 1) / 3)
+			end
+		end
+		if i % 6144 == 0 then
+			Check()
+		end
+	end
+	return nb
+end
+
 -- S1 vertices and triangles in coding 0: vertex deltas, then high-water corners. Returns the vertices' x, y, z
--- (1-based lists), the corners (flat, 1-based), no entry list, the half-edge lists and the position after them.
+-- (1-based lists), the corners (flat, 1-based), no entry list, the position after them and the neighbour list.
 local function plainS1(tile)
 	local s, pos = tile.s1, 1
 	local xs, ys, zs = {}, {}, {}
@@ -158,7 +183,7 @@ local function plainS1(tile)
 			Check()
 		end
 	end
-	return xs, ys, zs, tri, nil, head, link, pos
+	return xs, ys, zs, tri, nil, pos, neighbours(tri, head, link, tile.nt)
 end
 
 local START = 5 -- mesh_sections.START: a walk's first triangle as a decision context
@@ -260,31 +285,6 @@ local function walk(tile, bit, value)
 		end
 	end
 	return tri, entry, head, link
-end
-
--- The triangle across each half-edge i (0-based, false for none): the one holding the reverse b -> a, when exactly one
--- triangle holds it and exactly one holds a -> b. A directed edge two triangles hold (folded ground the bake left in
--- one piece) is ambiguous, so it joins nothing and stays a wall on both. Each undirected edge is looked up once, from
--- its half-edge with the smaller tail: a pair found sets both of its entries, and an edge held one way only has none.
-local function neighbours(tri, head, link, nt)
-	local nb = {}
-	for i = 1, nt * 3 do
-		nb[i] = false
-	end
-	for i = 1, nt * 3 do
-		local k = (i - 1) % 3
-		local a, b = tri[i], tri[i - k + (k + 1) % 3]
-		if a < b then
-			local n, j = holders(tri, head, link, b, a)
-			if n == 1 and holders(tri, head, link, a, b) == 1 then
-				nb[i], nb[j] = floor((j - 1) / 3), floor((i - 1) / 3)
-			end
-		end
-		if i % 6144 == 0 then
-			Check()
-		end
-	end
-	return nb
 end
 
 -- num / den rounded half up (mesh_sections.rounded): exact in doubles at these sizes.
@@ -437,14 +437,14 @@ local function walkedS1(tile)
 			Check()
 		end
 	end
-	return xs, ys, zs, tri, entry, head, link, coded + n, nb
+	return xs, ys, zs, tri, entry, coded + n, nb
 end
 
 -- S1's vertices and triangles, with t (three corners), c (class byte), p (piece) and comp (ground component) packed
 -- into the tile. Returns the positions, the corners and the half-edge lists; the walk's entry list ends here.
 local function triangles(tile)
 	local nt, s = tile.nt, tile.s1
-	local xs, ys, zs, tri, entry, head, link, pos, nb = (tile.coding == 1 and walkedS1 or plainS1)(tile)
+	local xs, ys, zs, tri, entry, pos, nb = (tile.coding == 1 and walkedS1 or plainS1)(tile)
 	local tris = Packer()
 	for i = 1, nt * 3 do
 		tris.put(tri[i], tile.w)
@@ -522,7 +522,7 @@ local function triangles(tile)
 	end
 	tile.comp = comps.done()
 	assert(pos == #s + 1, "mesh tile S1 ends off its components")
-	return xs, ys, zs, tri, nb or neighbours(tri, head, link, nt)
+	return xs, ys, zs, tri, nb
 end
 
 -- The tile's joins (docs/nav-format.md 4.2), which S2 does not store: every pair of open edges off the tile's sides
