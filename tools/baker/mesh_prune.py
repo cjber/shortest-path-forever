@@ -351,11 +351,13 @@ def prune(mesh, points, arrivals):
     # a twin's edges were folded walls and now link where its neighbours do: a step or fall across one is walked
     merged, joined = {new[u] for u in twin.values()}, {k for j in joins for k in (j.a, j.b)}
 
-    def still_open(t, e):
-        return t not in merged or (adj[t][e] < 0 and (t, e) not in joined)
+    def is_open(t, e):
+        return adj[t][e] < 0 and (t, e) not in joined
 
-    falls = [f for f in falls if still_open(f.start_tri, f.edge)]
-    portals = [g for g in portals if still_open(*g.ledge) and still_open(*g.landing)]
+    falls = [f for f in falls if f.start_tri not in merged or is_open(f.start_tri, f.edge)]
+    # a portal's edges stay open (mesh_sections.open_edges): an edge whose neighbour went can now seam with another
+    # open edge, and that join crosses it, so the portal goes and its step is stored as a record (mesh_layout)
+    portals = [g for g in portals if is_open(*g.ledge) and is_open(*g.landing)]
     steps = [(f.start_tri, f.end_tri) for f in falls if f.kind == mesh_in.STEP and f.end_tile == mesh.rc]
     piece = mesh_in.pieces_of(tris, adj, joins, steps)
     gates = mesh_in.build_gates(verts, tris, adj, cls, piece)

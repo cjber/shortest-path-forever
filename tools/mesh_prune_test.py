@@ -81,6 +81,10 @@ class PruneTests(unittest.TestCase):
             return [m.world(m.tris[t][k % 3]) for t, e in (g.ledge, g.landing) for k in (e, e + 1)], g.both
 
         self.assertEqual([world(pruned, g) for g in pruned.portals], [world(mesh, g) for g in mesh.portals])
+        joined = {k for j in pruned.joins for k in (j.a, j.b)}
+        for g in pruned.portals:  # the encoder stores portals only between open edges of the pruned mesh
+            for t, e in (g.ledge, g.landing):
+                self.assertTrue(pruned.adj[t][e] < 0 and (t, e) not in joined)
         mesh.portals = []
         self.assertGreater(lowest(mesh_prune.prune(mesh, seed, [])[0]), 1.0)
 
