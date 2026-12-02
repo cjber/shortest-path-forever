@@ -80,3 +80,14 @@ assert(
 	"the started cost walk finishes, then the drawn job overtakes the queued one"
 )
 print("mesh queue: pause before start, a running search keeps its slot, resume, done, busy, drawn first")
+
+-- A job that cancels itself from its own callback leaves the job behind it queued.
+local selfCancel
+selfCancel = Mesh.Queue(function() end, function()
+	Mesh.Cancel(selfCancel)
+end)
+local behind = Mesh.Queue(function() end, function() end)
+frame()
+frame()
+frame()
+assert(behind.done, "a job cancelling itself does not drop the one behind it")

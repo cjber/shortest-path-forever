@@ -66,7 +66,13 @@ pump = function()
 		T.Deadline(huge)
 		job.cpu = job.cpu + T.clock() - t0
 		if coroutine.status(job.co) == "dead" then
-			table.remove(queue, 1)
+			-- By identity: the job's own callback may have cancelled it already.
+			for i = 1, #queue do
+				if queue[i] == job then
+					table.remove(queue, i)
+					break
+				end
+			end
 			job.done = true
 			if not ok then
 				Mesh.Release()

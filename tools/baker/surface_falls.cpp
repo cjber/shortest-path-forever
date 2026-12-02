@@ -538,13 +538,12 @@ int main(int argc, char **argv) {
             // the body leaves over the edge, from any point of it, so it meets the part of a surface strictly past
             // the edge's line (the right of a to b) within the radius of the edge, cut exactly on the lattice so a
             // surface that only touches the line meets nothing. The contact is that part's point nearest the edge;
-            // its height is compared with the edge's at its midpoint, where the record stores its ledge.
+            // its height is compared with the edge's at the point the body leaves from (the midpoint on a level edge).
             // Within a step of the ledge it steps onto the surface; lower, it falls. Of each kind the highest contact
             // wins, then the nearest the edge's midpoint in plan, then the smaller tile and triangle.
             int ea = own.tris[t][e], eb = own.tris[t][(e + 1) % 3];
             L2 la = own.lattice(ea, 0, 0), lb = own.lattice(eb, 0, 0);
             const Q2 m = {frac(la.x + lb.x, 2), frac(la.y + lb.y, 2)};
-            const mpq_class m_z = frac(2 * own.z_base + Z_UNIT * (own.verts[ea].z + own.verts[eb].z), 2);
             // the body leaves from the part of the edge it reaches from the stored ledge: on steep ground it moves only
             // strictly downhill (Mesh.Descends), and along the edge's line that is toward its lower end, so a steep ledge
             // is left between m and its lower end (only at m on a level edge); ground is left anywhere along it
@@ -553,6 +552,14 @@ int main(int argc, char **argv) {
                 const int lower = own.verts[ea].z < own.verts[eb].z ? 0 : own.verts[eb].z < own.verts[ea].z ? 1 : -1;
                 from = m, to = lower == 0 ? q2(la) : lower == 1 ? q2(lb) : m;
             }
+            // the edge's height at a point of its line, from its ends' stored heights
+            const mpq_class z_a = own.z_base + Z_UNIT * own.verts[ea].z, z_b = own.z_base + Z_UNIT * own.verts[eb].z;
+            const Q2 ea_q = q2(la), eb_q = q2(lb);
+            const mpq_class run2 = (eb_q.x - ea_q.x) * (eb_q.x - ea_q.x) + (eb_q.y - ea_q.y) * (eb_q.y - ea_q.y);
+            auto ledge_height = [&](const Q2 &p) {
+                mpq_class k = ((p.x - ea_q.x) * (eb_q.x - ea_q.x) + (p.y - ea_q.y) * (eb_q.y - ea_q.y)) / run2;
+                return z_a + k * (z_b - z_a);
+            };
             Contact step, fall;
             index.near(mx, my, radius + length / 2, [&](const Landing &l) {
                 const L2 corner[3] = {l.la, l.lb, l.lc};
@@ -574,9 +581,12 @@ int main(int argc, char **argv) {
                 Q2 n = nearest_to_segment(past, from, to, m, d2, s);
                 if (d2 > reach2) return;
                 mpq_class z = height_at(l, n);
-                if (z > m_z + step_up) return;  // a riser no step climbs
+                // the rise and the drop are the body's own: from the edge's height at the point it leaves from (s),
+                // which on a steep edge is below the stored midpoint
+                mpq_class depart = ledge_height(s);
+                if (z > depart + step_up) return;  // a riser no step climbs
                 mpq_class to_m = (n.x - m.x) * (n.x - m.x) + (n.y - m.y) * (n.y - m.y);
-                (z >= m_z - step_up ? step : fall).offer(l, n, s, z, to_m);
+                (z >= depart - step_up ? step : fall).offer(l, n, s, z, to_m);
             });
             if (!step.best) stats["no_step"]++;
             if (!fall.best) stats["no_landing"]++;
