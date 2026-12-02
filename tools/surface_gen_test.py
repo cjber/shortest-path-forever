@@ -438,7 +438,8 @@ class SurfaceTests(unittest.TestCase):
 
     def test_an_outline_moves_by_no_more_than_its_tolerance(self):
         # a flat ground face whose bottom bends out by one step (1/15 yd) at B and whose slanted top edge crosses the
-        # hot cells of three deck corners: one on it, one just outside, one just inside. Outline vertices go while the
+        # hot cells of three corners of a deck a yard below, within the step: one on it, one just outside, one just
+        # inside. Outline vertices go while the
         # chord stays within mesh_in.OUTLINE_IN inside and OUTLINE_OUT outside the welded outline, so every corner of
         # the face stays within the cell's half-diagonal r plus OUTLINE_IN of the outline
         q = Fraction(1, 15)
@@ -448,7 +449,7 @@ class SurfaceTests(unittest.TestCase):
             (t, s.TERRAIN, 0) for t in ((a, b, g), (a, g, f), (b, c, h), (b, h, g), (f, g, e), (g, h, d), (g, d, e))
         ]
         for x, y in ((230, 228), (215 + 8 * q, 227 + q), (245 + 7 * q, 229)):
-            tris.append((((x, y, 10.0), (x + 1, y + 2, 10.0), (x - 1, y + 2, 10.0)), s.TERRAIN, 0))
+            tris.append((((x, y, -1.0), (x + 1, y + 2, -1.0), (x - 1, y + 2, -1.0)), s.TERRAIN, 0))
         mesh = build({RC: [(tuple((float(x), float(y), z) for x, y, z in t), src, liq) for t, src, liq in tris]})
         self.assertEqual(mesh.stats["outline_simplified_away"], 6)
         edges = {(tri[k], tri[(k + 1) % 3]) for tri in mesh.tris for k in range(3)}
@@ -463,6 +464,19 @@ class SurfaceTests(unittest.TestCase):
         for x, y in face:
             p = (Fraction(x) * mesh_in.XY_STEPS + mesh_in.XY_BIAS, Fraction(y) * mesh_in.XY_STEPS + mesh_in.XY_BIAS)
             self.assertLessEqual(math.sqrt(min(gap2(p, u, w) for u, w in outline)), reach)
+
+    def test_an_edge_runs_straight_past_corners_out_of_its_step(self):
+        # a flat ground square whose top edge crosses the cells of three corners of a deck 10 yd above, out of the
+        # step: no seam can form there, so the edge keeps no vertex in those cells
+        q = Fraction(1, 15)
+        a, b, c, d = ((x, y, 0.0) for x, y in ((200, 200), (260, 200), (260, 230), (200, 226)))
+        tris = [((a, b, c), s.TERRAIN, 0), ((a, c, d), s.TERRAIN, 0)]
+        decks = ((230, 228), (215 + 8 * q, 227 + q), (245 + 7 * q, 229))
+        for x, y in decks:
+            tris.append((((x, y, 10.0), (x + 1, y + 2, 10.0), (x - 1, y + 2, 10.0)), s.TERRAIN, 0))
+        mesh = build({RC: [(tuple((float(x), float(y), z) for x, y, z in t), src, liq) for t, src, liq in tris]})
+        ground = {mesh.verts[k] for tri in mesh.tris for k in tri if mesh.verts[k][2] == 0}
+        self.assertEqual(len(ground), 4)  # the square's corners only
 
     def test_a_deck_just_over_the_body_height_stays_over_a_pit(self):
         # a pit 4.5 yd deep under a deck that follows it just over the least height the builder keeps ground under (the

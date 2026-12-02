@@ -436,9 +436,13 @@ class Lattice:
         sx, sy = self.steps(x, y)
         return round(sx), round(sy)
 
+    def height(self, z):
+        """World height z in lattice steps, rounded."""
+        return round((z - self.z_base / Z_BASE_STEPS) * Z_STEPS)
+
     def vertex(self, cell, z):
         """The vertex at a lattice cell and world height z."""
-        key = (*cell, round((z - self.z_base / Z_BASE_STEPS) * Z_STEPS))
+        key = (*cell, self.height(z))
         if key not in self.index:
             self.index[key] = len(self.verts)
             self.verts.append(key)
@@ -518,13 +522,47 @@ def weld(kept, lattice, stats):
     cell keep different vertices. Two faces along one raw edge evaluate their planes at the same anchor and so
     share a vertex wherever their heights there round alike; elsewhere their edges meet by an exact join
     (find_joins). The cell is the lattice's own rounding cell (half a step either way), so no edge moves further than
-    rounding already moves a corner, and a sliver narrower than a cell closes up."""
+    rounding already moves a corner, and a sliver narrower than a cell closes up.
+    A cell is hot only at the heights a seam can join there: a corner's height, and every height within STEP_UP of
+    one that an edge crossing the cell is drawn at, grown until no crossing adds one. An edge passing a cell hot only
+    for floors more than STEP_UP above or below it can share no vertex and form no seam there, so it is drawn
+    straight past: a vertex there would only be a kink, one lattice step off the exact edge, that simplify cannot
+    take out without moving the outline."""
     anchor = {}
     for _f, _c, pieces, _plane in kept:
         for piece in pieces:
             for x, y in piece:
                 h = lattice.cell(x, y)
                 anchor[h] = min(anchor.get(h, (x, y)), (x, y))
+
+    def height(h, plane):
+        gx, gy, k = plane
+        return lattice.height(gx * anchor[h][0] + gy * anchor[h][1] + k)
+
+    hot = defaultdict(set)
+    for _f, _c, pieces, plane in kept:
+        for piece in pieces:
+            for x, y in piece:
+                h = lattice.cell(x, y)
+                hot[h].add(height(h, plane))
+    reach = round(STEP_UP * Z_STEPS)
+
+    def joinable(h, z):
+        return any(abs(z - u) <= reach for u in hot.get(h, ()))
+
+    grew = True
+    while grew:
+        grew = False
+        for _f, _c, pieces, plane in kept:
+            for piece in pieces:
+                corners = [lattice.steps(x, y) for x, y in piece]
+                for n, p in enumerate(corners):
+                    q = corners[(n + 1) % len(corners)]
+                    for h in set(cells_near(p, q)):
+                        if h in anchor and (z := height(h, plane)) not in hot[h] and joinable(h, z):
+                            if pixel_span(p, q, h) is not None:
+                                hot[h].add(z)
+                                grew = True
     tris, cls, poly = [], [], []
     for f, c, pieces, (gx, gy, k) in kept:
         for piece in pieces:
@@ -535,7 +573,7 @@ def weld(kept, lattice, stats):
                 crossed = sorted(
                     (span, h)
                     for h in set(cells_near(p, q))
-                    if h in anchor and (span := pixel_span(p, q, h)) is not None
+                    if h in anchor and joinable(h, height(h, (gx, gy, k))) and (span := pixel_span(p, q, h)) is not None
                 )
                 ring += [lattice.vertex(h, gx * anchor[h][0] + gy * anchor[h][1] + k) for _span, h in crossed]
             ring = [v for n, v in enumerate(ring) if v != ring[n - 1]]

@@ -255,6 +255,44 @@ static void weld(const vector<Kept> &kept, double ox, double oy, i64 z_base, Sta
                 P2 &a = r.first->second;
                 if (p.x < a.x || (p.x == a.x && p.y < a.y)) a = p;
             }
+    // A cell is hot only at the heights a seam can join there: its corners' heights, grown by every edge crossing it
+    // within STEP_UP of one (surface_gen.weld)
+    auto zkey = [&](const Plane &pl, const P2 &a) {
+        return py_round((pl.gx * a.x + pl.gy * a.y + pl.c - zb) * Z_STEPS);
+    };
+    const i64 REACH_Z = (i64)(STEP_UP * Z_STEPS);
+    std::unordered_map<i64, std::set<i64>> hot;
+    for (const Kept &k : kept)
+        for (const Poly2 &piece : k.pieces)
+            for (const P2 &p : piece) {
+                i64 hx = py_round(steps_x(p.x)), hy = py_round(steps_y(p.y));
+                hot[cell_key(hx, hy)].insert(zkey(k.plane, anchor.at(cell_key(hx, hy))));
+            }
+    auto joinable = [&](i64 ck, i64 z) {
+        auto h = hot.find(ck);
+        if (h == hot.end()) return false;
+        auto it = h->second.lower_bound(z - REACH_Z);
+        return it != h->second.end() && *it <= z + REACH_Z;
+    };
+    for (bool grew = true; grew;) {
+        grew = false;
+        for (const Kept &k : kept)
+            for (const Poly2 &piece : k.pieces)
+                for (size_t n = 0, m = piece.size(); n < m; n++) {
+                    Corner p{steps_x(piece[n].x), steps_y(piece[n].y)};
+                    Corner q{steps_x(piece[(n + 1) % m].x), steps_y(piece[(n + 1) % m].y)};
+                    cells_near(p, q, [&](i64 hx, i64 hy) {
+                        double s0, s1;
+                        i64 ck = cell_key(hx, hy);
+                        auto an = anchor.find(ck);
+                        if (an == anchor.end()) return;
+                        i64 z = zkey(k.plane, an->second);
+                        if (!joinable(ck, z) || hot.at(ck).count(z) || !pixel_span(p, q, hx, hy, s0, s1)) return;
+                        hot[ck].insert(z);
+                        grew = true;
+                    });
+                }
+    }
     struct Cross {
         double t0, t1;
         i64 hx, hy;
@@ -272,8 +310,9 @@ static void weld(const vector<Kept> &kept, double ox, double oy, i64 z_base, Sta
                 std::unordered_set<i64> seen;
                 cells_near(p, q, [&](i64 hx, i64 hy) {
                     double s0, s1;
-                    if (anchor.count(cell_key(hx, hy)) && seen.insert(cell_key(hx, hy)).second &&
-                        pixel_span(p, q, hx, hy, s0, s1))
+                    auto an = anchor.find(cell_key(hx, hy));
+                    if (an != anchor.end() && joinable(cell_key(hx, hy), zkey(pl, an->second)) &&
+                        seen.insert(cell_key(hx, hy)).second && pixel_span(p, q, hx, hy, s0, s1))
                         crossed.push_back({s0, s1, hx, hy});
                 });
                 std::sort(crossed.begin(), crossed.end(), [](const Cross &a, const Cross &b) {
