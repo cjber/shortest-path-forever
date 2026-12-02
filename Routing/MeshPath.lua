@@ -76,8 +76,9 @@ local function weigher(map, swim, hz)
 end
 
 -- The walk's cost in running yards and its yards over water, the walk's own points measured over the mesh again
--- (the search's tiles are released by now; these are still cached). A fall counts its yards in the plane, covered at
--- running pace in the air, so no walk costs less than its length in the plane (Path.LowerBound).
+-- (the search's tiles are released by now; these are still cached). A fall counts the link the search charged: its
+-- yards in the plane and the time falling at running pace, so no walk costs less than its length in the plane
+-- (Path.LowerBound).
 local function measure(map, points, swim)
 	local function get(row, col)
 		local tile = T.Get(map, row, col)
@@ -88,7 +89,7 @@ local function measure(map, points, swim)
 		local a, b = points[i - 1], points[i]
 		local length = dist(a, b)
 		if b.fall then
-			cost = cost + length
+			cost = cost + b.link
 		else
 			local tile = get(31 - floor(a.x / TILE), 31 - floor(a.y / TILE))
 			local X, Y = a.x * STEPS, a.y * STEPS

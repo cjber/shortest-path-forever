@@ -59,13 +59,13 @@ local LV, RV = 1, 2 -- flags: the interval's L (R) end is the corner of the edge
 -- tiles (nTile) after the tile cache let them go.
 local nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF
 local nLdx, nLdy, nRdx, nRdy, nPlain
-local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap
+local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap, rLink
 local heap, free -- free: node ids done with, for reuse
 local mostNodes, mostRoots = 0, 0 -- the largest search's node and root counts (Mesh.Size)
 local function fresh()
 	nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}
 	nLdx, nLdy, nRdx, nRdy, nPlain = {}, {}, {}, {}, {}
-	rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap = {}, {}, {}, {}, {}, {}, {}, {}, {}
+	rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap, rLink = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 	heap, free = {}, {}
 end
 fresh()
@@ -461,8 +461,10 @@ local function link(r, tile, f, ta, ax, ay, az, bx, by, bz, far, Q, damage)
 	local key = -(tile.id * KEY + f) * 2
 	local near = reached(r, tile, ta, ax, ay, az, key - 1)
 	if near then
-		local down = newRoot(bx, by, bz, rG[near] + tile.fall[f].cost, near, key - 2, damage)
+		local cost = tile.fall[f].cost
+		local down = newRoot(bx, by, bz, rG[near] + cost, near, key - 2, damage)
 		if down then
+			rLink[down] = cost
 			pushPoint(down, far, Q)
 		end
 	end
@@ -871,13 +873,20 @@ local function run(start, targets, first)
 end
 
 -- The walk to a reached target: world points from the start, horizontal and 3D lengths in yards. A fall's landing
--- point has `fall` and `damage`, the share of maximum health the fall costs.
+-- point has `fall` and `damage`, the share of maximum health the fall costs, and `link`, the link's cost in yards of
+-- running (the run and the time falling) that the walk's cost counts instead of the landing's plane distance.
 local function trace(p)
 	local chain = { { x = p.x / STEPS, y = p.y / STEPS, z = p.z } }
 	local r = p.root
 	while r do
-		chain[#chain + 1] =
-			{ x = rX[r] / STEPS, y = rY[r] / STEPS, z = rZ[r], fall = rFall[r] and true, damage = rFall[r] }
+		chain[#chain + 1] = {
+			x = rX[r] / STEPS,
+			y = rY[r] / STEPS,
+			z = rZ[r],
+			fall = rFall[r] and true,
+			damage = rFall[r],
+			link = rLink[r] and rLink[r] / STEPS,
+		}
 		r = rParent[r]
 	end
 	local points, flat, deep = {}, 0, 0
