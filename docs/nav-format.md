@@ -176,6 +176,10 @@ The arguments:
   rounded to the lattice, adding up to `|g| r` per edge.
 - **Liquid floors.** Water and ocean floors carry no slope limit, so `|g|` and with it the vertex bound are not
   derived on them.
+- **No floor past 61.6 degrees.** A face steeper than 61.6 degrees is no floor, not even steep ground: after a move of
+  `t` the client's settle sweep reaches only `t * tan 61.6 + 1/36` below it (#639), so on a steeper face the body
+  loses the ground and falls. A descent there is a fall record (4.4), not a walk. A mesh that keeps such faces as a
+  steep class holds more area and fewer outline vertices than this one; the difference is this rule, not a tolerance.
 
 **The combined bound `E`.** A stored height on a ground or steep floor face is within `E` of the client's surface: the
 vertex bound plus the simplify bound of 2.1, 1.01321 yd on ground and 0.33718 yd on steep, under the ceilings of 2.1
