@@ -428,7 +428,6 @@ L["The travel action will update after combat."] = "The travel action will updat
 L["The walking line on the world map and the minimap."] = "The walking line on the world map and the minimap."
 L["These recorded locations could not be ordered."] = "These recorded locations could not be ordered."
 L["This journey uses it: %s faster."] = "This journey uses it: %s faster."
-L["This menu needs mouse and keyboard."] = "This menu needs mouse and keyboard."
 L["This spot has no world coordinates. Choose another spot."] = "This spot has no world coordinates. Choose another spot."
 L["Through %s transport, there is a way"] = "Through %s transport, there is a way"
 L["Through %s transport: about %d min faster"] = "Through %s transport: about %d min faster"

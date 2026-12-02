@@ -172,7 +172,6 @@ L["Rides to spend less time walking through %s (level %s)"] =
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"盡量縮短在最低等級比你高至少5級的區域內步行的路程，等級越高越少走，即使目的地也在該區域內。" -- mt
 L["Turn the world map to %s to see it."] = "將世界地圖切換到%s查看。" -- mt
-L["This menu needs mouse and keyboard."] = "此選單需要滑鼠和鍵盤。" -- mt
 L["Other Faction's Routes"] = "另一陣營的航線"
 L["Plan journey"] = "規劃旅程"
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =

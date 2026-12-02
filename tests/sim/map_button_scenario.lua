@@ -90,19 +90,41 @@ scenario(
 		sim:advance(0.1)
 		sim:leave()
 
-		-- Under gamepad interface, left-click and right-click neither select the panel nor open a context menu.
+		-- Under the gamepad interface both open as with a mouse: the panel is ForeverCore's quest log tab and the menu is
+		-- drawn in ForeverCore's own frames, so neither writes Blizzard state or the gamepad focus. A pick still works,
+		-- and the gamepad's close and binding checks run clean after it.
+		sim:input(function()
+			ns.db.townServices = "off"
+			ns.RefreshTownServices()
+		end)
 		sim:setGamepad(true)
 		sim:gamepadNavigate()
 		sim:input(function()
 			button:GetScript("OnClick")(button, "LeftButton")
+		end)
+		sim:advance(0.1)
+		assert(G.ForeverCore.QuestLogTabs.Selected() == "services", "gamepad left-click selects Nearby services")
+		sim:input(function()
 			button:GetScript("OnClick")(button, "RightButton")
 		end)
 		sim:advance(0.1)
-		assert(G.ForeverCore.QuestLogTabs.Selected() == nil, "gamepad left-click does not select Nearby services")
-		assert(
-			not (G.ForeverCoreContextMenu and G.ForeverCoreContextMenu:IsShown()),
-			"gamepad right-click does not open context menu"
-		)
+		local gamepadPopup = assert(G.ForeverCoreContextMenu, "gamepad right-click opens ForeverCore's context menu")
+		assert(gamepadPopup:IsShown(), "the context menu is visible under the gamepad interface")
+		local gamepadRow
+		for _, row in ipairs(gamepadPopup.rows) do
+			if row:IsShown() and row:GetText() == "Arrows" then
+				gamepadRow = row
+			end
+		end
+		assert(gamepadRow, "Arrows checkbox row is shown under the gamepad interface")
+		sim:input(function()
+			gamepadRow:GetScript("OnClick")(gamepadRow)
+		end)
+		sim:advance(0.2)
+		assert(ns.db.townServices == "all", "picking Arrows under the gamepad interface turns town services on")
+		sim:gamepadNavigate()
+		sim:bindingSetChange()
+		sim:expectNoGamepadTaint(ADDON)
 		sim:setGamepad(false)
 
 		-- Left-click opens the Nearby services panel through ns.NearbyServices.Open without calling ShowQuests.

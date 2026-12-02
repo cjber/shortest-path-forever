@@ -185,7 +185,6 @@ L["Walk less in zones with a minimum level 5 or more above yours, and less still
 	"Сокращает путь пешком через зоны, минимальный уровень которых выше вашего на 5 или больше, и тем сильнее, чем он выше, даже если цель находится там." -- mt
 L["Turn the world map to %s to see it."] =
 	"Переключите карту мира на %s, чтобы увидеть." -- mt
-L["This menu needs mouse and keyboard."] = "Для этого меню нужны мышь и клавиатура." -- mt
 L["Other Faction's Routes"] = "Маршруты другой фракции"
 L["Plan journey"] = "Проложить маршрут"
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =

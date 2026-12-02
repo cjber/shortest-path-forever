@@ -663,13 +663,9 @@ end
 -- The panel itself lives in UI/ServicesPanel.lua; this is the way in both the tracking menu and /spfnear take.
 local function OpenServices()
 	Build()
-	-- Under the gamepad interface a menu or panel this addon opens makes the client's gamepad focus tainted, so the
-	-- addon opens neither (#158) and leaves the game's own menus alone as well (UI/MenuModifier.lua, #645): there is
-	-- no way in to the services with a controller, and the player is told what they would need.
-	if ns.GamepadUI() then
-		ns.Notice(L["This menu needs mouse and keyboard."])
-		return
-	end
+	-- The tab is ForeverCore's, in the quest log beside the map, and writes no Blizzard state. Under the gamepad
+	-- interface ns.OpenWorldMap never opens the map from addon code (#158): it answers true only for a map the player
+	-- already has open, and otherwise tells them to open it, so the way in stays safe with a controller.
 	if ns.OpenWorldMap() then
 		ForeverCore.QuestLogTabs.Select("services")
 	end

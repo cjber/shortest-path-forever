@@ -144,10 +144,7 @@ end
 
 ---@param button SPFMapButton
 local function OpenMenu(button)
-	if ns.GamepadUI() then
-		ns.Notice(L["This menu needs mouse and keyboard."])
-		return
-	end
+	-- ForeverCore's menu is drawn in our own frames, so it takes no Blizzard menu or gamepad focus, with a controller too.
 	ForeverCore.ContextMenu(button, BuildMenu)
 end
 

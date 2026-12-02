@@ -245,22 +245,17 @@ end
 assert(sawStatus, "right-click menu reports missing QuestieDB cleanly")
 state = "ready"
 
--- Under gamepad interface, clicks post the notice and neither open the panel nor open a context menu.
+-- Under the gamepad interface both clicks work as with a mouse: ForeverCore's menu and tab are our own frames.
 local savedGamepad = ns.GamepadUI
-local notices = {}
-local savedNotice = ns.Notice
 ns.GamepadUI = function() return true end
-ns.Notice = function(msg) notices[#notices + 1] = msg end
 ns.NearbyServices.Open = realOpen
 local openedInGamepad = false
 local savedCM = _G.ForeverCore.ContextMenu
 _G.ForeverCore.ContextMenu = function() openedInGamepad = true end
-button.scripts.OnClick(button, "LeftButton")
 button.scripts.OnClick(button, "RightButton")
-assert(not openedInGamepad, "gamepad right-click does not open menus")
-assert(#notices == 2 and notices[1] == "This menu needs mouse and keyboard.", "gamepad clicks tell the player")
+assert(openedInGamepad, "gamepad right-click opens ForeverCore's context menu")
 _G.ForeverCore.ContextMenu = savedCM
-ns.GamepadUI, ns.Notice = savedGamepad, savedNotice
+ns.GamepadUI = savedGamepad
 _G.ForeverCore.QuestLogTabs = savedTabs
 
 print("map_button_spec: passed")

@@ -172,7 +172,6 @@ L["Rides to spend less time walking through %s (level %s)"] = "Usa transporte pa
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"Reduz o percurso a pé em áreas cujo nível mínimo é pelo menos 5 acima do seu, e ainda mais quanto mais alto, mesmo se o destino estiver lá." -- mt
 L["Turn the world map to %s to see it."] = "Mude o mapa-múndi para %s para ver." -- mt
-L["This menu needs mouse and keyboard."] = "Este menu precisa de mouse e teclado." -- mt
 L["Other Faction's Routes"] = "Rotas da outra facção"
 L["Plan journey"] = "Planejar jornada"
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =

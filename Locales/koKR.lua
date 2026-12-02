@@ -179,7 +179,6 @@ L["Rides to spend less time walking through %s (level %s)"] =
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"최소 레벨이 내 레벨보다 5 이상 높은 지역에서는 걷는 구간을 줄이며, 더 높을수록 더 줄입니다. 목적지가 그 지역에 있어도 적용됩니다." -- mt
 L["Turn the world map to %s to see it."] = "%s 지역으로 세계 지도를 돌려 확인하십시오." -- mt
-L["This menu needs mouse and keyboard."] = "이 메뉴는 마우스와 키보드가 필요합니다." -- mt
 L["Other Faction's Routes"] = "다른 진영의 노선"
 L["Plan journey"] = "여정 계획"
 L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."] =

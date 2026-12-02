@@ -47,7 +47,7 @@ These images are generated previews of the Shortest Path UI.
 - **See departures.** Dock and flight master tooltips show destinations and times.
 - **Travel prompts.** Hearthstone and teleport steps show what to cast. A sound and taskbar flash warn before a boat arrives; an optional ping marks arrival. A red route leads ghosts to their bodies.
 
-With the gamepad interface on, you open and turn the world map; Shortest Path won't, and its right-click menus need mouse and keyboard.
+With the gamepad interface on, you open and turn the world map; Shortest Path won't. Its right-click menus and the Nearby services panel work as usual.
 
 ## Usage
 
