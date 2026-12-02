@@ -104,8 +104,14 @@ class PortalTests(unittest.TestCase):
         want = [i for i, f in enumerate(mesh.falls) if not self.crosses(mesh, f)]
         self.assertEqual(sorted(mesh.falls.index(r.fall) for r in kept), want)
         r2 = Fraction(radius * XY) ** 2
+        adj, _ = mesh_in.adjacency(mesh.tris)
+        joined = {k for j in mesh.joins for k in (j.a, j.b)}
         for g in mesh.portals:
             (t, e), (u, f) = g.ledge, g.landing
+            for w, k in (g.ledge, g.landing):  # both edges open, as the stored format numbers them (open_edges)
+                self.assertLess(adj[w][k], 0, g)
+                self.assertNotIn((w, k), joined, g)
+                self.assertIsNone(mesh_in.on_line(mesh.verts, mesh.tris[w], k), g)
             a, b = ends(mesh, t, e)
             p, q = ends(mesh, u, f)
             self.assertTrue(all(side(a, b, x) <= 0 for x in (p, q)), g)  # the landing lies outward of the ledge

@@ -361,8 +361,8 @@ int main(int argc, char **argv) {
     Q reach2 = Q::of(radius) * Q(XY_STEPS) * Q::of(radius) * Q(XY_STEPS);
 
     std::map<std::string, i64> stats;
-    for (const char *key : {"steps", "cross_tile", "no_facing", "height", "width", "walled", "portals",
-                            "two_way", "star"})
+    for (const char *key : {"steps", "cross_tile", "ledge_not_open", "no_facing", "height", "width", "walled",
+                            "portals", "two_way", "star"})
         stats[key] = 0;
     // the steps' portals, one per ledge: ledge triangle and edge, landing triangle and edge, walkable back
     vector<std::array<int, 5>> found;
@@ -379,6 +379,12 @@ int main(int argc, char **argv) {
             continue;
         }
         if (e < 0 || e > 2) throw std::runtime_error("row " + std::to_string(row) + ": no edge " + std::to_string(e));
+        // a portal's ledge is an open edge like its landing: a joined ledge already crosses by its join, and the
+        // stored format numbers ledges among the open edges only (mesh_sections.open_edges)
+        if (own.adj[t][e] != OPEN || own.joined.count({t, e}) || on_line(own.verts, own.tris[t], e) >= 0) {
+            stats["ledge_not_open"]++;
+            continue;
+        }
         int va = own.tris[t][e], vb = own.tris[t][(e + 1) % 3];
         L2 a = lat(va), b = lat(vb);
         // the landing as the step stores it (surface_falls.landing): u's lattice point nearest, in plan, u's point

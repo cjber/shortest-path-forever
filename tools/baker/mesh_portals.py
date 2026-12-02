@@ -2,7 +2,8 @@
 faces an edge of its landing triangle, with every straight crossing between the two edges walkable, is stored once as
 that pair of edges rather than as one point on each.
 
-The ledge is the step's edge. The landing edges tried are the open edges (not a tile border, not joined) of the
+The ledge is the step's edge, and must be open (not a tile border, not joined); a step from any other edge has no
+portal. The landing edges tried are the open edges (not a tile border, not joined) of the
 landing's star: the landing triangle and the ground triangles reached from it across edges through the step's stored
 landing (star). The walk from a crossing on to the landing stays in that ground triangle, and the landing leads on
 into the landing triangle at no length, so a portal onto the star reaches all the step reaches. Nearest the step's
