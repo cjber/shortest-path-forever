@@ -566,7 +566,8 @@ def build_surface(faces, own, rc):
     tris, cls, poly = weld(kept, lattice, stats)
     stats["welded_tris"] = len(tris)
     bound = [SIMPLIFY_BOUND.get(c, 0) for c in cls]
-    # gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces
+    # gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces.
+    # A join's two ends at one point are twins, which simplify removes together
     adj, _walls = mesh_in.adjacency(tris)
     frozen = {
         tri[(e + k) % 3]
@@ -575,18 +576,25 @@ def build_surface(faces, own, rc):
         if adj[t][e] == mesh_in.OPEN and mesh_in.on_line(lattice.verts, tri, e) is not None
         for k in (0, 1)
     }
+    gate, twins = set(frozen), []
     for j in find_joins(lattice.verts, tris, adj):
-        frozen |= {tris[t][(e + k) % 3] for t, e in (j.a, j.b) for k in (0, 1)}
+        (t, e), (u, f) = j.a, j.b
+        a, b, c, d = tris[t][e], tris[t][(e + 1) % 3], tris[u][f], tris[u][(f + 1) % 3]
+        for p, q in ((a, d), (b, c)):
+            if p != q and lattice.verts[p][:2] == lattice.verts[q][:2] and p not in gate and q not in gate:
+                twins.append((p, q))
+        frozen |= {a, b, c, d}
 
     def classify(points, p):
         yards = [(x / XY_STEPS, y / XY_STEPS, z / Z_STEPS) for x, y, z in points]
         return floor_class(yards, faces.source[p], faces.liquid[p])
 
     verts, tris, cls, poly, simplified = mesh_in.simplify(
-        lattice.verts, tris, cls, poly, bound, frozen, classify
+        lattice.verts, tris, cls, poly, bound, frozen, classify, twins
     )
     stats["simplified_away"] = simplified["removed"]
     stats["outline_simplified_away"] = simplified["outline_removed"]
+    stats["joins_simplified_away"] = simplified["paired"]
     stats["simplify_error_yd"] = float(simplified["max_error"]) / Z_STEPS
     return z_base, verts, tris, cls, poly, dict(stats)
 

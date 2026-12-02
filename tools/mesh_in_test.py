@@ -199,7 +199,8 @@ class MeshHelpers(unittest.TestCase):
             set(range(9)),
             lambda pts, p: GROUND,
         )
-        self.assertEqual((flat[4], len(flat[0])), ({"removed": 1, "outline_removed": 0, "max_error": 0}, 8))
+        stats = {"removed": 1, "outline_removed": 0, "paired": 0, "max_error": 0}
+        self.assertEqual((flat[4], len(flat[0])), (stats, 8))
 
     def test_simplify_cuts_an_outline_corner_only_within_its_tolerance(self):
         # a bottom outline a -> v -> b under two strips: v goes when it is within OUTLINE_IN (4.5 steps) below the
@@ -220,6 +221,30 @@ class MeshHelpers(unittest.TestCase):
             if removed:
                 self.assertIn((a, b), boundary(out[0], out[1]))
 
+    def test_simplify_removes_join_vertices_with_their_twins(self):
+        # a step: strip A at height 0 below y = 10, strip B at height 2 above it, every vertex frozen, and the rows
+        # off the seam on another bound, so only seam vertices may go; given the seam's vertices as twins, its middle
+        # goes on both sides together and the seam stays one stretch
+        verts = [(x, y, 0) for y in (0, 5, 10) for x in (0, 10, 20)]
+        verts += [(x, y, 2) for y in (10, 15, 20) for x in (0, 10, 20)]
+        tris, bound = [], []
+        for base, seam_row in ((0, 1), (9, 0)):
+            for r in range(2):
+                for c in range(2):
+                    bl = base + 3 * r + c
+                    tris += [(bl, bl + 1, bl + 4), (bl, bl + 4, bl + 3)]
+                    bound += [0 if r == seam_row else 1] * 2
+        twins = [(6, 9), (7, 10), (8, 11)]
+        n = len(tris)
+        outs = [
+            mesh_in.simplify(verts, tris, [GROUND] * n, [0] * n, bound, set(range(18)), lambda pts, p: GROUND, given)
+            for given in ((), twins)
+        ]
+        self.assertEqual([(out[4]["removed"], out[4]["paired"]) for out in outs], [(0, 0), (2, 1)])
+        edges = boundary(outs[1][0], outs[1][1])
+        self.assertIn(((20, 10, 0), (0, 10, 0)), edges)
+        self.assertIn(((0, 10, 2), (20, 10, 2)), edges)
+
     def test_simplify_never_draws_a_diagonal_another_surface_already_has(self):
         # a ramp from the flat grid's vertices (10, 10) and (30, 30) up over its centre: a refill diagonal between
         # those two would pair with the ramp's edge and link the surfaces
@@ -237,17 +262,13 @@ class MeshHelpers(unittest.TestCase):
         # triangles, and a join between them would be lost, since joins pair edges of two triangles
         verts = [(0, 0, 0), (20, 0, 0), (20, 20, 0), (0, 20, 0), (10, 10, 0)]
         tris = [(0, 1, 4), (1, 2, 4), (2, 3, 4), (3, 0, 4)]
-        out = mesh_in.simplify(
-            verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, set(range(5)), lambda pts, p: GROUND
-        )
+        out = mesh_in.simplify(verts, tris, [GROUND] * 4, [0] * 4, [0] * 4, set(range(5)), lambda pts, p: GROUND)
         self.assertEqual(out[4]["removed"], 0)
         self.assertEqual(open_groups(out[0], out[1]), open_groups(verts, tris))
 
     def test_simplify_keeps_a_vertex_whose_fill_would_change_class(self):
         verts, tris = grid(3, lambda i, j: 0)
-        out = mesh_in.simplify(
-            verts, tris, [GROUND] * 8, [0] * 8, [0] * 8, set(range(9)), lambda pts, p: STEEP
-        )
+        out = mesh_in.simplify(verts, tris, [GROUND] * 8, [0] * 8, [0] * 8, set(range(9)), lambda pts, p: STEEP)
         self.assertEqual(out[4]["removed"], 0)
 
     def test_simplify_stays_within_its_bound_of_the_input_surface(self):

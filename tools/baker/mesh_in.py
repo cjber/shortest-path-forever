@@ -239,7 +239,7 @@ def crossing_error(u, w, a, b):
     return u[2] * den + lam * (w[2] - u[2]) - a[2] * den - mu * (b[2] - a[2]), den
 
 
-def simplify(verts, tris, cls, poly, bound, frozen, classify):
+def simplify(verts, tris, cls, poly, bound, frozen, classify, twins=()):
     """Remove vertices while the surface stays within each triangle's vertical bound of the input surface.
 
     bound[t] is the most, in z steps (an int or Fraction), the height over triangle t may move; classify(points, p)
@@ -260,8 +260,12 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify):
     piecewise planar surfaces over one footprint peaks at a corner of their overlay, so it is taken at every input
     vertex inside a refill triangle and every crossing of a refill diagonal with an input edge. Vertices go in order
     of least error. Open edges stay one to a triangle and no refill diagonal repeats an edge a live triangle holds;
-    frozen holds the vertices of gate and join edges, so borders, joins and pieces do not change. A bound of 0
-    removes exactly the coplanar vertices.
+    frozen holds the vertices of gate and join edges, so borders, joins and pieces do not change but by twin pairs. A
+    bound of 0 removes exactly the coplanar vertices.
+
+    twins pairs the vertices at one point on the two sides of a join. A frozen vertex v with exactly one twin w goes
+    with w: v's chord a -> b and w's chord twin(b) -> twin(a) are one stretch of the seam on its two sides, so the
+    pair stays a join. What one side cuts the other gains, so both sides take OUTLINE_IN on either side of the chord.
 
     Returns (verts, tris, cls, poly, stats) with unused vertices dropped and the rest in their input order."""
     source = [tuple(verts[v] for v in tri) for tri in tris]
@@ -275,6 +279,10 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify):
             star[v].add(t)
             live[v, tri[(e + 1) % 3]] += 1
     version = defaultdict(int)
+    twin = {}  # v: the vertex at v's point across a join, or None when v has more than one
+    for p, q in twins:
+        for x, y in ((p, q), (q, p)):
+            twin[x] = y if twin.get(x, y) == y else None
 
     def fan(v):
         ts = sorted(star[v])
@@ -311,21 +319,22 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify):
             chain.append(nxt[chain[-1]])
         return (ts, chain) if len(chain) == len(ts) + 1 else None
 
-    def near_chord(p, pa, pb):
+    def near_chord(p, pa, pb, paired):
         """Whether p is within OUTLINE_IN right of segment pa -> pb or OUTLINE_OUT left of it, in sixteenth steps."""
         lx, ly = pb[0] - pa[0], pb[1] - pa[1]
         length2 = lx * lx + ly * ly
         along = (p[0] - pa[0]) * lx + (p[1] - pa[1]) * ly
         c = cross(pa, pb, p)
-        e = OUTLINE_OUT if c > 0 else OUTLINE_IN
+        e = OUTLINE_OUT if c > 0 and not paired else OUTLINE_IN
         if along <= 0 or along >= length2:
             q = pa if along <= 0 else pb
             return 256 * ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) <= e * e
         return 256 * c * c <= e * e * length2
 
-    def within_cut(a, v, b):
+    def within_cut(a, v, b, paired):
         pa, pb = verts[a], verts[b]
-        return all(near_chord(verts[u], pa, pb) for u in (*skipped.get((a, v), ()), v, *skipped.get((v, b), ())))
+        run = (*skipped.get((a, v), ()), v, *skipped.get((v, b), ()))
+        return all(near_chord(verts[u], pa, pb, paired) for u in run)
 
     def error(tri, under, kept):
         """The refill triangle's exact error against the input triangles under it, and those triangles. kept holds
@@ -348,12 +357,12 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify):
                         worst = max(worst, Fraction(abs(gap[0]), gap[1]))
         return worst, under
 
-    def plan(v):
-        """(error, star, fill, the input triangles under each, outline chord) for removing v, or None when it may not
-        go. The chord is (a, b) for an outline vertex, else None."""
+    def plan_side(v, paired):
+        """(error, star, fill, the input triangles under each, outline chord, None) for removing v, or None when it
+        may not go. The chord is (a, b) for an outline vertex, else None."""
         found, chord = fan(v), None
         if found is None:
-            found = None if v in frozen else open_fan(v)
+            found = None if v in frozen and not paired else open_fan(v)
             if found is None:
                 return None
             a, b = found[1][-1], found[1][0]
@@ -363,7 +372,7 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify):
                     return None
             elif any(cross(pv, pb, verts[r]) < 0 or cross(pv, verts[r], pa) < 0 for r in found[1]):
                 return None
-            if not within_cut(a, v, b) or live[a, b] or live[b, a]:
+            if not within_cut(a, v, b, paired) or live[a, b] or live[b, a]:
                 return None
             chord = (a, b)
         ts, ring = found
@@ -387,10 +396,25 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify):
             checked = [error(tri, under, sides - {chord}) for tri in fill]
             worst = max(e for e, _ in checked)
             if worst <= limit and (best is None or worst < best[0]):
-                best = (worst, ts, fill, [o for _, o in checked], chord)
+                best = (worst, ts, fill, [o for _, o in checked], chord, None)
                 if worst == 0:
                     break
         return best
+
+    def plan(v):
+        """plan_side's plan for v alone, or for v with its twin w, whose part (w, version, star, fill, unders,
+        chord) is the plan's last item."""
+        best = plan_side(v, False)
+        w = twin.get(v)
+        if best is not None or v not in frozen or w is None or twin.get(w) != v:
+            return best
+        mine = plan_side(v, True)
+        if mine is None or mine[4] is None or twin.get(mine[4][0]) is None or twin.get(mine[4][1]) is None:
+            return None
+        theirs = plan_side(w, True)
+        if theirs is None or theirs[4] != (twin[mine[4][1]], twin[mine[4][0]]):
+            return None
+        return (max(mine[0], theirs[0]), *mine[1:5], (w, version[w], *theirs[1:5]))
 
     heap = []  # (error, vertex, version, plan): a plan holds while the vertex's star is the version it was made at
     for v in sorted(star):
@@ -398,11 +422,10 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify):
         if found is not None:
             heap.append((found[0], v, 0, found))
     heapq.heapify(heap)
-    removed, outline, worst = 0, 0, Fraction(0)
-    while heap:
-        e, v, seen, (_e, ts, fill, unders, chord) = heapq.heappop(heap)
-        if seen != version[v]:
-            continue
+    removed, outline, paired, worst = 0, 0, 0, Fraction(0)
+
+    def apply(v, ts, fill, unders, chord):
+        nonlocal removed, outline
         for t in ts:
             alive[t] = False
             for k, u in enumerate(tris[t]):
@@ -420,13 +443,29 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify):
                 star[u].add(t)
                 live[u, tri[(k + 1) % 3]] += 1
         del star[v]
-        removed, worst = removed + 1, max(worst, e)
+        version[v] += 1  # a plan of v's twin made v go too
+        removed += 1
         if chord is not None:
             outline += 1
             a, b = chord
             skipped[a, b] = [*skipped.pop((a, v), ()), v, *skipped.pop((v, b), ())]
-        for u in {u for tri in fill for u in tri}:
+
+    while heap:
+        e, v, seen, (_e, ts, fill, unders, chord, pair) = heapq.heappop(heap)
+        if seen != version[v] or (pair is not None and (pair[1] != version[pair[0]] or not star[pair[0]])):
+            continue
+        apply(v, ts, fill, unders, chord)
+        touched = {u for tri in fill for u in tri}
+        if pair is not None:
+            apply(pair[0], *pair[2:])
+            paired += 1
+            touched |= {u for tri in pair[3] for u in tri}
+        worst = max(worst, e)
+        # a paired plan reads its twin's star too
+        touched |= {twin[u] for u in touched if twin.get(u) is not None}
+        for u in touched:
             version[u] += 1
+        for u in sorted(touched):
             again = plan(u)
             if again is not None:
                 heapq.heappush(heap, (again[0], u, version[u], again))
@@ -438,7 +477,7 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify):
         [tuple(renum[v] for v in tris[t]) for t in keep],
         [cls[t] for t in keep],
         [poly[t] for t in keep],
-        {"removed": removed, "outline_removed": outline, "max_error": worst},
+        {"removed": removed, "outline_removed": outline, "paired": paired, "max_error": worst},
     )
 
 

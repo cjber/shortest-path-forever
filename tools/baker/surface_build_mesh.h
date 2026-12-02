@@ -75,8 +75,9 @@ struct PairHash {
 // outline vertices it replaces, inward (cutting walkable area away) and outward (adding it)
 static const i64 OUTLINE_IN = 72, OUTLINE_OUT = 8;
 
-static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char> &frozen, const Classifier &classify,
-                     i64 &removed_out, i64 &outline_out, Frac &worst_out) {
+static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char> &frozen,
+                     const vector<std::pair<int, int>> &twins, const Classifier &classify, i64 &removed_out,
+                     i64 &outline_out, i64 &paired_out, Frac &worst_out) {
     const vector<V3> &verts = w.verts;
     vector<ITri> tris = w.tris;
     vector<int> cls = w.cls, poly = w.poly;
@@ -100,6 +101,10 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         return it == live.end() ? 0 : it->second;
     };
     vector<i64> version(verts.size(), 0);
+    // twin[v]: the vertex at v's point across a join, or negative when v has none or more than one
+    vector<int> twin(verts.size(), -1);
+    for (auto &pq : twins)
+        for (auto [x, y] : {pq, std::make_pair(pq.second, pq.first)}) twin[x] = twin[x] == -1 || twin[x] == y ? y : -2;
 
     auto fan = [&](int v, vector<int> &ts, vector<int> &ring) {
         ts.assign(star[v].begin(), star[v].end());
@@ -166,11 +171,11 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
     std::unordered_map<i64, vector<int>> skipped;
     // whether p is within the outline tolerance of chord a -> b: OUTLINE_IN on its right (the chord cuts walkable area
     // away), OUTLINE_OUT on its left (the chord adds area)
-    auto near_seg = [&](const V3 &p, const V3 &a, const V3 &b) {
+    auto near_seg = [&](const V3 &p, const V3 &a, const V3 &b, bool paired) {
         i64 lx = b.x - a.x, ly = b.y - a.y, len2 = lx * lx + ly * ly;
         i64 along = (p.x - a.x) * lx + (p.y - a.y) * ly;
         i128 c = icross(a, b, p);
-        i128 e = c > 0 ? OUTLINE_OUT : OUTLINE_IN;
+        i128 e = c > 0 && !paired ? OUTLINE_OUT : OUTLINE_IN;
         if (along <= 0 || along >= len2) {
             const V3 &q = along <= 0 ? a : b;
             i64 dx = p.x - q.x, dy = p.y - q.y;
@@ -178,14 +183,14 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         }
         return (i128)256 * c * c <= e * e * len2;
     };
-    auto within_cut = [&](int a, int v, int b) {
+    auto within_cut = [&](int a, int v, int b, bool paired) {
         const V3 &pa = verts[a], &pb = verts[b];
-        if (!near_seg(verts[v], pa, pb)) return false;
+        if (!near_seg(verts[v], pa, pb, paired)) return false;
         for (i64 k : {edge_key(a, v), edge_key(v, b)}) {
             auto it = skipped.find(k);
             if (it != skipped.end())
                 for (int u : it->second)
-                    if (!near_seg(verts[u], pa, pb)) return false;
+                    if (!near_seg(verts[u], pa, pb, paired)) return false;
         }
         return true;
     };
@@ -196,6 +201,13 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         vector<ITri> fill;
         vector<vector<int>> unders;
         int chord_a = -1, chord_b = -1;  // an outline removal's new open edge
+        // a paired removal's other side: twin w of v at version wv, its star, fill and chord
+        int w = -1;
+        i64 wv = 0;
+        vector<int> ts_w;
+        vector<ITri> fill_w;
+        vector<vector<int>> unders_w;
+        int chord_wa = -1, chord_wb = -1;
     };
 
     auto error = [&](const ITri &tri, const vector<int> &under, const std::set<std::pair<int, int>> &edges,
@@ -226,12 +238,12 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         return worst;
     };
 
-    auto plan = [&](int v, Plan &best) {
+    auto plan_side = [&](int v, Plan &best, bool paired) {
         vector<int> ts, ring;
         if (!has_star[v]) return false;
         int ca = -1, cb = -1;
         if (!fan(v, ts, ring)) {
-            if (frozen[v] || !open_fan(v, ts, ring)) return false;
+            if ((frozen[v] && !paired) || !open_fan(v, ts, ring)) return false;
             ca = ring.back(), cb = ring[0];
             const V3 &pv = verts[v], &pa = verts[ca], &pb = verts[cb];
             if (icross(pv, pb, pa) < 0) {
@@ -242,7 +254,7 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
                 for (int r : ring)
                     if (icross(pv, pb, verts[r]) < 0 || icross(pv, verts[r], pa) < 0) return false;
             }
-            if (!within_cut(ca, v, cb) || live_of(ca, cb) || live_of(cb, ca)) return false;
+            if (!within_cut(ca, v, cb, paired) || live_of(ca, cb) || live_of(cb, ca)) return false;
         }
         Frac limit = bound[ts[0]];
         int c = cls[ts[0]];
@@ -310,6 +322,24 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         return found;
     };
 
+    // A join vertex v goes with its twin w: v's chord a -> b and w's chord twin(b) -> twin(a) are one stretch of the
+    // seam on its two sides, so the pair stays a join. Each side cuts the other's gain, so the outline tolerance is
+    // OUTLINE_IN on both sides of the chord.
+    auto plan = [&](int v, Plan &best) {
+        if (plan_side(v, best, false)) return true;
+        int w = twin[v];
+        if (!frozen[v] || w < 0 || twin[w] != v) return false;
+        Plan a, b;
+        if (!plan_side(v, a, true) || a.chord_a < 0 || twin[a.chord_a] < 0 || twin[a.chord_b] < 0) return false;
+        if (!plan_side(w, b, true) || b.chord_a != twin[a.chord_b] || b.chord_b != twin[a.chord_a]) return false;
+        best = std::move(a);
+        if (frac_lt(best.err, b.err)) best.err = b.err;
+        best.w = w, best.wv = version[w];
+        best.ts_w = std::move(b.ts), best.fill_w = std::move(b.fill), best.unders_w = std::move(b.unders);
+        best.chord_wa = b.chord_a, best.chord_wb = b.chord_b;
+        return true;
+    };
+
     struct Entry {
         Frac e;
         int v;
@@ -331,7 +361,7 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
             heap.push({plans.back().err, (int)v, 0, plans.size() - 1});
         }
     }
-    i64 removed = 0, outline = 0;
+    i64 removed = 0, outline = 0, paired = 0;
     Frac worst{0, 1};
     while (!heap.empty()) {
         Entry top = heap.top();
@@ -339,50 +369,63 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         Plan p = std::move(plans[top.plan]);
         plans[top.plan] = Plan();
         if (top.version != version[top.v]) continue;
-        int v = top.v;
-        for (int t : p.ts) {
-            alive[t] = 0;
-            for (int k = 0; k < 3; k++) {
-                star[tris[t][k]].erase(t);
-                live[{tris[t][k], tris[t][(k + 1) % 3]}]--;
-            }
-        }
-        for (size_t k = 0; k < p.fill.size(); k++) {
-            int t = (int)tris.size();
-            const ITri &tri = p.fill[k];
-            tris.push_back(tri);
-            cls.push_back(cls[p.ts[0]]);
-            poly.push_back(poly[p.ts[0]]);
-            bound.push_back(bound[p.ts[0]]);
-            cover.push_back(p.unders[k]);
-            alive.push_back(1);
-            for (int e = 0; e < 3; e++) {
-                star[tri[e]].insert(t);
-                has_star[tri[e]] = 1;
-                live[{tri[e], tri[(e + 1) % 3]}]++;
-            }
-        }
-        star[v].clear();
-        has_star[v] = 0;
-        removed++;
-        if (p.chord_a >= 0) {
-            outline++;
-            vector<int> run;
-            for (i64 k : {edge_key(p.chord_a, v), edge_key(v, p.chord_b)}) {
-                auto it = skipped.find(k);
-                if (it != skipped.end()) {
-                    run.insert(run.end(), it->second.begin(), it->second.end());
-                    skipped.erase(it);
+        if (p.w >= 0 && (p.wv != version[p.w] || !has_star[p.w])) continue;
+        auto apply = [&](int v, const vector<int> &ts, const vector<ITri> &fill, vector<vector<int>> &unders, int ca,
+                         int cb) {
+            for (int t : ts) {
+                alive[t] = 0;
+                for (int k = 0; k < 3; k++) {
+                    star[tris[t][k]].erase(t);
+                    live[{tris[t][k], tris[t][(k + 1) % 3]}]--;
                 }
-                if (k == edge_key(p.chord_a, v)) run.push_back(v);
             }
-            skipped[edge_key(p.chord_a, p.chord_b)] = std::move(run);
+            for (size_t k = 0; k < fill.size(); k++) {
+                int t = (int)tris.size();
+                const ITri &tri = fill[k];
+                tris.push_back(tri);
+                cls.push_back(cls[ts[0]]);
+                poly.push_back(poly[ts[0]]);
+                bound.push_back(bound[ts[0]]);
+                cover.push_back(std::move(unders[k]));
+                alive.push_back(1);
+                for (int e = 0; e < 3; e++) {
+                    star[tri[e]].insert(t);
+                    has_star[tri[e]] = 1;
+                    live[{tri[e], tri[(e + 1) % 3]}]++;
+                }
+            }
+            star[v].clear();
+            has_star[v] = 0;
+            version[v]++;  // a plan of v's twin made v go too
+            removed++;
+            if (ca >= 0) {
+                outline++;
+                vector<int> run;
+                for (i64 k : {edge_key(ca, v), edge_key(v, cb)}) {
+                    auto it = skipped.find(k);
+                    if (it != skipped.end()) {
+                        run.insert(run.end(), it->second.begin(), it->second.end());
+                        skipped.erase(it);
+                    }
+                    if (k == edge_key(ca, v)) run.push_back(v);
+                }
+                skipped[edge_key(ca, cb)] = std::move(run);
+            }
+        };
+        apply(top.v, p.ts, p.fill, p.unders, p.chord_a, p.chord_b);
+        if (p.w >= 0) {
+            apply(p.w, p.ts_w, p.fill_w, p.unders_w, p.chord_wa, p.chord_wb);
+            paired++;
         }
         if (frac_lt(worst, top.e)) worst = top.e;
         std::set<int> touched;
-        for (auto &t : p.fill) touched.insert(t.begin(), t.end());
+        for (auto *fill : {&p.fill, &p.fill_w})
+            for (auto &t : *fill) touched.insert(t.begin(), t.end());
+        // a paired plan reads its twin's star too
+        for (int u : std::set<int>(touched))
+            if (twin[u] >= 0) touched.insert(twin[u]);
+        for (int u : touched) version[u]++;
         for (int u : touched) {
-            version[u]++;
             Plan again;
             if (plan(u, again)) {
                 plans.push_back(std::move(again));
@@ -414,6 +457,7 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
     w = std::move(out);
     removed_out = removed;
     outline_out = outline;
+    paired_out = paired;
     worst_out = worst;
 }
 

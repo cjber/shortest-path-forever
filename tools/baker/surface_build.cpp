@@ -78,8 +78,10 @@ int main(int argc, char **argv) {
     for (size_t t = 0; t < w.poly.size(); t++)
         bound.push_back(w.cls[t] == GROUND ? BOUND_GROUND : Frac{0, 1});
     Classifier classify{&faces};
-    // gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces
+    // gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces.
+    // A join's two ends at one point are twins, which simplify removes together
     vector<char> frozen(w.verts.size(), 0);
+    vector<std::pair<int, int>> twins;
     {
         vector<std::array<int, 3>> adj;
         adjacency(w.tris, adj);
@@ -87,17 +89,22 @@ int main(int argc, char **argv) {
             for (int e = 0; e < 3; e++)
                 if (adj[t][e] == OPEN && on_line(w.verts, w.tris[t], e) >= 0)
                     frozen[w.tris[t][e]] = frozen[w.tris[t][(e + 1) % 3]] = 1;
-        for (const Join &j : find_joins(w.verts, w.tris, adj))
-            for (int k = 0; k < 2; k++) {
-                frozen[w.tris[j.t][(j.e + k) % 3]] = 1;
-                frozen[w.tris[j.u][(j.f + k) % 3]] = 1;
-            }
+        vector<char> gate = frozen;
+        for (const Join &j : find_joins(w.verts, w.tris, adj)) {
+            int a = w.tris[j.t][j.e], b = w.tris[j.t][(j.e + 1) % 3];
+            int c = w.tris[j.u][j.f], d = w.tris[j.u][(j.f + 1) % 3];
+            for (auto [p, q] : {std::make_pair(a, d), std::make_pair(b, c)})
+                if (p != q && w.verts[p].x == w.verts[q].x && w.verts[p].y == w.verts[q].y && !gate[p] && !gate[q])
+                    twins.push_back({p, q});
+            for (int v : {a, b, c, d}) frozen[v] = 1;
+        }
     }
-    i64 removed, outline;
+    i64 removed, outline, paired;
     Frac worst;
-    simplify(w, bound, frozen, classify, removed, outline, worst);
+    simplify(w, bound, frozen, twins, classify, removed, outline, paired, worst);
     stats.set("simplified_away", (double)removed);
     stats.set("outline_simplified_away", (double)outline);
+    stats.set("joins_simplified_away", (double)paired);
     double worst_d;
     {
         mpq_t q;
