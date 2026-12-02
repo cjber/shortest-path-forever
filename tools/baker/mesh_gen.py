@@ -31,6 +31,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_blocks  # noqa: E402
+import mesh_finish  # noqa: E402
 import mesh_in  # noqa: E402
 import mesh_raw  # noqa: E402
 import surface_build  # noqa: E402
@@ -246,7 +247,7 @@ def bake(args):
     if n:
         mean = {k: sum(e[k] for e in table.values()) / n for k in ("raw", "mesh", "gates", "graph", "zlib")}
         print("mean      " + " ".join(f"{k} {v:,.0f}" for k, v in mean.items()))
-    mesh_blocks.write(out / "lua", blobs, fars)
+    mesh_blocks.write(out / "lua", mesh_finish.finish_all(blobs, fars), fars)
     print(f"{n} tiles, read {read_s:.0f} s, total {time.time() - started:.0f} s", file=sys.stderr)
 
 

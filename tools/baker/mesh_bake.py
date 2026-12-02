@@ -16,8 +16,8 @@ Five passes, each resuming where a stopped bake left off (a tile whose output ex
   encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its steps
           and falls across a border linked through the eight neighbours' .links, its gate graph costed by the
           runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm, and its far copy to .far
-  pack    every blob into the LoadOnDemand blocks and Data/MeshIndex.lua (tools/baker/mesh_blocks.py) under ROOT
-          (OUTDIR/lua unless given)
+  pack    every blob, as tools/baker/mesh_finish.py finishes it, into the LoadOnDemand blocks and Data/MeshIndex.lua
+          (tools/baker/mesh_blocks.py) under ROOT (OUTDIR/lua unless given)
 A pass starts only once the one before it has finished with no failures, since a tile reads its neighbours' outputs.
 One line per tile and pass, with its seconds and peak resident memory, goes to OUTDIR/bake.log. Bake only a complete
 SURFDIR, and into a fresh OUTDIR after any change to the surfaces, the seeds or the code.
@@ -34,6 +34,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_blocks  # noqa: E402
+import mesh_finish  # noqa: E402
 import mesh_gen  # noqa: E402
 import mesh_in  # noqa: E402
 import mesh_layout  # noqa: E402
@@ -225,7 +226,7 @@ def bake(args):
             sys.exit(1)
     root = Path(args.root) if args.root else out / "lua"
     blobs, fars = mesh_blocks.read_blobs(out / "spm")
-    names = mesh_blocks.write(root, blobs, fars)
+    names = mesh_blocks.write(root, mesh_finish.finish_all(blobs, fars), fars)
     print(f"{root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks")
 
 

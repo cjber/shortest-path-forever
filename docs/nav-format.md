@@ -218,7 +218,8 @@ index = { [key] = n }, tiles, far = { index, tiles } }`, so a decoder loads a bl
 tile the index lacks. A decoder inflates the literal, then reads the header below from the inflated bytes.
 
 ```
-inflated  magic "SPM1" (4) | version u8 = 9 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy) | z_base i32 (1/256 yd)
+inflated  magic "SPM1" (4) | version u8 = 10 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy,
+          bit 2: graph in the far copy) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -567,6 +568,15 @@ flags byte, `ledge_at` its ledge point `x y` (varints, lattice steps from the ti
 derives from S1, and `ledge_far` its `height` and `cost` as the `far` column holds them. A ledge node's ref stays the
 record's index, which other tiles' incoming entries name. `MeshTile.GetFar` reads a far copy; its tile id is the full
 tile's, so a corridor reads the end tiles in full and every tile between from its far copy.
+
+### 4.7 Finished blob
+
+The encoder writes each blob whole; the pack (`tools/baker/mesh_finish.py`) rewrites it from the blob and its far copy
+alone, so tiles already encoded take it without their cost search, and the runtime decodes the same tables from either.
+The pack empties S3's graph columns, `inc_tile` .. `edge_flag` (4.4), and sets flags bit 2: their lengths stay in the
+column table as 0, and `MeshTile.Graph` reads the columns from the far copy (4.6), which holds the same bytes, through
+`MeshTile.GraphSource`. It refuses a far copy whose coding, incoming, node or edge counts or graph columns differ from
+the blob's.
 
 ## 5. Integer coding
 

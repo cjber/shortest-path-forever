@@ -987,7 +987,7 @@ function MeshTile.Graph(tile)
 			end
 		end,
 	})
-	graphTables(tile, s, start)
+	graphTables(tile, T.GraphSource(tile, s, start))
 	-- reach arcs (4.5) over vertices 1 .. ncomp + nnodes, sorted by from: arcFirst[v] .. arcFirst[v + 1] - 1 are v's
 	-- arcs out, and backFirst[v] .. backFirst[v + 1] - 1 index (in backArc) its arcs in
 	local nverts, narcs, from = tile.ncomp + tile.nnodes, tile.narcs, 0

@@ -106,13 +106,11 @@ end
 
 -- Far copies -------------------------------------------------------------------------------------------------------
 
----Decodes a far copy's S3 (docs/nav-format.md 4.6): the graph columns as a full tile's, then for each ledge node in
----node order its record's flags, ledge point (local lattice steps) and stored height and cost. tile.fall[f] holds
----record f for every ledge node, f being the node's ref + 1 as in the full tile, with what Routing/MeshCorridor.lua
----reads of it; a far copy holds no other record.
-function MeshTile.FarGraph(tile)
-	local s, pos, start, varint, base = tile.s3, 1, {}, T.varint, T.INC_TILE - 1
-	local AT, FAR = T.EDGE_FLAG + 2, T.EDGE_FLAG + 3 -- the ledge columns after the graph's; ledge flags come first
+local AT, FAR = T.EDGE_FLAG + 2, T.EDGE_FLAG + 3 -- the ledge columns after the graph's; ledge flags come first
+
+-- Where each column of a far copy's S3 starts, by its index among a full tile's columns.
+local function farColumns(s)
+	local pos, start, varint, base = 1, {}, T.varint, T.INC_TILE - 1
 	for c = 1, FAR - base do
 		start[base + c], pos = varint(s, pos)
 	end
@@ -121,6 +119,26 @@ function MeshTile.FarGraph(tile)
 	end
 	start[FAR + 1] = pos
 	assert(pos == #s + 1, "far copy columns do not fill the section")
+	return start
+end
+
+---The S3 and column starts a full tile's graph columns are read from (docs/nav-format.md 4.7): its own, or its far
+---copy's when the pack emptied them (graphFar), as the far copy holds the same bytes.
+function MeshTile.GraphSource(tile, s, start)
+	if not tile.graphFar then
+		return s, start
+	end
+	local far = T.Parse(T.inflate(T.source(floor(tile.id / 10000), tile.key, true)), tile.row, tile.col)
+	return far.s3, farColumns(far.s3)
+end
+
+---Decodes a far copy's S3 (docs/nav-format.md 4.6): the graph columns as a full tile's, then for each ledge node in
+---node order its record's flags, ledge point (local lattice steps) and stored height and cost. tile.fall[f] holds
+---record f for every ledge node, f being the node's ref + 1 as in the full tile, with what Routing/MeshCorridor.lua
+---reads of it; a far copy holds no other record.
+function MeshTile.FarGraph(tile)
+	local s, varint = tile.s3, T.varint
+	local start = farColumns(s)
 	T.graphTables(tile, s, start)
 	local fall, flagAt, ap, hp, steps = {}, start[AT - 1] - 1, start[AT], start[FAR], T.STEPS
 	for n = 1, tile.nnodes do

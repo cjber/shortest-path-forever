@@ -3,7 +3,8 @@
 
     python3 tools/baker/mesh_blocks.py BLOBDIR [--root ROOT]    # ROOT defaults to the current directory
 
-BLOBDIR holds each tile's blob, <map>_<row>_<col>.spm, and its far copy, .far (mesh_gen.py bake).
+BLOBDIR holds each tile's blob, <map>_<row>_<col>.spm, and its far copy, .far (mesh_gen.py bake); each blob is packed
+as tools/baker/mesh_finish.py finishes it.
 
 Every blob is already one zlib stream (the client's native decoder inflates it), stored as a Lua string literal of its
 raw bytes (literal()).
@@ -25,6 +26,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import mesh_finish  # noqa: E402
 from forever_tools.fsio import atomic_write, publish  # noqa: E402
 
 # Bytes of Tiles.lua per block: the top of the 1 to 1.5 MB block size, so a block is one read and one parse of a size
@@ -182,7 +184,7 @@ def main():
     ap.add_argument("--root", type=Path, default=Path.cwd())
     args = ap.parse_args()
     blobs, fars = read_blobs(args.blobs)
-    names = write(args.root, blobs, fars)
+    names = write(args.root, mesh_finish.finish_all(blobs, fars), fars)
     print(f"{args.root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks")
 
 

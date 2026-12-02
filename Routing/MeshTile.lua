@@ -205,6 +205,8 @@ function MeshTile.Parse(blob, row, col)
 		falls = flags % 2 == 1,
 		-- a far copy (docs/nav-format.md 4.6): the gate graph alone, which Graph decodes as MeshFalls.lua FarGraph
 		far = floor(flags / 2) % 2 == 1,
+		-- S3's graph columns are empty and the far copy holds them (4.7), which Graph reads as MeshFalls.lua GraphSource
+		graphFar = floor(flags / 4) % 2 == 1,
 		s1 = sections[2],
 		s2 = sections[3],
 		s3 = sections[4],
