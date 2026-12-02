@@ -93,6 +93,36 @@ static Q2 nearest_in_plan(const vector<Q2> &poly, const Q2 &m, mpq_class &d2) {
     return best;
 }
 
+// The nearest points in plan of the segment a b and a convex polygon lying in the closed half plane right of a to b:
+// the pair (s on the segment, n on the polygon) at the least distance, its square in d2. Two disjoint convex sets are
+// nearest at a corner of one of them, and a polygon that meets the segment does so at a corner or contains a or b, so
+// the corners decide it exactly. Of equally near pairs the one whose n lies nearest m (the edge's midpoint) wins, then
+// the first found.
+static Q2 nearest_to_segment(const vector<Q2> &poly, const Q2 &a, const Q2 &b, const Q2 &m, mpq_class &d2, Q2 &s) {
+    bool found = false;
+    mpq_class tie;
+    Q2 best;
+    auto offer = [&](const Q2 &on_seg, const Q2 &n, const mpq_class &d) {
+        mpq_class t = (n.x - m.x) * (n.x - m.x) + (n.y - m.y) * (n.y - m.y);
+        if (found && (d > d2 || (d == d2 && t >= tie))) return;
+        found = true, d2 = d, tie = t, best = n, s = on_seg;
+    };
+    for (const Q2 *e : {&a, &b}) {
+        mpq_class d;
+        Q2 n = nearest_in_plan(poly, *e, d);
+        offer(*e, n, d);
+    }
+    mpq_class ex = b.x - a.x, ey = b.y - a.y, len2 = ex * ex + ey * ey;
+    for (const Q2 &v : poly) {
+        mpq_class k = len2 > 0 ? ((v.x - a.x) * ex + (v.y - a.y) * ey) / len2 : mpq_class(0);
+        if (k < 0) k = 0;
+        if (k > 1) k = 1;
+        Q2 q = {a.x + k * ex, a.y + k * ey};
+        offer(q, v, (v.x - q.x) * (v.x - q.x) + (v.y - q.y) * (v.y - q.y));
+    }
+    return best;
+}
+
 // The landing's height at n on its plane, in 1/Z_BASE_STEPS yd
 static mpq_class height_at(const Landing &l, const Q2 &n) {
     Q2 a = q2(l.la), b = q2(l.lb), c = q2(l.lc);
@@ -159,16 +189,16 @@ static bool body_blocked(const Faces &faces, const Tri &floor, double x, double 
 // steps), then the smaller tile and triangle
 struct Contact {
     const Landing *best = nullptr;
-    Q2 at;
+    Q2 at, from;  // the contact, and the point of the ledge's edge nearest it
     mpq_class z, d;
-    void offer(const Landing &l, const Q2 &n, const mpq_class &nz, const mpq_class &nd) {
+    void offer(const Landing &l, const Q2 &n, const Q2 &s, const mpq_class &nz, const mpq_class &nd) {
         if (best) {
             int high = cmp(nz, z), near = cmp(d, nd);
             if (high < 0 || (high == 0 && (near < 0 || (near == 0 && std::tie(best->dr, best->dc, best->t) <=
                                                                           std::tie(l.dr, l.dc, l.t)))))
                 return;
         }
-        best = &l, at = n, z = nz, d = nd;
+        best = &l, at = n, from = s, z = nz, d = nd;
     }
 };
 
@@ -472,7 +502,7 @@ int main(int argc, char **argv) {
     bool faces_loaded = false;
 
     std::map<std::string, i64> stats;
-    for (const char *key : {"ledge_edges", "uphill", "no_step", "no_landing", "beyond_safe", "walled", "narrow_gap",
+    for (const char *key : {"ledge_edges", "uphill", "no_step", "no_landing", "beyond_safe", "walled", "narrow_gap", "stored_no_drop",
                             "steps", "steps_cross_tile", "falls", "falls_cross_tile"})
         stats[key] = 0;
     std::string out;
@@ -491,11 +521,11 @@ int main(int argc, char **argv) {
             }
             P3 a = own.world(own.tris[t][e]), b = own.world(own.tris[t][(e + 1) % 3]);
             double mx = (a.x + b.x) / 2, my = (a.y + b.y) / 2, mz = (a.z + b.z) / 2;
-            // one lattice step out, past the true edge whatever its rounding (at most half a step on each axis)
             double length = std::hypot(b.x - a.x, b.y - a.y);
-            double qx = mx + (b.y - a.y) / length / XY_STEPS, qy = my - (b.x - a.x) / length / XY_STEPS;
-            // the body leaves over the edge, so it meets the part of a surface strictly past the edge's line (the
-            // right of a to b), cut exactly on the lattice so a surface that only touches the line meets nothing.
+            // the body leaves over the edge, from any point of it, so it meets the part of a surface strictly past
+            // the edge's line (the right of a to b) within the radius of the edge, cut exactly on the lattice so a
+            // surface that only touches the line meets nothing. The contact is that part's point nearest the edge;
+            // its height is compared with the edge's at its midpoint, where the record stores its ledge.
             // Within a step of the ledge it steps onto the surface; lower, it falls. Of each kind the highest contact
             // wins, then the nearest in plan, then the smaller tile and triangle.
             int ea = own.tris[t][e], eb = own.tris[t][(e + 1) % 3];
@@ -503,7 +533,7 @@ int main(int argc, char **argv) {
             const Q2 m = {frac(la.x + lb.x, 2), frac(la.y + lb.y, 2)};
             const mpq_class m_z = frac(2 * own.z_base + Z_UNIT * (own.verts[ea].z + own.verts[eb].z), 2);
             Contact step, fall;
-            index.near(mx, my, radius, [&](const Landing &l) {
+            index.near(mx, my, radius + length / 2, [&](const Landing &l) {
                 const L2 corner[3] = {l.la, l.lb, l.lc};
                 const i64 out[3] = {-side(la, lb, l.la), -side(la, lb, l.lb), -side(la, lb, l.lc)};
                 if (out[0] <= 0 && out[1] <= 0 && out[2] <= 0) return;
@@ -519,11 +549,12 @@ int main(int argc, char **argv) {
                     }
                 }
                 mpq_class d2;
-                Q2 n = nearest_in_plan(past, m, d2);
+                Q2 s;
+                Q2 n = nearest_to_segment(past, q2(la), q2(lb), m, d2, s);
                 if (d2 > reach2) return;
                 mpq_class z = height_at(l, n);
                 if (z > m_z + step_up) return;  // a riser no step climbs
-                (z >= m_z - step_up ? step : fall).offer(l, n, z, d2);
+                (z >= m_z - step_up ? step : fall).offer(l, n, s, z, d2);
             });
             if (!step.best) stats["no_step"]++;
             if (!fall.best) stats["no_landing"]++;
@@ -538,8 +569,12 @@ int main(int argc, char **argv) {
                 double end[3];
                 written(fall, end);
                 mpq_class drop = stored_drop(own, t, e, *fall.best, end, r, c);
-                if (drop <= 0) throw std::runtime_error("a fall that does not drop between its stored ends");
-                if (drop >= fall_safe) {
+                if (drop <= 0) {
+                    // the contact's stored ends do not drop (a sliver landing holds no lattice point below the ledge
+                    // near the contact), so the runtime cannot read the row as a fall: it is not baked
+                    stats["stored_no_drop"]++;
+                    fall.best = nullptr;
+                } else if (drop >= fall_safe) {
                     stats["beyond_safe"]++;
                     fall.best = nullptr;
                 }
@@ -554,10 +589,18 @@ int main(int argc, char **argv) {
                 load_faces(raw_dir, map_id, r, c, faces, own_faces);
                 faces_loaded = true;
             }
-            // a ledge at the foot of a wall (the build's own body test blocks the point past the edge) is left by
-            // neither move
-            if (body_blocked(faces, Tri{own.world(own.tris[t][0]), own.world(own.tris[t][1]), own.world(own.tris[t][2])},
-                             qx, qy)) {
+            // a ledge at the foot of a wall (the build's own body test blocks the point one lattice step out past the
+            // edge where the move leaves it, past the true edge whatever its rounding: at most half a step on each
+            // axis) is not left by that move
+            const Tri ledge{own.world(own.tris[t][0]), own.world(own.tris[t][1]), own.world(own.tris[t][2])};
+            auto walled = [&](const Contact &k) {
+                double sx = ox + mpq_class(k.from.x / XY_STEPS).get_d(), sy = oy + mpq_class(k.from.y / XY_STEPS).get_d();
+                return body_blocked(faces, ledge, sx + (b.y - a.y) / length / XY_STEPS,
+                                    sy - (b.x - a.x) / length / XY_STEPS);
+            };
+            if (step.best && walled(step)) step.best = nullptr;
+            if (fall.best && walled(fall)) fall.best = nullptr;
+            if (!step.best && !fall.best) {
                 stats["walled"]++;
                 continue;
             }
