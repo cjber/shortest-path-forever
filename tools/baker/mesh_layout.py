@@ -4,7 +4,7 @@ the blob's sections; mesh_gen bakes tiles."""
 
 import math
 import sys
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -77,6 +77,9 @@ class Layout:
     piece: list  # per stored triangle: its piece, numbered in order of first use
     entry: list
     steps: list
+    # mesh_sections.Landings over this order, kept: an encode writes each tile's blob twice (the cost search's input,
+    # then the stored one) and derives each landing once
+    landings: object = field(default=None, compare=False, repr=False)
 
     def edge(self, t, e):
         """The stored (triangle, edge) of the mesh's edge e of triangle t."""

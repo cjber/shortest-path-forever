@@ -74,7 +74,6 @@ def components(reach):
     return out
 
 
-
 class Rim:
     """The rim of the placed triangles as coding 1 tracks it: `left[v]` the start of the latest placed edge into v whose
     reverse is not placed, `right[u]` the end of the latest such edge out of u."""
@@ -480,7 +479,7 @@ class Landings:
     candidates: every triangle whose box shares a cell with the edge's box grown by the reach."""
 
     def __init__(self, lay):
-        self.lay, self.cells = lay, {}
+        self.lay, self.cells, self.answers = lay, {}, {}
         z = mesh_in.Z_STEPS
         self.corners = [tuple((lay.verts[v][0], lay.verts[v][1], lay.verts[v][2] / z) for v in tri) for tri in lay.tris]
         for u, cs in enumerate(self.corners):
@@ -503,6 +502,17 @@ class Landings:
             ledge, e, [(u, self.corners[u]) for u in sorted(seen)], r.fall.kind == mesh_in.STEP
         )
         return u == r.end and not fragile
+
+    def of(self, r):
+        """Whether the runtime derives record r's landing point (landing_derived) and its landing triangle (derived),
+        both False for a record leaving the tile; each answer once per record, keyed by everything the two read."""
+        if not r.here:
+            return False, False
+        f = r.fall
+        key = (f.start_tri, f.edge, f.kind, r.end, tuple(f.landing))
+        if key not in self.answers:
+            self.answers[key] = (landing_derived(self.lay, r), self.derived(r))
+        return self.answers[key]
 
 
 def landing_delta(mesh, r):
@@ -675,7 +685,9 @@ def encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding):
     and bounds the edge costs (graph_columns)."""
     col = {k: bytearray() for k in S3_COLUMNS}
     rc = RecordColumns({k: col[k] for k in RECORD_COLUMNS}, coding)
-    adj, prev, landings = stored_adjacency(mesh, lay), 0, Landings(lay)
+    if lay.landings is None:
+        lay.landings = Landings(lay)
+    adj, prev, landings = stored_adjacency(mesh, lay), 0, lay.landings
     for row in link_rows(mesh, lay, records):
         head = row[0]
         if max(map(abs, head.delta)) > 1:
@@ -687,8 +699,7 @@ def encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding):
         rc.put("flags", record_flags(head))
         ends = []
         for r in row:
-            point = r.here and landing_derived(lay, r)
-            end = r.here and landings.derived(r)
+            point, end = landings.of(r)
             rc.put("derived", point | end << 1)
             if not point:
                 dx, dy = landing_delta(mesh, r)
