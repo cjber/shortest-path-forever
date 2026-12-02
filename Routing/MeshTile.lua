@@ -641,11 +641,12 @@ local function weigh(value, seen)
 end
 
 ---The bytes a decoded tile holds: its strings and tables, as Lua 5.1 lays them out. A tile gains fields as its
----sections decode, so the count is taken again whenever its field count changes.
+---sections decode, so the count is taken again whenever its field count changes. The records it derived and keeps
+---(`read`, Routing/MeshGraph.lua) grow without a new field: their bytes are added as they are kept (`readBytes`).
 function MeshTile.Bytes(tile)
 	local fields = 0
 	for k in pairs(tile) do
-		if k ~= "weighed" and k ~= "bytes" then
+		if k ~= "weighed" and k ~= "bytes" and k ~= "read" and k ~= "readBytes" then
 			fields = fields + 1
 		end
 	end
@@ -653,13 +654,18 @@ function MeshTile.Bytes(tile)
 		local seen = { [tile] = true }
 		local bytes = 0
 		for k, v in pairs(tile) do
-			if k ~= "weighed" and k ~= "bytes" then
+			if k ~= "weighed" and k ~= "bytes" and k ~= "read" and k ~= "readBytes" then
 				bytes = bytes + 40 + weigh(v, seen)
 			end
 		end
 		tile.bytes, tile.weighed = bytes, fields
 	end
-	return tile.bytes
+	return tile.bytes + (tile.readBytes or 0)
+end
+
+---The bytes table `value` holds (Bytes' measure), counting the tables it reaches once and `skip`'s not at all.
+function MeshTile.Weigh(value, skip)
+	return weigh(value, { [skip] = true })
 end
 
 -- Evicts least recently used unpinned tiles until the budget holds. The tile just touched (last in order) stays: its

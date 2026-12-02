@@ -341,6 +341,15 @@ local function derive(rec)
 		rec.qz, rec.lz, rec.height = qz, lz, qz - lz
 		rec.cost = rec.step and run or run + RUN * math.sqrt(2 * (qz - lz) / GRAVITY) * XY_STEPS
 	end
+	-- kept with the tile: tile.fall holds records weakly, so one nothing reads is freed and one a search comes back to
+	-- would be derived each time (its landing triangle is a search of the ledge's neighbourhood)
+	local read = tile.read
+	if not read then
+		read = {}
+		tile.read, tile.readBytes = read, 0
+	end
+	read[#read + 1] = rec
+	tile.readBytes = tile.readBytes + T.Weigh(rec, tile)
 end
 
 local DERIVED = { qx = true, qy = true, lx = true, ly = true }
