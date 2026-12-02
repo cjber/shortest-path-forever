@@ -619,15 +619,60 @@ end
 
 -- The cache --------------------------------------------------------------------------------------------------------
 
--- Decoded tiles by map and key, least recently used evicted past `limit` unless a running search pins them.
--- `limit` follows the measured resident size of a tile with every index built under Lua 5.1: 0.8 MB median and 1.6 MB
--- the densest on the crop, so 24 tiles stay near 20 MB.
-MeshTile.limit = 24
+-- Decoded tiles by map and key, least recently used evicted once their bytes pass `budget` unless a running search pins
+-- them. The budget is the heap the walking map may hold in decoded tiles (the whole mesh stays near 50 MB with the
+-- block strings, which the client cannot unload).
+MeshTile.budget = 50 * 1024 * 1024
 local cache, order, pins = {}, {}, {}
 
--- The tile just touched (last in order) stays: its caller is about to use it.
+local function weigh(value, seen)
+	local kind = type(value)
+	if kind == "string" then
+		return #value
+	elseif kind ~= "table" or seen[value] then
+		return 0
+	end
+	seen[value] = true
+	local bytes = 40 -- the table
+	for k, v in pairs(value) do
+		bytes = bytes + 40 + weigh(k, seen) + weigh(v, seen)
+	end
+	return bytes
+end
+
+---The bytes a decoded tile holds: its strings and tables, as Lua 5.1 lays them out. A tile gains fields as its
+---sections decode, so the count is taken again whenever its field count changes.
+function MeshTile.Bytes(tile)
+	local fields = 0
+	for k in pairs(tile) do
+		if k ~= "weighed" and k ~= "bytes" then
+			fields = fields + 1
+		end
+	end
+	if tile.weighed ~= fields then
+		local seen = { [tile] = true }
+		local bytes = 0
+		for k, v in pairs(tile) do
+			if k ~= "weighed" and k ~= "bytes" then
+				bytes = bytes + 40 + weigh(v, seen)
+			end
+		end
+		tile.bytes, tile.weighed = bytes, fields
+	end
+	return tile.bytes
+end
+
+-- Evicts least recently used unpinned tiles until the budget holds. The tile just touched (last in order) stays: its
+-- caller is about to use it. Returns false when pins alone keep the cache over the budget.
 local function evict()
-	while #order > MeshTile.limit do
+	while true do
+		local total = 0
+		for _, id in ipairs(order) do
+			total = total + MeshTile.Bytes(cache[id])
+		end
+		if total <= MeshTile.budget then
+			return true
+		end
 		local victim
 		for i = 1, #order - 1 do
 			if not pins[order[i]] then
@@ -636,7 +681,7 @@ local function evict()
 			end
 		end
 		if not victim then
-			return
+			return #order <= 1
 		end
 		cache[table.remove(order, victim)] = nil
 	end
@@ -676,7 +721,11 @@ function MeshTile.Get(map, row, col)
 	local tile = load(cache, map, row, col)
 	if tile then
 		touch(tile.id)
-		evict()
+		if not evict() then
+			table.remove(order)
+			cache[tile.id] = nil
+			error("the mesh tiles a search holds pass the heap budget", 0)
+		end
 	end
 	return tile
 end

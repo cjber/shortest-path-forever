@@ -15,7 +15,6 @@ if not source then
 	print("mesh repros: no walking pack (Data/MeshIndex.lua or MESH_CROP), every pair waits on the bake")
 	return
 end
-T.limit = 64
 
 local function point(x, y, z)
 	return { x = x, y = y, z = z }

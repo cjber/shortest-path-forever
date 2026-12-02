@@ -13,7 +13,6 @@ if not dir then
 	print("mesh crop: MESH_CROP is not set, skipped")
 	return
 end
-T.limit = 64
 io.stdout:setvbuf("line")
 
 -- Without S3 edges out of gates (mesh_gen bake writes them from tools/baker/mesh_flood.cpp; fall edges alone join no

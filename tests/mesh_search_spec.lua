@@ -317,22 +317,18 @@ do
 	end
 	near(worst, 1, 1e-9, "border worst ratio")
 	print(string.format("border: 60 walks, worst ratio %.9f", worst))
-	-- the cache keeps one tile; a walk pins both while it runs, then the spare one goes
-	local limit = T.limit
-	T.limit = 1
-	assert(
-		Mesh.Walk(
-			3,
-			world(500, 500),
-			(function()
-				local x, y = build.world(ROW, COL + 1, 500, 7500)
-				return { x = x, y = y, z = 0 }
-			end)()
-		),
-		"walk with a one-tile cache"
-	)
-	assert(T.Resident() == 1, "unpinned tiles evicted")
-	T.limit = limit
+	-- a budget that fits the walk's two decoded tiles and no more: the walk pins both
+	local budget = T.budget
+	local from = world(500, 500)
+	local to = (function()
+		local x, y = build.world(ROW, COL + 1, 500, 7500)
+		return { x = x, y = y, z = 0 }
+	end)()
+	assert(Mesh.Walk(3, from, to), "walk across the border")
+	T.budget = T.Bytes(T.Get(3, ROW, COL)) + T.Bytes(T.Get(3, ROW, COL + 1)) + 1
+	T.Clear()
+	assert(Mesh.Walk(3, from, to), "walk with a budget of two decoded tiles")
+	T.budget = budget
 end
 
 -- Two tiles whose floors stop short of their shared border: no gate joins them, so the corridor answers at once ----

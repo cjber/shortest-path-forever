@@ -71,7 +71,6 @@ if not source then
 	print("barrens sweep: no walking pack (Data/MeshIndex.lua or MESH_CROP), waits on the bake")
 	return
 end
-T.limit = 64
 local MAP = 1
 local ends = { { 1575, -2625 }, { -2380.67, -1882.67 }, { -1771.144279, -1906.467662 } }
 local r0, r1, c0, c1 = math.huge, -math.huge, math.huge, -math.huge

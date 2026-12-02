@@ -122,4 +122,6 @@ for _, p in ipairs(routes) do
 		run(p[1], p[2], p[3], p[4], false)
 	end
 end
-print(string.format("real pairs on the %s: %d block loads, tile cache limit %d", source, loads, T.limit))
+print(
+	string.format("real pairs on the %s: %d block loads, tile cache budget %.0f MB", source, loads, T.budget / 1048576)
+)
