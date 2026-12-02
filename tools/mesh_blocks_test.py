@@ -16,6 +16,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
+import check_package  # noqa: E402
 import mesh_blocks  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
@@ -181,6 +182,67 @@ class MeshBlocksTest(unittest.TestCase):
     def test_a_map_without_a_name_is_refused(self):
         with self.assertRaises(ValueError):
             mesh_blocks.pack({(9, 0, 0): blob(b"", b"", b"", b"")}, {}, "16001")
+
+    def _pack(self, root, tiles):
+        (root / "Data").mkdir()
+        mesh_blocks.write(root, tiles, tiles)
+        return root
+
+    def test_the_index_names_its_blocks_and_refuses_a_gap(self):
+        tiles = {(0, 1, 1): blob(b"a", b"", b"", b""), (1, 62, 62): blob(b"b", b"", b"", b"")}
+        index = mesh_blocks.pack(tiles, tiles, "16001")["Data/MeshIndex.lua"]
+        self.assertEqual(
+            mesh_blocks.read_index(index),
+            [
+                "ShortestPathForeverMesh0_001",
+                "ShortestPathForeverMesh1_001",
+                "ShortestPathForeverMeshFar0_001",
+                "ShortestPathForeverMeshFar1_001",
+            ],
+        )
+        with self.assertRaises(ValueError):
+            mesh_blocks.read_index(index.replace("[101] = 1,", "[101] = 3,"))
+        with self.assertRaises(ValueError):
+            mesh_blocks.read_index(mesh_blocks.HEADER + "-- stylua: ignore\nShortestPathForeverMesh = {\n}\n")
+
+    def test_an_imported_pack_replaces_the_checkouts_blocks_and_package_section(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            pack, repo = Path(temporary, "pack"), Path(temporary, "repo")
+            pack.mkdir()
+            (repo / "Data").mkdir(parents=True)
+            (repo / "Mesh" / "ShortestPathForeverMesh0_009").mkdir(parents=True)
+            (repo / ".pkgmeta").write_text(
+                PKGMETA + "\n" + mesh_blocks.package_section(["ShortestPathForeverMesh0_009"])
+            )
+            self._pack(pack, {(0, 1, 1): blob(b"a", b"", b"", b"")})
+            names = mesh_blocks.import_pack(pack, repo)
+            self.assertEqual(sorted(p.name for p in (repo / "Mesh").iterdir()), names)
+            self.assertEqual(
+                (repo / "Data" / "MeshIndex.lua").read_bytes(), (pack / "Data" / "MeshIndex.lua").read_bytes()
+            )
+            self.assertEqual((repo / ".pkgmeta").read_text(), PKGMETA + "\n" + mesh_blocks.package_section(names))
+            (pack / "Mesh" / names[0] / "Tiles.lua").unlink()
+            with self.assertRaises(ValueError):
+                mesh_blocks.import_pack(pack, repo)
+
+    def test_the_package_policy_holds_the_indexed_blocks_and_requires_their_files(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            pack, repo = Path(temporary, "pack"), Path(temporary, "repo")
+            pack.mkdir()
+            (repo / "Data").mkdir(parents=True)
+            (repo / ".pkgmeta").write_text(PKGMETA)
+            self.assertEqual(check_package.mesh_blocks_of(repo), (), "a checkout without a pack")
+            self._pack(pack, {(0, 1, 1): blob(b"a", b"", b"", b"")})
+            names = mesh_blocks.import_pack(pack, repo)
+            self.assertEqual(check_package.mesh_blocks_of(repo), tuple(names))
+            toc = repo / "Mesh" / names[0] / f"{names[0]}.toc"
+            toc.unlink()
+            with self.assertRaises(SystemExit):
+                check_package.mesh_blocks_of(repo)
+            toc.write_text("x")
+            (repo / ".pkgmeta").write_text(PKGMETA)
+            with self.assertRaises(SystemExit):
+                check_package.mesh_blocks_of(repo)
 
 
 if __name__ == "__main__":

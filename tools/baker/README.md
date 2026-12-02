@@ -90,14 +90,18 @@ The bake uses the player's own movement limits (`player.py`): ground from 50 to 
 downhill, a step reaches 2.0 yards, and a fall hurts past 14.57 yards. A fall costs the walk plus free fall's time at
 the client's gravity (19.2911 yd/s²) run at 7 yd/s; slope never changes speed.
 
-The fixed-place walking costs, spawn heights and idle spawns are read from a pack. After a rebake, regenerate them from
-the repository root:
+A finished pack is imported with one command from the repository root. It replaces `Mesh/` and `Data/MeshIndex.lua`,
+rewrites `.pkgmeta`'s `move-folders` for every block, and regenerates what is baked from the checkout's copy of the
+pack: `Data/Walks.lua` (`tools/bake_mesh_walks.lua`, the runtime's own search), `Data/WalkZones.lua`
+(`tools/bake_walk_zones.lua`, which reads only the walks' keys), and `Data/Heights.lua` and `Data/IdleSpawns.lua`
+(`tools/gen_heights.py`):
 
 ```sh
-luajit tools/bake_mesh_walks.lua PACK > Data/Walks.lua
-python3 tools/gen_heights.py PACK
-luajit tools/bake_walk_zones.lua > Data/WalkZones.lua
+python3 tools/baker/mesh_import.py PACK
 ```
+
+`tools/check_package.py` builds its list of addons from the imported `Data/MeshIndex.lua` and requires each block's TOC
+and files, so a package missing a block fails.
 
 TrinityCore replaces terrain extraction only. Route timings, lifts, portals and teleport destinations still
 use the separately pinned CMaNGOS sources documented in `AGENTS.md`.

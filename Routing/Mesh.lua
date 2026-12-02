@@ -461,10 +461,10 @@ local function link(r, tile, f, ta, ax, ay, az, bx, by, bz, far, Q, damage)
 	local key = -(tile.id * KEY + f) * 2
 	local near = reached(r, tile, ta, ax, ay, az, key - 1)
 	if near then
-		local cost = tile.fall[f].cost
-		local down = newRoot(bx, by, bz, rG[near] + cost, near, key - 2, damage)
+		local linkCost = tile.fall[f].cost
+		local down = newRoot(bx, by, bz, rG[near] + linkCost, near, key - 2, damage)
 		if down then
-			rLink[down] = cost
+			rLink[down] = linkCost
 			pushPoint(down, far, Q)
 		end
 	end

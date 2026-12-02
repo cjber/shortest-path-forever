@@ -22,6 +22,7 @@ import argparse
 import hashlib
 import os
 import re
+import shutil
 import sys
 from pathlib import Path
 
@@ -151,6 +152,43 @@ def read_blobs(directory):
     return found["spm"], found["far"]
 
 
+INDEX_MAP = re.compile(
+    r'\t\[(\d+)\] = \{ digest = "([0-9a-f]{16})", tiles = \{\}, index = \{\n((?:\t\t\[\d+\] = \d+,\n)*)\t\}, '
+    r"far = \{ tiles = \{\}, index = \{\n((?:\t\t\[\d+\] = \d+,\n)*)\t\} \} \},\n"
+)
+INDEX_ROW = re.compile(r"\[(\d+)\] = (\d+),")
+
+
+def read_index(text):
+    """The block names a Data/MeshIndex.lua (pack()) lists, sorted, after checking it: every map named, its digest, a
+    tile row in each of its two indexes, and the far index naming the same tiles as the walking one, each block
+    number from 1 up with a tile in it. Raises ValueError otherwise, so a package never ships an index its blocks
+    do not match."""
+    head, tail = HEADER + "-- stylua: ignore\nShortestPathForeverMesh = {\n", "}\n"
+    if not (text.startswith(head) and text.endswith(tail)):
+        raise ValueError("Data/MeshIndex.lua is not a mesh_blocks.py index")
+    body, names, seen = text[len(head) : -len(tail)], [], set()
+    while body:
+        m = INDEX_MAP.match(body)
+        if not m:
+            raise ValueError(f"Data/MeshIndex.lua: unreadable map entry near {body[:60]!r}")
+        body, map_id = body[m.end() :], int(m[1])
+        if map_id not in MAPS or map_id in seen:
+            raise ValueError(f"Data/MeshIndex.lua: map {map_id} is unnamed or listed twice")
+        seen.add(map_id)
+        rows = [{int(k): int(n) for k, n in INDEX_ROW.findall(m[i])} for i in (3, 4)]
+        if not rows[0] or rows[0].keys() != rows[1].keys():
+            raise ValueError(f"Data/MeshIndex.lua: map {map_id} has no tiles, or far copies for other tiles")
+        for far_copy, row in enumerate(rows):
+            count = max(row.values())
+            if set(row.values()) != set(range(1, count + 1)):
+                raise ValueError(f"Data/MeshIndex.lua: map {map_id} blocks are not numbered 1 to {count}")
+            names += [block_name(map_id, n, bool(far_copy)) for n in range(1, count + 1)]
+    if not names:
+        raise ValueError("Data/MeshIndex.lua lists no maps")
+    return sorted(names)
+
+
 def package_section(names):
     lines = "".join(f"  ShortestPathForever/Mesh/{name}: {name}\n" for name in names)
     return "# Mesh blocks, written by tools/baker/mesh_blocks.py.\nmove-folders:\n" + lines
@@ -176,6 +214,26 @@ def write(root, blobs, fars):
     if package.is_file():
         source = PACKAGE.sub("", package.read_text()).rstrip("\n") + "\n"
         atomic_write(package, source + ("\n" + package_section(names) if names else ""))
+    return names
+
+
+def import_pack(pack, root):
+    """Makes `root`'s Mesh/, Data/MeshIndex.lua and .pkgmeta the finished pack under `pack` (a `--root` of this
+    script): validates it, every indexed block with its TOC and Tiles.lua, replaces the checkout's block folders and
+    index, and returns the block names."""
+    names = read_index((pack / "Data" / "MeshIndex.lua").read_text())
+    for name in names:
+        for child in (f"{name}.toc", "Tiles.lua", "LICENSE"):
+            if not (pack / "Mesh" / name / child).is_file():
+                raise ValueError(f"{pack}: indexed block {name} lacks {child}")
+    listed = sorted(p.name for p in (pack / "Mesh").iterdir())
+    if listed != names:
+        raise ValueError(f"{pack}: Mesh/ holds {sorted(set(listed) ^ set(names))} the index does not match")
+    shutil.rmtree(root / "Mesh", ignore_errors=True)
+    shutil.copytree(pack / "Mesh", root / "Mesh")
+    atomic_write(root / "Data" / "MeshIndex.lua", (pack / "Data" / "MeshIndex.lua").read_bytes())
+    package = root / ".pkgmeta"
+    atomic_write(package, PACKAGE.sub("", package.read_text()).rstrip("\n") + "\n\n" + package_section(names))
     return names
 
 
