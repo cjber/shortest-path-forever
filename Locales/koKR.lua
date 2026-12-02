@@ -675,4 +675,5 @@ L["Follow Mountbound guides"] = "Mountbound 가이드 따르기" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Mountbound의 현재 가이드 단계까지의 여정을 계획합니다." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["The Shaper's Terrace."] = "The Shaper's Terrace." -- mt
+L["Controller players can open the map button menu and Nearby services again."] =
+	"게임패드로 지도 버튼 메뉴와 주변 편의시설을 다시 열 수 있습니다." -- mt

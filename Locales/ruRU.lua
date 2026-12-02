@@ -704,4 +704,5 @@ L["Follow Mountbound guides"] = "Следовать гайдам Mountbound" -- 
 L["Plan journeys to Mountbound's current guide step."] =
 	"Планирует маршруты к текущему шагу гайда Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["The Shaper's Terrace."] = "The Shaper's Terrace." -- mt
+L["Controller players can open the map button menu and Nearby services again."] =
+	"С геймпада снова открываются меню кнопки карты и ближайшие услуги." -- mt

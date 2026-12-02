@@ -661,4 +661,5 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "Seguir guias do Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "Planeja viagens até a etapa atual do guia do Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["The Shaper's Terrace."] = "The Shaper's Terrace." -- mt
+L["Controller players can open the map button menu and Nearby services again."] =
+	"Com controle, o menu do botão do mapa e os serviços próximos voltam a abrir." -- mt
