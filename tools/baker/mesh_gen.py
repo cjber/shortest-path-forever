@@ -96,6 +96,23 @@ def graph_edges(n, walks, falls):
     return kept + prune(n, [(a, b, cs, FALLS) for a, b, cs in falls], dist)
 
 
+def node_arcs(reach, walks, falls):
+    """`reach` with its node to node arcs as the cost search found them: an arc stays where the search walks between
+    its nodes, unflagged when it walks with no falls, else flagged when it walks with them, and goes where it does not
+    (docs/nav-format.md 4.5). The flood allows walks the search, which bends only at corners, cannot take."""
+    walking, falling = ({(a, b) for a, b, _ in costs} for costs in (walks, falls))
+    n = reach.ncomp + 1
+    arcs = []
+    for a, b, flag in reach.arcs:
+        if a >= n and b >= n:
+            pair = (a - n, b - n)
+            if pair not in walking and pair not in falling:
+                continue
+            flag = 0 if pair in walking else FALLS
+        arcs.append((a, b, flag))
+    return Reach(reach.comp, reach.ncomp, arcs)
+
+
 def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs, threads):
     """Every tile's costs between its S3 nodes over the tiles encoded without edges: tools/baker/mesh_flood.lua writes
     a tile as the runtime decodes it and tools/baker/mesh_flood.cpp searches it, one tile per pair and `jobs` at a
@@ -179,7 +196,8 @@ def encode(meshes, layouts, records, incoming, map_id, work, jobs=1, threads=COS
     walks, falls = run_costs(meshes, layouts, every, incoming, reaches, map_id, work, jobs, threads)
     out = {}
     for rc, m in meshes.items():
-        lay, rec, inc, reach = layouts[rc], kept_records(m, layouts[rc], records[rc]), incoming[rc], reaches[rc]
+        lay, rec, inc = layouts[rc], kept_records(m, layouts[rc], records[rc]), incoming[rc]
+        reach = node_arcs(reaches[rc], walks[rc], falls[rc])
         nodes = nodes_of(rec, inc, len(m.gates))
         edges = graph_edges(len(nodes), walks[rc], falls[rc])
         raw, far = blob(m, lay, rec, inc, reach, edges), far_blob(m, rec, inc, nodes, edges)

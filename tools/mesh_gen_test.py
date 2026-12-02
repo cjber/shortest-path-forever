@@ -503,6 +503,11 @@ class RoundTrip(unittest.TestCase):
             self.assertFalse([b for _, b, _ in reach.arcs if node.get(b) == mesh_layout.INCOMING])
             self.assertEqual(reach.arcs, sorted(set(reach.arcs)))
             self.assertEqual(dec["a"], reach.arcs)
+            walks, falls = ({(a, b) for a, b, _ in costs} for costs in (enc.walks, enc.falls))
+            for a, b, flag in reach.arcs:  # a node to node arc is a walk the cost search found
+                if a > reach.ncomp and b > reach.ncomp:
+                    pair = (a - reach.ncomp - 1, b - reach.ncomp - 1)
+                    self.assertIn(pair, falls if flag else walks)
         # in A, B's step lands on the bridge, which A's ground reaches back only by its in-tile falls
         mesh, enc = self.meshes[A], self.encoded[A]
         reach, lay = enc.reach, enc.lay
@@ -924,6 +929,17 @@ class Prune(unittest.TestCase):
             for a, b, cs, flag in kept:
                 if flag == mesh_gen.FALLS:
                     self.assertLess(cs, walking[a][b])
+
+
+class NodeArcs(unittest.TestCase):
+    def test_a_node_arc_is_kept_only_where_the_cost_search_walks_it(self):
+        # two components, nodes 0 to 2 (vertices 3 to 5): the flood draws 0 -> 1 walking and 0 -> 2 and 2 -> 1 with
+        # falls, the runtime's search walks 0 -> 1 only with falls and never 2 -> 1; component arcs stay as they are
+        reach = mesh_layout.Reach([1, 2], 2, sorted([(1, 2, 0), (1, 3, 0), (3, 4, 0), (3, 5, 1), (5, 4, 1), (2, 5, 0)]))
+        walks, falls = [(0, 2, 90)], [(0, 1, 70), (0, 2, 80)]
+        got = mesh_gen.node_arcs(reach, walks, falls)
+        self.assertEqual(got.arcs, [(1, 2, 0), (1, 3, 0), (2, 5, 0), (3, 4, 1), (3, 5, 0)])
+        self.assertEqual((got.comp, got.ncomp), (reach.comp, reach.ncomp))
 
 
 RUN_FALL = mesh_layout.RUN * mesh_in.XY_STEPS  # a fall's air time in lattice steps of running
