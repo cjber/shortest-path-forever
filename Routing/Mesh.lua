@@ -178,7 +178,7 @@ local function pushNode(kind, r, tile, P, k, flag, f)
 		id = S.nodes + 1
 		S.nodes = id
 	end
-	nRoot[id], nTile[id], nPoly[id], nEdge[id], nKind[id], nFlag[id], nF[id] = r, tile, P, k, kind, flag, f
+	nRoot[id], nTile[id], nPoly[id], nEdge[id], nKind[id], nFlag[id], nF[id] = r, tile.id, P, k, kind, flag, f
 	heapPush(id)
 	return id
 end
@@ -381,6 +381,7 @@ local function hold(row, col)
 			return nil
 		end
 		S.held[id] = tile
+		S.pinned = true
 		T.Pin(tile)
 	end
 	return tile
@@ -400,6 +401,12 @@ local function use(row, col)
 		end
 	end
 	return tile
+end
+
+-- The tile a node stands in, decoded again when the search let it go.
+local function nodeTile(id)
+	local t = nTile[id]
+	return use(math.floor(t / 100) % 100, t % 100)
 end
 
 -- The triangle of polygon P when it is steep ground (a steep polygon is one triangle), else nil.
@@ -821,7 +828,8 @@ end
 -- A point root's successors in P: every edge facing away from it, a turned root's cut to its side of the line from
 -- its parent through it, and round each edge it stands on (`rotate`).
 local function expandPoint(id)
-	local r, tile, P = nRoot[id], nTile[id], nPoly[id]
+	local r, P = nRoot[id], nPoly[id]
+	local tile = nodeTile(id)
 	local ox, oy = rX[r], rY[r]
 	local turn = not weighted and rTurn[r]
 	local px, py = turn and rX[rParent[r]], turn and rY[rParent[r]]
@@ -859,7 +867,8 @@ end
 -- are q1 = B, q2, ..., qm = A, and edge a runs q(a) -> q(a + 1). The ray o -> R leaves P on the edge into the first
 -- corner left of it, the ray o -> L on the edge out of the last corner right of it; the root sees the edges between.
 local function expandCone(id)
-	local r, tile, P, k, flag = nRoot[id], nTile[id], nPoly[id], nEdge[id], nFlag[id]
+	local r, P, k, flag = nRoot[id], nPoly[id], nEdge[id], nFlag[id]
+	local tile = nodeTile(id)
 	local ldx, ldy, rdx, rdy = nLdx[id], nLdy[id], nRdx[id], nRdy[id]
 	local ox, oy = rX[r], rY[r]
 	reach(r, tile, P, ldx, ldy, rdx, rdy)
@@ -996,6 +1005,22 @@ local function release()
 	end
 end
 
+-- Lets go of every tile but the start's and the targets', once a search has pinned a new one: a node names its tile
+-- and `nodeTile` decodes it again when popped (the cache evicts what is unpinned past the budget), so a long route
+-- never holds every tile it crossed.
+local function trim(start, targets)
+	local need = { [start.tile.id] = true }
+	for _, p in ipairs(targets) do
+		need[p.tile.id] = true
+	end
+	for id, tile in pairs(S.held) do
+		if not need[id] then
+			T.Unpin(tile)
+			S.held[id] = nil
+		end
+	end
+end
+
 -- The search: from a placed start to placed targets, until each is reached or nothing is left. With one target the
 -- search is A* toward it; with several it settles them all (h = 0), or with `first` it is A* toward the first and
 -- stops there, the others reached on the way marked as reached.
@@ -1013,6 +1038,10 @@ local function run(start, targets, first)
 	end
 	pushPoint(newRoot(start.x, start.y, start.z, 0, nil, -0.5), start.tile, polyOf(start.tile, start.t))
 	while heap[1] do
+		if s.pinned then
+			s.pinned = false
+			trim(start, targets)
+		end
 		local id = heapPop()
 		local root = nRoot[id]
 		if nKind[id] == GOAL then
@@ -1028,7 +1057,7 @@ local function run(start, targets, first)
 			local expand = true
 			local e
 			if nKind[id] == CONE then
-				e = nSeen[id] and edgeOf(nTile[id], nPoly[id], nEdge[id])
+				e = nSeen[id] and edgeOf(nodeTile(id), nPoly[id], nEdge[id])
 				-- cones expanded on its edge since it was pushed may win all of it
 				expand = not (e and e.n ~= nSeen[id] and beaten(e, root, nLo[id], nHi[id]))
 			end
@@ -1043,7 +1072,7 @@ local function run(start, targets, first)
 					end
 					expandCone(id)
 				else
-					plainChain = weighted and plain(nTile[id], nPoly[id])
+					plainChain = weighted and plain(nodeTile(id), nPoly[id])
 					expandPoint(id)
 				end
 				if s.expanded % 256 == 0 then
@@ -1051,6 +1080,7 @@ local function run(start, targets, first)
 				end
 			end
 		end
+		nTile[id] = nil
 		free[#free + 1] = id
 	end
 	return found
