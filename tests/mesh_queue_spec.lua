@@ -117,3 +117,24 @@ frame()
 assert(answers == 1, "the callback ran " .. answers .. " times")
 assert(#reported == 1 and tostring(reported[1]):find("callback broke"), "its error reaches the error handler once")
 print("mesh queue: a Decode callback that errors answers once")
+
+-- The frame's allowance: the moving budget on the move or when the client cannot say; standing, the headroom left in
+-- a 30 fps frame once the rest of the frame is spent, between the moving budget and Mesh.most.
+local speed
+_G.GetUnitSpeed = function()
+	return speed
+end
+speed = 7
+assert(Mesh.Allowance(0) == Mesh.budget, "moving keeps the frame rule")
+speed = 0
+Mesh.budget, Mesh.most = 3, 24
+local light = Mesh.Allowance(1000 / 60)
+assert(light > Mesh.budget and light <= Mesh.most, "standing takes the light frame's headroom, got " .. light)
+local now = 1000 / 60
+for _ = 1, 4 do
+	now = now + 60
+	Mesh.Allowance(now)
+end
+assert(Mesh.Allowance(now + 60) == Mesh.budget, "a heavy frame leaves only the moving budget")
+_G.GetUnitSpeed = nil
+print("mesh queue: allowance follows the frame's headroom standing, the frame rule moving")

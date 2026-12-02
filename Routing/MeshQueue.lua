@@ -13,7 +13,30 @@ local T = ns.MeshTile
 local floor, huge = math.floor, math.huge
 
 local queue, scheduled, pumped = {}, false, false
-Mesh.budget = 3 -- milliseconds a frame
+local min, max = math.min, math.max
+-- Milliseconds a frame. On the move a walk keeps to the 3 ms frame rule. Standing still the player is waiting on the
+-- walk (WFA-13's one-off job), so it takes the frame's headroom: what is left of a 30 fps frame once the rest of the
+-- game's frame time is spent, never under the moving budget and never over `most`.
+Mesh.budget, Mesh.most = 3, 24
+local FRAME, MARGIN = 1000 / 30, 4
+-- The rest of the game's frame time, a running estimate that rises fast and falls slowly, so a heavy frame is
+-- believed at once and a light one only once it lasts. It starts at a 60 fps frame. lastStart is the previous pump's
+-- clock when that pump ran the frame before, lastSpent its work.
+local other, lastStart, lastSpent = 1000 / 60, nil, 0
+
+-- This frame's milliseconds for walks.
+function Mesh.Allowance(now)
+	if lastStart then
+		local sample = min(max(now - lastStart - lastSpent, 0), 200)
+		other = other + (sample > other and 0.5 or 0.05) * (sample - other)
+	end
+	lastStart = now
+	-- a client that cannot say counts as moving
+	if not GetUnitSpeed or GetUnitSpeed("player") ~= 0 then
+		return Mesh.budget
+	end
+	return min(max(FRAME - other - MARGIN, Mesh.budget), Mesh.most)
+end
 
 Mesh.after = function(fn)
 	C_Timer.After(0, fn)
@@ -54,9 +77,11 @@ pump = function()
 			end)
 		end
 		combatWait:RegisterEvent("PLAYER_REGEN_ENABLED")
+		lastStart = nil
 		return
 	end
-	local finish = T.clock() + Mesh.budget
+	local began = T.clock()
+	local finish = began + Mesh.Allowance(began)
 	while queue[1] and T.clock() < finish do
 		local job = front()
 		local t0 = T.clock()
@@ -97,6 +122,11 @@ pump = function()
 				end
 			end
 		end
+	end
+	lastSpent = T.clock() - began
+	-- an idle gap is no frame to measure
+	if not queue[1] then
+		lastStart = nil
 	end
 	schedule()
 end

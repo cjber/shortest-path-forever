@@ -5,7 +5,7 @@ reads only the index; a block loads, and a tile decodes, only when a route needs
 (`docs/nav-format.md`). Decoded tiles are cached up to `MeshTile.limit`, least recently used first, and a running
 search pins the tiles it holds.
 
-Walks run on their own queue under `Mesh.budget` (3 ms a frame); plans, orderings and callbacks run on the plain queue
+Walks run on their own queue under `Mesh.Allowance` (3 ms a frame on the move, the frame's headroom up to 24 ms standing); plans, orderings and callbacks run on the plain queue
 under `Path.budget` (2.5 ms). Both budgets are cooperative: one native call or garbage
 collection can exceed them. Combat pauses both queues until it ends. No event, tooltip, click or callback plans in its
 own frame: it starts a job and shows the answer when it lands (`tests/frame_budget_spec.lua`).
