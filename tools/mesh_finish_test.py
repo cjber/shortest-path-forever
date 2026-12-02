@@ -21,8 +21,8 @@ import mesh_gen_test  # noqa: E402
 import mesh_sections  # noqa: E402
 
 # Prints every field of every tile of a packed map once the runtime has decoded it in full (Geometry, Polygons, Bind,
-# Graph and every record), one "path value" line each, strings as hex. Leaves out the header fields that say which of
-# the pass's changes a blob carries (graphFar), as they are what the pass changes.
+# Graph and every record), one "path value" line each, strings as hex. Leaves out the header field that says the pass
+# emptied the graph columns (graphFar), as that is what the pass changes.
 TABLES = r"""
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
@@ -108,11 +108,9 @@ class Finish(unittest.TestCase):
         cls.work.cleanup()
 
     def test_finished_blobs_decode_to_the_same_tables(self):
-        finished = mesh_finish.finish_all(self.blobs, self.fars)
-        for key, data in finished.items():
-            raw = zlib.decompress(data)
-            self.assertEqual(raw[6] & mesh_finish.GRAPH_FAR, mesh_finish.GRAPH_FAR)
-            self.assertLess(len(raw), len(self.raw[key]))
+        finished = mesh_finish.finish_all(self.blobs, self.fars, 2)
+        for data in finished.values():
+            self.assertEqual(zlib.decompress(data)[6] & mesh_finish.FINISHED, mesh_finish.FINISHED)
         work = Path(self.work.name)
         (work / "encoded").mkdir()
         (work / "finished").mkdir()
@@ -121,18 +119,22 @@ class Finish(unittest.TestCase):
         self.assertTrue(any(".to." in line for line in before))  # the graph is decoded
         self.assertTrue(any(".fall.1." in line for line in before))
         self.assertEqual(after, before)
+        # the stored bits are what the sweep finds: corners, and a shore round A's water
+        bits = {key: mesh_finish.swept_bits(raw, *key[1:]) for key, raw in self.raw.items()}
+        self.assertTrue(all(any(b[: len(b) // 2]) for b in bits.values()))
+        self.assertTrue(any(any(b[len(b) // 2 :]) for b in bits.values()))
 
     def test_a_finished_blob_is_left_as_it_is(self):
         key = next(iter(self.raw))
-        once = mesh_finish.finish(self.raw[key], self.far[key])
-        self.assertEqual(mesh_finish.finish(once, self.far[key]), once)
+        once = mesh_finish.finish(self.raw[key], self.far[key], *key[1:])
+        self.assertEqual(mesh_finish.finish(once, self.far[key], *key[1:]), once)
 
     def test_another_tiles_far_copy_is_refused(self):
         a, b = sorted(self.raw)
         with self.assertRaises(ValueError):
-            mesh_finish.finish(self.raw[a], self.far[b])
+            mesh_finish.finish(self.raw[a], self.far[b], *a[1:])
         with self.assertRaises(ValueError):
-            mesh_finish.finish(self.raw[a], self.raw[a])
+            mesh_finish.finish(self.raw[a], self.raw[a], *a[1:])
 
 
 if __name__ == "__main__":

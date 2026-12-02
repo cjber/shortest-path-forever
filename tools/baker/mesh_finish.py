@@ -2,13 +2,18 @@
 so tiles a bake has already encoded take it without their cost search, and the runtime decodes the same tables.
 
 The full blob's graph columns (mesh_sections.GRAPH_COLUMNS) are the far copy's bytes, so the pass empties them and sets
-GRAPH_FAR: the runtime reads them from the far copy (Routing/MeshFalls.lua GraphSource). A blob the pass has already
-finished is left as it is.
+GRAPH_FAR: the runtime reads them from the far copy (Routing/MeshFalls.lua GraphSource). The vertices' corner and
+shore bits, which Routing/MeshGeometry.lua's sweep finds, are swept once here (tools/baker/mesh_corners.lua, the
+runtime's own code) and stored at S1's end with SWEPT, so the runtime reads them in place of the sweep. A blob the pass
+has already finished is left as it is.
 """
 
 import struct
+import subprocess
 import sys
+import tempfile
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -17,6 +22,9 @@ import mesh_sections  # noqa: E402
 from mesh_layout import read_varint, varint  # noqa: E402
 
 GRAPH_FAR = 4  # flags bit 2: the graph columns are empty, the far copy holds them
+SWEPT = 8  # flags bit 3: S1 ends in the corner and shore bits
+FINISHED = GRAPH_FAR | SWEPT
+ROOT = Path(__file__).resolve().parents[2]
 
 
 class Blob:
@@ -68,29 +76,49 @@ def split_columns(s3, names):
 GRAPH_COUNTS = slice(5, 8)
 
 
-def finish(raw, far_raw):
-    """The finished blob of the inflated blob `raw` and its inflated far copy `far_raw`."""
+def swept_bits(raw, row, col):
+    """The corner bits and then the shore bits of tile (row, col)'s inflated blob `raw`, as the runtime sweeps them."""
+    with tempfile.TemporaryDirectory() as work:
+        blob, out = Path(work) / "blob", Path(work) / "bits"
+        blob.write_bytes(raw)
+        sweep = ["luajit", "tools/baker/mesh_corners.lua", str(blob), str(row), str(col), str(out)]
+        subprocess.run(sweep, cwd=ROOT, check=True)
+        return out.read_bytes()
+
+
+def finish(raw, far_raw, row, col):
+    """The finished blob of tile (row, col)'s inflated blob `raw` and its inflated far copy `far_raw`."""
     blob, far = Blob(raw), Blob(far_raw)
-    if blob.flags & GRAPH_FAR:
+    if blob.flags & FINISHED == FINISHED:
         return raw
+    if blob.flags & FINISHED:
+        raise ValueError("a blob finished in part")
     if blob.flags & mesh_sections.FAR_COPY or not far.flags & mesh_sections.FAR_COPY:
         raise ValueError("finish takes a full blob and its far copy")
     if far.coding != blob.coding or far.counts[GRAPH_COUNTS] != blob.counts[GRAPH_COUNTS]:
         raise ValueError("the far copy is not this blob's")
-    col = split_columns(blob.sections[3], mesh_sections.S3_COLUMNS)
+    cols = split_columns(blob.sections[3], mesh_sections.S3_COLUMNS)
     far_col = split_columns(far.sections[3], mesh_sections.FAR_COLUMNS)
     for k in mesh_sections.GRAPH_COLUMNS:
-        if col[k] != far_col[k]:
+        if cols[k] != far_col[k]:
             raise ValueError(f"the far copy's {k} column is not the blob's")
-        col[k] = b""
-    blob.sections[3] = bytes(mesh_sections.columns(col, mesh_sections.S3_COLUMNS))
-    blob.flags |= GRAPH_FAR
+        cols[k] = b""
+    blob.sections[3] = bytes(mesh_sections.columns(cols, mesh_sections.S3_COLUMNS))
+    bits = swept_bits(raw, row, col)
+    if len(bits) != 2 * ((blob.counts[0] + 7) // 8):
+        raise ValueError("the sweep's bits are not two a vertex")
+    blob.sections[1] += bits
+    blob.flags |= FINISHED
     return blob.raw()
 
 
-def finish_all(blobs, fars):
-    """Every compressed blob of `blobs` finished against its compressed far copy in `fars`, recompressed."""
-    return {
-        key: mesh_sections.compress(finish(zlib.decompress(data), zlib.decompress(fars[key])))
-        for key, data in blobs.items()
-    }
+def finish_all(blobs, fars, jobs):
+    """Every compressed blob of `blobs`, keyed (map, row, col), finished against its compressed far copy in `fars` and
+    recompressed, `jobs` at a time."""
+
+    def one(key):
+        raw = finish(zlib.decompress(blobs[key]), zlib.decompress(fars[key]), key[1], key[2])
+        return mesh_sections.compress(raw)
+
+    with ThreadPoolExecutor(jobs) as pool:
+        return dict(zip(blobs, pool.map(one, blobs), strict=True))

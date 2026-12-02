@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Bundle baked mesh tiles (tools/baker/mesh_gen.py bake) into LoadOnDemand block addons of about one CAP each.
 
-    python3 tools/baker/mesh_blocks.py BLOBDIR [--root ROOT]    # ROOT defaults to the current directory
+    python3 tools/baker/mesh_blocks.py BLOBDIR [--root ROOT] [--jobs N]    # ROOT defaults to the current directory
 
 BLOBDIR holds each tile's blob, <map>_<row>_<col>.spm, and its far copy, .far (mesh_gen.py bake); each blob is packed
 as tools/baker/mesh_finish.py finishes it.
@@ -20,6 +20,7 @@ digest of its tiles and far copies, which names the walking data (Core/APIWalks.
 
 import argparse
 import hashlib
+import os
 import re
 import sys
 from pathlib import Path
@@ -182,9 +183,10 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("blobs", type=Path)
     ap.add_argument("--root", type=Path, default=Path.cwd())
+    ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="tiles finished at once (mesh_finish.py)")
     args = ap.parse_args()
     blobs, fars = read_blobs(args.blobs)
-    names = write(args.root, mesh_finish.finish_all(blobs, fars), fars)
+    names = write(args.root, mesh_finish.finish_all(blobs, fars, args.jobs), fars)
     print(f"{args.root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks")
 
 

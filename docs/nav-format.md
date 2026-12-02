@@ -219,7 +219,7 @@ tile the index lacks. A decoder inflates the literal, then reads the header belo
 
 ```
 inflated  magic "SPM1" (4) | version u8 = 10 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy,
-          bit 2: graph in the far copy) | z_base i32 (1/256 yd)
+          bit 2: graph in the far copy, bit 3: S1 ends in the swept bits) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -233,7 +233,7 @@ plan a corridor or take a step or fall, so each section is decoded on first use.
 
 ```
 S0 counts   nv | nt | npieces | ngates | nfalls | nincoming | nnodes | nedges | ncomp | narcs | nportals   (varints)
-S1 geometry vertices, triangles, per-triangle classes, pieces and components
+S1 geometry vertices, triangles, per-triangle classes, pieces and components, then a finished blob's swept bits (4.7)
 S2 gates    border gate rows, portals
 S3 graph    step and fall link rows, incoming list, gate graph nodes and edges, reach arcs
 ```
@@ -255,7 +255,7 @@ first.
 
 Per triangle, one class byte: 0 ground, 1 steep, 2 shallow water, 3 ocean. Then, in a separate stream, `piece`
 (varint, connected component id in order of first use, over shared edges, joins and the tile's own steps), then
-`comp` (a varint per triangle, 4.5), which ends S1 in either coding.
+`comp` (a varint per triangle, 4.5), which ends S1 in either coding but for a finished blob's swept bits (4.7).
 
 A steep triangle (class 1) may be left only downhill: the router permits a move that leaves a steep triangle only when
 the exit point is lower than the entry point (8.1). A triangle's class follows its stored corners: a steep face's triangle
@@ -577,6 +577,11 @@ The pack empties S3's graph columns, `inc_tile` .. `edge_flag` (4.4), and sets f
 column table as 0, and `MeshTile.Graph` reads the columns from the far copy (4.6), which holds the same bytes, through
 `MeshTile.GraphSource`. It refuses a far copy whose coding, incoming, node or edge counts or graph columns differ from
 the blob's.
+
+It also appends the swept bits to S1 and sets flags bit 3: a bit a vertex for its corner flag, then a bit a vertex for
+the shore, each `ceil(nv / 8)` bytes, least significant bit first. They are what `MeshTile.Geometry`'s sweep finds,
+computed once by that code (`tools/baker/mesh_corners.lua`), so the runtime reads them in place of the sweep. A decoder
+cuts them off S1 before reading it as 4.1 and 4.2 describe.
 
 ## 5. Integer coding
 

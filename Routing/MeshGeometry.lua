@@ -15,6 +15,7 @@ local STEEP = 1
 local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player walks on water
 local Check, Packer, varint, zigzag = MeshTile.Check, MeshTile.Packer, MeshTile.varint, MeshTile.zigzag
 local cornerOf, across, class, onLine = MeshTile.cornerOf, MeshTile.across, MeshTile.class, MeshTile.onLine
+local bitAt = MeshTile.bitAt
 
 -- Half-edges: entry i of the flat corner list (1-based, of triangle floor((i - 1) / 3)) stands for the edge from that
 -- corner to the next. Each vertex lists the half-edges leaving it in two flat arrays, head[v + 1] (0 for none) and
@@ -676,6 +677,14 @@ function MeshTile.Geometry(tile)
 	end
 	local nv = tile.nv
 	local xs, ys, zs, flag, out, shore, slope = adjacency(tile)
+	if tile.swept then
+		-- the corners and the shore as the sweep below finds them, which the pack stored (docs/nav-format.md 4.7)
+		local s, nb = tile.swept, floor((nv + 7) / 8) * 8
+		for v = 0, nv - 1 do
+			flag[v], shore[v] = bitAt(s, v), bitAt(s, nb + v)
+		end
+		out, tile.swept = {}, nil
+	end
 	local Joined, JoinTo = MeshTile.Joined, MeshTile.JoinTo
 	-- Corners, where a shortest walk can bend: the vertices of steep ground (walked one way only), the ends of open edges
 	-- on a tile border (a walk goes on into the next tile), and the obstacle corners that jut into the walkable ground.
