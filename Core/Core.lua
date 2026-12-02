@@ -200,7 +200,8 @@ local VENDOR_SWITCHES = {
 -- that shows into its focus, in the same call: it pushes a binding set, and the gamepad action bar's
 -- UpdateInteractIcons calls the protected SetPreferredGamepadInteractTarget from there. A menu, panel or map change
 -- this addon's code starts makes that whole call tainted and the client blocks it (#158), so under the gamepad
--- interface the addon leaves opening menus and windows, turning the map and taking the keyboard to the game.
+-- interface the addon leaves opening Blizzard windows, turning the map and taking the keyboard to the game. Its own
+-- menus and panels draw in ForeverCore's frames, which that manager never focuses, and stay open to a controller.
 ---@return boolean
 function ns.GamepadUI()
 	-- Enum.InputDeviceInterfaceType is the Forever UI's own name (Blizzard_EditMode/Shared/EditModeManager.lua).
