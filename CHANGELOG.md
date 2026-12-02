@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.51.5] - 2026-12-02
+
+### Fixed
+
+- **Controller players can open the map button menu and Nearby services again.** With the gamepad interface on, the map button's right-click menu and the Nearby services panel opened nothing and said they needed mouse and keyboard. Both now open (the panel on a map you already have open), drawn in the addon's own frames so the controller's focus is left alone.
+
 ## [1.51.4] - 2026-11-30
 
 ### Added
