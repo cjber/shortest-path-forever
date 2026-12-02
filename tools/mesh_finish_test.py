@@ -22,14 +22,15 @@ import mesh_sections  # noqa: E402
 
 # Prints every field of every tile of a packed map once the runtime has decoded it in full (Geometry, Polygons, Bind,
 # Graph and every record), one "path value" line each, strings as hex. Leaves out the header field that says the pass
-# emptied the graph columns (graphFar), as that is what the pass changes.
+# emptied the graph columns (graphFar), as that is what the pass changes, and the tile cache's weight (bytes, weighed),
+# a measure of the tables' memory, not a decoded field.
 TABLES = r"""
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local T = env.load().MeshTile
 local dir, map = arg[1], tonumber(arg[2])
 env.unpack(dir)
-local PASS = { graphFar = true }
+local PASS = { graphFar = true, bytes = true, weighed = true }
 local keys = {}
 for key in pairs(ShortestPathForeverMesh[map].index) do
 	keys[#keys + 1] = key
