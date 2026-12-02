@@ -338,10 +338,66 @@ end
 -- The run speed (yd/s) and the client's gravity (yd/s^2): tools/baker/player.py RUN and GRAVITY, which price a fall.
 local RUN, GRAVITY = 7.0, 19.2911
 
+-- The lattice point inside the closed counter-clockwise triangle (x1, y1), (x2, y2), (x3, y3) nearest (tx, ty), ties to
+-- the smaller (x, y); mesh_in.lattice_point. Exact: columns are visited outward from tx, each one's points are the
+-- integers between the bounds its three edges give, and the nearest to ty is one of the two beside it. The sweep ends
+-- at the first column farther than the best point (so the work is the distance to it, never a squared ring count) or at
+-- the triangle's last column; the corners are lattice points, so a best exists.
+local function nearestLattice(x1, y1, x2, y2, x3, y3, tx, ty)
+	local best, bi, bj
+	local function column(i)
+		local dx = (i - tx) * (i - tx)
+		if best and dx > best then
+			return true
+		end
+		local lo, hi = -math.huge, math.huge
+		for k = 1, 3 do
+			local ax, ay, bx, by
+			if k == 1 then
+				ax, ay, bx, by = x1, y1, x2, y2
+			elseif k == 2 then
+				ax, ay, bx, by = x2, y2, x3, y3
+			else
+				ax, ay, bx, by = x3, y3, x1, y1
+			end
+			-- the edge's side test (bx - ax) * (j - ay) - (by - ay) * (i - ax) >= 0, solved for j
+			local A, rhs = bx - ax, (by - ay) * (i - ax) + (bx - ax) * ay
+			if A > 0 then
+				lo = max(lo, -floor(-rhs / A))
+			elseif A < 0 then
+				hi = min(hi, floor(rhs / A))
+			elseif rhs > 0 then
+				return false
+			end
+		end
+		local f = floor(ty)
+		for j = max(lo, min(hi, f)), max(lo, min(hi, f + 1)) do
+			if j >= lo and j <= hi then
+				local d = dx + (j - ty) * (j - ty)
+				if not best or d < best or d == best and (i < bi or i == bi and j < bj) then
+					best, bi, bj = d, i, j
+				end
+			end
+		end
+		return false
+	end
+	local first = -floor(-tx)
+	for i = first, max(x1, x2, x3) do
+		if column(i) then
+			break
+		end
+	end
+	for i = first - 1, min(x1, x2, x3), -1 do
+		if column(i) then
+			break
+		end
+	end
+	return bi, bj
+end
+MeshTile.NearestLattice = nearestLattice -- tests/mesh_lattice_spec.lua
+
 -- The lattice point of triangle t nearest the midpoint of its edge e, ties to the smaller (x, y): where a step or fall
--- leaving that edge starts (mesh_in.ledge_point). Distances are kept doubled, so every one is an integer and the search
--- exact: squares of growing radius r about a lattice point within half a step of the midpoint, until a point outside
--- the last square (at least r - 0.5 steps away) can no longer be as near as the best, a tie included.
+-- leaving that edge starts (mesh_in.ledge_point).
 local function ledgePoint(tile, t, e)
 	local a, b, c = T.corners(tile, t)
 	local ax, ay = T.vertex(tile, a)
@@ -355,27 +411,7 @@ local function ledgePoint(tile, t, e)
 	else
 		px, py = cx + ax, cy + ay
 	end
-	local ox, oy = floor(px / 2), floor(py / 2)
-	local best, qx, qy, r = nil, nil, nil, 0
-	while not best or (2 * r - 1) * (2 * r - 1) <= best do
-		for i = ox - r, ox + r do
-			for j = oy - r, oy + r, (i == ox - r or i == ox + r) and 1 or 2 * r do
-				if
-					(bx - ax) * (j - ay) - (by - ay) * (i - ax) >= 0
-					and (cx - bx) * (j - by) - (cy - by) * (i - bx) >= 0
-					and (ax - cx) * (j - cy) - (ay - cy) * (i - cx) >= 0
-				then
-					local dx, dy = 2 * i - px, 2 * j - py
-					local d = dx * dx + dy * dy
-					if not best or d < best or d == best and (i < qx or i == qx and j < qy) then
-						best, qx, qy = d, i, j
-					end
-				end
-			end
-		end
-		r = r + 1
-	end
-	return qx, qy
+	return nearestLattice(ax, ay, bx, by, cx, cy, px / 2, py / 2)
 end
 
 -- The outline edge after edge e of triangle t (mesh_layout.outline_next): turning about the edge's end v through the
@@ -580,27 +616,7 @@ local function landingPoint(tile, t, e, u)
 	local bx, by = LocalVertex(tile, B)
 	local X, Y = localCorners(tile, u)
 	local nx, ny = contactOn(ax, ay, bx, by, X, Y)
-	-- squares of growing radius about the lattice point nearest the contact, until a point outside the last square
-	-- (at least r - 0.5 away) can no longer be nearer than the best
-	local x1, y1, x2, y2, x3, y3 = X[1], Y[1], X[2], Y[2], X[3], Y[3]
-	local ox, oy, r, best, li, lj = floor(nx + 0.5), floor(ny + 0.5), 0, nil, nil, nil
-	while not best or (r - 0.5) * (r - 0.5) <= best do
-		for i = ox - r, ox + r do
-			for j = oy - r, oy + r, (i == ox - r or i == ox + r) and 1 or 2 * r do
-				if
-					(x2 - x1) * (j - y1) - (y2 - y1) * (i - x1) >= 0
-					and (x3 - x2) * (j - y2) - (y3 - y2) * (i - x2) >= 0
-					and (x1 - x3) * (j - y3) - (y1 - y3) * (i - x3) >= 0
-				then
-					local d = (i - nx) * (i - nx) + (j - ny) * (j - ny)
-					if not best or d < best then
-						best, li, lj = d, i, j
-					end
-				end
-			end
-		end
-		r = r + 1
-	end
+	local li, lj = nearestLattice(X[1], Y[1], X[2], Y[2], X[3], Y[3], nx, ny)
 	return tile.gx + li, tile.gy + lj
 end
 
