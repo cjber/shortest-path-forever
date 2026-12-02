@@ -13,7 +13,6 @@ local T = MeshTile
 local byte, concat, floor, min, max = string.byte, table.concat, math.floor, math.min, math.max
 local varint, zigzag, u16, onLine, Check = T.varint, T.zigzag, T.u16, T.onLine, T.Check
 local wordAt, word, width, Packer = T.wordAt, T.word, T.width, T.Packer
-local vertex = T.vertex
 local across, cornerOf, class, piece = T.across, T.cornerOf, T.class, T.piece
 local OPEN, CORNER, XY_STEPS, TILE_STEPS, XY_BIAS = T.OPEN, T.CORNER, T.STEPS, T.TILE_STEPS, T.XY_BIAS
 local BORDER_TOLERANCE, SEAM_OVERLAP = T.BORDER_TOLERANCE, T.SEAM_OVERLAP
@@ -400,23 +399,71 @@ local function outlineNext(tile, t, e)
 	return nil
 end
 
--- The landing of a step or fall within the tile from edge e of triangle t onto triangle u, in global steps
--- (tools/baker/mesh_landing.py, whose double operations these are, in the same order, on tile-local steps): the
--- contact is the point of u past the edge's line nearest the edge's midpoint, the landing u's lattice point nearest
--- the contact. The baker marks a landing derived only where its nearest point leads every other by a margin that
--- rounding cannot cross, so ties need no rule here.
-local function landingPoint(tile, t, e, u)
-	local gx, gy = tile.gx, tile.gy
-	local ax, ay = vertex(tile, cornerOf(tile, t, e))
-	local bx, by = vertex(tile, cornerOf(tile, t, (e + 1) % 3))
-	ax, ay, bx, by = ax - gx, ay - gy, bx - gx, by - gy
-	local mx, my = (ax + bx) / 2, (ay + by) / 2
-	local X, Y, out = {}, {}, {}
-	local c = { T.corners(tile, u) }
+-- The derived landings (tools/baker/mesh_landing.py, whose double operations these are, in the same order, in the
+-- tile's own frame: steps from its origin, yards over its height base). Two values within EPS of each other count as
+-- equal and the first, or the smaller triangle, wins, so the result does not depend on the order candidates are met.
+-- The baker marks a landing derived only where no comparison it decided lies near a window's edge, so a runtime whose
+-- doubles differ from the baker's in the last bits derives the same landing.
+local EPS = 1e-6
+-- mesh_landing.REACH2: the falls stage's reach in plan, squared steps (tools/mesh_gen_test.py checks the two agree)
+local REACH2 = 59.752467551399185
+local STEP_UP = T.STEP_UP
+local REACH = math.sqrt(REACH2)
+local LocalVertex = T.LocalVertex
+
+-- The first index of v[1..n] within EPS of its least value.
+local function least(v, n)
+	local lo = v[1]
+	for i = 2, n do
+		if v[i] < lo then
+			lo = v[i]
+		end
+	end
+	for i = 1, n do
+		if v[i] <= lo + EPS then
+			return i
+		end
+	end
+end
+
+-- The point of the convex polygon px, py (n corners, counter-clockwise) nearest (x, y), and its squared distance.
+local function nearestInPlan(px, py, n, x, y)
+	local inside = true
+	for i = 1, n do
+		local ux, uy = px[i], py[i]
+		local vx, vy = px[i % n + 1], py[i % n + 1]
+		if (vx - ux) * (y - uy) - (vy - uy) * (x - ux) < 0 then
+			inside = false
+		end
+	end
+	if inside then
+		return x, y, 0
+	end
+	local qx, qy, ds = {}, {}, {}
+	for i = 1, n do
+		local ux, uy = px[i], py[i]
+		local ex, ey = px[i % n + 1] - ux, py[i % n + 1] - uy
+		local l2 = ex * ex + ey * ey
+		local k = l2 > 0 and ((x - ux) * ex + (y - uy) * ey) / l2 or 0
+		k = min(max(k, 0), 1)
+		qx[i], qy[i] = ux + k * ex, uy + k * ey
+		ds[i] = (qx[i] - x) * (qx[i] - x) + (qy[i] - y) * (qy[i] - y)
+	end
+	local i = least(ds, n)
+	return qx[i], qy[i], ds[i]
+end
+
+-- The contact on the triangle with plan corners X, Y of a body leaving the edge a -> b (mesh_landing.contact): the
+-- point of its part strictly past the edge's line nearest the edge, of equally near ones the one nearest the edge's
+-- midpoint, and its squared distance from the edge; nil when no corner lies past the line.
+local function contactOn(ax, ay, bx, by, X, Y)
+	local out, past = {}, false
 	for k = 1, 3 do
-		local x, y = vertex(tile, c[k])
-		x, y = x - gx, y - gy
-		X[k], Y[k], out[k] = x, y, (by - ay) * (x - ax) - (bx - ax) * (y - ay)
+		out[k] = (by - ay) * (X[k] - ax) - (bx - ax) * (Y[k] - ay)
+		past = past or out[k] > 0
+	end
+	if not past then
+		return nil
 	end
 	local px, py, n = {}, {}, 0
 	for k = 1, 3 do
@@ -431,30 +478,103 @@ local function landingPoint(tile, t, e, u)
 			px[n], py[n] = X[k] + f * (X[j] - X[k]), Y[k] + f * (Y[j] - Y[k])
 		end
 	end
-	local inside, best, nx, ny = true, nil, nil, nil
+	local mx, my = (ax + bx) / 2, (ay + by) / 2
+	local NX, NY, D = {}, {}, {}
+	NX[1], NY[1], D[1] = nearestInPlan(px, py, n, ax, ay)
+	NX[2], NY[2], D[2] = nearestInPlan(px, py, n, bx, by)
+	local sx, sy = bx - ax, by - ay
+	local l2 = sx * sx + sy * sy
 	for i = 1, n do
-		local ux, uy = px[i], py[i]
-		local ex, ey = px[i % n + 1] - ux, py[i % n + 1] - uy
-		if ex * (my - uy) - ey * (mx - ux) < 0 then
-			inside = false
-		end
-		local l2 = ex * ex + ey * ey
-		local k = l2 > 0 and ((mx - ux) * ex + (my - uy) * ey) / l2 or 0
+		local vx, vy = px[i], py[i]
+		local k = l2 > 0 and ((vx - ax) * sx + (vy - ay) * sy) / l2 or 0
 		k = min(max(k, 0), 1)
-		local qx, qy = ux + k * ex, uy + k * ey
-		local d = (qx - mx) * (qx - mx) + (qy - my) * (qy - my)
-		if not best or d < best then
-			best, nx, ny = d, qx, qy
+		local qx, qy = ax + k * sx, ay + k * sy
+		NX[i + 2], NY[i + 2], D[i + 2] = vx, vy, (vx - qx) * (vx - qx) + (vy - qy) * (vy - qy)
+	end
+	local lo = D[least(D, n + 2)]
+	local near, tm, m = {}, {}, 0
+	for i = 1, n + 2 do
+		if D[i] <= lo + EPS then
+			m = m + 1
+			near[m], tm[m] = i, (NX[i] - mx) * (NX[i] - mx) + (NY[i] - my) * (NY[i] - my)
 		end
 	end
-	if inside then
-		nx, ny = mx, my
+	local i = near[least(tm, m)]
+	return NX[i], NY[i], D[i]
+end
+
+-- Triangle u's corners in the tile's own frame.
+local function localCorners(tile, u)
+	local a, b, c = T.corners(tile, u)
+	local X, Y, Z = {}, {}, {}
+	X[1], Y[1], Z[1] = LocalVertex(tile, a)
+	X[2], Y[2], Z[2] = LocalVertex(tile, b)
+	X[3], Y[3], Z[3] = LocalVertex(tile, c)
+	return X, Y, Z
+end
+
+-- The triangle a step (step true) or fall from edge e of triangle t lands on within the tile (mesh_landing.
+-- landing_triangle): of the triangles whose contact lies within reach and no higher than a step over the edge's
+-- midpoint, those of the record's kind (a step within a step below), the highest contact, then the nearest, then the
+-- smaller triangle.
+local function landingTriangle(tile, t, e, step)
+	local X, Y, Z = localCorners(tile, t)
+	local i, j = e + 1, (e + 1) % 3 + 1
+	local ax, ay, bx, by = X[i], Y[i], X[j], Y[j]
+	local mz = (Z[i] + Z[j]) / 2
+	local U, ZS, DS, n = {}, {}, {}, 0
+	T.Near(tile, min(ax, bx) - REACH, min(ay, by) - REACH, max(ax, bx) + REACH, max(ay, by) + REACH, function(u)
+		local CX, CY, CZ = localCorners(tile, u)
+		local nx, ny, d = contactOn(ax, ay, bx, by, CX, CY)
+		if not nx or d > REACH2 then
+			return
+		end
+		-- MeshTile.Height's operations on the local corners
+		local det = (CX[2] - CX[1]) * (CY[3] - CY[1]) - (CX[3] - CX[1]) * (CY[2] - CY[1])
+		local p = ((nx - CX[1]) * (CY[3] - CY[1]) - (CX[3] - CX[1]) * (ny - CY[1])) / det
+		local q = ((CX[2] - CX[1]) * (ny - CY[1]) - (nx - CX[1]) * (CY[2] - CY[1])) / det
+		local z = CZ[1] + p * (CZ[2] - CZ[1]) + q * (CZ[3] - CZ[1])
+		if z > mz + STEP_UP or (z >= mz - STEP_UP) ~= step then
+			return
+		end
+		n = n + 1
+		U[n], ZS[n], DS[n] = u, z, d
+	end)
+	if n == 0 then
+		return nil
 	end
+	local hi = ZS[1]
+	for k = 2, n do
+		hi = max(hi, ZS[k])
+	end
+	local lo
+	for k = 1, n do
+		if ZS[k] >= hi - EPS and (not lo or DS[k] < lo) then
+			lo = DS[k]
+		end
+	end
+	local best
+	for k = 1, n do
+		if ZS[k] >= hi - EPS and DS[k] <= lo + EPS and (not best or U[k] < best) then
+			best = U[k]
+		end
+	end
+	return best
+end
+
+-- The landing of a step or fall within the tile from edge e of triangle t onto triangle u, in global steps: u's
+-- lattice point nearest the contact (mesh_landing.nearest_two). The baker marks it derived only where that point
+-- leads every other by mesh_landing.GAP, so ties need no rule here.
+local function landingPoint(tile, t, e, u)
+	local A, B = cornerOf(tile, t, e), cornerOf(tile, t, (e + 1) % 3)
+	local ax, ay = LocalVertex(tile, A)
+	local bx, by = LocalVertex(tile, B)
+	local X, Y = localCorners(tile, u)
+	local nx, ny = contactOn(ax, ay, bx, by, X, Y)
 	-- squares of growing radius about the lattice point nearest the contact, until a point outside the last square
 	-- (at least r - 0.5 away) can no longer be nearer than the best
 	local x1, y1, x2, y2, x3, y3 = X[1], Y[1], X[2], Y[2], X[3], Y[3]
-	local ox, oy, r, li, lj = floor(nx + 0.5), floor(ny + 0.5), 0, nil, nil
-	best = nil
+	local ox, oy, r, best, li, lj = floor(nx + 0.5), floor(ny + 0.5), 0, nil, nil, nil
 	while not best or (r - 0.5) * (r - 0.5) <= best do
 		for i = ox - r, ox + r do
 			for j = oy - r, oy + r, (i == ox - r or i == ox + r) and 1 or 2 * r do
@@ -472,7 +592,7 @@ local function landingPoint(tile, t, e, u)
 		end
 		r = r + 1
 	end
-	return gx + li, gy + lj
+	return tile.gx + li, tile.gy + lj
 end
 
 -- What a record derives from the tile's geometry on first read: the ledge (qx, qy), the ledge point of its edge, and
@@ -482,6 +602,9 @@ end
 local function derive(rec)
 	local tile = rec.tile
 	local qx, qy = ledgePoint(tile, rec.start, rec.edge)
+	if not rawget(rec, "finish") then
+		rec.finish = landingTriangle(tile, rec.start, rec.edge, rec.step)
+	end
 	if not rawget(rec, "dx") then
 		local lx, ly = landingPoint(tile, rec.start, rec.edge, rec.finish)
 		rec.dx, rec.dy = lx - qx, ly - qy
@@ -501,6 +624,7 @@ local DERIVED_HERE = {
 	qy = true,
 	lx = true,
 	ly = true,
+	finish = true,
 	dx = true,
 	dy = true,
 	qz = true,
@@ -522,8 +646,8 @@ local KEYS, COUNTS, FLAGS, FIRST, CODES, ESCAPES, FAR, LAND_DERIVED, DX, DY = 1,
 local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 11, 12, 13, 14, 15
 local EDGE_ENDS, EDGE_COST, EDGE_FLAG, ARC_ENDS, ARC_FLAG = 16, 17, 18, 19, 20
 local COLUMNS = 20
--- The cursors a link row keeps into the columns with a varint per row or per record, after its first record and key.
-local CURSORS = { FIRST, ESCAPES, FAR, DX, DY }
+-- The cursors a link row keeps into the columns it reads, after its first record and key.
+local CURSORS = { FIRST, ESCAPES, FAR, DX, DY, CODES }
 
 -- The position after the next k varints of s from pos.
 local function skip(s, pos, k)
@@ -536,23 +660,27 @@ local function skip(s, pos, k)
 	return pos
 end
 
--- Decodes the n records of link row r of the records string s, whose first ledge edge has key `key` and whose column
--- cursors are at[FIRST] ... at[DY], into records first, first + 1, ... of fall (docs/nav-format.md 4.4). A record into
--- another tile stores its height (quarter yards) and cost (centi-seconds of running), so the corridor reads it without
--- the tile's geometry; its row holds it alone. A record whose LAND_DERIVED byte is 1 stores no landing: derive finds
--- it.
+-- Decodes the n records of link row r of the records string s, whose first ledge edge has key `key` and whose
+-- column cursors are at[FIRST] ... at[CODES], into records first, first + 1, ... of fall (docs/nav-format.md 4.4). A
+-- record into another tile stores its height (quarter yards) and cost (centi-seconds of running), so the corridor
+-- reads it without the tile's geometry; its row holds it alone. A record's LAND_DERIVED byte says what it leaves to
+-- derive: bit 0 its landing point, bit 1 its landing triangle. The first stored triangle is FIRST, each later one a
+-- code from the one stored before it.
 local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 	local flags = byte(s, start[FLAGS] + r - 1)
 	local step, drow, dcol = flags % 2 == 1, floor(flags / 2) % 4 - 1, floor(flags / 8) % 4 - 1
 	local here = drow == 0 and dcol == 0
 	local t, e = floor(key / 3), key % 3
-	local finish = zigzag(s, at[FIRST]) + t
-	local xp, yp, hp, ep = at[DX], at[DY], at[FAR], at[ESCAPES]
-	local codes = start[CODES] + first - r - 1 -- a code per record after each earlier row's first
-	local recs, derived = {}, start[LAND_DERIVED] + first - 2
+	local xp, yp, hp, ep, fp, cp = at[DX], at[DY], at[FAR], at[ESCAPES], at[FIRST], at[CODES]
+	local derived, finish = start[LAND_DERIVED] + first - 2, nil
 	for i = 1, n do
+		if i > 1 then
+			t, e = outlineNext(tile, t, e)
+			assert(t, "a link row runs past its outline")
+		end
+		local bits = byte(s, derived + i)
 		local rec = { tile = tile, step = step, row = tile.row + drow, col = tile.col + dcol, here = here }
-		if byte(s, derived + i) == 0 then
+		if bits % 2 == 0 then
 			rec.dx, xp = zigzag(s, xp)
 			rec.dy, yp = zigzag(s, yp)
 		end
@@ -562,24 +690,25 @@ local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 			cs, hp = varint(s, hp)
 			rec.height, rec.cost = h / 4, cs * 7 / 100 * XY_STEPS -- lattice steps of running
 		end
-		recs[i] = setmetatable(rec, Derived)
-	end
-	for i = 1, n do
-		if i > 1 then
-			local c = byte(s, codes + i - 1)
-			if c == 4 then
-				local d
-				d, ep = zigzag(s, ep)
-				finish = finish + d
-			elseif c > 0 then
-				finish = across(tile, finish, c - 1)
+		if bits < 2 then
+			if not finish then
+				finish, fp = zigzag(s, fp)
+				finish = finish + floor(key / 3)
+			else
+				local c = byte(s, cp)
+				cp = cp + 1
+				if c == 4 then
+					local d
+					d, ep = zigzag(s, ep)
+					finish = finish + d
+				elseif c > 0 then
+					finish = across(tile, finish, c - 1)
+				end
 			end
-			t, e = outlineNext(tile, t, e)
-			assert(t, "a link row runs past its outline")
+			rec.finish = finish
 		end
-		local rec = recs[i]
-		rec.start, rec.edge, rec.finish = t, e, finish
-		rawset(fall, first + i - 1, rec)
+		rec.start, rec.edge = t, e
+		rawset(fall, first + i - 1, setmetatable(rec, Derived))
 	end
 end
 
@@ -676,19 +805,26 @@ local function graphTables(tile, s, start)
 	end
 	local first, to, cost, flag = {}, {}, {}, {}
 	local from, ap, cp, flagAt = 0, start[EDGE_ENDS], start[EDGE_COST], start[EDGE_FLAG] - 1
+	-- coding 1 (mesh_sections.edge_order): a from node's run of edges between placed nodes, then its run with a ledge
+	-- end; a run's first stores its excess over the bound (zigzag) or its cost, each later one its increment
 	local bound = tile.coding == 1 and nodePlaces(tile, kind, ref, incoming)
+	local runFrom, runPlaced, last = nil, nil, 0
 	for i = 1, tile.nedges do
 		local d, cs
 		d, ap = varint(s, ap)
 		from = from + d
 		to[i], ap = varint(s, ap)
 		local floorCs = bound and bound(from + 1, to[i] + 1)
-		if floorCs then
-			cs, cp = zigzag(s, cp)
-			cs = cs + floorCs
-		else
+		if bound and runFrom == from and runPlaced == (floorCs ~= nil) then
 			cs, cp = varint(s, cp)
+			last = last + cs
+		elseif floorCs then
+			last, cp = zigzag(s, cp)
+		else
+			last, cp = varint(s, cp)
 		end
+		runFrom, runPlaced = from, floorCs ~= nil
+		cs = last + (floorCs or 0)
 		cost[i] = cs * 7 / 100 * XY_STEPS
 		flag[i] = byte(s, flagAt + i)
 		first[from + 1] = first[from + 1] or i
@@ -747,23 +883,27 @@ function MeshTile.Graph(tile)
 	for c = 1, #CURSORS do
 		cur[c] = {}
 	end
-	local cf, ce, ch, cx, cy = cur[1], cur[2], cur[3], cur[4], cur[5]
+	local cf, ce, ch, cx, cy, cc = cur[1], cur[2], cur[3], cur[4], cur[5], cur[6]
 	while nextRec <= nfalls do
 		local d, n
 		d, kp = varint(s, kp)
 		n, np = varint(s, np)
 		key, r = key + d, r + 1
 		firstOf[r], keyOf[r] = nextRec, key
-		cf[r], ce[r], ch[r], cx[r], cy[r] = fp, ep, hp, xp, yp
-		local stored = n
+		cf[r], ce[r], ch[r], cx[r], cy[r], cc[r] = fp, ep, hp, xp, yp, codes
+		local points, ends = 0, 0
 		for f = nextRec, nextRec + n - 1 do
-			stored = stored - byte(s, start[LAND_DERIVED] + f - 1)
+			local bits = byte(s, start[LAND_DERIVED] + f - 1)
+			points, ends = points + 1 - bits % 2, ends + (bits < 2 and 1 or 0)
 		end
-		fp, xp, yp = skip(s, fp, 1), skip(s, xp, stored), skip(s, yp, stored)
+		xp, yp = skip(s, xp, points), skip(s, yp, points)
+		if ends > 0 then
+			fp = skip(s, fp, 1)
+		end
 		if floor(byte(s, start[FLAGS] + r - 1) / 2) ~= 5 then -- drow + 1 == 1 and dcol + 1 == 1 is a row in the tile
 			hp = skip(s, hp, 2 * n)
 		end
-		for _ = 2, n do
+		for _ = 2, ends do
 			if byte(s, codes) == 4 then
 				ep = skip(s, ep, 1)
 			end

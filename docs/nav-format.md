@@ -1,4 +1,4 @@
-# Walking mesh format, version 8
+# Walking mesh format, version 9
 
 A per-tile triangle mesh, the walking map. Producer: `tools/baker/surface_gen.py` (compiled as
 `surface_build.cpp`) builds a tile from the client's raw triangles as a `mesh_in.TileMesh`, which `tools/baker/mesh_gen.py` encodes and `tools/baker/mesh_blocks.py` packs. Consumer: `Routing/MeshTile.lua`
@@ -214,7 +214,7 @@ index = { [key] = n }, tiles, far = { index, tiles } }`, so a decoder loads a bl
 tile the index lacks. A decoder inflates the literal, then reads the header below from the inflated bytes.
 
 ```
-inflated  magic "SPM1" (4) | version u8 = 8 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy) | z_base i32 (1/256 yd)
+inflated  magic "SPM1" (4) | version u8 = 9 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -394,11 +394,12 @@ in that order. A column holds one field of every row or entry in turn, so like v
 | `arc_ends`, `arc_flag` | each arc's `from` delta and `to`, flag byte |
 
 The layouts below give each entry's fields in order; each field is read from its own column. Coding 1 stores the ten
-record columns (`keys` to `dy`) as one range coded stream (the coder of 4.2) in `keys`, the other nine empty, and a
-tile without records stores no stream. The stream holds every value of the link rows in decode order: per row its key
-delta, count, flags, first `end_tri`, then per record its derived byte, `dx dy` where stored and `height cost` where
-stored, then its landing codes, each code 4 followed by its escape. Each column codes under its own value models, one
-per context, the context being the slot (at most 8) of the column's previous value (`mesh_sections.RecordColumns`).
+record columns (`keys` to `dy`) as one range coded stream (the coder of 4.2) in `keys`, the other nine empty, and a tile
+without records stores no stream. The stream holds every value of the link rows in decode order: per row its key delta,
+count, flags, then per record its derived byte, `dx dy` where stored and `height cost` where stored, then the first
+stored `end_tri` and the landing codes, each code 4 followed by its escape. Each column codes under its own value
+models, one per context, the context being the slot (at most 8) of the column's previous value
+(`mesh_sections.RecordColumns`).
 
 Nodes, numbered in this order: every gate (index into S2), the ledge of every record that lands in another tile, and
 every entry of the incoming list. A node is `(kind u8: 0 gate, 1 ledge, 3 incoming landing) | ref varint` (the gate
@@ -418,16 +419,19 @@ written in both tiles so that this tile's nodes decode without the source. A rou
 to the landing tile's kind 3 node for that record, at the record's cost: a step always, a fall under a policy that
 allows it.
 
-Edges are sorted by `from`, then `to`; `from` is a delta against the previous edge's from (varint), `to` a varint,
-then `cost` (varint, centi-seconds of walking at the player's speed, from the in-tile exact search at bake time), then
-one flag byte: bit 0 `falls` (the walk takes falls within the tile), bits 1-7 zero. In coding 1 an edge whose two
-nodes are each a gate or an incoming landing stores `cost - bound` (zigzag) instead, `bound` being the centi-seconds
-of running the straight line between the nodes' nearest points, `floor(sqrt(D2) * 100 / (XY_STEPS * RUN))` =
-`floor(isqrt(400 D2) / 21)` with `RUN` 7 yd/s, exact in integers (`mesh_sections.edge_bound`). `D2` is the squared
-distance in steps between the two places: a gate's span on its side of the tile (`x` or `y` on `XY_BIAS` or
-`XY_BIAS + TILE_STEPS`, `lo .. hi` along it), an incoming landing `(ex, ey)`. An edge with a ledge node stores its
-cost plainly, since a full tile reads its ledge off S1. Edges are directed. A walk starts at a gate or an incoming
-landing and ends at a gate or a ledge: it never leaves by a landing or enters by a ledge.
+Edges are sorted by `from`; `from` is a delta against the previous edge's from (varint), `to` a varint, then `cost`
+(varint, centi-seconds of walking at the player's speed, from the in-tile exact search at bake time), then one flag
+byte: bit 0 `falls` (the walk takes falls within the tile), bits 1-7 zero. In coding 0 a node's edges are sorted by
+`to`. In coding 1 an edge whose two nodes are each a gate or an incoming landing is priced against `bound`, the
+centi-seconds of running the straight line between the nodes' nearest points, `floor(sqrt(D2) * 100 / (XY_STEPS * RUN))`
+= `floor(isqrt(400 D2) / 21)` with `RUN` 7 yd/s, exact in integers (`mesh_sections.edge_bound`). `D2` is the squared
+distance in steps between the two places: a gate's span on its side of the tile (`x` or `y` on `XY_BIAS` or `XY_BIAS +
+TILE_STEPS`, `lo .. hi` along it), an incoming landing `(ex, ey)`. A node's edges then form two runs: those so priced,
+sorted by `cost - bound`, then those with a ledge end, sorted by `cost`, ties by `to`. The first edge of a run stores
+`cost - bound` (zigzag) or `cost` (varint), each later one its increment over the one before (varint, never negative in
+that order; `mesh_sections.edge_order`). An edge with a ledge node has no `bound`, since a full tile reads its ledge off
+S1. Edges are directed. A walk starts at a gate or an incoming landing and ends at a gate or a ledge: it never leaves by
+a landing or enters by a ledge.
 
 Two cost sets are written. Walking edges (bit 0 clear) are the in-tile search with no falls (steps included: a step
 is walking) between the nodes of one piece, kept only where no path of the kept walking edges matches them. Falls
@@ -445,10 +449,10 @@ records of one kind landing in this tile, each leaving the outline edge after th
 
 ```
 link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow + 1, bits 3-4 dcol + 1)
-          | first end_tri zigzag (against key / 3) | per record: derived u8 [| dx zigzag | dy zigzag]
-          [| height varint | cost varint]
-          | count - 1 landing codes u8 (0 the previous end_tri, 1-3 the triangle across its edge 0-2, 4 then a zigzag
-          delta against it)
+          | per record: derived u8 [| dx zigzag | dy zigzag] [| height varint | cost varint]
+          [| first stored end_tri zigzag (against key / 3)]
+          | a landing code u8 per later stored end_tri (0 the previous stored end_tri, 1-3 the triangle across its
+          edge 0-2, 4 then a zigzag delta against it)
 ```
 
 - Rows are sorted by their first ledge edge's key (a delta against the previous row's key), then kind, then landing
@@ -461,13 +465,20 @@ link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow 
 - The ledge `(qx, qy)` is the ledge edge's ledge point: the lattice point of `start_tri` (closed) nearest the edge's
   midpoint, ties to the smaller `(x, y)` (`mesh_in.ledge_point`). It is not stored.
 - `(dx, dy)` is the landing less the ledge in global steps, so the landing is a lattice point of `end_tri` (closed)
-  at `(qx + dx, qy + dy)`. A record whose derived byte is 1 (in the tile only) stores no `(dx, dy)`: the landing is
-  the falls stage's contact rule run in doubles on tile-local steps, with the operations of `mesh_landing.contact` in
-  their order (`landingPoint` in `Routing/MeshGraph.lua`). The contact is the point of `end_tri`, cut to its part on
-  the outer side of the ledge edge's line, nearest the edge's midpoint in plan; the landing is the lattice point of
-  `end_tri` (closed) nearest the contact. The encoder sets the byte only where that gives the stored landing and the
-  next lattice point is `mesh_landing.GAP` steps farther from the contact, a margin no rounding difference between
-  runtimes crosses, so the result needs no tie rule. `(drow, dcol)` is the landing tile minus this tile, one of the
+  at `(qx + dx, qy + dy)`. The derived byte (0 for a record into another tile) says what a record in the tile leaves
+  to the falls stage's contact rule, run in doubles on tile-local steps and heights in yards over the tile's base with
+  the operations of `tools/baker/mesh_landing.py` in their order (`landingTriangle`, `contactOn` and `landingPoint` in
+  `Routing/MeshGraph.lua`). Bit 1: no stored `end_tri`; it is the landing triangle. Bit 0: no `(dx, dy)`; the landing
+  is the lattice point of `end_tri` (closed) nearest the contact.
+- The contact on a triangle: its part strictly on the outer side of the ledge edge's line, that part's point nearest
+  the edge in plan, of equally near ones the one nearest the edge's midpoint. The landing triangle: of the stored
+  triangles whose contact lies within `mesh_landing.REACH2` of the edge and no higher than a step over the edge's
+  midpoint, those of the record's kind (a step lands within a step below the midpoint, a fall lower), the highest
+  contact, then the nearest, then the smallest index. Values within `mesh_landing.EPS` of each other count as equal,
+  so the choice does not depend on the order triangles are met.
+- The encoder sets a bit only where the rule gives the stored value and no comparison deciding it lies near the edge
+  of an `EPS` window (`mesh_landing.Fragile`), and for bit 0 where the next lattice point is `mesh_landing.GAP` steps
+  farther from the contact: margins no rounding difference between runtimes crosses. Any other landing is stored. `(drow, dcol)` is the landing tile minus this tile, one of the
   eight neighbours or `(0, 0)`; `end_tri` is in the landing tile's stored numbering.
 - A record's height is the difference of its ledge's and landing's heights on their triangles' planes at those
   points. The falls stage judges `FALL_SAFE` on that height (`tools/baker/surface_falls.cpp`), so every reader sees
@@ -554,8 +565,8 @@ tile's, so a corridor reads the end tiles in full and every tile between from it
 - varint: 7 bits per byte, high bit continues, little endian, any width. zigzag stores a signed `n` as the varint
   `2n` when `n >= 0` and `-2n - 1` otherwise.
 - `coding` 0 is plain varints and bytes as above; `coding` 1 is defined by `mesh_sections.encode_s1` for S1 (range
-  coded, 4.2) and in S3 range codes the record columns and stores edge costs over their bound (4.4), with S0 and S2
-  as in coding 0. Decoders refuse a coding they do not know.
+  coded, 4.2) and in S3 range codes the record columns and stores edge costs as runs of increments over their bound
+  (4.4), with S0 and S2 as in coding 0. Decoders refuse a coding they do not know.
 - Lua: integers only (exact up to 2^53). Reads use `string.byte`, the WoW `bit` library and the native decompressor.
   No `string.unpack`.
 

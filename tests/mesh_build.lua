@@ -411,7 +411,7 @@ function build.blob(tile, edges, incoming)
 		s0[i] = varint(n)
 	end
 	local function assemble(flags, sections)
-		local head = "SPM1" .. string.char(8, 0, (#tile.falls > 0 and 1 or 0) + flags) .. i32(tile.zbase)
+		local head = "SPM1" .. string.char(9, 0, (#tile.falls > 0 and 1 or 0) + flags) .. i32(tile.zbase)
 		for _, s in ipairs(sections) do
 			head = head .. varint(#s)
 		end

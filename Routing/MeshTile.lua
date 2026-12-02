@@ -177,7 +177,7 @@ end
 function MeshTile.Parse(blob, row, col)
 	assert(blob:sub(1, 4) == "SPM1", "not a mesh tile")
 	local version, coding, flags = byte(blob, 5, 7)
-	assert(version == 8, "unknown mesh tile version " .. version)
+	assert(version == 9, "unknown mesh tile version " .. version)
 	assert(coding == 0 or coding == 1, "unknown mesh tile coding " .. coding)
 	local a, b, c, d = byte(blob, 8, 11)
 	local zb = a + b * 256 + c * 65536 + d * 16777216
@@ -239,6 +239,13 @@ local function vertex(tile, v)
 	return tile.gx + a + b * 256, tile.gy + c + d * 256, tile.zb + iz / 2
 end
 MeshTile.vertex = vertex
+
+---Vertex v (0-based) in the tile's own frame: x, y in lattice steps from the tile's origin as stored, z in yards over
+---the tile's height base. The derived landings (Routing/MeshGraph.lua) compute in this frame, as the baker does.
+function MeshTile.LocalVertex(tile, v)
+	local a, b, c, d, e, f = byte(tile.v, v * 6 + 1, v * 6 + 6)
+	return a + b * 256, c + d * 256, (e + f * 256) % CORNER / 2
+end
 
 local function corner(tile, v)
 	return byte(tile.v, v * 6 + 6) >= 128
@@ -741,6 +748,25 @@ function MeshTile.Touches(tile, t, x0, y0, x1, y1)
 end
 
 ---Calls fn(t) for each triangle of `tile` holding global (x, y) steps, edges and corners included.
+---Calls fn(t) for each triangle whose bucket cells meet the box x0..x1, y0..y1 (the tile's own frame, steps), once
+---each: a superset of the triangles that meet the box.
+function MeshTile.Near(tile, x0, y0, x1, y1, fn)
+	local bi, bo = buckets(tile)
+	local seen = {}
+	for i = cellOf(x0), cellOf(x1) do
+		for j = cellOf(y0), cellOf(y1) do
+			local k = i * CELLS + j + 1
+			for o = offset(bo, k), offset(bo, k + 1) - 1 do
+				local t = word(bi, tile.w, o)
+				if not seen[t] then
+					seen[t] = true
+					fn(t)
+				end
+			end
+		end
+	end
+end
+
 function MeshTile.Stack(tile, x, y, fn)
 	local bi, bo = buckets(tile)
 	local k = cellOf(x - tile.gx) * CELLS + cellOf(y - tile.gy) + 1

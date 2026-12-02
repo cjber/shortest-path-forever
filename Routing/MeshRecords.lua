@@ -52,9 +52,10 @@ function MeshTile.PlainRecords(tile, s, start)
 		get(KEYS)
 		local count = get(COUNTS)
 		local here = floor(get(FLAGS) / 2) == 5 -- drow + 1 == 1 and dcol + 1 == 1: a row in the tile
-		get(FIRST)
+		local ends = 0
 		for _ = 1, count do
-			if get(LAND_DERIVED) == 0 then
+			local bits = get(LAND_DERIVED)
+			if bits % 2 == 0 then
 				get(DX)
 				get(DY)
 			end
@@ -62,8 +63,14 @@ function MeshTile.PlainRecords(tile, s, start)
 				get(FAR)
 				get(FAR)
 			end
+			if bits < 2 then
+				ends = ends + 1
+			end
 		end
-		for _ = 2, count do
+		if ends > 0 then
+			get(FIRST)
+		end
+		for _ = 2, ends do
 			if get(CODES) == 4 then
 				get(ESCAPES)
 			end

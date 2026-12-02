@@ -40,6 +40,17 @@ for key in pairs(ShortestPathForeverMesh[map].index) do
 	keys[#keys + 1] = key
 end
 table.sort(keys)
+-- node n's edges by target, then flag: the stored order within a node is the coding's (mesh_sections.edge_order)
+local function byTo(tile, n)
+	local list = {}
+	for i = tile.first[n], tile.first[n + 1] - 1 do
+		list[#list + 1] = i
+	end
+	table.sort(list, function(a, b)
+		return tile.to[a] < tile.to[b] or tile.to[a] == tile.to[b] and tile.flag[a] < tile.flag[b]
+	end)
+	return list
+end
 local function out(...)
 	print(table.concat({ ... }, " "))
 end
@@ -82,7 +93,7 @@ for _, key in ipairs(keys) do
 		out("n", tile.node[n], tile.ref[n])
 	end
 	for n = 1, tile.nnodes do
-		for i = tile.first[n], tile.first[n + 1] - 1 do
+		for _, i in ipairs(byTo(tile, n)) do
 			out("e", n - 1, tile.to[i], math.floor(tile.cost[i] / 1.05 + 0.5), tile.flag[i])
 		end
 	end
@@ -145,7 +156,7 @@ def fall(meshes, kind, start_tile, start_tri, edge, end_tile, end_tri, fallen, c
     landing = land.verts[land.tris[end_tri][0]][:2]
     if contact:
         tri = [land.verts[v][:2] for v in land.tris[end_tri]]
-        nx, ny, _ = mesh_landing.contact(corners[edge][:2], corners[(edge + 1) % 3][:2], tri)
+        nx, ny, _ = mesh_landing.contact(corners[edge][:2], corners[(edge + 1) % 3][:2], tri, mesh_landing.Fragile())
         landing = mesh_landing.nearest_two(tri, nx, ny)[0]
     cost = 3.0 + fallen / 4
     cls = mesh_in.fall_class(fallen)
@@ -189,6 +200,17 @@ for key in pairs(ShortestPathForeverMesh[map].index) do
 	keys[#keys + 1] = key
 end
 table.sort(keys)
+-- node n's edges by target, then flag: the stored order within a node is the coding's (mesh_sections.edge_order)
+local function byTo(tile, n)
+	local list = {}
+	for i = tile.first[n], tile.first[n + 1] - 1 do
+		list[#list + 1] = i
+	end
+	table.sort(list, function(a, b)
+		return tile.to[a] < tile.to[b] or tile.to[a] == tile.to[b] and tile.flag[a] < tile.flag[b]
+	end)
+	return list
+end
 local function out(...)
 	print(table.concat({ ... }, " "))
 end
@@ -205,7 +227,7 @@ for _, key in ipairs(keys) do
 	end
 	for n = 1, tile.nnodes do
 		out("n", tile.node[n], tile.ref[n])
-		for i = tile.first[n], tile.first[n + 1] - 1 do
+		for _, i in ipairs(byTo(tile, n)) do
 			out("e", tile.to[i], string.format("%.17g", tile.cost[i]), tile.flag[i])
 		end
 		if tile.node[n] == 1 then
@@ -450,6 +472,25 @@ class RoundTrip(unittest.TestCase):
         places = [mesh_sections.node_place(self.meshes[A].gates, enc.incoming, n) for n in enc.nodes]
         bounded = [(cs, mesh_sections.edge_bound(places[a], places[b])) for a, b, cs, _ in enc.edges]
         self.assertTrue(any(b is not None and 0 < b <= cs for cs, b in bounded))
+
+    def test_coding_1_edge_costs_are_runs_of_increments(self):
+        # coding 1 orders each from node's edges by excess over edge_bound, then those with a ledge end by cost, and
+        # stores each run's first value and then increments (mesh_sections.edge_order); the runtime's equal decode is
+        # test_coding_1_records_and_graph_decode_as_coding_0
+        for rc, enc in self.encoded.items():
+            places = [mesh_sections.node_place(self.meshes[rc].gates, enc.incoming, n) for n in enc.nodes]
+            order = mesh_sections.edge_order(places, enc.edges, mesh_sections.PREDICTED)
+            got, run, last = [], None, 0
+            for a, b, flag, v, signed in order:
+                bound = mesh_sections.edge_bound(places[a], places[b])
+                head = run != (a, bound is None)
+                self.assertEqual(signed, head and bound is not None)
+                self.assertTrue(head or v >= 0)
+                last = v if head else last + v
+                got.append((a, b, last + (bound or 0), flag))
+                run = (a, bound is None)
+            self.assertEqual(sorted(got), sorted(enc.edges))
+            self.assertEqual([a for a, *_ in order], sorted(a for a, *_ in enc.edges))
 
     def test_reach(self):
         for mesh, enc, dec in self.each():

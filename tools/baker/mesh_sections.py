@@ -33,7 +33,7 @@ from mesh_layout import (  # noqa: E402
 )
 
 MAGIC = b"SPM1"
-VERSION = 8
+VERSION = 9
 # the `coding` byte: plain varints, or the codings encode_s1, RecordColumns and edge_bound define
 PLAIN, PREDICTED = 0, 1
 
@@ -479,6 +479,44 @@ def landing_derived(lay, r):
     return mesh_landing.derived(ledge, e, land, r.fall.landing)
 
 
+# MeshTile.Near's cells: 64 by 64 of 125 steps over tile-local steps less XY_BIAS, clamped to the grid
+NEAR_CELLS, NEAR_CELL = 64, 125
+
+
+def near_cell(v):
+    return min(NEAR_CELLS - 1, max(0, math.floor((v - mesh_in.XY_BIAS) / NEAR_CELL)))
+
+
+class Landings:
+    """mesh_landing.landing_triangle over the triangles MeshTile.Near visits for a ledge edge, the runtime's own
+    candidates: every triangle whose box shares a cell with the edge's box grown by the reach."""
+
+    def __init__(self, lay):
+        self.lay, self.cells = lay, {}
+        z = mesh_in.Z_STEPS
+        self.corners = [tuple((lay.verts[v][0], lay.verts[v][1], lay.verts[v][2] / z) for v in tri) for tri in lay.tris]
+        for u, cs in enumerate(self.corners):
+            xs, ys = [c[0] for c in cs], [c[1] for c in cs]
+            for i in range(near_cell(min(xs)), near_cell(max(xs)) + 1):
+                for j in range(near_cell(min(ys)), near_cell(max(ys)) + 1):
+                    self.cells.setdefault((i, j), []).append(u)
+
+    def derived(self, r):
+        """Does the runtime derive record r's landing triangle, so S3 stores none."""
+        t, e = self.lay.edge(r.fall.start_tri, r.fall.edge)
+        ledge = self.corners[t]
+        a, b = ledge[e], ledge[(e + 1) % 3]
+        reach = math.sqrt(mesh_landing.REACH2)
+        seen = set()
+        for i in range(near_cell(min(a[0], b[0]) - reach), near_cell(max(a[0], b[0]) + reach) + 1):
+            for j in range(near_cell(min(a[1], b[1]) - reach), near_cell(max(a[1], b[1]) + reach) + 1):
+                seen.update(self.cells.get((i, j), ()))
+        u, fragile = mesh_landing.landing_triangle(
+            ledge, e, [(u, self.corners[u]) for u in sorted(seen)], r.fall.kind == mesh_in.STEP
+        )
+        return u == r.end and not fragile
+
+
 def landing_delta(mesh, r):
     """Record r's landing less its ledge, in steps: the ledge is mesh_in.ledge_point of its edge, as the runtime finds
     it, so a ledge stored anywhere else is refused."""
@@ -591,9 +629,27 @@ def edge_bound(a, b):
     return math.isqrt(400 * (dx * dx + dy * dy)) // 21
 
 
+def edge_order(places, edges, coding):
+    """The edges in stored order as (from, to, flag, stored cost, signed): by from node, and within a from node by
+    `to` in coding 0, each cost plain. In coding 1 a from node's edges between placed nodes come first, by excess over
+    edge_bound, then its edges with a ledge end by cost, ties by `to`; the first of each run stores its excess (signed,
+    a zigzag) or cost, each later one its increment over the one before, never negative in that order."""
+    if coding != PREDICTED:
+        return [(a, b, flag, cs, False) for a, b, cs, flag in sorted(edges)]
+    keyed = []
+    for a, b, cs, flag in edges:
+        bound = edge_bound(places[a], places[b])
+        keyed.append((a, bound is None, cs if bound is None else cs - bound, b, flag))
+    out, run, last = [], None, 0
+    for a, plain, v, b, flag in sorted(keyed):
+        head = run != (a, plain)
+        out.append((a, b, flag, v if head else v - last, head and not plain))
+        run, last = (a, plain), v
+    return out
+
+
 def graph_columns(col, gates, incoming, nodes, edges, coding):
-    """The incoming list, nodes, and edges sorted by (from, to) with from as a delta, into GRAPH_COLUMNS of col. In
-    coding 1 an edge between two placed nodes stores its cost less edge_bound, zigzagged."""
+    """The incoming list, nodes, and edges in edge_order with from as a delta, into GRAPH_COLUMNS of col."""
     for c in incoming:
         zigzag(col["inc_tile"], c.delta[0])
         zigzag(col["inc_tile"], c.delta[1])
@@ -606,14 +662,10 @@ def graph_columns(col, gates, incoming, nodes, edges, coding):
         varint(col["node_ref"], ref)
     places = [node_place(gates, incoming, n) for n in nodes] if coding == PREDICTED else [None] * len(nodes)
     prev = 0
-    for a, b, cs, flag in sorted(edges):
+    for a, b, flag, v, signed in edge_order(places, edges, coding):
         varint(col["edge_ends"], a - prev)
         varint(col["edge_ends"], b)
-        bound = edge_bound(places[a], places[b])
-        if bound is None:
-            varint(col["edge_cost"], cs)
-        else:
-            zigzag(col["edge_cost"], cs - bound)
+        (zigzag if signed else varint)(col["edge_cost"], v)
         col["edge_flag"].append(flag)
         prev = a
 
@@ -629,13 +681,13 @@ def columns(col, names):
 
 
 def encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding):
-    """S3: the records as link rows (link_rows), the incoming list, nodes, edges sorted by (from, to) with
-    from as a delta, then the reach arcs the same way, stored as the columns of S3_COLUMNS: every column's byte length
+    """S3: the records as link rows (link_rows), the incoming list, nodes, edges in edge_order with from as a
+    delta, then the reach arcs the same way, stored as the columns of S3_COLUMNS: every column's byte length
     as a varint, then the columns (docs/nav-format.md 4.4). Coding 1 range codes the record columns (RecordColumns)
     and bounds the edge costs (graph_columns)."""
     col = {k: bytearray() for k in S3_COLUMNS}
     rc = RecordColumns({k: col[k] for k in RECORD_COLUMNS}, coding)
-    adj, prev = stored_adjacency(mesh, lay), 0
+    adj, prev, landings = stored_adjacency(mesh, lay), 0, Landings(lay)
     for row in link_rows(mesh, lay, records):
         head = row[0]
         if max(map(abs, head.delta)) > 1:
@@ -645,19 +697,23 @@ def encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding):
         prev = key
         rc.put("counts", len(row))
         rc.put("flags", record_flags(head))
-        rc.put("first", head.end - key // 3)
+        ends = []
         for r in row:
-            dx, dy = landing_delta(mesh, r)
-            if r.here and landing_derived(lay, r):
-                rc.put("derived", 1)
-            else:
-                rc.put("derived", 0)
+            point = r.here and landing_derived(lay, r)
+            end = r.here and landings.derived(r)
+            rc.put("derived", point | end << 1)
+            if not point:
+                dx, dy = landing_delta(mesh, r)
                 rc.put("dx", dx)
                 rc.put("dy", dy)
             if not r.here:
                 for v in far_values(r):
                     rc.put("far", v)
-        for a, b in zip(row, row[1:], strict=False):
+            if not end:
+                ends.append(r)
+        if ends:
+            rc.put("first", ends[0].end - key // 3)
+        for a, b in zip(ends, ends[1:], strict=False):
             if b.end == a.end:
                 rc.put("codes", 0)
             elif b.end in adj[a.end]:
