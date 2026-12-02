@@ -287,6 +287,10 @@ A gate is a maximal run of border edges on one side of the tile at one floor, pi
 within `BORDER_TOLERANCE + 1` steps along the border and `STEP_UP` (2.0 yd) in height of where the run ends; of
 several such runs an edge goes on the nearest in height, ties to the smaller `lo`. Stacked edges too short to count
 under one another (`SEAM_OVERLAP`) so stay in separate gates: every edge of a gate is reached from each of its peers.
+A gate's edges face out of the tile, their triangles on the tile's side (`mesh_in.faces_out`): an open edge within
+`BORDER_TOLERANCE` of the line that faces in is the inner rim of a sliver along the border, crossed into the tile and
+not across the seam, so it is no gate's edge. No two rows share a `(side, floor, lo, hi, z0, z1)` key; the encoder
+refuses a tile where two would.
 
 ```
 gate: side_floor varint (side | floor << 2) | lo varint | hi varint | z0 varint | z1 varint | npeers varint | peers

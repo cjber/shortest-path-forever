@@ -596,7 +596,10 @@ static vector<Gate> build_gates(const vector<V3> &verts, const vector<ITri> &tri
             i64 av = axis ? a.y : a.x, bv = axis ? b.y : b.x;
             const V3 &lo = av <= bv ? a : b, &hi = av <= bv ? b : a;
             i64 lov = axis ? lo.y : lo.x, hiv = axis ? hi.y : hi.x;
-            if (hiv - lov >= 1) by_side[side].push_back({lov, hiv, lo.z, hi.z, (int)t, e});
+            // mesh_in.faces_out: an edge near the line that faces into the tile is a sliver's inner rim, no gate's
+            i64 along = bv - av;
+            bool out = side == 0 || side == 3 ? along < 0 : along > 0;
+            if (hiv - lov >= 1 && out) by_side[side].push_back({lov, hiv, lo.z, hi.z, (int)t, e});
         }
     vector<Gate> gates;
     for (auto &[side, list] : by_side) {

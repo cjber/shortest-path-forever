@@ -133,6 +133,10 @@ def tile(rc, split, cls_of):
         grid(verts, tris, LO + CELL, LO + 2 * CELL, LO + CELL, LO + 2 * CELL, z=40)
     else:
         grid(verts, tris, LO, HI, LO, HI)
+        # a sliver over the -Y side's ground: its edge on the line faces out, its rim one step in faces in and is no
+        # gate's edge, or its row would share the outer edge's key and bind no edge (mesh_in.faces_out)
+        verts += [(LO + 104, LO, 40), (LO + 100, LO + 1, 40), (LO + 100, LO, 40)]
+        tris.append((len(verts) - 1, len(verts) - 3, len(verts) - 2))
     cls = [cls_of(t) for t in range(len(tris))]
     adj, _walls = mesh_in.adjacency(tris)
     joins = surface_gen.find_joins(verts, tris, adj)
@@ -511,16 +515,19 @@ class RoundTrip(unittest.TestCase):
         self.assertNotIn((ground, bridge, 0), reach.arcs)
 
     def test_walk_costs_are_straight_on_open_ground(self):
-        # B is one convex flat-bordered piece: gate midpoint to gate midpoint is a straight line
+        # B's ground is one convex flat-bordered piece (the sliver over it is its own): gate midpoint to gate
+        # midpoint is a straight line
         mesh, enc = self.meshes[B], self.encoded[B]
-        mids = []
-        for g in mesh.gates:
-            m = (g.lo + g.hi) / 2
-            line = LO if g.side % 2 == 0 else HI
-            mids.append((line, m) if g.side < 2 else (m, line))
+        mids = {}
+        for i, g in enumerate(mesh.gates):
+            if g.piece == mesh.piece[0]:
+                m = (g.lo + g.hi) / 2
+                line = LO if g.side % 2 == 0 else HI
+                mids[i] = (line, m) if g.side < 2 else (m, line)
+        self.assertEqual(len(mids), len(mesh.gates) - 1)
         costs = {(a, b): cs for a, b, cs in enc.walks}
-        for a in range(len(mids)):
-            for b in range(len(mids)):
+        for a in mids:
+            for b in mids:
                 if a != b:
                     self.assertEqual(costs[a, b], mesh_layout.centi(math.dist(mids[a], mids[b]) / mesh_in.XY_STEPS))
 

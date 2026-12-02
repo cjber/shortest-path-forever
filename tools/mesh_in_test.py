@@ -108,6 +108,17 @@ class MeshHelpers(unittest.TestCase):
         gates = mesh_in.build_gates(verts, tris, adj, [GROUND] * 3, [0, 0, 0])
         self.assertEqual(sorted(len(g.edges) for g in gates if g.side == 0), [1, 1, 1])
 
+    def test_a_slivers_inner_rim_is_no_gate_edge(self):
+        # a sliver along side 0 (x = XY_BIAS): its edge on the line faces out, and its rim one step in, also within
+        # BORDER_TOLERANCE of the line over the same stretch, faces in. As a gate edge the rim made a second row with
+        # the outer edge's (side, floor, lo, hi, z0, z1), which the decoder binds by, so one row bound no edge
+        x = mesh_in.XY_BIAS
+        verts = [(x, 104, 10), (x, 100, 10), (x + 1, 100, 10)]
+        tris = [(0, 1, 2)]
+        adj, _twice = mesh_in.adjacency(tris)
+        gates = mesh_in.build_gates(verts, tris, adj, [GROUND], [0])
+        self.assertEqual([(g.side, g.lo, g.hi, g.edges) for g in gates], [(0, 100, 104, [(0, 0)])])
+
     def test_gate_peers_follow_the_edges_heights_along_a_seam(self):
         # Three real seams of the Stranglethorn crop (54_32 | 53_32, 54_32 | 54_33, 53_33 | 54_33): runs whose
         # straight z0..z1 line strays yards from their edges where those meet the far side's within a step. Every

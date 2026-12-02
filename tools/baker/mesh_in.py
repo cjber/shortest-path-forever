@@ -5,7 +5,7 @@ encoder's join guard and the stored ends of falls."""
 import heapq
 import math
 from bisect import bisect_left
-from collections import defaultdict
+from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from fractions import Fraction
 from itertools import pairwise
@@ -461,6 +461,16 @@ def on_line(verts, tri, e):
     return None
 
 
+def faces_out(side, a, b):
+    """Does the edge a -> b of a counter-clockwise triangle, on tile side `side`, face out of the tile: its triangle on
+    the tile's side of it, so a body crossing it leaves the tile. Within BORDER_TOLERANCE of the line an edge may face
+    in: the inner rim of a sliver along the border, whose outer edge is the one on the seam. Crossing the rim enters
+    the tile, so it meets nothing across the seam and is no gate's edge."""
+    axis = 1 if side < 2 else 0  # the coordinate running along the border
+    along = b[axis] - a[axis]
+    return along < 0 if side in (0, 3) else along > 0
+
+
 def pieces_of(tris, adj, joins, steps=()):
     """Connected pieces of surface within the tile: triangles joined by shared edges, by joins and by the tile's own
     steps (a step is one way, so a piece holds what a walk may join and the search decides)."""
@@ -529,7 +539,7 @@ def build_gates(verts, tris, adj, cls, piece):
                 a, b = verts[tri[e]], verts[tri[(e + 1) % 3]]
                 axis = 1 if side < 2 else 0  # the coordinate running along the border
                 lo, hi = (a, b) if a[axis] <= b[axis] else (b, a)
-                if hi[axis] - lo[axis] >= 1:
+                if hi[axis] - lo[axis] >= 1 and faces_out(side, a, b):
                     by_side[side].append((lo[axis], hi[axis], lo[2], hi[2], t, e))
     gates = []
     for side in sorted(by_side):
@@ -550,6 +560,10 @@ def build_gates(verts, tris, adj, cls, piece):
                 runs[key].append(run)
                 gates.append(run)
     gates.sort(key=lambda g: (g.side, g.floor, g.lo))
+    # the decoder binds each row by this key (MeshTile.Bind), so two rows holding one key leave one of them unbound
+    keys = Counter((g.side, g.floor, g.lo, g.hi, g.z0, g.z1) for g in gates)
+    if twice := [k for k, n in keys.items() if n > 1]:
+        raise ValueError(f"gates the decoder cannot tell apart, (side, floor, lo, hi, z0, z1): {twice[:10]}")
     return gates
 
 

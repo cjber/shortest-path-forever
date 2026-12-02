@@ -197,9 +197,9 @@ function MeshTile.GatePoint(tile, g)
 	return best
 end
 
----Binds the tile's open border edges to its gate rows, by the rule the encoder groups them with (mesh_in.build_gates:
----the edge's floor is the number of distinct pieces under it, a gate a run of one floor, piece and class, going on
----only to an edge starting within the player's step of its end's height, the nearest such run first).
+---Binds the tile's open border edges facing out of it (mesh_in.faces_out) to its gate rows, by mesh_in.build_gates'
+---rule: the edge's floor is the number of distinct pieces under it, a gate a run of one floor, piece and class, going
+---on only to an edge starting within the player's step of its end's height, the nearest such run first.
 ---Fills tile.edgeGate[t * 3 + e] = gate, tile.gateEdges[g] = { t * 3 + e, ... } and tile.gatePiece[g].
 function MeshTile.Bind(tile)
 	if tile.edgeGate then
@@ -222,7 +222,7 @@ function MeshTile.Bind(tile)
 					if ua > ub then
 						lo, hi, z0, z1 = ub, ua, bz, az
 					end
-					if hi - lo >= 1 then
+					if hi - lo >= 1 and (ub < ua) == (side % 3 == 0) then
 						local list = bySide[side + 1]
 						list[#list + 1] = { lo, hi, z0, z1, t, e }
 					end
