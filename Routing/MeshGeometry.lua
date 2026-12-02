@@ -302,16 +302,22 @@ local function walkedS1(tile)
 	local bit, value = rangeCoder(s, coded, n)
 	local tri, entry, head, link = walk(tile, bit, value)
 	local nb = neighbours(tri, head, link, nt)
-	-- each vertex's open half-edges out, smallest first: first[v + 1] and after[i], 0 for none
-	local first, after, used = heads(nv), {}, {}
+	-- the open half-edges (their keys, ascending) and, per vertex, the open ones out, smallest first: first[v + 1] and
+	-- after[r] (r the place among the open ones), 0 for none
+	local opens, nopen = {}, 0
 	for i = 1, nt * 3 do
-		after[i], used[i] = 0, false
-	end
-	for i = nt * 3, 1, -1 do
 		if not nb[i] then
-			local v = tri[i] + 1
-			after[i], first[v] = first[v], i
+			nopen = nopen + 1
+			opens[nopen] = i
 		end
+	end
+	local first, after, used = heads(nv), {}, {}
+	for r = 1, nopen do
+		after[r], used[r] = 0, false
+	end
+	for r = nopen, 1, -1 do
+		local v = tri[opens[r]] + 1
+		after[r], first[v] = first[v], r
 	end
 	-- x then y per kind, by the slot of the previous x and of this x; heights by the previous height's slot and the
 	-- count of placed neighbours (at most 4)
@@ -368,9 +374,10 @@ local function walkedS1(tile)
 			end
 		end
 	end
-	for i = 1, nt * 3 do
-		if not nb[i] and not used[i] then
-			used[i] = true
+	for r = 1, nopen do
+		if not used[r] then
+			used[r] = true
+			local i = opens[r]
 			local k = (i - 1) % 3
 			local start, cur = tri[i] + 1, tri[i - k + (k + 1) % 3] + 1
 			visit(start)
@@ -386,8 +393,9 @@ local function walkedS1(tile)
 					break
 				end
 				used[j] = true
-				local h = (j - 1) % 3
-				cur = tri[j - h + (h + 1) % 3] + 1
+				local jk = opens[j]
+				local h = (jk - 1) % 3
+				cur = tri[jk - h + (h + 1) % 3] + 1
 			end
 		end
 	end
@@ -653,7 +661,18 @@ local function adjacency(tile)
 	local nt, w = tile.nt, tile.w
 	local xs, ys, zs, tri, nb = triangles(tile)
 	local adj = Packer()
+	local swept, nv = tile.swept, tile.nv
+	-- per vertex (v + 1): steep ground's, whether liquid meets dry ground there, and the open edge leaving it
+	-- (t * 3 + e + 1, 0 for none, -1 for more than one); a swept tile stores flag and shore, so they are not found
 	local flag, out, shore, slope = {}, {}, {}, {}
+	for v = 1, nv do
+		slope[v] = false
+	end
+	if not swept then
+		for v = 1, nv do
+			flag[v], out[v], shore[v] = false, 0, false
+		end
+	end
 	-- the open edges that lie on a tile side (key t * 3 + e), which MeshTile.Bind groups into gates
 	local border = {}
 	for t = 0, nt - 1 do
@@ -664,18 +683,23 @@ local function adjacency(tile)
 			local u = nb[o + e + 1]
 			if u then
 				adj.put(u, w)
-				if (class(tile, u) >= LIQUID) ~= liquid then
-					shore[a], shore[b] = true, true
+				if not swept and (class(tile, u) >= LIQUID) ~= liquid then
+					shore[a + 1], shore[b + 1] = true, true
 				end
 			else
 				adj.put(tile.open, w)
-				out[a] = out[a] == nil and o + e
+				if not swept then
+					out[a + 1] = out[a + 1] == 0 and o + e + 1 or -1
+				end
 				if onLine(xs[a + 1], ys[a + 1], xs[b + 1], ys[b + 1]) then
 					border[#border + 1] = o + e
 				end
 			end
 			if steep then
-				flag[a], slope[a] = true, true
+				slope[a + 1] = true
+				if not swept then
+					flag[a + 1] = true
+				end
 			end
 		end
 		if t % 4096 == 0 then
@@ -696,14 +720,9 @@ function MeshTile.Geometry(tile)
 	end
 	local nv = tile.nv
 	local xs, ys, zs, flag, out, shore, slope = adjacency(tile)
+	-- a swept tile's corners and shore are the sweep's below, which the pack stored (docs/nav-format.md 4.7)
 	local swept = tile.swept
-	if swept then
-		-- the corners and the shore as the sweep below finds them, which the pack stored (docs/nav-format.md 4.7)
-		for v = 0, nv - 1 do
-			flag[v] = bitAt(swept, v)
-		end
-		out, tile.swept = {}, nil
-	end
+	tile.swept = nil
 	local Joined, JoinTo = MeshTile.Joined, MeshTile.JoinTo
 	-- Corners, where a shortest walk can bend: the vertices of steep ground (walked one way only), the ends of open edges
 	-- on a tile border (a walk goes on into the next tile), and the obstacle corners that jut into the walkable ground.
@@ -779,15 +798,15 @@ function MeshTile.Geometry(tile)
 		return d < 0 or d == 0 and ux * dx + uy * dy < 0
 	end
 	-- each corner's sweep walks its whole fan, so the deadline is checked every few corners
-	local fans = 0
-	for a, k in pairs(out) do
-		fans = fans + 1
-		if fans % 32 == 0 then
+	for a = 0, swept and -1 or nv - 1 do
+		local k = out[a + 1]
+		if a % 32 == 0 then
 			Check()
 		end
-		if not k then
-			flag[a] = true
-		elseif not flag[a] then
+		if k < 0 then
+			flag[a + 1] = true
+		elseif k > 0 and not flag[a + 1] then
+			k = k - 1
 			local t, e = floor(k / 3), k % 3
 			local ax, ay = xs[a + 1], ys[a + 1]
 			local b = cornerOf(tile, t, (e + 1) % 3)
@@ -805,11 +824,11 @@ function MeshTile.Geometry(tile)
 						turns, half = turns + 1, false
 					end
 				end
-				flag[a] = fanSteep or turns > 1
+				flag[a + 1] = fanSteep or turns > 1
 			elseif how == "wall" then
 				local back, o = sweep(t, e, false, ax, ay, cw)
 				if back ~= "wall" or fanSteep then
-					flag[a] = true
+					flag[a + 1] = true
 				else
 					local ox, oy, wx, wy = xs[o + 1], ys[o + 1], xs[x + 1], ys[x + 1]
 					local ux, uy = ox - ax, oy - ay
@@ -822,25 +841,29 @@ function MeshTile.Geometry(tile)
 					end
 					wx, wy = wx - ax, wy - ay
 					local turn = ux * wy - uy * wx
-					flag[a] = onLine(ax, ay, ox, oy) ~= nil
+					flag[a + 1] = onLine(ax, ay, ox, oy) ~= nil
 						or onLine(wx + ax, wy + ay, ax, ay) ~= nil
 						or half
 						or turn < 0
 						or (turn == 0 and ux * wx + uy * wy > 0)
 				end
 			else
-				flag[a] = true
+				flag[a + 1] = true
 			end
-			shore[a] = shore[a] or fanWet and fanDry
+			shore[a + 1] = shore[a + 1] or fanWet and fanDry
 		end
 	end
 	local verts, shores, slopes = Packer(), Packer(), Packer()
 	local shoreBits, slopeBits, bit = 0, 0, 1
 	for i = 1, nv do
 		assert(zs[i] >= 0 and zs[i] < CORNER, "mesh tile height out of range")
-		verts.u16x3(xs[i], ys[i], zs[i] + (flag[i - 1] and CORNER or 0))
-		shoreBits = shoreBits + (shore[i - 1] and bit or 0)
-		slopeBits = slopeBits + (slope[i - 1] and bit or 0)
+		verts.u16x3(xs[i], ys[i], zs[i] + ((swept and bitAt(swept, i - 1) or flag[i]) and CORNER or 0))
+		if not swept and shore[i] then
+			shoreBits = shoreBits + bit
+		end
+		if slope[i] then
+			slopeBits = slopeBits + bit
+		end
 		if i % 4096 == 0 then
 			Check()
 		end
