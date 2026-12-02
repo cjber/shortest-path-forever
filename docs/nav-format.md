@@ -16,7 +16,7 @@ and `Routing/MeshGeometry.lua` (lazy decode) and `Routing/Mesh.lua` (search). Al
 
 Every vertex is rounded to a lattice.
 
-- XY: `x = (ix - 16) / 15` yd from the tile origin, `ix` in `0..8031`. The unit is the 1/15 yd Recast cell step;
+- XY: `x = (ix - 16) / 15` yd from the tile origin, `ix` in `0..8031`. The unit is 1/15 yd;
   `TILE_STEPS` = 8000, `XY_BIAS` = 16 so a vertex may lie 16 steps outside the tile. Rounding error is at most half a
   step (0.033 yd).
 - Z: `z = z_base + iz / 2` yd, `iz` an unsigned varint (0.5 yd steps). `z_base` is stored per tile as int32 in 1/256 yd,
@@ -643,13 +643,13 @@ and a bend on the entry edge of the steep triangle at the goal gives 593.754, 0.
 on steep edges would need successors of its own.
 
 The consequence is that a steep strip whose downhill direction runs across the way is never crossed, however narrow. In
-the crop fixture (rows 52 to 55, columns 31 to 35), the reference walk from tile 54_33 to 53_33 drops 14 yd in 54_32 and
+the crop fixture (rows 52 to 55, columns 31 to 35), a walk from tile 54_33 to 53_33 drops 14 yd in 54_32 and
 lands beside a strip of two steep triangles 4 steps (0.27 yd) wide; crossing it needs a level step, so the mesh has no
 walk for that pair. Changing the inequality to `>= 0` would not walk it on its own: the search's successors bend only at
 corners, and that walk bends inside the strip's entry edge.
 
 Switch to baked descent edges (the bake walking each such strip and storing the crossing as an edge) when more than 2
-percent of the crop fixture's reference pairs (`tests/mesh_fixture.py`) fail this way, or when any pair from an issue or
+percent of the reported walks (`tests/fixtures/mesh_repros.lua`) fail this way, or when any pair from an issue or
 any pair with an end in tile 54_33 does.
 
 ### 8.2 Water under a low ceiling
@@ -693,7 +693,7 @@ open edges show:
 
 None of the untaken steps and falls in these regions starts on a level triangle: a triangle's class follows its
 stored corners (4.2), so the mesh holds no level steep triangle, and the two ends a level steep triangle cut off are
-kept (54_33 long-35:b, which the Detour reference walk routes, and 54_34 seam-x-15:a).
+kept (54_33 long-35:b, which a walk across the crop routes, and 54_34 seam-x-15:a).
 
 ### 8.4 Liquid floor heights
 

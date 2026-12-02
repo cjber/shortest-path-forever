@@ -1,9 +1,8 @@
 # Shortest Path Forever baker
 
 Bakes the walking mesh from a local WoW: Forever client. `bake.sh` extracts the client's terrain with TrinityCore at the
-commit in `trinitycore.rev`, with three patches: `trinitycore-client.patch` for Forever tables and local CASC reads,
-`trinitycore.patch` for bounded terrain and model extraction, and `trinitycore-nav.patch` for the reference navmesh's
-completeness, the player's own slope and step limits, liquid hazards and ledge drops.
+commit in `trinitycore.rev`, with two patches: `trinitycore-client.patch` for Forever tables and local CASC reads, and
+`trinitycore.patch` for bounded terrain and model extraction. Only its extractors are built.
 
 ## Usage
 
@@ -32,7 +31,7 @@ All sources, builds, logs and output stay under `OUT`, which must be outside the
 | `PRODUCT` | `wowf` | active product in `.build.info` |
 | `MAPS` | `0 1 2991` | space-separated map IDs |
 | `MAP_NAME` | known map title | name of an additional map |
-| `THREADS` | `8` | native extraction and navigation workers |
+| `THREADS` | `8` | native extraction workers |
 | `JOBS` | `6` | build workers |
 | `OUT` | `tools/baker/work` | sources, builds, extraction scratch and output |
 | `ROWS`, `COLS` | whole map | inclusive tile bounds, each written as `"lo hi"` |
@@ -44,25 +43,21 @@ A small crop, with neighbouring tiles extracted for collision at its edges:
 OUT=/tmp/spf-terrain MAPS=0 ROWS="48 49" COLS="30 31" THREADS=2 JOBS=2 tools/baker/bake.sh
 ```
 
-The stages are `mapextractor`, `vmap4extractor`, `vmap4assembler` and `mmaps_generator`. Each extraction gets a fresh
-`extract<map>-*` directory holding `maps/`, `vmaps/` and `dbc/`, the input of the mesh bake below. Detour navigation
-tiles live in `trinity<map>/mmaps`: they are not shipped, only walked by `tools/nav_reference.py` as a reference the
-planner's costs are checked against. The script never copies output into the game or the repository.
+The stages are `mapextractor`, `vmap4extractor` and `vmap4assembler`. Each extraction gets a fresh `extract<map>-*`
+directory holding `maps/`, `vmaps/` and `dbc/`, the input of the mesh bake below. The script never copies output into
+the game or the repository.
 
 ## Completeness and repeatability
 
 The map extractor inventories selected tiles from the WDT before converting their ADTs. `trinity.py` records
 the active client version, product, pinned source, patch and binary hashes, commands, crop and expected tiles
-in `source.json` before navigation generation. It also records the skipped Map table sections and the models the build
-does not ship, which extraction skips and logs as `SPF-MODEL-NOT-IN-BUILD`. Every expected tile needs a terminal `ok` or `empty` status;
-missing and failed statuses fail the run. The tile files must exactly match the `ok` statuses.
-The portable recipe hashes source, patches, build and commands. Exact binary hashes remain in provenance,
-so rebuilt executables still require a fresh `OUT`. Worker counts can change when resuming.
-A different build, recipe or crop requires a fresh `OUT`. Files without provenance cannot be resumed.
+in `source.json` beside the extraction. It also records the skipped Map table sections and the models the build
+does not ship, which extraction skips and logs as `SPF-MODEL-NOT-IN-BUILD`.
+The portable recipe hashes source, patches, build and commands; exact binary hashes remain in provenance.
 
-A rerun extracts inputs afresh and resumes navigation tiles with terminal statuses. Native stages record
-fresh-process wall time, CPU and Linux largest-process peak RSS in `trinity<map>.metrics.json`. Peak RSS does not
-measure aggregate concurrent memory. `bake<map>.log` retains commands and stage output.
+Every run extracts afresh. Native stages record fresh-process wall time, CPU and Linux largest-process peak RSS in
+`metrics.json` beside the extraction. Peak RSS does not measure aggregate concurrent memory. `bake<map>.log` retains
+commands and stage output.
 
 ## Walking mesh
 
@@ -113,7 +108,6 @@ use the separately pinned CMaNGOS sources documented in `AGENTS.md`.
 | This baker | GPL-3.0-or-later | committed tools, excluded from the addon zip |
 | [TrinityCore](https://github.com/TrinityCore/TrinityCore/tree/e3916b2adcf2f8a70ae33817fc57b6c0266e2fb0) | GPL-2.0-or-later | fetched and patched at build time, not shipped |
 | CascLib | MIT | TrinityCore's pinned vendored dependency |
-| Recast/Detour | zlib | TrinityCore's pinned vendored dependency |
 | [WoWDBDefs](https://github.com/wowdev/WoWDBDefs/tree/7539907c14f9ac88c6db20f5fa699425ad35ac84) | CC BY-SA 4.0 | reference for supported Forever table layouts |
 | Generated walking mesh | GPL-3.0-or-later | derived walkable triangles; Blizzard's EULA applies to client source data |
 

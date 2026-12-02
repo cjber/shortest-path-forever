@@ -1,44 +1,9 @@
-import json
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
 from tools.baker import trinity
-from tools.baker.inputs import complete
-
-
-class BakeInputTest(unittest.TestCase):
-    def test_statuses_and_files_must_match_expected_tiles(self):
-        with tempfile.TemporaryDirectory() as directory:
-            root = Path(directory)
-            (root / "status").mkdir()
-            (root / "source.json").write_text(
-                json.dumps(
-                    {
-                        "schema": 1,
-                        "map": 0,
-                        "build": "1.60.1.69913",
-                        "recipe": "abc",
-                        "tiles": ["0000_30_30", "0000_30_31"],
-                    }
-                )
-            )
-            (root / "0000_30_30.mmtile").write_bytes(b"fixture")
-            (root / "status/0000_30_30").write_text("ok polys=12\n")
-            with self.assertRaisesRegex(ValueError, "missing"):
-                complete(root, 0)
-            (root / "status/0000_30_31").write_text("\n")
-            with self.assertRaisesRegex(ValueError, "missing"):
-                complete(root, 0)
-            (root / "status/0000_30_31").write_text("FAILED\n")
-            with self.assertRaisesRegex(ValueError, "FAILED"):
-                complete(root, 0)
-            (root / "status/0000_30_31").write_text("empty\n")
-            self.assertEqual(complete(root, 0)["build"], "1.60.1.69913")
-            (root / "0000_30_31.mmtile").write_bytes(b"stale")
-            with self.assertRaisesRegex(ValueError, "disagree"):
-                complete(root, 0)
 
 
 class TrinityDriverTest(unittest.TestCase):
@@ -92,30 +57,6 @@ class TrinityDriverTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "repeats"):
                 trinity.expected_tiles(path, 0)
 
-    def test_prepare_refuses_changed_or_unproven_outputs(self):
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory)
-            manifest = {"schema": 1, "map": 0, "tiles": ["0000_30_30"]}
-            (output / "mmaps/status").mkdir(parents=True)
-            (output / "mmaps/status/0000_30_30").write_text("ok\n")
-            with self.assertRaisesRegex(ValueError, "without source.json"):
-                trinity.prepare(output, manifest)
-            (output / "mmaps/status/0000_30_30").unlink()
-            trinity.prepare(output, manifest)
-            trinity.prepare(output, manifest)
-            with self.assertRaisesRegex(ValueError, "differs"):
-                trinity.prepare(output, {**manifest, "build": "other"})
-
-    def test_missing_status_is_pending_never_empty(self):
-        with tempfile.TemporaryDirectory() as directory:
-            mmaps = Path(directory)
-            (mmaps / "status").mkdir()
-            (mmaps / "status/0000_30_30").write_text("ok polys=3\n")
-            (mmaps / "status/0000_30_31").write_text("empty\n")
-            (mmaps / "status/0000_30_32").write_text("FAILED\n")
-            targets = [(30, 30), (30, 31), (30, 32), (30, 33)]
-            self.assertEqual(trinity.pending(mmaps, targets, 0), [(30, 32), (30, 33)])
-
     def test_measured_stage_fails_on_nonzero_exit(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -130,16 +71,16 @@ class TrinityDriverTest(unittest.TestCase):
             patch = root / "terrain.patch"
             patch.write_text("pinned patch")
             args = SimpleNamespace(product="wow_classic_beta", rev="pinned", patch=[patch], bin=root, threads=2)
-            commands = trinity.stage_commands(args, 0)
+            commands = trinity.stage_commands(args)
             for name in commands:
                 (root / name).write_bytes(b"binary with first build path")
             first, provenance = trinity.recipe(args, "1.60.1.70205", commands)
             args.threads = 6
             (root / "mapextractor").write_bytes(b"binary with second build path")
-            second, changed = trinity.recipe(args, "1.60.1.70205", trinity.stage_commands(args, 0))
+            second, changed = trinity.recipe(args, "1.60.1.70205", trinity.stage_commands(args))
             self.assertEqual(first, second)
             self.assertNotEqual(provenance["binaries"], changed["binaries"])
-            expanded = trinity.expand(commands["mmaps_generator"], root, root, root, root, args.threads)
+            expanded = trinity.expand(commands["vmap4extractor"], root, root, root, args.threads)
             self.assertEqual(expanded[expanded.index("--threads") + 1], "6")
             patch.write_text("changed patch")
             self.assertNotEqual(second, trinity.recipe(args, "1.60.1.70205", commands)[0])

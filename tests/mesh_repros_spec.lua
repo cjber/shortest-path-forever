@@ -1,6 +1,5 @@
 -- The reported walks (tests/fixtures/mesh_repros.lua) on the real walking mesh: each pair the pack holds walks with
--- steep ground left only downhill, no wall players met in game crossed, and no more than 5% over the raw navmesh's
--- walk.
+-- steep ground left only downhill and no wall players met in game crossed.
 -- The two sides of each in-game wall are not joined by the straight step. A pair whose tiles the pack lacks waits on
 -- the bake and is named; with no pack at all the spec says so.
 package.path = "tests/?.lua;" .. package.path
@@ -41,9 +40,6 @@ local function check(name, map, a, b, c)
 	local up = repro.uphill(T, map, walk)
 	if up then
 		fail(name, string.format("climbs steep ground at %.1f, %.1f", up.x, up.y))
-	end
-	if c.ref and walk.length > c.ref * 1.05 then
-		fail(name, string.format("%.1f yd against the navmesh's %.1f", walk.length, c.ref))
 	end
 	if c.bends and #walk.points == 2 then
 		fail(name, "the straight line")

@@ -1,6 +1,6 @@
 -- Routing/Mesh.lua on built tiles (tests/mesh_build.lua): the exact search against the analytic shortest walk on flat
 -- ground, round walls, across tile borders, down steep ground, and over falls; the sliced
--- request and the tile cache. The crop specs (mesh_crop_spec.lua) hold the real terrain.
+-- request and the tile cache. The reported walks (mesh_repros_spec.lua) hold the real terrain.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local build = require("mesh_build")

@@ -34,7 +34,7 @@ Things reached indirectly: none of them is dead code, even when no file calls it
   `changelog.py --check`, `repo_rules.py`, `check_core_shared.py` and `typecheck.sh`; `release.yml` runs
   `release_check.py` and `changelog.py`.
   `tools/bake_mesh_walks.lua` writes `Data/Walks.lua` from a mesh pack; `tools/baker/bake.sh` builds pinned
-  TrinityCore tools and runs `trinity.py`.
+  TrinityCore extractors and runs `trinity.py`.
 - Test seams: `Path.after`, `Path.clock` and `Path.budget` are replaced by specs. Specs that load Journey without
   the walking search get `tests/path_fake.lua`, the whole `ns.Path` surface Journey calls; Journey has no
   branch for a missing or partial `ns.Path`. Planner.Plan's

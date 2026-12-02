@@ -15,7 +15,7 @@
 # resident memory, goes to LOG/bake.log, each job's own output to LOG/PASS/MAP/RR_CC.log. Only one driver runs at a
 # time (LOG/mesh_world.lock).
 #
-# FULL (~/.cache/agent-scratch/spf-terrain-full) holds RAW (FULL/rawtri, MAP/RR_CC.rawtri as tools/baker/trinity.py
+# FULL (~/.cache/agent-scratch/spf-terrain-full) holds RAW (FULL/rawtri, MAP/RR_CC.rawtri as tools/baker/raw_extract.py
 # writes them), SURF, OUT (tools/baker/mesh_bake.py's OUTDIR), LOG and ROOT (OUT/lua) unless they are given.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)

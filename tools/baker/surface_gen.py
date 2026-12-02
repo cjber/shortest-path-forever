@@ -57,8 +57,8 @@ from tools.baker.raw_extract import SOURCE_TERRAIN as TERRAIN  # noqa: E402
 from tools.baker.raw_extract import SOURCE_WMO_LIQUID as WMO_LIQUID  # noqa: E402
 from tools.baker.raw_extract import read_rawtri  # noqa: E402
 
-# The player's limits. Slope: the patch comment in tools/baker/trinitycore-nav.patch (benilla-re
-# systems/collision/walking.md; the Forever client's float pool): a face is walkable while its normal's z is above
+# The player's limits. Slope: benilla-re systems/collision/walking.md and the Forever client's float pool (see
+# tools/baker/player.py): a face is walkable while its normal's z is above
 # cos 50 (the float 0x3f248dbb), and steep, walked down only, while it is above cos 61.6 (the pool's tan 1.8493990).
 # The compiled build's copy is in surface_build_geometry.h (tools/surface_build_test.py holds the two builds equal);
 # the downhill rule itself is Mesh.Descends in Routing/Mesh.lua.

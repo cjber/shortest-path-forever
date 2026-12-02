@@ -103,7 +103,7 @@ do
 end
 
 -- Under the shelf by more than a step, with the ground in reach below: the end's height comes from a source with an
--- error of its own (a spawn, another navmesh, low under a sloped floor), so it stands on the surface it is nearer, the
+-- error of its own (a spawn, a model, low under a sloped floor), so it stands on the surface it is nearer, the
 -- shelf 3 yd over it rather than the ground 7 yd under it, and the ground once it is nearer that. Every reader of an
 -- end's floor takes it from here: Locate, a walk's start and goal, and the spawn-height bake (tools/mesh_heights.lua).
 do

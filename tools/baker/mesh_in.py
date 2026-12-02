@@ -11,12 +11,12 @@ from fractions import Fraction
 from itertools import pairwise
 
 TILE = 1600 / 3  # yards, one ADT tile
-XY_STEPS = 15  # lattice steps per yard: Recast's 0.2667 yd cell is 4 steps, so polygon corners are exact
+XY_STEPS = 15  # lattice steps per yard (4 steps is 0.2667 yd, so corners on that grid are exact)
 TILE_STEPS = 8000  # steps across a tile (TILE * XY_STEPS)
 XY_BIAS = (
     16  # coordinates are stored this many steps past the tile's minimum corner: a border corner may sit a hair out
 )
-Z_STEPS = 2  # height steps per yard: Recast's 0.5 yd voxel; heights are exact multiples from the tile's own base
+Z_STEPS = 2  # height steps per yard (0.5 yd); heights are exact multiples from the tile's own base
 Z_BASE_STEPS = 256  # the tile's height base is stored in this many steps per yard
 STEP_UP = 2.0  # yd, the player's step: two edges whose ends differ by no more than this are one walkable seam
 BORDER_TOLERANCE = 1  # steps: a vertex this near a tile line is on it

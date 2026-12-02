@@ -41,7 +41,7 @@ as the glossary for game terms; eight frFR lines are Brainc3ll's.
 
 | Input | Used for | Pin | Licence |
 |---|---|---|---|
-| [TrinityCore](https://github.com/TrinityCore/TrinityCore) with its vendored CascLib (MIT) and Recast/Detour (zlib) | Terrain extraction for the navigation bake, fetched and patched in `tools/baker/`; its `Player::HandleFall` sets the 14.57 yard fall limit | `TRINITY_REV` in `tools/baker/bake.sh` | GPL-2.0-or-later |
+| [TrinityCore](https://github.com/TrinityCore/TrinityCore) with its vendored CascLib (MIT) | Terrain and model extraction for the walking-mesh bake, fetched and patched in `tools/baker/`; its `Player::HandleFall` sets the 14.57 yard fall limit | `TRINITY_REV` in `tools/baker/bake.sh` | GPL-2.0-or-later |
 | [benilla-re](https://github.com/samwhosung/benilla-re) | The player's collision limits in the navigation bake, from `systems/collision/walking.md`: the 50 degree walkable slope, the 2.0 yard step, and the 61.6 degree settle sweep that makes steeper ground down-only | Cited by document and address in `tools/baker/README.md`; no code copied | MIT OR Apache-2.0 |
 | [WoWDBDefs](https://github.com/wowdev/WoWDBDefs) | Reference for the Forever table layouts the baker reads | The commit linked in `tools/baker/README.md` | CC BY-SA 4.0 |
 | [Blizzard UI source](https://github.com/Gethe/wow-ui-source) | The map and spinner specs, fetched into `tools/.cache/` | `revision` in `tools/fetch_blizzard_ui.sh`; the simulator pin in `tools/forever_sim/fetch.py` | Blizzard Entertainment's; fetched, never committed |
