@@ -404,6 +404,9 @@ local function buckets(tile)
 	local list = Packer()
 	for i = 1, total do
 		list.put(slots[i], tile.w)
+		if i % 4096 == 0 then
+			Check()
+		end
 	end
 	tile.bi, tile.bo = list.done(), offsets.done()
 	MeshTile.Grew(tile)

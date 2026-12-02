@@ -123,6 +123,9 @@ local function landingCells(o, ledges)
 				end
 			end
 		end
+		if i % 1024 == 0 then
+			Check()
+		end
 	end
 	return cells
 end
@@ -163,6 +166,10 @@ function MeshTile.DecodePortals(tile, s, pos, np, jw, rows, lands, landOf)
 					lk
 				)
 			)
+		end
+		-- each landing scans its cell's open edges
+		if p % 16 == 0 then
+			Check()
 		end
 	end
 	return fpos + floor((np + 7) / 8)

@@ -434,6 +434,9 @@ local function triangles(tile)
 	local tris = Packer()
 	for i = 1, nt * 3 do
 		tris.put(tri[i], tile.w)
+		if i % 4096 == 0 then
+			Check()
+		end
 	end
 	tile.t = tris.done()
 	tile.c = s:sub(pos, pos + nt - 1)
@@ -457,6 +460,9 @@ local function triangles(tile)
 			entry[t] = p
 		end
 		pieces.put(p, tile.pw)
+		if t % 4096 == 0 then
+			Check()
+		end
 	end
 	tile.p = pieces.done()
 	-- components: coding 0 stores a varint a triangle; coding 1 one a region (mesh_sections.region_components), the
@@ -759,7 +765,13 @@ function MeshTile.Geometry(tile)
 		local d = ux * dy - uy * dx
 		return d < 0 or d == 0 and ux * dx + uy * dy < 0
 	end
+	-- each corner's sweep walks its whole fan, so the deadline is checked every few corners
+	local fans = 0
 	for a, k in pairs(out) do
+		fans = fans + 1
+		if fans % 32 == 0 then
+			Check()
+		end
 		if not k then
 			flag[a] = true
 		elseif not flag[a] then
@@ -816,6 +828,9 @@ function MeshTile.Geometry(tile)
 		verts.u16x3(xs[i], ys[i], zs[i] + (flag[i - 1] and CORNER or 0))
 		shoreBits = shoreBits + (shore[i - 1] and bit or 0)
 		slopeBits = slopeBits + (slope[i - 1] and bit or 0)
+		if i % 4096 == 0 then
+			Check()
+		end
 		if bit == 128 or i == nv then
 			shores.u8(shoreBits)
 			slopes.u8(slopeBits)
