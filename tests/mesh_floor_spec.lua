@@ -300,3 +300,11 @@ stand(CITY, PLAZA, 1)
 expect(CITY, PLAZA, 8, "city band")
 
 print("mesh floor: balcony and city cases pass")
+
+-- A triangle key is one per (tile, triangle) however many triangles a tile has.
+do
+	local a = Floor.TriangleKey({ id = 400040 }, 65536)
+	local b = Floor.TriangleKey({ id = 400041 }, 0)
+	assert(a ~= b and a ~= Floor.TriangleKey({ id = 400040 }, 0), "triangle keys collide past 65535 triangles")
+	print("mesh floor: triangle keys hold past 65535 triangles")
+end

@@ -60,9 +60,11 @@ local decoding
 ---@type { map: number, z: number? }?
 local landing
 
+-- One key per triangle across tiles; Mesh.KEY is above any triangle index.
 local function id(tile, t)
-	return tile.id * 65536 + t
+	return tile.id * ns.Mesh.KEY + t
 end
+Floor.TriangleKey = id -- tests/mesh_floor_spec.lua
 
 local function release()
 	for key, tile in pairs(held) do
