@@ -648,7 +648,8 @@ end
 -- them. The budget is the heap the walking map may hold in decoded tiles (the whole mesh stays near 50 MB with the
 -- block strings, which the client cannot unload).
 MeshTile.budget = 50 * 1024 * 1024
-local cache, order, pins = {}, {}, {}
+-- charged[id] is what tile id last weighed (MeshTile.Bytes) and total their sum, so a cache hit costs no weighing.
+local cache, order, pins, charged, total = {}, {}, {}, {}, 0
 
 local function weigh(value, seen)
 	local kind = type(value)
@@ -700,17 +701,23 @@ function MeshTile.Weigh(value, skip)
 	return weigh(value, { [skip] = true })
 end
 
+-- Weighs tile `id` again and moves the running total by what it gained.
+local function charge(id)
+	local bytes = MeshTile.Bytes(cache[id])
+	total = total + bytes - (charged[id] or 0)
+	charged[id] = bytes
+end
+
+local function drop(i)
+	local id = table.remove(order, i)
+	total = total - (charged[id] or 0)
+	cache[id], charged[id] = nil, nil
+end
+
 -- Evicts least recently used unpinned tiles until the budget holds. The tile just touched (last in order) stays: its
 -- caller is about to use it. Returns false when pins alone keep the cache over the budget.
 local function evict()
-	while true do
-		local total = 0
-		for _, id in ipairs(order) do
-			total = total + MeshTile.Bytes(cache[id])
-		end
-		if total <= MeshTile.budget then
-			return true
-		end
+	while total > MeshTile.budget do
 		local victim
 		for i = 1, #order - 1 do
 			if not pins[order[i]] then
@@ -721,8 +728,9 @@ local function evict()
 		if not victim then
 			return #order <= 1
 		end
-		cache[table.remove(order, victim)] = nil
+		drop(victim)
 	end
+	return true
 end
 
 local function touch(id)
@@ -761,9 +769,11 @@ function MeshTile.Get(map, row, col)
 	local tile = load(cache, map, row, col)
 	if tile then
 		touch(tile.id)
+		if not charged[tile.id] then
+			charge(tile.id)
+		end
 		if not evict() then
-			table.remove(order)
-			cache[tile.id] = nil
+			drop(#order)
 			error(OVER, 0)
 		end
 	end
@@ -776,6 +786,7 @@ end
 function MeshTile.Grew(tile)
 	if cache[tile.id] == tile then
 		touch(tile.id)
+		charge(tile.id)
 		if not evict() then
 			error(OVER, 0)
 		end
@@ -811,7 +822,7 @@ function MeshTile.Unpin(tile)
 end
 
 function MeshTile.Clear()
-	cache, order, pins = {}, {}, {}
+	cache, order, pins, charged, total = {}, {}, {}, {}, 0
 	farCache = setmetatable({}, { __mode = "v" })
 end
 
