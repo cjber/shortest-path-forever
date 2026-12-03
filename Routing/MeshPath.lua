@@ -26,8 +26,8 @@ end
 
 -- The stretches of the segment (x0, y0) -> (x1, y1), global steps, from triangle t of `tile`, over one kind of
 -- ground: run(s0, s1, wet) with the shares of the segment each covers. The line is one the search walked, so steep
--- ground passes either way. A portal's gap counts with the ground before it. Where the line grazes a corner whose side
--- rounds to the wall, the walk stops short; the rest counts as dry ground.
+-- ground passes either way. A portal's gap counts with the ground before it. Should the line stop short of its end,
+-- the rest counts as dry ground.
 local function stretches(tile, t, x0, y0, x1, y1, get, run)
 	local from, upTo, wet = 0, 0, nil
 	MeshSight.Walk(tile, t, x0, y0, x1, y1, get, function(far, u, s0, s1)

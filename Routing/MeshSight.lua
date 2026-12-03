@@ -27,9 +27,19 @@ local EDGE, VERTEX = 1, 2
 -- The walked line: from (ax, ay) along (dx, dy), global steps; `either` lets steep ground pass both ways.
 local ax, ay, dx, dy, either
 
--- Which side of the line (x, y) lies on: > 0 left, < 0 right, 0 on it.
+-- Which side of the line (x, y) lies on: > 0 left, < 0 right, 0 on it. A line's ends off the lattice (an edge's
+-- crossing, a gate's middle) are rationals rounded to doubles, so a vertex the search saw the line touch can land a
+-- rounding error off it, on a wall's side. Coordinates stay under 2^19 steps, so each end is within 2^-33 of its
+-- exact value, which moves the side by at most that times the distances summed here; a lattice vertex truly off the
+-- line is far further out, at least one over the ends' denominator.
+local ROUND = 2 ^ -32
 local function side(x, y)
-	return dx * (y - ay) - dy * (x - ax)
+	local v = dx * (y - ay) - dy * (x - ax)
+	local bound = (abs(x - ax) + abs(y - ay) + abs(dx) + abs(dy)) * ROUND
+	if v < bound and v > -bound then
+		return 0
+	end
+	return v
 end
 
 local function collinear(px, py, qx, qy, x, y)
