@@ -44,6 +44,9 @@ function MeshTile.Gates(tile)
 			row.peers[i], pos = varint(s, pos)
 		end
 		gate[g] = row
+		if g % 256 == 0 then
+			Check()
+		end
 	end
 	local jw = width(tile.nt * 3)
 	-- portal rows, with the row indexes sorted by landing key. An edge pair is stored once, so a crossing has one row:

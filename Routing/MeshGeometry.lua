@@ -144,7 +144,7 @@ local function neighbours(tri, head, link, nt)
 				nb[i], nb[j] = floor((j - 1) / 3), floor((i - 1) / 3)
 			end
 		end
-		if i % 6144 == 0 then
+		if i % 1024 == 0 then
 			Check()
 		end
 	end
@@ -179,7 +179,7 @@ local function plainS1(tile)
 			tri[i] = high - k + 1
 		end
 		hold(tri, head, link, i)
-		if i % 6144 == 0 then
+		if i % 1024 == 0 then
 			Check()
 		end
 	end
@@ -568,7 +568,7 @@ local function joins(tile, xs, ys, zs, tri, nb)
 				end
 			end
 		end
-		if i % 6144 == 0 then
+		if i % 1024 == 0 then
 			Check()
 		end
 	end
@@ -630,6 +630,8 @@ local function joins(tile, xs, ys, zs, tri, nb)
 				end
 			end
 		end
+		-- a line's pass is quadratic in its edges, so a count of lines bounds no slice
+		Check()
 	end
 	local n = #pairs_
 	tile.njoins = n

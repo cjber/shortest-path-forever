@@ -154,6 +154,12 @@ local function least(v, n)
 	end
 end
 
+-- Buffers the landing derive reuses (one runs at a time, with no yield inside): a tile's derive meets every triangle
+-- near a ledge, and a table each would make one long edge's derive a GC pause.
+local nqx, nqy, nds = {}, {}, {}
+local cOut, cPx, cPy, cNX, cNY, cD, cNear, cTm = {}, {}, {}, {}, {}, {}, {}, {}
+local CX, CY, CZ = {}, {}, {}
+
 -- The point of the convex polygon px, py (n corners, counter-clockwise) nearest (x, y), and its squared distance.
 local function nearestInPlan(px, py, n, x, y)
 	local inside = true
@@ -167,7 +173,7 @@ local function nearestInPlan(px, py, n, x, y)
 	if inside then
 		return x, y, 0
 	end
-	local qx, qy, ds = {}, {}, {}
+	local qx, qy, ds = nqx, nqy, nds
 	for i = 1, n do
 		local ux, uy = px[i], py[i]
 		local ex, ey = px[i % n + 1] - ux, py[i % n + 1] - uy
@@ -195,7 +201,7 @@ end
 -- midpoint (an end of the equally near stretch, or its side's point nearest the midpoint), and its squared distance
 -- from the edge; nil when no corner lies past the line.
 local function contactOn(ax, ay, bx, by, X, Y)
-	local out, past = {}, false
+	local out, past = cOut, false
 	for k = 1, 3 do
 		out[k] = (by - ay) * (X[k] - ax) - (bx - ax) * (Y[k] - ay)
 		past = past or out[k] > 0
@@ -203,7 +209,7 @@ local function contactOn(ax, ay, bx, by, X, Y)
 	if not past then
 		return nil
 	end
-	local px, py, n = {}, {}, 0
+	local px, py, n = cPx, cPy, 0
 	for k = 1, 3 do
 		local j = k % 3 + 1
 		if out[k] >= 0 then
@@ -217,7 +223,7 @@ local function contactOn(ax, ay, bx, by, X, Y)
 		end
 	end
 	local mx, my = (ax + bx) / 2, (ay + by) / 2
-	local NX, NY, D = {}, {}, {}
+	local NX, NY, D = cNX, cNY, cD
 	NX[1], NY[1], D[1] = nearestInPlan(px, py, n, ax, ay)
 	NX[2], NY[2], D[2] = nearestInPlan(px, py, n, bx, by)
 	for i = 1, n do
@@ -229,7 +235,7 @@ local function contactOn(ax, ay, bx, by, X, Y)
 		D[i] = (NX[i] - qx) * (NX[i] - qx) + (NY[i] - qy) * (NY[i] - qy)
 	end
 	local lo = D[least(D, 2 * n + 2)]
-	local near, tm, m = {}, {}, 0
+	local near, tm, m = cNear, cTm, 0
 	for i = 1, 2 * n + 2 do
 		if D[i] <= lo + EPS then
 			m = m + 1
@@ -240,10 +246,10 @@ local function contactOn(ax, ay, bx, by, X, Y)
 	return NX[i], NY[i], D[i]
 end
 
--- Triangle u's corners in the tile's own frame.
-local function localCorners(tile, u)
+-- Triangle u's corners in the tile's own frame, into X, Y, Z or new tables.
+local function localCorners(tile, u, X, Y, Z)
 	local a, b, c = T.corners(tile, u)
-	local X, Y, Z = {}, {}, {}
+	X, Y, Z = X or {}, Y or {}, Z or {}
 	X[1], Y[1], Z[1] = LocalVertex(tile, a)
 	X[2], Y[2], Z[2] = LocalVertex(tile, b)
 	X[3], Y[3], Z[3] = LocalVertex(tile, c)
@@ -260,8 +266,26 @@ local function landingTriangle(tile, t, e, step)
 	local ax, ay, bx, by = X[i], Y[i], X[j], Y[j]
 	local mx, my, mz = (ax + bx) / 2, (ay + by) / 2, (Z[i] + Z[j]) / 2
 	local U, ZS, DS, n = {}, {}, {}, 0
+	-- A long edge's box holds many triangles: one wholly farther than REACH from the edge's line, or past either end
+	-- along it, has no contact within reach, and is passed over before contactOn. The bound is widened by a margin
+	-- far over the rounding of its few operations, so it drops only what contactOn would drop.
+	local ex, ey = bx - ax, by - ay
+	local len2 = ex * ex + ey * ey
+	local far = (REACH + 1e-6) * math.sqrt(len2)
 	T.Near(tile, min(ax, bx) - REACH, min(ay, by) - REACH, max(ax, bx) + REACH, max(ay, by) + REACH, function(u)
-		local CX, CY, CZ = localCorners(tile, u)
+		localCorners(tile, u, CX, CY, CZ)
+		local o1 = ey * (CX[1] - ax) - ex * (CY[1] - ay)
+		local o2 = ey * (CX[2] - ax) - ex * (CY[2] - ay)
+		local o3 = ey * (CX[3] - ax) - ex * (CY[3] - ay)
+		if min(o1, o2, o3) > far then
+			return
+		end
+		local s1 = ex * (CX[1] - ax) + ey * (CY[1] - ay)
+		local s2 = ex * (CX[2] - ax) + ey * (CY[2] - ay)
+		local s3 = ex * (CX[3] - ax) + ey * (CY[3] - ay)
+		if max(s1, s2, s3) < -far or min(s1, s2, s3) > len2 + far then
+			return
+		end
 		local nx, ny, d = contactOn(ax, ay, bx, by, CX, CY)
 		if not nx or d > REACH2 then
 			return

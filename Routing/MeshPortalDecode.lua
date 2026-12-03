@@ -123,6 +123,9 @@ local function landingCells(o, ledges)
 	for p = 1, #ledges do
 		local x, y = endsOf(E, ledges[p])
 		cells[floor(x / C) * 4096 + floor(y / C)] = {}
+		if p % 256 == 0 then
+			Check()
+		end
 	end
 	for i = 1, o.n do
 		local cx, cy, _, dx, dy = endsOf(E, i)
@@ -134,7 +137,7 @@ local function landingCells(o, ledges)
 				end
 			end
 		end
-		if i % 1024 == 0 then
+		if i % 256 == 0 then
 			Check()
 		end
 	end

@@ -60,7 +60,7 @@ function MeshTile.FallFrom(tile)
 		local from = {}
 		for f = 1, tile.nfalls do
 			from[#from + 1] = polyOf(tile, tile.fall[f].start) * RECORDS + f
-			if f % 4096 == 0 then
+			if f % 256 == 0 then
 				Check()
 			end
 		end
@@ -79,8 +79,10 @@ function MeshTile.LandInto(tile)
 			local rec = tile.fall[f]
 			if rec.here then
 				into[#into + 1] = polyOf(tile, rec.finish) * RECORDS + f
-			end
-			if f % 4096 == 0 then
+				-- reading the landing may derive it (Routing/MeshGraph.lua `derive`), a search of the ledge's
+				-- neighbourhood: no count of records bounds a slice
+				Check()
+			elseif f % 256 == 0 then
 				Check()
 			end
 		end

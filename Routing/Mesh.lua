@@ -212,6 +212,13 @@ end
 -- holds that corner, the unit direction and the expanded cones' (lo, hi, root), `n` of them.
 local DOM = 1e-7 -- steps of slack in a comparison: a cone better by less is not told from its rival
 local won, wonN = {}, 0 -- the parts of the interval under test that expanded cones win: lo, hi pairs
+local cuts = {} -- `winning`'s positions where the winner may change, reused so a dominance test makes no garbage
+
+-- How much dearer root b (foot sb, height hb) reaches edge position s than root a (sa, ha), its cost D less than a's.
+local function margin(s, sa, ha, sb, hb, D)
+	local x, y = s - sa, s - sb
+	return sqrt(y * y + hb * hb) - sqrt(x * x + ha * ha) - D
+end
 
 local function edgeOf(tile, P, k)
 	local key = tile.id * KEY + P
@@ -241,7 +248,8 @@ local function winning(sa, ha, gA, sb, hb, gB, u0, u1)
 	local m1 = 2 * (sa - sb)
 	local m0 = sb * sb - sa * sa + hb * hb - ha * ha - D * D
 	local qa, qb, qc = m1 * m1 - 4 * D * D, 2 * m1 * m0 + 8 * D * D * sa, m0 * m0 - 4 * D * D * (sa * sa + ha * ha)
-	local cuts, n = { u0 }, 1
+	local n = 1
+	cuts[1] = u0
 	local r1, r2
 	if math.abs(qa) > 1e-12 then
 		local disc = qb * qb - 4 * qa * qc
@@ -264,13 +272,13 @@ local function winning(sa, ha, gA, sb, hb, gB, u0, u1)
 		cuts[n] = r2
 	end
 	cuts[n + 1] = u1
-	local function margin(s)
-		local x, y = s - sa, s - sb
-		return sqrt(y * y + hb * hb) - sqrt(x * x + ha * ha) - D
-	end
 	for i = 1, n do
 		local p, q = cuts[i], cuts[i + 1]
-		if margin(p) >= -DOM and margin(q) >= -DOM and margin((p + q) / 2) >= -DOM then
+		if
+			margin(p, sa, ha, sb, hb, D) >= -DOM
+			and margin(q, sa, ha, sb, hb, D) >= -DOM
+			and margin((p + q) / 2, sa, ha, sb, hb, D) >= -DOM
+		then
 			wonN = wonN + 2
 			won[wonN - 1], won[wonN] = p, q
 		end
@@ -662,6 +670,7 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 						not rec.step or nil
 					)
 				end
+				Check() -- FallEnds may derive the landing, a search of the ledge's neighbourhood
 			end
 		end
 		return
@@ -688,6 +697,7 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 					not rec.step or nil
 				)
 			end
+			Check() -- FallEnds may derive the landing, a search of the ledge's neighbourhood
 		end
 	end
 end
@@ -1025,7 +1035,7 @@ end
 -- search is A* toward it; with several it settles them all (h = 0).
 local function run(start, targets)
 	local s = S
-	local found = 0
+	local found, pops = 0, 0
 	for i, p in ipairs(targets) do
 		s.target[i] = p
 		local key = p.tile.id * KEY + polyOf(p.tile, p.t)
@@ -1074,9 +1084,6 @@ local function run(start, targets)
 					plainChain = weighted and plain(nodeTile(id), nPoly[id])
 					expandPoint(id)
 				end
-				if s.expanded % 256 == 0 then
-					Check()
-				end
 			end
 		end
 		nTile[id] = nil
@@ -1091,6 +1098,11 @@ end
 local function trace(p)
 	local chain = { { x = p.x / STEPS, y = p.y / STEPS, z = p.z } }
 	local r = p.root
+		-- a slice is counted in pops: a pruned one also costs a dominance test, or a decode of its tile
+		pops = pops + 1
+		if pops % 256 == 0 then
+			Check()
+		end
 	while r do
 		chain[#chain + 1] = {
 			x = rX[r] / STEPS,

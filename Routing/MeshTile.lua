@@ -48,14 +48,15 @@ function MeshTile.Deadline(limit)
 end
 
 -- Each yield pays back some of the decode's garbage, so it never piles up over a whole tile and the peak heap stays
--- near what the tile holds. A client that refuses a collector step is left to its own collector.
+-- near what the tile holds. The collector step opens the next slice, inside its budget: run before the yield, it ran
+-- past the deadline in every slice. A client that refuses a collector step is left to its own collector.
 local stepping = true
 local function Check()
 	if deadline < huge and MeshTile.clock() > deadline then
+		yield()
 		if stepping then
 			stepping = pcall(collectgarbage, "step", 64)
 		end
-		yield()
 	end
 end
 MeshTile.Check = Check
