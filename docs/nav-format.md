@@ -132,7 +132,7 @@ rounded point) and `h = 0.25` yd (half a z step).
 | Simplify (2.1) | removes at most the band `r` = 0.047 yd wide along an open edge off tile sides and joins; adds none | within 181/256 yd on ground, 0 on steep, of the welded surface; exact along open edges | derived, exact |
 | Decode polygon merge (`Routing/MeshPoly.lua`) | unchanged; lengths exact | unchanged | derived, exact |
 | Reachability prune (`mesh_prune.py`) | adds no triangle; removes what no route reaches or leaves by the runtime's moves, no yard bound | unchanged | exact to the runtime's moves |
-| Join test (`surface_gen.seam`) | links open edges on one lattice line, running opposite ways and overlapping | ends within 2.0 yd, each end rounded by up to `|g| r` | exact |
+| Join test (`surface_gen.seam`, `surface_gen.round_seams_apart`) | links open edges on one lattice line, running opposite ways and overlapping | never joins a source step over 2.0 yd; can miss one within 2.0 yd that stores over it, each end rounded by up to `h + |g| r` | exact one way |
 
 The arguments:
 
@@ -172,7 +172,12 @@ The arguments:
   along it and overlap, and their heights at the overlap's ends differ by at most `STEP_UP` (2.0 yd), compared in
   integers (4.3). No tolerance is involved: the weld redraws every edge through the hot cells it crosses, so two
   boundaries that meet in the client meet on shared lattice points or on one lattice line. The heights at the ends are
-  rounded to the lattice, adding up to `|g| r` per edge.
+  rounded to the lattice, up to `h + |g| r` per edge, so a step over 2.0 yd on the source faces can store within it.
+  `round_seams_apart` takes each seam whose stored heights pass but whose faces' heights at an end (each face's plane
+  at the end's lattice point) do not, and rounds the higher edge's vertices there up and the lower edge's down until
+  the stored step is over 2.0 yd too; a triangle with a moved vertex is classed again on its stored corners. So no
+  join crosses a source step over the step up. The other way stays: a source step within 2.0 yd whose stored ends
+  round over it is not joined.
 - **Liquid floors.** Water and ocean floors carry no slope limit, so `|g|` and with it the vertex bound are not
   derived on them.
 - **No floor past 61.6 degrees.** A face steeper than 61.6 degrees is no floor, not even steep ground: after a move of

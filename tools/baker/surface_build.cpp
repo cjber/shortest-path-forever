@@ -74,12 +74,18 @@ int main(int argc, char **argv) {
     Welded w;
     i64 z_base;
     weld_tile(dir, map_id, r, c, faces, stats, w, z_base);
-    vector<Frac> bound;
-    for (size_t t = 0; t < w.poly.size(); t++)
-        bound.push_back(w.cls[t] == GROUND ? BOUND_GROUND : Frac{0, 1});
     vector<char> moved;
     round_seams_apart(w, z_base, moved);
     stats.set("rounded_apart", (double)std::count(moved.begin(), moved.end(), 1));
+    // surface_gen.class_again: a triangle with a vertex rounded apart is classed again on its stored corners
+    for (size_t t = 0; t < w.tris.size(); t++)
+        if (moved[w.tris[t][0]] || moved[w.tris[t][1]] || moved[w.tris[t][2]]) {
+            int p = w.poly[t];
+            w.cls[t] = stored_class(floor_class(faces.tris[p], faces.source[p], faces.liquid[p]), w.verts, w.tris[t]);
+        }
+    vector<Frac> bound;
+    for (size_t t = 0; t < w.poly.size(); t++)
+        bound.push_back(w.cls[t] == GROUND ? BOUND_GROUND : Frac{0, 1});
     Classifier classify{&faces};
     // gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces,
     // and a vertex rounded apart keeps a seam apart. A join's two ends at one point are twins, which simplify removes

@@ -214,6 +214,14 @@ struct Welded {
     std::map<std::pair<int, int>, double> exact;
 };
 
+// surface_gen.stored_class: a steep face's triangle whose stored corners round to one height is level ground as
+// stored (4.2)
+static int stored_class(int face_cls, const vector<V3> &verts, const ITri &t) {
+    const i64 z0 = verts[t[0]].z;
+    bool level = verts[t[1]].z == z0 && verts[t[2]].z == z0;
+    return face_cls == STEEP && level ? GROUND : face_cls;
+}
+
 // surface_gen.cells_near: every lattice cell within one cell of segment p-q, one column at a time
 template <class F>
 static void cells_near(Corner p, Corner q, F &&visit) {
@@ -347,10 +355,7 @@ static void weld(const vector<Kept> &kept, double ox, double oy, i64 z_base, Sta
                 }
                 for (auto &t : fill) {
                     w.tris.push_back(t);
-                    // a steep face's triangle whose stored corners round to one height is level ground as stored
-                    const i64 z0 = w.verts[t[0]].z;
-                    bool level = w.verts[t[1]].z == z0 && w.verts[t[2]].z == z0;
-                    w.cls.push_back(k.cls == STEEP && level ? GROUND : k.cls);
+                    w.cls.push_back(stored_class(k.cls, w.verts, t));
                     w.poly.push_back(k.f);
                 }
             }

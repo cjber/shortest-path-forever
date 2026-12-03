@@ -172,6 +172,21 @@ class SurfaceTests(unittest.TestCase):
             adj, _walls = mesh_in.adjacency(mesh.tris)
             self.assertEqual(bool(s.find_joins(mesh.verts, mesh.tris, adj)), joined, rise)
 
+    def test_a_rounded_apart_vertex_classes_its_triangles_again(self):
+        # a steep face's triangle stored level is ground; once a rounding apart tilts it, it is steep again, and one
+        # it levels is ground. Triangles with no moved vertex keep their class
+        verts = [(0, 0, 4), (15, 0, 4), (0, 15, 4), (15, 15, 5)]
+        tris, poly = [(0, 1, 2), (1, 3, 2)], [7, 7]
+        cls = [s.stored_class(s.STEEP, verts, t) for t in tris]
+        self.assertEqual(cls, [GROUND, s.STEEP])
+        verts[0] = (0, 0, 3)
+        s.class_again(verts, tris, cls, poly, {7: s.STEEP}, {0})
+        self.assertEqual(cls, [s.STEEP, s.STEEP])
+        verts[3] = (15, 15, 4)
+        verts[0] = (0, 0, 4)
+        s.class_again(verts, tris, cls, poly, {7: s.STEEP}, {0, 3})
+        self.assertEqual(cls, [GROUND, GROUND])
+
     def test_a_seam_is_two_open_edges_on_one_lattice_line(self):
         a, b = (100, 100, 0), (130, 110, 0)
         self.assertEqual(s.seam(a, b, (127, 109, 3), (106, 102, 1)), ((106, 102), (127, 109)))

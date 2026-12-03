@@ -450,6 +450,19 @@ class Lattice:
         return self.index[key]
 
 
+def stored_class(c, verts, tri):
+    """A steep face's triangle whose stored corners round to one height is level ground as stored (4.2)."""
+    return GROUND if c == STEEP and len({verts[v][2] for v in tri}) == 1 else c
+
+
+def class_again(verts, tris, cls, poly, floor_of, moved):
+    """Classes again, on its stored corners, each triangle with a vertex in moved (round_seams_apart): a level steep
+    triangle a rounding tilts is steep again, a tilted one it levels is ground. floor_of maps a face to its class."""
+    for t, tri in enumerate(tris):
+        if moved.intersection(tri):
+            cls[t] = stored_class(floor_of[poly[t]], verts, tri)
+
+
 def pixel_span(p, q, h):
     """(entry, exit) parameters of segment p-q through lattice cell h, or None. The cell holds the points that round
     to h, as a corner's own cell does (Lattice.cell): a segment along the side between two cells, or touching a
@@ -590,8 +603,7 @@ def weld(kept, lattice, stats):
                     stats["unfilled"] += 1
                     continue
                 tris += fill
-                # a steep face's triangle whose stored corners round to one height is level ground as stored (4.2)
-                cls += [GROUND if c == STEEP and len({lattice.verts[v][2] for v in t}) == 1 else c for t in fill]
+                cls += [stored_class(c, lattice.verts, t) for t in fill]
                 poly += [f] * len(fill)
     return tris, cls, poly
 
@@ -607,9 +619,10 @@ def build_surface(faces, own, rc):
     lattice = Lattice(rc, z_base)
     tris, cls, poly = weld(kept, lattice, stats)
     stats["welded_tris"] = len(tris)
-    bound = [SIMPLIFY_BOUND.get(c, 0) for c in cls]
     moved = round_seams_apart(lattice, tris, poly)
     stats["rounded_apart"] = len(moved)
+    class_again(lattice.verts, tris, cls, poly, floor_of, moved)
+    bound = [SIMPLIFY_BOUND.get(c, 0) for c in cls]
     # gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces,
     # and a vertex rounded apart keeps a seam apart. A join's two ends at one point are twins, which simplify removes
     # together
