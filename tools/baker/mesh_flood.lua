@@ -1,13 +1,13 @@
--- One tile as tools/baker/mesh_flood.cpp searches it for tools/baker/mesh_gen.py's gate graph costs and reach: the decoded tile,
--- read through the runtime's own accessors (Routing/MeshTile.lua and the modules it loads), and its S3 nodes. Run
--- from the repository root:
+-- One tile as tools/baker/mesh_flood.cpp searches it for tools/baker/mesh_gen.py's gate graph costs and reach:
+-- the decoded tile, read through the runtime's own accessors (Routing/MeshTile.lua and the modules it loads), and
+-- its S3 nodes. Run from the repository root:
 --     luajit tools/baker/mesh_flood.lua LUADIR MAP KEY OUT
 -- LUADIR is a tools/baker/mesh_blocks.py --root, KEY is row * 100 + col.
 --
 -- The cost search is confined to its tile (allow holds the tile alone), so a gate edge leads nowhere and a record
 -- landing in another tile is never taken: OUT holds the tile's own polygons, each triangle's polygon, the portal rows,
--- the edges beyond each polygon edge inside the tile (Routing/MeshEdges.lua Beyond), and the records that land in it. Every coordinate is written to 17 significant digits, which
--- reads back as the same double.
+-- the edges beyond each polygon edge inside the tile (Routing/MeshEdges.lua Beyond), and the records that land in it.
+-- Every coordinate is written to 17 significant digits, which reads back as the same double.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local dir, map, key, out = arg[1], tonumber(arg[2]), tonumber(arg[3]), arg[4]
@@ -89,9 +89,9 @@ for t = 0, tile.nt - 1 do
 	put(polyOf(tile, t))
 end
 for p = 0, tile.nportals - 1 do
-	local row = T.Portal(tile, p)
+	local portal = T.Portal(tile, p)
 	for i = 1, 4 do
-		put(num(row[i].x), num(row[i].y), row[i].v)
+		put(num(portal[i].x), num(portal[i].y), portal[i].v)
 	end
 end
 -- no tile beyond this one: a border edge leads nowhere

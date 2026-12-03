@@ -546,8 +546,8 @@ end
 local function decodeEdges(s, from, i, k, ap, cp, flagAt, places, to, cost, flag)
 	local runPlaced, last = nil, 0
 	for j = 1, k do
-		local d, cs
-		d, ap = varint(s, ap)
+		local _, cs
+		_, ap = varint(s, ap)
 		to[j], ap = varint(s, ap)
 		local floorCs = places and bound(places, from + 1, to[j] + 1)
 		if places and j > 1 and runPlaced == (floorCs ~= nil) then
