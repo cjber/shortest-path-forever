@@ -8,7 +8,8 @@
 --
 -- luajit -joff tests/mesh_route_bench.lua
 -- env: MESH_BENCH_ONLY=<substring> runs the matching routes; MESH_BENCH_LIMIT=<s> stops a route after that many
--- seconds of planning (default 120); MESH_BENCH_SAVE=1 writes the baseline; MESH_BENCH_ROUTES=<file> returns
+-- seconds of planning (default 120); MESH_BENCH_WATERWALK=1 plans unrated (water walking); MESH_BENCH_SAVE=1
+-- writes the baseline; MESH_BENCH_ROUTES=<file> returns
 -- { { name, map, x1, y1, z1, x2, y2, z2, ref = yards } }.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
@@ -137,7 +138,7 @@ local function plan(r)
 	answered = nil
 	local job = Mesh.Find(r[2], from, to, function(points, c)
 		got, cost = points, c
-	end, false)
+	end, os.getenv("MESH_BENCH_WATERWALK") ~= nil)
 	local spent, frames, worst, worstAt, peak = 0, 0, 0, 0, 0
 	while pending do
 		local fn = pending
