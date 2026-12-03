@@ -208,7 +208,9 @@ end
 -- from b through x costs gB + |b - x| + |x - y|, and a walk from a to x and on the same way costs no more where
 -- gA + |a - x| <= gB + |b - x|. So B is worthless once every point of its interval is won by an expanded cone, and no
 -- shortest walk is lost: none runs through a point another root reaches at least as cheaply. Costs here are lengths,
--- so a weighted search keeps every cone. A position on an edge is steps from its first corner; the edge's record
+-- so a weighted search keeps every cone. On steep ground this is the flat-ground argument the turn shading in `rotate`
+-- also makes, not a proof: the walk from a bends at x, and the taut walk the search finds in its place can cross a
+-- slope uphill (docs/nav-format.md 8.1). A position on an edge is steps from its first corner; the edge's record
 -- holds that corner, the unit direction and the expanded cones' (lo, hi, root), `n` of them.
 local DOM = 1e-7 -- steps of slack in a comparison: a cone better by less is not told from its rival
 local won, wonN = {}, 0 -- the parts of the interval under test that expanded cones win: lo, hi pairs
@@ -316,29 +318,12 @@ local function beaten(e, r, s0, s1)
 	return true
 end
 
--- Dominance between roots (`beaten`) holds only where every walk is a straight line from its last corner: steep ground
--- refuses a level move, so a walk bending at an interval point there is not one the mesh allows. A search that holds
--- a tile with steep triangles leaves it off.
-local function anySteep(tile)
-	if tile.anySteep == nil then
-		tile.anySteep = false
-		for t = 0, #tile.c - 1 do
-			if class(tile, t) == STEEP then
-				tile.anySteep = true
-				break
-			end
-		end
-	end
-	return tile.anySteep
-end
-
 local function pushCone(r, lx, ly, rx, ry, tile, P, k, flag, ldx, ldy, rdx, rdy)
 	if lx == rx and ly == ry then
 		return
 	end
-	S.steep = S.steep or anySteep(tile)
 	local s0, s1, e
-	if not weighted and not S.steep then
+	if not weighted then
 		e = edgeOf(tile, P, k)
 		local ox, oy, dx, dy = e[1], e[2], e[3], e[4]
 		s0, s1 = (lx - ox) * dx + (ly - oy) * dy, (rx - ox) * dx + (ry - oy) * dy
