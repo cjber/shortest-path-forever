@@ -396,7 +396,7 @@ local function use(row, col)
 	if tile then
 		T.Bind(tile)
 		if tile.falls then
-			T.Graph(tile)
+			T.Records(tile)
 			T.FallFrom(tile)
 		end
 	end

@@ -319,6 +319,12 @@ end
 local function derive(rec)
 	local tile = rec.tile
 	local qx, qy = ledgePoint(tile, rec.start, rec.edge)
+	local read = tile.read
+	if not read then
+		read = { finish = {}, dx = {}, dy = {} }
+		tile.read, tile.readBytes = read, 0
+	end
+	local kept = false
 	if not rawget(rec, "finish") then
 		-- The bake marks a landing derived only where its own rule finds this triangle (mesh_landing.py), so none here
 		-- means baker and runtime disagree: fail naming the record, before reading finish re-enters this function.
@@ -328,11 +334,12 @@ local function derive(rec)
 			local msg = "mesh tile %d_%d: no landing for the derived %s from triangle %d edge %d"
 			error(msg:format(tile.row, tile.col, what, rec.start, rec.edge))
 		end
-		rec.finish = finish
+		rec.finish, read.finish[rec.index], kept = finish, finish, true
 	end
 	if not rawget(rec, "dx") then
 		local lx, ly = landingPoint(tile, rec.start, rec.edge, rec.finish)
 		rec.dx, rec.dy = lx - qx, ly - qy
+		read.dx[rec.index], read.dy[rec.index], kept = rec.dx, rec.dy, true
 	end
 	rec.qx, rec.qy, rec.lx, rec.ly = qx, qy, qx + rec.dx, qy + rec.dy
 	if rec.here then
@@ -341,16 +348,15 @@ local function derive(rec)
 		rec.qz, rec.lz, rec.height = qz, lz, qz - lz
 		rec.cost = rec.step and run or run + RUN * math.sqrt(2 * (qz - lz) / GRAVITY) * XY_STEPS
 	end
-	-- kept with the tile: tile.fall holds records weakly, so one nothing reads is freed and one a search comes back to
-	-- would be derived each time (its landing triangle is a search of the ledge's neighbourhood)
-	local read = tile.read
-	if not read then
-		read = {}
-		tile.read, tile.readBytes = read, 0
+	-- What it derived is kept with the tile by record (tile.read), as tile.fall holds records weakly: a record nothing
+	-- reads is freed, and one a search comes back to takes its landing (a search of the ledge's neighbourhood) from
+	-- there. The rest is plain arithmetic on the record's triangles, done again. Three numbers a record, against a
+	-- record table of some twenty fields, so a search that reads every record of a tile keeps a few MB, not its
+	-- records.
+	if kept then
+		tile.readBytes = tile.readBytes + 3 * 40
+		T.Grew(tile)
 	end
-	read[#read + 1] = rec
-	tile.readBytes = tile.readBytes + T.Weigh(rec, tile)
-	T.Grew(tile)
 end
 
 local DERIVED = { qx = true, qy = true, lx = true, ly = true }
@@ -442,8 +448,15 @@ local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 			end
 			rec.finish = finish
 		end
-		rec.start, rec.edge = t, e
-		rawset(fall, first + i - 1, setmetatable(rec, Derived))
+		local g, read = first + i - 1, tile.read
+		if read and read.finish[g] then
+			rec.finish = read.finish[g]
+		end
+		if read and read.dx[g] then
+			rec.dx, rec.dy = read.dx[g], read.dy[g]
+		end
+		rec.start, rec.edge, rec.index = t, e, g
+		rawset(fall, g, setmetatable(rec, Derived))
 	end
 end
 
@@ -481,7 +494,8 @@ end
 
 -- Coding 1's floor under the cost of every edge between two placed nodes (mesh_sections.edge_bound): a gate is its span
 -- on its side, an incoming its landing, in local steps; the bound is the centi-seconds of running the straight line
--- between their nearest points, floor(isqrt(400 * D2) / 21). A ledge node has no place here (nil).
+-- between their nearest points, floor(isqrt(400 * D2) / 21). A ledge node has no place (nil). Returns the places,
+-- { X0, X1, Y0, Y1 } by node (1-based), which `bound` reads.
 local function nodePlaces(tile, kind, ref, incoming)
 	local X0, X1, Y0, Y1, gates = {}, {}, {}, {}, gateSpans(tile)
 	for n = 1, tile.nnodes do
@@ -499,19 +513,50 @@ local function nodePlaces(tile, kind, ref, incoming)
 			X1[n], Y1[n] = X0[n], Y0[n]
 		end
 	end
-	return function(a, b)
-		if not X0[a] or not X0[b] then
-			return nil
-		end
-		local dx = max(0, X0[a] - X1[b], X0[b] - X1[a])
-		local dy = max(0, Y0[a] - Y1[b], Y0[b] - Y1[a])
-		return floor(isqrt(400 * (dx * dx + dy * dy)) / 21)
+	return { X0, X1, Y0, Y1 }
+end
+
+-- The bound under the cost of an edge from node a to node b (1-based) of `places` (nodePlaces), or nil.
+local function bound(places, a, b)
+	local X0, X1, Y0, Y1 = places[1], places[2], places[3], places[4]
+	if not X0[a] or not X0[b] then
+		return nil
 	end
+	local dx = max(0, X0[a] - X1[b], X0[b] - X1[a])
+	local dy = max(0, Y0[a] - Y1[b], Y0[b] - Y1[a])
+	return floor(isqrt(400 * (dx * dx + dy * dy)) / 21)
+end
+
+-- Decodes the edges from node `from` (0-based) of the S3 edge columns of s, its first at edge index i and column
+-- positions ap and cp, k of them, into to, cost and flag (1 .. k). Coding 1 (mesh_sections.edge_order): a from node's
+-- run of edges between placed nodes, then its run with a ledge end; a run's first stores its excess over the bound
+-- (zigzag) or its cost, each later one its increment. Returns the positions after them.
+local function decodeEdges(s, from, i, k, ap, cp, flagAt, places, to, cost, flag)
+	local runPlaced, last = nil, 0
+	for j = 1, k do
+		local d, cs
+		d, ap = varint(s, ap)
+		to[j], ap = varint(s, ap)
+		local floorCs = places and bound(places, from + 1, to[j] + 1)
+		if places and j > 1 and runPlaced == (floorCs ~= nil) then
+			cs, cp = varint(s, cp)
+			last = last + cs
+		elseif floorCs then
+			last, cp = zigzag(s, cp)
+		else
+			last, cp = varint(s, cp)
+		end
+		runPlaced = floorCs ~= nil
+		cost[j] = (last + (floorCs or 0)) * 7 / 100 * XY_STEPS
+		flag[j] = byte(s, flagAt + i + j - 1)
+	end
+	return ap, cp
 end
 
 -- S3's incoming list, nodes and edges (columns INC_TILE to EDGE_FLAG of s, from start[c]), which a full tile and a
 -- far copy store alike: tile.incoming, tile.landingNode, tile.node and tile.ref by node, and the edges as CSR,
--- tile.first by from node and tile.to, tile.cost and tile.flag by edge.
+-- tile.first by from node, left packed in s (tile.edges) and read through MeshTile.Edges. A dense tile has hundreds of
+-- edges a node, so tables by edge would hold tens of MB where the packed columns hold a few hundred KB.
 local function graphTables(tile, s, start)
 	local incoming = {}
 	local tp, rp, lp = start[INC_TILE], start[INC_REF], start[INC_LAND]
@@ -538,33 +583,24 @@ local function graphTables(tile, s, start)
 			landingNode[MeshTile.RecordKey(inc.row * 100 + inc.col, inc.f)] = n - 1
 		end
 	end
-	local first, to, cost, flag = {}, {}, {}, {}
-	local from, ap, cp, flagAt = 0, start[EDGE_ENDS], start[EDGE_COST], start[EDGE_FLAG] - 1
-	-- coding 1 (mesh_sections.edge_order): a from node's run of edges between placed nodes, then its run with a ledge
-	-- end; a run's first stores its excess over the bound (zigzag) or its cost, each later one its increment
-	local bound = tile.coding == 1 and nodePlaces(tile, kind, ref, incoming)
-	local runFrom, runPlaced, last = nil, nil, 0
-	for i = 1, tile.nedges do
-		local d, cs
-		d, ap = varint(s, ap)
+	-- edges, CSR by from node: node n's (0-based) run from edge first[n + 1] to first[n + 2] - 1, its ends from column
+	-- position edgeAt[n + 1] and its costs from costAt[n + 1], decoded when read (MeshTile.Edges)
+	local first, edgeAt, costAt = {}, {}, {}
+	local ap, cp, flagAt = start[EDGE_ENDS], start[EDGE_COST], start[EDGE_FLAG] - 1
+	local places = tile.coding == 1 and nodePlaces(tile, kind, ref, incoming) or false
+	local i, from = 1, 0
+	while i <= tile.nedges do
+		local d = varint(s, ap)
 		from = from + d
-		to[i], ap = varint(s, ap)
-		local floorCs = bound and bound(from + 1, to[i] + 1)
-		if bound and runFrom == from and runPlaced == (floorCs ~= nil) then
-			cs, cp = varint(s, cp)
-			last = last + cs
-		elseif floorCs then
-			last, cp = zigzag(s, cp)
-		else
-			last, cp = varint(s, cp)
+		-- the run of `from`: up to the next edge whose from delta (a one-byte varint when 0) is not 0; each edge holds
+		-- two varints in the ends column and one in the costs
+		local k, p = 1, skip(s, ap, 2)
+		while i + k <= tile.nedges and byte(s, p) == 0 do
+			k, p = k + 1, skip(s, p, 2)
 		end
-		runFrom, runPlaced = from, floorCs ~= nil
-		cs = last + (floorCs or 0)
-		cost[i] = cs * 7 / 100 * XY_STEPS
-		flag[i] = byte(s, flagAt + i)
-		first[from + 1] = first[from + 1] or i
+		first[from + 1], edgeAt[from + 1], costAt[from + 1] = i, ap, cp
+		ap, cp, i = p, skip(s, cp, k), i + k
 	end
-	-- CSR: edges of node n (0-based) run from first[n + 1] to the next node's first
 	local nextFirst = tile.nedges + 1
 	for n = tile.nnodes, 1, -1 do
 		first[n] = first[n] or nextFirst
@@ -583,18 +619,30 @@ local function graphTables(tile, s, start)
 		"S3 graph columns disagree"
 	)
 	tile.incoming, tile.landingNode = incoming, landingNode
-	tile.node, tile.ref, tile.first, tile.to, tile.cost, tile.flag = kind, ref, first, to, cost, flag
+	tile.node, tile.ref, tile.first = kind, ref, first
+	tile.edges = { s = s, at = edgeAt, costAt = costAt, flagAt = flagAt, places = places }
+end
+
+---The edges out of node n (0-based) of a tile whose graph is decoded (Graph): their count k, with their ends in
+---to[1 .. k], their costs (lattice steps of running) in cost and their flags in flag, the caller's tables, which it
+---reuses. The graph stays packed in S3 and a node's edges decode when read, so a tile holds a few numbers per node.
+function MeshTile.Edges(tile, n, to, cost, flag)
+	local i, e = tile.first[n + 1], tile.edges
+	local k = tile.first[n + 2] - i
+	if k > 0 then
+		decodeEdges(e.s, n, i, k, e.at[n + 1], e.costAt[n + 1], e.flagAt, e.places, to, cost, flag)
+	end
+	return k
 end
 MeshTile.graphTables, MeshTile.INC_TILE, MeshTile.EDGE_FLAG = graphTables, INC_TILE, EDGE_FLAG
 MeshTile.COLUMNS, MeshTile.COLUMN = COLUMNS, { KEYS, COUNTS, FLAGS, FIRST, CODES, ESCAPES, FAR, LAND_DERIVED, DX, DY }
 
----Decodes S3: the incoming list, the gate graph (CSR by from node) and the reach arcs, with the step and fall records
----left in their link rows. tile.fall[f] (1-based) decodes record f's row when read and is weak: a record stays one
----table while a reader holds it, so a tile keeps no table a record. tile.incoming[i] is { row, col, f, finish, lx, ly
----}: record f (1-based) of tile (row, col) landing on triangle finish at (lx, ly) in global steps;
----tile.landingNode[RecordKey(key, f)] its node (0-based).
-function MeshTile.Graph(tile)
-	if tile.node then
+---Decodes S3's step and fall records, left in their link rows: tile.fall[f] (1-based) decodes record f's row when
+---read and is weak, so a record stays one table while a reader holds it and a tile keeps no table a record. A walk
+---reads the records alone; the gate graph (Graph) is the corridor's. tile.s3 becomes the plain S3 and tile.s3start
+---its column starts.
+function MeshTile.Records(tile)
+	if tile.fall then
 		return tile
 	elseif tile.far then
 		return T.FarGraph(tile)
@@ -663,7 +711,7 @@ function MeshTile.Graph(tile)
 			and yp == start[DY + 1],
 		"S3 link row columns disagree"
 	)
-	local records, nrows = s:sub(1, start[INC_TILE] - 1), r
+	local records, nrows = s, r
 	local fw, kw, ow = width(nfalls), width(tile.nt * 3), width(start[INC_TILE])
 	local rows = Packer()
 	for q = 1, nrows do
@@ -677,6 +725,8 @@ function MeshTile.Graph(tile)
 	local stride = fw + kw + #CURSORS * ow
 	local fall = setmetatable({}, {
 		__mode = "v",
+		-- the S3 it reads is tile.s3, counted there
+		held = rows,
 		__index = function(fall, f)
 			if f >= 1 and f <= nfalls then
 				-- the last row whose first record is at most f
@@ -705,6 +755,22 @@ function MeshTile.Graph(tile)
 			end
 		end,
 	})
+	tile.fall, tile.s3, tile.s3start = fall, s, start
+	return T.Grew(tile)
+end
+
+---Decodes the rest of S3 (Records first): the incoming list, the gate graph (CSR by from node) and the reach arcs,
+---which the corridor reads (Routing/MeshCorridor.lua). tile.incoming[i] is { row, col, f, finish, lx, ly }: record f
+---(1-based) of tile (row, col) landing on triangle finish at (lx, ly) in global steps; tile.landingNode[RecordKey(key,
+---f)] its node (0-based).
+function MeshTile.Graph(tile)
+	if tile.node then
+		return tile
+	elseif tile.far then
+		return T.FarGraph(tile)
+	end
+	MeshTile.Records(tile)
+	local s, start = tile.s3, tile.s3start
 	graphTables(tile, T.GraphSource(tile, s, start))
 	-- reach arcs (4.5) over vertices 1 .. ncomp + nnodes, sorted by from: arcFirst[v] .. arcFirst[v + 1] - 1 are v's
 	-- arcs out, and backFirst[v] .. backFirst[v + 1] - 1 index (in backArc) its arcs in
@@ -740,6 +806,5 @@ function MeshTile.Graph(tile)
 	end
 	tile.arcFrom, tile.arcTo, tile.arcFalls, tile.arcFirst = arcFrom, arcTo, arcFalls, arcFirst
 	tile.backFirst, tile.backArc = backFirst, backArc
-	tile.fall, tile.s3 = fall, nil
 	return T.Grew(tile)
 end

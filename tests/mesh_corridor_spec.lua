@@ -274,10 +274,11 @@ local function costs(tile)
 				return cost[p] > cost[q]
 			end)
 			local n = table.remove(open)
-			for i = tile.first[n + 1], tile.first[n + 2] - 1 do
-				local to, g2 = tile.to[i], cost[n] + tile.cost[i]
-				if not cost[to] or g2 < cost[to] then
-					cost[to], open[#open + 1] = g2, to
+			local to, ec, ef = {}, {}, {}
+			for i = 1, T.Edges(tile, n, to, ec, ef) do
+				local g2 = cost[n] + ec[i]
+				if not cost[to[i]] or g2 < cost[to[i]] then
+					cost[to[i]], open[#open + 1] = g2, to[i]
 				end
 			end
 		end

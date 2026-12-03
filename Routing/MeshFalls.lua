@@ -27,6 +27,7 @@ local function byPolygon(tile, keys)
 	local s = packed.done()
 	return setmetatable({}, {
 		__mode = "v",
+		held = s,
 		__index = function(lists, P)
 			local lo, hi = 0, n
 			while lo < hi do
@@ -52,7 +53,7 @@ local function byPolygon(tile, keys)
 end
 
 ---The steps and falls leaving each polygon, fallFrom[P], as lists of record indexes found when read (byPolygon), nil
----for none. Needs Polygons and Graph. It reads each record's ledge triangle only: a landing is derived from the
+---for none. Needs Polygons and Records. It reads each record's ledge triangle only: a landing is derived from the
 ---tile's geometry (Routing/MeshGraph.lua `derive`), so the index leaves it to the records a walk reads.
 function MeshTile.FallFrom(tile)
 	if not tile.fallFrom then
@@ -70,7 +71,7 @@ function MeshTile.FallFrom(tile)
 end
 
 ---The steps and falls landing in each polygon within the tile, landInto[P], as FallFrom's lists. A reverse search
----reads it; it finds every landing, which a forward walk never does. Needs Polygons and Graph.
+---reads it; it finds every landing, which a forward walk never does. Needs Polygons and Records.
 function MeshTile.LandInto(tile)
 	if not tile.landInto then
 		local into = {}

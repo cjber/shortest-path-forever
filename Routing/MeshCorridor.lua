@@ -147,6 +147,7 @@ local function route(out, into, map)
 	local a, b = out.p, into.p
 	local cost, parent, at, done, goal, first = {}, {}, {}, {}, {}, {}
 	local open = {}
+	local eTo, eCost, eFlag = {}, {}, {} -- a node's edges (MeshTile.Edges)
 	local GOAL_ID = -1
 	local function graph(row, col)
 		local key = row * 100 + col
@@ -204,9 +205,9 @@ local function route(out, into, map)
 				arrive(g + goal[id][2], id)
 			end
 			local kind = tile.node[n + 1]
-			for i = tile.first[n + 1], tile.first[n + 2] - 1 do
-				if falls or tile.flag[i] % 2 == 0 then
-					push(tile, tile.to[i], g + tile.cost[i], id)
+			for i = 1, T.Edges(tile, n, eTo, eCost, eFlag) do
+				if falls or eFlag[i] % 2 == 0 then
+					push(tile, eTo[i], g + eCost[i], id)
 				end
 			end
 			if kind == 1 then

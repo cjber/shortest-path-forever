@@ -2,8 +2,8 @@
 -- pays for the records it reads, not for every record of every tile it enters. A record whose derived landing has none
 -- in reach (a plateau and a floor 30 yd apart, joined by one fall far beyond the body's reach) lies away from a walk
 -- along the plateau; that walk never reads it, so it finds its route, and the reverse index, which needs the
--- landings, is built only when a reverse search reads it. A record a walk has read keeps what it derived: the collector
--- frees the records nothing reads, but a read one is not derived again, however often the search comes back to it.
+-- landings, is built only when a reverse search reads it. A record a walk has read keeps the landing it derived: the
+-- collector frees the records, but a read one's landing is not derived again, however often the search comes back.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local build = require("mesh_build")
@@ -62,27 +62,22 @@ local ok, walk = pcall(Mesh.Walk, MAP, { x = ax, y = ay, z = 30 }, { x = bx, y =
 assert(ok and walk, "a walk along the plateau reads no fall, so the unreadable one is no error: " .. tostring(walk))
 print("fall index: a walk that never reads a record does not derive it")
 
--- the record a search reads at a ledge it passes again and again, with the collector running between the reads
-install(0)
+-- the record a search reads at a ledge it passes again and again, with the collector running between the reads: its
+-- landing point is derived (LAND_DERIVED bit 0), its triangle stored
+install(1)
 local tile = T.Get(MAP, ROW, COL)
 T.Bind(tile)
-T.Graph(tile)
-local heights, height = 0, T.Height
-T.Height = function(...)
-	heights = heights + 1
-	return height(...)
-end
-local cost = tile.fall[1].cost
-local derived = heights
-assert(derived > 0, "the first read derives the record's heights")
+T.Records(tile)
+local lx, ly = tile.fall[1].lx, tile.fall[1].ly
+assert(tile.read and tile.read.dx[1] and tile.read.dy[1], "the first read keeps the landing it derived")
+local kept = T.Bytes(tile)
 for _ = 1, 3 do
 	collectgarbage("collect")
-	assert(tile.fall[1].cost == cost, "a record reads the same each time")
+	assert(tile.fall[1].lx == lx and tile.fall[1].ly == ly, "a record reads the same each time")
+	assert(rawget(tile.fall[1], "dx") == tile.read.dx[1], "a record decoded again takes the landing kept, not derived")
 end
-T.Height = height
-assert(heights == derived, "a record read before is not derived again: " .. (heights - derived) .. " more derivations")
+assert(T.Bytes(tile) == kept, "a record read again keeps nothing more")
 -- and the tile's bytes count it
-local before = T.Bytes(tile)
 tile.read, tile.readBytes = nil, nil
-assert(before > T.Bytes(tile), "the tile's bytes include the records it keeps")
-print("fall index: a record read once is derived once")
+assert(kept > T.Bytes(tile), "the tile's bytes include the landings it keeps")
+print("fall index: a record read once derives its landing once")

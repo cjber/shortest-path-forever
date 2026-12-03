@@ -658,6 +658,13 @@ local function weigh(value, seen)
 		return 0
 	end
 	seen[value] = true
+	-- A weak-valued table (a lazy decode: tile.fall, FallFrom's lists) holds no value a collection keeps, as its
+	-- values live only while a reader holds them and what a tile keeps of them is counted where it keeps them
+	-- (`readBytes`). What it holds is the packed data it decodes from, kept in its metatable's `held`.
+	local meta = getmetatable(value)
+	if meta and type(meta.__mode) == "string" and meta.__mode:find("v", 1, true) then
+		return 40 + weigh(meta.held, seen)
+	end
 	local bytes = 40 -- the table
 	for k, v in pairs(value) do
 		bytes = bytes + 40 + weigh(k, seen) + weigh(v, seen)
