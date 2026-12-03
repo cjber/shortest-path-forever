@@ -1,10 +1,12 @@
 """tools/baker/mesh_flood.cpp against the search it ports: on mesh_gen_test's synthetic tiles (steep ground, water, a
-join, a bridge, falls, a jump and steps) every cost the compiled flood writes is the double Mesh.Costs
-(Routing/Mesh.lua) computes for the same walk.
+join, a bridge, falls, a jump and steps), on a tile whose one walk crosses steep ground (`steep_tile`) and on rolling
+hills (`terrain_tile`) every cost the compiled flood writes is the double Mesh.Costs (Routing/Mesh.lua) computes for
+the same walk.
 
 python3 -I tools/mesh_flood_test.py
 """
 
+import math
 import subprocess
 import sys
 import tempfile
@@ -17,10 +19,13 @@ sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import mesh_blocks  # noqa: E402
 import mesh_gen  # noqa: E402
 import mesh_gen_test  # noqa: E402
+import mesh_in  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
 import mesh_units  # noqa: E402
 import surface_build  # noqa: E402
+import surface_gen  # noqa: E402
+from mesh_in import GROUND, STEEP  # noqa: E402
 
 # The walks mesh_flood.cpp costs, each by Mesh.Costs: from every node but a ledge to every node but a landing, within
 # a piece with no falls, across the tile with them. "KIND KEY FROM TO G" lines, G to 17 significant digits.
@@ -142,6 +147,102 @@ def run(meshes):
     return out
 
 
+# Quads of (x, y, z) corners in yd from the tile's -X, -Y corner, each two triangles: flat A (20 yd) with a gate on
+# the -X border, steep S falling 12 yd east, and flat B (8 yd) running to a gate on the +X border. The tile's one walk
+# (A's gate down to B's: a piece with two nodes, so the search aims at its one target) crosses both edges of S and its
+# diagonal off their corners and turn grids, so where it turns into, across and out of steep ground decides its cost.
+FAR = mesh_in.TILE_STEPS / mesh_in.XY_STEPS
+STEEP_QUADS = (
+    ([(0, 10, 20), (12, 10, 20), (12, 30, 20), (0, 30, 20)], GROUND),
+    ([(12, 10, 20), (24, 10, 8), (24, 30, 8), (12, 30, 20)], STEEP),
+    ([(24, 10, 8), (FAR, 5, 8), (FAR, 30, 8), (24, 30, 8)], GROUND),
+)
+
+
+def steep_tile():
+    rc = (40, 40)
+    verts, tris, cls, index = [], [], [], {}
+
+    def vert(p):
+        p = (
+            mesh_in.XY_BIAS + round(p[0] * mesh_in.XY_STEPS),
+            mesh_in.XY_BIAS + round(p[1] * mesh_in.XY_STEPS),
+            p[2] * mesh_in.Z_STEPS,
+        )
+        if p not in index:
+            index[p] = len(verts)
+            verts.append(p)
+        return index[p]
+
+    for q, kind in STEEP_QUADS:
+        ids = [vert(p) for p in q]
+        tris += [(ids[0], ids[1], ids[2]), (ids[0], ids[2], ids[3])]
+        cls += [kind, kind]
+    adj, _walls = mesh_in.adjacency(tris)
+    joins = surface_gen.find_joins(verts, tris, adj)
+    m = mesh_in.TileMesh(
+        rc, mesh_in.tile_origin(rc), 0, verts, tris, cls, list(range(len(tris))), [], adj, joins, [], [], {}
+    )
+    m.piece = mesh_in.pieces_of(tris, adj, joins)
+    m.gates = mesh_in.build_gates(verts, tris, adj, cls, m.piece)
+    meshes = {rc: m}
+    mesh_in.match_gates(meshes)
+    return meshes
+
+
+def terrain_tile(n, cell, heights):
+    """A tile in its -X, -Y corner: an n by n grid of `cell` yd squares at heights(i, j) yd on their corners, each
+    square two triangles classed by slope as the build does (surface_gen: ground to 50 degrees, steep to 61.6, none
+    steeper), gates on its -X and -Y borders."""
+    rc = (41, 41)
+    verts = [
+        (
+            mesh_in.XY_BIAS + round(i * cell * mesh_in.XY_STEPS),
+            mesh_in.XY_BIAS + round(j * cell * mesh_in.XY_STEPS),
+            round(heights(i, j) * mesh_in.Z_STEPS),
+        )
+        for j in range(n + 1)
+        for i in range(n + 1)
+    ]
+    tris, cls = [], []
+    for j in range(n):
+        for i in range(n):
+            a, b, c, d = (j * (n + 1) + i, j * (n + 1) + i + 1, (j + 1) * (n + 1) + i + 1, (j + 1) * (n + 1) + i)
+            for tri in ((a, b, c), (a, c, d)) if (i + j) % 2 else ((a, b, d), (b, c, d)):
+                p, q, r = (verts[v] for v in tri)
+                ux, uy, uz = q[0] - p[0], q[1] - p[1], (q[2] - p[2]) * mesh_in.XY_STEPS / mesh_in.Z_STEPS
+                wx, wy, wz = r[0] - p[0], r[1] - p[1], (r[2] - p[2]) * mesh_in.XY_STEPS / mesh_in.Z_STEPS
+                nx, ny, nz = uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx
+                cos = nz / (nx * nx + ny * ny + nz * nz) ** 0.5
+                if cos > math.cos(math.radians(50)):
+                    kind = GROUND
+                elif cos > math.cos(math.radians(61.6)):
+                    kind = STEEP
+                else:
+                    continue
+                tris.append(tri)
+                cls.append(kind)
+    adj, _walls = mesh_in.adjacency(tris)
+    joins = surface_gen.find_joins(verts, tris, adj)
+    m = mesh_in.TileMesh(
+        rc, mesh_in.tile_origin(rc), 0, verts, tris, cls, list(range(len(tris))), [], adj, joins, [], [], {}
+    )
+    m.piece = mesh_in.pieces_of(tris, adj, joins)
+    m.gates = mesh_in.build_gates(verts, tris, adj, cls, m.piece)
+    meshes = {rc: m}
+    mesh_in.match_gates(meshes)
+    return meshes
+
+
+# Rolling hills of sine waves, (amplitude yd, x and y frequency per cell, phase): ground, steep and too steep ground
+# mixed, so walks turn into, across and out of steep ground at grid points, interval ends and corners.
+HILLS = ((2.97, 1.1, 0.47, 0.07), (2.12, 0.63, 1.27, 4.14), (2.8, 0.97, 1.09, 0.87))
+
+
+def hills(i, j):
+    return 30 + sum(a * math.sin(fx * i + p) * math.cos(fy * j + p) for a, fx, fy, p in HILLS)
+
+
 class Flood(unittest.TestCase):
     def test_every_cost_is_the_runtime_search(self):
         kinds = set()
@@ -151,6 +252,21 @@ class Flood(unittest.TestCase):
                 self.assertEqual(got, want)
                 kinds |= {kind for kind, _a, _b in got[0]}
         self.assertEqual(kinds, {"edge", "fall"})  # the fixture reaches both kinds of walk
+
+    def test_steep_turns_cost_as_the_runtime_search(self):
+        ((got, want),) = run(steep_tile()).values()
+        got, want = parse(got), parse(want)
+        self.assertEqual(len(want[0]), 1)  # the walk down from A to B; S is never climbed
+        self.assertEqual(got, want)
+
+    def test_hills_cost_as_the_runtime_search(self):
+        meshes = terrain_tile(14, 3, hills)
+        (m,) = meshes.values()
+        self.assertGreater(sum(c == STEEP for c in m.cls), 50)
+        ((got, want),) = run(meshes).values()
+        got, want = parse(got), parse(want)
+        self.assertGreater(len(want[0]), 100)  # walks between the many gates the hills cut
+        self.assertEqual(got, want)
 
 
 if __name__ == "__main__":

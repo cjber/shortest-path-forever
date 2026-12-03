@@ -426,8 +426,8 @@ struct Search {
 
     int startKey() const { return static_cast<int>(T.vx.size() + 2 * T.rStart.size()); }
 
-    // The key of a turn point on edge k of P: c0 and c1 its corners (cls 0, 1), g<i> a grid point (2), f<i> a point
-    // of the finer grid (3).
+    // The key of a turn point on edge k of P off its corners (`shore`): g<i> a grid point (cls 0), f<i> a point of the
+    // finer grid (1).
     int shoreKey(int P, int k, int cls, long i) {
         uint64_t key = (static_cast<uint64_t>(P) << 34) | (static_cast<uint64_t>(k) << 30) |
                        (static_cast<uint64_t>(cls) << 28) | (static_cast<uint64_t>(i + (1L << 27)) & ((1ULL << 28) - 1));
@@ -855,32 +855,6 @@ struct Search {
         return newRoot(x, y, rG[r] + dist(rX[r], rY[r], x, y), r, key, turn);
     }
 
-    // The cheapest point of [s0, s1] on edge e for a walk from (ox, oy) at rate a on to (gx, gy) at rate b.
-    static double bend(const Edge &e, double s0, double s1, double ox, double oy, double a, double gx, double gy,
-                       double b) {
-        double cx = e.cx, cy = e.cy, ux = e.ux, uy = e.uy;
-        auto slope = [&](double s) {
-            double x = cx + s * ux, y = cy + s * uy;
-            double d1 = dist(ox, oy, x, y), d2 = dist(x, y, gx, gy);
-            return (d1 > 0 ? a * ((x - ox) * ux + (y - oy) * uy) / d1 : 0) +
-                   (d2 > 0 ? b * ((x - gx) * ux + (y - gy) * uy) / d2 : 0);
-        };
-        if (slope(s0) >= 0) {
-            return s0;
-        } else if (slope(s1) <= 0) {
-            return s1;
-        }
-        for (int i = 0; i < 40; i++) {
-            double m = (s0 + s1) / 2;
-            if (slope(m) < 0) {
-                s0 = m;
-            } else {
-                s1 = m;
-            }
-        }
-        return (s0 + s1) / 2;
-    }
-
     // Root r's walk meets edge k of polygon P on the interval (L, R), into or out of steep ground (hasF): it goes on
     // from the edge's turn points there, out of steep ground only those strictly downhill (Mesh.lua shore).
     void shore(int r, double lx, double ly, double rx, double ry, int P, int k, bool hasF, double fx, double fy) {
@@ -896,35 +870,40 @@ struct Search {
         }
         int m = T.pM[P];
         double ox = rX[r], oy = rY[r];
-        auto at = [&](double x, double y, int cls, long i) {
+        auto at = [&](double x, double y, int key) {
+            // out of steep ground the interval's end on the level line through r is a level step: no turn there
             if (hasF && !(fx * (x - ox) + fy * (y - oy) > 0)) {
                 return;
             }
-            int b = reached(r, x, y, shoreKey(P, k, cls, i), 0);
+            int b = reached(r, x, y, key, 0);
             if (b >= 0) {
                 pushPoint(b, P);
             }
         };
+        // a corner is keyed by its mesh vertex, the key every root there shares
+        auto corner = [&](int i) {
+            int v = T.ring[T.rFirst[P] + i % m];
+            at(T.vx[v], T.vy[v], v);
+        };
         double fine = SHORE_GAP / 16;
-        auto near = [&](double s) { at(cx + s * ux, cy + s * uy, 3, static_cast<long>(std::floor(s / fine + 0.5))); };
+        auto near = [&](double s) {
+            at(cx + s * ux, cy + s * uy, shoreKey(P, k, 1, static_cast<long>(std::floor(s / fine + 0.5))));
+        };
         if (s0 <= DOM) {
-            at(cx, cy, 0, 0);
+            corner(k);
         } else {
             near(s0);
         }
         if (s1 >= length - DOM) {
-            at(cornerX(P, (k + 1) % m), cornerY(P, (k + 1) % m), 1, 0);
+            corner(k + 1);
         } else {
             near(s1);
         }
         double first = std::max(1.0, std::ceil(s0 / gap)), last = std::floor(s1 / gap);
         for (double i = first; i <= last; i++) {
             if (i * gap < length - DOM) {
-                at(cx + i * gap * ux, cy + i * gap * uy, 2, static_cast<long>(i));
+                at(cx + i * gap * ux, cy + i * gap * uy, shoreKey(P, k, 0, static_cast<long>(i)));
             }
-        }
-        if (aim) {
-            near(bend(e, s0, s1, ox, oy, 1, hx, hy, 1));
         }
     }
 
@@ -974,10 +953,10 @@ struct Search {
         return T.pM[P];
     }
 
-    void rootSlope(int r, int P, int a, bool entry) {
+    void rootSlope(int r, int P, int a) {
         int v = qv[a];
         double vx = qx[a], vy = qy[a];
-        if (!(T.vflag[v] & 2) || (vx == rX[r] && vy == rY[r]) || (!entry && !sees(r, P, vx, vy, false, 0, 0, 0, 0))) {
+        if (!(T.vflag[v] & 2) || (vx == rX[r] && vy == rY[r]) || !sees(r, P, vx, vy, false, 0, 0, 0, 0)) {
             return;
         }
         int b = reached(r, vx, vy, v, 0);
@@ -1112,7 +1091,7 @@ struct Search {
         reach(r, P, false, 0, 0, 0, 0);
         int m = load(P, -1);
         for (int a = 1; a <= m; a++) {
-            rootSlope(r, P, a, false);
+            rootSlope(r, P, a);
         }
         for (int e = 0; e < m; e++) {
             int n = (e + 1) % m + 1;
@@ -1181,7 +1160,7 @@ struct Search {
             sf = 0;
         }
         for (int a = (pf == RV ? i - 1 : i); a <= (sf == LV ? j + 1 : j); a++) {
-            rootSlope(r, P, a, a == 1 || a == m);
+            rootSlope(r, P, a);
         }
         for (int a = i - 1; a <= j; a++) {
             double ax = qx[a], ay = qy[a], adx = 0, ady = 0;
@@ -1208,12 +1187,16 @@ struct Search {
             }
             pass(r, P, (k + a) % m, bx, by, ax, ay, af + bf, hasB, bdx, bdy, hasA, adx, ady);
         }
-        // what a mesh corner at an end of the interval sees round it, out of the root's sight
+        // what a mesh corner at an end of the interval sees round it, out of the root's sight, and the steep vertices
+        // there (`rootSlope`)
         if (rv && i > 2 && (T.vflag[qv[1]] & 1)) {
             double bx = qx[1], by = qy[1];
             int b = reached(r, bx, by, qv[1], -1);
             if (b >= 0) {
                 see(b, P);
+                for (int a = 2; a <= i - 1; a++) {
+                    rootSlope(b, P, a);
+                }
                 reach(b, P, false, 0, 0, 0, 0);
                 rotate(b, P, (k + 1) % m);
                 for (int a = 2; a <= i - 2; a++) {
@@ -1229,6 +1212,9 @@ struct Search {
             int a = reached(r, ax, ay, qv[m], 1);
             if (a >= 0) {
                 see(a, P);
+                for (int c = j + 1; c <= m - 1; c++) {
+                    rootSlope(a, P, c);
+                }
                 reach(a, P, false, 0, 0, 0, 0);
                 rotate(a, P, (k + m - 1) % m);
                 if (sf == 0) {
