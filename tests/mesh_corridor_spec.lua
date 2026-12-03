@@ -1,6 +1,6 @@
--- Routing/MeshCorridor.lua on built tiles (tests/mesh_build.lua): a corridor is kept only once in-tile walks join its
--- ends. Steep ground walked down only cuts a shelf and a pit off from their tiles' gates; the corridor answers those
--- walks unreachable from its own tiles, as every tile does, and never searches the tiles beyond.
+-- Routing/MeshCorridor.lua on built tiles (tests/mesh_build.lua): a corridor's ends are the nodes the baked reach arcs
+-- join to each point. Steep ground walked down only cuts a shelf and a pit off from their tiles' gates; the corridor
+-- answers those walks unreachable from the arcs, as every tile does, and never searches the tiles beyond.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local build = require("mesh_build")
@@ -50,6 +50,21 @@ build.grid(c, {
 })
 local tiles = { [ROW * 100 + COL] = a, [ROW * 100 + COL + 1] = b, [ROW * 100 + COL - 1] = c }
 build.gates(tiles)
+-- The reach the bake draws for B and C (docs/nav-format.md 4.5): the floor by A's border is component 1, joined both
+-- ways to the gates; the shelf (or pit), at height `z` half-yards, is component 2, and the one arc between them runs
+-- down the steep ground.
+local function split(tile, z, down)
+	tile.comp, tile.ncomp, tile.arcs = {}, 2, { down and { 1, 2 } or { 2, 1 } }
+	for t, tri in ipairs(tile.tris) do
+		tile.comp[t] = tile.cls[t] == 1 and 0 or tile.verts[tri[1]][3] == z and 2 or 1
+	end
+	for n = 0, #tile.gates - 1 do
+		tile.arcs[#tile.arcs + 1] = { 1, 3 + n }
+		tile.arcs[#tile.arcs + 1] = { 3 + n, 1 }
+	end
+end
+split(b, 200, false)
+split(c, 0, true)
 build.install(env, 1, tiles)
 
 local function at(col, ix, iy, z)
@@ -188,13 +203,13 @@ do
 		check(4, ledge, low, falls, falls, "off the ledge by an in-tile fall")
 		check(4, low, hole, falls, falls, "into the pit by an in-tile fall")
 	end
-	local ends, searched = Mesh.Ends, 0
-	Mesh.Ends = function(...)
+	local run, searched = Mesh.Run, 0
+	Mesh.Run = function(...)
 		searched = searched + 1
-		return ends(...)
+		return run(...)
 	end
 	local w, why = Mesh.Walk(4, hole, low, { falls = true })
-	Mesh.Ends = ends
+	Mesh.Run = run
 	assert(not w and why == "unreachable" and searched == 0, "out of the pit: no arc, so no in-tile search")
 end
 print("corridor: in-tile falls join a start and a goal to their gates with falls allowed, and only then")

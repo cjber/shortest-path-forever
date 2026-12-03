@@ -81,15 +81,14 @@ end
 -- its gates and the landings of other tiles' records in it. A node no reach arc joins to p's component is left out:
 -- the arcs over-approximate every walk, so no walk joins it. A point on steep ground has no component, and then only a
 -- walk with no falls is limited, to p's piece, which a fall leaves. Returns { p, into, falls, node = { n, ... },
--- at = { target, ... }, joined = {} }; joined[i] is true once a walk that takes falls only if `falls` joins p and
--- node i, false once none does.
+-- at = { target, ... } }.
 local function ends(p, into, falls)
 	local tile = p.tile
 	T.Graph(tile)
 	local c = comp(tile, p.t)
 	local seen = c > 0 and reach(tile, c, into, falls)
 	local own = c == 0 and not falls and piece(tile, p.t)
-	local side = { p = p, into = into, falls = falls, node = {}, at = {}, joined = {} }
+	local side = { p = p, into = into, falls = falls, node = {}, at = {} }
 	for n = 0, tile.nnodes - 1 do
 		local kind, ref = tile.node[n + 1], tile.ref[n + 1]
 		local q
@@ -112,40 +111,15 @@ local function ends(p, into, falls)
 	return side
 end
 
--- Whether an in-tile walk joins the side's point and its node i (Mesh.Ends), deciding with the same search every node
--- it settles on the way: those reached are joined, and when node i is not, the search ran out of ground, so no node
--- left undecided is.
-local function joined(side, i)
-	if side.joined[i] == nil then
-		-- a node joins one search at most, so its .g is that search's
-		local index, targets = { i }, { side.at[i] }
-		for j, q in ipairs(side.at) do
-			if j ~= i and side.joined[j] == nil then
-				index[#index + 1], targets[#targets + 1] = j, q
-			end
-		end
-		Mesh.Ends(side.p, targets, side.into, side.falls)
-		for k, q in ipairs(targets) do
-			if q.g then
-				side.joined[index[k]] = true
-			elseif not targets[1].g then
-				side.joined[index[k]] = false
-			end
-		end
-	end
-	return side.joined[i]
-end
-
 -- A* over the gate graphs from the start side's nodes to the goal side's, each joined to its point by the straight
--- distance (a lower bound on the walk), leaving out the nodes no walk joins. An edge whose walk takes falls is taken
--- only when falls are allowed; a step or fall into another tile goes from its ledge to its landing's node at
--- its cost, a fall only when falls are allowed. Returns the set of tile keys on the way and the start and goal
--- sides' node indexes at its ends, or nil when there is none. The end tiles are the placed points' own; every other
--- tile is its far copy, which holds the same graph without the geometry.
+-- distance (a lower bound on the walk). An edge whose walk takes falls is taken only when falls are allowed; a step
+-- or fall into another tile goes from its ledge to its landing's node at its cost, a fall only when falls are
+-- allowed. Returns the set of tile keys on the way, or nil when there is none. The end tiles are the placed points'
+-- own; every other tile is its far copy, which holds the same graph without the geometry.
 local function route(out, into, map)
 	local falls = out.falls
 	local a, b = out.p, into.p
-	local cost, parent, at, done, goal, first = {}, {}, {}, {}, {}, {}
+	local cost, parent, at, done, goal = {}, {}, {}, {}, {}
 	local open = {}
 	local eTo, eCost, eFlag = {}, {}, {} -- a node's edges (MeshTile.Edges)
 	local GOAL_ID = -1
@@ -182,16 +156,10 @@ local function route(out, into, map)
 		end
 	end
 	for i, q in ipairs(into.at) do
-		if into.joined[i] ~= false then
-			goal[b.tile.id * KEY + into.node[i]] = { i, dist(q.x, q.y, b.x, b.y) }
-		end
+		goal[b.tile.id * KEY + into.node[i]] = dist(q.x, q.y, b.x, b.y)
 	end
 	for i, q in ipairs(out.at) do
-		if out.joined[i] ~= false then
-			local id = a.tile.id * KEY + out.node[i]
-			first[id] = i
-			push(a.tile, out.node[i], dist(a.x, a.y, q.x, q.y), nil)
-		end
+		push(a.tile, out.node[i], dist(a.x, a.y, q.x, q.y), nil)
 	end
 	while open[1] do
 		local id = gPop(open)[2]
@@ -202,7 +170,7 @@ local function route(out, into, map)
 			done[id] = true
 			local tile, n, g = at[id], id % KEY, cost[id]
 			if goal[id] then
-				arrive(g + goal[id][2], id)
+				arrive(g + goal[id], id)
 			end
 			local kind = tile.node[n + 1]
 			for i = 1, T.Edges(tile, n, eTo, eCost, eFlag) do
@@ -239,12 +207,12 @@ local function route(out, into, map)
 	if not id then
 		return nil
 	end
-	local set, last = { [a.tile.key] = true, [b.tile.key] = true }, goal[id][1]
-	while parent[id] do
+	local set = { [a.tile.key] = true, [b.tile.key] = true }
+	while id do
 		set[at[id].key] = true
 		id = parent[id]
 	end
-	return set, first[id], last
+	return set
 end
 
 ---Whether the reach arcs prove no walk inside their tile joins placed points a and b of one tile, taking falls only
@@ -259,20 +227,12 @@ end
 
 ---The tiles a walk between placed points a and b searches, in two tiles or in one tile Apart splits: A* over the
 ---baked gate graphs (S2 peers and S3 edges and cross-tile records, no geometry) from the nodes the start walks to, to
----the nodes that walk to the goal, gate midpoints, ledges and landings as positions. A route is kept once in-tile walks
----join its first node to the start and its last to the goal, so the graph never offers a route whose ends the walk
----cannot take. The tiles between are read from their far copies (MeshTile.GetFar), so a crossing loads no geometry. `s`
----is the running search's options.
+---the nodes that walk to the goal, gate midpoints, ledges and landings as positions. The ends' nodes are those the
+---bake's reach arcs join to each point's component (4.5), so no in-tile search runs at plan time; a walk the arcs
+---draw and the runtime's search misses (docs/nav-format.md 8.1) leaves the walk to Mesh.Walk's fallback. The tiles
+---between are read from their far copies (MeshTile.GetFar), so a crossing loads no geometry. `s` is the running
+---search's options.
 ---Returns the set of tile keys on the way, or nil when it has none.
 function Mesh.Corridor(a, b, s)
-	local out, into = ends(a, false, s.falls), ends(b, true, s.falls)
-	while true do
-		local set, i, j = route(out, into, s.map)
-		if not set then
-			return nil
-		end
-		if joined(out, i) and joined(into, j) then
-			return set
-		end
-	end
+	return route(ends(a, false, s.falls), ends(b, true, s.falls), s.map)
 end

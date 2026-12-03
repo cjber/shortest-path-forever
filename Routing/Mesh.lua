@@ -1022,9 +1022,8 @@ local function trim(start, targets)
 end
 
 -- The search: from a placed start to placed targets, until each is reached or nothing is left. With one target the
--- search is A* toward it; with several it settles them all (h = 0), or with `first` it is A* toward the first and
--- stops there, the others reached on the way marked as reached.
-local function run(start, targets, first)
+-- search is A* toward it; with several it settles them all (h = 0).
+local function run(start, targets)
 	local s = S
 	local found = 0
 	for i, p in ipairs(targets) do
@@ -1033,7 +1032,7 @@ local function run(start, targets, first)
 		s.targets[key] = s.targets[key] or {}
 		table.insert(s.targets[key], i)
 	end
-	if #targets == 1 or first then
+	if #targets == 1 then
 		s.hx, s.hy = targets[1].x, targets[1].y
 	end
 	pushPoint(newRoot(start.x, start.y, start.z, 0, nil, -0.5), start.tile, polyOf(start.tile, start.t))
@@ -1049,7 +1048,7 @@ local function run(start, targets, first)
 			if not p.g then
 				p.g, p.root = nF[id], root
 				found = found + 1
-				if found == #targets or first and p == targets[1] then
+				if found == #targets then
 					break
 				end
 			end
@@ -1145,19 +1144,6 @@ function Mesh.Costs(map, start, targets, allow, falls)
 		end
 		release()
 	end)
-end
-
----Inside a running walk, before its search: which placed targets in placed point p's tile an in-tile walk joins p to
----(from p, or with `reverse` from the target to p), taking falls when `falls` is true, as Mesh.Costs
----walks the gate graph's edges. The search heads for the first target and stops there; each target it reached gets .g.
----When the first has none, the search ran out of ground, so no target without .g is joined to p. The walk keeps its
----tiles held.
-function Mesh.Ends(p, targets, reverse, falls)
-	local outer, scaled = S, weighted
-	begin(outer.map, { falls = falls or false, allow = { [p.tile.key] = true }, reverse = reverse }, outer.held)
-	run(p, targets, true)
-	clear()
-	S, weighted = outer, scaled
 end
 
 ---The search arrays' sizes: the most nodes open at once and the most roots one search made.
