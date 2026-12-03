@@ -46,33 +46,12 @@ local function stretches(tile, t, x0, y0, x1, y1, get, run)
 	end
 end
 
--- opts.cost and opts.plain for a weighted search. cost: the steps from (x, y) in triangle t of `tile` back to the root
--- at (ox, oy), each swum stretch times `swim`, and each stretch times the hazard profile's mean factor along it where
--- the profile charges anything. plain: whether ground of triangle t's class inside a box (global steps) costs its
--- length, being neither swum nor charged.
-local function weigher(map, swim, hz)
-	local function plain(tile, t, x0, y0, x1, y1)
-		return (swim == 1 or T.class(tile, t) < WATER)
-			and not (hz and hz.Charged(map, x0 / STEPS, y0 / STEPS, x1 / STEPS, y1 / STEPS))
+-- opts.rate for a rated search: what a step of triangle t of `tile` at (x, y) (global steps) costs, `swim` on water
+-- and times the hazard profile's factor there.
+local function rater(map, swim, hz)
+	return function(tile, t, x, y)
+		return (T.class(tile, t) >= WATER and swim or 1) * (hz and hz.Point(map, x / STEPS, y / STEPS) or 1)
 	end
-	return function(tile, t, x, y, ox, oy, use)
-		local dx, dy = ox - x, oy - y
-		local length = sqrt(dx * dx + dy * dy)
-		local total = 0
-		stretches(tile, t, x, y, ox, oy, use, function(s0, s1, wet)
-			local factor = wet and swim or 1
-			if hz then
-				local ax, ay = (x + s0 * dx) / STEPS, (y + s0 * dy) / STEPS
-				local bx, by = (x + s1 * dx) / STEPS, (y + s1 * dy) / STEPS
-				if hz.Charged(map, math.min(ax, bx), math.min(ay, by), math.max(ax, bx), math.max(ay, by)) then
-					factor = factor * hz.Segment(map, ax, ay, bx, by)
-				end
-			end
-			total = total + (s1 - s0) * length * factor
-		end)
-		return total
-	end,
-		plain
 end
 
 -- The walk's cost in running yards and its yards over water, the walk's own points measured over the mesh again
@@ -88,12 +67,11 @@ local function measure(map, points, swim)
 	for i = 2, #points do
 		local a, b = points[i - 1], points[i]
 		local length = dist(a, b)
-		if b.fall then
+		if b.link then
 			cost = cost + b.link
 		else
 			local tile = get(31 - floor(a.x / TILE), 31 - floor(a.y / TILE))
-			local X, Y = a.x * STEPS, a.y * STEPS
-			stretches(tile, T.Locate(tile, X, Y, a.z), X, Y, b.x * STEPS, b.y * STEPS, get, function(s0, s1, w)
+			stretches(tile, T.Locate(tile, a.X, a.Y, a.z), a.X, a.Y, b.X, b.Y, get, function(s0, s1, w)
 				local yards = (s1 - s0) * length
 				cost = cost + (w and swim or 1) * yards
 				wet = wet + (w and yards or 0)
@@ -111,7 +89,7 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 	local swim = waterWalking and 1 or SWIM
 	local opts = {}
 	if swim ~= 1 or hazards then
-		opts.cost, opts.plain = weigher(map, swim, hazards)
+		opts.rate = rater(map, swim, hazards)
 	end
 	return Mesh.Request(map, from, to, opts, function(answer, reason)
 		if not answer then

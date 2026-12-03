@@ -8,7 +8,7 @@ end
 -- The corridor of a long walk (Routing/Mesh.lua): the tiles the baked gate graph says a walk between two tiles crosses.
 local Mesh = ns.Mesh
 local T = ns.MeshTile
-local floor, min, max = math.floor, math.min, math.max
+local floor = math.floor
 local piece, comp, Check, dist, KEY = T.piece, T.comp, T.Check, Mesh.dist, Mesh.KEY
 -- How the gate plan reached a node from the one before it (`route`'s seq): an in-tile edge walked with no falls,
 -- one whose walk may take the tile's falls, a gate crossing into the tile beside, or a record into another tile.
@@ -476,29 +476,22 @@ local function length(points)
 end
 
 -- Whether walk `pts` (global steps) through `portals`, starting in `cell`, is one the running search allows: in each
--- triangle it passes, steep ground only strictly downhill (Mesh.Descends) and, with weights, only plain ground
--- (opts.plain), so it costs its length. Each portal names the cell it leads into. A stretch of the walk is held to the
--- rules of every triangle between the portals it crosses, so one touching a triangle only at a corner is held to it
--- too: the check may refuse a walk the search allows, never the reverse.
+-- triangle it passes, steep ground only strictly downhill (Mesh.Descends) and, on a rated search, only ground of
+-- rate 1 (Mesh.RateOf), so it costs its length. Each portal names the cell it leads into. A stretch of the walk is
+-- held to the rules of every triangle between the portals it crosses, so one touching a triangle only at a corner is
+-- held to it too: the check may refuse a walk the search allows, never the reverse.
 local function allowed(S, cell, pts, portals)
 	local last = #pts - 1
 	local function ok(c, k0, k1)
-		local tile = S.cost and Mesh.Use(c.row, c.col)
+		local tile = S.rate and Mesh.Use(c.row, c.col)
+		if S.rate and not (tile and Mesh.RateOf(tile, c.t) == 1) then
+			return false
+		end
 		for k = k0, k1 do
 			local p, q = pts[k], pts[k + 1]
 			local dx, dy = q.x - p.x, q.y - p.y
-			if dx ~= 0 or dy ~= 0 then
-				if c.class == STEEP and not Mesh.Descends(dx * c.nx + dy * c.ny) then
-					return false
-				end
-				if S.cost then
-					local box = tile
-						and S.isPlain
-						and S.isPlain(tile, c.t, min(p.x, q.x), min(p.y, q.y), max(p.x, q.x), max(p.y, q.y))
-					if not box then
-						return false
-					end
-				end
+			if (dx ~= 0 or dy ~= 0) and c.class == STEEP and not Mesh.Descends(dx * c.nx + dy * c.ny) then
+				return false
 			end
 		end
 		return true
@@ -687,7 +680,7 @@ function Mesh.Refine(map, opts, seq, stats)
 		local fell = false
 		for i = 2, #Y do
 			local y = Y[i]
-			local v = { x = y.x * STEPS, y = y.y * STEPS, z = y.z, fall = y.fall, link = y.link }
+			local v = { x = y.X, y = y.Y, z = y.z, fall = y.fall, link = y.link }
 			-- a point on the border stands in both tiles: the walk leaves the tile only at one the tile does not hold
 			local into = at(tile, v) and tile or under(y)
 			if y.fall or into ~= tile then
@@ -848,8 +841,9 @@ function Mesh.Refine(map, opts, seq, stats)
 		if last and last.x == x and last.y == y and last.z == v.z then
 			return
 		end
-		mark = mark or v.fall and v
-		out[#out + 1] = { x = x, y = y, z = v.z, fall = mark and mark.fall, link = mark and mark.link }
+		mark = mark or v.link and v
+		out[#out + 1] =
+			{ x = x, y = y, X = v.x, Y = v.y, z = v.z, fall = mark and mark.fall, link = mark and mark.link }
 		mark = nil
 	end
 	local k = 1
@@ -896,13 +890,13 @@ function Mesh.Refine(map, opts, seq, stats)
 	end
 	-- taut: from each point the farthest later one a straight line reaches over the ground the search walks
 	-- (MeshSight.Walk: no wall, steep ground only downhill, onto the same floor), never across a fall or a link, whose
-	-- landing starts the walk afresh. A straight line is no longer than the walk it replaces. Weighted walks keep their
+	-- landing starts the walk afresh. A straight line is no longer than the walk it replaces. Rated walks keep their
 	-- stitch: a line holds no cost.
-	if not S.cost then
+	if not S.rate then
 		local Sight = ns.MeshSight
 		local function spot(v)
 			local tile = under(v)
-			return tile, tile and T.Locate(tile, v.x * STEPS, v.y * STEPS, v.z)
+			return tile, tile and T.Locate(tile, v.X, v.Y, v.z)
 		end
 		local function clear(u, v)
 			local tu, iu = spot(u)
@@ -910,7 +904,7 @@ function Mesh.Refine(map, opts, seq, stats)
 			if not iu or not iv then
 				return false
 			end
-			local tile, t = Sight.Walk(tu, iu, u.x * STEPS, u.y * STEPS, v.x * STEPS, v.y * STEPS, Mesh.Use)
+			local tile, t = Sight.Walk(tu, iu, u.X, u.Y, v.X, v.Y, Mesh.Use)
 			return tile == tv and t == iv
 		end
 		local taut, n = { out[1] }, 1

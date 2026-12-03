@@ -41,17 +41,18 @@ function repro.crosses(p, q, a, b)
 end
 
 ---The first step of `walk` that climbs steep ground, as { x, y } yards where it does, or nil. The mesh walks steep
----ground only downhill (docs/nav-format.md 4.2); a triangle's plane rises along a move exactly when the horizontal
----part of its normal points against the move (Routing/Mesh.lua `downhill`). The step's ground is read every lattice
----step (1/15 yd), each sample on the floor the previous one stood on; a sample counts for a steep triangle only
----strictly inside it, so a walk along a steep triangle's edge does not cross it. Inside-ness is interpolated from
----the step's two ends, so it is exact (zero on the edge) when the ends are mesh corners.
+---ground only downhill (docs/nav-format.md 4.2), and a fall or step (`link`) is not a walked line; a triangle's
+---plane rises along a move exactly when the horizontal part of its normal points against the move (Routing/Mesh.lua
+---`downhill`). The step's ground is read every lattice step (1/15 yd), each sample on the floor the previous one
+---stood on; a sample counts for a steep triangle only strictly inside it, so a walk along a steep triangle's edge
+---does not cross it. Inside-ness is interpolated from the step's two ends, read in exact lattice steps (X, Y), so it
+---is exact (zero on the edge) when the ends are mesh corners.
 function repro.uphill(T, map, walk)
 	local S = T.STEPS
 	for i = 2, #walk.points do
 		local p, q = walk.points[i - 1], walk.points[i]
-		if not q.fall then
-			local px, py, qx, qy = p.x * S, p.y * S, q.x * S, q.y * S
+		if not q.link then
+			local px, py, qx, qy = p.X, p.Y, q.X, q.Y
 			local dx, dy = qx - px, qy - py
 			local n = math.max(1, math.ceil(math.sqrt(dx * dx + dy * dy)))
 			local z = p.z

@@ -39,7 +39,7 @@ do
 	build.install(env, 6, { [ROW * 100 + COL] = tile })
 	local function at(ix, iy)
 		local x, y = build.world(ROW, COL, ix, iy)
-		return { x = x, y = y }
+		return { x = x, y = y, X = x * T.STEPS, Y = y * T.STEPS }
 	end
 
 	-- the check sees a climb: a hand-made walk straight up the face

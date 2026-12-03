@@ -130,34 +130,10 @@ do
 	local x0, y0 = world(766, 766).x, world(766, 766).y
 	local x1, y1 = world(2266, 2266).x, world(2266, 2266).y
 	local lo, hi = { x = math.min(x0, x1), y = math.min(y0, y1) }, { x = math.max(x0, x1), y = math.max(y0, y1) }
-	local function inside(ax, ay, bx, by)
-		-- the share of segment a-b in the box (Liang-Barsky)
-		local t0, t1 = 0, 1
-		local dx, dy = bx - ax, by - ay
-		for _, c in ipairs({ { -dx, ax - lo.x }, { dx, hi.x - ax }, { -dy, ay - lo.y }, { dy, hi.y - ay } }) do
-			local p, q = c[1], c[2]
-			if p == 0 then
-				if q < 0 then
-					return 0
-				end
-			else
-				local r = q / p
-				if p < 0 then
-					t0 = math.max(t0, r)
-				else
-					t1 = math.min(t1, r)
-				end
-			end
-		end
-		return math.max(0, t1 - t0)
-	end
 	local connector = false
 	local hazards = {
-		Charged = function(_, minX, minY, maxX, maxY)
-			return minX <= hi.x and maxX >= lo.x and minY <= hi.y and maxY >= lo.y
-		end,
-		Segment = function(_, ax, ay, bx, by)
-			return 1 + 9 * inside(ax, ay, bx, by)
+		Point = function(_, x, y)
+			return x >= lo.x and x <= hi.x and y >= lo.y and y <= hi.y and 10 or 1
 		end,
 		ConnectorWalk = function()
 			return connector
