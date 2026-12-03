@@ -47,6 +47,13 @@ function build.tile(row, col)
 	}
 end
 
+-- Whether vertices a, b, c of `tile` turn counter-clockwise: a jittered quad that is not convex splits only along its
+-- inner diagonal, as a baked mesh never folds a triangle back over its neighbour.
+local function turns(tile, a, b, c)
+	local p, q, r = tile.verts[a], tile.verts[b], tile.verts[c]
+	return (q[1] - p[1]) * (r[2] - p[2]) - (q[2] - p[2]) * (r[1] - p[1]) > 0
+end
+
 -- A grid of quads over local steps [x0, x0 + n s] by [y0, y0 + m s], jittered inside by `jitter` steps from `rng` and
 -- split along a random diagonal, leaving out quads where skip(i, j) and flagging those where steep(i, j). z(i, j) gives
 -- vertex heights in yards. Returns the vertex index grid.
@@ -69,8 +76,14 @@ function build.grid(tile, o)
 				local a, b, c, d =
 					vid[i * 10000 + j], vid[(i + 1) * 10000 + j], vid[(i + 1) * 10000 + j + 1], vid[i * 10000 + j + 1]
 				local cls = o.steep and o.steep(i, j) and 1 or 0
+				local alongAC = o.rng and o.rng(0, 1) == 1
+				if not (turns(tile, a, b, d) and turns(tile, b, c, d)) then
+					alongAC = true
+				elseif not (turns(tile, a, b, c) and turns(tile, a, c, d)) then
+					alongAC = false
+				end
 				local first, second
-				if o.rng and o.rng(0, 1) == 1 then
+				if alongAC then
 					first, second = { a, b, c }, { a, c, d }
 				else
 					first, second = { a, b, d }, { b, c, d }
