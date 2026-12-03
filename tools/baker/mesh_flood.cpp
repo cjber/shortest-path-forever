@@ -429,8 +429,9 @@ struct Search {
     // The key of a turn point on edge k of P off its corners (`shore`): g<i> a grid point (cls 0), f<i> a point of the
     // finer grid (1).
     int shoreKey(int P, int k, int cls, long i) {
-        uint64_t key = (static_cast<uint64_t>(P) << 34) | (static_cast<uint64_t>(k) << 30) |
-                       (static_cast<uint64_t>(cls) << 28) | (static_cast<uint64_t>(i + (1L << 27)) & ((1ULL << 28) - 1));
+        // Keyed by the edge's polygon corner (pFirst[P] + k), unique per edge however many corners P has.
+        uint64_t key = (static_cast<uint64_t>(T.pFirst[P] + k) << 29) | (static_cast<uint64_t>(cls) << 28) |
+                       (static_cast<uint64_t>(i + (1L << 27)) & ((1ULL << 28) - 1));
         auto found = shoreKeys.find(key);
         if (found != shoreKeys.end()) {
             return found->second;
