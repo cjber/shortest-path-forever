@@ -42,12 +42,12 @@ end
 table.sort(keys)
 -- node n's edges by target, then flag: the stored order within a node is the coding's (mesh_sections.edge_order)
 local function byTo(tile, n)
-	local list = {}
-	for i = tile.first[n], tile.first[n + 1] - 1 do
-		list[#list + 1] = i
+	local to, cost, flag, list = {}, {}, {}, {}
+	for i = 1, T.Edges(tile, n - 1, to, cost, flag) do
+		list[i] = { to = to[i], cost = cost[i], flag = flag[i] }
 	end
 	table.sort(list, function(a, b)
-		return tile.to[a] < tile.to[b] or tile.to[a] == tile.to[b] and tile.flag[a] < tile.flag[b]
+		return a.to < b.to or a.to == b.to and a.flag < b.flag
 	end)
 	return list
 end
@@ -92,8 +92,8 @@ for _, key in ipairs(keys) do
 		out("n", tile.node[n], tile.ref[n])
 	end
 	for n = 1, tile.nnodes do
-		for _, i in ipairs(byTo(tile, n)) do
-			out("e", n - 1, tile.to[i], math.floor(tile.cost[i] / 1.05 + 0.5), tile.flag[i])
+		for _, e in ipairs(byTo(tile, n)) do
+			out("e", n - 1, e.to, math.floor(e.cost / 1.05 + 0.5), e.flag)
 		end
 	end
 	for k = 1, tile.narcs do
@@ -202,12 +202,12 @@ end
 table.sort(keys)
 -- node n's edges by target, then flag: the stored order within a node is the coding's (mesh_sections.edge_order)
 local function byTo(tile, n)
-	local list = {}
-	for i = tile.first[n], tile.first[n + 1] - 1 do
-		list[#list + 1] = i
+	local to, cost, flag, list = {}, {}, {}, {}
+	for i = 1, T.Edges(tile, n - 1, to, cost, flag) do
+		list[i] = { to = to[i], cost = cost[i], flag = flag[i] }
 	end
 	table.sort(list, function(a, b)
-		return tile.to[a] < tile.to[b] or tile.to[a] == tile.to[b] and tile.flag[a] < tile.flag[b]
+		return a.to < b.to or a.to == b.to and a.flag < b.flag
 	end)
 	return list
 end
@@ -227,8 +227,8 @@ for _, key in ipairs(keys) do
 	end
 	for n = 1, tile.nnodes do
 		out("n", tile.node[n], tile.ref[n])
-		for _, i in ipairs(byTo(tile, n)) do
-			out("e", tile.to[i], string.format("%.17g", tile.cost[i]), tile.flag[i])
+		for _, e in ipairs(byTo(tile, n)) do
+			out("e", e.to, string.format("%.17g", e.cost), e.flag)
 		end
 		if tile.node[n] == 1 then
 			local r = tile.fall[tile.ref[n] + 1]

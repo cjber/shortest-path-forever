@@ -30,7 +30,9 @@ local env = require("mesh_env")
 local T = env.load().MeshTile
 local dir, map = arg[1], tonumber(arg[2])
 env.unpack(dir)
-local PASS = { graphFar = true, bytes = true, weighed = true }
+-- the packed graph (S3, its section offsets and tile.edges) is laid out as the finish leaves it; its decoded edges
+-- are compared instead, below
+local PASS = { graphFar = true, bytes = true, weighed = true, edges = true, s3 = true, s3start = true }
 local keys = {}
 for key in pairs(ShortestPathForeverMesh[map].index) do
 	keys[#keys + 1] = key
@@ -78,6 +80,13 @@ for _, key in ipairs(keys) do
 		fall[f] = tile.fall[f]
 	end
 	tile.fall = fall
+	-- the graph stays packed in tile.edges and decodes per node (MeshTile.Edges): compare what it decodes to
+	local to, cost, flag = {}, {}, {}
+	for n = 1, tile.nnodes do
+		to[n], cost[n], flag[n] = {}, {}, {}
+		T.Edges(tile, n - 1, to[n], cost[n], flag[n])
+	end
+	tile.to, tile.cost, tile.flag = to, cost, flag
 	dump(tostring(key), tile, {})
 end
 """
