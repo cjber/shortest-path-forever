@@ -33,6 +33,14 @@ local function cross(ax, ay, bx, by, px, py)
 	return (bx - ax) * (py - ay) - (by - ay) * (px - ax)
 end
 
+---The plane distance in yards from (x, y) to segment pq.
+function repro.apart(p, q, x, y)
+	local dx, dy = q.x - p.x, q.y - p.y
+	local n = dx * dx + dy * dy
+	local s = n > 0 and math.max(0, math.min(1, ((x - p.x) * dx + (y - p.y) * dy) / n)) or 0
+	return math.sqrt((p.x + s * dx - x) ^ 2 + (p.y + s * dy - y) ^ 2)
+end
+
 ---Whether segments pq and ab cross at a point inside both (touching at an end does not count).
 function repro.crosses(p, q, a, b)
 	local d1, d2 = cross(a.x, a.y, b.x, b.y, p.x, p.y), cross(a.x, a.y, b.x, b.y, q.x, q.y)

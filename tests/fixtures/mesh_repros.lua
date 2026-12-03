@@ -6,7 +6,7 @@
 --   none    no walk is an answer the report accepts (the goal may be unreachable)
 --   bends   the walk is not the straight line between its ends
 --   wall    the name of a wall the walk must not cross
---   via     { x, y, r }: the walk passes within r yards of (x, y), the fixture row's own reach
+--   via     { x, y, r }: a step of the walk passes within r yards of (x, y), the fixture row's own reach
 -- stylua: ignore
 return {
 	walls = {

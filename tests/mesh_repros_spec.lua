@@ -56,8 +56,8 @@ local function check(name, map, a, b, c)
 	if c.via then
 		local x, y, r = c.via[1], c.via[2], c.via[3]
 		local near = false
-		for _, p in ipairs(walk.points) do
-			near = near or (p.x - x) ^ 2 + (p.y - y) ^ 2 <= r * r
+		for i = 2, #walk.points do
+			near = near or repro.apart(walk.points[i - 1], walk.points[i], x, y) <= r
 		end
 		if not near then
 			fail(name, string.format("does not pass within %d yd of %.0f, %.0f", r, x, y))
