@@ -679,8 +679,11 @@ do
 		#points == #want.points and points[1].map == 2 and points[#points].x == want.points[#want.points].x,
 		"points"
 	)
+	-- A map whose pack holds no triangle: every end is off the mesh, as an end anywhere on a map with ground snaps to it.
+	local EMPTY = 11
+	build.install(env, EMPTY, {})
 	local missed
-	Mesh.Find(2, p, world(-5000, -5000), function(a, b)
+	Mesh.Find(EMPTY, world(300, 300), world(-5000, -5000), function(a, b)
 		missed = a == nil and b
 	end)
 	while pending do
@@ -689,23 +692,18 @@ do
 		fn()
 	end
 	assert(missed == "offmesh", "Find passes the reason on")
-	-- A batch whose targets are all off the mesh still stands on it; one standing off it says so.
+	-- A batch standing off the mesh says so.
 	assert(loadfile("Routing/Path.lua"))("ShortestPathForever", ns)
 	ns.Path.after = Mesh.after
-	local far = { map = 2, x = -5000, y = -5000 }
-	local reasons = {}
-	for _, case in ipairs({ { p, { far, far }, false }, { p, { far }, true }, { world(-5000, -5000), { q }, false } }) do
-		ns.Path.FindMany(2, case[1], case[2], function(costs, reason)
-			reasons[#reasons + 1] = { costs[1], reason }
-		end, nil, case[3])
-		while pending do
-			local fn = pending
-			pending = nil
-			fn()
-		end
+	local reason
+	ns.Path.FindMany(EMPTY, world(-5000, -5000), { world(300, 300) }, function(costs, why)
+		reason = { costs[1], why }
+	end)
+	while pending do
+		local fn = pending
+		pending = nil
+		fn()
 	end
-	assert(reasons[1][1] == false and reasons[1][2] == nil, "targets off the mesh leave the batch's point on it")
-	assert(reasons[2][1] == false and reasons[2][2] == nil, "and so do they reversed")
-	assert(reasons[3][1] == false and reasons[3][2] == "offmesh", "a point off the mesh fails its batch")
+	assert(reason[1] == false and reason[2] == "offmesh", "a point off the mesh fails its batch")
 	print(string.format("requests: sliced walk in %d frames, cancel releases, Find and FindCost answer", frames))
 end

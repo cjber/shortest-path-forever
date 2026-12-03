@@ -103,8 +103,7 @@ local function measure(map, points, swim)
 	return cost, wet
 end
 
--- The walk from `from` to `to` as Path.Find answers it: callback(points, cost) or callback(nil, reason, side), side
--- the end off the mesh when reason is "offmesh" (Mesh.Walk).
+-- The walk from `from` to `to` as Path.Find answers it: callback(points, cost) or callback(nil, reason).
 local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 	if hazards and hazards.ConnectorWalk(from, to) then
 		hazards = nil
@@ -114,9 +113,9 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 	if swim ~= 1 or hazards then
 		opts.cost, opts.plain = weigher(map, swim, hazards)
 	end
-	return Mesh.Request(map, from, to, opts, function(answer, reason, side)
+	return Mesh.Request(map, from, to, opts, function(answer, reason)
 		if not answer then
-			return callback(nil, reason, side)
+			return callback(nil, reason)
 		end
 		local cost, wet = measure(map, answer.points, swim)
 		local points = {}
@@ -170,15 +169,13 @@ function Mesh.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
 	return job
 end
 
----Path.FindCost on the mesh: callback(cost, reason, job), cost as Mesh.Find's or nil with the reason; job.offSide
----names the end off the mesh when the reason is "offmesh" (Mesh.Walk).
+---Path.FindCost on the mesh: callback(cost, reason, job), cost as Mesh.Find's or nil with the reason.
 function Mesh.FindCost(map, from, to, callback, waterWalking, hazards)
 	if not Mesh.Has(map) then
 		return noData(callback)
 	end
 	local job
-	job = search(map, from, to, waterWalking, hazards, nil, function(points, cost, side)
-		job.offSide = side
+	job = search(map, from, to, waterWalking, hazards, nil, function(points, cost)
 		callback(points and cost, not points and cost or nil, job)
 	end)
 	return job

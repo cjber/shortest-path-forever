@@ -55,7 +55,12 @@ flat({ x0 = 16, y0 = 16, n = 20, m = 8 }, -70, 0)
 local lake0, lake1 = flat({ x0 = 1066, y0 = 16, n = 4, m = 8 }, 0, WATER)
 flat({ x0 = 1066, y0 = 16, n = 4, m = 8 }, -10, 0)
 local land0, land1 = flat({ x0 = 16, y0 = 766, n = 4, m = 4 }, 0, 0)
-build.install(env, MAP, { [ROW * 100 + COL] = tile, [ROW * 100 + SWIM_COL] = swim })
+-- A third tile holding only the kept ground at the low-y edge of its square, x 16 to 616, y 16 to 316: the bake
+-- removed the island beside it, which filled the next tile, so that tile ships with no triangles.
+local ISLE_COL = COL + 8
+local isle = build.tile(ROW, ISLE_COL)
+build.grid(isle, { x0 = 16, y0 = 16, n = 8, m = 4, s = Q })
+build.install(env, MAP, { [ROW * 100 + COL] = tile, [ROW * 100 + SWIM_COL] = swim, [ROW * 100 + ISLE_COL] = isle })
 
 local function at(ix, iy, z, band)
 	local x, y = build.world(ROW, COL, ix, iy)
@@ -224,6 +229,27 @@ do
 	end
 	local t = T.Locate(g, g.gx + 166, g.gy + 916, SEA - 2.79)
 	assert(t >= land0 and t <= land1, "the ground over the end")
+end
+
+-- Asked over a floor the bake removed. Over the ground where a roof stood 30 yd up, more than a safe fall: the end
+-- snaps to the kept ground under it. On the removed island, in a tile that shipped with no triangles: the end snaps to
+-- the kept ground beside it in the next tile, at that ground's edge, and walks on from there.
+do
+	local roof = at(1400, 1400, 30)
+	local walk, why = Mesh.Walk(MAP, roof, onGround)
+	assert(walk, "an end over a removed roof walks: " .. tostring(why))
+	near(walk.points[1].z, GROUND, "from the kept ground under it")
+	near(walk.points[1].x, roof.x, "straight under it")
+	near(walk.points[1].y, roof.y, "straight under it, in y too")
+	assert(T.Get(MAP, ROW, ISLE_COL + 1) == false, "the island's tile shipped with no triangles")
+	local x, y = build.world(ROW, ISLE_COL, 300, -200)
+	local to = { build.world(ROW, ISLE_COL, 300, 300) }
+	walk, why = Mesh.Walk(MAP, { x = x, y = y, z = 12 }, { x = to[1], y = to[2], z = GROUND })
+	assert(walk, "an end on the removed island walks: " .. tostring(why))
+	assert(walk.startOff, "off the mesh")
+	near(walk.points[1].x, x, "from the kept ground beside it")
+	near(walk.points[1].y, select(2, build.world(ROW, ISLE_COL, 300, 16)), "at its edge")
+	near(walk.length, 284 / 15, "and walks on from there")
 end
 
 print("mesh endpoint spec passed")

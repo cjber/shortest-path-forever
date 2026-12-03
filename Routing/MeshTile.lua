@@ -559,16 +559,16 @@ function MeshTile.Stand(tile, x, y, z)
 	end
 end
 
----The triangle of `tile` an end at global (x, y) steps and height z yards (nil: unknown) stands on, and its distance
----in the plane from (x, y) in steps; nil for a tile with no triangles. With a height, the triangle MeshTile.Stand
----gives, at distance 0; otherwise, or where it gives none, the triangle nearest in space (heights in steps, as
----tools/baker/mesh_in.py snap ranks a fall's ends); with no height, the nearest in the plane. An exact tie goes to the
----smaller triangle.
+---The triangle of `tile` an end at global (x, y) steps and height z yards (nil: unknown) stands on, its distance in
+---the plane from (x, y) in steps, and the squared distance it was ranked by; nil for a tile with no triangles. With a
+---height, the triangle MeshTile.Stand gives, at distance 0; otherwise, or where it gives none, the triangle nearest in
+---space (heights in steps, as tools/baker/mesh_in.py snap ranks a fall's ends); with no height, the nearest in the
+---plane. The point may lie outside the tile. An exact tie goes to the smaller triangle.
 function MeshTile.Locate(tile, x, y, z)
 	if z then
 		local t = MeshTile.Stand(tile, x, y, z)
 		if t then
-			return t, 0
+			return t, 0, 0
 		end
 	end
 	local bi, bo = buckets(tile)
@@ -639,7 +639,7 @@ function MeshTile.Locate(tile, x, y, z)
 		return nil
 	end
 	local _, _, d = nearest(tile, best, x, y)
-	return best, d
+	return best, d, bestD
 end
 
 -- The cache --------------------------------------------------------------------------------------------------------

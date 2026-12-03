@@ -266,7 +266,7 @@ local advance
 
 -- Target `i` settled: its cost, or false. The answers go to progress while the batch runs; a paused batch keeps them
 -- on the job for whoever resumes it.
-local function settled(job, i, cost, reason, sub)
+local function settled(job, i, cost, reason)
 	job.current = nil
 	if job.cancelled then
 		return
@@ -279,9 +279,8 @@ local function settled(job, i, cost, reason, sub)
 		return
 	end
 	job.costs[i] = cost or false
-	-- The batch's own point is off the mesh when a walk found its end there without a tile; a target off it is not.
-	local side = reason == "offmesh" and sub.offSide
-	if side == "both" or side == (job.reverse and "goal" or "start") then
+	-- A walk off the mesh found no triangle on the map for either end, the batch's own point included.
+	if reason == "offmesh" then
 		job.offmesh = true
 	end
 	job.revision = job.revision + 1
@@ -310,8 +309,8 @@ advance = function(job)
 	if job.revision > 0 and job.progress then
 		job.progress(job.costs, nil, job)
 	end
-	job.current = measure(job, i, function(cost, reason, sub)
-		settled(job, i, cost, reason, sub)
+	job.current = measure(job, i, function(cost, reason)
+		settled(job, i, cost, reason)
 	end)
 end
 

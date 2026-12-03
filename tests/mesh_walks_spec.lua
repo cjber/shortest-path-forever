@@ -1,6 +1,6 @@
 -- tools/mesh_walks.lua on built tiles (tests/mesh_build.lua): Data/Walks.lua's text from the runtime's own searches.
 -- A pair on one landmass gets its rounded running yards each way, the reverse only when it differs, false where no walk
--- joins them; a pair across landmasses gets no entry; a place the mesh cannot stand on fails the bake.
+-- joins them; a pair across landmasses gets no entry; a place on a map with no ground fails the bake.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local build = require("mesh_build")
@@ -54,8 +54,13 @@ assert(up[1] == false and up[2] == false and up[3] and up[3] == up[4], "a pair s
 assert(not walks["a d"] and not walks["b d"] and not walks["c d"], "a pair across landmasses has no entry")
 print("mesh walks: costs each way, false for no walk, no pair across landmasses")
 
--- A place on no tile is never written as false.
-local off = place("e", 8516, 1516, 0)
-local ok, err = pcall(bake, ns, { [21] = { a, off } }, landmass)
+-- A place on a map with no ground to stand on is never written as false.
+build.install(env, 22, {})
+local function lost(key, ix)
+	local p = place(key, ix, 1516, 0)
+	p.point.map = 22
+	return p
+end
+local ok, err = pcall(bake, ns, { [22] = { lost("e", 516), lost("f", 2516) } }, landmass)
 assert(not ok and err:find("offmesh"), "a place off the mesh fails the bake: " .. tostring(err))
 print("mesh walks: a place off the mesh fails the bake")

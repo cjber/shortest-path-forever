@@ -9,30 +9,67 @@ end
 -- (Routing/MeshCorridor.lua), and the search in Routing/Mesh.lua run over them.
 local Mesh = ns.Mesh
 local T = ns.MeshTile
-local floor = math.floor
+local floor, max = math.floor, math.max
 local STEPS, TILE = T.STEPS, T.TILE
 
 -- A world point { x, y, z, band } (yards, z and band optional) on the mesh: its tile, triangle and global position in
--- steps, on the triangle of the tile under it that the point stands or lands on (MeshTile.Locate), moved onto it when
--- the point stands off the mesh (`off`), or nil. Start and goal take the same rule: a goal is a place to stand. With
--- no height, the player's height band (Band.lua) picks among the floors holding the point the smallest triangle it
--- holds; a band holding none of them is no measurement, as in MeshFloor.lua.
+-- steps, on the triangle the point stands or lands on (MeshTile.Locate), moved onto the nearest triangle when it
+-- stands off the mesh (`off`), or nil when the map has none. Start and goal take the same rule: a goal is a place to
+-- stand. The bake keeps only the floors a walk reaches, so a point over a removed roof or island may have no floor in
+-- its own tile: the nearest is searched in the tiles round it, ring by ring, until no tile left is nearer than the
+-- best found. With no height, the player's height band (Band.lua) picks among the floors holding the point the
+-- smallest triangle it holds; a band holding none of them is no measurement, as in MeshFloor.lua.
 local function place(p)
-	local tile = Mesh.Use(31 - floor(p.x / TILE), 31 - floor(p.y / TILE))
-	if not tile then
-		return nil
-	end
+	local row, col = 31 - floor(p.x / TILE), 31 - floor(p.y / TILE)
 	local X, Y = p.x * STEPS, p.y * STEPS
-	local t
-	if p.z == nil and p.band then
+	local tile, t, rank = Mesh.Use(row, col), nil, nil
+	if tile and p.z == nil and p.band then
 		T.Stack(tile, X, Y, function(u)
 			if (not t or u < t) and ns.Band.Holds(p.band, T.Height(tile, u, X, Y), T.HEIGHT_ERROR) then
 				t = u
 			end
 		end)
+		rank = t and 0
 	end
-	t = t or T.Locate(tile, X, Y, p.z)
+	if tile and not t then
+		local _
+		t, _, rank = T.Locate(tile, X, Y, p.z)
+	end
 	if not t then
+		tile = nil
+	end
+	-- A tile's triangles lie inside its square widened by the bias (MeshTile.Parse's gx), so one whose square is no
+	-- nearer in the plane than the best found holds none nearer in space either.
+	local span, bias = T.TILE_STEPS, T.XY_BIAS
+	local function probe(i, j)
+		if i < 0 or i > 63 or j < 0 or j > 63 then
+			return
+		end
+		local x0, y0 = (31 - i) * span - bias, (31 - j) * span - bias
+		local gx = max(x0 - X, 0, X - x0 - span - 2 * bias)
+		local gy = max(y0 - Y, 0, Y - y0 - span - 2 * bias)
+		local u = (not tile or gx * gx + gy * gy < rank) and Mesh.Use(i, j)
+		if u then
+			local v, _, k = T.Locate(u, X, Y, p.z)
+			if v and (not tile or k < rank) then
+				tile, t, rank = u, v, k
+			end
+		end
+	end
+	for r = 1, 63 do
+		if tile and rank <= max(0, (r - 1) * span - bias) ^ 2 then
+			break
+		end
+		for d = -r, r do
+			probe(row - r, col + d)
+			probe(row + r, col + d)
+		end
+		for d = 1 - r, r - 1 do
+			probe(row + d, col - r)
+			probe(row + d, col + r)
+		end
+	end
+	if not tile then
 		return nil
 	end
 	local x, y, d = T.Nearest(tile, t, X, Y)
@@ -51,8 +88,9 @@ local function walk(map, a, b, opts)
 	Mesh.Begin(map, opts)
 	local start, goal = place(a), place(b)
 	if not start or not goal then
+		-- the map holds no triangle in reach of either: both ends are off it
 		Mesh.Release()
-		return nil, "offmesh", not start and (goal and "start" or "both") or "goal"
+		return nil, "offmesh"
 	end
 	local stats = { expanded = 0 }
 	local S = Mesh.Running()
@@ -94,8 +132,8 @@ local function walk(map, a, b, opts)
 end
 
 ---The walk on `map` from a to b, each { x, y, z } in world yards: { length (horizontal yards, falls excluded),
----length3d, points, stats }, or nil and "offmesh" with the end that has no tile ("start", "goal" or "both"), or nil
----and "unreachable". Runs to completion; the game
+---length3d, points, stats }, or nil and "offmesh" when the map holds no triangle to
+---place its ends on, or nil and "unreachable". Runs to completion; the game
 ---uses Request. opts: falls = false to take none; corridor = false to search every
 ---tile, for data without S3 edges. With the corridor, a walk between tiles the gate graph cannot join is unreachable at
 ---once.
@@ -103,7 +141,7 @@ function Mesh.Walk(map, a, b, opts)
 	return Mesh.Guarded(walk, map, a, b, opts or {})
 end
 
----Queues a walk (arguments as Walk) in the walks' frame budget (Routing/MeshQueue.lua); callback(walk, reason, side)
+---Queues a walk (arguments as Walk) in the walks' frame budget (Routing/MeshQueue.lua); callback(walk, reason)
 ---gets Walk's answer, or nil and "error" when the search failed (reported to the error handler).
 function Mesh.Request(map, a, b, opts, callback)
 	return Mesh.Queue(callback, function()
