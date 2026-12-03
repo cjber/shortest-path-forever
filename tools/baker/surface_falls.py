@@ -18,7 +18,8 @@ side where the step's surface ends. A triangle the walk reaches turning about ei
 edge keeps one step, and one onto ground the walk already takes would hide ground past a gap. A move is not taken from a
 point of the ledge at the foot of a wall (the build's own body test blocks the point one lattice step past the edge
 there): the body leaves instead from the edge's lattice crossing clear of the wall nearest that point that still meets
-the surface within the radius at a contact of the same kind. A fall of FALL_SAFE or more is not baked (the client's
+the surface within the radius at a contact of the same kind; the stage writes the tile's own surfaces a wall keeps
+from every such point (walled). A fall of FALL_SAFE or more is not baked (the client's
 damaging falls); the next best contact stands in for one not taken. Nor is a fall through a gap narrower than the body:
 off an edge of a hole in the surface (a ring of open and wall edges on no tile border, winding over itself nowhere in
 plan) every point of which lies strictly within RADIUS of its ring, to below the ring's lowest corner. The body's axis
@@ -63,14 +64,19 @@ class Row:
 
 
 def read(path):
-    """The radius and the rows of the steps and falls the stage wrote to path."""
+    """The radius, the rows of the steps and falls the stage wrote to path, and its walled ledges: {(triangle, edge):
+    {landing triangle}} of the tile's own landings a wall at the edge keeps the body from."""
     lines = Path(path).read_text().splitlines()
     key, radius = lines[0].split()
     if key != "radius":
         raise ValueError(f"{path} is not a falls file")
-    rows = []
+    rows, walled = [], {}
     for line in lines[1:]:
         kind, *v = line.split()
+        if kind == "walled":
+            t, e, landing = (int(k) for k in v)
+            walled.setdefault((t, e), set()).add(landing)
+            continue
         n = [int(k) for k in v[11:]]
         rows.append(
             Row(
@@ -85,7 +91,7 @@ def read(path):
                 n[9],
             )
         )
-    return float(radius), rows
+    return float(radius), rows, walled
 
 
 def landing(row, rc):
@@ -131,8 +137,10 @@ def make_fall(mesh, row):
 
 
 def attach(mesh, path):
-    """Set mesh.falls to the steps and falls the stage wrote to path for the tile of surface build mesh."""
-    mesh.falls = [make_fall(mesh, row) for row in read(path)[1]]
+    """Set mesh.falls to the steps and falls the stage wrote to path for the tile of surface build mesh, and
+    mesh.walled to its walled ledges (read)."""
+    _radius, rows, mesh.walled = read(path)
+    mesh.falls = [make_fall(mesh, row) for row in rows]
 
 
 def arrivals(rc, falls_dir):

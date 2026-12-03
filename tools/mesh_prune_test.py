@@ -16,7 +16,7 @@ import mesh_prune  # noqa: E402
 
 from tools.mesh_portals_test import GAP, WMO, portals  # noqa: E402
 from tools.surface_falls_test import GROUND, falls, on_triangle  # noqa: E402
-from tools.surface_gen_test import EAST, box, grid  # noqa: E402
+from tools.surface_gen_test import EAST, box, grid, quad  # noqa: E402
 
 TOP = [(222.0, 230.0, 8.0, 0.0, 0.0)]  # a shipped point on the block's top
 FOOT = [(205.0, 205.0, 0.0, 0.0, 0.0)]  # a shipped point on the ground off the block
@@ -164,6 +164,22 @@ class PruneTests(unittest.TestCase):
         self.assertEqual(len(mesh_prune.near_misses(mesh_prune.Surface(mesh), height)), 1)
         mesh.verts = [(x - 30 * mesh_in.XY_STEPS, y, z) if z > 0 else (x, y, z) for x, y, z in mesh.verts]
         self.assertEqual(mesh_prune.near_misses(mesh_prune.Surface(mesh), height), [])
+
+    def test_a_floor_a_wall_bars_from_the_edge_is_no_near_miss(self):
+        # a floor 5 yd up with a ledge half a yard down past its east edge, and over the whole edge a lintel just over
+        # a step above the floor: the body cannot leave the edge toward the ledge anywhere, so the ledge is dropped
+        # with no link missing, though it lies within the radius and a step of the reached floor
+        floor = quad((212.0, 212.0, 5.0), (228.0, 212.0, 5.0), (228.0, 248.0, 5.0), (212.0, 248.0, 5.0), source=WMO)
+        ledge = box(228.2, 212.0, 250.0, 248.0, 4.5)
+        lintel = box(228.45, 212.0, 250.0, 248.0, 9.0, bottom=7.01)
+        mesh, _other, _radius, stats = falls(GROUND + floor + ledge + lintel)
+        self.assertGreater(stats["walled"], 0)
+        self.assertTrue(mesh.walled)
+        height = flood(mesh, [(220.0, 230.0, 5.0, 0.0, 0.0)])
+        S = mesh_prune.Surface(mesh)
+        self.assertEqual(mesh_prune.near_misses(S, height), [])
+        mesh.walled = {}
+        self.assertEqual(len(mesh_prune.near_misses(S, height)), 1)
 
     def test_two_triangles_on_one_place_keep_the_ground_and_link_it(self):
         # map 0 56_27: shallow water and the ground under it welded onto one vertex set, every edge of both a folded

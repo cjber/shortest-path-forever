@@ -20,11 +20,13 @@ those whose ledge lies below the top of a kept triangle and whose landing is kep
 triangles are kept, renumbered with the kept triangles; a fall into another tile keeps that tile's surface numbering.
 
 A dropped floor (ground or liquid, joined across edges and joins) of at least NEAR_MISS yd² with a corner within the
-player's radius in plan and a step in height of reached floor, off that floor in plan and nearest it on an open edge, is
-one the walk all but enters: a missing link (a join, a step, a seam), not floor nobody can reach. A corner over or under
-reached floor within a step is a buried layer (no body fits between the two), and one nearest an edge with a neighbour
-or a join is covered by that neighbour, so neither counts. `near_misses` lists them and the bake fails on any, so such a
-bug is loud rather than silently deleted.
+player's radius in plan and a step in height of reached floor, off that floor in plan, nearest it on an open edge and
+strictly past that edge's line (where the falls stage meets a surface), is one the walk all but enters: a missing link
+(a join, a step, a seam), not floor nobody can reach, unless a wall at that edge bars the body from the floor (the falls
+stage found one at every point of the edge that meets it). A corner over or under reached floor within a step is a
+buried layer (no body fits between the two), and one nearest an edge with a neighbour or a join is covered by that
+neighbour, so neither counts. `near_misses` lists them and the bake fails on any, so such a bug is loud rather than
+silently deleted.
 
 Heights compare exactly, as Mesh.Descends compares: every height the walk meets is a lattice height (half yards from
 the tile's base), the step 2.0 yd, a shipped point's height, or a fall end's height on its triangle's plane, rounded
@@ -166,15 +168,23 @@ def edge_distance(a, b, x, y):
     return (a[0] + s * ex - x) ** 2 + (a[1] + s * ey - y) ** 2
 
 
-def open_near(S, w, x, y, d):
-    """Whether triangle w's plan point nearest (x, y), d steps² away, lies on an open edge of w: one with no
-    neighbour, no join and on no tile border, the edges tools/baker/surface_falls.py steps off."""
+def open_near(S, w, x, y, d, part):
+    """Whether triangle w's plan point nearest (x, y), d steps² away, lies on an open edge of w (one with no
+    neighbour, no join and on no tile border, the edges tools/baker/surface_falls.py steps off) that the body leaving
+    it meets (x, y) from: (x, y) lies strictly past the edge's line, as the stage meets a surface, and no wall bars the
+    edge from the floor `part` (a set of triangles), the stage having found one at every point of it that meets them."""
     mesh = S.mesh
     pts = [mesh.verts[v] for v in mesh.tris[w]]
+
+    def past(a, b):  # strictly right of a to b, the outside of a counter-clockwise triangle's edge
+        return (b[0] - a[0]) * (y - a[1]) - (b[1] - a[1]) * (x - a[0]) < 0
+
     return any(
         mesh.adj[w][e] < 0
         and not S.joins.get((w, e))
         and (w, e) not in S.border
+        and past(pts[e], pts[(e + 1) % 3])
+        and not mesh.walled.get((w, e), set()) & part
         and edge_distance(pts[e], pts[(e + 1) % 3], x, y) == d
         for e in range(3)
     )
@@ -372,6 +382,7 @@ def near_misses(S, height, least=NEAR_MISS):
         size = float(area[part].sum())
         if size < least:
             continue
+        members = set(part)
         rim = sorted({int(t[w, k]) for w in part for e in range(3) if mesh.adj[w][e] < 0 for k in (e, (e + 1) % 3)})
         for corner in rim:
             x, y, z = mesh.verts[corner]
@@ -386,7 +397,7 @@ def near_misses(S, height, least=NEAR_MISS):
             # between the two, so no move joins them there: a buried layer, not a near miss. Off reached floor the
             # body steps only across an open edge; past any other edge it stands on the neighbour, which covers the
             # corner when it is floor within a step.
-            if near and min(d for d, _, _ in near) > 0 and any(open_near(S, w, x, y, d) for d, w, _ in near):
+            if near and min(d for d, _, _ in near) > 0 and any(open_near(S, w, x, y, d, members) for d, w, _ in near):
                 found.append((size, (float(p[corner, 0]), float(p[corner, 1]), float(p[corner, 2]))))
                 break
     return found

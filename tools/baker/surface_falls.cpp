@@ -654,6 +654,7 @@ int main(int argc, char **argv) {
             // axis) is not left by that move
             const Tri ledge{own.world(own.tris[t][0]), own.world(own.tris[t][1]), own.world(own.tris[t][2])};
             bool any_walled = false;
+            std::set<int> refused;  // the tile's own landings a wall keeps the body from at every point that meets them
             auto walled = [&](const Q2 &s) {
                 double sx = ox + mpq_class(s.x / XY_STEPS).get_d(), sy = oy + mpq_class(s.y / XY_STEPS).get_d();
                 return body_blocked(faces, ledge, sx + (b.y - a.y) / length / XY_STEPS,
@@ -683,6 +684,7 @@ int main(int argc, char **argv) {
             auto open = [&](Contact &k, bool is_step) {
                 if (!walled(k.from)) return true;
                 any_walled = true;
+                if (!k.best->dr && !k.best->dc) refused.insert(k.best->t);
                 if (from.x == to.x && from.y == to.y) return false;
                 crossing_points();
                 const vector<Q2> past = past_line(la, lb, *k.best);
@@ -710,6 +712,7 @@ int main(int argc, char **argv) {
                     const mpq_class z = height_at(*k.best, n);
                     if (z > ledge_height(s) + step_up || (z >= m_z - step_up) != is_step || walled(s)) continue;
                     k.at = n, k.from = s, k.z = z;
+                    if (!k.best->dr && !k.best->dc) refused.erase(k.best->t);
                     return true;
                 }
                 return false;
@@ -739,6 +742,12 @@ int main(int argc, char **argv) {
                 }
                 return true;
             });
+            // the near-miss check (mesh_prune.near_misses) reads these: ground a wall bars from the edge is no link
+            // the bake lacks
+            for (int l : refused) {
+                std::snprintf(line, sizeof line, "walled %d %d %d\n", t, e, l);
+                out += line;
+            }
             if (!step.best && !fall.best) {
                 if (any_walled) stats["walled"]++;
                 continue;
