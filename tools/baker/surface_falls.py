@@ -12,11 +12,12 @@ the surface's point nearest the edge's midpoint, found exactly on the lattice. A
 above or below, is a step; one lower is a fall; one higher is a riser no step climbs, the rise being measured from the
 point of the edge the body leaves from (on a steep edge below the ledge), not from the ledge. Heights are compared
 exactly in the tiles' stored units, so a drop of exactly STEP_UP is a step, as mesh_in's STEP_UP rule reads it. The
-edge keeps the highest contact of each kind, of equally high ones the nearest in plan, then the smaller tile and
-triangle, so an edge can be both stepped and fallen off: a body on the step's surface still drops past its far side
-where the step's surface ends. A ledge that stands at the foot of a wall (the build's own body test blocks the point
-one lattice step past the edge) is left by neither, and a fall of FALL_SAFE or more is not baked (the client's
-damaging falls). Nor is a fall through a gap narrower than the body: off an edge of a hole in the surface (a ring of
+edge keeps the highest contact of each kind the move can take, of equally high ones the nearest in plan, then the
+smaller tile and triangle, so an edge can be both stepped and fallen off: a body on the step's surface still drops past
+its far side where the step's surface ends. A move is not taken from a point of the ledge at the foot of a wall (the
+build's own body test blocks the point one lattice step past the edge there), and a fall of FALL_SAFE or more is not
+baked (the client's damaging falls); the next best contact, reached from another point of a long edge, stands in for
+one not taken. Nor is a fall through a gap narrower than the body: off an edge of a hole in the surface (a ring of
 open and wall edges on no tile border, winding over itself nowhere in plan) every point of which lies strictly within
 RADIUS of its ring, to below the ring's lowest corner. The body's axis cannot stand over such a gap clear of its rim,
 so it rests on the rim; a step across the gap stays. Each is the edge's midpoint to the contact; the stage writes the

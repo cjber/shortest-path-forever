@@ -153,6 +153,18 @@ class PruneTests(unittest.TestCase):
                 self.assertTrue(math.isclose(near[0][0], 40.0 * 60.0, rel_tol=0.05), near)
                 self.assertEqual(mesh_prune.near_misses(S, height, least=near[0][0] + 1.0), [])
 
+    def test_a_floor_buried_within_a_step_of_reached_ground_is_no_near_miss(self):
+        # the near-miss mesh above with its floor moved in plan to lie wholly over the reached ground, 1.5 yd up: no
+        # body fits between the two, so no move is missing, though every corner is within a step of reached floor
+        floor = grid(240.0 + GAP, 200.0, 260.0, 260.0, z=1.5, source=WMO)
+        mesh, _radius, _stats = portals(grid(200.0, 200.0, 240.0, 260.0) + floor)
+        mesh.falls, mesh.portals = [], []
+        height = flood(mesh, FOOT)
+        self.assertTrue(np.any(height == -np.inf))
+        self.assertEqual(len(mesh_prune.near_misses(mesh_prune.Surface(mesh), height)), 1)
+        mesh.verts = [(x - 30 * mesh_in.XY_STEPS, y, z) if z > 0 else (x, y, z) for x, y, z in mesh.verts]
+        self.assertEqual(mesh_prune.near_misses(mesh_prune.Surface(mesh), height), [])
+
     def test_two_triangles_on_one_place_keep_the_ground_and_link_it(self):
         # map 0 56_27: shallow water and the ground under it welded onto one vertex set, every edge of both a folded
         # wall, a sealed island with a gate of its own on each shared border

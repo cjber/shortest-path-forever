@@ -207,21 +207,35 @@ static bool body_blocked(const Faces &faces, const Tri &floor, double x, double 
     return false;
 }
 
-// The best contact of one kind past a ledge: the highest (z, 1/Z_BASE_STEPS yd), then the nearest in plan to the edge's
-// midpoint (d, squared steps), where the record stores its ledge and from which it measures its cost, then the smaller
-// tile and triangle
+// The best contact of one kind past a ledge that the move can take: the highest (z, 1/Z_BASE_STEPS yd), then the
+// nearest in plan to the edge's midpoint (d, squared steps), where the record stores its ledge and from which it measures
+// its cost, then the smaller tile and triangle. A contact the move cannot take (from a wall's foot, say) leaves the next
+// best, which the body reaches from another point of the edge.
 struct Contact {
+    struct Offer {
+        const Landing *l;
+        Q2 at, from;
+        mpq_class z, d;
+    };
+    vector<Offer> offers;
     const Landing *best = nullptr;
     Q2 at, from;  // the contact, and the point of the ledge's edge nearest it
     mpq_class z, d;
     void offer(const Landing &l, const Q2 &n, const Q2 &s, const mpq_class &nz, const mpq_class &nd) {
-        if (best) {
-            int high = cmp(nz, z), near = cmp(d, nd);
-            if (high < 0 || (high == 0 && (near < 0 || (near == 0 && std::tie(best->dr, best->dc, best->t) <=
-                                                                          std::tie(l.dr, l.dc, l.t)))))
-                return;
+        offers.push_back({&l, n, s, nz, nd});
+    }
+    // takes the best offer `ok` admits, none when it admits none
+    template <class F> void choose(F ok) {
+        std::sort(offers.begin(), offers.end(), [](const Offer &a, const Offer &b) {
+            if (int high = cmp(a.z, b.z)) return high > 0;
+            if (int near = cmp(a.d, b.d)) return near < 0;
+            return std::tie(a.l->dr, a.l->dc, a.l->t) < std::tie(b.l->dr, b.l->dc, b.l->t);
+        });
+        for (const Offer &o : offers) {
+            best = o.l, at = o.at, from = o.from, z = o.z, d = o.d;
+            if (ok(*this)) return;
         }
-        best = &l, at = n, from = s, z = nz, d = nd;
+        best = nullptr;
     }
 };
 
@@ -541,7 +555,7 @@ int main(int argc, char **argv) {
             // its height is compared with the edge's at its midpoint, where the record stores its ledge, to tell a step
             // from a fall, and with the edge's at the point the body leaves from to tell whether it climbs the riser.
             // Within a step of the ledge it steps onto the surface; lower, it falls. Of each kind the highest contact
-            // wins, then the nearest the edge's midpoint in plan, then the smaller tile and triangle.
+            // the move can take wins, then the nearest the edge's midpoint in plan, then the smaller tile and triangle.
             int ea = own.tris[t][e], eb = own.tris[t][(e + 1) % 3];
             L2 la = own.lattice(ea, 0, 0), lb = own.lattice(eb, 0, 0);
             const Q2 m = {frac(la.x + lb.x, 2), frac(la.y + lb.y, 2)};
@@ -590,35 +604,14 @@ int main(int argc, char **argv) {
                 mpq_class to_m = (n.x - m.x) * (n.x - m.x) + (n.y - m.y) * (n.y - m.y);
                 (z >= m_z - step_up ? step : fall).offer(l, n, s, z, to_m);
             });
-            if (!step.best) stats["no_step"]++;
-            if (!fall.best) stats["no_landing"]++;
+            if (step.offers.empty()) stats["no_step"]++;
+            if (fall.offers.empty()) stats["no_landing"]++;
+            if (step.offers.empty() && fall.offers.empty()) continue;
             // a contact's end as the row writes it, world yards
             auto written = [&](const Contact &k, double end[3]) {
                 end[0] = ox + mpq_class(k.at.x / XY_STEPS).get_d(), end[1] = oy + mpq_class(k.at.y / XY_STEPS).get_d();
                 end[2] = mpq_class(k.z / Z_BASE_STEPS).get_d();
             };
-            // a fall is judged as the runtime reads it, between its stored ends: one of FALL_SAFE or more is not
-            // baked, and the stored ends of a contact lower than a step always drop
-            if (fall.best) {
-                double end[3];
-                written(fall, end);
-                mpq_class drop = stored_drop(own, t, e, *fall.best, end, r, c);
-                if (drop <= 0) {
-                    // the contact's stored ends do not drop (a sliver landing holds no lattice point below the ledge
-                    // near the contact), so the runtime cannot read the row as a fall: it is not baked
-                    stats["stored_no_drop"]++;
-                    fall.best = nullptr;
-                } else if (drop >= fall_safe) {
-                    stats["beyond_safe"]++;
-                    fall.best = nullptr;
-                }
-            }
-            auto gap = gaps.find({t, e});
-            if (fall.best && gap != gaps.end() && fall.z < gap->second) {
-                stats["narrow_gap"]++;
-                fall.best = nullptr;
-            }
-            if (!step.best && !fall.best) continue;
             if (!faces_loaded) {
                 load_faces(raw_dir, map_id, r, c, faces, own_faces);
                 faces_loaded = true;
@@ -627,15 +620,40 @@ int main(int argc, char **argv) {
             // edge where the move leaves it, past the true edge whatever its rounding: at most half a step on each
             // axis) is not left by that move
             const Tri ledge{own.world(own.tris[t][0]), own.world(own.tris[t][1]), own.world(own.tris[t][2])};
-            auto walled = [&](const Contact &k) {
+            bool any_walled = false;
+            auto open = [&](const Contact &k) {
                 double sx = ox + mpq_class(k.from.x / XY_STEPS).get_d(), sy = oy + mpq_class(k.from.y / XY_STEPS).get_d();
-                return body_blocked(faces, ledge, sx + (b.y - a.y) / length / XY_STEPS,
-                                    sy - (b.x - a.x) / length / XY_STEPS);
+                bool walled = body_blocked(faces, ledge, sx + (b.y - a.y) / length / XY_STEPS,
+                                           sy - (b.x - a.x) / length / XY_STEPS);
+                any_walled |= walled;
+                return !walled;
             };
-            if (step.best && walled(step)) step.best = nullptr;
-            if (fall.best && walled(fall)) fall.best = nullptr;
+            step.choose(open);
+            auto gap = gaps.find({t, e});
+            fall.choose([&](const Contact &k) {
+                // a fall is judged as the runtime reads it, between its stored ends: one of FALL_SAFE or more is not
+                // baked, and the stored ends of a contact lower than a step always drop
+                double end[3];
+                written(k, end);
+                mpq_class drop = stored_drop(own, t, e, *k.best, end, r, c);
+                if (drop <= 0) {
+                    // the contact's stored ends do not drop (a sliver landing holds no lattice point below the ledge
+                    // near the contact), so the runtime cannot read the row as a fall: it is not baked
+                    stats["stored_no_drop"]++;
+                    return false;
+                }
+                if (drop >= fall_safe) {
+                    stats["beyond_safe"]++;
+                    return false;
+                }
+                if (gap != gaps.end() && k.z < gap->second) {
+                    stats["narrow_gap"]++;
+                    return false;
+                }
+                return open(k);
+            });
             if (!step.best && !fall.best) {
-                stats["walled"]++;
+                if (any_walled) stats["walled"]++;
                 continue;
             }
             for (auto [kind, c] : {std::pair{"step", &step}, std::pair{"fall", &fall}}) {

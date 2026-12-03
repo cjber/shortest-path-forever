@@ -87,6 +87,30 @@ class SurfaceFallTests(unittest.TestCase):
         for fall in floor_falls:  # none leaves the floor's edge at the wall, eastward
             self.assertLessEqual(fall.end[0], fall.start[0])
 
+    def test_a_walled_contact_leaves_the_next_one_along_the_edge(self):
+        # one long floor edge: past its south half a ledge half a yard down lies under a lintel just over a step above
+        # the floor (clear of the floor by more than the body's reach, so the floor stays one edge), where the body
+        # cannot stand; past its north half ground a yard and a half down is open. The walled ledge is the highest
+        # contact, and the edge still steps down onto the open ground past its north half
+        floor = quad(
+            (212.0, 212.0, 5.0),
+            (228.0, 212.0, 5.0),
+            (228.0, 248.0, 5.0),
+            (212.0, 248.0, 5.0),
+            source=raw_extract.SOURCE_WMO,
+        )
+        south = box(228.2, 212.0, 240.0, 228.0, 4.5)
+        north = box(228.2, 228.0, 240.0, 248.0, 3.5)
+        lintel = box(228.45, 212.0, 240.0, 228.0, 9.0, bottom=7.01)
+        mesh, _other, _radius, stats = falls(GROUND + floor + south + north + lintel)
+        self.assertGreater(stats["walled"], 0)
+        steps = [fall for fall in mesh.falls if fall.kind == mesh_in.STEP and abs(fall.start[2] - 5.0) <= 0.25]
+        self.assertEqual(len(steps), 1)
+        (sx, _sy, _sz), (_ex, ey, ez) = steps[0].start, steps[0].end
+        self.assertAlmostEqual(sx, 228.0, delta=0.1)
+        self.assertGreater(ey, 228.0)
+        self.assertAlmostEqual(ez, 3.5, delta=0.25)
+
     def test_a_drop_within_a_step_is_walked(self):
         mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 1.5))
         self.assertEqual((mesh.falls, stats["falls"]), ([], 0))

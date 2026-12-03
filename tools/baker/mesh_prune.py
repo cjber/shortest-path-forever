@@ -20,9 +20,11 @@ those whose ledge lies below the top of a kept triangle and whose landing is kep
 triangles are kept, renumbered with the kept triangles; a fall into another tile keeps that tile's surface numbering.
 
 A dropped floor (ground or liquid, joined across edges and joins) of at least NEAR_MISS yd² with a corner within the
-player's radius in plan and a step in height of reached floor is one the walk all but enters: a missing link (a join, a
-step, a seam), not floor nobody can reach. `near_misses` lists them and the bake fails on any, so such a bug is loud
-rather than silently deleted.
+player's radius in plan and a step in height of reached floor, off that floor in plan and nearest it on an open edge, is
+one the walk all but enters: a missing link (a join, a step, a seam), not floor nobody can reach. A corner over or under
+reached floor within a step is a buried layer (no body fits between the two), and one nearest an edge with a neighbour
+or a join is covered by that neighbour, so neither counts. `near_misses` lists them and the bake fails on any, so such a
+bug is loud rather than silently deleted.
 
 Heights compare exactly, as Mesh.Descends compares: every height the walk meets is a lattice height (half yards from
 the tile's base), the step 2.0 yd, a shipped point's height, or a fall end's height on its triangle's plane, rounded
@@ -154,6 +156,28 @@ def nearest(pts, x, y):
         if best is None or d < best[0]:
             best = (d, uz + s * (vz - uz))
     return best
+
+
+def edge_distance(a, b, x, y):
+    """The squared plan distance (steps²) from lattice point (x, y) to the segment of lattice points a b, exactly."""
+    ex, ey = b[0] - a[0], b[1] - a[1]
+    length = ex * ex + ey * ey
+    s = min(max(Fraction((x - a[0]) * ex + (y - a[1]) * ey, length), 0), 1) if length else Fraction(0)
+    return (a[0] + s * ex - x) ** 2 + (a[1] + s * ey - y) ** 2
+
+
+def open_near(S, w, x, y, d):
+    """Whether triangle w's plan point nearest (x, y), d steps² away, lies on an open edge of w: one with no
+    neighbour, no join and on no tile border, the edges tools/baker/surface_falls.py steps off."""
+    mesh = S.mesh
+    pts = [mesh.verts[v] for v in mesh.tris[w]]
+    return any(
+        mesh.adj[w][e] < 0
+        and not S.joins.get((w, e))
+        and (w, e) not in S.border
+        and edge_distance(pts[e], pts[(e + 1) % 3], x, y) == d
+        for e in range(3)
+    )
 
 
 def reached(S, seeds, falls, start=None):
@@ -319,7 +343,8 @@ def reach(mesh, S, points, around, start=None):
 
 def near_misses(S, height, least=NEAR_MISS):
     """[(plan area yd², corner (x, y, z) tile yd)] of each dropped floor of at least `least` yd² with a corner of its
-    rim within the player's radius in plan and a step in height of reached floor, compared exactly. A floor is ground or
+    rim within the player's radius in plan and a step in height of reached floor, off all such floor in plan and nearest
+    one on an open edge of it (`open_near`), compared exactly. A floor is ground or
     liquid the walk did not reach, joined across shared edges and joins, and its rim the corners of its open edges;
     reached floor is a non-steep reached triangle, or the part of a steep one strictly below the height it was reached
     at."""
@@ -351,11 +376,17 @@ def near_misses(S, height, least=NEAR_MISS):
         for corner in rim:
             x, y, z = mesh.verts[corner]
             c = S.near(S.index, (p[corner, 0], p[corner, 1]) * 2, RADIUS, lambda c: height[c] > -np.inf)
-            if any(
-                d <= reach2 and abs(h - z) <= STEP * ZS and h / ZS < height[w]
+            near = [
+                (d, w, h)
                 for w in sorted(set(c.tolist()))
                 for d, h in [nearest([mesh.verts[v] for v in mesh.tris[w]], x, y)]
-            ):
+                if d <= reach2 and abs(h - z) <= STEP * ZS and h / ZS < height[w]
+            ]
+            # reached floor over or under the corner within a step leaves the body (HEIGHT, above STEP) no room
+            # between the two, so no move joins them there: a buried layer, not a near miss. Off reached floor the
+            # body steps only across an open edge; past any other edge it stands on the neighbour, which covers the
+            # corner when it is floor within a step.
+            if near and min(d for d, _, _ in near) > 0 and any(open_near(S, w, x, y, d) for d, w, _ in near):
                 found.append((size, (float(p[corner, 0]), float(p[corner, 1]), float(p[corner, 2]))))
                 break
     return found
