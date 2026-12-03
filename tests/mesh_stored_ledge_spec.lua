@@ -54,7 +54,7 @@ local function record(ledge)
 	tile = T.Get(MAP, ROW, COL)
 	T.Bind(tile)
 	T.Records(tile)
-	return tile.fall[1]
+	return T.Record(tile, 1)
 end
 
 local mid = record(nil)

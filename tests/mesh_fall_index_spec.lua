@@ -68,13 +68,13 @@ install(1)
 local tile = T.Get(MAP, ROW, COL)
 T.Bind(tile)
 T.Records(tile)
-local lx, ly = tile.fall[1].lx, tile.fall[1].ly
+local lx, ly = T.Record(tile, 1).lx, T.Record(tile, 1).ly
 assert(tile.read and tile.read.dx[1] and tile.read.dy[1], "the first read keeps the landing it derived")
 local kept = T.Bytes(tile)
 for _ = 1, 3 do
 	collectgarbage("collect")
-	assert(tile.fall[1].lx == lx and tile.fall[1].ly == ly, "a record reads the same each time")
-	assert(rawget(tile.fall[1], "dx") == tile.read.dx[1], "a record decoded again takes the landing kept, not derived")
+	assert(T.Record(tile, 1).lx == lx and T.Record(tile, 1).ly == ly, "a record reads the same each time")
+	assert(T.Row(tile, 1).dx == tile.read.dx[1], "a record decoded again takes the landing kept, not derived")
 end
 assert(T.Bytes(tile) == kept, "a record read again keeps nothing more")
 -- and the tile's bytes count it

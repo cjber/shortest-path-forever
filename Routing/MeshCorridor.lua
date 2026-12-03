@@ -97,7 +97,7 @@ local function join(side, p, into, falls)
 			q = T.GatePoint(tile, ref + 1)
 			q = q and (not own or tile.gatePiece[ref + 1] == own) and q
 		elseif joins and kind == (into and 3 or 1) then
-			local rec = into and tile.incoming[ref + 1] or tile.fall[ref + 1]
+			local rec = into and tile.incoming[ref + 1] or T.Record(tile, ref + 1)
 			local t = into and rec.finish or rec.start
 			if not own or piece(tile, t) == own then
 				q = { t = t, x = into and rec.lx or rec.qx, y = into and rec.ly or rec.qy }
@@ -107,7 +107,6 @@ local function join(side, p, into, falls)
 			side.node[#side.node + 1] = n
 			side.at[#side.at + 1] = { tile = tile, t = q.t, x = q.x, y = q.y }
 		end
-		Check() -- a record's ledge or landing may be derived on read
 	end
 end
 
@@ -150,7 +149,8 @@ local function route(out, into, map, falls)
 		if kind == 0 then
 			x, y = T.GateMid(tile, ref)
 		elseif kind == 1 then
-			x, y = tile.fall[ref].qx, tile.fall[ref].qy
+			local rec = T.Record(tile, ref)
+			x, y = rec.qx, rec.qy
 		else
 			x, y = tile.incoming[ref].lx, tile.incoming[ref].ly
 		end
@@ -187,7 +187,7 @@ local function route(out, into, map, falls)
 			end
 			if kind == 1 then
 				local f = tile.ref[n + 1] + 1
-				local rec = tile.fall[f]
+				local rec = T.Record(tile, f)
 				if rec.step or falls then
 					local land = graph(rec.row, rec.col)
 					if land then

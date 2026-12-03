@@ -154,8 +154,8 @@ local function least(v, n)
 	end
 end
 
--- Buffers the landing derive reuses (one runs at a time, with no yield inside): a tile's derive meets every triangle
--- near a ledge, and a table each would make one long edge's derive a GC pause.
+-- Buffers the landing derive reuses (one runs at a time, and it yields only between candidates): a tile's derive
+-- meets every triangle near a ledge, and a table each would make one long edge's derive a GC pause.
 local nqx, nqy, nds = {}, {}, {}
 local cOut, cPx, cPy, cNX, cNY, cD, cNear, cTm = {}, {}, {}, {}, {}, {}, {}, {}
 local CX, CY, CZ = {}, {}, {}
@@ -273,6 +273,8 @@ local function landingTriangle(tile, t, e, step)
 	local len2 = ex * ex + ey * ey
 	local far = (REACH + 1e-6) * math.sqrt(len2)
 	T.Near(tile, min(ax, bx) - REACH, min(ay, by) - REACH, max(ax, bx) + REACH, max(ay, by) + REACH, function(u)
+		-- a long edge's box meets thousands of triangles: no count of them bounds a slice
+		Check()
 		localCorners(tile, u, CX, CY, CZ)
 		local o1 = ey * (CX[1] - ax) - ex * (CY[1] - ay)
 		local o2 = ey * (CX[2] - ax) - ex * (CY[2] - ay)
@@ -385,29 +387,6 @@ local function derive(rec)
 	end
 end
 
-local DERIVED = { qx = true, qy = true, lx = true, ly = true }
-local DERIVED_HERE = {
-	qx = true,
-	qy = true,
-	lx = true,
-	ly = true,
-	finish = true,
-	dx = true,
-	dy = true,
-	qz = true,
-	lz = true,
-	height = true,
-	cost = true,
-}
-local Derived = {
-	__index = function(rec, k)
-		if (rawget(rec, "here") and DERIVED_HERE or DERIVED)[k] then
-			derive(rec)
-			return rawget(rec, k)
-		end
-	end,
-}
-
 -- The S3 columns in stored order (docs/nav-format.md 4.4, mesh_sections.S3_COLUMNS), each after its byte length.
 local KEYS, COUNTS, FLAGS, FIRST, CODES, ESCAPES, FAR, LAND_DERIVED, DX, DY = 1, 2, 3, 4, 5, 6, 7, 8, 9, 10
 local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 11, 12, 13, 14, 15
@@ -488,7 +467,8 @@ local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 			rec.dx, rec.dy = read.dx[g], read.dy[g]
 		end
 		rec.start, rec.edge, rec.index = t, e, g
-		rawset(fall, g, setmetatable(rec, Derived))
+		fall[g] = rec
+		Check()
 	end
 end
 
@@ -669,10 +649,10 @@ end
 MeshTile.graphTables, MeshTile.INC_TILE, MeshTile.EDGE_FLAG = graphTables, INC_TILE, EDGE_FLAG
 MeshTile.COLUMNS, MeshTile.COLUMN = COLUMNS, { KEYS, COUNTS, FLAGS, FIRST, CODES, ESCAPES, FAR, LAND_DERIVED, DX, DY }
 
----Decodes S3's step and fall records, left in their link rows: tile.fall[f] (1-based) decodes record f's row when
----read and is weak, so a record stays one table while a reader holds it and a tile keeps no table a record. A walk
----reads the records alone; the gate graph (Graph) is the corridor's. tile.s3 becomes the plain S3 and tile.s3start
----its column starts.
+---Decodes S3's step and fall records, left in their link rows: MeshTile.Row(tile, f) (1-based) decodes record f's row
+---into tile.fall, which is weak, so a record stays one table while a reader holds it and a tile keeps no table a
+---record. A walk reads the records alone; the gate graph (Graph) is the corridor's. tile.s3 becomes the plain S3 and
+---tile.s3start its column starts.
 function MeshTile.Records(tile)
 	if tile.fall then
 		return tile
@@ -757,40 +737,52 @@ function MeshTile.Records(tile)
 	end
 	rows = rows.done()
 	local stride = fw + kw + #CURSORS * ow
-	local fall = setmetatable({}, {
-		__mode = "v",
-		-- the S3 it reads is tile.s3, counted there
-		held = rows,
-		__index = function(fall, f)
-			if f >= 1 and f <= nfalls then
-				-- the last row whose first record is at most f
-				local lo, hi = 0, nrows - 1
-				while lo < hi do
-					local mid = floor((lo + hi + 1) / 2)
-					if wordAt(rows, mid * stride + 1, fw) <= f then
-						lo = mid
-					else
-						hi = mid - 1
-					end
-				end
-				local o = lo * stride + 1
-				local first, k = wordAt(rows, o, fw), wordAt(rows, o + fw, kw)
-				local nxt = lo + 1 < nrows and wordAt(rows, o + stride, fw) or nfalls + 1
-				local at = {}
-				for c = 1, #CURSORS do
-					at[CURSORS[c]] = wordAt(rows, o + fw + kw + (c - 1) * ow, ow)
-				end
-				local row = {}
-				decodeRow(tile, records, start, lo + 1, nxt - first, k, first, at, row)
-				for g, rec in pairs(row) do
-					rawset(fall, g, rec)
-				end
-				return row[f]
+	-- the S3 it reads is tile.s3, counted there
+	local fall = setmetatable({}, { __mode = "v", held = rows })
+	-- Decodes the row holding record f. A plain call, not a metamethod, so it and a derive may yield (Check).
+	tile.decodeRow = function(f)
+		-- the last row whose first record is at most f
+		local lo, hi = 0, nrows - 1
+		while lo < hi do
+			local mid = floor((lo + hi + 1) / 2)
+			if wordAt(rows, mid * stride + 1, fw) <= f then
+				lo = mid
+			else
+				hi = mid - 1
 			end
-		end,
-	})
+		end
+		local o = lo * stride + 1
+		local first, k = wordAt(rows, o, fw), wordAt(rows, o + fw, kw)
+		local nxt = lo + 1 < nrows and wordAt(rows, o + stride, fw) or nfalls + 1
+		local at = {}
+		for c = 1, #CURSORS do
+			at[CURSORS[c]] = wordAt(rows, o + fw + kw + (c - 1) * ow, ow)
+		end
+		local row = {}
+		decodeRow(tile, records, start, lo + 1, nxt - first, k, first, at, row)
+		for g, rec in pairs(row) do
+			fall[g] = rec
+		end
+		return row[f]
+	end
 	tile.fall, tile.s3, tile.s3start = fall, s, start
 	return T.Grew(tile)
+end
+
+---Record f (1-based) of a tile whose Records are read, decoded but not derived: its start, edge, step, row, col and
+---here, and what its row stores. A far copy's records are whole.
+function MeshTile.Row(tile, f)
+	return tile.fall[f] or tile.decodeRow(f)
+end
+
+---Record f with what it derives from the tile's geometry (`derive`): its ledge and landing, and within the tile their
+---heights and its cost. Reading a landing may search the ledge's neighbourhood, so a slice can yield inside it.
+function MeshTile.Record(tile, f)
+	local rec = T.Row(tile, f)
+	if rec.qx == nil then
+		derive(rec)
+	end
+	return rec
 end
 
 ---Decodes the rest of S3 (Records first): the incoming list, the gate graph (CSR by from node) and the reach arcs,

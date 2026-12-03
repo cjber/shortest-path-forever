@@ -575,7 +575,7 @@ end
 ---landing (rec.lx, ly) in global steps (MeshTile.Graph), with the heights of their triangles' planes there in
 ---rec.qz and lz (yards), filled once.
 function Mesh.FallEnds(tile, f, land)
-	local rec = tile.fall[f]
+	local rec = T.Record(tile, f)
 	if not rec.qz then
 		rec.qz = T.Height(tile, rec.start, rec.qx, rec.qy)
 		rec.lz = T.Height(land, rec.finish, rec.lx, rec.ly)
@@ -621,7 +621,7 @@ local function link(r, tile, f, ta, ax, ay, az, bx, by, bz, far, Q, fall)
 	local key = -(tile.id * KEY + f) * 2
 	local near = reached(r, tile, ta, ax, ay, az, key - 1)
 	if near then
-		local linkCost = tile.fall[f].cost
+		local linkCost = T.Record(tile, f).cost
 		local down = newRoot(bx, by, bz, rG[near] + linkCost, near, key - 2, fall)
 		if down then
 			rLink[down] = linkCost
@@ -649,7 +649,7 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 	end
 	if S.reverse then
 		for _, f in ipairs(T.LandInto(tile)[P] or {}) do
-			local rec = tile.fall[f]
+			local rec = T.Row(tile, f)
 			if rec.step or S.falls then
 				Mesh.FallEnds(tile, f, tile)
 				if sees(r, tile, P, rec.lx, rec.ly, ldx, ldy, rdx, rdy) then
@@ -670,13 +670,12 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 						not rec.step or nil
 					)
 				end
-				Check() -- FallEnds may derive the landing, a search of the ledge's neighbourhood
 			end
 		end
 		return
 	end
 	for _, f in ipairs(tile.fallFrom[P] or {}) do
-		local rec = tile.fall[f]
+		local rec = T.Row(tile, f)
 		if rec.step or S.falls then
 			local land = use(rec.row, rec.col)
 			if land and Mesh.FallEnds(tile, f, land) and sees(r, tile, P, rec.qx, rec.qy, ldx, ldy, rdx, rdy) then
@@ -697,7 +696,6 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 					not rec.step or nil
 				)
 			end
-			Check() -- FallEnds may derive the landing, a search of the ledge's neighbourhood
 		end
 	end
 end

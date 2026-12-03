@@ -338,7 +338,7 @@ for map = 1, 5 do
 		for n = 1, full.nnodes do
 			if full.node[n] == 1 then
 				local f = full.ref[n] + 1
-				local fr, cr = full.fall[f], far.fall[f]
+				local fr, cr = T.Record(full, f), T.Record(far, f)
 				for _, k in ipairs({ "step", "row", "col", "here", "qx", "qy", "height", "cost" }) do
 					assert(fr[k] == cr[k], string.format("%s record %d %s: %s against %s", what, f, k, fr[k], cr[k]))
 				end
