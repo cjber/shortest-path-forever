@@ -633,6 +633,53 @@ static vector<Join> find_joins(const vector<V3> &verts, const vector<ITri> &tris
     return joins;
 }
 
+// surface_gen.round_seams_apart: a seam whose stored heights pass the step up but whose faces' heights at an end do
+// not, each face's plane at the end's lattice point, gets the vertices there rounded apart: the higher edge's up and
+// the lower edge's down, so the stored step at that end exceeds the step up as the faces' does and no reader of the
+// stored heights finds the seam. Repeats until a pass changes no height. Marks the vertices it moved in moved
+static void round_seams_apart(Welded &w, i64 z_base, vector<char> &moved) {
+    double zb = (double)z_base / Z_BASE_STEPS;
+    moved.assign(w.verts.size(), 0);
+    for (bool changed = true; changed;) {
+        changed = false;
+        vector<std::array<int, 3>> adj;
+        adjacency(w.tris, adj);
+        for (const Join &j : find_joins(w.verts, w.tris, adj)) {
+            int a = w.tris[j.t][j.e], b = w.tris[j.t][(j.e + 1) % 3];
+            int c = w.tris[j.u][j.f], d = w.tris[j.u][(j.f + 1) % 3];
+            bool mx = std::llabs(w.verts[b].x - w.verts[a].x) >= std::llabs(w.verts[b].y - w.verts[a].y);
+            auto at = [&](int v) { return mx ? w.verts[v].x : w.verts[v].y; };
+            for (i64 s : {mx ? j.x0 : j.y0, mx ? j.x1 : j.y1}) {
+                // edge p->q's height at s on face f, and the vertices it comes from
+                auto height = [&](int p, int q, int f, vector<int> &from) {
+                    double zp = w.exact.at({p, f}), zq = w.exact.at({q, f});
+                    if (at(p) == s) {
+                        from = {p};
+                        return zp;
+                    }
+                    if (at(q) == s) {
+                        from = {q};
+                        return zq;
+                    }
+                    from = {p, q};
+                    return zp + (double)(s - at(p)) * (zq - zp) / (double)(at(q) - at(p));
+                };
+                vector<int> one, two;
+                int fa = w.poly[j.t], fc = w.poly[j.u];
+                double h1 = height(a, b, fa, one), h2 = height(c, d, fc, two);
+                if (std::fabs(h1 - h2) <= STEP_UP) continue;
+                for (auto [from, f, up] : {std::make_tuple(&one, fa, h1 > h2), std::make_tuple(&two, fc, h2 > h1)})
+                    for (int v : *from) {
+                        double z = (w.exact.at({v, f}) - zb) * Z_STEPS;
+                        i64 r = up ? std::max(w.verts[v].z, (i64)std::ceil(z))
+                                   : std::min(w.verts[v].z, (i64)std::floor(z));
+                        if (w.verts[v].z != r) w.verts[v].z = r, moved[v] = 1, changed = true;
+                    }
+            }
+        }
+    }
+}
+
 static vector<int> pieces_of(size_t n, const vector<std::array<int, 3>> &adj, const vector<Join> &joins) {
     vector<int> parent(n);
     for (size_t i = 0; i < n; i++) parent[i] = (int)i;

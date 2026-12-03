@@ -77,9 +77,13 @@ int main(int argc, char **argv) {
     vector<Frac> bound;
     for (size_t t = 0; t < w.poly.size(); t++)
         bound.push_back(w.cls[t] == GROUND ? BOUND_GROUND : Frac{0, 1});
+    vector<char> moved;
+    round_seams_apart(w, z_base, moved);
+    stats.set("rounded_apart", (double)std::count(moved.begin(), moved.end(), 1));
     Classifier classify{&faces};
-    // gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces.
-    // A join's two ends at one point are twins, which simplify removes together
+    // gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces,
+    // and a vertex rounded apart keeps a seam apart. A join's two ends at one point are twins, which simplify removes
+    // together
     vector<char> frozen(w.verts.size(), 0);
     vector<std::pair<int, int>> twins;
     {
@@ -99,6 +103,7 @@ int main(int argc, char **argv) {
             for (int v : {a, b, c, d}) frozen[v] = 1;
         }
     }
+    for (size_t v = 0; v < moved.size(); v++) frozen[v] |= moved[v];
     i64 removed, outline, paired;
     Frac worst;
     simplify(w, bound, frozen, twins, classify, removed, outline, paired, worst);

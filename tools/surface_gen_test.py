@@ -161,6 +161,17 @@ class SurfaceTests(unittest.TestCase):
         self.assertEqual({mesh.piece[t] for t in ground + top}, {mesh.piece[ground[0]]})
         self.assertTrue(mesh.joins)
 
+    def test_a_ledge_over_the_step_up_joins_no_floor_its_height_rounds_within(self):
+        # two floors meet along x = 232 with no riser between them. A 2.2 yd ledge rounds to 2.0 yd as stored, within
+        # the step up, but its source step is over it: the ledge is its own piece, and its stored heights keep the
+        # seam apart for every reader. A 1.9 yd ledge joins.
+        x0, y0, x1, y1 = GROUND_SQUARE
+        for rise, joined in ((2.2, False), (1.9, True)):
+            mesh = build({RC: grid(x0, y0, 232.0, y1) + grid(232.0, y0, x1, y1, z=rise)})
+            self.assertEqual(len(set(mesh.piece)), 1 if joined else 2, rise)
+            adj, _walls = mesh_in.adjacency(mesh.tris)
+            self.assertEqual(bool(s.find_joins(mesh.verts, mesh.tris, adj)), joined, rise)
+
     def test_a_seam_is_two_open_edges_on_one_lattice_line(self):
         a, b = (100, 100, 0), (130, 110, 0)
         self.assertEqual(s.seam(a, b, (127, 109, 3), (106, 102, 1)), ((106, 102), (127, 109)))

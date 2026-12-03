@@ -210,6 +210,8 @@ struct Welded {
     vector<V3> verts;
     vector<ITri> tris;
     vector<int> cls, poly;
+    // the height (yd) face f's plane has at vertex v's lattice point: (v, f) -> z
+    std::map<std::pair<int, int>, double> exact;
 };
 
 // surface_gen.cells_near: every lattice cell within one cell of segment p-q, one column at a time
@@ -321,6 +323,8 @@ static void weld(const vector<Kept> &kept, double ox, double oy, i64 z_base, Sta
                 for (const Cross &c : crossed) {
                     const P2 &a = anchor.at(cell_key(c.hx, c.hy));
                     ring.push_back(vertex(c.hx, c.hy, pl.gx * a.x + pl.gy * a.y + pl.c));
+                    double x = ox + (double)(c.hx - XY_BIAS) / XY_STEPS, y = oy + (double)(c.hy - XY_BIAS) / XY_STEPS;
+                    w.exact[{ring.back(), k.f}] = pl.gx * x + pl.gy * y + pl.c;
                 }
             }
             vector<int> dedup;

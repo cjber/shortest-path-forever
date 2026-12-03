@@ -426,6 +426,7 @@ class Lattice:
         self.origin = mesh_in.tile_origin(rc)
         self.z_base = z_base
         self.index, self.verts = {}, []
+        self.exact = {}  # (vertex, face) -> the height (yd) the face's plane has at the vertex's lattice point
 
     def steps(self, x, y):
         """World (x, y) in lattice steps, unrounded."""
@@ -575,7 +576,10 @@ def weld(kept, lattice, stats):
                     for h in set(cells_near(p, q))
                     if h in anchor and joinable(h, height(h, (gx, gy, k))) and (span := pixel_span(p, q, h)) is not None
                 )
-                ring += [lattice.vertex(h, gx * anchor[h][0] + gy * anchor[h][1] + k) for _span, h in crossed]
+                for _span, h in crossed:
+                    ring.append(lattice.vertex(h, gx * anchor[h][0] + gy * anchor[h][1] + k))
+                    x, y = (lattice.origin[n] + (h[n] - XY_BIAS) / XY_STEPS for n in (0, 1))
+                    lattice.exact[ring[-1], f] = gx * x + gy * y + k
             ring = [v for n, v in enumerate(ring) if v != ring[n - 1]]
             for loop in simple_rings(ring):
                 if area2([lattice.verts[v] for v in loop]) <= 0:
@@ -604,8 +608,11 @@ def build_surface(faces, own, rc):
     tris, cls, poly = weld(kept, lattice, stats)
     stats["welded_tris"] = len(tris)
     bound = [SIMPLIFY_BOUND.get(c, 0) for c in cls]
-    # gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces.
-    # A join's two ends at one point are twins, which simplify removes together
+    moved = round_seams_apart(lattice, tris, poly)
+    stats["rounded_apart"] = len(moved)
+    # gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces,
+    # and a vertex rounded apart keeps a seam apart. A join's two ends at one point are twins, which simplify removes
+    # together
     adj, _walls = mesh_in.adjacency(tris)
     frozen = {
         tri[(e + k) % 3]
@@ -622,6 +629,7 @@ def build_surface(faces, own, rc):
             if p != q and lattice.verts[p][:2] == lattice.verts[q][:2] and p not in gate and q not in gate:
                 twins.append((p, q))
         frozen |= {a, b, c, d}
+    frozen |= moved
 
     def classify(points, p):
         yards = [(x / XY_STEPS, y / XY_STEPS, z / Z_STEPS) for x, y, z in points]
@@ -696,6 +704,47 @@ def find_joins(verts, tris, adj):
                 if ends is not None:
                     joins.append(mesh_in.Join((t, e), (u, f), ends))
     return joins
+
+
+def round_seams_apart(lattice, tris, poly):
+    """Rounds apart every seam whose stored heights pass the step up but whose faces' heights at an end do not, each
+    face's plane at the end's lattice point (Lattice.exact): the higher edge's vertices there round up and the lower
+    edge's down, so the stored step at that end exceeds the step up as the faces' does and no reader of the stored
+    heights (seam) finds it. Repeats until a pass changes no height; the vertices moved."""
+    verts, exact = lattice.verts, lattice.exact
+    zb = lattice.z_base / Z_BASE_STEPS
+    moved, changed = set(), True
+    while changed:
+        changed = False
+        adj, _walls = mesh_in.adjacency(tris)
+        for j in find_joins(verts, tris, adj):
+            (t, e), (u, f) = j.a, j.b
+            a, b, c, d = tris[t][e], tris[t][(e + 1) % 3], tris[u][f], tris[u][(f + 1) % 3]
+            m = 0 if abs(verts[b][0] - verts[a][0]) >= abs(verts[b][1] - verts[a][1]) else 1
+            for s in (end[m] for end in j.ends):
+
+                def height(p, q, face, s=s, m=m):
+                    """Edge p->q's height at s on face, and the vertices it comes from."""
+                    zp, zq = exact[p, face], exact[q, face]
+                    if verts[p][m] == s:
+                        return zp, (p,)
+                    if verts[q][m] == s:
+                        return zq, (q,)
+                    return zp + (s - verts[p][m]) * (zq - zp) / (verts[q][m] - verts[p][m]), (p, q)
+
+                (h1, one), (h2, two) = height(a, b, poly[t]), height(c, d, poly[u])
+                if abs(h1 - h2) <= STEP_UP:
+                    continue
+                for vs, face, up in ((one, poly[t], h1 > h2), (two, poly[u], h2 > h1)):
+                    for v in vs:
+                        x, y, z = verts[v]
+                        r = (exact[v, face] - zb) * Z_STEPS
+                        r = max(z, math.ceil(r)) if up else min(z, math.floor(r))
+                        if r != z:
+                            verts[v] = (x, y, r)
+                            moved.add(v)
+                            changed = True
+    return moved
 
 
 def build_tile(raw_dir, map_id, rc):
