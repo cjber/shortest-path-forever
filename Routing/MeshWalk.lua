@@ -18,7 +18,9 @@ local STEPS, TILE = T.STEPS, T.TILE
 -- stand. The bake keeps only the floors a walk reaches, so a point over a removed roof or island may have no floor in
 -- its own tile: the nearest is searched in the tiles round it, ring by ring, until no tile left is nearer than the
 -- best found. With no height, the player's height band (Band.lua) picks among the floors holding the point the
--- smallest triangle it holds; a band holding none of them is no measurement, as in MeshFloor.lua.
+-- smallest triangle it holds; a band holding none of them is no measurement, as in MeshFloor.lua. With neither, a
+-- point on the mesh names no floor: every floor holding it is an end, and the walk takes the cheapest. Returns the
+-- placed ends, one or more, all at the point's plane position.
 local function place(p)
 	local row, col = 31 - floor(p.x / TILE), 31 - floor(p.y / TILE)
 	local X, Y = p.x * STEPS, p.y * STEPS
@@ -31,6 +33,7 @@ local function place(p)
 		end)
 		rank = t and 0
 	end
+	local banded = t ~= nil
 	if tile and not t then
 		local _
 		t, _, rank = T.Locate(tile, X, Y, p.z)
@@ -73,7 +76,35 @@ local function place(p)
 		return nil
 	end
 	local x, y, d = T.Nearest(tile, t, X, Y)
-	return { tile = tile, t = t, x = x, y = y, z = T.Height(tile, t, x, y), off = d > 0 }
+	if d > 0 or p.z ~= nil or banded then
+		return { { tile = tile, t = t, x = x, y = y, z = T.Height(tile, t, x, y), off = d > 0 } }
+	end
+	local ends = {}
+	T.Stack(tile, X, Y, function(u)
+		ends[#ends + 1] = { tile = tile, t = u, x = x, y = y, z = T.Height(tile, u, x, y), off = false }
+	end)
+	return ends
+end
+
+-- Whether the reach arcs prove no walk inside their tile joins any of ends a to any of ends b (Mesh.Apart).
+local function apart(a, b, falls)
+	for _, p in ipairs(a) do
+		for _, q in ipairs(b) do
+			if p.tile ~= q.tile or not Mesh.Apart(p, q, falls) then
+				return false
+			end
+		end
+	end
+	return true
+end
+
+-- The first of `ends` a search reached, or nil.
+local function reached(ends)
+	for _, p in ipairs(ends) do
+		if p.g then
+			return p
+		end
+	end
 end
 
 local function count(set)
@@ -86,16 +117,16 @@ end
 
 local function walk(map, a, b, opts)
 	Mesh.Begin(map, opts)
-	local start, goal = place(a), place(b)
-	if not start or not goal then
+	local starts, goals = place(a), place(b)
+	if not starts or not goals then
 		-- the map holds no triangle in reach of either: both ends are off it
 		Mesh.Release()
 		return nil, "offmesh"
 	end
 	local stats = { expanded = 0 }
 	local S = Mesh.Running()
-	if opts.corridor ~= false and (start.tile ~= goal.tile or Mesh.Apart(start, goal, S.falls)) then
-		local set = Mesh.Corridor(start, goal, S)
+	if opts.corridor ~= false and (starts[1].tile ~= goals[1].tile or apart(starts, goals, S.falls)) then
+		local set = Mesh.Corridor(starts, goals, S)
 		if not set then
 			-- every walk out of a tile leaves through a gate the graph holds, so none exists
 			Mesh.Release()
@@ -103,27 +134,28 @@ local function walk(map, a, b, opts)
 		end
 		stats.corridor = count(set)
 		S.allow = set
-		if Mesh.Run(start, { goal }) == 0 then
+		if Mesh.Run(starts, goals, true) == 0 then
 			-- the corridor's tiles hold no walk the gate graph promised: search them all
 			stats.expanded, stats.fallback = S.expanded, true
 			Mesh.Begin(map, opts, S.held)
 		end
 	end
-	if not goal.g then
-		Mesh.Run(start, { goal })
+	if not reached(goals) then
+		Mesh.Run(starts, goals, true)
 	end
 	S = Mesh.Running()
 	stats.expanded = stats.expanded + S.expanded
 	stats.tiles = count(S.held)
 	local result
-	if goal.g then
+	local goal = reached(goals)
+	if goal then
 		local points, flat, deep = Mesh.Trace(goal)
 		result = {
 			length = flat,
 			length3d = deep,
 			points = points,
 			stats = stats,
-			startOff = start.off,
+			startOff = starts[1].off,
 			goalOff = goal.off,
 		}
 	end

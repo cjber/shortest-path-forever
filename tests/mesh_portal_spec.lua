@@ -197,7 +197,7 @@ do
 					return { tile = held, t = T.Locate(held, X, Y, z), x = X, y = Y, z = z }
 				end
 				local goal = point(to[1], 50, to[2])
-				Mesh.Run(point(from[1], 50, from[2]), { goal, point(50, 250, 20) })
+				Mesh.Run({ point(from[1], 50, from[2]) }, { goal, point(50, 250, 20) })
 				assert(near(goal.g, k * XB * S), "straight along the chain: " .. tostring(goal.g))
 				local n = Mesh.Running().expanded
 				Mesh.Release()

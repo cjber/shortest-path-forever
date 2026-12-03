@@ -1015,11 +1015,14 @@ local function release()
 	end
 end
 
--- Lets go of every tile but the start's and the targets', once a search has pinned a new one: a node names its tile
+-- Lets go of every tile but the starts' and the targets', once a search has pinned a new one: a node names its tile
 -- and `nodeTile` decodes it again when popped (the cache evicts what is unpinned past the budget), so a long route
 -- never holds every tile it crossed.
-local function trim(start, targets)
-	local need = { [start.tile.id] = true }
+local function trim(starts, targets)
+	local need = {}
+	for _, p in ipairs(starts) do
+		need[p.tile.id] = true
+	end
 	for _, p in ipairs(targets) do
 		need[p.tile.id] = true
 	end
@@ -1031,9 +1034,10 @@ local function trim(start, targets)
 	end
 end
 
--- The search: from a placed start to placed targets, until each is reached or nothing is left. With one target the
--- search is A* toward it; with several it settles them all (h = 0).
-local function run(start, targets)
+-- The search: from placed starts, each at no cost, to placed targets, until each is reached or nothing is left; with
+-- `any`, until the first is reached, the cheapest from any start. With one target, or with `any` and targets at one
+-- plane point (the floors of a point given no height), the search is A* toward it; else it settles them all (h = 0).
+local function run(starts, targets, any)
 	local s = S
 	local found, pops = 0, 0
 	for i, p in ipairs(targets) do
@@ -1042,14 +1046,20 @@ local function run(start, targets)
 		s.targets[key] = s.targets[key] or {}
 		table.insert(s.targets[key], i)
 	end
-	if #targets == 1 then
-		s.hx, s.hy = targets[1].x, targets[1].y
+	local hx, hy = targets[1].x, targets[1].y
+	for _, p in ipairs(targets) do
+		if p.x ~= hx or p.y ~= hy or not any and p ~= targets[1] then
+			hx, hy = nil, nil
+		end
 	end
-	pushPoint(newRoot(start.x, start.y, start.z, 0, nil, -0.5), start.tile, polyOf(start.tile, start.t))
+	s.hx, s.hy = hx, hy
+	for i, p in ipairs(starts) do
+		pushPoint(newRoot(p.x, p.y, p.z, 0, nil, 0.5 - i), p.tile, polyOf(p.tile, p.t))
+	end
 	while heap[1] do
 		if s.pinned then
 			s.pinned = false
-			trim(start, targets)
+			trim(starts, targets)
 		end
 		local id = heapPop()
 		local root = nRoot[id]
@@ -1058,7 +1068,7 @@ local function run(start, targets)
 			if not p.g then
 				p.g, p.root = nF[id], root
 				found = found + 1
-				if found == #targets then
+				if any or found == #targets then
 					break
 				end
 			end
@@ -1088,6 +1098,11 @@ local function run(start, targets)
 		end
 		nTile[id] = nil
 		free[#free + 1] = id
+		-- a slice is counted in pops: a pruned one also costs a dominance test, or a decode of its tile
+		pops = pops + 1
+		if pops % 256 == 0 then
+			Check()
+		end
 	end
 	return found
 end
@@ -1098,11 +1113,6 @@ end
 local function trace(p)
 	local chain = { { x = p.x / STEPS, y = p.y / STEPS, z = p.z } }
 	local r = p.root
-		-- a slice is counted in pops: a pruned one also costs a dominance test, or a decode of its tile
-		pops = pops + 1
-		if pops % 256 == 0 then
-			Check()
-		end
 	while r do
 		chain[#chain + 1] = {
 			x = rX[r] / STEPS,
@@ -1150,7 +1160,7 @@ function Mesh.Costs(map, start, targets, allow, falls)
 		for i, p in ipairs(targets) do
 			list[i] = placed(p)
 		end
-		run(placed(start), list)
+		run({ placed(start) }, list)
 		for i, p in ipairs(list) do
 			targets[i].g = p.g
 		end

@@ -76,19 +76,19 @@ local function reach(tile, c, into, falls)
 	return seen
 end
 
--- The gate graph nodes that join placed point p to the graph, the ends the bake walks the graph's edges between
--- (tools/baker/mesh_flood.cpp): the gates of p's tile and the ledges of its records into other tiles, or with `into`
--- its gates and the landings of other tiles' records in it. A node no reach arc joins to p's component is left out:
--- the arcs over-approximate every walk, so no walk joins it. A point on steep ground has no component, and then only a
--- walk with no falls is limited, to p's piece, which a fall leaves. Returns { p, into, falls, node = { n, ... },
--- at = { target, ... } }.
-local function ends(p, into, falls)
+-- Adds to `side` the gate graph nodes that join placed point p to the graph, the ends the bake walks the graph's
+-- edges between (tools/baker/mesh_flood.cpp): the gates of p's tile and the ledges of its records into other tiles,
+-- or with `into` its gates and the landings of other tiles' records in it. A node no reach arc joins to p's
+-- component is left out: the arcs over-approximate every walk, so no walk joins it. A point on steep ground has no
+-- component, and then only a walk with no falls is limited, to p's piece, which a fall leaves. A side is { p,
+-- node = { n, ... }, at = { target, ... } }, the nodes of each of a point's ends, which share a tile and plane
+-- position (MeshWalk.lua `place`).
+local function join(side, p, into, falls)
 	local tile = p.tile
 	T.Graph(tile)
 	local c = comp(tile, p.t)
 	local seen = c > 0 and reach(tile, c, into, falls)
 	local own = c == 0 and not falls and piece(tile, p.t)
-	local side = { p = p, into = into, falls = falls, node = {}, at = {} }
 	for n = 0, tile.nnodes - 1 do
 		local kind, ref = tile.node[n + 1], tile.ref[n + 1]
 		local q
@@ -107,6 +107,14 @@ local function ends(p, into, falls)
 			side.node[#side.node + 1] = n
 			side.at[#side.at + 1] = { tile = tile, t = q.t, x = q.x, y = q.y }
 		end
+		Check() -- a record's ledge or landing may be derived on read
+	end
+end
+
+local function ends(points, into, falls)
+	local side = { p = points[1], node = {}, at = {} }
+	for _, p in ipairs(points) do
+		join(side, p, into, falls)
 	end
 	return side
 end
@@ -116,8 +124,7 @@ end
 -- or fall into another tile goes from its ledge to its landing's node at its cost, a fall only when falls are
 -- allowed. Returns the set of tile keys on the way, or nil when there is none. The end tiles are the placed points'
 -- own; every other tile is its far copy, which holds the same graph without the geometry.
-local function route(out, into, map)
-	local falls = out.falls
+local function route(out, into, map, falls)
 	local a, b = out.p, into.p
 	local cost, parent, at, done, goal = {}, {}, {}, {}, {}
 	local open = {}
@@ -225,14 +232,15 @@ function Mesh.Apart(a, b, falls)
 	return c > 0 and d > 0 and not reach(tile, c, false, falls)[d]
 end
 
----The tiles a walk between placed points a and b searches, in two tiles or in one tile Apart splits: A* over the
----baked gate graphs (S2 peers and S3 edges and cross-tile records, no geometry) from the nodes the start walks to, to
----the nodes that walk to the goal, gate midpoints, ledges and landings as positions. The ends' nodes are those the
----bake's reach arcs join to each point's component (4.5), so no in-tile search runs at plan time; a walk the arcs
----draw and the runtime's search misses (docs/nav-format.md 8.1) leaves the walk to Mesh.Walk's fallback. The tiles
----between are read from their far copies (MeshTile.GetFar), so a crossing loads no geometry. `s` is the running
+---The tiles a walk between placed ends a and b (each a list of one point's ends) searches, in two tiles or in one
+---tile Apart splits: A* over the baked gate graphs (S2 peers and S3 edges and cross-tile records, no geometry) from
+---the nodes the start walks to, to the nodes that walk to the goal, gate midpoints, ledges and landings as positions.
+---The ends' nodes are those the bake's reach arcs join to each point's component (4.5), so no in-tile search runs at
+---plan time; a walk the arcs draw and the runtime's search misses (docs/nav-format.md 8.1) leaves the walk to
+---Mesh.Walk's fallback. The tiles between are read from their far copies (MeshTile.GetFar), so a crossing loads no
+---geometry. `s` is the running
 ---search's options.
 ---Returns the set of tile keys on the way, or nil when it has none.
 function Mesh.Corridor(a, b, s)
-	return route(ends(a, false, s.falls), ends(b, true, s.falls), s.map)
+	return route(ends(a, false, s.falls), ends(b, true, s.falls), s.map, s.falls)
 end

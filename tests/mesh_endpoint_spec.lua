@@ -164,15 +164,22 @@ do
 	near(walk.length, 516 / 15, "and walks on from there")
 end
 
--- No height: the band picks the floor at the spot; a band holding none of them is no measurement.
+-- No height: the band picks the floor at the spot; a band holding none of them is no measurement, and with none
+-- every floor at the spot is an end, so the walk starts on the one that reaches the goal.
 do
 	local function from(band)
 		return Mesh.Walk(MAP, at(300, 300, nil, band), onShelf)
 	end
 	assert(from({ lo = 8, hi = 12 }), "a band around the shelf starts on the shelf")
 	assert(not from({ lo = -2, hi = 2 }), "a band around the ground starts on the ground")
-	assert(not from({ lo = 50, hi = 60 }), "a band holding neither leaves the smaller triangle, the ground")
-	assert(not from(nil), "as no band does")
+	for _, band in ipairs({ { lo = 50, hi = 60 }, false }) do
+		local walk = from(band or nil)
+		assert(walk, "a band holding neither, or none, takes every floor: the shelf reaches the goal")
+		near(walk.points[1].z, SHELF, "the walk starts on the shelf")
+	end
+	local walk, why = Mesh.Walk(MAP, at(300, 300), onGround)
+	assert(walk, "and the ground reaches the ground: " .. tostring(why))
+	near(walk.points[1].z, GROUND, "from the ground")
 end
 
 -- A tie: the centre of a ground quad lies on the diagonal its two triangles share, so the smaller one is named.
