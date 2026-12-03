@@ -1,21 +1,28 @@
 """Drop the triangles of a built tile no route can use, by the client's movement rules.
 
-A triangle is kept when the player can get onto it from a seed, or can leave it for a target. The seeds are the tile
-border edges, the landings of a neighbour tile's steps and falls into this one, and the triangles under the shipped
-points a route starts or ends at (tools/baker/mesh_seeds.lua). The targets are the border edges, the triangles under the
-shipped points, and the ledges of this tile's steps and falls into a neighbour, so a hilltop or roof the walk cannot
-climb onto stays while the player can walk or fall off it. The moves are the runtime's: across shared edges, shared
-corners and joins; on a steep triangle only strictly downhill (Mesh.Descends in Routing/Mesh.lua, which refuses a level
-step), so a steep triangle is reached only strictly below the height it was entered at; the tile's baked steps and falls
-(tools/baker/surface_falls.py), each taken from a ledge strictly below the height its triangle was entered at and
-entering its landing at the landing's height; the tile's portals (tools/baker/mesh_portals.py), taken from the lowest
-end of the ledge edge when it is strictly below that height and entering the landing at the landing edge's highest end
-(any crossing of the two edges is walkable), and back the same way when the portal is two-way; and swimming, down
-through water to any surface in its column and up out of it onto a surface within a step of its top. Leaving is the same
-moves searched backward, each triangle holding the least entry height that still reaches a target. A player may stand
-anywhere on a kept triangle, so the kept steps and falls are those whose ledge lies below the top of a kept triangle and
-whose landing is kept, and the kept portals those whose two triangles are kept, renumbered with the kept triangles; a
-fall into another tile keeps that tile's surface numbering.
+A triangle is kept when the player can get onto it from a seed. The seeds are the triangles under the shipped points a
+route starts or ends at (tools/baker/mesh_seeds.lua), and the walk runs over the whole map: `reach` floods one tile from
+its seeds and from what its neighbours' floods enter it by, and the bake (tools/baker/mesh_bake.py) runs it tile by tile
+until no tile is entered anew. A tile is entered across a border edge from a neighbour's reached border edge it overlaps
+along the line, within a step in height, as a join is crossed; and by a neighbour's step or fall into it, taken from a
+ledge strictly below the height its triangle was reached at. Floor no point leads onto, however it lies, is dropped:
+the runtime starts a route off the mesh at its nearest kept floor.
+
+The moves are the runtime's: across shared edges, shared corners and joins; on a steep triangle only strictly downhill
+(Mesh.Descends in Routing/Mesh.lua, which refuses a level step), so a steep triangle is reached only strictly below the
+height it was entered at; the tile's baked steps and falls (tools/baker/surface_falls.py), each taken from a ledge
+strictly below the height its triangle was entered at and entering its landing at the landing's height; the tile's
+portals (tools/baker/mesh_portals.py), taken from the lowest end of the ledge edge when it is strictly below that height
+and entering the landing at the landing edge's highest end (any crossing of the two edges is walkable), and back the
+same way when the portal is two-way; and swimming, down through water to any surface in its column and up out of it onto
+a surface within a step of its top. A player may stand anywhere on a kept triangle, so the kept steps and falls are
+those whose ledge lies below the top of a kept triangle and whose landing is kept, and the kept portals those whose two
+triangles are kept, renumbered with the kept triangles; a fall into another tile keeps that tile's surface numbering.
+
+A dropped floor (ground or liquid, joined across edges and joins) of at least NEAR_MISS yd² with a corner within the
+player's radius in plan and a step in height of reached floor is one the walk all but enters: a missing link (a join, a
+step, a seam), not floor nobody can reach. `near_misses` lists them and the bake fails on any, so such a bug is loud
+rather than silently deleted.
 
 Heights compare exactly, as Mesh.Descends compares: every height the walk meets is a lattice height (half yards from
 the tile's base), the step 2.0 yd, a shipped point's height, or a fall end's height on its triangle's plane, rounded
@@ -42,6 +49,7 @@ import surface_gen  # noqa: E402
 XY, ZS = mesh_in.XY_STEPS, mesh_in.Z_STEPS
 RADIUS, STEP = surface_gen.RADIUS, surface_gen.STEP
 CELL = 16.0  # yd, the side of a cell of the triangle index: any size gives the same answer
+NEAR_MISS = 500.0  # yd², the least dropped floor near reached floor the bake fails on
 
 
 def end_height(mesh, t, point):
@@ -131,14 +139,31 @@ class Surface:
         return out
 
 
-def reached(S, seeds, falls):
+def nearest(pts, x, y):
+    """The squared plan distance (steps²) from lattice point (x, y) to a counter-clockwise triangle of lattice points
+    pts, and the triangle's height (steps) at its plan point nearest (x, y), exactly."""
+    if mesh_in.contains((x, y), *(q[:2] for q in pts)):
+        return 0, mesh_in.plane_z(pts, Fraction(x), y)
+    best = None
+    for k in range(3):
+        (ux, uy, uz), (vx, vy, vz) = pts[k], pts[(k + 1) % 3]
+        ex, ey = vx - ux, vy - uy
+        length = ex * ex + ey * ey
+        s = min(max(Fraction((x - ux) * ex + (y - uy) * ey, length), 0), 1) if length else Fraction(0)
+        d = (ux + s * ex - x) ** 2 + (uy + s * ey - y) ** 2
+        if best is None or d < best[0]:
+            best = (d, uz + s * (vz - uz))
+    return best
+
+
+def reached(S, seeds, falls, start=None):
     """Per triangle the height it is reached from: -inf unreached, inf wholly, else a steep triangle's part strictly
     below it.
     seeds: [(triangle, height)]; falls: per ledge triangle, [(ledge height, landing triangle, landing height)] of the
-    falls that land in this tile."""
+    falls that land in this tile; start: heights an earlier flood of the tile reached, which this one goes on from."""
     mesh, p, t = S.mesh, S.p, S.t
     pz = p[:, 2]
-    height = np.full(S.n, -np.inf)
+    height = np.full(S.n, -np.inf) if start is None else np.array(start, np.float64)
     heap = []
     full = np.where(S.steep, S.zmax, np.inf)  # reached this high, a triangle can rise no further
 
@@ -187,12 +212,6 @@ def reached(S, seeds, falls):
     return height
 
 
-def border_seeds(S):
-    """Border triangles, each from its border edge's top."""
-    p, t = S.p, S.t
-    return [(s, max(p[t[s, e], 2], p[t[s, (e + 1) % 3], 2])) for s, e in S.border]
-
-
 def point_seeds(S, points):
     """The triangles under points, each from the point's height plus a step. points: [(x, y, z or None, rp, zp)]
     tile-local yards with their plan and height precision."""
@@ -204,70 +223,6 @@ def point_seeds(S, points):
             c = c[(S.zmin[c] - STEP - zp <= z) & (z <= S.zmax[c] + STEP + zp)]
         out += [(int(u), math.inf if z is None else z + STEP + zp) for u in c]
     return out
-
-
-def meets(h, need):
-    """Whether entry height h meets the bound need: (height, strict), h above it, or at it when not strict; None is
-    met by no height."""
-    return need is not None and (h > need[0] or (h == need[0] and not need[1]))
-
-
-ANY = (-math.inf, False)  # the bound every entry meets
-
-
-def leaves(S, targets, into):
-    """Per triangle the bound an entry height must meet for the walk to reach a target from it, None when none can:
-    the moves `reached` takes, searched backward. A ground triangle's entry is always inf, so its bound is ANY or None;
-    a steep triangle keeps a bound only its top meets. targets: [(triangle, bound)]; into: per landing triangle,
-    [(ledge triangle, ledge height, landing height)] of the falls within the tile."""
-    mesh, p, t = S.mesh, S.p, S.t
-    pz = p[:, 2]
-    need = [None] * S.n
-    work = []
-
-    def lower(s, k):
-        if not S.steep[s]:
-            k = ANY if meets(math.inf, k) else None
-        elif not meets(S.zmax[s], k):
-            k = None
-        if k is not None and (need[s] is None or k < need[s]):
-            need[s] = k
-            work.append(s)
-
-    for s, k in targets:
-        lower(s, k)
-    while work:
-        u = work.pop()
-        k = need[u]
-        # a step up of STEP meets k from below it by STEP, exactly
-        k_up = k if k[0] == -math.inf else (Fraction(k[0]) - Fraction(STEP), k[1])
-        for f in range(3):
-            a, b = t[u, f], t[u, (f + 1) % 3]
-            lo, hi = min(pz[a], pz[b]), max(pz[a], pz[b])
-            s = mesh.adj[u][f]
-            if s >= 0 and meets(hi, k):  # offered min(h, hi): it meets k when h and hi do
-                lower(s, max(k, (lo, True)))
-            if meets(hi, k):  # offered min(min(h, top) + STEP, hi) across a join
-                for s, e in S.joins.get((u, f), ()):
-                    sa, sb = pz[t[s, e]], pz[t[s, (e + 1) % 3]]
-                    if meets(max(sa, sb) + STEP, k):
-                        lower(s, max(k_up, (min(sa, sb), True)))
-        for v in t[u]:
-            if meets(pz[v], k):
-                for s in S.corner[v]:
-                    lower(s, (pz[v], True))
-        for s, ledge, landing in into.get(u, ()):
-            if meets(landing, k):
-                lower(s, (ledge, True))
-        c = S.near(S.water, S.box[u], RADIUS)  # dived or climbed out onto from water
-        for s in c[S.zmin[u] <= S.zmax[c] + STEP]:
-            if meets(S.zmax[s] + STEP, k):
-                lower(int(s), ANY)
-        if S.liquid[u]:  # swum up into from a surface under it
-            c = S.near(S.index, S.box[u], RADIUS)
-            for s in c[~S.liquid[c] & (S.zmax[u] + STEP >= S.zmin[c])]:
-                lower(int(s), ANY)
-    return need
 
 
 def local_points(mesh, points):
@@ -282,42 +237,138 @@ def local_points(mesh, points):
     return out
 
 
-def prune(mesh, points, arrivals):
-    """The TileMesh of the triangles reachable from the seeds or able to reach a target, with their falls and
-    portals, and the surface triangle of each of its triangles. A fall into another tile keeps that tile's surface
-    numbering. mesh: a surface build with its falls and portals attached; points: the map's world points
-    (mesh_seeds.lua); arrivals: [(triangle, stored landing)] of the neighbour tiles' falls into this one
-    (surface_falls.arrivals)."""
-    S = Surface(mesh)
-    ledges = [end_height(mesh, f.start_tri, f.ledge) for f in mesh.falls]
-    inside, into = defaultdict(list), defaultdict(list)
-
-    def move(s, ledge, u, landing):
-        inside[s].append((ledge, u, landing))
-        into[u].append((s, ledge, landing))
-
-    for f, ledge in zip(mesh.falls, ledges, strict=True):
+def tile_moves(mesh, S):
+    """Per ledge triangle, [(ledge height, landing triangle, landing height)] of the tile's steps, falls and portals
+    that land in it."""
+    inside = defaultdict(list)
+    for f in mesh.falls:
         if f.end_tile == mesh.rc:
-            move(f.start_tri, ledge, f.end_tri, end_height(mesh, f.end_tri, f.landing))
+            ledge = end_height(mesh, f.start_tri, f.ledge)
+            inside[f.start_tri].append((ledge, f.end_tri, end_height(mesh, f.end_tri, f.landing)))
 
     def ends(t, e):
         return S.p[S.t[t, e], 2], S.p[S.t[t, (e + 1) % 3], 2]
 
     for g in mesh.portals:
         (t, e), (u, f) = g.ledge, g.landing
-        move(t, min(ends(t, e)), u, max(ends(u, f)))
+        inside[t].append((min(ends(t, e)), u, max(ends(u, f))))
         if g.both:
-            move(u, min(ends(u, f)), t, max(ends(t, e)))
-    borders, under = border_seeds(S), point_seeds(S, local_points(mesh, points))
-    height = reached(S, borders + under + [(u, end_height(mesh, u, at)) for u, at in arrivals], inside)
-    targets = [(s, (min(S.p[S.t[s, e], 2], S.p[S.t[s, (e + 1) % 3], 2]), True)) for s, e in S.border]
-    targets += [(u, ANY) for u, _h in under]
-    targets += [
-        (f.start_tri, (ledge, True)) for f, ledge in zip(mesh.falls, ledges, strict=True) if f.end_tile != mesh.rc
+            inside[u].append((min(ends(u, f)), t, max(ends(t, e))))
+    return inside
+
+
+def exits(mesh, S):
+    """How the walk leaves the tile for its neighbours: its height base (yd); its border edges [(triangle, side, a, b,
+    lowest, highest)], a and b their ends along the border line and lowest and highest their ends' heights, world yards;
+    and its steps and falls into other tiles [(ledge triangle, ledge height, end tile, end triangle, stored
+    landing)]."""
+    zoff = mesh.z_base / mesh_in.Z_BASE_STEPS
+    lo = mesh_in.XY_BIAS / XY
+    border = []
+    for s, e in sorted(S.border):
+        side = mesh_in.on_line(mesh.verts, mesh.tris[s], e)
+        pa, pb = S.p[S.t[s, e]], S.p[S.t[s, (e + 1) % 3]]
+        axis = 1 if side < 2 else 0  # the coordinate running along the border
+        off = mesh.origin[axis] - lo
+        a, b = sorted((pa[axis] + off, pb[axis] + off))
+        border.append((s, side, a, b, min(pa[2], pb[2]) + zoff, max(pa[2], pb[2]) + zoff))
+    out = [
+        (f.start_tri, end_height(mesh, f.start_tri, f.ledge), f.end_tile, f.end_tri, f.landing)
+        for f in mesh.falls
+        if f.end_tile != mesh.rc
     ]
-    need = leaves(S, targets, into)
-    leaving = (height == -np.inf) & np.array([k is not None for k in need], bool)
-    keep, twin = one_per_place(mesh, np.nonzero((height > -np.inf) | leaving)[0].tolist())
+    return zoff, border, out
+
+
+def entries(mesh, mine, around):
+    """[(triangle, height)] the walk enters the tile at from its neighbours' floods. mine: the tile's exits; around:
+    {neighbour tile: (its exits, its reached heights)}. A border edge is entered from a reached border edge across
+    it that it overlaps along the line, within a step in height, from the top of what was reached of that edge plus a
+    step up to the edge's highest end, as a join is crossed; a step or fall into the tile, from a ledge strictly below
+    the height its triangle was reached at, at its landing's height."""
+    zoff, border, _out = mine
+    found = []
+    for (_zoff, _border, out), height in around.values():
+        found += [
+            (u, end_height(mesh, u, at)) for s, ledge, tile, u, at in out if tile == mesh.rc and ledge < height[s]
+        ]
+    rows = np.asarray([b[1:] for b in border], np.float64).reshape(-1, 5)
+    for tile, ((their_zoff, theirs, _out), height) in around.items():
+        for s, side, a, b, lowest, highest in theirs:
+            if mesh_in.neighbour(tile, side) != mesh.rc or not lowest - their_zoff < height[s]:
+                continue
+            top = min(height[s] + their_zoff, highest)
+            hit = (
+                (rows[:, 0] == side ^ 1)
+                & (np.minimum(rows[:, 2], b) > np.maximum(rows[:, 1], a))
+                & (rows[:, 3] <= highest + STEP)
+                & (lowest <= rows[:, 4] + STEP)
+            )
+            found += [(border[i][0], min(top + STEP, border[i][5]) - zoff) for i in np.nonzero(hit)[0]]
+    return found
+
+
+def reach(mesh, S, points, around, start=None):
+    """The tile's reached heights (reached) from the points over it and its neighbours' entries, going on from start
+    when an earlier flood of the tile gave it."""
+    seeds = entries(mesh, exits(mesh, S), around)
+    if start is None:
+        seeds += point_seeds(S, local_points(mesh, points))
+    return reached(S, seeds, tile_moves(mesh, S), start)
+
+
+def near_misses(S, height, least=NEAR_MISS):
+    """[(plan area yd², corner (x, y, z) tile yd)] of each dropped floor of at least `least` yd² with a corner of its
+    rim within the player's radius in plan and a step in height of reached floor, compared exactly. A floor is ground or
+    liquid the walk did not reach, joined across shared edges and joins, and its rim the corners of its open edges;
+    reached floor is a non-steep reached triangle, or the part of a steep one strictly below the height it was reached
+    at."""
+    mesh, p, t = S.mesh, S.p, S.t
+    floor = (height == -np.inf) & ~S.steep
+    xy = p[t, :2]
+    u, v = xy[:, 1] - xy[:, 0], xy[:, 2] - xy[:, 0]
+    area = 0.5 * np.abs(u[:, 0] * v[:, 1] - u[:, 1] * v[:, 0])
+    seen = np.zeros(S.n, bool)
+    found = []
+    reach2 = (Fraction(RADIUS) * XY) ** 2  # the player's radius, squared, in plan steps²
+    for first in np.nonzero(floor)[0]:
+        if seen[first]:
+            continue
+        seen[first] = True
+        part, stack = [], [int(first)]
+        while stack:
+            s = stack.pop()
+            part.append(s)
+            for e in range(3):
+                for w in [mesh.adj[s][e], *(w for w, _ in S.joins.get((s, e), ()))]:
+                    if w >= 0 and floor[w] and not seen[w]:
+                        seen[w] = True
+                        stack.append(w)
+        size = float(area[part].sum())
+        if size < least:
+            continue
+        rim = sorted({int(t[w, k]) for w in part for e in range(3) if mesh.adj[w][e] < 0 for k in (e, (e + 1) % 3)})
+        for corner in rim:
+            x, y, z = mesh.verts[corner]
+            c = S.near(S.index, (p[corner, 0], p[corner, 1]) * 2, RADIUS, lambda c: height[c] > -np.inf)
+            if any(
+                d <= reach2 and abs(h - z) <= STEP * ZS and h / ZS < height[w]
+                for w in sorted(set(c.tolist()))
+                for d, h in [nearest([mesh.verts[v] for v in mesh.tris[w]], x, y)]
+            ):
+                found.append((size, (float(p[corner, 0]), float(p[corner, 1]), float(p[corner, 2]))))
+                break
+    return found
+
+
+def prune(mesh, height, landed):
+    """The TileMesh of the triangles reached, with their falls and portals, and the surface triangle of each of its
+    triangles. A fall into another tile keeps that tile's surface numbering. mesh: a surface build with its falls and
+    portals attached; height: its reached heights (reach); landed(tile, triangle): whether another tile's flood reached
+    that triangle of its surface, so a fall into it is kept only onto kept floor."""
+    S = Surface(mesh)
+    ledges = [end_height(mesh, f.start_tri, f.ledge) for f in mesh.falls]
+    keep, twin = one_per_place(mesh, np.nonzero(height > -np.inf)[0].tolist())
     new = {t: i for i, t in enumerate(keep)}
     new.update((t, new[u]) for t, u in twin.items())
 
@@ -334,7 +385,9 @@ def prune(mesh, points, arrivals):
             end_tri=new[f.end_tri] if f.end_tile == mesh.rc else f.end_tri,
         )
         for f, ledge in zip(mesh.falls, ledges, strict=True)
-        if f.start_tri in new and ledge < top[f.start_tri] and (f.end_tile != mesh.rc or f.end_tri in new)
+        if f.start_tri in new
+        and ledge < top[f.start_tri]
+        and (f.end_tri in new if f.end_tile == mesh.rc else landed(f.end_tile, f.end_tri))
     ]
     portals = [
         mesh_in.Portal((new[g.ledge[0]], edge(*g.ledge)), (new[g.landing[0]], edge(*g.landing)), g.both)
@@ -363,7 +416,7 @@ def prune(mesh, points, arrivals):
     gates = mesh_in.build_gates(verts, tris, adj, cls, piece)
     stats = dict(mesh.stats, pruned=len(mesh.tris) - len(keep), tris=len(tris), verts=len(verts), walls=walls)
     stats.update(joins=len(joins), gates=len(gates), pieces=len(set(piece)), falls=len(falls), steps=len(steps))
-    stats.update(falls_unreached=len(mesh.falls) - len(falls), arrivals=len(arrivals), leaving=int(leaving.sum()))
+    stats.update(falls_unreached=len(mesh.falls) - len(falls))
     stats.update(falls_steep=sum(cls[f.start_tri] == mesh_in.STEEP for f in falls), portals=len(portals))
     pruned = mesh_in.TileMesh(
         mesh.rc,

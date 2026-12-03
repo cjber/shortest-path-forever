@@ -4,15 +4,19 @@ parallel under tools/baker/surface_bake.py's memory rule.
     python3 tools/baker/mesh_bake.py SURFDIR RAWDIR OUTDIR --maps 0 1 2991 [--lanes 4] [--floor-gb 6]
         [--cap-mb 2930] [--cost-threads N] [--root ROOT]
 
-Five passes, each resuming where a stopped bake left off (a tile whose output exists is skipped):
+Six passes, each resuming where a stopped bake left off (a tile whose output exists is skipped, and the reach pass
+goes on from the heights it stored):
   falls   every tile's steps and falls (tools/baker/surface_falls.cpp), from its surface, its neighbours' and the raw
           faces in RAWDIR, to OUTDIR/falls/MAP/RR_CC.falls
   portals every tile's step portals (tools/baker/mesh_portals.cpp), from its surface, its steps and the raw faces, to
           OUTDIR/portals/MAP/RR_CC.portals
-  prune   every tile's surface less what no route can reach (tools/baker/mesh_prune.py), by its steps and falls and
-          its neighbours' into it and its portals, with its gates and the steps and falls from what it keeps, to
-          OUTDIR/MAP/RR_CC.pruned and .gates, and to .links the stored triangle of each surface triangle and the kept
-          steps and falls into other tiles; the seeds come from tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt)
+  reach   the map's walk from the seeds of tools/baker/mesh_seeds.lua (OUTDIR/seeds.txt) over every tile
+          (tools/baker/mesh_prune.py), in rounds: each round floods every tile a neighbour may enter anew, from the
+          neighbours' heights of the round before, until no tile is entered anew; to OUTDIR/reach/MAP/RR_CC.height
+          and .exits, and OUTDIR/reach/MAP/done once the map is whole
+  prune   every tile's surface less what the walk did not reach, failing on a near miss (mesh_prune.near_misses),
+          with its gates and the steps and falls from what it keeps, to OUTDIR/MAP/RR_CC.pruned and .gates, and to
+          .links the stored triangle of each surface triangle and the kept steps and falls into other tiles
   encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its steps
           and falls across a border linked through the eight neighbours' .links, its gate graph costed by the
           runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm, and its far copy to .far
@@ -30,6 +34,8 @@ import subprocess
 import sys
 import tempfile
 from pathlib import Path
+
+import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
@@ -79,12 +85,103 @@ def portals_path(out_dir, map_id, rc):
     return Path(out_dir) / "portals" / str(map_id) / f"{tile_name(rc)}.portals"
 
 
-def prune_tile(surf_dir, out_dir, map_id, rc):
+def reach_path(out_dir, map_id, rc):
+    return Path(out_dir) / "reach" / str(map_id) / tile_name(rc)
+
+
+def load_tile(surf_dir, out_dir, map_id, rc):
+    """The tile's surface build with its steps, falls and portals attached."""
     mesh = surface_build.read_surface(Path(surf_dir) / str(map_id) / f"{tile_name(rc)}.surf", rc)
     surface_falls.attach(mesh, falls_path(out_dir, map_id, rc))
     mesh_portals.attach(mesh, portals_path(out_dir, map_id, rc))
-    arrivals = surface_falls.arrivals(rc, falls_path(out_dir, map_id, rc).parent)
-    pruned, keep, twin = mesh_prune.prune(mesh, seeds(out_dir, map_id), arrivals)
+    return mesh
+
+
+def read_height(path):
+    return pickle.loads(path.read_bytes()) if path.exists() else None
+
+
+def reach_tile(surf_dir, out_dir, map_id, rc):
+    """One round of the reach pass for one tile: its flood from its neighbours' heights of the round before, to
+    RR_CC.height.next when it reached more, and to RR_CC.wake the neighbours its exits now enter anew."""
+    mesh = load_tile(surf_dir, out_dir, map_id, rc)
+    S = mesh_prune.Surface(mesh)
+    base = reach_path(out_dir, map_id, rc)
+    mine = mesh_prune.exits(mesh, S)
+    if not base.with_suffix(".exits").exists():
+        write(base.with_suffix(".exits"), pickle.dumps(mine, protocol=5))
+    around = {}
+    for dr, dc in AROUND:
+        other = reach_path(out_dir, map_id, (rc[0] + dr, rc[1] + dc))
+        height = read_height(other.with_suffix(".height"))
+        if height is not None:
+            around[rc[0] + dr, rc[1] + dc] = (pickle.loads(other.with_suffix(".exits").read_bytes()), height)
+    start = read_height(base.with_suffix(".height"))
+    height = mesh_prune.reach(mesh, S, seeds(out_dir, map_id), around, start)
+    before = np.full(S.n, -np.inf) if start is None else start
+    _zoff, border, out = mine
+    wake = {mesh_in.neighbour(rc, side) for s, side, *_ in border if height[s] > before[s]}
+    wake |= {tile for s, _ledge, tile, _u, _at in out if height[s] > before[s]}
+    if start is None or np.any(height > before):
+        write(base.with_suffix(".height.next"), pickle.dumps(height, protocol=5))
+    print(f"reached {int((height > -np.inf).sum())} of {S.n} wake {len(wake)}", flush=True)
+    write(base.with_suffix(".wake"), "".join(f"{r} {c}\n" for r, c in sorted(wake)).encode())
+
+
+def reach_map(args, out, map_id, tiles, floor, cap):
+    """The reach pass for one map: rounds of reach_tile until no tile is woken. Returns the failed labels."""
+    done = out / "reach" / str(map_id) / "done"
+    if done.exists():
+        return []
+    have = set(tiles)
+    woken = sorted(have)  # a stopped pass goes on from its stored heights, so every tile looks again
+    me = [sys.executable, str(Path(__file__).resolve())]
+    rounds = 0
+    while woken:
+        rounds += 1
+        for rc in woken:
+            reach_path(out, map_id, rc).with_suffix(".wake").unlink(missing_ok=True)
+        jobs = [
+            (
+                f"reach\t{map_id}\t{tile_name(rc)}",
+                [*me, "reach", args.surf_dir, args.out_dir, str(map_id), *map(str, rc)],
+                reach_path(out, map_id, rc).with_suffix(".wake"),
+            )
+            for rc in woken
+        ]
+        print(f"reach map {map_id} round {rounds}: {len(jobs)} tiles", flush=True)
+        failed = surface_bake.run(jobs, args.lanes, floor, cap, out / "bake.log")
+        if failed:
+            return failed
+        next_round = set()
+        for rc in woken:  # the round's heights stand only once every tile of it read the round before's
+            base = reach_path(out, map_id, rc)
+            if base.with_suffix(".height.next").exists():
+                os.replace(base.with_suffix(".height.next"), base.with_suffix(".height"))
+            for line in base.with_suffix(".wake").read_text().splitlines():
+                tile = tuple(int(v) for v in line.split())
+                if tile in have:
+                    next_round.add(tile)
+        woken = sorted(next_round)
+    write(done, f"{rounds}\n".encode())
+    return []
+
+
+def prune_tile(surf_dir, out_dir, map_id, rc):
+    mesh = load_tile(surf_dir, out_dir, map_id, rc)
+    height = read_height(reach_path(out_dir, map_id, rc).with_suffix(".height"))
+    if height is None:
+        raise ValueError(f"tile {rc}: no reached heights; run the reach pass first")
+    if near := mesh_prune.near_misses(mesh_prune.Surface(mesh), height):
+        raise ValueError(f"tile {rc}: dropped floor near reached floor, a missing link: (yd², corner) {near[:10]}")
+    heights = {}
+
+    def landed(tile, t):
+        if tile not in heights:
+            heights[tile] = read_height(reach_path(out_dir, map_id, tile).with_suffix(".height"))
+        return heights[tile] is not None and heights[tile][t] > -np.inf
+
+    pruned, keep, twin = mesh_prune.prune(mesh, height, landed)
     lay = mesh_layout.layout(pruned)
     stored = [-1] * len(mesh.tris)
     for t, s in zip(keep, lay.new, strict=True):
@@ -103,8 +200,6 @@ def prune_tile(surf_dir, out_dir, map_id, rc):
         "steps",
         "falls_unreached",
         "falls_steep",
-        "arrivals",
-        "leaving",
         "portals",
     )
     print(" ".join(f"{k} {pruned.stats[k]}" for k in keys), f"admitted {len(pruned.falls) - len(kept)}", flush=True)
@@ -216,6 +311,12 @@ def bake(args):
         ),
     )
     for name, output, argv, reserve in passes:
+        if name == "prune":
+            for map_id in args.maps:
+                failed = reach_map(args, out, map_id, [rc for m, rc in tiles if m == map_id], floor, cap)
+                if failed:
+                    print(f"{len(failed)} tiles failed reach: {failed}; run again to go on", file=sys.stderr)
+                    sys.exit(1)
         jobs = [
             (f"{name}\t{m}\t{tile_name(rc)}", argv(m, rc), output(m, rc))
             for m, rc in tiles
@@ -233,10 +334,10 @@ def bake(args):
 
 
 def main():
-    if sys.argv[1:2] in (["prune"], ["encode"]):  # one tile's pass, as the bake runs it
+    if sys.argv[1:2] in (["reach"], ["prune"], ["encode"]):  # one tile's pass, as the bake runs it
         one = argparse.ArgumentParser()
         one.add_argument("command")
-        if sys.argv[1] == "prune":
+        if sys.argv[1] in ("reach", "prune"):
             one.add_argument("surf_dir")
         one.add_argument("out_dir")
         for name in ("map", "row", "col"):
@@ -244,7 +345,9 @@ def main():
         if sys.argv[1] == "encode":
             one.add_argument("threads", type=int)
         args = one.parse_args()
-        if args.command == "prune":
+        if args.command == "reach":
+            reach_tile(args.surf_dir, args.out_dir, args.map, (args.row, args.col))
+        elif args.command == "prune":
             prune_tile(args.surf_dir, args.out_dir, args.map, (args.row, args.col))
         else:
             encode_tile(args.out_dir, args.map, (args.row, args.col), args.threads)
