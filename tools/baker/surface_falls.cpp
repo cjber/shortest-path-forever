@@ -145,6 +145,45 @@ static Q2 nearest_to_segment(const vector<Q2> &poly, const Q2 &a, const Q2 &b, c
     return best;
 }
 
+// The part of landing l strictly past the line a to b (its right), cut exactly on the lattice: empty when no corner
+// lies past it
+static vector<Q2> past_line(const L2 &a, const L2 &b, const Landing &l) {
+    const L2 corner[3] = {l.la, l.lb, l.lc};
+    const i64 out[3] = {-side(a, b, l.la), -side(a, b, l.lb), -side(a, b, l.lc)};
+    vector<Q2> past;
+    if (out[0] <= 0 && out[1] <= 0 && out[2] <= 0) return past;
+    for (int k = 0; k < 3; k++) {
+        int j = (k + 1) % 3;
+        Q2 p = q2(corner[k]), q = q2(corner[j]);
+        if (out[k] >= 0) past.push_back(p);
+        if ((out[k] > 0 && out[j] < 0) || (out[k] < 0 && out[j] > 0)) {
+            mpq_class f(out[k], out[k] - out[j]);
+            f.canonicalize();
+            past.push_back({p.x + f * (q.x - p.x), p.y + f * (q.y - p.y)});
+        }
+    }
+    return past;
+}
+
+// The triangles the walk reaches from t turning about its corner v through the neighbours sharing an edge at v: a
+// step onto one of them is a move the walk already makes
+static void walked_about(const Surf &s, int t, int v, std::set<int> &out) {
+    std::set<int> seen;
+    auto at = [&](int w) { return s.tris[w][0] == v ? 0 : s.tris[w][1] == v ? 1 : s.tris[w][2] == v ? 2 : -1; };
+    for (int leaving : {0, 1}) {
+        int w = t, i = at(t), k = leaving ? i : (i + 2) % 3;
+        while (true) {
+            int n = s.adj[w][k];
+            if (n < 0 || n == t || !seen.insert(n).second) break;
+            int j = at(n);
+            if (j < 0) break;
+            k = s.adj[n][j] == w ? (j + 2) % 3 : j;  // n's other edge at v
+            w = n;
+        }
+    }
+    out.insert(seen.begin(), seen.end());
+}
+
 // The landing's height at n on its plane, in 1/Z_BASE_STEPS yd
 static mpq_class height_at(const Landing &l, const Q2 &n) {
     Q2 a = q2(l.la), b = q2(l.lb), c = q2(l.lc);
@@ -209,8 +248,8 @@ static bool body_blocked(const Faces &faces, const Tri &floor, double x, double 
 
 // The best contact of one kind past a ledge that the move can take: the highest (z, 1/Z_BASE_STEPS yd), then the
 // nearest in plan to the edge's midpoint (d, squared steps), where the record stores its ledge and from which it measures
-// its cost, then the smaller tile and triangle. A contact the move cannot take (from a wall's foot, say) leaves the next
-// best, which the body reaches from another point of the edge.
+// its cost, then the smaller tile and triangle. A contact the move cannot take (a fall that hurts, say) leaves the next
+// best.
 struct Contact {
     struct Offer {
         const Landing *l;
@@ -224,7 +263,7 @@ struct Contact {
     void offer(const Landing &l, const Q2 &n, const Q2 &s, const mpq_class &nz, const mpq_class &nd) {
         offers.push_back({&l, n, s, nz, nd});
     }
-    // takes the best offer `ok` admits, none when it admits none
+    // takes the best offer `ok` admits, none when it admits none; `ok` may move the contact along the edge
     template <class F> void choose(F ok) {
         std::sort(offers.begin(), offers.end(), [](const Offer &a, const Offer &b) {
             if (int high = cmp(a.z, b.z)) return high > 0;
@@ -576,22 +615,16 @@ int main(int argc, char **argv) {
                 mpq_class k = ((p.x - ea_q.x) * (eb_q.x - ea_q.x) + (p.y - ea_q.y) * (eb_q.y - ea_q.y)) / run2;
                 return z_a + k * (z_b - z_a);
             };
+            // a triangle the walk reaches about the edge's ends is no landing: the edge keeps one step, and a step onto
+            // ground the walk already takes would stand in place of one onto ground past a gap
+            std::set<int> walked;
+            walked_about(own, t, ea, walked);
+            walked_about(own, t, eb, walked);
             Contact step, fall;
             index.near(mx, my, radius + length / 2, [&](const Landing &l) {
-                const L2 corner[3] = {l.la, l.lb, l.lc};
-                const i64 out[3] = {-side(la, lb, l.la), -side(la, lb, l.lb), -side(la, lb, l.lc)};
-                if (out[0] <= 0 && out[1] <= 0 && out[2] <= 0) return;
-                vector<Q2> past;
-                for (int k = 0; k < 3; k++) {
-                    int j = (k + 1) % 3;
-                    Q2 p = q2(corner[k]), q = q2(corner[j]);
-                    if (out[k] >= 0) past.push_back(p);
-                    if ((out[k] > 0 && out[j] < 0) || (out[k] < 0 && out[j] > 0)) {
-                        mpq_class f(out[k], out[k] - out[j]);
-                        f.canonicalize();
-                        past.push_back({p.x + f * (q.x - p.x), p.y + f * (q.y - p.y)});
-                    }
-                }
+                if (!l.dr && !l.dc && walked.count(l.t)) return;
+                const vector<Q2> past = past_line(la, lb, l);
+                if (past.empty()) return;
                 mpq_class d2;
                 Q2 s;
                 Q2 n = nearest_to_segment(past, from, to, m, d2, s);
@@ -621,16 +654,70 @@ int main(int argc, char **argv) {
             // axis) is not left by that move
             const Tri ledge{own.world(own.tris[t][0]), own.world(own.tris[t][1]), own.world(own.tris[t][2])};
             bool any_walled = false;
-            auto open = [&](const Contact &k) {
-                double sx = ox + mpq_class(k.from.x / XY_STEPS).get_d(), sy = oy + mpq_class(k.from.y / XY_STEPS).get_d();
-                bool walled = body_blocked(faces, ledge, sx + (b.y - a.y) / length / XY_STEPS,
-                                           sy - (b.x - a.x) / length / XY_STEPS);
-                any_walled |= walled;
-                return !walled;
+            auto walled = [&](const Q2 &s) {
+                double sx = ox + mpq_class(s.x / XY_STEPS).get_d(), sy = oy + mpq_class(s.y / XY_STEPS).get_d();
+                return body_blocked(faces, ledge, sx + (b.y - a.y) / length / XY_STEPS,
+                                    sy - (b.x - a.x) / length / XY_STEPS);
             };
-            step.choose(open);
+            // the edge's points the body may leave from on the lattice: its ends and where it crosses a lattice line,
+            // by their place along it (0 at `from`, 1 at `to`)
+            vector<mpq_class> crossings;
+            auto crossing_points = [&]() {
+                if (!crossings.empty()) return;
+                crossings = {0, 1};
+                for (int axis = 0; axis < 2; axis++) {
+                    const mpq_class &p = axis ? from.y : from.x, &q = axis ? to.y : to.x;
+                    if (p == q) continue;
+                    const mpq_class lo = p < q ? p : q, hi = p < q ? q : p;
+                    mpz_class i;
+                    mpz_fdiv_q(i.get_mpz_t(), lo.get_num_mpz_t(), lo.get_den_mpz_t());
+                    for (i += 1; mpq_class(i) < hi; i += 1) crossings.push_back((mpq_class(i) - p) / (q - p));
+                }
+                std::sort(crossings.begin(), crossings.end());
+                crossings.erase(std::unique(crossings.begin(), crossings.end()), crossings.end());
+            };
+            // whether the move to k's landing can be taken: from k's point of the edge, or, when a wall stands there,
+            // from the point of the edge clear of the wall nearest it on the lattice that still meets the landing
+            // within the radius at a contact of the same kind (the nearest, since the distance to a convex landing
+            // grows away from its nearest point along the edge, no farther point meets it once one fails)
+            auto open = [&](Contact &k, bool is_step) {
+                if (!walled(k.from)) return true;
+                any_walled = true;
+                if (from.x == to.x && from.y == to.y) return false;
+                crossing_points();
+                const vector<Q2> past = past_line(la, lb, *k.best);
+                const bool by_x = abs(to.x - from.x) > abs(to.y - from.y);
+                const mpq_class at_k =
+                    by_x ? (k.from.x - from.x) / (to.x - from.x) : (k.from.y - from.y) / (to.y - from.y);
+                size_t hi = std::lower_bound(crossings.begin(), crossings.end(), at_k) - crossings.begin();
+                long lo = (long)hi - 1;
+                if (hi < crossings.size() && crossings[hi] == at_k) hi++;
+                bool up_open = true, down_open = true;
+                while (up_open || down_open) {
+                    // the nearer of the next crossing on each side
+                    bool up = up_open && hi < crossings.size();
+                    bool down = down_open && lo >= 0;
+                    if (!up && !down) break;
+                    if (up && down) up = crossings[hi] - at_k <= at_k - crossings[lo];
+                    const mpq_class f = up ? crossings[hi++] : crossings[lo--];
+                    const Q2 s = {from.x + f * (to.x - from.x), from.y + f * (to.y - from.y)};
+                    mpq_class d2;
+                    const Q2 n = nearest_in_plan(past, s, d2);
+                    if (d2 > reach2) {
+                        (up ? up_open : down_open) = false;
+                        continue;
+                    }
+                    const mpq_class z = height_at(*k.best, n);
+                    if (z > ledge_height(s) + step_up || (z >= m_z - step_up) != is_step || walled(s)) continue;
+                    k.at = n, k.from = s, k.z = z;
+                    return true;
+                }
+                return false;
+            };
+            step.choose([&](Contact &k) { return open(k, true); });
             auto gap = gaps.find({t, e});
-            fall.choose([&](const Contact &k) {
+            fall.choose([&](Contact &k) {
+                if (!open(k, false)) return false;
                 // a fall is judged as the runtime reads it, between its stored ends: one of FALL_SAFE or more is not
                 // baked, and the stored ends of a contact lower than a step always drop
                 double end[3];
@@ -650,7 +737,7 @@ int main(int argc, char **argv) {
                     stats["narrow_gap"]++;
                     return false;
                 }
-                return open(k);
+                return true;
             });
             if (!step.best && !fall.best) {
                 if (any_walled) stats["walled"]++;

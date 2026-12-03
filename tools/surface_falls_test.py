@@ -87,11 +87,11 @@ class SurfaceFallTests(unittest.TestCase):
         for fall in floor_falls:  # none leaves the floor's edge at the wall, eastward
             self.assertLessEqual(fall.end[0], fall.start[0])
 
-    def test_a_walled_contact_leaves_the_next_one_along_the_edge(self):
-        # one long floor edge: past its south half a ledge half a yard down lies under a lintel just over a step above
-        # the floor (clear of the floor by more than the body's reach, so the floor stays one edge), where the body
-        # cannot stand; past its north half ground a yard and a half down is open. The walled ledge is the highest
-        # contact, and the edge still steps down onto the open ground past its north half
+    def walled_edge(self, lintel_end):
+        """One long floor edge, z 5: past its south half a ledge half a yard down, past its north half ground a yard
+        and a half down, and over the edge's south part from y 212 to lintel_end a lintel just over a step above the
+        floor (clear of the floor by more than the body's reach, so the floor stays one edge), where the body cannot
+        leave the floor. The floor's one step, as (start, end)."""
         floor = quad(
             (212.0, 212.0, 5.0),
             (228.0, 212.0, 5.0),
@@ -101,15 +101,55 @@ class SurfaceFallTests(unittest.TestCase):
         )
         south = box(228.2, 212.0, 240.0, 228.0, 4.5)
         north = box(228.2, 228.0, 240.0, 248.0, 3.5)
-        lintel = box(228.45, 212.0, 240.0, 228.0, 9.0, bottom=7.01)
+        lintel = box(228.45, 212.0, 240.0, lintel_end, 9.0, bottom=7.01)
         mesh, _other, _radius, stats = falls(GROUND + floor + south + north + lintel)
         self.assertGreater(stats["walled"], 0)
         steps = [fall for fall in mesh.falls if fall.kind == mesh_in.STEP and abs(fall.start[2] - 5.0) <= 0.25]
         self.assertEqual(len(steps), 1)
-        (sx, _sy, _sz), (_ex, ey, ez) = steps[0].start, steps[0].end
-        self.assertAlmostEqual(sx, 228.0, delta=0.1)
+        self.assertAlmostEqual(steps[0].start[0], 228.0, delta=0.1)
+        return steps[0].start, steps[0].end
+
+    def test_a_walled_contact_leaves_the_next_one_along_the_edge(self):
+        # the lintel runs on past the ledge by more than the body's reach, so no point of the edge clear of it meets
+        # the ledge: the walled ledge is the highest contact, and the edge still steps down onto the open ground
+        _start, (_ex, ey, ez) = self.walled_edge(228.6)
         self.assertGreater(ey, 228.0)
         self.assertAlmostEqual(ez, 3.5, delta=0.25)
+
+    def test_a_walled_contact_is_reached_from_the_edge_clear_of_the_wall(self):
+        # the lintel ends with the ledge: the ledge's nearest point to the edge's midpoint lies under the lintel, but
+        # from the edge just north of the lintel the body still meets the ledge's corner within reach, so the edge
+        # steps onto the highest contact from there
+        _start, (_ex, ey, ez) = self.walled_edge(228.0)
+        self.assertLessEqual(ey, 228.0)
+        self.assertAlmostEqual(ez, 4.5, delta=0.25)
+
+    def test_a_step_skips_ground_the_walk_reaches_about_the_edges_end(self):
+        # an L of floor, z 5: the edge along y 228 from x 212 to 228 faces a floor a yard down across a gap within
+        # reach, and at its east end the L's other arm runs on past the edge's line. That arm is the same floor the
+        # walk reaches turning about the corner, so every edge along y 228 steps down onto the lower floor
+        upper = grid(212.0, 228.0, 228.0, 248.0, z=5.0, source=raw_extract.SOURCE_WMO)
+        upper += grid(228.0, 212.0, 240.0, 248.0, z=5.0, source=raw_extract.SOURCE_WMO)
+        lower = quad(
+            (212.0, 212.0, 4.0),
+            (227.6, 212.0, 4.0),
+            (227.6, 227.7, 4.0),
+            (212.0, 227.7, 4.0),
+            source=raw_extract.SOURCE_WMO,
+        )
+        mesh, _other, _radius, _stats = falls(GROUND + upper + lower)
+        along = []
+        for t, tri in enumerate(mesh.tris):
+            for e in range(3):
+                a, b = (mesh.world(v) for v in (tri[e], tri[(e + 1) % 3]))
+                level = abs(a[2] - 5.0) < 0.25
+                if mesh.adj[t][e] < 0 and level and abs(a[1] - 228.0) < 0.1 and abs(b[1] - 228.0) < 0.1:
+                    along.append((t, e))
+        self.assertTrue(along)
+        steps = {(f.start_tri, f.edge): f for f in mesh.falls if f.kind == mesh_in.STEP}
+        for t, e in along:
+            self.assertIn((t, e), steps)
+            self.assertAlmostEqual(steps[t, e].end[2], 4.0, delta=0.25)
 
     def test_a_drop_within_a_step_is_walked(self):
         mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 1.5))

@@ -11,20 +11,22 @@ the surface's ends are each rounded onto the lattice by up to half a step on bot
 the surface's point nearest the edge's midpoint, found exactly on the lattice. A contact within STEP_UP of the ledge,
 above or below, is a step; one lower is a fall; one higher is a riser no step climbs, the rise being measured from the
 point of the edge the body leaves from (on a steep edge below the ledge), not from the ledge. Heights are compared
-exactly in the tiles' stored units, so a drop of exactly STEP_UP is a step, as mesh_in's STEP_UP rule reads it. The
-edge keeps the highest contact of each kind the move can take, of equally high ones the nearest in plan, then the
-smaller tile and triangle, so an edge can be both stepped and fallen off: a body on the step's surface still drops past
-its far side where the step's surface ends. A move is not taken from a point of the ledge at the foot of a wall (the
-build's own body test blocks the point one lattice step past the edge there), and a fall of FALL_SAFE or more is not
-baked (the client's damaging falls); the next best contact, reached from another point of a long edge, stands in for
-one not taken. Nor is a fall through a gap narrower than the body: off an edge of a hole in the surface (a ring of
-open and wall edges on no tile border, winding over itself nowhere in plan) every point of which lies strictly within
-RADIUS of its ring, to below the ring's lowest corner. The body's axis cannot stand over such a gap clear of its rim,
-so it rests on the rim; a step across the gap stays. Each is the edge's midpoint to the contact; the stage writes the
-ledge's triangle and edge and the landing's triangle, in its own tile's surface numbering. The ledge is stored at
-mesh_in.ledge_point of its edge, the landing at mesh_in.end_point of its triangle, and a fall's height is taken
-between those stored ends on their triangles' planes, exactly as the runtime derives it, so the stage judges FALL_SAFE
-on the height every reader sees.
+exactly in the tiles' stored units, so a drop of exactly STEP_UP is a step, as mesh_in's STEP_UP rule reads it. The edge
+keeps the highest contact of each kind the move can take, of equally high ones the nearest in plan, then the smaller
+tile and triangle, so an edge can be both stepped and fallen off: a body on the step's surface still drops past its far
+side where the step's surface ends. A triangle the walk reaches turning about either end of the edge is no contact: the
+edge keeps one step, and one onto ground the walk already takes would hide ground past a gap. A move is not taken from a
+point of the ledge at the foot of a wall (the build's own body test blocks the point one lattice step past the edge
+there): the body leaves instead from the edge's lattice crossing clear of the wall nearest that point that still meets
+the surface within the radius at a contact of the same kind. A fall of FALL_SAFE or more is not baked (the client's
+damaging falls); the next best contact stands in for one not taken. Nor is a fall through a gap narrower than the body:
+off an edge of a hole in the surface (a ring of open and wall edges on no tile border, winding over itself nowhere in
+plan) every point of which lies strictly within RADIUS of its ring, to below the ring's lowest corner. The body's axis
+cannot stand over such a gap clear of its rim, so it rests on the rim; a step across the gap stays. Each is the edge's
+midpoint to the contact; the stage writes the ledge's triangle and edge and the landing's triangle, in its own tile's
+surface numbering. The ledge is stored at mesh_in.ledge_point of its edge, the landing at mesh_in.end_point of its
+triangle, and a fall's height is taken between those stored ends on their triangles' planes, exactly as the runtime
+derives it, so the stage judges FALL_SAFE on the height every reader sees.
 
 tools/baker/mesh_bake.py runs the stage on every tile (its falls pass). attach(mesh, path) gives a TileMesh its own
 steps and falls (mesh.falls, by kind); arrivals(rc, falls_dir) gives the landings of the neighbours' steps and falls
