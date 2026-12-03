@@ -7,8 +7,9 @@ end
 
 -- Walks on the triangle mesh (docs/nav-format.md). The search is exact and any-angle over convex polygons merged from
 -- the tiles' triangles: a search node is a root point and an interval of a polygon edge the root sees through, so a
--- walk bends only at mesh corners and is as short as the mesh allows; across steep ground it is a walk the mesh allows,
--- not proven the shortest (tests/mesh_steep_spec.lua). A long walk first picks its tiles on the gate graph each tile
+-- walk bends only at mesh corners and is as short as the mesh allows. A walk enters and leaves steep ground only at
+-- turn points on its edges (`shore`), so across it the walk is the shortest of those turns, within a turn gap of the
+-- shortest at each turn (tests/mesh_steep_spec.lua). A long walk first picks its tiles on the gate graph each tile
 -- bakes (S3) and searches only those. Steps and falls take the baked off-mesh records: every step and every fall
 -- (the bake keeps only safe drops), unless the walk takes no falls (opts.falls = false).
 ---@class SPFMesh
@@ -169,8 +170,8 @@ local function bound(r, lx, ly, rx, ry)
 	return dist(ox, oy, gx, gy)
 end
 
--- A new node, opened, or parked when a rival wins it (`pushCone`).
-local function pushNode(kind, r, tile, P, k, flag, f, parked)
+-- A new node on the open list.
+local function pushNode(kind, r, tile, P, k, flag, f)
 	local id = free[#free]
 	if id then
 		free[#free] = nil
@@ -179,11 +180,7 @@ local function pushNode(kind, r, tile, P, k, flag, f, parked)
 		S.nodes = id
 	end
 	nRoot[id], nTile[id], nPoly[id], nEdge[id], nKind[id], nFlag[id], nF[id] = r, tile.id, P, k, kind, flag, f
-	if parked then
-		S.parked[#S.parked + 1] = id
-	else
-		heapPush(id)
-	end
+	heapPush(id)
 	return id
 end
 
@@ -218,7 +215,7 @@ end
 -- shortest walk is lost: none runs through a point another root reaches at least as cheaply. On rated ground every
 -- cone into a polygon walks at its rate (`shore`), so costs compare in lengths after dividing by it. A position on an
 -- edge is steps from its first corner; the edge's record holds that corner, the unit direction and the expanded
--- cones' (lo, hi, root), `n` of them.
+-- cones' (lo, hi, root), `n` of them, and its `length`.
 local DOM = 1e-7 -- steps of slack in a comparison: a cone better by less is not told from its rival
 local won, wonN = {}, 0 -- the parts of the interval under test that expanded cones win: lo, hi pairs
 local cuts = {} -- `winning`'s positions where the winner may change, reused so a dominance test makes no garbage
@@ -242,7 +239,7 @@ local function edgeOf(tile, P, k)
 		local cx, cy = vertex(tile, cornerOf(tile, slot(tile, first + k)))
 		local dx, dy = vertex(tile, cornerOf(tile, slot(tile, first + (k + 1) % m)))
 		local length = dist(cx, cy, dx, dy)
-		e = { cx, cy, (dx - cx) / length, (dy - cy) / length, n = 0 }
+		e = { cx, cy, (dx - cx) / length, (dy - cy) / length, n = 0, length = length }
 		list[k] = e
 	end
 	return e
@@ -334,58 +331,38 @@ local function beaten(e, r, s0, s1, rate)
 	return true
 end
 
--- Dominance (`beaten`) proves a cone worthless where a walk may bend anywhere: on flat ground the rival's walk
--- through a point of the edge straightens round mesh corners. Steep ground refuses a level move, so there the cone a
--- rival wins may carry the only walk the mesh allows. So a walk search there parks a lost cone instead of dropping it,
--- and opens the parked cones once the open list runs dry with a target unreached: a walk is found whenever the mesh
--- has one. Mesh.Costs (`whole`) keeps every cone once a tile with steep triangles is held, as
--- tools/baker/mesh_flood.cpp does. Elsewhere a lost cone is dropped.
-local function anySteep(tile)
-	if tile.anySteep == nil then
-		tile.anySteep = false
-		for t = 0, #tile.c - 1 do
-			if class(tile, t) == STEEP then
-				tile.anySteep = true
-				break
-			end
-		end
-	end
-	return tile.anySteep
-end
-
--- Whether a lost cone is parked rather than dropped: in a walk search once steep ground is held.
-local function parking()
-	return not S.whole and S.steep
+-- The triangle of polygon P when it is steep ground (a steep polygon is one triangle), else nil.
+local function steep(tile, P)
+	local t = slot(tile, (polygon(tile, P)))
+	return class(tile, t) == STEEP and t or nil
 end
 
 local shore -- below `reached`
 
 -- A cone of root r into polygon P through the interval (L, R) on its edge k, unless rivals expanded there win all of
--- it (`beaten`). Into a polygon of another rate than the one the root walks, the walk turns on the edge (`shore`).
-local function pushCone(r, lx, ly, rx, ry, tile, P, k, flag, ldx, ldy, rdx, rdy)
+-- it (`beaten`). The walk turns on the edge instead (`shore`) into steep ground, out of it (fx, fy: the downhill way of
+-- the steep ground r walks, `onward`), or into a polygon of another rate than the one the root walks. Steep ground is
+-- walked only downhill, so a walk across it may need to bend on its edges, and dominance proves a cone worthless only
+-- where its rival's root bends freely: so every cone is on ground of one rate and its root walks no steep ground.
+local function pushCone(r, lx, ly, rx, ry, tile, P, k, flag, ldx, ldy, rdx, rdy, fx, fy)
 	if lx == rx and ly == ry then
 		return
 	end
-	if rated and rateOf(tile, P) ~= here then
-		return shore(r, lx, ly, rx, ry, tile, P, k)
+	if fx or steep(tile, P) or rated and rateOf(tile, P) ~= here then
+		return shore(r, lx, ly, rx, ry, tile, P, k, fx, fy)
 	end
-	local s0, s1, e, lost
-	S.steep = S.steep or anySteep(tile)
-	if not (S.whole and S.steep) then
-		e = edgeOf(tile, P, k)
-		local ox, oy, dx, dy = e[1], e[2], e[3], e[4]
-		s0, s1 = (lx - ox) * dx + (ly - oy) * dy, (rx - ox) * dx + (ry - oy) * dy
-		if s0 > s1 then
-			s0, s1 = s1, s0
-		end
-		lost = beaten(e, r, s0, s1, here)
-		if lost and not parking() then
-			return
-		end
+	local e = edgeOf(tile, P, k)
+	local ox, oy, dx, dy = e[1], e[2], e[3], e[4]
+	local s0, s1 = (lx - ox) * dx + (ly - oy) * dy, (rx - ox) * dx + (ry - oy) * dy
+	if s0 > s1 then
+		s0, s1 = s1, s0
 	end
-	local id = pushNode(CONE, r, tile, P, k, flag, rG[r] + bound(r, lx, ly, rx, ry), lost)
+	if beaten(e, r, s0, s1, here) then
+		return
+	end
+	local id = pushNode(CONE, r, tile, P, k, flag, rG[r] + bound(r, lx, ly, rx, ry))
 	nLdx[id], nLdy[id], nRdx[id], nRdy[id] = ldx, ldy, rdx, rdy
-	nLo[id], nHi[id], nSeen[id] = s0, s1, not lost and e and e.n or nil
+	nLo[id], nHi[id], nSeen[id] = s0, s1, e.n
 end
 
 -- A root on polygon P sees all of it; each (root, polygon) is pushed once, which ends a rotation round a corner.
@@ -442,12 +419,6 @@ local function nodeTile(id)
 	return use(math.floor(t / 100) % 100, t % 100)
 end
 
--- The triangle of polygon P when it is steep ground (a steep polygon is one triangle), else nil.
-local function steep(tile, P)
-	local t = slot(tile, (polygon(tile, P)))
-	return class(tile, t) == STEEP and t or nil
-end
-
 -- The plane of triangle t falls away along a move (dx, dy) when its normal's horizontal part points that way.
 local function downhill(tile, t)
 	local a, b, c = corners(tile, t)
@@ -481,7 +452,8 @@ local portalRoot, crossPortal -- below `hit`
 
 -- Successors of root r across edge e of polygon P through the interval (L, R) on that edge, L toward corner e + 1.
 -- The rays' directions come with the ends cut from a ray (nil: the end itself less the root). Steep ground is only
--- walked downhill: the interval keeps the part the plane falls toward from the root (rises toward, in reverse).
+-- walked downhill: the interval keeps the part the plane falls toward from the root (rises toward, in reverse), and
+-- the walk turns on the edge out (`pushCone`).
 local function pass(r, tile, P, e, lx, ly, rx, ry, flag, ldx, ldy, rdx, rdy)
 	local ox, oy = rX[r], rY[r]
 	if not ldx then
@@ -490,9 +462,9 @@ local function pass(r, tile, P, e, lx, ly, rx, ry, flag, ldx, ldy, rdx, rdy)
 	if not rdx then
 		rdx, rdy = rx - ox, ry - oy
 	end
-	local t = steep(tile, P)
+	local t, nx, ny = steep(tile, P), nil, nil
 	if t then
-		local nx, ny = onward(tile, t)
+		nx, ny = onward(tile, t)
 		local sl, sr = nx * (lx - ox) + ny * (ly - oy), nx * (rx - ox) + ny * (ry - oy)
 		local keepL, keepR = descends(sl), descends(sr)
 		if not keepL and not keepR then
@@ -509,9 +481,9 @@ local function pass(r, tile, P, e, lx, ly, rx, ry, flag, ldx, ldy, rdx, rdy)
 	end
 	for n = 1, beyond(tile, P, e, use, S.reverse) do
 		if bMode[n] == SHARED then
-			pushCone(r, lx, ly, rx, ry, bTile[n], bPoly[n], bEdge[n], flag, ldx, ldy, rdx, rdy)
+			pushCone(r, lx, ly, rx, ry, bTile[n], bPoly[n], bEdge[n], flag, ldx, ldy, rdx, rdy, nx, ny)
 		elseif bMode[n] == PORTAL then
-			crossPortal(r, n, P, ldx, ldy, rdx, rdy)
+			crossPortal(r, n, P, ldx, ldy, rdx, rdy, nx, ny)
 		else
 			-- the interval as a stretch of the far edge, cut to where that edge touches this one
 			local u0, u1 = bU0[n], bU1[n]
@@ -541,7 +513,9 @@ local function pass(r, tile, P, e, lx, ly, rx, ry, flag, ldx, ldy, rdx, rdy)
 					border and not cutL and ldx or ax - ox,
 					border and not cutL and ldy or ay - oy,
 					border and not cutR and rdx or bx - ox,
-					border and not cutR and rdy or by - oy
+					border and not cutR and rdy or by - oy,
+					nx,
+					ny
 				)
 			end
 		end
@@ -618,71 +592,68 @@ local function reached(r, x, y, z, key, turn)
 	return newRoot(x, y, z, rG[r] + cost(r, x, y), r, key, nil, turn)
 end
 
--- How far apart turn points stand on an edge between ground of two rates, in steps: a walk across bends at the one
--- nearest its best crossing, and an edge holds at most SHORE_MOST of them, spaced wider on a longer edge.
+-- How far apart turn points stand on an edge into steep ground or ground of another rate, in steps: SHORE_GAP, doubled
+-- until the whole edge holds at most SHORE_MOST gaps. The spacing is the edge's own, so every walk onto the edge meets
+-- the same points.
 local SHORE_GAP, SHORE_MOST = 2 * STEPS, 32
 
--- The cheapest point of [s0, s1] on edge record e for a walk from (ox, oy) at rate a on to (gx, gy) at rate b: the
--- cost is convex along the edge, so a bisection on its slope finds it.
-local function bend(e, s0, s1, ox, oy, a, gx, gy, b)
-	local cx, cy, ux, uy = e[1], e[2], e[3], e[4]
-	local function slope(s)
-		local x, y = cx + s * ux, cy + s * uy
-		local d1, d2 = dist(ox, oy, x, y), dist(x, y, gx, gy)
-		return (d1 > 0 and a * ((x - ox) * ux + (y - oy) * uy) / d1 or 0)
-			+ (d2 > 0 and b * ((x - gx) * ux + (y - gy) * uy) / d2 or 0)
-	end
-	if slope(s0) >= 0 then
-		return s0
-	elseif slope(s1) <= 0 then
-		return s1
-	end
-	for _ = 1, 40 do
-		local m = (s0 + s1) / 2
-		if slope(m) < 0 then
-			s0 = m
-		else
-			s1 = m
-		end
-	end
-	return (s0 + s1) / 2
-end
-
--- Root r's walk at one rate meets edge k of polygon P, of another, on the interval (L, R): it goes on from turn points
--- there, each a root seeing all of P. They stand at fixed spacing on the edge, so walks from many roots share them,
--- and at the interval's ends and its cheapest crossing toward a single target, so a walk is never lost to the spacing
--- and bends where the rates make it bend. A turn point is keyed by its place on the edge, the ends and the crossing to
--- a finer grid: one root holds each place. The walk is then within a spacing per bend of the cheapest.
-function shore(r, lx, ly, rx, ry, tile, P, k)
+-- Root r's walk meets edge k of polygon P on the interval (L, R), into or out of steep ground or onto ground of another
+-- rate (`pushCone`): it goes on from turn points there, each a root seeing all of P, so the walk past the edge bends on
+-- it where the steep rule or the rates make it bend. The turn points are the grid points of the edge (SHORE_GAP, from
+-- P's corner k) in the interval, the edge's corners when the interval reaches them, and the interval's other ends. A
+-- grid point is keyed by its edge and index, a corner by its mesh vertex (the key every root there shares), an end by
+-- its edge and the nearest point of a grid 16 times finer; one root holds each place. A turn is a point the walk
+-- reaches straight, strictly downhill out of steep ground (fx, fy), and past it the steep rule holds (`pass`), so no
+-- walk is invented; the walk is within one grid gap per turn of the cheapest whose turns leave the steep rule that
+-- slack.
+function shore(r, lx, ly, rx, ry, tile, P, k, fx, fy)
 	local e = edgeOf(tile, P, k)
-	local cx, cy, ux, uy = e[1], e[2], e[3], e[4]
+	local cx, cy, ux, uy, length = e[1], e[2], e[3], e[4], e.length
 	local s0, s1 = (lx - cx) * ux + (ly - cy) * uy, (rx - cx) * ux + (ry - cy) * uy
 	if s0 > s1 then
 		s0, s1 = s1, s0
 	end
-	local gap, level = SHORE_GAP, 0
-	while (s1 - s0) / gap > SHORE_MOST do
-		gap, level = gap * 2, level + 1
+	local gap = SHORE_GAP
+	while length / gap > SHORE_MOST do
+		gap = gap * 2
 	end
-	local first = polygon(tile, P)
+	local first, m = polygon(tile, P)
 	local t = slot(tile, first + k)
 	local base = tile.id .. ":" .. P .. ":" .. k .. ":"
-	local function at(s, key)
-		local x, y = cx + s * ux, cy + s * uy
-		local b = reached(r, x, y, T.Height(tile, t, x, y), base .. key)
+	local ox, oy = rX[r], rY[r]
+	local function at(x, y, key)
+		-- out of steep ground the interval's end on the level line through r is a level step: no turn there
+		if fx and not descends(fx * (x - ox) + fy * (y - oy)) then
+			return
+		end
+		local b = reached(r, x, y, T.Height(tile, t, x, y), key)
 		if b then
 			pushPoint(b, tile, P)
 		end
 	end
-	local fine = SHORE_GAP / 16
-	at(s0, "f" .. floor(s0 / fine + 0.5))
-	at(s1, "f" .. floor(s1 / fine + 0.5))
-	for i = math.ceil(s0 / gap), floor(s1 / gap) do
-		at(i * gap, level .. "g" .. i)
+	local function corner(i)
+		local v = cornerOf(tile, slot(tile, first + i % m))
+		local x, y = vertex(tile, v)
+		at(x, y, tile.id * KEY + v)
 	end
-	if S.hx then
-		local s = bend(e, s0, s1, rX[r], rY[r], here, S.hx, S.hy, rateOf(tile, P))
-		at(s, "f" .. floor(s / fine + 0.5))
+	local fine = SHORE_GAP / 16
+	local function near(s)
+		at(cx + s * ux, cy + s * uy, base .. "f" .. floor(s / fine + 0.5))
+	end
+	if s0 <= DOM then
+		corner(k)
+	else
+		near(s0)
+	end
+	if s1 >= length - DOM then
+		corner(k + 1)
+	else
+		near(s1)
+	end
+	for i = math.max(1, math.ceil(s0 / gap)), floor(s1 / gap) do
+		if i * gap < length - DOM then
+			at(cx + i * gap * ux, cy + i * gap * uy, base .. "g" .. i)
+		end
 	end
 end
 
@@ -756,14 +727,12 @@ local function load(tile, P, k)
 	return m
 end
 
--- Steep ground turns a walk where flat ground would not: a cone leaving a steep polygon is cut at the level line
--- through its root (`pass`), and a walk on past the cut can bend at any steep vertex inside the cone, not only at an
--- end of its interval. So each vertex of steep ground (tile.slope) that root r reaches, here corner a of the reused
--- buffer, roots with a full expansion. A corner on the edge the cone entered by (`entry`) was
--- reached across the polygon before, so P's own steep rule does not apply to it.
-local function rootSlope(r, tile, P, a, entry)
+-- A walk may turn into steep ground at any vertex of it, not only where flat ground bends round a corner. So each
+-- vertex of steep ground (tile.slope) of polygon P that root r sees, here corner a of the reused buffer, roots with a
+-- full expansion.
+local function rootSlope(r, tile, P, a)
 	local v, vx, vy = qv[a], qx[a], qy[a]
-	if not bitAt(tile.slope, v) or vx == rX[r] and vy == rY[r] or not entry and not sees(r, tile, P, vx, vy) then
+	if not bitAt(tile.slope, v) or vx == rX[r] and vy == rY[r] or not sees(r, tile, P, vx, vy) then
 		return
 	end
 	local _, _, vz = vertex(tile, v)
@@ -810,7 +779,8 @@ end
 -- not where a walk from across a gap does. A root that came across this row does not cross it back when its length is
 -- its cost: the walk meets the edge it would cross back to where it first crossed it (w) and where it would land
 -- (y), and along that edge from w to y is shorter, unless the edge's polygon is steep and may not be walked that way.
-function crossPortal(r, n, P, ldx, ldy, rdx, rdy)
+-- From steep ground (fx, fy, as `pushCone`), the walk turns on the far edge and roots only strictly downhill.
+function crossPortal(r, n, P, ldx, ldy, rdx, rdy, fx, fy)
 	local ox, oy = rX[r], rY[r]
 	local tile, row = bTile[n], bRow[n]
 	local cx, cy, dx, dy = bCx[n], bCy[n], bDx[n], bDy[n]
@@ -867,11 +837,11 @@ function crossPortal(r, n, P, ldx, ldy, rdx, rdy)
 	else
 		f = f + RV
 	end
-	pushCone(r, ax, ay, bx, by, tile, bPoly[n], bEdge[n], f, ldx, ldy, rdx, rdy)
-	if lb then
+	pushCone(r, ax, ay, bx, by, tile, bPoly[n], bEdge[n], f, ldx, ldy, rdx, rdy, fx, fy)
+	if lb and (not fx or descends(fx * (row[lb].x - ox) + fy * (row[lb].y - oy))) then
 		portalRoot(r, tile, bP[n], lb, lb == bNL[n] and P or bPoly[n], 1, lb ~= bNL[n])
 	end
-	if rb then
+	if rb and (not fx or descends(fx * (row[rb].x - ox) + fy * (row[rb].y - oy))) then
 		portalRoot(r, tile, bP[n], rb, rb == bNR[n] and P or bPoly[n], -1, rb ~= bNR[n])
 	end
 end
@@ -887,7 +857,7 @@ local function expandPoint(id)
 	reach(r, tile, P)
 	local m = load(tile, P, -1)
 	for a = 1, m do
-		rootSlope(r, tile, P, a, false)
+		rootSlope(r, tile, P, a)
 	end
 	for e = 0, m - 1 do
 		local n = (e + 1) % m + 1
@@ -949,7 +919,7 @@ local function expandCone(id)
 		sf = 0
 	end
 	for a = (pf == RV and i - 1 or i), (sf == LV and j + 1 or j) do
-		rootSlope(r, tile, P, a, a == 1 or a == m)
+		rootSlope(r, tile, P, a)
 	end
 	-- what the root sees through the interval: the end edges keep the cone's rays
 	for a = i - 1, j do
@@ -964,13 +934,16 @@ local function expandCone(id)
 		pass(r, tile, P, (k + a) % m, bx, by, ax, ay, af + bf, bdx, bdy, adx, ady)
 	end
 	-- what a mesh corner at an end of the interval sees round it, out of the root's sight: B sees edges q1 .. up to
-	-- the R ray's crossing, A from the L ray's crossing to qm
+	-- the R ray's crossing, A from the L ray's crossing to qm, and the steep vertices on them (`rootSlope`)
 	-- a corner root walks on from P alone
 	if rv and i > 2 and bends(tile, qv[1]) then
 		local bx, by, bz = vertex(tile, qv[1])
 		local b = reached(r, bx, by, bz, tile.id * KEY + qv[1], -1)
 		if b then
 			S.seen[b] = { [tile.id * KEY + P] = true }
+			for a = 2, i - 1 do
+				rootSlope(b, tile, P, a)
+			end
 			reach(b, tile, P)
 			rotate(b, tile, P, (k + 1) % m)
 			for a = 2, i - 2 do
@@ -986,6 +959,9 @@ local function expandCone(id)
 		local a = reached(r, ax, ay, az, tile.id * KEY + qv[m], 1)
 		if a then
 			S.seen[a] = { [tile.id * KEY + P] = true }
+			for c = j + 1, m - 1 do
+				rootSlope(a, tile, P, c)
+			end
 			reach(a, tile, P)
 			rotate(a, tile, P, (k + m - 1) % m)
 			if sf == 0 then
@@ -1018,8 +994,6 @@ local function begin(map, opts, held)
 		allow = opts.allow,
 		edge = {},
 		reverse = opts.reverse,
-		whole = opts.whole,
-		parked = {},
 		held = held or {},
 		best = {},
 		seen = {},
@@ -1066,19 +1040,6 @@ local function trim(starts, targets)
 	end
 end
 
--- Opens the cones parked for a rival (`pushCone`) once the open list is empty; false when none are left.
-local function unpark(s)
-	local parked = s.parked
-	if not parked[1] then
-		return false
-	end
-	for i = #parked, 1, -1 do
-		heapPush(parked[i])
-		parked[i] = nil
-	end
-	return true
-end
-
 -- The search: from placed starts, each at no cost, to placed targets, until each is reached or nothing is left; with
 -- `any`, until the first is reached, the cheapest from any start. With one target, or with `any` and targets at one
 -- plane point (the floors of a point given no height), the search is A* toward it; else it settles them all (h = 0).
@@ -1101,7 +1062,7 @@ local function run(starts, targets, any)
 	for i, p in ipairs(starts) do
 		pushPoint(newRoot(p.x, p.y, p.z, 0, nil, 0.5 - i), p.tile, polyOf(p.tile, p.t))
 	end
-	while heap[1] or unpark(s) do
+	while heap[1] do
 		if s.pinned then
 			s.pinned = false
 			trim(starts, targets)
@@ -1118,35 +1079,25 @@ local function run(starts, targets, any)
 				end
 			end
 		elseif rG[root] <= s.best[rKey[root]] then
-			local expand = true
-			local e
-			here = rateOf(nodeTile(id), nPoly[id])
-			if nKind[id] == CONE then
-				e = nLo[id] and edgeOf(nodeTile(id), nPoly[id], nEdge[id])
-				-- cones expanded on its edge since it was pushed may win all of it
-				expand = not (nSeen[id] and e.n ~= nSeen[id] and beaten(e, root, nLo[id], nHi[id], here))
-			end
-			if not expand and parking() then
-				s.parked[#s.parked + 1], nSeen[id] = id, nil
-				id = nil
-			elseif expand then
+			local tile = nodeTile(id)
+			here = rateOf(tile, nPoly[id])
+			if nKind[id] == POINT then
 				s.expanded = s.expanded + 1
-				if nKind[id] == CONE then
-					if e then
-						local n = e.n * 3 + 5
-						e[n], e[n + 1], e[n + 2] = nLo[id], nHi[id], root
-						e.n = e.n + 1
-					end
+				expandPoint(id)
+			else
+				local e = edgeOf(tile, nPoly[id], nEdge[id])
+				-- cones expanded on its edge since it was pushed may win all of it
+				if e.n == nSeen[id] or not beaten(e, root, nLo[id], nHi[id], here) then
+					s.expanded = s.expanded + 1
+					local n = e.n * 3 + 5
+					e[n], e[n + 1], e[n + 2] = nLo[id], nHi[id], root
+					e.n = e.n + 1
 					expandCone(id)
-				else
-					expandPoint(id)
 				end
 			end
 		end
-		if id then
-			nTile[id] = nil
-			free[#free + 1] = id
-		end
+		nTile[id] = nil
+		free[#free + 1] = id
 		-- a slice is counted in pops: a pruned one also costs a dominance test, or a decode of its tile
 		pops = pops + 1
 		if pops % 256 == 0 then
@@ -1205,7 +1156,7 @@ end
 ---take falls; nil or false takes none.
 function Mesh.Costs(map, start, targets, allow, falls)
 	guarded(function()
-		begin(map, { falls = falls or false, allow = allow, whole = true })
+		begin(map, { falls = falls or false, allow = allow })
 		local function placed(p)
 			return { tile = use(p.row, p.col), t = p.t, x = p.x, y = p.y, z = p.z }
 		end

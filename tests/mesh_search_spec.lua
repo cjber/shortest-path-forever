@@ -474,8 +474,21 @@ do
 	high.z = 50
 	assert(not Mesh.Walk(4, low, high), "no walk up steep ground")
 	local w = assert(Mesh.Walk(4, high, low), "a walk down steep ground")
-	near(w.length, math.sqrt((high.x - low.x) ^ 2 + (high.y - low.y) ^ 2), 1e-9, "straight down the slope")
-	print("steep: up refused, down straight")
+	-- the walk turns into and out of steep ground at shore turn points, each within one 2 yd grid gap of the straight
+	-- line's crossing
+	local straight = math.sqrt((high.x - low.x) ^ 2 + (high.y - low.y) ^ 2)
+	local turns = #w.points - 2
+	assert(
+		w.length >= straight - 1e-9 and w.length <= straight + 2 * turns,
+		string.format("down the slope: %.6f for %.6f straight with %d turns", w.length, straight, turns)
+	)
+	print(
+		string.format(
+			"steep: up refused, down within a turn gap of straight (%.3f yd over, %d turns)",
+			w.length - straight,
+			turns
+		)
+	)
 end
 
 -- Falls: a plateau and a floor 30 yd below with no slope between, joined by one baked fall --------------------------

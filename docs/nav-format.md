@@ -538,9 +538,15 @@ class or of a kind other than step or fall (`mesh_layout.fall_records`), so a li
 
 ### 4.5 Reachability (S1 comp, S3 arcs)
 
-A component is a maximal set of non-steep triangles joined by shared edges and joins, merged with every component a
-walk without falls reaches and returns from. S1's `comp` stream holds one varint per stored triangle, in either
-coding: 0 on steep ground, else its component, numbered from 1 in stored order.
+Components and arcs come from the runtime's own search, the reach search of `tools/baker/mesh_flood.cpp`
+(`tools/baker/mesh_units.py`). A unit is a maximal set of non-steep polygons joined by shared edges. The search runs
+from each unit as a whole, every point of it a start at no cost, and from each gate and incoming landing, and stops
+where it first touches another unit or sees a gate or a ledge. Each contact is a directed edge from its source to
+what it touched, found once with no falls and once with the tile's falls. A component is a strongly connected
+component of the units under the edges found with no falls: units that reach each other both ways across joins,
+steps or portals. The edges found only with falls are then taken between components, and an arc only they make
+carries the FALLS bit. S1's `comp` stream holds one varint per stored triangle, in either coding: 0 on steep ground,
+else its component, numbered from 1 in order of first use in stored order.
 
 The arcs follow the edges in S3, sorted by `from`, then `to`:
 
@@ -548,20 +554,20 @@ The arcs follow the edges in S3, sorted by `from`, then `to`:
 arc: from varint (delta against the previous arc's, the first against 0) | to varint | flag u8 (bit 0 falls)
 ```
 
-Vertices 1 to `ncomp` are components, and `ncomp + 1 + n` is S3 node `n`. An arc `a -> b` exists when a walk starting
-in `a` reaches a point of `b` over steep ground (strictly downhill, 8.1), joins, the tile's steps and portals and,
-with bit 0 set, its falls: a point of a component's triangles, of a gate's edges or a ledge's point. A walk starts in a component, at
-a gate or at an incoming landing, and a walk from a component stops at every other one, so a route through several
-components takes an arc per component. No arc leaves a ledge, enters a landing or returns to its start, and bit 0 is
-set only on an arc no walk without falls draws. The walking arcs between components form a DAG.
+Vertices 1 to `ncomp` are components, and `ncomp + 1 + n` is S3 node `n`. An arc `a -> b` exists when the search
+from `a` reaches `b`: a point of a component's triangles, a gate's edge or a ledge's point, over steep ground
+(strictly downhill, 8.1), joins, the tile's steps and portals and, with bit 0 set, its falls. A walk from a component
+stops at every other one, so a route through several components takes an arc per component. No arc leaves a ledge,
+enters a landing or returns to its start, and bit 0 is set only on an arc no walk without falls makes. The walking
+arcs between components form a DAG.
 
-`tools/baker/mesh_reach.py` floods each start exactly, in rationals. The runtime's search bends only at corners (8.1),
-so it may miss a walk the flood draws: a router prunes a target no arc reaches, and never takes an arc as proof that a
-walk exists. An arc between two nodes is kept only where the gate graph's cost search (4.4) walks between them, flagged
-by that search: bit 0 clear when it walks with no falls, set when it walks only with them (`mesh_gen.node_arcs`). A
-walk from a component that crosses a node also draws the component's own arc past it, so the router loses no walk. A router's closure over the arcs therefore passes through components only, never through a node.
-A walk between two components of one tile that no arcs join leaves the tile, so the router plans it over the gate graph
-like a walk between tiles.
+Every arc is a walk the runtime's search takes, so a router prunes a target no arc reaches. An arc between two nodes
+must also be an edge of the gate graph's cost search (4.4), with no falls for a walking arc and with them for a
+falls arc: the two are one search, so a node arc the cost search does not walk is a bake error
+(`mesh_units.check_node_arcs`). A walk from a component that crosses a node also makes the component's own arc past
+it, so the router loses no walk. A router's closure over the arcs therefore passes through components only, never
+through a node. A walk between two components of one tile that no arcs join leaves the tile, so the router plans it
+over the gate graph like a walk between tiles.
 
 ### 4.6 Far copy
 
@@ -646,21 +652,38 @@ triangle's normal, which points downhill (`Mesh.Downhill`): steep ground is walk
 along its contour (`n . d = 0`) is refused. `Mesh.Descends` in `Routing/Mesh.lua` is the runtime's one definition; the search, its
 sight test and `Routing/MeshSight.lua` call it. The bake's gate graph costs come from the same search ported line for
 line (`tools/baker/mesh_flood.cpp`, with its own copy of the rule; `tools/mesh_flood_test.py` holds the two equal). The bake's pruning (`tools/baker/mesh_prune.py`) walks steep ground by the same rule:
-a steep triangle is reached only strictly below the height it was entered at, as are the reach arcs (4.5). No authoritative public source was found for what the client
-does with a level step on ground from 50 to 61.6 degrees, so the stricter side is chosen: the mesh never offers a walk
-the client might refuse. Steep distances are valid, not proven shortest: a walk across steep ground is one the rule
-allows, never below the shortest, and may be longer (`tests/mesh_steep_spec.lua`). The shortest walk can bend where
-no corner is: at a vertex inside walkable ground, or at the point of a steep triangle's edge level with where the walk
-leaves it, entered there so the rest falls. The search bends only at corners and steep vertices. In tile 53_31, from
-(-171250, 2750) to (-171438, 2187) in steps, the search walks 595.398 steps; a bend at a plain vertex gives 594.933,
-and a bend on the entry edge of the steep triangle at the goal gives 593.754, 0.3 percent shorter. Bending at points
-on steep edges would need successors of its own.
+a steep triangle is reached only strictly below the height it was entered at; the reach arcs (4.5) come from the
+search itself. No authoritative public source was found for what the client does with a level step on ground from 50
+to 61.6 degrees, so the stricter side is chosen: the mesh never offers a walk the client might refuse.
 
-The consequence is that a steep strip whose downhill direction runs across the way is never crossed, however narrow. In
-the crop fixture (rows 52 to 55, columns 31 to 35), a walk from tile 54_33 to 53_33 drops 14 yd in 54_32 and
+The search turns into and out of steep ground only at turn points on the edges between them (`shore` in
+`Routing/Mesh.lua`), so no search cone walks steep ground: a point on steep ground is always a root, and a cone that
+reaches an edge into or out of steep ground, or onto ground of another rate, stops there and roots its turn points.
+On edge `k` of the polygon `P` it enters, measured from `P`'s corner `k`, they are:
+
+- each end of the edge where the cone's interval reaches it, keyed by its mesh vertex, so every root there, a turn
+  point, a corner or a steep vertex, is one root;
+- otherwise that end of the interval, keyed by its edge and its place on a grid 16 times finer than the one below;
+- a grid of points `i * gap`, `gap` 30 steps (2 yd) doubled until the edge holds at most 32 gaps, over the interval,
+  short of the edge's far end, keyed by its edge and `i`.
+
+No turn point depends on the goal, so a walk to one goal and the bake's searches from one start turn at the same points.
+
+A turn point out of steep ground is rooted only where the straight walk to it from the steep root falls strictly. The
+search also roots each steep vertex a root sees, and a mesh corner turned round roots the steep vertices it sees past
+its parent. The bake's searches (`tools/baker/mesh_flood.cpp`) turn at the same points. The contract, held by
+`tests/mesh_steep_spec.lua` against a reference walker over the same points: every walk keeps the steep rule, the
+search finds a walk whenever the sampled-turn model (corners, steep vertices and the grid points as the only turns
+into or out of steep ground) has one, and no longer than the model's. The search is exact to that model, not to the
+continuous shortest walk: where the shortest walk turns between two grid points and the nearer one keeps the rule,
+the length lost there is at most one gap, so a walk is at most one gap per turn longer than the shortest. A walk
+straight down a uniform slope turns where it enters and leaves the steep ground and is that much over the straight
+line (`tests/mesh_search_spec.lua`).
+
+A consequence of the strict rule is that a steep strip whose downhill direction runs across the way is never crossed,
+however narrow. In the crop fixture (rows 52 to 55, columns 31 to 35), a walk from tile 54_33 to 53_33 drops 14 yd in 54_32 and
 lands beside a strip of two steep triangles 4 steps (0.27 yd) wide; crossing it needs a level step, so the mesh has no
-walk for that pair. Changing the inequality to `>= 0` would not walk it on its own: the search's successors bend only at
-corners, and that walk bends inside the strip's entry edge.
+walk for that pair.
 
 Switch to baked descent edges (the bake walking each such strip and storing the crossing as an edge) when more than 2
 percent of the reported walks (`tests/fixtures/mesh_repros.lua`) fail this way, or when any pair from an issue or
