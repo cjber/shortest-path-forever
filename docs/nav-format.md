@@ -478,10 +478,10 @@ link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow 
   midpoint, ties to the smaller `(x, y)` (`mesh_in.ledge_point`), plus the ledge delta when derived bit 2 is set:
   then the record stores its ledge less that point in global steps (`ledge dx`, `ledge dy`, in the dx and dy
   columns ahead of the landing's). A record on ground stores none. One on steep ground stores the lattice point of
-  `start_tri` nearest where the body leaves the edge, when that is not the ledge point: the body reaches a steep
-  triangle only below the height it entered at and leaves its edge only downhill of the midpoint, so a ledge at the
-  midpoint would sit higher than the point the fall leaves from, and a route reaching the triangle lower would lose
-  the fall.
+  `start_tri` nearest where the body leaves the edge, when that is not the ledge point: the lowest point of the edge
+  on the lattice (its lower end or a lattice-line crossing) that still meets the landing within the body's radius. The
+  body reaches a steep triangle only below the height it entered at and slides downhill along the edge, so a ledge
+  higher than that point would lose the fall for a route reaching the triangle lower.
 - `(dx, dy)` is the landing less the ledge in global steps, so the landing is a lattice point of `end_tri` (closed)
   at `(qx + dx, qy + dy)`. The derived byte (0 for a record into another tile) says what a record in the tile leaves
   to the falls stage's contact rule, run in doubles on tile-local steps and heights in yards over the tile's base with

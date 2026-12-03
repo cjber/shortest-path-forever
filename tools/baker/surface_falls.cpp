@@ -608,8 +608,9 @@ int main(int argc, char **argv) {
             // m and its lower end (only at m on a level edge); ground is left anywhere along it. A record on ground
             // stores its ledge at the edge's ledge point (mesh_in.ledge_point), which the walk reaches from anywhere
             // on the edge; one on steep ground stores it where the body leaves (stored_ledge of the contact's point of
-            // the edge), since the body reaches that triangle only below the height it entered at, and a ledge stored
-            // higher than the point it leaves from would hide a fall the body takes
+            // the edge, moved to the lowest point that still meets the landing: `lowest`), since the body reaches that
+            // triangle only below the height it entered at, and a ledge stored higher than the point it leaves from
+            // would hide a fall the body takes
             const bool steep = own.cls[t] == STEEP;
             Q2 from = q2(la), to = q2(lb);
             if (steep) {
@@ -728,27 +729,57 @@ int main(int argc, char **argv) {
                 }
                 return false;
             };
-            step.choose([&](Contact &k) { return open(k, true); });
+            // on steep ground, moves k to the lowest point of the edge on the lattice (its lower end or where it
+            // crosses a lattice line) that still meets k's landing within the radius at a contact of the same kind,
+            // clear of walls, that `fine` admits: a body on the edge at any height slides down to it, so the lowest
+            // such point is left by every body that reaches the edge, where a higher one is missed by those that reach
+            // the triangle only below it. k stays put when no lower point qualifies.
+            auto lowest = [&](Contact &k, bool is_step, auto &&fine) {
+                if (!steep || (from.x == to.x && from.y == to.y)) return;
+                crossing_points();
+                const vector<Q2> past = past_line(la, lb, *k.best);
+                const bool by_x = abs(to.x - from.x) > abs(to.y - from.y);
+                const mpq_class at_k =
+                    by_x ? (k.from.x - from.x) / (to.x - from.x) : (k.from.y - from.y) / (to.y - from.y);
+                const Q2 at = k.at, was = k.from;
+                const mpq_class was_z = k.z;
+                for (size_t i = crossings.size(); i-- > 0 && crossings[i] > at_k;) {
+                    const mpq_class &f = crossings[i];
+                    const Q2 s = {from.x + f * (to.x - from.x), from.y + f * (to.y - from.y)};
+                    mpq_class d2;
+                    const Q2 n = nearest_in_plan(past, s, d2);
+                    if (d2 > reach2) continue;
+                    const mpq_class z = height_at(*k.best, n);
+                    if (z > ledge_height(s) + step_up || (z >= m_z - step_up) != is_step || walled(s)) continue;
+                    k.at = n, k.from = s, k.z = z;
+                    if (fine(k)) return;
+                }
+                k.at = at, k.from = was, k.z = was_z;
+            };
+            step.choose([&](Contact &k) {
+                if (!open(k, true)) return false;
+                lowest(k, true, [](const Contact &) { return true; });
+                return true;
+            });
             auto gap = gaps.find({t, e});
-            fall.choose([&](Contact &k) {
-                if (!open(k, false)) return false;
-                // a fall is judged as the runtime reads it, between its stored ends: one of FALL_SAFE or more is not
-                // baked, and the stored ends of a contact lower than a step always drop
+            // why a fall is not baked, nullptr when it is: a fall is judged as the runtime reads it, between its stored
+            // ends, so one of FALL_SAFE or more is not baked, and the stored ends of a contact lower than a step always
+            // drop (a sliver landing may hold no lattice point below the ledge near the contact, and the runtime cannot
+            // read such a row as a fall)
+            auto refuse = [&](const Contact &k) -> const char * {
                 double end[3];
                 written(k, end);
                 mpq_class drop = stored_drop(own, t, ledge_of(k), *k.best, end, r, c);
-                if (drop <= 0) {
-                    // the contact's stored ends do not drop (a sliver landing holds no lattice point below the ledge
-                    // near the contact), so the runtime cannot read the row as a fall: it is not baked
-                    stats["stored_no_drop"]++;
-                    return false;
-                }
-                if (drop >= fall_safe) {
-                    stats["beyond_safe"]++;
-                    return false;
-                }
-                if (gap != gaps.end() && k.z < gap->second) {
-                    stats["narrow_gap"]++;
+                if (drop <= 0) return "stored_no_drop";
+                if (drop >= fall_safe) return "beyond_safe";
+                if (gap != gaps.end() && k.z < gap->second) return "narrow_gap";
+                return nullptr;
+            };
+            fall.choose([&](Contact &k) {
+                if (!open(k, false)) return false;
+                lowest(k, false, [&](const Contact &q) { return !refuse(q); });
+                if (const char *why = refuse(k)) {
+                    stats[why]++;
                     return false;
                 }
                 return true;

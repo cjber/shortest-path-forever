@@ -226,6 +226,29 @@ class SurfaceFallTests(unittest.TestCase):
         self.assertLessEqual(ledge, 1.5 * math.tan(math.radians(55.0)) + 0.1)
         self.assertAlmostEqual(fall.height, ledge - 0.5, delta=0.25)
 
+    def test_a_steep_ledge_is_stored_below_its_midpoint_when_the_landing_runs_alongside(self):
+        # a 55 degree ramp rising northward with a floor half a yard up alongside its east edge: the floor is as near
+        # the edge's midpoint as any point below it, so the contact nearest the midpoint is level with it, but a body
+        # on the ramp slides down the edge and meets the floor lower too. The ledge is stored at the lowest point of
+        # the edge that still meets the floor, below the midpoint, so a route that reaches the ramp below the
+        # midpoint still takes the fall
+        rise = 4.0 * math.tan(math.radians(55.0))
+        ramp = quad((212.0, 220.0, 0.0), (218.0, 220.0, 0.0), (218.0, 224.0, rise), (212.0, 224.0, rise))
+        floor = quad(
+            (218.2, 212.0, 0.5), (226.0, 212.0, 0.5), (226.0, 230.0, 0.5), (218.2, 230.0, 0.5), raw_extract.SOURCE_WMO
+        )
+        mesh, _other, radius, _stats = falls(GROUND + ramp + floor)
+        onto = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and abs(f.end[2] - 0.5) <= 0.25]
+        self.assertTrue(onto)
+        for fall in onto:
+            corners = [mesh.verts[v] for v in mesh.tris[fall.start_tri]]
+            a, b = corners[fall.edge], corners[(fall.edge + 1) % 3]
+            mid = surface_falls.stored_height(corners, mesh.z_base, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+            ledge = surface_falls.stored_height(corners, mesh.z_base, fall.ledge)
+            self.assertLess(float(ledge), float(mid) - 0.25)
+            plan = math.hypot(fall.landing[0] - fall.ledge[0], fall.landing[1] - fall.ledge[1]) / mesh_in.XY_STEPS
+            self.assertLessEqual(plan, radius + 0.1)
+
     def test_a_steep_ledge_step_is_judged_from_where_the_body_leaves_it(self):
         # a 55 degree ramp rising northward with a floor 3.9 yd up beside only the low end of one of its side edge's
         # pieces (1.5 to 2.5 yd, stored at its midpoint, 2.0): the body reaches the floor leaving the edge at its low
