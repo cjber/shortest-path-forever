@@ -66,6 +66,8 @@ local function dump(path, v, seen)
 				dump(path .. "." .. tostring(k), v[k], seen)
 			end
 		end
+	elseif kind == "function" then -- a per-tile closure (tile.decodeRow): its address differs between loads
+		out:write(path, " function\n")
 	else
 		out:write(path, " ", tostring(v), "\n")
 	end
@@ -76,8 +78,8 @@ for _, key in ipairs(keys) do
 	T.Polygons(T.Geometry(tile))
 	T.Graph(T.Bind(tile))
 	local fall = {}
-	for f = 1, tile.nfalls do -- tile.fall decodes a record on read
-		fall[f] = tile.fall[f]
+	for f = 1, tile.nfalls do
+		fall[f] = T.Record(tile, f)
 	end
 	tile.fall = fall
 	-- the graph stays packed in tile.edges and decodes per node (MeshTile.Edges): compare what it decodes to

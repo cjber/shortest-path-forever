@@ -55,7 +55,7 @@ local function point(k)
 		end
 		return nil
 	elseif kind == 1 then
-		local rec = tile.fall[ref]
+		local rec = T.Record(tile, ref)
 		return rec.start, rec.qx, rec.qy
 	end
 	local inc = tile.incoming[ref]
@@ -66,7 +66,7 @@ end
 -- (MeshTile.FallFrom)
 local here = {}
 for k = 1, tile.nfalls do
-	if tile.fall[k].here then
+	if T.Row(tile, k).here then
 		here[#here + 1] = k
 	end
 end
@@ -117,7 +117,7 @@ for P = 0, tile.np - 1 do
 	end
 end
 for _, k in ipairs(here) do
-	local rec = tile.fall[k]
+	local rec = T.Record(tile, k)
 	-- a fall's height is derived from the stored ends (MeshGraph.lua derive): one that does not drop or is not safe
 	-- (the corridor takes every baked fall), is a bake error (docs/nav-format.md 4.4)
 	if not rec.step and not (rec.height > 0 and rec.height < T.FALL_SAFE) then

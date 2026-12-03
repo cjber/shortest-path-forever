@@ -77,8 +77,8 @@ for _, key in ipairs(keys) do
 	for i = 0, tile.njoins * 2 - 1 do
 		out("j", T.word(tile.joinKey, tile.jw, i), T.JoinTo(tile, i))
 	end
-	for f = 1, tile.nfalls do -- tile.fall decodes a record on read, which ipairs never asks for
-		local rec = tile.fall[f]
+	for f = 1, tile.nfalls do
+		local rec = T.Record(tile, f)
 		local lx, ly = (31 - rec.row) * 8000 - 16, (31 - rec.col) * 8000 - 16 -- the landing tile's vertex (0, 0)
 		local ledge = (rec.qx - tile.gx) .. " " .. (rec.qy - tile.gy)
 		local into = (rec.row - tile.row) .. " " .. (rec.col - tile.col)
@@ -231,7 +231,7 @@ for _, key in ipairs(keys) do
 			out("e", e.to, string.format("%.17g", e.cost), e.flag)
 		end
 		if tile.node[n] == 1 then
-			local r = tile.fall[tile.ref[n] + 1]
+			local r = T.Record(tile, tile.ref[n] + 1)
 			local far = string.format("%.17g %.17g", r.height, r.cost)
 			out("f", r.step and 1 or 0, r.row, r.col, tostring(r.here), r.qx, r.qy, far)
 		end

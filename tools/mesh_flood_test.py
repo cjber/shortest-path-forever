@@ -47,7 +47,7 @@ for n = 0, tile.nnodes - 1 do
 	if kind == 0 then
 		p = T.GatePoint(tile, ref)
 	elseif kind == 1 then
-		local rec = tile.fall[ref]
+		local rec = T.Record(tile, ref)
 		p = { t = rec.start, x = rec.qx, y = rec.qy }
 	else
 		local inc = tile.incoming[ref]
@@ -84,7 +84,7 @@ for _, list in pairs(byPiece) do
 	costs("edge", list, false)
 end
 for k = 1, tile.nfalls do
-	local rec = tile.fall[k]
+	local rec = T.Record(tile, k)
 	if rec.here and not rec.step then
 		costs("fall", all, true)
 		break
