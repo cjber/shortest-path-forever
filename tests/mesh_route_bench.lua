@@ -182,7 +182,7 @@ local function plan(r)
 	end
 	row.length = length
 	row.blocked = answered and blocked(r[2], answered.points) or -1
-	row.uphill = answered and repro.uphill(T, r[2], answered) and 1 or 0
+	row.uphill = answered and repro.uphill(ns, r[2], answered) and 1 or 0
 	row.walls = 0
 	local wall = r.checks and r.checks.wall and walls[r.checks.wall]
 	for i = 2, wall and #got or 0 do

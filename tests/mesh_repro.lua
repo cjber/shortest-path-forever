@@ -43,47 +43,72 @@ end
 ---The first step of `walk` that climbs steep ground, as { x, y } yards where it does, or nil. The mesh walks steep
 ---ground only downhill (docs/nav-format.md 4.2), and a fall or step (`link`) is not a walked line; a triangle's
 ---plane rises along a move exactly when the horizontal part of its normal points against the move (Routing/Mesh.lua
----`downhill`). The step's ground is read every lattice step (1/15 yd), each sample on the floor the previous one
----stood on; a sample counts for a steep triangle only strictly inside it, so a walk along a steep triangle's edge
----does not cross it. Inside-ness is interpolated from the step's two ends, read in exact lattice steps (X, Y), so it
----is exact (zero on the edge) when the ends are mesh corners.
-function repro.uphill(T, map, walk)
+---`downhill`). Each step is followed over the triangles it crosses from the floor the walk stands on (MeshSight.Walk,
+---steep ground passable both ways so the check sees it), never by finding a floor again under a point: a walk along
+---the edge of its floor lies on that edge, and a point rounded off it would read the floor below. A steep triangle
+---counts only where the step passes strictly inside it, so a walk along its edge does not cross it, and only over more
+---than a rounding sliver. Inside-ness is interpolated from the step's two ends, read in exact lattice steps (X, Y), so
+---it is exact (zero on the edge) when the ends are mesh corners. `ns` is the loaded namespace (tests/mesh_env.lua
+---env.load).
+function repro.uphill(ns, map, walk)
+	local T, Sight = ns.MeshTile, ns.MeshSight
 	local S = T.STEPS
+	local function get(row, col)
+		local tile = T.Get(map, row, col)
+		if tile then
+			T.Geometry(tile)
+			T.Graph(tile)
+		end
+		return tile
+	end
+	local function stand(v)
+		local tile = get(31 - math.floor(v.X / T.TILE_STEPS), 31 - math.floor(v.Y / T.TILE_STEPS))
+		return tile, tile and T.Locate(tile, v.X, v.Y, v.z)
+	end
+	local tile, t = stand(walk.points[1])
 	for i = 2, #walk.points do
 		local p, q = walk.points[i - 1], walk.points[i]
-		if not q.link then
+		if q.link or not t then
+			tile, t = stand(q)
+		else
 			local px, py, qx, qy = p.X, p.Y, q.X, q.Y
 			local dx, dy = qx - px, qy - py
-			local n = math.max(1, math.ceil(math.sqrt(dx * dx + dy * dy)))
-			local z = p.z
-			for k = 0, n - 1 do
-				local u = (k + 0.5) / n
-				local x, y = px + dx * u, py + dy * u
-				local tile = T.Get(map, 31 - math.floor(x / T.TILE_STEPS), 31 - math.floor(y / T.TILE_STEPS))
-				if tile then
-					T.Geometry(tile)
-					local t = T.Locate(tile, x, y, z)
-					if t then
-						z = T.Height(tile, t, x, y)
-						if T.class(tile, t) == 1 then
-							local a, b, c = T.corners(tile, t)
-							local ax, ay, az = T.vertex(tile, a)
-							local bx, by, bz = T.vertex(tile, b)
-							local cx, cy, cz = T.vertex(tile, c)
-							local inside = true
-							for _, e in ipairs({ { ax, ay, bx, by }, { bx, by, cx, cy }, { cx, cy, ax, ay } }) do
-								local w = (1 - u) * cross(e[1], e[2], e[3], e[4], px, py)
-									+ u * cross(e[1], e[2], e[3], e[4], qx, qy)
-								inside = inside and w > 0
-							end
-							local nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay)
-							local ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
-							if inside and nx * dx + ny * dy < 0 then
-								return { x = x / S, y = y / S }
-							end
-						end
+			-- a walk's turn points off the mesh corners (on an edge, or where it turns into steep ground) are rounded
+			-- in doubles, so a step leaving one may pass a sliver of the triangle across that edge: up to about 1e-11
+			-- steps at world coordinates. A walked share is at least a lattice step's millionth; less is rounding.
+			local sliver = 1e-6 / math.sqrt(dx * dx + dy * dy)
+			local climb
+			local function visit(at, u0, s0, s1)
+				if climb or s1 - s0 <= sliver or T.class(at, u0) ~= 1 then
+					return
+				end
+				local u = (s0 + s1) / 2
+				local a, b, c = T.corners(at, u0)
+				local ax, ay, az = T.vertex(at, a)
+				local bx, by, bz = T.vertex(at, b)
+				local cx, cy, cz = T.vertex(at, c)
+				for _, e in ipairs({ { ax, ay, bx, by }, { bx, by, cx, cy }, { cx, cy, ax, ay } }) do
+					if
+						(1 - u) * cross(e[1], e[2], e[3], e[4], px, py) + u * cross(e[1], e[2], e[3], e[4], qx, qy) <= 0
+					then
+						return
 					end
 				end
+				local nx = (by - ay) * (cz - az) - (bz - az) * (cy - ay)
+				local ny = (bz - az) * (cx - ax) - (bx - ax) * (cz - az)
+				if nx * dx + ny * dy < 0 then
+					climb = { x = (px + dx * u) / S, y = (py + dy * u) / S }
+				end
+			end
+			local nextTile, nextT = Sight.Walk(tile, t, px, py, qx, qy, get, visit, true)
+			if climb then
+				return climb
+			end
+			if nextTile then
+				tile, t = nextTile, nextT
+			else
+				-- a wall stops the line: the walk's next step starts from its own floor
+				tile, t = stand(q)
 			end
 		end
 	end

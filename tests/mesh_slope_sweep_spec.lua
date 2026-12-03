@@ -45,8 +45,8 @@ do
 	-- the check sees a climb: a hand-made walk straight up the face
 	local foot, top = at(600, 600), at(1400, 600)
 	foot.z, top.z = 0, 50
-	assert(repro.uphill(T, 6, { points = { foot, top } }), "a walk up the face climbs steep ground")
-	assert(not repro.uphill(T, 6, { points = { top, foot } }), "the same walk down does not")
+	assert(repro.uphill(ns, 6, { points = { foot, top } }), "a walk up the face climbs steep ground")
+	assert(not repro.uphill(ns, 6, { points = { top, foot } }), "the same walk down does not")
 
 	local walks, up, none = 0, 0, 0
 	for _ = 1, 200 do
@@ -54,7 +54,7 @@ do
 		local walk = Mesh.Walk(6, p, q)
 		if walk then
 			walks = walks + 1
-			local climb = repro.uphill(T, 6, walk)
+			local climb = repro.uphill(ns, 6, walk)
 			assert(not climb, climb and string.format("ridge walk climbs steep ground at %.1f, %.1f", climb.x, climb.y))
 			up = up + (walk.points[#walk.points].z > walk.points[1].z + 25 and 1 or 0)
 		else
@@ -131,7 +131,7 @@ for _ = 1, 40 do
 	local walk = Mesh.Walk(MAP, p, q)
 	if walk then
 		walks = walks + 1
-		local at = repro.uphill(T, MAP, walk)
+		local at = repro.uphill(ns, MAP, walk)
 		assert(
 			not at,
 			at

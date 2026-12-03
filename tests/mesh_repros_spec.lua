@@ -37,7 +37,7 @@ local function check(name, map, a, b, c)
 		end
 		return
 	end
-	local up = repro.uphill(T, map, walk)
+	local up = repro.uphill(ns, map, walk)
 	if up then
 		fail(name, string.format("climbs steep ground at %.1f, %.1f", up.x, up.y))
 	end
