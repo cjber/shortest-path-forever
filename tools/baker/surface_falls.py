@@ -19,7 +19,7 @@ edge keeps one step, and one onto ground the walk already takes would hide groun
 point of the ledge at the foot of a wall (the build's own body test blocks the point one lattice step past the edge
 there): the body leaves instead from the edge's lattice crossing clear of the wall nearest that point that still meets
 the surface within the radius at a contact of the same kind; the stage writes the tile's own surfaces a wall keeps
-from every such point (walled). A fall of FALL_SAFE or more is not baked (the client's
+from every such point (walled). A fall of FALL_SAFE or more, or within mesh_landing.EPS of it, is not baked (the client's
 damaging falls); the next best contact stands in for one not taken. Nor is a fall through a gap narrower than the body:
 off an edge of a hole in the surface (a ring of open and wall edges on no tile border, winding over itself nowhere in
 plan) every point of which lies strictly within RADIUS of its ring, to below the ring's lowest corner. The body's axis

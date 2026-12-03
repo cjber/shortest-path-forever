@@ -42,6 +42,9 @@ typedef __int128 i128;
 #include "surface_build_read.h"
 
 static const double FALL_SAFE = 14.57;  // yd, mesh_in.FALL_SAFE: Player::HandleFall ignores a fall below this
+// yd, mesh_landing.EPS: a reader derives a fall's height in doubles (Routing/MeshGraph.lua derive), off the exact drop
+// by under 1e-9, so a drop is baked only clear of its limits by this much, and every reader judges it as the stage did
+static const double DROP_EPS = 1e-6;
 static const double CELL = 4.0;         // yd, the side of a cell of the landing index: any size gives the same falls
 
 // A point in plan on the own tile's lattice (steps), exactly
@@ -535,7 +538,7 @@ int main(int argc, char **argv) {
     const double radius = REACH + std::sqrt(2.0) / XY_STEPS;
     // Heights are compared exactly, in 1/Z_BASE_STEPS yd: a stored height is its tile's base plus Z_UNIT a half yard.
     const i64 Z_UNIT = Z_BASE_STEPS / Z_STEPS;
-    const mpq_class step_up = mpq_class(STEP_UP) * Z_BASE_STEPS, fall_safe = FALL_SAFE;  // fall_safe in yd
+    const mpq_class step_up = mpq_class(STEP_UP) * Z_BASE_STEPS, fall_safe = FALL_SAFE, drop_eps = DROP_EPS;  // yd
     const mpq_class reach2 = mpq_class(radius) * XY_STEPS * mpq_class(radius) * XY_STEPS;  // radius squared, in steps
 
     Surf own;
@@ -763,15 +766,15 @@ int main(int argc, char **argv) {
             });
             auto gap = gaps.find({t, e});
             // why a fall is not baked, nullptr when it is: a fall is judged as the runtime reads it, between its stored
-            // ends, so one of FALL_SAFE or more is not baked, and the stored ends of a contact lower than a step always
-            // drop (a sliver landing may hold no lattice point below the ledge near the contact, and the runtime cannot
-            // read such a row as a fall)
+            // ends, so one of FALL_SAFE or more, or within DROP_EPS of it, is not baked, and the stored ends of a
+            // contact lower than a step always drop by more than DROP_EPS (a sliver landing may hold no lattice point
+            // below the ledge near the contact, and the runtime cannot read such a row as a fall)
             auto refuse = [&](const Contact &k) -> const char * {
                 double end[3];
                 written(k, end);
                 mpq_class drop = stored_drop(own, t, ledge_of(k), *k.best, end, r, c);
-                if (drop <= 0) return "stored_no_drop";
-                if (drop >= fall_safe) return "beyond_safe";
+                if (drop <= drop_eps) return "stored_no_drop";
+                if (drop >= fall_safe - drop_eps) return "beyond_safe";
                 if (gap != gaps.end() && k.z < gap->second) return "narrow_gap";
                 return nullptr;
             };
