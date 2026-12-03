@@ -769,6 +769,34 @@ function Mesh.Refine(map, opts, seq, stats)
 			end
 		end
 	end
+	-- the place of plan node k. A gate the plan crosses into its peer, and that peer, stand at the middle of the two
+	-- gates' overlap: the one stretch of border both tiles hold, so the crossing joins their channels there.
+	local function placeOf(k)
+		local nd, nx = seq[k], seq[k + 1]
+		local g, h
+		if nd.how == CROSS then
+			g, h = seq[k - 1], nd
+		elseif nd.kind == 0 and nx and nx.how == CROSS then
+			g, h = nd, nx
+		else
+			return place(nd)
+		end
+		local from, into = Mesh.Use(g.row, g.col), Mesh.Use(h.row, h.col)
+		if not from or not into then
+			return nil
+		end
+		T.Graph(from)
+		T.Graph(into)
+		local row = from.gate[g.ref]
+		local base = row.side < 2 and into.gy or into.gx
+		for j = 1, #row.peers, 3 do
+			if row.peers[j] == h.ref - 1 then
+				local tile = nd == g and from or into
+				local q = T.GatePoint(tile, nd.ref, base + (row.peers[j + 1] + row.peers[j + 2]) / 2)
+				return q and { tile = tile, t = q.t, x = q.x, y = q.y, z = q.z }
+			end
+		end
+	end
 	local p = a
 	local i = 1
 	-- the items and joint before each step's stretch, to take a stretch back (`behind`)
@@ -776,7 +804,7 @@ function Mesh.Refine(map, opts, seq, stats)
 	while i <= #seq + 1 do
 		marks[i] = { n = #items, joint = joint }
 		local nd = seq[i]
-		local q = nd and place(nd) or b
+		local q = nd and placeOf(i) or b
 		if not q then
 			return nil
 		end
@@ -787,12 +815,12 @@ function Mesh.Refine(map, opts, seq, stats)
 				and cross.how == CROSS
 				and (not past or past.how == EDGE or past.how == FALLS)
 				and function()
-					return past and place(past) or b
+					return past and placeOf(i + 2) or b
 				end
 			local back = i > 2 and seq[i - 1].how == CROSS and marks[i - 2]
 			local behind = back
 				and function()
-					local o = i > 3 and place(seq[i - 3]) or a
+					local o = i > 3 and placeOf(i - 3) or a
 					if o then
 						for n = #items, back.n + 1, -1 do
 							items[n], links[n] = nil, nil

@@ -175,16 +175,17 @@ function MeshTile.GateMid(tile, g)
 	return tile.gx + mid, tile.gy + line, z
 end
 
----Where the gate graph measures gate g from (needs Bind): its midpoint along the border moved onto the nearest of its
----bound edges, { t, x, y, z } in global steps and yards; nil for a gate that binds no edge.
-function MeshTile.GatePoint(tile, g)
+---Where the gate graph measures gate g from (needs Bind): its midpoint along the border, or the global position `at`
+---along it, moved onto the nearest of its bound edges, { t, x, y, z } in global steps and yards; nil for a gate that
+---binds no edge.
+function MeshTile.GatePoint(tile, g, at)
 	local edges = tile.gateEdges[g]
 	if not edges then
 		return nil
 	end
 	local mx, my = MeshTile.GateMid(tile, g)
 	local alongY = tile.gate[g].side < 2
-	local m = alongY and my or mx
+	local m = at or alongY and my or mx
 	local best, bd
 	for _, k in ipairs(edges) do
 		local t, e = floor(k / 3), k % 3
