@@ -55,6 +55,11 @@ function MeshTile.PlainRecords(tile, s, start)
 		local ends = 0
 		for _ = 1, count do
 			local bits = get(LAND_DERIVED)
+			if bits >= 4 then -- a stored ledge, ahead of the landing
+				get(DX)
+				get(DY)
+				bits = bits - 4
+			end
 			if bits % 2 == 0 then
 				get(DX)
 				get(DY)

@@ -194,9 +194,9 @@ class SurfaceFallTests(unittest.TestCase):
         self.assertGreater(stats["uphill"], 0)
         self.assertEqual([f for f in mesh.falls if f.start[0] > 217.0 and f.end[0] > f.start[0]], [])
 
-    def test_a_steep_ledge_is_left_only_below_its_stored_point(self):
+    def test_a_steep_ledge_is_left_only_below_its_midpoint(self):
         # a 55 degree ramp rising northward with a floor beside its upper half, a yard above the ramp's side edge at its
-        # midpoint, where the record stores the ledge: reaching the floor means walking up the steep edge, so the edge
+        # midpoint: reaching the floor means walking up the steep edge, so the edge
         # has no step onto it (Mesh.Descends)
         rise = 4.0 * math.tan(math.radians(55.0))
         ramp = quad((212.0, 220.0, 0.0), (218.0, 220.0, 0.0), (218.0, 224.0, rise), (212.0, 224.0, rise))
@@ -204,6 +204,27 @@ class SurfaceFallTests(unittest.TestCase):
         mesh, _other, _radius, _stats = falls(GROUND + ramp + floor)
         onto = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and f.end[2] > f.start[2]]
         self.assertEqual(onto, [])
+
+    def test_a_steep_ledge_is_stored_where_the_body_leaves_it(self):
+        # a 55 degree ramp rising northward with a floor half a yard up beside only the low part of its east edge (that
+        # edge's piece runs 1.5 to 5.5 yd up, its midpoint 3.5): the body slides down the ramp and leaves that edge
+        # below the floor's north end, 2.1 yd up, so the fall's ledge is stored there. A ledge stored at the midpoint
+        # would ask the route to stand higher on the ramp than any point the fall leaves from, and a route that
+        # reaches the ramp only lower would lose the fall
+        rise = 4.0 * math.tan(math.radians(55.0))
+        ramp = quad((212.0, 220.0, 0.0), (218.0, 220.0, 0.0), (218.0, 224.0, rise), (212.0, 224.0, rise))
+        floor = quad(
+            (218.2, 212.0, 0.5), (226.0, 212.0, 0.5), (226.0, 221.5, 0.5), (218.2, 221.5, 0.5), raw_extract.SOURCE_WMO
+        )
+        mesh, _other, _radius, _stats = falls(GROUND + ramp + floor)
+        onto = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and abs(f.end[2] - 0.5) <= 0.25]
+        self.assertEqual(len(onto), 1)
+        fall = onto[0]
+        corners = [mesh.verts[v] for v in mesh.tris[fall.start_tri]]
+        self.assertTrue(on_triangle(mesh, fall.start_tri, fall.ledge))
+        ledge = float(surface_falls.stored_height(corners, mesh.z_base, fall.ledge))
+        self.assertLessEqual(ledge, 1.5 * math.tan(math.radians(55.0)) + 0.1)
+        self.assertAlmostEqual(fall.height, ledge - 0.5, delta=0.25)
 
     def test_a_steep_ledge_step_is_judged_from_where_the_body_leaves_it(self):
         # a 55 degree ramp rising northward with a floor 3.9 yd up beside only the low end of one of its side edge's

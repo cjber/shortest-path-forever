@@ -4,7 +4,7 @@ tools/baker/surface_falls.cpp.
 A walker steps off an open edge of ground or steep ground: one that is not a tile border, not joined to another edge,
 and folded onto no neighbour. An edge of steep ground whose only way off climbs the face (its outward normal is exactly
 the face's uphill direction, Mesh.Descends) is never left, and a steep edge is left only from its part at or below its
-stored ledge point (its midpoint), since reaching any higher part climbs along the face. The body leaving the edge meets
+midpoint, since reaching any higher part climbs along the face. The body leaving the edge meets
 the part of each surface past the edge's line within the radius in plan: a wall under the ledge pushes a falling body
 off it by at most the body polygon's corner radius (the build cuts a floor that far from a wall), and the ledge's and
 the surface's ends are each rounded onto the lattice by up to half a step on both axes. Its contact with a surface is
@@ -25,9 +25,12 @@ off an edge of a hole in the surface (a ring of open and wall edges on no tile b
 plan) every point of which lies strictly within RADIUS of its ring, to below the ring's lowest corner. The body's axis
 cannot stand over such a gap clear of its rim, so it rests on the rim; a step across the gap stays. Each is the edge's
 midpoint to the contact; the stage writes the ledge's triangle and edge and the landing's triangle, in its own tile's
-surface numbering. The ledge is stored at mesh_in.ledge_point of its edge, the landing at mesh_in.end_point of its
-triangle, and a fall's height is taken between those stored ends on their triangles' planes, exactly as the runtime
-derives it, so the stage judges FALL_SAFE on the height every reader sees.
+surface numbering. The ledge is stored at mesh_in.ledge_point of its edge on ground, which the walk reaches from any
+point of the edge; on steep ground, which the body reaches only below the height it entered at, it is stored where
+the body leaves the edge (the triangle's lattice point nearest that point), so no ledge stored above that point hides
+a fall. The landing is stored at mesh_in.end_point of its triangle, and a fall's height is taken between those
+stored ends on their triangles' planes, exactly as the runtime derives it, so the stage judges FALL_SAFE on the
+height every reader sees.
 
 tools/baker/mesh_bake.py runs the stage on every tile (its falls pass). attach(mesh, path) gives a TileMesh its own
 steps and falls (mesh.falls, by kind); arrivals(rc, falls_dir) gives the landings of the neighbours' steps and falls
@@ -55,12 +58,13 @@ class Row:
     kind: int  # mesh_in.STEP or mesh_in.FALL
     start_tri: int
     edge: int  # the ledge's edge of start_tri
-    start: tuple  # (X, Y, Z), the ledge's edge's midpoint
+    start: tuple  # (X, Y, Z), the point the body leaves the edge from: the contact's on steep ground, else the midpoint
     delta: tuple  # the landing tile less this tile, (rows, columns)
     end_tri: int
     end: tuple  # (X, Y, Z), the landing
     corners: tuple  # the landing triangle's corners as its tile stores them, ((x, y, z) steps, ...)
     z_base: int  # the landing tile's height base
+    ledge: tuple  # (x, y) steps, the ledge as stored on start_tri
 
 
 def read(path):
@@ -89,6 +93,7 @@ def read(path):
                 tuple(float(k) for k in v[8:11]),
                 (tuple(n[0:3]), tuple(n[3:6]), tuple(n[6:9])),
                 n[9],
+                (n[10], n[11]),
             )
         )
     return float(radius), rows, walled
@@ -111,11 +116,11 @@ def stored_height(corners, z_base, point):
 
 def make_fall(mesh, row):
     """The mesh_in.Fall of one row, from a tile of the surface build mesh: its triangles in their tiles' surface
-    numbering, the ledge at mesh_in.ledge_point of its edge and the landing at mesh_in.end_point of its triangle. A
-    step costs its run, as a walk does."""
+    numbering, the ledge where the stage stored it and the landing at mesh_in.end_point of its triangle. A step costs
+    its run, as a walk does."""
     rc = (mesh.rc[0] + row.delta[0], mesh.rc[1] + row.delta[1])
     corners = [mesh.verts[v] for v in mesh.tris[row.start_tri]]
-    ledge, end = mesh_in.ledge_point(corners, row.edge), landing(row, rc)
+    ledge, end = row.ledge, landing(row, rc)
     # the height between the stored ends, as the stage judged it and the runtime derives it
     height = float(stored_height(corners, mesh.z_base, ledge) - stored_height(row.corners, row.z_base, end))
     horizontal = math.hypot(row.end[0] - row.start[0], row.end[1] - row.start[1])

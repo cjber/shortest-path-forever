@@ -30,7 +30,8 @@ end
 -- { ix, iy } lattice point of finish; height and cs are stored only for a record into another tile, the runtime
 -- derives them in the tile), portals { t, e, u, f, both } (1-based triangles, edge e from corner e + 1 to the next: the
 -- ledge's triangle and edge and the landing's, and whether the step is walkable both ways). Joins are derived. A
--- record's `derived` (LAND_DERIVED bits: 1 the landing point, 2 the landing triangle) leaves those for the runtime.
+-- record's `derived` (LAND_DERIVED bits: 1 the landing point, 2 the landing triangle) leaves those for the runtime;
+-- its `ledge` ({ ix, iy } on start) stores a ledge other than the edge's ledge point.
 function build.tile(row, col)
 	return {
 		row = row,
@@ -305,6 +306,7 @@ function build.blob(tile, edges, incoming)
 		local key = f.start * 3 + (f.edge - rot[f.start + 1]) % 3
 		assert(key >= prevKey, "falls out of ledge edge key order at record " .. i)
 		local ledge = build.ledge(tile, f.start + 1, f.edge)
+		local moved = f.ledge and (f.ledge[1] ~= ledge[1] or f.ledge[2] ~= ledge[2])
 		local here = f.drow == 0 and f.dcol == 0
 		put(KEYS, varint(key - prevKey))
 		put(COUNTS, varint(1))
@@ -314,7 +316,12 @@ function build.blob(tile, edges, incoming)
 		if derived < 2 then
 			put(FIRST, zigzag(f.finish - f.start))
 		end
-		put(LAND_DERIVED, string.char(derived))
+		put(LAND_DERIVED, string.char(derived + (moved and 4 or 0)))
+		if moved then
+			put(DX, zigzag(f.ledge[1] - ledge[1]))
+			put(DY, zigzag(f.ledge[2] - ledge[2]))
+			ledge = f.ledge
+		end
 		if derived % 2 == 0 then
 			put(DX, zigzag(f.landing[1] - ledge[1] - f.drow * 8000))
 			put(DY, zigzag(f.landing[2] - ledge[2] - f.dcol * 8000))

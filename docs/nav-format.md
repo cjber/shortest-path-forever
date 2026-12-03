@@ -460,7 +460,8 @@ records of one kind landing in this tile, each leaving the outline edge after th
 
 ```
 link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow + 1, bits 3-4 dcol + 1)
-          | per record: derived u8 [| dx zigzag | dy zigzag] [| height varint | cost varint]
+          | per record: derived u8 [| ledge dx zigzag | ledge dy zigzag] [| dx zigzag | dy zigzag]
+            [| height varint | cost varint]
           [| first stored end_tri zigzag (against key / 3)]
           | a landing code u8 per later stored end_tri (0 the previous stored end_tri, 1-3 the triangle across its
           edge 0-2, 4 then a zigzag delta against it)
@@ -473,8 +474,14 @@ link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow 
   edge at v to the triangle beyond, until an edge with no triangle across it. That edge is the next, unless it is
   joined; a turn that comes back to t ends the outline (`mesh_layout.outline_next`, `outlineNext` in
   `Routing/MeshGraph.lua`). A row's second and later records leave these edges in turn.
-- The ledge `(qx, qy)` is the ledge edge's ledge point: the lattice point of `start_tri` (closed) nearest the edge's
-  midpoint, ties to the smaller `(x, y)` (`mesh_in.ledge_point`). It is not stored.
+- The ledge `(qx, qy)` is the ledge edge's ledge point, the lattice point of `start_tri` (closed) nearest the edge's
+  midpoint, ties to the smaller `(x, y)` (`mesh_in.ledge_point`), plus the ledge delta when derived bit 2 is set:
+  then the record stores its ledge less that point in global steps (`ledge dx`, `ledge dy`, in the dx and dy
+  columns ahead of the landing's). A record on ground stores none. One on steep ground stores the lattice point of
+  `start_tri` nearest where the body leaves the edge, when that is not the ledge point: the body reaches a steep
+  triangle only below the height it entered at and leaves its edge only downhill of the midpoint, so a ledge at the
+  midpoint would sit higher than the point the fall leaves from, and a route reaching the triangle lower would lose
+  the fall.
 - `(dx, dy)` is the landing less the ledge in global steps, so the landing is a lattice point of `end_tri` (closed)
   at `(qx + dx, qy + dy)`. The derived byte (0 for a record into another tile) says what a record in the tile leaves
   to the falls stage's contact rule, run in doubles on tile-local steps and heights in yards over the tile's base with
@@ -485,8 +492,7 @@ link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow 
   the edge in plan, of equally near ones the one nearest the edge's midpoint. The landing triangle: of the stored
   triangles whose contact lies within `mesh_landing.REACH2` of the edge and no higher than a step over the edge's
   midpoint, those of the record's kind (a step lands within a step below the midpoint, a fall lower), the highest
-  contact, then the nearest the edge's midpoint (where the record stores its ledge and from which it measures its
-  cost), then the smallest index. Values within `mesh_landing.EPS` of each other count as equal,
+  contact, then the nearest the edge's midpoint, then the smallest index. Values within `mesh_landing.EPS` of each other count as equal,
   so the choice does not depend on the order triangles are met.
 - The encoder sets a bit only where the rule gives the stored value and no comparison deciding it lies near the edge
   of an `EPS` window (`mesh_landing.Fragile`), and for bit 0 where the next lattice point is `mesh_landing.GAP` steps
@@ -521,8 +527,8 @@ written: a hole of the tile's surface (a ring of open and wall edges on no tile 
 point, so it bounds one gap even where two levels touch along a step) every point of which lies strictly within the
 radius of its ring, decided exactly by branch and bound, gives no fall landing below the ring's lowest corner. The
 body's axis cannot stand over such a gap clear of the rim, so the body rests on it. A tie at the radius counts as
-passable. The ledge is the edge's ledge point; the landing is stored at the triangle's point nearest the end in space,
-computed in exact rational arithmetic with heights in plan steps, rounded to the triangle's lattice point nearest that
+passable. The ledge is the edge's ledge point on ground and where the body leaves the edge on steep ground; the
+landing is stored at the triangle's point nearest the end in space, computed in exact rational arithmetic with heights in plan steps, rounded to the triangle's lattice point nearest that
 point in plan, ties to the smaller `(x, y)` (`mesh_in.end_point`). Every landing's tile has a surface and is encoded;
 the encoder refuses a landing on a triangle its tile's prune dropped, since the prune seeds every landing it is given.
 

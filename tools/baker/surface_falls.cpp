@@ -3,9 +3,10 @@
 //
 //     surface_falls SURFDIR RAWDIR MAP ROW COL OUT     # writes OUT: the radius line, then one step or fall per line
 //
-// A line: its kind (step or fall), the ledge's triangle in this tile's surface and its edge, the ledge (world X Y Z),
-// the landing tile less this tile (rows, columns), the landing's triangle in that tile's surface, the landing (world
-// X Y Z), then that triangle's three corners as stored (x y z steps) and that tile's height base (1/256 yd).
+// A line: its kind (step or fall), the ledge's triangle in this tile's surface and its edge, the point the body leaves
+// the edge from (world X Y Z), the landing tile less this tile (rows, columns), the landing's triangle in that tile's
+// surface, the landing (world X Y Z), then that triangle's three corners as stored (x y z steps), that tile's height
+// base (1/256 yd) and the ledge as stored (x y steps).
 
 #include <gmp.h>
 #include <gmpxx.h>
@@ -112,8 +113,8 @@ static mpq_class segment_d2(const Q2 &p, const Q2 &a, const Q2 &b) {
 // The nearest points in plan of the segment a b and a convex polygon lying in the closed half plane right of a to b:
 // the pair (s on the segment, n on the polygon) at the least distance, its square in d2. Two disjoint convex sets are
 // nearest at a corner of one of them, and a polygon that meets the segment does so at a corner or contains a or b, so
-// the corners decide the distance exactly. Of equally near points the one nearest m (the edge's midpoint, where the
-// record stores its ledge) wins, then the first found. The equally near points are one stretch of one side (distance
+// the corners decide the distance exactly. Of equally near points the one nearest m (the edge's midpoint) wins, then
+// the first found. The equally near points are one stretch of one side (distance
 // to a segment is convex), whose point nearest m is an end of the stretch, offered above, or that side's point nearest
 // m, offered below.
 static Q2 nearest_to_segment(const vector<Q2> &poly, const Q2 &a, const Q2 &b, const Q2 &m, mpq_class &d2, Q2 &s) {
@@ -247,9 +248,8 @@ static bool body_blocked(const Faces &faces, const Tri &floor, double x, double 
 }
 
 // The best contact of one kind past a ledge that the move can take: the highest (z, 1/Z_BASE_STEPS yd), then the
-// nearest in plan to the edge's midpoint (d, squared steps), where the record stores its ledge and from which it measures
-// its cost, then the smaller tile and triangle. A contact the move cannot take (a fall that hurts, say) leaves the next
-// best.
+// nearest in plan to the edge's midpoint (d, squared steps), then the smaller tile and triangle. A contact the move
+// cannot take (a fall that hurts, say) leaves the next best.
 struct Contact {
     struct Offer {
         const Landing *l;
@@ -339,15 +339,20 @@ static mpq_class plane_yards(const V3 s[3], i64 z_base, const L2 &p) {
     return frac(z_base, Z_BASE_STEPS) + z / Z_STEPS;
 }
 
-// How far a row falls between its stored ends, as the runtime derives it (Routing/MeshGraph.lua derive): the ledge at
-// mesh_in.ledge_point of edge e of own triangle t, the landing where surface_falls.landing stores the row's written end
-// on l (its triangle's lattice point nearest, in plan, its point nearest the end in space, from the same doubles),
-// each on its triangle's plane. The landing tile is (r + l.dr, c + l.dc).
-static mpq_class stored_drop(const Surf &own, int t, int e, const Landing &l, const double end[3], int r, int c) {
+// Where a record leaving own triangle t from point p of its edge (steps from the tile's origin, Surf::lattice) stores
+// its ledge: the triangle's stored lattice point nearest p, ties to the smaller (x, y)
+static L2 stored_ledge(const Surf &own, int t, const Q2 &p) {
     const V3 s[3] = {own.verts[own.tris[t][0]], own.verts[own.tris[t][1]], own.verts[own.tris[t][2]]};
-    const V3 &a = s[e], &b = s[(e + 1) % 3];
-    L2 ledge = lattice_point({s[0].x, s[0].y}, {s[1].x, s[1].y}, {s[2].x, s[2].y}, frac(a.x + b.x, 2),
-                             frac(a.y + b.y, 2));
+    return lattice_point({s[0].x, s[0].y}, {s[1].x, s[1].y}, {s[2].x, s[2].y}, p.x + XY_BIAS, p.y + XY_BIAS);
+}
+
+// How far a row falls between its stored ends, as the runtime derives it (Routing/MeshGraph.lua derive): the ledge as
+// stored on own triangle t, the landing where surface_falls.landing stores the row's written end on l (its triangle's
+// lattice point nearest, in plan, its point nearest the end in space, from the same doubles), each on its triangle's
+// plane. The landing tile is (r + l.dr, c + l.dc).
+static mpq_class stored_drop(const Surf &own, int t, const L2 &ledge, const Landing &l, const double end[3], int r,
+                             int c) {
+    const V3 s[3] = {own.verts[own.tris[t][0]], own.verts[own.tris[t][1]], own.verts[own.tris[t][2]]};
     double ex = (end[0] - tile_origin_x(r + l.dr)) * XY_STEPS + XY_BIAS;
     double ey = (end[1] - tile_origin_x(c + l.dc)) * XY_STEPS + XY_BIAS;
     Q3 corner[3];
@@ -591,18 +596,23 @@ int main(int argc, char **argv) {
             // the body leaves over the edge, from any point of it, so it meets the part of a surface strictly past
             // the edge's line (the right of a to b) within the radius of the edge, cut exactly on the lattice so a
             // surface that only touches the line meets nothing. The contact is that part's point nearest the edge;
-            // its height is compared with the edge's at its midpoint, where the record stores its ledge, to tell a step
-            // from a fall, and with the edge's at the point the body leaves from to tell whether it climbs the riser.
+            // its height is compared with the edge's at its midpoint to tell a step from a fall, and with the edge's
+            // at the point the body leaves from to tell whether it climbs the riser.
             // Within a step of the ledge it steps onto the surface; lower, it falls. Of each kind the highest contact
             // the move can take wins, then the nearest the edge's midpoint in plan, then the smaller tile and triangle.
             int ea = own.tris[t][e], eb = own.tris[t][(e + 1) % 3];
             L2 la = own.lattice(ea, 0, 0), lb = own.lattice(eb, 0, 0);
             const Q2 m = {frac(la.x + lb.x, 2), frac(la.y + lb.y, 2)};
-            // the body leaves from the part of the edge it reaches from the stored ledge: on steep ground it moves only
-            // strictly downhill (Mesh.Descends), and along the edge's line that is toward its lower end, so a steep ledge
-            // is left between m and its lower end (only at m on a level edge); ground is left anywhere along it
+            // the body leaves from the part of the edge it reaches: on steep ground it moves only strictly downhill
+            // (Mesh.Descends), and along the edge's line that is toward its lower end, so a steep edge is left between
+            // m and its lower end (only at m on a level edge); ground is left anywhere along it. A record on ground
+            // stores its ledge at the edge's ledge point (mesh_in.ledge_point), which the walk reaches from anywhere
+            // on the edge; one on steep ground stores it where the body leaves (stored_ledge of the contact's point of
+            // the edge), since the body reaches that triangle only below the height it entered at, and a ledge stored
+            // higher than the point it leaves from would hide a fall the body takes
+            const bool steep = own.cls[t] == STEEP;
             Q2 from = q2(la), to = q2(lb);
-            if (own.cls[t] == STEEP) {
+            if (steep) {
                 const int lower = own.verts[ea].z < own.verts[eb].z ? 0 : own.verts[eb].z < own.verts[ea].z ? 1 : -1;
                 from = m, to = lower == 0 ? q2(la) : lower == 1 ? q2(lb) : m;
             }
@@ -645,6 +655,7 @@ int main(int argc, char **argv) {
                 end[0] = ox + mpq_class(k.at.x / XY_STEPS).get_d(), end[1] = oy + mpq_class(k.at.y / XY_STEPS).get_d();
                 end[2] = mpq_class(k.z / Z_BASE_STEPS).get_d();
             };
+            auto ledge_of = [&](const Contact &k) { return stored_ledge(own, t, steep ? k.from : m); };
             if (!faces_loaded) {
                 load_faces(raw_dir, map_id, r, c, faces, own_faces);
                 faces_loaded = true;
@@ -725,7 +736,7 @@ int main(int argc, char **argv) {
                 // baked, and the stored ends of a contact lower than a step always drop
                 double end[3];
                 written(k, end);
-                mpq_class drop = stored_drop(own, t, e, *k.best, end, r, c);
+                mpq_class drop = stored_drop(own, t, ledge_of(k), *k.best, end, r, c);
                 if (drop <= 0) {
                     // the contact's stored ends do not drop (a sliver landing holds no lattice point below the ledge
                     // near the contact), so the runtime cannot read the row as a fall: it is not baked
@@ -758,14 +769,23 @@ int main(int argc, char **argv) {
                 if (c->best->dr || c->best->dc) stats[std::string(kind) + "s_cross_tile"]++;
                 double end[3];
                 written(*c, end);
+                // the point the body leaves from: the contact's point of the edge on steep ground, else the midpoint
+                double sx = mx, sy = my, sz = mz;
+                if (steep) {
+                    sx = ox + mpq_class(c->from.x / XY_STEPS).get_d();
+                    sy = oy + mpq_class(c->from.y / XY_STEPS).get_d();
+                    sz = mpq_class(ledge_height(c->from) / Z_BASE_STEPS).get_d();
+                }
                 std::snprintf(line, sizeof line, "%s %d %d %.17g %.17g %.17g %d %d %d %.17g %.17g %.17g", kind, t, e,
-                              mx, my, mz, c->best->dr, c->best->dc, c->best->t, end[0], end[1], end[2]);
+                              sx, sy, sz, c->best->dr, c->best->dc, c->best->t, end[0], end[1], end[2]);
                 out += line;
                 for (const V3 &k : c->best->stored) {
                     std::snprintf(line, sizeof line, " %lld %lld %lld", (long long)k.x, (long long)k.y, (long long)k.z);
                     out += line;
                 }
-                std::snprintf(line, sizeof line, " %lld\n", (long long)c->best->z_base);
+                const L2 q = ledge_of(*c);
+                std::snprintf(line, sizeof line, " %lld %lld %lld\n", (long long)c->best->z_base, (long long)q.x,
+                              (long long)q.y);
                 out += line;
             }
         }

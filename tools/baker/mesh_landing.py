@@ -4,8 +4,8 @@ The falls stage's contact rule (surface_falls.cpp): a candidate is a triangle wi
 edge's line, cut to its part past the line; its contact is that part's point nearest the edge in plan, of equally near
 points the one nearest the edge's midpoint. A contact farther than the body's reach, or higher than a step above the
 edge's midpoint, is no landing; within a step below it is a step, lower a fall. Of each kind the highest contact wins,
-then the nearest the edge's midpoint (where the record stores its ledge and from which it measures its cost), then the
-smaller triangle. The landing is the winning triangle's lattice point nearest its contact.
+then the nearest the edge's midpoint, then the smaller triangle. The landing is the winning triangle's lattice point
+nearest its contact.
 
 The runtime (Routing/MeshGraph.lua landingTriangle, contactOn, landingPoint) runs this in doubles with the operations
 below, in the same order, on stored triangles and tile-local steps, heights in yards over the tile's base. Two values

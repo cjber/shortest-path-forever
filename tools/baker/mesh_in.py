@@ -98,7 +98,8 @@ class Fall:
     cost: float  # running yards, the walk plus the fall's time at the player's speed
     cls: int
     # (x, y) steps
-    ledge: tuple  # in this tile: ledge_point of start_tri's edge, for the connection's start
+    ledge: tuple  # in this tile, on start_tri, for the connection's start: where the body leaves the edge
+    # (surface_falls), ledge_point of the edge on ground
     # in end_tile, on end_tri, for the connection's end: the triangle's lattice point nearest, in plan, the
     # triangle's point nearest the end in space
     landing: tuple
@@ -758,9 +759,9 @@ def lattice_point(a, b, c, p):
 
 
 def ledge_point(corners, e):
-    """Where a step or fall leaving edge e of the triangle with these corners is stored: the triangle's lattice point
-    nearest the edge's midpoint, ties to the smaller (x, y). The runtime finds it from the edge alone
-    (docs/nav-format.md 4.4), so a record stores no ledge."""
+    """Where a step or fall leaving edge e of the triangle with these corners stores its ledge unless it stores another
+    (docs/nav-format.md 4.4): the triangle's lattice point nearest the edge's midpoint, ties to the smaller (x, y).
+    The runtime finds it from the edge alone."""
     a, b = corners[e], corners[(e + 1) % 3]
     return lattice_point(*(v[:2] for v in corners), (Fraction(a[0] + b[0], 2), Fraction(a[1] + b[1], 2)))
 

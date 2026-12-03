@@ -515,15 +515,22 @@ class Landings:
         return self.answers[key]
 
 
-def landing_delta(mesh, r):
-    """Record r's landing less its ledge, in steps: the ledge is mesh_in.ledge_point of its edge, as the runtime finds
-    it, so a ledge stored anywhere else is refused."""
+def ledge_delta(mesh, r):
+    """Record r's ledge less its edge's ledge point (mesh_in.ledge_point, which the runtime finds from the edge), in
+    steps: (0, 0) for a ledge the record need not store."""
     f = r.fall
-    ledge = mesh_in.ledge_point([mesh.verts[v] for v in mesh.tris[f.start_tri]], f.edge)
-    if ledge != tuple(f.ledge):
-        raise ValueError(f"tile {mesh.rc}: a ledge at {f.ledge}, not its edge's ledge point {ledge}")
+    corners = [mesh.verts[v] for v in mesh.tris[f.start_tri]]
+    if not mesh_in.contains(f.ledge, *(c[:2] for c in corners)):
+        raise ValueError(f"tile {mesh.rc}: a ledge at {f.ledge}, off its triangle {f.start_tri}")
+    point = mesh_in.ledge_point(corners, f.edge)
+    return f.ledge[0] - point[0], f.ledge[1] - point[1]
+
+
+def landing_delta(r):
+    """Record r's landing less its ledge, in steps."""
+    f = r.fall
     ts = mesh_in.TILE_STEPS
-    return f.landing[0] - ledge[0] - r.delta[0] * ts, f.landing[1] - ledge[1] - r.delta[1] * ts
+    return f.landing[0] - f.ledge[0] - r.delta[0] * ts, f.landing[1] - f.ledge[1] - r.delta[1] * ts
 
 
 S3_COLUMNS = (
@@ -700,9 +707,13 @@ def encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding):
         ends = []
         for r in row:
             point, end = landings.of(r)
-            rc.put("derived", point | end << 1)
+            moved = ledge_delta(mesh, r)
+            rc.put("derived", point | end << 1 | (moved != (0, 0)) << 2)
+            if moved != (0, 0):
+                rc.put("dx", moved[0])
+                rc.put("dy", moved[1])
             if not point:
-                dx, dy = landing_delta(mesh, r)
+                dx, dy = landing_delta(r)
                 rc.put("dx", dx)
                 rc.put("dy", dy)
             if not r.here:
@@ -758,8 +769,8 @@ def far_blob(mesh, records, incoming, nodes, edges, coding=PREDICTED):
     (Routing/MeshCorridor.lua), the same graph as the blob's, so a route over far copies equals one over the full
     tiles. S0 counts only gates, the ledge records, incoming, nodes and edges; S1 is empty; S2 holds the gate rows;
     S3 the FAR_COLUMNS. A ledge node's record keeps its index (the node's ref), which other tiles' incoming lists
-    name, and stores its ledge point, which a full tile derives from S1. It takes the full blob's coding, so their
-    graph columns are the same bytes."""
+    name, and stores its ledge point, which a full tile derives from S1 and the record. It takes the full blob's
+    coding, so their graph columns are the same bytes."""
     col = {k: bytearray() for k in FAR_COLUMNS}
     graph_columns(col, mesh.gates, incoming, nodes, edges, coding)
     ledges = [records[i] for kind, i in nodes if kind == LEDGE]

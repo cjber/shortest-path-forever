@@ -89,7 +89,7 @@ end
 MeshTile.NearestLattice = nearestLattice -- tests/mesh_lattice_spec.lua
 
 -- The lattice point of triangle t nearest the midpoint of its edge e, ties to the smaller (x, y): where a step or fall
--- leaving that edge starts (mesh_in.ledge_point).
+-- leaving that edge starts unless its record stores another ledge (mesh_in.ledge_point).
 local function ledgePoint(tile, t, e)
 	local a, b, c = T.corners(tile, t)
 	local ax, ay = T.vertex(tile, a)
@@ -312,13 +312,15 @@ local function landingPoint(tile, t, e, u)
 	return tile.gx + li, tile.gy + lj
 end
 
--- What a record derives from the tile's geometry on first read: the ledge (qx, qy), the ledge point of its edge, and
+-- What a record derives from the tile's geometry on first read: the ledge (qx, qy), the ledge point of its edge plus
+-- the record's stored ledge delta (ldx, ldy, none on ground), and
 -- the landing (lx, ly), the ledge plus the stored delta or else landingPoint's, in global steps; for a record within
 -- the tile also both ends' plane heights (qz, lz, yards), the height it falls and its cost in steps of running: the
 -- walk from ledge to landing, and for a fall the time it falls at the client's gravity, run (player.drop_cost).
 local function derive(rec)
 	local tile = rec.tile
 	local qx, qy = ledgePoint(tile, rec.start, rec.edge)
+	qx, qy = qx + (rawget(rec, "ldx") or 0), qy + (rawget(rec, "ldy") or 0)
 	local read = tile.read
 	if not read then
 		read = { finish = {}, dx = {}, dy = {} }
@@ -405,7 +407,8 @@ end
 -- column cursors are at[FIRST] ... at[CODES], into records first, first + 1, ... of fall (docs/nav-format.md 4.4). A
 -- record into another tile stores its height (quarter yards) and cost (centi-seconds of running), so the corridor
 -- reads it without the tile's geometry; its row holds it alone. A record's LAND_DERIVED byte says what it leaves to
--- derive: bit 0 its landing point, bit 1 its landing triangle. The first stored triangle is FIRST, each later one a
+-- derive: bit 0 its landing point, bit 1 its landing triangle; bit 2 says it stores its ledge, as a delta from its
+-- edge's ledge point ahead of the landing's. The first stored triangle is FIRST, each later one a
 -- code from the one stored before it.
 local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 	local flags = byte(s, start[FLAGS] + r - 1)
@@ -421,6 +424,11 @@ local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 		end
 		local bits = byte(s, derived + i)
 		local rec = { tile = tile, step = step, row = tile.row + drow, col = tile.col + dcol, here = here }
+		if bits >= 4 then
+			rec.ldx, xp = zigzag(s, xp)
+			rec.ldy, yp = zigzag(s, yp)
+			bits = bits - 4
+		end
 		if bits % 2 == 0 then
 			rec.dx, xp = zigzag(s, xp)
 			rec.dy, yp = zigzag(s, yp)
@@ -677,7 +685,9 @@ function MeshTile.Records(tile)
 		local points, ends = 0, 0
 		for f = nextRec, nextRec + n - 1 do
 			local bits = byte(s, start[LAND_DERIVED] + f - 1)
-			points, ends = points + 1 - bits % 2, ends + (bits < 2 and 1 or 0)
+			local moved = bits >= 4 and 1 or 0 -- a stored ledge's delta (bit 2), in the same columns
+			bits = bits % 4
+			points, ends = points + 1 - bits % 2 + moved, ends + (bits < 2 and 1 or 0)
 		end
 		xp, yp = skip(s, xp, points), skip(s, yp, points)
 		if ends > 0 then
