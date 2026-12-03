@@ -21,6 +21,7 @@ import mesh_in  # noqa: E402
 import mesh_landing  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
+import mesh_units  # noqa: E402
 import surface_gen  # noqa: E402
 
 A, B = (54, 33), (55, 33)  # B is across A's -X side (mesh_in.neighbour(A, 0))
@@ -851,7 +852,9 @@ class Predicted(unittest.TestCase):
         cases = set()
         for m in [*pair().values(), fan(A)]:
             lay = mesh_layout.layout(m)
-            reach = mesh_layout.reach_of(m, lay, [], [])
+            regions = mesh_units.regions(m, lay)
+            # pairs of regions as one component, as a join or a step both ways makes them, so a component recurs
+            reach = mesh_units.Reach([(c + 1) // 2 for c in regions.comp], (regions.ncomp + 1) // 2, [])
             raw = mesh_sections.blob(m, lay, [], [], reach, [], mesh_sections.PREDICTED)
             self.assertEqual(raw[5], mesh_sections.PREDICTED)
             verts, tris, classes, pieces, comps = predicted_s1(raw, cases)
@@ -887,7 +890,7 @@ class LuaCoding1(unittest.TestCase):
                 blobs = {}
                 for rc, m in tiles.items():
                     lay = mesh_layout.layout(m)
-                    raw = mesh_sections.blob(m, lay, [], [], mesh_layout.reach_of(m, lay, [], []), [], coding)
+                    raw = mesh_sections.blob(m, lay, [], [], mesh_units.regions(m, lay), [], coding)
                     self.assertEqual(raw[5], coding)
                     blobs[(0, *rc)] = mesh_sections.compress(raw)
                 (Path(work) / str(coding)).mkdir()
@@ -899,7 +902,7 @@ class LuaCoding1(unittest.TestCase):
             self.assertEqual(dec["v"], [tuple(v) for v in lay.verts])
             self.assertEqual([row[:3] for row in dec["t"]], lay.tris)
             self.assertEqual([row[7] for row in dec["t"]], lay.piece)
-            self.assertEqual([row[8] for row in dec["t"]], mesh_layout.reach_of(m, lay, [], []).comp)
+            self.assertEqual([row[8] for row in dec["t"]], mesh_units.regions(m, lay).comp)
             self.assertEqual([row[3:6] for row in dec["t"]], stored_adjacency(m, lay))
         self.assertIn(mesh_in.WALL, [u for row in tiles[50, 30].adj for u in row])
 
@@ -932,14 +935,14 @@ class Prune(unittest.TestCase):
 
 
 class NodeArcs(unittest.TestCase):
-    def test_a_node_arc_is_kept_only_where_the_cost_search_walks_it(self):
-        # two components, nodes 0 to 2 (vertices 3 to 5): the flood draws 0 -> 1 walking and 0 -> 2 and 2 -> 1 with
-        # falls, the runtime's search walks 0 -> 1 only with falls and never 2 -> 1; component arcs stay as they are
-        reach = mesh_layout.Reach([1, 2], 2, sorted([(1, 2, 0), (1, 3, 0), (3, 4, 0), (3, 5, 1), (5, 4, 1), (2, 5, 0)]))
+    def test_a_node_arc_must_be_a_walk_the_cost_search_found(self):
+        # two components, nodes 0 to 2 (vertices 3 to 5): the cost search walks 0 -> 2 and, with falls, 0 -> 1
         walks, falls = [(0, 2, 90)], [(0, 1, 70), (0, 2, 80)]
-        got = mesh_gen.node_arcs(reach, walks, falls)
-        self.assertEqual(got.arcs, [(1, 2, 0), (1, 3, 0), (2, 5, 0), (3, 4, 1), (3, 5, 0)])
-        self.assertEqual((got.comp, got.ncomp), (reach.comp, reach.ncomp))
+        ok = mesh_units.Reach([1, 2], 2, [(1, 2, 0), (3, 4, 1), (3, 5, 0), (3, 5, 1)])
+        mesh_units.check_node_arcs(ok, walks, falls)
+        for arc in ((3, 4, 0), (5, 4, 1)):  # 0 -> 1 without falls, 2 -> 1 at all
+            with self.subTest(arc=arc), self.assertRaises(ValueError):
+                mesh_units.check_node_arcs(mesh_units.Reach([1, 2], 2, [arc]), walks, falls)
 
 
 RUN_FALL = mesh_layout.RUN * mesh_in.XY_STEPS  # a fall's air time in lattice steps of running

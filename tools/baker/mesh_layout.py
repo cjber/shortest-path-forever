@@ -1,6 +1,6 @@
 """The stored layout of a walking-mesh tile (docs/nav-format.md): the format's integers (section 5), the stored triangle
-order, the step and fall records in seam order, and the reach components and arcs. mesh_sections writes a layout as
-the blob's sections; mesh_gen bakes tiles."""
+order and the step and fall records in seam order. mesh_sections writes a layout as the blob's sections; mesh_gen
+bakes tiles."""
 
 import math
 import sys
@@ -11,7 +11,6 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_in  # noqa: E402
 import mesh_portals  # noqa: E402
-import mesh_reach  # noqa: E402
 import player  # noqa: E402
 
 RUN = player.RUN  # yd/s: S3 costs are centi-seconds of running at it
@@ -267,12 +266,6 @@ def kept_records(mesh, lay, records):
     return [records[i] for i in seam_order(mesh, lay, [i for i in range(len(records)) if i not in drop])]
 
 
-def every_record(mesh, lay, records):
-    """Every record, admitted steps too, in the order the blob stores them (seam_order). Records into another tile
-    keep their order among themselves, so their ledge nodes are the kept records' (nodes_of)."""
-    return [records[i] for i in seam_order(mesh, lay, range(len(records)))]
-
-
 def incoming_of(rc, records):
     """The records of the tiles in `records` ({rc: [Record]}) that land in tile rc, by source tile then index."""
     return [
@@ -291,48 +284,6 @@ def nodes_of(records, incoming, ngates):
         + [(LEDGE, i) for i, r in enumerate(records) if not r.here]
         + [(INCOMING, i) for i in range(len(incoming))]
     )
-
-
-@dataclass
-class Reach:
-    """A tile's directed reachability (tools/baker/mesh_reach.py) as stored: `comp` per stored triangle (0 on steep
-    ground, else its component from 1 in stored order) and `arcs` sorted (from, to, flag) over vertices 1..ncomp, the
-    components, and ncomp + 1 + n, S3 node n."""
-
-    comp: list
-    ncomp: int
-    arcs: list
-
-
-def reach_of(mesh, lay, records, incoming, jobs=1):
-    """The tile's Reach: every S3 node, the tile's own steps and falls as links, and its portals, its floods shared
-    out among `jobs` processes (mesh_reach.reach)."""
-    spec = []
-    for kind, i in nodes_of(records, incoming, len(mesh.gates)):
-        if kind == GATE:
-            spec.append(("gate", mesh.gates[i].edges))
-        elif kind == LEDGE:
-            spec.append(("ledge", records[i].fall.start_tri, records[i].fall.ledge))
-        else:
-            spec.append(("landing", lay.old[incoming[i].end], incoming[i].landing))
-    links = [
-        (r.fall.start_tri, r.fall.ledge, r.fall.end_tri, r.fall.landing, r.fall.kind != mesh_in.STEP)
-        for r in records
-        if r.here
-    ]
-    comp, arcs = mesh_reach.reach(
-        mesh.verts, mesh.tris, mesh.cls, mesh.adj, mesh.joins, links, mesh.portals, spec, jobs
-    )
-    names = {}
-    for t in lay.old:
-        if comp[t]:
-            names.setdefault(comp[t], len(names) + 1)
-    ncomp = len(names)
-
-    def vertex(v):
-        return names[v[1]] if v[0] == "c" else ncomp + 1 + v[1]
-
-    return Reach([names.get(comp[t], 0) for t in lay.old], ncomp, sorted((vertex(a), vertex(b), f) for a, b, f in arcs))
 
 
 def join_keys(mesh, lay):

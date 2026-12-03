@@ -1,19 +1,28 @@
-// The gate graph costs of one tile for tools/baker/mesh_gen.py: Mesh.Costs (Routing/Mesh.lua) between the tile's S3
-// nodes, ported line for line so every cost is the double the runtime's search computes, and the corridor the router
-// plans and the walk it searches price a stretch alike.
+// One tile's gate graph costs and reach for tools/baker/mesh_gen.py, from Mesh.Costs (Routing/Mesh.lua) ported line for
+// line, so every cost is the double the runtime's search computes, and the corridor the router plans, the walk it
+// searches and the reach it prunes by agree.
 //     mesh_flood IN OUT THREADS
 // IN is the tile as tools/baker/mesh_flood.lua writes it. OUT gets "edge KEY FROM TO G" for walks with no falls,
 // "fall KEY FROM TO G" for walks that may take the tile's falls, G the cost in lattice steps to 17 significant
-// digits, and "unbound KEY GATE" for a gate row the decoder binds to no border edge. THREADS searches run at once.
+// digits, and "unbound KEY GATE" for a gate row the decoder binds to no border edge; then "units KEY N U..." with each
+// of the N triangles' unit (-1 on steep ground) and "reach KEY FROM TO FALLS" for each first contact (below). THREADS
+// searches run at once.
 //
-// Walks start at gates and the landings of other tiles' records in the tile, and end at gates and the ledges of the
-// tile's records into other tiles, the nodes the corridor (Routing/MeshCorridor.lua) enters and leaves by. A walk with
-// no falls stays in its piece; one with falls may leave it, so it is costed to every target in the tile.
+// Costs: walks start at gates and the landings of other tiles' records in the tile, and end at gates and the ledges of
+// the tile's records into other tiles, the nodes the corridor (Routing/MeshCorridor.lua) enters and leaves by. A walk
+// with no falls stays in its piece; one with falls may leave it, so it is costed to every target in the tile.
+//
+// Reach: a unit is the flat (not steep) polygons joined by shared edges, a region of the tile's triangles, which a walk
+// crosses every way. The same search runs from each unit as a whole, a root at every corner of its polygons at no
+// cost, and from each gate and landing, and stops where it first touches another unit (a cone or a point pushed into
+// one of its polygons) or sees a gate or a ledge: those contacts, "u<unit>" or "n<node>", are the reach lines, FALLS 1
+// for one only the walk with falls makes. tools/baker/mesh_units.py turns them into the stored components and arcs.
 //
 // The search is confined to the tile, so its weights are lengths, it never runs in reverse, and a polygon edge leads
-// only to the polygon across it or to its joins. Expansion order and
-// tie-breaking are Lua's: the same binary heap, pushed in the same order. Build with -ffp-contract=off and no fast
-// math, so each expression rounds as LuaJIT rounds it.
+// only to the polygon across it, its joins and its portals. Expansion order and tie-breaking are Lua's: the same binary
+// heap, pushed in the same order. Build with -ffp-contract=off and no fast math, so each expression rounds as LuaJIT
+// rounds it.
+#include <algorithm>
 #include <atomic>
 #include <cmath>
 #include <cstdint>
@@ -24,12 +33,16 @@
 #include <map>
 #include <string>
 #include <thread>
+#include <unordered_map>
 #include <vector>
 
 namespace {
 
 const double INF = std::numeric_limits<double>::infinity();
 const double STEPS = 15;  // MeshTile.STEPS, lattice steps a yard
+const double DOM = 1e-7;  // Mesh.lua DOM
+const double SHORE_GAP = 2 * STEPS, SHORE_MOST = 32;
+const int SHARED = 0, JOIN = 1, PORTAL = 4;  // MeshEdges modes
 
 // The tile ---------------------------------------------------------------------------------------------------------
 
@@ -44,14 +57,23 @@ struct Tile {
     std::vector<double> ringX{0}, ringY{0};
     std::vector<uint8_t> steep;           // polygon is steep ground (one triangle)
     std::vector<double> snx, sny;         // its downhill direction (Mesh.Downhill)
-    std::vector<int> bFirst, bCount;      // per polygon corner: the polygon edges beyond that corner's edge
+    std::vector<int> bFirst, bCount;      // per polygon corner: the entries beyond that corner's edge (MeshEdges.Beyond)
     std::vector<int> bQ, bJ;              // far polygon and its edge
-    std::vector<uint8_t> bJoin;           // 0 the same edge reversed (SHARED), 1 a join
+    std::vector<uint8_t> bMode;           // SHARED, JOIN or PORTAL
+    std::vector<int> bP, bNL, bNR, bFL, bFR;  // a portal entry's row and the row's ends at each side (MeshEdges)
+    struct End {
+        double x, y;
+        int v;
+    };
+    std::vector<End> portal;              // portal row p's ends 1 to 4 at 4 * p + 1 .. 4 * p + 4 (MeshTile.Portal)
     std::vector<int> rStart, rFinish;     // records landing in the tile: polygon of the ledge and the landing
     std::vector<uint8_t> rStep, rAllowed;
     std::vector<double> rQx, rQy, rLx, rLy, rCost;
     std::vector<int> fromFirst, fromList; // records leaving each polygon, CSR in record order (MeshTile.FallFrom)
     std::vector<long> unbound;
+    std::vector<int> triPoly;             // each triangle's polygon
+    std::vector<int> unit;                // each polygon's unit, -1 on steep ground
+    int nunits = 0;
     struct Node {
         int n, kind, piece, poly;
         double x, y;
@@ -106,14 +128,15 @@ Tile readTile(const char *path) {
         std::exit(1);
     }
     in.at += 8;
-    if (in.integer() != 1) {
+    if (in.integer() != 2) {
         std::fprintf(stderr, "mesh_flood: %s has an unknown version\n", path);
         std::exit(1);
     }
     Tile t;
     t.key = in.integer();
     t.falls = in.integer() != 0;
-    int nv = in.integer(), np = in.integer(), nrec = in.integer(), nnodes = in.integer(), nunbound = in.integer();
+    int nv = in.integer(), np = in.integer(), nt = in.integer(), nportals = in.integer();
+    int nrec = in.integer(), nnodes = in.integer(), nunbound = in.integer();
     for (int i = 0; i < nunbound; i++) {
         t.unbound.push_back(in.integer());
     }
@@ -124,6 +147,16 @@ Tile readTile(const char *path) {
         t.vx[v] = in.num();
         t.vy[v] = in.num();
         t.vflag[v] = static_cast<uint8_t>(in.integer());
+    }
+    t.triPoly.resize(nt);
+    for (int u = 0; u < nt; u++) {
+        t.triPoly[u] = static_cast<int>(in.integer());
+    }
+    t.portal.resize(4 * nportals + 1);
+    for (int i = 1; i <= 4 * nportals; i++) {
+        t.portal[i].x = in.num();
+        t.portal[i].y = in.num();
+        t.portal[i].v = static_cast<int>(in.integer());
     }
     t.pFirst.resize(np);
     t.pM.resize(np);
@@ -151,9 +184,23 @@ Tile readTile(const char *path) {
             t.bFirst.push_back(static_cast<int>(t.bQ.size()));
             t.bCount.push_back(count);
             for (int i = 0; i < count; i++) {
+                int mode = in.integer();
+                t.bMode.push_back(static_cast<uint8_t>(mode));
                 t.bQ.push_back(in.integer());
                 t.bJ.push_back(in.integer());
-                t.bJoin.push_back(static_cast<uint8_t>(in.integer()));
+                int p = -1, nl = 0, nr = 0, fl = 0, fr = 0;
+                if (mode == PORTAL) {
+                    p = in.integer();
+                    nl = in.integer();
+                    nr = in.integer();
+                    fl = in.integer();
+                    fr = in.integer();
+                }
+                t.bP.push_back(p);
+                t.bNL.push_back(nl);
+                t.bNR.push_back(nr);
+                t.bFL.push_back(fl);
+                t.bFR.push_back(fr);
             }
         }
     }
@@ -200,6 +247,42 @@ Tile readTile(const char *path) {
         node.y = in.num();
         t.nodes.push_back(node);
     }
+    // units: the flat polygons joined by shared edges, numbered in polygon order
+    std::vector<int> parent(np);
+    for (int P = 0; P < np; P++) {
+        parent[P] = P;
+    }
+    auto root = [&](int x) {
+        while (parent[x] != x) {
+            parent[x] = parent[parent[x]];
+            x = parent[x];
+        }
+        return x;
+    };
+    for (int P = 0; P < np; P++) {
+        if (t.steep[P]) {
+            continue;
+        }
+        for (int e = 0; e < t.pM[P]; e++) {
+            int at = t.bFirst[t.pFirst[P] + e], count = t.bCount[t.pFirst[P] + e];
+            for (int b = at; b < at + count; b++) {
+                if (t.bMode[b] == SHARED && !t.steep[t.bQ[b]]) {
+                    parent[root(P)] = root(t.bQ[b]);
+                }
+            }
+        }
+    }
+    t.unit.assign(np, -1);
+    std::vector<int> name(np, -1);
+    for (int P = 0; P < np; P++) {
+        if (!t.steep[P]) {
+            int r = root(P);
+            if (name[r] < 0) {
+                name[r] = t.nunits++;
+            }
+            t.unit[P] = name[r];
+        }
+    }
     return t;
 }
 
@@ -219,6 +302,12 @@ double side(double ox, double oy, double dx, double dy, double bx, double by) {
 double dist(double ax, double ay, double bx, double by) {
     double dx = ax - bx, dy = ay - by;
     return std::sqrt(dx * dx + dy * dy);
+}
+
+// How much dearer root b (foot sb, height hb) reaches edge position s than root a (sa, ha), its cost D less than a's.
+double margin(double s, double sa, double ha, double sb, double hb, double D) {
+    double x = s - sa, y = s - sb;
+    return std::sqrt(y * y + hb * hb) - std::sqrt(x * x + ha * ha) - D;
 }
 
 // Root-and-polygon pairs pushed as POINT nodes: an open-addressed set of root * np + P.
@@ -273,6 +362,16 @@ struct Target {
     int poly;
     double g;  // NaN until reached
     bool reached = false;
+    int node = -1;  // the S3 node, for a reach contact
+};
+
+// An edge's record for dominance (Mesh.lua edgeOf): its first corner, unit direction and length, and the expanded
+// cones' (lo, hi, root), n of them.
+struct Edge {
+    bool made = false;
+    double cx = 0, cy = 0, ux = 0, uy = 0, length = 0;
+    int n = 0;
+    std::vector<double> cones;
 };
 
 struct Search {
@@ -286,18 +385,30 @@ struct Search {
         double f, g;
         int id;
     };
-    std::vector<int> nRoot, nPoly, nEdge, nKind, nFlag;
-    std::vector<double> nLdx, nLdy, nRdx, nRdy;
+    std::vector<int> nRoot, nPoly, nEdge, nKind, nFlag, nSeen;
+    std::vector<double> nLdx, nLdy, nRdx, nRdy, nLo, nHi;
     std::vector<Entry> heap{Entry{}};  // heap[0] unused: Lua's 1-based heap
     std::vector<int> freeIds;
     // roots
     std::vector<double> rX, rY, rG;
-    std::vector<int> rParent, rKey, rTurn;
-    std::vector<double> best;  // by key: vertex v, then 2 per record, then the start
+    std::vector<int> rParent, rKey, rTurn, rGap;
+    std::vector<double> best;  // by key: vertex v, then 2 per record, then the start, then turn points (`shore`)
+    size_t fixedKeys;
+    std::unordered_map<uint64_t, int> shoreKeys;
     Seen seen;
+    // dominance
+    std::vector<Edge> edges;  // by polygon corner (pFirst[P] + k)
+    std::vector<int> madeEdges;
+    std::vector<double> won;
+    double cuts[4];
     // targets
     std::vector<Target> target;
     std::vector<int> tHead, tNext, tTail, touched;
+    // reach: the contacts of a search from unit `source` (-1 from a node), which stops at every other unit
+    bool reachMode = false;
+    int source = -1;
+    bool skippedFall = false;
+    std::vector<uint8_t> unitHit, nodeHit;
 
     // polygon P's corners from k + 1 round, as `load` sets them: qv[1 .. m + 1] and their coordinates
     const int *qv = nullptr;
@@ -305,12 +416,30 @@ struct Search {
 
     explicit Search(const Tile &tile) : T(tile) {
         best.assign(T.vx.size() + 2 * T.rStart.size() + 1, INF);
+        fixedKeys = best.size();
+        edges.resize(T.bCount.size());
         tHead.assign(T.pM.size(), -1);
         tTail.assign(T.pM.size(), -1);
+        unitHit.assign(T.nunits, 0);
         seen.clear();
     }
 
     int startKey() const { return static_cast<int>(T.vx.size() + 2 * T.rStart.size()); }
+
+    // The key of a turn point on edge k of P: c0 and c1 its corners (cls 0, 1), g<i> a grid point (2), f<i> a point
+    // of the finer grid (3).
+    int shoreKey(int P, int k, int cls, long i) {
+        uint64_t key = (static_cast<uint64_t>(P) << 34) | (static_cast<uint64_t>(k) << 30) |
+                       (static_cast<uint64_t>(cls) << 28) | (static_cast<uint64_t>(i + (1L << 27)) & ((1ULL << 28) - 1));
+        auto found = shoreKeys.find(key);
+        if (found != shoreKeys.end()) {
+            return found->second;
+        }
+        int at = static_cast<int>(best.size());
+        best.push_back(INF);
+        shoreKeys.emplace(key, at);
+        return at;
+    }
 
     static bool less(const Entry &a, const Entry &b) {
         if (a.f != b.f) {
@@ -371,6 +500,7 @@ struct Search {
         rParent.push_back(parent);
         rKey.push_back(key);
         rTurn.push_back(turn);
+        rGap.push_back(-1);
         return static_cast<int>(rX.size()) - 1;
     }
 
@@ -407,10 +537,13 @@ struct Search {
             nEdge.push_back(0);
             nKind.push_back(0);
             nFlag.push_back(0);
+            nSeen.push_back(0);
             nLdx.push_back(0);
             nLdy.push_back(0);
             nRdx.push_back(0);
             nRdy.push_back(0);
+            nLo.push_back(0);
+            nHi.push_back(0);
         }
         nRoot[id] = r;
         nPoly[id] = P;
@@ -421,9 +554,144 @@ struct Search {
         return id;
     }
 
+    double cornerX(int P, int k) const { return T.ringX[T.rFirst[P] + k]; }
+    double cornerY(int P, int k) const { return T.ringY[T.rFirst[P] + k]; }
+
+    Edge &edgeOf(int P, int k) {
+        Edge &e = edges[T.pFirst[P] + k];
+        if (!e.made) {
+            int m = T.pM[P];
+            double cx = cornerX(P, k), cy = cornerY(P, k);
+            double dx = cornerX(P, (k + 1) % m), dy = cornerY(P, (k + 1) % m);
+            double length = dist(cx, cy, dx, dy);
+            e.made = true;
+            e.cx = cx;
+            e.cy = cy;
+            e.ux = (dx - cx) / length;
+            e.uy = (dy - cy) / length;
+            e.length = length;
+            e.n = 0;
+            e.cones.clear();
+            madeEdges.push_back(T.pFirst[P] + k);
+        }
+        return e;
+    }
+
+    // The positions in [u0, u1] where root a (cost gA) reaches the edge no dearer than root b (cost gB), into `won`.
+    void winning(double sa, double ha, double gA, double sb, double hb, double gB, double u0, double u1) {
+        double D = gA - gB;
+        double m1 = 2 * (sa - sb);
+        double m0 = sb * sb - sa * sa + hb * hb - ha * ha - D * D;
+        double qa = m1 * m1 - 4 * D * D, qb = 2 * m1 * m0 + 8 * D * D * sa,
+               qc = m0 * m0 - 4 * D * D * (sa * sa + ha * ha);
+        int n = 1;
+        cuts[0] = u0;
+        bool has1 = false, has2 = false;
+        double r1 = 0, r2 = 0;
+        if (std::fabs(qa) > 1e-12) {
+            double disc = qb * qb - 4 * qa * qc;
+            if (disc >= 0) {
+                disc = std::sqrt(disc);
+                r1 = (-qb - disc) / (2 * qa);
+                r2 = (-qb + disc) / (2 * qa);
+                has1 = has2 = true;
+                if (r1 > r2) {
+                    std::swap(r1, r2);
+                }
+            }
+        } else if (std::fabs(qb) > 1e-12) {
+            r1 = -qc / qb;
+            has1 = true;
+        }
+        if (has1 && r1 > u0 && r1 < u1) {
+            cuts[n++] = r1;
+        }
+        if (has2 && r2 > u0 && r2 < u1) {
+            cuts[n++] = r2;
+        }
+        cuts[n] = u1;
+        for (int i = 0; i < n; i++) {
+            double p = cuts[i], q = cuts[i + 1];
+            if (margin(p, sa, ha, sb, hb, D) >= -DOM && margin(q, sa, ha, sb, hb, D) >= -DOM &&
+                margin((p + q) / 2, sa, ha, sb, hb, D) >= -DOM) {
+                won.push_back(p);
+                won.push_back(q);
+            }
+        }
+    }
+
+    // Whether every point of the interval [s0, s1] of edge e is won by the cones expanded there, root r's rivals.
+    bool beaten(const Edge &e, int r, double s0, double s1) {
+        if (e.n == 0) {
+            return false;
+        }
+        double cx = e.cx, cy = e.cy, ux = e.ux, uy = e.uy;
+        double bx = rX[r], by = rY[r], gB = rG[r];
+        double sb = (bx - cx) * ux + (by - cy) * uy;
+        double hb = std::fabs((bx - cx) * uy - (by - cy) * ux);
+        won.clear();
+        for (int i = 0; i < 3 * e.n; i += 3) {
+            double lo = e.cones[i], hi = e.cones[i + 1];
+            if (hi >= s0 && lo <= s1) {
+                int a = static_cast<int>(e.cones[i + 2]);
+                double ax = rX[a], ay = rY[a], gA = rG[a];
+                if (gA - gB <= dist(ax, ay, bx, by) + DOM) {
+                    double sa = (ax - cx) * ux + (ay - cy) * uy;
+                    double ha = std::fabs((ax - cx) * uy - (ay - cy) * ux);
+                    winning(sa, ha, gA, sb, hb, gB, std::max(lo, s0), std::min(hi, s1));
+                }
+            }
+        }
+        // swept from s0, the won parts leave no gap
+        double at = s0;
+        while (at < s1 - DOM) {
+            double far = at;
+            for (size_t i = 0; i < won.size(); i += 2) {
+                if (won[i] <= at + DOM && won[i + 1] > far) {
+                    far = won[i + 1];
+                }
+            }
+            if (far <= at) {
+                return false;
+            }
+            at = far;
+        }
+        return true;
+    }
+
+    // A reach search stops at a flat polygon: a contact with its unit, unless it is the source's.
+    bool stops(int P) {
+        if (!reachMode || T.steep[P]) {
+            return false;
+        }
+        int u = T.unit[P];
+        if (u != source) {
+            unitHit[u] = 1;
+        }
+        return true;
+    }
+
+    // A cone into P, unless rivals win all of it; into or out of steep ground (hasF: fx, fy the downhill way of the
+    // steep ground r walks) the walk turns on the edge instead (`shore`).
     void pushCone(int r, double lx, double ly, double rx, double ry, int P, int k, int flag, double ldx, double ldy,
-                  double rdx, double rdy) {
+                  double rdx, double rdy, bool hasF, double fx, double fy) {
         if (lx == rx && ly == ry) {
+            return;
+        }
+        if (stops(P)) {
+            return;
+        }
+        if (hasF || T.steep[P]) {
+            shore(r, lx, ly, rx, ry, P, k, hasF, fx, fy);
+            return;
+        }
+        Edge &e = edgeOf(P, k);
+        double ox = e.cx, oy = e.cy, dx = e.ux, dy = e.uy;
+        double s0 = (lx - ox) * dx + (ly - oy) * dy, s1 = (rx - ox) * dx + (ry - oy) * dy;
+        if (s0 > s1) {
+            std::swap(s0, s1);
+        }
+        if (beaten(e, r, s0, s1)) {
             return;
         }
         int id = pushNode(CONE, r, P, k, flag, rG[r] + bound(r, lx, ly, rx, ry));
@@ -431,20 +699,20 @@ struct Search {
         nLdy[id] = ldy;
         nRdx[id] = rdx;
         nRdy[id] = rdy;
+        nLo[id] = s0;
+        nHi[id] = s1;
+        nSeen[id] = e.n;
     }
 
     bool see(int r, int P) { return seen.add(static_cast<uint64_t>(r) * T.pM.size() + P); }
 
     void pushPoint(int r, int P) {
-        if (!see(r, P)) {
+        if (stops(P) || !see(r, P)) {
             return;
         }
         double h = aim ? dist(rX[r], rY[r], hx, hy) : 0;
         pushNode(POINT, r, P, 0, 0, rG[r] + h);
     }
-
-    double cornerX(int P, int k) const { return T.ringX[T.rFirst[P] + k]; }
-    double cornerY(int P, int k) const { return T.ringY[T.rFirst[P] + k]; }
 
     // Far edge b (an index into the tile's beyond lists) from its corner c to its other end d.
     void farEdge(int b, double &cx, double &cy, double &dx, double &dy) const {
@@ -475,8 +743,11 @@ struct Search {
             rdx = rx - ox;
             rdy = ry - oy;
         }
-        if (T.steep[P]) {
-            double nx = T.snx[P], ny = T.sny[P];
+        bool hasF = T.steep[P];
+        double nx = 0, ny = 0;
+        if (hasF) {
+            nx = T.snx[P];
+            ny = T.sny[P];
             double sl = nx * (lx - ox) + ny * (ly - oy), sr = nx * (rx - ox) + ny * (ry - oy);
             bool keepL = sl > 0, keepR = sr > 0;
             if (!keepL && !keepR) {
@@ -501,8 +772,10 @@ struct Search {
         }
         int at = T.bFirst[T.pFirst[P] + e], count = T.bCount[T.pFirst[P] + e];
         for (int b = at; b < at + count; b++) {
-            if (!T.bJoin[b]) {
-                pushCone(r, lx, ly, rx, ry, T.bQ[b], T.bJ[b], flag, ldx, ldy, rdx, rdy);
+            if (T.bMode[b] == SHARED) {
+                pushCone(r, lx, ly, rx, ry, T.bQ[b], T.bJ[b], flag, ldx, ldy, rdx, rdy, hasF, nx, ny);
+            } else if (T.bMode[b] == PORTAL) {
+                crossPortal(r, b, P, true, ldx, ldy, rdx, rdy, hasF, nx, ny);
             } else {
                 // the interval as a stretch of the join, cut to the join's ends
                 double sl = along(b, lx, ly), sr = along(b, rx, ry);
@@ -521,14 +794,14 @@ struct Search {
                     farEdge(b, cx, cy, dx, dy);
                     double ex = dx - cx, ey = dy - cy;
                     double ax = cx + sl * ex, ay = cy + sl * ey, bx = cx + sr * ex, by = cy + sr * ey;
-                    pushCone(r, ax, ay, bx, by, T.bQ[b], T.bJ[b], f, ax - ox, ay - oy, bx - ox, by - oy);
+                    pushCone(r, ax, ay, bx, by, T.bQ[b], T.bJ[b], f, ax - ox, ay - oy, bx - ox, by - oy, hasF, nx, ny);
                 }
             }
         }
     }
 
     // A root on edge e of P sees all of each polygon beyond it that it touches; a corner turned round only those
-    // not wholly on its parent's side.
+    // not wholly on its parent's side, unless it was reached across a gap (rGap).
     void rotate(int r, int P, int e) {
         double ox = rX[r], oy = rY[r];
         int turn = rTurn[r];
@@ -539,14 +812,18 @@ struct Search {
         }
         int at = T.bFirst[T.pFirst[P] + e], count = T.bCount[T.pFirst[P] + e];
         for (int b = at; b < at + count; b++) {
+            if (T.bMode[b] == PORTAL) {
+                crossPortal(r, b, P, false, 0, 0, 0, 0, false, 0, 0);
+                continue;
+            }
             bool touches = true;
-            if (T.bJoin[b]) {
+            if (T.bMode[b] == JOIN) {
                 double s = along(b, ox, oy);
                 touches = s >= 0 && s <= 1;
             }
             if (touches) {
                 int Q = T.bQ[b];
-                bool shade = !turn;
+                bool shade = !turn || rGap[r] >= 0;
                 if (!shade) {
                     for (int k = 0; k < T.pM[Q]; k++) {
                         if (turn * cross(px, py, ox, oy, cornerX(Q, k), cornerY(Q, k)) > 0) {
@@ -573,10 +850,87 @@ struct Search {
         return true;
     }
 
+    // A root at (x, y) reached straight from root r, as newRoot.
+    int reached(int r, double x, double y, int key, int turn) {
+        return newRoot(x, y, rG[r] + dist(rX[r], rY[r], x, y), r, key, turn);
+    }
+
+    // The cheapest point of [s0, s1] on edge e for a walk from (ox, oy) at rate a on to (gx, gy) at rate b.
+    static double bend(const Edge &e, double s0, double s1, double ox, double oy, double a, double gx, double gy,
+                       double b) {
+        double cx = e.cx, cy = e.cy, ux = e.ux, uy = e.uy;
+        auto slope = [&](double s) {
+            double x = cx + s * ux, y = cy + s * uy;
+            double d1 = dist(ox, oy, x, y), d2 = dist(x, y, gx, gy);
+            return (d1 > 0 ? a * ((x - ox) * ux + (y - oy) * uy) / d1 : 0) +
+                   (d2 > 0 ? b * ((x - gx) * ux + (y - gy) * uy) / d2 : 0);
+        };
+        if (slope(s0) >= 0) {
+            return s0;
+        } else if (slope(s1) <= 0) {
+            return s1;
+        }
+        for (int i = 0; i < 40; i++) {
+            double m = (s0 + s1) / 2;
+            if (slope(m) < 0) {
+                s0 = m;
+            } else {
+                s1 = m;
+            }
+        }
+        return (s0 + s1) / 2;
+    }
+
+    // Root r's walk meets edge k of polygon P on the interval (L, R), into or out of steep ground (hasF): it goes on
+    // from the edge's turn points there, out of steep ground only those strictly downhill (Mesh.lua shore).
+    void shore(int r, double lx, double ly, double rx, double ry, int P, int k, bool hasF, double fx, double fy) {
+        Edge &e = edgeOf(P, k);
+        double cx = e.cx, cy = e.cy, ux = e.ux, uy = e.uy, length = e.length;
+        double s0 = (lx - cx) * ux + (ly - cy) * uy, s1 = (rx - cx) * ux + (ry - cy) * uy;
+        if (s0 > s1) {
+            std::swap(s0, s1);
+        }
+        double gap = SHORE_GAP;
+        while (length / gap > SHORE_MOST) {
+            gap = gap * 2;
+        }
+        int m = T.pM[P];
+        double ox = rX[r], oy = rY[r];
+        auto at = [&](double x, double y, int cls, long i) {
+            if (hasF && !(fx * (x - ox) + fy * (y - oy) > 0)) {
+                return;
+            }
+            int b = reached(r, x, y, shoreKey(P, k, cls, i), 0);
+            if (b >= 0) {
+                pushPoint(b, P);
+            }
+        };
+        double fine = SHORE_GAP / 16;
+        auto near = [&](double s) { at(cx + s * ux, cy + s * uy, 3, static_cast<long>(std::floor(s / fine + 0.5))); };
+        if (s0 <= DOM) {
+            at(cx, cy, 0, 0);
+        } else {
+            near(s0);
+        }
+        if (s1 >= length - DOM) {
+            at(cornerX(P, (k + 1) % m), cornerY(P, (k + 1) % m), 1, 0);
+        } else {
+            near(s1);
+        }
+        double first = std::max(1.0, std::ceil(s0 / gap)), last = std::floor(s1 / gap);
+        for (double i = first; i <= last; i++) {
+            if (i * gap < length - DOM) {
+                at(cx + i * gap * ux, cy + i * gap * uy, 2, static_cast<long>(i));
+            }
+        }
+        if (aim) {
+            near(bend(e, s0, s1, ox, oy, 1, hx, hy, 1));
+        }
+    }
+
     void link(int r, int rec) {
         int key = static_cast<int>(T.vx.size()) + 2 * rec;
-        double qx = T.rQx[rec], qy = T.rQy[rec];
-        int near = newRoot(qx, qy, rG[r] + dist(rX[r], rY[r], qx, qy), r, key, 0);
+        int near = reached(r, T.rQx[rec], T.rQy[rec], key, 0);
         if (near >= 0) {
             int down = newRoot(T.rLx[rec], T.rLy[rec], rG[near] + T.rCost[rec], near, key + 1, 0);
             if (down >= 0) {
@@ -590,7 +944,11 @@ struct Search {
         for (int i = tHead[P]; i >= 0; i = tNext[i]) {
             const Target &p = target[i];
             if (!p.reached && sees(r, P, p.x, p.y, rays, ldx, ldy, rdx, rdy)) {
-                pushNode(GOAL, r, P, i, 0, rG[r] + dist(rX[r], rY[r], p.x, p.y));
+                if (reachMode) {
+                    nodeHit[i] = 1;
+                } else {
+                    pushNode(GOAL, r, P, i, 0, rG[r] + dist(rX[r], rY[r], p.x, p.y));
+                }
             }
         }
         if (!T.falls) {
@@ -601,6 +959,8 @@ struct Search {
             if ((T.rStep[rec] || (falls && T.rAllowed[rec])) &&
                 sees(r, P, T.rQx[rec], T.rQy[rec], rays, ldx, ldy, rdx, rdy)) {
                 link(r, rec);
+            } else if (!falls && !T.rStep[rec] && T.rAllowed[rec]) {
+                skippedFall = true;
             }
         }
     }
@@ -620,28 +980,9 @@ struct Search {
         if (!(T.vflag[v] & 2) || (vx == rX[r] && vy == rY[r]) || (!entry && !sees(r, P, vx, vy, false, 0, 0, 0, 0))) {
             return;
         }
-        int b = newRoot(vx, vy, rG[r] + dist(rX[r], rY[r], vx, vy), r, v, 0);
+        int b = reached(r, vx, vy, v, 0);
         if (b >= 0) {
             pushPoint(b, P);
-        }
-    }
-
-    void expandPoint(int id) {
-        int r = nRoot[id], P = nPoly[id];
-        double ox = rX[r], oy = rY[r];
-        reach(r, P, false, 0, 0, 0, 0);
-        int m = load(P, -1);
-        for (int a = 1; a <= m; a++) {
-            rootSlope(r, P, a, false);
-        }
-        for (int e = 0; e < m; e++) {
-            int n = (e + 1) % m + 1;
-            double ax = qx[e + 1], ay = qy[e + 1], bx = qx[n], by = qy[n];
-            if (cross(ax, ay, bx, by, ox, oy) > 0) {
-                pass(r, P, e, bx, by, ax, ay, LV + RV, false, 0, 0, false, 0, 0);
-            } else {
-                rotate(r, P, e);
-            }
         }
     }
 
@@ -658,6 +999,151 @@ struct Search {
             double s = cu / (cu - cw);
             x = ux + s * (wx - ux);
             y = uy + s * (wy - uy);
+        }
+    }
+
+    // A root at end i of portal row p reached from root r and turned round to side `turn`, seeing polygon Q
+    // (Mesh.lua portalRoot); `far`: on the far edge, so it keeps the row.
+    void portalRoot(int r, int p, int i, int Q, int turn, bool far) {
+        const Tile::End &q = T.portal[4 * p + i];
+        int b = reached(r, q.x, q.y, q.v, turn);
+        if (b >= 0) {
+            rGap[b] = far ? p : -1;
+            pushPoint(b, Q);
+        }
+    }
+
+    // Root r's successors across portal entry b from edge e of P, in the cone of rays along L and R when `given`
+    // (Mesh.lua crossPortal).
+    void crossPortal(int r, int b, int P, bool given, double ldx, double ldy, double rdx, double rdy, bool hasF,
+                     double fx, double fy) {
+        double ox = rX[r], oy = rY[r];
+        int Q = T.bQ[b], p = T.bP[b];
+        double cx, cy, dx, dy;
+        farEdge(b, cx, cy, dx, dy);
+        // the walk enters the far polygon through its edge only from outside that edge's line
+        if (cross(cx, cy, dx, dy, ox, oy) >= 0) {
+            return;
+        }
+        if (rGap[r] == p && !T.steep[Q]) {
+            return;
+        }
+        const Tile::End &fl = T.portal[4 * p + T.bFL[b]], &fr = T.portal[4 * p + T.bFR[b]];
+        int lb = 0, rb = 0;  // the row end bounding each side, 0 where a ray does
+        bool hasL = given, hasR = given;
+        if (given) {
+            const Tile::End &nl = T.portal[4 * p + T.bNL[b]], &nr = T.portal[4 * p + T.bNR[b]];
+            if (side(ox, oy, ldx, ldy, nl.x, nl.y) <= 0) {
+                lb = T.bNL[b];
+                ldx = nl.x - ox;
+                ldy = nl.y - oy;
+            }
+            if (side(ox, oy, rdx, rdy, nr.x, nr.y) >= 0) {
+                rb = T.bNR[b];
+                rdx = nr.x - ox;
+                rdy = nr.y - oy;
+            }
+        }
+        if (!hasL || side(ox, oy, ldx, ldy, fl.x, fl.y) <= 0) {
+            lb = T.bFL[b];
+            ldx = fl.x - ox;
+            ldy = fl.y - oy;
+        }
+        if (!hasR || side(ox, oy, rdx, rdy, fr.x, fr.y) >= 0) {
+            rb = T.bFR[b];
+            rdx = fr.x - ox;
+            rdy = fr.y - oy;
+        }
+        int turn = given ? 0 : rTurn[r];
+        if (turn) {
+            double ux = turn * (ox - rX[rParent[r]]), uy = turn * (oy - rY[rParent[r]]);
+            if (side(ox, oy, ux, uy, ox + rdx, oy + rdy) < 0) {
+                if (side(ox, oy, ux, uy, ox + ldx, oy + ldy) < 0) {
+                    return;
+                }
+                rb = 0;
+                rdx = ux;
+                rdy = uy;
+            } else if (side(ox, oy, ux, uy, ox + ldx, oy + ldy) < 0) {
+                lb = 0;
+                ldx = -ux;
+                ldy = -uy;
+            }
+        }
+        if (side(ox, oy, rdx, rdy, ox + ldx, oy + ldy) <= 0) {
+            return;
+        }
+        double ax = fl.x, ay = fl.y, bx = fr.x, by = fr.y;
+        int f = 0;
+        if (lb != T.bFL[b]) {
+            hit(ox, oy, ldx, ldy, dx, dy, cx, cy, ax, ay);
+        } else {
+            f = LV;
+        }
+        if (rb != T.bFR[b]) {
+            hit(ox, oy, rdx, rdy, dx, dy, cx, cy, bx, by);
+        } else {
+            f = f + RV;
+        }
+        pushCone(r, ax, ay, bx, by, Q, T.bJ[b], f, ldx, ldy, rdx, rdy, hasF, fx, fy);
+        auto down = [&](int i) {
+            const Tile::End &q = T.portal[4 * p + i];
+            return !hasF || fx * (q.x - ox) + fy * (q.y - oy) > 0;
+        };
+        if (lb && down(lb)) {
+            portalRoot(r, p, lb, lb == T.bNL[b] ? P : Q, 1, lb != T.bNL[b]);
+        }
+        if (rb && down(rb)) {
+            portalRoot(r, p, rb, rb == T.bNR[b] ? P : Q, -1, rb != T.bNR[b]);
+        }
+    }
+
+    // A point root's successors in P: every edge facing away from it, a turned root's cut to its side of the line
+    // from its parent through it, and round each edge it stands on (`rotate`).
+    void expandPoint(int id) {
+        int r = nRoot[id], P = nPoly[id];
+        double ox = rX[r], oy = rY[r];
+        int turn = rTurn[r];
+        double px = 0, py = 0;
+        if (turn) {
+            px = rX[rParent[r]];
+            py = rY[rParent[r]];
+        }
+        reach(r, P, false, 0, 0, 0, 0);
+        int m = load(P, -1);
+        for (int a = 1; a <= m; a++) {
+            rootSlope(r, P, a, false);
+        }
+        for (int e = 0; e < m; e++) {
+            int n = (e + 1) % m + 1;
+            double ax = qx[e + 1], ay = qy[e + 1], bx = qx[n], by = qy[n];
+            if (cross(ax, ay, bx, by, ox, oy) > 0) {
+                // the interval runs from L = b to R = a; a cut end is no corner
+                double sl = 0, sr = 0;
+                int f = LV + RV;
+                if (turn) {
+                    sl = turn * cross(px, py, ox, oy, bx, by);
+                    sr = turn * cross(px, py, ox, oy, ax, ay);
+                }
+                if (sl < 0 && sr >= 0) {
+                    double k = sl / (sl - sr);
+                    double nbx = bx + k * (ax - bx), nby = by + k * (ay - by);
+                    bx = nbx;
+                    by = nby;
+                    f = RV;
+                } else if (sr < 0 && sl >= 0) {
+                    double k = sl / (sl - sr);
+                    double nax = bx + k * (ax - bx), nay = by + k * (ay - by);
+                    ax = nax;
+                    ay = nay;
+                    f = LV;
+                }
+                if (sl >= 0 || sr >= 0) {
+                    pass(r, P, e, bx, by, ax, ay, f, false, 0, 0, false, 0, 0);
+                }
+            } else {
+                rotate(r, P, e);
+            }
         }
     }
 
@@ -725,7 +1211,7 @@ struct Search {
         // what a mesh corner at an end of the interval sees round it, out of the root's sight
         if (rv && i > 2 && (T.vflag[qv[1]] & 1)) {
             double bx = qx[1], by = qy[1];
-            int b = newRoot(bx, by, rG[r] + dist(ox, oy, bx, by), r, qv[1], -1);
+            int b = reached(r, bx, by, qv[1], -1);
             if (b >= 0) {
                 see(b, P);
                 reach(b, P, false, 0, 0, 0, 0);
@@ -740,7 +1226,7 @@ struct Search {
         }
         if (lv && j < m - 1 && (T.vflag[qv[m]] & 1)) {
             double ax = qx[m], ay = qy[m];
-            int a = newRoot(ax, ay, rG[r] + dist(ox, oy, ax, ay), r, qv[m], 1);
+            int a = reached(r, ax, ay, qv[m], 1);
             if (a >= 0) {
                 see(a, P);
                 reach(a, P, false, 0, 0, 0, 0);
@@ -755,9 +1241,7 @@ struct Search {
         }
     }
 
-    // Mesh.Costs: from a start at (x, y) in polygon P to every target, each reached target's .g its cost.
-    void run(double x, double y, int P, std::vector<Target> &targets, bool withFalls) {
-        falls = withFalls;
+    void setTargets(const std::vector<Target> &targets) {
         target = targets;
         tNext.assign(target.size(), -1);
         for (size_t i = 0; i < target.size(); i++) {
@@ -770,13 +1254,11 @@ struct Search {
             }
             tTail[q] = static_cast<int>(i);
         }
-        aim = target.size() == 1;
-        if (aim) {
-            hx = target[0].x;
-            hy = target[0].y;
-        }
+    }
+
+    // The open list until it runs dry, or until every target is reached when costing.
+    void loop() {
         size_t found = 0;
-        pushPoint(newRoot(x, y, 0, -1, startKey(), 0), P);
         while (heap.size() > 1) {
             Entry top = heapPop();
             int id = top.id, root = nRoot[id];
@@ -791,17 +1273,76 @@ struct Search {
                     }
                 }
             } else if (rG[root] <= best[rKey[root]]) {
-                if (nKind[id] == CONE) {
-                    expandCone(id);
-                } else {
+                int P = nPoly[id];
+                if (nKind[id] == POINT) {
                     expandPoint(id);
+                } else {
+                    Edge &e = edgeOf(P, nEdge[id]);
+                    // cones expanded on its edge since it was pushed may win all of it
+                    if (e.n == nSeen[id] || !beaten(e, root, nLo[id], nHi[id])) {
+                        e.cones.push_back(nLo[id]);
+                        e.cones.push_back(nHi[id]);
+                        e.cones.push_back(root);
+                        e.n = e.n + 1;
+                        expandCone(id);
+                    }
                 }
             }
             freeIds.push_back(id);
         }
+    }
+
+    // Mesh.Costs: from a start at (x, y) in polygon P to every target, each reached target's .g its cost.
+    void run(double x, double y, int P, std::vector<Target> &targets, bool withFalls) {
+        falls = withFalls;
+        setTargets(targets);
+        aim = target.size() == 1;
+        if (aim) {
+            hx = target[0].x;
+            hy = target[0].y;
+        }
+        pushPoint(newRoot(x, y, 0, -1, startKey(), 0), P);
+        loop();
         targets = target;
         reset();
     }
+
+    // The reach search from unit u (a root at no cost at every corner of its polygons) or, with u = -1, from (x, y)
+    // in polygon P: the units and targets it touches first.
+    void contacts(int u, double x, double y, int P, const std::vector<Target> &targets, bool withFalls) {
+        falls = withFalls;
+        reachMode = true;
+        source = u;
+        setTargets(targets);
+        aim = false;
+        nodeHit.assign(target.size(), 0);
+        std::fill(unitHit.begin(), unitHit.end(), 0);
+        if (u < 0) {
+            pushPoint(newRoot(x, y, 0, -1, startKey(), 0), P);
+        } else {
+            for (size_t Q = 0; Q < T.pM.size(); Q++) {
+                if (T.unit[Q] != u) {
+                    continue;
+                }
+                for (int k = 0; k < T.pM[Q]; k++) {
+                    int v = T.ring[T.rFirst[Q] + k];
+                    int r = best[v] == 0 ? -1 : newRoot(T.vx[v], T.vy[v], 0, -1, v, 0);
+                    if (r < 0) {
+                        r = rootAt[v];
+                    } else {
+                        rootAt[v] = r;
+                    }
+                    if (see(r, static_cast<int>(Q))) {
+                        pushNode(POINT, r, static_cast<int>(Q), 0, 0, 0);
+                    }
+                }
+            }
+        }
+        loop();
+        reachMode = false;
+        reset();
+    }
+    std::unordered_map<int, int> rootAt;  // a unit source's root at each corner
 
     void reset() {
         heap.assign(1, Entry{});
@@ -811,17 +1352,29 @@ struct Search {
         nEdge.clear();
         nKind.clear();
         nFlag.clear();
+        nSeen.clear();
         nLdx.clear();
         nLdy.clear();
         nRdx.clear();
         nRdy.clear();
+        nLo.clear();
+        nHi.clear();
         rX.clear();
         rY.clear();
         rG.clear();
         rParent.clear();
         rKey.clear();
         rTurn.clear();
+        rGap.clear();
+        best.resize(fixedKeys);
         std::fill(best.begin(), best.end(), INF);
+        shoreKeys.clear();
+        rootAt.clear();
+        for (int at : madeEdges) {
+            edges[at].made = false;
+            edges[at].cones.clear();
+        }
+        madeEdges.clear();
         seen.clear();
         for (int q : touched) {
             tHead[q] = -1;
@@ -831,13 +1384,14 @@ struct Search {
     }
 };
 
-// From each source node of `list` to every target node of `list` but itself.
-// one search: the costs from node `from` to every other node of `list`, as lines in target order
+// One search: the costs from node `from` to every other node of `list` (kind "edge" or "fall"), or the reach from a
+// unit (unit >= 0) or a node (kind "reach").
 struct Job {
     const char *kind;
     const std::vector<int> *list;
     bool falls;
     int from;
+    int unit;
 };
 
 std::string costs(const Job &job, const Tile &tile, Search &search) {
@@ -848,7 +1402,7 @@ std::string costs(const Job &job, const Tile &tile, Search &search) {
     for (int to : *job.list) {
         const Tile::Node &b = tile.nodes[to];
         if (to != job.from && b.kind != 3) {
-            targets.push_back({b.x, b.y, b.poly, 0, false});
+            targets.push_back({b.x, b.y, b.poly, 0, false, b.n});
             ns.push_back(b.n);
         }
     }
@@ -861,6 +1415,61 @@ std::string costs(const Job &job, const Tile &tile, Search &search) {
         if (targets[i].reached) {
             std::snprintf(line, sizeof line, "%s %ld %d %d %.17g\n", job.kind, tile.key, a.n, ns[i], targets[i].g);
             text += line;
+        }
+    }
+    return text;
+}
+
+// The reach lines of one source: its contacts with no falls, then those only the walk with falls makes. A walk with
+// falls is run only when the walk without them saw a fall's ledge it could not take.
+std::string reach(const Job &job, const Tile &tile, Search &search, bool anyFall) {
+    std::vector<Target> targets;
+    int from = -1;
+    double x = 0, y = 0;
+    int P = 0;
+    if (job.unit < 0) {
+        const Tile::Node &a = tile.nodes[job.from];
+        from = job.from;
+        x = a.x;
+        y = a.y;
+        P = a.poly;
+    }
+    for (size_t i = 0; i < tile.nodes.size(); i++) {
+        const Tile::Node &b = tile.nodes[i];
+        if (static_cast<int>(i) != from && b.kind != 3) {
+            targets.push_back({b.x, b.y, b.poly, 0, false, b.n});
+        }
+    }
+    char name[32];
+    if (job.unit >= 0) {
+        std::snprintf(name, sizeof name, "u%d", job.unit);
+    } else {
+        std::snprintf(name, sizeof name, "n%d", tile.nodes[job.from].n);
+    }
+    std::vector<uint8_t> units, nodes;
+    std::string text;
+    char line[128];
+    for (int pass = 0; pass < 2; pass++) {
+        search.skippedFall = false;
+        search.contacts(job.unit, x, y, P, targets, pass == 1);
+        for (int u = 0; u < tile.nunits; u++) {
+            if (search.unitHit[u] && (pass == 0 || !units[u])) {
+                std::snprintf(line, sizeof line, "reach %ld %s u%d %d\n", tile.key, name, u, pass);
+                text += line;
+            }
+        }
+        for (size_t i = 0; i < targets.size(); i++) {
+            if (search.nodeHit[i] && (pass == 0 || !nodes[i])) {
+                std::snprintf(line, sizeof line, "reach %ld %s n%d %d\n", tile.key, name, targets[i].node, pass);
+                text += line;
+            }
+        }
+        if (pass == 0) {
+            if (!anyFall || !search.skippedFall) {
+                break;
+            }
+            units = search.unitHit;
+            nodes = search.nodeHit;
         }
     }
     return text;
@@ -893,7 +1502,7 @@ int main(int argc, char **argv) {
     auto add = [&](const char *kind, const std::vector<int> &list, bool falls) {
         for (int from : list) {
             if (tile.nodes[from].kind != 1) {  // a ledge of the tile's own record is left, never started from
-                jobs.push_back({kind, &list, falls, from});
+                jobs.push_back({kind, &list, falls, from, -1});
             }
         }
     };
@@ -908,6 +1517,10 @@ int main(int argc, char **argv) {
     if (fall) {
         add("fall", all, true);
     }
+    for (int u = 0; u < tile.nunits; u++) {
+        jobs.push_back({"reach", &all, false, -1, u});
+    }
+    add("reach", all, false);
     // each search is independent of the others (run resets its state), so threads share them out and the lines are
     // written in job order: the output is the one a single search object gives
     std::vector<std::string> text(jobs.size());
@@ -915,7 +1528,11 @@ int main(int argc, char **argv) {
     auto work = [&]() {
         Search search(tile);
         for (size_t j = next++; j < jobs.size(); j = next++) {
-            text[j] = costs(jobs[j], tile, search);
+            if (std::strcmp(jobs[j].kind, "reach") == 0) {
+                text[j] = reach(jobs[j], tile, search, fall);
+            } else {
+                text[j] = costs(jobs[j], tile, search);
+            }
         }
     };
     std::vector<std::thread> pool;
@@ -925,6 +1542,11 @@ int main(int argc, char **argv) {
     for (auto &t : pool) {
         t.join();
     }
+    std::string units = "units " + std::to_string(tile.key) + " " + std::to_string(tile.triPoly.size());
+    for (int P : tile.triPoly) {
+        units += " " + std::to_string(tile.unit[P]);
+    }
+    std::fprintf(out, "%s\n", units.c_str());
     for (const auto &t : text) {
         std::fputs(t.c_str(), out);
     }

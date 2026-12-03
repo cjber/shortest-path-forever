@@ -226,7 +226,7 @@ def walk_pieces(lay):
 
 def region_components(mesh, lay, adj, reach):
     """S1 coding 1's components: steep triangles are 0 by their class; the rest fall into regions, the non-steep
-    triangles joined by shared edges (adj), each within one component (mesh_reach: a component unions them). A
+    triangles joined by shared edges (adj), each within one component (mesh_units: a component unions them). A
     varint per region, in stored order of its first triangle: its component numbered by first use from 1 (first_use
     on component - 1)."""
     out, count, seen = bytearray(), 0, [False] * len(lay.old)

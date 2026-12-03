@@ -19,6 +19,7 @@ import mesh_gen  # noqa: E402
 import mesh_gen_test  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
+import mesh_units  # noqa: E402
 import surface_build  # noqa: E402
 
 # The walks mesh_flood.cpp costs, each by Mesh.Costs: from every node but a ledge to every node but a landing, within
@@ -94,56 +95,61 @@ end
 
 
 def parse(text):
-    """{(kind, from, to): cost} and the unbound gates of a tile's lines."""
+    """{(kind, from, to): cost} and the unbound gates of a tile's lines; the reach lines are mesh_units_test's."""
     costs, unbound = {}, set()
     for line in text.splitlines():
         kind, _key, *rest = line.split()
         if kind == "unbound":
             unbound.add(int(rest[0]))
-        else:
+        elif kind in ("edge", "fall"):
             costs[kind, int(rest[0]), int(rest[1])] = float(rest[2])
     return costs, unbound
 
 
+def run(meshes):
+    """{rc: (flood output, reference output)} for every tile of `meshes`, encoded as mesh_gen encodes them for the
+    search: the kept records, no edges, the regions as components."""
+    layouts = {rc: mesh_layout.layout(m) for rc, m in meshes.items()}
+    records = {
+        rc: mesh_layout.kept_records(m, layouts[rc], mesh_layout.fall_records(m, lambda tile, t: layouts[tile].new[t]))
+        for rc, m in meshes.items()
+    }
+    incoming = {rc: mesh_layout.incoming_of(rc, records) for rc in meshes}
+    blobs = {
+        (0, *rc): mesh_sections.compress(
+            mesh_sections.blob(m, layouts[rc], records[rc], incoming[rc], mesh_units.regions(m, layouts[rc]), [])
+        )
+        for rc, m in meshes.items()
+    }
+    flood = surface_build.binary(mesh_gen.FLOOD)
+    out = {}
+    with tempfile.TemporaryDirectory() as work:
+        work = Path(work)
+        lua = work / "lua"
+        mesh_blocks.write(lua, blobs, {})  # the search reads no far copy
+        script = work / "reference.lua"
+        script.write_text(REFERENCE)
+        for rc in meshes:
+            key = str(rc[0] * 100 + rc[1])
+            tile, got = work / f"{key}.flood", work / f"{key}.costs"
+            export = ["luajit", "tools/baker/mesh_flood.lua", str(lua), "0", key, str(tile)]
+            subprocess.run(export, cwd=ROOT, check=True)
+            subprocess.run([flood, tile, got, str(mesh_gen.COST_THREADS)], check=True)
+            reference = subprocess.run(
+                ["luajit", str(script), str(lua), "0", key], cwd=ROOT, check=True, capture_output=True, text=True
+            ).stdout
+            out[rc] = got.read_text(), reference
+    return out
+
+
 class Flood(unittest.TestCase):
     def test_every_cost_is_the_runtime_search(self):
-        meshes = mesh_gen_test.pair()
-        layouts = {rc: mesh_layout.layout(m) for rc, m in meshes.items()}
-        records = {
-            rc: mesh_layout.every_record(
-                m, layouts[rc], mesh_layout.fall_records(m, lambda tile, t: layouts[tile].new[t])
-            )
-            for rc, m in meshes.items()
-        }
-        incoming = {rc: mesh_layout.incoming_of(rc, records) for rc in meshes}
-        reaches = {rc: mesh_layout.reach_of(m, layouts[rc], records[rc], incoming[rc]) for rc, m in meshes.items()}
-        blobs = {
-            (0, *rc): mesh_sections.compress(
-                mesh_sections.blob(m, layouts[rc], records[rc], incoming[rc], reaches[rc], [])
-            )
-            for rc, m in meshes.items()
-        }
-        flood = surface_build.binary(mesh_gen.FLOOD)
         kinds = set()
-        with tempfile.TemporaryDirectory() as work:
-            work = Path(work)
-            lua = work / "lua"
-            mesh_blocks.write(lua, blobs, {})  # the cost search reads no far copy
-            script = work / "reference.lua"
-            script.write_text(REFERENCE)
-            for rc in meshes:
-                key = str(rc[0] * 100 + rc[1])
-                tile, out = work / f"{key}.flood", work / f"{key}.costs"
-                export = ["luajit", "tools/baker/mesh_flood.lua", str(lua), "0", key, str(tile)]
-                subprocess.run(export, cwd=ROOT, check=True)
-                subprocess.run([flood, tile, out, str(mesh_gen.COST_THREADS)], check=True)
-                reference = subprocess.run(
-                    ["luajit", str(script), str(lua), "0", key], cwd=ROOT, check=True, capture_output=True, text=True
-                ).stdout
-                with self.subTest(tile=rc):
-                    got, want = parse(out.read_text()), parse(reference)
-                    self.assertEqual(got, want)
-                    kinds |= {kind for kind, _a, _b in got[0]}
+        for rc, (got, want) in run(mesh_gen_test.pair()).items():
+            with self.subTest(tile=rc):
+                got, want = parse(got), parse(want)
+                self.assertEqual(got, want)
+                kinds |= {kind for kind, _a, _b in got[0]}
         self.assertEqual(kinds, {"edge", "fall"})  # the fixture reaches both kinds of walk
 
 

@@ -38,17 +38,15 @@ import surface_build  # noqa: E402
 from mesh_layout import (  # noqa: E402
     RUN,
     Layout,
-    Reach,
-    every_record,
     fall_records,
     incoming_of,
     kept_records,
     layout,
     nodes_of,
-    reach_of,
     read_varint,
 )
 from mesh_sections import blob, compress, far_blob  # noqa: E402
+from mesh_units import Reach, check_node_arcs, parse, reach, regions  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[2]
 FALLS = 1  # S3 edge flag: the walk takes the tile's own falls
@@ -56,10 +54,7 @@ COST_MEMORY = 1536 << 20  # bytes of address space each program of a cost pass m
 # searches each tile's cost program runs at once unless the bake sets it (mesh_bake.py --cost-threads): the output is
 # the same for any count, since each search is independent and the lines are written in job order
 COST_THREADS = os.cpu_count()
-# most processes a tile's reach floods (mesh_reach.reach) share: each grows by ~250 MB on a large tile, and on 52_35
-# four take the reach from 88 s to 34 s against 26 s for sixteen at 5 GB, its longest floods bounding it
-REACH_JOBS = 4
-FLOOD = Path(__file__).resolve().with_name("mesh_flood.cpp")  # the cost search
+FLOOD = Path(__file__).resolve().with_name("mesh_flood.cpp")  # the cost and reach search
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -96,30 +91,13 @@ def graph_edges(n, walks, falls):
     return kept + prune(n, [(a, b, cs, FALLS) for a, b, cs in falls], dist)
 
 
-def node_arcs(reach, walks, falls):
-    """`reach` with its node to node arcs as the cost search found them: an arc stays where the search walks between
-    its nodes, unflagged when it walks with no falls, else flagged when it walks with them, and goes where it does not
-    (docs/nav-format.md 4.5). The flood allows walks the search, which bends only at corners, cannot take."""
-    walking, falling = ({(a, b) for a, b, _ in costs} for costs in (walks, falls))
-    n = reach.ncomp + 1
-    arcs = []
-    for a, b, flag in reach.arcs:
-        if a >= n and b >= n:
-            pair = (a - n, b - n)
-            if pair not in walking and pair not in falling:
-                continue
-            flag = 0 if pair in walking else FALLS
-        arcs.append((a, b, flag))
-    return Reach(reach.comp, reach.ncomp, arcs)
-
-
-def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs, threads):
-    """Every tile's costs between its S3 nodes over the tiles encoded without edges: tools/baker/mesh_flood.lua writes
-    a tile as the runtime decodes it and tools/baker/mesh_flood.cpp searches it, one tile per pair and `jobs` at a
-    time, each running `threads` searches at once. Returns {rc: [(from, to, centi-seconds)]} twice: walking, and
-    walking with the tile's falls."""
+def run_costs(meshes, layouts, records, incoming, map_id, work, jobs, threads):
+    """Every tile's costs between its S3 nodes and its reach, over the tiles encoded without edges or reach:
+    tools/baker/mesh_flood.lua writes a tile as the runtime decodes it and tools/baker/mesh_flood.cpp searches it, one
+    tile per pair and `jobs` at a time, each running `threads` searches at once. Returns {rc: [(from, to,
+    centi-seconds)]} twice, walking and walking with the tile's falls, and {rc: Reach} (mesh_units)."""
     blobs = {
-        (map_id, *rc): compress(blob(m, layouts[rc], records[rc], incoming[rc], reaches[rc], []))
+        (map_id, *rc): compress(blob(m, layouts[rc], records[rc], incoming[rc], regions(m, layouts[rc]), []))
         for rc, m in meshes.items()
     }
     lua = work / "lua"
@@ -141,20 +119,21 @@ def run_costs(meshes, layouts, records, incoming, reaches, map_id, work, jobs, t
         print(f"costs {name} {time.time() - started:.0f} s", file=sys.stderr, flush=True)
         return out.read_text().splitlines()
 
-    walks, falls, unbound = {rc: [] for rc in meshes}, {rc: [] for rc in meshes}, []
+    walks, falls, reaches, unbound = {rc: [] for rc in meshes}, {rc: [] for rc in meshes}, {}, []
     with ThreadPoolExecutor(jobs) as pool:
         for rc, lines in zip(meshes, pool.map(one, meshes), strict=True):
+            reaches[rc] = reach(*parse(lines))
             for line in lines:
                 kind, _key, *rest = line.split()
                 if kind == "unbound":
                     unbound.append((rc, int(rest[0])))
-                else:
+                elif kind in ("edge", "fall"):
                     a, b, g = rest  # g in lattice steps, the double the search computes
                     cs = math.floor(float(g) / mesh_in.XY_STEPS / RUN * 100 + 0.5)
                     (walks if kind == "edge" else falls)[rc].append((int(a), int(b), cs))
     if unbound:
         raise ValueError(f"gate rows the decoder binds to no border edge: {unbound[:10]}")
-    return walks, falls
+    return walks, falls, reaches
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -187,17 +166,14 @@ class Encoded:
 
 def encode(meshes, layouts, records, incoming, map_id, work, jobs=1, threads=COST_THREADS):
     """{rc: Encoded} for every tile of `meshes`, given its stored order, every record (fall_records) and its incoming
-    list, whose indices are into the sources' kept records. The reach and the cost search take every record, since
-    the search does not cross portals; the blob stores the kept ones. Dropping only records within the tile leaves
-    the S3 nodes as they were."""
-    every = {rc: every_record(m, layouts[rc], records[rc]) for rc, m in meshes.items()}
-    reach_jobs = min(REACH_JOBS, threads)
-    reaches = {rc: reach_of(m, layouts[rc], every[rc], incoming[rc], reach_jobs) for rc, m in meshes.items()}
-    walks, falls = run_costs(meshes, layouts, every, incoming, reaches, map_id, work, jobs, threads)
+    list, whose indices are into the sources' kept records. The search runs on the records the blob stores, as the
+    runtime does: a step a portal admits is dropped, and the search crosses the portal instead."""
+    kept = {rc: kept_records(m, layouts[rc], records[rc]) for rc, m in meshes.items()}
+    walks, falls, reaches = run_costs(meshes, layouts, kept, incoming, map_id, work, jobs, threads)
     out = {}
     for rc, m in meshes.items():
-        lay, rec, inc = layouts[rc], kept_records(m, layouts[rc], records[rc]), incoming[rc]
-        reach = node_arcs(reaches[rc], walks[rc], falls[rc])
+        lay, rec, inc, reach = layouts[rc], kept[rc], incoming[rc], reaches[rc]
+        check_node_arcs(reach, walks[rc], falls[rc])
         nodes = nodes_of(rec, inc, len(m.gates))
         edges = graph_edges(len(nodes), walks[rc], falls[rc])
         raw, far = blob(m, lay, rec, inc, reach, edges), far_blob(m, rec, inc, nodes, edges)

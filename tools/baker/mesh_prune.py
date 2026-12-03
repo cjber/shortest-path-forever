@@ -454,7 +454,7 @@ def prune(mesh, height, landed):
     # open edge, and that join crosses it, so the portal goes and its step is stored as a record (mesh_layout)
     portals = [g for g in portals if is_open(*g.ledge) and is_open(*g.landing)]
     steps = [(f.start_tri, f.end_tri) for f in falls if f.kind == mesh_in.STEP and f.end_tile == mesh.rc]
-    piece = mesh_in.pieces_of(tris, adj, joins, steps)
+    piece = mesh_in.pieces_of(tris, adj, joins, steps, portals)
     gates = mesh_in.build_gates(verts, tris, adj, cls, piece)
     stats = dict(mesh.stats, pruned=len(mesh.tris) - len(keep), tris=len(tris), verts=len(verts), walls=walls)
     stats.update(joins=len(joins), gates=len(gates), pieces=len(set(piece)), falls=len(falls), steps=len(steps))

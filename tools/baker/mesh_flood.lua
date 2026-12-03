@@ -1,19 +1,19 @@
--- One tile as tools/baker/mesh_flood.cpp searches it for tools/baker/mesh_gen.py's gate graph costs: the decoded tile,
+-- One tile as tools/baker/mesh_flood.cpp searches it for tools/baker/mesh_gen.py's gate graph costs and reach: the decoded tile,
 -- read through the runtime's own accessors (Routing/MeshTile.lua and the modules it loads), and its S3 nodes. Run
 -- from the repository root:
 --     luajit tools/baker/mesh_flood.lua LUADIR MAP KEY OUT
 -- LUADIR is a tools/baker/mesh_blocks.py --root, KEY is row * 100 + col.
 --
 -- The cost search is confined to its tile (allow holds the tile alone), so a gate edge leads nowhere and a record
--- landing in another tile is never taken: OUT holds the tile's own polygons, the edges beyond each polygon edge
--- inside the tile, and the records that land in it. Every coordinate is written to 17 significant digits, which
+-- landing in another tile is never taken: OUT holds the tile's own polygons, each triangle's polygon, the portal rows,
+-- the edges beyond each polygon edge inside the tile (Routing/MeshEdges.lua Beyond), and the records that land in it. Every coordinate is written to 17 significant digits, which
 -- reads back as the same double.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local dir, map, key, out = arg[1], tonumber(arg[2]), tonumber(arg[3]), arg[4]
 assert(dir and map and key and out, "usage: luajit tools/baker/mesh_flood.lua LUADIR MAP KEY OUT")
 local ns = env.load()
-local Mesh, T = ns.Mesh, ns.MeshTile
+local Mesh, T, E = ns.Mesh, ns.MeshTile, ns.MeshEdges
 local floor = math.floor
 local polygon, slot, cornerOf, vertex, polyOf = T.polygon, T.slot, T.cornerOf, T.vertex, T.polyOf
 local STEEP = 1 -- the steep ground class (Routing/Mesh.lua)
@@ -77,13 +77,26 @@ for g = 1, tile.ngates do
 	end
 end
 
-put("SPFFLOOD", 1, key, tile.falls and 1 or 0, tile.nv, tile.np, #here, tile.nnodes, #unbound)
+put("SPFFLOOD", 2, key, tile.falls and 1 or 0, tile.nv, tile.np, tile.nt, tile.nportals, #here, tile.nnodes, #unbound)
 for _, g in ipairs(unbound) do
 	put(g)
 end
 for v = 0, tile.nv - 1 do
 	local x, y = vertex(tile, v)
 	put(num(x), num(y), (T.corner(tile, v) and 1 or 0) + (T.bitAt(tile.slope, v) and 2 or 0))
+end
+for t = 0, tile.nt - 1 do
+	put(polyOf(tile, t))
+end
+for p = 0, tile.nportals - 1 do
+	local row = T.Portal(tile, p)
+	for i = 1, 4 do
+		put(num(row[i].x), num(row[i].y), row[i].v)
+	end
+end
+-- no tile beyond this one: a border edge leads nowhere
+local function none()
+	return nil
 end
 for P = 0, tile.np - 1 do
 	local first, m = polygon(tile, P)
@@ -98,20 +111,16 @@ for P = 0, tile.np - 1 do
 	else
 		put(0)
 	end
-	-- the polygon edges beyond each edge: the one across it, else its joins (Routing/Mesh.lua beyond)
+	-- the polygon edges beyond each edge, as the search walks it: the one across it, else its joins and portals
 	for e = 0, m - 1 do
-		local u, ue = slot(tile, first + e)
-		local Q, j = T.Across(tile, u, ue)
-		if Q ~= T.OPEN then
-			put(1, Q, j, 0)
-		else
-			local at, joins = T.Joined(tile, u * 3 + ue)
-			put(joins)
-			for i = at, at + joins - 1 do
-				local kb = T.JoinTo(tile, i)
-				local w, we = floor(kb / 3), kb % 3
-				local R = polyOf(tile, w)
-				put(R, T.EdgeIn(tile, R, w, we), 1)
+		local count = E.Beyond(tile, P, e, none, false)
+		put(count)
+		for b = 1, count do
+			local mode = E.bMode[b]
+			assert(mode == E.SHARED or mode == E.JOIN or mode == E.PORTAL, "a border entry in a lone tile")
+			put(mode, E.bPoly[b], E.bEdge[b])
+			if mode == E.PORTAL then
+				put(E.bP[b], E.bNL[b], E.bNR[b], E.bFL[b], E.bFR[b])
 			end
 		end
 	end

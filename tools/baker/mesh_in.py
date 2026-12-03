@@ -547,9 +547,10 @@ def faces_out(side, a, b):
     return along < 0 if side in (0, 3) else along > 0
 
 
-def pieces_of(tris, adj, joins, steps=()):
-    """Connected pieces of surface within the tile: triangles joined by shared edges, by joins and by the tile's own
-    steps (a step is one way, so a piece holds what a walk may join and the search decides)."""
+def pieces_of(tris, adj, joins, steps=(), portals=()):
+    """Connected pieces of surface within the tile: triangles joined by shared edges, by joins, by the tile's own
+    steps and by its portals (a step or portal may be one way, so a piece holds what a walk may join and the search
+    decides). The cost search walks within a piece, so a portal outside one would cost its walks as falls."""
     parent = list(range(len(tris)))
 
     def root(x):
@@ -566,6 +567,8 @@ def pieces_of(tris, adj, joins, steps=()):
         parent[root(j.a[0])] = root(j.b[0])
     for a, b in steps:
         parent[root(a)] = root(b)
+    for g in portals:
+        parent[root(g.ledge[0])] = root(g.landing[0])
     names = {}
     return [names.setdefault(root(t), len(names)) for t in range(len(tris))]
 
