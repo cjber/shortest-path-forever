@@ -126,13 +126,32 @@ local function walk(map, a, b, opts)
 	local stats = { expanded = 0 }
 	local S = Mesh.Running()
 	if opts.corridor ~= false and (starts[1].tile ~= goals[1].tile or apart(starts, goals, S.falls)) then
-		local set = Mesh.Corridor(starts, goals, S)
+		local set, seq = Mesh.Corridor(starts, goals, S)
 		if not set then
 			-- every walk out of a tile leaves through a gate the graph holds, so none exists
 			Mesh.Release()
 			return nil, "unreachable"
 		end
 		stats.corridor = count(set)
+		S.allow = set
+		local points, flat, deep, first, last
+		if opts.refine ~= false then
+			points, flat, deep, first, last = Mesh.Refine(map, opts, seq, stats)
+		end
+		if points then
+			Mesh.Release()
+			return {
+				length = flat,
+				length3d = deep,
+				points = points,
+				stats = stats,
+				startOff = first.off,
+				goalOff = last.off,
+			}
+		end
+		-- refinement off, or a stretch the plan promised has no walk in its tile: search the corridor whole
+		Mesh.Begin(map, opts, Mesh.Running().held)
+		S = Mesh.Running()
 		S.allow = set
 		if Mesh.Run(starts, goals, true) == 0 then
 			-- the corridor's tiles hold no walk the gate graph promised: search them all
@@ -167,8 +186,9 @@ end
 ---length3d, points, stats }, or nil and "offmesh" when the map holds no triangle to
 ---place its ends on, or nil and "unreachable". Runs to completion; the game
 ---uses Request. opts: falls = false to take none; corridor = false to search every
----tile, for data without S3 edges. With the corridor, a walk between tiles the gate graph cannot join is unreachable at
----once.
+---tile, for data without S3 edges; refine = false to search the corridor's tiles whole rather than refine the gate
+---plan a tile at a time (Mesh.Refine). With the corridor, a walk between tiles the gate graph cannot join is
+---unreachable at once.
 function Mesh.Walk(map, a, b, opts)
 	return Mesh.Guarded(walk, map, a, b, opts or {})
 end
