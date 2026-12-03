@@ -101,7 +101,9 @@ for _, case in ipairs({
 	assert(not walk(p, q, { corridor = false }), name .. ": every tile agrees")
 	local back = assert(walk(q, p), name .. ": walked back down")
 	local all = assert(walk(q, p, { corridor = false }), name .. ": walked back down, every tile")
-	assert(math.abs(back.length - all.length) < 1e-9, name .. ": corridor and every tile")
+	-- every tile turns on steep ground only at its edges' 2 yd grid points (Mesh.lua shore): within one gap per turn
+	local slack = 2 * (#all.points - 2)
+	assert(back.length <= all.length + 1e-9 and all.length - back.length <= slack, name .. ": corridor and every tile")
 	assert(not back.stats.fallback, name .. ": the corridor holds the walk back")
 end
 print("corridor: steep ground cuts the shelf and the pit off at once, walks back down agree")

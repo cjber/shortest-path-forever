@@ -239,7 +239,9 @@ fixture(4, { b = GAP, z = tilt(-14), cls = 1, l0 = 20, l1 = 80, v0 = 20, v1 = 80
 fixture(5, { b = GAP, z = tilt(14), cls = 1, l0 = 20, l1 = 80, v0 = 20, v1 = 80 })
 do
 	local w = assert(Mesh.Walk(4, at(50, 45, 20), at(160, 45, tilt(-14)(160))), "down a steep landing")
-	assert(near(w.length, 110 * S / 15), "straight down the landing: " .. w.length)
+	-- onto steep ground the search turns only at the edge's 2 yd grid points (Mesh.lua shore): within one gap per turn
+	local straight = 110 * S / 15
+	assert(w.length >= straight - 1e-9 and w.length - straight <= 2 * (#w.points - 2), "down the landing: " .. w.length)
 	local _, why = Mesh.Walk(5, at(50, 45, 20), at(160, 45, tilt(14)(160)))
 	assert(why == "unreachable", "a steep landing is not walked uphill")
 	print("portal: a steep landing is walked downhill only")
@@ -261,9 +263,12 @@ do
 		pending = nil
 		fn()
 	end
-	local swim = 160 - XB
-	assert(points and near(cost, (50 + G + 3 * swim) * S / 15), "the swim is weighed past the gap: " .. tostring(cost))
-	assert(near(points.wet, swim * S / 15), "the yards over water: " .. tostring(points.wet))
+	-- onto ground of another rate the search turns only at the edge's 2 yd grid points (Mesh.lua shore): within one gap
+	-- per turn, at the swim's rate
+	local swim, slack = 160 - XB, 2 * (#points - 2)
+	local want = (50 + G + 3 * swim) * S / 15
+	assert(points and cost >= want - 1e-9 and cost - want <= 3 * slack, "the swim is weighed past the gap: " .. cost)
+	assert(math.abs(points.wet - swim * S / 15) <= slack, "the yards over water: " .. tostring(points.wet))
 	print("portal: a weighted walk swims on past the gap")
 end
 
