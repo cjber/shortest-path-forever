@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.52.2] - 2026-12-04
+
+### Fixed
+
+- **Faster login.** Shortest Path no longer looks through every global variable at login to decide whether to take /way, which could stall the first seconds in game with many addons. (#1514)
+
 ## [1.52.1] - 2026-12-04
 
 <!-- forever-core-sync -->
