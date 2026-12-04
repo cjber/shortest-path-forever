@@ -307,8 +307,9 @@ end
 
 -- The NPCs the list knows, one entry each on each map they stand on, with every group the NPC serves. Every spawn
 -- is indexed under each of its groups, so the key merges them into one pin per NPC per map rather than one per spawn.
--- The read holds only NPCs this character's side can use (UI/NearbyQuestie.lua), so the map never shows the other
--- faction's.
+-- The read holds only NPCs this character's side can use (UI/NearbyQuestie.lua), and the index keeps a service in
+-- the other side's town only where no friendly town has it (UI/NearbyIndex.lua), so the map never sends the player
+-- to the other faction's.
 local function Build()
 	local index, groups = ns.NearbyServices.Index(), ns.NearbyServices.Groups()
 	sourceIndex = index
