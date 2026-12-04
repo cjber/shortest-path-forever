@@ -152,6 +152,7 @@ read_globals[#read_globals + 1] = "C_AddOns"
 read_globals[#read_globals + 1] = "GetBuildInfo"
 -- Whether a value the client may hold secret can be read: checked across Core, Journey, Transport and UI.
 read_globals[#read_globals + 1] = "canaccessvalue"
+read_globals[#read_globals + 1] = "issecretvalue"
 -- JourneyGuide.lua: picks out the map's own waypoint data provider, and names its pin rather than the client's
 -- generic "Map Pin".
 read_globals[#read_globals + 1] = "WaypointLocationDataProviderMixin"

@@ -67,6 +67,7 @@ assert(GameTooltipTextLeft1:GetText() == "Dock", "the map's waypoint title names
 assert(tip[#tip] == "  " .. goalTitle, "the map's waypoint adds the journey's goal under a hop")
 
 -- The minimap's client tooltip is the real "Map Pin" (MAP_PIN), not the map pin's "Map Pin Sharing".
+GameTooltip:SetOwner(UIParent, "ANCHOR_CURSOR")
 GameTooltip_SetTitle(GameTooltip, MAP_PIN)
 for _, post in ipairs(callbacks) do
  post(GameTooltip)
@@ -77,21 +78,48 @@ assert(tip[#tip - 1] == "  " .. goalTitle, "the minimap's waypoint adds the jour
 local clickHint = "Shift%-click to plan a journey here"
 assert(tip[#tip]:find(clickHint), "then the minimap's own click hint, got " .. tostring(tip[#tip]))
 
--- 1.60.1 hands the minimap's title over as a secret value: readable, never comparable. Nothing readable says that
--- tooltip is the waypoint, so the client's title stays and no error reaches the player (#824). Both sides of the
--- addon's compare are secret objects here so Lua reaches __eq, as the client's own comparison of a secret does.
+-- Model the reported hook context, where canaccessvalue succeeds but the comparison throws.
+-- Both operands use the same metatable so Lua 5.1 invokes __eq.
 local readablePin = MAP_PIN
 local secretTitle = setmetatable({}, {
 	__eq = function()
 		error("attempt to compare a secret string value", 0)
 	end,
 })
+local canAccess = canaccessvalue
+_G.canaccessvalue = function(value)
+	return rawequal(value, secretTitle) or canAccess(value)
+end
+_G.issecretvalue = function(value)
+	return rawequal(value, secretTitle)
+end
 MAP_PIN = setmetatable({}, getmetatable(secretTitle))
+local tooltipLine = GameTooltipTextLeft1
+local getText = tooltipLine.GetText
+local titleReads = 0
+tooltipLine.GetText = function(self)
+	titleReads = titleReads + 1
+	return getText(self)
+end
+GameTooltip:SetOwner(CreateFrame("Button"), "ANCHOR_CURSOR") -- Questie owns the tooltip during hover.
+GameTooltip_SetTitle(GameTooltip, "Questie quest")
 GameTooltipTextLeft1:SetText(secret(secretTitle))
 for _, post in ipairs(callbacks) do
 	post(GameTooltip)
 end
-assert(rawequal(GameTooltipTextLeft1:GetText(), secretTitle), "a secret minimap title keeps the client's tooltip")
+assert(titleReads == 0, "the waypoint hook never reads the Questie tooltip's title")
+assert(rawequal(getText(tooltipLine), secretTitle), "Questie's title survives minimap post-processing")
+
+GameTooltip:SetOwner(UIParent, "ANCHOR_CURSOR")
+GameTooltip_SetTitle(GameTooltip, "Tracked minimap object")
+tooltipLine:SetText(secretTitle)
+for _, post in ipairs(callbacks) do
+	post(GameTooltip)
+end
+assert(rawequal(getText(tooltipLine), secretTitle), "the stock minimap tooltip also keeps a secret title")
+tooltipLine.GetText = getText
+_G.canaccessvalue = canAccess
+_G.issecretvalue = nil
 MAP_PIN = readablePin
 
 -- A pin the player places is not Guide's, so the client's own title and lines stay.
