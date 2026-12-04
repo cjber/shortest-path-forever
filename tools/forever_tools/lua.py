@@ -1,7 +1,8 @@
-"""Lua 5.1 lexer shared by the multi-value lint."""
+"""Lua 5.1 lexer shared by the multi-value lint, and the reader every check uses for Lua source."""
 
 import re
 from dataclasses import dataclass
+from pathlib import Path
 
 
 @dataclass(frozen=True)
@@ -22,6 +23,21 @@ class Token:
 
 class LuaSyntaxError(ValueError):
     pass
+
+
+def decode_source(data: bytes, *, bom: bool = False) -> str:
+    """Lua source bytes as text, keeping bytes that are not UTF-8 instead of refusing the file.
+
+    Lua source is bytes to the client: a generated data file may hold raw bytes in a string literal to keep a blob
+    compact. The checks match ASCII, so each undecodable byte becomes a surrogate escape and every finding on a UTF-8
+    file is unchanged. `bom` strips a UTF-8 byte order mark for the readers that already did.
+    """
+    return data.decode("utf-8-sig" if bom else "utf-8", "surrogateescape")
+
+
+def read_source(path: Path, *, bom: bool = False) -> str:
+    """Read a Lua file using the shared source decoder."""
+    return decode_source(path.read_bytes(), bom=bom)
 
 
 LONG_OPEN = re.compile(r"\[(=*)\[")

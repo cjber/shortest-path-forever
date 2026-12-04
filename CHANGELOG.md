@@ -23,6 +23,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 ### Changed
 
+- **Ships with the same shared code as your other Forever addons,** so they keep working together.
 - **The whole trail on ForeverMinimap's far zoom.** With ForeverMinimap zoomed out past the game's own zoom, or dragged away from the player, the minimap route line now reaches the edges of the map it shows instead of stopping at the game's view radius. Thanks to TomasBouda for the contribution. (#1476)
 
 ### Fixed

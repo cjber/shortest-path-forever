@@ -15,6 +15,7 @@ import re
 from pathlib import Path
 
 from . import assets, legacy_chrome, toc
+from .lua import read_source
 
 FIELD = "X-Forever-Icon"
 ICON = re.compile(r"(?i)^interface[\\/]+icons[\\/]+[^\\/]+$")
@@ -69,8 +70,8 @@ def check(root: Path) -> list[str]:
             continue
         for lua_path in (loaded_path for loaded_path in loaded if loaded_path.suffix.lower() == ".lua"):
             try:
-                source = lua_path.read_text(encoding="utf-8")
-            except (OSError, UnicodeDecodeError) as error:
+                source = read_source(lua_path)
+            except OSError as error:
                 problems.append(f"{lua_path.relative_to(root).as_posix()}: {error}")
                 continue
             try:

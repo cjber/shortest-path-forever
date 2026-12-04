@@ -44,7 +44,7 @@ import xml.etree.ElementTree as ET
 from pathlib import Path, PurePosixPath
 
 from . import core_pin
-from .lua import tokenize
+from .lua import decode_source, read_source, tokenize
 from .luadata import unescape
 
 __all__ = ["EMBED_FIELD", "EmbedError", "enabled", "event_waits", "main", "own_load_waits", "transform", "wrap"]
@@ -264,7 +264,7 @@ def own_load_waits(data: bytes, folder: str) -> list[int]:
     or by the folder's name as a string. Deferred to login, the file runs after the client counts the addon as loaded,
     so that wait calls back inside the file, before the files after it; `ns.OnFilesLoaded` is the wait that holds.
     Read from the file's Lua tokens, so a comment or a string that mentions the call is not one."""
-    tokens, _ = tokenize(data.decode("utf-8-sig"))
+    tokens, _ = tokenize(decode_source(data, bom=True))
     texts = [token.text for token in tokens]
     own = set()
     for index, token in enumerate(tokens):
@@ -288,7 +288,7 @@ def event_waits(data: bytes) -> list[int]:
     perhaps VARIABLES_LOADED or the world entry, and that wait never calls back for an event already fired: the
     callback is lost with no error (cjber/forever-core#980). `ns.AfterEvents` waits only for the events still to
     come. Read from the file's Lua tokens, so a comment or a string that mentions the call is not one."""
-    tokens, _ = tokenize(data.decode("utf-8-sig"))
+    tokens, _ = tokenize(decode_source(data, bom=True))
     return [
         token.line
         for index, token in enumerate(tokens[:-1])
@@ -301,7 +301,7 @@ def core_template_uses(data: bytes, template: str) -> list[int]:
     string token. Only an older unwrapped standalone declares that name; every embedded copy declares its own, so the
     name fails CreateFrame wherever a copy runs. `ForeverCore.TrackerLine.template` is the running copy's name in
     every mode (cjber/forever-core#964)."""
-    tokens, _ = tokenize(data.decode("utf-8-sig"))
+    tokens, _ = tokenize(decode_source(data, bom=True))
     return [token.line for token in tokens if token.kind == "string" and unescape(token.text) == template]
 
 
@@ -372,7 +372,7 @@ MIN_LOADER_REVISION = 2
 
 def loader_revision(core: Path) -> int:
     """The schema-1 loader revision in the core checkout at `core` (1 when the file names none)."""
-    match = re.search(r"^local REVISION = (\d+)$", (core / "Core" / "Loader.lua").read_text(), re.M)
+    match = re.search(r"^local REVISION = (\d+)$", read_source(core / "Core" / "Loader.lua"), re.M)
     return int(match.group(1)) if match else 1
 
 
