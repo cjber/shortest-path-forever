@@ -675,5 +675,4 @@ L["Use engineering teleports"] = "Ingenieursteleporter nutzen"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"Reisen können mit einem Ingenieursteleporter in deinen Taschen beginnen. Die Abklingzeit wird eingerechnet."
 L["Equip %s, then use it when ready"] = "Lege %s an und benutze es, sobald es bereit ist"
-L["No Lua error hovering Questie's minimap icons."] =
-	"Kein Lua-Fehler mehr beim Überfahren von Questies Minikartensymbolen." -- mt
+L["A bearing when no route is found."] = "Eine Peilung, wenn keine Route gefunden wird."

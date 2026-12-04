@@ -718,5 +718,4 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Маршрут может начаться с инженерного телепорта из сумки. Время восстановления учитывается."
 L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
-L["No Lua error hovering Questie's minimap icons."] =
-	"Больше нет ошибки Lua при наведении на значки Questie на миникарте." -- mt
+L["A bearing when no route is found."] = "Направление, когда маршрут не найден."

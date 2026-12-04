@@ -663,5 +663,4 @@ L["Use engineering teleports"] = "使用工程传送器"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"旅程可以从使用背包中的工程传送器开始，并计入冷却时间。"
 L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"
-L["No Lua error hovering Questie's minimap icons."] =
-	"鼠标悬停在小地图的 Questie 图标上时不再出现 Lua 错误。" -- mt
+L["A bearing when no route is found."] = "找不到路线时显示方位。"
