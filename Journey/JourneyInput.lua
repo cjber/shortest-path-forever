@@ -819,6 +819,16 @@ local function QuestIDFromTrackerFocus(owner)
 	end
 end
 
+-- Replacement trackers that pass the clicked quest row itself as the menu owner carry questID/questId directly.
+---@param owner SPFQuestMenuOwner?
+---@return number?
+local function QuestIDFromTrackerOwner(owner)
+	if type(owner) ~= "table" or (owner.IsForbidden and owner:IsForbidden()) then
+		return nil
+	end
+	return owner.questID or owner.questId
+end
+
 -- Bindings.xml's CLICK bindings name these hidden buttons, so a key or a controller button reaches the same actions
 -- the map's journey click does. A hidden button takes a CLICK binding without drawing anything.
 ---@param name string
@@ -952,10 +962,11 @@ ns.Init(function()
 	-- the gamepad interface the game builds these menus itself and takes them into its focus in the same call, and a
 	-- menu an addon added to is tainted, so the quest list's More options action on Y did nothing (#788).
 	ns.ModifyMenu("MENU_QUEST_OBJECTIVE_TRACKER", "quest tracker", function(owner, root)
-		---@cast owner Frame
+		---@cast owner SPFQuestMenuOwner
 		-- The native menu owner is the tracker container, with no quest ID/context data.
 		-- Resolve the right-clicked HeaderButton's block; never reuse a previous hover's quest.
-		ns.AddQuestMenuEntry(root, QuestIDFromTrackerFocus(owner))
+		-- Replacement trackers may pass the clicked quest row itself as owner with questID/questId.
+		ns.AddQuestMenuEntry(root, QuestIDFromTrackerFocus(owner) or QuestIDFromTrackerOwner(owner))
 	end)
 	ns.ModifyMenu("MENU_QUEST_MAP_LOG_TITLE", "quest log", function(owner, root)
 		---@cast owner SPFQuestMenuOwner
