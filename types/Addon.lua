@@ -483,7 +483,13 @@
 ---@field journey? SPFKeptJourney|SPFKeptStops -- the player's own journey, kept across a reload (Resume.lua)
 ---@field journeyStops? {stops: SPFAPIStop[], manual: boolean} -- the Journey stops draft
 ---@field bind? SPFBindPoint
----@field floor? {map: number, x: number, y: number, z: number, nav: string?} -- the floor settled at logout, for the first sample after a reload (Routing/Floor.lua)
+---@field floor? SPFSavedFloor -- the floor settled at logout, for the first sample after a reload (Routing/Floor.lua)
+---@class SPFSavedFloor
+---@field map number
+---@field x number
+---@field y number
+---@field z number
+---@field nav string? -- the walking data it was settled on (ns.NavVersion)
 ---@class SPFGuideWaypoint
 ---@field uiMapID number
 ---@field x number

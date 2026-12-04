@@ -141,7 +141,7 @@ local function Step(st, nodes, ox, oy, gx, gy, reach, fell)
 end
 
 -- The floor saved when you last logged out, read at use time: Core.lua fills ns.charDB at ADDON_LOADED.
----@return { map: number, x: number, y: number, z: number, nav: string }?
+---@return SPFSavedFloor?
 local function Saved()
 	local record = ns.charDB and ns.charDB.floor
 	if type(record) == "table" then
@@ -650,6 +650,7 @@ local function Save()
 		return
 	end
 	local x, y, _, map = ns.JourneyPosition()
+	---@type SPFSavedFloor?
 	local record
 	if
 		x
