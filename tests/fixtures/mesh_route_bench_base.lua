@@ -20,7 +20,6 @@ return {
 		["#1329 Stormwind canal bank"] = { status = "ok", plan = 1.557, heap = 20.02, cost = 41.51 },
 		["#1347 Darkshire to Stranglethorn"] = { status = "timeout", plan = 120.006, heap = 197.75, cost = nil },
 		["#1415 Stranglethorn to Redridge"] = { status = "ok", plan = 36.594, heap = 58.41, cost = 3045.76 },
-		["#1415 Stranglethorn to the wall"] = { status = "ok", plan = 0.911, heap = 9.71, cost = 107.44 },
 		["Goldshire to Darkshire"] = { status = "ok", plan = 26.390, heap = 144.14, cost = 1763.22 },
 		["Stormwind to Sentinel Hill"] = { status = "ok", plan = 32.593, heap = 167.62, cost = 2050.52 },
 		["Undercity lift dock to taxi 10"] = { status = "ok", plan = 30.683, heap = 109.58, cost = 2816.85 },

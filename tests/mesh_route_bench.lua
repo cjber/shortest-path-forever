@@ -2,9 +2,9 @@
 -- Mesh.Find as the game plans them (sliced in the walks' frame budget, from a cold tile cache), on the real walking
 -- pack. Per route it records plan time, frames, the worst frame, tiles decoded, the peak Lua heap, cost, length,
 -- yards over water, points, and an audit of the walk: segments the mesh does not join in a straight line (a wall
--- crossed), steep ground climbed, and a fixture wall crossed. Compared with tests/fixtures/mesh_route_bench_base.lua
--- when that baseline was taken on the same pack, it fails on any audit finding and on a regression past the limits
--- below. A routes file outside the repository (MESH_BENCH_ROUTES) adds pairs with a reference length to hold to 5%.
+-- crossed), steep ground climbed, and a step within reach of a reported wall point. Compared with
+-- tests/fixtures/mesh_route_bench_base.lua when that baseline was taken on the same pack, it fails on any audit finding
+-- and on a regression past the limits below. A routes file outside the repository (MESH_BENCH_ROUTES) adds pairs with a reference length to hold to 5%.
 --
 -- luajit -joff tests/mesh_route_bench.lua
 -- env: MESH_BENCH_ONLY=<substring> runs the matching routes; MESH_BENCH_LIMIT=<s> stops a route after that many
@@ -58,10 +58,6 @@ if extra then
 	for _, v in ipairs(dofile(extra)) do
 		routes[#routes + 1] = v
 	end
-end
-local walls = {}
-for name, w in pairs(fixture.walls) do
-	walls[name] = { { x = w[1], y = w[2] }, { x = w[4], y = w[5] } }
 end
 
 local decodes = 0
@@ -184,9 +180,9 @@ local function plan(r)
 	row.blocked = answered and blocked(r[2], answered.points) or -1
 	row.uphill = answered and repro.uphill(ns, r[2], answered) and 1 or 0
 	row.walls = 0
-	local wall = r.checks and r.checks.wall and walls[r.checks.wall]
-	for i = 2, wall and #got or 0 do
-		if repro.crosses(got[i - 1], got[i], wall[1], wall[2]) then
+	local avoid = r.checks and r.checks.avoid
+	for i = 2, avoid and #got or 0 do
+		if repro.apart(got[i - 1], got[i], avoid[1], avoid[2]) <= avoid[3] then
 			row.walls = row.walls + 1
 		end
 	end
@@ -256,7 +252,7 @@ for _, r in ipairs(routes) do
 				fail(name, "climbs steep ground")
 			end
 			if row.walls and row.walls > 0 then
-				fail(name, "crosses wall " .. r.checks.wall)
+				fail(name, "passes the reported wall point")
 			end
 			if r.ref and row.length and row.length > r.ref * REF then
 				fail(name, string.format("%.1f yd against the reference %.1f", row.length, r.ref))

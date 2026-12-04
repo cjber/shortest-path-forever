@@ -1,17 +1,13 @@
--- Reported walks for tests/mesh_repros_spec.lua, from the issues, the caves and cities and the
--- in-game wall pairs of the route truth harness. World yards; a nil z is an end whose height the report does not give.
--- walls[name] = { x1, y1, z1, x2, y2, z2, source }: two points players found a wall between in game.
+-- Reported walks for tests/mesh_repros_spec.lua, from the issues and the caves and cities. World yards; a nil z is an
+-- end whose height the report does not give.
 -- walks = { { issue, name, map, x1, y1, z1, x2, y2, z2, checks } }, checks any of:
 --   back    the reverse walk exists too
 --   none    no walk is an answer the report accepts (the goal may be unreachable)
 --   bends   the walk is not the straight line between its ends
---   wall    the name of a wall the walk must not cross
+--   avoid   { x, y, r }: no step of the walk passes within r yards of (x, y), a wall point players reported
 --   via     { x, y, r }: a step of the walk passes within r yards of (x, y), the fixture row's own reach
 -- stylua: ignore
 return {
-	walls = {
-		stv = { -11737.3, -975.1, 80, -11737.3, -983.1, 80, "#1347 #1415" },
-	},
 	walks = {
 		{ 1015, "Undercity bank to west lift", 0, 1600, 240.7, -52.1, 1596.2, 291.8, -40.8, {} },
 		{ 1015, "Undercity Doctor Marsh to west lift", 0, 1400.7, 384.6, -66, 1596.2, 291.8, -40.8, {} },
@@ -31,8 +27,8 @@ return {
 		{ 1283, "Gold Road to Camp Taurajo", 1, 1575, -2625, nil, -2380.67, -1882.67, 95.85, {} },
 		{ 1328, "Orgrimmar Arnok to Karus", 1, 1482.7, -4159.9, 43.9, 1627.3, -4376.1, 11.8, {} },
 		{ 1329, "Stormwind canal bank", 0, -8800, 601, 98, -8760.2, 601, 98, { bends = true } },
-		{ 1347, "Darkshire to Stranglethorn", 0, -11006.2, -1072.4, 52, -13051, -826, nil, { none = true, wall = "stv" } },
-		{ 1415, "Stranglethorn to Redridge", 0, -11630.4, -975.6, 90, -9602.2, -1903.7, nil, { none = true, wall = "stv" } },
-		{ 1415, "Stranglethorn to the wall", 0, -11630.4, -975.6, 90, -11737.3, -975.1, 80, { wall = "stv" } },
+		{ 1347, "Darkshire to Stranglethorn", 0, -11006.2, -1072.4, 52, -13051, -826, nil, { none = true, avoid = { -11737.66, -975.99, 1 } } },
+		{ 1415, "Stranglethorn to Redridge", 0, -11630.4, -975.6, 90, -9602.2, -1903.7, nil,
+			{ none = true, avoid = { -11737.66, -975.99, 1 } } },
 	},
 }

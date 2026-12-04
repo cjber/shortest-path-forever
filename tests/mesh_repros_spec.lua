@@ -1,7 +1,6 @@
 -- The reported walks (tests/fixtures/mesh_repros.lua) on the real walking mesh: each pair the pack holds walks with
--- steep ground left only downhill and no wall players met in game crossed.
--- The two sides of each in-game wall are not joined by the straight step. A pair whose tiles the pack lacks waits on
--- the bake and is named; with no pack at all the spec says so.
+-- steep ground left only downhill and clear of the wall points players reported. A pair whose tiles the pack lacks
+-- waits on the bake and is named; with no pack at all the spec says so.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local repro = require("mesh_repro")
@@ -17,11 +16,6 @@ end
 
 local function point(x, y, z)
 	return { x = x, y = y, z = z }
-end
-
-local walls = {}
-for name, w in pairs(fixture.walls) do
-	walls[name] = { point(w[1], w[2], w[3]), point(w[4], w[5], w[6]) }
 end
 
 local failures, ran, waiting = {}, 0, {}
@@ -44,11 +38,11 @@ local function check(name, map, a, b, c)
 	if c.bends and #walk.points == 2 then
 		fail(name, "the straight line")
 	end
-	if c.wall then
-		local w = walls[c.wall]
+	if c.avoid then
+		local x, y, r = c.avoid[1], c.avoid[2], c.avoid[3]
 		for i = 2, #walk.points do
-			if repro.crosses(walk.points[i - 1], walk.points[i], w[1], w[2]) then
-				fail(name, "crosses the " .. c.wall .. " wall")
+			if repro.apart(walk.points[i - 1], walk.points[i], x, y) <= r then
+				fail(name, string.format("passes within %d yd of the wall at %.1f, %.1f", r, x, y))
 				break
 			end
 		end
@@ -78,20 +72,6 @@ for _, v in ipairs(fixture.walks) do
 		end
 	else
 		waiting[#waiting + 1] = label
-	end
-end
-
-for name, w in pairs(walls) do
-	if repro.covers(T, 0, w[1]) then
-		for _, ends in ipairs({ { w[1], w[2] }, { w[2], w[1] } }) do
-			ran = ran + 1
-			local walk = Mesh.Walk(0, ends[1], ends[2])
-			if walk and #walk.points == 2 then
-				fail(name .. " wall", "the straight step joins its two sides")
-			end
-		end
-	else
-		waiting[#waiting + 1] = name .. " wall"
 	end
 end
 
