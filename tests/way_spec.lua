@@ -56,6 +56,8 @@ env.C_AddOns = {
 	end,
 }
 env.SlashCmdList = {}
+-- Commands the chat code has already parsed, which it keys by upper-cased word in its own table.
+env.hash_SlashCmdList = {}
 -- Core/TomTom.lua's answer, whether TomTom loads after Shortest Path: not installed here.
 ns.TomTomEnabled = function()
 	return loaded.TomTom == true
@@ -191,6 +193,15 @@ env.SlashCmdList.SECONDWAY = function() end
 login:OnEvent("PLAYER_LOGIN")
 equal(env.SLASH_SHORTESTPATHFOREVERWAY1, nil, "a /way at a command's second word is found")
 _G.SLASH_SECONDWAY1, _G.SLASH_SECONDWAY2, env.SlashCmdList.SECONDWAY = nil, nil, nil
+-- A command chat has parsed moves to hash_SlashCmdList, keyed by its upper-cased word, and leaves SlashCmdList.
+env.hash_SlashCmdList["/WAY"] = function() end
+login:OnEvent("PLAYER_LOGIN")
+equal(env.SLASH_SHORTESTPATHFOREVERWAY1, nil, "another addon's imported /way is left alone")
+-- Shortest Path's own handler there is not another addon's command.
+env.hash_SlashCmdList["/WAY"] = ns.Way
+login:OnEvent("PLAYER_LOGIN")
+equal(env.SLASH_SHORTESTPATHFOREVERWAY1, "/way", "Shortest Path's own imported /way does not block its claim")
+env.hash_SlashCmdList["/WAY"] = nil
 login:OnEvent("PLAYER_LOGIN")
 equal(env.SLASH_SHORTESTPATHFOREVERWAY1, "/way", "a free /way is claimed")
 equal(env.SlashCmdList.SHORTESTPATHFOREVERWAY, ns.Way, "and plans journeys")
@@ -198,6 +209,13 @@ env.SlashCmdList.SHORTESTPATHFOREVERWAY("#1 30 40 Goldshire")
 driver.path.settle()
 equal(ns.JourneyInfo(), "Journey to Goldshire", "the command plans the journey")
 ns.ClearJourney()
+
+-- An addon that loaded before Shortest Path and already holds /way keeps it as Shortest Path loads.
+env.SLASH_SHORTESTPATHFOREVERWAY1, env.SlashCmdList.SHORTESTPATHFOREVERWAY = nil, nil
+_G.SLASH_EARLIERWAY1, env.SlashCmdList.EARLIERWAY = "/way", function() end
+driver.load("Core/Way.lua")
+equal(env.SLASH_SHORTESTPATHFOREVERWAY1, nil, "an addon that loaded earlier keeps /way")
+_G.SLASH_EARLIERWAY1, env.SlashCmdList.EARLIERWAY = nil, nil
 
 -- /way reset, as TomTom's own reads it: all, away, a zone, or any zone but one, ends the journey /way started and
 -- leaves a journey planned since from elsewhere alone.

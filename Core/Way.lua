@@ -9,8 +9,9 @@ local L = ns.L
 -- TomTom's /way: `/way [#mapID] [zone] x y [title]`, with x and y as percentages of the map. With no map ID and no
 -- zone, the point is on the map you stand on. A decimal comma reads as a point, and a comma or point straight after
 -- x separates it from y, as TomTom reads them. The command plans a journey to that spot, the same way a map click
--- with the journey key held does. Shortest Path claims /way as it loads unless TomTom is installed and enabled, and
--- gives it up at login to TomTom or another addon with a command spelled /way; `/path way` always works.
+-- with the journey key held does. Shortest Path claims /way as it loads unless TomTom is installed and enabled or an
+-- addon that loaded earlier has it, and gives it up at login to TomTom or another addon with a command spelled /way;
+-- `/path way` always works.
 
 -- Zone names as the client spells them, folded: the suite's one fold from ForeverCore's Core/Text.lua (lower case,
 -- accents gone), then without spaces or punctuation, so "dun garok" finds "Dûn Garok" and "dunmorogh" still finds
@@ -280,11 +281,16 @@ function ns.Way(message)
 end
 
 -- Whether TomTom has /way, or another addon has a command spelled /way. The chat code resolves a slash command from
--- its SlashCmdList entry and the SLASH_<NAME><n> globals that entry names; a SLASH_ global alone is not a command. By
--- login every addon that loads has loaded.
+-- its SlashCmdList entry and the SLASH_<NAME><n> globals that entry names; a SLASH_ global alone is not a command. A
+-- command the chat code has parsed moves to hash_SlashCmdList, keyed by its upper-cased word, and leaves SlashCmdList,
+-- so both are read; Blizzard's tables are only read. By login every addon that loads has loaded.
 ---@return boolean
 local function WayTaken()
 	if C_AddOns and C_AddOns.IsAddOnLoaded and C_AddOns.IsAddOnLoaded("TomTom") then
+		return true
+	end
+	local imported = hash_SlashCmdList["/WAY"]
+	if imported ~= nil and imported ~= ns.Way then
 		return true
 	end
 	for name in pairs(SlashCmdList) do
@@ -310,10 +316,10 @@ local function Claim(claim)
 end
 
 -- /way is claimed as Shortest Path loads, ahead of addons such as Polestar that claim it at login only while it is
--- free, unless TomTom is installed and enabled. At login, once every addon has loaded, it is claimed again unless
--- TomTom or another addon has /way.
+-- free, unless TomTom is installed and enabled or an addon that loaded earlier already holds /way. At login, once
+-- every addon has loaded, it is claimed again unless TomTom or another addon has /way.
 ns.Init(function()
-	Claim(not ns.TomTomEnabled())
+	Claim(not (ns.TomTomEnabled() or WayTaken()))
 	local login = CreateFrame("Frame")
 	login:RegisterEvent("PLAYER_LOGIN")
 	login:SetScript("OnEvent", function(self)

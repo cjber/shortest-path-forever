@@ -89,6 +89,7 @@ local function Boot(o)
 	-- One global table, as in the client: the slash commands each addon looks for are in it.
 	env._G = env
 	env.SlashCmdList = {}
+	env.hash_SlashCmdList = {}
 	driver.load("UI/Looks.lua")
 	driver.load("Core/APIInput.lua")
 	driver.load("Core/APIStops.lua")

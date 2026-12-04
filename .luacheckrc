@@ -271,3 +271,6 @@ read_globals[#read_globals + 1] = "GatherMate2"
 read_globals[#read_globals + 1] = "ForeverMinimap"
 
 read_globals[#read_globals + 1] = "GenerateClosure"
+-- Core/Way.lua: Blizzard_ChatFrameBase/Shared/ChatFrameUtil.lua's commands once chat has parsed them, keyed by their
+-- upper-cased word with its leading "/".
+read_globals[#read_globals + 1] = "hash_SlashCmdList"
