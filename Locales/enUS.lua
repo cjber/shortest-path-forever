@@ -93,3 +93,4 @@ L["Use engineering teleports"] = "Use engineering teleports"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"Journeys can start with an engineering teleporter in your bags, cooldown counted."
 L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"
+L["No Lua error hovering Questie's minimap icons."] = "No Lua error hovering Questie's minimap icons."

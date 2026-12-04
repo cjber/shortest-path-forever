@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.51.7] - 2026-12-04
+
+### Fixed
+
+- **No Lua error hovering Questie's minimap icons.** Hovering a Questie icon on the minimap no longer repeats a Lua error from Shortest Path's waypoint tooltip. Thanks to xalic for the report. (#1498)
+
 ## [1.51.6] - 2026-12-03
 
 <!-- forever-core-sync -->

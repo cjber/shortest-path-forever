@@ -688,3 +688,5 @@ L["Use engineering teleports"] = "공학 순간이동기 사용"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"가방에 있는 공학 순간이동기로 여정을 시작할 수 있습니다. 재사용 대기시간도 계산합니다."
 L["Equip %s, then use it when ready"] = "%s 장착 후 사용 가능해지면 사용"
+L["No Lua error hovering Questie's minimap icons."] =
+	"미니맵의 Questie 아이콘에 마우스를 올려도 Lua 오류가 나지 않습니다." -- mt
