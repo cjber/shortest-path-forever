@@ -212,7 +212,9 @@ def file_section(name: str, before: str | None, after: str | None, hints: Mappin
     elif after is None:
         lines.append("- file removed")
     if isinstance(old, str) or isinstance(new, str):
-        sizes = f"{len((before or '').encode())} -> {len((after or '').encode())} bytes"
+        before_size = len((before or "").encode(errors="surrogateescape"))
+        after_size = len((after or "").encode(errors="surrogateescape"))
+        sizes = f"{before_size} -> {after_size} bytes"
         return [*lines, f"- {old if isinstance(old, str) else new}; {sizes}"]
     (old_tables, old_header), (new_tables, new_header) = old, new
     lines += provenance(old_header, new_header)

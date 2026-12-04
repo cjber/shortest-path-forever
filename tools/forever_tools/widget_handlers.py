@@ -24,7 +24,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from . import toc
-from .lua import LuaSyntaxError, Token, tokenize
+from .lua import LuaSyntaxError, Token, read_source, tokenize
 
 __all__ = ["annotation_methods", "check", "check_root", "methods", "render"]
 
@@ -262,7 +262,7 @@ def check_root(root: Path, addons: Collection[str] = ()) -> list[str]:
                 if path.suffix.lower() != ".lua":
                     continue
                 try:
-                    sources[path.relative_to(root).as_posix()] = path.read_text(encoding="utf-8")
-                except (OSError, ValueError, UnicodeDecodeError):
+                    sources[path.relative_to(root).as_posix()] = read_source(path)
+                except (OSError, ValueError):
                     continue
     return check(sources)

@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 
 from .locales import Entry, LocaleError, _string, parse
-from .lua import LuaSyntaxError, tokenize
+from .lua import LuaSyntaxError, read_source, tokenize
 
 # WoW locale alphabets, as named by Fonts XML Member nodes. No character-based
 # script detection: Latin text in ruRU still uses the russian member.
@@ -82,7 +82,7 @@ def missing(data, locale, font_object, text):
 
 
 def read_entries(path):
-    source = path.read_text(encoding="utf-8")
+    source = read_source(path)
     if path.stem != "enUS":
         return parse(source)
     return "enUS", read_english(source)
@@ -232,7 +232,7 @@ def check_bindings(root, data, manifest):
                         fallback = english[key]
                     else:
                         if literals is None:
-                            tokens, _ = tokenize(path.read_text(encoding="utf-8"))
+                            tokens, _ = tokenize(read_source(path))
                             literals = {_string(t): t.line for t in tokens if t.kind == "string"}
                         if key not in literals:
                             raise LocaleError(

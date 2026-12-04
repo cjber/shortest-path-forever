@@ -324,7 +324,7 @@ function M.build(sim)
 		return text
 	end
 
-	-- The measured size of a font string's text, in its own units.
+	-- The measured size of the widget's text, in its own units.
 	local function textSize(s)
 		local height = s.fontHeight or 12
 		local text = plain(s.text)
@@ -350,6 +350,10 @@ function M.build(sim)
 		return widest, lines * height + (lines - 1) * (s.spacing or 0)
 	end
 	W.textSize = textSize
+
+	local function autoEditHeight(s)
+		return s.kind == "EditBox" and s.multiLine and s.height == nil
+	end
 
 	local rectCache = setmetatable({}, { __mode = "k" })
 
@@ -442,6 +446,10 @@ function M.build(sim)
 				h = th
 			end
 		end
+		if autoEditHeight(s) then
+			local _, textHeight = textSize(s)
+			h, sizedY = textHeight, true
+		end
 		w, h = (w or 0) * es, (h or 0) * es
 		local left, width, bottom, height
 		if (Secret.unwrap(s.width) or 0) > 0 and not (L and R) and (L or R) then
@@ -470,7 +478,7 @@ function M.build(sim)
 		end
 		-- Side anchors position a sized region without stretching it on the other axis.
 		-- Intrinsic text is sized too; opposite edges still explicitly stretch either kind.
-		if ((Secret.unwrap(s.height) or 0) > 0 or s.kind == "FontString") and not (T and B) and (T or B) then
+		if (h > 0 or s.kind == "FontString") and not (T and B) and (T or B) then
 			CY = nil
 		end
 		if B and T then
@@ -1041,6 +1049,10 @@ function M.build(sim)
 			if placed then
 				return placed[4] / effectiveScale(self)
 			end
+			local _, h = textSize(s)
+			return h
+		end
+		if autoEditHeight(s) then
 			local _, h = textSize(s)
 			return h
 		end
@@ -1736,6 +1748,13 @@ function M.build(sim)
 	end
 
 	-- EditBox.
+	impl.EditBox.SetMultiLine = function(self, enabled)
+		st(self).multiLine = enabled
+		dirty()
+	end
+	impl.EditBox.IsMultiLine = function(self)
+		return st(self).multiLine == true
+	end
 	local pendingEdits, pendingInput = {}, {}
 	function W.flushEditText()
 		local edits, input = pendingEdits, pendingInput
@@ -1765,6 +1784,9 @@ function M.build(sim)
 			return
 		end
 		s.text = text
+		if autoEditHeight(s) then
+			dirty()
+		end
 		s.cursor = Secret.is(text) and 0 or #text
 		s.highlightStart, s.highlightEnd = nil, nil
 		queueTextChanged(self, false)
@@ -1787,6 +1809,9 @@ function M.build(sim)
 			text = text:sub(1, math.max(0, s.maxLetters - (#value - (last - first))))
 		end
 		s.text = value:sub(1, first) .. text .. value:sub(last + 1)
+		if autoEditHeight(s) then
+			dirty()
+		end
 		s.cursor = first + #text
 		s.highlightStart, s.highlightEnd = nil, nil
 		-- Live client probe (#755): the text and caret change at once.

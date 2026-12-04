@@ -12,7 +12,7 @@ import re
 from pathlib import Path
 
 from . import legacy_chrome, progress_art
-from .lua import LONG_OPEN, tokenize
+from .lua import LONG_OPEN, read_source, tokenize
 from .toc import runtime_files
 
 APPROVED_BUTTON_TEMPLATES = frozenset(
@@ -308,7 +308,7 @@ def run(files: list[Path], root: Path | None = None, *, strict_progress: bool = 
     tocs = sorted(root.glob("*.toc")) if root else []
     addon = tocs[0].stem if len(tocs) == 1 else ""
     for path in sorted(set(files)):
-        source = path.read_text(encoding="utf-8")
+        source = read_source(path)
         for line, message in check(source, path.suffix):
             print(f"{path}:{line}: {message}")
             failed = True

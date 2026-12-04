@@ -12,6 +12,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import core_pin
+from .lua import read_source
 
 
 @dataclass(frozen=True)
@@ -49,7 +50,7 @@ def embedded_tag(folder) -> str:
     # tools/build_embedded_core.py stamps Begin(addon, build, identity, chunks) since 1.15.4 and Begin(addon, build,
     # identity) before, which released packages still carry. The chunk count is the loader's own Seal check, so only
     # the build and the identity (bundle.json's source_digest) are compared here.
-    begin = (folder / "Begin.lua").read_bytes().decode("utf-8")
+    begin = read_source(folder / "Begin.lua")
     stamp = re.compile(
         r'host\.ForeverCoreCopy = ForeverCoreLoader\.Begin\(addon, ([0-9]+), "([0-9a-f]{64})"(?:, [1-9][0-9]*)?\)'
     )

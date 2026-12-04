@@ -39,7 +39,7 @@ from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
 from . import core_archive, core_pin, lua51, widget_handlers
-from .lua import LONG_OPEN, LuaSyntaxError, tokenize
+from .lua import LONG_OPEN, LuaSyntaxError, read_source, tokenize
 
 __all__ = ["Policy", "check", "has_section", "licence_file", "main", "run_specs"]
 
@@ -339,9 +339,9 @@ def check_loaded(release: Path, folder: Path, toc: Path, addons: tuple[str, ...]
                     named(path, 0, value)
         elif path.suffix.lower() == ".lua":
             try:
-                source = path.read_text(encoding="utf-8")
+                source = read_source(path)
                 strings, tails = lua_strings(source), lua_tails(source)
-            except (LuaSyntaxError, UnicodeDecodeError) as error:
+            except (LuaSyntaxError, OSError) as error:
                 problems.append(f"{where(path)}: {error}")
                 return
             for line, text in strings:

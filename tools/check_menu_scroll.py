@@ -58,17 +58,21 @@ MIN_REASON_WORDS = 3
 OPENERS = {"(": ")", "{": "}", "[": "]"}
 
 
-def _tokenize(source):
-    """forever_tools.lua's lexer: tools/forever_tools in a consumer, the skill pack's tooling in forever-core."""
+def _lua_tooling():
+    """forever_tools.lua: tools/forever_tools in a consumer, the skill pack's tooling in forever-core."""
     tools = Path(__file__).resolve().parent
     for base in (tools, tools.parent / ".agents/skills/wow-forever-addon/tooling"):
         if (base / "forever_tools" / "lua.py").is_file():
             if str(base) not in sys.path:
                 sys.path.insert(0, str(base))
             break
-    from forever_tools.lua import tokenize
+    from forever_tools import lua
 
-    return tokenize(source)
+    return lua
+
+
+def _tokenize(source):
+    return _lua_tooling().tokenize(source)
 
 
 @dataclass
@@ -437,8 +441,8 @@ def run(root, files):
     failed, checked = False, 0
     for path in files:
         try:
-            source = path.read_text(encoding="utf-8")
-        except (OSError, UnicodeDecodeError) as error:
+            source = _lua_tooling().read_source(path)
+        except OSError as error:
             print(f"{path}: {error}", file=sys.stderr)
             failed = True
             continue

@@ -71,6 +71,7 @@ from pathlib import Path, PurePosixPath, PureWindowsPath
 from urllib.request import Request, urlopen
 
 from . import core_archive, core_pin, embed, pkgmeta, toc
+from .lua import read_source
 
 PROOF = Path(".visual-proof.json")
 SHA = re.compile(r"/raw/[0-9a-f]{40}/", re.IGNORECASE)
@@ -268,14 +269,10 @@ def _verify_embedded_files(
     begin_name = embed.PREFIX + "Begin.lua"
     begin_path = root / begin_name
     if begin_path.is_file():
-        try:
-            begin_text = begin_path.read_bytes().decode("utf-8")
-        except UnicodeDecodeError:
+        begin_text = read_source(begin_path)
+        stamped = [match.groups() for match in map(BEGIN_STAMP.fullmatch, begin_text.splitlines()) if match]
+        if stamped != [(str(manifest["build"]), manifest["source_digest"])]:
             differing.add(begin_name)
-        else:
-            stamped = [match.groups() for match in map(BEGIN_STAMP.fullmatch, begin_text.splitlines()) if match]
-            if stamped != [(str(manifest["build"]), manifest["source_digest"])]:
-                differing.add(begin_name)
 
     prefix_root = root / embed.PREFIX
     actual_files: dict[str, Path] = {}

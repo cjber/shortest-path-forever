@@ -18,6 +18,7 @@ from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager
 from pathlib import Path
 
+from .lua import decode_source, read_source
 from .report import Hint, Subset, build_report
 
 Outputs = Mapping[str, bytes]
@@ -66,7 +67,7 @@ def lua_texts(expected: Outputs, actual: Outputs) -> dict[str, tuple[str | None,
     """Each generated Lua file as (old text, new text); None marks a file absent on that side."""
 
     def text(data: bytes | None) -> str | None:
-        return None if data is None else data.decode("utf-8", errors="replace")
+        return None if data is None else decode_source(data)
 
     return {
         name: (text(expected.get(name)), text(actual.get(name)))
@@ -203,7 +204,7 @@ def data_report(
     pairs: dict[str, tuple[str | None, str | None]] = {}
     for name in files:
         shown = subprocess.run(["git", "show", f"{args.base}:{name}"], cwd=root, capture_output=True, check=False)
-        before = shown.stdout.decode("utf-8", errors="replace") if shown.returncode == 0 else None
+        before = decode_source(shown.stdout) if shown.returncode == 0 else None
         path = root / name
-        pairs[name] = (before, path.read_text(encoding="utf-8") if path.exists() else None)
+        pairs[name] = (before, read_source(path) if path.exists() else None)
     print(build_report(pairs, hints, subsets))
