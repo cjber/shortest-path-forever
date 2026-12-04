@@ -92,6 +92,14 @@ local function Here(heightOnly)
 		z = ns.Floor.Height(map, x, y)
 	end
 	local band = z == nil and not heightOnly and ns.Band and ns.Band.At(map, x, y) or nil
+	-- A lift changes your floor without moving you, so Floor does not follow it at a landing: the floor you walked in
+	-- on stands until a ride or range checks to the NPCs around you rule it out (#1472).
+	if z == nil and ns.Floor then
+		local _, walked = ns.Floor.Landing(map)
+		if walked and not (band and not ns.Band.Holds(band, walked)) then
+			z, band = walked, nil
+		end
+	end
 	return { map = map, x = x, y = y, z = z, band = band }
 end
 Search.Here = Here

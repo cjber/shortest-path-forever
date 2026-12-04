@@ -422,6 +422,9 @@ do
 	local driver = assert(loadfile("tests/journey_driver.lua"))()
 	local jns = driver.ns
 	jns.Floor = {
+		Landing = function()
+			return false
+		end,
 		Sample = function() end,
 		Height = function()
 			return -42
@@ -444,6 +447,9 @@ do
 	local jns = driver.ns
 	local tracked = 60
 	jns.Floor = {
+		Landing = function()
+			return false
+		end,
 		Sample = function() end,
 		Height = function()
 			return tracked

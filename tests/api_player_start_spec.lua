@@ -24,6 +24,9 @@ env.UnitOnTaxi = function()
 end
 local sampled
 ns.Floor = {
+	Landing = function()
+		return false
+	end,
 	Sample = function(map, atX, atY)
 		sampled = { map, atX, atY }
 	end,
