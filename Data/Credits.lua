@@ -4,6 +4,7 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
+		{ name = "xalic", what = "No Lua error hovering Questie minimap icons" },
 		{ name = "GamingExports", what = "Destinations picked in combat are queued and their line shows" },
 		{ name = "fredranger", what = "Flight times only count flights flown from end to end" },
 		{ name = "static2290", what = "Start Journey stops while following a map pin" },

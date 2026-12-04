@@ -65,6 +65,7 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| xalic | No Lua error hovering Questie minimap icons | Discord thread 1577993580763553812, #1498 |
 | GamingExports | Destinations picked in combat are queued and their line shows | CurseForge comment 100017277, #1413 |
 | fredranger | Flight times only count flights flown from end to end | Discord, #1421 |
 | static2290 | Start Journey stops while following a map pin | Discord, #1410 |
