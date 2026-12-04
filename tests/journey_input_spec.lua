@@ -416,6 +416,20 @@ for _, state in ipairs({ { false, true, true }, { true, false, true }, { true, t
 	mouseEvent(nil, "GLOBAL_MOUSE_DOWN", "LeftButton")
 	assert(destination == nil, "ordinary clicks and clicks outside the visible map remain untouched")
 end
+local minimapIcon = { miniMapIcon = true, data = {}, UiMapID = 1440, x = 70, y = 20 }
+env.GetMouseFoci = function()
+	return { minimapIcon }
+end
+shown, overMap, shift, alt, destination = false, false, false, true, nil
+mouseEvent(nil, "GLOBAL_MOUSE_DOWN", "LeftButton")
+assert(destination and destination.x == 0.7 and destination.y == 0.2, "Alt fallback plans to the Questie minimap icon")
+shift, alt, destination = true, false, nil
+mouseEvent(nil, "GLOBAL_MOUSE_DOWN", "LeftButton")
+assert(destination == nil, "Questie keeps Shift-click on its minimap icon")
+ns.db.journeyKey, shift, alt = "alt", false, true
+mouseEvent(nil, "GLOBAL_MOUSE_DOWN", "LeftButton")
+assert(destination and destination.x == 0.7 and destination.y == 0.2, "the configured Alt key works on the minimap")
+ns.db.journeyKey, shown, overMap, alt = nil, true, true, false
 _G.Questie, env.GetMouseFoci = nil, foci
 chatBox = {}
 destination = nil
