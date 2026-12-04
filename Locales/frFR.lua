@@ -675,8 +675,6 @@ L["Follow Mountbound guides"] = "Suivre les guides Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Planifie les trajets vers l'étape actuelle du guide Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["Controller players can open the map button menu and Nearby services again."] =
-	"À la manette, le menu du bouton de la carte et les services à proximité s'ouvrent de nouveau." -- mt
 L["Bearing only (not a route)"] = "Direction seule (sans itinéraire)" -- mt
 L["Use engineering teleports"] = "Utiliser les téléporteurs d’ingénierie" -- mt
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
