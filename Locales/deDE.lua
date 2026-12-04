@@ -673,4 +673,4 @@ L["Use engineering teleports"] = "Ingenieursteleporter nutzen"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"Reisen können mit einem Ingenieursteleporter in deinen Taschen beginnen. Die Abklingzeit wird eingerechnet."
 L["Equip %s, then use it when ready"] = "Lege %s an und benutze es, sobald es bereit ist"
-L["Walks from Stormwind's streets stay on the street."] = "Wege von den Straßen Sturmwinds bleiben auf der Straße."
+L["Faster login."] = "Schnelleres Einloggen."

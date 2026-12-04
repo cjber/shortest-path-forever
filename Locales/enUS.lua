@@ -89,4 +89,4 @@ L["Use engineering teleports"] = "Use engineering teleports"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"Journeys can start with an engineering teleporter in your bags, cooldown counted."
 L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"
-L["Walks from Stormwind's streets stay on the street."] = "Walks from Stormwind's streets stay on the street."
+L["Faster login."] = "Faster login."

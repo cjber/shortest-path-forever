@@ -716,5 +716,4 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Маршрут может начаться с инженерного телепорта из сумки. Время восстановления учитывается."
 L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
-L["Walks from Stormwind's streets stay on the street."] =
-	"Пешие маршруты с улиц Штормграда остаются на улице."
+L["Faster login."] = "Более быстрый вход в игру."
