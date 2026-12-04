@@ -4,6 +4,13 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
+		{ name = "colsephiroth", what = "Journey-key clicks on Questie minimap icons plan a journey" },
+		{ name = "xalic", what = "No Lua error hovering Questie minimap icons" },
+		{ name = "wfournier", what = "Steadier routes near a quest zone's edge" },
+		{ name = "deathmvp1", what = "The first segment stays put while you walk" },
+		{ name = "TheoTheFox", what = "The first segment stays put while you walk" },
+		{ name = "Winkles494", what = "Nearby services stay on your side's towns" },
+		{ name = "ale1max", what = "Less memory over a long session" },
 		{ name = "GamingExports", what = "Destinations picked in combat are queued and their line shows" },
 		{ name = "fredranger", what = "Flight times only count flights flown from end to end" },
 		{ name = "static2290", what = "Start Journey stops while following a map pin" },

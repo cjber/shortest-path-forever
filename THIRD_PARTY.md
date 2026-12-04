@@ -65,6 +65,13 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| [colsephiroth](https://github.com/colsephiroth) | Journey-key clicks on Questie minimap icons plan a journey | GitHub, #1496 |
+| xalic | No Lua error hovering Questie minimap icons | Discord thread 1577993580763553812, #1498 |
+| [wfournier](https://github.com/wfournier) | Steadier routes near a quest zone's edge | GitHub, #1483 |
+| deathmvp1 | The first segment stays put while you walk | CurseForge comment 100040263, #1483 |
+| TheoTheFox | The first segment stays put while you walk | CurseForge comment 100043141, #1483 |
+| Winkles494 | Nearby services stay on your side's towns | CurseForge comment 100048101, #1499 |
+| ale1max | Less memory over a long session | CurseForge comment 100045516, #1500 |
 | GamingExports | Destinations picked in combat are queued and their line shows | CurseForge comment 100017277, #1413 |
 | fredranger | Flight times only count flights flown from end to end | Discord, #1421 |
 | static2290 | Start Journey stops while following a map pin | Discord, #1410 |
