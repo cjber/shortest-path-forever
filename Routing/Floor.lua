@@ -146,12 +146,8 @@ function Floor.Forget()
 	end
 end
 
----Follow the player to (x, y) on map. Cheap: only cells already decoded are read; missing clusters are queued for
----decoding and the step waits for them.
----@param map number
----@param x number
----@param y number
-function Floor.Sample(map, x, y)
+-- Follow the player to (x, y) on map from the walking map alone.
+local function Follow(map, x, y)
 	if not (Grid and Path and Path.HasData(map)) or UnitOnTaxi("player") then
 		return Floor.Forget()
 	end
@@ -326,6 +322,69 @@ function Floor.Sample(map, x, y)
 	here = { map = map, gx = gx, gy = gy, x = x, y = y, nodes = nodes, swam = swimming, fell = falling or nil }
 end
 
+-- The lowest and highest of the surfaces you may be on.
+local function Spread(nodes)
+	local low, high = huge, -huge
+	for _, s in ipairs(nodes) do
+		low, high = min(low, s.z), max(high, s.z)
+	end
+	return low, high
+end
+
+-- The surfaces of h a band holds. A band that holds none of them says the floors followed are wrong: the surfaces
+-- of the cell you stand on inside it are taken instead, and with none there either it is no measurement.
+---@param h SPFFloorState
+---@param band SPFBand
+---@return SPFFloorSurface[]
+local function Inside(h, band)
+	local Band = ns.Band
+	local inside = {}
+	for _, s in ipairs(h.nodes) do
+		if Band.Holds(band, s.z) then
+			inside[#inside + 1] = s
+		end
+	end
+	if #inside > 0 then
+		return inside
+	end
+	for _, s in ipairs(Surfaces(Grid.State(h.map), h.gx, h.gy)) do
+		if Band.Holds(band, s.z) then
+			inside[#inside + 1] = s
+		end
+	end
+	return #inside > 0 and inside or h.nodes
+end
+
+---Follow the player to (x, y) on map. Cheap: only cells already decoded are read; missing clusters are queued for
+---decoding and the step waits for them.
+---@param map number
+---@param x number
+---@param y number
+---@param followOnly? boolean skip the range checks, for estimates that do not search terrain
+function Floor.Sample(map, x, y, followOnly)
+	local before = here
+	Follow(map, x, y)
+	-- The walking map cannot tell apart two floors that run side by side, each with a way to every cell you reach:
+	-- Stormwind's streets over the ground under the city hold both from a fresh start, a login or a reload there to the
+	-- end of any walk in the Trade District (#1511). The range checks to the NPCs around you (Band.lua) are the
+	-- client's evidence of your height: a surface outside the band they measure is one you are not on, and it stays
+	-- ruled out as you walk on, after the NPC is out of range. Asked when a new cell is weighed and the surfaces lie on
+	-- more than one floor, not on every tick in the same cell: a search measures again where you stand (Here). Not in
+	-- combat, where the floor is held, not followed.
+	local h, Band = here, ns.Band
+	if followOnly or not (h and h ~= before and h.map == map and Band) or InCombatLockdown() then
+		return
+	end
+	local low, high = Spread(h.nodes)
+	if high - low <= SAME then
+		return
+	end
+	local band = Band.Measure(map, x, y)
+	if band then
+		h.nodes = Inside(h, band)
+	end
+end
+
 ---Whether you stand at a lift's landing on map, and the height of the floor you walked onto it on: nil when it was
 ---not known (Floor.Height's rule) or a ride has moved you since.
 ---@param map number
@@ -348,11 +407,25 @@ function Floor.Height(map, x, y)
 	if not h or h.map ~= map or #h.nodes == 0 or (h.x - x) ^ 2 + (h.y - y) ^ 2 > NEAR ^ 2 then
 		return nil
 	end
-	local low, high = huge, -huge
-	for _, s in ipairs(h.nodes) do
-		low, high = min(low, s.z), max(high, s.z)
-	end
+	local low, high = Spread(h.nodes)
 	return high - low <= SAME and high or nil
+end
+
+---The heights of the surfaces you may be on at (x, y) on map, a floor's margin either side, as a band (Band.lua's
+---shape) a search from a point without a height narrows its surfaces to: nil away from the last sample or not
+---followed. It holds while Height does not: the ground under Stormwind is ruled out while two street surfaces a
+---stall's step apart are both left (#1511).
+---@param map number
+---@param x number
+---@param y number
+---@return SPFBand?
+function Floor.Band(map, x, y)
+	local h = here
+	if not h or h.map ~= map or #h.nodes == 0 or (h.x - x) ^ 2 + (h.y - y) ^ 2 > NEAR ^ 2 then
+		return nil
+	end
+	local low, high = Spread(h.nodes)
+	return { map = map, lo = low - SAME, hi = high + SAME, anchors = {} }
 end
 
 -- The floor is followed whenever you move, indoors or out, so a journey planned where floors stack starts on yours:

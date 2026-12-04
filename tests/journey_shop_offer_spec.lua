@@ -149,6 +149,9 @@ driver.load("Routing/Floor.lua")
 ns.Floor.Sample(0, shop.x, shop.y)
 drain()
 ns.Floor.Sample(0, shop.x, shop.y)
+-- The shop's floors start the walks now (Floor.Band): measure once from them.
+ns.NearbyServices.MeasureWalks({ place }, function() end, 1453, from.x, from.y)
+drain()
 local searched = false
 ns.Path.FindMany = function(...)
 	searched = true

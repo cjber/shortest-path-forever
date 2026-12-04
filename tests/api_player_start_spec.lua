@@ -22,13 +22,16 @@ end
 env.UnitOnTaxi = function()
 	return onTaxi
 end
-local sampled
+local sampled, held, followOnly
 ns.Floor = {
+	Band = function()
+		return held
+	end,
 	Landing = function()
 		return false
 	end,
-	Sample = function(map, atX, atY)
-		sampled = { map, atX, atY }
+	Sample = function(map, atX, atY, only)
+		sampled, followOnly = { map, atX, atY }, only
 	end,
 	Height = function(map, atX, atY)
 		assert(sampled and sampled[1] == map and sampled[2] == atX and sampled[3] == atY, "follow, then read the floor")
@@ -111,6 +114,20 @@ local reads = bandReads
 assert(estimate())
 equal(#origins, 3, "unknown floor does not reuse the known-floor estimate")
 equal(bandReads, reads, "estimates that omit terrain also skip its range checks")
+equal(followOnly, true, "and Floor follows without measuring")
+
+-- The floors Floor holds (#1511) and a fresh reading: the walk starts inside both, or on the reading alone when they
+-- disagree, as newer evidence of your height.
+held, band = { map = 1, lo = 55, hi = 103, anchors = {} }, { map = 1, lo = 90, hi = 110, anchors = {} }
+local both = start(walk, path.finds).band
+equal(both.lo, 90, "the reading raises the floor held")
+equal(both.hi, 103, "the floors held cap the reading")
+equal(followOnly, nil, "a walk measures")
+band = { map = 1, lo = 120, hi = 130, anchors = {} }
+equal(start(walk, path.finds).band, band, "a reading that holds none of the floors stands alone")
+band = nil
+equal(start(walk, path.finds).band, held, "with no reading the floors held start the walk")
+held = nil
 
 local function refused(expected, value, reason)
 	equal(value, nil, "refusal returns no result or cancel function")

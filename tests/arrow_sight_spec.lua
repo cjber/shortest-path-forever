@@ -12,6 +12,7 @@ env.IsOutdoors = function()
 	return outdoors
 end
 ns.Floor = {
+	Band = function() end,
 	Height = function()
 		return 20
 	end,

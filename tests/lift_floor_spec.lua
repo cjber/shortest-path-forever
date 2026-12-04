@@ -15,6 +15,7 @@ ns.DockTitle = function(id)
 end
 local walkedIn
 ns.Floor = {
+	Band = function() end,
 	Sample = function() end,
 	Height = function() end,
 	Landing = function()
