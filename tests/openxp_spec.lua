@@ -227,6 +227,13 @@ ns.db.arrow = true
 API.Cancel("RestedXP")
 tick()
 assert(API.CurrentStop("OpenXP") == 1, "when RestedXP ends, OpenXP's current step takes over again")
+assert(API.NavigateRoute("RestedXP", { { map = 1, x = 0.4, y = 0.4, title = "RestedXP step" } }))
+tick()
+assert(API.CurrentStop("RestedXP") == 1, "RestedXP leads again")
+assert(ns.ResumeOpenXP(), "resume takes OpenXP back while another guide leads")
+driver.path.settle()
+tick()
+assert(API.CurrentStop("OpenXP") == 1, "and the next tick keeps it")
 
 -- An impossible target clears the journey and gives the guide arrow back.
 step = { map = 1, x = 150, y = 50, title = "Outside the map", quests = {}, step = 10 }

@@ -158,7 +158,7 @@ local function Sync()
 	-- Another guide's step leads when one is running: following a second guide back and forth would replan the same
 	-- route on every step. *Resume guide* takes OpenXP back at any time.
 	local owner = ns.JourneyOwner()
-	if owner and Leads(owner) then
+	if not resuming and owner and Leads(owner) then
 		ForgetTarget()
 		HoldArrow()
 		return
