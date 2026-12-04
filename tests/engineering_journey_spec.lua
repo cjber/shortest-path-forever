@@ -26,4 +26,15 @@ driver.update(5)
 driver.path.settle()
 assert(driver.shown().legs[1].wait == 30000, "the current item cooldown replaces the stale departure time")
 driver.ns.ClearJourney()
+
+-- Two devices that cast one spell land on one place, so the planner holds one node for it and an edge per device.
+local shared = 0
+for _, place in
+	ipairs(ns.Planner.Places({ teleports = { bag, { map = 1, x = 6930, y = 0, spell = 23442, item = 18984 } } }))
+do
+	if place.kind == "teleport" and place.id == 23442 then
+		shared = shared + 1
+	end
+end
+assert(shared == 1, "two devices for one spell share their landing place, got " .. shared)
 print("engineering_journey_spec: ok")

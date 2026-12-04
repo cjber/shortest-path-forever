@@ -79,4 +79,3 @@ def personal_teleports(tables, positions, maps):
             entries.append((names[spell], entry))
     entries.sort(key=lambda pair: (pair[1]["spell"], pair[1].get("item", 0)))
     return entries, unsourced
-

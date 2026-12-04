@@ -62,6 +62,7 @@ local expected = {
 	"hearthMinimumSavings",
 	"teleports",
 	"teleportMinimumSavings",
+	"engineeringTeleports",
 	"#Map",
 	"guideStops",
 	"taxiRoute",

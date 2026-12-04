@@ -413,7 +413,11 @@ FinishSearch = function()
 	local uncast = current
 		and current.mode == "teleport"
 		and first
-		and (first.mode ~= "teleport" or first.teleport.spell ~= current.teleport.spell)
+		and (
+			first.mode ~= "teleport"
+			or first.teleport.spell ~= current.teleport.spell
+			or first.teleport.item ~= current.teleport.item
+		)
 	local better = estimate
 		and planned
 		and gain
