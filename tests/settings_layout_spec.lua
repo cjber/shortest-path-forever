@@ -42,12 +42,14 @@ local expected = {
 	"restedxpArrow",
 	"restedxpHideArrow",
 	"guidelime",
+	"openxp",
 	"dugi",
 	"zygor",
 	"mountbound",
 	"@Mountbound",
 	"@RestedXP guide",
 	"@Guidelime",
+	"@OpenXP guide",
 	"@Dugi Guides",
 	"#Route choices",
 	"avoidHighZones",
@@ -160,3 +162,15 @@ assert(nearbyButton.setting.name == "Show the Nearby services map button")
 assert(nearbyButton.tooltip:find("Left-click", 1, true) and nearbyButton.tooltip:find("right-click", 1, true))
 assert(nearbyButton.setting.onChanged == ns.RefreshMapButton)
 print("settings layout: ok")
+
+-- OpenXP before 2.0.10 has no companion API: its guide row and Resume button stay off the page rather than offering a
+-- switch that cannot do anything.
+env.OpenXP = nil
+clear(rows, buttons, settings, registered)
+setfenv(assert(loadfile("UI/Settings.lua")), env)("ShortestPathForever", ns)
+for _, entry in ipairs(registered) do
+	local row = entry.initializer
+	assert(not (row.setting and row.setting.key == "openxp"), "no Follow OpenXP guides row without the API")
+	assert(not (row.kind == "button" and row.name == "OpenXP guide"), "no OpenXP Resume guide button without the API")
+end
+print("settings OpenXP guard: ok")

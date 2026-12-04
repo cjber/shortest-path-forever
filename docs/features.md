@@ -28,7 +28,7 @@ Click the current journey step and choose **Complete this step** to advance it. 
 
 On a GatherMate2 farming tour, click or right-click the current journey step and choose **Skip this stop** to pass a recorded node. Guidance starts from where you stand and the tour keeps looping.
 
-With RestedXP, Guidelime or Dugi Guides installed, **Resume guide** in Guidance or the Journey header menu resumes that guide's current target after another journey. Dugi Guides is off by default: turn on *Follow Dugi guides* in Guidance to follow it, and Dugi's own arrow stays in place.
+With RestedXP, Guidelime, OpenXP or Dugi Guides installed, **Resume guide** in Guidance or the Journey header menu resumes that guide's current target after another journey. Dugi Guides is off by default: turn on *Follow Dugi guides* in Guidance to follow it, and Dugi's own arrow stays in place.
 
 For standalone RestedXP guides, open **RestedXP arrow** in Guidance and choose **RestedXP's arrow**, **Shortest Path's arrow**, or **Both**. RestedXP keeps corpse directions in every mode. When Adventure Guide displays the RestedXP steps, **Hide RestedXP's arrow** controls whether the guide arrow hides while Shortest Path leads. Adventure Guide handles **Resume guide** for those integrated steps.
 

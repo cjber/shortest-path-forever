@@ -17,7 +17,7 @@ end
 
 local TRACE_SHOWN = 5
 local SETTINGS = "Settings: journeys %s, hearth %s (saving %ss), class teleports %s (saving %ss), "
-	.. "other faction %s, TomTom %s/follow %s, RestedXP %s, Guidelime %s"
+	.. "other faction %s, TomTom %s/follow %s, RestedXP %s, Guidelime %s, OpenXP %s"
 
 ---@param value any
 ---@return string
@@ -201,7 +201,8 @@ function ns.ReportLines()
 			OnOff(db.tomtom),
 			OnOff(db.tomtomFollow),
 			OnOff(db.restedxp),
-			OnOff(db.guidelime)
+			OnOff(db.guidelime),
+			OnOff(db.openxp)
 		),
 	}
 	lines[#lines + 1] = (

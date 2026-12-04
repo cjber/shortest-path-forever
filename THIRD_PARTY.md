@@ -34,7 +34,7 @@ as the glossary for game terms; eight frFR lines are Brainc3ll's.
 | Input | Used for | Licence |
 |---|---|---|
 | QuestieDB, if installed | Quest givers and objectives as route goals | QuestieDB carries no licence; nothing is copied |
-| TomTom, RestedXP Guides and Guidelime, if installed | Waypoints and guide steps, through their public APIs | Their own; nothing is copied |
+| TomTom, RestedXP Guides, Guidelime and OpenXP, if installed | Waypoints and guide steps, through their public APIs | Their own; nothing is copied |
 | Dugi Guides, if installed | Its current guide step, read from the viewer's own arrow tables | All rights reserved; no code, art or guide data is copied or bundled |
 | Zygor Guides, if installed | Its current waypoint, read from its pointer, and its current step's quests | All rights reserved; no code, art or guide data is copied or bundled |
 | TomTom's API, while TomTom is not installed | `Core/TomTom.lua` answers guide addons' TomTom calls, and `/way` reads its arguments as TomTom does | Our own code; only TomTom's public call names and `/way` syntax are followed |

@@ -73,6 +73,10 @@ local ns = {
 		resumes = resumes + 1
 		return true
 	end,
+	ResumeOpenXP = function()
+		resumes = resumes + 1
+		return true
+	end,
 	ResumeDugi = function()
 		resumes = resumes + 1
 		return true
@@ -120,6 +124,7 @@ t.setCombat(false)
 t.drain()
 assert(module.trackerMenu and not module.AddHeaderMenuEntries)
 env.GuidelimeArrow, env.DugisGuideViewer = {}, { DugisArrow = {} }
+env.OpenXP = { API = { GetStep = function() end } }
 local function menu(id)
 	if id then
 		module:OnBlockHeaderClick(
@@ -170,6 +175,7 @@ local function expectedOrder(restedXP, departures)
 		labels[#labels + 1] = "Resume RestedXP guide"
 	end
 	labels[#labels + 1] = "Resume Guidelime guide"
+	labels[#labels + 1] = "Resume OpenXP guide"
 	labels[#labels + 1] = "Resume Dugi guide"
 	labels[#labels + 1] = "Hide the journey tracker"
 	if departures then
@@ -197,8 +203,9 @@ entry(block, "Guide me").callback()
 entry(block, "Use Hearthstone").callback()
 assert(entry(block, "Use Hearthstone").kind == "checkbox" and entry(block, "Use Hearthstone").isSelected())
 entry(block, "Resume Guidelime guide").callback()
+entry(block, "Resume OpenXP guide").callback()
 entry(block, "Resume Dugi guide").callback()
-for _, name in ipairs({ "RestedXP", "Guidelime", "Dugi" }) do
+for _, name in ipairs({ "RestedXP", "Guidelime", "OpenXP", "Dugi" }) do
 	ns["Resume" .. name] = function()
 		return false
 	end
@@ -215,7 +222,7 @@ refused = false
 entry(block, "Clear journey").callback()
 entry(block, "Hide the journey tracker").callback()
 assert(options.journeyTracker == false, "the journey block turns its own tracker off")
-assert(guide == 1 and resumes == 2 and maps[1] == "journey" and cleared == 1)
+assert(guide == 1 and resumes == 3 and maps[1] == "journey" and cleared == 1)
 corpse = true
 assert(not entry(menu("journey"), "Clear journey"), "corpse runs cannot be cleared")
 corpse = false

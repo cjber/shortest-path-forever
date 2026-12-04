@@ -121,6 +121,8 @@ ns.Init(function()
 			sections.Register(page, name)
 		end
 	end
+	local openxpAPI = type(OpenXP) == "table" and OpenXP.API
+	local openxpAvailable = type(openxpAPI) == "table" and type(openxpAPI.GetStep) == "function"
 	local function Checkbox(key, name, tooltip, onChanged)
 		local setting = Settings.RegisterAddOnSetting(
 			page,
@@ -315,8 +317,9 @@ ns.Init(function()
 			if not ns.db.journey then
 				ns.PlayerClear()
 			end
-			-- The guide follower only ticks while journeys are on; turning them back on starts it again.
+			-- The guide followers only tick while journeys are on; turning them back on starts them again.
 			ns.RefreshGuidelime()
+			ns.RefreshOpenXP()
 		end
 	)
 	local journeyKey = Settings.RegisterAddOnSetting(
@@ -518,6 +521,11 @@ ns.Init(function()
 			ns.RefreshGuidelime()
 		end
 	)
+	if openxpAvailable then
+		Checkbox("openxp", L["Follow OpenXP guides"], L["Plan OpenXP journeys; its arrow stays down."], function()
+			ns.RefreshOpenXP()
+		end)
+	end
 	Checkbox(
 		"dugi",
 		L["Follow Dugi guides"],
@@ -551,6 +559,9 @@ ns.Init(function()
 	ResumeButton(L["Mountbound"], ns.ResumeMountbound)
 	ResumeButton(L["RestedXP guide"], ns.ResumeRestedXP)
 	ResumeButton(L["Guidelime"], ns.ResumeGuidelime)
+	if openxpAvailable then
+		ResumeButton(L["OpenXP guide"], ns.ResumeOpenXP)
+	end
 	ResumeButton(L["Dugi Guides"], ns.ResumeDugi)
 
 	Section(L["Route choices"])

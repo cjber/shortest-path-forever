@@ -124,6 +124,8 @@ local DEFAULTS = {
 	restedxpArrow = "restedxp",
 	restedxpHideArrow = true,
 	guidelime = true,
+	-- OpenXP publishes its step through OpenXP.API, so following it needs no bridge.
+	openxp = true,
 	-- Dugi Guides is read through an undocumented surface of a viewer it does not publish an API for, so following
 	-- it is opt-in. It never changes Dugi's tables or hides Dugi's arrow.
 	dugi = false,

@@ -26,6 +26,7 @@ optional-dependencies:
   - tweaks-forever
   - restedxp-guide
   - guidelime
+  - openxp-free-leveling-guides-for-wow-forever
   - kaliels-tracker
 
 # ForeverCore is embedded under Libs/ForeverCore, so it is listed as an embedded library: the CurseForge app links
