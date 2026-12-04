@@ -159,6 +159,7 @@ local function Boot(o)
 		c.tomtom = Fake.New()
 		env.TomTom = c.tomtom
 		env.SLASH_TOMTOM_WAY1 = "/way"
+		env.SlashCmdList.TOMTOM_WAY = c.tomtom.Way
 		watcher:OnEvent("ADDON_LOADED", "TomTom")
 		c.polestar.tomtomLoaded()
 	end

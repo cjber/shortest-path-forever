@@ -167,7 +167,8 @@ equal(
 )
 ns.db.journey = true
 
--- /way is claimed as Shortest Path loads, while it is free, and given up at login to TomTom or another addon.
+-- /way is claimed as Shortest Path loads, while it is free, and decided at login from the commands the client
+-- resolves: TomTom or another addon with /way keeps it.
 equal(env.SLASH_SHORTESTPATHFOREVERWAY1, "/way", "a free /way is claimed as Shortest Path loads")
 equal(env.SlashCmdList.SHORTESTPATHFOREVERWAY, ns.Way, "with its handler")
 loaded.TomTom = true
@@ -175,10 +176,21 @@ login:OnEvent("PLAYER_LOGIN")
 equal(env.SLASH_SHORTESTPATHFOREVERWAY1, nil, "TomTom keeps its own /way")
 equal(env.SlashCmdList.SHORTESTPATHFOREVERWAY, nil, "no handler while TomTom is loaded")
 loaded.TomTom = false
+-- A command is a SlashCmdList entry naming SLASH_ globals, as in the client; without the entry the global is not one.
 _G.SLASH_OTHERWAY1 = "/WAY"
+env.SlashCmdList.OTHERWAY = function() end
 login:OnEvent("PLAYER_LOGIN")
 equal(env.SLASH_SHORTESTPATHFOREVERWAY1, nil, "another addon's /way is left alone")
-_G.SLASH_OTHERWAY1 = nil
+_G.SLASH_OTHERWAY1, env.SlashCmdList.OTHERWAY = nil, nil
+_G.SLASH_UNREGISTEREDWAY1 = "/way"
+login:OnEvent("PLAYER_LOGIN")
+equal(env.SLASH_SHORTESTPATHFOREVERWAY1, "/way", "a SLASH_ global with no SlashCmdList entry is not a command")
+_G.SLASH_UNREGISTEREDWAY1 = nil
+_G.SLASH_SECONDWAY1, _G.SLASH_SECONDWAY2 = "/second", "/way"
+env.SlashCmdList.SECONDWAY = function() end
+login:OnEvent("PLAYER_LOGIN")
+equal(env.SLASH_SHORTESTPATHFOREVERWAY1, nil, "a /way at a command's second word is found")
+_G.SLASH_SECONDWAY1, _G.SLASH_SECONDWAY2, env.SlashCmdList.SECONDWAY = nil, nil, nil
 login:OnEvent("PLAYER_LOGIN")
 equal(env.SLASH_SHORTESTPATHFOREVERWAY1, "/way", "a free /way is claimed")
 equal(env.SlashCmdList.SHORTESTPATHFOREVERWAY, ns.Way, "and plans journeys")
