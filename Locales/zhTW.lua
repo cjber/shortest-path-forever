@@ -52,13 +52,14 @@ L["Bank"] = "銀行"
 L["Battlemaster"] = "戰場指揮官"
 L["Click to cast %s"] = "點擊施放%s"
 L["Click to use %s"] = "點擊使用%s"
+L["Click to equip %s"] = "點擊裝備%s"
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"旅程可以從爐石或星界傳送開始。關閉後可留待後用；職業傳送仍然可用。"
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
 	"旅程以及其他插件從這裡算起的估計，可以從法師的城市傳送或傳送：月光林地開始，並計入冷卻時間。"
 L["Minimum teleport saving"] = "傳送最少節省時間"
-L["Only use a class teleport when it saves at least this much time."] =
-	"只在職業傳送至少節省這麼多時間時使用。"
+L["Only use a class teleport or engineering device when it saves at least this much time."] =
+	"只在職業傳送或工程學裝置至少節省這麼多時間時使用。"
 L["Boat and Zeppelin Routes"] = "船隻與飛艇航線"
 L["Boat and zeppelin routes, drawn while you point at a dock."] =
 	"船隻與飛艇航線，在你指向碼頭時繪製。"

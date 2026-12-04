@@ -37,7 +37,9 @@ local function ShowTooltip(self)
 		return
 	end
 	local hint
-	if teleport.item then
+	if teleport.equip then
+		hint = L["Click to equip %s"]:format(C_Item.GetItemNameByID(teleport.item) or UNKNOWN)
+	elseif teleport.item then
 		hint = L["Click to use %s"]:format(C_Item.GetItemNameByID(teleport.item) or UNKNOWN)
 	else
 		hint = L["Click to cast %s"]:format(C_Spell.GetSpellName(teleport.spell) or UNKNOWN)

@@ -52,13 +52,14 @@ L["Bank"] = "Bank"
 L["Battlemaster"] = "Schlachtfeldmeister"
 L["Click to cast %s"] = "Klicken, um %s zu wirken"
 L["Click to use %s"] = "Klicken, um %s zu benutzen"
+L["Click to equip %s"] = "Klicken, um %s anzulegen"
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"Reisen können mit Eurem Ruhestein oder Astralem Rückruf beginnen. Schaltet ihn aus, um ihn für später aufzusparen; Klassenteleports werden weiterhin angeboten."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
 	"Reisen, und die Schätzungen anderer Addons von hier, können mit dem Stadtteleport eines Magiers oder Teleportieren: Mondlichtung beginnen, Abklingzeit eingerechnet."
 L["Minimum teleport saving"] = "Mindestersparnis durch Teleport"
-L["Only use a class teleport when it saves at least this much time."] =
-	"Einen Klassenteleport nur nutzen, wenn er mindestens so viel Zeit spart."
+L["Only use a class teleport or engineering device when it saves at least this much time."] =
+	"Einen Klassenteleport oder ein Ingenieursgerät nur nutzen, wenn es mindestens so viel Zeit spart."
 L["Boat and Zeppelin Routes"] = "Schiffs- und Zeppelinrouten"
 L["Boat and zeppelin routes, drawn while you point at a dock."] =
 	"Schiffs- und Zeppelinrouten, gezeichnet, während Ihr auf eine Anlegestelle zeigt."

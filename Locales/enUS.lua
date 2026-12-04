@@ -22,6 +22,7 @@ L["Off-path tolerance"] = "Off-path tolerance"
 L["How far you can stray from a walking path before a new one is searched."] =
 	"How far you can stray from a walking path before a new one is searched."
 L["Click to use %s"] = "Click to use %s"
+L["Click to equip %s"] = "Click to equip %s"
 L["Click to cast %s"] = "Click to cast %s"
 L["The travel action will update after combat."] = "The travel action will update after combat."
 L["Avoid this boat"] = "Avoid this boat"

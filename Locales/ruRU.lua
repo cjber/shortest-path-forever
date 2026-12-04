@@ -56,13 +56,14 @@ L["Bank"] = "Банк"
 L["Battlemaster"] = "Военачальник"
 L["Click to cast %s"] = "Нажмите, чтобы применить %s"
 L["Click to use %s"] = "Нажмите, чтобы использовать %s"
+L["Click to equip %s"] = "Нажмите, чтобы надеть %s"
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"Путешествие может начаться с камня возвращения или «Астрального возвращения». Отключите его, чтобы сохранить на потом; классовые телепорты по-прежнему доступны."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
 	"Маршруты, а также оценки других модификаций отсюда, могут начинаться с телепорта мага в город или заклинания «Телепортация: Лунная поляна» с учетом восстановления."
 L["Minimum teleport saving"] = "Минимальная экономия от телепорта"
-L["Only use a class teleport when it saves at least this much time."] =
-	"Использовать классовый телепорт, только если он экономит не меньше этого времени."
+L["Only use a class teleport or engineering device when it saves at least this much time."] =
+	"Использовать классовый телепорт или инженерное устройство, только если это экономит не меньше этого времени."
 L["Boat and Zeppelin Routes"] = "Маршруты кораблей и дирижаблей"
 L["Boat and zeppelin routes, drawn while you point at a dock."] =
 	"Маршруты кораблей и дирижаблей, когда вы наводите курсор на причал."

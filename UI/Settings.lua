@@ -577,7 +577,7 @@ ns.Init(function()
 	Saving(
 		"teleportMinimumSavings",
 		L["Minimum teleport saving"],
-		L["Only use a class teleport when it saves at least this much time."]
+		L["Only use a class teleport or engineering device when it saves at least this much time."]
 	)
 	Checkbox(
 		"engineeringTeleports",
