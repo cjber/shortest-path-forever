@@ -206,7 +206,7 @@ ForeverCoreLoader.OnReady(function()
 			deliver()
 		end
 	end)
-end)
+end, addon)
 inline = false
 """
 
