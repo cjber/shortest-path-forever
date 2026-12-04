@@ -964,6 +964,9 @@ ns.Init(function()
 	local minimap = Enum and Enum.TooltipDataType and Enum.TooltipDataType.MinimapMouseover
 	if minimap and TooltipDataProcessor and TooltipDataProcessor.AddTooltipPostCall then
 		TooltipDataProcessor.AddTooltipPostCall(minimap, function(tooltip)
+			if not Usable(tooltip) then
+				return
+			end
 			NameWaypointTooltip(tooltip)
 		end)
 	end
