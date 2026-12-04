@@ -83,7 +83,7 @@ function Bearing.Update(driver, x, y, map, changed, replace, near, arrive, follo
 	local current = state
 	driver.elapsed = 0
 	local refreshed = Search.Poll(changed, replace)
-	if state ~= current then
+	if not current or state ~= current then
 		return
 	end
 	local goal = current.goal

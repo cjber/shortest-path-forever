@@ -259,7 +259,7 @@ function ns.UsableTeleports(now)
 		local deadline = read[teleport].deadline
 		if deadline then
 			local equipWait = places[index].equip and ON_USE_TRINKET_EQUIP_COOLDOWN or 0
-			ready[index] = now + math.max(Wait(read[teleport]), equipWait) * 1000
+			ready[index] = now + math.max(0, deadline - GetTime(), equipWait) * 1000
 			state[index] = deadline > GetTime() and deadline or 0
 		end
 	end
