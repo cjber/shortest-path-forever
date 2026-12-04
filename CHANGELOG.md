@@ -16,6 +16,10 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 - **Faster login.** Shortest Path no longer looks through every global variable at login to decide whether to take /way, which could stall the first seconds in game with many addons. (#1514)
 
+### Changed
+
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
 ## [1.52.1] - 2026-12-04
 
 <!-- forever-core-sync -->

@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_tools",
-    "revision": "c2eccb31142f6c3ebee44626ca7f2cbd36c9e2ea"
+    "revision": "8c1afe641fb699b592c90810886b9b0e8ecf2165"
   },
   "files": {
     "__init__.py": "845dbed90ad519817771603e96839d1ba970007d5a6d997a4a13fef416b8bcd1",
@@ -22,7 +22,7 @@
     "docs_contract.py": "0c10f6bad8fe096d9d366563c6f6f935f2212955caddc6259fc4cf3340ef7bd5",
     "doctor.py": "260316b3eefd7bb057af4cc45900ce73da93992bd1b139182de2a3a768ebeaf9",
     "editorconfig.py": "736f88f5f0e0727799fd4f8b3d29ebc4adcbd9a46b5f64eacb83bcb5c179c0b5",
-    "embed.py": "ef29a7f94d82e250bf9d16ff525928b72d01d6cec37e01ff94bbb86513ae7f6f",
+    "embed.py": "1589c5578770251e58fd610a68110a337c5018ff6afbea35c40406f27527a72e",
     "family.py": "63c8ce7a2110958ddf21caf513e31d0cfcb4374c6babcd1ee818c513b9bd7ed0",
     "fleet.py": "ad3879b1be2171a5d9e5ead566d567910ba69965e03c0c6c80e496733480b62a",
     "font_glyphs.json": "5e5b709f0b2087196dfef02c19145dffa60841d151011eca00d3d1af6e93fb65",
