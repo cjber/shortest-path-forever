@@ -274,6 +274,26 @@ do
 	equal(ns.charDB.floor, nil, "the saved floor is spent by its first fresh sample")
 end
 
+-- The travel tick's Forget when no position is readable yet (common in the first frames after login) leaves the
+-- saved floor for the first real sample.
+do
+	Floor.Forget()
+	units.target = fitch
+	sample(WALK8)
+	units.target = nil
+	sample(WALK7)
+	assert(Floor.Height(map, WALK7.x, WALK7.y), "a settled street to save")
+	logout()
+	assert(ns.charDB.floor, "the floor is saved")
+
+	reload()
+	Floor.Forget() -- a tick with no position yet
+	sample(WALK7)
+	local point, reason = Input.PlayerStart()
+	equal(reason, nil, "the saved floor survives an early Forget")
+	assert(point and point.z and point.z > 85, "and the walk starts on the street")
+end
+
 -- A different walking version, a different spot, combat and a floor Floor never settled all drop the record.
 do
 	-- Walking data changed since the logout.

@@ -19,6 +19,9 @@ ns.Floor = {
 	Height = function()
 		return here.z
 	end,
+	Split = function()
+		return false
+	end,
 }
 ns.SpawnHeight = function(_, x)
 	return x > 7000 and goal.z or 0

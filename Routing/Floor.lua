@@ -61,6 +61,8 @@ local decoding -- the queued Path.Decode job, one at a time
 -- The first PLAYER_ENTERING_WORLD after load is the login or reload itself, which keeps the floor saved at logout.
 -- A later loading screen or portal drops it.
 local loaded = false
+-- The last Split answer, kept while the followed surfaces and the band it was asked with stay the same.
+local splitHere, splitLo, splitHi, splitValue
 
 -- Cluster and local cell of global cell (gx, gy).
 local function Cell(st, gx, gy)
@@ -157,11 +159,20 @@ local function NearLift()
 	return dock ~= nil and dock >= FIRST_LIFT and yards ~= nil and yards <= LIFT
 end
 
----Stop following: the floor is unknown, the clusters kept for it can go, and the floor saved at logout no longer
----describes where you are.
+-- The followed floor and its cache are dropped; the floor saved at logout is not, since this also runs before the
+-- first sample of a login and on a taxi, and only the first fresh sample spends the saved floor.
+local function Reset()
+	here, landing = nil, nil
+	splitHere, splitLo, splitHi, splitValue = nil, nil, nil, nil
+	if Path and Path.Pin then
+		Path.Pin()
+	end
+end
+
+---Stop following: the floor is unknown and the clusters kept for it can go. A floor saved at logout stays for the
+---first sample after it; a different map, walking version or cell leaves it unused there.
 function Floor.Forget()
-	ClearSaved()
-	Floor.EnterWorld()
+	Reset()
 end
 
 ---A loading screen: the floor followed before it is not yours after. The first one after load is the login or reload
@@ -171,10 +182,7 @@ function Floor.EnterWorld()
 		ClearSaved()
 	end
 	loaded = true
-	here, landing = nil, nil
-	if Path and Path.Pin then
-		Path.Pin()
-	end
+	Reset()
 end
 
 -- Follow the player to (x, y) on map from the walking map alone.
@@ -493,9 +501,17 @@ function Floor.Split(map, x, y, band)
 	if not h or h.map ~= map or #h.nodes == 0 or (h.x - x) ^ 2 + (h.y - y) ^ 2 > NEAR ^ 2 then
 		return false
 	end
+	local lo, hi = band and band.lo, band and band.hi
+	if splitHere == h and splitLo == lo and splitHi == hi then
+		return splitValue
+	end
+	local function answer(value)
+		splitHere, splitLo, splitHi, splitValue = h, lo, hi, value
+		return value
+	end
 	local st = Grid.State(map)
 	if not st then
-		return false
+		return answer(false)
 	end
 	local Band = ns.Band
 	local list = {}
@@ -520,11 +536,11 @@ function Floor.Split(map, x, y, band)
 		end
 	end
 	if #nodes < 2 then
-		return false
+		return answer(false)
 	end
 	for _, s in ipairs(nodes) do
 		if not Grid.Ready(st, s.k) then
-			return false
+			return false -- unknown until the clusters are decoded: do not cache a guess
 		end
 	end
 	local parent = {}
@@ -567,10 +583,10 @@ function Floor.Split(map, x, y, band)
 	local first = root(1)
 	for i = 2, #nodes do
 		if root(i) ~= first then
-			return true
+			return answer(true)
 		end
 	end
-	return false
+	return answer(false)
 end
 
 -- A settled floor at logout is saved for the first sample after the next login or reload: the client restores the

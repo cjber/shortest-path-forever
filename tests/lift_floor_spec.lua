@@ -18,6 +18,9 @@ ns.Floor = {
 	Band = function() end,
 	Sample = function() end,
 	Height = function() end,
+	Split = function()
+		return false
+	end,
 	Landing = function()
 		return true, walkedIn
 	end,

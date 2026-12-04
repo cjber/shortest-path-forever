@@ -436,6 +436,9 @@ do
 		Height = function()
 			return -42
 		end,
+		Split = function()
+			return false
+		end,
 	}
 	driver.begin({ map = 0, x = 1588, y = 237 }, { map = 0, x = 1700, y = 237 })
 	local batch = assert(driver.path.batches[1], "the journey searched")
@@ -461,6 +464,9 @@ do
 		Sample = function() end,
 		Height = function()
 			return tracked
+		end,
+		Split = function()
+			return false
 		end,
 	}
 	driver.move({ map = 0, x = 1588, y = 237 })

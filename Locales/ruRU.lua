@@ -717,3 +717,5 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
 L["Faster login."] = "Более быстрый вход в игру."
+L["Finding your floor: walk a few steps or point at a nearby NPC."] =
+	"Поиск вашего этажа: пройдите несколько шагов или укажите на ближайшего NPC."

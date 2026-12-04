@@ -16,6 +16,9 @@ ns.Floor = {
 	Height = function()
 		return 20
 	end,
+	Split = function()
+		return false
+	end,
 }
 for _, file in ipairs({
 	"Routing/PathGrid.lua",

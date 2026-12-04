@@ -318,8 +318,9 @@ function ns.IsJourneyGuided()
 	return Guide.Active()
 end
 
--- costError says why no walk could be measured, if one could not; loading says a first search is still working.
--- timing is the search's own clock since the journey started, to its first and latest route (JourneySearch.lua).
+-- costError says why no walk could be measured, if one could not; loading says a first search is still working or
+-- waiting for the floor it starts on. timing is the search's own clock since the journey started, to its first and
+-- latest route (JourneySearch.lua).
 ---@return boolean pending, integer settleRound, string? costError, boolean loading, table? timing, boolean replanning
 function ns.JourneyStatus()
 	local pending, settleRound, costError, loading = Search.Status()
@@ -394,6 +395,12 @@ function ns.JourneyInfo(formatPlace)
 	-- Only this goal's own steps: a new goal lists none until its plan lands, never the journey it replaced.
 	if result then
 		ns.StepRows(rows, result, progress.index, formatPlace, loading)
+	elseif Search.Waiting() then
+		rows[1] = {
+			key = "floor",
+			text = L["Finding your floor: walk a few steps or point at a nearby NPC."],
+			grey = true,
+		}
 	elseif loading then
 		rows[1] = { key = "searching", text = L["Finding the fastest way…"], grey = true }
 	else

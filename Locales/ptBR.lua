@@ -673,3 +673,5 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"As viagens podem começar com um teleportador de engenharia nas suas bolsas. O tempo de recarga é levado em conta."
 L["Equip %s, then use it when ready"] = "Equipe %s e use quando estiver pronto"
 L["Faster login."] = "Login mais rápido."
+L["Finding your floor: walk a few steps or point at a nearby NPC."] =
+	"Procurando seu piso: ande alguns passos ou aponte para um NPC próximo."

@@ -340,7 +340,7 @@ end
 | `policy` | `"normal"` or `"walking"`, the route's policy; `"normal"` with none |
 | `busy` | whether any journey exists: the player's, an addon's or a corpse run |
 | `pending` | whether searches or walk measurements are still running |
-| `settling` | whether the first search is still running, so there may be no final plan yet |
+| `settling` | whether the first search is still running or waiting for the floor you start on, so there may be no final plan yet |
 | `failure` | why the plan failed, or absent: the search's own error, else the first leg's walk error. The strings are the walk failures `"nodata"`, `"outside"`, `"offmesh"`, `"unreachable"` and `"error"` |
 | `blocked` | `"combat"` or `"corpse"` while no route can be driven, else absent. A corpse run is the player's own guidance, and the route waits behind it |
 | `preview` | whether the plan is a preview, not the planner's final one |

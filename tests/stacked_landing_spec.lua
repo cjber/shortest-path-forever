@@ -37,6 +37,9 @@ ns.Floor = {
 	Height = function()
 		return height
 	end,
+	Split = function()
+		return false
+	end,
 	Landing = function()
 		return atLanding, landed
 	end,
