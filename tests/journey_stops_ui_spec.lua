@@ -241,7 +241,7 @@ find("Remove"):Click()
 find("Clear"):Click()
 eq(find("Start").enabled, false, "clear")
 statusIs("Place pins on the map to add stops.", "idle draft status")
-local api, estimates = env.ShortestPathForever.API, 0
+local api = env.ShortestPathForever.API
 eq(api.Navigate("External", 1, 0.52, 0.5), true, "external journey starts beside draft")
 flush()
 eq(find("Start").enabled, false, "external journey disables draft start")
@@ -282,7 +282,7 @@ eq(#controller.stops, 3, "placing a pin adds a stop with pin routing on")
 eq(ns.JourneyGoal(), pinGoal, "adding a stop preserves the running player journey")
 find("Remove"):Click()
 ns.db.mapPinRoutes = false
-local api, estimates = env.ShortestPathForever.API, 0
+local estimates = 0
 debug.sethook(function(event)
 	local func = debug.getinfo(2, "f").func
 	if event == "call" and (func == api.Estimate or func == ns.EstimateIn) then

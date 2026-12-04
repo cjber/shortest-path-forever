@@ -404,7 +404,8 @@ local init = ns.Init
 ns.Init = function() end
 setfenv(assert(loadfile("Journey/Hazards.lua")), env)("ShortestPathForever", ns)
 ns.Init = init
--- The Map marks page lives in its own module, loaded before UI/Settings.lua in the TOC.
+-- The Guides section and the Map marks page live in their own modules, loaded before UI/Settings.lua in the TOC.
+setfenv(assert(loadfile("UI/SettingsGuides.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("UI/SettingsMapMarks.lua")), env)("ShortestPathForever", ns)
 local avoided = { { kind = "boat", ids = { 9 }, name = "Test boat" } }
 local clear = 0
@@ -865,7 +866,7 @@ assert(Row("guidelime").tooltip:find("Guidelime's arrow", 1, true), "the row say
 Row("guidelime").setting.onChanged()
 assert(guidelimeRefreshed == 1, "the row follows its setting")
 assert(Row("openxp").setting.default == true, "OpenXP journeys are enabled by default")
-assert(Row("openxp").tooltip:find("arrow stays down", 1, true), "the row says the guide arrow stays down")
+assert(Row("openxp").tooltip:find("OpenXP's arrow steps aside", 1, true), "the row says the guide arrow steps aside")
 Row("openxp").setting.onChanged()
 assert(openxpRefreshed == 1, "the OpenXP row follows its setting")
 assert(Row("dugi").setting.default == false, "Dugi journeys are opt-in")

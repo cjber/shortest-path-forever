@@ -267,6 +267,7 @@ assert(tick == nil, "no OpenXP means no ticker")
 env.OpenXP = {}
 ns.RefreshOpenXP()
 assert(tick == nil, "an OpenXP without an API is left alone")
+hidden = false
 env.OpenXP = {
 	API = {
 		version = 1,
@@ -281,5 +282,6 @@ env.OpenXP = {
 watcher:OnEvent("ADDON_LOADED", "OpenXP")
 driver.path.settle()
 assert(API.CurrentStop("OpenXP") == 1, "a late-loaded OpenXP starts following")
+assert(hidden, "and its arrow steps aside while ours draws")
 
 print("openxp: ok")

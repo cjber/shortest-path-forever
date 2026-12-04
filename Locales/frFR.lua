@@ -104,6 +104,7 @@ L["Fly to %s"] = "Voler vers %s" -- mt
 L["Follow Dugi guides"] = "Suivre les guides Dugi" -- mt
 L["Follow Zygor guides"] = "Suivre les guides Zygor" -- mt
 L["Follow Guidelime guides"] = "Suivre les guides Guidelime" -- mt
+L["Follow OpenXP guides"] = "Suivre les guides OpenXP" -- mt
 L["Follow RestedXP guides"] = "Suivre les guides RestedXP" -- mt
 L["Follow TomTom's arrow"] = "Suivre la flèche de TomTom" -- mt
 L["Food"] = "Nourriture"
@@ -113,6 +114,7 @@ L["Go through to %s"] = "Passer vers %s" -- mt
 L["Guidance"] = "Guidage" -- mt
 L["Guide me"] = "Me guider" -- mt
 L["Guidelime"] = "Guidelime" -- mt
+L["OpenXP guide"] = "Guide OpenXP" -- mt
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"Masque les maîtres de profession et les vendeurs qui vendent les fournitures d'une profession que ce personnage n'a pas apprise." -- mt
 L["Horde"] = "Horde" -- mt
@@ -185,6 +187,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"Planifier des trajets vers l'étape actuelle du guide Zygor, sans TomTom ni addon passerelle. Zygor conserve sa propre flèche." -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"Planifier des trajets vers l'étape actuelle du guide Guidelime. Sa flèche s'efface pendant que la nôtre s'affiche." -- mt
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"Planifier des trajets vers l'étape actuelle du guide OpenXP. Sa flèche s'efface pendant que la nôtre s'affiche." -- mt
 L["Play a sound when you reach the goal"] = "Jouer un son à l'arrivée" -- mt
 L["Play a sound with alerts"] = "Jouer un son avec les alertes" -- mt
 L["Plays even with the game in the background."] = "Même avec le jeu en arrière-plan." -- mt
@@ -196,6 +200,7 @@ L["Repair"] = "Réparations" -- mt
 L["RestedXP guide"] = "Guide RestedXP" -- mt
 L["Resume Dugi guide"] = "Reprendre le guide Dugi" -- mt
 L["Resume Guidelime guide"] = "Reprendre le guide Guidelime" -- mt
+L["Resume OpenXP guide"] = "Reprendre le guide OpenXP" -- mt
 L["Resume RestedXP guide"] = "Reprendre le guide RestedXP" -- mt
 L["Resume guide"] = "Reprendre le guide" -- mt
 L["Return to your corpse"] = "Retourner à votre cadavre" -- mt

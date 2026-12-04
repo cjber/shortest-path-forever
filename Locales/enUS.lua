@@ -82,3 +82,8 @@ L["Plan journeys to Mountbound's current guide step."] = "Plan journeys to Mount
 L["Mountbound"] = "Mountbound"
 L["Controller players can open the map button menu and Nearby services again."] =
 	"Controller players can open the map button menu and Nearby services again."
+L["Follow OpenXP guides"] = "Follow OpenXP guides"
+L["OpenXP guide"] = "OpenXP guide"
+L["Resume OpenXP guide"] = "Resume OpenXP guide"
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."

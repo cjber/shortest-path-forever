@@ -102,6 +102,7 @@ L["Fly to %s"] = "Volar a %s"
 L["Follow Dugi guides"] = "Seguir guías de Dugi" -- mt
 L["Follow Zygor guides"] = "Seguir guías de Zygor" -- mt
 L["Follow Guidelime guides"] = "Seguir guías de Guidelime"
+L["Follow OpenXP guides"] = "Seguir guías de OpenXP"
 L["Follow RestedXP guides"] = "Seguir guías de RestedXP"
 L["Follow TomTom's arrow"] = "Seguir la flecha de TomTom"
 L["Food"] = "Comida"
@@ -111,6 +112,7 @@ L["Go through to %s"] = "Atravesar hacia %s"
 L["Guidance"] = "Guía"
 L["Guide me"] = "Guiarme"
 L["Guidelime"] = "Guidelime"
+L["OpenXP guide"] = "Guía de OpenXP"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"Oculta a los maestros de profesión y a los vendedores que venden los suministros de una profesión que este personaje no ha aprendido."
 L["Horde"] = "Horda"
@@ -182,6 +184,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"Planear viajes al paso actual de la guía de Zygor, sin TomTom ni addon puente. Zygor conserva su propia flecha." -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"Planear viajes al paso actual de la guía de Guidelime. Su flecha se aparta mientras se dibuja la nuestra."
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"Planear viajes al paso actual de la guía de OpenXP. Su flecha se aparta mientras se dibuja la nuestra."
 L["Play a sound when you reach the goal"] = "Sonido al llegar al destino"
 L["Play a sound with alerts"] = "Sonido con los avisos"
 L["Plays even with the game in the background."] = "Suena incluso con el juego en segundo plano."
@@ -193,6 +197,7 @@ L["Repair"] = "Reparación"
 L["RestedXP guide"] = "Guía de RestedXP"
 L["Resume Dugi guide"] = "Reanudar guía de Dugi" -- mt
 L["Resume Guidelime guide"] = "Reanudar guía de Guidelime"
+L["Resume OpenXP guide"] = "Reanudar guía de OpenXP"
 L["Resume RestedXP guide"] = "Reanudar guía de RestedXP"
 L["Resume guide"] = "Reanudar guía"
 L["Return to your corpse"] = "Volver a tu cadáver"

@@ -120,9 +120,11 @@ UI\FlightLines.lua
 UI\Smooth.lua
 UI\Strokes.lua
 UI\QuestPins.lua
+UI\MinimapView.lua
 UI\Route.lua
 UI\RouteTransports.lua
 UI\Alert.lua
+UI\SettingsGuides.lua
 UI\SettingsMapMarks.lua
 UI\Settings.lua
 UI\WhatsNew.lua

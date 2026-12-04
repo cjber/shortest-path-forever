@@ -106,6 +106,7 @@ L["Fly to %s"] = "Лететь: %s"
 L["Follow Dugi guides"] = "Следовать гайдам Dugi" -- mt
 L["Follow Zygor guides"] = "Следовать гайдам Zygor" -- mt
 L["Follow Guidelime guides"] = "Следовать руководствам Guidelime"
+L["Follow OpenXP guides"] = "Следовать руководствам OpenXP"
 L["Follow RestedXP guides"] = "Следовать руководствам RestedXP"
 L["Follow TomTom's arrow"] = "Следовать стрелке TomTom"
 L["Food"] = "Еда"
@@ -115,6 +116,7 @@ L["Go through to %s"] = "Пройти: %s"
 L["Guidance"] = "Навигация"
 L["Guide me"] = "Вести меня"
 L["Guidelime"] = "Guidelime"
+L["OpenXP guide"] = "Руководство OpenXP"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"Скрывает учителей профессий и торговцев, продающих припасы для профессии, которую этот персонаж не изучил."
 L["Horde"] = "Орда"
@@ -193,6 +195,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"Планировать путешествия к текущему шагу гайда Zygor без TomTom и дополнительных аддонов. Zygor сохраняет свою стрелку." -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"Планировать путешествия к текущему шагу руководства Guidelime. Его стрелка уступает место нашей."
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"Планировать путешествия к текущему шагу руководства OpenXP. Его стрелка уступает место нашей."
 L["Play a sound when you reach the goal"] = "Звук по прибытии к цели"
 L["Play a sound with alerts"] = "Звук при оповещениях"
 L["Plays even with the game in the background."] = "Звучит, даже когда игра в фоне."
@@ -204,6 +208,7 @@ L["Repair"] = "Ремонт"
 L["RestedXP guide"] = "Руководство RestedXP"
 L["Resume Dugi guide"] = "Продолжить гайд Dugi" -- mt
 L["Resume Guidelime guide"] = "Продолжить руководство Guidelime"
+L["Resume OpenXP guide"] = "Продолжить руководство OpenXP"
 L["Resume RestedXP guide"] = "Продолжить руководство RestedXP"
 L["Resume guide"] = "Продолжить руководство"
 L["Return to your corpse"] = "Вернуться к телу"

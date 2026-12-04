@@ -2,22 +2,11 @@
 -- view radius otherwise; the minimap's click point and transport pins keep the game's view.
 local foreverRadius, foreverFacing = nil, nil
 local ns = {
-	L = {},
-	Canvas = { PinMixin = {} },
-	Strokes = { New = function() end },
-	Init = function() end,
 	JourneyPosition = function()
 		return 1000, 2000, 0, 1
 	end,
 }
 local env = setmetatable({
-	CreateColor = function()
-		return {}
-	end,
-	WorldMapFrame = {},
-	CreateFromMixins = function(mixin)
-		return setmetatable({}, { __index = mixin })
-	end,
 	C_Minimap = {
 		GetViewRadius = function()
 			return 100
@@ -30,7 +19,7 @@ local env = setmetatable({
 		return 1.5
 	end,
 }, { __index = _G })
-setfenv(assert(loadfile("UI/Route.lua")), env)("ShortestPathForever", ns)
+setfenv(assert(loadfile("UI/MinimapView.lua")), env)("ShortestPathForever", ns)
 
 local radius, facing = ns.MinimapRouteView()
 assert(radius == 100 and facing == 1.5, "without ForeverMinimap the route uses the game's turning view")

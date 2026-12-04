@@ -105,6 +105,7 @@ L["Fly to %s"] = "%s(으)로 비행"
 L["Follow Dugi guides"] = "Dugi 가이드 따르기" -- mt
 L["Follow Zygor guides"] = "Zygor 가이드 따르기" -- mt
 L["Follow Guidelime guides"] = "Guidelime 가이드 따르기"
+L["Follow OpenXP guides"] = "OpenXP 가이드 따르기"
 L["Follow RestedXP guides"] = "RestedXP 가이드 따르기"
 L["Follow TomTom's arrow"] = "TomTom 화살표 따르기"
 L["Food"] = "음식"
@@ -114,6 +115,7 @@ L["Go through to %s"] = "%s(으)로 통과"
 L["Guidance"] = "안내"
 L["Guide me"] = "안내 받기"
 L["Guidelime"] = "Guidelime"
+L["OpenXP guide"] = "OpenXP 가이드"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"이 캐릭터가 배우지 않은 직업의 직업 훈련장과 그 직업의 재료를 파는 상인을 숨깁니다."
 L["Horde"] = "호드"
@@ -187,6 +189,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"TomTom이나 연결 애드온 없이 Zygor 가이드의 현재 단계로 여정을 계획합니다. Zygor는 자체 화살표를 유지합니다." -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"Guidelime의 현재 가이드 단계로 여정을 계획합니다. 우리 화살표가 그려지는 동안 Guidelime의 화살표는 물러납니다."
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"OpenXP의 현재 가이드 단계로 여정을 계획합니다. 우리 화살표가 그려지는 동안 OpenXP의 화살표는 물러납니다."
 L["Play a sound when you reach the goal"] = "목적지에 도착하면 소리 재생"
 L["Play a sound with alerts"] = "알림과 함께 소리 재생"
 L["Plays even with the game in the background."] = "게임이 백그라운드에 있어도 재생합니다."
@@ -198,6 +202,7 @@ L["Repair"] = "장비 수리"
 L["RestedXP guide"] = "RestedXP 가이드"
 L["Resume Dugi guide"] = "Dugi 가이드 재개" -- mt
 L["Resume Guidelime guide"] = "Guidelime 가이드 재개"
+L["Resume OpenXP guide"] = "OpenXP 가이드 재개"
 L["Resume RestedXP guide"] = "RestedXP 가이드 재개"
 L["Resume guide"] = "가이드 재개"
 L["Return to your corpse"] = "시체로 돌아가기"

@@ -101,6 +101,7 @@ L["Fly to %s"] = "Nach %s fliegen"
 L["Follow Dugi guides"] = "Dugi-Leitfäden folgen" -- mt
 L["Follow Zygor guides"] = "Zygor-Leitfäden folgen" -- mt
 L["Follow Guidelime guides"] = "Guidelime-Leitfäden folgen"
+L["Follow OpenXP guides"] = "OpenXP-Leitfäden folgen"
 L["Follow RestedXP guides"] = "RestedXP-Leitfäden folgen"
 L["Follow TomTom's arrow"] = "Dem Pfeil von TomTom folgen"
 L["Food"] = "Essen"
@@ -109,6 +110,7 @@ L["Go through to %s"] = "Hindurch nach %s"
 L["Guidance"] = "Führung"
 L["Guide me"] = "Führen"
 L["Guidelime"] = "Guidelime"
+L["OpenXP guide"] = "OpenXP-Leitfaden"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"Blendet Berufstrainer und Händler aus, die den Bedarf eines Berufs verkaufen, den dieser Charakter nicht erlernt hat."
 L["Horde"] = "Horde"
@@ -181,6 +183,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"Reisen zum aktuellen Schritt des Zygor-Leitfadens planen, ohne TomTom oder Zusatz-Addon. Zygor behält seinen eigenen Pfeil." -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"Reisen zum aktuellen Schritt des Guidelime-Leitfadens planen. Der Pfeil von Guidelime weicht, solange unserer gezeichnet wird."
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"Reisen zum aktuellen Schritt des OpenXP-Leitfadens planen. Der Pfeil von OpenXP weicht, solange unserer gezeichnet wird."
 L["Play a sound when you reach the goal"] = "Ton abspielen, wenn Ihr das Ziel erreicht"
 L["Play a sound with alerts"] = "Ton bei Warnungen abspielen"
 L["Plays even with the game in the background."] = "Auch, wenn das Spiel im Hintergrund läuft."
@@ -192,6 +196,7 @@ L["Repair"] = "Reparieren"
 L["RestedXP guide"] = "RestedXP-Leitfaden"
 L["Resume Dugi guide"] = "Dugi-Leitfaden fortsetzen" -- mt
 L["Resume Guidelime guide"] = "Guidelime-Leitfaden fortsetzen"
+L["Resume OpenXP guide"] = "OpenXP-Leitfaden fortsetzen"
 L["Resume RestedXP guide"] = "RestedXP-Leitfaden fortsetzen"
 L["Resume guide"] = "Leitfaden fortsetzen"
 L["Return to your corpse"] = "Zu Eurem Leichnam zurückkehren"

@@ -101,6 +101,7 @@ L["Fly to %s"] = "飛往%s"
 L["Follow Dugi guides"] = "跟隨 Dugi 攻略" -- mt
 L["Follow Zygor guides"] = "跟隨 Zygor 攻略" -- mt
 L["Follow Guidelime guides"] = "跟隨 Guidelime 攻略"
+L["Follow OpenXP guides"] = "跟隨 OpenXP 攻略"
 L["Follow RestedXP guides"] = "跟隨RestedXP指南"
 L["Follow TomTom's arrow"] = "跟隨TomTom的箭頭"
 L["Food"] = "食物"
@@ -109,6 +110,7 @@ L["Go through to %s"] = "穿過前往%s"
 L["Guidance"] = "引導"
 L["Guide me"] = "為我引路"
 L["Guidelime"] = "Guidelime"
+L["OpenXP guide"] = "OpenXP 攻略"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"隱藏此角色未學習的職業的職業訓練師和販售該職業材料的商人。"
 L["Horde"] = "部落"
@@ -180,6 +182,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"規劃前往 Zygor 攻略目前步驟的旅程，無需 TomTom 或橋接插件。Zygor 保留自己的箭頭。" -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"規劃前往 Guidelime 目前攻略步驟的旅程。在我們的箭頭顯示時，Guidelime 的箭頭會讓開。"
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"規劃前往 OpenXP 目前攻略步驟的旅程。在我們的箭頭顯示時，OpenXP 的箭頭會讓開。"
 L["Play a sound when you reach the goal"] = "抵達目標時播放音效"
 L["Play a sound with alerts"] = "提醒時播放音效"
 L["Plays even with the game in the background."] = "遊戲在背景時也會播放。"
@@ -191,6 +195,7 @@ L["Repair"] = "修理"
 L["RestedXP guide"] = "RestedXP指南"
 L["Resume Dugi guide"] = "繼續 Dugi 攻略" -- mt
 L["Resume Guidelime guide"] = "繼續 Guidelime 攻略"
+L["Resume OpenXP guide"] = "繼續 OpenXP 攻略"
 L["Resume RestedXP guide"] = "繼續RestedXP指南"
 L["Resume guide"] = "繼續指南"
 L["Return to your corpse"] = "返回你的屍體"
