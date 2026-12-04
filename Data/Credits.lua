@@ -6,6 +6,8 @@ ns.Credits = {
 	players = {
 		{ name = "colsephiroth", what = "Journey-key clicks on Questie minimap icons plan a journey" },
 		{ name = "xalic", what = "No Lua error hovering Questie minimap icons" },
+		{ name = "brentpaterson", what = "Engineering teleporters in journeys" },
+		{ name = "aedionek", what = "Mage teleports with the reagent economy on" },
 		{ name = "wfournier", what = "Steadier routes near a quest zone's edge" },
 		{ name = "deathmvp1", what = "The first segment stays put while you walk" },
 		{ name = "TheoTheFox", what = "The first segment stays put while you walk" },

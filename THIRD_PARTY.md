@@ -67,6 +67,8 @@ Credit for the reports and requests behind the addon.
 |---|---|---|
 | [colsephiroth](https://github.com/colsephiroth) | Journey-key clicks on Questie minimap icons plan a journey | GitHub, #1496 |
 | xalic | No Lua error hovering Questie minimap icons | Discord thread 1577993580763553812, #1498 |
+| [brentpaterson](https://github.com/brentpaterson) | Engineering teleporters in journeys | GitHub, #1484 |
+| aedionek | Mage teleports with the reagent economy on | CurseForge comment 100060598, #1501 |
 | [wfournier](https://github.com/wfournier) | Steadier routes near a quest zone's edge | GitHub, #1483 |
 | deathmvp1 | The first segment stays put while you walk | CurseForge comment 100040263, #1483 |
 | TheoTheFox | The first segment stays put while you walk | CurseForge comment 100043141, #1483 |
