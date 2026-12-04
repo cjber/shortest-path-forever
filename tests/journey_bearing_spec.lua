@@ -54,9 +54,11 @@ local cases = {
 		move(d, 20 + ns.db.offPathTolerance - 1)
 		d.update(0.2)
 		assert(#paths.batches == before + 2, "movement within tolerance leaves the bearing alone")
-		paths.auto = true
 		move(d, 20 + ns.db.offPathTolerance + 1)
 		d.update(0.2)
+		assert(#paths.batches == before + 2, "moving on waits out the retry delay since the last search")
+		paths.auto = true
+		d.update(3)
 		assert(#paths.batches == before + 4 and ns.JourneyPlan() and not drawn(), "a later route replaces the bearing")
 	end,
 	["one poll refresh at expiry"] = function()

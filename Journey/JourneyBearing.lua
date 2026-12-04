@@ -10,7 +10,7 @@ local RETRY_DELAY = 3
 local Bearing = {}
 ns.JourneyBearing = Bearing
 
----@type {goal: SPFPoint, points: SPFWalkPoints, from: SPFPoint, due?: boolean, retried?: boolean}?
+---@type {goal: SPFPoint, points: SPFWalkPoints, from: SPFPoint, due?: boolean, retriedAt?: number}?
 local state
 
 function Bearing.Active()
@@ -101,17 +101,19 @@ function Bearing.Update(driver, x, y, map, changed, replace, near, arrive, follo
 	if refreshed then
 		current.from = { map = map, x = x, y = y }
 		if current.due then
-			current.due, current.retried = nil, true
+			current.due, current.retriedAt = nil, GetTime()
 		end
 		return
 	end
-	local from = current.from
-	local moved = current.retried
+	-- A retry discards both endpoints' work, so moving on starts one at most every RETRY_DELAY.
+	local from, now = current.from, GetTime()
+	local moved = current.retriedAt
+		and now - current.retriedAt >= RETRY_DELAY
 		and (map ~= from.map or (x - from.x) ^ 2 + (y - from.y) ^ 2 > ns.db.offPathTolerance ^ 2)
 	if (current.due or moved) and Search.Status() == 0 then
 		current.from = { map = map, x = x, y = y }
-		current.due, current.retried = nil, true
-		driver.replannedAt = GetTime()
+		current.due, current.retriedAt = nil, now
+		driver.replannedAt = now
 		Search.Start(goal, nil, progress, follow, false, policy, true)
 	end
 end
