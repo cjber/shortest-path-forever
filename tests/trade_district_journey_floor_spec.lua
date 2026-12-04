@@ -143,8 +143,8 @@ end
 
 local FLOOR_WAIT = ns.L["Finding your floor: walk a few steps or point at a nearby NPC."]
 
--- The reported start: the journey waits and the tracker says why. The floor settles while walking to walk 8, and the
--- journey plans on its own from a later Poll.
+-- The reported start: the journey waits, the tracker says why, and the wait needs no new Start (the blocks below settle
+-- it by a range check and by a reload).
 do
 	Search.Reset()
 	Floor.Forget()

@@ -208,6 +208,8 @@ end
 
 -- Follow the player to (x, y) on map from the walking map alone.
 local function Follow(map, x, y)
+	-- Any sample spends the record's grace: a logout from here saves this floor or none, never the unspent old one.
+	sampled = true
 	if not (Grid and Path and Path.HasData(map)) or UnitOnTaxi("player") then
 		-- A taxi carries you to another floor without the walking map following: the saved floor is not yours there.
 		if UnitOnTaxi("player") then
@@ -233,7 +235,6 @@ local function Follow(map, x, y)
 		return
 	end
 	landing = nil
-	sampled = true
 	if InCombatLockdown() then
 		-- Held, not followed; a knockback seen here still counts once combat ends.
 		followState = here and "here" or nil
