@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.52.3] - 2026-12-04
+
+### Fixed
+
+- A walk from where you stand in Stormwind's Trade District remembers your floor across a reload, so it follows the streets instead of starting under the city. A journey from a spot whose floor is not known yet or is ambiguous waits with a tracker message and plans by itself once you move or point at a nearby NPC. `WalkPath` and `EstimateWalks` from `"player"` refuse with `"floor"` instead. (#1518)
+
 ## [1.52.2] - 2026-12-04
 
 ### Fixed
