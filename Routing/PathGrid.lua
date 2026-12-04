@@ -34,7 +34,7 @@ Path.clusters = 64 -- secondary count ceiling per map (at least 4)
 -- Decoded entrances/edges across all maps. A reverse search across a continent keeps a ring of clusters in use, each
 -- with its inbound lists; 4 MB held about 55 of them, and a search over most of Kalimdor rebuilt each cluster's lists
 -- about five times (#1074).
-Path.graphKB = 8192
+Path.graphKB = 16384 -- decoded entrance graphs across all maps, with their edges and road ratios
 Path.cacheKB = 24576 -- decoded grids across all maps; active corridors may exceed it
 Path.clock = debugprofilestop or function()
 	return os.clock() * 1000
@@ -966,7 +966,7 @@ local function evict(st, oldest)
 	if st.D.packed and st.D.ceiling then
 		st.D.ceiling[oldest + 1] = nil
 	end
-	st.linksIn[oldest], st.road[oldest], st.roadEdges[oldest], st.roadIn[oldest] = nil, nil, nil, nil
+	st.linksIn[oldest], st.road[oldest] = nil, nil
 	st.decoded = st.decoded - 1
 end
 
@@ -1067,6 +1067,20 @@ local function cellOf(st, k, node)
 end
 
 local graphKB, graphClock = 0, 0
+-- Everything derived from a cluster's graph counts toward Path.graphKB and goes with it.
+local function charge(st, k, bytes)
+	st.graphSize[k], graphKB = st.graphSize[k] + bytes / 1024, graphKB + bytes / 1024
+end
+
+-- The bytes of a Lua array filled one entry at a time: its slots double.
+local function arrayBytes(n)
+	local capacity = 1
+	while capacity < n do
+		capacity = capacity * 2
+	end
+	return 64 + capacity * 16
+end
+
 local function trimGraphs()
 	while graphKB > Path.graphKB do
 		local owner, oldest, age = nil, nil, huge
@@ -1086,6 +1100,7 @@ local function trimGraphs()
 		end
 		owner.graphIndex[oldest] = nil
 		owner.outDeg[oldest], owner.inBuilt[oldest], owner.baseBuilt[oldest] = nil, nil, nil
+		owner.roadEdges[oldest], owner.roadIn[oldest] = nil, nil
 		if owner.D.packed then
 			owner.D.graph[oldest + 1] = nil
 		end
@@ -1385,12 +1400,7 @@ local function edgesAt(st, id, roads)
 		else
 			st.nadj[id] = adj
 		end
-		local capacity = 1
-		while capacity < #adj do
-			capacity = capacity * 2
-		end
-		local size = (64 + capacity * 16) / 1024
-		st.graphSize[k], graphKB = st.graphSize[k] + size, graphKB + size
+		charge(st, k, arrayBytes(#adj))
 	end
 	return adj
 end
@@ -1486,6 +1496,9 @@ local function buildInbound(st, k, roads)
 			end
 		end
 	end
+	-- Another search may have released the cluster's graph while this one paused: lists published without it would
+	-- stay for good and hold their share of the budget.
+	nodesOf(st, k)
 	local bytes = 0
 	for id, list in pairs(into) do
 		if roads == false then
@@ -1495,9 +1508,7 @@ local function buildInbound(st, k, roads)
 		end
 		bytes = bytes + 64 + #list * 16
 	end
-	local size = bytes / 1024
-	st.graphSize[k] = (st.graphSize[k] or 0) + size
-	graphKB = graphKB + size
+	charge(st, k, bytes)
 	if roads == false then
 		st.baseBuilt[k] = true
 	else
@@ -1519,13 +1530,7 @@ local function adjacent(st, id, roads)
 			list[i] = adj[i]
 		end
 		st.baseAdj[id] = list
-		local k = floor(id / 4096)
-		local capacity = 1
-		while capacity < #list do
-			capacity = capacity * 2
-		end
-		local size = (64 + capacity * 16) / 1024
-		st.graphSize[k], graphKB = st.graphSize[k] + size, graphKB + size
+		charge(st, floor(id / 4096), arrayBytes(#list))
 	end
 	return st.baseAdj[id]
 end
@@ -1677,20 +1682,25 @@ local function roadEdges(st, id)
 	local k = floor(id / 4096)
 	local data = st.roadEdges[k]
 	if not data then
+		nodesOf(st, k)
+		-- Edge offsets come from the degrees: no entrance's edges are decoded to find another's ratios.
 		data = { ratios = decodeRoadEdges(st, k), at = {}, byId = {} }
-		local offset = 0
-		for _, node in ipairs(nodesOf(st, k)) do
-			data.at[node] = offset
-			offset = offset + #adjacent(st, node) / 3
+		local degree, offset = st.outDeg[k], 0
+		for i = 1, degree and #degree or 0 do
+			data.at[i] = offset
+			offset = offset + degree[i]
 		end
-		st.roadEdges[k] = data
+		if degree then
+			st.roadEdges[k] = data
+			charge(st, k, arrayBytes(#data.ratios) + arrayBytes(#data.at))
+		end
 	end
 	local cached = data.byId[id]
 	if cached then
 		return cached
 	end
 	local adj = adjacent(st, id)
-	local base = data.at[id] or 0
+	local base = data.at[id % 4096 + 1] or 0
 	local r = {}
 	for e = 1, #adj / 3 do
 		local j = (base + e) * 4
@@ -1699,7 +1709,11 @@ local function roadEdges(st, id)
 		r[e * 4 - 1] = data.ratios[j - 1] or OFFROAD
 		r[e * 4] = data.ratios[j] or 1
 	end
-	data.byId[id] = r
+	-- Reading the edges may have released the cluster's graph, and these ratios with it.
+	if st.roadEdges[k] == data then
+		data.byId[id] = r
+		charge(st, k, 64 + arrayBytes(#r))
+	end
 	return r
 end
 
@@ -1709,13 +1723,8 @@ end
 local function roadEdgesIn(st, id)
 	local k = floor(id / 4096)
 	local data = st.roadIn[k]
-	if not data then
-		data = { byId = {} }
-		st.roadIn[k] = data
-	end
-	local cached = data.byId[id]
-	if cached then
-		return cached
+	if data and data[id] then
+		return data[id]
 	end
 	local into = preceding(st, id)
 	local r = {}
@@ -1736,7 +1745,15 @@ local function roadEdgesIn(st, id)
 		r[e * 4 - 1] = ratios and ratios[j - 1] or OFFROAD
 		r[e * 4] = ratios and ratios[j] or 1
 	end
-	data.byId[id] = r
+	if st.graphSize[k] then
+		data = st.roadIn[k]
+		if not data then
+			data = {}
+			st.roadIn[k] = data
+		end
+		data[id] = r
+		charge(st, k, 64 + arrayBytes(#r))
+	end
 	return r
 end
 
@@ -2848,6 +2865,12 @@ local function Idle()
 		end
 		if st.D.packed then
 			st.D.grid, st.D.height, st.D.floor = {}, {}, {}
+			-- Inbound lists read neighbours' records without decoding their graphs, outside the graph budget.
+			for key in pairs(st.D.graph) do
+				if not st.nodes[key - 1] then
+					st.D.graph[key] = nil
+				end
+			end
 		end
 	end
 	trimGraphs()
