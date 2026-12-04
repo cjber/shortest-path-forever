@@ -661,4 +661,4 @@ L["Use engineering teleports"] = "使用工程傳送器"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"旅程可以從使用背包中的工程傳送器開始，並計入冷卻時間。"
 L["Equip %s, then use it when ready"] = "裝備%s，冷卻結束後使用"
-L["A bearing when no route is found."] = "找不到路線時顯示方位。"
+L["Walks from Stormwind's streets stay on the street."] = "從暴風城街道出發的步行路線會留在街道上。"
