@@ -170,7 +170,7 @@ assert(onlyHearth and onlyHearth.arrive == 15000, "retain Hearthstone when no al
 -- What this character can cast, read from the client.
 do
 	local secret = {}
-	local items, spells, cooldowns, itemCooldowns, casts = {}, {}, {}, {}, {}
+	local items, spells, cooldowns, itemCooldowns, casts, usable = {}, {}, {}, {}, {}, {}
 	local bindName, position, onEvent = "Goldshire", { 10, 20, 30, 0 }, nil
 	local registered, clock, travelTick, wakes, reads = {}, 100, nil, 0, 0
 	-- One second on the travel clock, as Core's ticker samples it.
@@ -210,6 +210,12 @@ do
 			end,
 		},
 		C_Spell = {
+			-- A known spell is castable unless the test says the client refuses it; a teleport's reagent is the
+			-- client's own requirement, so no count here can change the answer.
+			IsSpellUsable = function(id)
+				reads = reads + 1
+				return usable[id] ~= false
+			end,
 			GetSpellInfo = function(id)
 				return casts[id] and { castTime = casts[id] }
 			end,
@@ -256,15 +262,18 @@ do
 	spells[3561] = true
 	reads = 0
 	assert(#Usable(5000) == 0 and reads == 0, "a replan between events asks the client nothing")
+	usable[3561] = false
 	changed("SPELLS_CHANGED")
 	places, ready = Usable(5000)
 	assert(#places == 1 and places[1].spell == 3561 and places[1].map == 0, "a known teleport is a place")
-	assert(not ready[1], "without its rune it cannot be cast")
-	items[17031] = 1
-	changed("BAG_UPDATE_DELAYED")
+	assert(not ready[1], "the client says it cannot be cast")
+	-- Reagent economy on (#1501): no rune in the bags, and the client still says the teleport is castable.
+	usable[3561] = true
+	changed("SPELL_UPDATE_USABLE")
 	local same
 	same, ready = Usable(5000)
-	assert(same == places and ready[1] == 5000, "the same places, now ready")
+	assert(items[17031] == nil, "no rune is in the bags")
+	assert(same == places and ready[1] == 5000, "the client's answer, not a reagent count, makes it ready")
 	cooldowns[3561] = { startTime = 90, duration = 60 }
 	changed("SPELL_UPDATE_COOLDOWN")
 	assert(select(2, Usable(5000))[1] == 55000, "the cooldown left delays it")

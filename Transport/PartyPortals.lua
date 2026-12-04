@@ -7,8 +7,9 @@ end
 
 -- A party mage's capital portals. The client exposes no API for another player's spellbook, so the player declares
 -- them: the setting says a mage is in the group and which capitals that mage can open. The destinations and their
--- positions come from Data/Teleports.lua (mage teleports that spend a Rune of Teleportation), matched to the capital
--- zones in Data/Zones.lua; no coordinate is typed in here.
+-- positions come from Data/Teleports.lua (mage teleports, recognised by their Rune of Teleportation reagent; with
+-- reagent economy the mage needs none in the bags), matched to the capital zones in Data/Zones.lua; no coordinate is
+-- typed in here.
 local MAGE_RUNE = 17031
 -- The ask and the portal together: a Hearthstone's cast plus a short wait.
 local ASK = 13000

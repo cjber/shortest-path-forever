@@ -11,25 +11,23 @@ for _, file in ipairs({
 	driver.load(file)
 end
 
-local stocked = true
+local usable = true
 local cooldown = { startTime = 0, duration = 0 }
 ns.charDB = {}
 ns.db.teleports = true
 ns.Teleports = {
-	{ spell = 3561, cast = 10000, to = { map = 1, x = 0, y = 4990 }, reagents = { [17031] = 1 } },
+	{ spell = 3561, cast = 10000, to = { map = 1, x = 0, y = 4990 } },
 }
 env.GetBindLocation = function()
 	return "Inn"
 end
-env.C_Item = {
-	GetItemCount = function()
-		return stocked and 1 or 0
-	end,
-}
 env.C_SpellBook.IsSpellKnown = function()
 	return true
 end
 env.C_Spell = {
+	IsSpellUsable = function()
+		return usable
+	end,
 	GetSpellCooldown = function()
 		return cooldown
 	end,
@@ -58,13 +56,13 @@ assert(ns.EstimateContextRevision() == stable, "cooldown timestamp drift must no
 local removed = ns.StopOrder.Begin(stops, origin)
 assert(step(removed) == "working")
 local before = ns.EstimateContextRevision()
-stocked = false
-driver.fire("BAG_UPDATE_DELAYED")
-assert(step(removed) == "invalid" and removed.reason == "context-changed", "reagent loss invalidates partial order")
-assert(ns.EstimateContextRevision() > before, "reagent loss advances context revision")
+usable = false
+driver.fire("SPELL_UPDATE_USABLE")
+assert(step(removed) == "invalid" and removed.reason == "context-changed", "usability loss invalidates partial order")
+assert(ns.EstimateContextRevision() > before, "usability loss advances context revision")
 
-stocked = true
-driver.fire("BAG_UPDATE_DELAYED")
+usable = true
+driver.fire("SPELL_UPDATE_USABLE")
 local restored = ns.StopOrder.Begin(stops, origin)
 assert(step(restored) == "working")
 for _ = 1, 8 do
@@ -74,7 +72,7 @@ for _ = 1, 8 do
 end
 assert(
 	restored.status == "ready" and restored.points[1].title == "Far teleport",
-	"reagent regain restores teleport ordering"
+	"usability regain restores teleport ordering"
 )
 
 -- A cooldown reset changes the stable producer state even while the slot remains present.

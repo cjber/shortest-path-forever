@@ -44,14 +44,18 @@ local function Known(teleport)
 	return C_SpellBook.IsSpellKnown(teleport.spell)
 end
 
+-- Whether the client says the spell can be cast with the bags as they are now. Its reagents are the client's to
+-- require: with reagent economy on a mage teleport is castable with no rune in the bags, and counting the item here
+-- would drop it (#1501). Lacking only mana does not rule it out. An item's use is its own (Known found it).
 ---@param teleport SPFTeleport
-local function Stocked(teleport)
-	for item, count in pairs(teleport.reagents or {}) do
-		if C_Item.GetItemCount(item) < count then
-			return false
-		end
+---@return boolean
+local function Castable(teleport)
+	if teleport.item then
+		return true
 	end
-	return true
+	local usable, insufficientPower = C_Spell.IsSpellUsable(teleport.spell)
+	return (canaccessvalue(usable) and usable == true)
+		or (canaccessvalue(insufficientPower) and insufficientPower == true)
 end
 
 -- The global cooldown every cast puts every teleport on; real teleport cooldowns are minutes. A cooldown no longer
@@ -94,10 +98,10 @@ local function CastTime(teleport)
 	return canaccessvalue(cast) and cast and cast > 0 and cast or teleport.cast
 end
 
--- What the client says about each teleport: whether this character has it, and when it can be cast (nil without its
--- reagents or while the cooldown is secret). A replan reads this every few seconds and the bags alone are many client
--- calls, so it is read once and kept until an event says the bags, the spellbook or a cooldown changed (Init below),
--- or until the earliest cooldown it holds ends.
+-- What the client says about each teleport: whether this character has it, and when it can be cast (nil when the
+-- client says it cannot, such as for a missing reagent, or while the cooldown is secret). A replan reads this every
+-- few seconds and the bags alone are many client calls, so it is read once and kept until an event says the bags,
+-- the spellbook, usability or a cooldown changed (Init below), or until the earliest cooldown it holds ends.
 ---@class SPFTeleportState
 ---@field known boolean
 ---@field deadline number? the GetTime() its cooldown ends at, 0 when there is none
@@ -118,7 +122,7 @@ local function States()
 	states, list, fresh, expires = {}, ns.Teleports, true, math.huge
 	for _, teleport in ipairs(ns.Teleports or {}) do
 		local known, deadline = Known(teleport), nil
-		if known and Stocked(teleport) then
+		if known and Castable(teleport) then
 			deadline = select(2, Cooldown(teleport))
 			if not deadline then
 				-- A secret cooldown is never kept: the next read asks again.
@@ -234,9 +238,16 @@ end
 -- screen's end looks again; the wait ends a minute after the cast, or after the loading screen it ends in.
 local JUMP_YARDS, JUMP_SPEED, WAIT, AFTER_LOADING = 100, 20, 60, 10
 local bindSpells = {}
--- The events that change what States() read: the bags (items and reagents), the spellbook, and cooldowns.
-local CHANGES =
-	{ BAG_UPDATE_DELAYED = true, SPELLS_CHANGED = true, SPELL_UPDATE_COOLDOWN = true, BAG_UPDATE_COOLDOWN = true }
+-- The events that change what States() read: the bags (items and reagents), the spellbook and its data, usability and
+-- cooldowns.
+local CHANGES = {
+	BAG_UPDATE_DELAYED = true,
+	SPELLS_CHANGED = true,
+	SPELL_DATA_LOAD_RESULT = true,
+	SPELL_UPDATE_USABLE = true,
+	SPELL_UPDATE_COOLDOWN = true,
+	BAG_UPDATE_COOLDOWN = true,
+}
 ---@type {name: string, map?: number, x?: number, y?: number, at: number, deadline: number}?
 local landing
 
