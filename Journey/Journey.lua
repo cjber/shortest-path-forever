@@ -5,6 +5,7 @@ if ns.broken then
 	return
 end
 local L = ns.L
+local Bearing = ns.JourneyBearing
 
 -- A map click with the journey key held: the fastest way there from here, by foot, flight, boat, zeppelin, tram and
 -- portal,
@@ -207,56 +208,6 @@ local function Near(node, reach)
 	return not (height and math.abs(height - node.z) > OTHER_FLOOR)
 end
 
--- The client's own answer for the quests a held stop names: true inside any of their areas, false outside them
--- all, nil when the stop names none or the client has or shares no answer for any of them.
----@param point SPFPoint
----@return boolean?
-local function InsideQuestArea(point)
-	local insideQuestBlob = C_Minimap and C_Minimap.IsInsideQuestBlob
-	if not (point.questIDs and insideQuestBlob) then
-		return nil
-	end
-	local answer
-	for _, questID in ipairs(point.questIDs) do
-		local inside = insideQuestBlob(questID)
-		if canaccessvalue(inside) then
-			if inside == true then
-				return true
-			end
-			answer = false
-		end
-	end
-	return answer
-end
-
--- Whether the player stands in a held stop's objective area. A stop that names the quests it stands for is
--- answered by the client's own blob state, which is what its minimap draws and the player sees; a client that
--- withholds or does not have it, and a stop the guide only has circles for, falls back to the shapes and radius.
----@param point SPFPoint?
----@return boolean
-function ns.StopInside(point)
-	if not (point and point.hold) then
-		return false
-	end
-	local inside = InsideQuestArea(point)
-	if inside ~= nil then
-		return inside
-	end
-	local x, y, _, map = ns.JourneyPosition()
-	if not (x and map == point.map) then
-		return false
-	end
-	if point.shapes then
-		for _, shape in ipairs(point.shapes) do
-			if shape.map == map and (x - shape.x) ^ 2 + (y - shape.y) ^ 2 <= shape.radius ^ 2 then
-				return true
-			end
-		end
-		return false
-	end
-	return point.radius ~= nil and (x - point.x) ^ 2 + (y - point.y) ^ 2 <= point.radius ^ 2
-end
-
 ---@type SPFRoutePolicy
 local journeyPolicy = "normal"
 
@@ -276,6 +227,7 @@ local function EndJourney(reason)
 	ForgetPendingFocus()
 	Search.Reset()
 	goal, result, nextPoint = nil, nil, nil
+	Bearing.Reset()
 	replacingGoal = false
 	transportChanged = nil
 	ns.AvoidTransport.Forget()
@@ -376,7 +328,9 @@ end
 
 local function StartGuide()
 	Guide.Start()
-	UpdateProgress()
+	if not Bearing.Show() then
+		UpdateProgress()
+	end
 	if ns.RefreshJourneyPin then
 		ns.RefreshJourneyPin()
 	end
@@ -632,7 +586,9 @@ local function Follow(route, news)
 		end
 		progress.index, progress.departed = 1, false
 		Guide.Retarget()
-		if not result then
+		if result then
+			Bearing.Reset()
+		elseif not Bearing.Failed(goal) then
 			StopGuide()
 		end
 		-- The plan is ready or has been replaced: the legs Journey() reports, and where each starts and ends, may
@@ -717,6 +673,9 @@ local function Update(self, elapsed)
 	end
 	local changed, replace = policyChanged, transportChanged
 	policyChanged, transportChanged = nil, nil
+	if Bearing.Active() and not nextPoint then
+		return Bearing.Update(self, x, y, map, changed, replace, Near, Arrive, Follow, progress, journeyPolicy)
+	end
 	if goal and Search.ShouldRetry(changed, map, x, y) then
 		Search.Start(goal, result, progress, Follow, replace, journeyPolicy)
 	else
@@ -761,6 +720,7 @@ local waitingGuided = false
 -- The run is starting: searches stop, and the journey keeps its goal, route and progress for later.
 function ns.SuspendJourney()
 	waitingGuided = goal ~= nil and Guide.Active()
+	Bearing.Reset()
 	Search.Cancel()
 end
 
@@ -800,6 +760,7 @@ function ns.RetargetJourney(point)
 	local same = SamePlace(goal, point)
 	goal, nextPoint = point, nil
 	if not same then
+		Bearing.Reset()
 		replacingGoal = result ~= nil
 		withoutHearth = false
 	end
@@ -835,6 +796,7 @@ end
 ---@return boolean
 function ns.StartJourney(point, policy)
 	ForgetPendingFocus()
+	Bearing.Reset()
 	policy = policy or "normal"
 	point = ns.InstanceEntrance(point)
 	if CorpseRun() then

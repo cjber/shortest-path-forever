@@ -68,6 +68,7 @@ local ARRIVAL_WIDTH, ARRIVAL_TITLE_LINES, ARRIVAL_LINE_LIMIT = 240, 2, 3
 ---@type SPFArrowFrame
 local frame
 local source, path, index, target, placeTarget, native, shared
+local bearingOnly
 local caveTarget, caveInstruction
 -- suffix[i] is the walking distance from path[i] to the last bend along the bends, built when the guide's stops
 -- refresh so a moving frame reads it instead of re-walking every remaining segment (WFA-13).
@@ -394,8 +395,8 @@ local function Update(elapsed)
 	end
 	local moved = x ~= frame.x or y ~= frame.y or map ~= frame.map or facing ~= frame.facing
 	-- The slow poll detects mouse turns, passive transport motion and sight opening when terrain is decoded.
-	local markerShown = NativeMarkerShown()
-	local direct = ns.db.arrowDirect == true
+	local markerShown = not bearingOnly and NativeMarkerShown()
+	local direct = bearingOnly or ns.db.arrowDirect == true
 	ns.AdvanceGuide()
 	if revision ~= updating then
 		return
@@ -403,7 +404,7 @@ local function Update(elapsed)
 	local pointing = (not direct and SightAim(x, y, map)) or Pointing(direct, map)
 	-- A marker Guide placed already leads; only a marker someone else drew needs reading back.
 	local sharedMarker = markerShown and not native and NativeMarkerAt(pointing)
-	local mode = ns.db.arrowLabel
+	local mode = not bearingOnly and ns.db.arrowLabel or nil
 	local second = (mode == "time" or mode == "both") and math.floor(GetTime()) or nil
 	if
 		not frame.updating
@@ -938,6 +939,12 @@ function ns.RedrawGuideMarker()
 	renderedPoint = nil
 end
 
+local function SetProgressTitle()
+	frame.Progress:SetText(
+		bearingOnly and L["Bearing only (not a route)"] or destination and destination.routeTitle or ""
+	)
+end
+
 -- Refresh arrow rendering without changing the canonical walk or its progress.
 function ns.ArrowBearingChanged()
 	-- The frame also runs the marker-only poll, so it is made even while another arrow keeps it hidden.
@@ -946,7 +953,7 @@ function ns.ArrowBearingChanged()
 		if arrival then
 			ShowArrival(arrival)
 		else
-			frame.Progress:SetText(destination and destination.routeTitle or "")
+			SetProgressTitle()
 			frame.linesDirty = true
 		end
 	end
@@ -973,7 +980,7 @@ end
 ---@param placeBend? fun(point: SPFPoint, fading: boolean): boolean?
 ---@param stop SPFPlace?
 ---@param goal SPFPoint?
-function ns.PointGuideArrow(points, placeBend, stop, goal)
+function ns.PointGuideArrow(points, placeBend, stop, goal, bearing)
 	ns.PointCastPrompt(nil)
 	-- Any new directions, or none, end an arrival pin: only the stop Journey says was reached wears it.
 	EndArrival()
@@ -981,6 +988,7 @@ function ns.PointGuideArrow(points, placeBend, stop, goal)
 	if points and #points == 0 then
 		points = nil
 	end
+	bearingOnly = bearing == true
 	if points ~= source then
 		source = points
 		ns.RefreshGuideStops()
@@ -995,7 +1003,7 @@ function ns.PointGuideArrow(points, placeBend, stop, goal)
 		return
 	end
 	if ns.SyncTomTomGuide then
-		ns.SyncTomTomGuide(points, stop, goal)
+		ns.SyncTomTomGuide(not bearingOnly and points or nil, stop, goal)
 		if revision ~= updating then
 			return
 		end
@@ -1013,7 +1021,7 @@ function ns.PointGuideArrow(points, placeBend, stop, goal)
 	if not frame then
 		Create()
 	end
-	frame.Progress:SetText(goal and goal.routeTitle or "")
+	SetProgressTitle()
 	-- Each new leg reads the quest log again: only a leg or a quest event rebuilds the lines, never a frame.
 	frame.linesDirty = true
 	if DirectionsShown() then
@@ -1083,6 +1091,9 @@ end
 
 -- The compass shares the arrow's clear aim when it has one. Otherwise it follows the map's choice of markers.
 function ns.GuideTargets()
+	if bearingOnly then
+		return nil
+	end
 	ns.AdvanceGuide()
 	if path then
 		if ns.db.arrowDirect ~= true then
@@ -1104,6 +1115,9 @@ end
 -- The returned points are Guide's own; Core/API.lua makes the public copies.
 ---@return SPFPoint? target, SPFWalkPoints? source, integer? index, SPFPlace? stop, SPFPoint? goal
 function ns.GuideState()
+	if bearingOnly then
+		return nil
+	end
 	ns.AdvanceGuide()
 	if not (target and source and index) then
 		return nil

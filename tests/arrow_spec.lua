@@ -743,4 +743,12 @@ ns.ZoneMap, env.C_Map.GetMapInfoAtPosition = zoneMap, mapInfoAt
 caveMapType.Zone, caveMapType.Dungeon, caveMapType.Micro = zoneType, dungeonType, microType
 ns.PointGuideArrow(points, place)
 assert(not ns.GuideInstruction(), "rerouting to a surface path clears the cue")
+local destination = points[#points]
+ns.PointGuideArrow({ destination }, nil, nil, destination, true)
+assert(frame.Progress.text == "Bearing only (not a route)", "the fallback arrow labels the bearing")
+assert(frame:IsShown() and ns.ArrowLeads(), "the bearing is visible")
+assert(not ns.GuideState() and not ns.GuideTargets(), "the bearing is private to the arrow")
+ns.PointGuideArrow(points, place)
+assert(frame.Progress.text == "" and ns.GuideState(), "route guidance replaces the bearing label")
+
 print("arrow_spec: ok")

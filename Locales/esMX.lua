@@ -669,3 +669,4 @@ L["Plan journeys to Mountbound's current guide step."] = "Planifica viajes al pa
 L["Mountbound"] = "Mountbound" -- mt
 L["Controller players can open the map button menu and Nearby services again."] =
 	"Con control ya puedes volver a abrir el menú del botón del mapa y los servicios cercanos." -- mt
+L["Bearing only (not a route)"] = "Solo dirección (sin ruta)" -- mt

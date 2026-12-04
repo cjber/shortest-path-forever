@@ -1148,15 +1148,19 @@ function Search.Clear(same, policy)
 	return repeated
 end
 
--- The journey is over: nothing of its search is kept.
-function Search.Reset()
-	Search.Clear(false)
+local function DiscardBatches()
 	for _, batch in pairs({ start = startBatch, goal = goalBatch }) do
 		if batch.job then
 			ns.Path.Cancel(batch.job)
 		end
 	end
 	startBatch, goalBatch = nil, nil
+end
+
+-- The journey is over: nothing of its search is kept.
+function Search.Reset()
+	Search.Clear(false)
+	DiscardBatches()
 	search = nil
 	-- A goal moved for this journey is not moved for the next: the player may stand on it by then.
 	grounded = nil
@@ -1217,7 +1221,14 @@ end
 ---@param listener fun(route: SPFPlan?, news: SPFSearchNews)
 ---@param replace? boolean the route being replaced leads somewhere else, so the next plan takes over
 ---@param policy? SPFRoutePolicy
-local function Start(point, route, state, listener, replace, policy)
+---@param retry? boolean the last search ended without a route
+local function Start(point, route, state, listener, replace, policy, retry)
+	if retry then
+		-- A retry must search the endpoints again even if the player still stands on the same node.
+		Search.Clear(false, policy)
+		DiscardBatches()
+		grounded = nil
+	end
 	goal, publish, costError = point, listener, nil
 	policy = policy or "normal"
 	if policy ~= routePolicy then
@@ -1255,6 +1266,7 @@ local function Poll(changed, replace)
 		local costsChanged = Avoid()
 		if changed or costsChanged then
 			RefreshCosts(true, true, replace)
+			return true
 		end
 	end
 	-- No batch has started, or a callback waited for a readable position.
@@ -1266,6 +1278,7 @@ local function Poll(changed, replace)
 	-- Search callbacks may finish while position is unavailable; resume from readable endpoints.
 	if stale and not (followed and UnitOnTaxi("player")) then
 		RefreshCosts(true, true)
+		return true
 	end
 end
 
@@ -1359,8 +1372,8 @@ local function Checked(fn, ...)
 	end
 end
 
-function Search.Start(point, route, state, listener, replace, policy)
-	Checked(Start, point, route, state, listener, replace, policy)
+function Search.Start(point, route, state, listener, replace, policy, retry)
+	Checked(Start, point, route, state, listener, replace, policy, retry)
 end
 
 -- A thrown search cleared its goal. Stay stopped until the policy or the player's zone changes.
@@ -1375,11 +1388,12 @@ function Search.Poll(changed, replace)
 		return
 	end
 	-- The unchanged poll allocates nothing. Enter the journal only after a throw.
-	local ok, message = pcall(Poll, changed, replace)
-	if not ok then
-		ns.core.RecordError("journey search poll", message)
-		Search.JobFailed()
+	local ok, refreshed = pcall(Poll, changed, replace)
+	if ok then
+		return refreshed
 	end
+	ns.core.RecordError("journey search poll", refreshed)
+	Search.JobFailed()
 end
 
 function Search.Replan(riding, flying, changedRide, changedSpeed)

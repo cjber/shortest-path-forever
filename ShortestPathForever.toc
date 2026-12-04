@@ -108,6 +108,8 @@ Journey\JourneyWalks.lua
 Journey\JourneyGuide.lua
 Journey\JourneyGuidance.lua
 Journey\FlightSync.lua
+Journey\JourneyStopArea.lua
+Journey\JourneyBearing.lua
 Journey\Journey.lua
 Journey\AvoidTransport.lua
 Journey\CompanionPins.lua
