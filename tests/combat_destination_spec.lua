@@ -93,6 +93,16 @@ assert(latest.label == "Innkeeper" and confirmations() == 3, "the Nearby pick is
 combat = false
 fireEvent("PLAYER_REGEN_ENABLED")
 pump()
+-- The floor was not followed in combat: the journey waits for the first sample's decode, then plans from a later
+-- frame of its own driver (#1518).
+for _ = 1, 150 do
+	if ns.JourneyPlan() then
+		break
+	end
+	T = T + 0.016
+	runOnUpdate()
+	pump()
+end
 local plan = assert(ns.JourneyPlan(), "ending combat plots the queued journey")
 local endpoint = plan.legs[#plan.legs].to
 assert(endpoint.x == latest.x and endpoint.y == latest.y, "the plan reaches the latest destination")
