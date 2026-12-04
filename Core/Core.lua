@@ -661,9 +661,10 @@ ns.Init(function()
 			if ns.db.compass and ns.db.compassWithoutJourney then
 				ns.RefreshCompass()
 			end
-			-- A loading screen or a portal: the floor followed before it is not yours after (Routing/Floor.lua).
+			-- A loading screen or a portal: the floor followed before it is not yours after (Routing/Floor.lua). The
+			-- first one after load is the login or reload itself, which keeps the floor saved at logout.
 			if ns.Floor then
-				ns.Floor.Forget()
+				ns.Floor.EnterWorld()
 			end
 		end
 		ns.WakeTravel()

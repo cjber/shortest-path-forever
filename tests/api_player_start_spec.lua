@@ -12,7 +12,7 @@ local function equal(actual, expected, label)
 	assert(actual == expected, label .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
 end
 
-local height, band, inInstance, onTaxi = -40, nil, false, false
+local height, band, inInstance, onTaxi, split = -40, nil, false, false, false
 local bandReads = 0
 local x, y = 30, -60
 driver.move({ map = 1, x = x, y = y, z = 0 })
@@ -40,6 +40,9 @@ ns.Floor = {
 		equal(atX, x, "floor world X")
 		equal(atY, y, "floor world Y")
 		return height
+	end,
+	Split = function()
+		return split
 	end,
 }
 ns.Band = {
@@ -133,6 +136,13 @@ local function refused(expected, value, reason)
 	equal(value, nil, "refusal returns no result or cancel function")
 	equal(reason, expected, "refusal reason")
 end
+
+-- A heightless start on floors with no way between them refuses rather than guess a surface (#1518).
+height, band, split = nil, nil, true
+refused("floor", walk())
+refused("floor", costs())
+refused("floor", API.PlanRoute("PlayerFloor", "player", to, noCallback))
+split = false
 
 local finds, batches = #path.finds, #path.batches
 local db = ns.db

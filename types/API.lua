@@ -164,7 +164,7 @@
 ---@alias SPFAPIWalkReason "nodata"|"outside"|"offmesh"|"unreachable"|"error"
 
 --- Why a walking search did not start.
----@alias SPFAPIWalkRefusal "invalid"|"combat"|"loading"|"nodata"|"unavailable"
+---@alias SPFAPIWalkRefusal "invalid"|"combat"|"loading"|"nodata"|"unavailable"|"floor"
 
 --- One travel record of this character's.
 ---@class SPFAPIStat

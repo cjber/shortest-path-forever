@@ -77,8 +77,10 @@ the addon can use it once it shows the requested map.
   Pass `"player"` as `from` for either walking call, for example `WalkPath(owner, "player", to, callback)`.
   The search uses the player's position and followed floor at the time of the call. If the floor is unknown,
   the search uses the same height band as journeys when one can be measured. If the surfaces still can't be
-  narrowed down, it can start on any nearby walkable surface. Fixed `{map, x, y}` origins describe a map point
-  even when the player stands there.
+  narrowed down and they lie on floors the walking map has no way between, such as Stormwind's streets over
+  the ground beneath the city, the call refuses with `"floor"` rather than starting on a floor you may not be
+  on. It resolves as you move, or when an NPC near you is in range of one of your spells; ask again then.
+  Fixed `{map, x, y}` origins describe a map point even when the player stands there.
 
   Use `Estimate("player", nil, nil, toMap, toX, toY)` or the same arguments to `EstimateDetail` for a travel
   estimate from the player's current position. These estimates still omit endpoint terrain
@@ -254,15 +256,16 @@ to resume or `nil, "combat"` when combat blocks guidance. `JourneyState` uses `"
 
 `EstimateWalks` and `WalkPath` refuse to start with `nil` and one of `"invalid"` (an owner, place, callback or
 option they cannot use, a target on another walking map, or more than 256 targets for `EstimateWalks`),
-`"combat"`, `"loading"`, `"unavailable"` for `"player"` as above, or `"nodata"` when this build has no walking
+`"combat"`, `"loading"`, `"unavailable"` for `"player"` as above, `"floor"` for a `"player"` origin whose
+floor is unknown where floors stack with no way between them, or `"nodata"` when this build has no walking
 map for `from`'s map. Once started,
 both callbacks use `"nodata"`, `"outside"`, `"offmesh"`, `"unreachable"` or `"error"` for failures.
 `EstimateWalks` passes all costs as `false` on a batch failure, and `WalkPath` passes `nil` for the path.
 `WalkPath` also reports `"outside"` if a waypoint cannot be projected onto a uiMap.
 
-`PlanRoute` refuses with `"invalid"` (an owner, place or callback it cannot use), `"combat"`, `"loading"` or
-`"unavailable"` for `"player"` as above; it has no `"nodata"`, and its places may stand on different maps. Once
-started it fails with `"unreachable"` or `"error"`.
+`PlanRoute` refuses with `"invalid"` (an owner, place or callback it cannot use), `"combat"`, `"loading"`,
+`"unavailable"` or `"floor"` for `"player"` as above; it has no `"nodata"`, and its places may stand on different
+maps. Once started it fails with `"unreachable"` or `"error"`.
 
 ## The journey under way
 

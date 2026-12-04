@@ -159,9 +159,10 @@ function Input.Ready()
 	return Input.Loaded() and not InCombatLockdown()
 end
 
--- A live origin is the journey's own snapshot, including its followed floor or measured height band.
+-- A live origin is the journey's own snapshot, including its followed floor or measured height band. A search that
+-- would start on more than one floor the walking map cannot join refuses instead of guessing one (Floor.Split).
 ---@param heightOnly? boolean
----@return SPFPoint?, ("loading"|"combat"|"unavailable")?
+---@return SPFPoint?, ("loading"|"combat"|"unavailable"|"floor")?
 function Input.PlayerStart(heightOnly)
 	if not Input.Loaded() then
 		return Input.Loading()
@@ -172,6 +173,14 @@ function Input.PlayerStart(heightOnly)
 	if not (IsInInstance() or UnitOnTaxi("player")) then
 		local point = ns.JourneySearch.Here(heightOnly)
 		if point then
+			if
+				not heightOnly
+				and point.z == nil
+				and ns.Floor
+				and ns.Floor.Split(point.map, point.x, point.y, point.band)
+			then
+				return nil, "floor"
+			end
 			return point
 		end
 	end
@@ -193,6 +202,7 @@ function Input.Origin(map, x, y)
 		return nil
 	end
 	local from, refusal = Input.PlayerStart(true)
+	---@cast refusal ("loading"|"combat"|"unavailable")?
 	if not from then
 		return nil, nil, refusal
 	end

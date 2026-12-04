@@ -2,6 +2,12 @@
 -- of Lordaeron starts in the Undercity rather than on the ruins above it.
 local ns = {}
 assert(loadfile("tools/load_nav.lua"))(0)
+ns.Init = function(fn)
+	fn()
+end
+_G.CreateFrame = function()
+	return { RegisterEvent = function() end, SetScript = function() end }
+end
 local swimming, falling, nearDock, inCombat = false, false, nil, false
 _G.UnitOnTaxi = function()
 	return false
