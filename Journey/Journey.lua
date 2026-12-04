@@ -530,7 +530,7 @@ local function Refresh()
 		for index = progress.index, #result.legs do
 			remaining.legs[#remaining.legs + 1] = result.legs[index]
 		end
-		-- Draw the walk you are on from where you stand, not from where it was planned.
+		-- Drop passed segments while keeping the measured segment underfoot intact.
 		local leg, here = remaining.legs[1], Here()
 		if here then
 			driver.drawAt, driver.drawX, driver.drawY, driver.drawMap = GetTime(), here.x, here.y, here.map
@@ -540,8 +540,8 @@ local function Refresh()
 			-- A walk still being searched may be the one it replaces, which you have strayed from: join it where it is
 			-- nearest.
 			local found = OnWalk(points, here, not leg.measured and math.huge or nil)
-			if found then
-				local ahead = { here }
+			if found and (not leg.measured or found > 2) then
+				local ahead = { leg.measured and points[found - 1] or here }
 				for index = found, #points do
 					ahead[#ahead + 1] = points[index]
 				end

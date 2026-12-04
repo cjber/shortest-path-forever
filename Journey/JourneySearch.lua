@@ -1202,7 +1202,9 @@ local function Avoid()
 		hazards = profile
 		Walks.SetHazards(profile)
 		startCosts, goalCosts = {}, {}
+		return true
 	end
+	return false
 end
 
 -- Searches for the fastest way to point from where you stand. route is what Journey follows meanwhile (a repeated
@@ -1250,8 +1252,10 @@ local function Poll(changed, replace)
 	local landZone = landing and ns.Hazards.ZoneAt(landing.map, landing.x, landing.y)
 	if changed or zone ~= hereZone or landZone ~= landingZone then
 		-- A setting, your level or a zone you stand in or land in changed what to avoid, from where you stand now.
-		Avoid()
-		RefreshCosts(true, true, replace)
+		local costsChanged = Avoid()
+		if changed or costsChanged then
+			RefreshCosts(true, true, replace)
+		end
 	end
 	-- No batch has started, or a callback waited for a readable position.
 	local stale = not startAt or costsWaiting

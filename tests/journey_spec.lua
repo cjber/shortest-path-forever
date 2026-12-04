@@ -80,11 +80,15 @@ local points = { first.from, { map = 1, x = 600, y = 300 }, first.to }
 walking.finish(first, points, 1400)
 assert(driver.shown().legs[1].walkPoints[2] == points[2] and not ns.JourneyStatus())
 assert(select(2, ns.JourneyInfo())[1].text ~= "Finding the fastest way…")
-here = { map = 1, x = 300, y = 150 }
-driver.move(here)
-driver.update(5)
-local trimmed = driver.shown().legs[1].walkPoints
-assert(trimmed[1].x == 300 and trimmed[1].y == 150 and trimmed[2] == points[2], "drawn from where you stand")
+local batchCount = #walking.batches
+for _, x in ipairs({ 300, 304, 308 }) do
+	here = { map = 1, x = x, y = x / 2 }
+	driver.move(here)
+	driver.update(0.6)
+	local displayed = driver.shown().legs[1].walkPoints
+	assert(displayed[1] == points[1] and displayed[2] == points[2], "small moves keep the measured segment anchored")
+end
+assert(#walking.batches == batchCount, "walking along the measured segment starts no search")
 ns.TaxiNodes = { [1] = { map = 0 } }
 local walkingPlan = select(3, ns.JourneyInfo())
 walkingPlan.unknownFlight, walkingPlan.unknownFlightMaps = true, { [0] = true }
@@ -291,10 +295,7 @@ for _, destination in ipairs({ { map = 1, x = 6400, y = 100 }, { map = 0, x = 22
 				changes, previous = changes + 1, marker
 			end
 			local start = live.shown().legs[1].walkPoints[1]
-			assert(
-				(start.x - position.x) ^ 2 + (start.y - position.y) ^ 2 < 5 ^ 2,
-				"drawn start must trim within half a second while walking"
-			)
+			assert(start == a or start == b or start == path[math.max(1, i - 2)], "the drawn start is a measured bend")
 			if travelled >= 180 then
 				break
 			end
