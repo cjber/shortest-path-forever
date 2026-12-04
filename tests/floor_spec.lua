@@ -422,6 +422,7 @@ do
 	local driver = assert(loadfile("tests/journey_driver.lua"))()
 	local jns = driver.ns
 	jns.Floor = {
+		Band = function() end,
 		Landing = function()
 			return false
 		end,
@@ -447,6 +448,7 @@ do
 	local jns = driver.ns
 	local tracked = 60
 	jns.Floor = {
+		Band = function() end,
 		Landing = function()
 			return false
 		end,

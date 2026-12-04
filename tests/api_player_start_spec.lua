@@ -24,6 +24,7 @@ env.UnitOnTaxi = function()
 end
 local sampled
 ns.Floor = {
+	Band = function() end,
 	Landing = function()
 		return false
 	end,

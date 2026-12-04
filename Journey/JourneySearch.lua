@@ -77,8 +77,9 @@ end
 Search.SamePlace = SamePlace
 
 -- Where you stand, with the height of your floor when Floor.lua knows it: the walks then start on that floor rather
--- than the cheapest surface near you. Where the floor is not known, the range checks to the NPCs around you bound the
--- height instead, and the walks start on the surfaces inside that band (Band.lua, #737).
+-- than the cheapest surface near you. Where it is not one floor, the walks start on the surfaces inside the heights
+-- Floor still holds you may be on (Floor.Band, #1511), or where it follows nothing, inside the band the range checks
+-- to the NPCs around you bound (Band.lua, #737).
 ---@param heightOnly? boolean skip range checks for estimates that do not search terrain
 local function Here(heightOnly)
 	local x, y, _, map = ns.JourneyPosition()
@@ -91,7 +92,10 @@ local function Here(heightOnly)
 		ns.Floor.Sample(map, x, y)
 		z = ns.Floor.Height(map, x, y)
 	end
-	local band = z == nil and not heightOnly and ns.Band and ns.Band.At(map, x, y) or nil
+	local band = z == nil
+			and not heightOnly
+			and (ns.Floor and ns.Floor.Band(map, x, y) or ns.Band and ns.Band.At(map, x, y))
+		or nil
 	-- A lift changes your floor without moving you, so Floor does not follow it at a landing: the floor you walked in
 	-- on stands until a ride or range checks to the NPCs around you rule it out (#1472).
 	if z == nil and ns.Floor then
