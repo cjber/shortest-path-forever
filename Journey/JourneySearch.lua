@@ -606,9 +606,13 @@ local function RefreshCosts(includeGoal, forced, replace)
 	search = { initial = not followed, forced = forced, replace = replace or (search and search.replace) }
 	local here = Here()
 	if goal and not followed and Waiting(here) then
-		-- The start could be on a street or under it: plan nothing from either until the floor settles.
+		-- The start could be on a street or under it: plan nothing from either until the floor settles. The listener
+		-- still hears the first search, so the tracker draws the floor row in place of the planning line.
 		floorWaiting = true
 		startAt, costsWaiting, pendingCosts = nil, nil, 0
+		if search.initial then
+			publish(nil, "searching")
+		end
 		return
 	end
 	if here then

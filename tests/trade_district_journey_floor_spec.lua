@@ -203,6 +203,63 @@ do
 	assert(heights > 0, "the planned walk has the street's height")
 end
 
+-- A range check that rules out the ground settles the street without moving cells: the followed surfaces narrow on
+-- the same state, and the next Poll plans from them.
+do
+	ns.ClearJourney()
+	Search.Reset()
+	Floor.Forget()
+	sample(WALK7)
+	local band = assert(Floor.Band(map, WALK7.x, WALK7.y))
+	local refreshes, refreshTracker = 0, ns.RefreshTracker
+	ns.RefreshTracker = function()
+		refreshes = refreshes + 1
+	end
+	ns.StartJourney(GOAL)
+	assert(refreshes > 0, "starting the wait redraws the tracker")
+	for _ = 1, 20 do
+		driver.update(0.1)
+	end
+	equal(ns.JourneyPlan(), nil, "the journey still waits for its floor")
+	assert(Search.Waiting(), "and still says so")
+	local waitingRefreshes = refreshes
+
+	-- What Floor.Sample's Inside keeps for a range check that holds only the street surface.
+	local _, floorHere = debug.getupvalue(Floor.Height, 1)
+	assert(floorHere and floorHere.nodes, "the followed surfaces")
+	assert(Floor.Split(map, WALK7.x, WALK7.y, band), "the split answer is cached")
+	local street = {}
+	for _, surface in ipairs(floorHere.nodes) do
+		if math.abs(surface.z - 96) <= 3 then
+			street[#street + 1] = surface
+		end
+	end
+	assert(#street > 0, "the street surface is one the range check keeps")
+	floorHere.nodes = street
+
+	-- The same here and band, with the surfaces narrowed in place: the cached answer must not outlive them.
+	equal(Floor.Split(map, WALK7.x, WALK7.y, band), false, "the narrowed floor is not split")
+	for _ = 1, 500 do
+		driver.update(0.1)
+		if ns.JourneyPlan() then
+			break
+		end
+	end
+	local plan = assert(ns.JourneyPlan(), "the next Poll plans on the street")
+	equal(Search.Waiting(), false, "the wait ends without a new Start")
+	local walk = assert(plan.legs[1] and plan.legs[1].walkPoints, "the planned walk")
+	local heights = 0
+	for _, point in ipairs(walk) do
+		if point.z then
+			heights = heights + 1
+			assert(point.z > 85, "the walk stays on the street: " .. tostring(point.z))
+		end
+	end
+	assert(heights > 0, "the planned walk has the street's height")
+	assert(refreshes > waitingRefreshes, "ending the wait redraws the tracker")
+	ns.RefreshTracker = refreshTracker
+end
+
 -- A start the walking map tells apart plans at once, as it did before.
 do
 	ns.ClearJourney()

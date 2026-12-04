@@ -61,8 +61,9 @@ local decoding -- the queued Path.Decode job, one at a time
 -- The first PLAYER_ENTERING_WORLD after load is the login or reload itself, which keeps the floor saved at logout.
 -- A later loading screen or portal drops it.
 local loaded = false
--- The last Split answer, kept while the followed surfaces and the band it was asked with stay the same.
-local splitHere, splitLo, splitHi, splitValue
+-- The last Split answer, kept while the followed surfaces and the band it was asked with stay the same. The nodes
+-- table is the key, not `here`: a range check narrows the surfaces in place on the same followed state.
+local splitNodes, splitLo, splitHi, splitValue
 
 -- Cluster and local cell of global cell (gx, gy).
 local function Cell(st, gx, gy)
@@ -163,7 +164,7 @@ end
 -- first sample of a login and on a taxi, and only the first fresh sample spends the saved floor.
 local function Reset()
 	here, landing = nil, nil
-	splitHere, splitLo, splitHi, splitValue = nil, nil, nil, nil
+	splitNodes, splitLo, splitHi, splitValue = nil, nil, nil, nil
 	if Path and Path.Pin then
 		Path.Pin()
 	end
@@ -502,11 +503,12 @@ function Floor.Split(map, x, y, band)
 		return false
 	end
 	local lo, hi = band and band.lo, band and band.hi
-	if splitHere == h and splitLo == lo and splitHi == hi then
+	local surfaces = h.nodes
+	if splitNodes == surfaces and splitLo == lo and splitHi == hi then
 		return splitValue
 	end
 	local function answer(value)
-		splitHere, splitLo, splitHi, splitValue = h, lo, hi, value
+		splitNodes, splitLo, splitHi, splitValue = surfaces, lo, hi, value
 		return value
 	end
 	local st = Grid.State(map)
