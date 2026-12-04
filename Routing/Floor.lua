@@ -64,6 +64,11 @@ local loaded = false
 -- The last Split answer, kept while the followed surfaces and the band it was asked with stay the same. The nodes
 -- table is the key, not `here`: a range check narrows the surfaces in place on the same followed state.
 local splitNodes, splitLo, splitHi, splitValue
+-- What the last Follow call found: nil before any sample, "here" with the surfaces, "decode" while their clusters are
+-- queued, or "off" where the floor is not followed by design (a lift landing, a taxi, no walking data, off the grid).
+local followState
+-- Whether anything has been sampled since load. A logout before the first sample keeps the unspent record.
+local sampled = false
 
 -- Cluster and local cell of global cell (gx, gy).
 local function Cell(st, gx, gy)
@@ -164,10 +169,25 @@ end
 -- first sample of a login and on a taxi, and only the first fresh sample spends the saved floor.
 local function Reset()
 	here, landing = nil, nil
+	followState = nil
 	splitNodes, splitLo, splitHi, splitValue = nil, nil, nil, nil
 	if Path and Path.Pin then
 		Path.Pin()
 	end
+end
+
+-- Decode the clusters a sample or Split needs, one job at a time; its callback wakes the travel clock to weigh the
+-- step now, so a wait that found its clusters evicted does not stay unknown.
+local function Decode(map, missing)
+	if decoding or not (Path and Path.Decode) then
+		return
+	end
+	decoding = Path.Decode(map, missing, function()
+		decoding = nil
+		if ns.WakeTravel then
+			ns.WakeTravel()
+		end
+	end)
 end
 
 ---Stop following: the floor is unknown and the clusters kept for it can go. A floor saved at logout stays for the
@@ -189,9 +209,17 @@ end
 -- Follow the player to (x, y) on map from the walking map alone.
 local function Follow(map, x, y)
 	if not (Grid and Path and Path.HasData(map)) or UnitOnTaxi("player") then
-		return Floor.Forget()
+		-- A taxi carries you to another floor without the walking map following: the saved floor is not yours there.
+		if UnitOnTaxi("player") then
+			ClearSaved()
+		end
+		Floor.Forget()
+		followState = "off"
+		return
 	end
 	if NearLift() then
+		-- A lift changes floor without moving you on the map: the saved floor from before the landing is not yours.
+		ClearSaved()
 		-- Arriving, the floor you walked in on names the landing; standing there it is kept, until a ride.
 		if not (landing and landing.map == map) then
 			landing = { map = map, z = Floor.Height(map, x, y) }
@@ -200,12 +228,15 @@ local function Follow(map, x, y)
 			landing.z = nil
 		end
 		here = nil
+		followState = "off"
 		Path.Pin()
 		return
 	end
 	landing = nil
+	sampled = true
 	if InCombatLockdown() then
 		-- Held, not followed; a knockback seen here still counts once combat ends.
+		followState = here and "here" or nil
 		if here and IsFalling and IsFalling() then
 			here.fell = true
 		end
@@ -213,11 +244,15 @@ local function Follow(map, x, y)
 	end
 	local st = Grid.State(map)
 	if not st then
-		return Floor.Forget()
+		Floor.Forget()
+		followState = "off"
+		return
 	end
 	local gx, gy = floor((x - st.x0) / st.cs), floor((y - st.y0) / st.cs)
 	if gx < 0 or gy < 0 or gx >= st.GX or gy >= st.GY then
-		return Floor.Forget()
+		Floor.Forget()
+		followState = "off"
+		return
 	end
 	local last = here
 	-- Falling or swimming is the client's evidence of a floor change the walking map cannot show. A fall is kept until
@@ -236,6 +271,7 @@ local function Follow(map, x, y)
 		and ((last.gx == gx and last.gy == gy) or (last.gapX == gx and last.gapY == gy and not last.fell))
 	then
 		last.x, last.y = x, y
+		followState = decoding and "decode" or "here"
 		return
 	end
 	local steps = last and last.map == map and max(abs(gx - last.gx), abs(gy - last.gy))
@@ -264,16 +300,9 @@ local function Follow(map, x, y)
 	end
 	Path.Pin(map, keep)
 	if #missing > 0 then
-		if not decoding then
-			decoding = Path.Decode(map, missing, function()
-				decoding = nil
-				-- Standing still, the travel clock may have stopped meanwhile: wake it to weigh the step now.
-				if ns.WakeTravel then
-					ns.WakeTravel()
-				end
-			end)
-		end
+		Decode(map, missing)
 		-- The step waits for its clusters; a fresh start is unknown meanwhile.
+		followState = "decode"
 		if not last then
 			here = nil
 		end
@@ -315,6 +344,7 @@ local function Follow(map, x, y)
 		if #nodes == 0 then
 			if not last.fell and #held > 0 then
 				last.nodes, last.x, last.y, last.gapX, last.gapY = held, x, y, gx, gy
+				followState = "here"
 				return
 			end
 			nodes = Surfaces(st, gx, gy)
@@ -381,6 +411,7 @@ local function Follow(map, x, y)
 	end
 	-- Still in the air, the fall is weighed again where you land; landed on a floor the map reaches, it was a jump.
 	here = { map = map, gx = gx, gy = gy, x = x, y = y, nodes = nodes, swam = swimming, fell = falling or nil }
+	followState = "here"
 end
 
 -- The lowest and highest of the surfaces you may be on.
@@ -491,15 +522,27 @@ end
 
 -- Whether the surfaces you may be on here are separated by more than a step: two floors with no way between them on
 -- the walking map, such as Stormwind's streets over the ground beneath the city. A band narrows them as Here does;
--- a band holding none of them leaves them all. The clusters are already decoded and pinned for the last sample.
+-- a band holding none of them leaves them all. False also means the floor is not followed here by design (a lift
+-- landing, a taxi, no walking data, off the grid, an instance); nil means it is not known yet, such as a fresh start
+-- waiting on its decode or a candidate cluster that has to be decoded again.
 ---@param map number
 ---@param x number
 ---@param y number
 ---@param band SPFBand?
----@return boolean
+---@return boolean? split true when more than one group, false when one or not followed by design, nil while unknown
 function Floor.Split(map, x, y, band)
+	if IsInInstance and IsInInstance() then
+		return false
+	end
+	if followState == "off" then
+		return false
+	end
 	local h = here
 	if not h or h.map ~= map or #h.nodes == 0 or (h.x - x) ^ 2 + (h.y - y) ^ 2 > NEAR ^ 2 then
+		-- A fresh start waiting on its decode, or a held 'here' a decode is about to replace, is not known yet.
+		if followState == "decode" or followState == nil then
+			return nil
+		end
 		return false
 	end
 	local lo, hi = band and band.lo, band and band.hi
@@ -540,10 +583,16 @@ function Floor.Split(map, x, y, band)
 	if #nodes < 2 then
 		return answer(false)
 	end
+	local missing, seenMissing = {}, {}
 	for _, s in ipairs(nodes) do
-		if not Grid.Ready(st, s.k) then
-			return false -- unknown until the clusters are decoded: do not cache a guess
+		if not Grid.Ready(st, s.k) and not seenMissing[s.k] then
+			seenMissing[s.k] = true
+			missing[#missing + 1] = s.k
 		end
+	end
+	if #missing > 0 then
+		Decode(map, missing)
+		return nil -- unknown until the clusters are decoded: do not cache a guess
 	end
 	local parent = {}
 	for i = 1, #nodes do
@@ -595,6 +644,10 @@ end
 -- exact position, and the walking map alone cannot tell the street from the ground under the city there. Anything
 -- that can change your floor without a position the walking map follows drops it instead.
 local function Save()
+	-- Nothing has been sampled since load: the unspent floor saved for this first sample is still the only one known.
+	if not sampled and Saved() then
+		return
+	end
 	local x, y, _, map = ns.JourneyPosition()
 	local record
 	if

@@ -101,12 +101,13 @@ end
 
 -- Auctioneer Fitch's one idle spawn.
 local x, y, z = ns.IdleSpawns[map][8719]:match("^(%S+) (%S+) (%S+)$")
-units.target = {
+local fitch = {
 	x = tonumber(x),
 	y = tonumber(y),
 	z = tonumber(z),
 	guid = "Creature-0-0-0-0-8719-0000000001",
 }
+units.target = fitch
 
 local function world(mx, my)
 	return { x = -7996 - my * 1158, y = 1723 - mx * 1738 }
@@ -168,39 +169,7 @@ do
 	assert(rows and rows[1], "the tracker has a line while the journey waits")
 	equal(rows[1].key, "floor", "the line is the floor wait")
 	equal(rows[1].text, FLOOR_WAIT, "the line says why the journey waits")
-
-	-- Walk to the reported bandage spot a yard at a time, as the travel tick would.
-	local steps = math.ceil(math.sqrt((WALK8.x - WALK7.x) ^ 2 + (WALK8.y - WALK7.y) ^ 2))
-	for step = 1, steps do
-		player.x = WALK7.x + step / steps * (WALK8.x - WALK7.x)
-		player.y = WALK7.y + step / steps * (WALK8.y - WALK7.y)
-		Floor.Sample(map, player.x, player.y)
-		for _ = 1, 5 do
-			driver.update(0.05)
-		end
-		Floor.Sample(map, player.x, player.y)
-		if ns.JourneyPlan() then
-			break
-		end
-	end
-	for _ = 1, 500 do
-		driver.update(0.1)
-		if ns.JourneyPlan() then
-			break
-		end
-	end
-	local plan = assert(ns.JourneyPlan(), "the journey plans once the floor settles")
-	equal(Search.Waiting(), false, "the journey no longer waits")
 	equal(starts, 1, "the later plan needs no new Start")
-	local walk = assert(plan.legs[1] and plan.legs[1].mode == "walk" and plan.legs[1].walkPoints, "the planned walk")
-	local heights = 0
-	for _, point in ipairs(walk) do
-		if point.z then
-			heights = heights + 1
-			assert(point.z > 85, "the planned walk stays on the streets: " .. tostring(point.z))
-		end
-	end
-	assert(heights > 0, "the planned walk has the street's height")
 end
 
 -- A range check that rules out the ground settles the street without moving cells: the followed surfaces narrow on
@@ -223,6 +192,30 @@ do
 	equal(ns.JourneyPlan(), nil, "the journey still waits for its floor")
 	assert(Search.Waiting(), "and still says so")
 	local waitingRefreshes = refreshes
+
+	-- The wait re-checks the floor once a second, not on every driver tick.
+	local measurements, at = 0, ns.Band.At
+	ns.Band.At = function(...)
+		measurements = measurements + 1
+		return at(...)
+	end
+	for _ = 1, 10 do
+		driver.update(0.1)
+	end
+	assert(measurements <= 2, "ten ticks in a second measure at most twice: " .. measurements)
+	ns.Band.At = at
+
+	-- A policy change during the wait still re-measures the hazards for the plan that follows.
+	local profiles, profile = 0, ns.Hazards.Profile
+	ns.Hazards.Profile = function(...)
+		profiles = profiles + 1
+		return profile(...)
+	end
+	local beforeProfiles = profiles
+	ns.TravelPolicyChanged()
+	driver.update(0.1)
+	assert(profiles > beforeProfiles, "a policy change during the wait re-measures hazards")
+	ns.Hazards.Profile = profile
 
 	-- What Floor.Sample's Inside keeps for a range check that holds only the street surface.
 	local _, floorHere = debug.getupvalue(Floor.Height, 1)
@@ -258,6 +251,78 @@ do
 	assert(heights > 0, "the planned walk has the street's height")
 	assert(refreshes > waitingRefreshes, "ending the wait redraws the tracker")
 	ns.RefreshTracker = refreshTracker
+end
+
+-- A cold start before any sample: the first decode is still pending, so the journey waits. When it lands, the saved
+-- floor is read and the journey plans on the street with no new Start.
+do
+	ns.ClearJourney()
+	Search.Reset()
+	Floor.Forget()
+	units.target = nil
+	ns.charDB.floor = { map = map, x = WALK7.x, y = WALK7.y, z = 96 }
+	player.x, player.y = WALK7.x, WALK7.y
+	local starts, start = 0, Search.Start
+	Search.Start = function(...)
+		starts = starts + 1
+		return start(...)
+	end
+	ns.StartJourney(GOAL)
+	assert(Search.Waiting(), "a cold start waits for its first decode")
+	equal(ns.JourneyPlan(), nil, "the cold start has no route yet")
+	for _ = 1, 500 do
+		driver.update(0.1)
+		if ns.JourneyPlan() then
+			break
+		end
+	end
+	local plan = assert(ns.JourneyPlan(), "the saved floor plans after the decode")
+	equal(starts, 1, "the cold start plans with no new Start")
+	equal(ns.charDB.floor, nil, "the saved floor is spent")
+	local walk = assert(plan.legs[1] and plan.legs[1].walkPoints, "the cold start's walk")
+	local heights = 0
+	for _, point in ipairs(walk) do
+		if point.z then
+			heights = heights + 1
+			assert(point.z > 85, "the cold start stays on the street: " .. tostring(point.z))
+		end
+	end
+	assert(heights > 0, "the cold start has the street's height")
+end
+
+-- A Replan at a split spot cancels the first search in flight instead of letting its old jobs publish a route.
+do
+	ns.ClearJourney()
+	Search.Reset()
+	Floor.Forget()
+	sample(WALK7)
+	Floor.Forget()
+	units.target = fitch
+	sample(WALK8)
+	assert(Floor.Height(map, WALK8.x, WALK8.y), "the first search starts on one floor")
+	local starts, start = 0, Search.Start
+	Search.Start = function(...)
+		starts = starts + 1
+		return start(...)
+	end
+	ns.StartJourney(GOAL)
+	equal(starts, 1, "the first search starts")
+	-- Move to the split spot without running the driver's queued search jobs.
+	player.x, player.y = WALK7.x, WALK7.y
+	Floor.Forget()
+	Floor.Sample(map, player.x, player.y)
+	Floor.Sample(map, player.x, player.y)
+	local band = assert(Floor.Band(map, WALK7.x, WALK7.y))
+	assert(Floor.Split(map, WALK7.x, WALK7.y, band), "the replan spot is split")
+	Search.Replan(nil, nil, false)
+	assert(Search.Waiting(), "the replan enters the wait")
+	for _ = 1, 300 do
+		driver.update(0.1)
+		if ns.JourneyPlan() then
+			break
+		end
+	end
+	equal(ns.JourneyPlan(), nil, "no route comes from the cancelled first search")
 end
 
 -- A start the walking map tells apart plans at once, as it did before.

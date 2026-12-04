@@ -24,14 +24,14 @@ end
 
 local map, player = 0, { map = 0, x = 0, y = 0, z = 97 }
 local inCombat, swimming, falling = false, false, false
-local watching = false
+local watching, onTaxi, nearLift = false, false, nil
 local units = {}
 local INTELLECT, HUNTERS_MARK, BANDAGE = 1459, 1130, 1251
 local function distance(unit)
 	return math.sqrt((unit.x - player.x) ^ 2 + (unit.y - player.y) ^ 2 + (unit.z - player.z) ^ 2)
 end
 _G.UnitOnTaxi = function()
-	return false
+	return onTaxi
 end
 _G.InCombatLockdown = function()
 	return inCombat
@@ -119,6 +119,9 @@ end
 ns.IsObservingRide = function()
 	return watching
 end
+ns.NearestDockSpot = function()
+	return nearLift, nearLift and 1 or nil
+end
 ns.PlanContext = {}
 
 for _, file in ipairs({
@@ -191,8 +194,21 @@ local function reload()
 	frames = {}
 	assert(loadfile("Routing/Floor.lua"))("ShortestPathForever", ns)
 	Floor = ns.Floor
-	-- The login's PLAYER_ENTERING_WORLD is the first world entry after load, and keeps the floor saved at logout.
+	-- Core/Core.lua's PLAYER_ENTERING_WORLD handler calls exactly this; this small client does not load Core.lua.
+	-- The first world entry after load keeps the floor saved at logout.
 	Floor.EnterWorld()
+end
+
+-- A settled street at WALK7, saved by the registered PLAYER_LOGOUT handler.
+local function saveStreet()
+	Floor.Forget()
+	units.target = fitch
+	sample(WALK8)
+	units.target = nil
+	sample(WALK7)
+	assert(Floor.Height(map, WALK7.x, WALK7.y), "a settled street to save")
+	logout()
+	return assert(ns.charDB.floor, "the floor is saved")
 end
 
 local function refuse(call, label)
@@ -227,6 +243,20 @@ do
 	refuse(function()
 		return ns.PlanRoute("TradeDistrict", "player", place(0.6136, 0.7306), noCallback)
 	end, "PlanRoute")
+end
+
+-- A cold start before any sample: the decode is pending, so the floor is not known yet and both APIs refuse.
+do
+	Floor.Forget()
+	units.target = fitch
+	player.x, player.y = WALK7.x, WALK7.y
+	local point, reason = Input.PlayerStart()
+	equal(point, nil, "a cold start has no floor yet")
+	equal(reason, "floor", "the cold start refuses")
+	local cancel, why = ns.WalkPath("TradeDistrict", "player", place(0.6136, 0.7306), noCallback)
+	equal(cancel, nil, "WalkPath refuses while the decode is pending")
+	equal(why, "floor", "WalkPath gives the floor reason")
+	drain()
 end
 
 -- The bandage answers here, the band holds the street alone, and the walk starts and stays on it.
@@ -292,6 +322,39 @@ do
 	local point, reason = Input.PlayerStart()
 	equal(reason, nil, "the saved floor survives an early Forget")
 	assert(point and point.z and point.z > 85, "and the walk starts on the street")
+end
+
+-- A logout before the first sample keeps the unspent record; the next world entry (a hearth or portal) drops it.
+do
+	saveStreet()
+	reload()
+	local saved = ns.charDB.floor
+	assert(saved, "the first world entry keeps the saved floor")
+	logout() -- a second logout, still before any sample
+	equal(ns.charDB.floor, saved, "a logout before the first sample keeps it")
+	Floor.EnterWorld() -- the second world entry after load, as a hearth or portal
+	equal(ns.charDB.floor, nil, "a later loading screen clears it")
+end
+
+-- A lift or taxi changes the floor without a sample that follows it: the unspent record is not yours there.
+do
+	saveStreet()
+	reload()
+	nearLift = 1001
+	player.x, player.y = WALK7.x, WALK7.y
+	Floor.Sample(map, player.x, player.y)
+	nearLift = nil
+	equal(ns.charDB.floor, nil, "a lift clears the unspent floor")
+	Floor.Forget()
+
+	saveStreet()
+	reload()
+	onTaxi = true
+	player.x, player.y = WALK7.x, WALK7.y
+	Floor.Sample(map, player.x, player.y)
+	onTaxi = false
+	equal(ns.charDB.floor, nil, "a taxi clears the unspent floor")
+	Floor.Forget()
 end
 
 -- A different walking version, a different spot, combat and a floor Floor never settled all drop the record.
