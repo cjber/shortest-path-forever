@@ -33,6 +33,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 - **Nearby services stay on your side's towns.** Asking for a service now picks the nearest provider in a town your faction can use, instead of sending you to a neutral vendor or mailbox in the other faction's town. A service with no provider in a friendly town is still listed. Thanks to Winkles494 for the report. (#1499)
 - **Planning routes uses far less memory over a long session:** with Follow roads on, the road preferences read for each new destination are now released with the walking map they belong to, instead of building up until you reload. Thanks to ale1max for the report. (#1500)
 - **Mage teleports with reagent economy:** journeys offer your mage teleports whenever the game lets you cast them, even with no Rune of Teleportation in your bags. Thanks to aedionek for the report. (#1501)
+- **Plan journey from replacement quest trackers.** Right-clicking a quest in an objective tracker addon that hands the menu its quest row now offers Plan journey. Thanks to jonasherfort for the contribution. (#1507)
 - **Journey stops says why Start is unavailable.** While another journey, combat or death stops a draft from starting, the window shows the reason and goes back to its normal status when it clears. (#1495)
 
 ## [1.51.7] - 2026-12-04
