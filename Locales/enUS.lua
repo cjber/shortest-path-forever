@@ -88,3 +88,7 @@ L["OpenXP guide"] = "OpenXP guide"
 L["Resume OpenXP guide"] = "Resume OpenXP guide"
 L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
 	"Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."
+L["Use engineering teleports"] = "Use engineering teleports"
+L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
+	"Journeys can start with an engineering teleporter in your bags, cooldown counted."
+L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"

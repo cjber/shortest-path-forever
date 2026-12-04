@@ -275,6 +275,7 @@ local ns = {
 		partyMagePortals = false,
 		hearthMinimumSavings = 0,
 		teleportMinimumSavings = 0,
+		engineeringTeleports = true,
 		compassScale = 100,
 		arrowScale = 100,
 		minimapRouteScale = 100,
@@ -490,6 +491,7 @@ local groups = {
 		"hearthMinimumSavings",
 		"teleports",
 		"teleportMinimumSavings",
+		"engineeringTeleports",
 		"guideStops",
 		"taxiRoute",
 		"corpse",
@@ -771,28 +773,9 @@ assert(useHearthstone.value == false and policyChanged == 2, "turning the Hearth
 ns.db.useHearthstone = true
 useHearthstone.setting.onChanged()
 assert(useHearthstone.value == true and policyChanged == 3, "the row falls back to the saved value")
--- Class teleports have their own switch and their own minimum saving beside it.
-local teleportSaving = Row("teleportMinimumSavings")
-assert(
-	teleportSaving.kind == "slider" and teleportSaving.setting.default == 0,
-	"class teleports need no saving by default"
-)
-assert(
-	teleportSaving.options.format(0) == "Off" and teleportSaving.options.format(90) == "90 Sec",
-	"the teleport slider shows its value"
-)
-teleportSaving.setting.onChanged()
-assert(policyChanged == 4, "changing the teleport saving invalidates the current travel policy")
-assert(
-	teleportSaving.options.minValue == 0
-		and teleportSaving.options.maxValue == 600
-		and teleportSaving.options.step == 30
-)
-local teleports = Row("teleports")
-assert(teleports.kind == "checkbox" and teleports.setting.default == true, "class teleports start allowed")
-assert(teleports.tooltip:find("mage", 1, true), "the switch names the class teleports it offers")
-teleports.setting.onChanged()
-assert(policyChanged == 5, "the class teleport switch replans the journey")
+assert(loadfile("tests/settings_teleports.lua"))()(Row, function()
+	return policyChanged
+end)
 assert(Row("taxiRoute").tooltip:find("flight master", 1, true))
 Row("taxiRoute").setting.onChanged()
 assert(taxiRefreshed == 1, "flight route updates when its setting changes")

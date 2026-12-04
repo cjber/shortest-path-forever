@@ -579,6 +579,12 @@ ns.Init(function()
 		L["Minimum teleport saving"],
 		L["Only use a class teleport when it saves at least this much time."]
 	)
+	Checkbox(
+		"engineeringTeleports",
+		L["Use engineering teleports"],
+		L["Journeys can start with an engineering teleporter in your bags, cooldown counted."],
+		ns.TravelPolicyChanged
+	)
 	Section(L["Map"])
 	Checkbox(
 		"guideStops",

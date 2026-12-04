@@ -135,6 +135,9 @@ local DEFAULTS = {
 	mountbound = true,
 	taxiRoute = true,
 	teleports = true,
+	-- An engineering device for Gadgetzan or Everlook is offered
+	-- like a class teleport (Transport/Teleports.lua).
+	engineeringTeleports = true,
 	useWaterWalking = true,
 	townServiceKinds = {},
 	-- The Hearthstone alone can be kept out of journeys, with class teleports still offered (Transport/Teleports.lua).

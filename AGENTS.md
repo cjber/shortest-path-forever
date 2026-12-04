@@ -100,8 +100,10 @@ CMaNGOS classic-db where named. Live client values win wherever the client offer
   `SpellMisc`, `SpellRange`; `Routing/Band.lua` asks `C_Spell.IsSpellInRange` and `C_Item.IsItemInRange` only for these.
 - `Data/Heights.lua` and `Data/IdleSpawns.lua` (spawn heights, idle NPCs): classic-db `creature` and `gameobject`
   spawns matched to walking-map surfaces by `tools/bake_heights.lua`; QuestieDB's spawns have no height or movement type.
-- `Data/Teleports.lua` (class teleports, bind items): spell and item tables with `spell_target_position` landings;
-  known spells, reagents, cooldowns and the bind point are read from the client.
+- `Data/Teleports.lua` (class and item teleports): spell and item tables with `spell_target_position` landings.
+  `SCRIPTED_ITEM_TELEPORTS` takes the success spell from CMaNGOS mangos-classic's `SpellEffects.cpp` server script;
+  failure spells are never priced. Spell knowledge, spell and item usability, cooldowns and the bind point come
+  from the client.
 - `Data/Walks.lua` and `Nav/` (walking costs, maps): baked from a local client install's terrain by
   `tools/bake_walks.lua` and `tools/baker/`. After a rebake, run `python3 tools/gen_roads.py` then
   `luajit tools/bake_roads.lua > Data/RoadEdges.lua`. The generator reads ADT texture layers from wago.tools'

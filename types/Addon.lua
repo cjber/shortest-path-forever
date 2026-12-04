@@ -240,6 +240,7 @@
 ---@class SPFTeleport
 ---@field spell number
 ---@field item? number
+---@field requiresEquip? boolean
 ---@field bind? boolean
 ---@field to? SPFPoint
 ---@field cast number
@@ -248,6 +249,7 @@
 ---@class SPFTeleportPlace : SPFPoint
 ---@field spell number
 ---@field item? number
+---@field equip? boolean
 ---@field cast number
 ---@field bind? boolean
 ---@field partyMage? string -- the party mage who opens this portal
@@ -406,6 +408,7 @@
 ---@field useWaterWalking? boolean
 ---@field townServiceKinds? table<string, boolean>
 ---@field teleports? boolean -- plan class teleports with a destination of their own
+---@field engineeringTeleports? boolean -- plan engineering teleporter items (Teleports.lua)
 ---@field useHearthstone? boolean the Hearthstone and Astral Recall may be used in journeys, while class teleports still are (Teleports.lua)
 ---@field teleportSplit? integer the one-time move of the old combined teleports switch ran
 ---@field quietDefaults? integer the one-time clear of the old on-by-default town services and compass ran
@@ -417,7 +420,7 @@
 ---@field partyMageThunderBluff? boolean
 ---@field partyMageOrgrimmar? boolean
 ---@field hearthMinimumSavings? number -- seconds the Hearthstone must save over the best plan without it
----@field teleportMinimumSavings? number -- seconds a class teleport must save over the best plan without it
+---@field teleportMinimumSavings? number -- seconds a teleport must save over the best plan without it
 ---@field stats? boolean -- collect per-character travel totals
 ---@field guideStops? boolean
 ---@field compass? boolean

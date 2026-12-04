@@ -658,3 +658,7 @@ L["Mountbound"] = "Mountbound" -- mt
 L["Controller players can open the map button menu and Nearby services again."] =
 	"手柄玩家可以重新打开地图按钮菜单和附近服务。" -- mt
 L["Bearing only (not a route)"] = "仅指示方向（非路线）" -- mt
+L["Use engineering teleports"] = "使用工程传送器"
+L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
+	"旅程可以从使用背包中的工程传送器开始，并计入冷却时间。"
+L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"

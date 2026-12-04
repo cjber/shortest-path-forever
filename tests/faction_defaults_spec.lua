@@ -75,7 +75,10 @@ assert(
 	loadCore({ hearthMinimumSavings = 300 }).db.hearthMinimumSavings == 300,
 	"saved savings threshold survives reload"
 )
-assert(fresh.db.useHearthstone == true and fresh.db.teleports == true, "new installs plan every teleport")
+assert(
+	fresh.db.useHearthstone == true and fresh.db.teleports == true and fresh.db.engineeringTeleports == true,
+	"new installs plan every teleport"
+)
 assert(
 	loadCore({ teleports = false }).db.useHearthstone == false,
 	"an old save that turned off 'Use hearth and teleports' keeps the Hearthstone off"
@@ -93,6 +96,11 @@ assert(
 	"a save with both switches on is unchanged"
 )
 assert(loadCore({ useHearthstone = false }).db.teleports == true, "class teleports keep their own default")
+assert(loadCore({}).db.engineeringTeleports == true, "old saves acquire the engineering teleport default")
+assert(
+	loadCore({ engineeringTeleports = false }).db.engineeringTeleports == false,
+	"saved engineering teleport opt-out survives reload"
+)
 assert(fresh.db.teleportMinimumSavings == 0, "class teleports need no saving by default")
 assert(loadCore({}).db.teleportMinimumSavings == 0, "old saves acquire the class teleport default")
 assert(

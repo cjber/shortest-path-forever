@@ -11,13 +11,15 @@ end
 -- client), the names disagree: no bind teleport until you bind or hearth again.
 
 local places, placesKey, sources = {}, nil, {}
--- Both switches off: no teleports for any caller.
+-- Every switch off: no teleports for any caller.
 local NONE = {}
 -- The Hearthstone itself; its own switch also keeps the other bind teleport, Astral Recall, out of journeys.
 local HEARTHSTONE = 6948
+-- Equipping a trinket with a Use effect starts a 30-second cooldown.
+local ON_USE_TRINKET_EQUIP_COOLDOWN = 30
 
 -- The Hearthstone and Astral Recall land at the bind point, so the saved Use Hearthstone switch covers them both, while
--- class teleports keep their own switch (Core/Core.lua). Each defaults on.
+-- class teleports and engineering teleporters each keep their own switch (Core/Core.lua). Each defaults on.
 ---@return boolean
 local function HearthAllowed()
 	return ns.db == nil or ns.db.useHearthstone ~= false
@@ -26,6 +28,11 @@ end
 ---@return boolean
 local function ClassTeleportsAllowed()
 	return ns.db == nil or ns.db.teleports ~= false
+end
+
+---@return boolean
+local function EngineeringTeleportsAllowed()
+	return ns.db == nil or ns.db.engineeringTeleports ~= false
 end
 
 ---@return SPFBindPoint?
@@ -46,12 +53,16 @@ end
 
 -- Whether the client says the spell can be cast with the bags as they are now. Its reagents are the client's to
 -- require: with reagent economy on a mage teleport is castable with no rune in the bags, and counting the item here
--- would drop it (#1501). Lacking only mana does not rule it out. An item's use is its own (Known found it).
+-- would drop it (#1501). Item usability checks the character's requirements for the device.
 ---@param teleport SPFTeleport
 ---@return boolean
 local function Castable(teleport)
 	if teleport.item then
-		return true
+		if teleport.bind then
+			return true
+		end
+		local usable = C_Item.IsUsableItem(teleport.item)
+		return canaccessvalue(usable) and usable == true
 	end
 	local usable, insufficientPower = C_Spell.IsSpellUsable(teleport.spell)
 	return (canaccessvalue(usable) and usable == true)
@@ -62,9 +73,9 @@ end
 -- than this is the global cooldown, not this teleport's, so it is not a teleport cooldown at all.
 local GCD = 1.5
 
--- Seconds of cooldown left and the GetTime() it ends at, or nil while the client keeps it secret.
+-- The GetTime() the cooldown ends at, 0 when ready, or nil while the client keeps it secret.
 ---@param teleport SPFTeleport
----@return number?, number?
+---@return number?
 local function Cooldown(teleport)
 	local start, duration
 	if teleport.item then
@@ -82,11 +93,11 @@ local function Cooldown(teleport)
 		local deadline = start + duration
 		-- Ended already, or only the global cooldown a cast put it on: no cooldown of its own.
 		if deadline <= GetTime() or duration <= GCD then
-			return 0, 0
+			return 0
 		end
-		return math.max(0, deadline - GetTime()), deadline
+		return deadline
 	end
-	return 0, 0
+	return 0
 end
 
 -- The cast time the client reports for the spell now, in ms; the shipped one when it reports none.
@@ -105,6 +116,7 @@ end
 ---@class SPFTeleportState
 ---@field known boolean
 ---@field deadline number? the GetTime() its cooldown ends at, 0 when there is none
+---@field equip? boolean the item must be equipped before use
 ---@type table<SPFTeleport, SPFTeleportState>
 local states = {}
 local list, fresh, expires = nil, false, math.huge
@@ -121,18 +133,26 @@ local function States()
 	end
 	states, list, fresh, expires = {}, ns.Teleports, true, math.huge
 	for _, teleport in ipairs(ns.Teleports or {}) do
-		local known, deadline = Known(teleport), nil
+		local known, deadline, equip = Known(teleport), nil, nil
 		if known and Castable(teleport) then
-			deadline = select(2, Cooldown(teleport))
+			if teleport.requiresEquip and teleport.item then
+				local equipped = C_Item.IsEquippedItem(teleport.item)
+				if canaccessvalue(equipped) and type(equipped) == "boolean" then
+					equip = not equipped
+				end
+			end
+			if not teleport.requiresEquip or equip ~= nil then
+				deadline = Cooldown(teleport)
+			end
 			if not deadline then
-				-- A secret cooldown is never kept: the next read asks again.
+				-- Retry unreadable equipment or cooldown data on the next read.
 				expires = now
 			end
 		end
 		if deadline and deadline > now then
 			expires = math.min(expires, deadline)
 		end
-		states[teleport] = { known = known, deadline = deadline }
+		states[teleport] = { known = known, deadline = deadline, equip = equip }
 	end
 	return states
 end
@@ -189,19 +209,30 @@ end
 ---@param now number server ms
 ---@return SPFTeleportPlace[] places, table<number, number> ready, table<number, number> state
 function ns.UsableTeleports(now)
-	local hearth, class = HearthAllowed(), ClassTeleportsAllowed()
-	if not (hearth or class) then
+	local hearth, class, engineering = HearthAllowed(), ClassTeleportsAllowed(), EngineeringTeleportsAllowed()
+	if not (hearth or class or engineering) then
 		return NONE, NONE, NONE
 	end
 	local bind, known, keys = Bind(), {}, {}
 	local state, read = {}, States()
 	for _, teleport in ipairs(ns.Teleports) do
 		-- A teleport that lands at the bind point is the Hearthstone or Astral Recall; the rest have a place of
-		-- their own and follow the class teleport switch.
-		local wanted = teleport.bind and hearth or (teleport.to and class)
-		if wanted and (teleport.to or (teleport.bind and bind)) and read[teleport].known then
+		-- their own. Spells follow the class teleport switch, and devices follow the engineering switch.
+		local wanted
+		if teleport.bind then
+			wanted = hearth
+		elseif teleport.to then
+			if teleport.item then
+				wanted = engineering
+			else
+				wanted = class
+			end
+		end
+		local status = read[teleport]
+		if wanted and (teleport.to or (teleport.bind and bind)) and status.known then
 			known[#known + 1] = teleport
-			keys[#keys + 1] = teleport.spell
+			-- Two devices can cast the same spell: the item keeps their readiness apart.
+			keys[#keys + 1] = teleport.spell .. ":" .. (teleport.item or "") .. (status.equip and ":equip" or "")
 		end
 	end
 	local key = table.concat(keys, ",") .. (bind and string.format(":%d:%.17g:%.17g", bind.map, bind.x, bind.y) or "")
@@ -218,6 +249,7 @@ function ns.UsableTeleports(now)
 				bind = teleport.bind,
 				spell = teleport.spell,
 				item = teleport.item,
+				equip = read[teleport].equip or nil,
 				cast = CastTime(teleport),
 			}
 		end
@@ -226,7 +258,8 @@ function ns.UsableTeleports(now)
 	for index, teleport in ipairs(sources) do
 		local deadline = read[teleport].deadline
 		if deadline then
-			ready[index] = now + Wait(read[teleport]) * 1000
+			local equipWait = places[index].equip and ON_USE_TRINKET_EQUIP_COOLDOWN or 0
+			ready[index] = now + math.max(Wait(read[teleport]), equipWait) * 1000
 			state[index] = deadline > GetTime() and deadline or 0
 		end
 	end
@@ -242,6 +275,9 @@ local bindSpells = {}
 -- cooldowns.
 local CHANGES = {
 	BAG_UPDATE_DELAYED = true,
+	ITEM_DATA_LOAD_RESULT = true,
+	PLAYER_EQUIPMENT_CHANGED = true,
+	SKILL_LINES_CHANGED = true,
 	SPELLS_CHANGED = true,
 	SPELL_DATA_LOAD_RESULT = true,
 	SPELL_UPDATE_USABLE = true,
