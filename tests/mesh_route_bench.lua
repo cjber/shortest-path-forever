@@ -4,7 +4,8 @@
 -- yards over water, points, and an audit of the walk: segments the mesh does not join in a straight line (a wall
 -- crossed), steep ground climbed, and a step within reach of a reported wall point. Compared with
 -- tests/fixtures/mesh_route_bench_base.lua when that baseline was taken on the same pack, it fails on any audit finding
--- and on a regression past the limits below. A routes file outside the repository (MESH_BENCH_ROUTES) adds pairs with a reference length to hold to 5%.
+-- and on a regression past the limits below. A routes file outside the repository (MESH_BENCH_ROUTES) adds pairs with
+-- a reference length to hold to 5%.
 --
 -- luajit -joff tests/mesh_route_bench.lua
 -- env: MESH_BENCH_ONLY=<substring> runs the matching routes; MESH_BENCH_LIMIT=<s> stops a route after that many
