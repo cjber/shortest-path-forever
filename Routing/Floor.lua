@@ -331,31 +331,13 @@ local function Spread(nodes)
 	return low, high
 end
 
----Follow the player to (x, y) on map. Cheap: only cells already decoded are read; missing clusters are queued for
----decoding and the step waits for them.
----@param map number
----@param x number
----@param y number
-function Floor.Sample(map, x, y)
-	Follow(map, x, y)
-	-- The walking map cannot tell apart two floors that run side by side, each with a way to every cell you reach:
-	-- Stormwind's streets over the ground under the city hold both from a fresh start, a login or a reload there to the
-	-- end of any walk in the Trade District (#1511). The range checks to the NPCs around you (Band.lua) are the
-	-- client's evidence of your height: a surface outside the band they measure is one you are not on, and it stays
-	-- ruled out as you walk on, after the NPC is out of range. Asked only while the surfaces lie on more than one
-	-- floor; a band that holds none of them is no measurement. Not in combat, where the floor is held, not followed.
-	local h, Band = here, ns.Band
-	if not (h and h.map == map and Band) or InCombatLockdown() then
-		return
-	end
-	local low, high = Spread(h.nodes)
-	if high - low <= SAME then
-		return
-	end
-	local band = Band.Measure(map, x, y)
-	if not band then
-		return
-	end
+-- The surfaces of h a band holds. A band that holds none of them says the floors followed are wrong: the surfaces
+-- of the cell you stand on inside it are taken instead, and with none there either it is no measurement.
+---@param h SPFFloorState
+---@param band SPFBand
+---@return SPFFloorSurface[]
+local function Inside(h, band)
+	local Band = ns.Band
 	local inside = {}
 	for _, s in ipairs(h.nodes) do
 		if Band.Holds(band, s.z) then
@@ -363,7 +345,42 @@ function Floor.Sample(map, x, y)
 		end
 	end
 	if #inside > 0 then
-		h.nodes = inside
+		return inside
+	end
+	for _, s in ipairs(Surfaces(Grid.State(h.map), h.gx, h.gy)) do
+		if Band.Holds(band, s.z) then
+			inside[#inside + 1] = s
+		end
+	end
+	return #inside > 0 and inside or h.nodes
+end
+
+---Follow the player to (x, y) on map. Cheap: only cells already decoded are read; missing clusters are queued for
+---decoding and the step waits for them.
+---@param map number
+---@param x number
+---@param y number
+function Floor.Sample(map, x, y)
+	local before = here
+	Follow(map, x, y)
+	-- The walking map cannot tell apart two floors that run side by side, each with a way to every cell you reach:
+	-- Stormwind's streets over the ground under the city hold both from a fresh start, a login or a reload there to the
+	-- end of any walk in the Trade District (#1511). The range checks to the NPCs around you (Band.lua) are the
+	-- client's evidence of your height: a surface outside the band they measure is one you are not on, and it stays
+	-- ruled out as you walk on, after the NPC is out of range. Asked when a new cell is weighed and the surfaces lie on
+	-- more than one floor, not on every tick in the same cell: a search measures again where you stand (Here). Not in
+	-- combat, where the floor is held, not followed.
+	local h, Band = here, ns.Band
+	if not (h and h ~= before and h.map == map and Band) or InCombatLockdown() then
+		return
+	end
+	local low, high = Spread(h.nodes)
+	if high - low <= SAME then
+		return
+	end
+	local band = Band.Measure(map, x, y)
+	if band then
+		h.nodes = Inside(h, band)
 	end
 end
 

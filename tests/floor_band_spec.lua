@@ -184,6 +184,19 @@ do
 		assert(not p.z or p.z > 85, "the walk from the street stays on the streets: " .. tostring(p.z))
 	end
 	assert(#route > 2, "and bends round the buildings")
+	-- A later reading that holds none of the floors kept is newer evidence: the cell's own surfaces inside it are taken.
+	-- Here a reading that bounds you to the ground under the city, as a fall through the street would.
+	local measure = ns.Band.Measure
+	ns.Band.Measure = function(map)
+		return { map = map, lo = 55, hi = 65, anchors = {} }
+	end
+	player.x = player.x + 4
+	Floor.Sample(0, player.x, player.y)
+	drain()
+	Floor.Sample(0, player.x, player.y)
+	ns.Band.Measure = measure
+	local band = assert(Floor.Band(0, player.x, player.y))
+	assert(band.hi < 70, "the ground is taken back: " .. band.lo .. " to " .. band.hi)
 end
 
 -- The reported walk: just after a login at START, a vendor in range, and the walk to GOAL bends round the buildings.

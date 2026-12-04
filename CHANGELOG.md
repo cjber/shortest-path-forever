@@ -15,7 +15,6 @@ optional `### For addon authors` subsection after a version's player bullets.
 <!-- forever-core-sync -->
 
 - Ships with the same shared code as your other Forever addons, so they keep working together.
-- **Walks from Stormwind's streets stay on the street.** After a login or a reload in the Trade District, a walk could start on the ground under the city and run straight through the buildings. Once a vendor or guard nearby is your target, under your mouse or showing a nameplate, Shortest Path knows you are on the street and keeps that as you walk on. Orgrimmar's floors are told apart the same way. (#1511)
 
 ## [1.52.0] - 2026-12-04
 
