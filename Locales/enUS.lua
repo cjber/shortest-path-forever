@@ -80,5 +80,4 @@ L["Mailbox"] = "Mailbox"
 L["Follow Mountbound guides"] = "Follow Mountbound guides"
 L["Plan journeys to Mountbound's current guide step."] = "Plan journeys to Mountbound's current guide step."
 L["Mountbound"] = "Mountbound"
-L["Controller players can open the map button menu and Nearby services again."] =
-	"Controller players can open the map button menu and Nearby services again."
+L["No Lua error hovering Questie's minimap icons."] = "No Lua error hovering Questie's minimap icons."

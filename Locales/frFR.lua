@@ -669,5 +669,5 @@ L["Follow Mountbound guides"] = "Suivre les guides Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Planifie les trajets vers l'étape actuelle du guide Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["Controller players can open the map button menu and Nearby services again."] =
-	"À la manette, le menu du bouton de la carte et les services à proximité s'ouvrent de nouveau." -- mt
+L["No Lua error hovering Questie's minimap icons."] =
+	"Plus d'erreur Lua au survol des icônes de Questie sur la minicarte." -- mt
