@@ -89,7 +89,7 @@ local function Here(heightOnly)
 	local z
 	if ns.Floor then
 		-- The travel clock samples once a second and a mount outruns Height's reach in that time: follow up to here.
-		ns.Floor.Sample(map, x, y)
+		ns.Floor.Sample(map, x, y, heightOnly)
 		z = ns.Floor.Height(map, x, y)
 	end
 	local band

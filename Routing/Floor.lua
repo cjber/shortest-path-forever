@@ -360,7 +360,8 @@ end
 ---@param map number
 ---@param x number
 ---@param y number
-function Floor.Sample(map, x, y)
+---@param followOnly? boolean skip the range checks, for estimates that do not search terrain
+function Floor.Sample(map, x, y, followOnly)
 	local before = here
 	Follow(map, x, y)
 	-- The walking map cannot tell apart two floors that run side by side, each with a way to every cell you reach:
@@ -371,7 +372,7 @@ function Floor.Sample(map, x, y)
 	-- more than one floor, not on every tick in the same cell: a search measures again where you stand (Here). Not in
 	-- combat, where the floor is held, not followed.
 	local h, Band = here, ns.Band
-	if not (h and h ~= before and h.map == map and Band) or InCombatLockdown() then
+	if followOnly or not (h and h ~= before and h.map == map and Band) or InCombatLockdown() then
 		return
 	end
 	local low, high = Spread(h.nodes)
