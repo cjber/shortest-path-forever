@@ -124,7 +124,7 @@ end
 -- A job that answers "nodata" for a map with no mesh, on a later frame as every answer comes.
 local function noData(callback)
 	local job
-	job = Mesh.Queue(callback, function()
+	job = Mesh.Queue(callback, function() end, function()
 		callback(nil, "nodata", job)
 	end)
 	return job

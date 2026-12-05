@@ -290,13 +290,14 @@ local function plan(map, starts, goals, opts, stats)
 	local function graphOf(id)
 		return graphs[floor(id / KEY) % T.MAP]
 	end
-	-- a node's point in the plane for the A* bound: a gate's middle, an incoming landing; none for a ledge record
+	-- a node's point in the plane for the A* bound: a gate's middle, a ledge record's ledge, an incoming landing. A
+	-- fall or step costs at least its run from ledge to landing, so the straight line from each stays consistent.
 	local function at(g, n)
 		local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
 		if kind == 0 then
 			return T.GateMid(g, ref)
 		elseif kind == 1 then
-			return nil
+			return T.Ledge(g, ref)
 		end
 		return g.incoming[ref].lx, g.incoming[ref].ly
 	end
@@ -395,7 +396,7 @@ local function plan(map, starts, goals, opts, stats)
 			if not done[id] and (not best[id] or c < best[id]) then
 				best[id], parent[id], how[id], viaFall[id] = c, from, kind, fall
 				local x, y = at(g, n)
-				hPush(h, c + (x and dist(x, y, ax, ay) or 0), id)
+				hPush(h, c + dist(x, y, ax, ay), id)
 			end
 		end
 		for _, sd in ipairs(seeds) do
@@ -416,7 +417,7 @@ local function plan(map, starts, goals, opts, stats)
 				local topF, id = hPop(h)
 				local g, n, c = graphOf(id), id % KEY, best[id]
 				local x, y = at(g, n)
-				if not done[id] and topF <= c + (x and dist(x, y, ax, ay) or 0) + 1e-6 then
+				if not done[id] and topF <= c + dist(x, y, ax, ay) + 1e-6 then
 					done[id] = c
 					local f = factorOf(g)
 					local o, flat
@@ -586,7 +587,8 @@ local function plan(map, starts, goals, opts, stats)
 	local D, step, costed = dist(a.x, a.y, b.x, b.y), 1 / 32, -1
 	repeat
 		local bound = m and m.U or best
-		local L = D * (1 + step)
+		-- from a yard at least: ends stacked on one plane point (D == 0) still raise the limit
+		local L = max(D, STEPS) * (1 + step)
 		if bound and L >= bound then
 			L = bound
 		end
@@ -657,7 +659,8 @@ local function plan(map, starts, goals, opts, stats)
 		elseif kind == "fall" or kind == "step" then
 			local p = nodeOf(map, tile, n)
 			if p then
-				line[#line + 1] = { X = p.x, Y = p.y, z = p.z, fall = kind == "fall" or nil, link = 0 }
+				line[#line + 1] =
+					{ X = p.x, Y = p.y, z = p.z, fall = kind == "fall" or nil, link = 0, tile = tile, t = p.t }
 			end
 		end
 	end
@@ -756,8 +759,12 @@ end
 ---Queues a walk (arguments as Walk) in the walks' frame budget (Routing/MeshQueue.lua); callback(walk, reason)
 ---gets Walk's answer, or nil and "error" when the search failed (reported to the error handler).
 function Mesh.Request(map, a, b, opts, callback)
+	-- The answer leaves the coroutine and the callback runs outside it, so an error in the callback is not taken for a
+	-- failed walk (which would answer it a second time).
 	return Mesh.Queue(callback, function()
-		callback(walk(map, a, b, opts or {}))
+		return { walk(map, a, b, opts or {}) }
+	end, function(answer)
+		callback(answer[1], answer[2])
 	end)
 end
 

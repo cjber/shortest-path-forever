@@ -141,7 +141,8 @@ local function enqueue(callback, fn, finish)
 end
 
 ---Queues fn to run sliced in the walks' frame budget, never inside this call; callback(nil, "error") answers when fn
----fails. Returns the job, which Mesh.Cancel drops.
+---fails. With `finish`, fn's return value goes to finish(value) outside the coroutine once the job has ended. Returns
+---the job, which Mesh.Cancel drops.
 Mesh.Queue = enqueue
 
 ---Drops a queued walk; one already searching stops and releases its tiles. The job is marked cancelled, which
