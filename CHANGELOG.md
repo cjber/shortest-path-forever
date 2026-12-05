@@ -10,6 +10,13 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.53.1] - 2026-12-05
+
+### Fixed
+
+- Journeys plan again in places where Shortest Path cannot tell which floor you are on, such as Stormwind's Trade District. They were waiting for a floor that often never settled, so no route appeared. The route is now planned at once and planned again when your floor becomes clear. Thanks to B3rti for reporting it on CurseForge.
+- Road and wall marks can be removed one at a time again: hold the journey key (Shift by default), right-click a mark and choose **Remove this mark**. **Clear marks** still removes them all. Thanks to user_g6ekag6wehbsf49n for reporting it on CurseForge.
+
 ## [1.53.0] - 2026-12-05
 
 <!-- discord-image: docs/screenshots/floors.png -->
