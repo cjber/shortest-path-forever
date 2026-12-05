@@ -105,10 +105,10 @@ end
 """
 
 
-def tables(blobs, fars, work):
-    """TABLES' lines for `blobs` and `fars` packed under `work`."""
+def tables(blobs, groups, work):
+    """TABLES' lines for `blobs` and far `groups` packed under `work`."""
     lua = work / "lua"
-    mesh_blocks.write(lua, blobs, fars)
+    mesh_blocks.write(lua, blobs, groups)
     script = work / "tables.lua"
     script.write_text(TABLES)
     run = subprocess.run(["luajit", str(script), str(lua), "0"], cwd=ROOT, check=True, capture_output=True, text=True)
@@ -131,15 +131,16 @@ class Finish(unittest.TestCase):
         cls.work.cleanup()
 
     def test_finished_blobs_decode_to_the_same_tables(self):
-        finished, fars = mesh_finish.finish_all(self.blobs, self.fars, 2)
-        self.assertEqual({k: zlib.decompress(v) for k, v in fars.items()}, self.far)
+        finished, groups = mesh_finish.finish_all(self.blobs, self.fars, 2)
+        self.assertEqual({k: zlib.decompress(v) for k, v in groups.items()}, mesh_finish.far_groups(self.far))
         for data in finished.values():
             self.assertEqual(zlib.decompress(data)[6] & mesh_finish.FINISHED, mesh_finish.FINISHED)
         work = Path(self.work.name)
         (work / "encoded").mkdir()
         (work / "finished").mkdir()
-        before = tables(self.blobs, self.fars, work / "encoded")
-        after = tables(finished, fars, work / "finished")
+        encoded = {k: mesh_sections.compress(v) for k, v in mesh_finish.far_groups(self.far).items()}
+        before = tables(self.blobs, encoded, work / "encoded")
+        after = tables(finished, groups, work / "finished")
         self.assertTrue(any(".to." in line for line in before))  # the graph is decoded
         self.assertTrue(any(".fall.1." in line for line in before))
         self.assertEqual(after, before)

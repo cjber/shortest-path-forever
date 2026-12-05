@@ -10,12 +10,13 @@ Every blob is already one zlib stream (the client's native decoder inflates it),
 raw bytes (literal()).
 Per map, the tiles run along a Hilbert curve over (row, col), so neighbouring tiles share a block, and fill blocks in
 that order up to CAP bytes of Tiles.lua each. Block `n` of a map is the addon `ShortestPathForeverMesh<map>_<nnn>`;
-each tile's far copy (mesh_sections.far_blob: its gate graph, without the geometry) goes the same way into
-`ShortestPathForeverMeshFar<map>_<nnn>`. Every block's TOC names the addon group `ShortestPathForever`, so the client's
+the far copies (mesh_sections.far_blob: a tile's gate graph, without the geometry), FAR_GROUP x FAR_GROUP tiles to a
+stream (mesh_finish.far_groups), go the same way into `ShortestPathForeverMeshFar<map>_<nnn>`, keyed by each group's
+first tile. Every block's TOC names the addon group `ShortestPathForever`, so the client's
 addon list shows the blocks under the main addon. The folders sit in Mesh/ in the checkout and .pkgmeta moves them to
-the top level. `Data/MeshIndex.lua`, in the main addon, maps every tile to its block and its far copy's block, so
+the top level. `Data/MeshIndex.lua`, in the main addon, maps every tile and every far group to its block, so
 Routing/MeshTile.lua loads a block on its first tile and never for a tile that does not exist, and gives each map the
-digest of its tiles and far copies, which names the walking data (Core/APIWalks.lua NavVersion).
+digest of its tiles and far groups, which names the walking data (Core/APIWalks.lua NavVersion).
 """
 
 import argparse
@@ -105,22 +106,19 @@ def toc(interface, map_id, n, far_copy):
     )
 
 
-def pack(blobs, fars, interface):
-    """Blobs and far copies, each {(map, row, col): bytes}, -> {relative path: text} for the index and every block's
-    folder; a block's Tiles.lua is bytes, since its literals hold raw bytes. A pack with no far copies has no far
-    blocks."""
+def pack(blobs, groups, interface):
+    """Blobs, {(map, row, col): bytes}, and far groups, {(map, row, col) of the group's first tile: bytes}
+    (mesh_finish.finish_all), -> {relative path: text} for the index and every block's folder; a block's Tiles.lua is
+    bytes, since its literals hold raw bytes. A pack with no far groups has no far blocks."""
     files, index = {}, []
     for map_id in sorted({k[0] for k in blobs}):
         if map_id not in MAPS:
             raise ValueError(f"Mesh tiles for map {map_id}, which has no name in tools/baker/mesh_blocks.py MAPS")
-        order = sorted((rc for m, *rc in blobs if m == map_id), key=lambda rc: hilbert(*rc))
         where = {False: {}, True: {}}
-        for far_copy, table, source in ((False, "tiles", blobs), (True, "far.tiles", fars)):
+        for far_copy, table, source in ((False, "tiles", blobs), (True, "far.tiles", groups)):
             head = (HEADER + f"local T = ShortestPathForeverMesh[{map_id}].{table}\n").encode()
             entries = []
-            for row, col in order:
-                if (map_id, row, col) not in source:
-                    continue
+            for row, col in sorted((rc for m, *rc in source if m == map_id), key=lambda rc: hilbert(*rc)):
                 text = literal(source[(map_id, row, col)])
                 entries.append((row * KEY + col, f'T[{row * KEY + col}] = "'.encode() + text + b'"\n'))
             for n, block in enumerate(group(entries, len(head)), 1):
@@ -130,8 +128,9 @@ def pack(blobs, fars, interface):
                 for key, _text in block:
                     where[far_copy][key] = n
         digest = hashlib.sha256()
-        for row, col in sorted(rc for m, *rc in blobs if m == map_id):
-            for copy in (blobs[(map_id, row, col)], fars.get((map_id, row, col), b"")):
+        for source in (blobs, groups):
+            for row, col in sorted(rc for m, *rc in source if m == map_id):
+                copy = source[(map_id, row, col)]
                 digest.update(f"{row * KEY + col} {len(copy)}\n".encode() + copy)
         rows, far_rows = (
             "".join(f"\t\t[{key}] = {n},\n" for key, n in sorted(where[f].items())) for f in (False, True)
@@ -167,7 +166,7 @@ INDEX_ROW = re.compile(r"\[(\d+)\] = (\d+),")
 
 def read_index(text):
     """The block names a Data/MeshIndex.lua (pack()) lists, sorted, after checking it: every map named, its digest, a
-    tile row in each of its two indexes, and the far index naming the same tiles as the walking one, each block
+    tile row in its walking index, the far index naming exactly the far groups of those tiles, each block
     number from 1 up with a tile in it. Raises ValueError otherwise, so a package never ships an index its blocks
     do not match."""
     head, tail = HEADER + "-- stylua: ignore\nShortestPathForeverMesh = {\n", "}\n"
@@ -183,8 +182,9 @@ def read_index(text):
             raise ValueError(f"Data/MeshIndex.lua: map {map_id} is unnamed or listed twice")
         seen.add(map_id)
         rows = [{int(k): int(n) for k, n in INDEX_ROW.findall(m[i])} for i in (3, 4)]
-        if not rows[0] or rows[0].keys() != rows[1].keys():
-            raise ValueError(f"Data/MeshIndex.lua: map {map_id} has no tiles, or far copies for other tiles")
+        firsts = {mesh_finish.far_group_key((map_id, *divmod(k, KEY)))[1:] for k in rows[0]}
+        if not rows[0] or rows[1].keys() != {row * KEY + col for row, col in firsts}:
+            raise ValueError(f"Data/MeshIndex.lua: map {map_id} has no tiles, or far groups for other tiles")
         for far_copy, row in enumerate(rows):
             count = max(row.values())
             if set(row.values()) != set(range(1, count + 1)):
@@ -200,11 +200,11 @@ def package_section(names):
     return "# Mesh blocks, written by tools/baker/mesh_blocks.py.\nmove-folders:\n" + lines
 
 
-def write(root, blobs, fars):
-    """Writes the pack of `blobs` and `fars` (as pack()) under `root`, removes block folders it no longer writes,
+def write(root, blobs, groups):
+    """Writes the pack of `blobs` and far `groups` (as pack()) under `root`, removes block folders it no longer writes,
     updates `root`/.pkgmeta, and returns the block names."""
     interface = re.search(r"^## Interface: (\S+)", (REPO / "ShortestPathForever.toc").read_text(), re.MULTILINE)
-    files = {root / path: text for path, text in pack(blobs, fars, interface[1]).items()}
+    files = {root / path: text for path, text in pack(blobs, groups, interface[1]).items()}
     names = sorted({path.parent.name for path in files if path.parent.parent == root / "Mesh"})
     files.update({root / "Mesh" / name / "LICENSE": NOTICE for name in names})
     for folder in sorted((root / "Mesh").glob("*")) if (root / "Mesh").is_dir() else []:

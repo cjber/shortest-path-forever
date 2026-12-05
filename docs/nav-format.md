@@ -213,17 +213,22 @@ removed lies on the same two lattice points as an open edge running the other wa
 
 The unit is one blob per tile. The blob is one zlib stream (the client's native inflate) holding the header and all
 four sections; nothing precedes or follows it. `tools/baker/mesh_blocks.py` writes each blob as a raw Lua string
-literal of its raw bytes, `T[row * 100 + col] = "..."`: only NUL, LF, CR, `"` and `\` are escaped (`\0`, `\n`, `\r`,
+literal of its raw bytes, `T[row * 1000 + col] = "..."`: only NUL, LF, CR, `"` and `\` are escaped (`\0`, `\n`, `\r`,
 `\"`, `\\`; a NUL before a digit as `\000`), so a literal is about 1.02 bytes per blob byte. Per map it orders
 the tiles along a Hilbert curve over (row, col) and fills LoadOnDemand addons `ShortestPathForeverMesh<map>_<nnn>` in
-that order, each up to 1.5 MB of `Tiles.lua`; every block's TOC carries `## Group: ShortestPathForever`. Each tile's far
-copy (4.6), the gate graph alone, fills `ShortestPathForeverMeshFar<map>_<nnn>` the same way. The main addon's `Data/MeshIndex.lua` maps every tile to its block, `ShortestPathForeverMesh[map] = { digest,
-index = { [key] = n }, tiles, far = { index, tiles } }`, so a decoder loads a block on its first tile and never for a
-tile the index lacks. A decoder inflates the literal, then reads the header below from the inflated bytes.
+that order, each up to 1.5 MB of `Tiles.lua`; every block's TOC carries `## Group: ShortestPathForever`. The far
+copies (4.6), each a tile's gate graph alone, go 4 x 4 tiles to a zlib stream keyed by the group's first tile (row and
+col multiples of 4): a varint byte length for each of the 16 tiles in row-major order (0 for a tile with none), then
+the copies in that order. A far copy alone is a few hundred bytes, too few for deflate to find what its neighbours
+share. The groups fill `ShortestPathForeverMeshFar<map>_<nnn>` the same way. The main addon's `Data/MeshIndex.lua`
+maps every tile and every far group to its block, `ShortestPathForeverMesh[map] = { digest, index = { [key] = n },
+tiles, far = { index, tiles } }`, so a decoder loads a block on its first tile and never for a tile the index lacks.
+A decoder inflates the literal, then reads the header below from the inflated bytes.
 
 ```
 inflated  magic "SPM1" (4) | version u8 = 10 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy,
-          bit 2: graph in the far copy, bit 3: S1 ends in the swept bits) | z_base i32 (1/256 yd)
+          bit 2: graph in the far copy, bit 3: S1 ends in the swept bits,
+          bit 4: S2's gate rows in the far copy) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 

@@ -157,7 +157,11 @@ function MeshTile.GraphSource(tile, s, start)
 	if not tile.graphFar then
 		return s, start
 	end
-	local far = T.Parse(T.inflate(T.source(floor(tile.id / T.MAP), tile.key, true)), tile.row, tile.col)
+	local blob = T.FarBlob(floor(tile.id / T.MAP), tile.row, tile.col)
+	if not blob then
+		error(string.format("mesh tile %d_%d keeps its graph columns in a far copy the pack lacks", tile.row, tile.col))
+	end
+	local far = T.Parse(blob, tile.row, tile.col)
 	return far.s3, farColumns(far.s3)
 end
 

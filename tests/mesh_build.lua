@@ -7,6 +7,7 @@ local build = {}
 local TILE_STEPS, XY_BIAS, ROW, GRID = 2000, 16, 1000, 256
 local ORIGIN = GRID / 2 - 1
 build.TILE_STEPS, build.XY_BIAS, build.ROW = TILE_STEPS, XY_BIAS, ROW
+local FAR_GROUP = 4 -- tiles a side of a far copies' stream (Routing/MeshTile.lua)
 
 local function varint(n)
 	assert(n >= 0 and n == math.floor(n), "varint " .. tostring(n))
@@ -631,10 +632,23 @@ function build.install(env, map, tiles, edgesByKey)
 			end
 		end
 	end
+	-- far copies go FAR_GROUP x FAR_GROUP tiles to a stream, as tools/baker/mesh_finish.py far_groups packs them
+	local groups = {}
 	for key, tile in pairs(tiles) do
 		local blob, _, far = build.blob(tile, edgesByKey and edgesByKey[key], incoming[key])
-		data.index[key], data.far.index[key] = true, true
-		data.tiles[key], data.far.tiles[key] = env.store(blob), env.store(far)
+		data.index[key], data.tiles[key] = true, env.store(blob)
+		local row, col = math.floor(key / ROW), key % ROW
+		local first = (row - row % FAR_GROUP) * ROW + col - col % FAR_GROUP
+		groups[first] = groups[first] or {}
+		groups[first][row % FAR_GROUP * FAR_GROUP + col % FAR_GROUP + 1] = far
+	end
+	for first, slots in pairs(groups) do
+		local head, body = {}, {}
+		for i = 1, FAR_GROUP * FAR_GROUP do
+			body[i] = slots[i] or ""
+			head[i] = varint(#body[i])
+		end
+		data.far.index[first], data.far.tiles[first] = true, env.store(table.concat(head) .. table.concat(body))
 	end
 	ShortestPathForeverMesh[map] = data
 end

@@ -10,12 +10,14 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import mesh_blocks  # noqa: E402
+import mesh_finish  # noqa: E402
 import mesh_gen  # noqa: E402
 import mesh_in  # noqa: E402
 import mesh_landing  # noqa: E402
@@ -263,7 +265,8 @@ def decode(blobs, work, fars):
     """Run DUMP over the packed blobs and far copies: {key: {"head", "v", "t", "g", "j", "f", "i", "n", "e", "s",
     "a"}}."""
     lua = work / "lua"
-    mesh_blocks.write(lua, blobs, fars)
+    groups = mesh_finish.far_groups({k: zlib.decompress(v) for k, v in fars.items()})
+    mesh_blocks.write(lua, blobs, {k: mesh_sections.compress(v) for k, v in groups.items()})
     script = work / "dump.lua"
     script.write_text(DUMP)
     text = subprocess.run(

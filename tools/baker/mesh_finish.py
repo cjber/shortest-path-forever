@@ -7,6 +7,9 @@ copy's S2, so the pass cuts them and sets GATES_FAR (Routing/MeshGates.lua FarGa
 shore bits, which Routing/MeshGeometry.lua's sweep finds, are swept once here (tools/baker/mesh_corners.lua, the
 runtime's own code) and stored at S1's end with SWEPT, so the runtime reads them in place of the sweep. A blob the pass
 has already finished is left as it is.
+
+The far copies are stored FAR_GROUP by FAR_GROUP tiles to a stream (far_groups, docs/nav-format.md 3): a far copy alone
+is a few hundred bytes, too few for deflate to find what neighbouring tiles' copies share.
 """
 
 import struct
@@ -26,6 +29,7 @@ GRAPH_FAR = 4  # flags bit 2: the graph columns are empty, the far copy holds th
 SWEPT = 8  # flags bit 3: S1 ends in the corner and shore bits
 GATES_FAR = 16  # flags bit 4: S2 holds only the portals, the far copy the gate rows
 FINISHED = GRAPH_FAR | SWEPT | GATES_FAR
+FAR_GROUP = 4  # far copies of FAR_GROUP x FAR_GROUP tiles share one stream (Routing/MeshTile.lua FAR_GROUP)
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -127,14 +131,37 @@ def pack(raw):
         return subprocess.run(["zopfli", "--zlib", "-c", str(path)], check=True, capture_output=True).stdout
 
 
+def far_group_key(key):
+    """The key (map, row, col) of the group holding tile `key`'s far copy: its first tile's."""
+    map_id, row, col = key
+    return map_id, row - row % FAR_GROUP, col - col % FAR_GROUP
+
+
+def far_groups(fars):
+    """The inflated far copies `fars`, keyed (map, row, col), as their groups keyed by far_group_key: a varint length
+    for each of the FAR_GROUP * FAR_GROUP tiles in row-major order (0 for a tile with no copy), then the copies."""
+    slots = {}
+    for (map_id, row, col), far in fars.items():
+        group = slots.setdefault(far_group_key((map_id, row, col)), [b""] * FAR_GROUP**2)
+        group[row % FAR_GROUP * FAR_GROUP + col % FAR_GROUP] = far
+    out = {}
+    for key, group in slots.items():
+        head = bytearray()
+        for far in group:
+            varint(head, len(far))
+        out[key] = bytes(head) + b"".join(group)
+    return out
+
+
 def finish_all(blobs, fars, jobs):
     """Every compressed blob of `blobs`, keyed (map, row, col), finished against its compressed far copy in `fars`,
-    and the far copies, packed (pack), `jobs` at a time: ({key: blob}, {key: far copy})."""
+    and the far copies' groups (far_groups), all packed (pack), `jobs` at a time: ({key: blob}, {group key: group})."""
 
     def one(key):
-        far = zlib.decompress(fars[key])
-        return pack(finish(zlib.decompress(blobs[key]), far, key[1], key[2])), pack(far)
+        return pack(finish(zlib.decompress(blobs[key]), zlib.decompress(fars[key]), key[1], key[2]))
 
+    groups = far_groups({key: zlib.decompress(far) for key, far in fars.items()})
     with ThreadPoolExecutor(jobs) as pool:
-        done = dict(zip(blobs, pool.map(one, blobs), strict=True))
-    return {k: v[0] for k, v in done.items()}, {k: v[1] for k, v in done.items()}
+        finished = dict(zip(blobs, pool.map(one, blobs), strict=True))
+        packed = dict(zip(groups, pool.map(pack, groups.values()), strict=True))
+    return finished, packed

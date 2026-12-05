@@ -18,11 +18,12 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import check_package  # noqa: E402
 import mesh_blocks  # noqa: E402
+import mesh_finish  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
 from grid import KEY  # noqa: E402
 
-# Prints every tile of map 0 and its far copy, as hex, read through Routing/MeshTile.lua's loader after loading the
+# Prints every tile of map 0 and every far group, as hex, read through Routing/MeshTile.lua's loader after loading the
 # pack the way the client does (tests/mesh_env.lua).
 DUMP = r"""
 package.path = "tests/?.lua;" .. package.path
@@ -39,11 +40,10 @@ local function hex(s)
 	return (s:gsub(".", function(c) return string.format("%02x", c:byte()) end))
 end
 for _, key in ipairs(keys) do
-	local text = T.source(0, key)
-	if data.far.tiles[key] == nil then
-		assert(C_AddOns.LoadAddOn(string.format("ShortestPathForeverMeshFar0_%03d", data.far.index[key])))
-	end
-	print(key, hex(text), hex(data.far.tiles[key]))
+	print("tile", key, hex(T.source(0, key)))
+end
+for key in pairs(data.far.index) do
+	print("far", key, hex(T.source(0, key, true)))
 end
 """
 
@@ -71,6 +71,11 @@ def noise(seed, n):
     return out[:n]
 
 
+def groups(tiles, far=b"far"):
+    """A far group `far` for each group of `tiles`."""
+    return {mesh_finish.far_group_key(k): far for k in tiles}
+
+
 class MeshBlocksTest(unittest.TestCase):
     def dump(self, root):
         script = root / "dump.lua"
@@ -78,13 +83,14 @@ class MeshBlocksTest(unittest.TestCase):
         text = subprocess.run(
             ["luajit", str(script), str(root)], cwd=ROOT, check=True, capture_output=True, text=True
         ).stdout
-        return {
-            int(k): (bytes.fromhex(a), bytes.fromhex(b)) for k, a, b in (line.split("\t") for line in text.splitlines())
-        }
+        got = {"tile": {}, "far": {}}
+        for kind, key, data in (line.split("\t") for line in text.splitlines()):
+            got[kind][int(key)] = bytes.fromhex(data)
+        return got
 
     def test_every_byte_survives_the_literal_and_the_loader(self):
         blobs = {(0, 52, c): blob(b"s0", noise(c, 4000), noise(-c, 300), b"s3") for c in (30, 31, 36)}
-        fars = {k: blob(b"s0", b"", noise(k[2] + 100, 300), b"s3") for k in blobs}
+        fars = {mesh_finish.far_group_key(k): blob(b"s0", b"", noise(k[2] + 100, 300), b"s3") for k in blobs}
         stored = b"".join(blobs.values()) + b"".join(fars.values())
         self.assertEqual(set(stored), set(range(256)))  # every byte value is written through the escapes
         pairs = zip(stored, stored[1:], strict=False)
@@ -93,7 +99,8 @@ class MeshBlocksTest(unittest.TestCase):
             root = Path(temporary)
             mesh_blocks.write(root, blobs, fars)
             got = self.dump(root)
-        self.assertEqual(got, {r * KEY + c: (b, fars[(m, r, c)]) for (m, r, c), b in blobs.items()})
+        self.assertEqual(got["tile"], {r * KEY + c: b for (_m, r, c), b in blobs.items()})
+        self.assertEqual(got["far"], {r * KEY + c: b for (_m, r, c), b in fars.items()})
 
     def test_the_literal_escapes_only_what_the_lexer_reads_otherwise(self):
         data = bytes(range(256)) + b"\x001\x00a\\0\r\n"
@@ -137,7 +144,7 @@ class MeshBlocksTest(unittest.TestCase):
 
     def test_each_map_digest_names_its_tiles(self):
         def digests(blobs, far=b"far"):
-            index = mesh_blocks.pack(blobs, {k: far for k in blobs}, "16001")["Data/MeshIndex.lua"]
+            index = mesh_blocks.pack(blobs, groups(blobs, far), "16001")["Data/MeshIndex.lua"]
             return dict(re.findall(r'\[(\d+)\] = \{ digest = "([0-9a-f]{16})"', index))
 
         a, b, c = blob(b"a", b"", b"", b""), blob(b"b", b"", b"", b""), blob(b"c", b"", b"", b"")
@@ -153,9 +160,9 @@ class MeshBlocksTest(unittest.TestCase):
             root = Path(temporary)
             (root / ".pkgmeta").write_text(PKGMETA)
             two = {(0, 1, 1): blob(b"a", b"", b"", b""), (1, 62, 62): blob(b"b", b"", b"", b"")}
-            mesh_blocks.write(root, two, two)
+            mesh_blocks.write(root, two, groups(two))
             one = {(0, 1, 1): blob(b"c", b"", b"", b"")}
-            mesh_blocks.write(root, one, one)
+            mesh_blocks.write(root, one, groups(one))
             names = ["ShortestPathForeverMesh0_001", "ShortestPathForeverMeshFar0_001"]
             self.assertEqual(sorted(p.name for p in (root / "Mesh").iterdir()), names)
             block = root / "Mesh" / names[0]
@@ -186,12 +193,12 @@ class MeshBlocksTest(unittest.TestCase):
 
     def _pack(self, root, tiles):
         (root / "Data").mkdir()
-        mesh_blocks.write(root, tiles, tiles)
+        mesh_blocks.write(root, tiles, groups(tiles))
         return root
 
     def test_the_index_names_its_blocks_and_refuses_a_gap(self):
         tiles = {(0, 1, 1): blob(b"a", b"", b"", b""), (1, 62, 62): blob(b"b", b"", b"", b"")}
-        index = mesh_blocks.pack(tiles, tiles, "16001")["Data/MeshIndex.lua"]
+        index = mesh_blocks.pack(tiles, groups(tiles), "16001")["Data/MeshIndex.lua"]
         self.assertEqual(
             mesh_blocks.read_index(index),
             [

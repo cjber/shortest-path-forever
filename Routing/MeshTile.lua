@@ -262,7 +262,8 @@ function MeshTile.Block(map, n, far)
 	return string.format("ShortestPathForeverMesh%s%d_%03d", far and "Far" or "", map, n)
 end
 
--- The stored text of tile `key` on `map`, or with `far` its far copy, or nil when the map has no such tile.
+-- The stored text of tile `key` on `map`, or with `far` the far group `key` is the first tile of, or nil when the map
+-- has none.
 -- Data/MeshIndex.lua maps each tile to its block; the block addon loads on the tile's first read and fills `tiles`
 -- with every tile of the block. A block that fails to load is an error (the caller reports it and the next read tries
 -- again), never a tile the map lacks.
@@ -886,6 +887,36 @@ local function touch(id)
 	order[#order + 1] = id
 end
 
+-- Far copies come FAR_GROUP x FAR_GROUP tiles to a stream keyed by the group's first tile (docs/nav-format.md 3): a
+-- varint length per tile in row-major order (0 for none), then the copies. The last group inflated is kept, as a
+-- walk reads the far copies of neighbouring tiles together.
+local FAR_GROUP = 4
+local groupId, group
+
+---Tile (row, col)'s inflated far copy, or nil when its group has none.
+function MeshTile.FarBlob(map, row, col)
+	local row0, col0 = row - row % FAR_GROUP, col - col % FAR_GROUP
+	local id = map * MAP + row0 * ROW + col0
+	if groupId ~= id then
+		local text = MeshTile.source(map, row0 * ROW + col0, true)
+		if not text then
+			return nil
+		end
+		group, groupId = MeshTile.inflate(text), id
+	end
+	local slot, pos, at, len = row % FAR_GROUP * FAR_GROUP + col % FAR_GROUP, 1, 0, 0
+	for i = 0, FAR_GROUP * FAR_GROUP - 1 do
+		local n
+		n, pos = varint(group, pos)
+		if i < slot then
+			at = at + n
+		elseif i == slot then
+			len = n
+		end
+	end
+	return len > 0 and group:sub(pos + at, pos + at + len - 1) or nil
+end
+
 -- Tile (row, col) of `map`, or its far copy, from `into` (a cache by id) or else parsed into it; false when the map
 -- has none. A miss is not kept: the index answers it again without parsing.
 local function load(into, map, row, col, far)
@@ -895,11 +926,17 @@ local function load(into, map, row, col, far)
 	local id = map * MAP + row * ROW + col
 	local tile = into[id]
 	if not tile then
-		local text = MeshTile.source(map, row * ROW + col, far)
-		if not text then
+		local blob
+		if far then
+			blob = MeshTile.FarBlob(map, row, col)
+		else
+			local text = MeshTile.source(map, row * ROW + col)
+			blob = text and MeshTile.inflate(text)
+		end
+		if not blob then
 			return false
 		end
-		tile = MeshTile.Parse(MeshTile.inflate(text), row, col)
+		tile = MeshTile.Parse(blob, row, col)
 		tile.id = id
 		into[id] = tile
 	end
@@ -975,6 +1012,7 @@ end
 function MeshTile.Clear()
 	cache, order, pins, charged, total = {}, {}, {}, {}, 0
 	farCache = setmetatable({}, WEAK)
+	groupId, group = nil, nil
 end
 
 function MeshTile.Resident()
