@@ -272,6 +272,8 @@ jobs:
           path: tools/.cache/forever_sim
           key: forever-sim-${{ hashFiles('tools/forever_sim/fetch.py') }}
       - run: python3 tools/forever_sim/fetch.py
-      - run: python3 tools/check_package.py
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+      # The check reads the mesh index with the baker's own reader, whose module imports numpy.
+      - run: uv run --project tools --frozen --with numpy==2.4.6 python tools/check_package.py
         env:
           GH_TOKEN: ${{ github.token }}
