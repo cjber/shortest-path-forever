@@ -318,7 +318,7 @@ do
 	end)
 	assert(near(length, 2700 / 15), "straight down across the border and the gap: " .. length)
 	local w = assert(Mesh.Walk(8, from, to), "down the step in the next tile")
-	assert(w.stats.mode == "gates" and w.length >= length - 1e-9, "the planned walk through the gate: " .. w.length)
+	assert(w.length >= length - 1e-9, "the planned walk down the step: " .. w.length)
 	print("portal: a reverse search crosses a one-way step from its landing")
 end
 

@@ -13,7 +13,7 @@ end
 --   3. the end searches resume under rising limits, the middle run again after each, until no node left unsettled can
 --      be on a cheaper walk;
 --   4. the line: each end's funnel to its chosen node, and each gate-graph edge drawn by a search inside its tile.
--- Within one tile the walk straight from start to goal is a candidate too.
+-- With both ends in one tile or touching ones, the search over just those tiles is a candidate too.
 local Mesh = ns.Mesh
 local T = ns.MeshTile
 local floor, max, sqrt = math.floor, math.max, math.sqrt
@@ -468,16 +468,28 @@ local function plan(map, starts, goals, opts, stats)
 		end
 		return st
 	end
-	local function spread(tile, from, to, o)
-		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [tile.key] = true } })
+	local function spread(allow, from, to, o)
+		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = allow })
 		local r, expanded = Mesh.Spread(from, to, o)
 		Mesh.Release()
 		stats.expanded, stats.searches = stats.expanded + (expanded or 0), stats.searches + 1
 		return r
 	end
 	local best, line
-	if a.tile == b.tile then
-		local r = spread(a.tile, starts, goals)
+	-- ends in one tile or in touching ones: the search over just those tiles is a candidate. Two touching tiles share a
+	-- border or a corner; across a corner the walk crosses one of the other two tiles of the block, so all four are
+	-- searched. The gate graph measures a crossing at its gate's middle, so a short walk over a border is drawn here.
+	local near
+	local dr, dc = b.tile.row - a.tile.row, b.tile.col - a.tile.col
+	if math.abs(dr) <= 1 and math.abs(dc) <= 1 then
+		near = { [a.tile.key] = true, [b.tile.key] = true }
+		if dr ~= 0 and dc ~= 0 then
+			near[(a.tile.row + dr) * T.ROW + a.tile.col] = true
+			near[a.tile.row * T.ROW + a.tile.col + dc] = true
+		end
+	end
+	if near then
+		local r = spread(near, starts, goals)
 		for i in ipairs(goals) do
 			local c = r.cost[i]
 			if c and (not best or c < best) then
@@ -500,7 +512,7 @@ local function plan(map, starts, goals, opts, stats)
 				return copies
 			end
 			local from, to = copy(starts), copy(goals)
-			Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [a.tile.key] = true } })
+			Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = near })
 			local s = Mesh.Running()
 			Mesh.Run(from, to, true)
 			stats.expanded, stats.searches, stats.runDrawn =
@@ -549,8 +561,18 @@ local function plan(map, starts, goals, opts, stats)
 	-- 1. each end's search to every node of its tile (the goal's in reverse: from the goal back to its nodes). With a
 	-- walk already known, a label whose cost plus its straight line to the other end exceeds it is on no cheaper walk.
 	-- Each search stops at the first node it settles; the middle from there bounds the walk, and both resume under it.
-	local rA = spread(a.tile, starts, toA, { limit = best, x = b.x, y = b.y, first = true, toward = b })
-	local rB = spread(b.tile, goals, toB, { limit = best, x = a.x, y = a.y, first = true, reverse = true, toward = a })
+	local rA = spread(
+		{ [a.tile.key] = true },
+		starts,
+		toA,
+		{ limit = best, x = b.x, y = b.y, first = true, toward = b }
+	)
+	local rB = spread(
+		{ [b.tile.key] = true },
+		goals,
+		toB,
+		{ limit = best, x = a.x, y = a.y, first = true, reverse = true, toward = a }
+	)
 	local want = {}
 	for _, n in pairs(nodeOfB) do
 		want[gb.id * KEY + n] = true

@@ -360,11 +360,13 @@ do
 		local _, length = exact(3, p, q)
 		worst = math.max(worst, assert(length, "exact border walk") / straight)
 		local w = assert(Mesh.Walk(3, p, q), "border walk")
-		assert(w.stats.mode == "gates", "a walk between tiles crosses the gate graph")
 		assert(w.length >= straight - 1e-9, "a planned walk is no shorter than the straight line")
 		planned = math.max(planned, w.length / straight)
 	end
 	near(worst, 1, 1e-9, "border worst ratio")
+	-- walks between touching tiles are searched over both, so none bends at a gate's middle; the bar is the
+	-- scoreboard's length bar, within 5% of exact
+	assert(planned <= 1.05, string.format("a border walk %.3f times the straight line", planned))
 	print(string.format("border: 60 walks, exact worst ratio %.9f, planned worst %.4f", worst, planned))
 	-- a budget that fits the walk's two decoded tiles and no more: the walk pins both
 	local budget = T.budget
@@ -694,7 +696,7 @@ do
 						1e-9,
 						what .. ": straight through the step"
 					)
-					assert(w and w.stats.mode == "gates", what .. ": the gate graph holds it")
+					assert(w, what .. ": a planned walk")
 					assert(w.length >= straight - 1e-9, what .. ": the planned walk is no shorter")
 				end
 			end
