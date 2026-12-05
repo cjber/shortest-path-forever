@@ -321,6 +321,9 @@ local function recheck(h)
 	mark(h, challenger, "pend")
 end
 
+-- The once-a-second re-check: timed work, as a journey's replan is.
+Floor.Recheck = recheck
+
 -- A lift changes floor without moving you on the map.
 local function NearLift()
 	if not ns.NearestDockSpot then
@@ -368,6 +371,14 @@ function Floor.Sample(map, x, y)
 		return
 	end
 	local X, Y = x * T.STEPS, y * T.STEPS
+	-- Standing still, the same point floods to the same tracks over the same held tiles: only the recheck can be due,
+	-- so a sample allocates nothing.
+	if h.X == X and h.Y == Y then
+		if h.lost or GetTime() - h.checked >= RECHECK then
+			Floor.Recheck(h)
+		end
+		return
+	end
 	local fx, fy = h.x or x, h.y or y
 	local keys, missing = cover(map, min(fx, x), min(fy, y), max(fx, x), max(fy, y))
 	if #missing > 0 then
@@ -421,10 +432,10 @@ function Floor.Sample(map, x, y)
 	for _, s in ipairs(tracks) do
 		list[#list + 1] = s
 	end
-	h.tracks, h.x, h.y, h.X, h.Y = list, x, y, X, Y
+	h.tracks, h.x, h.y, h.X, h.Y, h.lost = list, x, y, X, Y, lost
 	group(map, list)
 	if lost or not h.checked or GetTime() - h.checked >= RECHECK then
-		recheck(h)
+		Floor.Recheck(h)
 	end
 end
 

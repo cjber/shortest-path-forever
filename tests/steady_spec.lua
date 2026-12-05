@@ -42,6 +42,13 @@ ns.JourneySearch.Replan = function(...)
  timedKB = timedKB + collectgarbage("count") - memory
  timedWork = timedWork + work - writes
 end
+local recheck = ns.Floor.Recheck
+ns.Floor.Recheck = function(...)
+ local memory, writes = collectgarbage("count"), work
+ recheck(...)
+ timedKB = timedKB + collectgarbage("count") - memory
+ timedWork = timedWork + work - writes
+end
 local progressWork = 0
 local advance = ns.AdvanceJourneyProgress
 ns.AdvanceJourneyProgress = function(...)
