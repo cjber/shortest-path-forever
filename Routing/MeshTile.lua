@@ -10,6 +10,9 @@ end
 -- instead of a table slot per number. Sections decode on first use: S1 to enter a tile, S2 to cross its border, S3
 -- for the gate graph (S2 in Routing/MeshGates.lua, S3 in Routing/MeshGraph.lua).
 ---@class SPFMeshTile
+---@field RECORDS integer a record's key per tile (Routing/MeshGraph.lua)
+---@field SWIM number a swum step's cost against a run one (Routing/MeshGraph.lua)
+---@field REACH number the falls stage's reach in plan, lattice steps (Routing/MeshGraph.lua)
 local MeshTile = {}
 ns.MeshTile = MeshTile
 

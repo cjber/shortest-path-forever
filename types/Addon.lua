@@ -722,6 +722,7 @@ ShortestPathForeverMesh = nil
 ---@field order? integer[] a batch's unsettled targets, nearest first
 ---@field next? integer the first of order that may be unsettled
 ---@field current? SPFPathJob the walk a batch is measuring
+---@field batch? { job: SPFPathJob, resume: fun(): SPFPathJob } a batch's search (Mesh.FindMany)
 ---@field offmesh? boolean a batch's own point is off the mesh
 ---@field offSide? "start"|"goal"|"both" the end of a cost walk off the mesh (Routing/MeshPath.lua)
 ---@field draw? boolean a walk or decode someone waits to see: it runs before cost walks not yet started (MeshQueue.lua)

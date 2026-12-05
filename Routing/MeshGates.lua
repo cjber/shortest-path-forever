@@ -170,6 +170,7 @@ end
 ---Portal row p (0-based) as a table: ledge and land (edge keys), both (walkable both ways), and the ends of the two
 ---edges { x, y, v }, global steps and the vertex: [1] and [2] the ledge's, [3] and [4] the landing's. A row stays with
 ---the tile once read, its bytes counted as kept (`readBytes`).
+---@return { ledge: integer, land: integer, both: boolean, [integer]: { x: integer, y: integer, v: integer } }
 function MeshTile.Portal(tile, p)
 	local cache = tile.portal
 	if not cache then

@@ -457,7 +457,7 @@ end
 ---@return table
 local function nodeTile(id)
 	local t = nTile[id]
-	return use(math.floor(t / T.ROW) % T.ROW, t % T.ROW)
+	return use(math.floor(t / T.ROW) % T.ROW, t % T.ROW) --[[@as table]]
 end
 
 -- The plane of triangle t falls away along a move (dx, dy) when its normal's horizontal part points that way.
