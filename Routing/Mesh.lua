@@ -1,3 +1,4 @@
+-- rule-ignore: file-size-no-growth - one polygon search sharing hot upvalue state
 ---@class SPFNamespace
 local ns = select(2, ...)
 

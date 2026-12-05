@@ -1,3 +1,4 @@
+// rule-ignore: file-size-no-growth - one unit kept line for line with Routing/Mesh.lua
 // One tile's gate graph costs and reach for tools/baker/mesh_gen.py, from Mesh.Costs (Routing/Mesh.lua) ported line for
 // line, so every cost is the double the runtime's search computes, and the corridor the router plans, the walk it
 // searches and the reach it prunes by agree.

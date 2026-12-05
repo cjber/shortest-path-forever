@@ -14,14 +14,13 @@ local MeshTile = {}
 ns.MeshTile = MeshTile
 
 local byte, char, concat, floor, unpack = string.byte, string.char, table.concat, math.floor, unpack
-local min, max, sqrt, huge = math.min, math.max, math.sqrt, math.huge
+local min, max, huge = math.min, math.max, math.huge
 local yield = coroutine.yield
 
 local TILE_STEPS, XY_BIAS, XY_STEPS = 2000, 16, 15
 local BORDER_TOLERANCE, SEAM_OVERLAP = 1, 2 -- steps, the format's border line and overlap rules (4.3)
 local OPEN = 16777215 -- an adjacency slot with no neighbour
 local CORNER = 32768 -- bit 15 of a vertex's height word: a walk may bend there (MeshTile.Geometry)
-local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player walks on water
 local STEP_UP = 2 -- yd, the player's step (tools/baker/mesh_in.py STEP_UP)
 local FALL_SAFE = 14.57 -- yd, a fall shorter than this takes nothing (Player::HandleFall ignores it)
 
@@ -461,6 +460,7 @@ local CELLS, CELL = 32, TILE_STEPS / 32
 local function cellOf(v)
 	return min(CELLS - 1, max(0, floor((v - XY_BIAS) / CELL)))
 end
+MeshTile.cellOf, MeshTile.CELLS, MeshTile.CELL = cellOf, CELLS, CELL
 
 -- Builds the index from the packed geometry, the first time a search locates a point in the tile: a tile the draw or a
 -- far search only walks through never needs it.
@@ -563,216 +563,18 @@ local function buckets(tile)
 	end
 	return tile.bi, tile.bo
 end
+MeshTile.buckets = buckets
 
 local function offset(bo, k)
 	local o = (k - 1) * 4 + 1
 	return u16(bo, o) + u16(bo, o + 2) * 65536
 end
+MeshTile.offset = offset
 
 local function cross(ox, oy, ax, ay, bx, by)
 	return (ax - ox) * (by - oy) - (ay - oy) * (bx - ox)
 end
 MeshTile.cross = cross
-
----The point of triangle t nearest global (x, y), in steps.
-local function nearest(tile, t, x, y)
-	local a, b, c = corners(tile, t)
-	local p = { a, b, c }
-	local inside = true
-	local bx_, by_, bd = nil, nil, huge
-	for k = 1, 3 do
-		local ux, uy = vertex(tile, p[k])
-		local vx, vy = vertex(tile, p[k % 3 + 1])
-		if cross(ux, uy, vx, vy, x, y) < 0 then
-			inside = false
-		end
-		local ex, ey = vx - ux, vy - uy
-		local s = max(0, min(1, ((x - ux) * ex + (y - uy) * ey) / (ex * ex + ey * ey)))
-		local qx, qy = ux + s * ex, uy + s * ey
-		local dx, dy = qx - x, qy - y
-		local d = dx * dx + dy * dy
-		if d < bd then
-			bx_, by_, bd = qx, qy, d
-		end
-	end
-	if inside then
-		return x, y, 0
-	end
-	return bx_, by_, sqrt(bd)
-end
-MeshTile.Nearest = nearest
-
--- The squared distance in steps from (x, y, z) to the segment from corner a (vertex ia) to corner b (vertex ib),
--- measured from the smaller vertex, so both triangles sharing an edge give it the same distance bit for bit.
-local function toEdge(ia, ax, ay, az, ib, bx, by, bz, x, y, z)
-	if ib < ia then
-		ax, ay, az, bx, by, bz = bx, by, bz, ax, ay, az
-	end
-	local ex, ey, ez = bx - ax, by - ay, bz - az
-	local s = max(0, min(1, ((x - ax) * ex + (y - ay) * ey + (z - az) * ez) / (ex * ex + ey * ey + ez * ez)))
-	local dx, dy, dz = ax + s * ex - x, ay + s * ey - y, az + s * ez - z
-	return dx * dx + dy * dy + dz * dz
-end
-
--- Whether the foot (fx, fy, fz) lies strictly left of corner a to corner b, seen along normal (nx, ny, nz).
-local function leftOf(ax, ay, az, bx, by, bz, fx, fy, fz, nx, ny, nz)
-	local ex, ey, ez = bx - ax, by - ay, bz - az
-	local qx, qy, qz = fx - ax, fy - ay, fz - az
-	return (ey * qz - ez * qy) * nx + (ez * qx - ex * qz) * ny + (ex * qy - ey * qx) * nz > 0
-end
-
--- The squared distance in steps from (x, y, z), z in steps, to triangle t: to its face where the point's foot on the
--- face's plane falls strictly inside it, else to its nearest edge. A foot on a shared edge is measured to that edge
--- in both triangles, so they tie exactly; where rounding puts it inside one, both hold the same nearest point.
-local function apart(tile, t, x, y, z)
-	local ia, ib, ic = corners(tile, t)
-	local ax, ay, az = vertex(tile, ia)
-	local bx, by, bz = vertex(tile, ib)
-	local cx, cy, cz = vertex(tile, ic)
-	az, bz, cz = az * XY_STEPS, bz * XY_STEPS, cz * XY_STEPS
-	local ux, uy, uz, vx, vy, vz = bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az
-	local nx, ny, nz = uy * vz - uz * vy, uz * vx - ux * vz, ux * vy - uy * vx
-	local nn = nx * nx + ny * ny + nz * nz
-	local h = ((x - ax) * nx + (y - ay) * ny + (z - az) * nz) / nn
-	local fx, fy, fz = x - h * nx, y - h * ny, z - h * nz
-	if
-		leftOf(ax, ay, az, bx, by, bz, fx, fy, fz, nx, ny, nz)
-		and leftOf(bx, by, bz, cx, cy, cz, fx, fy, fz, nx, ny, nz)
-		and leftOf(cx, cy, cz, ax, ay, az, fx, fy, fz, nx, ny, nz)
-	then
-		return h * h * nn
-	end
-	return min(
-		toEdge(ia, ax, ay, az, ib, bx, by, bz, x, y, z),
-		toEdge(ib, bx, by, bz, ic, cx, cy, cz, x, y, z),
-		toEdge(ic, cx, cy, cz, ia, ax, ay, az, x, y, z)
-	)
-end
-
----The triangle of `tile` an end at global (x, y) steps and height z yards stands on, or nil when it stands on none. An
----end in the air lands where it would fall: on the triangle holding (x, y) whose surface there is nearest in height
----among those less than FALL_SAFE below z and at most STEP_UP above it, so a falling player lands on the ground under
----them, not the ledge they left. A stored height is within HEIGHT_ERROR of the client's surface (docs/nav-format.md
----2.2), so an end standing on its floor may lie under it; the player's step lifts them onto it, the bound off-mesh
----ends attach within. An end's height has an error of its own besides: a spawn's or another navmesh's height stands
----off the client's surface by its source's bounds, under a sloped floor most, and nothing here knows which source gave
----it. So where the lowest surface overhead is dry, the end is either in the air under that floor or on it with its
----height low, and it takes whichever surface, that floor or the one it would land on, its height is nearer: the one
----that needs the smaller error to explain it. With nothing in reach below, an end whose lowest surface overhead is a
----liquid's is in that liquid, swimming, and stands on its surface above it (the client's liquid status: a point under
----a liquid's surface with nothing solid between is submerged in it); under a liquid with ground in reach below, it
----stands on that ground; a dry surface lower than any liquid over it, the bed of a lake over a cave, keeps the end out
----of the water. An exact tie goes to the smaller triangle.
-function MeshTile.Stand(tile, x, y, z)
-	local best, bestD
-	local over, overH, wet -- the lowest triangle overhead, its height there, and whether a liquid's lies that low
-	MeshTile.Stack(tile, x, y, function(t)
-		local h = MeshTile.Height(tile, t, x, y)
-		if h <= z + STEP_UP and z - h < FALL_SAFE then
-			local d = (h - z) * (h - z)
-			if not best or d < bestD or d == bestD and t < best then
-				best, bestD = t, d
-			end
-		elseif h > z + STEP_UP then
-			local liquid = class(tile, t) >= LIQUID
-			if not over or h < overH or h == overH and (liquid and not wet or liquid == wet and t < over) then
-				over, overH, wet = t, h, liquid
-			end
-		end
-	end)
-	if best then
-		local d = over and not wet and (overH - z) * (overH - z)
-		if d and (d < bestD or d == bestD and over < best) then
-			return over
-		end
-		return best
-	elseif wet then
-		return over
-	end
-end
-
----The triangle of `tile` an end at global (x, y) steps and height z yards (nil: unknown) stands on, its distance in
----the plane from (x, y) in steps, and the squared distance it was ranked by; nil for a tile with no triangles. With a
----height, the triangle MeshTile.Stand gives, at distance 0; otherwise, or where it gives none, the triangle nearest in
----space (heights in steps, as tools/baker/mesh_in.py snap ranks a fall's ends); with no height, the nearest in the
----plane. The point may lie outside the tile. An exact tie goes to the smaller triangle.
-function MeshTile.Locate(tile, x, y, z)
-	if z then
-		local t = MeshTile.Stand(tile, x, y, z)
-		if t then
-			return t, 0, 0
-		end
-	end
-	local bi, bo = buckets(tile)
-	local best, bestD = nil, huge
-	local function consider(t, d)
-		if d < bestD or d == bestD and t < best then
-			best, bestD = t, d
-		end
-	end
-	local ci, cj = cellOf(x - tile.gx), cellOf(y - tile.gy)
-	local lx, ly = x - tile.gx - XY_BIAS, y - tile.gy - XY_BIAS
-	local zs = z and z * XY_STEPS
-	local seen, scanned = {}, 0
-	local function visit(i, j)
-		if i < 0 or i >= CELLS or j < 0 or j >= CELLS then
-			return
-		end
-		local k = i * CELLS + j + 1
-		for s = offset(bo, k), offset(bo, k + 1) - 1 do
-			local t = word(bi, tile.w, s)
-			if not seen[t] then
-				seen[t] = true
-				scanned = scanned + 1
-				if scanned % 64 == 0 then
-					Check()
-				end
-				if zs then
-					consider(t, apart(tile, t, x, y, zs))
-				else
-					local _, _, plan = nearest(tile, t, x, y)
-					consider(t, plan * plan)
-				end
-			end
-		end
-	end
-	-- Rings of cells around the point's own: a triangle in no cell within ring r lies wholly beyond those cells, so at
-	-- least `room` from the point in the plane, and no nearer in space.
-	for r = 0, CELLS - 1 do
-		local i0, i1, j0, j1 = ci - r, ci + r, cj - r, cj + r
-		for i = i0, i1 do
-			visit(i, j0)
-			if r > 0 then
-				visit(i, j1)
-			end
-		end
-		for j = j0 + 1, j1 - 1 do
-			visit(i0, j)
-			visit(i1, j)
-		end
-		local room = huge
-		if i0 > 0 then
-			room = min(room, lx - i0 * CELL)
-		end
-		if i1 < CELLS - 1 then
-			room = min(room, (i1 + 1) * CELL - lx)
-		end
-		if j0 > 0 then
-			room = min(room, ly - j0 * CELL)
-		end
-		if j1 < CELLS - 1 then
-			room = min(room, (j1 + 1) * CELL - ly)
-		end
-		if room == huge or best and bestD < room * room then
-			break
-		end
-	end
-	if not best then
-		return nil
-	end
-	local _, _, d = nearest(tile, best, x, y)
-	return best, d, bestD
-end
 
 -- The cache --------------------------------------------------------------------------------------------------------
 
