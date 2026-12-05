@@ -88,7 +88,11 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 		hazards = nil
 	end
 	local swim = waterWalking and 1 or SWIM
-	local opts = {}
+	local opts = {
+		measure = function(points)
+			return measure(map, points, swim)
+		end,
+	}
 	if swim ~= 1 or hazards then
 		opts.rate, opts.hazards, opts.swim = rater(map, swim, hazards), hazards, swim ~= 1
 	end
@@ -96,7 +100,7 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 		if not answer then
 			return callback(nil, reason)
 		end
-		local cost, wet = measure(map, answer.points, swim)
+		local cost, wet = answer.cost, answer.wet
 		local points = {}
 		if answer.startOff then
 			points[1] = { map = map, x = from.x, y = from.y, z = from.z }

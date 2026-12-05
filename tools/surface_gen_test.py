@@ -187,6 +187,18 @@ class SurfaceTests(unittest.TestCase):
         s.class_again(verts, tris, cls, poly, {7: s.STEEP}, {0, 3})
         self.assertEqual(cls, [GROUND, GROUND])
 
+    def test_a_vertex_rounded_apart_below_the_corners_lowers_the_height_base(self):
+        # a floor sloping down to a 2.1 yd ledge, its low edge at x = 232.04 between lattice points: the seam's end
+        # lies past the face's corners, where the plane is below the lowest corner, so rounding apart takes that
+        # vertex under the corners' height base. The base moves down to it and every stored height stays from 0 up
+        c, y0, y1, top = 232.04, 210.01, 249.99, 0.3 * (232.04 - 210.0)
+        low = [((210.0, y0, top), (c, y0, 0.0), (c, y1, 0.0)), ((210.0, y0, top), (c, y1, 0.0), (210.0, y1, top))]
+        ledge = quad((c, y0, 2.1), (254.0, y0, 2.1), (254.0, y1, 2.1), (c, y1, 2.1))
+        mesh = build({RC: [(t, s.TERRAIN, 0) for t in low] + ledge})
+        self.assertTrue(mesh.stats["rounded_apart"])
+        self.assertEqual(min(z for _x, _y, z in mesh.verts), 0)
+        self.assertLess(mesh.z_base, 0)
+
     def test_a_seam_is_two_open_edges_on_one_lattice_line(self):
         a, b = (100, 100, 0), (130, 110, 0)
         self.assertEqual(s.seam(a, b, (127, 109, 3), (106, 102, 1)), ((106, 102), (127, 109)))

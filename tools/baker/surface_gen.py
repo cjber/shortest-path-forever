@@ -441,6 +441,16 @@ class Lattice:
         """World height z in lattice steps, rounded."""
         return round((z - self.z_base / Z_BASE_STEPS) * Z_STEPS)
 
+    def lower_base(self):
+        """Moves the height base down to the lowest stored height when one lies below it, keeping every vertex's world
+        height: the format stores heights from 0 up. The base is first taken from the faces' corners, but a vertex can
+        sit lower, rounded down from its face's plane at a lattice point beyond them (round_seams_apart)."""
+        low = min((z for _x, _y, z in self.verts), default=0)
+        if low < 0:
+            self.z_base += low * Z_BASE_STEPS // Z_STEPS
+            self.verts[:] = [(x, y, z - low) for x, y, z in self.verts]
+            self.index = {key: v for v, key in enumerate(self.verts)}
+
     def vertex(self, cell, z):
         """The vertex at a lattice cell and world height z."""
         key = (*cell, self.height(z))
@@ -621,6 +631,8 @@ def build_surface(faces, own, rc):
     stats["welded_tris"] = len(tris)
     moved = round_seams_apart(lattice, tris, poly)
     stats["rounded_apart"] = len(moved)
+    lattice.lower_base()
+    z_base = lattice.z_base
     class_again(lattice.verts, tris, cls, poly, floor_of, moved)
     bound = [SIMPLIFY_BOUND.get(c, 0) for c in cls]
     # gate and join vertices keep their place on the outline: gates line up across tile sides, joins across pieces,

@@ -314,6 +314,16 @@ advance = function(job)
 	end)
 end
 
+-- Whether two points at one plane point stand on one floor: an end stands on the surface within 10 yd of it
+-- (MeshTile.Stand), so ends further apart, or with different height bands, may be on different floors.
+local function sameFloor(a, b)
+	if a.z and b.z and abs(a.z - b.z) > 10 then
+		return false
+	end
+	local one, other = a.band, b.band
+	return not ((one or other) and not (one and other and one.lo == other.lo and one.hi == other.hi))
+end
+
 -- Walk costs from one point to many: callback(costs, reason, job) completes once and progress(costs, nil, job) runs
 -- as each target settles. costs[i] is nil until settled, then the running-yard cost or false when no walk joins them;
 -- reverse measures each target's walk to `from`. Targets settle nearest first, so job.radius bounds every unsettled
@@ -358,9 +368,9 @@ function Path.FindMany(map, from, targets, callback, waterWalking, reverse, prog
 		end)
 		return job
 	end
-	-- A target where the point stands is no walk away.
+	-- A target where the point stands, on its floor, is no walk away.
 	for i, target in ipairs(targets) do
-		if target.map == map and target.x == from.x and target.y == from.y then
+		if target.map == map and target.x == from.x and target.y == from.y and sameFloor(from, target) then
 			job.costs[i] = 0
 		else
 			job.order[#job.order + 1] = i
@@ -398,12 +408,7 @@ function Path.ReuseMany(job, point, sliced)
 	if (sliced and dx * dx + dy * dy > 9) or (not sliced and (dx ~= 0 or dy ~= 0)) then
 		return false
 	end
-	-- An end stands on the surface within this height of it (MeshTile.Stand); another may be another floor.
-	if from.z and point.z and abs(from.z - point.z) > 10 then
-		return false
-	end
-	local one, other = from.band, point.band
-	return not ((one or other) and not (one and other and one.lo == other.lo and one.hi == other.hi))
+	return sameFloor(from, point)
 end
 
 -- Jobs --------------------------------------------------------------------------------------------------------------

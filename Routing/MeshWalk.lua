@@ -264,7 +264,7 @@ end
 -- order), or nil.
 local function plan(map, starts, goals, opts, stats)
 	local a, b = starts[1], goals[1]
-	-- the far graphs by tile key: a gate-graph state is tile.id * KEY + node
+	-- the far graphs by tile key: a gate-graph state is tile.key * KEY + node
 	local graphs = {}
 	local function graph(row, col)
 		local key = row * T.ROW + col
@@ -290,7 +290,7 @@ local function plan(map, starts, goals, opts, stats)
 		return g
 	end
 	local function graphOf(id)
-		return graphs[floor(id / KEY) % T.MAP]
+		return graphs[floor(id / KEY)]
 	end
 	-- a node's point in the plane for the A* bound: a gate's middle, a ledge record's ledge, an incoming landing. A
 	-- fall or step costs at least its run from ledge to landing, so the straight line from each stays consistent.
@@ -368,7 +368,7 @@ local function plan(map, starts, goals, opts, stats)
 	-- searched here, once a plan, in the layout out() gives (the count at 0, then to, cost and flag per edge).
 	local recosted = {}
 	local function recost(g, n)
-		local id = g.id * KEY + n
+		local id = g.key * KEY + n
 		local flat = recosted[id]
 		if not flat then
 			flat = { [0] = 0 }
@@ -410,7 +410,7 @@ local function plan(map, starts, goals, opts, stats)
 		local best, parent, how, h, done, viaFall = {}, {}, {}, newHeap(), {}, {}
 		local crossX, crossY = {}, {}
 		local function push(g, n, c, from, kind, fall, cx, cy)
-			local id = g.id * KEY + n
+			local id = g.key * KEY + n
 			if not done[id] and (not best[id] or c < best[id]) then
 				best[id], parent[id], how[id], viaFall[id] = c, from, kind, fall
 				crossX[id], crossY[id] = cx, cy
@@ -596,7 +596,7 @@ local function plan(map, starts, goals, opts, stats)
 	)
 	local want = {}
 	for _, n in pairs(nodeOfB) do
-		want[gb.id * KEY + n] = true
+		want[gb.key * KEY + n] = true
 	end
 	-- 2. the gate graph from the start tile's nodes on to the goal tile's. U is the cheapest settled goal-tile node's cost
 	-- plus its cost on to the goal. Pass bounds (cost plus the straight line to the goal) are lower bounds on any walk
@@ -612,7 +612,7 @@ local function plan(map, starts, goals, opts, stats)
 		local U, jb
 		while st.run(U or limit, want, true) do
 			for i, n in pairs(nodeOfB) do
-				local c, cb = st.done[gb.id * KEY + n], rB.cost[i]
+				local c, cb = st.done[gb.key * KEY + n], rB.cost[i]
 				if c and cb and (not U or c + cb < U) then
 					U, jb = c + cb, i
 				end
@@ -662,7 +662,7 @@ local function plan(map, starts, goals, opts, stats)
 	end
 	-- 4. the line: the start's funnel to the chosen start-tile node, each gate-graph step, the goal's funnel
 	local _, pathR, rootB = rB.path(m.jb)
-	local order, id = {}, gb.id * KEY + nodeOfB[m.jb]
+	local order, id = {}, gb.key * KEY + nodeOfB[m.jb]
 	while id do
 		table.insert(order, 1, id)
 		id = m.st.parent[id]
@@ -804,12 +804,18 @@ function Mesh.Walk(map, a, b, opts)
 end
 
 ---Queues a walk (arguments as Walk) in the walks' frame budget (Routing/MeshQueue.lua); callback(walk, reason)
----gets Walk's answer, or nil and "error" when the search failed (reported to the error handler).
+---gets Walk's answer, or nil and "error" when the search failed (reported to the error handler). With opts.measure
+---the answer also holds cost and wet, what measure(points) returns.
 function Mesh.Request(map, a, b, opts, callback)
 	-- The answer leaves the coroutine and the callback runs outside it, so an error in the callback is not taken for a
 	-- failed walk (which would answer it a second time).
+	-- measure runs inside the job, where its tile decodes stay within the frame budget.
 	return Mesh.Queue(callback, function()
-		return { walk(map, a, b, opts or {}) }
+		local w, reason = walk(map, a, b, opts or {})
+		if w and opts and opts.measure then
+			w.cost, w.wet = opts.measure(w.points)
+		end
+		return { w, reason }
 	end, function(answer)
 		callback(answer[1], answer[2])
 	end)

@@ -228,7 +228,7 @@ end
 -- join to `tile`'s triangle t, then those past a portal from an edge holding it (none: a wall, or steep ground uphill).
 function pastVertex(tile, t, get, out)
 	local vx, vy = px, py
-	local queue, seen, edges = { tile, t }, { [tile.id * KEY + t] = true }, {}
+	local queue, seen, edges = { tile, t }, { [tile.key * KEY + t] = true }, {}
 	local i = 1
 	while queue[i] do
 		local qt, qu = queue[i], queue[i + 1]
@@ -242,7 +242,7 @@ function pastVertex(tile, t, get, out)
 					edges[#edges + 1] = qu * 3 + e
 					edges[#edges + 1] = qt
 					T.Beyond(qt, qu, e, get, function(far, u)
-						local key = far.id * KEY + u
+						local key = far.key * KEY + u
 						if not seen[key] then
 							seen[key] = true
 							queue[#queue + 1], queue[#queue + 2] = far, u
@@ -303,7 +303,7 @@ function MeshSight.Walk(tile0, t0, x0, y0, x1, y1, get, fn, either_)
 	-- from triangle t of `tile` at share s, with the triangles this try entered and the fn calls it owes
 	local function go(tile, t, s, entered, calls)
 		while true do
-			local key = tile.id * KEY + t
+			local key = tile.key * KEY + t
 			if entered[key] then
 				return nil
 			end

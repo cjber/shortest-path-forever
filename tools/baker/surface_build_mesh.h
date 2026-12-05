@@ -680,6 +680,17 @@ static void round_seams_apart(Welded &w, i64 z_base, vector<char> &moved) {
     }
 }
 
+// surface_gen.Lattice.lower_base: the height base moves down to the lowest stored height when one lies below it,
+// keeping every vertex's world height, since the format stores heights from 0 up. A vertex rounded down from its
+// face's plane at a lattice point beyond the faces' corners (round_seams_apart) can sit below the corners' base
+static void lower_base(Welded &w, i64 &z_base) {
+    i64 low = 0;
+    for (const V3 &v : w.verts) low = std::min(low, v.z);
+    if (low == 0) return;
+    z_base += low * (Z_BASE_STEPS / Z_STEPS);
+    for (V3 &v : w.verts) v.z -= low;
+}
+
 static vector<int> pieces_of(size_t n, const vector<std::array<int, 3>> &adj, const vector<Join> &joins) {
     vector<int> parent(n);
     for (size_t i = 0; i < n; i++) parent[i] = (int)i;

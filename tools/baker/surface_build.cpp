@@ -76,6 +76,7 @@ int main(int argc, char **argv) {
     weld_tile(dir, map_id, r, c, faces, stats, w, z_base);
     vector<char> moved;
     round_seams_apart(w, z_base, moved);
+    lower_base(w, z_base);
     stats.set("rounded_apart", (double)std::count(moved.begin(), moved.end(), 1));
     // surface_gen.class_again: a triangle with a vertex rounded apart is classed again on its stored corners
     for (size_t t = 0; t < w.tris.size(); t++)

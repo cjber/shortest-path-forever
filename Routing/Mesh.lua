@@ -21,7 +21,9 @@ local vertex, corners, cornerOf, class, isCorner, polyOf, polygon, slot, bitAt =
 	T.vertex, T.corners, T.cornerOf, T.class, T.corner, T.polyOf, T.polygon, T.slot, T.bitAt
 local floor, sqrt, huge = math.floor, math.sqrt, math.huge
 local STEPS = T.STEPS
-local KEY = 16777216 -- a tile id's scale in search keys, above any vertex, polygon or fall index
+-- a tile key's scale in search keys, above any vertex, polygon or fall index; a search spans one map, so keys
+-- stay below 2^53 (a map id in the key would not: map 2991 times 2^24 already loses the low bits)
+local KEY = 16777216
 Mesh.KEY = KEY
 local STEEP = 1
 local Check = T.Check
@@ -64,7 +66,6 @@ local nLdx, nLdy, nRdx, nRdy
 local nLo, nHi, nSeen -- a cone's interval on its edge (`beaten`), and its edge's expanded cones when it was pushed
 local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap, rLink
 local heap, free -- free: node ids done with, for reuse
-local mostNodes, mostRoots = 0, 0 -- the largest search's node and root counts (Mesh.Size)
 local function fresh()
 	nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}
 	nLdx, nLdy, nRdx, nRdy = {}, {}, {}, {}
@@ -232,7 +233,7 @@ local function rateOf(tile, P)
 	if not rated then
 		return 1
 	end
-	local key = tile.id * KEY + P
+	local key = tile.key * KEY + P
 	local known = S.rates[key]
 	if not known then
 		local first, m = polygon(tile, P)
@@ -245,9 +246,6 @@ local function rateOf(tile, P)
 		S.rates[key] = known
 	end
 	return known
-end
-Mesh.RateOf = function(tile, t)
-	return rateOf(tile, polyOf(tile, t))
 end
 
 -- Dominance on an edge. A cone B enters an edge on an interval of it from a root b at cost gB; a cone A the search has
@@ -269,7 +267,7 @@ local function margin(s, sa, ha, sb, hb, D)
 end
 
 local function edgeOf(tile, P, k)
-	local key = tile.id * KEY + P
+	local key = tile.key * KEY + P
 	local list = S.edge[key]
 	if not list then
 		list = {}
@@ -387,7 +385,7 @@ local shore -- below `reached`
 -- walked only downhill, so a walk across it may need to bend on its edges, and dominance proves a cone worthless only
 -- where its rival's root bends freely: so every cone is on ground of one rate and its root walks no steep ground.
 local function pushCone(r, lx, ly, rx, ry, tile, P, k, flag, ldx, ldy, rdx, rdy, fx, fy)
-	if lx == rx and ly == ry or S.polys and not S.polys[tile.id * KEY + P] then
+	if lx == rx and ly == ry or S.polys and not S.polys[tile.key * KEY + P] then
 		return
 	end
 	if fx or steep(tile, P) or rated and rateOf(tile, P) ~= here then
@@ -414,7 +412,7 @@ local function pushPoint(r, tile, P)
 		seen = {}
 		S.seen[r] = seen
 	end
-	local key = tile.id * KEY + P
+	local key = tile.key * KEY + P
 	if seen[key] then
 		return
 	end
@@ -675,7 +673,7 @@ function shore(r, lx, ly, rx, ry, tile, P, k, fx, fy)
 	local function corner(i)
 		local v = cornerOf(tile, slot(tile, first + i % m))
 		local x, y = vertex(tile, v)
-		at(x, y, tile.id * KEY + v)
+		at(x, y, tile.key * KEY + v)
 	end
 	local fine = SHORE_GAP / 16
 	local function near(s)
@@ -702,10 +700,10 @@ end
 -- one at its far end b, whose search goes on in polygon Q of tile far. `fall` marks the far root
 -- of a fall.
 local function link(r, tile, f, ax, ay, az, bx, by, bz, far, Q, fall)
-	if S.polys and not S.polys[far.id * KEY + Q] then
+	if S.polys and not S.polys[far.key * KEY + Q] then
 		return
 	end
-	local key = -(tile.id * KEY + f) * 2
+	local key = -(tile.key * KEY + f) * 2
 	local near = reached(r, ax, ay, az, key - 1)
 	if near then
 		local linkCost = T.Record(tile, f).cost
@@ -722,7 +720,7 @@ end
 -- fall mark. A reverse search takes the steps and falls within the tile from their landings back to their ledges
 -- under the same test.
 local function reach(r, tile, P, ldx, ldy, rdx, rdy)
-	local list = S.targets[tile.id * KEY + P]
+	local list = S.targets[tile.key * KEY + P]
 	if list then
 		for _, i in ipairs(list) do
 			local p = S.target[i]
@@ -784,7 +782,7 @@ local function rootSlope(r, tile, P, a)
 		return
 	end
 	local _, _, vz = vertex(tile, v)
-	local b = reached(r, vx, vy, vz, tile.id * KEY + v)
+	local b = reached(r, vx, vy, vz, tile.key * KEY + v)
 	if b then
 		pushPoint(b, tile, P)
 	end
@@ -812,9 +810,9 @@ function portalRoot(r, tile, p, i, Q, turn, far)
 	local row = T.Portal(tile, p)
 	local q = row[i]
 	local t = floor((i <= 2 and row.ledge or row.land) / 3)
-	local b = reached(r, q.x, q.y, T.Height(tile, t, q.x, q.y), tile.id * KEY + q.v, turn)
+	local b = reached(r, q.x, q.y, T.Height(tile, t, q.x, q.y), tile.key * KEY + q.v, turn)
 	if b then
-		rGap[b] = far and tile.id * KEY + p or nil
+		rGap[b] = far and tile.key * KEY + p or nil
 		pushPoint(b, tile, Q)
 	end
 end
@@ -831,7 +829,7 @@ end
 function crossPortal(r, n, P, ldx, ldy, rdx, rdy, fx, fy)
 	local ox, oy = rX[r], rY[r]
 	local tile, row = bTile[n], bRow[n]
-	if S.polys and not S.polys[tile.id * KEY + bPoly[n]] then
+	if S.polys and not S.polys[tile.key * KEY + bPoly[n]] then
 		return
 	end
 	local cx, cy, dx, dy = bCx[n], bCy[n], bDx[n], bDy[n]
@@ -839,7 +837,7 @@ function crossPortal(r, n, P, ldx, ldy, rdx, rdy, fx, fy)
 	if cross(cx, cy, dx, dy, ox, oy) >= 0 then
 		return
 	end
-	if rGap[r] == tile.id * KEY + bP[n] and not steep(tile, bPoly[n]) then
+	if rGap[r] == tile.key * KEY + bP[n] and not steep(tile, bPoly[n]) then
 		return
 	end
 	local fl, fr = row[bFL[n]], row[bFR[n]]
@@ -989,9 +987,9 @@ local function expandCone(id)
 	-- a corner root walks on from P alone
 	if rv and i > 2 and bends(tile, qv[1]) then
 		local bx, by, bz = vertex(tile, qv[1])
-		local b = reached(r, bx, by, bz, tile.id * KEY + qv[1], -1)
+		local b = reached(r, bx, by, bz, tile.key * KEY + qv[1], -1)
 		if b then
-			S.seen[b] = { [tile.id * KEY + P] = true }
+			S.seen[b] = { [tile.key * KEY + P] = true }
 			for a = 2, i - 1 do
 				rootSlope(b, tile, P, a)
 			end
@@ -1007,9 +1005,9 @@ local function expandCone(id)
 	end
 	if lv and j < m - 1 and bends(tile, qv[m]) then
 		local ax, ay, az = vertex(tile, qv[m])
-		local a = reached(r, ax, ay, az, tile.id * KEY + qv[m], 1)
+		local a = reached(r, ax, ay, az, tile.key * KEY + qv[m], 1)
 		if a then
-			S.seen[a] = { [tile.id * KEY + P] = true }
+			S.seen[a] = { [tile.key * KEY + P] = true }
 			for c = j + 1, m - 1 do
 				rootSlope(a, tile, P, c)
 			end
@@ -1070,7 +1068,6 @@ local function release()
 			T.Unpin(tile)
 		end
 		S = nil
-		mostNodes, mostRoots = math.max(mostNodes, #nRoot), math.max(mostRoots, #rX)
 		fresh()
 		for i = #bTile, 1, -1 do
 			bTile[i], bRow[i] = nil, nil
@@ -1163,7 +1160,7 @@ function Mesh.Spread(starts, targets, opts)
 	local gx, gy = targets[1].x, targets[1].y
 	local goalOf, left = {}, 0
 	for i, q in ipairs(targets) do
-		local k = q.tile.id * KEY + polyOf(q.tile, q.t)
+		local k = q.tile.key * KEY + polyOf(q.tile, q.t)
 		if not goalOf[k] then
 			goalOf[k] = {}
 			left = left + 1
@@ -1304,7 +1301,7 @@ function Mesh.Spread(starts, targets, opts)
 	end
 	for i, p in ipairs(starts) do
 		local P = polyOf(p.tile, p.t)
-		local key = p.tile.id * KEY + P
+		local key = p.tile.key * KEY + P
 		local g = p.g or 0
 		local id = label(key, g)
 		if id then
@@ -1328,7 +1325,7 @@ function Mesh.Spread(starts, targets, opts)
 		if land then
 			Mesh.FallEnds(tile, f, land)
 			local Q = polyOf(land, rec.finish)
-			local key2 = land.id * KEY + Q
+			local key2 = land.key * KEY + Q
 			local c = rec.cost
 			local g2 = g0 + c
 			local id2 = label(key2, g2)
@@ -1368,7 +1365,7 @@ function Mesh.Spread(starts, targets, opts)
 				if rec.step or S.falls then
 					Mesh.FallEnds(tile, f, tile)
 					local Q = polyOf(tile, rec.start)
-					local key2 = tile.id * KEY + Q
+					local key2 = tile.key * KEY + Q
 					local c = T.Record(tile, f).cost
 					local g0 = onto(id, rec.lx, rec.ly)
 					local id2 = g0 and label(key2, g0 + c)
@@ -1445,7 +1442,7 @@ function Mesh.Spread(starts, targets, opts)
 				end
 				local stop = false
 				local tile, P = Tl[id], Pl[id]
-				local goals = goalOf[tile.id * KEY + P]
+				local goals = goalOf[tile.key * KEY + P]
 				local arrived = false
 				for _, i in ipairs(goals or {}) do
 					arrived = arrived or onto(id, targets[i].x, targets[i].y) ~= nil
@@ -1495,7 +1492,7 @@ function Mesh.Spread(starts, targets, opts)
 								local cx, cy, ex, ey = bCx[n], bCy[n], bDx[n] - bCx[n], bDy[n] - bCy[n]
 								ax, ay, bx, by = cx + bU0[n] * ex, cy + bU0[n] * ey, cx + bU1[n] * ex, cy + bU1[n] * ey
 							end
-							local key2 = t2.id * KEY + P2
+							local key2 = t2.key * KEY + P2
 							-- the edge point nearest the previous one; out of steep ground, the nearest that is downhill of it
 							local ex, ey = bx - ax, by - ay
 							local k0, k1 = 0, 1
@@ -1753,7 +1750,7 @@ function Mesh.Spread(starts, targets, opts)
 	end
 	local function path(i)
 		local tx, ty = targets[i].x, targets[i].y
-		local goalKey = targets[i].tile.id * KEY + polyOf(targets[i].tile, targets[i].t)
+		local goalKey = targets[i].tile.key * KEY + polyOf(targets[i].tile, targets[i].t)
 		local id = idOf[goalKey]
 		if not (id and done[id]) then
 			return nil
@@ -1839,16 +1836,6 @@ function Mesh.Spread(starts, targets, opts)
 	return { cost = costOf, path = path, resume = resume }, expanded
 end
 
--- One route from the starts to one target: its funnelled length, the search's expansions and the points.
-function Mesh.Channel(starts, target)
-	local r, expanded = Mesh.Spread(starts, { target })
-	if not r.cost[1] then
-		return nil, expanded
-	end
-	local len, path = r.path(1)
-	return len, expanded, path
-end
-
 -- The search: from placed starts, each at no cost, to placed targets, until each is reached or nothing is left; with
 -- `any`, until the first is reached, the cheapest from any start. With one target, or with `any` and targets at one
 -- plane point (the floors of a point given no height), the search is A* toward it; else it settles them all (h = 0).
@@ -1858,7 +1845,7 @@ local function run(starts, targets, any)
 	for i, p in ipairs(targets) do
 		s.target[i] = p
 		for _, P in ipairs(p.polys or polysAt(p)) do
-			local key = p.tile.id * KEY + P
+			local key = p.tile.key * KEY + P
 			s.targets[key] = s.targets[key] or {}
 			table.insert(s.targets[key], i)
 		end
@@ -2002,11 +1989,6 @@ function Mesh.Costs(map, start, targets, allow, falls)
 		end
 		release()
 	end)
-end
-
----The search arrays' sizes: the most nodes open at once and the most roots one search made.
-function Mesh.Size()
-	return math.max(mostNodes, #nRoot), math.max(mostRoots, #rX)
 end
 
 ---Drops the running search's state and unpins its tiles: Routing/MeshQueue.lua calls it when a sliced search fails or
