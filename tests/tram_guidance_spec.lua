@@ -105,6 +105,9 @@ local function show(id)
 	refreshMap()
 end
 
+-- The harbour start holds two floors on the walking mesh, the water and the pier 5 yd above it, and a fresh start there
+-- waits to learn which (MeshFloor.lua). The player logged out on the pier: the floor saved then names it.
+ns.charDB.floor = { map = 0, x = -8439.514, y = 1250.264, z = 5.06, nav = ns.NavVersion() }
 assert(
 	API.NavigateRoute("AdventureGuideForever", {
 		{ map = 1455, x = 0.3323, y = 0.48, title = "Afadra", hold = true, kind = "pickup" },

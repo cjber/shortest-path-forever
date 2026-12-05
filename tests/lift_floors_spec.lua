@@ -44,6 +44,10 @@ ns.Path.after = function(fn, delay)
 		queue[#queue + 1] = fn
 	end
 end
+-- The walks run on the mesh queue's own frames.
+ns.Mesh.after = function(fn)
+	queue[#queue + 1] = fn
+end
 local function drain()
 	local frames = 0
 	while #queue > 0 do

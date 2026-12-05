@@ -56,8 +56,21 @@ local here
 -- Tiles a step reads, pinned in the tile cache while it does, and those the map lacks.
 local held, absent = {}, {}
 local decoding
--- The lift landing you stand at and the height of the floor you walked onto it on.
----@type { map: number, z: number? }?
+-- A lift changes floor without moving you on the map, so at a landing the floor is the one you walked onto it on; with
+-- none (a fresh start there), the floor you may stand on that a walk from one of the lift's stops reaches cheapest
+-- (AtLift). A ride drops the height (Transport/Observer.lua).
+---@class SPFMeshFloorLanding
+---@field map number
+---@field lift SPFDock[]|number the lift's stops, or the dock where it has fewer than two with a height
+---@field z number?
+---@field walked number? the height you walked onto the landing at
+---@field rode true?
+---@field wait true? its tile is on the way
+---@field triangles string? the triangles under you the probe weighs
+---@field probing true?
+---@field candidates SPFPoint[]? one point per floor you may stand on
+---@field jobs SPFPathJob[]? the walks from the stops, while they run
+---@type SPFMeshFloorLanding?
 local landing
 -- Whether the login or reload's own loading screen has passed, and whether any position was sampled since load.
 local loaded, sampled
@@ -93,8 +106,11 @@ end
 
 ---Stop following: the floor is unknown and the tiles kept for it can go. A floor saved at logout stays for the
 ---first sample after it.
+local ClearLanding
+
 function Floor.Forget()
-	here, landing = nil, nil
+	here = nil
+	ClearLanding()
 	release()
 	-- Cleared in place: off the mesh this runs on every progress tick, which allocates nothing.
 	for tid in pairs(absent) do
@@ -128,7 +144,7 @@ local function request(map, keys)
 	decoding = true
 	local job = ns.Mesh.Decode(map, keys, function(tiles)
 		decoding = nil
-		if not (tiles and here and here.map == map) then
+		if not (tiles and (here and here.map == map or landing and landing.map == map)) then
 			return
 		end
 		for _, key in ipairs(keys) do
@@ -343,13 +359,192 @@ end
 -- The once-a-second re-check: timed work, as a journey's replan is.
 Floor.Recheck = recheck
 
--- A lift changes floor without moving you on the map.
+-- A lift changes floor without moving you on the map: the lift dock you stand by.
+---@return number? dock
 local function NearLift()
 	if not ns.NearestDockSpot then
-		return false
+		return nil
 	end
 	local dock, yards = ns.NearestDockSpot()
-	return dock ~= nil and dock >= FIRST_LIFT and yards ~= nil and yards <= LIFT
+	return dock and dock >= FIRST_LIFT and yards and yards <= LIFT and dock or nil
+end
+
+ClearLanding = function()
+	for _, job in ipairs(landing and landing.jobs or {}) do
+		ns.Path.Cancel(job)
+	end
+	landing = nil
+end
+
+-- Cars on one lift can share landings: the route-connected docks with a height, cached under each dock; false where
+-- fewer than two.
+local liftStops = {}
+local function LiftStops(dock)
+	if liftStops[dock] ~= nil then
+		return liftStops[dock] or nil
+	end
+	local docks, changed = { [dock] = true }, true
+	while changed do
+		changed = false
+		for _, route in pairs(ns.Routes or {}) do
+			if route.kind == "lift" then
+				for _, stop in ipairs(route.stops) do
+					if docks[stop.dock] then
+						for _, other in ipairs(route.stops) do
+							if not docks[other.dock] then
+								docks[other.dock], changed = true, true
+							end
+						end
+						break
+					end
+				end
+			end
+		end
+	end
+	local ends = {}
+	for other in pairs(docks) do
+		local spot = ns.Docks and ns.Docks[other]
+		if spot and spot.z then
+			ends[#ends + 1] = spot
+		end
+	end
+	for other in pairs(docks) do
+		liftStops[other] = #ends >= 2 and ends or false
+	end
+	return liftStops[dock] or nil
+end
+
+-- The floors holding (x, y), one point each at its height, and a key naming the triangles under you: nil while the
+-- tile is on the way. Only that tile stays held.
+local function stacked(map, x, y, stops)
+	local keys, missing = cover(map, x, y, x, y)
+	if #missing > 0 then
+		request(map, missing)
+		if #select(2, cover(map, x, y, x, y)) > 0 then
+			return nil
+		end
+	end
+	for tid, tile in pairs(held) do
+		if not keys[tid] then
+			T.Unpin(tile)
+			held[tid] = nil
+		end
+	end
+	local row, col = T.At(x, y)
+	local tile = held[map * T.MAP + row * T.ROW + col]
+	local X, Y, tracks, ids = x * T.STEPS, y * T.STEPS, {}, {}
+	local function add(t)
+		tracks[#tracks + 1] = { tile = tile, t = t }
+		ids[#ids + 1] = id(tile, t)
+	end
+	if tile then
+		T.Stack(tile, X, Y, add)
+	end
+	group(map, tracks)
+	local points, seen = {}, {}
+	for _, s in ipairs(tracks) do
+		if not seen[s.group] then
+			seen[s.group] = true
+			points[#points + 1] = { map = map, x = x, y = y, z = T.Height(s.tile, s.t, X, Y) }
+		end
+	end
+	-- Off the mesh, on a lift's car or the gap beside it: at each stop's height, the floor nearest in space, where a
+	-- walk's end at that height stands (MeshWalk's place).
+	local under = {}
+	for _, stop in ipairs(#points == 0 and tile and stops or {}) do
+		local t = T.Locate(tile, X, Y, stop.z)
+		if t and not under[t] then
+			under[t] = true
+			local nx, ny = T.Nearest(tile, t, X, Y)
+			ids[#ids + 1] = id(tile, t)
+			points[#points + 1] = { map = map, x = x, y = y, z = T.Height(tile, t, nx, ny) }
+		end
+	end
+	sort(ids)
+	return points, table.concat(ids, ",")
+end
+
+-- At a lift's landing: keep the floor you walked onto it on, or with none, weigh the floors you may stand on by the
+-- walk from the lift's stops. A walk's target settles nearest first, so its radius bounds every walk still running:
+-- the probe stops once none could win or tie, and a tie between floors leaves the height unknown.
+local function AtLift(map, x, y, dock)
+	local ends = LiftStops(dock)
+	local lift = ends or dock
+	local previous = landing
+	if previous and (previous.map ~= map or previous.lift ~= lift) then
+		previous = nil
+	end
+	if previous and previous.rode then
+		return
+	end
+	local riding = ns.IsObservingRide and ns.IsObservingRide() == true
+	if previous and previous.walked and not riding then
+		return
+	end
+	local walked = not riding and Floor.Height(map, x, y) or nil
+	local candidates, triangles
+	if ends and not riding and not walked then
+		candidates, triangles = stacked(map, x, y, ends)
+		if previous and triangles and previous.triangles == triangles then
+			return
+		end
+	else
+		release()
+	end
+	ClearLanding()
+	---@type SPFMeshFloorLanding
+	local at = { map = map, lift = lift, z = walked, walked = walked, rode = riding or nil, triangles = triangles }
+	landing = at
+	if not (ends and not riding and not walked) then
+		return
+	end
+	if not candidates then
+		at.wait = true
+		return
+	end
+	if #candidates == 0 then
+		return
+	end
+	at.probing, at.candidates = true, candidates
+	if #candidates == 1 then
+		at.z = candidates[1].z
+		return
+	end
+	local jobs = {}
+	at.jobs = jobs
+	local function Resolve()
+		if landing ~= at or not at.jobs then
+			return
+		end
+		local best, z, ties = math.huge, nil, 0
+		for _, job in ipairs(jobs) do
+			for i, cost in pairs(job.costs or {}) do
+				if cost and cost < best then
+					best, z, ties = cost, candidates[i].z, 1
+				elseif cost and cost == best and candidates[i].z ~= z then
+					ties = ties + 1
+				end
+			end
+		end
+		for _, job in ipairs(jobs) do
+			if not job.done and (job.radius or 0) <= best then
+				return
+			end
+		end
+		for _, job in ipairs(jobs) do
+			if not job.done then
+				ns.Path.Cancel(job)
+			end
+		end
+		at.jobs = nil
+		at.z = ties == 1 and z or nil
+		if ns.WakeTravel then
+			ns.WakeTravel()
+		end
+	end
+	for _, stop in ipairs(ends) do
+		jobs[#jobs + 1] = ns.Path.FindMany(map, stop.walk or stop, candidates, Resolve, nil, true, Resolve)
+	end
 end
 
 ---A loading screen: the floor followed before it is not yours after. The first one after load is the login or reload
@@ -378,21 +573,15 @@ function Floor.Sample(map, x, y, followOnly)
 		end
 		return Floor.Forget()
 	end
-	if NearLift() then
+	local dock = NearLift()
+	if dock then
 		-- A lift changes floor without moving you on the map: the saved floor from before the landing is not yours.
 		ClearSaved()
-		-- Arriving, the floor you walked in on names the landing; standing there it is kept, until a ride.
-		if not (landing and landing.map == map) then
-			landing = { map = map, z = Floor.Height(map, x, y) }
-		end
-		if ns.IsObservingRide and ns.IsObservingRide() then
-			landing.z = nil
-		end
+		AtLift(map, x, y, dock)
 		here = nil
-		release()
 		return
 	end
-	landing = nil
+	ClearLanding()
 	local h = here
 	if h and (h.map ~= map or h.x and (x - h.x) ^ 2 + (y - h.y) ^ 2 > JUMP ^ 2) then
 		Floor.Forget()
@@ -495,8 +684,8 @@ function Floor.Sample(map, x, y, followOnly)
 	end
 end
 
----Whether you stand at a lift's landing on map, and the height of the floor you walked onto it on: nil when it was
----not known (Floor.Height's rule) or a ride has moved you since.
+---Whether you stand at a lift's landing on map, and the height of the floor you walked onto it on, or the one the walk
+---from the lift's stops reaches cheapest: nil while that walk runs, when neither is known, or a ride has moved you.
 ---@param map number
 ---@return boolean atLanding, number? z
 function Floor.Landing(map)
@@ -559,15 +748,34 @@ end
 
 ---Whether the floors you may be on here are more than one: floors with no way between them on the mesh, such as
 ---Stormwind's streets over the ground beneath the city. A band narrows them as Here does; a band holding none of them
----leaves them all. False also means the floor is not followed here by design (a lift landing, a taxi, no mesh, an
----instance); nil means it is not known yet, such as a start waiting on its tiles.
+---leaves them all. At a lift's landing the floors weighed are those under you (AtLift): true when none was resolved or
+---the band rules it out. False also means the floor is not followed here by design (a landing you walked onto, a taxi,
+---no mesh, an instance); nil means it is not known yet, such as a start waiting on its tiles or the landing's walks.
 ---@param map number
 ---@param x number
 ---@param y number
 ---@param band SPFBand?
 ---@return boolean? split
 function Floor.Split(map, x, y, band)
-	if IsInInstance and IsInInstance() or UnitOnTaxi("player") or not ns.Mesh.Has(map) or landing then
+	if IsInInstance and IsInInstance() or UnitOnTaxi("player") or not ns.Mesh.Has(map) then
+		return false
+	end
+	if landing and landing.map == map and (landing.probing or landing.wait) then
+		-- A newer range reading may select a single floor before the walks finish.
+		if band and ns.Band then
+			local inside = only(landing.candidates or {}, function(c)
+				return ns.Band.Holds(band, c.z, T.HEIGHT_ERROR)
+			end)
+			if #inside == 1 then
+				return false
+			end
+		end
+		if landing.jobs or landing.wait then
+			return nil
+		end
+		return landing.z == nil or band ~= nil and ns.Band ~= nil and not ns.Band.Holds(band, landing.z, T.HEIGHT_ERROR)
+	end
+	if landing then
 		return false
 	end
 	local h = here
