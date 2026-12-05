@@ -53,6 +53,30 @@ ok, err = pcall(T.Prepare, a)
 assert(not ok and tostring(err):find("budget"), "a pinned tile decoding past the budget raises, got " .. tostring(err))
 T.Unpin(a)
 T.Unpin(b)
+
+-- What a walk derives from a tile (decoded sections, landings, gate rows) is charged to it, and the walk lets go of its
+-- tiles when it ends, so the cache can release all of it.
+-- Map 4: four tiles joined edge to edge.
+local joined = {}
+for col = 40, 43 do
+	local tile = build.tile(ROW, col)
+	build.grid(tile, { x0 = 16, y0 = 16, n = 20, m = 20, s = 100, piece = 0 })
+	joined[ROW * build.ROW + col] = tile
+end
+build.gates(joined)
+build.install(env, 4, joined)
 T.Clear()
 T.budget = 50 * 1024 * 1024
-print("mesh budget: tiles held under a byte budget, pins and decodes past it raise")
+local header = T.Bytes(T.Get(4, ROW, 40))
+T.Clear()
+local ax, ay = build.world(ROW, 40, 100, 100)
+local bx, by = build.world(ROW, 43, 1400, 1400)
+assert(ns.Mesh.Walk(4, { x = ax, y = ay, z = 0 }, { x = bx, y = by, z = 0 }), "a walk across the four tiles")
+local walked = T.Bytes(T.Get(4, ROW, 40))
+assert(walked > header, ("what the walk derived is charged: %d bytes, the header alone %d"):format(walked, header))
+T.budget = header * 1.5
+T.Get(4, ROW, 43)
+assert(T.Resident() == 1, "the ended walk holds nothing past the budget, resident " .. T.Resident())
+T.Clear()
+T.budget = 50 * 1024 * 1024
+print("mesh budget: byte budget held, pins and decodes past it raise, a walk's derivations charged and released")

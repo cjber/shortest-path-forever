@@ -481,4 +481,29 @@ do
 	assert(first.cancelled, "the newer tick cancelled the paused replan")
 end
 
+-- Crossing the edge of a held quest area with the same travel costs keeps the measured route.
+do
+	local h = harness(function(a, b)
+		return math.abs(b.y - a.y)
+	end)
+	h.ns.zoneAt = function(_, x)
+		return x < 0 and 1 or 2
+	end
+	local from = { map = 1, x = -1, y = 0 }
+	local goal = { map = 1, x = 0, y = 100, hold = true, radius = 100 }
+	h.start(from, goal)
+	h.costs()
+	h.geometry()
+	local route = assert(h.route, "the initial area route settled")
+	local batches, runs = #h.walking.batches, #h.walking.runs
+	for _, x in ipairs({ 1, -1, 1, -1 }) do
+		h.driver.move({ map = 1, x = x, y = 1 })
+		h.frame(0.1)
+		h.costs()
+		h.geometry()
+		assert(h.route == route and at(h.route.legs[#h.route.legs].to, goal), "the area route and goal stay fixed")
+	end
+	assert(#h.walking.batches == batches and #h.walking.runs == runs, "zone edge started a new search")
+end
+
 print("search_spec: measured guidance, private guesses, background replans, switch gains, reuse and cancellation: ok")

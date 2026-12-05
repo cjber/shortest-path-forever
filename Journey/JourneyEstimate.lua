@@ -70,6 +70,22 @@ function Estimate.Kept(followed, progress, here, now, speed, measured)
 			return nil
 		end
 		local duration, wait = leg.arrive - leg.depart, leg.wait or 0
+		local ready = leg.ready
+		local teleport = leg.teleport
+		if teleport and teleport.item and not teleport.bind then
+			-- Reprice the item from the current equipment and cooldown. A changed action needs a new step.
+			local places, departures = ns.UsableTeleports(now)
+			ready = nil
+			for id, place in ipairs(places) do
+				if place.item == teleport.item and place.equip == teleport.equip then
+					ready = departures[id]
+					break
+				end
+			end
+			if not ready then
+				return nil
+			end
+		end
 		local yards = leg.yards or duration / 1000 * speed
 		if leg.walkError then
 			return nil
@@ -97,8 +113,8 @@ function Estimate.Kept(followed, progress, here, now, speed, measured)
 			end
 		elseif index == progress.index and leg.aboard then
 			duration, wait = math.max(0, leg.arrive - now), 0
-		elseif leg.ready then
-			wait = math.max(0, leg.ready - estimate.arrive)
+		elseif ready then
+			wait = math.max(0, ready - estimate.arrive)
 		end
 		local depart = estimate.arrive + wait
 		estimate.arrive = depart + duration
@@ -109,6 +125,7 @@ function Estimate.Kept(followed, progress, here, now, speed, measured)
 			yards = yards,
 			estimated = leg.estimated,
 			aboard = leg.aboard,
+			ready = ready,
 		}
 	end
 	return estimate

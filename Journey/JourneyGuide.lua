@@ -228,9 +228,8 @@ end
 
 -- Name the client's user waypoint tooltip for the waypoint Guide holds, keeping the client's own instructions and
 -- adding the journey's goal under a hop. The map's WaypointLocationPin is the waypoint by its own OnEnter, so its
--- title is never read; the minimap names whatever the pointer is over, and only its readable MAP_PIN title says it
--- is the waypoint. 1.60.1 hands that title back as a secret value, which addon code may keep but not compare, so a
--- secret title leaves the client's tooltip as it is rather than guess whose it is.
+-- title is never read. The minimap callback also runs for other owners, including Questie. Only the stock hover
+-- owned by UIParent can show the client's waypoint, and only a public MAP_PIN title identifies it there.
 ---@param tooltip GameTooltip
 ---@param fromWaypointPin boolean? the client waypoint pin's own OnEnter, which is the waypoint or nothing
 local function NameWaypointTooltip(tooltip, fromWaypointPin)
@@ -242,8 +241,15 @@ local function NameWaypointTooltip(tooltip, fromWaypointPin)
 		return
 	end
 	if not fromWaypointPin then
-		local clientTitle = titleLine.GetText and titleLine:GetText()
-		if not canaccessvalue(clientTitle) or clientTitle ~= MAP_PIN then
+		if tooltip ~= GameTooltip or not tooltip:IsOwned(UIParent) then
+			return
+		end
+		local clientTitle = titleLine:GetText()
+		if
+			(issecretvalue and issecretvalue(clientTitle))
+			or not canaccessvalue(clientTitle)
+			or clientTitle ~= MAP_PIN
+		then
 			return
 		end
 	end

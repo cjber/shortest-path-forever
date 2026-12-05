@@ -89,6 +89,12 @@ local function TrackerMenu(target, menu)
 				return ns.ResumeGuidelime(), L["That guide has no step to follow."]
 			end)
 		end
+		local openxp = OpenXP
+		if type(openxp) == "table" and type(openxp.API) == "table" and type(openxp.API.GetStep) == "function" then
+			menu:Action(L["Resume OpenXP guide"], function()
+				return ns.ResumeOpenXP(), L["That guide has no step to follow."]
+			end)
+		end
 		local viewer = DugisGuideViewer
 		if type(viewer) == "table" and viewer.DugisArrow then
 			menu:Action(L["Resume Dugi guide"], function()

@@ -55,13 +55,14 @@ L["Bank"] = "은행"
 L["Battlemaster"] = "전장 지휘관"
 L["Click to cast %s"] = "클릭하여 %s 시전"
 L["Click to use %s"] = "클릭하여 %s 사용"
+L["Click to equip %s"] = "클릭하여 %s 착용"
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"여정은 귀환석이나 영혼의 귀환으로 시작할 수 있습니다. 나중을 위해 끄면 직업 순간이동은 계속 제공됩니다."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
 	"여정과 다른 애드온의 이곳 기준 예상 시간은 재사용 대기시간을 포함해 마법사의 도시 순간이동이나 순간이동: 달의 숲으로 시작할 수 있습니다."
 L["Minimum teleport saving"] = "순간이동 최소 절약 시간"
-L["Only use a class teleport when it saves at least this much time."] =
-	"최소 이만큼 시간을 절약할 때만 직업 순간이동을 사용합니다."
+L["Only use a class teleport or engineering device when it saves at least this much time."] =
+	"최소 이만큼 시간을 절약할 때만 직업 순간이동이나 기계공학 장치를 사용합니다."
 L["Boat and Zeppelin Routes"] = "배와 비행선 노선"
 L["Boat and zeppelin routes, drawn while you point at a dock."] =
 	"배와 비행선 노선. 부두를 가리키는 동안 그려집니다."
@@ -105,6 +106,7 @@ L["Fly to %s"] = "%s(으)로 비행"
 L["Follow Dugi guides"] = "Dugi 가이드 따르기" -- mt
 L["Follow Zygor guides"] = "Zygor 가이드 따르기" -- mt
 L["Follow Guidelime guides"] = "Guidelime 가이드 따르기"
+L["Follow OpenXP guides"] = "OpenXP 가이드 따르기"
 L["Follow RestedXP guides"] = "RestedXP 가이드 따르기"
 L["Follow TomTom's arrow"] = "TomTom 화살표 따르기"
 L["Food"] = "음식"
@@ -114,6 +116,7 @@ L["Go through to %s"] = "%s(으)로 통과"
 L["Guidance"] = "안내"
 L["Guide me"] = "안내 받기"
 L["Guidelime"] = "Guidelime"
+L["OpenXP guide"] = "OpenXP 가이드"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"이 캐릭터가 배우지 않은 직업의 직업 훈련장과 그 직업의 재료를 파는 상인을 숨깁니다."
 L["Horde"] = "호드"
@@ -187,6 +190,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"TomTom이나 연결 애드온 없이 Zygor 가이드의 현재 단계로 여정을 계획합니다. Zygor는 자체 화살표를 유지합니다." -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"Guidelime의 현재 가이드 단계로 여정을 계획합니다. 우리 화살표가 그려지는 동안 Guidelime의 화살표는 물러납니다."
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"OpenXP의 현재 가이드 단계로 여정을 계획합니다. 우리 화살표가 그려지는 동안 OpenXP의 화살표는 물러납니다."
 L["Play a sound when you reach the goal"] = "목적지에 도착하면 소리 재생"
 L["Play a sound with alerts"] = "알림과 함께 소리 재생"
 L["Plays even with the game in the background."] = "게임이 백그라운드에 있어도 재생합니다."
@@ -198,6 +203,7 @@ L["Repair"] = "장비 수리"
 L["RestedXP guide"] = "RestedXP 가이드"
 L["Resume Dugi guide"] = "Dugi 가이드 재개" -- mt
 L["Resume Guidelime guide"] = "Guidelime 가이드 재개"
+L["Resume OpenXP guide"] = "OpenXP 가이드 재개"
 L["Resume RestedXP guide"] = "RestedXP 가이드 재개"
 L["Resume guide"] = "가이드 재개"
 L["Return to your corpse"] = "시체로 돌아가기"
@@ -669,5 +675,11 @@ L["Follow Mountbound guides"] = "Mountbound 가이드 따르기" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Mountbound의 현재 가이드 단계까지의 여정을 계획합니다." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["Controller players can open the map button menu and Nearby services again."] =
-	"게임패드로 지도 버튼 메뉴와 주변 편의시설을 다시 열 수 있습니다." -- mt
+L["Bearing only (not a route)"] = "방향만 표시 (경로 아님)" -- mt
+L["Use engineering teleports"] = "공학 순간이동기 사용"
+L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
+	"가방에 있는 공학 순간이동기로 여정을 시작할 수 있습니다. 재사용 대기시간도 계산합니다."
+L["Equip %s, then use it when ready"] = "%s 장착 후 사용 가능해지면 사용"
+L["Faster login."] = "더 빨라진 접속."
+L["Finding your floor: walk a few steps or point at a nearby NPC."] =
+	"바닥을 찾는 중: 몇 걸음 움직이거나 가까운 NPC를 가리키세요."

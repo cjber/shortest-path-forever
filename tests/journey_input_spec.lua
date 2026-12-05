@@ -416,6 +416,20 @@ for _, state in ipairs({ { false, true, true }, { true, false, true }, { true, t
 	mouseEvent(nil, "GLOBAL_MOUSE_DOWN", "LeftButton")
 	assert(destination == nil, "ordinary clicks and clicks outside the visible map remain untouched")
 end
+local minimapIcon = { miniMapIcon = true, data = {}, UiMapID = 1440, x = 70, y = 20 }
+env.GetMouseFoci = function()
+	return { minimapIcon }
+end
+shown, overMap, shift, alt, destination = false, false, false, true, nil
+mouseEvent(nil, "GLOBAL_MOUSE_DOWN", "LeftButton")
+assert(destination and destination.x == 0.7 and destination.y == 0.2, "Alt fallback plans to the Questie minimap icon")
+shift, alt, destination = true, false, nil
+mouseEvent(nil, "GLOBAL_MOUSE_DOWN", "LeftButton")
+assert(destination == nil, "Questie keeps Shift-click on its minimap icon")
+ns.db.journeyKey, shift, alt = "alt", false, true
+mouseEvent(nil, "GLOBAL_MOUSE_DOWN", "LeftButton")
+assert(destination and destination.x == 0.7 and destination.y == 0.2, "the configured Alt key works on the minimap")
+ns.db.journeyKey, shown, overMap, alt = nil, true, true, false
 _G.Questie, env.GetMouseFoci = nil, foci
 chatBox = {}
 destination = nil
@@ -866,6 +880,60 @@ Focus(header, block)
 root = QuestMenuRoot()
 questTrackerMenu(trackerOwner, root)
 assert(root.onClick, "a block's questID is accepted")
+
+-- Replacement trackers that pass the clicked quest row itself as the menu owner carry questID or questId directly.
+env.GetMouseFoci = function()
+	return {}
+end
+local row = {
+	questID = locatable,
+	IsForbidden = function()
+		return false
+	end,
+}
+root = QuestMenuRoot()
+questTrackerMenu(row, root)
+assert(root.label == "Plan journey" and root.onClick, "a tracker menu owner's questID offers Plan journey")
+destination = nil
+root.onClick()
+assert(destination and destination.questID == locatable, "the tracker menu owner's quest is planned")
+
+row = {
+	questId = locatable,
+	IsForbidden = function()
+		return false
+	end,
+}
+root = QuestMenuRoot()
+questTrackerMenu(row, root)
+assert(root.onClick, "a tracker menu owner's questId offers Plan journey")
+
+row = {
+	questID = locatable,
+	IsForbidden = function()
+		return true
+	end,
+}
+root = QuestMenuRoot()
+questTrackerMenu(row, root)
+assert(root.onClick == nil, "a forbidden tracker menu owner adds no entry")
+
+root = QuestMenuRoot()
+questTrackerMenu({ id = locatable }, root)
+assert(root.onClick == nil, "a tracker menu owner with only id adds no entry")
+
+-- Focus match still takes precedence over an owner field when both are present.
+local otherQuest = 9999
+header, block = {}, { id = locatable, parentModule = trackerModule }
+Focus(header, block)
+trackerOwner.questID = otherQuest
+root = QuestMenuRoot()
+questTrackerMenu(trackerOwner, root)
+trackerOwner.questID = nil
+assert(root.onClick, "focus block wins over owner fallback")
+destination = nil
+root.onClick()
+assert(destination and destination.questID == locatable, "focus block's quest is planned ahead of owner fallback")
 
 -- Map-log titles: questID and questId both work; neither means no entry.
 root = QuestMenuRoot()

@@ -597,12 +597,21 @@ local function Build()
 		editButtons[3]:SetEnabled(editable and controller.selected > 0 and controller.selected < #controller.stops)
 		editButtons[4]:SetEnabled(editable and controller.selected > 0)
 		editButtons[5]:SetEnabled(editable and #controller.stops > 0)
-		startButton:SetEnabled(editable and not controller.job and #controller.stops > 0 and not StartBlocked())
+		local reason = StartBlocked()
+		startButton:SetEnabled(editable and not controller.job and #controller.stops > 0 and not reason)
 		pauseButton:SetEnabled(controller.owner ~= nil and controller.state == "running" and not Blocked())
 		resumeButton:SetEnabled(controller.owner ~= nil and controller.state == "paused" and not Blocked())
 		stopButton:SetEnabled(controller.owner ~= nil or controller.job ~= nil)
 		local displayed = controller.activeStops or controller.stops
-		local text = messages[controller.state] or L["The journey could not start."]
+		local state = controller.state
+		if editable and not controller.job then
+			-- A draft says why Start is unavailable, and goes back to its own status when that clears.
+			if state == "occupied" or state == "combat" or state == "corpse" then
+				state = "idle"
+			end
+			state = reason or state
+		end
+		local text = messages[state] or L["The journey could not start."]
 		if controller.owner then
 			text = L["Stop %d of %d."]:format(controller.index or 1, #displayed)
 			if controller.state == "paused" then

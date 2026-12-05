@@ -204,10 +204,18 @@ ns.Init(function()
 		Settings.RegisterInitializer(page, Secure(Settings.CreateSliderInitializer)(setting, options, tooltip))
 	end
 
-	-- Each page is its own module: UI/SettingsMapMarks.lua opens the Map marks page and adds its rows through these
+	-- A page or section in its own module (UI/SettingsMapMarks.lua, UI/SettingsGuides.lua) adds its rows through these
 	-- builders, so every row registers through the same secure initializer and ns.SetOption finds it.
 	---@type SPFSettingsRows
 	local rows = { Page = Page, Section = Section, Checkbox = Checkbox, Scale = Scale, Dropdown = Dropdown }
+	local function ResumeButton(label, resume)
+		Settings.RegisterInitializer(
+			page,
+			Secure(CreateSettingsButtonInitializer)(label, L["Resume guide"], function()
+				resume()
+			end, nil, false)
+		)
+	end
 	-- Guidance: how a journey is planned and led.
 	Page(L["Guidance"])
 	Section(L["Tracker"])
@@ -315,8 +323,9 @@ ns.Init(function()
 			if not ns.db.journey then
 				ns.PlayerClear()
 			end
-			-- The guide follower only ticks while journeys are on; turning them back on starts it again.
+			-- The guide followers only tick while journeys are on; turning them back on starts them again.
 			ns.RefreshGuidelime()
+			ns.RefreshOpenXP()
 		end
 	)
 	local journeyKey = Settings.RegisterAddOnSetting(
@@ -460,98 +469,7 @@ ns.Init(function()
 			ns.RefreshNpcArrows()
 		end
 	)
-	Section(L["Guides"])
-	Checkbox(
-		"tomtom",
-		L["Let guides set TomTom waypoints"],
-		L["While TomTom is not installed, a guide that sets a TomTom waypoint starts a journey here instead."],
-		function()
-			ns.RefreshTomTom()
-		end
-	)
-	Checkbox(
-		"tomtomFollow",
-		L["Follow TomTom's arrow"],
-		L["With TomTom installed, a journey here follows the waypoint its arrow points to."],
-		function()
-			ns.RefreshTomTomFollow(true)
-		end
-	)
-	Checkbox(
-		"tomtomArrow",
-		L["Use TomTom's arrow"],
-		L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."],
-		function()
-			ns.RefreshTomTomArrow()
-		end
-	)
-	Checkbox("restedxp", L["Follow RestedXP guides"], L["Plan journeys to RestedXP guide targets."], function()
-		ns.RefreshRestedXP()
-	end)
-	rows.Dropdown(
-		"restedxpArrow",
-		L["RestedXP arrow"],
-		L["Choose which arrows to show when following a standalone RestedXP guide."],
-		{
-			{ key = "restedxp", label = L["RestedXP's arrow"] },
-			{ key = "shortestPath", label = L["Shortest Path's arrow"] },
-			{ key = "both", label = L["Both"] },
-		},
-		function()
-			ns.ArrowBearingChanged()
-			ns.RefreshRestedXP()
-		end
-	)
-	Checkbox(
-		"restedxpHideArrow",
-		L["Hide RestedXP's arrow"],
-		L["Applies when Adventure Guide displays RestedXP steps and Shortest Path provides the directions."],
-		function()
-			ns.RefreshRestedXP()
-		end
-	)
-	Checkbox(
-		"guidelime",
-		L["Follow Guidelime guides"],
-		L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."],
-		function()
-			ns.RefreshGuidelime()
-		end
-	)
-	Checkbox(
-		"dugi",
-		L["Follow Dugi guides"],
-		L["Plan journeys to Dugi's current guide step. Dugi keeps its own arrow."],
-		function()
-			ns.RefreshDugi()
-		end
-	)
-	Checkbox(
-		"zygor",
-		L["Follow Zygor guides"],
-		L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon needed. Zygor keeps its own arrow."],
-		function()
-			ns.RefreshZygor()
-		end
-	)
-	Checkbox(
-		"mountbound",
-		L["Follow Mountbound guides"],
-		L["Plan journeys to Mountbound's current guide step."],
-		ns.RefreshMountbound
-	)
-	local function ResumeButton(label, resume)
-		Settings.RegisterInitializer(
-			page,
-			Secure(CreateSettingsButtonInitializer)(label, L["Resume guide"], function()
-				resume()
-			end, nil, false)
-		)
-	end
-	ResumeButton(L["Mountbound"], ns.ResumeMountbound)
-	ResumeButton(L["RestedXP guide"], ns.ResumeRestedXP)
-	ResumeButton(L["Guidelime"], ns.ResumeGuidelime)
-	ResumeButton(L["Dugi Guides"], ns.ResumeDugi)
+	ns.SettingsGuides.Register(rows, ResumeButton)
 
 	Section(L["Route choices"])
 	Checkbox(
@@ -628,7 +546,13 @@ ns.Init(function()
 	Saving(
 		"teleportMinimumSavings",
 		L["Minimum teleport saving"],
-		L["Only use a class teleport when it saves at least this much time."]
+		L["Only use a class teleport or engineering device when it saves at least this much time."]
+	)
+	Checkbox(
+		"engineeringTeleports",
+		L["Use engineering teleports"],
+		L["Journeys can start with an engineering teleporter in your bags, cooldown counted."],
+		ns.TravelPolicyChanged
 	)
 	Section(L["Map"])
 	Checkbox(

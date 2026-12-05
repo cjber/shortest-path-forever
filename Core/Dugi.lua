@@ -17,7 +17,7 @@ local OWNER = "Dugi"
 -- shape fails closed.
 
 -- A higher-ranked guide keeps its journey when it is the one leading.
-local LEADS = { RestedXP = true, AdventureGuideForever = true, Guidelime = true }
+local LEADS = { RestedXP = true, AdventureGuideForever = true, Guidelime = true, OpenXP = true }
 
 ---@type string?
 local target

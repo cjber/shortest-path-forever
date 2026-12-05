@@ -9,7 +9,7 @@ import sys
 from dataclasses import dataclass, replace
 from pathlib import Path
 
-from .lua import LuaSyntaxError, Token, tokenize
+from .lua import LuaSyntaxError, Token, read_source, tokenize
 
 __all__ = ["DEFAULT_RULES", "LuaSyntaxError", "Parser", "Rules", "check", "lua_files", "run"]
 
@@ -303,8 +303,8 @@ def run(files: list[Path], rules: Rules = DEFAULT_RULES) -> int:
     failed = False
     for path in files:
         try:
-            hits = check(path.read_text(encoding="utf-8"), rules)
-        except (OSError, UnicodeDecodeError, LuaSyntaxError) as error:
+            hits = check(read_source(path), rules)
+        except (OSError, LuaSyntaxError) as error:
             print(f"{path}: {error}", file=sys.stderr)
             failed = True
             continue

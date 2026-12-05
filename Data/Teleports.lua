@@ -5,9 +5,11 @@
 ---@type string, SPFNamespace
 local _, ns = ...
 
--- Class teleports, and items that take you to your bind point. cast: ms; reagents: [item] = count;
+-- Class and item teleports. cast: ms; reagents: [item] = count; requiresEquip: item occupies a trinket slot.
 -- bind: lands where you bound, which the client only reports by name; to: a world point (yards).
--- No sourced destination on a continent with walking maps: Teleport: Dalaran (1297659).
+-- An item's failure spell is a separate landing and is never priced as the item's.
+-- An item with no sourced landing on a continent with walking maps is left out.
+-- No class destination on a continent with walking maps: Teleport: Dalaran (1297659).
 
 -- stylua: ignore
 ns.Teleports = {
@@ -59,4 +61,34 @@ ns.Teleports = {
 	{ spell = 8690, item = 6948, bind = true, cast = 10000 },
 	-- Teleport: Moonglade
 	{ spell = 18960, to = { map = 1, x = 7991.88, y = -2679.84, z = 512.1 }, cast = 10000 },
+	-- Everlook Transporter
+	{
+		spell = 23442,
+		item = 18984,
+		to = { map = 1, x = 6755.33, y = -4658.09, z = 724.8 },
+		cast = 10000,
+	},
+	-- Everlook Transporter
+	{
+		spell = 23442,
+		item = 260820,
+		to = { map = 1, x = 6755.33, y = -4658.09, z = 724.8 },
+		requiresEquip = true,
+		cast = 10000,
+	},
+	-- Gnomish Transporter
+	{
+		spell = 23453,
+		item = 18986,
+		to = { map = 1, x = -7109.1, y = -3825.21, z = 10.151 },
+		cast = 10000,
+	},
+	-- Gnomish Transporter
+	{
+		spell = 23453,
+		item = 260819,
+		to = { map = 1, x = -7109.1, y = -3825.21, z = 10.151 },
+		requiresEquip = true,
+		cast = 10000,
+	},
 }

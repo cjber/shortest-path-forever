@@ -163,6 +163,7 @@ read_globals[#read_globals + 1] = "C_AddOns"
 read_globals[#read_globals + 1] = "GetBuildInfo"
 -- Whether a value the client may hold secret can be read: checked across Core, Journey, Transport and UI.
 read_globals[#read_globals + 1] = "canaccessvalue"
+read_globals[#read_globals + 1] = "issecretvalue"
 -- JourneyGuide.lua: picks out the map's own waypoint data provider, and names its pin rather than the client's
 -- generic "Map Pin".
 read_globals[#read_globals + 1] = "WaypointLocationDataProviderMixin"
@@ -180,7 +181,7 @@ read_globals[#read_globals + 1] = "C_MountJournal"
 read_globals[#read_globals + 1] = "HandleModifiedItemClick"
 -- UI/Nearby.lua: a profession trainer group's localised skill line name.
 read_globals[#read_globals + 1] = "C_TradeSkillUI"
--- Route.lua: the cursor over the minimap.
+-- UI/MinimapView.lua: the cursor over the minimap.
 read_globals[#read_globals + 1] = "GetCursorPosition"
 -- Core/KalielsTracker.lua: the MSA-DropDownMenu-1.0 library Kaliel's Tracker ships, which builds its quest menus.
 read_globals[#read_globals + 1] = "MSA_DROPDOWNMENU_MENU_LEVEL"
@@ -233,6 +234,8 @@ read_globals[#read_globals + 1] = "C_EncodingUtil"
 
 read_globals[#read_globals + 1] = "RXP"
 
+read_globals[#read_globals + 1] = "OpenXP"
+
 read_globals[#read_globals + 1] = "AdventureGuideForever"
 read_globals[#read_globals + 1] = "Mountbound"
 -- Core/TomTom.lua: Polestar's TomTom stand-in and its settings.
@@ -274,5 +277,10 @@ files["tools/mesh_walks.lua"] = { globals = { "geterrorhandler" } }
 read_globals[#read_globals + 1] = "CreateSecureDelegate"
 
 read_globals[#read_globals + 1] = "GatherMate2"
+-- UI/MinimapView.lua: the ForeverMinimap addon's far-zoom view for the route line (types/ForeverMinimap.lua).
+read_globals[#read_globals + 1] = "ForeverMinimap"
 
 read_globals[#read_globals + 1] = "GenerateClosure"
+-- Core/Way.lua: Blizzard_ChatFrameBase/Shared/ChatFrameUtil.lua's commands once chat has parsed them, keyed by their
+-- upper-cased word with its leading "/".
+read_globals[#read_globals + 1] = "hash_SlashCmdList"

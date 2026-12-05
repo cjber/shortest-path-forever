@@ -20,7 +20,7 @@ import sys
 from dataclasses import dataclass
 from pathlib import Path
 
-from .lua import LuaSyntaxError, Token, tokenize
+from .lua import LuaSyntaxError, Token, read_source, tokenize
 
 __all__ = ["DEFAULT_POLICY", "Policy", "check", "run"]
 
@@ -255,8 +255,8 @@ def run(paths: list[Path], policy: Policy = DEFAULT_POLICY) -> int:
     for path in paths:
         checked += 1
         try:
-            findings = check(path.read_text(encoding="utf-8"), policy)
-        except (LuaSyntaxError, OSError, UnicodeDecodeError) as error:
+            findings = check(read_source(path), policy)
+        except (LuaSyntaxError, OSError) as error:
             print(f"{path}: {error}", file=sys.stderr)
             failed = True
             continue

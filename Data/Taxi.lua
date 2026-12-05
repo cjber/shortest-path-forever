@@ -5,7 +5,7 @@
 ---@type string, SPFNamespace
 local _, ns = ...
 
--- InFlight: https://github.com/LudiusMaximus/InFlight/tree/4b2b3baed78b13c129405330e5abbdc0c0d6b8fd
+-- InFlight: https://github.com/LudiusMaximus/InFlight/tree/38c6a71a612f9dc0b0fa756f985bc518f21d36e4
 -- Measured durations: 266/288 (92.4%); remaining paths estimated at 32 yd/s.
 -- Speed: cmangos/mangos-classic src/game/MotionGenerators/PathMovementGenerator.cpp, TAXI_FLIGHT_SPEED.
 -- Only ordinary flight-map nodes and the druid flight masters (class); quest/test/transport/PvP paths excluded.

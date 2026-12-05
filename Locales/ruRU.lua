@@ -56,13 +56,14 @@ L["Bank"] = "Банк"
 L["Battlemaster"] = "Военачальник"
 L["Click to cast %s"] = "Нажмите, чтобы применить %s"
 L["Click to use %s"] = "Нажмите, чтобы использовать %s"
+L["Click to equip %s"] = "Нажмите, чтобы надеть %s"
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"Путешествие может начаться с камня возвращения или «Астрального возвращения». Отключите его, чтобы сохранить на потом; классовые телепорты по-прежнему доступны."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
 	"Маршруты, а также оценки других модификаций отсюда, могут начинаться с телепорта мага в город или заклинания «Телепортация: Лунная поляна» с учетом восстановления."
 L["Minimum teleport saving"] = "Минимальная экономия от телепорта"
-L["Only use a class teleport when it saves at least this much time."] =
-	"Использовать классовый телепорт, только если он экономит не меньше этого времени."
+L["Only use a class teleport or engineering device when it saves at least this much time."] =
+	"Использовать классовый телепорт или инженерное устройство, только если это экономит не меньше этого времени."
 L["Boat and Zeppelin Routes"] = "Маршруты кораблей и дирижаблей"
 L["Boat and zeppelin routes, drawn while you point at a dock."] =
 	"Маршруты кораблей и дирижаблей, когда вы наводите курсор на причал."
@@ -106,6 +107,7 @@ L["Fly to %s"] = "Лететь: %s"
 L["Follow Dugi guides"] = "Следовать гайдам Dugi" -- mt
 L["Follow Zygor guides"] = "Следовать гайдам Zygor" -- mt
 L["Follow Guidelime guides"] = "Следовать руководствам Guidelime"
+L["Follow OpenXP guides"] = "Следовать руководствам OpenXP"
 L["Follow RestedXP guides"] = "Следовать руководствам RestedXP"
 L["Follow TomTom's arrow"] = "Следовать стрелке TomTom"
 L["Food"] = "Еда"
@@ -115,6 +117,7 @@ L["Go through to %s"] = "Пройти: %s"
 L["Guidance"] = "Навигация"
 L["Guide me"] = "Вести меня"
 L["Guidelime"] = "Guidelime"
+L["OpenXP guide"] = "Руководство OpenXP"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"Скрывает учителей профессий и торговцев, продающих припасы для профессии, которую этот персонаж не изучил."
 L["Horde"] = "Орда"
@@ -193,6 +196,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"Планировать путешествия к текущему шагу гайда Zygor без TomTom и дополнительных аддонов. Zygor сохраняет свою стрелку." -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"Планировать путешествия к текущему шагу руководства Guidelime. Его стрелка уступает место нашей."
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"Планировать путешествия к текущему шагу руководства OpenXP. Его стрелка уступает место нашей."
 L["Play a sound when you reach the goal"] = "Звук по прибытии к цели"
 L["Play a sound with alerts"] = "Звук при оповещениях"
 L["Plays even with the game in the background."] = "Звучит, даже когда игра в фоне."
@@ -204,6 +209,7 @@ L["Repair"] = "Ремонт"
 L["RestedXP guide"] = "Руководство RestedXP"
 L["Resume Dugi guide"] = "Продолжить гайд Dugi" -- mt
 L["Resume Guidelime guide"] = "Продолжить руководство Guidelime"
+L["Resume OpenXP guide"] = "Продолжить руководство OpenXP"
 L["Resume RestedXP guide"] = "Продолжить руководство RestedXP"
 L["Resume guide"] = "Продолжить руководство"
 L["Return to your corpse"] = "Вернуться к телу"
@@ -698,5 +704,12 @@ L["Follow Mountbound guides"] = "Следовать гайдам Mountbound" -- 
 L["Plan journeys to Mountbound's current guide step."] =
 	"Планирует маршруты к текущему шагу гайда Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["Controller players can open the map button menu and Nearby services again."] =
-	"С геймпада снова открываются меню кнопки карты и ближайшие услуги." -- mt
+L["Bearing only (not a route)"] = "Только направление (без маршрута)" -- mt
+L["Use engineering teleports"] = "Использовать инженерные телепорты"
+L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
+	"Маршрут может начаться с инженерного телепорта из сумки. Время восстановления учитывается."
+L["Equip %s, then use it when ready"] =
+	"Наденьте %s и используйте, когда предмет будет готов"
+L["Faster login."] = "Более быстрый вход в игру."
+L["Finding your floor: walk a few steps or point at a nearby NPC."] =
+	"Поиск вашего этажа: пройдите несколько шагов или укажите на ближайшего NPC."

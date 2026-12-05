@@ -825,6 +825,16 @@ local function QuestIDFromTrackerFocus(owner)
 	end
 end
 
+-- Replacement trackers that pass the clicked quest row itself as the menu owner carry questID/questId directly.
+---@param owner SPFQuestMenuOwner?
+---@return number?
+local function QuestIDFromTrackerOwner(owner)
+	if type(owner) ~= "table" or (owner.IsForbidden and owner:IsForbidden()) then
+		return nil
+	end
+	return owner.questID or owner.questId
+end
+
 -- Bindings.xml's CLICK bindings name these hidden buttons, so a key or a controller button reaches the same actions
 -- the map's journey click does. A hidden button takes a CLICK binding without drawing anything.
 ---@param name string
@@ -836,9 +846,7 @@ local function Binding(name, onClick)
 	button:SetScript("OnClick", onClick)
 end
 
--- The spot of the Questie map icon under the cursor: its zone map and the spawn's place on it. Questie draws each
--- world map icon as a QuestieFrame button holding them (Questie/Questie Modules/Map/QuestieMap.lua, DrawWorldIcon:
--- x and y in percent, UiMapID, miniMapIcon false). Read only, never written.
+-- QuestieFrame buttons on both maps carry the spawn's zone and percentage coordinates (QuestieMap.lua).
 ---@return integer?, number?, number?
 local function QuestieIconSpot()
 	if not rawget(_G, "Questie") then
@@ -848,8 +856,11 @@ local function QuestieIconSpot()
 		if not (frame.IsForbidden and frame:IsForbidden()) then
 			---@cast frame SPFQuestieIcon
 			local map, x, y = frame.UiMapID, frame.x, frame.y
+			local onWorldMap = frame.miniMapIcon == false
+				and WorldMapFrame:IsShown()
+				and WorldMapFrame.ScrollContainer:IsMouseOver()
 			if
-				frame.miniMapIcon == false
+				(frame.miniMapIcon == true or onWorldMap)
 				and type(frame.data) == "table"
 				and type(map) == "number"
 				and type(x) == "number"
@@ -873,14 +884,7 @@ ns.Init(function()
 	local clicks = CreateFrame("Frame")
 	clicks:RegisterEvent("GLOBAL_MOUSE_DOWN")
 	clicks:SetScript("OnEvent", function(_, _, button)
-		if button ~= "LeftButton" or not WorldMapFrame:IsShown() or not WorldMapFrame.ScrollContainer:IsMouseOver() then
-			return
-		end
-		-- Only a Questie icon, whose own frame swallows the click, needs this handler: everywhere else the canvas and
-		-- pin handlers answer the chosen key, and any other modified click is left to other addons (OpenMap's
-		-- Alt-click deletes its markers). Over the icon the journey goes to the spawn it marks, on that spawn's floor.
-		local iconMap, iconX, iconY = QuestieIconSpot()
-		if not (iconMap and iconX and iconY) then
+		if button ~= "LeftButton" then
 			return
 		end
 		if JourneyKey() == "shift" then
@@ -891,7 +895,9 @@ ns.Init(function()
 		elseif not ns.JourneyKeyDown() then
 			return
 		end
-		if JourneysOff() then
+		-- Questie's button consumes the click on either map. Route to its spawn, including the spawn's floor.
+		local iconMap, iconX, iconY = QuestieIconSpot()
+		if not (iconMap and iconX and iconY) or JourneysOff() then
 			return
 		end
 		local point = ns.WorldPoint(iconMap, iconX, iconY)
@@ -958,10 +964,11 @@ ns.Init(function()
 	-- the gamepad interface the game builds these menus itself and takes them into its focus in the same call, and a
 	-- menu an addon added to is tainted, so the quest list's More options action on Y did nothing (#788).
 	ns.ModifyMenu("MENU_QUEST_OBJECTIVE_TRACKER", "quest tracker", function(owner, root)
-		---@cast owner Frame
+		---@cast owner SPFQuestMenuOwner
 		-- The native menu owner is the tracker container, with no quest ID/context data.
 		-- Resolve the right-clicked HeaderButton's block; never reuse a previous hover's quest.
-		ns.AddQuestMenuEntry(root, QuestIDFromTrackerFocus(owner))
+		-- Replacement trackers may pass the clicked quest row itself as owner with questID/questId.
+		ns.AddQuestMenuEntry(root, QuestIDFromTrackerFocus(owner) or QuestIDFromTrackerOwner(owner))
 	end)
 	ns.ModifyMenu("MENU_QUEST_MAP_LOG_TITLE", "quest log", function(owner, root)
 		---@cast owner SPFQuestMenuOwner

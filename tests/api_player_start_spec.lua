@@ -12,7 +12,7 @@ local function equal(actual, expected, label)
 	assert(actual == expected, label .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
 end
 
-local height, band, inInstance, onTaxi = -40, nil, false, false
+local height, band, inInstance, onTaxi, split = -40, nil, false, false, false
 local bandReads = 0
 local x, y = 30, -60
 driver.move({ map = 1, x = x, y = y, z = 0 })
@@ -22,10 +22,16 @@ end
 env.UnitOnTaxi = function()
 	return onTaxi
 end
-local sampled
+local sampled, held, followOnly
 ns.Floor = {
-	Sample = function(map, atX, atY)
-		sampled = { map, atX, atY }
+	Band = function()
+		return held
+	end,
+	Landing = function()
+		return false
+	end,
+	Sample = function(map, atX, atY, only)
+		sampled, followOnly = { map, atX, atY }, only
 	end,
 	Height = function(map, atX, atY)
 		assert(sampled and sampled[1] == map and sampled[2] == atX and sampled[3] == atY, "follow, then read the floor")
@@ -34,6 +40,9 @@ ns.Floor = {
 		equal(atX, x, "floor world X")
 		equal(atY, y, "floor world Y")
 		return height
+	end,
+	Split = function()
+		return split
 	end,
 }
 ns.Band = {
@@ -108,11 +117,32 @@ local reads = bandReads
 assert(estimate())
 equal(#origins, 3, "unknown floor does not reuse the known-floor estimate")
 equal(bandReads, reads, "estimates that omit terrain also skip its range checks")
+equal(followOnly, true, "and Floor follows without measuring")
+
+-- The floors Floor holds (#1511) and a fresh reading: the walk starts inside both, or on the reading alone when they
+-- disagree, as newer evidence of your height.
+held, band = { map = 1, lo = 55, hi = 103, anchors = {} }, { map = 1, lo = 90, hi = 110, anchors = {} }
+local both = start(walk, path.finds).band
+equal(both.lo, 90, "the reading raises the floor held")
+equal(both.hi, 103, "the floors held cap the reading")
+equal(followOnly, nil, "a walk measures")
+band = { map = 1, lo = 120, hi = 130, anchors = {} }
+equal(start(walk, path.finds).band, band, "a reading that holds none of the floors stands alone")
+band = nil
+equal(start(walk, path.finds).band, held, "with no reading the floors held start the walk")
+held = nil
 
 local function refused(expected, value, reason)
 	equal(value, nil, "refusal returns no result or cancel function")
 	equal(reason, expected, "refusal reason")
 end
+
+-- A heightless start on floors with no way between them refuses rather than guess a surface (#1518).
+height, band, split = nil, nil, true
+refused("floor", walk())
+refused("floor", costs())
+refused("floor", API.PlanRoute("PlayerFloor", "player", to, noCallback))
+split = false
 
 local finds, batches = #path.finds, #path.batches
 local db = ns.db

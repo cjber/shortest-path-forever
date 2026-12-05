@@ -202,6 +202,10 @@ for _, f in ipairs(frames) do
 	end
 	eq(f.scripts.OnUpdate, nil, "no idle UI loop")
 end
+local status = window.children[2]
+local function statusIs(text, label)
+	eq(status.text, text .. "\nEstimated travel-time order", label)
+end
 eq(window.template, "PortraitFrameTemplate", "native host")
 eq(window.width, 560, "host width")
 eq(window.height, 560, "host height")
@@ -236,21 +240,34 @@ find("Down"):Click()
 find("Remove"):Click()
 find("Clear"):Click()
 eq(find("Start").enabled, false, "clear")
+statusIs("Place pins on the map to add stops.", "idle draft status")
+local api = env.ShortestPathForever.API
+eq(api.Navigate("External", 1, 0.52, 0.5), true, "external journey starts beside draft")
+flush()
+eq(find("Start").enabled, false, "external journey disables draft start")
+statusIs("Stop your current journey before starting this journey.", "external journey explains disabled start")
+api.Cancel("External")
+flush()
+statusIs("Place pins on the map to add stops.", "external cancellation restores draft status")
 combat = true
 window.scripts.OnEvent(window, "PLAYER_REGEN_DISABLED")
 eq(find("Start").enabled, false, "combat event disables start")
+statusIs("Waiting for combat to end.", "combat explains disabled start")
 combat = false
 window.scripts.OnEvent(window, "PLAYER_REGEN_ENABLED")
 eq(find("Start").enabled, false, "empty draft still disabled after combat")
+statusIs("Place pins on the map to add stops.", "combat end restores draft status")
 -- Default automatic order runs one real Estimate on each deferred frame.
 waypoint(0.502)
 waypoint(0.503)
 dead = true
 window.scripts.OnEvent(window, "PLAYER_DEAD")
 eq(find("Start").enabled, false, "death event disables start")
+statusIs("Waiting until you are alive.", "death explains disabled start")
 dead = false
 window.scripts.OnEvent(window, "PLAYER_UNGHOST")
 eq(find("Start").enabled, true, "alive event restores start without polling")
+statusIs("Place pins on the map to add stops.", "resurrection restores draft status")
 ns.db.mapPinRoutes = true
 find("Close"):Click()
 waypoint(0.504)
@@ -265,7 +282,7 @@ eq(#controller.stops, 3, "placing a pin adds a stop with pin routing on")
 eq(ns.JourneyGoal(), pinGoal, "adding a stop preserves the running player journey")
 find("Remove"):Click()
 ns.db.mapPinRoutes = false
-local api, estimates = env.ShortestPathForever.API, 0
+local estimates = 0
 debug.sethook(function(event)
 	local func = debug.getinfo(2, "f").func
 	if event == "call" and (func == api.Estimate or func == ns.EstimateIn) then
@@ -275,6 +292,7 @@ end, "c")
 find("Start"):Click()
 eq(estimates, 0, "start never bursts estimates")
 eq(ns.JourneyGoal(), pinGoal, "the pin journey continues while stops are ordered")
+statusIs("Ordering stops by estimated travel time...", "ordering status preserved")
 for _ = 1, 3 do
 	local before = estimates
 	flush()
@@ -284,7 +302,19 @@ debug.sethook()
 eq(ns.HasJourney(), true, "finite ordinary journey submitted")
 eq(ns.JourneyGoal() == pinGoal, false, "the ordered journey replaces the pin journey")
 eq(find("Add map waypoint").enabled, false, "own route locks editing")
+statusIs("Stop 1 of 2.", "own journey retains stop count")
+combat = true
+window.scripts.OnEvent(window, "PLAYER_REGEN_DISABLED")
+statusIs("Stop 1 of 2.", "combat preserves own journey status")
+combat = false
+window.scripts.OnEvent(window, "PLAYER_REGEN_ENABLED")
 find("Pause"):Click()
+statusIs("Stop 1 of 2. Journey paused.", "paused journey retains stop count")
+dead = true
+window.scripts.OnEvent(window, "PLAYER_DEAD")
+statusIs("Stop 1 of 2. Journey paused.", "death preserves paused status")
+dead = false
+window.scripts.OnEvent(window, "PLAYER_UNGHOST")
 eq(find("Resume").enabled, true, "paused controls")
 find("Resume"):Click()
 find("Close"):Click()

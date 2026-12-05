@@ -133,7 +133,7 @@
 ---@field policy "normal"|"walking" -- the route's policy
 ---@field busy boolean -- any journey, the player's, an addon's or a corpse run
 ---@field pending boolean -- searches or walk measurements are still running
----@field settling boolean -- the first search is still running, so there may be no final plan yet
+---@field settling boolean -- the first search is still running or waiting for the floor you start on, so there may be no final plan yet
 ---@field failure? string -- why the plan failed: the search's own error, else the first leg's walkError
 ---@field blocked? SPFAPIBlocked -- why no new route can start now
 ---@field preview boolean -- the plan is a preview, not the planner's final one
@@ -164,7 +164,7 @@
 ---@alias SPFAPIWalkReason "nodata"|"outside"|"offmesh"|"unreachable"|"error"
 
 --- Why a walking search did not start.
----@alias SPFAPIWalkRefusal "invalid"|"combat"|"loading"|"nodata"|"unavailable"
+---@alias SPFAPIWalkRefusal "invalid"|"combat"|"loading"|"nodata"|"unavailable"|"floor"
 
 --- One travel record of this character's.
 ---@class SPFAPIStat

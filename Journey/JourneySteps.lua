@@ -26,7 +26,8 @@ function ns.TeleportAction(teleport, formatPlace)
 		or C_Spell.GetSpellName(teleport.spell)
 		or UNKNOWN
 	local icon = teleport.item and C_Item.GetItemIconByID(teleport.item) or (C_Spell.GetSpellTexture(teleport.spell))
-	return (teleport.item and USE_ITEM or CAST_SPELL):format(name), icon
+	local action = teleport.equip and L["Equip %s, then use it when ready"] or teleport.item and USE_ITEM or CAST_SPELL
+	return action:format(name), icon
 end
 
 -- How a journey step reads. The tracker and the public API's EstimateDetail share these words, so a step names

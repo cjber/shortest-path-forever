@@ -52,13 +52,14 @@ L["Bank"] = "Banco"
 L["Battlemaster"] = "Mestre de batalha"
 L["Click to cast %s"] = "Clique para lançar %s"
 L["Click to use %s"] = "Clique para usar %s"
+L["Click to equip %s"] = "Clique para equipar %s"
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"As jornadas podem começar com sua Pedra de Regresso ou Astral Recall. Desative-a para guardá-la para depois; os teleportes de classe continuam disponíveis."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
 	"As jornadas, e as estimativas de outros AddOns a partir daqui, podem começar com o teleporte de mago para uma cidade ou Teleport: Moonglade, contando a recarga."
 L["Minimum teleport saving"] = "Economia mínima do teleporte"
-L["Only use a class teleport when it saves at least this much time."] =
-	"Usar um teleporte de classe só quando ele economizar pelo menos este tempo."
+L["Only use a class teleport or engineering device when it saves at least this much time."] =
+	"Usar um teleporte de classe ou dispositivo de engenharia só quando economizar pelo menos este tempo."
 L["Boat and Zeppelin Routes"] = "Rotas de barcos e zepelins"
 L["Boat and zeppelin routes, drawn while you point at a dock."] =
 	"Rotas de barcos e zepelins, desenhadas enquanto você aponta para um cais."
@@ -101,6 +102,7 @@ L["Fly to %s"] = "Voar para %s"
 L["Follow Dugi guides"] = "Seguir guias do Dugi" -- mt
 L["Follow Zygor guides"] = "Seguir guias do Zygor" -- mt
 L["Follow Guidelime guides"] = "Seguir guias do Guidelime"
+L["Follow OpenXP guides"] = "Seguir guias do OpenXP"
 L["Follow RestedXP guides"] = "Seguir guias do RestedXP"
 L["Follow TomTom's arrow"] = "Seguir a seta do TomTom"
 L["Food"] = "Comida"
@@ -109,6 +111,7 @@ L["Go through to %s"] = "Atravessar para %s"
 L["Guidance"] = "Orientação"
 L["Guide me"] = "Me guiar"
 L["Guidelime"] = "Guidelime"
+L["OpenXP guide"] = "Guia do OpenXP"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"Oculta treinadores de profissão e vendedores que vendem os suprimentos de uma profissão que este personagem não aprendeu."
 L["Horde"] = "Horda"
@@ -180,6 +183,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"Planejar viagens para a etapa atual do guia do Zygor, sem TomTom nem addon de ponte. O Zygor mantém a própria seta." -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"Planejar viagens até a etapa atual do guia do Guidelime. A seta dele sai do caminho enquanto a nossa é desenhada."
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"Planejar viagens até a etapa atual do guia do OpenXP. A seta dele sai do caminho enquanto a nossa é desenhada."
 L["Play a sound when you reach the goal"] = "Tocar um som ao chegar ao destino"
 L["Play a sound with alerts"] = "Tocar um som com os alertas"
 L["Plays even with the game in the background."] = "Toca mesmo com o jogo em segundo plano."
@@ -191,6 +196,7 @@ L["Repair"] = "Conserto"
 L["RestedXP guide"] = "Guia do RestedXP"
 L["Resume Dugi guide"] = "Retomar guia do Dugi" -- mt
 L["Resume Guidelime guide"] = "Retomar guia do Guidelime"
+L["Resume OpenXP guide"] = "Retomar guia do OpenXP"
 L["Resume RestedXP guide"] = "Retomar guia do RestedXP"
 L["Resume guide"] = "Retomar guia"
 L["Return to your corpse"] = "Voltar ao seu corpo"
@@ -655,5 +661,11 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "Seguir guias do Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "Planeja viagens até a etapa atual do guia do Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["Controller players can open the map button menu and Nearby services again."] =
-	"Com controle, o menu do botão do mapa e os serviços próximos voltam a abrir." -- mt
+L["Bearing only (not a route)"] = "Apenas direção (sem rota)" -- mt
+L["Use engineering teleports"] = "Usar teleportadores de engenharia"
+L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
+	"As viagens podem começar com um teleportador de engenharia nas suas bolsas. O tempo de recarga é levado em conta."
+L["Equip %s, then use it when ready"] = "Equipe %s e use quando estiver pronto"
+L["Faster login."] = "Login mais rápido."
+L["Finding your floor: walk a few steps or point at a nearby NPC."] =
+	"Procurando seu piso: ande alguns passos ou aponte para um NPC próximo."

@@ -12,6 +12,7 @@ import sys
 from pathlib import Path
 
 from . import assets
+from .lua import read_source
 
 __all__ = ["check", "run"]
 
@@ -63,8 +64,8 @@ def run(root: Path, files: list[Path], helpers: frozenset[str]) -> int:
             continue
         checked += 1
         try:
-            hits = check(path.read_text(encoding="utf-8"), path.suffix == ".xml")
-        except (OSError, UnicodeDecodeError) as error:
+            hits = check(read_source(path), path.suffix == ".xml")
+        except OSError as error:
             print(f"{path}: {error}", file=sys.stderr)
             failed = True
             continue

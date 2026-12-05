@@ -104,7 +104,13 @@ local ns = {
 		end,
 	}),
 }
-for _, file in ipairs({ "Locales/enUS.lua", "Core/Core.lua", "Journey/Journey.lua" }) do
+for _, file in ipairs({
+	"Locales/enUS.lua",
+	"Core/Core.lua",
+	"Journey/JourneyStopArea.lua",
+	"Journey/JourneyBearing.lua",
+	"Journey/Journey.lua",
+}) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end
 

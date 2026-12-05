@@ -188,7 +188,8 @@ env.ForeverCore = {
 	OpenSettingsPanel = coreNs.OpenSettingsPanel,
 }
 
-local refreshed, taxiRefreshed, policyChanged, tomtomRefreshed, guidelimeRefreshed, dugiRefreshed = 0, 0, 0, 0, 0, 0
+local refreshed, taxiRefreshed, policyChanged, tomtomRefreshed, guidelimeRefreshed, openxpRefreshed, dugiRefreshed =
+	0, 0, 0, 0, 0, 0, 0
 local nearbyTabRefreshed, zygorRefreshed = 0, 0
 local trackerRefreshed = 0
 local compassMoving = false
@@ -247,6 +248,9 @@ local ns = {
 	RefreshGuidelime = function()
 		guidelimeRefreshed = guidelimeRefreshed + 1
 	end,
+	RefreshOpenXP = function()
+		openxpRefreshed = openxpRefreshed + 1
+	end,
 	RefreshDugi = function()
 		dugiRefreshed = dugiRefreshed + 1
 	end,
@@ -271,6 +275,7 @@ local ns = {
 		partyMagePortals = false,
 		hearthMinimumSavings = 0,
 		teleportMinimumSavings = 0,
+		engineeringTeleports = true,
 		compassScale = 100,
 		arrowScale = 100,
 		minimapRouteScale = 100,
@@ -279,6 +284,7 @@ local ns = {
 		trackerHeight = 200,
 		tomtomFollow = false,
 		tomtomArrow = false,
+		openxp = true,
 		-- Dugi is opt-in: its viewer has no published API.
 		dugi = false,
 		zygor = false,
@@ -397,7 +403,8 @@ local init = ns.Init
 ns.Init = function() end
 setfenv(assert(loadfile("Journey/Hazards.lua")), env)("ShortestPathForever", ns)
 ns.Init = init
--- The Map marks page lives in its own module, loaded before UI/Settings.lua in the TOC.
+-- The Guides section and the Map marks page live in their own modules, loaded before UI/Settings.lua in the TOC.
+setfenv(assert(loadfile("UI/SettingsGuides.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("UI/SettingsMapMarks.lua")), env)("ShortestPathForever", ns)
 local avoided = { { kind = "boat", ids = { 9 }, name = "Test boat" } }
 local clear = 0
@@ -411,6 +418,7 @@ ns.ClearAvoidedTransport = function()
 	avoided = {}
 end
 
+env.OpenXP = { API = { GetStep = function() end } }
 setfenv(assert(loadfile("UI/Settings.lua")), env)("ShortestPathForever", ns)
 assert(type(ns.SettingsMapMarks.Register) == "function", "the Map marks page is its own module")
 
@@ -468,6 +476,7 @@ local groups = {
 		"restedxpArrow",
 		"restedxpHideArrow",
 		"guidelime",
+		"openxp",
 		"dugi",
 		"zygor",
 		"mountbound",
@@ -478,6 +487,7 @@ local groups = {
 		"hearthMinimumSavings",
 		"teleports",
 		"teleportMinimumSavings",
+		"engineeringTeleports",
 		"guideStops",
 		"taxiRoute",
 		"corpse",
@@ -759,28 +769,9 @@ assert(useHearthstone.value == false and policyChanged == 2, "turning the Hearth
 ns.db.useHearthstone = true
 useHearthstone.setting.onChanged()
 assert(useHearthstone.value == true and policyChanged == 3, "the row falls back to the saved value")
--- Class teleports have their own switch and their own minimum saving beside it.
-local teleportSaving = Row("teleportMinimumSavings")
-assert(
-	teleportSaving.kind == "slider" and teleportSaving.setting.default == 0,
-	"class teleports need no saving by default"
-)
-assert(
-	teleportSaving.options.format(0) == "Off" and teleportSaving.options.format(90) == "90 Sec",
-	"the teleport slider shows its value"
-)
-teleportSaving.setting.onChanged()
-assert(policyChanged == 4, "changing the teleport saving invalidates the current travel policy")
-assert(
-	teleportSaving.options.minValue == 0
-		and teleportSaving.options.maxValue == 600
-		and teleportSaving.options.step == 30
-)
-local teleports = Row("teleports")
-assert(teleports.kind == "checkbox" and teleports.setting.default == true, "class teleports start allowed")
-assert(teleports.tooltip:find("mage", 1, true), "the switch names the class teleports it offers")
-teleports.setting.onChanged()
-assert(policyChanged == 5, "the class teleport switch replans the journey")
+assert(loadfile("tests/settings_teleports.lua"))()(Row, function()
+	return policyChanged
+end)
 assert(Row("taxiRoute").tooltip:find("flight master", 1, true))
 Row("taxiRoute").setting.onChanged()
 assert(taxiRefreshed == 1, "flight route updates when its setting changes")
@@ -853,6 +844,10 @@ assert(Row("guidelime").setting.default == true, "Guidelime journeys are enabled
 assert(Row("guidelime").tooltip:find("Guidelime's arrow", 1, true), "the row says the guide arrow steps aside")
 Row("guidelime").setting.onChanged()
 assert(guidelimeRefreshed == 1, "the row follows its setting")
+assert(Row("openxp").setting.default == true, "OpenXP journeys are enabled by default")
+assert(Row("openxp").tooltip:find("OpenXP's arrow steps aside", 1, true), "the row says the guide arrow steps aside")
+Row("openxp").setting.onChanged()
+assert(openxpRefreshed == 1, "the OpenXP row follows its setting")
 assert(Row("dugi").setting.default == false, "Dugi journeys are opt-in")
 assert(Row("dugi").tooltip:find("Dugi", 1, true), "the row names the guide it follows")
 Row("dugi").setting.onChanged()

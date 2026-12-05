@@ -30,7 +30,7 @@ local Floor = {}
 ns.Floor = Floor
 
 local T = ns.MeshTile
-local min, max, sort = math.min, math.max, table.sort
+local min, max, abs, sort = math.min, math.max, math.abs, table.sort
 
 local TRAIL = 1000 -- walked positions a floor is weighed over (the brief: the last ~1000)
 local RECHECK = 1 -- seconds between re-checks (the brief)
@@ -59,10 +59,28 @@ local decoding
 -- The lift landing you stand at and the height of the floor you walked onto it on.
 ---@type { map: number, z: number? }?
 local landing
+-- Whether the login or reload's own loading screen has passed, and whether any position was sampled since load.
+local loaded, sampled
 
--- One key per triangle across tiles; Mesh.KEY is above any triangle index.
+-- The floor saved when you last logged out, read at use time: Core.lua fills ns.charDB at ADDON_LOADED.
+---@return { map: number, x: number, y: number, z: number, nav: string? }?
+local function Saved()
+	local record = ns.charDB and ns.charDB.floor
+	if type(record) == "table" then
+		return record
+	end
+end
+
+-- Drop the floor saved for the next login: it is only a hint for the first sample, and a stale one after any move.
+local function ClearSaved()
+	if ns.charDB then
+		ns.charDB.floor = nil
+	end
+end
+
+-- One key per triangle across one map's tiles; Mesh.KEY is above any triangle index.
 local function id(tile, t)
-	return tile.id * ns.Mesh.KEY + t
+	return tile.key * ns.Mesh.KEY + t
 end
 Floor.TriangleKey = id -- tests/mesh_floor_spec.lua
 
@@ -73,7 +91,8 @@ local function release()
 	end
 end
 
----Stop following: the floor is unknown and the tiles kept for it can go.
+---Stop following: the floor is unknown and the tiles kept for it can go. A floor saved at logout stays for the
+---first sample after it.
 function Floor.Forget()
 	here, landing = nil, nil
 	release()
@@ -266,7 +285,7 @@ local function only(list, keep)
 	return out
 end
 
-local function recheck(h)
+local function recheck(h, followOnly)
 	h.checked = GetTime()
 	local list = floors(h)
 	if #list == 0 then
@@ -280,7 +299,7 @@ local function recheck(h)
 		end)
 		list = #wet > 0 and wet or list
 	end
-	if #list > 1 and ns.Band then
+	if #list > 1 and ns.Band and not followOnly then
 		local band = ns.Band.Measure(h.map, h.x, h.y)
 		local inside = band and only(list, function(f)
 			return ns.Band.Holds(band, f.z, T.HEIGHT_ERROR)
@@ -333,16 +352,35 @@ local function NearLift()
 	return dock ~= nil and dock >= FIRST_LIFT and yards ~= nil and yards <= LIFT
 end
 
+---A loading screen: the floor followed before it is not yours after. The first one after load is the login or reload
+---itself, which keeps the floor saved at logout for its first sample.
+function Floor.EnterWorld()
+	if loaded then
+		ClearSaved()
+	end
+	loaded = true
+	Floor.Forget()
+end
+
 ---Follow the player to (x, y) on map. Cheap: only tiles already decoded are read; missing tiles are queued for
 ---decoding and the step waits for them.
 ---@param map number
 ---@param x number
 ---@param y number
-function Floor.Sample(map, x, y)
+---@param followOnly? boolean skip the range checks (Band.Measure), for estimates that do not search terrain
+function Floor.Sample(map, x, y, followOnly)
+	-- Any sample spends the record's grace: a logout from here saves this floor or none, never the unspent old one.
+	sampled = true
 	if UnitOnTaxi("player") or not ns.Mesh.Has(map) then
+		-- A taxi carries you to another floor without the walk following: the saved floor is not yours there.
+		if UnitOnTaxi("player") then
+			ClearSaved()
+		end
 		return Floor.Forget()
 	end
 	if NearLift() then
+		-- A lift changes floor without moving you on the map: the saved floor from before the landing is not yours.
+		ClearSaved()
 		-- Arriving, the floor you walked in on names the landing; standing there it is kept, until a ride.
 		if not (landing and landing.map == map) then
 			landing = { map = map, z = Floor.Height(map, x, y) }
@@ -375,7 +413,7 @@ function Floor.Sample(map, x, y)
 	-- so a sample allocates nothing.
 	if h.X == X and h.Y == Y then
 		if h.lost or GetTime() - h.checked >= RECHECK then
-			Floor.Recheck(h)
+			Floor.Recheck(h, followOnly)
 		end
 		return
 	end
@@ -434,8 +472,26 @@ function Floor.Sample(map, x, y)
 	end
 	h.tracks, h.x, h.y, h.X, h.Y, h.lost = list, x, y, X, Y, lost
 	group(map, list)
+	local saved = h.n == 1 and Saved()
+	if saved then
+		-- The first sample after a login or reload: the client restores the exact position, so the floor saved at
+		-- logout is yours when it is this map, this walking data and within NEAR. The record is spent either way.
+		ClearSaved()
+		if
+			saved.map == map
+			and saved.nav == (ns.NavVersion and ns.NavVersion())
+			and (saved.x - x) ^ 2 + (saved.y - y) ^ 2 <= NEAR ^ 2
+		then
+			for _, f in ipairs(floors(h)) do
+				if abs(f.z - saved.z) <= T.HEIGHT_ERROR then
+					choose(h, f)
+					break
+				end
+			end
+		end
+	end
 	if lost or not h.checked or GetTime() - h.checked >= RECHECK then
-		Floor.Recheck(h)
+		Floor.Recheck(h, followOnly)
 	end
 end
 
@@ -472,6 +528,109 @@ function Floor.Height(map, x, y)
 	end
 	return chosen and T.Height(chosen.tile, chosen.t, h.X, h.Y)
 end
+
+-- The floors you may be on at (x, y) on map: nil away from the last sample or not followed.
+local function candidates(map, x, y)
+	local h = here
+	if not h or h.map ~= map or not h.X or #h.tracks == 0 or (h.x - x) ^ 2 + (h.y - y) ^ 2 > NEAR ^ 2 then
+		return nil
+	end
+	return floors(h)
+end
+
+---The heights of the floors you may be on at (x, y) on map, a stored height's error either side, as a band (Band.lua's
+---shape) a search from a point without a height narrows its surfaces to: nil away from the last sample or not
+---followed. It holds while Height does not: two street floors a stall's step apart both left (#1511).
+---@param map number
+---@param x number
+---@param y number
+---@return SPFBand?
+function Floor.Band(map, x, y)
+	local list = candidates(map, x, y)
+	if not list then
+		return nil
+	end
+	local lo, hi = math.huge, -math.huge
+	for _, f in ipairs(list) do
+		lo, hi = min(lo, f.z), max(hi, f.z)
+	end
+	return { map = map, lo = lo - T.HEIGHT_ERROR, hi = hi + T.HEIGHT_ERROR, anchors = {} }
+end
+
+---Whether the floors you may be on here are more than one: floors with no way between them on the mesh, such as
+---Stormwind's streets over the ground beneath the city. A band narrows them as Here does; a band holding none of them
+---leaves them all. False also means the floor is not followed here by design (a lift landing, a taxi, no mesh, an
+---instance); nil means it is not known yet, such as a start waiting on its tiles.
+---@param map number
+---@param x number
+---@param y number
+---@param band SPFBand?
+---@return boolean? split
+function Floor.Split(map, x, y, band)
+	if IsInInstance and IsInInstance() or UnitOnTaxi("player") or not ns.Mesh.Has(map) or landing then
+		return false
+	end
+	local h = here
+	if not (h and h.map == map and h.X) then
+		-- Not sampled here yet, or its tiles are still on the way: not known yet.
+		return nil
+	end
+	-- Off the mesh, or away from the last sample, there is no floor to tell apart.
+	local list = candidates(map, x, y)
+	if not list then
+		return false
+	end
+	if band and ns.Band then
+		local inside = only(list, function(f)
+			return ns.Band.Holds(band, f.z, T.HEIGHT_ERROR)
+		end)
+		list = #inside > 0 and inside or list
+	end
+	return #list > 1
+end
+
+-- A chosen floor at logout is saved for the first sample after the next login or reload: the client restores the
+-- exact position, and the walk alone cannot tell the street from the ground under the city there. Anything that can
+-- change your floor without a position the walk follows drops it instead.
+local function Save()
+	-- Nothing has been sampled since load: the unspent floor saved for this first sample is still the only one known.
+	if not sampled and Saved() then
+		return
+	end
+	local x, y, _, map = ns.JourneyPosition()
+	local record
+	if
+		x
+		and y
+		and map
+		and not InCombatLockdown()
+		and not (IsFalling and IsFalling())
+		and not (IsSwimming and IsSwimming())
+		and not UnitOnTaxi("player")
+		and not IsInInstance()
+		and not landing
+		and not NearLift()
+		and not (ns.IsObservingRide and ns.IsObservingRide())
+	then
+		local z = Floor.Height(map, x, y)
+		if z then
+			record = { map = map, x = x, y = y, z = z, nav = ns.NavVersion and ns.NavVersion() }
+		end
+	end
+	if ns.charDB then
+		ns.charDB.floor = record
+	end
+end
+
+ns.Init(function()
+	local events = CreateFrame("Frame")
+	events:RegisterEvent("PLAYER_LOGOUT")
+	events:SetScript("OnEvent", function(_, event)
+		if event == "PLAYER_LOGOUT" then
+			Save()
+		end
+	end)
+end)
 
 -- The floor is followed whenever you move, so a journey planned where floors stack starts on yours; during a journey
 -- Journey.lua samples it.

@@ -44,6 +44,9 @@ do
 			end,
 		},
 		C_Spell = {
+			IsSpellUsable = function()
+				return true
+			end,
 			GetSpellInfo = function(id)
 				return casts[id] and { castTime = casts[id] }
 			end,
@@ -78,8 +81,9 @@ do
 	setfenv(assert(loadfile("Transport/Teleports.lua")), env)("ShortestPathForever", runtime)
 	local Usable, Hearthstone = runtime.UsableTeleports, runtime.Hearthstone
 
-	-- A known class teleport, with its rune, and the Hearthstone in the bags. The bind point is known from a rebind.
-	spells[3561], items[17031], items[6948] = true, 1, 1
+	-- A known, castable class teleport with no rune in the bags, and the Hearthstone. The bind point is known from a
+	-- rebind.
+	spells[3561], items[6948] = true, 1
 	onEvent(nil, "HEARTHSTONE_BOUND")
 	local places = assert(Usable(5000))
 	check(#places == 2, "a known class teleport and the Hearthstone are both usable")

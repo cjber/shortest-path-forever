@@ -173,6 +173,40 @@ local function BestTier(key, world, folded, matching, reach)
 	return best
 end
 
+-- Whether a place stands in a town the other side holds. Journey/Hazards.lua already owns that rule: its flight
+-- masters with none of yours within SHARED yards, and the other side's capitals. A profile with no journey ends
+-- exempts no town, and its Chord over a walk of no length is that town's ground charge: above 1 inside a hostile
+-- town, 1 outside every town. A capital is its zone's own city. The profile is kept per faction.
+local hostileProfiles = {}
+---@param world SPFPoint
+---@return boolean
+local function Hostile(world)
+	local faction = UnitFactionGroup and UnitFactionGroup("player")
+	if not (faction and ns.Hazards and ns.Hazards.Profile and ns.Hazards.ZoneAt) then
+		return false
+	end
+	if not (ns.TaxiNodes and ns.Zones and ns.ZoneMap) then
+		return false
+	end
+	local hazards = hostileProfiles[faction]
+	if hazards == nil then
+		local ok, profile = pcall(ns.Hazards.Profile, nil, nil)
+		if not (ok and type(profile) == "table") then
+			hostileProfiles[faction] = false
+			return false
+		end
+		hazards, hostileProfiles[faction] = profile, profile
+	elseif hazards == false then
+		return false
+	end
+	if hazards.Chord(world.map, world.x, world.y, world.x, world.y) > 1 then
+		return true
+	end
+	local zone = ns.Hazards.ZoneAt(world.map, world.x, world.y)
+	local info = zone and ns.Zones[zone]
+	return info ~= nil and info.city ~= nil and info.city ~= faction
+end
+
 ---@param key string
 ---@param world SPFPoint
 ---@param limit integer
@@ -529,6 +563,7 @@ local function Read(read, outcome)
 			Services = SERVICES,
 			Roles = ROLES,
 			VendorKeys = VendorKeys,
+			Hostile = Hostile,
 		}, Finish, Failed)
 	then
 		return
@@ -754,6 +789,7 @@ end
 ---@field x number
 ---@field y number
 ---@field world SPFPoint
+---@field hostile? boolean the place stands in a town of the player's other side (Nearby's Hostile)
 ---@field entrance? integer the instance map ID when the place is a dungeon or raid door
 
 function Items(key, npcID)

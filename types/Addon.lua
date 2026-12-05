@@ -236,6 +236,7 @@
 ---@class SPFTeleport
 ---@field spell number
 ---@field item? number
+---@field requiresEquip? boolean
 ---@field bind? boolean
 ---@field to? SPFPoint
 ---@field cast number
@@ -244,6 +245,7 @@
 ---@class SPFTeleportPlace : SPFPoint
 ---@field spell number
 ---@field item? number
+---@field equip? boolean
 ---@field cast number
 ---@field bind? boolean
 ---@field partyMage? string -- the party mage who opens this portal
@@ -391,6 +393,7 @@
 ---@field restedxpHideArrow? boolean -- hide the guide arrow during Adventure Guide integration
 ---@field restedxpArrowMoved? integer -- set once the pre-mode hide-arrow choice moved into restedxpArrow
 ---@field guidelime? boolean -- follow Guidelime's current guide step (Guidelime.lua)
+---@field openxp? boolean -- follow OpenXP's current guide step (OpenXP.lua)
 ---@field dugi? boolean -- follow Dugi Guides' current guide step (Dugi.lua)
 ---@field mountbound? boolean -- follow Mountbound's current guide step (Core/API.lua)
 ---@field zygor? boolean -- follow Zygor's current guide step without a TomTom bridge (Zygor.lua)
@@ -401,6 +404,7 @@
 ---@field useWaterWalking? boolean
 ---@field townServiceKinds? table<string, boolean>
 ---@field teleports? boolean -- plan class teleports with a destination of their own
+---@field engineeringTeleports? boolean -- plan engineering teleporter items (Teleports.lua)
 ---@field useHearthstone? boolean the Hearthstone and Astral Recall may be used in journeys, while class teleports still are (Teleports.lua)
 ---@field teleportSplit? integer the one-time move of the old combined teleports switch ran
 ---@field quietDefaults? integer the one-time clear of the old on-by-default town services and compass ran
@@ -412,7 +416,7 @@
 ---@field partyMageThunderBluff? boolean
 ---@field partyMageOrgrimmar? boolean
 ---@field hearthMinimumSavings? number -- seconds the Hearthstone must save over the best plan without it
----@field teleportMinimumSavings? number -- seconds a class teleport must save over the best plan without it
+---@field teleportMinimumSavings? number -- seconds a teleport must save over the best plan without it
 ---@field stats? boolean -- collect per-character travel totals
 ---@field guideStops? boolean
 ---@field compass? boolean
@@ -473,6 +477,13 @@
 ---@field journey? SPFKeptJourney|SPFKeptStops -- the player's own journey, kept across a reload (Resume.lua)
 ---@field journeyStops? {stops: SPFAPIStop[], manual: boolean} -- the Journey stops draft
 ---@field bind? SPFBindPoint
+---@field floor? SPFSavedFloor -- the floor settled at logout, for the first sample after a reload (Routing/Floor.lua)
+---@class SPFSavedFloor
+---@field map number
+---@field x number
+---@field y number
+---@field z number
+---@field nav string? -- the walking data it was settled on (ns.NavVersion)
 ---@class SPFGuideWaypoint
 ---@field uiMapID number
 ---@field x number

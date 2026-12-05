@@ -101,8 +101,10 @@ CMaNGOS classic-db where named. Live client values win wherever the client offer
   `SpellMisc`, `SpellRange`; `Routing/Band.lua` asks `C_Spell.IsSpellInRange` and `C_Item.IsItemInRange` only for these.
 - `Data/Heights.lua` and `Data/IdleSpawns.lua` (spawn heights, idle NPCs): classic-db `creature` and `gameobject`
   spawns matched to walking-mesh surfaces by `tools/gen_heights.py PACK`; QuestieDB's spawns have no height or movement type.
-- `Data/Teleports.lua` (class teleports, bind items): spell and item tables with `spell_target_position` landings;
-  known spells, reagents, cooldowns and the bind point are read from the client.
+- `Data/Teleports.lua` (class and item teleports): spell and item tables with `spell_target_position` landings.
+  `SCRIPTED_ITEM_TELEPORTS` takes the success spell from CMaNGOS mangos-classic's `SpellEffects.cpp` server script;
+  failure spells are never priced. Spell knowledge, spell and item usability, cooldowns and the bind point come
+  from the client.
 - `Data/Walks.lua` and the walking mesh (walking costs, map): baked from a local client install's terrain by
   `tools/baker/` (`tools/baker/README.md`) and `tools/bake_mesh_walks.lua`. Neither database holds terrain, and
   `check_generated.py` cannot rebuild what is read from a mesh pack (`Walks`, `Heights`, `IdleSpawns`): rerun them

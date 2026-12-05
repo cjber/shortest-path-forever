@@ -105,6 +105,7 @@ local NO_PATHS = {}
 ---@field elapsed number
 ---@field goalRinged? boolean the goal's mark is drawn as a ring; nil until it is drawn
 ---@field idle number seconds the minimap has drawn nothing new
+---@field usesForeverMinimapView boolean read by ForeverMinimap: this frame draws through ForeverMinimap.routeView()
 ---@field ticker? FunctionContainer the slow poll while the every-frame update rests
 ---@field lastX? number
 ---@field lastY? number
@@ -612,60 +613,17 @@ function Layer:OnCanvasScaleChanged()
 	self:RefreshStops()
 end
 
--- The minimap's view radius in yards, and how far it is turned from north-up.
-local function MinimapView()
-	-- Blizzard_APIDocumentationGenerated/MinimapDocumentation.lua:127 (yards).
-	local radius = C_Minimap.GetViewRadius()
-	if GetCVar("rotateMinimap") == "1" then
-		return radius, GetPlayerFacing()
-	end
-	return radius, 0
-end
-
--- The minimap's transport pins look through the same view.
-ns.MinimapView = MinimapView
-
-local function IsSquareMinimap()
-	-- client-ok: GetMinimapShape is a minimap addon convention (HBD-Pins), nil without one
-	return GetMinimapShape and GetMinimapShape() == "SQUARE"
-end
-
--- The world point under the cursor on the minimap, undoing Strokes.Project; nil off its face.
-function ns.MinimapPoint()
-	local x, y, _, map = ns.JourneyPosition()
-	---@type number?, number?
-	local radius, facing = MinimapView()
-	local scale = Minimap:GetEffectiveScale()
-	local cx, cy = Minimap:GetCenter()
-	local mx, my = GetCursorPosition()
-	local u, v = (mx / scale - cx) / (Minimap:GetWidth() / 2), (my / scale - cy) / (Minimap:GetHeight() / 2)
-	if not (x and canaccessvalue(radius) and canaccessvalue(facing) and radius and facing) then
-		return nil
-	end
-	-- The visible face is in frame coordinates, before undoing the minimap's rotation.
-	if IsSquareMinimap() then
-		if math.abs(u) > 1 or math.abs(v) > 1 then
-			return nil
-		end
-	elseif u * u + v * v > 1 then
-		return nil
-	end
-	local cosine, sine = math.cos(facing), math.sin(facing)
-	local east, north = radius * (u * cosine - v * sine), radius * (u * sine + v * cosine)
-	return { map = map, x = x + north, y = y - east }
-end
-
 ---@param self SPFMinimapRoute
 local function DrawMinimap(self)
 	local x, y, _, map = ns.JourneyPosition()
 	---@type number?, number?
-	local radius, facing = MinimapView()
+	local radius, facing = ns.MinimapRouteView()
 	if not (canaccessvalue(radius) and canaccessvalue(facing)) then
 		radius, facing = nil, nil
 	end
 	local width, height = self:GetWidth(), self:GetHeight()
 	local scale = self:GetEffectiveScale()
-	local square = IsSquareMinimap()
+	local square = ns.IsSquareMinimap()
 	if
 		self.lastX == x
 		and self.lastY == y
@@ -952,6 +910,8 @@ ns.Init(function()
 	minimap = minimapRoute
 	minimap:SetAllPoints(Minimap)
 	minimap:EnableMouse(false)
+	-- Tells ForeverMinimap that this frame draws through ns.MinimapRouteView, so it sizes the frame to its whole map.
+	minimap.usesForeverMinimapView = true
 	minimap.lines, minimap.underlines, minimap.dots, minimap.used = {}, {}, {}, 0
 	minimap.elapsed, minimap.idle = 0, 0
 	StrokeLayer(minimap)

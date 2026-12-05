@@ -34,17 +34,21 @@ USER_AGENT = "forever-core (+https://github.com/cjber/forever-core)"
 SLASH_GLOBAL = re.compile(r"^SLASH_[A-Z0-9_]+$")
 
 
-def _tokenize(source):
-    """forever_tools.lua's lexer: tools/forever_tools in a consumer, the skill pack's tooling in forever-core."""
+def _lua_tooling():
+    """forever_tools.lua: tools/forever_tools in a consumer, the skill pack's tooling in forever-core."""
     tools = Path(__file__).resolve().parent
     for base in (tools, tools.parent / ".agents/skills/wow-forever-addon/tooling"):
         if (base / "forever_tools" / "lua.py").is_file():
             if str(base) not in sys.path:
                 sys.path.insert(0, str(base))
             break
-    from forever_tools.lua import tokenize
+    from forever_tools import lua
 
-    return tokenize(source)[0]
+    return lua
+
+
+def _tokenize(source):
+    return _lua_tooling().tokenize(source)[0]
 
 
 def _symbol(token, text):
@@ -104,8 +108,8 @@ def check(files, owned, root):
     failed = False
     for path in files:
         try:
-            source = path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeDecodeError) as error:
+            source = _lua_tooling().read_source(path, bom=True)
+        except OSError as error:
             print(f"{path}: {error}", file=sys.stderr)
             failed = True
             continue

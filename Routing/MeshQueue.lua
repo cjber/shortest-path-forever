@@ -99,17 +99,18 @@ pump = function()
 				end
 			end
 			job.done = true
+			local answered = ok
 			if ok and job.finish then
 				-- The decode's answer leaves the coroutine and the callback runs here, so an error in the callback
 				-- is not taken for a failed decode (which would call it a second time).
-				local answered, failure = pcall(job.finish, err)
-				if not answered and geterrorhandler then
-					geterrorhandler()(failure)
-				end
+				answered, err = pcall(job.finish, err)
 			end
-			if not ok then
-				Mesh.Release()
-				-- A job a journey owns tells the journey, which records the error and searches again.
+			if not answered then
+				if not ok then
+					Mesh.Release()
+				end
+				-- A job a journey owns tells the journey, which records the error and searches again; a throw in the
+				-- callback itself is reported and never answered a second time.
 				local failed = (job.owner or job).onError
 				if failed then
 					ns.core.RecordError("walk", err)
@@ -118,7 +119,9 @@ pump = function()
 					if geterrorhandler then
 						geterrorhandler()(err)
 					end
-					job.callback(nil, "error")
+					if not ok then
+						job.callback(nil, "error")
+					end
 				end
 			end
 		end

@@ -18,6 +18,8 @@ import argparse
 import re
 from pathlib import Path
 
+from .lua import read_source
+
 FUNCTION = re.compile(r"^\s*function\s+API\.(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*\(", re.MULTILINE)
 ASSIGNED_FUNCTION = re.compile(r"^\s*API\.(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*function\b", re.MULTILINE)
 ASSIGNED = re.compile(
@@ -91,7 +93,7 @@ def check(root: Path, api: Path) -> int:
         print(f"API docs: no {shown}, nothing to check")
         return 0
 
-    source = api.read_text(encoding="utf-8")
+    source = read_source(api)
     docs_path = root / "docs/api.md"
     failures = []
     if not docs_path.is_file():

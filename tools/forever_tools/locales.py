@@ -29,7 +29,7 @@ from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
 
-from .lua import LuaSyntaxError, Token, tokenize
+from .lua import LuaSyntaxError, Token, read_source, tokenize
 from .luadata import LuaDataError, unescape
 
 __all__ = ["LOCALES", "Policy", "check", "escapes", "main", "parse", "placeholders"]
@@ -275,7 +275,7 @@ def check(root: Path, policy: Policy = DEFAULT, release: bool = False) -> tuple[
     template = folder / policy.template
     problems, coverage = [], []
     try:
-        _, reference = parse(template.read_text(encoding="utf-8"))
+        _, reference = parse(read_source(template))
     except FileNotFoundError:
         return [f"{policy.locales}/{policy.template}: missing"], []
     except LocaleError as error:
@@ -290,8 +290,8 @@ def check(root: Path, policy: Policy = DEFAULT, release: bool = False) -> tuple[
             continue
         problems += [f"{name}: {problem}" for problem in _toc_problems(root, name, english)]
         try:
-            locale, entries = parse(path.read_text(encoding="utf-8"))
-        except (LocaleError, UnicodeDecodeError) as error:
+            locale, entries = parse(read_source(path))
+        except LocaleError as error:
             problems.append(f"{name}: {error}")
             continue
         if locale != path.stem:

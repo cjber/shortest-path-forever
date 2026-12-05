@@ -1,12 +1,18 @@
 local ns = {}
 assert(loadfile("Data/Teleports.lua"))("ShortestPathForever", ns)
 
-local bySpell = {}
+local bySpell, byItem, seen = {}, {}, {}
 for _, teleport in ipairs(ns.Teleports) do
-	assert(not bySpell[teleport.spell], "one entry per spell")
+	local key = teleport.spell .. ":" .. (teleport.item or "")
+	assert(not seen[key], "one entry per spell and item")
 	assert(teleport.cast > 0, "every teleport has a cast time")
 	assert((teleport.bind == true) ~= (teleport.to ~= nil), "a teleport lands at the bind point or a sourced place")
-	bySpell[teleport.spell] = teleport
+	seen[key] = true
+	if teleport.item then
+		byItem[teleport.item] = teleport
+	else
+		bySpell[teleport.spell] = teleport
+	end
 end
 
 -- UiMapAssignment 1450 (Moonglade) and 1453 (Stormwind City) bounds at build 1.60.1.69913.
@@ -17,10 +23,19 @@ assert(within(bySpell[18960].to, 1, 6952.08, 8491.67, -3689.58, -1381.25), "Tele
 assert(not bySpell[18960].reagents, "Teleport: Moonglade needs no reagent")
 assert(within(bySpell[3561].to, 0, -9154.17, -7995.83, -14.58, 1722.92), "Teleport: Stormwind lands in Stormwind")
 assert(bySpell[3561].reagents[17031] == 1, "mage teleports use a Rune of Teleportation")
-assert(bySpell[8690].item == 6948 and bySpell[8690].bind, "the Hearthstone returns you to your bind point")
+assert(byItem[6948].spell == 8690 and byItem[6948].bind, "the Hearthstone returns you to your bind point")
 assert(bySpell[556].bind and not bySpell[556].item, "Astral Recall is a shaman spell to the bind point")
 assert(not bySpell[1297659], "Teleport: Dalaran has no sourced destination")
-assert(not bySpell[23442], "the Everlook ripper is not a personal teleport")
+-- Engineering devices at their documented landings. Forever gives the newer variants a trinket slot.
+local everlook = assert(byItem[18984], "Dimensional Ripper - Everlook is a teleport item")
+assert(everlook.spell == 23442 and within(everlook.to, 1, 3800, 8533, -7417, -317), "it lands in Winterspring")
+local gadgetzan = assert(byItem[18986], "Ultrasafe Transporter: Gadgetzan is a teleport item")
+assert(gadgetzan.spell == 23453 and within(gadgetzan.to, 1, -10475, -5875, -7119, -219), "it lands in Tanaris")
+assert(within(byItem[260820].to, 1, 6755, 6756, -4659, -4658), "the SAF-T ripper reuses the Everlook landing")
+assert(within(byItem[260819].to, 1, -7110, -7109, -3826, -3825), "the EZ-Thro transporter reuses the Gadgetzan landing")
+assert(not everlook.requiresEquip and not gadgetzan.requiresEquip, "the original devices work from the bags")
+assert(byItem[260820].requiresEquip and byItem[260819].requiresEquip, "the new variants occupy a trinket slot")
+assert(not byItem[260821] and not byItem[260823], "both Mount Hyjal devices lack a sourced landing")
 
 -- The planner: a teleport is an edge from where you stand, its remaining cooldown a wait.
 assert(loadfile("Transport/Model.lua"))("ShortestPathForever", ns)
@@ -170,7 +185,8 @@ assert(onlyHearth and onlyHearth.arrive == 15000, "retain Hearthstone when no al
 -- What this character can cast, read from the client.
 do
 	local secret = {}
-	local items, spells, cooldowns, itemCooldowns, casts = {}, {}, {}, {}, {}
+	local items, spells, cooldowns, itemCooldowns, casts, usable = {}, {}, {}, {}, {}, {}
+	local equipped, itemUsable = {}, {}
 	local bindName, position, onEvent = "Goldshire", { 10, 20, 30, 0 }, nil
 	local registered, clock, travelTick, wakes, reads = {}, 100, nil, 0, 0
 	-- One second on the travel clock, as Core's ticker samples it.
@@ -198,6 +214,12 @@ do
 				reads = reads + 1
 				return items[id] or 0
 			end,
+			IsUsableItem = function(id)
+				return itemUsable[id] ~= false
+			end,
+			IsEquippedItem = function(id)
+				return equipped[id] or false
+			end,
 			GetItemCooldown = function(id)
 				reads = reads + 1
 				return unpack(itemCooldowns[id] or { 0, 0, true })
@@ -210,6 +232,12 @@ do
 			end,
 		},
 		C_Spell = {
+			-- A known spell is castable unless the test says the client refuses it; a teleport's reagent is the
+			-- client's own requirement, so no count here can change the answer.
+			IsSpellUsable = function(id)
+				reads = reads + 1
+				return usable[id] ~= false
+			end,
 			GetSpellInfo = function(id)
 				return casts[id] and { castTime = casts[id] }
 			end,
@@ -256,15 +284,18 @@ do
 	spells[3561] = true
 	reads = 0
 	assert(#Usable(5000) == 0 and reads == 0, "a replan between events asks the client nothing")
+	usable[3561] = false
 	changed("SPELLS_CHANGED")
 	places, ready = Usable(5000)
 	assert(#places == 1 and places[1].spell == 3561 and places[1].map == 0, "a known teleport is a place")
-	assert(not ready[1], "without its rune it cannot be cast")
-	items[17031] = 1
-	changed("BAG_UPDATE_DELAYED")
+	assert(not ready[1], "the client says it cannot be cast")
+	-- Reagent economy on (#1501): no rune in the bags, and the client still says the teleport is castable.
+	usable[3561] = true
+	changed("SPELL_UPDATE_USABLE")
 	local same
 	same, ready = Usable(5000)
-	assert(same == places and ready[1] == 5000, "the same places, now ready")
+	assert(items[17031] == nil, "no rune is in the bags")
+	assert(same == places and ready[1] == 5000, "the client's answer, not a reagent count, makes it ready")
 	cooldowns[3561] = { startTime = 90, duration = 60 }
 	changed("SPELL_UPDATE_COOLDOWN")
 	assert(select(2, Usable(5000))[1] == 55000, "the cooldown left delays it")
@@ -300,9 +331,9 @@ do
 	places, ready = Usable(5000)
 	assert(#places == 1 and places[1].item == 6948 and places[1].x == 10 and places[1].label == "Goldshire")
 	assert(ready[1] == 5000)
-	runtime.db.teleports, runtime.db.useHearthstone = false, false
-	assert(#Usable(5000) == 0 and next((select(2, Usable(5000)))) == nil, "both switches off hide every teleport")
-	runtime.db.teleports, runtime.db.useHearthstone = true, true
+	runtime.db.teleports, runtime.db.useHearthstone, runtime.db.engineeringTeleports = false, false, false
+	assert(#Usable(5000) == 0 and next((select(2, Usable(5000)))) == nil, "every switch off hides every teleport")
+	runtime.db.teleports, runtime.db.useHearthstone, runtime.db.engineeringTeleports = true, true, true
 	assert(Usable(5000) == places, "and on again, the same places")
 	-- The two switches are independent, and Astral Recall follows the Hearthstone's.
 	runtime.db.teleports = false
@@ -322,6 +353,59 @@ do
 	runtime.db.teleports = true
 	assert(#Usable(5000) == 3, "class teleports stay on")
 	spells[3561], spells[556], items[17031] = nil, nil, nil
+	-- The original Everlook device works from the bags in Forever.
+	items[18984] = 1
+	changed("BAG_UPDATE_DELAYED")
+	local engineering, originalReady = Usable(5000)
+	assert(#engineering == 2 and engineering[2].spell == 23442 and engineering[2].item == 18984)
+	assert(engineering[2].x == 6755.33 and engineering[2].y == -4658.09, "the Everlook landing")
+	assert(originalReady[2] == 5000 and not engineering[2].equip, "use the original ripper from the bags")
+	-- The item requirement is the client's call, even while the item is owned.
+	itemUsable[18984] = false
+	changed("SKILL_LINES_CHANGED")
+	assert(select(2, Usable(5000))[2] == nil, "a refused item has no departure")
+	itemUsable[18984] = true
+	-- Both devices cast the same spell. The SAF-T ripper must be equipped and each has its own cooldown.
+	items[260820] = 1
+	changed("BAG_UPDATE_DELAYED")
+	local both, bagReady = Usable(5000)
+	assert(#both == 3 and both[2].item == 18984 and both[3].item == 260820, "both rippers stand")
+	assert(both[3].equip and bagReady[3] == 35000, "equipping the SAF-T ripper costs 30 seconds")
+	assert(loadfile("Locales/enUS.lua"))("ShortestPathForever", runtime)
+	env.C_Item.GetItemNameByID = function()
+		return "SAF-T Emergency Ripper"
+	end
+	env.C_Item.GetItemIconByID = function()
+		return 134400
+	end
+	setfenv(assert(loadfile("Journey/JourneySteps.lua")), env)("ShortestPathForever", runtime)
+	assert(runtime.TeleportAction(both[3]) == "Equip SAF-T Emergency Ripper, then use it when ready")
+	itemCooldowns[18984], itemCooldowns[260820] = { 50, 600, true }, { 85, 35, true }
+	changed("BAG_UPDATE_COOLDOWN")
+	local _, bothReady = Usable(5000)
+	assert(bothReady[2] == 555000 and bothReady[3] == 35000, "the equip and item cooldowns overlap")
+	itemCooldowns[260820] = { 85, 60, true }
+	changed("BAG_UPDATE_COOLDOWN")
+	assert(select(2, Usable(5000))[3] == 50000, "a longer item cooldown still sets the wait")
+	equipped[260820], itemCooldowns[260820] = true, nil
+	changed("PLAYER_EQUIPMENT_CHANGED")
+	local worn, wornReady = Usable(5000)
+	assert(not worn[3].equip and wornReady[3] == 5000, "an equipped ripper can be used once its cooldown ends")
+	assert(runtime.TeleportAction(worn[3]) == "Use SAF-T Emergency Ripper")
+	itemUsable[260820] = false
+	changed("SKILL_LINES_CHANGED")
+	assert(select(2, Usable(5000))[3] == nil, "equipped items must still pass the client's usability check")
+	itemUsable[260820] = true
+	spells[3561] = true
+	changed("SPELLS_CHANGED")
+	runtime.db.engineeringTeleports = false
+	local withoutEngineering = Usable(5000)
+	assert(#withoutEngineering == 2 and withoutEngineering[1].spell == 3561, "keep class teleports and Hearthstone")
+	runtime.db.engineeringTeleports = true
+	assert(#Usable(5000) == 4, "turning the setting back on restores both items")
+	itemCooldowns[18984], items[18984], items[260820], spells[3561] = nil, nil, nil, nil
+	changed("BAG_UPDATE_DELAYED")
+	assert(#Usable(5000) == 1, "items no longer owned are not offered")
 	itemCooldowns[6948] = { 50, 3600, true }
 	changed("SPELLS_CHANGED")
 	changed("BAG_UPDATE_COOLDOWN")

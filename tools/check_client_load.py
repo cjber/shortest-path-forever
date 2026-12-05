@@ -50,17 +50,21 @@ PATH_LIKE = re.compile(r"[\\/]|\.(?:ttf|otf)$", re.IGNORECASE)
 OPENERS = {"(": ")", "{": "}", "[": "]"}
 
 
-def _tokenize(source):
-    """forever_tools.lua's lexer: tools/forever_tools in a consumer, the skill pack's tooling in forever-core."""
+def _lua_tooling():
+    """forever_tools.lua: tools/forever_tools in a consumer, the skill pack's tooling in forever-core."""
     tools = Path(__file__).resolve().parent
     for base in (tools, tools.parent / ".agents/skills/wow-forever-addon/tooling"):
         if (base / "forever_tools" / "lua.py").is_file():
             if str(base) not in sys.path:
                 sys.path.insert(0, str(base))
             break
-    from forever_tools.lua import tokenize
+    from forever_tools import lua
 
-    return tokenize(source)[0]
+    return lua
+
+
+def _tokenize(source):
+    return _lua_tooling().tokenize(source)[0]
 
 
 def _symbol(token, text):
@@ -286,17 +290,17 @@ def check(files, known, root):
     sources, failed = {}, False
     for path in files:
         try:
-            sources[path] = path.read_text(encoding="utf-8-sig")
-        except (OSError, UnicodeDecodeError) as error:
+            sources[path] = _lua_tooling().read_source(path, bom=True)
+        except OSError as error:
             print(f"{path}: {error}", file=sys.stderr)
             failed = True
     # Every font the addon defines counts, wherever it is defined, even when only some files are checked.
     defined = set(known)
     for path in dict.fromkeys([*sources, *addon_files(root, (".lua", ".xml")), *library_files(root)]):
         try:
-            source = sources[path] if path in sources else path.read_text(encoding="utf-8-sig")
+            source = sources[path] if path in sources else _lua_tooling().read_source(path, bom=True)
             defined |= _definitions(path, source)
-        except (OSError, UnicodeDecodeError, ValueError) as error:  # ValueError: forever_tools.lua.LuaSyntaxError
+        except (OSError, ValueError) as error:  # ValueError: forever_tools.lua.LuaSyntaxError
             print(f"{path}: {error}", file=sys.stderr)
             failed = True
 

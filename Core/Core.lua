@@ -124,6 +124,8 @@ local DEFAULTS = {
 	restedxpArrow = "restedxp",
 	restedxpHideArrow = true,
 	guidelime = true,
+	-- OpenXP publishes its step through OpenXP.API, so following it needs no bridge.
+	openxp = true,
 	-- Dugi Guides is read through an undocumented surface of a viewer it does not publish an API for, so following
 	-- it is opt-in. It never changes Dugi's tables or hides Dugi's arrow.
 	dugi = false,
@@ -133,6 +135,9 @@ local DEFAULTS = {
 	mountbound = true,
 	taxiRoute = true,
 	teleports = true,
+	-- An engineering device for Gadgetzan or Everlook is offered
+	-- like a class teleport (Transport/Teleports.lua).
+	engineeringTeleports = true,
 	useWaterWalking = true,
 	townServiceKinds = {},
 	-- The Hearthstone alone can be kept out of journeys, with class teleports still offered (Transport/Teleports.lua).
@@ -656,9 +661,10 @@ ns.Init(function()
 			if ns.db.compass and ns.db.compassWithoutJourney then
 				ns.RefreshCompass()
 			end
-			-- A loading screen or a portal: the floor followed before it is not yours after (Routing/MeshFloor.lua).
+			-- A loading screen or a portal: the floor followed before it is not yours after (Routing/MeshFloor.lua). The
+			-- first one after load is the login or reload itself, which keeps the floor saved at logout.
 			if ns.Floor then
-				ns.Floor.Forget()
+				ns.Floor.EnterWorld()
 			end
 		end
 		ns.WakeTravel()

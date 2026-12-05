@@ -60,6 +60,9 @@ assert(loadCore({ restedxp = false }).db.restedxp == false, "saved RestedXP opt-
 assert(fresh.db.guidelime == true, "new installs follow Guidelime when available")
 assert(loadCore({}).db.guidelime == true, "saves without a Guidelime preference acquire the default")
 assert(loadCore({ guidelime = false }).db.guidelime == false, "saved Guidelime opt-out survives reload")
+assert(fresh.db.openxp == true, "new installs follow OpenXP when available")
+assert(loadCore({}).db.openxp == true, "saves without an OpenXP preference acquire the default")
+assert(loadCore({ openxp = false }).db.openxp == false, "saved OpenXP opt-out survives reload")
 assert(fresh.db.dugi == false, "new installs leave Dugi opt-in")
 assert(loadCore({}).db.dugi == false, "saves without a Dugi preference keep it off")
 assert(loadCore({ dugi = true }).db.dugi == true, "saved Dugi opt-in survives reload")
@@ -70,7 +73,10 @@ assert(
 	loadCore({ hearthMinimumSavings = 300 }).db.hearthMinimumSavings == 300,
 	"saved savings threshold survives reload"
 )
-assert(fresh.db.useHearthstone == true and fresh.db.teleports == true, "new installs plan every teleport")
+assert(
+	fresh.db.useHearthstone == true and fresh.db.teleports == true and fresh.db.engineeringTeleports == true,
+	"new installs plan every teleport"
+)
 assert(
 	loadCore({ teleports = false }).db.useHearthstone == false,
 	"an old save that turned off 'Use hearth and teleports' keeps the Hearthstone off"
@@ -88,6 +94,11 @@ assert(
 	"a save with both switches on is unchanged"
 )
 assert(loadCore({ useHearthstone = false }).db.teleports == true, "class teleports keep their own default")
+assert(loadCore({}).db.engineeringTeleports == true, "old saves acquire the engineering teleport default")
+assert(
+	loadCore({ engineeringTeleports = false }).db.engineeringTeleports == false,
+	"saved engineering teleport opt-out survives reload"
+)
 assert(fresh.db.teleportMinimumSavings == 0, "class teleports need no saving by default")
 assert(loadCore({}).db.teleportMinimumSavings == 0, "old saves acquire the class teleport default")
 assert(

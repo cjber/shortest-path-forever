@@ -33,8 +33,12 @@ end
 local height, landed, band
 local atLanding, measured = true, 0
 ns.Floor = {
+	Band = function() end,
 	Height = function()
 		return height
+	end,
+	Split = function()
+		return false
 	end,
 	Landing = function()
 		return atLanding, landed

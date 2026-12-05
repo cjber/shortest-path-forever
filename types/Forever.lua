@@ -259,3 +259,8 @@ UiMapPoint = nil
 ---@field b number
 ---@type table<string, ForeverObjectiveTrackerColor>
 OBJECTIVE_TRACKER_COLOR = nil
+
+-- Blizzard_ChatFrameBase/Shared/ChatFrameUtil.lua: commands chat has parsed, keyed by their upper-cased word with a
+-- leading "/", to their handler.
+---@type table<string, function>
+hash_SlashCmdList = nil

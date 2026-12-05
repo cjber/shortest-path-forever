@@ -38,7 +38,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from . import toc
-from .lua import LuaSyntaxError, Token, tokenize
+from .lua import LuaSyntaxError, Token, read_source, tokenize
 from .luadata import unescape
 
 __all__ = [
@@ -633,7 +633,7 @@ def lua_globals(annotations: Path) -> frozenset[str]:
     names: set[str] = {"coroutine", "debug", "os"}
     for path in files:
         if path.is_file():
-            names.update(definitions(path.read_text(encoding="utf-8")))
+            names.update(definitions(read_source(path)))
     return frozenset(names)
 
 
@@ -646,7 +646,7 @@ def _folder_definitions(root: Path) -> tuple[list[Path], frozenset[str]]:
     defined: set[str] = set()
     for path in sorted(files):
         if path.suffix.lower() == ".lua":
-            defined.update(definitions(path.read_text(encoding="utf-8", errors="replace")))
+            defined.update(definitions(read_source(path)))
     defined.update(xml_definitions([path for path in sorted(files) if path.suffix.lower() == ".xml"]))
     defined.update(saved_variables(tocs))
     return [path for path in sorted(files) if path.suffix.lower() == ".lua"], frozenset(defined)
@@ -756,7 +756,7 @@ def findings(
     found: list[tuple[Path, int, str]] = []
     called: set[str] = set()
     for path in paths:
-        source = path.read_text(encoding="utf-8", errors="replace")
+        source = read_source(path)
         result = _analysed(source)
         called.update(read.name for read in result.reads if read.name is not None and read.call)
         found.extend((path, line, message) for line, message in _findings(source, environment))

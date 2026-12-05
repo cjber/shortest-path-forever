@@ -14,6 +14,7 @@ end
 ---@field Services table[]
 ---@field Roles SPFNearbyRolesAPI
 ---@field VendorKeys fun(itemID: integer, class: integer, subClass: integer): string[]
+---@field Hostile? fun(world: SPFPoint): boolean whether a place there is in the other side's town
 ---@class SPFNearbyIndexAPI
 ---@field Assemble SPFNearbyIndexRun
 local Index = {}
@@ -89,6 +90,7 @@ function Index.Assemble(read, context, done, failed)
 							x = x,
 							y = y,
 							world = world,
+							hostile = context.Hostile and context.Hostile(world) or nil,
 						}
 						for _, key in ipairs(keys) do
 							index[key] = index[key] or {}
@@ -118,12 +120,32 @@ function Index.Assemble(read, context, done, failed)
 						x = x,
 						y = y,
 						world = world,
+						hostile = context.Hostile and context.Hostile(world) or nil,
 					}
 					index.mailbox = index.mailbox or {}
 					index.mailbox[#index.mailbox + 1] = place
 				end
 				coroutine.yield()
 			end
+		end
+		-- A service the other side's town holds is offered only where this continent has none in a friendly town: its
+		-- town makes the trip unsafe to take, whatever the NPC's own standing. A group with no friendly alternative
+		-- keeps its hostile-town places, so the list can still name the only one there is.
+		for key, places in pairs(index) do
+			local friendly = {}
+			for _, place in ipairs(places) do
+				if not place.hostile then
+					friendly[place.world.map] = true
+				end
+			end
+			local kept = {}
+			for _, place in ipairs(places) do
+				if not place.hostile or not friendly[place.world.map] then
+					kept[#kept + 1] = place
+				end
+			end
+			index[key] = kept
+			coroutine.yield()
 		end
 		done(itemNames, itemLevels, index, vendorItems)
 	end)

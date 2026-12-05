@@ -54,13 +54,14 @@ L["Bank"] = "Banque" -- mt
 L["Battlemaster"] = "Maître de bataille" -- mt
 L["Click to cast %s"] = "Cliquer pour lancer %s" -- mt
 L["Click to use %s"] = "Cliquer pour utiliser %s" -- mt
+L["Click to equip %s"] = "Cliquer pour équiper %s" -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"Les trajets peuvent commencer par votre pierre de foyer ou Rappel astral. Désactivez-la pour la garder pour plus tard ; les téléportations de classe restent proposées." -- mt
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
 	"Les trajets, et les estimations d'autres addons depuis ici, peuvent commencer par une téléportation de mage vers une ville ou Téléportation : Reflet-de-Lune, temps de recharge compris." -- mt
 L["Minimum teleport saving"] = "Gain minimum de la téléportation" -- mt
-L["Only use a class teleport when it saves at least this much time."] =
-	"N'utiliser une téléportation de classe que si elle fait gagner au moins ce temps." -- mt
+L["Only use a class teleport or engineering device when it saves at least this much time."] =
+	"N'utiliser une téléportation de classe ou un appareil d'ingénierie que s'il fait gagner au moins ce temps." -- mt
 L["Boat and Zeppelin Routes"] = "Routes des bateaux et zeppelins" -- mt
 L["Boat and zeppelin routes, drawn while you point at a dock."] =
 	"Routes des bateaux et zeppelins, tracées quand vous survolez un quai." -- mt
@@ -104,6 +105,7 @@ L["Fly to %s"] = "Voler vers %s" -- mt
 L["Follow Dugi guides"] = "Suivre les guides Dugi" -- mt
 L["Follow Zygor guides"] = "Suivre les guides Zygor" -- mt
 L["Follow Guidelime guides"] = "Suivre les guides Guidelime" -- mt
+L["Follow OpenXP guides"] = "Suivre les guides OpenXP" -- mt
 L["Follow RestedXP guides"] = "Suivre les guides RestedXP" -- mt
 L["Follow TomTom's arrow"] = "Suivre la flèche de TomTom" -- mt
 L["Food"] = "Nourriture"
@@ -113,6 +115,7 @@ L["Go through to %s"] = "Passer vers %s" -- mt
 L["Guidance"] = "Guidage" -- mt
 L["Guide me"] = "Me guider" -- mt
 L["Guidelime"] = "Guidelime" -- mt
+L["OpenXP guide"] = "Guide OpenXP" -- mt
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"Masque les maîtres de profession et les vendeurs qui vendent les fournitures d'une profession que ce personnage n'a pas apprise." -- mt
 L["Horde"] = "Horde" -- mt
@@ -185,6 +188,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"Planifier des trajets vers l'étape actuelle du guide Zygor, sans TomTom ni addon passerelle. Zygor conserve sa propre flèche." -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"Planifier des trajets vers l'étape actuelle du guide Guidelime. Sa flèche s'efface pendant que la nôtre s'affiche." -- mt
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"Planifier des trajets vers l'étape actuelle du guide OpenXP. Sa flèche s'efface pendant que la nôtre s'affiche." -- mt
 L["Play a sound when you reach the goal"] = "Jouer un son à l'arrivée" -- mt
 L["Play a sound with alerts"] = "Jouer un son avec les alertes" -- mt
 L["Plays even with the game in the background."] = "Même avec le jeu en arrière-plan." -- mt
@@ -196,6 +201,7 @@ L["Repair"] = "Réparations" -- mt
 L["RestedXP guide"] = "Guide RestedXP" -- mt
 L["Resume Dugi guide"] = "Reprendre le guide Dugi" -- mt
 L["Resume Guidelime guide"] = "Reprendre le guide Guidelime" -- mt
+L["Resume OpenXP guide"] = "Reprendre le guide OpenXP" -- mt
 L["Resume RestedXP guide"] = "Reprendre le guide RestedXP" -- mt
 L["Resume guide"] = "Reprendre le guide" -- mt
 L["Return to your corpse"] = "Retourner à votre cadavre" -- mt
@@ -663,5 +669,11 @@ L["Follow Mountbound guides"] = "Suivre les guides Mountbound" -- mt
 L["Plan journeys to Mountbound's current guide step."] =
 	"Planifie les trajets vers l'étape actuelle du guide Mountbound." -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["Controller players can open the map button menu and Nearby services again."] =
-	"À la manette, le menu du bouton de la carte et les services à proximité s'ouvrent de nouveau." -- mt
+L["Bearing only (not a route)"] = "Direction seule (sans itinéraire)" -- mt
+L["Use engineering teleports"] = "Utiliser les téléporteurs d’ingénierie" -- mt
+L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
+	"Les trajets peuvent débuter avec un téléporteur d’ingénierie dans vos sacs, temps de recharge compris." -- mt
+L["Equip %s, then use it when ready"] = "Équipez %s et utilisez-le dès qu’il est prêt" -- mt
+L["Faster login."] = "Connexion plus rapide." -- mt
+L["Finding your floor: walk a few steps or point at a nearby NPC."] =
+	"Recherche de votre sol : faites quelques pas ou pointez un PNJ proche." -- mt

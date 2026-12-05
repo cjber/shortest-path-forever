@@ -38,6 +38,12 @@ function Walks.SameJourney(a, b, start, here)
 	end
 	for index, leg in ipairs(a.legs) do
 		local other = b.legs[index + start - 1]
+		local teleport, previous = leg.teleport, other.teleport
+		if teleport and previous and (teleport.item or previous.item) then
+			if teleport.item ~= previous.item or teleport.equip ~= previous.equip then
+				return false
+			end
+		end
 		if
 			leg.mode ~= other.mode
 			or leg.route ~= other.route

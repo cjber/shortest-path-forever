@@ -14,9 +14,13 @@ ns.TaxiNodes = { departure, landing }
 ns.TaxiPaths = { { from = 1, to = 2, seconds = 40 } }
 ns.known = { [1] = true, [2] = true }
 ns.Floor = {
+	Band = function() end,
 	Sample = function() end,
 	Height = function()
 		return here.z
+	end,
+	Split = function()
+		return false
 	end,
 }
 ns.SpawnHeight = function(_, x)

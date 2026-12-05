@@ -30,6 +30,71 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 - `NavVersion()` names the walking mesh, so it changes with this release and every walk path and cost cached under an earlier value is stale. A checkout without a version token reports `mesh/` and each map's tile digest. The function and its contract are unchanged.
 
+## [1.52.3] - 2026-12-04
+
+### Fixed
+
+- A walk from where you stand in Stormwind's Trade District remembers your floor across a reload, so it follows the streets instead of starting under the city. A journey from a spot whose floor is not known yet or is ambiguous waits with a tracker message and plans by itself once you move or point at a nearby NPC. `WalkPath` and `EstimateWalks` from `"player"` refuse with `"floor"` instead. (#1518)
+
+## [1.52.2] - 2026-12-04
+
+### Fixed
+
+- **Faster login.** Shortest Path no longer looks through every global variable at login to decide whether to take /way, which could stall the first seconds in game with many addons. (#1514)
+
+### Changed
+
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
+## [1.52.1] - 2026-12-04
+
+<!-- forever-core-sync -->
+
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
+### Fixed
+
+- **Walks from Stormwind's streets stay on the street.** After a login or a reload in the Trade District, a walk could start on the ground under the city and run straight through the buildings. Once a vendor or guard nearby is your target, under your mouse or showing a nameplate, Shortest Path knows you are on the street and keeps that as you walk on. (#1511)
+
+## [1.52.0] - 2026-12-04
+
+<!-- discord-image: docs/screenshots/services.png -->
+
+### Added
+
+- **A bearing when no route is found.** The direction arrow can point toward a destination on your map while Shortest Path retries the search. (#1473)
+- **Engineering teleporters:** journeys can start with a Gadgetzan or Everlook transporter you can use, cooldown counted. When the device has to be equipped first, the step says so and counts the wait. Turn it off with Use engineering teleports in Settings. Thanks to brentpaterson for the request. (#1484)
+- **Follow OpenXP guides.** With OpenXP installed, journeys follow its current step by default, its own arrow steps aside while
+  Shortest Path draws one, and **Resume guide** in Guidance or the Journey menu hands the step back after another journey. Thanks to acoreyj for the contribution. (#1465)
+
+### Changed
+
+- **Ships with the same shared code as your other Forever addons,** so they keep working together.
+- **The whole trail on ForeverMinimap's far zoom.** With ForeverMinimap zoomed out past the game's own zoom, or dragged away from the player, the minimap route line now reaches the edges of the map it shows instead of stopping at the game's view radius. Thanks to TomasBouda for the contribution. (#1476)
+
+### Fixed
+
+- **Routes from a lift's landing start on your floor:** when your floor was followed as you walked up to a lift, a journey planned there to another floor tells you to take the lift and names the floor to go to. (#1472)
+- **Steadier routes while walking.** Small moves along your path keep the current segment anchored, and crossing a zone boundary keeps your route when travel costs stay the same. Thanks to wfournier, deathmvp1 and TheoTheFox for the reports. (#1483)
+- **Questie minimap icons plan journeys.** Click a Questie icon on the minimap with your journey key held to travel to it, as on the world map; with Shift as the journey key, use Alt-click so Questie keeps its own Shift-click. Thanks to colsephiroth for the report. (#1496)
+- **Nearby services stay on your side's towns.** Asking for a service now picks the nearest provider in a town your faction can use, instead of sending you to a neutral vendor or mailbox in the other faction's town. A service with no provider in a friendly town is still listed. Thanks to Winkles494 for the report. (#1499)
+- **Planning routes uses far less memory over a long session:** with Follow roads on, the road preferences read for each new destination are now released with the walking map they belong to, instead of building up until you reload. Thanks to ale1max for the report. (#1500)
+- **Mage teleports with reagent economy:** journeys offer your mage teleports whenever the game lets you cast them, even with no Rune of Teleportation in your bags. Thanks to aedionek for the report. (#1501)
+- **Plan journey from replacement quest trackers.** Right-clicking a quest in an objective tracker addon that hands the menu its quest row now offers Plan journey. Thanks to jonasherfort for the contribution. (#1507)
+- **Journey stops says why Start is unavailable.** While another journey, combat or death stops a draft from starting, the window shows the reason and goes back to its normal status when it clears. (#1495)
+
+## [1.51.7] - 2026-12-04
+
+### Fixed
+
+- **No Lua error hovering Questie's minimap icons.** Hovering a Questie icon on the minimap no longer repeats a Lua error from Shortest Path's waypoint tooltip. Thanks to xalic for the report. (#1498)
+
+## [1.51.6] - 2026-12-03
+
+<!-- forever-core-sync -->
+
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
 ## [1.51.5] - 2026-12-02
 
 ### Fixed

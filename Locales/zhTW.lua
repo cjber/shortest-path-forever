@@ -52,13 +52,14 @@ L["Bank"] = "銀行"
 L["Battlemaster"] = "戰場指揮官"
 L["Click to cast %s"] = "點擊施放%s"
 L["Click to use %s"] = "點擊使用%s"
+L["Click to equip %s"] = "點擊裝備%s"
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"旅程可以從爐石或星界傳送開始。關閉後可留待後用；職業傳送仍然可用。"
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
 	"旅程以及其他插件從這裡算起的估計，可以從法師的城市傳送或傳送：月光林地開始，並計入冷卻時間。"
 L["Minimum teleport saving"] = "傳送最少節省時間"
-L["Only use a class teleport when it saves at least this much time."] =
-	"只在職業傳送至少節省這麼多時間時使用。"
+L["Only use a class teleport or engineering device when it saves at least this much time."] =
+	"只在職業傳送或工程學裝置至少節省這麼多時間時使用。"
 L["Boat and Zeppelin Routes"] = "船隻與飛艇航線"
 L["Boat and zeppelin routes, drawn while you point at a dock."] =
 	"船隻與飛艇航線，在你指向碼頭時繪製。"
@@ -101,6 +102,7 @@ L["Fly to %s"] = "飛往%s"
 L["Follow Dugi guides"] = "跟隨 Dugi 攻略" -- mt
 L["Follow Zygor guides"] = "跟隨 Zygor 攻略" -- mt
 L["Follow Guidelime guides"] = "跟隨 Guidelime 攻略"
+L["Follow OpenXP guides"] = "跟隨 OpenXP 攻略"
 L["Follow RestedXP guides"] = "跟隨RestedXP指南"
 L["Follow TomTom's arrow"] = "跟隨TomTom的箭頭"
 L["Food"] = "食物"
@@ -109,6 +111,7 @@ L["Go through to %s"] = "穿過前往%s"
 L["Guidance"] = "引導"
 L["Guide me"] = "為我引路"
 L["Guidelime"] = "Guidelime"
+L["OpenXP guide"] = "OpenXP 攻略"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"隱藏此角色未學習的職業的職業訓練師和販售該職業材料的商人。"
 L["Horde"] = "部落"
@@ -180,6 +183,8 @@ L["Plan journeys to Zygor's current guide step, with no TomTom or bridge addon n
 	"規劃前往 Zygor 攻略目前步驟的旅程，無需 TomTom 或橋接插件。Zygor 保留自己的箭頭。" -- mt
 L["Plan journeys to Guidelime's current guide step. Guidelime's arrow steps aside while ours draws."] =
 	"規劃前往 Guidelime 目前攻略步驟的旅程。在我們的箭頭顯示時，Guidelime 的箭頭會讓開。"
+L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside while ours draws."] =
+	"規劃前往 OpenXP 目前攻略步驟的旅程。在我們的箭頭顯示時，OpenXP 的箭頭會讓開。"
 L["Play a sound when you reach the goal"] = "抵達目標時播放音效"
 L["Play a sound with alerts"] = "提醒時播放音效"
 L["Plays even with the game in the background."] = "遊戲在背景時也會播放。"
@@ -191,6 +196,7 @@ L["Repair"] = "修理"
 L["RestedXP guide"] = "RestedXP指南"
 L["Resume Dugi guide"] = "繼續 Dugi 攻略" -- mt
 L["Resume Guidelime guide"] = "繼續 Guidelime 攻略"
+L["Resume OpenXP guide"] = "繼續 OpenXP 攻略"
 L["Resume RestedXP guide"] = "繼續RestedXP指南"
 L["Resume guide"] = "繼續指南"
 L["Return to your corpse"] = "返回你的屍體"
@@ -644,5 +650,11 @@ L["Put the journey's destination pin behind the original world map icon."] =
 L["Follow Mountbound guides"] = "跟隨 Mountbound 攻略" -- mt
 L["Plan journeys to Mountbound's current guide step."] = "規劃前往 Mountbound 目前攻略步驟的行程。" -- mt
 L["Mountbound"] = "Mountbound" -- mt
-L["Controller players can open the map button menu and Nearby services again."] =
-	"控制器玩家可以重新開啟地圖按鈕選單與附近服務。" -- mt
+L["Bearing only (not a route)"] = "僅指示方向（非路線）" -- mt
+L["Use engineering teleports"] = "使用工程傳送器"
+L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
+	"旅程可以從使用背包中的工程傳送器開始，並計入冷卻時間。"
+L["Equip %s, then use it when ready"] = "裝備%s，冷卻結束後使用"
+L["Faster login."] = "登入更快。"
+L["Finding your floor: walk a few steps or point at a nearby NPC."] =
+	"正在確定你所在的樓層：走幾步，或指向附近的 NPC。"

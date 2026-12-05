@@ -89,6 +89,7 @@ local function Boot(o)
 	-- One global table, as in the client: the slash commands each addon looks for are in it.
 	env._G = env
 	env.SlashCmdList = {}
+	env.hash_SlashCmdList = {}
 	driver.load("UI/Looks.lua")
 	driver.load("Core/APIInput.lua")
 	driver.load("Core/APIStops.lua")
@@ -159,6 +160,7 @@ local function Boot(o)
 		c.tomtom = Fake.New()
 		env.TomTom = c.tomtom
 		env.SLASH_TOMTOM_WAY1 = "/way"
+		env.SlashCmdList.TOMTOM_WAY = c.tomtom.Way
 		watcher:OnEvent("ADDON_LOADED", "TomTom")
 		c.polestar.tomtomLoaded()
 	end

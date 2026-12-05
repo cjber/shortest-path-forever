@@ -151,6 +151,11 @@ assert(button.hidden and not button.attributes.type, "disabling the prompt hides
 ns.db.castPrompt = true
 ns.PointCastPrompt({ item = 18984, spell = 23442 })
 assert(not button.hidden and button.attributes.item == "item:18984", "a teleport item uses its own item ID")
+button:OnEnter()
+assert(tooltip == "Click to use Hearthstone", "a device in the bags is used")
+ns.PointCastPrompt({ item = 260820, spell = 23442, equip = true })
+button:OnEnter()
+assert(tooltip == "Click to equip Hearthstone", "a trinket that must be worn first says the click equips it")
 ns.PointCastPrompt(nil)
 assert(button.hidden and not button.attributes.item, "clearing the prompt clears the item action")
 print("cast prompt secure actions, tooltips and combat deferral passed")

@@ -174,12 +174,14 @@ function Planner.Places(options)
 			add("portal", id * 2, portal.to, Planner.PortalDestination(portal))
 		end
 	end
-	-- Keyed by spell, so a fixed destination finds its baked walks. A party mage's capital portal lands on the same
-	-- generated teleport destination, so it reuses that place when the character also knows the spell.
+	-- Keyed by spell, so a fixed destination finds its baked walks. Two devices that cast one spell, or a party mage's
+	-- capital portal that lands on the same generated destination, share that place.
 	local teleportSpells = {}
 	for _, teleport in ipairs(options.teleports or {}) do
-		add("teleport", teleport.spell, teleport)
-		teleportSpells[teleport.spell] = true
+		if not teleportSpells[teleport.spell] then
+			add("teleport", teleport.spell, teleport)
+			teleportSpells[teleport.spell] = true
+		end
 	end
 	for _, party in ipairs(options.partyPortals or {}) do
 		if not teleportSpells[party.spell] then
