@@ -346,9 +346,9 @@ local function plan(map, starts, goals, opts, stats)
 		end
 		return f
 	end
-	-- A crossing between tiles is a step over their seam, rated by the factor where it is.
-	local function crossRate(x, y, px, py)
-		return hz and hz.Point(map, (x + px) / 2 / STEPS, (y + py) / 2 / STEPS) or 1
+	-- A crossing between tiles is a step over their seam, rated by the factor at the point it steps over.
+	local function crossRate(cx, cy)
+		return hz and hz.Point(map, cx / STEPS, cy / STEPS) or 1
 	end
 	-- Where the walk from gate middle (x, y) to the peer gate's middle (px, py), both on the seam, steps over it: the
 	-- point of the peer stretch lo..hi (steps along the border from the far tile's corner, as the baker gives them)
@@ -463,7 +463,7 @@ local function plan(map, starts, goals, opts, stats)
 								if m then
 									local px, py = at(og, m)
 									local cx, cy, d = crossing(og, gate.side, peers[i + 1], peers[i + 2], x, y, px, py)
-									push(og, m, c + crossRate(x, y, px, py) * d, id, "cross", nil, cx, cy)
+									push(og, m, c + crossRate(cx, cy) * d, id, "cross", nil, cx, cy)
 								end
 							end
 						end

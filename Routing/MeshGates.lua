@@ -25,7 +25,11 @@ local RISE = T.STEP_UP * 2 -- the player's step in stored heights, two a yard (m
 ---The gate rows of a tile whose S2 holds only its portals (gatesFar, docs/nav-format.md 4.7): its far copy's, decoded
 ---once and shared, as nothing changes a decoded row.
 function MeshTile.FarGates(tile)
-	return MeshTile.Gates(T.GetFar(floor(tile.id / T.MAP), tile.row, tile.col)).gate
+	local far = T.GetFar(floor(tile.id / T.MAP), tile.row, tile.col)
+	if not far then
+		error(string.format("mesh tile %d_%d keeps its gate rows in a far copy the pack lacks", tile.row, tile.col))
+	end
+	return MeshTile.Gates(far).gate
 end
 
 ---Decodes S2: the gate rows (side, floor, lo, hi, z0, z1 and peers), or the far copy's when the pack moved them there
