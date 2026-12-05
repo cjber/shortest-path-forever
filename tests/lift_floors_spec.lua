@@ -79,9 +79,131 @@ check(1006, 1005, -6, 6)
 check(1009, 1010, 0, -9)
 check(1010, 1009, 3, 3)
 
--- The same map position can belong to a different floor after a ride.
-ns.IsObservingRide = function()
-	return true
+local function sample(map, x, y)
+	driver.move({ map = map, x = x, y = y, z = 0 })
+	return ns.JourneySearch.Here()
 end
-assert(ns.JourneySearch.Here().z == nil, "a ride drops the last landing's floor")
+
+local function settle(map, x, y)
+	for _ = 1, 2 do
+		sample(map, x, y)
+		drain()
+	end
+	return sample(map, x, y)
+end
+
+local cases = {
+	{
+		"ride",
+		function()
+			local dock = ns.Docks[1010]
+			local x, y = dock.x + 3, dock.y + 3
+			assert(settle(dock.map, x, y).z, "the floor was resolved before the ride")
+			ns.IsObservingRide = function()
+				return true
+			end
+			assert(sample(dock.map, x, y).z == nil, "a ride drops the last landing's floor")
+			ns.IsObservingRide = nil
+			assert(settle(dock.map, x, y).z == nil, "stopping the ride at the same position leaves the floor unknown")
+		end,
+	},
+	{
+		"movement",
+		function()
+			local dock = ns.Docks[1005]
+			local x, y = dock.x - 6, dock.y - 6
+			local st = ns.PathGrid.State(dock.map)
+			local _, cell = ns.PathGrid.locate(st, x, y)
+			local _, nextCell = ns.PathGrid.locate(st, x + 0.1, y)
+			assert(cell == nextCell, "both positions share a cell")
+			local findMany, count = ns.Path.FindMany, 0
+			ns.Path.FindMany = function(...)
+				count = count + 1
+				return findMany(...)
+			end
+			sample(dock.map, x, y)
+			if count == 0 then
+				drain()
+				sample(dock.map, x, y)
+			end
+			local started = count
+			sample(dock.map, x + 0.1, y)
+			ns.Path.FindMany = findMany
+			drain()
+			assert(started > 0 and count == started, "movement on the same cell keeps the pending probes")
+			assert(sample(dock.map, x + 0.1, y).z == 130, "the retained probes resolve the floor")
+		end,
+	},
+	{
+		"Freewind Post",
+		function()
+			local x, y = -5397.845, -2491.02
+			local start = settle(1, x, y)
+			assert(
+				start.z and not ns.Floor.Split(1, x, y),
+				"a landing over an empty cell resolves on a neighbouring surface"
+			)
+		end,
+	},
+	{
+		"endpoint rescue",
+		function()
+			local fixture = assert(loadfile("tests/nav_fixture.lua"))()
+			local map, cs = 44, 1600 / 3 / 67
+			fixture.install(
+				map,
+				fixture.format2({
+					map = map,
+					nx = 1,
+					ny = 1,
+					cell = { [10] = { [10] = { z = 20 } }, [11] = { [10] = { z = 20 } } },
+					floor = { { 10, 10, 26 } },
+					node = { { 11, 10, 1 } },
+				})
+			)
+			local x, y = 10.5 * cs, 10.5 * cs
+			ns.Docks[1100] = { map = map, x = x + cs, y = y, z = 20 }
+			ns.Docks[1101] = { map = map, x = x + cs, y = y, z = 22 }
+			ns.Routes[1100] = { kind = "lift", stops = { { dock = 1100 }, { dock = 1101 } } }
+			driver.load("Routing/Floor.lua")
+			local costs = ns.Path.FindManySync(map, ns.Docks[1100], {
+				{ x = x, y = y, z = 20 },
+				{ x = x, y = y, z = 26 },
+			}, nil, true)
+			assert(costs[1] == cs and costs[2] == 0, "ordinary endpoint rescue makes the disconnected ledge cheaper")
+			local start = settle(map, x, y)
+			ns.Docks[1100], ns.Docks[1101], ns.Routes[1100] = nil, nil, nil
+			assert(
+				start.z == 20,
+				"a disconnected ledge cannot board by being relocated to the landing, got " .. tostring(start.z)
+			)
+		end,
+	},
+	{
+		"route membership",
+		function()
+			local dock, lower = ns.Docks[1017], ns.Docks[1019]
+			local height = ns.Floor.Height
+			ns.Floor.Height = function()
+				return 194
+			end
+			sample(dock.map, dock.x, dock.y)
+			ns.Floor.Height = height
+			assert(ns.NearestDockSpot() == 1017)
+			local from = sample(lower.map, lower.x, lower.y - 1)
+			assert(ns.NearestDockSpot() == 1019)
+			assert(from.z == 194, "a different stop on the same lift keeps the walked-in floor")
+		end,
+	},
+}
+
+local failures = {}
+for _, case in ipairs(cases) do
+	ns.Floor.Forget()
+	local ok, why = pcall(case[2])
+	if not ok then
+		failures[#failures + 1] = case[1] .. ": " .. tostring(why)
+	end
+end
+assert(#failures == 0, table.concat(failures, "\n"))
 print("lift floors: one lift leg and destination floor guidance in both directions")

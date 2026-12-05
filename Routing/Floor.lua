@@ -55,12 +55,12 @@ local here
 -- from a surface under you to a landing if you start there. A ride drops the height (Transport/Observer.lua).
 ---@class SPFFloorLanding
 ---@field map number
----@field dock number
----@field x number
----@field y number
+---@field lift SPFDock[]|number
+---@field k number?
+---@field cell number?
 ---@field z number?
 ---@field walked number?
----@field riding boolean
+---@field rode true?
 ---@field probing true?
 ---@field candidates SPFPoint[]?
 ---@field jobs SPFPathJob[]?
@@ -209,61 +209,136 @@ local function Decode(map, missing)
 	end)
 end
 
-local function AtLift(map, x, y, dock)
-	local previous = landing
-	if previous and (previous.map ~= map or previous.dock ~= dock) then
-		previous = nil
+-- Cars on the same lift can share landings. Cache the route-connected group under each dock.
+local liftStops = {}
+local function LiftStops(dock)
+	if liftStops[dock] ~= nil then
+		return liftStops[dock] or nil
 	end
-	local riding = ns.IsObservingRide and ns.IsObservingRide() == true or false
-	if previous and previous.riding == riding and previous.x == x and previous.y == y then
-		return
-	end
-	-- Keep a floor reached on foot until the player rides. A walk-cost answer belongs to its sampled position.
-	local walked = not riding and (previous and previous.walked or Floor.Height(map, x, y)) or nil
-	ClearLanding()
-	---@type SPFFloorLanding
-	local at = { map = map, dock = dock, x = x, y = y, z = walked, walked = walked, riding = riding }
-	landing = at
-	if riding or walked then
-		Path.Pin()
-		return
-	end
-	local spot = ns.Docks and ns.Docks[dock]
-	local ends = {}
-	if spot and spot.z then
-		for _, stop in pairs(ns.Docks) do
-			if stop.z and stop.map == map and stop.x == spot.x and stop.y == spot.y then
-				ends[#ends + 1] = stop
+	local docks = { [dock] = true }
+	local changed = true
+	while changed do
+		changed = false
+		for _, route in pairs(ns.Routes or {}) do
+			if route.kind == "lift" then
+				for _, stop in ipairs(route.stops) do
+					if docks[stop.dock] then
+						for _, other in ipairs(route.stops) do
+							if not docks[other.dock] then
+								docks[other.dock], changed = true, true
+							end
+						end
+						break
+					end
+				end
 			end
 		end
 	end
-	if #ends < 2 then
+	local ends = {}
+	for id in pairs(docks) do
+		local spot = ns.Docks and ns.Docks[id]
+		if spot and spot.z then
+			ends[#ends + 1] = spot
+		end
+	end
+	for id in pairs(docks) do
+		liftStops[id] = #ends >= 2 and ends or false
+	end
+	return liftStops[dock] or nil
+end
+
+-- An isolated surface cannot walk onto another node. Keep border nodes and explicit links for the path search.
+local function CanLeave(st, s)
+	local C, x, y = st.C, s.gx, s.gy
+	local lx, ly = x % C, y % C
+	local links = st.links[s.k][s.node + 1]
+	if lx == 0 or lx == C - 1 or ly == 0 or ly == C - 1 or (links and #links > 0) then
+		return true
+	end
+	local landK, landN, landC = {}, {}, {}
+	for dx = -1, 1 do
+		for dy = -1, 1 do
+			if Grid.neighbours(st, s.k, s.node, x, y, dx, dy, true, landK, landN, landC) > 0 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function AtLift(map, x, y, dock)
+	local ends = LiftStops(dock)
+	local lift = ends or dock
+	local previous = landing
+	if previous and (previous.map ~= map or previous.lift ~= lift) then
+		previous = nil
+	end
+	if previous and previous.rode then
+		return
+	end
+	local riding = ns.IsObservingRide and ns.IsObservingRide() == true
+	local walked = not riding and (previous and previous.walked or Floor.Height(map, x, y)) or nil
+	if previous and previous.walked and not riding then
+		return
+	end
+	local st = ends and not riding and not walked and Grid.State(map)
+	local k, cell
+	if st then
+		k, cell = Grid.locate(st, x, y)
+	end
+	if previous and not riding and previous.k == k and previous.cell == cell then
+		return
+	end
+	ClearLanding()
+	---@type SPFFloorLanding
+	local at = { map = map, lift = lift, k = k, cell = cell, z = walked, walked = walked, rode = riding or nil }
+	landing = at
+	if not st or not k or not cell then
 		Path.Pin()
 		return
 	end
-	local st = Grid.State(map)
-	local k = st and Grid.locate(st, x, y)
-	if not st or not k then
-		Path.Pin()
-		return
-	end
-	at.probing = true
 	Path.Pin(map, { [k] = true })
 	if not Grid.Ready(st, k) then
-		-- Retry the sample once the surfaces under it have decoded.
 		landing = nil
 		Decode(map, { k })
 		return
 	end
-	local gx, gy = floor((x - st.x0) / st.cs), floor((y - st.y0) / st.cs)
+	local C = st.C
+	local bx, by = floor(k / st.ny) * C, (k % st.ny) * C
+	local gx, gy = bx + floor(cell / C), by + cell % C
+	local surfaces = Surfaces(st, gx, gy)
+	if #surfaces == 0 then
+		local node = Grid.snap(st, k, cell, x, y)
+		if not node then
+			return
+		end
+		local snapped = Grid.cellOf(st, k, node)
+		gx, gy = bx + floor(snapped / C), by + snapped % C
+		surfaces = Surfaces(st, gx, gy)
+		x, y = st.x0 + (gx + 0.5) * st.cs, st.y0 + (gy + 0.5) * st.cs
+	end
+	local stopNodes = {}
+	for _, stop in ipairs(ends) do
+		local point = stop.walk or stop
+		local sk, sc = Grid.locate(st, point.x, point.y)
+		if sk == k then
+			local node = Grid.snap(st, k, sc, point.x, point.y, point.z)
+			if node then
+				stopNodes[node] = true
+			end
+		end
+	end
 	---@type SPFPoint[]
 	local candidates = {}
-	for _, surface in ipairs(Surfaces(st, gx, gy)) do
-		candidates[#candidates + 1] = { map = map, x = x, y = y, z = surface.z }
+	for _, surface in ipairs(surfaces) do
+		if stopNodes[surface.node] or CanLeave(st, surface) then
+			candidates[#candidates + 1] = { map = map, x = x, y = y, z = surface.z }
+		end
 	end
 	if #candidates == 0 then
 		return
 	end
+	at.probing = true
 	at.candidates = candidates
 	local jobs = {}
 	at.jobs = jobs
