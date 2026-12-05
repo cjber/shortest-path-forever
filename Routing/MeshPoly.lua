@@ -82,10 +82,10 @@ local function turns(tile, t)
 end
 
 function MeshTile.Polygons(tile)
+	MeshTile.Geometry(tile) -- packs the polygons with the triangles
 	if tile.q then
 		return tile
 	end
-	MeshTile.Geometry(tile)
 	local nt, iw = tile.nt, tile.w
 	local own = {} -- own[t + 1]: the polygon holding triangle t, false for none yet
 	for t = 1, nt do
@@ -123,7 +123,8 @@ function MeshTile.Polygons(tile)
 							cross(xs[p0], ys[p0], xs[k], ys[k], wx, wy) > 0
 							and cross(wx, wy, xs[n1], ys[n1], xs[n2], ys[n2]) > 0
 						then
-							local len = (xs[n1] - xs[k]) ^ 2 + (ys[n1] - ys[k]) ^ 2
+							local dx, dy = xs[n1] - xs[k], ys[n1] - ys[k]
+							local len = dx * dx + dy * dy
 							if not best or len > bestLen then
 								best, bestLen, bu, bj = k, len, u, j
 							end
@@ -153,7 +154,7 @@ function MeshTile.Polygons(tile)
 			total = total + m
 			np = np + 1
 		end
-		if t0 % 1024 == 0 then
+		if t0 % 64 == 0 then
 			Check()
 		end
 	end

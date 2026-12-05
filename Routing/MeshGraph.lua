@@ -22,7 +22,7 @@ local OPEN, XY_STEPS, TILE_STEPS, XY_BIAS = T.OPEN, T.STEPS, T.TILE_STEPS, T.XY_
 local RECORDS = 2 ^ 24
 T.RECORDS = RECORDS
 
----The key in tile.landingNode of record f (1-based) of tile `key` (row * 100 + col).
+---The key in tile.landingNode of record f (1-based) of tile `key` (row * MeshTile.ROW + col).
 function MeshTile.RecordKey(key, f)
 	return key * RECORDS + f
 end
@@ -137,6 +137,7 @@ local EPS = 1e-6
 local REACH2 = 59.752467551399185
 local STEP_UP = T.STEP_UP
 local REACH = math.sqrt(REACH2)
+T.REACH = REACH
 local LocalVertex = T.LocalVertex
 
 -- The first index of v[1..n] within EPS of its least value.
@@ -159,6 +160,8 @@ end
 local nqx, nqy, nds = {}, {}, {}
 local cOut, cPx, cPy, cNX, cNY, cD, cNear, cTm = {}, {}, {}, {}, {}, {}, {}, {}
 local CX, CY, CZ = {}, {}, {}
+-- landingTriangle's own corners and candidate lists, reused: it runs once per derived record and keeps none of them
+local LX, LY, LZ, LU, LZS, LDS = {}, {}, {}, {}, {}, {}
 
 -- The point of the convex polygon px, py (n corners, counter-clockwise) nearest (x, y), and its squared distance.
 local function nearestInPlan(px, py, n, x, y)
@@ -261,11 +264,11 @@ end
 -- midpoint, those of the record's kind (a step within a step below), the highest contact, then the nearest the edge's
 -- midpoint, then the smaller triangle.
 local function landingTriangle(tile, t, e, step)
-	local X, Y, Z = localCorners(tile, t)
+	local X, Y, Z = localCorners(tile, t, LX, LY, LZ)
 	local i, j = e + 1, (e + 1) % 3 + 1
 	local ax, ay, bx, by = X[i], Y[i], X[j], Y[j]
 	local mx, my, mz = (ax + bx) / 2, (ay + by) / 2, (Z[i] + Z[j]) / 2
-	local U, ZS, DS, n = {}, {}, {}, 0
+	local U, ZS, DS, n = LU, LZS, LDS, 0
 	-- A long edge's box holds many triangles: one wholly farther than REACH from the edge's line, or past either end
 	-- along it, has no contact within reach, and is passed over before contactOn. The bound is widened by a margin
 	-- far over the rounding of its few operations, so it drops only what contactOn would drop.
@@ -286,6 +289,12 @@ local function landingTriangle(tile, t, e, step)
 		local s2 = ex * (CX[2] - ax) + ey * (CY[2] - ay)
 		local s3 = ex * (CX[3] - ax) + ey * (CY[3] - ay)
 		if max(s1, s2, s3) < -far or min(s1, s2, s3) > len2 + far then
+			return
+		end
+		-- the contact lies in the triangle, so its height lies within the corners': one wholly above a step over the
+		-- midpoint, or wholly on the wrong side of a step below it for the record's kind, is passed over too
+		local zlo, zhi = min(CZ[1], CZ[2], CZ[3]), max(CZ[1], CZ[2], CZ[3])
+		if zlo > mz + STEP_UP + 1e-6 or (step and zhi < mz - STEP_UP - 1e-6) or (not step and zlo > mz - STEP_UP + 1e-6) then
 			return
 		end
 		local nx, ny, d = contactOn(ax, ay, bx, by, CX, CY)
@@ -343,27 +352,37 @@ end
 -- the landing (lx, ly), the ledge plus the stored delta or else landingPoint's, in global steps; for a record within
 -- the tile also both ends' plane heights (qz, lz, yards), the height it falls and its cost in steps of running: the
 -- walk from ledge to landing, and for a fall the time it falls at the client's gravity, run (player.drop_cost).
+local function readOf(tile)
+	local read = tile.read
+	if not read then
+		read = { finish = {}, dx = {}, dy = {} }
+		tile.read, tile.readBytes = read, tile.readBytes or 0
+	end
+	return read
+end
+-- rec's landing triangle, derived when the bake left it to the runtime; true when it derived one
+local function landing(rec)
+	if rawget(rec, "finish") then
+		return false
+	end
+	-- The bake marks a landing derived only where its own rule finds this triangle (mesh_landing.py), so none here
+	-- means baker and runtime disagree: fail naming the record, before reading finish re-enters this function.
+	local tile = rec.tile
+	local finish = landingTriangle(tile, rec.start, rec.edge, rec.step)
+	if not finish then
+		local what = rec.step and "step" or "fall"
+		local msg = "mesh tile %d_%d: no landing for the derived %s from triangle %d edge %d"
+		error(msg:format(tile.row, tile.col, what, rec.start, rec.edge))
+	end
+	rec.finish, readOf(tile).finish[rec.index] = finish, finish
+	return true
+end
 local function derive(rec)
 	local tile = rec.tile
 	local qx, qy = ledgePoint(tile, rec.start, rec.edge)
 	qx, qy = qx + (rawget(rec, "ldx") or 0), qy + (rawget(rec, "ldy") or 0)
-	local read = tile.read
-	if not read then
-		read = { finish = {}, dx = {}, dy = {} }
-		tile.read, tile.readBytes = read, 0
-	end
-	local kept = false
-	if not rawget(rec, "finish") then
-		-- The bake marks a landing derived only where its own rule finds this triangle (mesh_landing.py), so none here
-		-- means baker and runtime disagree: fail naming the record, before reading finish re-enters this function.
-		local finish = landingTriangle(tile, rec.start, rec.edge, rec.step)
-		if not finish then
-			local what = rec.step and "step" or "fall"
-			local msg = "mesh tile %d_%d: no landing for the derived %s from triangle %d edge %d"
-			error(msg:format(tile.row, tile.col, what, rec.start, rec.edge))
-		end
-		rec.finish, read.finish[rec.index], kept = finish, finish, true
-	end
+	local read = readOf(tile)
+	local kept = landing(rec)
 	if not rawget(rec, "dx") then
 		local lx, ly = landingPoint(tile, rec.start, rec.edge, rec.finish)
 		rec.dx, rec.dy = lx - qx, ly - qy
@@ -592,7 +611,7 @@ local function graphTables(tile, s, start)
 		ref[n], np2 = varint(s, np2)
 		if kind[n] == 3 then
 			local inc = incoming[ref[n] + 1]
-			landingNode[MeshTile.RecordKey(inc.row * 100 + inc.col, inc.f)] = n - 1
+			landingNode[MeshTile.RecordKey(inc.row * MeshTile.ROW + inc.col, inc.f)] = n - 1
 		end
 	end
 	-- edges, CSR by from node: node n's (0-based) run from edge first[n + 1] to first[n + 2] - 1, its ends from column
@@ -612,6 +631,9 @@ local function graphTables(tile, s, start)
 		end
 		first[from + 1], edgeAt[from + 1], costAt[from + 1] = i, ap, cp
 		ap, cp, i = p, skip(s, cp, k), i + k
+		if i % 64 < k then
+			Check()
+		end
 	end
 	local nextFirst = tile.nedges + 1
 	for n = tile.nnodes, 1, -1 do
@@ -650,8 +672,8 @@ MeshTile.graphTables, MeshTile.INC_TILE, MeshTile.EDGE_FLAG = graphTables, INC_T
 MeshTile.COLUMNS, MeshTile.COLUMN = COLUMNS, { KEYS, COUNTS, FLAGS, FIRST, CODES, ESCAPES, FAR, LAND_DERIVED, DX, DY }
 
 ---Decodes S3's step and fall records, left in their link rows: MeshTile.Row(tile, f) (1-based) decodes record f's row
----into tile.fall, which is weak, so a record stays one table while a reader holds it and a tile keeps no table a
----record. A walk reads the records alone; the gate graph (Graph) is the corridor's. tile.s3 becomes the plain S3 and
+---into tile.fall, where its row's records stay with the tile, counted as kept (`readBytes`) when decoded. A walk reads
+---the records alone; the gate graph (Graph) is the corridor's. tile.s3 becomes the plain S3 and
 ---tile.s3start its column starts.
 function MeshTile.Records(tile)
 	if tile.fall then
@@ -707,7 +729,7 @@ function MeshTile.Records(tile)
 			codes = codes + 1
 		end
 		nextRec = nextRec + n
-		if r % 4096 == 0 then
+		if r % 64 == 0 then
 			Check()
 		end
 	end
@@ -738,7 +760,8 @@ function MeshTile.Records(tile)
 	rows = rows.done()
 	local stride = fw + kw + #CURSORS * ow
 	-- the S3 it reads is tile.s3, counted there
-	local fall = setmetatable({}, { __mode = "v", held = rows })
+	-- decoded rows stay with the tile (freed with it): a warm plan reads them again
+	local fall = setmetatable({}, { held = rows })
 	-- Decodes the row holding record f. A plain call, not a metamethod, so it and a derive may yield (Check).
 	tile.decodeRow = function(f)
 		-- the last row whose first record is at most f
@@ -763,7 +786,25 @@ function MeshTile.Records(tile)
 		for g, rec in pairs(row) do
 			fall[g] = rec
 		end
+		tile.readBytes = (tile.readBytes or 0) + T.Weigh(row, tile)
 		return row[f]
+	end
+	-- Calls fn(f, t) with each record's start triangle, read from the row keys and the outline walk alone: an index
+	-- over every record (FallFrom) builds no record tables.
+	tile.eachStart = function(fn)
+		for q = 0, nrows - 1 do
+			local o = q * stride + 1
+			local first, k = wordAt(rows, o, fw), wordAt(rows, o + fw, kw)
+			local nxt = q + 1 < nrows and wordAt(rows, o + stride, fw) or nfalls + 1
+			local t, e = floor(k / 3), k % 3
+			for f = first, nxt - 1 do
+				if f > first then
+					t, e = outlineNext(tile, t, e)
+				end
+				fn(f, t)
+			end
+			Check()
+		end
 	end
 	tile.fall, tile.s3, tile.s3start = fall, s, start
 	return T.Grew(tile)
@@ -773,6 +814,27 @@ end
 ---here, and what its row stores. A far copy's records are whole.
 function MeshTile.Row(tile, f)
 	return tile.fall[f] or tile.decodeRow(f)
+end
+
+---Record f's landing triangle, derived alone when the bake left it to the runtime: an index over every landing
+---(LandInto) reads no ledge or landing points.
+function MeshTile.Finish(tile, f)
+	local rec = T.Row(tile, f)
+	if landing(rec) then
+		tile.readBytes = tile.readBytes + 40
+		T.Grew(tile)
+	end
+	return rec.finish
+end
+
+---Record f's ledge in global steps, without its landing: a search bounds a fall by it before deriving the landing.
+function MeshTile.Ledge(tile, f)
+	local rec = T.Row(tile, f)
+	if rec.qx then
+		return rec.qx, rec.qy
+	end
+	local qx, qy = ledgePoint(tile, rec.start, rec.edge)
+	return qx + (rawget(rec, "ldx") or 0), qy + (rawget(rec, "ldy") or 0)
 end
 
 ---Record f with what it derives from the tile's geometry (`derive`): its ledge and landing, and within the tile their
@@ -786,7 +848,7 @@ function MeshTile.Record(tile, f)
 end
 
 ---Decodes the rest of S3 (Records first): the incoming list, the gate graph (CSR by from node) and the reach arcs,
----which the corridor reads (Routing/MeshCorridor.lua). tile.incoming[i] is { row, col, f, finish, lx, ly }: record f
+---which the corridor reads (Routing/MeshWalk.lua). tile.incoming[i] is { row, col, f, finish, lx, ly }: record f
 ---(1-based) of tile (row, col) landing on triangle finish at (lx, ly) in global steps; tile.landingNode[RecordKey(key,
 ---f)] its node (0-based).
 function MeshTile.Graph(tile)

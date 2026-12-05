@@ -44,9 +44,9 @@ local function byPolygon(tile, keys)
 				list[#list + 1] = wordAt(s, lo * stride + 1 + pw, fw)
 				lo = lo + 1
 			end
-			if list then
-				rawset(lists, P, list)
-			end
+			-- a polygon with none is kept too (false outlives the weak table's collections): a search asks for
+			-- every polygon it expands
+			rawset(lists, P, list or false)
 			return list
 		end,
 	})
@@ -58,35 +58,67 @@ end
 function MeshTile.FallFrom(tile)
 	if not tile.fallFrom then
 		local from = {}
-		for f = 1, tile.nfalls do
-			from[#from + 1] = polyOf(tile, T.Row(tile, f).start) * RECORDS + f
-			if f % 256 == 0 then
-				Check()
-			end
-		end
+		tile.eachStart(function(f, t)
+			from[#from + 1] = polyOf(tile, t) * RECORDS + f
+		end)
 		tile.fallFrom = byPolygon(tile, from)
 		T.Grew(tile)
 	end
 	return tile.fallFrom
 end
 
----The steps and falls landing in each polygon within the tile, landInto[P], as FallFrom's lists. A reverse search
----reads it; it finds every landing, which a forward walk never does. Needs Polygons and Records.
-function MeshTile.LandInto(tile)
-	if not tile.landInto then
-		local into = {}
-		for f = 1, tile.nfalls do
-			if T.Row(tile, f).here then
-				into[#into + 1] = polyOf(tile, T.Record(tile, f).finish) * RECORDS + f
-			end
-			if f % 256 == 0 then
-				Check()
+---The steps and falls landing in polygon P within the tile, as a FallFrom list (nil for none). A reverse search reads
+---it; it finds every landing, which a forward walk never does. Needs Polygons and Records. Only the landings that can
+---reach P are derived: a landing's contact lies in its triangle and within REACH of the ledge edge (Routing/
+---MeshGraph.lua `landingTriangle`), so the ledge triangle meets P's box widened by REACH. A function, not an indexed
+---table: deriving a landing may yield the slice, which no metamethod can.
+local nearT, nearStamp = {}, 0
+function MeshTile.LandInto(tile, P)
+	local lists = tile.landInto
+	if not lists then
+		lists = setmetatable({}, { __mode = "v" })
+		tile.landInto = lists
+	end
+	local list = lists[P]
+	if list ~= nil then
+		return list or nil
+	end
+	local fallFrom, REACH = T.FallFrom(tile), T.REACH + 1e-6
+	local first, m = T.polygon(tile, P)
+	local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
+	for k = 0, m - 1 do
+		local x, y = T.LocalVertex(tile, T.cornerOf(tile, T.slot(tile, first + k)))
+		x0, y0, x1, y1 = math.min(x0, x), math.min(y0, y), math.max(x1, x), math.max(y1, y)
+	end
+	nearStamp = nearStamp + 1
+	local mine, polys = nearStamp, {}
+	T.Near(tile, x0 - REACH, y0 - REACH, x1 + REACH, y1 + REACH, function(t)
+		nearT[t] = mine
+		polys[polyOf(tile, t)] = true
+	end)
+	-- Finish may yield and another walk may stamp nearT meanwhile: take the ledge records first
+	local cands = {}
+	for Q in pairs(polys) do
+		for _, f in ipairs(fallFrom[Q] or {}) do
+			if nearT[T.Row(tile, f).start] == mine then
+				cands[#cands + 1] = f
 			end
 		end
-		tile.landInto = byPolygon(tile, into)
-		T.Grew(tile)
 	end
-	return tile.landInto
+	for _, f in ipairs(cands) do
+		if T.Row(tile, f).here and polyOf(tile, T.Finish(tile, f)) == P then
+			list = list or {}
+			list[#list + 1] = f
+		end
+		Check()
+	end
+	if list then
+		table.sort(list)
+	end
+	-- a polygon with none is kept too (false outlives the weak table's collections): a search asks for every polygon
+	-- it expands
+	lists[P] = list or false
+	return list
 end
 
 -- Neighbouring tiles by side: 0 = -X (row + 1), 1 = +X (row - 1), 2 = -Y (col + 1), 3 = +Y (col - 1).
@@ -125,13 +157,13 @@ function MeshTile.GraphSource(tile, s, start)
 	if not tile.graphFar then
 		return s, start
 	end
-	local far = T.Parse(T.inflate(T.source(floor(tile.id / 10000), tile.key, true)), tile.row, tile.col)
+	local far = T.Parse(T.inflate(T.source(floor(tile.id / T.MAP), tile.key, true)), tile.row, tile.col)
 	return far.s3, farColumns(far.s3)
 end
 
 ---Decodes a far copy's S3 (docs/nav-format.md 4.6): the graph columns as a full tile's, then for each ledge node in
 ---node order its record's flags, ledge point (local lattice steps) and stored height and cost. tile.fall[f] holds
----record f for every ledge node, f being the node's ref + 1 as in the full tile, with what Routing/MeshCorridor.lua
+---record f for every ledge node, f being the node's ref + 1 as in the full tile, with what Routing/MeshWalk.lua
 ---reads of it; a far copy holds no other record.
 function MeshTile.FarGraph(tile)
 	local s, varint = tile.s3, T.varint

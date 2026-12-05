@@ -44,7 +44,7 @@ function MeshTile.Gates(tile)
 			row.peers[i], pos = varint(s, pos)
 		end
 		gate[g] = row
-		if g % 256 == 0 then
+		if g % 32 == 0 then
 			Check()
 		end
 	end
@@ -131,17 +131,38 @@ function MeshTile.PortalsInto(tile, k)
 	end)
 end
 
+-- The three key lookups run on every wall edge a search expands, so each tile keeps the answers it has given: a
+-- lazy memo of edge key -> first * 65536 + count, at most one entry per key a search touched.
+for _, name in ipairs({ "Joined", "Portals", "PortalsInto" }) do
+	local raw, field = MeshTile[name], "memo" .. name
+	MeshTile[name] = function(tile, k)
+		local m = tile[field]
+		if not m then
+			m = {}
+			tile[field] = m
+		end
+		local v = m[k]
+		if not v then
+			local first, n = raw(tile, k)
+			v = first * 65536 + n
+			m[k] = v
+			tile.readBytes = (tile.readBytes or 0) + 40
+		end
+		return floor(v / 65536), v % 65536
+	end
+end
+
 function MeshTile.PortalInto(tile, i)
 	return word(tile.portalInto, tile.portalWidth, i)
 end
 
 ---Portal row p (0-based) as a table: ledge and land (edge keys), both (walkable both ways), and the ends of the two
----edges { x, y, v }, global steps and the vertex: [1] and [2] the ledge's, [3] and [4] the landing's. Weak: a row stays
----one table while a reader holds it.
+---edges { x, y, v }, global steps and the vertex: [1] and [2] the ledge's, [3] and [4] the landing's. A row stays with
+---the tile once read, its bytes counted as kept (`readBytes`).
 function MeshTile.Portal(tile, p)
 	local cache = tile.portal
 	if not cache then
-		cache = setmetatable({}, { __mode = "v" })
+		cache = {}
 		tile.portal = cache
 	end
 	local row = cache[p]
@@ -159,6 +180,7 @@ function MeshTile.Portal(tile, p)
 			end
 		end
 		cache[p] = row
+		tile.readBytes = (tile.readBytes or 0) + 40 + MeshTile.Weigh(row, tile)
 	end
 	return row
 end
@@ -228,7 +250,7 @@ function MeshTile.Bind(tile)
 			local list = bySide[side + 1]
 			list[#list + 1] = { lo, hi, z0, z1, t, e }
 		end
-		if i % 4096 == 0 then
+		if i % 64 == 0 then
 			Check()
 		end
 	end

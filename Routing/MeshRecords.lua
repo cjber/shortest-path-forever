@@ -81,12 +81,13 @@ function MeshTile.PlainRecords(tile, s, start)
 			end
 		end
 		f, r = f + count, r + 1
-		if r % 1024 == 0 then -- a row codes several times the values of an S1 triangle, whose loops check every 4096
+		if r % 16 == 0 then -- a row codes several times the values of an S1 triangle, whose loops check every 64
 			Check()
 		end
 	end
 	local parts, fresh = {}, { 1 }
 	for c = KEYS, DY do
+		T.freeModels(models[c], 192)
 		parts[c] = out[c].done()
 		fresh[c + 1] = fresh[c] + #parts[c]
 	end

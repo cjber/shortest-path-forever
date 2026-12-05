@@ -17,7 +17,7 @@ local byte, char, concat, floor, unpack = string.byte, string.char, table.concat
 local min, max, sqrt, huge = math.min, math.max, math.sqrt, math.huge
 local yield = coroutine.yield
 
-local TILE_STEPS, XY_BIAS, XY_STEPS = 8000, 16, 15
+local TILE_STEPS, XY_BIAS, XY_STEPS = 2000, 16, 15
 local BORDER_TOLERANCE, SEAM_OVERLAP = 1, 2 -- steps, the format's border line and overlap rules (4.3)
 local OPEN = 16777215 -- an adjacency slot with no neighbour
 local CORNER = 32768 -- bit 15 of a vertex's height word: a walk may bend there (MeshTile.Geometry)
@@ -25,7 +25,17 @@ local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player w
 local STEP_UP = 2 -- yd, the player's step (tools/baker/mesh_in.py STEP_UP)
 local FALL_SAFE = 14.57 -- yd, a fall shorter than this takes nothing (Player::HandleFall ignores it)
 
-MeshTile.TILE = 1600 / 3
+-- The grid (docs/nav-format.md): each ADT tile cut 4 x 4, GRID tiles a side, tile (row, col) covering world yards
+-- x from (ORIGIN - row) * TILE up. A tile's key is row * ROW + col, its id map * MAP + key.
+local GRID, ROW, MAP = 256, 1000, 1000000
+local ORIGIN = GRID / 2 - 1
+MeshTile.TILE = 1600 / 12
+MeshTile.GRID, MeshTile.ORIGIN, MeshTile.ROW, MeshTile.MAP = GRID, ORIGIN, ROW, MAP
+
+---The tile (row, col) holding world point (x, y), in yards.
+function MeshTile.At(x, y)
+	return ORIGIN - floor(x / MeshTile.TILE), ORIGIN - floor(y / MeshTile.TILE)
+end
 MeshTile.STEPS = XY_STEPS
 MeshTile.OPEN = OPEN
 MeshTile.CORNER = CORNER
@@ -47,19 +57,35 @@ function MeshTile.Deadline(limit)
 	deadline = limit
 end
 
--- Each yield pays back some of the decode's garbage, so it never piles up over a whole tile and the peak heap stays
--- near what the tile holds. The collector step opens the next slice, inside its budget: run before the yield, it ran
--- past the deadline in every slice. A client that refuses a collector step is left to its own collector.
-local stepping = true
+-- A slice yields when the work up to the next check, timed as long as the longest stretch between checks so far in
+-- this slice, would pass the deadline, so the slice ends inside its budget rather than one check's work over it.
+local last, gap = nil, 0
 local function Check()
-	if deadline < huge and MeshTile.clock() > deadline then
-		yield()
-		if stepping then
-			stepping = pcall(collectgarbage, "step", 64)
+	if deadline < huge then
+		local now = MeshTile.clock()
+		local d = now - (last or now)
+		if d > gap then
+			gap = d
 		end
+		if now + gap > deadline then
+			gap = 0
+			yield()
+			now = MeshTile.clock()
+		end
+		last = now
 	end
 end
 MeshTile.Check = Check
+
+-- Ends the slice now when slicing: the next step is one call that cannot yield (a block load), so it starts a slice of
+-- its own instead of adding to this one's work.
+local function Break()
+	if deadline < huge then
+		gap = 0
+		yield()
+		last = MeshTile.clock()
+	end
+end
 
 -- Reads -----------------------------------------------------------------------------------------------------------
 
@@ -92,10 +118,24 @@ local function Packer()
 	local self = {}
 	-- v as a w-byte word
 	function self.put(v, w)
-		for _ = 1, w do
+		if w == 2 then
+			local h = floor(v / 256)
+			buf[n + 1], buf[n + 2] = v - h * 256, h % 256
+			n = n + 2
+		elseif w == 3 then
+			local h = floor(v / 256)
+			local hh = floor(h / 256)
+			buf[n + 1], buf[n + 2], buf[n + 3] = v - h * 256, h - hh * 256, hh % 256
+			n = n + 3
+		elseif w == 1 then
 			n = n + 1
 			buf[n] = v % 256
-			v = floor(v / 256)
+		else
+			for _ = 1, w do
+				n = n + 1
+				buf[n] = v % 256
+				v = floor(v / 256)
+			end
 		end
 		if n >= 4000 then
 			parts[#parts + 1] = char(unpack(buf, 1, n))
@@ -129,6 +169,55 @@ local function Packer()
 end
 MeshTile.Packer = Packer
 
+-- Words 1 to n of list (false or nil read as `none`) as w-byte little endian words (w 1 to 4), in one pass: Packer's
+-- put a word at a time costs a call each, which the decode's large columns cannot afford.
+local function packWords(list, n, w, none)
+	local parts, buf, k = {}, {}, 0
+	local i = 1
+	while i <= n do
+		local stop = min(n, i + 1023)
+		if w == 2 then
+			for j = i, stop do
+				local v = list[j] or none
+				local b0 = v % 256
+				buf[k + 1], buf[k + 2] = b0, (v - b0) / 256
+				k = k + 2
+			end
+		elseif w == 3 then
+			for j = i, stop do
+				local v = list[j] or none
+				local b0 = v % 256
+				local h = (v - b0) / 256
+				local b1 = h % 256
+				buf[k + 1], buf[k + 2], buf[k + 3] = b0, b1, (h - b1) / 256
+				k = k + 3
+			end
+		elseif w == 4 then
+			for j = i, stop do
+				local v = list[j] or none
+				local b0 = v % 256
+				local h = (v - b0) / 256
+				local b1 = h % 256
+				local hh = (h - b1) / 256
+				local b2 = hh % 256
+				buf[k + 1], buf[k + 2], buf[k + 3], buf[k + 4] = b0, b1, b2, (hh - b2) / 256
+				k = k + 4
+			end
+		else
+			for j = i, stop do
+				k = k + 1
+				buf[k] = list[j] or none
+			end
+		end
+		parts[#parts + 1] = char(unpack(buf, 1, k))
+		k = 0
+		i = stop + 1
+		Check()
+	end
+	return concat(parts)
+end
+MeshTile.packWords = packWords
+
 local function u16(s, i)
 	local a, b = byte(s, i, i + 1)
 	return a + b * 256
@@ -142,8 +231,11 @@ local function wordAt(s, o, w)
 end
 MeshTile.wordAt = wordAt
 
+-- wordAt written out: word reads run on every search step, and the call costs as much as the read
 local function word(s, w, k)
-	return wordAt(s, k * w + 1, w)
+	local o = k * w + 1
+	local a, b, c = byte(s, o, o + w - 1)
+	return a + (b or 0) * 256 + (c or 0) * 65536
 end
 MeshTile.word = word
 
@@ -183,6 +275,7 @@ function MeshTile.source(map, key, far)
 	end
 	if data.tiles[key] == nil then
 		local name = MeshTile.Block(map, n, far)
+		Break()
 		local loaded, reason = C_AddOns.LoadAddOn(name)
 		if not loaded then
 			error(string.format("mesh block %s did not load: %s", name, tostring(reason)), 0)
@@ -230,10 +323,10 @@ function MeshTile.Parse(blob, row, col)
 	local tile = {
 		row = row,
 		col = col,
-		key = row * 100 + col,
+		key = row * ROW + col,
 		-- global lattice steps of the tile's vertex (0, 0): world yards are these over XY_STEPS
-		gx = (31 - row) * TILE_STEPS - XY_BIAS,
-		gy = (31 - col) * TILE_STEPS - XY_BIAS,
+		gx = (ORIGIN - row) * TILE_STEPS - XY_BIAS,
+		gy = (ORIGIN - col) * TILE_STEPS - XY_BIAS,
 		zb = zb / 256,
 		coding = coding,
 		falls = flags % 2 == 1,
@@ -330,15 +423,18 @@ end
 MeshTile.comp = comp
 
 -- The tile side an edge lies on, or nil: both ends within BORDER_TOLERANCE of one border line (mesh_in.on_line).
+-- The bands are the border lines XY_BIAS (low 0) and XY_BIAS + TILE_STEPS (low 1), widened by the tolerance.
+local LOW0, HIGH0 = XY_BIAS - BORDER_TOLERANCE, XY_BIAS + BORDER_TOLERANCE
+local LOW1, HIGH1 = LOW0 + TILE_STEPS, HIGH0 + TILE_STEPS
 local function onLine(ax, ay, bx, by)
-	for axis = 0, 1 do
-		local u, w = axis == 0 and ax or ay, axis == 0 and bx or by
-		for low = 0, 1 do
-			local line = XY_BIAS + low * TILE_STEPS
-			if math.abs(u - line) <= BORDER_TOLERANCE and math.abs(w - line) <= BORDER_TOLERANCE then
-				return axis * 2 + low
-			end
-		end
+	if ax >= LOW0 and ax <= HIGH0 and bx >= LOW0 and bx <= HIGH0 then
+		return 0
+	elseif ax >= LOW1 and ax <= HIGH1 and bx >= LOW1 and bx <= HIGH1 then
+		return 1
+	elseif ay >= LOW0 and ay <= HIGH0 and by >= LOW0 and by <= HIGH0 then
+		return 2
+	elseif ay >= LOW1 and ay <= HIGH1 and by >= LOW1 and by <= HIGH1 then
+		return 3
 	end
 end
 MeshTile.onLine = onLine
@@ -356,43 +452,57 @@ function MeshTile.Height(tile, t, x, y)
 end
 
 -- Locate: a lazy bucket index of triangles by bounding box, CSR in strings, built for the tiles a walk starts or
--- ends in. 64 by 64 cells of 125 steps.
-local CELLS, CELL = 64, 125
+-- ends in. 32 by 32 cells of 62.5 steps (4 yards).
+local CELLS, CELL = 32, TILE_STEPS / 32
 
 local function cellOf(v)
 	return min(CELLS - 1, max(0, floor((v - XY_BIAS) / CELL)))
 end
 
-local function buckets(tile)
-	if tile.bi then
-		return tile.bi, tile.bo
-	end
+-- Builds the index from the packed geometry, the first time a search locates a point in the tile: a tile the draw or a
+-- far search only walks through never needs it.
+local function build(tile)
 	local count, nt = {}, tile.nt
 	for i = 1, CELLS * CELLS do
 		count[i] = 0
 	end
-	-- the cells (columns i0 to i1, rows j0 to j1, 0-based) triangle t's box meets
-	local function span(t)
-		local a, b, c = corners(tile, t)
-		local s = tile.v
-		local pa, pb, pc = a * 6 + 1, b * 6 + 1, c * 6 + 1
-		local x1, x2, y1, y2 = byte(s, pa, pa + 3)
-		local xa, ya = x1 + x2 * 256, y1 + y2 * 256
-		x1, x2, y1, y2 = byte(s, pb, pb + 3)
-		local xb, yb = x1 + x2 * 256, y1 + y2 * 256
-		x1, x2, y1, y2 = byte(s, pc, pc + 3)
-		local xc, yc = x1 + x2 * 256, y1 + y2 * 256
-		return cellOf(min(xa, xb, xc)), cellOf(max(xa, xb, xc)), cellOf(min(ya, yb, yc)), cellOf(max(ya, yb, yc))
+	-- the cells (columns i0 to i1, rows j0 to j1, 0-based) each triangle's box meets, four a triangle
+	-- each vertex's cell column and row once: cellOf is monotone, so a box's cells are its corners' extreme cells
+	local vs, ci, cj = tile.v, {}, {}
+	for v = 0, tile.nv - 1 do
+		local o = v * 6 + 1
+		local a, b, c, d = byte(vs, o, o + 3)
+		ci[v], cj[v] = cellOf(a + b * 256), cellOf(c + d * 256)
+		if v % 256 == 0 then
+			Check()
+		end
 	end
+	local ts, w = tile.t, tile.w
+	local span = {}
 	for t = 0, nt - 1 do
-		local i0, i1, j0, j1 = span(t)
+		local a, b, c
+		local o = t * 3 * w + 1
+		if w == 2 then
+			local p1, p2, p3, p4, p5, p6 = byte(ts, o, o + 5)
+			a, b, c = p1 + p2 * 256, p3 + p4 * 256, p5 + p6 * 256
+		else
+			a, b, c = corners(tile, t)
+		end
+		local ia, ib, ic, ja, jb, jc = ci[a], ci[b], ci[c], cj[a], cj[b], cj[c]
+		local i0, i1, j0, j1 = ia, ia, ja, ja
+		if ib < i0 then i0 = ib elseif ib > i1 then i1 = ib end
+		if ic < i0 then i0 = ic elseif ic > i1 then i1 = ic end
+		if jb < j0 then j0 = jb elseif jb > j1 then j1 = jb end
+		if jc < j0 then j0 = jc elseif jc > j1 then j1 = jc end
+		local q = t * 4
+		span[q + 1], span[q + 2], span[q + 3], span[q + 4] = i0, i1, j0, j1
 		for i = i0, i1 do
 			for j = j0, j1 do
 				local k = i * CELLS + j + 1
 				count[k] = count[k] + 1
 			end
 		end
-		if t % 2048 == 0 then
+		if t % 64 == 0 then
 			Check()
 		end
 	end
@@ -406,32 +516,33 @@ local function buckets(tile)
 	end
 	offsets.u16(total % 65536)
 	offsets.u16(floor(total / 65536))
-	local slots = {}
+	local slots = count -- reused: every count is read
 	for i = 1, total do
 		slots[i] = 0
 	end
 	for t = 0, nt - 1 do
-		local i0, i1, j0, j1 = span(t)
-		for i = i0, i1 do
-			for j = j0, j1 do
+		local q = t * 4
+		for i = span[q + 1], span[q + 2] do
+			for j = span[q + 3], span[q + 4] do
 				local k = i * CELLS + j + 1
 				at[k] = at[k] + 1
 				slots[at[k]] = t
 			end
 		end
-		if t % 2048 == 0 then
+		if t % 64 == 0 then
 			Check()
 		end
 	end
-	local list = Packer()
-	for i = 1, total do
-		list.put(slots[i], tile.w)
-		if i % 4096 == 0 then
-			Check()
-		end
+	span = nil
+	tile.bi, tile.bo = packWords(slots, total, tile.w), offsets.done()
+end
+
+local function buckets(tile)
+	if not tile.bi then
+		MeshTile.Geometry(tile)
+		build(tile)
+		MeshTile.Grew(tile)
 	end
-	tile.bi, tile.bo = list.done(), offsets.done()
-	MeshTile.Grew(tile)
 	return tile.bi, tile.bo
 end
 
@@ -460,7 +571,8 @@ local function nearest(tile, t, x, y)
 		local ex, ey = vx - ux, vy - uy
 		local s = max(0, min(1, ((x - ux) * ex + (y - uy) * ey) / (ex * ex + ey * ey)))
 		local qx, qy = ux + s * ex, uy + s * ey
-		local d = (qx - x) ^ 2 + (qy - y) ^ 2
+		local dx, dy = qx - x, qy - y
+		local d = dx * dx + dy * dy
 		if d < bd then
 			bx_, by_, bd = qx, qy, d
 		end
@@ -480,7 +592,8 @@ local function toEdge(ia, ax, ay, az, ib, bx, by, bz, x, y, z)
 	end
 	local ex, ey, ez = bx - ax, by - ay, bz - az
 	local s = max(0, min(1, ((x - ax) * ex + (y - ay) * ey + (z - az) * ez) / (ex * ex + ey * ey + ez * ez)))
-	return (ax + s * ex - x) ^ 2 + (ay + s * ey - y) ^ 2 + (az + s * ez - z) ^ 2
+	local dx, dy, dz = ax + s * ex - x, ay + s * ey - y, az + s * ez - z
+	return dx * dx + dy * dy + dz * dz
 end
 
 -- Whether the foot (fx, fy, fz) lies strictly left of corner a to corner b, seen along normal (nx, ny, nz).
@@ -538,7 +651,7 @@ function MeshTile.Stand(tile, x, y, z)
 	MeshTile.Stack(tile, x, y, function(t)
 		local h = MeshTile.Height(tile, t, x, y)
 		if h <= z + STEP_UP and z - h < FALL_SAFE then
-			local d = (h - z) ^ 2
+			local d = (h - z) * (h - z)
 			if not best or d < bestD or d == bestD and t < best then
 				best, bestD = t, d
 			end
@@ -550,7 +663,7 @@ function MeshTile.Stand(tile, x, y, z)
 		end
 	end)
 	if best then
-		local d = over and not wet and (overH - z) ^ 2
+		local d = over and not wet and (overH - z) * (overH - z)
 		if d and (d < bestD or d == bestD and over < best) then
 			return over
 		end
@@ -593,7 +706,7 @@ function MeshTile.Locate(tile, x, y, z)
 			if not seen[t] then
 				seen[t] = true
 				scanned = scanned + 1
-				if scanned % 2048 == 0 then
+				if scanned % 64 == 0 then
 					Check()
 				end
 				if zs then
@@ -667,34 +780,46 @@ local function weigh(value, seen)
 	if meta and type(meta.__mode) == "string" and meta.__mode:find("v", 1, true) then
 		return 40 + weigh(meta.held, seen)
 	end
-	local bytes = 40 -- the table
+	local bytes, n = 40, 0 -- the table
 	for k, v in pairs(value) do
 		bytes = bytes + 40 + weigh(k, seen) + weigh(v, seen)
+		n = n + 1
+		if n % 256 == 0 then
+			Check()
+		end
 	end
 	return bytes
 end
 
 ---The bytes a decoded tile holds: its strings and tables, as Lua 5.1 lays them out. A tile gains fields as its
----sections decode, so the count is taken again whenever its field count changes. The records it derived and keeps
----(`read`, Routing/MeshGraph.lua) grow without a new field: their bytes are added as they are kept (`readBytes`).
+---sections decode, and each field is weighed when it is set or replaced. What grows inside a field (decoded record
+---rows, derived landings, the key memos, portal rows) is added as it is kept (`readBytes`).
+-- tile fields Bytes leaves out: its own accounting and the kept records, counted as kept
+local UNWEIGHED = { weighedAs = true, weighedBytes = true, bytes = true, read = true, readBytes = true }
+
 function MeshTile.Bytes(tile)
-	local fields = 0
-	for k in pairs(tile) do
-		if k ~= "weighed" and k ~= "bytes" and k ~= "read" and k ~= "readBytes" then
-			fields = fields + 1
+	local was, wb = tile.weighedAs, tile.weighedBytes
+	if not was then
+		-- weak: a field's replaced value is not kept for the comparison; one collected reads as changed
+		was, wb = setmetatable({}, { __mode = "v" }), {}
+		tile.weighedAs, tile.weighedBytes, tile.bytes = was, wb, 0
+	end
+	local bytes = tile.bytes
+	for k, v in pairs(tile) do
+		if not UNWEIGHED[k] and was[k] ~= v then
+			local b = 40 + weigh(v, { [tile] = true })
+			bytes = bytes + b - (wb[k] or 0)
+			was[k], wb[k] = v, b
 		end
 	end
-	if tile.weighed ~= fields then
-		local seen = { [tile] = true }
-		local bytes = 0
-		for k, v in pairs(tile) do
-			if k ~= "weighed" and k ~= "bytes" and k ~= "read" and k ~= "readBytes" then
-				bytes = bytes + 40 + weigh(v, seen)
-			end
+	for k, b in pairs(wb) do
+		if tile[k] == nil then
+			bytes = bytes - b
+			was[k], wb[k] = nil, nil
 		end
-		tile.bytes, tile.weighed = bytes, fields
 	end
-	return tile.bytes + (tile.readBytes or 0)
+	tile.bytes = bytes
+	return bytes + (tile.readBytes or 0)
 end
 
 ---The bytes table `value` holds (Bytes' measure), counting the tables it reaches once and `skip`'s not at all.
@@ -747,13 +872,13 @@ end
 -- Tile (row, col) of `map`, or its far copy, from `into` (a cache by id) or else parsed into it; false when the map
 -- has none.
 local function load(into, map, row, col, far)
-	if row < 0 or row > 63 or col < 0 or col > 63 then
+	if row < 0 or row >= GRID or col < 0 or col >= GRID then
 		return false
 	end
-	local id = map * 10000 + row * 100 + col
+	local id = map * MAP + row * ROW + col
 	local tile = into[id]
 	if tile == nil then
-		local text = MeshTile.source(map, row * 100 + col, far)
+		local text = MeshTile.source(map, row * ROW + col, far)
 		tile = text and MeshTile.Parse(MeshTile.inflate(text), row, col) or false
 		if tile then
 			tile.id = id
@@ -797,16 +922,16 @@ end
 
 ---Tile (row, col) of `map` when it is already decoded and prepared (MeshTile.Prepare), else nil: never decodes.
 function MeshTile.Ready(map, row, col)
-	local tile = cache[map * 10000 + row * 100 + col]
+	local tile = cache[map * MAP + row * ROW + col]
 	return tile and tile.bi and tile or nil
 end
 
 -- Far copies by id. Weak: a corridor search holds the far copies it reads until it ends, so they take no place among
 -- the `limit` decoded tiles, and the collector frees them after.
-local farCache = setmetatable({}, { __mode = "v" })
+local farCache = {}
 
 ---The far copy of tile (row, col) of `map` (docs/nav-format.md 4.6): its header and gate graph, which a route that
----only crosses the tile reads (Routing/MeshCorridor.lua); its id is the tile's. False when the map has none.
+---only crosses the tile reads (Routing/MeshWalk.lua); its id is the tile's. False when the map has none.
 function MeshTile.GetFar(map, row, col)
 	return load(farCache, map, row, col, true)
 end
@@ -824,7 +949,7 @@ end
 
 function MeshTile.Clear()
 	cache, order, pins, charged, total = {}, {}, {}, {}, 0
-	farCache = setmetatable({}, { __mode = "v" })
+	farCache = {}
 end
 
 function MeshTile.Resident()
@@ -834,7 +959,7 @@ end
 ---Whether any tile of `map` is decoded.
 function MeshTile.Loaded(map)
 	for _, id in ipairs(order) do
-		if math.floor(id / 10000) == map then
+		if floor(id / MAP) == map then
 			return true
 		end
 	end
@@ -882,16 +1007,19 @@ end
 ---Calls fn(t) for each triangle of `tile` holding global (x, y) steps, edges and corners included.
 ---Calls fn(t) for each triangle whose bucket cells meet the box x0..x1, y0..y1 (the tile's own frame, steps), once
 ---each: a superset of the triangles that meet the box.
+-- Near's visited marks: seen[t] == stamp for a triangle this call has passed, so no call allocates its own set.
+local seen, stamp = {}, 0
 function MeshTile.Near(tile, x0, y0, x1, y1, fn)
 	local bi, bo = buckets(tile)
-	local seen = {}
+	stamp = stamp + 1
+	local mine = stamp
 	for i = cellOf(x0), cellOf(x1) do
 		for j = cellOf(y0), cellOf(y1) do
 			local k = i * CELLS + j + 1
 			for o = offset(bo, k), offset(bo, k + 1) - 1 do
 				local t = word(bi, tile.w, o)
-				if not seen[t] then
-					seen[t] = true
+				if seen[t] ~= mine then
+					seen[t] = mine
 					fn(t)
 				end
 			end

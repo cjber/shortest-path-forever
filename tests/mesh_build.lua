@@ -2,6 +2,12 @@
 -- holes, steep triangles, several tiles with their border gates and peers, and falls.
 local build = {}
 
+-- The grid (Routing/MeshTile.lua): a tile TILE_STEPS lattice steps a side, its vertices XY_BIAS steps in from its
+-- corner, key row * ROW + col, tile (row, col) starting at world x (ORIGIN - row) * TILE_STEPS.
+local TILE_STEPS, XY_BIAS, ROW, GRID = 2000, 16, 1000, 256
+local ORIGIN = GRID / 2 - 1
+build.TILE_STEPS, build.XY_BIAS, build.ROW = TILE_STEPS, XY_BIAS, ROW
+
 local function varint(n)
 	assert(n >= 0 and n == math.floor(n), "varint " .. tostring(n))
 	local out = {}
@@ -118,7 +124,7 @@ function build.gates(tiles)
 					local va, vb = tile.verts[a], tile.verts[b]
 					for axis = 0, 1 do
 						for low = 0, 1 do
-							local line = 16 + low * 8000
+							local line = XY_BIAS + low * TILE_STEPS
 							if va[axis + 1] == line and vb[axis + 1] == line then
 								local side = axis * 2 + low
 								local ua, ub = va[2 - axis], vb[2 - axis]
@@ -168,7 +174,7 @@ function build.gates(tiles)
 	for _, tile in pairs(tiles) do
 		for _, g in ipairs(tile.gates) do
 			local r, c = beside(tile.row, tile.col, g.side)
-			local other = tiles[r * 100 + c]
+			local other = tiles[r * ROW + c]
 			if other then
 				local want = g.side % 2 == 0 and g.side + 1 or g.side - 1
 				for h, q in ipairs(other.gates) do
@@ -511,7 +517,7 @@ end
 -- that land in it as its incoming list.
 function build.install(env, map, tiles, edgesByKey)
 	ShortestPathForeverMesh = ShortestPathForeverMesh or {}
-	local data = { side = 64, digest = "built", index = {}, tiles = {}, far = { index = {}, tiles = {} } }
+	local data = { side = GRID, digest = "built", index = {}, tiles = {}, far = { index = {}, tiles = {} } }
 	local incoming = {}
 	local keys = {}
 	for key in pairs(tiles) do
@@ -522,7 +528,7 @@ function build.install(env, map, tiles, edgesByKey)
 		local src = tiles[key]
 		for i, f in ipairs(src.falls) do
 			if f.drow ~= 0 or f.dcol ~= 0 then
-				local into = (src.row + f.drow) * 100 + src.col + f.dcol
+				local into = (src.row + f.drow) * ROW + src.col + f.dcol
 				incoming[into] = incoming[into] or {}
 				table.insert(incoming[into], {
 					drow = -f.drow,
@@ -544,7 +550,7 @@ end
 
 -- World yards of a tile's local step position.
 function build.world(row, col, ix, iy)
-	return ((31 - row) * 8000 - 16 + ix) / 15, ((31 - col) * 8000 - 16 + iy) / 15
+	return ((ORIGIN - row) * TILE_STEPS - XY_BIAS + ix) / 15, ((ORIGIN - col) * TILE_STEPS - XY_BIAS + iy) / 15
 end
 
 return build

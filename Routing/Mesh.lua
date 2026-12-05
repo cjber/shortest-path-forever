@@ -19,7 +19,7 @@ ns.Mesh = Mesh
 local T = ns.MeshTile
 local vertex, corners, cornerOf, class, isCorner, polyOf, polygon, slot, bitAt =
 	T.vertex, T.corners, T.cornerOf, T.class, T.corner, T.polyOf, T.polygon, T.slot, T.bitAt
-local floor, sqrt = math.floor, math.sqrt
+local floor, sqrt, huge = math.floor, math.sqrt, math.huge
 local STEPS = T.STEPS
 local KEY = 16777216 -- a tile id's scale in search keys, above any vertex, polygon or fall index
 Mesh.KEY = KEY
@@ -42,7 +42,8 @@ local function side(ox, oy, dx, dy, bx, by)
 end
 
 local function dist(ax, ay, bx, by)
-	return sqrt((ax - bx) ^ 2 + (ay - by) ^ 2)
+	local dx, dy = ax - bx, ay - by
+	return sqrt(dx * dx + dy * dy)
 end
 Mesh.dist = dist
 
@@ -54,6 +55,7 @@ Mesh.dist = dist
 -- through a corner tests exactly on it.
 -- Coordinates are global lattice steps (docs/nav-format.md 2), costs steps of horizontal distance.
 local CONE, POINT, GOAL = 0, 1, 2
+local goalG = {} -- a GOAL node's cost to its target (its f adds the bound on from there)
 local LV, RV = 1, 2 -- flags: the interval's L (R) end is the corner of the edge it lies on
 -- The arrays live for one search, then go with it (`release`): kept, they would hold a long search's size and its
 -- tiles (nTile) after the tile cache let them go.
@@ -143,6 +145,9 @@ local function newRoot(x, y, z, g, parent, key, fall, turn)
 	end
 	S.best[key] = g
 	local r = S.roots + 1
+	if S.rootOf then
+		S.rootOf[key] = r
+	end
 	S.roots = r
 	rX[r], rY[r], rZ[r], rG[r], rParent[r], rKey[r], rFall[r], rTurn[r] = x, y, z, g, parent, key, fall, turn
 	rGap[r], rLink[r] = nil, nil
@@ -151,12 +156,7 @@ end
 
 -- The cost lower bound from root r through interval (L, R) to the goal: the goal reflected across the interval's
 -- line when it is on the root's side, then straight through the interval or round its nearer end.
-local function bound(r, lx, ly, rx, ry)
-	local gx, gy = S.hx, S.hy
-	if not gx then
-		return 0
-	end
-	local ox, oy = rX[r], rY[r]
+local function boundTo(ox, oy, lx, ly, rx, ry, gx, gy)
 	if cross(rx, ry, lx, ly, gx, gy) * cross(rx, ry, lx, ly, ox, oy) > 0 then
 		local ex, ey = lx - rx, ly - ry
 		local k = 2 * ((gx - rx) * ex + (gy - ry) * ey) / (ex * ex + ey * ey)
@@ -168,6 +168,48 @@ local function bound(r, lx, ly, rx, ry)
 		return dist(ox, oy, lx, ly) + dist(lx, ly, gx, gy)
 	end
 	return dist(ox, oy, gx, gy)
+end
+
+-- The search's lower bound from point (x, y) on: the straight line to its goal, or with aims (opts.aims: points each
+-- with the least cost known on from it) the least of the line to an aim plus its cost on. Each term is a distance
+-- plus a constant, so the least changes no faster than a walk moves: the bound is consistent.
+local function hAt(x, y)
+	local aims = S.aims
+	if aims then
+		local h = huge
+		for i = 1, #aims, 3 do
+			local d = dist(x, y, aims[i], aims[i + 1]) + aims[i + 2]
+			if d < h then
+				h = d
+			end
+		end
+		return h
+	end
+	return S.hx and dist(x, y, S.hx, S.hy) or 0
+end
+
+local function bound(r, lx, ly, rx, ry)
+	local gx, gy = S.hx, S.hy
+	local ox, oy = rX[r], rY[r]
+	local aims = S.aims
+	if aims then
+		local h = huge
+		for i = 1, #aims, 3 do
+			local d = boundTo(ox, oy, lx, ly, rx, ry, aims[i], aims[i + 1]) + aims[i + 2]
+			if d < h then
+				h = d
+			end
+		end
+		return h
+	end
+	if not gx then
+		-- no single goal: the distance to the interval itself, so a settle-all search orders cones by real cost
+		local ex, ey = rx - lx, ry - ly
+		local k = ((ox - lx) * ex + (oy - ly) * ey) / (ex * ex + ey * ey)
+		k = k < 0 and 0 or k > 1 and 1 or k
+		return dist(ox, oy, lx + k * ex, ly + k * ey)
+	end
+	return boundTo(ox, oy, lx, ly, rx, ry, gx, gy)
 end
 
 -- A new node on the open list.
@@ -345,7 +387,7 @@ local shore -- below `reached`
 -- walked only downhill, so a walk across it may need to bend on its edges, and dominance proves a cone worthless only
 -- where its rival's root bends freely: so every cone is on ground of one rate and its root walks no steep ground.
 local function pushCone(r, lx, ly, rx, ry, tile, P, k, flag, ldx, ldy, rdx, rdy, fx, fy)
-	if lx == rx and ly == ry then
+	if lx == rx and ly == ry or S.polys and not S.polys[tile.id * KEY + P] then
 		return
 	end
 	if fx or steep(tile, P) or rated and rateOf(tile, P) ~= here then
@@ -377,13 +419,12 @@ local function pushPoint(r, tile, P)
 		return
 	end
 	seen[key] = true
-	local h = S.hx and dist(rX[r], rY[r], S.hx, S.hy) or 0
-	pushNode(POINT, r, tile, P, 0, 0, rG[r] + h)
+	pushNode(POINT, r, tile, P, 0, 0, rG[r] + hAt(rX[r], rY[r]))
 end
 
 -- Tile (row, col) pinned until the search ends, or nil when the map has none there.
 local function hold(row, col)
-	local id = S.map * 10000 + row * 100 + col
+	local id = S.map * T.MAP + row * T.ROW + col
 	local tile = S.held[id]
 	if not tile then
 		tile = T.Get(S.map, row, col)
@@ -399,7 +440,7 @@ end
 
 -- A tile the search may enter: held, decoded and bound to its gates. Nil outside the allowed set or the map.
 local function use(row, col)
-	if S.allow and not S.allow[row * 100 + col] then
+	if S.allow and not S.allow[row * T.ROW + col] then
 		return nil
 	end
 	local tile = hold(row, col)
@@ -416,7 +457,7 @@ end
 -- The tile a node stands in, decoded again when the search let it go.
 local function nodeTile(id)
 	local t = nTile[id]
-	return use(math.floor(t / 100) % 100, t % 100)
+	return use(math.floor(t / T.ROW) % T.ROW, t % T.ROW)
 end
 
 -- The plane of triangle t falls away along a move (dx, dy) when its normal's horizontal part points that way.
@@ -661,6 +702,9 @@ end
 -- one at its far end b, whose search goes on in polygon Q of tile far. `fall` marks the far root
 -- of a fall.
 local function link(r, tile, f, ax, ay, az, bx, by, bz, far, Q, fall)
+	if S.polys and not S.polys[far.id * KEY + Q] then
+		return
+	end
 	local key = -(tile.id * KEY + f) * 2
 	local near = reached(r, ax, ay, az, key - 1)
 	if near then
@@ -683,7 +727,11 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 		for _, i in ipairs(list) do
 			local p = S.target[i]
 			if not p.g and sees(r, tile, P, p.x, p.y, ldx, ldy, rdx, rdy) then
-				pushNode(GOAL, r, tile, P, i, 0, rG[r] + cost(r, p.x, p.y))
+				-- ordered by its bound like any node, so a target pops only once no cheaper walk to it is left open
+				local g = rG[r] + cost(r, p.x, p.y)
+				-- a target with a known exact cost on (`off`) pops at its full route cost, so with `stop` the first
+				-- one popped ends the best route through any of them
+				goalG[pushNode(GOAL, r, tile, P, i, 0, g + (p.off or hAt(p.x, p.y)))] = g
 			end
 		end
 	end
@@ -691,7 +739,7 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 		return
 	end
 	if S.reverse then
-		for _, f in ipairs(T.LandInto(tile)[P] or {}) do
+		for _, f in ipairs(T.LandInto(tile, P) or {}) do
 			local rec = T.Row(tile, f)
 			if rec.step or S.falls then
 				Mesh.FallEnds(tile, f, tile)
@@ -783,6 +831,9 @@ end
 function crossPortal(r, n, P, ldx, ldy, rdx, rdy, fx, fy)
 	local ox, oy = rX[r], rY[r]
 	local tile, row = bTile[n], bRow[n]
+	if S.polys and not S.polys[tile.id * KEY + bPoly[n]] then
+		return
+	end
 	local cx, cy, dx, dy = bCx[n], bCy[n], bDx[n], bDy[n]
 	-- the walk enters the far polygon through its edge only from outside that edge's line
 	if cross(cx, cy, dx, dy, ox, oy) >= 0 then
@@ -992,6 +1043,12 @@ local function begin(map, opts, held)
 		rate = opts.rate,
 		rates = {},
 		allow = opts.allow,
+		polys = opts.polys,
+		limit = opts.limit,
+		aims = opts.aims,
+		visible = opts.visible, -- expand only cones seen straight from a start: every root they make is a visible corner
+		rootOf = (opts.limit or opts.watch) and {},
+		watch = opts.watch,
 		edge = {},
 		reverse = opts.reverse,
 		held = held or {},
@@ -1065,6 +1122,589 @@ local function polysAt(p)
 	return list
 end
 
+-- Real routes, not the shortest: a search over polygons (cost through the edge points it enters by), steps, falls and
+-- downhill-only steep ground included, from starts (each at its cost p.g, else 0) to targets, then a funnel through
+-- the chosen edges. One target: A* toward it, stopping there; more: Dijkstra until every target's polygon is settled.
+-- Returns { cost = { [i] = search cost to target i }, path = function(i) -> length, points, start index }, expanded.
+-- A funnel { apex x, y, cost, left x, y, right x, y } carried on through edge p - q: the apex moves to the bounding
+-- point the edge lies wholly beyond, and the bounds narrow to what the apex still sees of the edge.
+-- Numbers in and out, no table: the search tries many edges for each label it keeps.
+local function fstep(AX, AY, AG, LX, LY, RX, RY, px, py, qx, qy)
+	local c = cross(AX, AY, px, py, qx, qy)
+	if c == 0 then
+		-- the apex on the edge's line sees all of it
+		return AX, AY, AG
+	end
+	local rx, ry, lx, ly = px, py, qx, qy
+	if c < 0 then
+		rx, ry, lx, ly = qx, qy, px, py
+	end
+	if not LX then
+		return AX, AY, AG, lx, ly, rx, ry
+	end
+	if cross(AX, AY, LX, LY, rx, ry) > 0 then
+		return fstep(LX, LY, AG + dist(AX, AY, LX, LY), nil, nil, nil, nil, px, py, qx, qy)
+	end
+	if cross(AX, AY, RX, RY, lx, ly) < 0 then
+		return fstep(RX, RY, AG + dist(AX, AY, RX, RY), nil, nil, nil, nil, px, py, qx, qy)
+	end
+	if cross(AX, AY, LX, LY, lx, ly) > 0 then
+		lx, ly = LX, LY
+	end
+	if cross(AX, AY, RX, RY, rx, ry) < 0 then
+		rx, ry = RX, RY
+	end
+	return AX, AY, AG, lx, ly, rx, ry
+end
+
+function Mesh.Spread(starts, targets, opts)
+	local one = #targets == 1
+	local gx, gy = targets[1].x, targets[1].y
+	local goalOf, left = {}, 0
+	for i, q in ipairs(targets) do
+		local k = q.tile.id * KEY + polyOf(q.tile, q.t)
+		if not goalOf[k] then
+			goalOf[k] = {}
+			left = left + 1
+		end
+		goalOf[k][#goalOf[k] + 1] = i
+	end
+	-- opts.limit with a point (opts.x, opts.y) every route must reach: a label whose cost plus the straight line on is
+	-- over the limit is on no route under it
+	opts = opts or {}
+	local limit, lx, ly = opts.limit, opts.x, opts.y
+	-- reverse: the walks run from the targets back to the starts, so steep ground is crossed uphill in the search's
+	-- order and steps and falls are taken from their landings back to their ledges
+	local reverse = opts.reverse
+	-- toward: a point every route goes on to (the other end), which a search to many targets aims at as a single
+	-- target's search aims at it
+	if opts.toward then
+		one, gx, gy = true, opts.toward.x, opts.toward.y
+	end
+	local function h(x, y)
+		return one and dist(x, y, gx, gy) or 0
+	end
+	-- Labels live in arrays indexed by a label id, one per polygon reached, so a label costs array slots and no tables:
+	-- its cost, parent label, tile and polygon; its funnel (apex x, y and cost, then the left and right points bounding
+	-- what the apex sees, false when it sees all of the next edge); the edge it came in by (a -> b) and the point it
+	-- chose there (c); whether that edge is shared with the parent. The rare parts (a gap's near span, steep ground's
+	-- downhill, a step or fall) go in `extra`.
+	local idOf, nid = {}, 0
+	local G, par, Tl, Pl, done, root, extra = {}, {}, {}, {}, {}, {}, {}
+	-- funnels in FN from 7 * id (seven slots), edges in E from 6 * id (a x, y, b x, y, c x, y)
+	local FN, E, sh = {}, {}, {}
+	-- a label for `key` at cost g, if none is settled or cheaper; returns its id
+	local function label(key, g)
+		local id = idOf[key]
+		if id then
+			if done[id] or G[id] <= g then
+				return nil
+			end
+		else
+			nid = nid + 1
+			id = nid
+			idOf[key] = id
+			done[id] = false
+		end
+		return id
+	end
+	local function set(id, g, parent, tile, P, F1, F2, F3, F4, F5, F6, F7, ax, ay, bx, by, cx, cy, shared, x)
+		G[id], par[id], Tl[id], Pl[id] = g, parent, tile, P
+		local f, e = 7 * id, 6 * id
+		FN[f], FN[f + 1], FN[f + 2], FN[f + 3] = F1, F2, F3, F4 or false
+		FN[f + 4], FN[f + 5], FN[f + 6] = F5 or false, F6 or false, F7 or false
+		E[e], E[e + 1], E[e + 2], E[e + 3], E[e + 4], E[e + 5] = ax, ay, bx, by, cx, cy
+		sh[id] = shared or false
+		extra[id] = x
+	end
+	-- the walk's cost from label id's funnel apex on to point (x, y): straight when the apex sees it, else round the
+	-- bound it lies beyond
+	local function toPoint(id, x, y)
+		local f = 7 * id
+		local AX, AY, AG, LX, LY = FN[f], FN[f + 1], FN[f + 2], FN[f + 3], FN[f + 4]
+		if LX then
+			if cross(AX, AY, LX, LY, x, y) > 0 then
+				return AG + dist(AX, AY, LX, LY) + dist(LX, LY, x, y)
+			end
+			local RX, RY = FN[f + 5], FN[f + 6]
+			if cross(AX, AY, RX, RY, x, y) < 0 then
+				return AG + dist(AX, AY, RX, RY) + dist(RX, RY, x, y)
+			end
+		end
+		return AG + dist(AX, AY, x, y)
+	end
+	-- the walk's cost from label id on to point (x, y) in its polygon, or nil: steep ground is walked only downhill
+	-- (uphill in reverse) and its crossing is pinned, so in a steep polygon the leg runs straight from the label's
+	-- crossing to the point and must descend
+	local function onto(id, x, y)
+		local tile, P = Tl[id], Pl[id]
+		local slope = steep(tile, P)
+		if slope then
+			local mx, my = E[6 * id + 4], E[6 * id + 5]
+			if mx ~= x or my ~= y then
+				local sx, sy = downhill(tile, slope)
+				if reverse then
+					sx, sy = -sx, -sy
+				end
+				if not descends(sx * (x - mx) + sy * (y - my)) then
+					return nil
+				end
+			end
+		end
+		return toPoint(id, x, y)
+	end
+	local hf, hk, hn = {}, {}, 0
+	local popKey
+	local function push(key, f)
+		hn = hn + 1
+		local i = hn
+		while i > 1 do
+			local j = floor(i / 2)
+			if hf[j] <= f then break end
+			hf[i], hk[i] = hf[j], hk[j]
+			i = j
+		end
+		hf[i], hk[i] = f, key
+	end
+	local fallOn
+	-- the next label off the heap; a queued step or fall coming up is resolved into its label (fallOn) on the way, so
+	-- nil when only those were left
+	local function pop()
+		local top = popKey()
+		while top and top < 0 do
+			fallOn(-top)
+			top = hn > 0 and popKey() or nil
+		end
+		return top
+	end
+	function popKey()
+		local top, lf, lk = hk[1], hf[hn], hk[hn]
+		hf[hn], hk[hn], hn = nil, nil, hn - 1
+		if hn > 0 then
+			local i = 1
+			while true do
+				local l = 2 * i
+				if l > hn then break end
+				local c = (l < hn and hf[l + 1] < hf[l]) and l + 1 or l
+				if hf[c] >= lf then break end
+				hf[i], hk[i] = hf[c], hk[c]
+				i = c
+			end
+			hf[i], hk[i] = lf, lk
+		end
+		return top
+	end
+	for i, p in ipairs(starts) do
+		local P = polyOf(p.tile, p.t)
+		local key = p.tile.id * KEY + P
+		local g = p.g or 0
+		local id = label(key, g)
+		if id then
+			set(id, g, false, p.tile, P, p.x, p.y, g, nil, nil, nil, nil, p.x, p.y, p.x, p.y, p.x, p.y)
+			root[id] = i
+			push(id, g + h(p.x, p.y))
+		end
+	end
+	-- queued steps and falls (negative heap keys): from label pendId, record pendF of pendTile, at pendG to its ledge
+	local pendId, pendTile, pendF, pendG, npend = {}, {}, {}, {}, 0
+	local function queueFall(id, tile, f, g0, key)
+		npend = npend + 1
+		pendId[npend], pendTile[npend], pendF[npend], pendG[npend] = id, tile, f, g0
+		push(-npend, key)
+	end
+	function fallOn(n)
+		local id, tile, f, g0 = pendId[n], pendTile[n], pendF[n], pendG[n]
+		pendId[n], pendTile[n], pendF[n], pendG[n] = nil, nil, nil, nil
+		local rec = T.Row(tile, f)
+		local land = use(rec.row, rec.col)
+		if land then
+			Mesh.FallEnds(tile, f, land)
+			local Q = polyOf(land, rec.finish)
+			local key2 = land.id * KEY + Q
+			local c = rec.cost
+			local g2 = g0 + c
+			local id2 = label(key2, g2)
+			if id2 then
+				set(id2, g2, id, land, Q, rec.lx, rec.ly, g2, nil, nil, nil, nil, rec.lx, rec.ly, rec.lx, rec.ly,
+					rec.lx, rec.ly, false,
+					{ ledge = { rec.qx, rec.qy }, link = c, fall = not rec.step, land = land, landT = rec.finish })
+				push(id2, g2 + h(rec.lx, rec.ly))
+			end
+		end
+	end
+	local function links(id, tile, P)
+	-- steps and falls from this polygon: walk to the ledge, the link's cost, on from the landing (in reverse, from
+	-- a landing here back to its ledge, within the tile)
+	if reverse then
+		for _, f in ipairs(tile.fallFrom and T.LandInto(tile, P) or {}) do
+			local rec = T.Row(tile, f)
+			if rec.step or S.falls then
+				Mesh.FallEnds(tile, f, tile)
+				local Q = polyOf(tile, rec.start)
+				local key2 = tile.id * KEY + Q
+				local c = T.Record(tile, f).cost
+				local g0 = onto(id, rec.lx, rec.ly)
+				local id2 = g0 and label(key2, g0 + c)
+				local g2 = g0 and g0 + c
+				if id2 then
+					set(id2, g2, id, tile, Q, rec.qx, rec.qy, g2, nil, nil, nil, nil, rec.qx, rec.qy, rec.qx, rec.qy,
+						rec.qx, rec.qy, false,
+						{ ledge = { rec.lx, rec.ly }, link = c, fall = not rec.step, land = tile, landT = rec.finish })
+					push(id2, g2 + h(rec.qx, rec.qy))
+				end
+			end
+		end
+	end
+	-- a step or fall is queued at a bound on its label's key, the walk to its ledge and the straight line on from
+	-- there (the link's cost is at least its run), and its landing is derived when that entry comes up: a link the
+	-- search never reaches costs no landing search and loads no tile
+	for _, f in ipairs(not reverse and tile.fallFrom and tile.fallFrom[P] or {}) do
+		local rec = T.Row(tile, f)
+		if rec.step or S.falls then
+			local qx, qy = T.Ledge(tile, f)
+			local g0 = onto(id, qx, qy)
+			if g0 then
+				queueFall(id, tile, f, g0, g0 + h(qx, qy))
+			end
+		end
+	end
+	end
+	local expanded = 0
+	-- settle on until every target is settled, or with `first` until one is (its polygon expanded, so the search
+	-- resumes where it stopped)
+	-- the heap's keys are the limit's own test when the search aims at the limit's point, so a search stopped at its
+	-- limit leaves the labels over it queued, and a resume under a higher limit goes on from them
+	local keyed = one and lx == gx and ly == gy
+	local function advance(first)
+	while hn > 0 do
+		if keyed and limit and hf[1] >= limit then
+			return
+		end
+		local id = pop()
+		if id and not done[id] and not (limit and G[id] + dist(E[6 * id + 4], E[6 * id + 5], lx, ly) >= limit) then
+			done[id] = true
+			expanded = expanded + 1
+			if expanded % 4 == 0 then
+				Check()
+			end
+			local stop = false
+			local tile, P = Tl[id], Pl[id]
+			local here = goalOf[tile.id * KEY + P]
+			local reached = false
+			for _, i in ipairs(here or {}) do
+				reached = reached or onto(id, targets[i].x, targets[i].y) ~= nil
+			end
+			-- a goal polygon counts once its label reaches a target there (steep ground may refuse the leg)
+			if reached then
+				left = left - 1
+				if left == 0 then break end
+				stop = first
+			end
+			local mx, my, g = E[6 * id + 4], E[6 * id + 5], G[id]
+			links(id, tile, P)
+			-- steep ground is walked only downhill: its crossing is pinned to the points the search chose, entry to exit
+			local slope = steep(tile, P)
+			local sx, sy
+			if slope then
+				sx, sy = downhill(tile, slope)
+				if reverse then
+					sx, sy = -sx, -sy
+				end
+			end
+			local _, m = polygon(tile, P)
+			for k = 0, m - 1 do
+				for n = 1, beyond(tile, P, k, use, reverse) do
+					local mode = bMode[n]
+					local t2, P2 = bTile[n], bPoly[n]
+					do
+						local ax, ay, bx, by, near
+						if mode == PORTAL then
+							-- a step across a gap: in through this edge's span of the row, out on the far edge's
+							local row = bRow[n]
+							local nl, nr, fl, fr = row[bNL[n]], row[bNR[n]], row[bFL[n]], row[bFR[n]]
+							near = { nl.x, nl.y, nr.x, nr.y }
+							ax, ay, bx, by = fl.x, fl.y, fr.x, fr.y
+						elseif mode == SHARED then
+							-- read straight from the tile: a search expands each polygon once, so a cached edge is never
+							-- read again
+							local first = polygon(tile, P)
+							ax, ay = vertex(tile, cornerOf(tile, slot(tile, first + k)))
+							bx, by = vertex(tile, cornerOf(tile, slot(tile, first + (k + 1) % m)))
+						else
+							local cx, cy, ex, ey = bCx[n], bCy[n], bDx[n] - bCx[n], bDy[n] - bCy[n]
+							ax, ay, bx, by = cx + bU0[n] * ex, cy + bU0[n] * ey, cx + bU1[n] * ex, cy + bU1[n] * ey
+						end
+						local key2 = t2.id * KEY + P2
+						-- the edge point nearest the previous one; out of steep ground, the nearest that is downhill of it
+						local ex, ey = bx - ax, by - ay
+						local k0, k1 = 0, 1
+						if slope then
+							-- downhill: (a + k e - m) . s > 0, linear in k
+							local c0, c1 = (ax - mx) * sx + (ay - my) * sy, ex * sx + ey * sy
+							if c1 > 0 then
+								k0 = math.max(k0, -c0 / c1)
+							elseif c1 < 0 then
+								k1 = math.min(k1, -c0 / c1)
+							elseif c0 <= 0 then
+								k0 = 2
+							end
+						end
+						local cx, cy, g2, F1, F2, F3, F4, F5, F6, F7
+						if slope or steep(t2, P2) then
+							-- a pinned crossing (steep ground walked downhill): the line bends there, so the funnel starts
+							-- again from it
+							local k = ((mx - ax) * ex + (my - ay) * ey) / (ex * ex + ey * ey)
+							k = k < k0 and k0 or k > k1 and k1 or k
+							cx, cy = ax + k * ex, ay + k * ey
+							g2 = k0 <= k1 and g + dist(mx, my, cx, cy) or nil
+							F1, F2, F3 = cx, cy, g2
+						else
+							-- the label's funnel through this edge (and a gap's near span first): its cost is the walk
+							-- along the corridor, not a sum of hops between chosen points
+							local f = 7 * id
+							local AX, AY, AG, LX, LY, RX, RY = FN[f], FN[f + 1], FN[f + 2], FN[f + 3], FN[f + 4], FN[f + 5], FN[f + 6]
+							if near then
+								AX, AY, AG, LX, LY, RX, RY = fstep(AX, AY, AG, LX, LY, RX, RY, near[1], near[2], near[3], near[4])
+							end
+							AX, AY, AG, LX, LY, RX, RY = fstep(AX, AY, AG, LX, LY, RX, RY, ax, ay, bx, by)
+							-- the part of the edge inside the funnel, k0..k1 along a -> b
+							local k0v, k1v = 0, 1
+							if LX then
+								for side = 0, 1 do
+									local px, py = side == 0 and LX or RX, side == 0 and LY or RY
+									local sg = side == 0 and -1 or 1
+									local c0 = sg * cross(AX, AY, px, py, ax, ay)
+									local c1 = sg * cross(AX, AY, px, py, bx, by)
+									-- inside: c >= 0, linear in k from c0 to c1
+									if c0 < 0 and c1 < 0 then
+										k0v, k1v = 2, -1
+									elseif c0 < 0 then
+										k0v = math.max(k0v, c0 / (c0 - c1))
+									elseif c1 < 0 then
+										k1v = math.min(k1v, c0 / (c0 - c1))
+									end
+								end
+								if k0v > k1v then
+									-- rounding at a ray through an end: the nearer end
+									k0v = (k0v + k1v) / 2
+									k0v = k0v < 0 and 0 or k0v > 1 and 1 or k0v
+									k1v = k0v
+								end
+							end
+							local k
+							if one then
+								-- the edge point on the shortest line from the apex to the goal that touches the edge's line:
+								-- the goal mirrored across it when both are on one side
+								local qx, qy = gx, gy
+								local cm, cq = cross(ax, ay, bx, by, AX, AY), cross(ax, ay, bx, by, gx, gy)
+								if cm * cq > 0 then
+									local f = 2 * cq / (ex * ex + ey * ey)
+									qx, qy = gx + f * ey, gy - f * ex
+									cq = -cq
+								end
+								local ix, iy = AX + (qx - AX) * cm / (cm - cq), AY + (qy - AY) * cm / (cm - cq)
+								if cm == cq then ix, iy = AX, AY end
+								k = ((ix - ax) * ex + (iy - ay) * ey) / (ex * ex + ey * ey)
+							else
+								k = ((AX - ax) * ex + (AY - ay) * ey) / (ex * ex + ey * ey)
+							end
+							k = k < k0v and k0v or k > k1v and k1v or k
+							cx, cy = ax + k * ex, ay + k * ey
+							g2 = AG + dist(AX, AY, cx, cy)
+							F1, F2, F3, F4, F5, F6, F7 = AX, AY, AG, LX, LY, RX, RY
+						end
+						if g2 and slope and (cx ~= mx or cy ~= my) and not descends(sx * (cx - mx) + sy * (cy - my)) then
+							g2 = nil
+						end
+						if g2 and limit and not keyed and g2 + dist(cx, cy, lx, ly) >= limit then
+							g2 = nil
+						end
+						local id2 = g2 and label(key2, g2)
+						if id2 then
+							local s2 = steep(t2, P2)
+							local x
+							if near or slope or s2 then
+								x = { near = near, from = slope and { sx, sy }, into = s2 and { downhill(t2, s2) } }
+								if s2 and reverse then
+									x.into[1], x.into[2] = -x.into[1], -x.into[2]
+								end
+							end
+							set(id2, g2, id, t2, P2, F1, F2, F3, F4, F5, F6, F7, ax, ay, bx, by, cx, cy, mode == SHARED, x)
+							push(id2, g2 + h(cx, cy))
+						end
+					end
+				end
+			end
+			if stop then
+				return
+			end
+		end
+	end
+	end
+	advance(opts.first)
+	local cost = {}
+	local function costs()
+		for k, list in pairs(goalOf) do
+			local id = idOf[k]
+			if id and done[id] then
+				for _, i in ipairs(list) do
+					cost[i] = onto(id, targets[i].x, targets[i].y)
+				end
+			end
+		end
+	end
+	costs()
+	-- The line through a target's chain of edges: the funnel, its crossings free. Steep ground is walked only downhill,
+	-- so a crossing whose line climbs the steep polygon on either side is pinned to the point the search chose and the
+	-- funnel run again, until no line climbs.
+	local function funnel(sx, sy, chain, gx, gy, pinned)
+		local portals, at, links, cuts = { { sx, sy, sx, sy } }, {}, {}, {}
+		for c, e in ipairs(chain) do
+			if e.ledge then
+				portals[#portals + 1] = { e.ledge[1], e.ledge[2], e.ledge[1], e.ledge[2] }
+				-- a link is not walked: the walked stretches either side are funnelled apart, and the landing (the
+				-- next portal) is marked with the link
+				cuts[#cuts + 1] = c
+				links[#links + 1] = e.link - dist(e.ledge[1], e.ledge[2], e[1], e[2])
+			end
+			if e.near then
+				portals[#portals + 1] = e.near
+			end
+			if pinned[c] then
+				portals[#portals + 1] = { e[5], e[6], e[5], e[6] }
+			elseif e.shared then
+				-- edges shared with the polygon left run along its winding; a join, border span or gap's far edge along
+				-- the far one
+				portals[#portals + 1] = { e[3], e[4], e[1], e[2] }
+			else
+				portals[#portals + 1] = { e[1], e[2], e[3], e[4] }
+			end
+			at[c] = #portals
+		end
+		portals[#portals + 1] = { gx, gy, gx, gy }
+		-- funnel (left = positive cross) over portals lo..hi, both points; each corner keeps the index of the portal
+		-- it bends on
+		local path = { { sx, sy, i = 1 } }
+		local function stretch(lo, hi)
+			local ax, ay = portals[lo][1], portals[lo][2]
+			local lx, ly, rx, ry = ax, ay, ax, ay
+			local li, ri, i, guard = lo, lo, lo + 1, 0
+			while i <= hi do
+				guard = guard + 1
+				if guard > 1000000 then error("funnel loop") end
+				local p = portals[i]
+				local restart = false
+				-- right side tightens when the new right is left of (or on) the current right ray
+				if cross(ax, ay, rx, ry, p[3], p[4]) >= 0 then
+					if (ax == rx and ay == ry) or cross(ax, ay, lx, ly, p[3], p[4]) < 0 then
+						rx, ry, ri = p[3], p[4], i
+					else
+						ax, ay = lx, ly
+						path[#path + 1] = { ax, ay, i = li }
+						i = li
+						lx, ly, rx, ry, ri = ax, ay, ax, ay, li
+						restart = true
+					end
+				end
+				if not restart and cross(ax, ay, lx, ly, p[1], p[2]) <= 0 then
+					if (ax == lx and ay == ly) or cross(ax, ay, rx, ry, p[1], p[2]) > 0 then
+						lx, ly, li = p[1], p[2], i
+					else
+						ax, ay = rx, ry
+						path[#path + 1] = { ax, ay, i = ri }
+						i = ri
+						lx, ly, rx, ry, li = ax, ay, ax, ay, ri
+					end
+				end
+				i = i + 1
+			end
+			path[#path + 1] = { portals[hi][1], portals[hi][2], i = hi }
+		end
+		local lo = 1
+		for _, c in ipairs(cuts) do
+			local e, land = chain[c], at[c]
+			stretch(lo, land - 1 - (e.near and 1 or 0))
+			path[#path + 1] = { portals[land][1], portals[land][2], i = land, link = e.link, fall = e.fall, tile = e.land, t = e.landT }
+			lo = land
+		end
+		stretch(lo, #portals)
+		return path, at, links
+	end
+	local function climbs(path, j, dir, before)
+		-- the segment crossing portal j: the one ending at or past it (before) or starting at or before it (after)
+		for k = 1, #path - 1 do
+			local i0, i1 = path[k].i, path[k + 1].i
+			if before and i0 < j and j <= i1 or not before and i0 <= j and j < i1 then
+				local dx, dy = path[k + 1][1] - path[k][1], path[k + 1][2] - path[k][2]
+				return (dx ~= 0 or dy ~= 0) and not descends(dx * dir[1] + dy * dir[2])
+			end
+		end
+		return false
+	end
+	local function path(i)
+		local gx, gy = targets[i].x, targets[i].y
+		local goalKey = targets[i].tile.id * KEY + polyOf(targets[i].tile, targets[i].t)
+		local id = idOf[goalKey]
+		if not (id and done[id]) then
+			return nil
+		end
+		local chain = {}
+		while par[id] do
+			local b = 6 * id
+			local e = { E[b], E[b + 1], E[b + 2], E[b + 3], E[b + 4], E[b + 5], shared = sh[id] }
+			local x = extra[id]
+			if x then
+				e.near, e.from, e.into = x.near, x.from, x.into
+				e.ledge, e.link, e.fall, e.land, e.landT = x.ledge, x.link, x.fall, x.land, x.landT
+			end
+			table.insert(chain, 1, e)
+			id = par[id]
+		end
+		local sx, sy = E[6 * id], E[6 * id + 1]
+		local pinned, line, links = {}, nil, nil
+		while true do
+			local at
+			line, at, links = funnel(sx, sy, chain, gx, gy, pinned)
+			local more = false
+			for c, e in ipairs(chain) do
+				if not pinned[c] and (e.from and climbs(line, at[c], e.from, true) or e.into and climbs(line, at[c], e.into, false)) then
+					pinned[c], more = true, true
+				end
+			end
+			if not more then
+				break
+			end
+		end
+		local len = 0
+		for j = 2, #line do
+			len = len + dist(line[j - 1][1], line[j - 1][2], line[j][1], line[j][2])
+		end
+		for _, d in ipairs(links) do
+			len = len + d
+		end
+		return len, line, root[id]
+	end
+	-- on to every target, pruned by a new limit
+	local function resume(newLimit)
+		local before = expanded
+		limit = newLimit or limit
+		advance(false)
+		costs()
+		return expanded - before
+	end
+	return { cost = cost, path = path, resume = resume }, expanded
+end
+
+-- One route from the starts to one target: its funnelled length, the search's expansions and the points.
+function Mesh.Channel(starts, target)
+	local r, expanded = Mesh.Spread(starts, { target })
+	if not r.cost[1] then
+		return nil, expanded
+	end
+	local len, path = r.path(1)
+	return len, expanded, path
+end
+
 -- The search: from placed starts, each at no cost, to placed targets, until each is reached or nothing is left; with
 -- `any`, until the first is reached, the cheapest from any start. With one target, or with `any` and targets at one
 -- plane point (the floors of a point given no height), the search is A* toward it; else it settles them all (h = 0).
@@ -1073,21 +1713,34 @@ local function run(starts, targets, any)
 	local found, pops = 0, 0
 	for i, p in ipairs(targets) do
 		s.target[i] = p
-		for _, P in ipairs(polysAt(p)) do
+		for _, P in ipairs(p.polys or polysAt(p)) do
 			local key = p.tile.id * KEY + P
 			s.targets[key] = s.targets[key] or {}
 			table.insert(s.targets[key], i)
 		end
+		if i % 16 == 0 then
+			Check()
+		end
 	end
-	local hx, hy = targets[1].x, targets[1].y
+	local hx, hy = targets[1] and targets[1].x, targets[1] and targets[1].y
 	for _, p in ipairs(targets) do
 		if p.x ~= hx or p.y ~= hy or not any and p ~= targets[1] then
 			hx, hy = nil, nil
 		end
 	end
+	if s.limit or s.watch then
+		hx, hy = nil, nil
+	end
 	s.hx, s.hy = hx, hy
+	if hx then
+		s.h0 = 1e18
+		for _, p in ipairs(starts) do
+			local d = dist(p.x, p.y, hx, hy)
+			if d < s.h0 then s.h0 = d end
+		end
+	end
 	for i, p in ipairs(starts) do
-		local r = newRoot(p.x, p.y, p.z, 0, nil, 0.5 - i)
+		local r = newRoot(p.x, p.y, p.z, p.g0 or 0, nil, 0.5 - i)
 		for _, P in ipairs(polysAt(p)) do
 			pushPoint(r, p.tile, P)
 		end
@@ -1098,17 +1751,20 @@ local function run(starts, targets, any)
 			trim(starts, targets)
 		end
 		local id = heapPop()
+		if s.limit and nF[id] > s.limit then
+			break
+		end
 		local root = nRoot[id]
 		if nKind[id] == GOAL then
 			local p = s.target[nEdge[id]]
 			if not p.g then
-				p.g, p.root = nF[id], root
+				p.g, p.root = goalG[id], root
 				found = found + 1
-				if any or found == #targets then
+				if any or found == #targets or p.stop then
 					break
 				end
 			end
-		elseif rG[root] <= s.best[rKey[root]] then
+		elseif rG[root] <= s.best[rKey[root]] and not (s.visible and rParent[root]) then
 			local tile = nodeTile(id)
 			here = rateOf(tile, nPoly[id])
 			if nKind[id] == POINT then
@@ -1130,7 +1786,7 @@ local function run(starts, targets, any)
 		free[#free + 1] = id
 		-- a slice is counted in pops: a pruned one also costs a dominance test, or a decode of its tile
 		pops = pops + 1
-		if pops % 256 == 0 then
+		if pops % 4 == 0 then
 			Check()
 		end
 	end
@@ -1212,7 +1868,7 @@ end
 Mesh.Release = release
 
 -- The search for walks between world points (Routing/MeshWalk.lua).
-Mesh.Begin, Mesh.Run, Mesh.Trace, Mesh.Use, Mesh.Guarded = begin, run, trace, use, guarded
+Mesh.Begin, Mesh.Run, Mesh.Trace, Mesh.Use, Mesh.Guarded, Mesh.PolysAt = begin, run, trace, use, guarded, polysAt
 
 ---The running search's state: its options, allowed and held tiles and counts; nil between searches.
 function Mesh.Running()

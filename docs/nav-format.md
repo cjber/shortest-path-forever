@@ -572,7 +572,7 @@ over the gate graph like a walk between tiles.
 ### 4.6 Far copy
 
 A route that only crosses a tile reads its gate rows, nodes, edges, incoming list and the records of its ledge nodes
-(`Routing/MeshCorridor.lua`); the arcs need S1's components, so they serve the end tiles alone. The far copy
+(`Routing/MeshWalk.lua`); the arcs need S1's components, so they serve the end tiles alone. The far copy
 (`mesh_sections.far_blob`) is a blob of exactly that, with flags bit 1 set and the full blob's coding:
 
 ```

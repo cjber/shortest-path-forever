@@ -215,7 +215,7 @@ function Path.Ground(map, x, y, z)
 	if type(z) ~= "number" then
 		return nil
 	end
-	local tile = T.Ready(map, 31 - floor(x / T.TILE), 31 - floor(y / T.TILE))
+	local tile = T.Ready(map, T.At(x, y))
 	if not tile then
 		return nil
 	end

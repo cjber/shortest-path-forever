@@ -21,7 +21,8 @@ local SWIM = 3.0
 local WATER = 2
 
 local function dist(a, b)
-	return sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+	local dx, dy = a.x - b.x, a.y - b.y
+	return sqrt(dx * dx + dy * dy)
 end
 
 -- The stretches of the segment (x0, y0) -> (x1, y1), global steps, from triangle t of `tile`, over one kind of
@@ -70,7 +71,7 @@ local function measure(map, points, swim)
 		if b.link then
 			cost = cost + b.link
 		else
-			local tile = get(31 - floor(a.x / TILE), 31 - floor(a.y / TILE))
+			local tile = get(T.At(a.x, a.y))
 			stretches(tile, T.Locate(tile, a.X, a.Y, a.z), a.X, a.Y, b.X, b.Y, get, function(s0, s1, w)
 				local yards = (s1 - s0) * length
 				cost = cost + (w and swim or 1) * yards

@@ -5,12 +5,19 @@ if ns.broken then
 	return
 end
 
--- Walks between world points on the triangle mesh: each end placed on the mesh, the tiles picked on the gate graph
--- (Routing/MeshCorridor.lua), and the search in Routing/Mesh.lua run over them.
+-- Walks between world points on the triangle mesh. A walk that leaves its tile crosses one of the tile's gates or
+-- ledges, so:
+--   1. each end's polygon search (Mesh.Spread) costs the walk from that end to every node of its tile;
+--   2. the bake's gate graph carries those costs from the start tile's nodes on to the goal tile's (A* toward the goal);
+--   3. the end searches resume under rising limits, the middle run again after each, until no node left unsettled can
+--      be on a cheaper walk;
+--   4. the line: each end's funnel to its chosen node, and each gate-graph edge drawn by a search inside its tile.
+-- Within one tile the walk straight from start to goal is a candidate too.
 local Mesh = ns.Mesh
 local T = ns.MeshTile
-local floor, max = math.floor, math.max
-local STEPS, TILE = T.STEPS, T.TILE
+local floor, max, sqrt = math.floor, math.max, math.sqrt
+local STEPS, KEY, Check = T.STEPS, Mesh.KEY, T.Check
+local ORIGIN, GRID = T.ORIGIN, T.GRID
 
 -- A world point { x, y, z, band } (yards, z and band optional) on the mesh: its tile, triangle and global position in
 -- steps, on the triangle the point stands or lands on (MeshTile.Locate), moved onto the nearest triangle when it
@@ -22,7 +29,7 @@ local STEPS, TILE = T.STEPS, T.TILE
 -- point on the mesh names no floor: every floor holding it is an end, and the walk takes the cheapest. Returns the
 -- placed ends, one or more, all at the point's plane position.
 local function place(p)
-	local row, col = 31 - floor(p.x / TILE), 31 - floor(p.y / TILE)
+	local row, col = T.At(p.x, p.y)
 	local X, Y = p.x * STEPS, p.y * STEPS
 	local tile, t, rank = Mesh.Use(row, col), nil, nil
 	if tile and p.z == nil and p.band then
@@ -45,10 +52,10 @@ local function place(p)
 	-- nearer in the plane than the best found holds none nearer in space either.
 	local span, bias = T.TILE_STEPS, T.XY_BIAS
 	local function probe(i, j)
-		if i < 0 or i > 63 or j < 0 or j > 63 then
+		if i < 0 or i >= GRID or j < 0 or j >= GRID then
 			return
 		end
-		local x0, y0 = (31 - i) * span - bias, (31 - j) * span - bias
+		local x0, y0 = (ORIGIN - i) * span - bias, (ORIGIN - j) * span - bias
 		local gx = max(x0 - X, 0, X - x0 - span - 2 * bias)
 		local gy = max(y0 - Y, 0, Y - y0 - span - 2 * bias)
 		local u = (not tile or gx * gx + gy * gy < rank) and Mesh.Use(i, j)
@@ -59,7 +66,7 @@ local function place(p)
 			end
 		end
 	end
-	for r = 1, 63 do
+	for r = 1, GRID - 1 do
 		if tile and rank <= max(0, (r - 1) * span - bias) ^ 2 then
 			break
 		end
@@ -86,109 +93,579 @@ local function place(p)
 	return ends
 end
 
--- Whether the reach arcs prove no walk inside their tile joins any of ends a to any of ends b (Mesh.Apart).
-local function apart(a, b, falls)
-	for _, p in ipairs(a) do
-		for _, q in ipairs(b) do
-			if p.tile ~= q.tile or not Mesh.Apart(p, q, falls) then
-				return false
+
+local function dist(ax, ay, bx, by)
+	local dx, dy = ax - bx, ay - by
+	return sqrt(dx * dx + dy * dy)
+end
+
+-- A binary heap of (f, id) in two parallel arrays, h.f and h.id, h.n long: a table per entry was a warm walk's largest
+-- allocation.
+local function newHeap()
+	return { f = {}, id = {}, n = 0 }
+end
+
+local function hPush(h, f, id)
+	local hf, hi = h.f, h.id
+	local n = h.n + 1
+	h.n = n
+	while n > 1 do
+		local p = floor(n / 2)
+		if hf[p] <= f then
+			break
+		end
+		hf[n], hi[n] = hf[p], hi[p]
+		n = p
+	end
+	hf[n], hi[n] = f, id
+end
+
+-- The least entry's f and id, removed.
+local function hPop(h)
+	local hf, hi, n = h.f, h.id, h.n
+	local topF, topId, lastF, lastId = hf[1], hi[1], hf[n], hi[n]
+	hf[n], hi[n] = nil, nil
+	n = n - 1
+	h.n = n
+	if n > 0 then
+		local i = 1
+		while true do
+			local c = i * 2
+			if c > n then
+				break
+			end
+			if c < n and hf[c + 1] < hf[c] then
+				c = c + 1
+			end
+			if lastF <= hf[c] then
+				break
+			end
+			hf[i], hi[i] = hf[c], hi[c]
+			i = c
+		end
+		hf[i], hi[i] = lastF, lastId
+	end
+	return topF, topId
+end
+
+-- Node n of `graph` (tile's far graph) as a point { t, x, y, z } on tile: a gate's point, a ledge record's start, or an
+-- incoming record's landing.
+local function nodePoint(tile, graph, n)
+	local kind, ref = graph.node[n + 1], graph.ref[n + 1] + 1
+	if kind == 0 then
+		local gp = T.GatePoint(tile, ref)
+		return gp and { t = gp.t, x = gp.x, y = gp.y, z = gp.z }
+	elseif kind == 1 then
+		local rec = T.Record(tile, ref)
+		return { t = rec.start, x = rec.qx, y = rec.qy, z = T.Height(tile, rec.start, rec.qx, rec.qy) }
+	end
+	local inc = graph.incoming[ref]
+	return { t = inc.finish, x = inc.lx, y = inc.ly, z = T.Height(tile, inc.finish, inc.lx, inc.ly) }
+end
+
+-- Tile's far graph, its node points kept on it (graph.nodeAt) as they are worked out; nil for a tile with none.
+local function nodeGraph(map, tile)
+	local graph = T.GetFar(map, tile.row, tile.col)
+	if graph and not graph.nodeAt then
+		T.Gates(graph)
+		T.Graph(graph)
+		T.Bind(tile)
+		graph.nodeAt = {}
+	end
+	return graph or nil
+end
+
+-- Node n's point on tile (false for none), worked out once: a record node's reads its record, so the draw asks only for
+-- the nodes its walk passes rather than every node of the tile.
+local function nodeOf(map, tile, n)
+	local graph = nodeGraph(map, tile)
+	if not graph then
+		return nil
+	end
+	local q = graph.nodeAt[n]
+	if q == nil then
+		q = nodePoint(tile, graph, n)
+		if q then
+			q.tile = tile
+			q.polys = Mesh.PolysAt(q)
+			q.tile = nil
+		end
+		q = q or false
+		graph.nodeAt[n] = q
+	end
+	return q
+end
+
+-- Every node point of tile, by node: the end searches' targets.
+local function tileNodes(map, tile)
+	local graph = nodeGraph(map, tile)
+	if not graph then
+		return nil
+	end
+	for n = 0, graph.nnodes - 1 do
+		nodeOf(map, tile, n)
+		Check()
+	end
+	return graph.nodeAt
+end
+
+-- The points of a search's path (Mesh.Spread) added to `line`, each on `tile` unless it carries its own (a link's
+-- landing), a link's cost turned to yards.
+local function addPath(line, path, tile)
+	for _, q in ipairs(path) do
+		line[#line + 1] = {
+			X = q[1],
+			Y = q[2],
+			fall = q.fall,
+			link = q.link and q.link / STEPS,
+			tile = q.tile or tile,
+			t = q.tile and q.t,
+		}
+	end
+end
+
+-- The walk of a graph edge inside its tile, added to `line`. Spread pins one crossing per polygon edge, so through
+-- steep ground, where the only walk may bend on an edge to stay downhill, it can miss a walk the baker's graph holds;
+-- Run's turn points on those edges find it, so Run draws what Spread cannot. Returns whether it drew one.
+local function drawEdge(line, map, tile, p, q, opts, stats)
+	local o = { falls = opts.falls, rate = opts.rate, allow = { [tile.key] = true } }
+	Mesh.Begin(map, o)
+	local b = { tile = tile, t = q.t, x = q.x, y = q.y, z = q.z }
+	local a = { tile = tile, t = p.t, x = p.x, y = p.y, z = p.z }
+	local r, expanded = Mesh.Spread({ a }, { b })
+	stats.expanded = stats.expanded + (expanded or 0)
+	Mesh.Release()
+	if r and r.cost[1] then
+		local _, path = r.path(1)
+		addPath(line, path, tile)
+		return true
+	end
+	Mesh.Begin(map, o)
+	local s = Mesh.Running()
+	Mesh.Run({ a }, { b }, true)
+	stats.expanded, stats.runDrawn = stats.expanded + s.expanded, stats.runDrawn + 1
+	local chain = b.g and Mesh.Trace(b)
+	Mesh.Release()
+	for _, c in ipairs(chain or {}) do
+		line[#line + 1] = { X = c.X, Y = c.Y, z = c.z, fall = c.fall, link = c.link }
+	end
+	return chain ~= nil
+end
+
+-- The walk from ends `starts` to ends `goals` (place): its line ({ X, Y, z or tile and t, fall, link } in walking order),
+-- or nil.
+local function plan(map, starts, goals, opts, stats)
+	local a, b = starts[1], goals[1]
+	-- the far graphs by tile key: a gate-graph state is tile.id * KEY + node
+	local graphs = {}
+	local function graph(row, col)
+		local key = row * T.ROW + col
+		local g = graphs[key]
+		if g == nil then
+			g = T.GetFar(map, row, col) or false
+			if g then
+				T.Gates(g)
+				T.Graph(g)
+				if not g.gateNode then
+					g.gateNode, g.recNode = {}, {}
+					for n = 0, g.nnodes - 1 do
+						if g.node[n + 1] == 0 then
+							g.gateNode[g.ref[n + 1]] = n
+						elseif g.node[n + 1] == 1 then
+							g.recNode[g.ref[n + 1] + 1] = n
+						end
+					end
+				end
+			end
+			graphs[key] = g
+		end
+		return g
+	end
+	local function graphOf(id)
+		return graphs[floor(id / KEY) % T.MAP]
+	end
+	-- a node's point in the plane for the A* bound: a gate's middle, an incoming landing; none for a ledge record
+	local function at(g, n)
+		local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
+		if kind == 0 then
+			return T.GateMid(g, ref)
+		elseif kind == 1 then
+			return nil
+		end
+		return g.incoming[ref].lx, g.incoming[ref].ly
+	end
+	local NONE = {}
+	-- the edges into node n, decoded once and kept with the graph: { from, cost, flag } flat
+	local function into(g, n)
+		local rev = g.rev
+		if not rev then
+			rev = {}
+			local to, cost, flag = {}, {}, {}
+			for m = 0, g.nnodes - 1 do
+				for i = 1, T.Edges(g, m, to, cost, flag) do
+					local l = rev[to[i]]
+					if not l then
+						l = {}
+						rev[to[i]] = l
+					end
+					l[#l + 1], l[#l + 2], l[#l + 3] = m, cost[i], flag[i]
+				end
+				Check()
+			end
+			g.rev = rev
+		end
+		return rev[n] or NONE
+	end
+	-- a node's edges out, decoded once and kept with the graph: the middle runs again under each new limit, and a warm
+	-- walk reads them again. One flat array per graph, a node's run at g.outAt[n]: its edge count, then to, cost and flag
+	-- per edge.
+	local eTo, eCost, eFlag = {}, {}, {}
+	local function out(g, n)
+		local outAt, flat = g.outAt, g.outFlat
+		if not outAt then
+			outAt, flat = {}, {}
+			g.outAt, g.outFlat = outAt, flat
+		end
+		local o = outAt[n]
+		if not o then
+			o = #flat + 1
+			local k = T.Edges(g, n, eTo, eCost, eFlag)
+			flat[o] = k
+			for i = 1, k do
+				local q = o + 3 * i - 2
+				flat[q], flat[q + 1], flat[q + 2] = eTo[i], eCost[i], eFlag[i]
+			end
+			outAt[n] = o
+		end
+		return o, flat
+	end
+	local falls = opts.falls
+	-- A* over the gate graph from seeds { graph, node, cost } toward point (ax, ay); `reverse` walks the edges backward
+	-- (costs to the seeds instead of from them). The bound is consistent, so a state's cost is final when it pops
+	-- (st.done). st.run(limit, want, first) carries on until the cheapest open bound passes `limit`, or every state in
+	-- `want` (or with `first` one of them) is done; it can be run again with a higher limit.
+	local function pass(seeds, reverse, ax, ay)
+		-- viaFall[id]: the edge reaching id is one whose walk takes its tile's falls (the bake's edge flag bit 0)
+		local best, parent, how, h, done, viaFall = {}, {}, {}, newHeap(), {}, {}
+		local function push(g, n, c, from, kind, fall)
+			local id = g.id * KEY + n
+			if not done[id] and (not best[id] or c < best[id]) then
+				best[id], parent[id], how[id], viaFall[id] = c, from, kind, fall
+				local x, y = at(g, n)
+				hPush(h, c + (x and dist(x, y, ax, ay) or 0), id)
+			end
+		end
+		for _, sd in ipairs(seeds) do
+			push(sd[1], sd[2], sd[3], nil, "seed")
+		end
+		local st = { done = done, parent = parent, how = how, viaFall = viaFall }
+		function st.run(limit, want, first)
+			local left = 0
+			for id in pairs(want or NONE) do
+				if not done[id] then
+					left = left + 1
+				end
+			end
+			while h.n > 0 do
+				if limit and h.f[1] > limit then
+					return
+				end
+				local topF, id = hPop(h)
+				local g, n, c = graphOf(id), id % KEY, best[id]
+				local x, y = at(g, n)
+				if not done[id] and topF <= c + (x and dist(x, y, ax, ay) or 0) + 1e-6 then
+					done[id] = c
+					if reverse then
+						local l = into(g, n)
+						for i = 1, #l, 3 do
+							if falls or l[i + 2] % 2 == 0 then
+								push(g, l[i], c + l[i + 1], id, "edge", l[i + 2] % 2 == 1)
+							end
+						end
+					else
+						local o, flat = out(g, n)
+						for i = o + 1, o + 3 * flat[o], 3 do
+							if falls or flat[i + 2] % 2 == 0 then
+								push(g, flat[i], c + flat[i + 1], id, "edge", flat[i + 2] % 2 == 1)
+							end
+						end
+					end
+					local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
+					if kind == 0 then
+						-- a crossing is the same both ways: the gates' middles apart
+						local gate = g.gate[ref]
+						local orow, ocol = T.Beside(g.row, g.col, gate.side)
+						local o = orow and graph(orow, ocol)
+						if o then
+							for i = 1, #gate.peers, 3 do
+								local m = o.gateNode[gate.peers[i]]
+								if m then
+									local px, py = at(o, m)
+									push(o, m, c + dist(x, y, px, py), id, "cross")
+								end
+							end
+						end
+					elseif kind == 1 and not reverse then
+						local rec = T.Record(g, ref)
+						if rec.step or falls then
+							local o = graph(rec.row, rec.col)
+							local m = o and o.landingNode[T.RecordKey(g.key, ref)]
+							if m then
+								push(o, m, c + rec.cost, id, rec.step and "step" or "fall")
+							end
+						end
+					elseif kind == 3 and reverse then
+						local inc = g.incoming[ref]
+						local o = graph(inc.row, inc.col)
+						local m = o and o.recNode[inc.f]
+						if m then
+							local rec = T.Record(o, inc.f)
+							if rec.step or falls then
+								push(o, m, c + rec.cost, id, "fall")
+							end
+						end
+					end
+					Check()
+					if want and want[id] then
+						left = left - 1
+						if left == 0 or first then
+							return id
+						end
+					end
+				end
+			end
+		end
+		return st
+	end
+	local function spread(tile, from, to, o)
+		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [tile.key] = true } })
+		local r, expanded = Mesh.Spread(from, to, o)
+		Mesh.Release()
+		stats.expanded, stats.searches = stats.expanded + (expanded or 0), stats.searches + 1
+		return r
+	end
+	local best, line
+	if a.tile == b.tile then
+		local r = spread(a.tile, starts, goals)
+		for i in ipairs(goals) do
+			local c = r.cost[i]
+			if c and (not best or c < best) then
+				local _, path = r.path(i)
+				best, line = c, {}
+				addPath(line, path, a.tile)
+				stats.mode = "direct"
 			end
 		end
 	end
-	return true
-end
-
--- The first of `ends` a search reached, or nil.
-local function reached(ends)
-	for _, p in ipairs(ends) do
-		if p.g then
-			return p
+	local ga, gb = graph(a.tile.row, a.tile.col), graph(b.tile.row, b.tile.col)
+	if not (ga and gb) then
+		return line
+	end
+	local na, nb = tileNodes(map, a.tile) or NONE, tileNodes(map, b.tile) or NONE
+	-- a node whose straight lines to both ends already pass the known walk's cost is on no cheaper walk
+	local function inside(p)
+		return not best or dist(a.x, a.y, p.x, p.y) + dist(p.x, p.y, b.x, b.y) < best
+	end
+	local function targets(nodes, tile)
+		local list, nodeAt = {}, {}
+		for n, p in pairs(nodes) do
+			if p and inside(p) then
+				list[#list + 1] = { tile = tile, t = p.t, x = p.x, y = p.y }
+				nodeAt[#list] = n
+			end
+		end
+		return list, nodeAt
+	end
+	local toA, nodeOfA = targets(na, a.tile)
+	local toB, nodeOfB = targets(nb, b.tile)
+	if not (toA[1] and toB[1]) then
+		return line
+	end
+	-- 1. each end's search to every node of its tile (the goal's in reverse: from the goal back to its nodes). With a
+	-- walk already known, a label whose cost plus its straight line to the other end exceeds it is on no cheaper walk.
+	-- Each search stops at the first node it settles; the middle from there bounds the walk, and both resume under it.
+	local rA = spread(a.tile, starts, toA, { limit = best, x = b.x, y = b.y, first = true, toward = b })
+	local rB = spread(b.tile, goals, toB, { limit = best, x = a.x, y = a.y, first = true, reverse = true, toward = a })
+	local want = {}
+	for _, n in pairs(nodeOfB) do
+		want[gb.id * KEY + n] = true
+	end
+	-- 2. the gate graph from the start tile's nodes on to the goal tile's. U is the cheapest settled goal-tile node's cost
+	-- plus its cost on to the goal. Pass bounds (cost plus the straight line to the goal) are lower bounds on any walk
+	-- through a node, so once the pass's bound passes U no unsettled node is on a cheaper walk.
+	local function middle(limit)
+		local seeds = {}
+		for i, n in pairs(nodeOfA) do
+			if rA.cost[i] then
+				seeds[#seeds + 1] = { ga, n, rA.cost[i] }
+			end
+		end
+		local st = pass(seeds, false, b.x, b.y)
+		local U, jb
+		while st.run(U or limit, want, true) do
+			for i, n in pairs(nodeOfB) do
+				local c, cb = st.done[gb.id * KEY + n], rB.cost[i]
+				if c and cb and (not U or c + cb < U) then
+					U, jb = c + cb, i
+				end
+			end
+		end
+		if U and (not limit or U < limit) then
+			return { U = U, jb = jb, st = st }
 		end
 	end
+	-- 3. both end searches resume under rising limits, each round followed by the middle when a node gained a cost; the
+	-- middle can only lower U, and a limit at or over U has settled every node on a cheaper walk. The limit's excess over
+	-- the straight line grows by a constant factor a round, so the searches stop near the walk's own cost; the factor
+	-- sets only how often the middle runs, never which walk is found.
+	local m = middle(best)
+	local D, step, costed = dist(a.x, a.y, b.x, b.y), 1 / 32, -1
+	repeat
+		local bound = m and m.U or best
+		local L = D * (1 + step)
+		if bound and L >= bound then
+			L = bound
+		end
+		step = step * 1.3
+		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [a.tile.key] = true } })
+		stats.expanded = stats.expanded + rA.resume(L)
+		Mesh.Release()
+		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [b.tile.key] = true } })
+		stats.expanded = stats.expanded + rB.resume(L)
+		Mesh.Release()
+		local n = 0
+		for i in pairs(nodeOfA) do
+			n = n + (rA.cost[i] and 1 or 0)
+		end
+		for i in pairs(nodeOfB) do
+			n = n + (rB.cost[i] and 1 or 0)
+		end
+		if n ~= costed then
+			costed = n
+			m = middle(m and m.U or best) or m
+		end
+	until bound and L >= bound
+	if not m then
+		return line
+	end
+	-- 4. the line: the start's funnel to the chosen start-tile node, each gate-graph step, the goal's funnel
+	local st = m.st
+	local _, pathR = rB.path(m.jb)
+	local order, id = {}, gb.id * KEY + nodeOfB[m.jb]
+	while id do
+		table.insert(order, 1, id)
+		id = st.parent[id]
+	end
+	local i0
+	for i, n in pairs(nodeOfA) do
+		if n == order[1] % KEY then
+			i0 = i
+		end
+	end
+	local _, pathA = rA.path(i0)
+	-- the searches end here: the draw needs only the walk's order, each step's kind and the two end paths, so their
+	-- state is let go before the draw decodes the walk's tiles
+	local how, viaFall = {}, {}
+	for i = 2, #order do
+		how[i], viaFall[i] = st.how[order[i]], st.viaFall[order[i]]
+	end
+	rA, rB, st, m = nil, nil, nil, nil
+	line = {}
+	addPath(line, pathA, a.tile)
+	for i = 2, #order do
+		local g, n = graphOf(order[i]), order[i] % KEY
+		local kind = how[i]
+		Mesh.Begin(map, {})
+		local tile = Mesh.Use(g.row, g.col)
+		Mesh.Release()
+		if kind == "edge" then
+			local p0 = graphOf(order[i - 1]) == g and nodeOf(map, tile, order[i - 1] % KEY) or nil
+			local p1 = nodeOf(map, tile, n)
+			-- an edge whose walk takes no fall is drawn without them, so its tile's records are never read
+			local o = { falls = falls and viaFall[i], rate = opts.rate }
+			-- the graph holds this walk, so a tile search that finds none is a bug, never a straight line
+			if not (p0 and p1 and drawEdge(line, map, tile, p0, p1, o, stats)) then
+				error(string.format("gate-graph edge in tile %d/%d not drawn", g.row, g.col))
+			end
+		elseif kind == "fall" or kind == "step" then
+			local p = nodeOf(map, tile, n)
+			if p then
+				line[#line + 1] = { X = p.x, Y = p.y, z = p.z, fall = kind == "fall" or nil, link = 0 }
+			end
+		end
+	end
+	-- the goal's search ran from the goal, so a link's mark (on the point ending it) sits on its ledge; in walking order
+	-- it moves to the landing, the point after the ledge
+	for i = #pathR, 1, -1 do
+		local q, nxt = pathR[i], pathR[i + 1] or NONE
+		line[#line + 1] = {
+			X = q[1],
+			Y = q[2],
+			fall = nxt.fall,
+			link = nxt.link and nxt.link / STEPS,
+			tile = nxt.tile or b.tile,
+			t = nxt.tile and nxt.t,
+		}
+	end
+	stats.middle, stats.mode = #order, "gates"
+	return line
 end
 
-local function count(set)
-	local n = 0
-	for _ in pairs(set) do
-		n = n + 1
+-- The line as the walk's points ({ x, y, X, Y, z, fall, link }, as Mesh.Trace gives them) and its horizontal and 3D
+-- lengths in yards, falls excluded. A point with no height takes its tile's floor under it nearest the walk's height
+-- so far.
+local function finish(line)
+	local points, flat, deep, z = {}, 0, 0, nil
+	for _, q in ipairs(line) do
+		local prev = points[#points]
+		if not prev or q.link or q.X ~= prev.X or q.Y ~= prev.Y then
+			local qz = q.z
+			if not qz then
+				local t = q.t or T.Locate(q.tile, q.X, q.Y, z)
+				qz = t and T.Height(q.tile, t, q.X, q.Y) or z
+			end
+			z = qz
+			local p = { x = q.X / STEPS, y = q.Y / STEPS, X = q.X, Y = q.Y, z = qz, fall = q.fall, link = q.link }
+			points[#points + 1] = p
+			if prev and not p.fall then
+				local d = dist(prev.x, prev.y, p.x, p.y)
+				flat = flat + d
+				deep = deep + sqrt(d * d + (p.z - prev.z) ^ 2)
+			end
+		end
 	end
-	return n
+	return points, flat, deep
 end
 
 local function walk(map, a, b, opts)
-	Mesh.Begin(map, opts)
+	local falls = opts.falls ~= false
+	Mesh.Begin(map, { falls = falls })
 	local starts, goals = place(a), place(b)
+	Mesh.Release()
 	if not starts or not goals then
 		-- the map holds no triangle in reach of either: both ends are off it
-		Mesh.Release()
 		return nil, "offmesh"
 	end
-	local stats = { expanded = 0 }
-	local S = Mesh.Running()
-	if opts.corridor ~= false and (starts[1].tile ~= goals[1].tile or apart(starts, goals, S.falls)) then
-		local set, seq = Mesh.Corridor(starts, goals, S)
-		if not set then
-			-- every walk out of a tile leaves through a gate the graph holds, so none exists
-			Mesh.Release()
-			return nil, "unreachable"
-		end
-		stats.corridor = count(set)
-		S.allow = set
-		local points, flat, deep, first, last
-		if opts.refine ~= false then
-			points, flat, deep, first, last = Mesh.Refine(map, opts, seq, stats)
-		end
-		if points then
-			Mesh.Release()
-			return {
-				length = flat,
-				length3d = deep,
-				points = points,
-				stats = stats,
-				startOff = first.off,
-				goalOff = last.off,
-			}
-		end
-		-- refinement off, or a stretch the plan promised has no walk in its tile: search the corridor whole
-		Mesh.Begin(map, opts, Mesh.Running().held)
-		S = Mesh.Running()
-		S.allow = set
-		if Mesh.Run(starts, goals, true) == 0 then
-			-- the corridor's tiles hold no walk the gate graph promised: search them all
-			stats.expanded, stats.fallback = S.expanded, true
-			Mesh.Begin(map, opts, S.held)
-		end
+	local stats = { searches = 0, expanded = 0, middle = 0, runDrawn = 0 }
+	local line = plan(map, starts, goals, { falls = falls, rate = opts.rate }, stats)
+	if not line then
+		return nil, "unreachable"
 	end
-	if not reached(goals) then
-		Mesh.Run(starts, goals, true)
-	end
-	S = Mesh.Running()
-	stats.expanded = stats.expanded + S.expanded
-	stats.tiles = count(S.held)
-	local result
-	local goal = reached(goals)
-	if goal then
-		local points, flat, deep = Mesh.Trace(goal)
-		result = {
-			length = flat,
-			length3d = deep,
-			points = points,
-			stats = stats,
-			startOff = starts[1].off,
-			goalOff = goal.off,
-		}
-	end
-	Mesh.Release()
-	return result, not result and "unreachable" or nil
+	local points, flat, deep = finish(line)
+	return {
+		length = flat,
+		length3d = deep,
+		points = points,
+		stats = stats,
+		startOff = starts[1].off,
+		goalOff = goals[1].off,
+	}
 end
 
 ---The walk on `map` from a to b, each { x, y, z } in world yards: { length (horizontal yards, falls excluded),
----length3d, points, stats }, or nil and "offmesh" when the map holds no triangle to
----place its ends on, or nil and "unreachable". Runs to completion; the game
----uses Request. opts: falls = false to take none; corridor = false to search every
----tile, for data without S3 edges; refine = false to search the corridor's tiles whole rather than refine the gate
----plan a tile at a time (Mesh.Refine). With the corridor, a walk between tiles the gate graph cannot join is
----unreachable at once.
+---length3d, points, stats, startOff, goalOff }, or nil and "offmesh" when the map holds no triangle to place its ends
+---on, or nil and "unreachable". Runs to completion; the game uses Request. opts: falls = false to take none; rate, the
+---search's cost rate (Routing/MeshPath.lua), within each end's and each edge's tile.
 function Mesh.Walk(map, a, b, opts)
 	return Mesh.Guarded(walk, map, a, b, opts or {})
 end

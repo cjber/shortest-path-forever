@@ -63,7 +63,6 @@ function env.load()
 		"MeshEdges",
 		"Mesh",
 		"MeshQueue",
-		"MeshCorridor",
 		"MeshWalk",
 		"MeshSight",
 		"MeshPath",

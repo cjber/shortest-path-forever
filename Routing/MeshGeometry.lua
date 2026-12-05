@@ -21,17 +21,20 @@ local word, width = MeshTile.word, MeshTile.width
 -- Half-edges: entry i of the flat corner list (1-based, of triangle floor((i - 1) / 3)) stands for the edge from that
 -- corner to the next. Each vertex lists the half-edges leaving it in two flat arrays, head[v + 1] (0 for none) and
 -- link[i], so an edge's holders are found along its tail's list, a vertex's few edges, with no table keyed by edge.
-local function hold(tri, head, link, i)
-	local v = tri[i] + 1
-	link[i], head[v] = head[v], i
+-- to[i] is the edge's head, the next corner, kept so a walk along a list reads it with no corner arithmetic.
+local function hold(tri, head, link, to, o)
+	for i = o + 1, o + 3 do
+		local v = tri[i] + 1
+		link[i], head[v] = head[v], i
+	end
+	to[o + 1], to[o + 2], to[o + 3] = tri[o + 2], tri[o + 3], tri[o + 1]
 end
 
 -- The number of half-edges a -> b and the last one found (0 for none).
-local function holders(tri, head, link, a, b)
+local function holders(to, head, link, a, b)
 	local n, last, i = 0, 0, head[a + 1]
 	while i > 0 do
-		local k = (i - 1) % 3
-		if tri[i - k + (k + 1) % 3] == b then
+		if to[i] == b then
 			n, last = n + 1, i
 		end
 		i = link[i]
@@ -46,6 +49,13 @@ local function heads(nv)
 		head[v] = 0
 	end
 	return head
+end
+
+-- A probability's next value after a 0 (ZERO) and after a 1 (ONE): one index in place of the update's arithmetic, which
+-- the decoder pays on every bit
+local ZERO, ONE = {}, {}
+for q = 0, 2048 do
+	ZERO[q], ONE[q] = q + (2048 - q - (2048 - q) % 32) / 32, q - (q - q % 32) / 32
 end
 
 -- The range coder of coding 1 (tools/baker/mesh_range.py) over the n bytes of s from pos. Returns bit(p, i), the
@@ -66,15 +76,15 @@ local function rangeCoder(s, pos, n)
 	end
 	local function bit(p, i)
 		local q = p[i]
-		local bound = floor(range / 2048) * q
+		local bound = (range - range % 2048) / 2048 * q
 		if code < bound then
-			range, p[i] = bound, q + floor((2048 - q) / 32)
+			range, p[i] = bound, ZERO[q]
 			if range < 16777216 then
 				more()
 			end
 			return 0
 		end
-		code, range, p[i] = code - bound, range - bound, q - floor(q / 32)
+		code, range, p[i] = code - bound, range - bound, ONE[q]
 		if range < 16777216 then
 			more()
 		end
@@ -82,9 +92,19 @@ local function rangeCoder(s, pos, n)
 	end
 	-- mesh_range.Encoder.value: the slot (5-bit tree), the sign, two bits under the slot's tree, the rest at even odds
 	local function value(m)
+		-- bit(m, node) written out: a value reads five to seven of these, and the call costs as much as the bit
 		local node = 1
 		for _ = 1, 5 do
-			node = node * 2 + bit(m, node)
+			local q = m[node]
+			local bound = (range - range % 2048) / 2048 * q
+			if code < bound then
+				range, m[node], node = bound, ZERO[q], node * 2
+			else
+				code, range, m[node], node = code - bound, range - bound, ONE[q], node * 2 + 1
+			end
+			if range < 16777216 then
+				more()
+			end
 		end
 		local slot = node - 32
 		if slot == 0 then
@@ -93,11 +113,21 @@ local function rangeCoder(s, pos, n)
 		local neg, a, k, base = bit(m, 32 + slot), 1, slot - 2, 64 + slot * 4
 		node = 1
 		while k >= 0 and k > slot - 4 do
-			local b = bit(m, base + node)
-			node, a, k = node * 2 + b, a * 2 + b, k - 1
+			local i = base + node
+			local q = m[i]
+			local bound = (range - range % 2048) / 2048 * q
+			if code < bound then
+				range, m[i], node, a = bound, ZERO[q], node * 2, a * 2
+			else
+				code, range, m[i], node, a = code - bound, range - bound, ONE[q], node * 2 + 1, a * 2 + 1
+			end
+			if range < 16777216 then
+				more()
+			end
+			k = k - 1
 		end
 		for _ = 0, k do
-			range, a = floor(range / 2), a * 2
+			range, a = (range - range % 2) / 2, a * 2
 			if code >= range then
 				code, a = code - range, a + 1
 			end
@@ -113,10 +143,18 @@ end
 MeshTile.rangeCoder = rangeCoder -- S3's record columns too (MeshGraph.lua)
 
 -- n models of size probabilities each, at even odds
+-- Model tables a finished decode handed back (MeshTile.freeModels), by size: a cold plan decodes many tiles, and fresh
+-- tables for each were a tenth of its garbage. A taken table is reset to even odds, so it reads as a new one.
+local spareModels = {}
 local function models(n, size)
-	local list = {}
+	local list, free = {}, spareModels[size]
 	for k = 1, n do
-		local p = {}
+		local p = free and free[#free]
+		if p then
+			free[#free] = nil
+		else
+			p = {}
+		end
 		for i = 0, size - 1 do
 			p[i] = 1024
 		end
@@ -126,25 +164,37 @@ local function models(n, size)
 end
 MeshTile.models = models
 
+-- Hands the model tables of `list` (from models(n, size)) back for the next decode.
+local function freeModels(list, size)
+	local free = spareModels[size]
+	if not free then
+		free = {}
+		spareModels[size] = free
+	end
+	for k = 1, #list do
+		free[#free + 1] = list[k]
+	end
+end
+MeshTile.freeModels = freeModels
+
 -- The triangle across each half-edge i (0-based, false for none): the one holding the reverse b -> a, when exactly one
 -- triangle holds it and exactly one holds a -> b. A directed edge two triangles hold (folded ground the bake left in
 -- one piece) is ambiguous, so it joins nothing and stays a wall on both. Each undirected edge is looked up once, from
 -- its half-edge with the smaller tail: a pair found sets both of its entries, and an edge held one way only has none.
-local function neighbours(tri, head, link, nt)
+local function neighbours(tri, head, link, to, nt)
 	local nb = {}
 	for i = 1, nt * 3 do
 		nb[i] = false
 	end
 	for i = 1, nt * 3 do
-		local k = (i - 1) % 3
-		local a, b = tri[i], tri[i - k + (k + 1) % 3]
+		local a, b = tri[i], to[i]
 		if a < b then
-			local n, j = holders(tri, head, link, b, a)
-			if n == 1 and holders(tri, head, link, a, b) == 1 then
+			local n, j = holders(to, head, link, b, a)
+			if n == 1 and holders(to, head, link, a, b) == 1 then
 				nb[i], nb[j] = floor((j - 1) / 3), floor((i - 1) / 3)
 			end
 		end
-		if i % 1024 == 0 then
+		if i % 64 == 0 then
 			Check()
 		end
 	end
@@ -164,11 +214,11 @@ local function plainS1(tile)
 		dz, pos = zigzag(s, pos)
 		ix, iy, iz = ix + dx, iy + dy, iz + dz
 		xs[i], ys[i], zs[i] = ix, iy, iz
-		if i % 4096 == 0 then
+		if i % 64 == 0 then
 			Check()
 		end
 	end
-	local tri, head, link, high = {}, heads(tile.nv), {}, -1
+	local tri, head, link, to, high = {}, heads(tile.nv), {}, {}, -1
 	for i = 1, tile.nt * 3 do
 		local k
 		k, pos = varint(s, pos)
@@ -178,12 +228,14 @@ local function plainS1(tile)
 		else
 			tri[i] = high - k + 1
 		end
-		hold(tri, head, link, i)
-		if i % 1024 == 0 then
+		if i % 3 == 0 then
+			hold(tri, head, link, to, i - 3)
+		end
+		if i % 64 == 0 then
 			Check()
 		end
 	end
-	return xs, ys, zs, tri, nil, pos, neighbours(tri, head, link, tile.nt)
+	return xs, ys, zs, tri, nil, pos, neighbours(tri, head, link, to, tile.nt)
 end
 
 local START = 5 -- mesh_sections.START: a walk's first triangle as a decision context
@@ -195,10 +247,11 @@ local START = 5 -- mesh_sections.START: a walk's first triangle as a decision co
 local function walk(tile, bit, value)
 	local nv, nt = tile.nv, tile.nt
 	-- per (edge, decision that placed its triangle, previous decision): the four bits (open, new, before, after)
-	local decide = models(1, 3 * (START + 1) * (START + 1) * 4)[1]
+	local DECIDE = 3 * (START + 1) * (START + 1) * 4
+	local decide = models(1, DECIDE)[1]
 	local starts, old = models(1, 192)[1], models(1, 192)[1]
 	local last = START
-	local tri, entry, head, link = {}, {}, heads(nv), {}
+	local tri, entry, head, link, to = {}, {}, heads(nv), {}, {}
 	local left, right = {}, {} -- left[v + 1], right[v + 1]: the rim (mesh_sections.Rim)
 	for v = 1, nv do
 		left[v], right[v] = false, false
@@ -207,8 +260,7 @@ local function walk(tile, bit, value)
 	local function placed(a, b)
 		local i = head[a + 1]
 		while i > 0 do
-			local k = (i - 1) % 3
-			if tri[i - k + (k + 1) % 3] == b then
+			if to[i] == b then
 				return true
 			end
 			i = link[i]
@@ -223,9 +275,7 @@ local function walk(tile, bit, value)
 		end
 		local o = n * 3
 		tri[o + 1], tri[o + 2], tri[o + 3] = a, b, c
-		hold(tri, head, link, o + 1)
-		hold(tri, head, link, o + 2)
-		hold(tri, head, link, o + 3)
+		hold(tri, head, link, to, o)
 		if not placed(b, a) then
 			left[b + 1], right[a + 1] = a, b
 		end
@@ -238,7 +288,7 @@ local function walk(tile, bit, value)
 		entry[n + 1] = (from + 1) * 8 + made
 		stack[top + 1], stack[top + 2], stack[top + 3] = o + 2, o + 1, o
 		top, n = top + 3, n + 1
-		if n % 4096 == 0 then
+		if n % 64 == 0 then
 			Check()
 		end
 	end
@@ -284,7 +334,9 @@ local function walk(tile, bit, value)
 			end
 		end
 	end
-	return tri, entry, head, link
+	freeModels({ decide }, DECIDE)
+	freeModels({ starts, old }, 192)
+	return tri, entry, head, link, to
 end
 
 -- num / den rounded half up (mesh_sections.rounded): exact in doubles at these sizes.
@@ -301,8 +353,8 @@ local function walkedS1(tile)
 	local s, nv, nt = tile.s1, tile.nv, tile.nt
 	local n, coded = varint(s, 1)
 	local bit, value = rangeCoder(s, coded, n)
-	local tri, entry, head, link = walk(tile, bit, value)
-	local nb = neighbours(tri, head, link, nt)
+	local tri, entry, head, link, to = walk(tile, bit, value)
+	local nb = neighbours(tri, head, link, to, nt)
 	-- x then y per kind, by the slot of the previous x and of this x; heights by the previous height's slot and the
 	-- count of placed neighbours (at most 4)
 	local xy, heights, sx = models(6 * 9, 192), models(9 * 5, 192), 0
@@ -313,8 +365,7 @@ local function walkedS1(tile)
 		return rx, ry
 	end
 	-- filled in loop order, so made whole first: they stay arrays (false for not yet placed)
-	local xs, ys, zs, seen, order, nplaced = {}, {}, {}, {}, Packer(), 0
-	local ow = width(nv)
+	local xs, ys, zs, seen, order, nplaced = {}, {}, {}, {}, {}, 0
 	for v = 1, nv do
 		xs[v], ys[v], zs[v], seen[v] = false, false, false, 0
 	end
@@ -322,9 +373,9 @@ local function walkedS1(tile)
 	local function put(v, x, y)
 		xs[v], ys[v] = x, y
 		nplaced = nplaced + 1
-		order.put(v, ow)
+		order[nplaced] = v
 		px, py = x, y
-		if nplaced % 4096 == 0 then
+		if nplaced % 64 == 0 then
 			Check()
 		end
 	end
@@ -374,8 +425,7 @@ local function walkedS1(tile)
 	for i = 1, nt * 3 do
 		if nb[i] == false then
 			nb[i] = nil
-			local k = (i - 1) % 3
-			local start, cur = tri[i] + 1, tri[i - k + (k + 1) % 3] + 1
+			local start, cur = tri[i] + 1, to[i] + 1
 			visit(start)
 			local p2, p1 = nil, start
 			while cur ~= start do
@@ -386,8 +436,7 @@ local function walkedS1(tile)
 					break
 				end
 				nb[j] = nil
-				local h = (j - 1) % 3
-				cur = tri[j - h + (h + 1) % 3] + 1
+				cur = to[j] + 1
 			end
 		end
 	end
@@ -424,19 +473,20 @@ local function walkedS1(tile)
 			end
 		end
 	end
-	order = order.done()
 	local pz, slot = 0, 0
 	for o = 1, nv do
-		local v = word(order, ow, o - 1)
+		local v = order[o]
 		local az, _, m = around(v, -v, zs)
 		local r
 		r, slot = value(heights[slot * 5 + min(m, 4) + 1])
 		zs[v] = (m > 0 and rounded(az, m) or pz) + r
 		pz = zs[v]
-		if o % 4096 == 0 then
+		if o % 64 == 0 then
 			Check()
 		end
 	end
+	freeModels(xy, 192)
+	freeModels(heights, 192)
 	return xs, ys, zs, tri, entry, coded + n, nb
 end
 
@@ -445,20 +495,14 @@ end
 local function triangles(tile)
 	local nt, s = tile.nt, tile.s1
 	local xs, ys, zs, tri, entry, pos, nb = (tile.coding == 1 and walkedS1 or plainS1)(tile)
-	local tris = Packer()
-	for i = 1, nt * 3 do
-		tris.put(tri[i], tile.w)
-		if i % 4096 == 0 then
-			Check()
-		end
-	end
-	tile.t = tris.done()
+	tile.t = MeshTile.packWords(tri, nt * 3, tile.w)
 	tile.c = s:sub(pos, pos + nt - 1)
 	pos = pos + nt
 	-- pieces: coding 0 stores a varint a triangle; coding 1 one a walk (mesh_sections.walk_pieces), numbered by first use
 	-- (0 the next new one, else piece + 1), which the walk's other triangles take from the one it came from. entry[t]
 	-- becomes t's piece: the triangle a walk came from is placed, so read, before it.
-	local pieces, count = Packer(), 0
+	local count = 0
+	local pa = entry or {} -- pa[t]: triangle t's piece, written over the walk's entries as they are read
 	for t = 1, nt do
 		local p
 		if not entry then
@@ -470,20 +514,17 @@ local function triangles(tile)
 			p = p == 0 and count or p - 1
 			count = max(count, p + 1)
 		end
-		if entry then
-			entry[t] = p
-		end
-		pieces.put(p, tile.pw)
-		if t % 4096 == 0 then
+		pa[t] = p
+		if t % 64 == 0 then
 			Check()
 		end
 	end
-	tile.p = pieces.done()
+	tile.p = MeshTile.packWords(pa, nt, tile.pw)
 	-- components: coding 0 stores a varint a triangle; coding 1 one a region (mesh_sections.region_components), the
 	-- non-steep triangles joined by shared edges, numbered by first use from 1, steep triangles 0 by their class
-	local comps = Packer()
+	local comp = {}
 	if entry then
-		local comp, todo, c = {}, {}, tile.c
+		local todo, c = {}, tile.c
 		count = 0
 		for t = 1, nt do
 			comp[t] = byte(c, t) ~= STEEP and -1 or 0
@@ -508,21 +549,18 @@ local function triangles(tile)
 					end
 				end
 			end
-			comps.put(comp[t], tile.cw)
-			if t % 4096 == 0 then
+			if t % 64 == 0 then
 				Check()
 			end
 		end
 	else
-		for _ = 1, nt do
-			local c
-			c, pos = varint(s, pos)
-			comps.put(c, tile.cw)
+		for t = 1, nt do
+			comp[t], pos = varint(s, pos)
 		end
 	end
-	tile.comp = comps.done()
+	tile.comp = MeshTile.packWords(comp, nt, tile.cw)
 	assert(pos == #s + 1, "mesh tile S1 ends off its components")
-	return xs, ys, zs, tri, nb
+	return xs, ys, zs, tri, nb, pa
 end
 
 -- The tile's joins (docs/nav-format.md 4.2), which S2 does not store: every pair of open edges off the tile's sides
@@ -568,7 +606,7 @@ local function joins(tile, xs, ys, zs, tri, nb)
 				end
 			end
 		end
-		if i % 1024 == 0 then
+		if i % 64 == 0 then
 			Check()
 		end
 	end
@@ -645,13 +683,12 @@ local function joins(tile, xs, ys, zs, tri, nb)
 		order[j * 2], to[j * 2] = kb * n + j * 2 - 1, ka
 	end
 	table.sort(order)
-	local jw, keys, tos = MeshTile.width(K), Packer(), Packer()
+	local jw, keys, tos = MeshTile.width(K), {}, {}
 	for i = 1, n do
 		local k = order[i]
-		keys.put(floor(k / n), jw)
-		tos.put(to[k % n + 1], jw)
+		keys[i], tos[i] = floor(k / n), to[k % n + 1]
 	end
-	tile.joinKey, tile.joinTo, tile.jw = keys.done(), tos.done(), jw
+	tile.joinKey, tile.joinTo, tile.jw = MeshTile.packWords(keys, n, jw), MeshTile.packWords(tos, n, jw), jw
 end
 
 -- The tile's a (three neighbours, as neighbours finds them), with the vertices the corner pass starts from: flag
@@ -659,8 +696,7 @@ end
 -- meets dry ground) and slope (steep ground's). Returns them with the positions; the corners and neighbours end here.
 local function adjacency(tile)
 	local nt, w = tile.nt, tile.w
-	local xs, ys, zs, tri, nb = triangles(tile)
-	local adj = Packer()
+	local xs, ys, zs, tri, nb, pa = triangles(tile)
 	local swept, nv = tile.swept, tile.nv
 	-- per vertex (v + 1): steep ground's (flag), whether liquid meets dry ground there (shore) and the open edge
 	-- leaving it (out: t * 3 + e + 1, 0 for none, -1 for more than one); a swept tile stores flag and shore, so they
@@ -683,12 +719,10 @@ local function adjacency(tile)
 			local a, b = tri[o + e + 1], tri[o + (e + 1) % 3 + 1]
 			local u = nb[o + e + 1]
 			if u then
-				adj.put(u, w)
 				if not swept and (class(tile, u) >= LIQUID) ~= liquid then
 					shore[a + 1], shore[b + 1] = true, true
 				end
 			else
-				adj.put(tile.open, w)
 				if not swept then
 					out[a + 1] = out[a + 1] == 0 and o + e + 1 or -1
 				end
@@ -706,13 +740,109 @@ local function adjacency(tile)
 				end
 			end
 		end
-		if t % 4096 == 0 then
+		if t % 64 == 0 then
 			Check()
 		end
 	end
-	tile.a, tile.border = adj.done(), border
+	tile.a, tile.border = MeshTile.packWords(nb, nt * 3, w, tile.open), border
 	joins(tile, xs, ys, zs, tri, nb)
-	return xs, ys, zs, flag, out, shore, slope
+	return xs, ys, zs, flag, out, shore, slope, tri, nb, pa
+end
+
+-- The convex polygons (Routing/MeshPoly.lua MeshTile.Polygons), merged here while the decode's arrays are at hand:
+-- tri (flat corners), nb (the triangle across each half-edge, false for none), pa (pieces) and the positions. Same
+-- rule and order as MeshPoly's: a polygon grows from its lowest free triangle across its longest edge that keeps it
+-- strictly convex, among non-steep counter-clockwise triangles of its class and piece.
+local function polygons(tile, xs, ys, tri, nb, pa)
+	local nt, iw, c = tile.nt, tile.w, tile.c
+	-- own[t]: the polygon holding triangle t - 1, false for none yet; ok[t]: whether it may merge (non-steep, turning)
+	local own, ok = {}, {}
+	for t = 1, nt do
+		local o = t * 3
+		local a, b, d = tri[o - 2] + 1, tri[o - 1] + 1, tri[o] + 1
+		local ax, ay = xs[a], ys[a]
+		own[t] = false
+		ok[t] = byte(c, t) ~= STEEP and (xs[b] - ax) * (ys[d] - ay) - (ys[b] - ay) * (xs[d] - ax) > 0
+		if t % 64 == 0 then
+			Check()
+		end
+	end
+	local vs, ks, px, py = {}, {}, {}, {} -- the polygon growing: corners (1-based vertex), slot keys, positions
+	-- slots: a word per polygon corner, the triangle (iw bytes) then the corner slot (a byte above it); ps: each
+	-- polygon's first corner as a 4-byte word, then the total
+	local slots, ps, top = {}, {}, 256 ^ iw
+	local np, total = 0, 0
+	for t0 = 1, nt do
+		if not own[t0] then
+			own[t0] = np
+			local m, o = 3, t0 * 3 - 3
+			for k = 1, 3 do
+				local v = tri[o + k] + 1
+				vs[k], ks[k], px[k], py[k] = v, o + k - 1, xs[v], ys[v]
+			end
+			if ok[t0] then
+				local cls, own0 = byte(c, t0), pa[t0]
+				while true do
+					local best, bestLen, bu, bj, bw
+					for k = 1, m do
+						local key = ks[k]
+						local u = nb[key + 1]
+						if u then
+							u = u + 1
+							if not own[u] and ok[u] and byte(c, u) == cls and pa[u] == own0 then
+								local n1 = k % m + 1
+								-- the corner of u off the shared edge: the one after vs[n1] in u's order
+								local uo, nv1 = u * 3 - 3, vs[n1] - 1
+								local j = tri[uo + 1] == nv1 and 0 or tri[uo + 2] == nv1 and 1 or 2
+								local w = tri[uo + (j + 2) % 3 + 1]
+								local wx, wy = xs[w + 1], ys[w + 1]
+								local p0, n2 = (k + m - 2) % m + 1, n1 % m + 1
+								local x0, y0, xk, yk = px[p0], py[p0], px[k], py[k]
+								local xn, yn = px[n1], py[n1]
+								if
+									(xk - x0) * (wy - y0) - (yk - y0) * (wx - x0) > 0
+									and (xn - wx) * (py[n2] - wy) - (yn - wy) * (px[n2] - wx) > 0
+								then
+									local dx, dy = xn - xk, yn - yk
+									local len = dx * dx + dy * dy
+									if not best or len > bestLen then
+										best, bestLen, bu, bj, bw = k, len, u, j, w
+									end
+								end
+							end
+						end
+					end
+					if not best then
+						break
+					end
+					for k = m, best + 1, -1 do
+						vs[k + 1], ks[k + 1], px[k + 1], py[k + 1] = vs[k], ks[k], px[k], py[k]
+					end
+					-- corner w goes in after corner best: edges best -> w and w -> next are u's other two
+					local uo = bu * 3 - 3
+					ks[best] = uo + (bj + 1) % 3
+					vs[best + 1], ks[best + 1] = bw + 1, uo + (bj + 2) % 3
+					px[best + 1], py[best + 1] = xs[bw + 1], ys[bw + 1]
+					m = m + 1
+					own[bu] = np
+				end
+			end
+			ps[np + 1] = total
+			for k = 1, m do
+				local key = ks[k]
+				local e = key % 3
+				slots[total + k] = (key - e) / 3 + e * top
+			end
+			total = total + m
+			np = np + 1
+		end
+		if t0 % 64 == 0 then
+			Check()
+		end
+	end
+	ps[np + 1] = total
+	tile.np, tile.q = np, MeshTile.packWords(own, nt, iw)
+	tile.slots, tile.ps = MeshTile.packWords(slots, total, iw + 1), MeshTile.packWords(ps, np + 1, 4)
 end
 
 ---Decodes S1 into the tile's strings: v (6 bytes a vertex), t, a, c, p and comp. Adjacency comes from shared
@@ -723,7 +853,7 @@ function MeshTile.Geometry(tile)
 		return tile
 	end
 	local nv = tile.nv
-	local xs, ys, zs, flag, out, shore, slope = adjacency(tile)
+	local xs, ys, zs, flag, out, shore, slope, tri, nb, pa = adjacency(tile)
 	-- a swept tile's corners and shore are the sweep's below, which the pack stored (docs/nav-format.md 4.7)
 	local swept = tile.swept
 	tile.swept = nil
@@ -865,7 +995,7 @@ function MeshTile.Geometry(tile)
 		if not swept and shore[i] then
 			shoreBits = shoreBits + bit
 		end
-		if i % 4096 == 0 then
+		if i % 64 == 0 then
 			Check()
 		end
 		if bit == 128 or i == nv then
@@ -879,5 +1009,30 @@ function MeshTile.Geometry(tile)
 	-- stored shore bits are already the packed ones
 	tile.v, tile.shore, tile.slope = verts.done(), swept and swept:sub(-#swept / 2) or shores.done(), slopes.done()
 	tile.s1 = nil
+	polygons(tile, xs, ys, tri, nb, pa)
+	-- the open edges S2's portals choose from (Routing/MeshPortalDecode.lua), read here off the arrays: no triangle
+	-- across, not joined and off the tile's sides, ascending key, with their ends (x, y and stored height of each)
+	local joined, word, js, jw = {}, MeshTile.word, tile.joinKey, tile.jw
+	for i = 0, tile.njoins * 2 - 1 do
+		joined[word(js, jw, i)] = true
+	end
+	local K, ends, n = {}, Packer(), 0
+	for i = 1, tile.nt * 3 do
+		if not nb[i] and not joined[i - 1] then
+			local k = (i - 1) % 3
+			local a, b = tri[i] + 1, tri[i - k + (k + 1) % 3] + 1
+			local ax, ay, bx, by = xs[a], ys[a], xs[b], ys[b]
+			if not onLine(ax, ay, bx, by) then
+				n = n + 1
+				K[n] = i - 1
+				ends.u16x3(ax, ay, zs[a])
+				ends.u16x3(bx, by, zs[b])
+			end
+		end
+		if i % 64 == 0 then
+			Check()
+		end
+	end
+	tile.opens = { K = K, E = ends.done(), n = n }
 	return MeshTile.Grew(tile)
 end

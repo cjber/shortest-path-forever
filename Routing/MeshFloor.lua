@@ -86,10 +86,12 @@ end
 -- Tiles under the box [x0, x1] by [y0, y1] (yards) by key, and whether each one the map has is held.
 local function cover(map, x0, y0, x1, y1)
 	local keys, missing = {}, {}
-	for row = 31 - floor(x1 / T.TILE), 31 - floor(x0 / T.TILE) do
-		for col = 31 - floor(y1 / T.TILE), 31 - floor(y0 / T.TILE) do
-			local key = row * 100 + col
-			local tid = map * 10000 + key
+	local r0, c0 = T.At(x1, y1)
+	local r1, c1 = T.At(x0, y0)
+	for row = r0, r1 do
+		for col = c0, c1 do
+			local key = row * T.ROW + col
+			local tid = map * T.MAP + key
 			keys[tid] = true
 			if not held[tid] and not absent[tid] then
 				missing[#missing + 1] = key
@@ -112,7 +114,7 @@ local function request(map, keys)
 		end
 		for _, key in ipairs(keys) do
 			local tile = tiles[key]
-			local tid = map * 10000 + key
+			local tid = map * T.MAP + key
 			if not tile then
 				absent[tid] = true
 			elseif not held[tid] then
@@ -130,7 +132,7 @@ end
 
 local function get(map)
 	return function(row, col)
-		return held[map * 10000 + row * 100 + col]
+		return held[map * T.MAP + row * T.ROW + col]
 	end
 end
 
@@ -405,7 +407,8 @@ function Floor.Sample(map, x, y)
 		tracks[k] = { tile = tile, t = t, start = r and r.start or h.n, cur = cur[k] and true, pend = pend[k] and true }
 		tracks[#tracks + 1] = tracks[k]
 	end
-	local own = held[map * 10000 + (31 - floor(x / T.TILE)) * 100 + 31 - floor(y / T.TILE)]
+	local orow, ocol = T.At(x, y)
+	local own = held[map * T.MAP + orow * T.ROW + ocol]
 	if own then
 		T.Stack(own, X, Y, function(t)
 			add(own, t)

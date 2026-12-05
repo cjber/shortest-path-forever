@@ -188,13 +188,13 @@ function Mesh.Busy()
 	return busy
 end
 
----Queues decoding tiles `keys` (row * 100 + col) of `map` for a reader outside a walk, in the walks' frame budget:
+---Queues decoding tiles `keys` (row * T.ROW + col) of `map` for a reader outside a walk, in the walks' frame budget:
 ---callback(tiles) gets each prepared tile (MeshTile.Prepare) by key, none for a key the map lacks; nil on an error.
 function Mesh.Decode(map, keys, callback)
 	local job = enqueue(callback, function()
 		local tiles = {}
 		for _, key in ipairs(keys) do
-			local tile = T.Get(map, floor(key / 100), key % 100)
+			local tile = T.Get(map, floor(key / T.ROW), key % T.ROW)
 			if tile then
 				tiles[key] = T.Prepare(tile)
 			end

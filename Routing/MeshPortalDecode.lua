@@ -12,7 +12,7 @@ local T = MeshTile
 
 local byte, floor, min, max = string.byte, math.floor, math.min, math.max
 local varint, onLine, Check, Packer = T.varint, T.onLine, T.Check, T.Packer
-local abs, STEP_UP = math.abs, T.STEP_UP
+local STEP_UP = T.STEP_UP
 local across, cornerOf = T.across, T.cornerOf
 local OPEN = T.OPEN
 
@@ -47,7 +47,7 @@ local function openEdges(tile)
 				end
 			end
 		end
-		if t % 4096 == 0 then
+		if t % 64 == 0 then
 			Check()
 		end
 	end
@@ -72,16 +72,20 @@ end
 -- The landings of the ledge at place l, nearest first, as places (mesh_sections.portal_landings): of the open edges
 -- facing the ledge, every pair of ends one from each edge within the player's step in height and both ledge ends within
 -- PORTAL_REACH of the edge's box, by the doubled midpoints' squared distance, then key. cells holds each open edge
--- in every cell its grown box meets, for the cells a ledge's first end lies in. Fills found (and dist, scratch) from 1
--- when given, else new lists; returns found and how many it holds.
+-- in every cell its grown box meets, for the cells a ledge's first end lies in, and cells.F each edge's ends and grown
+-- box. Fills found (and dist, scratch) from 1 when given, else new lists; returns found and how many it holds.
 local function landings(o, cells, l, found, dist)
-	local R, C, E = PORTAL_REACH, PORTAL_CELL, o.E
-	local ax, ay, az, bx, by, bz = endsOf(E, l)
+	local C, F = PORTAL_CELL, cells.F
+	local f = l * 10 - 10
+	local ax, ay, az, bx, by, bz = F[f + 1], F[f + 2], F[f + 3], F[f + 4], F[f + 5], F[f + 6]
 	found, dist = found or {}, dist or {}
 	local n = 0
-	for _, i in ipairs(cells[floor(ax / C) * 4096 + floor(ay / C)]) do
-		local cx, cy, cz, dx, dy, dz = endsOf(E, i)
-		local x0, x1, y0, y1 = min(cx, dx) - R, max(cx, dx) + R, min(cy, dy) - R, max(cy, dy) + R
+	local list = cells[floor(ax / C) * 4096 + floor(ay / C)]
+	for m = 1, #list do
+		local i = list[m]
+		f = i * 10 - 10
+		local cx, cy, cz, dx, dy, dz = F[f + 1], F[f + 2], F[f + 3], F[f + 4], F[f + 5], F[f + 6]
+		local x0, x1, y0, y1 = F[f + 7], F[f + 8], F[f + 9], F[f + 10]
 		if
 			i ~= l
 			and ax >= x0
@@ -92,10 +96,14 @@ local function landings(o, cells, l, found, dist)
 			and ay <= y1
 			and by >= y0
 			and by <= y1
-			and abs(az - cz) <= STEP_UP
-			and abs(az - dz) <= STEP_UP
-			and abs(bz - cz) <= STEP_UP
-			and abs(bz - dz) <= STEP_UP
+			and az - cz <= STEP_UP
+			and cz - az <= STEP_UP
+			and az - dz <= STEP_UP
+			and dz - az <= STEP_UP
+			and bz - cz <= STEP_UP
+			and cz - bz <= STEP_UP
+			and bz - dz <= STEP_UP
+			and dz - bz <= STEP_UP
 		then
 			local s1 = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
 			local s2 = (bx - ax) * (dy - ay) - (by - ay) * (dx - ax)
@@ -116,10 +124,12 @@ local function landings(o, cells, l, found, dist)
 end
 
 -- The cells landings reads: each open edge in every cell of PORTAL_CELL steps its box grown by PORTAL_REACH meets,
--- for the cells some ledge's first end lies in.
+-- for the cells some ledge's first end lies in; F holds every edge's ends then its grown box (x0, x1, y0, y1), ten
+-- numbers an edge, so landings reads no bytes.
 local function landingCells(o, ledges)
 	local R, C, E = PORTAL_REACH, PORTAL_CELL, o.E
-	local cells = {}
+	local F = {}
+	local cells = { F = F }
 	for p = 1, #ledges do
 		local x, y = endsOf(E, ledges[p])
 		cells[floor(x / C) * 4096 + floor(y / C)] = {}
@@ -128,9 +138,13 @@ local function landingCells(o, ledges)
 		end
 	end
 	for i = 1, o.n do
-		local cx, cy, _, dx, dy = endsOf(E, i)
-		for x = floor((min(cx, dx) - R) / C), floor((max(cx, dx) + R) / C) do
-			for y = floor((min(cy, dy) - R) / C), floor((max(cy, dy) + R) / C) do
+		local cx, cy, cz, dx, dy, dz = endsOf(E, i)
+		local x0, x1, y0, y1 = min(cx, dx) - R, max(cx, dx) + R, min(cy, dy) - R, max(cy, dy) + R
+		local f = i * 10 - 10
+		F[f + 1], F[f + 2], F[f + 3], F[f + 4], F[f + 5] = cx, cy, cz, dx, dy
+		F[f + 6], F[f + 7], F[f + 8], F[f + 9], F[f + 10] = dz, x0, x1, y0, y1
+		for x = floor(x0 / C), floor(x1 / C) do
+			for y = floor(y0 / C), floor(y1 / C) do
 				local list = cells[x * 4096 + y]
 				if list then
 					list[#list + 1] = i
@@ -149,7 +163,8 @@ end
 -- (ledge key, landing key, flags), and fills lands and landOf. Returns the position past them.
 function MeshTile.DecodePortals(tile, s, pos, np, jw, rows, lands, landOf)
 	MeshTile.Geometry(tile) -- the portals' edges are read off S1, past its joins
-	local opens = openEdges(tile)
+	local opens = tile.opens or openEdges(tile)
+	tile.opens = nil
 	local ledges
 	ledges, pos = ledgesOf(tile, s, pos, opens, np)
 	local fpos = pos
