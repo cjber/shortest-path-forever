@@ -656,6 +656,6 @@ L["Use engineering teleports"] = "使用工程傳送器"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"旅程可以從使用背包中的工程傳送器開始，並計入冷卻時間。"
 L["Equip %s, then use it when ready"] = "裝備%s，冷卻結束後使用"
-L["Faster routes with Follow roads on."] = "開啟沿道路行走時路線計算更快。" -- mt
+L["Walks follow the ground you can walk."] = "步行路線沿著你能走的地面規劃。" -- mt
 L["Finding your floor: walk a few steps or point at a nearby NPC."] =
 	"正在確定你所在的樓層：走幾步，或指向附近的 NPC。"

@@ -667,6 +667,6 @@ L["Use engineering teleports"] = "Usar teleportadores de engenharia"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"As viagens podem começar com um teleportador de engenharia nas suas bolsas. O tempo de recarga é levado em conta."
 L["Equip %s, then use it when ready"] = "Equipe %s e use quando estiver pronto"
-L["Faster routes with Follow roads on."] = "Rotas mais rápidas com Seguir estradas ativado." -- mt
+L["Walks follow the ground you can walk."] = "As caminhadas seguem o chão por onde você pode andar." -- mt
 L["Finding your floor: walk a few steps or point at a nearby NPC."] =
 	"Procurando seu piso: ande alguns passos ou aponte para um NPC próximo."
