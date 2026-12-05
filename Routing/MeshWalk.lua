@@ -96,6 +96,8 @@ local function place(map, p)
 	return ends
 end
 
+local NONE = {}
+
 local function dist(ax, ay, bx, by)
 	local dx, dy = ax - bx, ay - by
 	return sqrt(dx * dx + dy * dy)
@@ -260,10 +262,10 @@ local function pin(q, e)
 	q.tile, q.t, q.z = e.tile, e.t, e.z
 end
 
--- The walk from ends `starts` to ends `goals` (place): its line ({ X, Y, z or tile and t, fall, link } in walking
--- order), or nil.
-local function plan(map, starts, goals, opts, stats)
-	local a, b = starts[1], goals[1]
+-- The gate graph's searches on `map` under opts (falls, rate, hazards, swim), counted in stats: the far graphs it
+-- reads, and pass (A* or Dijkstra over them) and spread (a polygon search inside some tiles), which a walk
+-- (plan) and a batch (Routing/MeshMany.lua) share.
+local function corridor(map, opts, stats)
 	-- the far graphs by tile key: a gate-graph state is tile.key * KEY + node
 	local graphs = {}
 	local function graph(row, col)
@@ -303,7 +305,6 @@ local function plan(map, starts, goals, opts, stats)
 		end
 		return g.incoming[ref].lx, g.incoming[ref].ly
 	end
-	local NONE = {}
 	-- a node's edges out, decoded once and kept with the graph: the middle runs again under each new limit, and a warm
 	-- walk reads them again. One flat array per graph, a node's run at g.outAt[n]: its edge count, then to, cost and flag
 	-- per edge. A swimmer reads the tile's swum edges, kept apart.
@@ -364,41 +365,12 @@ local function plan(map, starts, goals, opts, stats)
 		local cx, cy = alongY and x or u, alongY and u or y
 		return cx, cy, dist(x, y, cx, cy) + dist(cx, cy, px, py)
 	end
-	-- On a tile whose factor varies the baked costs say nothing: node n's rated walks to the tile's other nodes are
-	-- searched here, once a plan, in the layout out() gives (the count at 0, then to, cost and flag per edge).
-	local recosted = {}
-	local function recost(g, n)
-		local id = g.key * KEY + n
-		local flat = recosted[id]
-		if not flat then
-			flat = { [0] = 0 }
-			recosted[id] = flat
-			Mesh.Begin(map, {})
-			local tile = Mesh.Use(g.row, g.col)
-			Mesh.Release()
-			local p = tile and nodeOf(map, tile, n)
-			local to, nodeAt = {}, {}
-			for m, q in pairs(tile and tileNodes(map, tile) or NONE) do
-				if q and m ~= n then
-					to[#to + 1] = { tile = tile, t = q.t, x = q.x, y = q.y, z = q.z }
-					nodeAt[#to] = m
-				end
-			end
-			if p and to[1] then
-				Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [tile.key] = true } })
-				local r, expanded = Mesh.Spread({ { tile = tile, t = p.t, x = p.x, y = p.y, z = p.z } }, to)
-				Mesh.Release()
-				stats.expanded, stats.searches = stats.expanded + (expanded or 0), stats.searches + 1
-				for i, m in ipairs(nodeAt) do
-					local c = r.cost[i]
-					if c then
-						local k = flat[0] + 1
-						flat[0], flat[3 * k - 2], flat[3 * k - 1], flat[3 * k] = k, m, c, falls and 1 or 0
-					end
-				end
-			end
-		end
-		return flat
+	-- On a tile whose factor varies inside it, an edge's walk is charged as the planner charges any walk baked without
+	-- hazards (Journey/Hazards.lua Segment): its baked cost times the mean factor along the straight line between its
+	-- nodes. Every factor is at least 1, so no edge costs less than its baked cost and the A* bound below holds.
+	local function charge(g, x, y, m)
+		local mx, my = at(g, m)
+		return hz.Segment(map, x / STEPS, y / STEPS, mx / STEPS, my / STEPS)
 	end
 	-- A* over the gate graph from seeds { graph, node, cost } toward point (ax, ay). The bound is consistent, so a
 	-- state's cost is final when it pops (st.done). st.run(limit, want, first) carries on until the cheapest open bound
@@ -439,15 +411,11 @@ local function plan(map, starts, goals, opts, stats)
 				if not done[id] and topF <= c + dist(x, y, ax, ay) + 1e-6 then
 					done[id] = c
 					local f = factorOf(g)
-					local o, flat
-					if f then
-						o, flat = out(g, n)
-					else
-						o, flat, f = 0, recost(g, n), 1
-					end
+					local o, flat = out(g, n)
 					for i = o + 1, o + 3 * flat[o], 3 do
 						if falls or flat[i + 2] % 2 == 0 then
-							push(g, flat[i], c + f * flat[i + 1], id, "edge", flat[i + 2] % 2 == 1)
+							local m = flat[i]
+							push(g, m, c + (f or charge(g, x, y, m)) * flat[i + 1], id, "edge", flat[i + 2] % 2 == 1)
 						end
 					end
 					local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
@@ -496,6 +464,29 @@ local function plan(map, starts, goals, opts, stats)
 		stats.expanded, stats.searches = stats.expanded + (expanded or 0), stats.searches + 1
 		return r
 	end
+	return {
+		graph = graph,
+		graphOf = graphOf,
+		pass = pass,
+		spread = spread,
+		-- keeps only the graphs of tile keys `keys`, the rest let go
+		keep = function(keys)
+			local kept = {}
+			for key in pairs(keys) do
+				kept[key] = graphs[key]
+			end
+			graphs = kept
+		end,
+	}
+end
+
+-- The walk from ends `starts` to ends `goals` (place): its line ({ X, Y, z or tile and t, fall, link } in walking
+-- order), or nil.
+local function plan(map, starts, goals, opts, stats)
+	local a, b = starts[1], goals[1]
+	local falls = opts.falls
+	local C = corridor(map, opts, stats)
+	local graph, graphOf, pass, spread = C.graph, C.graphOf, C.pass, C.spread
 	local best, line
 	-- ends in one tile or in touching ones: the search over just those tiles is a candidate. Two touching tiles share a
 	-- border or a corner; across a corner the walk crosses one of the other two tiles of the block, so all four are
@@ -685,10 +676,9 @@ local function plan(map, starts, goals, opts, stats)
 	-- likewise the far graphs the middle searched: the draw reads only those its walk passes
 	local onWalk = {}
 	for i = 1, #order do
-		local key = floor(order[i] / KEY)
-		onWalk[key] = graphs[key]
+		onWalk[floor(order[i] / KEY)] = true
 	end
-	graphs = onWalk
+	C.keep(onWalk)
 	line = {}
 	addPath(line, pathA, a.tile)
 	pin(line[1], starts[rootA])

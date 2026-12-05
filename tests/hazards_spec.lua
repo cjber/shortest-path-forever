@@ -293,22 +293,7 @@ do
 		end
 	end
 	build.gates(tiles)
-	-- Each tile's gate graph: a gate to the facing side costs the tile's width run, to a side it meets at a corner
-	-- nothing.
-	local edges = {}
-	for key, tile in pairs(tiles) do
-		local list = {}
-		for i, g in ipairs(tile.gates) do
-			for j, h in ipairs(tile.gates) do
-				if i ~= j then
-					local across = math.floor(g.side / 2) == math.floor(h.side / 2)
-					list[#list + 1] = { i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
-				end
-			end
-		end
-		edges[key] = list
-	end
-	build.install(menv, MAP, tiles, edges)
+	build.install(menv, MAP, tiles)
 	-- the middle of the square: step 3916 on both axes from the corner tile's vertex (0, 0)
 	local cx, cy = build.world(R0 + 3, R0 + 3, 3916, 3916)
 	local data = {

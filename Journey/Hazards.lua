@@ -302,28 +302,34 @@ local function TownShare(town, map, ax, ay, bx, by)
 	return inside / samples
 end
 
+-- The span [t0, t1] of fractions along a segment's axis (from, delta) that lies in [low, high], narrowed from the span
+-- given; t0 >= t1 when none does.
+local function ClipAxis(t0, t1, from, delta, low, high)
+	if delta == 0 then
+		if from < low or from > high then
+			return 1, 0
+		end
+		return t0, t1
+	end
+	local u, v = (low - from) / delta, (high - from) / delta
+	if u > v then
+		u, v = v, u
+	end
+	return math.max(t0, u), math.min(t1, v)
+end
+
 -- The part of a segment inside a zone's box, as the fractions t0 < t1 along it, or nil.
 local function Clip(zone, map, ax, ay, bx, by)
 	if zone.map ~= map then
 		return nil
 	end
-	local t0, t1 = 0, 1
-	for _, axis in ipairs({ { ax, bx - ax, zone.minX, zone.maxX }, { ay, by - ay, zone.minY, zone.maxY } }) do
-		local from, delta, low, high = axis[1], axis[2], axis[3], axis[4]
-		if delta == 0 then
-			if from < low or from > high then
-				return nil
-			end
-		else
-			local u, v = (low - from) / delta, (high - from) / delta
-			if u > v then
-				u, v = v, u
-			end
-			t0, t1 = math.max(t0, u), math.min(t1, v)
-			if t0 >= t1 then
-				return nil
-			end
-		end
+	local t0, t1 = ClipAxis(0, 1, ax, bx - ax, zone.minX, zone.maxX)
+	if t0 >= t1 then
+		return nil
+	end
+	t0, t1 = ClipAxis(t0, t1, ay, by - ay, zone.minY, zone.maxY)
+	if t0 >= t1 then
+		return nil
 	end
 	return t0, t1
 end

@@ -59,48 +59,8 @@ if stormwind then
 		},
 	}
 end
--- Level ground within `reach` tiles of each spot, on the spots' maps: each tile's gate graph prices a crossing to the
--- facing side at the tile's width and to a side it meets at a corner at nothing.
 package.path = "tests/?.lua;" .. package.path
-local meshEnv, build = require("mesh_env"), require("mesh_build")
-local TILE = 1600 / 3
-local function ground(spots)
-	local byMap = {}
-	for _, spot in ipairs(spots) do
-		local point, reach = spot[1], spot[2]
-		local tiles = byMap[point.map] or {}
-		byMap[point.map] = tiles
-		-- every sub-tile of the ADT tiles within `reach` of the point's
-		local row, col = 31 - math.floor(point.x / TILE), 31 - math.floor(point.y / TILE)
-		for r = 4 * (row - reach), 4 * (row + reach) + 3 do
-			for c = 4 * (col - reach), 4 * (col + reach) + 3 do
-				if not tiles[r * build.ROW + c] then
-					local tile = build.tile(r, c)
-					build.grid(tile, { x0 = 16, y0 = 16, n = 1, m = 1, s = build.TILE_STEPS })
-					tiles[r * build.ROW + c] = tile
-				end
-			end
-		end
-	end
-	for map, tiles in pairs(byMap) do
-		build.gates(tiles)
-		local edges = {}
-		for key, tile in pairs(tiles) do
-			local list = {}
-			for i, g in ipairs(tile.gates) do
-				for j, h in ipairs(tile.gates) do
-					if i ~= j then
-						local across = math.floor(g.side / 2) == math.floor(h.side / 2)
-						list[#list + 1] =
-							{ i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
-					end
-				end
-			end
-			edges[key] = list
-		end
-		build.install(meshEnv, map, tiles, edges)
-	end
-end
+local meshEnv = require("mesh_env")
 for _, case in ipairs(cases) do
 	local driver = assert(loadfile("tests/journey_driver.lua"))(root)
 	local ns = driver.ns
@@ -139,29 +99,11 @@ for _, case in ipairs(cases) do
 		assert(from.name:find(fromName, 1, true), "wrong benchmark origin")
 		assert(to.name:find(toName, 1, true), "wrong benchmark destination")
 	end
-	-- Level walking tiles around both ends, packed as the client loads them: each tile is inflated and decoded when a
-	-- search first reads it, so the search times include that work.
+	-- The shipped walking map, as the client loads it: the index up front, each block's Tiles.lua when a search first
+	-- reads one of its tiles, and each tile inflated and decoded then, so the search times include that work.
 	local loadStarted = os.clock()
 	ns.MeshTile.inflate = meshEnv.inflate
-	ShortestPathForeverMesh = nil
-	-- Ground around both ends, every flight master and every dock, and a strip three tiles wide along the case's land
-	-- walks: from end to end on one map, else its listed ones. The sea between stays open.
-	local spots = { { from, 2 }, { to, 2 } }
-	for _, node in pairs(ns.TaxiNodes) do
-		spots[#spots + 1] = { node, 1 }
-	end
-	for _, dock in ipairs(ns.Docks) do
-		spots[#spots + 1] = { dock.walk or dock, 1 }
-	end
-	for _, way in ipairs(case[5] or from.map == to.map and { { from, to } } or {}) do
-		local a, b = way[1], way[2]
-		local steps = math.ceil(math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) / (TILE / 2))
-		for i = 0, steps do
-			local t = i / steps
-			spots[#spots + 1] = { { map = a.map, x = a.x + (b.x - a.x) * t, y = a.y + (b.y - a.y) * t }, 1 }
-		end
-	end
-	ground(spots)
+	meshEnv.unpack(root)
 	driver.env.ShortestPathForeverMesh = ShortestPathForeverMesh
 	local loadMS = (os.clock() - loadStarted) * 1000
 	ns.faction, ns.db.debug = case[4], true
@@ -266,19 +208,17 @@ for _, case in ipairs(cases) do
 	for _, job in ipairs(jobs) do
 		if job.method == "FindCost" then
 			probes = probes + 1
-			if mode == "continent" then
-				print(
-					string.format(
-						"  probe map %d (%.0f, %.0f) to (%.0f, %.0f): %.1f ms",
-						job.where[1],
-						job.where[2].x,
-						job.where[2].y,
-						job.where[3].x,
-						job.where[3].y,
-						job.cpu
-					)
+			print(
+				string.format(
+					"  probe map %d (%.0f, %.0f) to (%.0f, %.0f): %.1f ms",
+					job.where[1],
+					job.where[2].x,
+					job.where[2].y,
+					job.where[3].x,
+					job.where[3].y,
+					job.cpu
 				)
-			end
+			)
 		end
 		if job.method == "FindMany" then
 			many = many + 1
@@ -295,7 +235,7 @@ for _, case in ipairs(cases) do
 			"%s: %d searches (%d many, %d probes), %d planner calls, %d settle rounds, %d frames, "
 				.. "%.1f ms search, %.1f ms planner, %d straight resets, first drawn frame %s, "
 				.. "first shaped walk frame %s, first followable frame %s, %.3f ms worst frame, "
-				.. "%d client zone lookups, %.1f ms ground build, %.1f MB Lua heap after it",
+				.. "%d client zone lookups, %.1f ms index load, %.1f MB Lua heap after it",
 			case[1],
 			#jobs,
 			many,
