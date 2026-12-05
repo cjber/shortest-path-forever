@@ -12,26 +12,26 @@ local _, ns = ...
 -- guardedFaction: curated landing guard witnesses in gen_transit.LIFT_GUARDS, not physical ownership.
 
 -- stylua: ignore
-ns.Docks[1001] = { map = 1, x = -4668.1, y = -1838.64, z = 85.407, site = "Great Lift", name = "Top" }
+ns.Docks[1001] = { map = 1, x = -4665.43, y = -1827.67, z = 85.405, site = "Great Lift", name = "Top" }
 
 -- stylua: ignore
-ns.Docks[1002] = { map = 1, x = -4668.1, y = -1838.64, z = -44.019, site = "Great Lift", name = "Bottom" }
+ns.Docks[1002] = { map = 1, x = -4665.43, y = -1827.67, z = -43.895, site = "Great Lift", name = "Bottom" }
 
 -- stylua: ignore
-ns.Docks[1003] = { map = 1, x = -5390.845, y = -2497.02, z = 89.023, site = "Freewind Post", name = "Top" }
+ns.Docks[1003] = { map = 1, x = -5399.19, y = -2504.62, z = 89.021, site = "Freewind Post", name = "Top" }
 
 -- stylua: ignore
-ns.Docks[1004] = { map = 1, x = -5390.845, y = -2497.02, z = -40.404, site = "Freewind Post", name = "Bottom" }
+ns.Docks[1004] = { map = 1, x = -5399.19, y = -2504.62, z = -40.279, site = "Freewind Post", name = "Bottom" }
 
 -- stylua: ignore
-ns.Docks[1005] = { map = 1, x = -1297.31, y = 187.505, z = 130.082, site = "Thunder Bluff, west lift", name = "Top" }
+ns.Docks[1005] = { map = 1, x = -1286.24, y = 189.72, z = 130.08, site = "Thunder Bluff, west lift", name = "Top" }
 
 -- stylua: ignore
 ns.Docks[1006] = {
 	map = 1,
-	x = -1297.31,
-	y = 187.505,
-	z = 68.711,
+	x = -1286.24,
+	y = 189.72,
+	z = 68.836,
 	site = "Thunder Bluff, west lift",
 	name = "Bottom",
 }
@@ -39,9 +39,9 @@ ns.Docks[1006] = {
 -- stylua: ignore
 ns.Docks[1007] = {
 	map = 1,
-	x = -1032.655,
-	y = -38.796,
-	z = 140.497,
+	x = -1028.04,
+	y = -28.357,
+	z = 140.499,
 	site = "Thunder Bluff, north lift",
 	name = "Top",
 }
@@ -49,9 +49,9 @@ ns.Docks[1007] = {
 -- stylua: ignore
 ns.Docks[1008] = {
 	map = 1,
-	x = -1032.655,
-	y = -38.796,
-	z = 69.148,
+	x = -1028.04,
+	y = -28.357,
+	z = 69.023,
 	site = "Thunder Bluff, north lift",
 	name = "Bottom",
 }
@@ -141,6 +141,51 @@ ns.Docks[1022] = {
 }
 
 -- stylua: ignore
+ns.Docks[1023] = { map = 1, x = -4670.77, y = -1849.61, z = 85.409, site = "Great Lift", name = "Top" }
+
+-- stylua: ignore
+ns.Docks[1024] = { map = 1, x = -4670.77, y = -1849.61, z = -44.144, site = "Great Lift", name = "Bottom" }
+
+-- stylua: ignore
+ns.Docks[1025] = { map = 1, x = -5382.5, y = -2489.42, z = 89.025, site = "Freewind Post", name = "Top" }
+
+-- stylua: ignore
+ns.Docks[1026] = { map = 1, x = -5382.5, y = -2489.42, z = -40.528, site = "Freewind Post", name = "Bottom" }
+
+-- stylua: ignore
+ns.Docks[1027] = { map = 1, x = -1308.38, y = 185.29, z = 130.084, site = "Thunder Bluff, west lift", name = "Top" }
+
+-- stylua: ignore
+ns.Docks[1028] = {
+	map = 1,
+	x = -1308.38,
+	y = 185.29,
+	z = 68.586,
+	site = "Thunder Bluff, west lift",
+	name = "Bottom",
+}
+
+-- stylua: ignore
+ns.Docks[1029] = {
+	map = 1,
+	x = -1037.27,
+	y = -49.236,
+	z = 140.495,
+	site = "Thunder Bluff, north lift",
+	name = "Top",
+}
+
+-- stylua: ignore
+ns.Docks[1030] = {
+	map = 1,
+	x = -1037.27,
+	y = -49.235,
+	z = 69.273,
+	site = "Thunder Bluff, north lift",
+	name = "Bottom",
+}
+
+-- stylua: ignore
 ns.Docks[1101] = {
 	map = 369,
 	x = -20.41,
@@ -191,7 +236,7 @@ ns.Routes[41711] = {
 	site = "Thunder Bluff, west lift",
 	period = 30000,
 	fit = { samples = 5, span = 4000, speed = 6 },
-	stops = { { dock = 1006, arrive = 0, depart = 5000 }, { dock = 1005, arrive = 15000, depart = 20000 } },
+	stops = { { dock = 1028, arrive = 0, depart = 5000 }, { dock = 1027, arrive = 15000, depart = 20000 } },
 	frames = {
 		{ 0, 5000, 1, -1308.38, 185.29, nil, 68.586 },
 		{ 5900, 5900, 1, -1308.38, 185.29, nil, 69.787 },
@@ -216,12 +261,7 @@ ns.Routes[118981] = {
 	site = "Great Lift",
 	period = 30000,
 	fit = { samples = 5, span = 4000, speed = 8 },
-	stops = {
-		{ dock = 1001, arrive = 0, depart = 5000 },
-		{ dock = 1002, arrive = 0, depart = 5000 },
-		{ dock = 1001, arrive = 15000, depart = 20000 },
-		{ dock = 1002, arrive = 15000, depart = 20000 },
-	},
+	stops = { { dock = 1001, arrive = 0, depart = 5000 }, { dock = 1002, arrive = 15000, depart = 20000 } },
 	frames = {
 		{ 0, 5000, 1, -4665.43, -1827.67, nil, 85.405 },
 		{ 6100, 6100, 1, -4665.43, -1827.67, nil, 83.651 },
@@ -235,6 +275,42 @@ ns.Routes[118981] = {
 		{ 28800, 28800, 1, -4665.43, -1827.67, nil, 83.82 },
 		{ 29900, 29900, 1, -4665.43, -1827.67, nil, 85.297 },
 		{ 30000, 30000, 1, -4665.43, -1827.67, 1, 85.405 },
+	},
+	guardedFaction = "Horde",
+}
+
+-- stylua: ignore
+ns.Routes[118982] = {
+	kind = "lift",
+	site = "Freewind Post",
+	period = 30000,
+	fit = { samples = 5, span = 4000, speed = 8 },
+	stops = { { dock = 1003, arrive = 0, depart = 5000 }, { dock = 1004, arrive = 15000, depart = 20000 } },
+	frames = {
+		{ 0, 5000, 1, -5399.19, -2504.62, nil, 89.021 },
+		{ 6100, 6100, 1, -5399.19, -2504.62, nil, 87.266 },
+		{ 6867, 6867, 1, -5399.19, -2504.62, nil, 83.844 },
+		{ 12867, 12867, 1, -5399.19, -2504.62, nil, -35.846 },
+		{ 13833, 13833, 1, -5399.19, -2504.62, nil, -38.88 },
+		{ 15000, 20000, 1, -5399.19, -2504.62, nil, -40.279 },
+		{ 21333, 21333, 1, -5399.19, -2504.62, nil, -38.868 },
+		{ 22233, 22233, 1, -5399.19, -2504.62, nil, -35.77 },
+		{ 28133, 28133, 1, -5399.19, -2504.62, nil, 83.774 },
+		{ 28800, 28800, 1, -5399.19, -2504.62, nil, 87.436 },
+		{ 29900, 29900, 1, -5399.19, -2504.62, nil, 88.912 },
+		{ 30000, 30000, 1, -5399.19, -2504.62, 1, 89.021 },
+	},
+	guardedFaction = "Horde",
+}
+
+-- stylua: ignore
+ns.Routes[118991] = {
+	kind = "lift",
+	site = "Great Lift",
+	period = 30000,
+	fit = { samples = 5, span = 4000, speed = 8 },
+	stops = { { dock = 1024, arrive = 0, depart = 5000 }, { dock = 1023, arrive = 15000, depart = 20000 } },
+	frames = {
 		{ 0, 5000, 1, -4670.77, -1849.61, nil, -44.144 },
 		{ 5900, 5900, 1, -4670.77, -1849.61, nil, -42.943 },
 		{ 6667, 6667, 1, -4670.77, -1849.61, nil, -39.454 },
@@ -251,30 +327,13 @@ ns.Routes[118981] = {
 }
 
 -- stylua: ignore
-ns.Routes[118982] = {
+ns.Routes[118992] = {
 	kind = "lift",
 	site = "Freewind Post",
 	period = 30000,
 	fit = { samples = 5, span = 4000, speed = 8 },
-	stops = {
-		{ dock = 1003, arrive = 0, depart = 5000 },
-		{ dock = 1004, arrive = 0, depart = 5000 },
-		{ dock = 1003, arrive = 15000, depart = 20000 },
-		{ dock = 1004, arrive = 15000, depart = 20000 },
-	},
+	stops = { { dock = 1026, arrive = 0, depart = 5000 }, { dock = 1025, arrive = 15000, depart = 20000 } },
 	frames = {
-		{ 0, 5000, 1, -5399.19, -2504.62, nil, 89.021 },
-		{ 6100, 6100, 1, -5399.19, -2504.62, nil, 87.266 },
-		{ 6867, 6867, 1, -5399.19, -2504.62, nil, 83.844 },
-		{ 12867, 12867, 1, -5399.19, -2504.62, nil, -35.846 },
-		{ 13833, 13833, 1, -5399.19, -2504.62, nil, -38.88 },
-		{ 15000, 20000, 1, -5399.19, -2504.62, nil, -40.279 },
-		{ 21333, 21333, 1, -5399.19, -2504.62, nil, -38.868 },
-		{ 22233, 22233, 1, -5399.19, -2504.62, nil, -35.77 },
-		{ 28133, 28133, 1, -5399.19, -2504.62, nil, 83.774 },
-		{ 28800, 28800, 1, -5399.19, -2504.62, nil, 87.436 },
-		{ 29900, 29900, 1, -5399.19, -2504.62, nil, 88.912 },
-		{ 30000, 30000, 1, -5399.19, -2504.62, 1, 89.021 },
 		{ 0, 5000, 1, -5382.5, -2489.42, nil, -40.528 },
 		{ 5900, 5900, 1, -5382.5, -2489.42, nil, -39.327 },
 		{ 6667, 6667, 1, -5382.5, -2489.42, nil, -35.838 },
@@ -501,7 +560,7 @@ ns.Routes[472971] = {
 	site = "Thunder Bluff, north lift",
 	period = 30033,
 	fit = { samples = 5, span = 4000, speed = 6 },
-	stops = { { dock = 1007, arrive = 0, depart = 5000 }, { dock = 1008, arrive = 15000, depart = 20000 } },
+	stops = { { dock = 1029, arrive = 0, depart = 5000 }, { dock = 1030, arrive = 15000, depart = 20000 } },
 	frames = {
 		{ 0, 5000, 1, -1037.27, -49.236, nil, 140.495 },
 		{ 6100, 6100, 1, -1037.27, -49.235, nil, 138.74 },
