@@ -642,6 +642,11 @@ local function RefreshCosts(forced, replace)
 		if not reverse and not SamePlace(batch.goal, goal) then
 			return false
 		end
+		-- A start whose floor was not known was searched from every surface it may be on: once the floor settles, or
+		-- is lost, those costs no longer describe it, however near the new position (#1530).
+		if (batch.point.z == nil) ~= (point.z == nil) then
+			return false
+		end
 		return SamePlace(batch.point, point) or (not reverse and ns.Path.ReuseMany(batch.job, point))
 	end
 	local function create(previous, point, reverse)
