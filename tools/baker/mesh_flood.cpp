@@ -77,6 +77,7 @@ struct Tile {
     std::vector<int> fromFirst, fromList; // records leaving each polygon, CSR in record order (MeshTile.FallFrom)
     std::vector<long> unbound;
     std::vector<int> triPoly;             // each triangle's polygon
+    std::vector<int> vpFirst, vpList;     // the polygons with vertex v among their corners: vpList[vpFirst[v] ..]
     std::vector<int> unit;                // each polygon's unit, -1 on steep ground
     int nunits = 0;
     struct Node {
@@ -241,6 +242,22 @@ Tile readTile(const char *path) {
     for (size_t i = 1; i < t.ring.size(); i++) {
         t.ringX.push_back(t.vx[t.ring[i]]);
         t.ringY.push_back(t.vy[t.ring[i]]);
+    }
+    t.vpFirst.assign(t.vx.size() + 1, 0);
+    for (int P = 0; P < np; P++) {
+        for (int k = 0; k < t.pM[P]; k++) {
+            t.vpFirst[t.ring[t.rFirst[P] + k] + 1]++;
+        }
+    }
+    for (size_t v = 0; v < t.vx.size(); v++) {
+        t.vpFirst[v + 1] += t.vpFirst[v];
+    }
+    t.vpList.resize(t.vpFirst.back());
+    std::vector<int> vfill(t.vpFirst.begin(), t.vpFirst.end() - 1);
+    for (int P = 0; P < np; P++) {
+        for (int k = 0; k < t.pM[P]; k++) {
+            t.vpList[vfill[t.ring[t.rFirst[P] + k]]++] = P;
+        }
     }
     for (int i = 0; i < nnodes; i++) {
         Tile::Node node{};
@@ -420,7 +437,8 @@ struct Search {
     double cuts[4];
     // targets
     std::vector<Target> target;
-    std::vector<int> tHead, tNext, tTail, touched;
+    std::vector<std::vector<int>> tAt;  // by polygon: the targets it holds
+    std::vector<int> touched;
     // reach: the contacts of a search from unit `source` (-1 from a node), which stops at every other unit
     bool reachMode = false;
     int source = -1;
@@ -435,8 +453,7 @@ struct Search {
         best.assign(T.vx.size() + 2 * T.rStart.size() + 1, INF);
         fixedKeys = best.size();
         edges.resize(T.bCount.size());
-        tHead.assign(T.pM.size(), -1);
-        tTail.assign(T.pM.size(), -1);
+        tAt.resize(T.pM.size());
         unitHit.assign(T.nunits, 0);
         seen.clear();
     }
@@ -939,7 +956,7 @@ struct Search {
 
     // Targets, and the step and fall ledges, in polygon P that root r sees.
     void reach(int r, int P, bool rays, double ldx, double ldy, double rdx, double rdy) {
-        for (int i = tHead[P]; i >= 0; i = tNext[i]) {
+        for (int i : tAt[P]) {
             const Target &p = target[i];
             if (!p.reached && sees(r, P, p.x, p.y, rays, ldx, ldy, rdx, rdy)) {
                 if (reachMode) {
@@ -1248,16 +1265,41 @@ struct Search {
 
     void setTargets(const std::vector<Target> &targets) {
         target = targets;
-        tNext.assign(target.size(), -1);
         for (size_t i = 0; i < target.size(); i++) {
-            int q = target[i].poly;
-            if (tHead[q] < 0) {
-                tHead[q] = static_cast<int>(i);
-                touched.push_back(q);
-            } else {
-                tNext[tTail[q]] = static_cast<int>(i);
+            for (int q : polysAt(target[i].x, target[i].y, target[i].poly)) {
+                if (tAt[q].empty()) {
+                    touched.push_back(q);
+                }
+                tAt[q].push_back(static_cast<int>(i));
             }
-            tTail[q] = static_cast<int>(i);
+        }
+    }
+
+    // Mesh.lua polysAt: the polygons holding point (x, y) of polygon P, P and, where the point stands on one of P's
+    // corners, every polygon round that corner. A cone meets a polygon at a corner only in a point, so an end on a
+    // corner is reached, or leaves, through any of them.
+    std::vector<int> polysAt(double x, double y, int P) const {
+        std::vector<int> list{P};
+        for (int k = 0; k < T.pM[P]; k++) {
+            int v = T.ring[T.rFirst[P] + k];
+            if (T.vx[v] == x && T.vy[v] == y) {
+                for (int at = T.vpFirst[v]; at < T.vpFirst[v + 1]; at++) {
+                    int Q = T.vpList[at];
+                    if (std::find(list.begin(), list.end(), Q) == list.end()) {
+                        list.push_back(Q);
+                    }
+                }
+                break;
+            }
+        }
+        return list;
+    }
+
+    // A start at (x, y) in polygon P at no cost, into every polygon holding it.
+    void pushStart(double x, double y, int P) {
+        int r = newRoot(x, y, 0, -1, startKey(), 0);
+        for (int Q : polysAt(x, y, P)) {
+            pushPoint(r, Q);
         }
     }
 
@@ -1309,7 +1351,7 @@ struct Search {
             hx = target[0].x;
             hy = target[0].y;
         }
-        pushPoint(newRoot(x, y, 0, -1, startKey(), 0), P);
+        pushStart(x, y, P);
         loop();
         targets = target;
         rated = false;
@@ -1328,7 +1370,7 @@ struct Search {
         nodeHit.assign(target.size(), 0);
         std::fill(unitHit.begin(), unitHit.end(), 0);
         if (u < 0) {
-            pushPoint(newRoot(x, y, 0, -1, startKey(), 0), P);
+            pushStart(x, y, P);
         } else {
             for (size_t Q = 0; Q < T.pM.size(); Q++) {
                 if (T.unit[Q] != u) {
@@ -1387,8 +1429,7 @@ struct Search {
         madeEdges.clear();
         seen.clear();
         for (int q : touched) {
-            tHead[q] = -1;
-            tTail[q] = -1;
+            tAt[q].clear();
         }
         touched.clear();
     }
