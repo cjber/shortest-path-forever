@@ -7,6 +7,7 @@ end
 
 -- Walking mesh tiles, S2's portals (docs/nav-format.md): the open edges, ledges and landings a gate row's portals are
 -- derived from. Decoded by Routing/MeshGates.lua's MeshTile.Gates.
+---@class SPFMeshTile
 local MeshTile = ns.MeshTile
 local T = MeshTile
 
@@ -74,7 +75,7 @@ end
 -- PORTAL_REACH of the edge's box, by the doubled midpoints' squared distance, then key. cells holds each open edge
 -- in every cell its grown box meets, for the cells a ledge's first end lies in, and cells.F each edge's ends and grown
 -- box. Fills found (and dist, scratch) from 1 when given, else new lists; returns found and how many it holds.
-local function landings(_opens, cells, l, found, dist)
+local function landings(cells, l, found, dist)
 	local C, F = PORTAL_CELL, cells.F
 	local f = l * 10 - 10
 	local ax, ay, az, bx, by, bz = F[f + 1], F[f + 2], F[f + 3], F[f + 4], F[f + 5], F[f + 6]
@@ -177,7 +178,7 @@ function MeshTile.DecodePortals(tile, s, pos, np, jw, rows, lands, landOf)
 		local lk = opens.K[ledges[p]]
 		local rank
 		rank, pos = varint(s, pos)
-		local _, n = landings(opens, cells, ledges[p], found, dist)
+		local _, n = landings(cells, ledges[p], found, dist)
 		local kb = rank < n and opens.K[found[rank + 1]]
 		if not kb then
 			error(string.format("mesh tile %d_%d portal %d has no landing %d", tile.row, tile.col, lk, rank))

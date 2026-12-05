@@ -7,6 +7,7 @@ end
 
 -- S1 of a walking mesh tile (docs/nav-format.md): the vertices and triangles decoded into the tile's strings, with
 -- the adjacency, the corners and the shore. Loads after Routing/MeshTile.lua and before the modules that read them.
+---@class SPFMeshTile
 local MeshTile = ns.MeshTile
 
 local floor, min, max, abs, byte = math.floor, math.min, math.max, math.abs, string.byte

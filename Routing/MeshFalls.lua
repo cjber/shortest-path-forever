@@ -7,6 +7,7 @@ end
 
 -- Walking mesh tiles, the fall index and fall policy: which steps and falls leave or
 -- land in each polygon, the neighbouring tile by side, and what a fall costs the player. Reads Routing/MeshGraph.lua.
+---@class SPFMeshTile
 local MeshTile = ns.MeshTile
 local T = MeshTile
 

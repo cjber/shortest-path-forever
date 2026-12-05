@@ -8,6 +8,7 @@ end
 -- Sliced jobs for the walk search (Routing/Mesh.lua) and tile decoding. A job runs as a coroutine within a frame
 -- budget. Jobs run one at a time: the search state is shared. A job someone waits to see (`draw`: a drawn walk, a
 -- decode) runs before the cost walks queued ahead of it that have not started.
+---@class SPFMesh
 local Mesh = ns.Mesh
 local T = ns.MeshTile
 local floor, huge = math.floor, math.huge

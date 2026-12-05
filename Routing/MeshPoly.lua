@@ -7,6 +7,7 @@ end
 
 -- The convex polygons the walk search expands (Routing/Mesh.lua), merged at decode from a tile's triangles
 -- (Routing/MeshGeometry.lua). Loads after MeshGeometry and before the modules that read polygons.
+---@class SPFMeshTile
 local MeshTile = ns.MeshTile
 
 local byte, floor = string.byte, math.floor
@@ -210,7 +211,7 @@ function MeshTile.FlagCorners(tile, xs, ys, out, flag, shore, swept)
 			else
 				-- a join's edge runs the other way along the line; it covers the point when it holds it and goes on
 				-- from it towards q
-				local n, nu, nj, ni = 0, nil, nil, nil
+				local n, nu, nj, ni = 0, nil, nil, false
 				local first, m = Joined(tile, u * 3 + g)
 				for i = first, first + m - 1 do
 					local kb = JoinTo(tile, i)

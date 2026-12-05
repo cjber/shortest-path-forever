@@ -6,6 +6,7 @@ if ns.broken then
 end
 
 -- Walking mesh tiles, coding 1's record columns (docs/nav-format.md 4.4). Reads Routing/MeshGraph.lua's column numbers.
+---@class SPFMeshTile
 local MeshTile = ns.MeshTile
 local T = MeshTile
 

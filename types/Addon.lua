@@ -521,6 +521,7 @@ ShortestPathForeverCharDB = nil
 ---@field digest string the digest of every tile of the map, which names the walking data
 ---@field index table<integer, true> every tile the map has, by row * 100 + col
 ---@field tiles table<integer, string> each loaded tile's stored text, filled as its block loads
+---@field far? { tiles: table<integer, string> } the far gate-graph copies, kept in their own blocks
 ---@type table<number, SPFMeshIndex>
 ShortestPathForeverMesh = nil
 

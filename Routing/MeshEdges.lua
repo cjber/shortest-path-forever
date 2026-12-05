@@ -93,7 +93,7 @@ function Edges.Beyond(tile, P, e, use, reverse)
 	local g = m == 0 and tile.edgeGate[k]
 	local row = g and tile.gate[g]
 	local other = row and use(T.Beside(tile.row, tile.col, row.side))
-	if other then
+	if row and other then
 		local alongY = row.side < 2
 		local base = alongY and other.gy or other.gx
 		local peers = row.peers

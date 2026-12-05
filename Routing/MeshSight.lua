@@ -12,7 +12,10 @@ end
 -- it, or through a vertex on it. A step across a gap is a portal between two open edges, crossed straight. Steep
 -- ground passes only downhill, as the search walks it (Routing/Mesh.lua).
 -- It also locates an end on a tile: the triangle it stands on (MeshTile.Stand, Locate).
-local Mesh, T = ns.Mesh, ns.MeshTile
+---@class SPFMesh
+local Mesh = ns.Mesh
+---@class SPFMeshTile
+local T = ns.MeshTile
 local MeshSight = {}
 ns.MeshSight = MeshSight
 
@@ -602,6 +605,7 @@ function MeshSight.Walk(tile0, t0, x0, y0, x1, y1, get, fn, either_)
 	end
 	local far, u, calls = go(tile0, t0, 0, {}, {})
 	if far and fn then
+		---@cast calls -nil
 		for _, c in ipairs(calls) do
 			fn(c[1], c[2], c[3], c[4])
 		end

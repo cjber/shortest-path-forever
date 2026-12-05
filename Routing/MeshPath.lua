@@ -9,7 +9,9 @@ end
 -- arguments and answer as it does. Points run from the start to the goal as given; the cost is real running yards,
 -- a swum yard counted as SWIM unless the player walks on water; a hazard profile changes the route chosen, never the
 -- cost; points.wet is the drawn yards over water.
-local Mesh, T, MeshSight, W = ns.Mesh, ns.MeshTile, ns.MeshSight, ns.MeshWalk
+---@class SPFMesh
+local Mesh = ns.Mesh
+local T, MeshSight, W = ns.MeshTile, ns.MeshSight, ns.MeshWalk
 
 local sqrt, abs = math.sqrt, math.abs
 local STEPS, KEY = T.STEPS, Mesh.KEY
@@ -238,6 +240,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 				settle(i, false, "offmesh")
 			else
 				local a, b = ends(target)
+				---@cast src -nil
 				local tile, home = placed[1].tile, src[1].tile
 				if
 					hazards and hazards.ConnectorWalk(a, b)

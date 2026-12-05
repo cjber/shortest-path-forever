@@ -7,6 +7,7 @@ end
 
 -- Walking mesh tiles, section S3 (docs/nav-format.md): falls and the gate graph. Each decodes on first use, after
 -- Routing/MeshGates.lua's S2.
+---@class SPFMeshTile
 local MeshTile = ns.MeshTile
 local T = MeshTile
 
@@ -444,6 +445,7 @@ local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 	local flags = byte(s, start[FLAGS] + r - 1)
 	local step, drow, dcol = flags % 2 == 1, floor(flags / 2) % 4 - 1, floor(flags / 8) % 4 - 1
 	local here = drow == 0 and dcol == 0
+	---@type integer?, integer?
 	local t, e = floor(key / 3), key % 3
 	local xp, yp, hp, ep, fp, cp = at[DX], at[DY], at[FAR], at[ESCAPES], at[FIRST], at[CODES]
 	local derived, finish = start[LAND_DERIVED] + first - 2, nil
@@ -782,15 +784,15 @@ function MeshTile.Records(tile)
 	)
 	local records, nrows = s, r
 	local fw, kw, ow = width(nfalls), width(tile.nt * 3), width(start[INC_TILE])
-	local rows = Packer()
+	local packer = Packer()
 	for q = 1, nrows do
-		rows.put(firstOf[q], fw)
-		rows.put(keyOf[q], kw)
+		packer.put(firstOf[q], fw)
+		packer.put(keyOf[q], kw)
 		for c = 1, #CURSORS do
-			rows.put(cur[c][q], ow)
+			packer.put(cur[c][q], ow)
 		end
 	end
-	rows = rows.done()
+	local rows = packer.done()
 	local stride = fw + kw + #CURSORS * ow
 	-- the S3 it reads is tile.s3, counted there
 	-- decoded rows stay with the tile (freed with it): a warm plan reads them again
@@ -829,6 +831,7 @@ function MeshTile.Records(tile)
 			local o = q * stride + 1
 			local first, k = wordAt(rows, o, fw), wordAt(rows, o + fw, kw)
 			local nxt = q + 1 < nrows and wordAt(rows, o + stride, fw) or nfalls + 1
+			---@type integer?, integer?
 			local t, e = floor(k / 3), k % 3
 			for f = first, nxt - 1 do
 				if f > first then

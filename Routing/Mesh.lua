@@ -454,6 +454,7 @@ local function use(row, col)
 end
 
 -- The tile a node stands in, decoded again when the search let it go.
+---@return table
 local function nodeTile(id)
 	local t = nTile[id]
 	return use(math.floor(t / T.ROW) % T.ROW, t % T.ROW)
@@ -1770,7 +1771,8 @@ function Mesh.Spread(starts, targets, opts)
 		end
 		local sx, sy = EB[6 * id], EB[6 * id + 1]
 		-- a crossing onto ground of another rate stays where the search put it
-		local pinned, line, linkCosts, at = {}
+		local pinned = {}
+		local line, linkCosts, at
 		for c, e in ipairs(chain) do
 			pinned[c] = e.pin
 		end

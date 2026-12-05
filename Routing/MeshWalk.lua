@@ -14,6 +14,7 @@ end
 --      be on a cheaper walk;
 --   4. the line: each end's funnel to its chosen node, and each gate-graph edge drawn by a search inside its tile.
 -- With both ends in one tile or touching ones, the search over just those tiles is a candidate too.
+---@class SPFMesh
 local Mesh = ns.Mesh
 local T = ns.MeshTile
 local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt

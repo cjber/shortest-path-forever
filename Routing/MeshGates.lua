@@ -7,6 +7,7 @@ end
 
 -- Walking mesh tiles, section S2 (docs/nav-format.md): gate rows, joins and the border edges each gate binds. Each
 -- decodes on first use, after Routing/MeshGeometry.lua's S1.
+---@class SPFMeshTile
 local MeshTile = ns.MeshTile
 local T = MeshTile
 

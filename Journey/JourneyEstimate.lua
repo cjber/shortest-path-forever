@@ -185,7 +185,7 @@ end
 ---@param measured fun(leg: table): table? the measured walk a leg has
 function Estimate.Keep(followed, planned, estimate, same, refine, mode, index, measured)
 	followed.provisional = nil
-	if same then
+	if same and planned then
 		followed.unknownFlight, followed.unknownFlightMaps = planned.unknownFlight, planned.unknownFlightMaps
 		followed.rideNote = planned.rideNote
 	end
