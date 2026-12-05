@@ -68,8 +68,14 @@ local w =
 	assert(Mesh.Walk(MAP, world(COL, 400, 400, HEIGHT), world(COL + 2, 1000, 1500, 0)), "the walk off the plateau")
 assert(w.stats.mode == "gates", "the walk crosses the gate graph, got " .. tostring(w.stats.mode))
 local fell = false
-for _, p in ipairs(w.points) do
-	fell = fell or p.fall
+for i, p in ipairs(w.points) do
+	if p.fall then
+		fell = true
+		-- the landing ends a link costing at least its run in the plane, which the walk's cost counts
+		local q = w.points[i - 1]
+		local run = math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2)
+		assert(p.link and p.link >= run - 1e-6, string.format("the fall's link %s under its %.1f yd run", p.link, run))
+	end
 end
 assert(fell, "the drawn line carries the fall")
 print(string.format("mesh fall gates: %.1f yd across three tiles, down the fall", w.length))

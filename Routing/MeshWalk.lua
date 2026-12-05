@@ -228,6 +228,23 @@ local function addPath(line, path, tile)
 	end
 end
 
+-- The points of a search from a goal back (Mesh.Spread with reverse) added to `line` in walking order. The search ran
+-- from the goal, so a link's mark (on the point ending it) sits on its ledge; in walking order it moves to the landing,
+-- the point after the ledge.
+local function addReversed(line, pathR, tile)
+	for i = #pathR, 1, -1 do
+		local q, nxt = pathR[i], pathR[i + 1] or NONE
+		line[#line + 1] = {
+			X = q[1],
+			Y = q[2],
+			fall = nxt.fall,
+			link = nxt.link and nxt.link / STEPS,
+			tile = nxt.tile or tile,
+			t = nxt.tile and nxt.t,
+		}
+	end
+end
+
 -- The walk of a graph edge inside its tile, added to `line`. Spread pins one crossing per polygon edge, so through
 -- steep ground, where the only walk may bend on an edge to stay downhill, it can miss a walk the baker's graph holds;
 -- Run's turn points on those edges find it, so Run draws what Spread cannot. Returns whether it drew one.
@@ -368,9 +385,129 @@ local function corridor(map, opts, stats)
 	-- On a tile whose factor varies inside it, an edge's walk is charged as the planner charges any walk baked without
 	-- hazards (Journey/Hazards.lua Segment): its baked cost times the mean factor along the straight line between its
 	-- nodes. Every factor is at least 1, so no edge costs less than its baked cost and the A* bound below holds.
-	local function charge(g, x, y, m)
-		local mx, my = at(g, m)
-		return hz.Segment(map, x / STEPS, y / STEPS, mx / STEPS, my / STEPS)
+	-- The middle runs again under each new limit, so each edge's charge is kept, by graph and its place in the graph's
+	-- flat edge array; weak by graph, so the graphs keep lets go take their charges with them.
+	local charged = setmetatable({}, { __mode = "k" })
+	local function charge(g, x, y, m, i)
+		local byEdge = charged[g]
+		if not byEdge then
+			byEdge = {}
+			charged[g] = byEdge
+		end
+		local c = byEdge[i]
+		if not c then
+			local mx, my = at(g, m)
+			c = hz.Segment(map, x / STEPS, y / STEPS, mx / STEPS, my / STEPS)
+			byEdge[i] = c
+		end
+		return c
+	end
+	-- Every way on from node n of g at (x, y), the walk having its falls when `falls`: visit(og, m, cost, real, kind,
+	-- fall, cx, cy) for each, cost as the search charges it and real its baked cost in steps, hazards aside.
+	local function expand(g, n, x, y, visit)
+		local f = factorOf(g)
+		local o, flat = out(g, n)
+		for i = o + 1, o + 3 * flat[o], 3 do
+			if falls or flat[i + 2] % 2 == 0 then
+				local m = flat[i]
+				visit(g, m, (f or charge(g, x, y, m, i)) * flat[i + 1], flat[i + 1], "edge", flat[i + 2] % 2 == 1)
+			end
+		end
+		local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
+		if kind == 0 then
+			-- a crossing is the same both ways: from gate middle to gate middle through the peer stretch
+			local gate = g.gate[ref]
+			local orow, ocol = T.Beside(g.row, g.col, gate.side)
+			local og = orow and graph(orow, ocol)
+			if og then
+				local peers = gate.peers
+				for i = 1, #peers, 3 do
+					local m = og.gateNode[peers[i]]
+					if m then
+						local px, py = at(og, m)
+						local cx, cy, d = crossing(og, gate.side, peers[i + 1], peers[i + 2], x, y, px, py)
+						visit(og, m, crossRate(cx, cy) * d, d, "cross", nil, cx, cy)
+					end
+				end
+			end
+		elseif kind == 1 then
+			local rec = T.Record(g, ref)
+			if rec.step or falls then
+				local og = graph(rec.row, rec.col)
+				local m = og and og.landingNode[T.RecordKey(g.key, ref)]
+				if m then
+					visit(og, m, rec.cost, rec.cost, rec.step and "step" or "fall")
+				end
+			end
+		end
+	end
+	-- A graph's edges in: g.inAt[m] lists (from, place in the flat edge array) pairs for node m, built once from every
+	-- node's edges out. A swimmer's are kept apart, as out's are.
+	local IN = swim and "swimInAt" or "inAt"
+	local function into(g, m)
+		local inAt = g[IN]
+		if not inAt then
+			inAt = {}
+			for u = 0, g.nnodes - 1 do
+				local o, flat = out(g, u)
+				for i = o + 1, o + 3 * flat[o], 3 do
+					local list = inAt[flat[i]]
+					if not list then
+						list = {}
+						inAt[flat[i]] = list
+					end
+					list[#list + 1], list[#list + 2] = u, i
+				end
+				Check()
+			end
+			g[IN] = inAt
+		end
+		return inAt[m] or NONE
+	end
+	-- expand's ways backwards: visit(og, m, ...) for each way from some node m on to node n of g, costed as expand costs
+	-- it from m. A crossing's point comes from the far gate's own peer stretch, as the walk from there takes it.
+	local function expandIn(g, n, x, y, visit)
+		local f = factorOf(g)
+		local list = into(g, n)
+		local flat = g[FLAT]
+		for k = 1, #list, 2 do
+			local u, i = list[k], list[k + 1]
+			if falls or flat[i + 2] % 2 == 0 then
+				local ux, uy = at(g, u)
+				visit(g, u, (f or charge(g, ux, uy, n, i)) * flat[i + 1], flat[i + 1], "edge", flat[i + 2] % 2 == 1)
+			end
+		end
+		local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
+		if kind == 0 then
+			local gate = g.gate[ref]
+			local orow, ocol = T.Beside(g.row, g.col, gate.side)
+			local og = orow and graph(orow, ocol)
+			if og then
+				local peers = gate.peers
+				for i = 1, #peers, 3 do
+					local m = og.gateNode[peers[i]]
+					local far = m and og.gate[peers[i] + 1]
+					local back = far and far.peers or NONE
+					for j = 1, #back, 3 do
+						if back[j] == ref - 1 then
+							local px, py = at(og, m)
+							local cx, cy, d = crossing(g, far.side, back[j + 1], back[j + 2], px, py, x, y)
+							visit(og, m, crossRate(cx, cy) * d, d, "cross", nil, cx, cy)
+						end
+					end
+				end
+			end
+		elseif kind ~= 1 then
+			local inc = g.incoming[ref]
+			local og = graph(inc.row, inc.col)
+			local m = og and og.recNode[inc.f]
+			if m then
+				local rec = T.Record(og, inc.f)
+				if rec.step or falls then
+					visit(og, m, rec.cost, rec.cost, rec.step and "step" or "fall")
+				end
+			end
+		end
 	end
 	-- A* over the gate graph from seeds { graph, node, cost } toward point (ax, ay). The bound is consistent, so a
 	-- state's cost is final when it pops (st.done). st.run(limit, want, first) carries on until the cheapest open bound
@@ -389,6 +526,10 @@ local function corridor(map, opts, stats)
 				local x, y = at(g, n)
 				hPush(h, c + dist(x, y, ax, ay), id)
 			end
+		end
+		local curId, curC
+		local function visit(og, m, cost, _, kind, fall, cx, cy)
+			push(og, m, curC + cost, curId, kind, fall, cx, cy)
 		end
 		for _, sd in ipairs(seeds) do
 			push(sd[1], sd[2], sd[3], nil, "seed")
@@ -410,41 +551,8 @@ local function corridor(map, opts, stats)
 				local x, y = at(g, n)
 				if not done[id] and topF <= c + dist(x, y, ax, ay) + 1e-6 then
 					done[id] = c
-					local f = factorOf(g)
-					local o, flat = out(g, n)
-					for i = o + 1, o + 3 * flat[o], 3 do
-						if falls or flat[i + 2] % 2 == 0 then
-							local m = flat[i]
-							push(g, m, c + (f or charge(g, x, y, m)) * flat[i + 1], id, "edge", flat[i + 2] % 2 == 1)
-						end
-					end
-					local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
-					if kind == 0 then
-						-- a crossing is the same both ways: from gate middle to gate middle through the peer stretch
-						local gate = g.gate[ref]
-						local orow, ocol = T.Beside(g.row, g.col, gate.side)
-						local og = orow and graph(orow, ocol)
-						if og then
-							local peers = gate.peers
-							for i = 1, #peers, 3 do
-								local m = og.gateNode[peers[i]]
-								if m then
-									local px, py = at(og, m)
-									local cx, cy, d = crossing(og, gate.side, peers[i + 1], peers[i + 2], x, y, px, py)
-									push(og, m, c + crossRate(cx, cy) * d, id, "cross", nil, cx, cy)
-								end
-							end
-						end
-					elseif kind == 1 then
-						local rec = T.Record(g, ref)
-						if rec.step or falls then
-							local og = graph(rec.row, rec.col)
-							local m = og and og.landingNode[T.RecordKey(g.key, ref)]
-							if m then
-								push(og, m, c + rec.cost, id, rec.step and "step" or "fall")
-							end
-						end
-					end
+					curId, curC = id, c
+					expand(g, n, x, y, visit)
 					Check()
 					if want and want[id] then
 						left = left - 1
@@ -467,6 +575,9 @@ local function corridor(map, opts, stats)
 	return {
 		graph = graph,
 		graphOf = graphOf,
+		at = at,
+		expand = expand,
+		expandIn = expandIn,
 		pass = pass,
 		spread = spread,
 		-- keeps only the graphs of tile keys `keys`, the rest let go
@@ -698,29 +809,27 @@ local function plan(map, starts, goals, opts, stats)
 				error(string.format("gate-graph edge in tile %d/%d not drawn", g.row, g.col))
 			end
 		elseif kind == "fall" or kind == "step" then
+			-- the landing ends a link costing what its record charged, ledge to landing
+			local g0, n0 = graphOf(order[i - 1]), order[i - 1] % KEY
+			local rec = T.Record(g0, g0.ref[n0 + 1] + 1)
 			local p = nodeOf(map, tile, n)
 			if p then
-				line[#line + 1] =
-					{ X = p.x, Y = p.y, z = p.z, fall = kind == "fall" or nil, link = 0, tile = tile, t = p.t }
+				line[#line + 1] = {
+					X = p.x,
+					Y = p.y,
+					z = p.z,
+					fall = kind == "fall" or nil,
+					link = rec.cost / STEPS,
+					tile = tile,
+					t = p.t,
+				}
 			end
 		elseif kind == "cross" then
 			-- the seam point the crossing was costed through; what follows starts at this tile's gate middle
 			line[#line + 1] = { X = crossX[i], Y = crossY[i], tile = tile }
 		end
 	end
-	-- the goal's search ran from the goal, so a link's mark (on the point ending it) sits on its ledge; in walking order
-	-- it moves to the landing, the point after the ledge
-	for i = #pathR, 1, -1 do
-		local q, nxt = pathR[i], pathR[i + 1] or NONE
-		line[#line + 1] = {
-			X = q[1],
-			Y = q[2],
-			fall = nxt.fall,
-			link = nxt.link and nxt.link / STEPS,
-			tile = nxt.tile or b.tile,
-			t = nxt.tile and nxt.t,
-		}
-	end
+	addReversed(line, pathR, b.tile)
 	pin(line[#line], goals[rootB])
 	stats.middle, stats.mode = #order, "gates"
 	return line
@@ -822,3 +931,19 @@ end
 function Mesh.Has(map)
 	return ShortestPathForeverMesh ~= nil and ShortestPathForeverMesh[map] ~= nil
 end
+
+-- What a batch of walks from one point (Routing/MeshMany.lua) shares with a single walk.
+ns.MeshWalk = {
+	place = place,
+	corridor = corridor,
+	tileNodes = tileNodes,
+	plan = plan,
+	finish = finish,
+	addPath = addPath,
+	addReversed = addReversed,
+	pin = pin,
+	dist = dist,
+	newHeap = newHeap,
+	hPush = hPush,
+	hPop = hPop,
+}
