@@ -332,17 +332,17 @@ local function plan(map, starts, goals, opts, stats)
 	local falls, hz = opts.falls, opts.hazards
 	-- The hazard factor over a tile's whole ground, or false where it varies inside the tile. The searches rate a
 	-- polygon by the factor at its middle (Routing/Mesh.lua rateOf), so on a tile of one factor every walk costs that
-	-- factor times its baked cost.
+	-- factor times its baked cost. Kept by tile key, so the graphs the draw does not pass can go.
 	local factors = {}
 	local function factorOf(g)
-		local f = factors[g]
+		local f = factors[g.key]
 		if f == nil then
 			f = 1
 			if hz then
 				local x1, y1 = (T.ORIGIN + 1 - g.row) * T.TILE, (T.ORIGIN + 1 - g.col) * T.TILE
 				f = hz.Uniform(map, x1 - T.TILE, y1 - T.TILE, x1, y1) or false
 			end
-			factors[g] = f
+			factors[g.key] = f
 		end
 		return f
 	end
@@ -682,6 +682,13 @@ local function plan(map, starts, goals, opts, stats)
 		how[i], viaFall[i], crossX[i], crossY[i] = m.st.how[o], m.st.viaFall[o], m.st.crossX[o], m.st.crossY[o]
 	end
 	rA, rB, m.st = nil, nil, nil
+	-- likewise the far graphs the middle searched: the draw reads only those its walk passes
+	local onWalk = {}
+	for i = 1, #order do
+		local key = floor(order[i] / KEY)
+		onWalk[key] = graphs[key]
+	end
+	graphs = onWalk
 	line = {}
 	addPath(line, pathA, a.tile)
 	pin(line[1], starts[rootA])
