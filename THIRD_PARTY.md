@@ -65,6 +65,13 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| [Gieryic](https://github.com/Gieryic) | Walks with Follow roads on calculate in a fraction of the time | GitHub, #1330 |
+| 97Buckeye | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 8783352, #1330 |
+| user_ly2uawd9cubkvyzq | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 8784466, #1330 |
+| Enel3008 | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 100000263 (adventure-guide-forever), #1330 |
+| pala1 | RestedXP guides keep one destination while the step stays | Discord, #1520 |
+| KonungrJoe | /path clear ends the current journey | CurseForge |
+| user_g6ekag6wehbsf49n | The report menu opens over map pins, so map marks can be cleared | CurseForge |
 | [colsephiroth](https://github.com/colsephiroth) | Journey-key clicks on Questie minimap icons plan a journey | GitHub, #1496 |
 | xalic | No Lua error hovering Questie minimap icons | Discord thread 1577993580763553812, #1498 |
 | [brentpaterson](https://github.com/brentpaterson) | Engineering teleporters in journeys | GitHub, #1484 |
