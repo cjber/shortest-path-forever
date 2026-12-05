@@ -56,6 +56,10 @@ end
 local gamepad, tooltipShown, minimapTooltipPost = false, nil, nil
 local noticed = {}
 local ns = {
+	-- The report menu itself is UI/MapReport.lua's; here it never finds a spot to report.
+	OpenMapReportMenu = function()
+		return false
+	end,
 	db = { journey = true },
 	L = setmetatable({}, {
 		__index = function(_, key)
@@ -496,7 +500,9 @@ assert(not canvasClick(map, "RightButton") and not reportClick, "with Alt chosen
 alt = true
 assert(canvasClick(map, "RightButton") and reportClick, "Alt-right-click opens the report menu")
 ns.db.journeyKey, shift, alt = savedKey, savedShift, savedAlt
-ns.OpenMapReportMenu = nil
+ns.OpenMapReportMenu = function()
+	return false
+end
 
 -- The world map: a pin, the canvas, and our own icons all follow the chosen key.
 pin.pinTemplate, pin.poiInfo = "FlightPointPinTemplate", { nodeID = 26, name = "Astranaar" }

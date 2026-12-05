@@ -639,11 +639,7 @@ end
 ---@param button string
 ---@return boolean
 local function JourneyKeyReport(map, button)
-	return button == "RightButton"
-		and ns.JourneyKeyDown()
-		and not ChatBoxOpen()
-		and ns.OpenMapReportMenu ~= nil
-		and OnCanvasClick(map, button)
+	return button == "RightButton" and ns.JourneyKeyDown() and OnCanvasClick(map, button)
 end
 
 local function OnMinimapClick(_, button)
