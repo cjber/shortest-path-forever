@@ -5,3 +5,5 @@ Data/*.lua linguist-generated=true
 
 # Rewritten by tools/check_screenshots.py --record after a render.
 docs/screenshots/scenes/*.sha256 linguist-generated=true
+# A walking-map block's Tiles.lua holds raw bytes in string literals (tools/baker/mesh_blocks.py): diffs show it as binary.
+Mesh/*/Tiles.lua -diff linguist-generated=true

@@ -171,7 +171,10 @@ def read_index(text):
     do not match."""
     head, tail = HEADER + "-- stylua: ignore\nShortestPathForeverMesh = {\n", "}\n"
     if not (text.startswith(head) and text.endswith(tail)):
-        raise ValueError("Data/MeshIndex.lua is not a mesh_blocks.py index")
+        raise ValueError(
+            f"Data/MeshIndex.lua is not a mesh_blocks.py index: {len(text)} characters, "
+            f"starts {text[: len(head)]!r}, ends {text[-len(tail) :]!r}"
+        )
     body, names, seen = text[len(head) : -len(tail)], [], set()
     while body:
         m = INDEX_MAP.match(body)
