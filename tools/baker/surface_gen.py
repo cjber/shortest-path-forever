@@ -96,6 +96,20 @@ def simplify_bound(gradient2, ceiling):
 # steep floors, like liquid floors, which carry no slope limit, keep the coplanar merge only (a bound of 0).
 SIMPLIFY_BOUND = {GROUND: simplify_bound((1 - Fraction(COS_WALK) ** 2) / Fraction(COS_WALK) ** 2, Fraction(HEIGHT) / 2)}
 
+
+def rounding_error(gradient2):
+    """Lattice rounding's error on a floor whose gradient squared is at most gradient2, in yd (nav-format 2.2): half a
+    z step plus |g| r, r = sqrt(2) / (2 XY_STEPS) yd the largest plan move of a rounded point."""
+    return 1 / (2 * Z_STEPS) + math.sqrt(gradient2 * 2) / (2 * XY_STEPS)
+
+
+# The combined bound E (nav-format 2.2): a stored height on a ground or steep floor face is within E of the client's
+# surface, the rounding error plus the simplify bound. Liquid floors carry no slope limit, so E is not derived there.
+HEIGHT_ERROR = {
+    GROUND: rounding_error((1 - COS_WALK**2) / COS_WALK**2) + SIMPLIFY_BOUND[GROUND] / Z_STEPS,
+    STEEP: rounding_error(TAN_STEEP**2),
+}
+
 # rawtri liquid byte: TrinityCore map_liquidHeaderTypeFlags (MapDefines.h)
 LIQUID_WATER, LIQUID_OCEAN, LIQUID_MAGMA, LIQUID_SLIME = 0x01, 0x02, 0x04, 0x08
 BUCKET = 8.0  # yd, the side of a spatial-index cell

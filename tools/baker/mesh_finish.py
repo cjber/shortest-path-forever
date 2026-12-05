@@ -5,8 +5,9 @@ The full blob's graph columns (mesh_sections.GRAPH_COLUMNS) are the far copy's b
 GRAPH_FAR: the runtime reads them from the far copy (Routing/MeshFalls.lua GraphSource). S2's gate rows are the far
 copy's S2, so the pass cuts them and sets GATES_FAR (Routing/MeshGates.lua FarGates). The vertices' corner and
 shore bits, which Routing/MeshGeometry.lua's sweep finds, are swept once here (tools/baker/mesh_corners.lua, the
-runtime's own code) and stored at S1's end with SWEPT, so the runtime reads them in place of the sweep. A blob the pass
-has already finished is left as it is.
+runtime's own code) and stored at S1's end with SWEPT, so the runtime reads them in place of the sweep. The floors that
+lie on the client's terrain and overlap another floor are stored after them with TERRAIN (terrain_runs), for the
+ground-level test (Routing/Path.lua Ground). A blob the pass has already finished is left as it is.
 
 The far copies are stored FAR_GROUP by FAR_GROUP tiles to a stream (far_groups, docs/nav-format.md 3): a far copy alone
 is a few hundred bytes, too few for deflate to find what neighbouring tiles' copies share.
@@ -20,15 +21,20 @@ import zlib
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+import numpy as np
+
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_sections  # noqa: E402
+import surface_gen  # noqa: E402
+from mesh_in import XY_STEPS  # noqa: E402
 from mesh_layout import read_varint, varint  # noqa: E402
 
 GRAPH_FAR = 4  # flags bit 2: the graph columns are empty, the far copy holds them
 SWEPT = 8  # flags bit 3: S1 ends in the corner and shore bits
 GATES_FAR = 16  # flags bit 4: S2 holds only the portals, the far copy the gate rows
-FINISHED = GRAPH_FAR | SWEPT | GATES_FAR
+TERRAIN = 32  # flags bit 5: S1 ends in the terrain runs, S0 in their byte length
+FINISHED = GRAPH_FAR | SWEPT | GATES_FAR | TERRAIN
 FAR_GROUP = 4  # far copies of FAR_GROUP x FAR_GROUP tiles share one stream (Routing/MeshTile.lua FAR_GROUP)
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -82,18 +88,97 @@ def split_columns(s3, names):
 GRAPH_COUNTS = slice(5, 8)
 
 
-def swept_bits(raw, row, col):
-    """The corner bits and then the shore bits of tile (row, col)'s inflated blob `raw`, as the runtime sweeps them."""
+def sweep(raw, row, col):
+    """The corner bits and then the shore bits of tile (row, col)'s inflated blob `raw`, as the runtime sweeps them, and
+    its stacked floors: [(triangle, class, ((x, y, z) x 3))], x and y in global lattice steps, z in yards
+    (mesh_corners.lua)."""
     with tempfile.TemporaryDirectory() as work:
-        blob, out = Path(work) / "blob", Path(work) / "bits"
+        blob, out, stacked = Path(work) / "blob", Path(work) / "bits", Path(work) / "stacked"
         blob.write_bytes(raw)
-        sweep = ["luajit", "tools/baker/mesh_corners.lua", str(blob), str(row), str(col), str(out)]
-        subprocess.run(sweep, cwd=ROOT, check=True)
-        return out.read_bytes()
+        run = ["luajit", "tools/baker/mesh_corners.lua", str(blob), str(row), str(col), str(out), str(stacked)]
+        subprocess.run(run, cwd=ROOT, check=True)
+        floors = []
+        for line in stacked.read_text().splitlines():
+            t, cls, *v = line.split()
+            floors.append((int(t), int(cls), tuple(tuple(float(k) for k in v[i : i + 3]) for i in (0, 3, 6))))
+        return out.read_bytes(), floors
 
 
-def finish(raw, far_raw, row, col):
-    """The finished blob of tile (row, col)'s inflated blob `raw` and its inflated far copy `far_raw`."""
+class Terrain:
+    """The client's terrain faces over one tile, from its raw tile under `raw_dir` (surface_gen.tile_path), whose faces
+    are cut to the tile's square (raw_extract.split_tile), so every point of the tile's floors finds its face here."""
+
+    def __init__(self, raw_dir, key):
+        self.faces, self.cells = np.zeros((0, 3, 3)), {}
+        path = surface_gen.tile_path(raw_dir, key[0], key[1:])
+        if not path.exists():
+            return
+        coords, sources, _ = surface_gen.read_rawtri(path)
+        kind = np.frombuffer(sources, dtype=np.uint8) & (0xFF ^ surface_gen.INTERIOR)
+        faces = np.frombuffer(coords, dtype=np.float32).reshape(-1, 3, 3)[kind == surface_gen.TERRAIN]
+        self.faces = faces.astype(np.float64)
+        lo = np.floor(self.faces[:, :, :2].min(axis=1) / surface_gen.BUCKET).astype(int).tolist()
+        hi = np.floor(self.faces[:, :, :2].max(axis=1) / surface_gen.BUCKET).astype(int).tolist()
+        for f, ((x0, y0), (x1, y1)) in enumerate(zip(lo, hi, strict=True)):
+            for i in range(x0, x1 + 1):
+                for j in range(y0, y1 + 1):
+                    self.cells.setdefault((i, j), []).append(f)
+
+    def height(self, x, y):
+        """The terrain's height under world (x, y) yards, or None where the tile has none."""
+        for f in self.cells.get((int(x // surface_gen.BUCKET), int(y // surface_gen.BUCKET)), ()):
+            (ax, ay, az), (bx, by, bz), (cx, cy, cz) = self.faces[f]
+            det = (bx - ax) * (cy - ay) - (cx - ax) * (by - ay)
+            if det == 0:
+                continue
+            u = ((x - ax) * (cy - ay) - (cx - ax) * (y - ay)) / det
+            w = ((bx - ax) * (y - ay) - (x - ax) * (by - ay)) / det
+            if min(u, w, 1 - u - w) >= -EDGE:
+                return az + u * (bz - az) + w * (cz - az)
+        return None
+
+
+# Barycentric slack for a point on a face's edge: a stored corner on a raw edge is inside both faces in exact
+# arithmetic, so this is float rounding's allowance on yard coordinates, not a tolerance on the geometry.
+EDGE = 1e-9
+
+
+def on_terrain(terrain, corners, cls):
+    """Whether a floor of class `cls` with `corners` lies on the terrain: each corner and its centroid within the
+    stored height's bound E (surface_gen.HEIGHT_ERROR, nav-format 2.2) of the terrain under it."""
+    bound = surface_gen.HEIGHT_ERROR[cls]
+    points = [(x / XY_STEPS, y / XY_STEPS, z) for x, y, z in corners]
+    points.append(tuple(sum(p[k] for p in points) / 3 for k in range(3)))
+    for x, y, z in points:
+        h = terrain.height(x, y)
+        if h is None or abs(z - h) > bound:
+            return False
+    return True
+
+
+def terrain_runs(terrain, floors):
+    """The runs of the stacked `floors` (sweep) that lie on the terrain, as stored at S1's end (nav-format 4.7): a
+    varint count, then per run the varint gap from the last run's end (from triangle 0 for the first) and its length
+    less one."""
+    on = [t for t, cls, corners in floors if on_terrain(terrain, corners, cls)]
+    runs = []
+    for t in on:
+        if runs and runs[-1][1] == t - 1:
+            runs[-1][1] = t
+        else:
+            runs.append([t, t])
+    out, at = bytearray(), 0
+    varint(out, len(runs))
+    for first, last in runs:
+        varint(out, first - at)
+        varint(out, last - first)
+        at = last + 1
+    return bytes(out)
+
+
+def finish(raw, far_raw, key, raw_dir):
+    """The finished blob of tile `key` (map, row, col)'s inflated blob `raw` and its inflated far copy `far_raw`, its
+    terrain read from the raw tiles under `raw_dir`."""
     blob, far = Blob(raw), Blob(far_raw)
     if blob.flags & FINISHED == FINISHED:
         return raw
@@ -114,10 +199,14 @@ def finish(raw, far_raw, row, col):
     if blob.sections[2][: len(rows)] != rows:
         raise ValueError("the far copy's gate rows are not the blob's")
     blob.sections[2] = blob.sections[2][len(rows) :]
-    bits = swept_bits(raw, row, col)
+    bits, floors = sweep(raw, key[1], key[2])
     if len(bits) != 2 * ((blob.counts[0] + 7) // 8):
         raise ValueError("the sweep's bits are not two a vertex")
-    blob.sections[1] += bits
+    runs = terrain_runs(Terrain(raw_dir, key), floors)
+    blob.sections[1] += bits + runs
+    count = bytearray()
+    varint(count, len(runs))
+    blob.sections[0] += count
     blob.flags |= FINISHED
     return blob.raw()
 
@@ -153,12 +242,13 @@ def far_groups(fars):
     return out
 
 
-def finish_all(blobs, fars, jobs):
-    """Every compressed blob of `blobs`, keyed (map, row, col), finished against its compressed far copy in `fars`,
-    and the far copies' groups (far_groups), all packed (pack), `jobs` at a time: ({key: blob}, {group key: group})."""
+def finish_all(blobs, fars, jobs, raw_dir):
+    """Every compressed blob of `blobs`, keyed (map, row, col), finished against its compressed far copy in `fars` and
+    the raw tiles under `raw_dir`, and the far copies' groups (far_groups), all packed (pack), `jobs` at a time:
+    ({key: blob}, {group key: group})."""
 
     def one(key):
-        return pack(finish(zlib.decompress(blobs[key]), zlib.decompress(fars[key]), key[1], key[2]))
+        return pack(finish(zlib.decompress(blobs[key]), zlib.decompress(fars[key]), key, raw_dir))
 
     groups = far_groups({key: zlib.decompress(far) for key, far in fars.items()})
     with ThreadPoolExecutor(jobs) as pool:

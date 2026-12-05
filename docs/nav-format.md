@@ -228,7 +228,7 @@ A decoder inflates the literal, then reads the header below from the inflated by
 ```
 inflated  magic "SPM1" (4) | version u8 = 10 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy,
           bit 2: graph in the far copy, bit 3: S1 ends in the swept bits,
-          bit 4: S2's gate rows in the far copy) | z_base i32 (1/256 yd)
+          bit 4: S2's gate rows in the far copy, bit 5: S1 ends in the terrain runs) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -241,8 +241,10 @@ plan a corridor or take a step or fall, so each section is decoded on first use.
 ### Tile sections
 
 ```
-S0 counts   nv | nt | npieces | ngates | nfalls | nincoming | nnodes | nedges | ncomp | narcs | nportals   (varints)
-S1 geometry vertices, triangles, per-triangle classes, pieces and components, then a finished blob's swept bits (4.7)
+S0 counts   nv | nt | npieces | ngates | nfalls | nincoming | nnodes | nedges | ncomp | narcs | nportals
+            [| terrain runs' byte length, flags bit 5]   (varints)
+S1 geometry vertices, triangles, per-triangle classes, pieces and components, then a finished blob's swept bits and
+            terrain runs (4.7)
 S2 gates    border gate rows, portals
 S3 graph    step and fall link rows, incoming list, gate graph nodes and edges, reach arcs
 ```
@@ -264,7 +266,8 @@ first.
 
 Per triangle, one class byte: 0 ground, 1 steep, 2 shallow water, 3 ocean. Then, in a separate stream, `piece`
 (varint, connected component id in order of first use, over shared edges, joins and the tile's own steps), then
-`comp` (a varint per triangle, 4.5), which ends S1 in either coding but for a finished blob's swept bits (4.7).
+`comp` (a varint per triangle, 4.5), which ends S1 in either coding but for a finished blob's swept bits and terrain
+runs (4.7).
 
 A steep triangle (class 1) may be left only downhill: the router permits a move that leaves a steep triangle only when
 the exit point is lower than the entry point (8.1). A triangle's class follows its stored corners: a steep face's triangle
@@ -616,8 +619,17 @@ the blob's.
 
 It also appends the swept bits to S1 and sets flags bit 3: a bit a vertex for its corner flag, then a bit a vertex for
 the shore, each `ceil(nv / 8)` bytes, least significant bit first. They are what `MeshTile.Geometry`'s sweep finds,
-computed once by that code (`tools/baker/mesh_corners.lua`), so the runtime reads them in place of the sweep. A decoder
-cuts them off S1 before reading it as 4.1 and 4.2 describe.
+computed once by that code (`tools/baker/mesh_corners.lua`), so the runtime reads them in place of the sweep.
+
+After them it appends the terrain runs, sets flags bit 5 and adds their byte length to S0 as a twelfth count. They list
+the ground and steep floors that overlap another floor of the tile in plan, over an area, and lie on the client's
+terrain: each corner and the centroid within the stored height's bound `E` (2.2) of the raw terrain face under it. The
+overlap is found by the runtime's own code (`mesh_corners.lua`); the terrain is the raw tile's terrain faces
+(`mesh_finish.Terrain`). Coding: a varint run count, then per run a varint gap from the previous run's end (from
+triangle 0 for the first) and a varint length less one. `MeshTile.IsTerrain` reads them, and a floor not listed is not
+terrain: `Path.Ground` tells a stop above or below ground level only where a floor off the terrain overlaps one on it,
+and those are the listed floors. A decoder cuts the swept bits and the terrain runs off S1 before reading it as 4.1 and
+4.2 describe.
 
 ## 5. Integer coding
 

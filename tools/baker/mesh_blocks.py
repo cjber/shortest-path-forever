@@ -249,10 +249,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("blobs", type=Path)
     ap.add_argument("--root", type=Path, default=Path.cwd())
+    ap.add_argument("--raw", type=Path, required=True, help="the raw tiles the blobs were built from (mesh_finish.py)")
     ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="tiles finished at once (mesh_finish.py)")
     args = ap.parse_args()
     blobs, fars = read_blobs(args.blobs)
-    names = write(args.root, *mesh_finish.finish_all(blobs, fars, args.jobs))
+    names = write(args.root, *mesh_finish.finish_all(blobs, fars, args.jobs, args.raw))
     print(f"{args.root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks")
 
 

@@ -310,19 +310,28 @@ function MeshTile.Parse(blob, row, col)
 		sizes[i], pos = varint(blob, pos)
 	end
 	-- a finished blob's S1 ends in the corner and shore bits the pack stored (4.7), which Geometry reads in place of its
-	-- sweep: they are cut off as S1 is, so each byte is copied once. S0 opens with nv.
-	local swept
+	-- sweep, then in the terrain runs, whose byte length is S0's twelfth count: both are cut off as S1 is, so each byte
+	-- is copied once. S0 opens with nv.
+	local swept, terrain
 	if floor(flags / 8) % 2 == 1 then
 		local n = 2 * floor((varint(blob, pos) + 7) / 8)
-		sizes[2] = sizes[2] - n
-		swept = blob:sub(pos + sizes[1] + sizes[2], pos + sizes[1] + sizes[2] + n - 1)
+		local m, p = 0, pos
+		if floor(flags / 32) % 2 == 1 then
+			for _ = 1, 12 do
+				m, p = varint(blob, p)
+			end
+		end
+		sizes[2] = sizes[2] - n - m
+		local at = pos + sizes[1] + sizes[2]
+		swept = blob:sub(at, at + n - 1)
+		terrain = blob:sub(at + n, at + n + m - 1)
 	end
 	local sections = {}
 	for i = 1, 4 do
 		sections[i] = blob:sub(pos, pos + sizes[i] - 1)
 		pos = pos + sizes[i]
 		if i == 2 and swept then
-			pos = pos + #swept
+			pos = pos + #swept + #terrain
 		end
 	end
 	local tile = {
@@ -358,6 +367,7 @@ function MeshTile.Parse(blob, row, col)
 	tile.narcs, p = varint(s0, p)
 	tile.nportals = varint(s0, p)
 	tile.swept = swept
+	tile.terrain = terrain
 	-- index strings hold w bytes an index, and 256^w - 1 stands for OPEN in them
 	tile.w = max(2, width(max(tile.nv, tile.nt)))
 	tile.open = 256 ^ tile.w - 1
@@ -417,6 +427,31 @@ local function class(tile, t)
 	return byte(tile.c, t + 1) % 4
 end
 MeshTile.class = class
+
+---Whether floor t lies on the client's terrain, of the floors that overlap another floor in plan: the finished blob's
+---terrain runs (docs/nav-format.md 4.7) list them, so a floor no other overlaps, or of an unfinished blob, reads false.
+---@return boolean
+function MeshTile.IsTerrain(tile, t)
+	local s = tile.terrain
+	if not s or s == "" then
+		return false
+	end
+	local n, p = varint(s, 1)
+	local at = 0
+	for _ = 1, n do
+		local skip, len
+		skip, p = varint(s, p)
+		len, p = varint(s, p)
+		at = at + skip
+		if t < at then
+			return false
+		elseif t <= at + len then
+			return true
+		end
+		at = at + len + 1
+	end
+	return false
+end
 
 local function piece(tile, t)
 	return word(tile.p, tile.pw, t)

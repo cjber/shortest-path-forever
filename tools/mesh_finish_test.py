@@ -18,7 +18,11 @@ import mesh_blocks  # noqa: E402
 import mesh_finish  # noqa: E402
 import mesh_gen  # noqa: E402
 import mesh_gen_test  # noqa: E402
+import mesh_in  # noqa: E402
 import mesh_sections  # noqa: E402
+import surface_gen  # noqa: E402
+
+from tools.baker.raw_extract import write_rawtri  # noqa: E402
 
 # Prints every field of every tile of a packed map once the runtime has decoded it in full (Geometry, Polygons, Bind,
 # Graph and every record), one "path value" line each, strings as hex. Leaves out the header fields that say the pass
@@ -35,6 +39,8 @@ env.unpack(dir)
 -- decoded edges are compared instead, below
 local PASS = { graphFar = true, bytes = true, weighed = true, readBytes = true, edges = true, s3 = true }
 PASS.gatesFar = true
+-- the terrain runs are the pass's own addition (IsTerrain's test reads them)
+PASS.terrain = true
 PASS.swimEdges = true
 PASS.s3start = true
 -- the lazy key memos (Routing/MeshGates.lua) hold what the searches so far have asked, not decoded fields
@@ -105,6 +111,41 @@ end
 """
 
 
+# Prints "row col t" for each triangle of each tile that MeshTile.IsTerrain reads as terrain.
+TERRAIN = r"""
+package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+local T = env.load().MeshTile
+local dir, map = arg[1], tonumber(arg[2])
+env.unpack(dir)
+for key in pairs(ShortestPathForeverMesh[map].index) do
+	local tile = T.Get(map, math.floor(key / T.ROW), key % T.ROW)
+	for t = 0, tile.nt - 1 do
+		if T.IsTerrain(tile, t) then
+			io.write(tile.row, " ", tile.col, " ", t, "\n")
+		end
+	end
+end
+"""
+
+
+def terrain_raw(meshes, raw_dir, lift=0.0):
+    """A raw tile under `raw_dir` for each of `meshes` holding its ground grid, `lift` yd higher, as the client's
+    terrain: every triangle but the last few, which are A's bridge and B's sliver (mesh_gen_test.tile), in world
+    yards."""
+    for rc, m in meshes.items():
+        ground = m.tris[: -2 if rc == mesh_gen_test.A else -1]
+        ox, oy = (o * mesh_in.XY_STEPS - mesh_in.XY_BIAS for o in m.origin)
+        coords = []
+        for tri in ground:
+            for v in tri:
+                x, y, z = m.verts[v]
+                coords += [(ox + x) / mesh_in.XY_STEPS, (oy + y) / mesh_in.XY_STEPS, z / mesh_in.Z_STEPS + lift]
+        path = surface_gen.tile_path(raw_dir, 0, rc)
+        path.parent.mkdir(parents=True, exist_ok=True)
+        write_rawtri(path, coords, bytes(len(ground)), bytes(len(ground)))
+
+
 def tables(blobs, groups, work):
     """TABLES' lines for `blobs` and far `groups` packed under `work`."""
     lua = work / "lua"
@@ -120,7 +161,10 @@ class Finish(unittest.TestCase):
     def setUpClass(cls):
         cls.work = tempfile.TemporaryDirectory()
         work = Path(cls.work.name)
-        encoded = mesh_gen.encode_all(mesh_gen_test.pair(), 0, work / "bake")
+        cls.meshes = mesh_gen_test.pair()
+        encoded = mesh_gen.encode_all(cls.meshes, 0, work / "bake")
+        cls.raw_dir = work / "raw"
+        terrain_raw(cls.meshes, cls.raw_dir)
         cls.raw = {(0, *rc): e.raw for rc, e in encoded.items()}
         cls.far = {(0, *rc): e.far for rc, e in encoded.items()}
         cls.blobs = {k: mesh_sections.compress(v) for k, v in cls.raw.items()}
@@ -131,7 +175,7 @@ class Finish(unittest.TestCase):
         cls.work.cleanup()
 
     def test_finished_blobs_decode_to_the_same_tables(self):
-        finished, groups = mesh_finish.finish_all(self.blobs, self.fars, 2)
+        finished, groups = mesh_finish.finish_all(self.blobs, self.fars, 2, self.raw_dir)
         self.assertEqual({k: zlib.decompress(v) for k, v in groups.items()}, mesh_finish.far_groups(self.far))
         for data in finished.values():
             self.assertEqual(zlib.decompress(data)[6] & mesh_finish.FINISHED, mesh_finish.FINISHED)
@@ -145,21 +189,51 @@ class Finish(unittest.TestCase):
         self.assertTrue(any(".fall.1." in line for line in before))
         self.assertEqual(after, before)
         # the stored bits are what the sweep finds: corners, and a shore round A's water
-        bits = {key: mesh_finish.swept_bits(raw, *key[1:]) for key, raw in self.raw.items()}
+        bits = {key: mesh_finish.sweep(raw, *key[1:])[0] for key, raw in self.raw.items()}
         self.assertTrue(all(any(b[: len(b) // 2]) for b in bits.values()))
         self.assertTrue(any(any(b[len(b) // 2 :]) for b in bits.values()))
+        # the runtime reads as terrain the ground under A's bridge and B's sliver, and neither the bridge nor the sliver
+        # (at z = 40 steps, 20 yd), nor ground no other floor overlaps
+        script = work / "terrain.lua"
+        script.write_text(TERRAIN)
+        run = subprocess.run(
+            ["luajit", str(script), str(work / "finished" / "lua"), "0"],
+            cwd=ROOT,
+            check=True,
+            capture_output=True,
+            text=True,
+        )
+        read = {tuple(map(int, line.split())) for line in run.stdout.splitlines()}
+        ground = set()
+        for key, raw in self.raw.items():
+            for t, _cls, corners in mesh_finish.sweep(raw, *key[1:])[1]:
+                if any(z != 20 for _x, _y, z in corners):
+                    ground.add((*key[1:], t))
+        self.assertEqual({(r, c) for r, c, _t in ground}, {mesh_gen_test.A, mesh_gen_test.B})
+        self.assertEqual(read, ground)
+
+    def test_a_floor_is_terrain_within_the_height_bound(self):
+        key = (0, *mesh_gen_test.B)
+        floors = mesh_finish.sweep(self.raw[key], *key[1:])[1]
+        bound = surface_gen.HEIGHT_ERROR[mesh_in.GROUND]
+        work = Path(self.work.name)
+        for name, lift, runs in (("in", bound - 0.01, 1), ("out", bound + 0.01, 0), ("none", None, 0)):
+            if lift is not None:
+                terrain_raw({mesh_gen_test.B: self.meshes[mesh_gen_test.B]}, work / name, lift)
+            stored = mesh_finish.terrain_runs(mesh_finish.Terrain(work / name, key), floors)
+            self.assertEqual(stored[0], runs, name)
 
     def test_a_finished_blob_is_left_as_it_is(self):
         key = next(iter(self.raw))
-        once = mesh_finish.finish(self.raw[key], self.far[key], *key[1:])
-        self.assertEqual(mesh_finish.finish(once, self.far[key], *key[1:]), once)
+        once = mesh_finish.finish(self.raw[key], self.far[key], key, self.raw_dir)
+        self.assertEqual(mesh_finish.finish(once, self.far[key], key, self.raw_dir), once)
 
     def test_another_tiles_far_copy_is_refused(self):
         a, b = sorted(self.raw)
         with self.assertRaises(ValueError):
-            mesh_finish.finish(self.raw[a], self.far[b], *a[1:])
+            mesh_finish.finish(self.raw[a], self.far[b], a, self.raw_dir)
         with self.assertRaises(ValueError):
-            mesh_finish.finish(self.raw[a], self.raw[a], *a[1:])
+            mesh_finish.finish(self.raw[a], self.raw[a], a, self.raw_dir)
 
 
 if __name__ == "__main__":
