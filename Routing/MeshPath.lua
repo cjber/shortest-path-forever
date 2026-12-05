@@ -13,7 +13,7 @@ end
 local Mesh = ns.Mesh
 local T, MeshSight, W = ns.MeshTile, ns.MeshSight, ns.MeshWalk
 
-local sqrt, abs = math.sqrt, math.abs
+local sqrt, abs, floor, huge = math.sqrt, math.abs, math.floor, math.huge
 local STEPS, KEY = T.STEPS, Mesh.KEY
 -- A swum yard counts as three running ones. Beyond the slower pace (4.7 against 7 yd/s),
 -- swimming means climbing out at a bank that may be a cliff, aggro from things that cannot be outrun, and fatigue far
@@ -212,7 +212,8 @@ end
 ---hazard profile calls a connector walk, is walked alone. The rest share one search of the gate graph, Dijkstra from
 ---from's tile nodes: a target settles once its cheapest node's cost plus its own tile's search on to it is no more than
 ---every bound still open, so no unsettled node is on a cheaper walk, and its walk is drawn and measured as a single
----walk's is. halt() is asked as the search runs; once it says stop the job ends, and batch.resume() queues the rest.
+---walk's is; a far target's settle adds a fourth value, the yards (hazards charged) every target still open costs at
+---least. halt() is asked as the search runs; once it says stop the job ends, and batch.resume() queues the rest.
 ---Returns the batch, batch.job its queued job.
 function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settle, halt)
 	local opts = optsFor(map, waterWalking, hazards)
@@ -225,7 +226,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		return from, target
 	end
 	local src, singles, far, nextSingle
-	local C, st, srcR, srcIndex, srcNodeAt, want
+	local C, st, srcR, srcIndex, srcNodeAt, want, pending
 	-- the batch's own point and every target placed; those near it, or connector walks, go alone
 	local function setup()
 		Mesh.Begin(map, { falls = true })
@@ -271,14 +272,25 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		end
 		st = C.pass(seeds, nil, nil, reverse)
 		st.halt = halt
-		want = {}
+		want, pending = {}, {}
 		for _, f in ipairs(far) do
+			local key = f.tile.key
+			pending[key] = pending[key] or {}
+			table.insert(pending[key], f)
+		end
+	end
+	-- The search first reaching a far target's tile: each target there searched on from the tile's nodes, those nodes
+	-- now wanted. Until then its walk passes an open node, so the open bound is under it and its tile waits unsearched.
+	local function reach(key)
+		local list = pending[key]
+		pending[key] = nil
+		for _, f in ipairs(list) do
 			local g = C.graph(f.tile.row, f.tile.col)
 			local flist, fNodeAt = nodeTargets(map, f.tile)
-			f.R = C.spread({ [f.tile.key] = true }, f.ends, flist, { reverse = not reverse })
+			f.R = C.spread({ [key] = true }, f.ends, flist, { reverse = not reverse })
 			for k, n in pairs(fNodeAt) do
 				if g and f.R.cost[k] then
-					local id = g.key * KEY + n
+					local id = key * KEY + n
 					want[id] = want[id] or {}
 					want[id][#want[id] + 1] = { f, k }
 				end
@@ -332,6 +344,17 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		return cost
 	end
 	local left
+	-- What every far target still open costs at least, in yards as the search charges them: the least open bound and
+	-- each open target's cheapest walk found so far, since its walk passes an open node or is that walk.
+	local function bound(top)
+		local b = top or huge
+		for _, f in ipairs(far) do
+			if not f.settled and f.U and f.U < b then
+				b = f.U
+			end
+		end
+		return b / STEPS
+	end
 	local function go()
 		if not singles then
 			setup()
@@ -353,9 +376,12 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 			left = #far
 		end
 		while left > 0 do
-			local r = st.run(nil, want, true)
+			local r = st.run(nil, want, true, pending)
 			if r == "halt" then
 				return
+			end
+			if r and pending[floor(r / KEY)] then
+				reach(floor(r / KEY))
 			end
 			for _, fk in ipairs(r and want[r] or {}) do
 				local f, k = fk[1], fk[2]
@@ -370,9 +396,10 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 				if not f.settled and (not r or f.U and (not top or f.U <= top)) then
 					f.settled, left = true, left - 1
 					if f.U then
-						settle(f.i, draw(f))
+						local cost = draw(f)
+						settle(f.i, cost, nil, bound(top))
 					else
-						settle(f.i, false, "unreachable")
+						settle(f.i, false, "unreachable", bound(top))
 					end
 					if halt() then
 						return

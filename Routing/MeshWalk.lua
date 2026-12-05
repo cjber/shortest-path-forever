@@ -509,9 +509,9 @@ local function corridor(map, opts, stats)
 		end
 	end
 	-- A* over the gate graph from seeds { graph, node, cost } toward point (ax, ay). The bound is consistent, so a
-	-- state's cost is final when it pops (st.done). st.run(limit, want, first) carries on until the cheapest open bound
-	-- passes `limit`, or every state in `want` (or with `first` one of them) is done; it can be run again with a higher
-	-- limit.
+	-- state's cost is final when it pops (st.done). st.run(limit, want, first, tiles) carries on until the cheapest open
+	-- bound passes `limit`, or every state in `want` (or with `first` one of them) is done, or a state of a tile keyed in
+	-- `tiles` is; it returns that state's id, and can be run again with a higher limit.
 	-- With no point it is Dijkstra; with `back` it runs the ways backwards (expandIn), each node costing its walk on to
 	-- the seeds, and how[id] names the way out of id toward them rather than the way in.
 	local function pass(seeds, ax, ay, back)
@@ -544,7 +544,7 @@ local function corridor(map, opts, stats)
 		function st.top()
 			return h.n > 0 and h.f[1] or nil
 		end
-		function st.run(limit, want, first)
+		function st.run(limit, want, first, tiles)
 			local left = 0
 			for id in pairs(want or NONE) do
 				if not done[id] then
@@ -563,14 +563,18 @@ local function corridor(map, opts, stats)
 					curId, curC = id, c
 					step(g, n, x, y, visit)
 					Check()
-					if st.halt and st.halt() then
-						return "halt"
+					-- a state wanted goes back before a halt, which would lose it: once done it never pops again
+					if tiles and tiles[g.key] then
+						return id
 					end
 					if want and want[id] then
 						left = left - 1
 						if left == 0 or first then
 							return id
 						end
+					end
+					if st.halt and st.halt() then
+						return "halt"
 					end
 				end
 			end

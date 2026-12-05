@@ -13,7 +13,7 @@ local Path = {}
 ns.Path = Path
 
 local Mesh, T = ns.Mesh, ns.MeshTile
-local huge, sqrt, abs = math.huge, math.sqrt, math.abs
+local huge, sqrt, abs, max = math.huge, math.sqrt, math.abs, math.max
 
 -- Milliseconds of plain work a frame. A slice overruns it by about half a millisecond, inside the 3 ms frame rule
 -- (#1080). The walks keep their own budget (Mesh.budget).
@@ -259,8 +259,9 @@ local function finished(job, reason)
 end
 
 -- Target `i` settled: its cost, or false. The answers go to progress while the batch runs; a paused batch keeps them
--- on the job for whoever resumes it. job.radius moves on to the nearest target in the plane still unsettled.
-local function settled(job, i, cost, reason)
+-- on the job for whoever resumes it. job.radius moves on to what every target still unsettled costs at least: the
+-- nearest of them in the plane, or the search's own bound once it gives one, as the planner's charges count.
+local function settled(job, i, cost, reason, bound)
 	if job.cancelled or job.done then
 		return
 	end
@@ -278,7 +279,7 @@ local function settled(job, i, cost, reason)
 		job.next = job.next + 1
 	end
 	local n = order[job.next]
-	job.radius = n and plane(job.from, job.targets[n]) or huge
+	job.radius = n and max(plane(job.from, job.targets[n]), bound or 0) or huge
 	if not n then
 		finished(job, job.offmesh and "offmesh" or nil)
 	elseif not job.paused and job.progress then
@@ -304,9 +305,9 @@ local function search(job)
 		job.waterWalking,
 		job.reverse,
 		job.hazards,
-		function(k, cost, reason)
+		function(k, cost, reason, bound)
 			Path.after(function()
-				settled(job, index[k], cost, reason)
+				settled(job, index[k], cost, reason, bound)
 			end)
 		end,
 		function()
@@ -329,8 +330,8 @@ end
 
 -- Walk costs from one point to many: callback(costs, reason, job) completes once and progress(costs, nil, job) runs
 -- as each target settles. costs[i] is nil until settled, then the running-yard cost or false when no walk joins them;
--- reverse measures each target's walk to `from`. job.radius is the plane distance of the nearest target still
--- unsettled, a bound on every unsettled walk (math.huge once all are). A map with no walking data completes with every
+-- reverse measures each target's walk to `from`. job.radius is a bound on every unsettled walk, as the hazard
+-- profile charges it (math.huge once all are settled). A map with no walking data completes with every
 -- cost false and reason "nodata".
 ---@param map number
 ---@param from SPFPoint
