@@ -633,6 +633,19 @@ local function OnCanvasClick(map, button)
 	return true
 end
 
+-- The journey key's right-click is the map report gesture wherever it lands, including on a pin whose own right-click
+-- would otherwise act: a flight point's known-path menu, or the goal pin's clear.
+---@param map SPFMapCanvas
+---@param button string
+---@return boolean
+local function JourneyKeyReport(map, button)
+	return button == "RightButton"
+		and ns.JourneyKeyDown()
+		and not ChatBoxOpen()
+		and ns.OpenMapReportMenu ~= nil
+		and OnCanvasClick(map, button)
+end
+
 local function OnMinimapClick(_, button)
 	if button ~= "LeftButton" or not ns.JourneyKeyDown() or JourneysOff() then
 		return
@@ -684,6 +697,9 @@ function ns.QuestPinID(pin, map)
 end
 
 local function OnPinClick(map, action, button)
+	if action == MapCanvasMixin.MouseAction.Click and JourneyKeyReport(map, button) then
+		return true
+	end
 	if action ~= MapCanvasMixin.MouseAction.Click or button ~= "LeftButton" then
 		return false
 	end
@@ -727,6 +743,9 @@ end
 ---@param button string
 ---@return boolean
 local function OnOwnPinClick(pin, button)
+	if JourneyKeyReport(pin:GetMap(), button) then
+		return true
+	end
 	if button ~= "LeftButton" or not ns.JourneyKeyDown() or ChatBoxOpen() then
 		return false
 	end
