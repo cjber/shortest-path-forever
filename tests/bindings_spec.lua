@@ -23,7 +23,7 @@ for _, button in ipairs({
 end
 assert(not bindings:find("<Binding[^>]*>%s*[^<%s]"), "the entries hold no Lua of their own")
 
-local destination, waypoint, quest, cleared = nil, nil, 0, 0
+local destination, waypoint, quest, cleared, stopped = nil, nil, 0, 0, 0
 local watches = {}
 local printed = {}
 local env
@@ -45,6 +45,9 @@ local ns = {
 	end,
 	ClearJourney = function()
 		cleared = cleared + 1
+	end,
+	StopFollowing = function()
+		stopped = stopped + 1
 	end,
 	Print = function(message)
 		printed[#printed + 1] = message
@@ -230,5 +233,6 @@ watches = {}
 
 Press(env.ShortestPathForeverClearJourneyButton)
 assert(cleared == 1, "the third key clears the journey")
+assert(stopped == 1, "and ends a party-member follow, which would otherwise start it again")
 
 print("bindings_spec: ok")

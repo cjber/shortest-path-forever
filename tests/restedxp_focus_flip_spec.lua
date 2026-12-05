@@ -138,4 +138,16 @@ driver.update(0)
 local chosen = ns.JourneyGoal()
 assert(chosen and chosen.label == "Quest 999", "a quest outside the guide's step is the player's destination")
 
+-- The guide's focus passing over that journey keeps the record that focus started it, so dropping the focus later
+-- still ends it instead of leaving it stuck.
+env.C_SuperTrack.SetSuperTrackedQuestID(777)
+driver.update(0)
+assert(ns.JourneyGoal() == chosen, "the guide's step focus keeps the chosen quest's journey")
+env.C_SuperTrack.SetSuperTrackedQuestID(999)
+driver.update(0)
+assert(ns.JourneyGoal() == chosen, "focusing the same quest again keeps its journey")
+env.C_SuperTrack.SetSuperTrackedQuestID(0)
+driver.update(0)
+assert(ns.JourneyGoal() == nil, "dropping the focus ends the journey it started")
+
 print("restedxp focus flip: ok")

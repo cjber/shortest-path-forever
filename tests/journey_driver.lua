@@ -358,7 +358,12 @@ load("Journey/JourneyBearing.lua")
 load("Journey/Journey.lua")
 load("Journey/AvoidTransport.lua")
 load("Journey/CompanionPins.lua")
+-- Core/RestedXP.lua needs the public API; no guide runs in these journeys.
+ns.RestedXPStepQuest = function()
+	return false
+end
 load("Journey/JourneyInput.lua")
+load("Journey/Follow.lua")
 
 local map = {
 	GetMapID = function()

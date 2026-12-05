@@ -286,8 +286,10 @@ function ns.PlayerPicked()
 end
 
 -- The player's own clear. Menus and settings pass their own arguments to callbacks, so it takes none.
+-- Clearing ends a follow too, or the next party-member move would start the journey again.
 function ns.PlayerClear()
 	ns.PlayerRequest()
+	ns.StopFollowing()
 	ns.ClearJourney()
 end
 
@@ -569,10 +571,12 @@ function ns.FocusedTrackingChanged(event, ownedWaypoint, waypointChanged, captur
 		if questID then
 			-- RestedXP selects the quests of its own step as the guide advances. That focus is the guide moving,
 			-- not the player choosing a destination, so it must not replace the journey while the step runs (#1520).
-			if ns.RestedXPStepQuest and ns.RestedXPStepQuest(questID) then
-				return
-			end
-			if not GoalIsQuest(questID) and PlanQuest(questID, nil, nil, true) then
+			-- A focus that keeps the journey keeps its record, so clearing the focus later still ends it.
+			if ns.RestedXPStepQuest(questID) or GoalIsQuest(questID) then
+				if previousGoal and ns.JourneyGoal() == previousGoal then
+					focusedQuestGoal = previousGoal
+				end
+			elseif PlanQuest(questID, nil, nil, true) then
 				focusedQuestGoal = ns.JourneyGoal()
 			end
 		elseif previousGoal and ns.JourneyGoal() == previousGoal then
