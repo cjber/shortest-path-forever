@@ -515,6 +515,29 @@ local function runOnUpdate()
 		end
 	end
 end
+-- Settling also runs the client's seconds until the floor a journey waits on is known: the tile decodes queued on
+-- C_Timer.After(0), the travel tick that samples the floor again, and the journey's frame that resumes it.
+do
+	local answer = settle
+	settle = function() -- luacheck: ignore 311 (the specs this file prefixes call it)
+		answer()
+		for _ = 1, 20 do
+			if not ns.JourneySearch.Waiting() then
+				break
+			end
+			T = T + 1
+			runPending()
+			for index = coreTickers + 1, #tickers do
+				local ticker = tickers[index]
+				if not ticker.cancelled then
+					ticker.fn(ticker)
+				end
+			end
+			runOnUpdate()
+			answer()
+		end
+	end
+end
 -- The map closed and opened again: the addon's layers redraw as they do on the map's show, and Blizzard's own
 -- providers refresh as MapCanvasMixin:OnShow has them.
 local function refreshMap()

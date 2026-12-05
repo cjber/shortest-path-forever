@@ -409,7 +409,6 @@ L["Hide the journey tracker"] = "Masquer le suivi du trajet"
 
 -- Travel stats.
 
-L["Follow roads"] = "Suivre les routes" -- mt
 L["A flight would be quicker. Open a flight master's map in %s once to sync your flight points."] =
 	"Un vol serait plus rapide. Ouvrez une fois la carte d'un maître de vol en %s pour synchroniser vos points de vol." -- mt
 L["Eastern Kingdoms"] = "Royaumes de l'est" -- mt
@@ -566,11 +565,6 @@ L["Ordering stopped while you are dead. Start again when you are alive."] =
 	"Le classement s’est arrêté car vous êtes mort. Recommencez une fois en vie." -- mt
 L["Travel options changed. Start again to order these stops."] =
 	"Les options de trajet ont changé. Recommencez pour classer ces étapes." -- mt
-L["Prefer roads and paved streets. Roads painted with a zone's plain dirt are not known."] =
-	"Privilégier les routes et les rues pavées. Les chemins utilisant la texture de terre ordinaire de la zone ne sont pas reconnus." -- mt
-L["Road detour allowance"] = "Détour autorisé pour les routes" -- mt
-L["With Follow roads on, how much extra distance is worth taking to avoid the same distance off-road. 50% keeps the usual preference; 0% gives no road preference. This is not a limit on the whole walk."] =
-	"Avec Suivre les routes activé, distance supplémentaire acceptable pour éviter la même distance hors route. 50% conserve la préférence habituelle ; 0% ne privilégie pas les routes. Ce n'est pas une limite pour le trajet complet." -- mt
 L["Point straight to the destination"] = "Pointer directement vers la destination" -- mt
 L["The game's navigation marker points straight to the destination, or to the current travel step on another map; the arrow does the same when that marker is off. Map marks and journey time keep following the route."] =
 	"Le repère de navigation du jeu pointe directement vers la destination ou vers l’étape actuelle du voyage sur une autre carte ; la flèche fait de même lorsque ce repère est désactivé. Les repères sur la carte et le temps de trajet continuent de suivre l’itinéraire." -- mt

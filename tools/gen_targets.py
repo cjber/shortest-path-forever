@@ -13,7 +13,7 @@ except ModuleNotFoundError:
     from forever_tools.fsio import publish
 
 OUTPUT = ROOT / "Data" / "SpellTargets.lua"
-# SpellEffect.ImplicitTarget values from the Recast/TrinityCore Targets enum, as SpellInfo.cpp's
+# SpellEffect.ImplicitTarget values from the TrinityCore Targets enum, as SpellInfo.cpp's
 # SpellImplicitTargetInfo::_data list names them: 21 TARGET_UNIT_TARGET_ALLY, 25 TARGET_UNIT_TARGET_ANY and
 # 45 TARGET_UNIT_TARGET_CHAINHEAL_ALLY are the explicit target rows a friendly NPC can answer. 6
 # TARGET_UNIT_TARGET_ENEMY and 25 TARGET_UNIT_TARGET_ANY are the rows a hostile NPC can answer. Caster (1), pet (5)

@@ -1,13 +1,15 @@
 #!/usr/bin/env python3
-"""Generate Data/Heights.lua and Data/IdleSpawns.lua: the height of each NPC or quest object spawn that stands over or
-under another walkable surface, so a journey to it ends on its floor (stdlib + luajit), and the height of every spawn
-an NPC stands still at, so a walk from where the player stands starts on their floor (Routing/Band.lua).
+"""Generate Data/Heights.lua and Data/IdleSpawns.lua: the height of each NPC or quest object spawn whose floor a journey
+needs the height to end on (stdlib + luajit), and the height of every spawn an NPC stands still at, so a walk from
+where the player stands starts on their floor (Routing/Band.lua).
 
-classic-db's creature and gameobject spawns carry a height; QuestieDB's are zone fractions with none. Each spawn on
-the walking maps goes through tools/bake_heights.lua, which gives it the surface its height lands on. Data/Heights.lua
-keeps those with another surface more than the router's ZTOL away within a cell of them; Data/IdleSpawns.lua keeps
-every creature that stands at its spawn (MovementType 0), wherever it is, keyed by creature ID: Routing/Band.lua knows
-an NPC by the ID UnitGUID carries.
+classic-db's creature and gameobject spawns carry a height; QuestieDB's are zone fractions with none. Each spawn goes
+through tools/bake_mesh_heights.lua over a walking-mesh pack (tools/baker/mesh_blocks.py), which keeps it by
+tools/mesh_heights.lua's rules: Data/Heights.lua the spots where an end placed without a height lands on another
+surface than the one the spawns stand on; Data/IdleSpawns.lua every creature that stands at its spawn
+(MovementType 0) on a surface, keyed by creature ID: Routing/Band.lua knows an NPC by the ID UnitGUID carries.
+
+    python3 tools/gen_heights.py PACK [--offline]
 """
 
 import argparse
@@ -17,6 +19,7 @@ import math
 import re
 import subprocess
 from collections import defaultdict
+from pathlib import Path
 
 from gen_routes import CACHE, ROOT
 from gen_transit import DB_REV, DB_URL
@@ -33,12 +36,12 @@ MAPS = ("0", "1")
 # objects a quest has you use). Doors, chairs, signs and traps are never a journey's goal.
 OBJECT_TYPES = {2, 3, 10}
 TUPLES = re.compile(r"\(((?:'(?:\\.|[^'\\])*'|[^()'])*)\)")
-# Nav clusters are ADT tiles: Routing/PathGrid.lua's TILE.
+# The side of an ADT tile, the unit the lists bucket by (Journey/JourneyInput.lua's ADT).
 TILE = 1600 / 3
 
 
 def spawns(refresh=False, offline=False):
-    """Creature spawns and the quest kinds of gameobject spawns on the walking maps, as
+    """Creature spawns and the quest kinds of gameobject spawns on the walking mesh, as
     (map, creature ID, x, y, z, idle) strings. MovementType 0 stands still at its spawn; every other creature wanders
     or patrols off it, and no quest object moves."""
     path = CACHE / f"classicdb-{DB_REV[:8]}.sql.gz"
@@ -75,11 +78,11 @@ def spawns(refresh=False, offline=False):
     return creatures + [(map_id, "0", x, y, z, "0") for map_id, x, y, z in still]
 
 
-def bake(rows):
-    """tools/bake_heights.lua over rows: (map, x, y, z) integers for the spawns Data/Heights.lua keeps, and
-    (map, creature ID, x, y, z) for the ones Data/IdleSpawns.lua keeps."""
+def bake(rows, pack):
+    """tools/bake_mesh_heights.lua over rows on the pack: (map, x, y, z) integers for the spawns Data/Heights.lua keeps,
+    and (map, creature ID, x, y, z) for the ones Data/IdleSpawns.lua keeps."""
     result = subprocess.run(
-        ["luajit", "tools/bake_heights.lua"],
+        ["luajit", "tools/bake_mesh_heights.lua", str(pack)],
         cwd=ROOT,
         input="".join("\t".join(row) + "\n" for row in rows),
         capture_output=True,
@@ -97,46 +100,30 @@ def bake(rows):
     return kept, idle
 
 
-def cluster(x, y, nav):
-    """Routing/PathGrid.lua's locate, down to the cluster, computed as it is: through the global cell, so a spawn on a
-    tile's edge is filed under the cluster the addon looks it up in."""
-    cx0, cy0, ny, cells = nav
-    size = TILE / cells
-    gx, gy = math.floor((x - cx0 * TILE) / size), math.floor((y - cy0 * TILE) / size)
-    return (gx // cells) * ny + gy // cells
+def tile_key(x, y):
+    """The ADT tile (row * 100 + col) holding world (x, y), as Journey/JourneyInput.lua's ns.SpawnHeight
+    computes it."""
+    return (31 - math.floor(x / TILE)) * 100 + 31 - math.floor(y / TILE)
 
 
-def nav_origin(map_id):
-    """The walking map's first tile, tile row length and cells per tile side, from its Nav<map>.lua header."""
-    text = (ROOT / "Nav" / f"Nav{map_id}.lua").read_text(encoding="utf-8")
-    values = {}
-    for key in ("cx0", "cy0", "ny", "cells"):
-        match = re.search(rf"\b{key} = (-?\d+)", text)
-        if match is None:
-            raise ValueError(f"Nav{map_id}.lua has no {key} header")
-        values[key] = int(match[1])
-    return values["cx0"], values["cy0"], values["ny"], values["cells"]
-
-
-def by_cluster(rows):
-    """(map, x, y, z) rows as {map: {cluster: ["x y z", ...]}}, filed under the cluster the addon looks them up in."""
+def by_tile(rows):
+    """(map, x, y, z) rows as {map: {tile key: ["x y z", ...]}}."""
     by_map = defaultdict(lambda: defaultdict(list))
-    origins = {}
     for map_id, x, y, z in sorted(rows):
-        origins.setdefault(map_id, nav_origin(map_id))
-        by_map[map_id][cluster(x, y, origins[map_id])].append(f"{x} {y} {z}")
+        by_map[map_id][tile_key(x, y)].append(f"{x} {y} {z}")
     return by_map
 
 
 def render(kept):
-    by_map = by_cluster(kept)
+    by_map = by_tile(kept)
     lines = [
         "-- Generated by tools/gen_heights.py - do not edit.",
         "-- Source: classic-db creature spawns and QUESTGIVER, CHEST and GOOBER gameobject spawns, matched to the",
-        "-- walking maps' surfaces by tools/bake_heights.lua.",
+        "-- walking mesh's surfaces by tools/bake_mesh_heights.lua.",
         f"-- DB: https://github.com/cmangos/classic-db/tree/{DB_REV}",
-        "-- SpawnHeights[map][k + 1]: the spawns in Nav cluster k standing within a cell of another surface more",
-        "-- than ZTOL away, as space-separated world x, y and the height of the surface they stand on, in whole yards.",
+        "-- SpawnHeights[map][row * 100 + col]: the spawns in ADT tile (row, col) where an end placed without",
+        "-- a height lands on another surface than theirs, as space-separated world x, y and the height of the",
+        "-- surface they stand on, in whole yards.",
         "local ns = select(2, ...)",
         "",
         "-- stylua: ignore",
@@ -145,7 +132,7 @@ def render(kept):
     for map_id in sorted(by_map):
         lines.append(f"\t[{map_id}] = {{")
         for k in sorted(by_map[map_id]):
-            lines.append(f'\t\t[{k + 1}] = "{" ".join(by_map[map_id][k])}",')
+            lines.append(f'\t\t[{k}] = "{" ".join(by_map[map_id][k])}",')
         lines.append("\t},")
     lines.append("}")
     return "\n".join(lines) + "\n"
@@ -160,7 +147,7 @@ def render_idle(idle):
     lines = [
         "-- Generated by tools/gen_heights.py - do not edit.",
         "-- Source: classic-db creature spawns that stand at their spawn (MovementType 0), matched to the walking",
-        "-- maps' surfaces by tools/bake_heights.lua.",
+        "-- mesh's surfaces by tools/bake_mesh_heights.lua.",
         f"-- DB: https://github.com/cmangos/classic-db/tree/{DB_REV}",
         "-- IdleSpawns[map][creature ID]: the spawns in that map a creature of that ID stands still at, as",
         "-- space-separated world x, y and the height of the surface it stands on, in whole yards, one triple per",
@@ -185,8 +172,9 @@ def main():
     mode = parser.add_mutually_exclusive_group()
     mode.add_argument("--refresh", action="store_true", help="redownload pinned sources")
     mode.add_argument("--offline", action="store_true", help="use cached sources only")
+    parser.add_argument("pack", type=Path, help="a walking-mesh pack tools/baker/mesh_blocks.py wrote")
     args = parser.parse_args()
-    kept, idle = bake(spawns(args.refresh, args.offline))
+    kept, idle = bake(spawns(args.refresh, args.offline), args.pack.resolve())
     publish({ROOT / "Data" / "Heights.lua": render(kept), ROOT / "Data" / "IdleSpawns.lua": render_idle(idle)})
 
 

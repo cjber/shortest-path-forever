@@ -1,7 +1,8 @@
 # Reproducing the media
 
 `tools/screenshots.py` uses Pillow 12+, LuaJIT and the shared renderer in the sibling
-`forever-core` checkout. Set `FOREVER_CORE` if it is not beside this repository. UI art and fonts use
+`forever-core` checkout. Set `FOREVER_CORE` if it is not beside this repository, and `SPF_MESH_PACK` to the
+walking-mesh pack `tools/baker/mesh_blocks.py` wrote. UI art and fonts use
 `UI_ART_BUILD` in `tools/screenshots_art.py`; generated map and content data use `BUILD` from
 `tools/gen_routes.py`, imported as `DATA_BUILD`. `~/.cache/wowmock/<build>/` holds the assets. No game installation or
 SavedVariables are read. Verified with Pillow 12.3.0 / FreeType 2.14.3.
@@ -55,7 +56,7 @@ remains 8,000 ms. The animation uses fixed time steps, never the wall clock.
 
 ## Source and corrections
 
-- `Path.FindSync` loads the bundled Nav0/Nav1 maps through LuaJIT. `Planner.LegPoints`
+- `Mesh.Find` walks the mesh pack `SPF_MESH_PACK` names through LuaJIT. `Planner.LegPoints`
   supplies boat geometry: route 295, docks 10 → 9, and route 292, docks 5 → 6.
   The final Silithus destination is Alliance taxi node 73 from `Data/Taxi.lua`.
   Timings in the tracker reproduce capture 21, not a new optimality measurement.

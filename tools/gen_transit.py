@@ -58,8 +58,8 @@ RESTRICTED_NODES = {84, 85, 86, 87}
 CLASS_NODES = {62: "DRUID", 63: "DRUID"}
 # Continents with walking maps: the only places a route can continue from.
 MAPS = (0, 1, 2991)
-# A hop's landing is at most this far across the map from its trigger: gen_nav bakes a hop as one link whose landing
-# must lie within DROP_COLUMNS (4) of its 7.96-yard cells, and 30 yd never spans more than 4 cells.
+# A hop's landing is at most this far across the map from its trigger: a farther same-map teleport leaves the walking
+# place it starts in.
 HOP_REACH = 30
 # SpellEffect.Effect TELEPORT_UNITS (the classic number, and the number this client uses) and its destinations:
 # Zone level ranges: Forever's client links no zone to a level range (UiMap and AreaTable ContentTuningID are 0), so
@@ -644,8 +644,8 @@ def portals(triggers, teleports):
 def hops(triggers, teleports):
     """Teleports that move a player within one walking place, such as Stormwind's Wizard's Sanctum basement and its
     tower room: a trigger on a walking continent whose landing is on the same map within HOP_REACH yards. They are
-    no journey of their own, so they are not portals; gen_nav bakes each one as a one-way link between the floors
-    it joins, which keeps ground reached only through it (the Sanctum's trainers) and lets a walk take it."""
+    no journey of their own, so they are not portals; the mesh bake seeds both ends (tools/baker/mesh_seeds.lua), which
+    keeps ground reached only through one (the Sanctum's trainers)."""
     found = []
     for key, to in sorted(teleports.items()):
         row = triggers.get(key)
@@ -878,8 +878,8 @@ def main():
     portal_lines += assignment("ns.Entrances", doors)
     portal_lines += [
         f"-- Hops: same-map teleports landing within {HOP_REACH} yd on a walking continent (AreaTrigger source and",
-        "-- radius, classic-db areatrigger_teleport landing). gen_nav bakes each as a one-way link between the floors",
-        "-- it joins; the planner reads them only through the baked nav.",
+        "-- radius, classic-db areatrigger_teleport landing). The mesh bake keeps the ground at both ends; the planner",
+        "-- never reads them.",
         "",
         "-- stylua: ignore",
         "ns.Hops = {",

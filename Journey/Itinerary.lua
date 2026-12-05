@@ -91,7 +91,7 @@ local function PlanHop(hop, pathJob)
 end
 
 -- The next piece of work, and whether it is a plan. Every near hop is planned before any walk is searched, so the
--- walks run back to back, and one hop's last walk and the next hop's first, which meet at a stop, share decoded grids.
+-- walks run back to back, and one hop's last walk and the next hop's first, which meet at a stop, share decoded tiles.
 -- A list is near as a whole; a loop's next hops are, so they do not wait for the rest of the zone.
 ---@return SPFHop?, boolean?
 local function Next()
@@ -133,8 +133,8 @@ SearchWalk = function(hop)
 			walk.path.points, walk.path.preview, walk.path.placeholder = points, nil, nil
 			dirty = true
 		end
-		-- Queued from this callback, the next walk keeps the search queue from draining, which frees the grids. A
-		-- due redraw waits for a free frame instead, so it never adds to a search slice.
+		-- Queued from this callback, the next walk follows at once while this one's tiles are still decoded. A due
+		-- redraw waits for a free frame instead, so it never adds to a search slice.
 		local following, plan = Next()
 		if following and not plan and not Settling() and not DrawDue() then
 			SearchWalk(following)
@@ -229,10 +229,6 @@ function ns.ItineraryChanged(invalidate)
 	if job and not (owner and kept[Key(owner.from, owner.to)] == owner) then
 		ns.Path.Cancel(job)
 		job, searching = nil, nil
-		-- A cleared journey skipped this while the walk was queued; release its decoded grids now.
-		if not points then
-			ns.Path.ClearCaches()
-		end
 	end
 	hops = kept
 	if points then

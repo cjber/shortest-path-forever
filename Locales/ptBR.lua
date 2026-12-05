@@ -404,7 +404,6 @@ L["Hide the journey tracker"] = "Ocultar o rastreador de jornada"
 
 -- Travel stats.
 
-L["Follow roads"] = "Seguir estradas" -- mt
 L["A flight would be quicker. Open a flight master's map in %s once to sync your flight points."] =
 	"Voar seria mais rápido. Abra uma vez o mapa de um mestre de voo em %s para sincronizar seus pontos de voo." -- mt
 L["Eastern Kingdoms"] = "Reinos do Leste" -- mt
@@ -559,11 +558,6 @@ L["Ordering stopped while you are dead. Start again when you are alive."] =
 	"A ordenação parou porque você morreu. Comece novamente quando estiver vivo." -- mt
 L["Travel options changed. Start again to order these stops."] =
 	"As opções de viagem mudaram. Comece novamente para ordenar estas paradas." -- mt
-L["Prefer roads and paved streets. Roads painted with a zone's plain dirt are not known."] =
-	"Prefere estradas e ruas pavimentadas. Caminhos com a textura de terra comum da zona não são reconhecidos." -- mt
-L["Road detour allowance"] = "Desvio permitido por estradas" -- mt
-L["With Follow roads on, how much extra distance is worth taking to avoid the same distance off-road. 50% keeps the usual preference; 0% gives no road preference. This is not a limit on the whole walk."] =
-	"Com Seguir estradas ativado, quanta distância extra vale a pena para evitar a mesma distância fora da estrada. 50% mantém a preferência habitual; 0% não dá preferência às estradas. Não é um limite para o trajeto inteiro." -- mt
 L["Point straight to the destination"] = "Apontar diretamente para o destino" -- mt
 L["The game's navigation marker points straight to the destination, or to the current travel step on another map; the arrow does the same when that marker is off. Map marks and journey time keep following the route."] =
 	"O marcador de navegação do jogo aponta diretamente para o destino ou para a etapa atual da viagem em outro mapa; a seta faz o mesmo quando esse marcador está desativado. As marcações do mapa e o tempo de viagem continuam seguindo a rota." -- mt

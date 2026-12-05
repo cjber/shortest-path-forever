@@ -18,21 +18,53 @@ import sys
 from pathlib import Path
 
 try:
+    from tools.forever_tools import wago
     from tools.forever_tools.fsio import atomic_write
-    from tools.gen_roads import B64, casc, chunks
     from tools.gen_routes import BUILD, db2
 
 except ModuleNotFoundError:
+    from forever_tools import wago
     from forever_tools.fsio import atomic_write
-    from gen_roads import B64, casc, chunks
     from gen_routes import BUILD, db2
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "Data" / "TownAreas.lua"
-# A tile is 16 x 16 chunks of 100/3 yards, in the same layout as the walking maps' clusters (Routing/PathGrid.lua).
+CACHE = ROOT / "tools" / ".cache"
+# The checked-in town areas were read from this build's tiles. Pin their source so they reproduce offline
+# when the travel-table BUILD in gen_routes.py changes.
+CASC_BUILD = "1.60.1.70938"
+B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+# An ADT tile is 16 x 16 chunks of 100/3 yards.
 TILE = 1600 / 3
 CHUNK = TILE / 16
 SIDE = 64  # the WDT lists a 64 x 64 grid of tiles
+
+
+def casc(file_id, offline):
+    """A file from wago.tools' CASC mirror at CASC_BUILD, cached in tools/.cache/casc-<build>/."""
+
+    def validate(data):
+        if len(data) < 8:
+            raise ValueError(f"file {file_id} is truncated")
+
+    return wago.fetch(
+        f"https://wago.tools/api/casc/{file_id}?version={CASC_BUILD}",
+        CACHE / f"casc-{CASC_BUILD}" / str(file_id),
+        user_agent="ShortestPathForever/1.0",
+        offline=offline,
+        timeout=60,
+        validate=validate,
+    )
+
+
+def chunks(data, start=0, end=None):
+    """(tag, payload start, size) of each chunk in an ADT or WDT chunk stream."""
+    end = len(data) if end is None else end
+    while start + 8 <= end:
+        tag = data[start : start + 4][::-1].decode("latin-1")
+        size = struct.unpack_from("<I", data, start + 4)[0]
+        yield tag, start + 8, size
+        start += 8 + size
 
 
 def lua(script):
@@ -64,7 +96,7 @@ def areas(offline):
 
 
 def tile_of(x, y):
-    """The ADT tile and chunk a world point falls in, as the walking maps count them."""
+    """The ADT tile and chunk a world point falls in, as the client counts them."""
     row, col = int(32 - x / TILE), int(32 - y / TILE)
     chunk = (int(((32 - col) * TILE - y) / CHUNK), int(((32 - row) * TILE - x) / CHUNK))
     return row, col, chunk

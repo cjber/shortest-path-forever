@@ -478,7 +478,7 @@ local function MeasureWalks(places, callback, map, x, y, kept)
 	return handle
 end
 
--- A measure answers for its source node even after its searches finish or pause.
+-- A measure answers for its own place even after its searches finish or pause.
 ---@param handle SPFPathJob
 local function Holds(handle)
 	local here, origin = ns.JourneySearch.Here(), handle.nearbyOrigin
@@ -486,7 +486,7 @@ local function Holds(handle)
 		return false
 	end
 	for batch in pairs(handle.nearbyWalks or {}) do
-		if batch.job.sourceNode and ns.Path.ReuseMany(batch.job, here) then
+		if ns.Path.ReuseMany(batch.job, here) then
 			return true
 		end
 	end

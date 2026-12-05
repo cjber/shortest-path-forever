@@ -1,5 +1,5 @@
 -- Walks keep away from zones far above your level and from the other faction's towns (Journey/Hazards.lua): the
--- profile's costs, the walking search going round them on the shipped maps, baked walks weighed the same way, and the
+-- profile's costs, the walking search going round them on the walking mesh, baked walks weighed the same way, and the
 -- lines a journey's walk shows.
 local strings = {}
 assert(loadfile("Locales/enUS.lua"))("ShortestPathForever", strings)
@@ -122,34 +122,11 @@ do
 		not profile.ConnectorWalk({ map = 1, x = -700, y = 0 }, { map = 2, x = -650, y = 0 }),
 		"connectors stay on one map"
 	)
-	-- Follow roads is part of the profile: a separate cache key and the flag the walking search reads.
-	assert(not profile.roads, "roads are off by default")
-	ns.db.followRoads = true
-	local withRoads = Hazards.Profile(west, east)
-	assert(withRoads.roads == true and withRoads.key ~= profile.key, "a road search is keyed apart")
-	assert(withRoads.roadFactor == 1.5, "missing saved allowance preserves the old 1.5 factor")
-	ns.db.roadDetour = 200
-	local stronger = Hazards.Profile(west, east)
-	assert(stronger.roadFactor == 3 and stronger.key ~= withRoads.key, "the allowance invalidates cost caches")
-	ns.db.roadDetour = 0
-	assert(Hazards.Profile(west, east).roadFactor == 1, "zero gives no road preference")
-	for _, invalid in ipairs({ false, "bad", 0 / 0 }) do
-		ns.db.roadDetour = invalid
-		assert(Hazards.Profile(west, east).roadFactor == 1.5, "invalid saves retain the default")
-	end
-	ns.db.roadDetour = math.huge
-	assert(Hazards.Profile(west, east).roadFactor == 3, "out-of-range saves cannot create infinite costs")
-	ns.db.followRoads = false
-	local roadsOff = Hazards.Profile(west, east)
-	ns.db.roadDetour = 0
-	assert(Hazards.Profile(west, east).key == roadsOff.key, "the allowance has no effect with Follow roads off")
-	ns.db.roadDetour = nil
-
 	ns.db.flightAllowance = 3
 	local withFlight = Hazards.Profile(west, east)
-	assert(withFlight.flightAllowance == 3 and withFlight.key ~= roadsOff.key, "flight allowance invalidates plans")
+	assert(withFlight.flightAllowance == 3 and withFlight.key ~= profile.key, "flight allowance invalidates plans")
 	ns.db.flightAllowance = 0
-	assert(Hazards.Profile(west, east).key == roadsOff.key, "zero restores the default policy")
+	assert(Hazards.Profile(west, east).key == profile.key, "zero restores the default policy")
 	ns.db.flightAllowance = nil
 
 	-- Where the journey starts or ends is never avoided: a goal in the high zone, or in the town.
@@ -275,427 +252,140 @@ do
 	print("hazards: profile: ok")
 end
 
--- The walking search goes round a hazard on the shipped maps where the way allows, and every search agrees on its cost.
+-- The walk goes round a hostile town on the walking mesh, and every search agrees on its cost: the profile chooses
+-- the route, while the cost reported is the walk's own running yards (#637). A goal inside the town is walked to and
+-- the town named under the walk.
 do
-	local walking = {}
-	assert(loadfile("tools/load_nav.lua"))(0)
-	for _, file in ipairs({ "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
-		assert(loadfile(file))("ShortestPathForever", walking)
-	end
+	package.path = "tests/?.lua;" .. package.path
+	local menv = require("mesh_env")
+	local build = require("mesh_build")
+	local walking = menv.load()
+	assert(loadfile("Routing/Path.lua"))("ShortestPathForever", walking)
 	local Path = walking.Path
-	local function closest(points, x, y)
-		local best = math.huge
-		for i = 2, #points do
-			local a, b = points[i - 1], points[i]
-			local dx, dy = b.x - a.x, b.y - a.y
-			local length2 = dx * dx + dy * dy
-			local t = length2 > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length2)) or 0
-			best = math.min(best, math.sqrt((a.x + t * dx - x) ^ 2 + (a.y + t * dy - y) ^ 2))
-		end
-		return best
-	end
-	-- A town of 120 yards on the road from Northshire down to Goldshire.
-	local cx, cy, r = -9070.6, -43.8, 120
-	local inside = function(x, y)
-		return (x - cx) ^ 2 + (y - cy) ^ 2 <= r * r
-	end
-	local town = {
-		key = "town",
-		Point = function(_, x, y)
-			return inside(x, y) and 6 or 1
-		end,
-		Charged = function()
-			return true
-		end,
-		Chord = function(_, ax, ay, bx, by)
-			for i = 0, 20 do
-				if inside(ax + (bx - ax) * i / 20, ay + (by - ay) * i / 20) then
-					return 6
-				end
-			end
-			return 1
-		end,
-		Near = function(_, minX, minY, maxX, maxY)
-			return cx >= minX - r and cx <= maxX + r and cy >= minY - r and cy <= maxY + r
-		end,
-	}
-	local northshire, goldshire = { x = -8914, y = -135 }, { x = -9459, y = 43 }
-	local plain, plainCost = Path.FindSync(0, northshire, goldshire)
-	assert(closest(plain, cx, cy) < r, "the road runs through the town")
-	local round, roundCost = Path.FindSync(0, northshire, goldshire, nil, town)
-	-- Cells are charged at their centres, so a line round the town may cut into its circle by half a cell diagonal.
-	local half = walking.PathGrid.State(0).cs * math.sqrt(2) / 2
-	assert(closest(round, cx, cy) > r - half, "goes round the town")
-	-- The hazard weights select the route. Its reported estimate uses the unweighted graph costs and is
-	-- independent of which shortcuts the drawing pass can certify.
-	assert(roundCost > plainCost and roundCost < plainCost * 1.5, roundCost)
-	-- The plain search after the hazard one is not answered from its cache, nor the other way round.
-	assert(select(2, Path.FindSync(0, northshire, goldshire)) == plainCost)
-	assert(select(2, Path.FindSync(0, northshire, goldshire, nil, town)) == roundCost)
-	near(Path.FindManySync(0, northshire, { goldshire }, nil, nil, town)[1], roundCost, "FindMany")
-	near(Path.FindManySync(0, goldshire, { northshire }, nil, true, town)[1], roundCost, "a reverse batch")
-	local connectorTo = { x = northshire.x + 100, y = northshire.y }
-	local connectorHazard = {}
-	for key, value in pairs(town) do
-		connectorHazard[key] = value
-	end
-	connectorHazard.ConnectorWalk = function()
-		return true
-	end
-	local _, connectorCost = Path.FindSync(0, northshire, connectorTo, nil, connectorHazard)
-	near(connectorCost, select(2, Path.FindSync(0, northshire, connectorTo)), "a connector uses its real cost")
-	near(
-		Path.FindManySync(0, northshire, { connectorTo }, nil, nil, connectorHazard)[1],
-		connectorCost,
-		"FindMany keeps connector costs real"
-	)
-	local sliced
 	local frames = {}
-	Path.after = function(fn)
+	walking.Mesh.after = function(fn)
 		frames[#frames + 1] = fn
 	end
-	Path.FindCost(0, northshire, goldshire, function(cost)
-		sliced = cost
-	end, nil, town)
-	while #frames > 0 do
-		table.remove(frames, 1)()
-	end
-	near(sliced, roundCost, "the sliced probe")
-	print("hazards: walking search: ok")
-end
-
--- String-pulling must not erase a detour the search made: a walk drawn across a hazard costs more than the one it was
--- chosen instead of, but the line must go round it too. A pulled segment may cross no cell the profile charges more
--- than the path entries it replaces (#637).
-do
-	local walking = {}
-	assert(loadfile("tools/load_nav.lua"))(0)
-	for _, file in ipairs({ "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
-		assert(loadfile(file))("ShortestPathForever", walking)
-	end
-	local Path = walking.Path
-	local function closest(points, x, y)
-		local best = math.huge
-		for i = 2, #points do
-			local a, b = points[i - 1], points[i]
-			local dx, dy = b.x - a.x, b.y - a.y
-			local length2 = dx * dx + dy * dy
-			local t = length2 > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length2)) or 0
-			best = math.min(best, math.sqrt((a.x + t * dx - x) ^ 2 + (a.y + t * dy - y) ^ 2))
+	Path.after = walking.Mesh.after
+	local function pump()
+		while #frames > 0 do
+			table.remove(frames, 1)()
 		end
-		return best
 	end
-	-- The reviewer's repro: a factor-50 town twelve yards across, halfway along a short walk in Elwynn.
-	local cx, cy, r = -14458.67, 486.885, 12
-	local inside = function(x, y)
-		return (x - cx) ^ 2 + (y - cy) ^ 2 <= r * r
+	-- Flat ground 533 yards square, 4 by 4 sub-tiles, with a Horde flight master and its 150-yard town in the middle. A
+	-- walk bends only at a corner, so a post 220 yards east of the town gives the way round one.
+	local R0, MAP = 160, 21
+	local tiles = {}
+	for row = R0, R0 + 3 do
+		for col = R0, R0 + 3 do
+			local tile = build.tile(row, col)
+			build.grid(tile, {
+				x0 = 16,
+				y0 = 16,
+				n = 20,
+				m = 20,
+				s = 100,
+				skip = function(i, j)
+					return row == R0 and col == R0 + 2 and i == 12 and j == 19
+				end,
+			})
+			tiles[row * build.ROW + col] = tile
+		end
 	end
-	local town = {
-		key = "repro",
-		Point = function(_, x, y)
-			return inside(x, y) and 50 or 1
-		end,
-		Charged = function()
-			return true
-		end,
-		Chord = function(_, ax, ay, bx, by)
-			for i = 0, 20 do
-				if inside(ax + (bx - ax) * i / 20, ay + (by - ay) * i / 20) then
-					return 50
+	build.gates(tiles)
+	-- Each tile's gate graph: a gate to the facing side costs the tile's width run, to a side it meets at a corner
+	-- nothing.
+	local edges = {}
+	for key, tile in pairs(tiles) do
+		local list = {}
+		for i, g in ipairs(tile.gates) do
+			for j, h in ipairs(tile.gates) do
+				if i ~= j then
+					local across = math.floor(g.side / 2) == math.floor(h.side / 2)
+					list[#list + 1] = { i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
 				end
 			end
-			return 1
-		end,
-		Near = function(_, minX, minY, maxX, maxY)
-			return cx >= minX - r and cx <= maxX + r and cy >= minY - r and cy <= maxY + r
-		end,
-	}
-	local from, to = { map = 0, x = -14444.29, y = 509.62 }, { map = 0, x = -14473.05, y = 464.15 }
-	local plain, plainCost = Path.FindSync(0, from, to)
-	assert(plain and closest(plain, cx, cy) < r, "the walk without a profile crosses the town")
-	local round, roundCost = Path.FindSync(0, from, to, nil, town)
-	assert(
-		round and roundCost > plainCost,
-		string.format("the way round costs more: %s against %s", roundCost, plainCost)
-	)
-	for i = 2, #round do
-		local a, b = round[i - 1], round[i]
-		assert(closest({ a, b }, cx, cy) > r, string.format("segment %d of the drawn walk crosses the town", i - 1))
+		end
+		edges[key] = list
 	end
-	print("hazards: drawn round: ok")
-end
-
--- The shipped data: walking north through the Barrens as Alliance, the walk goes round the Crossroads, the Horde's
--- town, and says nothing; a goal in the Crossroads is walked to and named.
-do
+	build.install(menv, MAP, tiles, edges)
+	-- the middle of the square: step 3916 on both axes from the corner tile's vertex (0, 0)
+	local cx, cy = build.world(R0 + 3, R0 + 3, 3916, 3916)
 	local data = {
 		L = L,
 		db = { avoidHighZones = true },
 		charDB = {},
 		Init = function() end,
+		Zones = {},
+		ZoneMap = function() end,
+		TaxiNodes = { [1] = { map = MAP, x = cx, y = cy, name = "Crossroads, The Barrens", faction = "Horde" } },
 	}
-	assert(loadfile("Data/Taxi.lua"))("ShortestPathForever", data)
-	assert(loadfile("Data/Zones.lua"))("ShortestPathForever", data)
-	assert(loadfile("Data/TownAreas.lua"))("ShortestPathForever", data)
 	data.TaxiName = function(id)
 		return data.TaxiNodes[id].name
-	end
-	-- Zone boxes overlap; the smallest one holding a point stands in for the client's answer.
-	data.ZoneMap = function(map, x, y)
-		local best, area
-		for id, zone in pairs(data.Zones) do
-			if zone.map == map and x >= zone.minX and x <= zone.maxX and y >= zone.minY and y <= zone.maxY then
-				local size = (zone.maxX - zone.minX) * (zone.maxY - zone.minY)
-				if not area or size < area then
-					best, area = id, size
-				end
-			end
-		end
-		return best
 	end
 	level, faction = 60, "Alliance"
 	setfenv(assert(loadfile("Journey/Hazards.lua")), env)("ShortestPathForever", data)
-	local walking = {}
-	assert(loadfile("tools/load_nav.lua"))(1)
-	for _, file in ipairs({ "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
-		assert(loadfile(file))("ShortestPathForever", walking)
-	end
-	local crossroads = data.TaxiNodes[25]
-	assert(crossroads.name:find("^Crossroads"), crossroads.name)
-	local south, north = { map = 1, x = -1000, y = -2550 }, { map = 1, x = 150, y = -2650 }
-	local hz = data.Hazards.Profile(south, north)
-	local points = walking.Path.FindSync(1, south, north, nil, hz)
-	for i = 2, #points do
-		local a, b = points[i - 1], points[i]
-		for t = 0, 1, 0.05 do
-			local x, y = a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t
-			near(hz.Point(1, x, y), 1, "the walk keeps out of the Crossroads")
-		end
-	end
-	assert(not data.Hazards.Notes(hz, { from = south, to = north }, points), "nothing to say")
-	local inside = { map = 1, x = crossroads.x + 20, y = crossroads.y }
-	hz = data.Hazards.Profile(south, inside)
-	points = walking.Path.FindSync(1, south, inside, nil, hz)
-	local notes = data.Hazards.Notes(hz, { from = south, to = inside }, points)
-	assert(notes and notes[1] == L["Hostile town: %s"]:format("Crossroads"), notes and notes[1])
-	-- Booty Bay and Gadgetzan have a flight master for each side: no hostile town.
-	for _, town in ipairs(hz.towns) do
-		local name = data.TaxiNodes[town.id].name
-		assert(not name:find("Booty Bay") and not name:find("Gadgetzan") and not name:find("Everlook"), name)
-	end
-	print("hazards: shipped data: ok")
-end
-
--- A Horde walk from Dun Garok to a quest west of Southshore (#719): the hostile town's ground is the client's own
--- Southshore area, so the walk goes round the town its guards stand in instead of through it.
-do
-	local data = { L = L, db = { avoidHighZones = true }, charDB = {}, Init = function() end }
-	assert(loadfile("Data/Taxi.lua"))("ShortestPathForever", data)
-	assert(loadfile("Data/Zones.lua"))("ShortestPathForever", data)
-	assert(loadfile("Data/TownAreas.lua"))("ShortestPathForever", data)
-	data.TaxiName = function(id)
-		return data.TaxiNodes[id].name
-	end
-	-- Zone boxes overlap; the smallest one holding a point stands in for the client's answer.
-	data.ZoneMap = function(map, x, y)
-		local best, area
-		for id, zone in pairs(data.Zones) do
-			if zone.map == map and x >= zone.minX and x <= zone.maxX and y >= zone.minY and y <= zone.maxY then
-				local size = (zone.maxX - zone.minX) * (zone.maxY - zone.minY)
-				if not area or size < area then
-					best, area = id, size
-				end
-			end
-		end
-		return best
-	end
-	level, faction = 30, "Horde"
-	setfenv(assert(loadfile("Journey/Hazards.lua")), env)("ShortestPathForever", data)
-	local walking = {}
-	assert(loadfile("tools/load_nav.lua"))(0)
-	for _, file in ipairs({ "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
-		assert(loadfile(file))("ShortestPathForever", walking)
-	end
-	local Path = walking.Path
-	local function closest(points, x, y)
+	local function closest(points)
 		local best = math.huge
 		for i = 2, #points do
 			local a, b = points[i - 1], points[i]
 			local dx, dy = b.x - a.x, b.y - a.y
 			local length2 = dx * dx + dy * dy
-			local t = length2 > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length2)) or 0
-			best = math.min(best, math.sqrt((a.x + t * dx - x) ^ 2 + (a.y + t * dy - y) ^ 2))
+			local t = length2 > 0 and math.max(0, math.min(1, ((cx - a.x) * dx + (cy - a.y) * dy) / length2)) or 0
+			best = math.min(best, math.sqrt((a.x + t * dx - cx) ^ 2 + (a.y + t * dy - cy) ^ 2))
 		end
 		return best
 	end
 	local function drawn(points)
 		local yards = 0
 		for i = 2, #points do
-			local dx, dy = points[i].x - points[i - 1].x, points[i].y - points[i - 1].y
-			yards = yards + math.sqrt(dx * dx + dy * dy)
+			yards = yards + math.sqrt((points[i].x - points[i - 1].x) ^ 2 + (points[i].y - points[i - 1].y) ^ 2)
 		end
 		return yards
 	end
-	-- The worst factor a walk's drawn line passes through, sampled finely enough to catch a corner cut.
-	local function charged(hz, points)
-		local worst = 1
-		for i = 2, #points do
-			local a, b = points[i - 1], points[i]
-			local n = math.max(1, math.ceil(math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) / 16))
-			for step = 0, n do
-				local x, y = a.x + (b.x - a.x) * step / n, a.y + (b.y - a.y) * step / n
-				worst = math.max(worst, hz.Point(a.map, x, y))
-			end
-		end
-		return worst
+	local function find(from, to, hz)
+		local got
+		Path.Find(MAP, from, to, function(points, cost)
+			got = { points, cost }
+		end, nil, hz)
+		pump()
+		return assert(got[1], "a walk"), got[2]
 	end
-	local southshore
-	for _, node in pairs(data.TaxiNodes) do
-		if node.name:find("^Southshore,") then
-			southshore = node
-		end
-	end
-	assert(southshore and southshore.faction == "Alliance", "Southshore's flight master")
-	-- The town hall, from the client's own game objects, stands west of the flight master.
-	local hall = { map = 0, x = -876.55, y = -520.65 }
-	local dunGarok, quest = { map = 0, x = -1210, y = -1160 }, { map = 0, x = -750, y = -250 }
-
-	-- The report ran on a 150-yard circle around the flight master, which does not reach the town hall or the guards
-	-- west of it: its walk crossed the town, 35 yards from the hall.
-	local areas = data.TownAreas
-	data.TownAreas = nil
-	local circle = data.Hazards.Profile(dunGarok, quest)
-	near(circle.Point(0, hall.x, hall.y), 1, "the circle misses the town hall")
-	local old = Path.FindSync(0, dunGarok, quest, nil, circle)
-	assert(old and closest(old, hall.x, hall.y) < 40, "the circle's walk crosses the town")
-	data.TownAreas = areas
-
-	-- The town's ground is the client's own Southshore area (271), and a walk keeps out of all of it.
-	local hz = data.Hazards.Profile(dunGarok, quest)
-	local town
-	for _, one in ipairs(hz.towns) do
-		if one.id == 14 then
-			town = one
-		end
-	end
-	assert(town and town.area and town.area.area == 271, "Southshore's own ground")
-	near(hz.Point(0, hall.x, hall.y), 6, "the town hall's ground is charged")
-	near(hz.Point(0, southshore.x, southshore.y), 6, "the flight master's ground is charged")
-	near(hz.Point(0, quest.x, quest.y), 1, "the quest's own ground")
-	Path.ClearCaches()
-	local plain, plainCost = Path.FindSync(0, dunGarok, quest)
-	assert(charged(hz, plain) == 6, "the straight way crosses the town")
-	local round, roundCost = Path.FindSync(0, dunGarok, quest, nil, hz)
-	near(charged(hz, round), 1, "the walk goes round the town")
-	assert(closest(round, hall.x, hall.y) > 100, "keeps well clear of the town hall")
+	-- Both ends 230 yards either side of the town, past a connector's reach of its flight master.
+	local from, to = { map = MAP, x = cx, y = cy - 230, z = 0 }, { map = MAP, x = cx, y = cy + 230, z = 0 }
+	local hz = data.Hazards.Profile(from, to)
+	assert(#hz.towns == 1 and not hz.towns[1].exempt, "the town between them is charged")
+	local plain, plainCost = find(from, to)
+	assert(closest(plain) < 150, "the walk without a profile crosses the town")
+	local round, roundCost = find(from, to, hz)
+	assert(closest(round) > 145, "goes round the town: " .. closest(round))
 	assert(roundCost > plainCost, "the way round is longer")
-	-- The route chosen is weighted; the cost shown is the walk's own, without the hazard multiplier.
-	local yards = drawn(round)
-	-- The drawn line cuts the corners of the eight-direction walk the cost measures: up to 1 / cos 22.5 degrees on a
-	-- straight run and more round a bend, so it is up to about 15% shorter. The town's multiplier (6) would add far more.
-	assert(roundCost >= yards and roundCost < yards * 1.15, string.format("%s against %s drawn", roundCost, yards))
-	-- It goes round, so the tracker says nothing about the town.
-	local notes = data.Hazards.Notes(hz, { from = dunGarok, to = quest }, round)
-	for _, note in ipairs(notes or {}) do
-		assert(not note:find("Southshore"), note)
+	near(roundCost / drawn(round), 1, "the cost is the walk's own yards, without the town's multiplier")
+	assert(not data.Hazards.Notes(hz, { from = from, to = to }, round), "it goes round, so nothing to say")
+	local probed
+	Path.FindCost(MAP, from, to, function(cost)
+		probed = cost
+	end, nil, hz)
+	pump()
+	near(probed, roundCost, "the probe")
+	for _, reverse in ipairs({ false, true }) do
+		local costs
+		local origin, target = reverse and to or from, reverse and from or to
+		Path.FindMany(MAP, origin, { target }, function(answered)
+			costs = answered
+		end, nil, reverse, nil, hz)
+		pump()
+		assert(costs and math.abs(costs[1] - roundCost) < 1e-6 * roundCost, "the batch, reverse " .. tostring(reverse))
 	end
 
 	-- A journey that ends in the town is never avoided there, and the town is named under the walk.
-	local into = data.Hazards.Profile(dunGarok, hall)
-	near(into.Point(0, hall.x, hall.y), 1, "the town a journey ends in")
-	local points = Path.FindSync(0, dunGarok, hall, nil, into)
-	notes = data.Hazards.Notes(into, { from = dunGarok, to = hall }, points)
-	assert(notes and notes[1] == L["Hostile town: %s"]:format("Southshore"), notes and notes[1])
-	print("hazards: hostile town ground: ok")
-end
-
--- A walk that starts and ends in one tile must keep out of a hostile town between them just as it does between
--- tiles: the tile's own cell search charges the profile's cost too, while the walk it reports stays real (#637).
-do
-	local data = { L = L, db = { avoidHighZones = true }, charDB = {}, Init = function() end }
-	assert(loadfile("Data/Taxi.lua"))("ShortestPathForever", data)
-	assert(loadfile("Data/Zones.lua"))("ShortestPathForever", data)
-	assert(loadfile("Data/TownAreas.lua"))("ShortestPathForever", data)
-	data.TaxiName = function(id)
-		return data.TaxiNodes[id].name
-	end
-	-- Zone boxes overlap; the smallest one holding a point stands in for the client's answer.
-	data.ZoneMap = function(map, x, y)
-		local best, area
-		for id, zone in pairs(data.Zones) do
-			if zone.map == map and x >= zone.minX and x <= zone.maxX and y >= zone.minY and y <= zone.maxY then
-				local size = (zone.maxX - zone.minX) * (zone.maxY - zone.minY)
-				if not area or size < area then
-					best, area = id, size
-				end
-			end
-		end
-		return best
-	end
-	level, faction = 60, "Alliance"
-	setfenv(assert(loadfile("Journey/Hazards.lua")), env)("ShortestPathForever", data)
-	assert(loadfile("tools/load_nav.lua"))(1)
-	local walking = {}
-	for _, file in ipairs({ "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
-		assert(loadfile(file))("ShortestPathForever", walking)
-	end
-	local Grid, Path = walking.PathGrid, walking.Path
-	local id, town = 77, data.TaxiNodes[77]
-	assert(town.name:find("^Camp Taurajo"), town.name)
-	-- Both ends, 230 yards either side of the town's flight master and outside its own ground, stand in the one tile
-	-- around it, with the town between them.
-	local from, to = { map = 1, x = town.x, y = town.y - 230 }, { map = 1, x = town.x, y = town.y + 230 }
-	local st = Grid.State(1)
-	local sk, gk = Grid.locate(st, from.x, from.y), Grid.locate(st, to.x, to.y)
-	assert(sk and sk == gk, "one tile")
-	local hz = data.Hazards.Profile(from, to)
-	local exempt = true
-	for _, one in ipairs(hz.towns) do
-		if one.id == id then
-			exempt = one.exempt
-		end
-	end
-	assert(not exempt, "the town between them is not exempt")
-	local function closest(points, x, y)
-		local best = math.huge
-		for i = 2, #points do
-			local a, b = points[i - 1], points[i]
-			local dx, dy = b.x - a.x, b.y - a.y
-			local length2 = dx * dx + dy * dy
-			local t = length2 > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length2)) or 0
-			best = math.min(best, math.sqrt((a.x + t * dx - x) ^ 2 + (a.y + t * dy - y) ^ 2))
-		end
-		return best
-	end
-	local function drawn(points)
-		local yards = 0
-		for i = 2, #points do
-			local dx, dy = points[i].x - points[i - 1].x, points[i].y - points[i - 1].y
-			yards = yards + math.sqrt(dx * dx + dy * dy)
-		end
-		return yards
-	end
-	local plain, plainCost = Path.FindSync(1, from, to)
-	assert(plain, "the walk without a profile")
-	local crossed = false
-	for i = 2, #plain do
-		local a, b = plain[i - 1], plain[i]
-		for t = 0, 1, 0.05 do
-			crossed = crossed or hz.Point(1, a.x + (b.x - a.x) * t, a.y + (b.y - a.y) * t) == 6
-		end
-	end
-	assert(crossed, "the walk without a profile crosses the town")
-	local round, roundCost = Path.FindSync(1, from, to, nil, hz)
-	assert(round and closest(round, town.x, town.y) > 100, "goes round the town inside the tile")
-	assert(roundCost > plainCost, "the way round is longer")
-	-- The route chosen is weighted; the cost shown is the walk's own, without the hazard multiplier.
-	local yards = drawn(round)
-	assert(
-		roundCost >= yards and roundCost < yards * 1.1,
-		string.format("reported %s yards against %s drawn", roundCost, yards)
-	)
-	near(Path.FindManySync(1, from, { to }, nil, nil, hz)[1], roundCost, "the batch keeps the real cost too")
-	print("hazards: one tile: ok")
+	local inside = { map = MAP, x = cx + 20, y = cy, z = 0 }
+	local into = data.Hazards.Profile(from, inside)
+	local points = find(from, inside, into)
+	local notes = data.Hazards.Notes(into, { from = from, to = inside }, points)
+	assert(notes and notes[1] == L["Hostile town: %s"]:format("Crossroads"), notes and notes[1])
+	level, faction = 10, "Alliance"
+	print("hazards: walking mesh: ok")
 end
 
 -- A walk baked without hazards between two fixed places weighs the hazards on its straight way, so a flight that

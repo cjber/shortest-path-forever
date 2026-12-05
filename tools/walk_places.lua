@@ -1,5 +1,5 @@
 -- The fixed places the baked walks join (docks, flight masters, portal ends, class teleports' landings), per map, as
--- { key, point } in key order: shared by tools/bake_walks.lua and tools/bake_walk_zones.lua.
+-- { key, point } in key order: shared by tools/bake_mesh_walks.lua and tools/bake_walk_zones.lua.
 -- Use: local places = assert(loadfile("tools/walk_places.lua"))(ns)
 local ns = ...
 local places = {}

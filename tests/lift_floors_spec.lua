@@ -1,10 +1,9 @@
--- The client has no height at a lift. These starts use positions on the landing approaches in the shipped maps.
+-- The client has no height at a lift. These starts use positions on the landing approaches, on the world mesh pack.
+package.path = "tests/?.lua;" .. package.path
+local meshEnv = require("mesh_env")
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns, env = driver.ns, driver.env
 ns.faction, ns.Docks, ns.Routes = "Horde", {}, {}
-for _, map in ipairs({ 0, 1 }) do
-	assert(loadfile("tools/load_nav.lua"))(map)
-end
 env.ForeverCore.Register = function()
 	return ns.core
 end
@@ -15,14 +14,29 @@ ns.WakeTravel = function() end
 for _, file in ipairs({
 	"Data/Transports.lua",
 	"Data/Walks.lua",
-	"Routing/PathGrid.lua",
+	"Routing/MeshTile.lua",
+	"Routing/MeshGeometry.lua",
+	"Routing/MeshPoly.lua",
+	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGates.lua",
+	"Routing/MeshGraph.lua",
+	"Routing/MeshFalls.lua",
+	"Routing/MeshRecords.lua",
+	"Routing/MeshEdges.lua",
+	"Routing/Mesh.lua",
+	"Routing/MeshQueue.lua",
+	"Routing/MeshWalk.lua",
+	"Routing/MeshSight.lua",
+	"Routing/MeshPath.lua",
 	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 	"Routing/Band.lua",
-	"Routing/Floor.lua",
+	"Routing/MeshFloor.lua",
 }) do
 	driver.load(file)
 end
+-- the world pack (Data/MeshIndex.lua and its Mesh/ blocks), each block loaded on demand as the client loads it
+meshEnv.unpack(".")
+ns.MeshTile.inflate = meshEnv.inflate
 
 local queue = {}
 ns.Path.after = function(fn, delay)

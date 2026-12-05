@@ -534,7 +534,7 @@ function Layer:RefreshStops()
 				label = point.stopLabel,
 				details = point.details,
 				look = point.look,
-				ground = ns.PathGrid.ground(point.map, point.x, point.y, point.z),
+				ground = ns.Path.Ground(point.map, point.x, point.y, point.z),
 				quests = ns.StopQuests(point),
 				handins = point.handins,
 			}

@@ -181,8 +181,8 @@ ns.Entrances = {
 }
 
 -- Hops: same-map teleports landing within 30 yd on a walking continent (AreaTrigger source and
--- radius, classic-db areatrigger_teleport landing). gen_nav bakes each as a one-way link between the floors
--- it joins; the planner reads them only through the baked nav.
+-- radius, classic-db areatrigger_teleport landing). The mesh bake keeps the ground at both ends; the planner
+-- never reads them.
 
 -- stylua: ignore
 ns.Hops = {

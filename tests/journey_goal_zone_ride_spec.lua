@@ -1,6 +1,6 @@
 -- A ride that gives no shorter walk into a high-level zone must not win by dodging the zone's charge (#1300, #1414),
 -- and a walk out of another high-level zone is charged like the one from a neighbour that is not (#1432). Real
--- Journey and nav data, as the journey bench runs them.
+-- Journey and the world mesh pack.
 local FILES = {
 	"Data/Routes.lua",
 	"Data/Transports.lua",
@@ -11,10 +11,24 @@ local FILES = {
 	"Data/Zones.lua",
 	"Data/ZoneCells.lua",
 	"Data/WalkZones.lua",
-	"Routing/PathGrid.lua",
+	"Routing/MeshTile.lua",
+	"Routing/MeshGeometry.lua",
+	"Routing/MeshPoly.lua",
+	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGates.lua",
+	"Routing/MeshGraph.lua",
+	"Routing/MeshFalls.lua",
+	"Routing/MeshRecords.lua",
+	"Routing/MeshEdges.lua",
+	"Routing/Mesh.lua",
+	"Routing/MeshQueue.lua",
+	"Routing/MeshWalk.lua",
+	"Routing/MeshSight.lua",
+	"Routing/MeshPath.lua",
 	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 }
+package.path = "tests/?.lua;" .. package.path
+local meshEnv = require("mesh_env")
 
 -- The journey a character plans from `from` to `to`: its legs, once the search settles.
 ---@param case {faction: string, level: number, from: table, to: table, hearth: table?}
@@ -24,9 +38,9 @@ local function journey(case)
 	for _, file in ipairs(FILES) do
 		driver.load(file)
 	end
-	for _, map in ipairs({ 0, 1 }) do
-		assert(loadfile("tools/load_nav.lua"))(map, nil, driver.env, true)
-	end
+	-- the world pack (Data/MeshIndex.lua and its Mesh/ blocks), each block loaded on demand as the client loads it
+	meshEnv.unpack(".")
+	ns.MeshTile.inflate = meshEnv.inflate
 	ns.faction, ns.level, ns.db.avoidHighZones = case.faction, case.level, true
 	ns.known = {}
 	for id in pairs(ns.TaxiNodes) do

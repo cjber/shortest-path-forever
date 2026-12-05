@@ -32,11 +32,27 @@ SHARED = (
     "tools/screenshots_maps.py",
     "tools/screenshot_docks.py",
 )
-# What tools/screenshots.py data() runs under LuaJIT for the routes, docks and stops it draws.
+MESH = (
+    "Tile",
+    "Geometry",
+    "Poly",
+    "PortalDecode",
+    "Graph",
+    "Falls",
+    "Records",
+    "",
+    "Queue",
+    "Corridor",
+    "Walk",
+    "Sight",
+    "Path",
+)
+# What tools/screenshots.py data() runs under LuaJIT for the routes, docks and stops it draws, on the walking mesh
+# tests/mesh_env.lua loads. The pack itself is outside the checkout.
 PLANNER = (
-    "tools/load_nav.lua",
+    "tests/mesh_env.lua",
+    *(f"Routing/Mesh{name}.lua" for name in MESH),
     "Transport/Model.lua",
-    "Routing/PathGrid.lua",
     "Routing/Path.lua",
     "Routing/PlanBounds.lua",
     "Routing/Planner.lua",

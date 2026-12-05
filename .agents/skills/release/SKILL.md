@@ -43,7 +43,8 @@ authorization. A preparation-only request ends before tags or uploads.
    commands and companion requirements with the behaviour being released. Remove
    stale claims and broken links. Run the shared `wow-forever-addon/check_copy.py`
    on both copy files. Keep README/store copy within the shared length limits.
-5. Set `WOWMOCK` to the installed mock library and run `python3 tools/screenshots.py`
+5. Set `WOWMOCK` to the installed mock library and `SPF_MESH_PACK` to the mesh pack,
+   then run `python3 tools/screenshots.py`
    twice, requiring identical output bytes. Inspect the actual images at readable
    size, including the changed features and empty/error states. Commit the current
    images and screenshot manifest where present; remove obsolete images and their
@@ -102,16 +103,17 @@ authorization. A preparation-only request ends before tags or uploads.
 
 ## Addon checks
 
-- Include the generated compressed `Nav/` payload and its XML load graph. Check
-  bake provenance and the shared-tracker workflow; a terrain or transit change
-  needs its generated-data and native bake checks green.
+- Include the walking-mesh blocks from `tools/baker/mesh_blocks.py` (`Mesh/`,
+  moved to top-level LoadOnDemand addons by `.pkgmeta`) and `Data/MeshIndex.lua`.
+  Check the shared-tracker workflow; a terrain or transit change needs its
+  generated-data checks green.
 - After planner changes, run the journey and strict hearth-savings benchmarks
   named in `AGENTS.md`. Render screenshots with `--verify`.
 - User checks: outdoor walking, unreachable destinations, flight/transit routes,
   cancellation and movement during calculation; shift-click flight master and
   quest icons with small corner badges; route progress updating.
-- The release zip must contain one ShortestPathForever addon, including terrain,
-  with no separate walking-map addon folders or extra TOCs.
+- The release zip must contain the ShortestPathForever addon and its mesh block
+  addons, each named in `Data/MeshIndex.lua`, and no other addon folders or TOCs.
 
 ## Command discovery
 

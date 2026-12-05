@@ -1,0 +1,56 @@
+-- A gate-graph crossing steps over the seam only where the two floors meet within a step. Tile B's floor rises away
+-- from its far end, so along its border with tile A (flat) the floors meet only near that end: the peer stretch the
+-- baker gives (tools/baker/mesh_in.py stretches). The walk from A through B to C crosses the A - B seam inside that
+-- stretch, never at a gate's middle where B stands too high.
+package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+local build = require("mesh_build")
+local ns = env.load()
+local Mesh = ns.Mesh
+
+local ROW, COL, MAP = 40, 40, 12
+local a, b, c = build.tile(ROW, COL), build.tile(ROW, COL + 1), build.tile(ROW, COL + 2)
+build.grid(a, { x0 = 16, y0 = 16, n = 20, m = 20, s = 100 })
+-- B's floor runs from x 1216 to 2016 along the seam, 1.5 yd higher each 100 steps short of x 1816
+build.grid(b, {
+	x0 = 1216,
+	y0 = 16,
+	n = 8,
+	m = 20,
+	s = 100,
+	z = function(i)
+		return math.max(0, 6 - i) * 1.5
+	end,
+})
+build.grid(c, { x0 = 16, y0 = 16, n = 20, m = 20, s = 100 })
+local tiles = { [ROW * build.ROW + COL] = a, [ROW * build.ROW + COL + 1] = b, [ROW * build.ROW + COL + 2] = c }
+build.gates(tiles)
+-- the fixture's builder matches gates by overlap alone; the baker keeps only where the floors stand within the
+-- player's step (2 yd) of each other: from x 1716 on (B 1.5 yd up there), to the gates' common end
+local LO = 1716
+for _, pair in ipairs({ { a, 2 }, { b, 3 } }) do
+	for _, g in ipairs(pair[1].gates) do
+		if g.side == pair[2] then
+			for _, peer in ipairs(g.peers) do
+				peer[2] = LO
+			end
+		end
+	end
+end
+build.install(env, MAP, tiles)
+
+local function world(col, ix, iy)
+	local x, y = build.world(ROW, col, ix, iy)
+	return { x = x, y = y, z = 0 }
+end
+local w = assert(Mesh.Walk(MAP, world(COL, 300, 1000), world(COL + 2, 300, 1000)), "the walk through B")
+assert(w.stats.mode == "gates", "the walk crosses the gate graph, got " .. tostring(w.stats.mode))
+-- A's low-y border is B's high-y one: the line steps over it at a seam point inside the stretch
+local _, seam = build.world(ROW, COL, 0, 16)
+local from = build.world(ROW, COL + 1, LO, 0)
+local inside = false
+for _, p in ipairs(w.points) do
+	inside = inside or math.abs(p.y - seam) < 1e-6 and p.x >= from - 1e-6
+end
+assert(inside, "the line steps over the A - B seam inside the peer stretch")
+print(string.format("mesh cross stretch: %.1f yd, the A - B seam crossed where the floors meet", w.length))

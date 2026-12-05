@@ -1,5 +1,16 @@
+diff --git a/src/common/Collision/Maps/MapDefines.h b/src/common/Collision/Maps/MapDefines.h
+index 9afe2e93f61148340b880355baef848e4be7d0e8..b1b5761d0b0716d12d662e713513ad800b424f27 100644
+--- a/src/common/Collision/Maps/MapDefines.h
++++ b/src/common/Collision/Maps/MapDefines.h
+@@ -90,3 +90,5 @@ enum class map_liquidHeaderFlags : uint8
+     NoType      = 0x0001,
+-    NoHeight    = 0x0002
++    NoHeight    = 0x0002,
++    ChunkHeights = 0x0004 // heights go as one 9 x 9 block per chunk over the chunks holding the box's squares, row by row,
++                          // and a 128 x 128 byte mask of the shown squares ends the section
+ };
 diff --git a/src/tools/map_extractor/System.cpp b/src/tools/map_extractor/System.cpp
-index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f93a8dd15 100644
+index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..1a732c4da80dbb6b77d137e493b3eb696746a7fe 100644
 --- a/src/tools/map_extractor/System.cpp
 +++ b/src/tools/map_extractor/System.cpp
 @@ -100,3 +100,14 @@ enum Extract : uint8
@@ -125,6 +136,96 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 +        idToIndex[map.Id] = map_ids.size();
 +        map_ids.push_back(map);
      }
+@@ -493,3 +554,4 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
+     Array2D<uint16, ADT_CELLS_PER_GRID> liquid_entry = { };
+-    Array2D<float, ADT_GRID_SIZE + 1> liquid_height = { };
++    // per chunk: neighbouring chunks may set their shared edge vertices to different heights
++    Array2D<Array2D<float, ADT_CELL_SIZE + 1>, ADT_CELLS_PER_GRID> liquid_height = { };
+ 
+@@ -620,10 +682,4 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
+                 for (int y = 0; y <= ADT_CELL_SIZE; ++y)
+-                {
+-                    int cy = mcnk->iy * ADT_CELL_SIZE + y;
+                     for (int x = 0; x <= ADT_CELL_SIZE; ++x)
+-                    {
+-                        int cx = mcnk->ix * ADT_CELL_SIZE + x;
+-                        liquid_height[cy][cx] = liquid->liquid[y][x].height;
+-                    }
+-                }
++                        liquid_height[mcnk->iy][mcnk->ix][y][x] = liquid->liquid[y][x].height;
+             }
+@@ -702,11 +758,4 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
+                 for (int32 y = 0; y <= h->GetHeight(); y++)
+-                {
+-                    int32 cy = i * ADT_CELL_SIZE + y + h->GetOffsetY();
+                     for (int32 x = 0; x <= h->GetWidth(); x++)
+-                    {
+-                        int32 cx = j * ADT_CELL_SIZE + x + h->GetOffsetX();
+-                        liquid_height[cy][cx] = h2o->GetLiquidHeight(h, pos);
+-                        pos++;
+-                    }
+-                }
++                        liquid_height[i][j][y + h->GetOffsetY()][x + h->GetOffsetX()] = h2o->GetLiquidHeight(h, pos++);
+             }
+@@ -886,2 +935,3 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
+     map_liquidHeader liquidHeader;
++    int chunkMinX = 0, chunkMinY = 0, chunkMaxX = 0, chunkMaxY = 0; // the chunks that hold the liquid box's squares
+ 
+@@ -900,2 +950,5 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
+         minHeight = 20000;
++        // The shown squares go out as their own mask, so no height is overwritten to mark a dry square, and the heights
++        // go out per chunk, so no chunk's edge vertex is overwritten by its neighbour's. The level range covers all four
++        // corners of each shown square, so NoHeight means every shown corner lies at liquidLevel.
+         for (int y=0; y<ADT_GRID_SIZE; y++)
+@@ -904,16 +957,18 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
+             {
+-                if (liquid_show[y][x])
+-                {
+-                    if (minX > x) minX = x;
+-                    if (maxX < x) maxX = x;
+-                    if (minY > y) minY = y;
+-                    if (maxY < y) maxY = y;
+-                    float h = liquid_height[y][x];
+-                    if (maxHeight < h) maxHeight = h;
+-                    if (minHeight > h) minHeight = h;
+-                }
+-                else
++                if (!liquid_show[y][x])
++                    continue;
++
++                if (minX > x) minX = x;
++                if (maxX < x) maxX = x;
++                if (minY > y) minY = y;
++                if (maxY < y) maxY = y;
++                auto const& chunk = liquid_height[y / ADT_CELL_SIZE][x / ADT_CELL_SIZE];
++                for (int cy = y % ADT_CELL_SIZE; cy <= y % ADT_CELL_SIZE + 1; cy++)
+                 {
+-                    liquid_height[y][x] = CONF_use_minHeight;
+-                    if (minHeight > CONF_use_minHeight) minHeight = CONF_use_minHeight;
++                    for (int cx = x % ADT_CELL_SIZE; cx <= x % ADT_CELL_SIZE + 1; cx++)
++                    {
++                        float h = chunk[cy][cx];
++                        if (maxHeight < h) maxHeight = h;
++                        if (minHeight > h) minHeight = h;
++                    }
+                 }
+@@ -924,3 +979,3 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
+         liquidHeader.liquidMagic = MapLiquidMagic;
+-        liquidHeader.flags = map_liquidHeaderFlags::None;
++        liquidHeader.flags = map_liquidHeaderFlags::ChunkHeights;
+         liquidHeader.liquidType = 0;
+@@ -953,4 +1008,10 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
+ 
++        chunkMinX = minX / ADT_CELL_SIZE;
++        chunkMinY = minY / ADT_CELL_SIZE;
++        chunkMaxX = maxX / ADT_CELL_SIZE;
++        chunkMaxY = maxY / ADT_CELL_SIZE;
+         if (!liquidHeader.flags.HasFlag(map_liquidHeaderFlags::NoHeight))
+-            map.liquidMapSize += sizeof(float)*liquidHeader.width*liquidHeader.height;
++            map.liquidMapSize += sizeof(liquid_height[0][0]) * (chunkMaxX - chunkMinX + 1) * (chunkMaxY - chunkMinY + 1);
++
++        map.liquidMapSize += sizeof(liquid_show);
+     }
 @@ -973,3 +1034,3 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
      // Ok all data prepared - store it
 -    auto outFile = Trinity::make_unique_ptr_with_deleter<&::fclose>(fopen(outputPath.c_str(), "wb"));
@@ -184,12 +285,17 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 +            WriteArray2D(liquid_entry, outFile);
 +            WriteArray2D(liquid_flags, outFile);
          }
-@@ -1025,3 +1086,3 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
-             for (int y = 0; y < liquidHeader.height; y++)
+@@ -1024,4 +1085,7 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
+         if (!liquidHeader.flags.HasFlag(map_liquidHeaderFlags::NoHeight))
+-            for (int y = 0; y < liquidHeader.height; y++)
 -                fwrite(&liquid_height[y + liquidHeader.offsetY][liquidHeader.offsetX], sizeof(float), liquidHeader.width, outFile.get());
-+                fwrite(&liquid_height[y + liquidHeader.offsetY][liquidHeader.offsetX], sizeof(float), liquidHeader.width, outFile);
++            for (int y = chunkMinY; y <= chunkMaxY; y++)
++                for (int x = chunkMinX; x <= chunkMaxX; x++)
++                    WriteArray2D(liquid_height[y][x], outFile);
++
++        WriteArray2D(liquid_show, outFile);
      }
-@@ -1030,5 +1091,15 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
+@@ -1030,5 +1094,15 @@ bool ConvertADT(ChunkedFile& adt, std::string const& mapName, std::string const&
      if (hasHoles)
 -        WriteArray2D(holes, outFile.get());
 +        WriteArray2D(holes, outFile);
@@ -207,19 +313,19 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 +
 +    return written;
  }
-@@ -1055,27 +1126,38 @@ bool ConvertADT(uint32 fileDataId, std::string const& mapName, std::string const
+@@ -1055,27 +1129,38 @@ bool ConvertADT(uint32 fileDataId, std::string const& mapName, std::string const
  
 -bool IsDeepWaterIgnored(uint32 mapId, uint32 x, uint32 y)
 +// Classic Forever keeps fatigue water everywhere: the modern Vashj'ir and Thousand Needles grid exceptions do not apply.
 +bool IsDeepWaterIgnored(uint32 /*mapId*/, uint32 /*x*/, uint32 /*y*/)
-+{
+ {
+-    if (mapId == 0)
 +    return false;
 +}
 +
 +// Writes the WDT's tile inventory before any ADT is touched, so a failed conversion can never read as an empty map.
 +void WriteExpectedTiles(MapEntry const& map, std::bitset<(WDT_MAP_SIZE) * (WDT_MAP_SIZE)> const& wdtTiles)
- {
--    if (mapId == 0)
++{
 +    boost::filesystem::path const path = output_path / "maps" / Trinity::StringFormat("{:04}.expected", map.Id);
 +    boost::filesystem::path const partial = path.string() + ".partial";
 +    FILE* file = fopen(partial.string().c_str(), "wb");
@@ -265,7 +371,7 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 -
 -    return false;
  }
-@@ -1096,2 +1178,8 @@ void ExtractMaps(uint32 build)
+@@ -1096,2 +1181,8 @@ void ExtractMaps(uint32 build)
  
 +    if (SpfSelected && std::ranges::none_of(map_ids, [](MapEntry const& map) { return map.Id == SpfMap; }))
 +    {
@@ -274,13 +380,13 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 +    }
 +
      printf("Convert map files\n");
-@@ -1099,2 +1187,5 @@ void ExtractMaps(uint32 build)
+@@ -1099,2 +1190,5 @@ void ExtractMaps(uint32 build)
      {
 +        if (SpfSelected && map_ids[z].Id != SpfMap)
 +            continue;
 +
          printf("Extract %s (" SZFMTD "/" SZFMTD ")                  \n", map_ids[z].Name.c_str(), z + 1, map_ids.size());
-@@ -1102,40 +1193,76 @@ void ExtractMaps(uint32 build)
+@@ -1102,40 +1196,76 @@ void ExtractMaps(uint32 build)
          ChunkedFile wdt;
 +        std::bitset<(WDT_MAP_SIZE) * (WDT_MAP_SIZE)> wdtTiles;
          std::bitset<(WDT_MAP_SIZE) * (WDT_MAP_SIZE)> existingTiles;
@@ -359,16 +465,20 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 +            // draw progress bar
 +            if (PrintProgress)
 +                printf("Processing........................%d%%\r", (100 * (y + 1)) / WDT_MAP_SIZE);
-+        }
-+
-+        FILE* tileList = fopen(Trinity::StringFormat("{}/maps/{:04}.tilelist", output_path.string(), map_ids[z].Id).c_str(), "wb");
-+        if (!tileList)
-+        {
-+            printf("Can't create the tile list of map %u\n", map_ids[z].Id);
-+            exit(1);
          }
  
 -        if (auto tileList = Trinity::make_unique_ptr_with_deleter<&::fclose>(fopen(Trinity::StringFormat("{}/maps/{:04}.tilelist", output_path.string(), map_ids[z].Id).c_str(), "wb")))
++        FILE* tileList = fopen(Trinity::StringFormat("{}/maps/{:04}.tilelist", output_path.string(), map_ids[z].Id).c_str(), "wb");
++        if (!tileList)
+         {
+-            fwrite(MapMagic.data(), 1, MapMagic.size(), tileList.get());
+-            fwrite(&MapVersionMagic, 1, sizeof(MapVersionMagic), tileList.get());
+-            fwrite(&build, sizeof(build), 1, tileList.get());
+-            fwrite(existingTiles.to_string().c_str(), 1, existingTiles.size(), tileList.get());
++            printf("Can't create the tile list of map %u\n", map_ids[z].Id);
++            exit(1);
++        }
++
 +        fwrite(MapMagic.data(), 1, MapMagic.size(), tileList);
 +        fwrite(&MapVersionMagic, 1, sizeof(MapVersionMagic), tileList);
 +        fwrite(&build, sizeof(build), 1, tileList);
@@ -377,15 +487,11 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 +        if (fclose(tileList) != 0)
 +            tileListWritten = false;
 +        if (!tileListWritten)
-         {
--            fwrite(MapMagic.data(), 1, MapMagic.size(), tileList.get());
--            fwrite(&MapVersionMagic, 1, sizeof(MapVersionMagic), tileList.get());
--            fwrite(&build, sizeof(build), 1, tileList.get());
--            fwrite(existingTiles.to_string().c_str(), 1, existingTiles.size(), tileList.get());
++        {
 +            printf("Can't write the tile list of map %u\n", map_ids[z].Id);
 +            exit(1);
          }
-@@ -1146,2 +1273,18 @@ void ExtractMaps(uint32 build)
+@@ -1146,2 +1276,18 @@ void ExtractMaps(uint32 build)
  
 +// Closes the output and reports whether every byte reached the disk; a failed output is removed.
 +static bool FinishOutput(FILE* output, boost::filesystem::path const& path, bool ok)
@@ -404,12 +510,12 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 +}
 +
  bool ExtractFile(CASC::File* fileInArchive, std::string const& filename)
-@@ -1155,3 +1298,3 @@ bool ExtractFile(CASC::File* fileInArchive, std::string const& filename)
+@@ -1155,3 +1301,3 @@ bool ExtractFile(CASC::File* fileInArchive, std::string const& filename)
  
 -    auto output = Trinity::make_unique_ptr_with_deleter<&::fclose>(fopen(filename.c_str(), "wb"));
 +    FILE* output = fopen(filename.c_str(), "wb");
      if (!output)
-@@ -1163,11 +1306,10 @@ bool ExtractFile(CASC::File* fileInArchive, std::string const& filename)
+@@ -1163,11 +1309,10 @@ bool ExtractFile(CASC::File* fileInArchive, std::string const& filename)
      char  buffer[0x10000];
 -    uint32 readBytes;
 -
@@ -426,7 +532,7 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 -            output = nullptr;
 +            fclose(output);
              boost::filesystem::remove(filename);
-@@ -1176,13 +1318,9 @@ bool ExtractFile(CASC::File* fileInArchive, std::string const& filename)
+@@ -1176,13 +1321,9 @@ bool ExtractFile(CASC::File* fileInArchive, std::string const& filename)
  
 -        if (!readBytes)
 -            break;
@@ -445,17 +551,17 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 -    return true;
 +    return FinishOutput(output, filename, true);
  }
-@@ -1217,3 +1355,3 @@ bool ExtractDB2File(uint32 fileDataId, char const* cascFileName, int locale, boo
+@@ -1217,3 +1358,3 @@ bool ExtractDB2File(uint32 fileDataId, char const* cascFileName, int locale, boo
      std::string outputFileName = outputPath.string();
 -    auto output = Trinity::make_unique_ptr_with_deleter<&::fclose>(fopen(outputFileName.c_str(), "wb"));
 +    FILE* output = fopen(outputFileName.c_str(), "wb");
      if (!output)
-@@ -1227,3 +1365,3 @@ bool ExtractDB2File(uint32 fileDataId, char const* cascFileName, int locale, boo
+@@ -1227,3 +1368,3 @@ bool ExtractDB2File(uint32 fileDataId, char const* cascFileName, int locale, boo
      int64 posAfterHeaders = 0;
 -    posAfterHeaders += fwrite(&header, 1, sizeof(header), output.get());
 +    posAfterHeaders += fwrite(&header, 1, sizeof(header), output);
  
-@@ -1236,33 +1374,29 @@ bool ExtractDB2File(uint32 fileDataId, char const* cascFileName, int locale, boo
+@@ -1236,33 +1377,29 @@ bool ExtractDB2File(uint32 fileDataId, char const* cascFileName, int locale, boo
  
 -        posAfterHeaders += fwrite(&sectionHeader, 1, sizeof(sectionHeader), output.get());
 +        posAfterHeaders += fwrite(&sectionHeader, 1, sizeof(sectionHeader), output);
@@ -507,7 +613,7 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 -    return true;
 +    return FinishOutput(output, outputPath, true);
  }
-@@ -1277,3 +1411,6 @@ char const* GetCascFilenamePart(char const* cascPath)
+@@ -1277,3 +1414,6 @@ char const* GetCascFilenamePart(char const* cascPath)
  
 -void ExtractDBFilesClient(int l)
 +// The tables map extraction and mmaps_generator read; every other client table is skipped.
@@ -515,7 +621,7 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 +
 +bool ExtractDBFilesClient(int l)
  {
-@@ -1288,14 +1425,21 @@ void ExtractDBFilesClient(int l)
+@@ -1288,14 +1428,21 @@ void ExtractDBFilesClient(int l)
  
 -    uint32 count = 0;
 -    for (DB2FileInfo const& db2 : DBFilesClientList)
@@ -544,7 +650,7 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 +    printf("Extracted %zu files\n\n", std::size(ForeverDB2Files));
 +    return true;
  }
-@@ -1392,12 +1536,2 @@ bool OpenCascStorage(int locale)
+@@ -1392,12 +1539,2 @@ bool OpenCascStorage(int locale)
      {
 -        if (CONF_UseRemoteCasc)
 -        {
@@ -557,7 +663,7 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 -        }
 -
          boost::filesystem::path const storage_dir(boost::filesystem::canonical(input_path) / "Data");
-@@ -1423,12 +1557,2 @@ uint32 GetInstalledLocalesMask()
+@@ -1423,12 +1560,2 @@ uint32 GetInstalledLocalesMask()
      {
 -        if (CONF_UseRemoteCasc)
 -        {
@@ -570,24 +676,24 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 -        }
 -
          boost::filesystem::path const storage_dir(boost::filesystem::canonical(input_path) / "Data");
-@@ -1450,5 +1574,2 @@ static bool RetardCheck()
+@@ -1450,5 +1577,2 @@ static bool RetardCheck()
  {
 -    if (CONF_UseRemoteCasc)
 -        return true;
 -
      try
-@@ -1493,2 +1614,3 @@ int main(int argc, char * arg[])
+@@ -1493,2 +1617,3 @@ int main(int argc, char * arg[])
      HandleArgs(argc, arg);
 +    ReadSelection();
  
-@@ -1538,3 +1660,5 @@ int main(int argc, char * arg[])
+@@ -1538,3 +1663,5 @@ int main(int argc, char * arg[])
          printf("Detected client build %u for locale %s\n\n", tempBuild, localeNames[i]);
 -        ExtractDBFilesClient(i);
 +        if (!ExtractDBFilesClient(i))
 +            return 1;
 +
          CascStorage.reset();
-@@ -1551,17 +1675,3 @@ int main(int argc, char * arg[])
+@@ -1551,17 +1678,3 @@ int main(int argc, char * arg[])
          printf("No locales detected\n");
 -        return 0;
 -    }
@@ -606,7 +712,7 @@ index a3b5a5a0d23cc849ec01adf9c7f0ea0ef4999968..61408fbdc5790aefec27c9587926209f
 -        CascStorage.reset();
 +        return 1;
      }
-@@ -1570,3 +1680,5 @@ int main(int argc, char * arg[])
+@@ -1570,3 +1683,5 @@ int main(int argc, char * arg[])
      {
 -        OpenCascStorage(firstInstalledLocale);
 +        if (!OpenCascStorage(firstInstalledLocale))

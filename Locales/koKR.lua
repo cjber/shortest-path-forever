@@ -413,7 +413,6 @@ L["Hide the journey tracker"] = "여정 추적기 숨기기"
 
 -- Travel stats.
 
-L["Follow roads"] = "도로 따라가기" -- mt
 L["A flight would be quicker. Open a flight master's map in %s once to sync your flight points."] =
 	"비행이 더 빠릅니다. %s에서 비행 조련사의 지도를 한 번 열어 비행 지점을 동기화하세요." -- mt
 L["Eastern Kingdoms"] = "동부 왕국" -- mt
@@ -569,11 +568,6 @@ L["Ordering stopped while you are dead. Start again when you are alive."] =
 	"죽어서 정렬이 중단되었습니다. 부활하면 다시 시작하세요." -- mt
 L["Travel options changed. Start again to order these stops."] =
 	"이동 설정이 변경되었습니다. 경유지를 정렬하려면 다시 시작하세요." -- mt
-L["Prefer roads and paved streets. Roads painted with a zone's plain dirt are not known."] =
-	"도로와 포장된 길을 우선합니다. 지역의 일반 흙 지형으로 표시된 길은 인식하지 못합니다." -- mt
-L["Road detour allowance"] = "도로 우회 허용량" -- mt
-L["With Follow roads on, how much extra distance is worth taking to avoid the same distance off-road. 50% keeps the usual preference; 0% gives no road preference. This is not a limit on the whole walk."] =
-	"도로 따라가기가 켜져 있을 때 도로 밖의 같은 거리를 피하기 위해 허용할 추가 거리입니다. 50%는 기존 우선도를 유지하며, 0%는 도로를 우선하지 않습니다. 전체 도보 거리의 제한은 아닙니다." -- mt
 L["Point straight to the destination"] = "목적지를 바로 가리키기" -- mt
 L["The game's navigation marker points straight to the destination, or to the current travel step on another map; the arrow does the same when that marker is off. Map marks and journey time keep following the route."] =
 	"게임의 탐색 표식은 목적지를 곧바로 가리키며, 목적지가 다른 지도에 있으면 현재 이동 단계를 가리킵니다. 해당 표식이 꺼져 있으면 화살표가 같은 방향을 가리킵니다. 지도 표식과 여정 시간은 계속 경로를 따릅니다." -- mt

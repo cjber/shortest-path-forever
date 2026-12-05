@@ -1,20 +1,88 @@
 -- #1518: a journey from the reported Trade District spot has no floor it can trust, so it waits with a tracker
 -- message instead of planning under the city. A later sample that settles the floor starts the search again by
 -- itself, through the journey driver's own Poll, with no new Start from the caller.
+-- Built here as one tile of two stacked floors: the street at z 97 with a wall across it, the ground at z 60 under it.
+package.path = "tests/?.lua;" .. package.path
+local mesh, build = require("mesh_env"), require("mesh_build")
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns, env = driver.ns, driver.env
-assert(loadfile("tools/load_nav.lua"))(0, nil, env, true)
 for _, file in ipairs({
-	"Routing/PathCeiling.lua",
-	"Routing/PathGrid.lua",
+	"Routing/MeshTile.lua",
+	"Routing/MeshGeometry.lua",
+	"Routing/MeshPoly.lua",
+	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGates.lua",
+	"Routing/MeshGraph.lua",
+	"Routing/MeshFalls.lua",
+	"Routing/MeshRecords.lua",
+	"Routing/MeshEdges.lua",
+	"Routing/Mesh.lua",
+	"Routing/MeshQueue.lua",
+	"Routing/MeshWalk.lua",
+	"Routing/MeshSight.lua",
+	"Routing/MeshPath.lua",
 	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
-	"Data/IdleSpawns.lua",
 	"Data/SpellTargets.lua",
 	"Routing/Band.lua",
-	"Routing/Floor.lua",
+	"Routing/MeshFloor.lua",
 }) do
 	driver.load(file)
+end
+ns.MeshTile.inflate = mesh.inflate
+-- Every clock read costs a tenth of the budget, so slices end alike however loaded the machine is.
+do
+	local now = 0
+	ns.Path.clock = function()
+		now = now + ns.Path.budget / 10
+		return now
+	end
+	ns.MeshTile.clock = ns.Path.clock
+end
+
+local MAP, ROW, COL, Q, SIDE = 0, 40, 40, 75, 26 -- the tile, the quad side in steps (5 yd), quads a side
+local STREET, GROUND = 97, 60
+
+-- Quad (i, j) of the street is a wall: a line across the tile with a way round either end.
+local function wall(i, j)
+	return i == 12 and j >= 4 and j <= 22
+end
+
+-- The two floors as quads on a lattice of Q steps, each floor's vertices its own, so the floors share no edge.
+do
+	local tile = build.tile(ROW, COL)
+	for _, z in ipairs({ GROUND, STREET }) do
+		local vid = {}
+		local function v(i, j)
+			local key = i * 100 + j
+			if not vid[key] then
+				tile.verts[#tile.verts + 1] = { 16 + i * Q, 16 + j * Q, z * 2 }
+				vid[key] = #tile.verts
+			end
+			return vid[key]
+		end
+		for i = 0, SIDE - 1 do
+			for j = 0, SIDE - 1 do
+				if not (z == STREET and wall(i, j)) then
+					local a, b, c, d = v(i, j), v(i + 1, j), v(i + 1, j + 1), v(i, j + 1)
+					for _, tri in ipairs({ { a, b, d }, { b, c, d } }) do
+						tile.tris[#tile.tris + 1] = tri
+						tile.cls[#tile.cls + 1] = 0
+						tile.piece[#tile.piece + 1] = 0
+					end
+				end
+			end
+		end
+	end
+	local tiles = { [ROW * build.ROW + COL] = tile }
+	build.gates(tiles)
+	build.install(mesh, MAP, tiles)
+	env.ShortestPathForeverMesh = ShortestPathForeverMesh
+end
+
+-- World yards of lattice position (i, j) in quads.
+local function world(i, j)
+	local x, y = build.world(ROW, COL, 16 + i * Q, 16 + j * Q)
+	return { x = x, y = y }
 end
 
 local map, player = 0, { map = 0, x = 0, y = 0, z = 97 }
@@ -99,22 +167,19 @@ env.UnitGUID = function(token)
 	return units[token] and units[token].guid
 end
 
--- Auctioneer Fitch's one idle spawn.
-local x, y, z = ns.IdleSpawns[map][8719]:match("^(%S+) (%S+) (%S+)$")
-local fitch = {
-	x = tonumber(x),
-	y = tonumber(y),
-	z = tonumber(z),
-	guid = "Creature-0-0-0-0-8719-0000000001",
-}
+-- Auctioneer Fitch and a vendor, each with its one idle spawn on the street.
+local function npc(id, at)
+	ns.IdleSpawns[map][id] = string.format("%.2f %.2f %d", at.x, at.y, STREET)
+	return { x = at.x, y = at.y, z = STREET, guid = "Creature-0-0-0-0-" .. id .. "-0000000001" }
+end
+ns.IdleSpawns = { [map] = {} }
+local fitch = npc(8719, world(14.5, 4.5))
+local vendor = npc(15659, world(14.5, 12)) -- 12.5 yd from WALK7: inside Linen Bandage's range
 units.target = fitch
 
-local function world(mx, my)
-	return { x = -7996 - my * 1158, y = 1723 - mx * 1738 }
-end
-local WALK7 = world(0.6037, 0.7069) -- Hunter's Mark only: the band holds the street and the ground
-local WALK8 = world(0.6124, 0.7012) -- Linen Bandage answers: the band holds the street
-local GOAL = world(0.6136, 0.7306)
+local WALK7 = world(14.5, 9.5) -- 25 yd from Fitch: Hunter's Mark only, the band holds the street and the ground
+local WALK8 = world(14.5, 6.5) -- 10 yd from Fitch: Linen Bandage answers, the band holds the street
+local GOAL = world(6.5, 13.5) -- across the wall
 GOAL.map, GOAL.routeTitle = map, "Goal"
 
 local Floor, Search = ns.Floor, ns.JourneySearch
@@ -217,21 +282,12 @@ do
 	assert(profiles > beforeProfiles, "a policy change during the wait re-measures hazards")
 	ns.Hazards.Profile = profile
 
-	-- What Floor.Sample's Inside keeps for a range check that holds only the street surface.
-	local _, floorHere = debug.getupvalue(Floor.Height, 1)
-	assert(floorHere and floorHere.nodes, "the followed surfaces")
-	assert(Floor.Split(map, WALK7.x, WALK7.y, band), "the split answer is cached")
-	local street = {}
-	for _, surface in ipairs(floorHere.nodes) do
-		if math.abs(surface.z - 96) <= 3 then
-			street[#street + 1] = surface
-		end
-	end
-	assert(#street > 0, "the street surface is one the range check keeps")
-	floorHere.nodes = street
-
-	-- The same here and band, with the surfaces narrowed in place: the cached answer must not outlive them.
-	equal(Floor.Split(map, WALK7.x, WALK7.y, band), false, "the narrowed floor is not split")
+	-- Pointing at the vendor beside you: Linen Bandage reaches it, so the range check holds only the street.
+	assert(Floor.Split(map, WALK7.x, WALK7.y, band), "still split before the reading")
+	units.mouseover = vendor
+	local street = assert(ns.Band.At(map, WALK7.x, WALK7.y), "the vendor's reading")
+	assert(street.lo > GROUND, "the reading rules out the ground: " .. street.lo)
+	equal(Floor.Split(map, WALK7.x, WALK7.y, street), false, "the street alone is not split")
 	for _ = 1, 500 do
 		driver.update(0.1)
 		if ns.JourneyPlan() then
@@ -251,6 +307,7 @@ do
 	assert(heights > 0, "the planned walk has the street's height")
 	assert(refreshes > waitingRefreshes, "ending the wait redraws the tracker")
 	ns.RefreshTracker = refreshTracker
+	units.mouseover = nil
 end
 
 -- A cold start before any sample: the first decode is still pending, so the journey waits. When it lands, the saved
@@ -260,7 +317,7 @@ do
 	Search.Reset()
 	Floor.Forget()
 	units.target = nil
-	ns.charDB.floor = { map = map, x = WALK7.x, y = WALK7.y, z = 96 }
+	ns.charDB.floor = { map = map, x = WALK7.x, y = WALK7.y, z = STREET, nav = ns.NavVersion and ns.NavVersion() }
 	player.x, player.y = WALK7.x, WALK7.y
 	local starts, start = 0, Search.Start
 	Search.Start = function(...)
@@ -309,11 +366,11 @@ do
 	equal(starts, 1, "the first search starts")
 	-- Move to the split spot without running the driver's queued search jobs.
 	player.x, player.y = WALK7.x, WALK7.y
+	-- A fresh follow there waits on its tiles' decode, queued behind the search: the floor is not known yet.
 	Floor.Forget()
 	Floor.Sample(map, player.x, player.y)
 	Floor.Sample(map, player.x, player.y)
-	local band = assert(Floor.Band(map, WALK7.x, WALK7.y))
-	assert(Floor.Split(map, WALK7.x, WALK7.y, band), "the replan spot is split")
+	equal(Floor.Split(map, WALK7.x, WALK7.y), nil, "the replan spot's floor is not known yet")
 	Search.Replan(nil, nil, false)
 	assert(Search.Waiting(), "the replan enters the wait")
 	for _ = 1, 300 do
@@ -323,6 +380,8 @@ do
 		end
 	end
 	equal(ns.JourneyPlan(), nil, "no route comes from the cancelled first search")
+	local band = assert(Floor.Band(map, WALK7.x, WALK7.y), "the replan spot's tiles land")
+	assert(Floor.Split(map, WALK7.x, WALK7.y, band), "and it is split")
 end
 
 -- A start the walking map tells apart plans at once, as it did before.
@@ -330,9 +389,9 @@ do
 	ns.ClearJourney()
 	Floor.Forget()
 	sample(WALK8)
-	local band = Floor.Band(map, WALK8.x, WALK8.y)
 	assert(Floor.Height(map, WALK8.x, WALK8.y), "the fresh bandage spot has one floor")
-	assert(not Floor.Split(map, WALK8.x, WALK8.y, band), "and it is not split")
+	local band = assert(ns.Band.At(map, WALK8.x, WALK8.y), "the bandage's reading")
+	assert(not Floor.Split(map, WALK8.x, WALK8.y, band), "and its band is not split")
 	ns.StartJourney(GOAL)
 	equal(Search.Waiting(), false, "an unsplit start does not wait")
 	for _ = 1, 500 do

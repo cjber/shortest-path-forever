@@ -77,10 +77,7 @@ STEPS = (
     Step("api docs", ("python3", "tools/check_api_docs.py"), ("*API*.lua", "docs/api.md")),
     Step("menu scroll", ("python3", "tools/check_menu_scroll.py"), LUA),
     Step("screenshots", ("python3", "tools/check_screenshots.py")),
-    Step(
-        "generated", ("python3", "tools/check_generated.py", "--offline"), ("Data/*", "Nav/*", "media/*", "Locales/*")
-    ),
-    Step("nav", ("python3", "tools/check_nav.py"), ("Data/*", "Nav/*", "media/*", "Locales/*")),
+    Step("generated", ("python3", "tools/check_generated.py", "--offline"), ("Data/*", "media/*", "Locales/*")),
     Step("repo rules", ("python3", "tools/repo_rules.py", "--base", "origin/main")),
 )
 
