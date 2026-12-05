@@ -620,8 +620,7 @@ L["Copy road and wall report"] = "複製道路與牆壁回報" -- mt
 L["Open the report so you can copy and paste it into a bug report."] =
 	"開啟回報，以便複製並貼到錯誤回報中。" -- mt
 L["Remove this mark"] = "移除此標記" -- mt
-L["Remove this mark from the map and report."] =
-	"從地圖和報告中移除此標記。" -- mt
+L["Remove this mark from the map and report."] = "從地圖和報告中移除此標記。" -- mt
 L["Clear marks"] = "清除標記" -- mt
 L["Remove all saved road and wall marks from the map and report."] =
 	"從地圖和回報中移除所有已儲存的道路與牆壁標記。" -- mt
@@ -666,5 +665,3 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"旅程可以從使用背包中的工程傳送器開始，並計入冷卻時間。"
 L["Equip %s, then use it when ready"] = "裝備%s，冷卻結束後使用"
 L["Faster routes with Follow roads on."] = "開啟沿道路行走時路線計算更快。" -- mt
-L["Finding your floor: walk a few steps or point at a nearby NPC."] =
-	"正在確定你所在的樓層：走幾步，或指向附近的 NPC。"

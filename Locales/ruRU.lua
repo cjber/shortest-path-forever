@@ -668,8 +668,7 @@ L["Copy road and wall report"] = "Скопировать отчёт о доро�
 L["Open the report so you can copy and paste it into a bug report."] =
 	"Открывает отчёт, чтобы его можно было скопировать и вставить в сообщение об ошибке." -- mt
 L["Remove this mark"] = "Удалить эту метку" -- mt
-L["Remove this mark from the map and report."] =
-	"Удалить эту метку с карты и из отчёта." -- mt
+L["Remove this mark from the map and report."] = "Удалить эту метку с карты и из отчёта." -- mt
 L["Clear marks"] = "Удалить отметки" -- mt
 L["Remove all saved road and wall marks from the map and report."] =
 	"Удаляет все сохранённые отметки дорог и стен с карты и из отчёта." -- mt
@@ -722,5 +721,3 @@ L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
 L["Faster routes with Follow roads on."] =
 	"Быстрее маршруты с включённым следованием по дорогам." -- mt
-L["Finding your floor: walk a few steps or point at a nearby NPC."] =
-	"Поиск вашего этажа: пройдите несколько шагов или укажите на ближайшего NPC."

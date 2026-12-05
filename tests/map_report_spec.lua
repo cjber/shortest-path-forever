@@ -160,7 +160,9 @@ local marks = ns.charDB.mapReportMarks
 assert(#marks == 1 and marks[1].map == 1440 and marks[1].world == world and drawn[1] == marks[1])
 assert(marks[1].kind == "road" and marks[1].x == 0.25 and marks[1].y == 0.75)
 mixin.OnMouseEnter({ mark = marks[1] })
-assert(tooltip.title == "Mark: road missing here" and tooltip.instruction:find("Alt%-right%-click this mark to remove it"))
+assert(
+	tooltip.title == "Mark: road missing here" and tooltip.instruction:find("Alt%-right%-click this mark to remove it")
+)
 assert(mixin:ShouldMouseButtonBePassthrough("RightButton"), "hovering a mark still lets the map handle right-click")
 assert(
 	mixin:ShouldMouseButtonBePassthrough("LeftButton"),

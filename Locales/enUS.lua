@@ -93,5 +93,3 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Journeys can start with an engineering teleporter in your bags, cooldown counted."
 L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"
 L["Faster routes with Follow roads on."] = "Faster routes with Follow roads on."
-L["Finding your floor: walk a few steps or point at a nearby NPC."] =
-	"Finding your floor: walk a few steps or point at a nearby NPC."

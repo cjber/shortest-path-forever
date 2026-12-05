@@ -637,8 +637,7 @@ L["Copy road and wall report"] = "Copier le rapport sur les routes et les murs" 
 L["Open the report so you can copy and paste it into a bug report."] =
 	"Ouvre le rapport pour que vous puissiez le copier et le coller dans un signalement de bug." -- mt
 L["Remove this mark"] = "Retirer ce repère" -- mt
-L["Remove this mark from the map and report."] =
-	"Retire ce repère de la carte et du rapport." -- mt
+L["Remove this mark from the map and report."] = "Retire ce repère de la carte et du rapport." -- mt
 L["Clear marks"] = "Effacer les repères" -- mt
 L["Remove all saved road and wall marks from the map and report."] =
 	"Supprime tous les repères de routes et de murs de la carte et du rapport." -- mt
@@ -685,5 +684,3 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Les trajets peuvent débuter avec un téléporteur d’ingénierie dans vos sacs, temps de recharge compris." -- mt
 L["Equip %s, then use it when ready"] = "Équipez %s et utilisez-le dès qu’il est prêt" -- mt
 L["Faster routes with Follow roads on."] = "Itinéraires plus rapides avec Suivre les routes activé." -- mt
-L["Finding your floor: walk a few steps or point at a nearby NPC."] =
-	"Recherche de votre sol : faites quelques pas ou pointez un PNJ proche." -- mt
