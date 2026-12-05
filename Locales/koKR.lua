@@ -531,6 +531,7 @@ L["A recorded location is outside the walking map. The farming tour has stopped.
 	"기록된 위치가 도보 지도 밖에 있어 채집 순회가 중지되었습니다." -- mt
 L["A recorded location could not be reached. The farming tour has stopped."] =
 	"기록된 위치에 도달할 수 없어 채집 순회가 중지되었습니다." -- mt
+L["/path clear - end the current journey"] = "/path clear - 현재 여정 종료" -- mt
 L["/path farm - choose recorded gathering locations"] = "/path farm - 기록된 채집 위치 선택" -- mt
 L["%d. %s (%.1f, %.1f)"] = "%d. %s (%.1f, %.1f)" -- mt
 L["A journey can have up to 64 stops."] = "여정에는 최대 64개의 경유지를 추가할 수 있습니다." -- mt

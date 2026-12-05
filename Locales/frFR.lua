@@ -528,6 +528,7 @@ L["A recorded location is outside the walking map. The farming tour has stopped.
 	"Un emplacement enregistré est hors de la carte de marche. Le circuit de récolte s'est arrêté." -- mt
 L["A recorded location could not be reached. The farming tour has stopped."] =
 	"Un emplacement enregistré est inaccessible. Le circuit de récolte s'est arrêté." -- mt
+L["/path clear - end the current journey"] = "/path clear - terminer le trajet en cours" -- mt
 L["/path farm - choose recorded gathering locations"] = "/path farm - choisir des emplacements de récolte enregistrés" -- mt
 L["%d. %s (%.1f, %.1f)"] = "%d. %s (%.1f, %.1f)" -- mt
 L["A journey can have up to 64 stops."] = "Un trajet peut comporter jusqu’à 64 étapes." -- mt

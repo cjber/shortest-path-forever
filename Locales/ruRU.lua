@@ -553,6 +553,7 @@ L["A recorded location is outside the walking map. The farming tour has stopped.
 	"Записанное место находится за пределами карты пеших путей. Маршрут сбора остановлен." -- mt
 L["A recorded location could not be reached. The farming tour has stopped."] =
 	"Не удалось добраться до записанного места. Маршрут сбора остановлен." -- mt
+L["/path clear - end the current journey"] = "/path clear - завершить текущее путешествие" -- mt
 L["/path farm - choose recorded gathering locations"] =
 	"/path farm - выбрать записанные места сбора" -- mt
 L["%d. %s (%.1f, %.1f)"] = "%d. %s (%.1f, %.1f)" -- mt

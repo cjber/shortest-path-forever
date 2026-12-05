@@ -10,6 +10,7 @@ local L = setmetatable({}, {
 })
 ns.L = L
 
+L["/path clear - end the current journey"] = "/path clear - end the current journey"
 L["stop guiding"] = "stop guiding"
 L["guide this journey"] = "guide this journey"
 L["show it on the map"] = "show it on the map"

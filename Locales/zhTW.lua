@@ -514,6 +514,7 @@ L["A recorded location is outside the walking map. The farming tour has stopped.
 	"一個已記錄的位置位於步行地圖之外。採集巡迴已停止。" -- mt
 L["A recorded location could not be reached. The farming tour has stopped."] =
 	"無法到達一個已記錄的位置。採集巡迴已停止。" -- mt
+L["/path clear - end the current journey"] = "/path clear - 結束目前的旅程" -- mt
 L["/path farm - choose recorded gathering locations"] = "/path farm - 選擇已記錄的採集位置" -- mt
 L["%d. %s (%.1f, %.1f)"] = "%d. %s (%.1f, %.1f)" -- mt
 L["A journey can have up to 64 stops."] = "一次旅程最多可有64個停靠點。" -- mt
