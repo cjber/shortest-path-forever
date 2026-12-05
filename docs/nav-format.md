@@ -605,6 +605,10 @@ column table as 0, and `MeshTile.Graph` reads the columns from the far copy (4.6
 `MeshTile.GraphSource`. It refuses a far copy whose coding, incoming, node or edge counts or graph columns differ from
 the blob's.
 
+S2's gate rows are the far copy's S2, so the pack cuts them, leaving S2 the portals alone, and sets flags bit 4;
+`MeshTile.Gates` takes the far copy's decoded rows (`MeshTile.FarGates`). It refuses a far copy whose gate rows are not
+the blob's.
+
 It also appends the swept bits to S1 and sets flags bit 3: a bit a vertex for its corner flag, then a bit a vertex for
 the shore, each `ceil(nv / 8)` bytes, least significant bit first. They are what `MeshTile.Geometry`'s sweep finds,
 computed once by that code (`tools/baker/mesh_corners.lua`), so the runtime reads them in place of the sweep. A decoder

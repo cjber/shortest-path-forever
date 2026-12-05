@@ -21,9 +21,10 @@ import mesh_gen_test  # noqa: E402
 import mesh_sections  # noqa: E402
 
 # Prints every field of every tile of a packed map once the runtime has decoded it in full (Geometry, Polygons, Bind,
-# Graph and every record), one "path value" line each, strings as hex. Leaves out the header field that says the pass
-# emptied the graph columns (graphFar), as that is what the pass changes, and the tile cache's weight (bytes, weighed),
-# a measure of the tables' memory, not a decoded field, the bytes the searches' memos add (readBytes) and those memos.
+# Graph and every record), one "path value" line each, strings as hex. Leaves out the header fields that say the pass
+# emptied the graph columns and moved the gate rows (graphFar, gatesFar), as that is what the pass changes, and the
+# tile cache's weight (bytes, weighed), a measure of the tables' memory, not a decoded field, the bytes the searches'
+# memos add (readBytes) and those memos.
 TABLES = r"""
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
@@ -33,6 +34,7 @@ env.unpack(dir)
 -- the packed graph (S3, its section offsets, tile.edges and tile.swimEdges) is laid out as the finish leaves it; its
 -- decoded edges are compared instead, below
 local PASS = { graphFar = true, bytes = true, weighed = true, readBytes = true, edges = true, s3 = true }
+PASS.gatesFar = true
 PASS.swimEdges = true
 PASS.s3start = true
 -- the lazy key memos (Routing/MeshGates.lua) hold what the searches so far have asked, not decoded fields
@@ -129,14 +131,15 @@ class Finish(unittest.TestCase):
         cls.work.cleanup()
 
     def test_finished_blobs_decode_to_the_same_tables(self):
-        finished = mesh_finish.finish_all(self.blobs, self.fars, 2)
+        finished, fars = mesh_finish.finish_all(self.blobs, self.fars, 2)
+        self.assertEqual({k: zlib.decompress(v) for k, v in fars.items()}, self.far)
         for data in finished.values():
             self.assertEqual(zlib.decompress(data)[6] & mesh_finish.FINISHED, mesh_finish.FINISHED)
         work = Path(self.work.name)
         (work / "encoded").mkdir()
         (work / "finished").mkdir()
         before = tables(self.blobs, self.fars, work / "encoded")
-        after = tables(finished, self.fars, work / "finished")
+        after = tables(finished, fars, work / "finished")
         self.assertTrue(any(".to." in line for line in before))  # the graph is decoded
         self.assertTrue(any(".fall.1." in line for line in before))
         self.assertEqual(after, before)

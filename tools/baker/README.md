@@ -13,9 +13,9 @@ WOW="$HOME/Games/battlenet/drive_c/Program Files (x86)/World of Warcraft" MAPS="
 `bake.sh` needs Ninja (`ninja-build`); CMake's Makefile generator is not used, so the build recipe does not depend on
 the generator a machine happens to prefer.
 
-Requires Linux, git, CMake, Ninja, a C++ compiler, Python 3.10+, LuaJIT, and TrinityCore's development dependencies:
-Boost, OpenSSL, zlib, bzip2 and readline. On Debian/Ubuntu install `build-essential cmake ninja-build git
-libboost-all-dev libssl-dev zlib1g-dev libbz2-dev libreadline-dev`. The tools build without the server,
+Requires Linux, git, CMake, Ninja, a C++ compiler, Python 3.10+, LuaJIT, zopfli (the pack's deflater), and
+TrinityCore's development dependencies: Boost, OpenSSL, zlib, bzip2 and readline. On Debian/Ubuntu install
+`build-essential cmake ninja-build git zopfli libboost-all-dev libssl-dev zlib1g-dev libbz2-dev libreadline-dev`. The tools build without the server,
 scripts, database or jemalloc. Python uses only the standard library.
 
 The client install is read only. CASC reads use local storage and built-in keys. Missing required geometry, files or liquid-table keys

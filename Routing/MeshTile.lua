@@ -334,6 +334,8 @@ function MeshTile.Parse(blob, row, col)
 		far = floor(flags / 2) % 2 == 1,
 		-- S3's graph columns are empty and the far copy holds them (4.7), which Graph reads as MeshFalls.lua GraphSource
 		graphFar = floor(flags / 4) % 2 == 1,
+		-- S2 holds only the portals and the far copy the gate rows (4.7), which Gates reads as MeshGates.lua FarGates
+		gatesFar = floor(flags / 16) % 2 == 1,
 		s1 = sections[2],
 		s2 = sections[3],
 		s3 = sections[4],

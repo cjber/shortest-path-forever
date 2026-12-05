@@ -499,11 +499,13 @@ local function decodeRow(tile, s, start, r, n, key, first, at, fall)
 	end
 end
 
--- Each gate's side, lo and hi: the decoded rows, or S2's gate rows, which come first in a full tile's S2 and a far
--- copy's alike.
+-- Each gate's side, lo and hi: the decoded rows, the far copy's where the pack moved them there (gatesFar), or S2's
+-- gate rows, which come first in a full tile's S2 and a far copy's alike.
 local function gateSpans(tile)
 	if tile.gate then
 		return tile.gate
+	elseif tile.gatesFar then
+		return T.FarGates(tile)
 	end
 	local s, pos, rows = tile.s2, 1, {}
 	for g = 1, tile.ngates do

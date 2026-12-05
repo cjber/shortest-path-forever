@@ -2,7 +2,8 @@
 so tiles a bake has already encoded take it without their cost search, and the runtime decodes the same tables.
 
 The full blob's graph columns (mesh_sections.GRAPH_COLUMNS) are the far copy's bytes, so the pass empties them and sets
-GRAPH_FAR: the runtime reads them from the far copy (Routing/MeshFalls.lua GraphSource). The vertices' corner and
+GRAPH_FAR: the runtime reads them from the far copy (Routing/MeshFalls.lua GraphSource). S2's gate rows are the far
+copy's S2, so the pass cuts them and sets GATES_FAR (Routing/MeshGates.lua FarGates). The vertices' corner and
 shore bits, which Routing/MeshGeometry.lua's sweep finds, are swept once here (tools/baker/mesh_corners.lua, the
 runtime's own code) and stored at S1's end with SWEPT, so the runtime reads them in place of the sweep. A blob the pass
 has already finished is left as it is.
@@ -23,7 +24,8 @@ from mesh_layout import read_varint, varint  # noqa: E402
 
 GRAPH_FAR = 4  # flags bit 2: the graph columns are empty, the far copy holds them
 SWEPT = 8  # flags bit 3: S1 ends in the corner and shore bits
-FINISHED = GRAPH_FAR | SWEPT
+GATES_FAR = 16  # flags bit 4: S2 holds only the portals, the far copy the gate rows
+FINISHED = GRAPH_FAR | SWEPT | GATES_FAR
 ROOT = Path(__file__).resolve().parents[2]
 
 
@@ -104,6 +106,10 @@ def finish(raw, far_raw, row, col):
             raise ValueError(f"the far copy's {k} column is not the blob's")
         cols[k] = b""
     blob.sections[3] = bytes(mesh_sections.columns(cols, mesh_sections.S3_COLUMNS))
+    rows = far.sections[2]
+    if blob.sections[2][: len(rows)] != rows:
+        raise ValueError("the far copy's gate rows are not the blob's")
+    blob.sections[2] = blob.sections[2][len(rows) :]
     bits = swept_bits(raw, row, col)
     if len(bits) != 2 * ((blob.counts[0] + 7) // 8):
         raise ValueError("the sweep's bits are not two a vertex")
@@ -112,13 +118,23 @@ def finish(raw, far_raw, row, col):
     return blob.raw()
 
 
+def pack(raw):
+    """`raw` as the pack stores it: zlib data deflated by zopfli, which searches for a smaller deflate stream than
+    zlib's level 9 finds (some 3% on tile blobs); the runtime inflates any zlib data."""
+    with tempfile.TemporaryDirectory() as work:
+        path = Path(work) / "blob"
+        path.write_bytes(raw)
+        return subprocess.run(["zopfli", "--zlib", "-c", str(path)], check=True, capture_output=True).stdout
+
+
 def finish_all(blobs, fars, jobs):
-    """Every compressed blob of `blobs`, keyed (map, row, col), finished against its compressed far copy in `fars` and
-    recompressed, `jobs` at a time."""
+    """Every compressed blob of `blobs`, keyed (map, row, col), finished against its compressed far copy in `fars`,
+    and the far copies, packed (pack), `jobs` at a time: ({key: blob}, {key: far copy})."""
 
     def one(key):
-        raw = finish(zlib.decompress(blobs[key]), zlib.decompress(fars[key]), key[1], key[2])
-        return mesh_sections.compress(raw)
+        far = zlib.decompress(fars[key])
+        return pack(finish(zlib.decompress(blobs[key]), far, key[1], key[2])), pack(far)
 
     with ThreadPoolExecutor(jobs) as pool:
-        return dict(zip(blobs, pool.map(one, blobs), strict=True))
+        done = dict(zip(blobs, pool.map(one, blobs), strict=True))
+    return {k: v[0] for k, v in done.items()}, {k: v[1] for k, v in done.items()}

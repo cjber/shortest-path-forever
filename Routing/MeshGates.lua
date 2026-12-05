@@ -22,15 +22,21 @@ local RISE = T.STEP_UP * 2 -- the player's step in stored heights, two a yard (m
 
 -- tests/mesh_build.lua writes built tiles' portals with these
 
----Decodes S2: the gate rows (side, floor, lo, hi, z0, z1 and peers) and the portals. The joins are derived with S1
----(Routing/MeshGeometry.lua).
+---The gate rows of a tile whose S2 holds only its portals (gatesFar, docs/nav-format.md 4.7): its far copy's, decoded
+---once and shared, as nothing changes a decoded row.
+function MeshTile.FarGates(tile)
+	return MeshTile.Gates(T.GetFar(floor(tile.id / T.MAP), tile.row, tile.col)).gate
+end
+
+---Decodes S2: the gate rows (side, floor, lo, hi, z0, z1 and peers), or the far copy's when the pack moved them there
+---(gatesFar), and the portals. The joins are derived with S1 (Routing/MeshGeometry.lua).
 function MeshTile.Gates(tile)
 	if tile.gate then
 		return tile
 	end
 	local s, pos = tile.s2, 1
-	local gate = {}
-	for g = 1, tile.ngates do
+	local gate = tile.gatesFar and MeshTile.FarGates(tile) or {}
+	for g = 1, tile.gatesFar and 0 or tile.ngates do
 		local head
 		head, pos = varint(s, pos)
 		local row = { side = head % 4, floor = floor(head / 4), peers = {} }
