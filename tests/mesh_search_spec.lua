@@ -398,6 +398,57 @@ do
 	print("apart: tiles no gate joins are unreachable")
 end
 
+-- An enclosed goal beyond open ground: a 10 by 6 block of open tiles, then a tile whose floor joins the block and
+-- whose far strip, cut off from that floor, joins only a last tile holding the goal. The goal's side runs out first,
+-- so the walk ends unreachable without the search settling the whole block ------------------------------------------
+do
+	local tiles = {}
+	local function add(row, col, y0, m)
+		local tile = build.tile(row, col)
+		build.grid(tile, { x0 = 16, y0 = y0, n = 10, m = m, s = 200 })
+		tiles[row * build.ROW + col] = tile
+	end
+	for row = ROW, ROW + 9 do
+		for col = COL, COL + 5 do
+			add(row, col, 16, 10)
+		end
+	end
+	-- col + 1 lies across local y 16: the next tile's floor reaches its y 2016
+	add(ROW, COL + 6, 1016, 5)
+	local strip = build.tile(ROW, COL + 6)
+	build.grid(strip, { x0 = 16, y0 = 16, n = 10, m = 4, s = 200 })
+	local mid = tiles[ROW * build.ROW + COL + 6]
+	local base = #mid.verts
+	for _, v in ipairs(strip.verts) do
+		mid.verts[#mid.verts + 1] = v
+	end
+	for t, tri in ipairs(strip.tris) do
+		mid.tris[#mid.tris + 1] = { tri[1] + base, tri[2] + base, tri[3] + base }
+		mid.cls[#mid.cls + 1], mid.piece[#mid.piece + 1] = strip.cls[t], strip.piece[t]
+	end
+	add(ROW, COL + 7, 1216, 4)
+	build.gates(tiles)
+	build.install(env, 11, tiles)
+	local function at(row, col, ix, iy)
+		local x, y = build.world(row, col, ix, iy)
+		return { x = x, y = y, z = 0 }
+	end
+	local from = at(ROW, COL, 1000, 1000)
+	assert(Mesh.Walk(11, from, at(ROW, COL + 6, 1000, 1500)), "the block's floor joins the middle tile's")
+	assert(Mesh.Walk(11, at(ROW, COL + 6, 1000, 400), at(ROW, COL + 7, 1000, 1600)), "the strip joins the last tile")
+	local touched, getFar = {}, T.GetFar
+	T.GetFar = function(map, row, col)
+		touched[row * build.ROW + col] = true
+		return getFar(map, row, col)
+	end
+	T.Clear()
+	local w, reason = Mesh.Walk(11, from, at(ROW, COL + 7, 1000, 1600))
+	T.GetFar = getFar
+	assert(not w and reason == "unreachable", "the enclosed goal is unreachable")
+	assert(not touched[(ROW + 9) * build.ROW + COL], "the proof leaves the far side of the block unsearched")
+	print("enclosed: a goal walled off from open ground is proved unreachable from its own side")
+end
+
 -- A join whose ends are off one line. Across one, pass carries a cone to ends that can lie outside it, so the cone
 -- turns inside out and re-covers the tile without end (tile 53_31: a crack one step wide; a sliver whose two edges
 -- meet at a corner and bound the same ground). Joins are derived at decode only between edges on one line, so both

@@ -744,27 +744,66 @@ local function plan(map, starts, goals, opts, stats)
 	-- already known, a label whose cost plus its straight line to the other end exceeds it is on no cheaper walk.
 	local rA = spread({ [a.tile.key] = true }, starts, toA, { limit = best, x = b.x, y = b.y })
 	local rB = spread({ [b.tile.key] = true }, goals, toB, { limit = best, x = a.x, y = a.y, reverse = true })
-	local want = {}
-	for _, n in pairs(nodeOfB) do
-		want[gb.key * KEY + n] = true
+	-- only goal-tile nodes the goal's search reached lead on to the goal
+	local want, backSeeds = {}, {}
+	for i, n in pairs(nodeOfB) do
+		if rB.cost[i] then
+			want[gb.key * KEY + n] = true
+			backSeeds[#backSeeds + 1] = { gb, n, rB.cost[i] }
+		end
 	end
 	-- 2. the gate graph from the start tile's nodes on to the goal tile's. U is the cheapest settled goal-tile node's cost
 	-- plus its cost on to the goal. Pass bounds (cost plus the straight line to the goal) are lower bounds on any walk
 	-- through a node, so once the pass's bound passes U no unsettled node is on a cheaper walk.
-	local seeds = {}
+	local seeds, seedIds = {}, {}
 	for i, n in pairs(nodeOfA) do
 		if rA.cost[i] then
 			seeds[#seeds + 1] = { ga, n, rA.cost[i] }
+			seedIds[#seedIds + 1] = ga.key * KEY + n
 		end
 	end
-	local st = pass(seeds, b.x, b.y)
+	if not (seeds[1] and backSeeds[1]) then
+		return line
+	end
+	-- The pass alone proves no walk only by settling every node the start reaches, which from open ground is the
+	-- continent. A reverse pass from the goal-tile nodes takes turns with it, each turn twice the last; when it settles
+	-- every node that leads to the goal and no start node is among them, there is no walk. Whichever side is enclosed
+	-- (a mesa top, a cave) runs out first, so either way the proof costs about twice the smaller side.
+	local st, back = pass(seeds, b.x, b.y), pass(backSeeds, a.x, a.y, true)
+	local turn, settledFwd, settledBack = 64, 0, 0
+	function st.halt()
+		settledFwd = settledFwd + 1
+		return back and settledFwd >= turn
+	end
+	function back.halt()
+		settledBack = settledBack + 1
+		return settledBack >= turn
+	end
 	local U, jb
-	while st.run(U or best, want, true) do
-		for i, n in pairs(nodeOfB) do
-			local c, cb = st.done[gb.key * KEY + n], rB.cost[i]
-			if c and cb and (not U or c + cb < U) then
-				U, jb = c + cb, i
+	while true do
+		local r = st.run(U or best, want, true)
+		if r == "halt" then
+			if back.run() ~= "halt" then
+				for _, id in ipairs(seedIds) do
+					if back.done[id] then
+						back = false
+						break
+					end
+				end
+				if back then
+					return line
+				end
 			end
+			turn = turn * 2
+		elseif r then
+			for i, n in pairs(nodeOfB) do
+				local c, cb = st.done[gb.key * KEY + n], rB.cost[i]
+				if c and cb and (not U or c + cb < U) then
+					U, jb = c + cb, i
+				end
+			end
+		else
+			break
 		end
 	end
 	if not U or best and U >= best then
@@ -791,7 +830,7 @@ local function plan(map, starts, goals, opts, stats)
 		local o = order[i]
 		how[i], viaFall[i], crossX[i], crossY[i] = st.how[o], st.viaFall[o], st.crossX[o], st.crossY[o]
 	end
-	rA, rB, st = nil, nil, nil -- luacheck: ignore 311
+	rA, rB, st, back = nil, nil, nil, nil -- luacheck: ignore 311
 	-- likewise the far graphs the middle searched: the draw reads only those its walk passes
 	local onWalk = {}
 	for i = 1, #order do
