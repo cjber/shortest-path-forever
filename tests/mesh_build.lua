@@ -496,7 +496,7 @@ function build.blob(tile, edges, incoming)
 		end
 		local cells = T.PortalCells(opens, sides)
 		for p, q in ipairs(portals) do
-			local list, rank = T.PortalLandings(opens, cells, sides[p]), nil
+			local list, rank = T.PortalLandings(cells, sides[p]), nil
 			for r, i in ipairs(list) do
 				if opens.K[i] == q[2] then
 					rank = r - 1

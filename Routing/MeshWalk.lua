@@ -10,9 +10,7 @@ end
 --   1. each end's polygon search (Mesh.Spread) costs the walk from that end to every node of its tile;
 --   2. the bake's gate graph carries those costs from the start tile's nodes on to the goal tile's, by A* toward the
 --      goal;
---   3. the end searches resume under rising limits, the middle run again after each, until no node left unsettled can
---      be on a cheaper walk;
---   4. the line: each end's funnel to its chosen node, and each gate-graph edge drawn by a search inside its tile.
+--   3. the line: each end's funnel to its chosen node, and each gate-graph edge drawn by a search inside its tile.
 -- With both ends in one tile or touching ones, the search over just those tiles is a candidate too.
 ---@class SPFMesh
 local Mesh = ns.Mesh
@@ -737,21 +735,11 @@ local function plan(map, starts, goals, opts, stats)
 	if not (toA[1] and toB[1]) then
 		return line
 	end
-	-- 1. each end's search to every node of its tile (the goal's in reverse: from the goal back to its nodes). With a
-	-- walk already known, a label whose cost plus its straight line to the other end exceeds it is on no cheaper walk.
-	-- Each search stops at the first node it settles; the middle from there bounds the walk, and both resume under it.
-	local rA = spread(
-		{ [a.tile.key] = true },
-		starts,
-		toA,
-		{ limit = best, x = b.x, y = b.y, first = true, toward = b }
-	)
-	local rB = spread(
-		{ [b.tile.key] = true },
-		goals,
-		toB,
-		{ limit = best, x = a.x, y = a.y, first = true, reverse = true, toward = a }
-	)
+	-- 1. each end's search to every node of its tile (the goal's in reverse: from the goal back to its nodes), as a
+	-- batch's (Routing/MeshPath.lua FindMany) searches its ends, so a walk costs what the batch gave it. With a walk
+	-- already known, a label whose cost plus its straight line to the other end exceeds it is on no cheaper walk.
+	local rA = spread({ [a.tile.key] = true }, starts, toA, { limit = best, x = b.x, y = b.y })
+	local rB = spread({ [b.tile.key] = true }, goals, toB, { limit = best, x = a.x, y = a.y, reverse = true })
 	local want = {}
 	for _, n in pairs(nodeOfB) do
 		want[gb.key * KEY + n] = true
@@ -759,71 +747,31 @@ local function plan(map, starts, goals, opts, stats)
 	-- 2. the gate graph from the start tile's nodes on to the goal tile's. U is the cheapest settled goal-tile node's cost
 	-- plus its cost on to the goal. Pass bounds (cost plus the straight line to the goal) are lower bounds on any walk
 	-- through a node, so once the pass's bound passes U no unsettled node is on a cheaper walk.
-	local function middle(limit)
-		local seeds = {}
-		for i, n in pairs(nodeOfA) do
-			if rA.cost[i] then
-				seeds[#seeds + 1] = { ga, n, rA.cost[i] }
-			end
-		end
-		local st = pass(seeds, b.x, b.y)
-		local U, jb
-		while st.run(U or limit, want, true) do
-			for i, n in pairs(nodeOfB) do
-				local c, cb = st.done[gb.key * KEY + n], rB.cost[i]
-				if c and cb and (not U or c + cb < U) then
-					U, jb = c + cb, i
-				end
-			end
-		end
-		if U and (not limit or U < limit) then
-			return { U = U, jb = jb, st = st }
+	local seeds = {}
+	for i, n in pairs(nodeOfA) do
+		if rA.cost[i] then
+			seeds[#seeds + 1] = { ga, n, rA.cost[i] }
 		end
 	end
-	-- 3. both end searches resume under rising limits, each round followed by the middle when a node gained a cost; the
-	-- middle can only lower U, and a limit at or over U has settled every node on a cheaper walk. The limit's excess over
-	-- the straight line grows by a constant factor a round, so the searches stop near the walk's own cost; the factor
-	-- sets only how often the middle runs, never which walk is found.
-	local m = middle(best)
-	local D, step, costed = dist(a.x, a.y, b.x, b.y), 1 / 32, -1
-	repeat
-		local bound = m and m.U or best
-		-- from a yard at least: ends stacked on one plane point (D == 0) still raise the limit
-		local L = max(D, STEPS) * (1 + step)
-		if bound and L >= bound then
-			L = bound
+	local st = pass(seeds, b.x, b.y)
+	local U, jb
+	while st.run(U or best, want, true) do
+		for i, n in pairs(nodeOfB) do
+			local c, cb = st.done[gb.key * KEY + n], rB.cost[i]
+			if c and cb and (not U or c + cb < U) then
+				U, jb = c + cb, i
+			end
 		end
-		step = step * 1.3
-		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [a.tile.key] = true } })
-		local eA, openA = rA.resume(L)
-		Mesh.Release()
-		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [b.tile.key] = true } })
-		local eB, openB = rB.resume(L)
-		Mesh.Release()
-		stats.expanded = stats.expanded + eA + eB
-		local n = 0
-		for i in pairs(nodeOfA) do
-			n = n + (rA.cost[i] and 1 or 0)
-		end
-		for i in pairs(nodeOfB) do
-			n = n + (rB.cost[i] and 1 or 0)
-		end
-		if n ~= costed then
-			costed = n
-			m = middle(m and m.U or best) or m
-		end
-		-- both end searches settled all they reach and the middle joins none of it: no walk
-		local spent = not openA and not openB and not m and not best
-	until spent or bound and L >= bound
-	if not m then
+	end
+	if not U or best and U >= best then
 		return line
 	end
 	-- 4. the line: the start's funnel to the chosen start-tile node, each gate-graph step, the goal's funnel
-	local _, pathR, rootB = rB.path(m.jb)
-	local order, id = {}, gb.key * KEY + nodeOfB[m.jb]
+	local _, pathR, rootB = rB.path(jb)
+	local order, id = {}, gb.key * KEY + nodeOfB[jb]
 	while id do
 		table.insert(order, 1, id)
-		id = m.st.parent[id]
+		id = st.parent[id]
 	end
 	local i0
 	for i, n in pairs(nodeOfA) do
@@ -837,9 +785,9 @@ local function plan(map, starts, goals, opts, stats)
 	local how, viaFall, crossX, crossY = {}, {}, {}, {}
 	for i = 2, #order do
 		local o = order[i]
-		how[i], viaFall[i], crossX[i], crossY[i] = m.st.how[o], m.st.viaFall[o], m.st.crossX[o], m.st.crossY[o]
+		how[i], viaFall[i], crossX[i], crossY[i] = st.how[o], st.viaFall[o], st.crossX[o], st.crossY[o]
 	end
-	rA, rB, m.st = nil, nil, nil
+	rA, rB, st = nil, nil, nil -- luacheck: ignore 311
 	-- likewise the far graphs the middle searched: the draw reads only those its walk passes
 	local onWalk = {}
 	for i = 1, #order do

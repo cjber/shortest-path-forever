@@ -1176,11 +1176,6 @@ function Mesh.Spread(starts, targets, opts)
 	-- reverse: the walks run from the targets back to the starts, so steep ground is crossed uphill in the search's
 	-- order and steps and falls are taken from their landings back to their ledges
 	local reverse = opts.reverse
-	-- toward: a point every route goes on to (the other end), which a search to many targets aims at as a single
-	-- target's search aims at it
-	if opts.toward then
-		one, gx, gy = true, opts.toward.x, opts.toward.y
-	end
 	local function h(x, y)
 		return one and dist(x, y, gx, gy) or 0
 	end
@@ -1421,16 +1416,9 @@ function Mesh.Spread(starts, targets, opts)
 		end
 	end
 	local expanded = 0
-	-- settle on until every target is settled, or with `first` until one is (its polygon expanded, so the search
-	-- resumes where it stopped)
-	-- the heap's keys are the limit's own test when the search aims at the limit's point, so a search stopped at its
-	-- limit leaves the labels over it queued, and a resume under a higher limit goes on from them
-	local keyed = one and limX == gx and limY == gy
-	local function advance(first)
+	-- settle on until every target is settled
+	local function advance()
 		while hn > 0 do
-			if keyed and limit and hf[1] >= limit then
-				return
-			end
 			local id = pop()
 			if
 				id
@@ -1442,7 +1430,6 @@ function Mesh.Spread(starts, targets, opts)
 				if expanded % 4 == 0 then
 					Check()
 				end
-				local stop = false
 				local tile, P = Tl[id], Pl[id]
 				local goals = goalOf[tile.key * KEY + P]
 				local arrived = false
@@ -1455,7 +1442,6 @@ function Mesh.Spread(starts, targets, opts)
 					if left == 0 then
 						break
 					end
-					stop = first
 				end
 				local mx, my, g = EB[6 * id + 4], EB[6 * id + 5], G[id]
 				links(id, tile, P)
@@ -1589,7 +1575,7 @@ function Mesh.Spread(starts, targets, opts)
 							then
 								g2 = nil
 							end
-							if g2 and limit and not keyed and g2 + dist(cx, cy, limX, limY) >= limit then
+							if g2 and limit and g2 + dist(cx, cy, limX, limY) >= limit then
 								g2 = nil
 							end
 							local id2 = g2 and label(key2, g2)
@@ -1634,25 +1620,19 @@ function Mesh.Spread(starts, targets, opts)
 						end
 					end
 				end
-				if stop then
-					return
-				end
 			end
 		end
 	end
-	advance(opts.first)
+	advance()
 	local costOf = {}
-	local function costs()
-		for k, list in pairs(goalOf) do
-			local id = idOf[k]
-			if id and done[id] then
-				for _, i in ipairs(list) do
-					costOf[i] = onto(id, targets[i].x, targets[i].y)
-				end
+	for k, list in pairs(goalOf) do
+		local id = idOf[k]
+		if id and done[id] then
+			for _, i in ipairs(list) do
+				costOf[i] = onto(id, targets[i].x, targets[i].y)
 			end
 		end
 	end
-	costs()
 	-- The line through a target's chain of edges: the funnel, its crossings free. Steep ground is walked only downhill,
 	-- so a crossing whose line climbs the steep polygon on either side is pinned to the point the search chose and the
 	-- funnel run again, until no line climbs.
@@ -1828,15 +1808,7 @@ function Mesh.Spread(starts, targets, opts)
 		end
 		return len, line, root[id]
 	end
-	-- on to every target, pruned by a new limit; also whether labels are left to settle under a higher one
-	local function resume(newLimit)
-		local before = expanded
-		limit = newLimit or limit
-		advance(false)
-		costs()
-		return expanded - before, hn > 0
-	end
-	return { cost = costOf, path = path, resume = resume }, expanded
+	return { cost = costOf, path = path }, expanded
 end
 
 -- The search: from placed starts, each at no cost, to placed targets, until each is reached or nothing is left; with
