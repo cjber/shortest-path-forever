@@ -293,7 +293,7 @@ local function AtLift(map, x, y, dock)
 	---@type SPFFloorLanding
 	local at = { map = map, lift = lift, k = k, cell = cell, z = walked, walked = walked, rode = riding or nil }
 	landing = at
-	if not st or not k or not cell then
+	if not (ends and st and k and cell) then
 		Path.Pin()
 		return
 	end

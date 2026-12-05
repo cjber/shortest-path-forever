@@ -1162,7 +1162,7 @@ _G.MenuUtil = {
 			end,
 			CreateButton = function(_, text, click)
 				context[text] = { click = click }
-				return { SetEnabled = noop }
+				return { SetEnabled = noop, SetTooltip = noop }
 			end,
 		}
 		generator(owner, root)
