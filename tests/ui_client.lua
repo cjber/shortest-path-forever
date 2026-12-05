@@ -19,9 +19,10 @@ _G.C_AddOns = {
 	GetAddOnMetadata = function(name, field)
 		return name == "ShortestPathForever" and TOC[field] or nil
 	end,
-	-- A walking-map block, read as the client loads a LoadOnDemand addon.
+	-- A walking-map block, read as the client loads a LoadOnDemand addon: in the checkout's Mesh/, or beside the
+	-- addon where the package puts it (.pkgmeta).
 	LoadAddOn = function(name)
-		local f = loadfile("Mesh/" .. name .. "/Tiles.lua")
+		local f = loadfile("Mesh/" .. name .. "/Tiles.lua") or loadfile("../" .. name .. "/Tiles.lua")
 		if f then
 			f()
 		end
