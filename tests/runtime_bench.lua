@@ -148,20 +148,7 @@ local function ground(ns)
 	end
 	for map, tiles in pairs(byMap) do
 		build.gates(tiles)
-		local edges = {}
-		for key, tile in pairs(tiles) do
-			local list = {}
-			for i, g in ipairs(tile.gates) do
-				for j, h in ipairs(tile.gates) do
-					if i ~= j then
-						local across = math.floor(g.side / 2) == math.floor(h.side / 2)
-						list[#list + 1] =
-							{ i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
-					end
-				end
-			end
-			edges[key] = list
-		end
+		local edges = build.gateEdges(tiles)
 		build.install(meshEnv, map, tiles, edges)
 	end
 end

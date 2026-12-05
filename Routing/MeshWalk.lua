@@ -513,7 +513,13 @@ local function corridor(map, opts, stats)
 	-- state's cost is final when it pops (st.done). st.run(limit, want, first) carries on until the cheapest open bound
 	-- passes `limit`, or every state in `want` (or with `first` one of them) is done; it can be run again with a higher
 	-- limit.
-	local function pass(seeds, ax, ay)
+	-- With no point it is Dijkstra; with `back` it runs the ways backwards (expandIn), each node costing its walk on to
+	-- the seeds, and how[id] names the way out of id toward them rather than the way in.
+	local function pass(seeds, ax, ay, back)
+		local step = back and expandIn or expand
+		local function guess(x, y)
+			return ax and dist(x, y, ax, ay) or 0
+		end
 		-- viaFall[id]: the edge reaching id is one whose walk takes its tile's falls (the bake's edge flag bit 0)
 		-- crossX, crossY[id]: where the crossing reaching id steps over the seam
 		local best, parent, how, h, done, viaFall = {}, {}, {}, newHeap(), {}, {}
@@ -524,7 +530,7 @@ local function corridor(map, opts, stats)
 				best[id], parent[id], how[id], viaFall[id] = c, from, kind, fall
 				crossX[id], crossY[id] = cx, cy
 				local x, y = at(g, n)
-				hPush(h, c + dist(x, y, ax, ay), id)
+				hPush(h, c + guess(x, y), id)
 			end
 		end
 		local curId, curC
@@ -535,6 +541,10 @@ local function corridor(map, opts, stats)
 			push(sd[1], sd[2], sd[3], nil, "seed")
 		end
 		local st = { done = done, parent = parent, how = how, viaFall = viaFall, crossX = crossX, crossY = crossY }
+		-- the least bound still open, or nil once the search has settled all it reaches
+		function st.top()
+			return h.n > 0 and h.f[1] or nil
+		end
 		function st.run(limit, want, first)
 			local left = 0
 			for id in pairs(want or NONE) do
@@ -549,11 +559,14 @@ local function corridor(map, opts, stats)
 				local topF, id = hPop(h)
 				local g, n, c = graphOf(id), id % KEY, best[id]
 				local x, y = at(g, n)
-				if not done[id] and topF <= c + dist(x, y, ax, ay) + 1e-6 then
+				if not done[id] and topF <= c + guess(x, y) + 1e-6 then
 					done[id] = c
 					curId, curC = id, c
-					expand(g, n, x, y, visit)
+					step(g, n, x, y, visit)
 					Check()
+					if st.halt and st.halt() then
+						return "halt"
+					end
 					if want and want[id] then
 						left = left - 1
 						if left == 0 or first then
@@ -591,13 +604,55 @@ local function corridor(map, opts, stats)
 	}
 end
 
+-- The gate-graph steps of a walk added to `line`: order holds its node ids (corridor's) in walking order, and how,
+-- viaFall, crossX and crossY at i say how the walk reaches order[i] from order[i - 1].
+local function middleLine(line, map, C, opts, stats, order, how, viaFall, crossX, crossY)
+	local graphOf, falls = C.graphOf, opts.falls
+	for i = 2, #order do
+		local g, n = graphOf(order[i]), order[i] % KEY
+		local kind = how[i]
+		Mesh.Begin(map, {})
+		local tile = Mesh.Use(g.row, g.col)
+		Mesh.Release()
+		if kind == "edge" then
+			local p0 = graphOf(order[i - 1]) == g and nodeOf(map, tile, order[i - 1] % KEY) or nil
+			local p1 = nodeOf(map, tile, n)
+			-- an edge whose walk takes no fall is drawn without them, so its tile's records are never read
+			local o = { falls = falls and viaFall[i], rate = opts.rate }
+			-- the graph holds this walk, so a tile search that finds none is a bug, never a straight line
+			if not (p0 and p1 and drawEdge(line, map, tile, p0, p1, o, stats)) then
+				error(string.format("gate-graph edge in tile %d/%d not drawn", g.row, g.col))
+			end
+		elseif kind == "fall" or kind == "step" then
+			-- the landing ends a link costing what its record charged, ledge to landing
+			local g0, n0 = graphOf(order[i - 1]), order[i - 1] % KEY
+			local rec = T.Record(g0, g0.ref[n0 + 1] + 1)
+			local p = nodeOf(map, tile, n)
+			if p then
+				line[#line + 1] = {
+					X = p.x,
+					Y = p.y,
+					z = p.z,
+					fall = kind == "fall" or nil,
+					link = rec.cost / STEPS,
+					tile = tile,
+					t = p.t,
+				}
+			end
+		elseif kind == "cross" then
+			-- the seam point the crossing was costed through; what follows starts at this tile's gate middle
+			line[#line + 1] = { X = crossX[i], Y = crossY[i], tile = tile }
+		end
+	end
+end
+
 -- The walk from ends `starts` to ends `goals` (place): its line ({ X, Y, z or tile and t, fall, link } in walking
 -- order), or nil.
 local function plan(map, starts, goals, opts, stats)
 	local a, b = starts[1], goals[1]
 	local falls = opts.falls
 	local C = corridor(map, opts, stats)
-	local graph, graphOf, pass, spread = C.graph, C.graphOf, C.pass, C.spread
+	local graph, pass, spread = C.graph, C.pass, C.spread
 	local best, line
 	-- ends in one tile or in touching ones: the search over just those tiles is a candidate. Two touching tiles share a
 	-- border or a corner; across a corner the walk crosses one of the other two tiles of the block, so all four are
@@ -793,42 +848,7 @@ local function plan(map, starts, goals, opts, stats)
 	line = {}
 	addPath(line, pathA, a.tile)
 	pin(line[1], starts[rootA])
-	for i = 2, #order do
-		local g, n = graphOf(order[i]), order[i] % KEY
-		local kind = how[i]
-		Mesh.Begin(map, {})
-		local tile = Mesh.Use(g.row, g.col)
-		Mesh.Release()
-		if kind == "edge" then
-			local p0 = graphOf(order[i - 1]) == g and nodeOf(map, tile, order[i - 1] % KEY) or nil
-			local p1 = nodeOf(map, tile, n)
-			-- an edge whose walk takes no fall is drawn without them, so its tile's records are never read
-			local o = { falls = falls and viaFall[i], rate = opts.rate }
-			-- the graph holds this walk, so a tile search that finds none is a bug, never a straight line
-			if not (p0 and p1 and drawEdge(line, map, tile, p0, p1, o, stats)) then
-				error(string.format("gate-graph edge in tile %d/%d not drawn", g.row, g.col))
-			end
-		elseif kind == "fall" or kind == "step" then
-			-- the landing ends a link costing what its record charged, ledge to landing
-			local g0, n0 = graphOf(order[i - 1]), order[i - 1] % KEY
-			local rec = T.Record(g0, g0.ref[n0 + 1] + 1)
-			local p = nodeOf(map, tile, n)
-			if p then
-				line[#line + 1] = {
-					X = p.x,
-					Y = p.y,
-					z = p.z,
-					fall = kind == "fall" or nil,
-					link = rec.cost / STEPS,
-					tile = tile,
-					t = p.t,
-				}
-			end
-		elseif kind == "cross" then
-			-- the seam point the crossing was costed through; what follows starts at this tile's gate middle
-			line[#line + 1] = { X = crossX[i], Y = crossY[i], tile = tile }
-		end
-	end
+	middleLine(line, map, C, opts, stats, order, how, viaFall, crossX, crossY)
 	addReversed(line, pathR, b.tile)
 	pin(line[#line], goals[rootB])
 	stats.middle, stats.mode = #order, "gates"
@@ -937,7 +957,8 @@ ns.MeshWalk = {
 	place = place,
 	corridor = corridor,
 	tileNodes = tileNodes,
-	plan = plan,
+	walk = walk,
+	middleLine = middleLine,
 	finish = finish,
 	addPath = addPath,
 	addReversed = addReversed,

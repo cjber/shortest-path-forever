@@ -520,6 +520,35 @@ end
 -- the tile from every node a walk starts at (a gate or an incoming landing) to every node it ends at (a gate or a
 -- ledge), walking, then with the tile's falls where that is cheaper (flag 1), in centi-seconds of running.
 local RUN, XY_STEPS = 7, 15 -- yd/s (mesh_layout.RUN), steps per yard
+
+-- Each tile's gate graph for tiles with gates (build.gates), by tile key, as build.install takes it: every gate to
+-- every other gate of its tile, costing the straight run between their middles in centiseconds, rounded up, so no
+-- edge is cheaper than its walk (the runtime's search bounds take that for granted).
+function build.gateEdges(tiles)
+	local function middle(g)
+		local along, across = (g.lo + g.hi) / 2, XY_BIAS + g.side % 2 * TILE_STEPS
+		if g.side < 2 then
+			return across, along
+		end
+		return along, across
+	end
+	local edges = {}
+	for key, tile in pairs(tiles) do
+		local list = {}
+		for i, g in ipairs(tile.gates) do
+			local gx, gy = middle(g)
+			for j, h in ipairs(tile.gates) do
+				if i ~= j then
+					local hx, hy = middle(h)
+					local run = math.sqrt((gx - hx) ^ 2 + (gy - hy) ^ 2)
+					list[#list + 1] = { i - 1, j - 1, math.ceil(run / XY_STEPS / RUN * 100), 0 }
+				end
+			end
+		end
+		edges[key] = list
+	end
+	return edges
+end
 local function costed(map, keys)
 	local ns = mesh()
 	local Mesh, T = ns.Mesh, ns.MeshTile

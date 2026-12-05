@@ -23,20 +23,7 @@ for col = 40, 40 + COLS - 1 do
 	tiles[ROW * build.ROW + col] = tile
 end
 build.gates(tiles)
--- Each tile's gate graph: a gate to the facing side costs the tile's width run, to a side it meets at a corner nothing.
-local edges = {}
-for key, tile in pairs(tiles) do
-	local list = {}
-	for i, g in ipairs(tile.gates) do
-		for j, h in ipairs(tile.gates) do
-			if i ~= j then
-				local across = math.floor(g.side / 2) == math.floor(h.side / 2)
-				list[#list + 1] = { i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
-			end
-		end
-	end
-	edges[key] = list
-end
+local edges = build.gateEdges(tiles)
 T.Clear()
 build.install(env, 9, tiles, edges)
 local function at(col, ix, iy)

@@ -250,33 +250,22 @@ end
 
 -- Batches ---------------------------------------------------------------------------------------------------------
 
--- The walk from a batch's point to target i, or from target i to it when reverse.
-local function measure(job, i, callback)
-	local target = job.targets[i]
-	local from, to = job.from, target
-	if job.reverse then
-		from, to = target, job.from
+-- The batch done: every target settled, or the search failed.
+local function finished(job, reason)
+	job.current, job.done, job.reason = nil, true, reason
+	if not job.paused and job.callback then
+		job.callback(job.costs, reason, job)
 	end
-	local sub = Mesh.FindCost(job.map, from, to, callback, job.waterWalking, job.hazards)
-	sub.owner = job
-	return sub
 end
 
-local advance
-
 -- Target `i` settled: its cost, or false. The answers go to progress while the batch runs; a paused batch keeps them
--- on the job for whoever resumes it.
+-- on the job for whoever resumes it. job.radius moves on to the nearest target in the plane still unsettled.
 local function settled(job, i, cost, reason)
-	job.current = nil
-	if job.cancelled then
+	if job.cancelled or job.done then
 		return
 	end
 	if reason == "error" then
-		job.done, job.reason = true, "error"
-		if not job.paused and job.callback then
-			job.callback(job.costs, "error", job)
-		end
-		return
+		return finished(job, "error")
 	end
 	job.costs[i] = cost or false
 	-- A walk off the mesh found no triangle on the map for either end, the batch's own point included.
@@ -284,34 +273,48 @@ local function settled(job, i, cost, reason)
 		job.offmesh = true
 	end
 	job.revision = job.revision + 1
-	advance(job)
-end
-
--- Measures the nearest unsettled target next, so every target still unsettled is at least `radius` away.
-advance = function(job)
 	local order = job.order
 	while job.next <= #order and job.costs[order[job.next]] ~= nil do
 		job.next = job.next + 1
 	end
-	local i = order[job.next]
-	job.radius = i and plane(job.from, job.targets[i]) or huge
-	if not i then
-		job.done = true
-		job.reason = job.offmesh and "offmesh" or nil
-		if not job.paused and job.callback then
-			job.callback(job.costs, job.reason, job)
-		end
-		return
-	end
-	if job.paused then
-		return
-	end
-	if job.revision > 0 and job.progress then
+	local n = order[job.next]
+	job.radius = n and plane(job.from, job.targets[n]) or huge
+	if not n then
+		finished(job, job.offmesh and "offmesh" or nil)
+	elseif not job.paused and job.progress then
 		job.progress(job.costs, nil, job)
 	end
-	job.current = measure(job, i, function(cost, reason)
-		settled(job, i, cost, reason)
-	end)
+end
+
+-- The batch's search (Mesh.FindMany) over the targets not yet settled, queued as its own job.
+local function search(job)
+	local targets, index = {}, {}
+	for _, i in ipairs(job.order) do
+		if job.costs[i] == nil then
+			targets[#targets + 1] = job.targets[i]
+			index[#targets] = i
+		end
+	end
+	-- Settles reach the batch from inside the search's job; each goes out on a later frame, in order, as a walk's
+	-- answer does, so the journey's callbacks run outside it.
+	local batch = Mesh.FindMany(
+		job.map,
+		job.from,
+		targets,
+		job.waterWalking,
+		job.reverse,
+		job.hazards,
+		function(k, cost, reason)
+			Path.after(function()
+				settled(job, index[k], cost, reason)
+			end)
+		end,
+		function()
+			return job.paused or job.cancelled
+		end
+	)
+	job.batch, job.current = batch, batch.job
+	batch.job.owner = job
 end
 
 -- Whether two points at one plane point stand on one floor: an end stands on the surface within 10 yd of it
@@ -326,8 +329,9 @@ end
 
 -- Walk costs from one point to many: callback(costs, reason, job) completes once and progress(costs, nil, job) runs
 -- as each target settles. costs[i] is nil until settled, then the running-yard cost or false when no walk joins them;
--- reverse measures each target's walk to `from`. Targets settle nearest first, so job.radius bounds every unsettled
--- one (math.huge once all are). A map with no walking data completes with every cost false and reason "nodata".
+-- reverse measures each target's walk to `from`. job.radius is the plane distance of the nearest target still
+-- unsettled, a bound on every unsettled walk (math.huge once all are). A map with no walking data completes with every
+-- cost false and reason "nodata".
 ---@param map number
 ---@param from SPFPoint
 ---@param targets SPFPoint[]
@@ -384,12 +388,17 @@ function Path.FindMany(map, from, targets, callback, waterWalking, reverse, prog
 		return distance[a] < distance[b] or distance[a] == distance[b] and a < b
 	end)
 	job.valid = true
-	-- Answers come on a later frame, as every walk's does.
-	Path.after(function()
-		if not job.cancelled and not job.current then
-			advance(job)
-		end
-	end)
+	job.radius = job.order[1] and distance[job.order[1]] or huge
+	if job.order[1] then
+		search(job)
+	else
+		-- Answers come on a later frame, as every walk's does.
+		Path.after(function()
+			if not job.cancelled then
+				finished(job, nil)
+			end
+		end)
+	end
 	return job
 end
 
@@ -449,10 +458,12 @@ function Path.Resume(job)
 	end
 	job.paused = false
 	if job.targets then
-		if job.current then
-			Mesh.Resume(job.current)
+		-- a batch whose search stopped for the pause queues the rest; one that never started is queued again
+		if job.current.done then
+			job.current = job.batch.resume()
+			job.current.owner = job
 		else
-			advance(job)
+			Mesh.Resume(job.current)
 		end
 	else
 		queue[#queue + 1] = job

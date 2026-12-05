@@ -9,10 +9,10 @@ end
 -- arguments and answer as it does. Points run from the start to the goal as given; the cost is real running yards,
 -- a swum yard counted as SWIM unless the player walks on water; a hazard profile changes the route chosen, never the
 -- cost; points.wet is the drawn yards over water.
-local Mesh, T, MeshSight = ns.Mesh, ns.MeshTile, ns.MeshSight
+local Mesh, T, MeshSight, W = ns.Mesh, ns.MeshTile, ns.MeshSight, ns.MeshWalk
 
-local sqrt = math.sqrt
-local STEPS = T.STEPS
+local sqrt, abs = math.sqrt, math.abs
+local STEPS, KEY = T.STEPS, Mesh.KEY
 -- A swum yard counts as three running ones. Beyond the slower pace (4.7 against 7 yd/s),
 -- swimming means climbing out at a bank that may be a cliff, aggro from things that cannot be outrun, and fatigue far
 -- from shore. Walking on water is running.
@@ -82,11 +82,35 @@ local function measure(map, points, swim)
 	return cost, wet
 end
 
--- The walk from `from` to `to` as Path.Find answers it: callback(points, cost) or callback(nil, reason).
-local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
-	if hazards and hazards.ConnectorWalk(from, to) then
-		hazards = nil
+-- A walk's answer (Mesh.Walk's, measured) as Path.Find gives it: points { map, x, y, z, fall } from `from` to `to`
+-- with points.wet, and the cost, an end off the mesh adding its straight line to the mesh.
+local function answer(map, from, to, w, snapGoal)
+	local cost = w.cost
+	local points = {}
+	if w.startOff then
+		points[1] = { map = map, x = from.x, y = from.y, z = from.z }
 	end
+	for _, p in ipairs(w.points) do
+		points[#points + 1] = { map = map, x = p.x, y = p.y, z = p.z, fall = p.fall }
+	end
+	if w.startOff then
+		cost = cost + dist(from, points[2])
+	else
+		points[1].x, points[1].y = from.x, from.y
+	end
+	local last = points[#points]
+	if w.goalOff and not snapGoal then
+		cost = cost + dist(last, to)
+		points[#points + 1] = { map = map, x = to.x, y = to.y, z = to.z }
+	elseif not w.goalOff then
+		last.x, last.y = to.x, to.y
+	end
+	points.wet = w.wet
+	return points, cost
+end
+
+-- A walk's search options: the swim rate unless waterWalking, the hazard profile's rates, and measure.
+local function optsFor(map, waterWalking, hazards)
 	local swim = waterWalking and 1 or SWIM
 	local opts = {
 		measure = function(points)
@@ -96,32 +120,19 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 	if swim ~= 1 or hazards then
 		opts.rate, opts.hazards, opts.swim = rater(map, swim, hazards), hazards, swim ~= 1
 	end
-	return Mesh.Request(map, from, to, opts, function(answer, reason)
-		if not answer then
+	return opts
+end
+
+-- The walk from `from` to `to` as Path.Find answers it: callback(points, cost) or callback(nil, reason).
+local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
+	if hazards and hazards.ConnectorWalk(from, to) then
+		hazards = nil
+	end
+	return Mesh.Request(map, from, to, optsFor(map, waterWalking, hazards), function(w, reason)
+		if not w then
 			return callback(nil, reason)
 		end
-		local cost, wet = answer.cost, answer.wet
-		local points = {}
-		if answer.startOff then
-			points[1] = { map = map, x = from.x, y = from.y, z = from.z }
-		end
-		for _, p in ipairs(answer.points) do
-			points[#points + 1] = { map = map, x = p.x, y = p.y, z = p.z, fall = p.fall }
-		end
-		if answer.startOff then
-			cost = cost + dist(from, points[2])
-		else
-			points[1].x, points[1].y = from.x, from.y
-		end
-		local last = points[#points]
-		if answer.goalOff and not snapGoal then
-			cost = cost + dist(last, to)
-			points[#points + 1] = { map = map, x = to.x, y = to.y, z = to.z }
-		elseif not answer.goalOff then
-			last.x, last.y = to.x, to.y
-		end
-		points.wet = wet
-		callback(points, cost)
+		callback(answer(map, from, to, w, snapGoal))
 	end)
 end
 
@@ -162,4 +173,218 @@ function Mesh.FindCost(map, from, to, callback, waterWalking, hazards)
 		callback(points and cost, not points and cost or nil, job)
 	end)
 	return job
+end
+
+-- Batches -----------------------------------------------------------------------------------------------------------
+
+-- One walk alone, measured: its cost as Mesh.FindCost gives it, or false and the reason.
+local function single(map, a, b, waterWalking, hazards)
+	if hazards and hazards.ConnectorWalk(a, b) then
+		hazards = nil
+	end
+	local opts = optsFor(map, waterWalking, hazards)
+	local w, reason = W.walk(map, a, b, opts)
+	if not w then
+		return false, reason
+	end
+	w.cost, w.wet = opts.measure(w.points)
+	local _, cost = answer(map, a, b, w)
+	return cost
+end
+
+-- tile's nodes as a spread's targets: the list, and the node of each list place.
+local function nodeTargets(map, tile)
+	local list, nodeAt = {}, {}
+	for n, p in pairs(W.tileNodes(map, tile) or {}) do
+		if p then
+			list[#list + 1] = { tile = tile, t = p.t, x = p.x, y = p.y }
+			nodeAt[#list] = n
+		end
+	end
+	return list, nodeAt
+end
+
+---Walk costs from `from` to every one of `targets` (each target's to `from` when reverse) in one sliced job:
+---settle(i, cost, reason) as each is known, cost the running yards Mesh.FindCost gives or false with reason "offmesh"
+---or "unreachable"; settle(nil, nil, "error") when the search fails. A target in a tile touching from's, or one the
+---hazard profile calls a connector walk, is walked alone. The rest share one search of the gate graph, Dijkstra from
+---from's tile nodes: a target settles once its cheapest node's cost plus its own tile's search on to it is no more than
+---every bound still open, so no unsettled node is on a cheaper walk, and its walk is drawn and measured as a single
+---walk's is. halt() is asked as the search runs; once it says stop the job ends, and batch.resume() queues the rest.
+---Returns the batch, batch.job its queued job.
+function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settle, halt)
+	local opts = optsFor(map, waterWalking, hazards)
+	opts.falls = true
+	local stats = { searches = 0, expanded = 0, middle = 0, runDrawn = 0 }
+	local function ends(target)
+		if reverse then
+			return target, from
+		end
+		return from, target
+	end
+	local src, singles, far, nextSingle
+	local C, st, srcR, srcIndex, srcNodeAt, want
+	-- the batch's own point and every target placed; those near it, or connector walks, go alone
+	local function setup()
+		Mesh.Begin(map, { falls = true })
+		src = W.place(map, from)
+		Mesh.Release()
+		singles, far, nextSingle = {}, {}, 1
+		for i, target in ipairs(targets) do
+			Mesh.Begin(map, { falls = true })
+			local placed = src and W.place(map, target)
+			Mesh.Release()
+			if not placed then
+				settle(i, false, "offmesh")
+			else
+				local a, b = ends(target)
+				local tile, home = placed[1].tile, src[1].tile
+				if
+					hazards and hazards.ConnectorWalk(a, b)
+					or abs(tile.row - home.row) <= 1 and abs(tile.col - home.col) <= 1
+				then
+					singles[#singles + 1] = i
+				else
+					far[#far + 1] = { i = i, ends = placed, tile = tile }
+				end
+			end
+		end
+	end
+	-- the gate-graph search from the batch's tile, and each far target's search of its own tile on to it
+	local function start()
+		local home = src[1].tile
+		C = W.corridor(map, opts, stats)
+		local gs = C.graph(home.row, home.col)
+		local list
+		list, srcNodeAt = nodeTargets(map, home)
+		srcR = C.spread({ [home.key] = true }, src, list, { reverse = reverse })
+		local seeds = {}
+		srcIndex = {}
+		for k, n in pairs(srcNodeAt) do
+			srcIndex[n] = k
+			if gs and srcR.cost[k] then
+				seeds[#seeds + 1] = { gs, n, srcR.cost[k] }
+			end
+		end
+		st = C.pass(seeds, nil, nil, reverse)
+		st.halt = halt
+		want = {}
+		for _, f in ipairs(far) do
+			local g = C.graph(f.tile.row, f.tile.col)
+			local flist, fNodeAt = nodeTargets(map, f.tile)
+			f.R = C.spread({ [f.tile.key] = true }, f.ends, flist, { reverse = not reverse })
+			for k, n in pairs(fNodeAt) do
+				if g and f.R.cost[k] then
+					local id = g.key * KEY + n
+					want[id] = want[id] or {}
+					want[id][#want[id] + 1] = { f, k }
+				end
+			end
+		end
+	end
+	-- far target f's walk through the gate graph to its cheapest node, measured
+	local function draw(f)
+		local order, how, viaFall, crossX, crossY = {}, {}, {}, {}, {}
+		local id = f.id
+		while id do
+			order[#order + 1] = id
+			id = st.parent[id]
+		end
+		-- the search's parents run back to the batch's tile; walking order starts at the walk's start
+		if not reverse then
+			for k = 1, #order / 2 do
+				order[k], order[#order + 1 - k] = order[#order + 1 - k], order[k]
+			end
+		end
+		for k = 2, #order do
+			-- a forward search keeps how a node is reached on the node, a reverse one on the node it leaves
+			local o = reverse and order[k - 1] or order[k]
+			how[k], viaFall[k], crossX[k], crossY[k] = st.how[o], st.viaFall[o], st.crossX[o], st.crossY[o]
+		end
+		local first, last
+		local line = {}
+		if reverse then
+			local _, path, root = f.R.path(f.k)
+			W.addPath(line, path, f.tile)
+			W.pin(line[1], f.ends[root])
+			W.middleLine(line, map, C, opts, stats, order, how, viaFall, crossX, crossY)
+			_, path, root = srcR.path(srcIndex[order[#order] % KEY])
+			W.addReversed(line, path, src[1].tile)
+			W.pin(line[#line], src[root])
+			first, last = f.ends, src
+		else
+			local _, path, root = srcR.path(srcIndex[order[1] % KEY])
+			W.addPath(line, path, src[1].tile)
+			W.pin(line[1], src[root])
+			W.middleLine(line, map, C, opts, stats, order, how, viaFall, crossX, crossY)
+			_, path, root = f.R.path(f.k)
+			W.addReversed(line, path, f.tile)
+			W.pin(line[#line], f.ends[root])
+			first, last = src, f.ends
+		end
+		local w = { points = W.finish(line), startOff = first[1].off, goalOff = last[1].off }
+		w.cost, w.wet = opts.measure(w.points)
+		local a, b = ends(targets[f.i])
+		local _, cost = answer(map, a, b, w)
+		return cost
+	end
+	local left
+	local function go()
+		if not singles then
+			setup()
+		end
+		while nextSingle <= #singles do
+			if halt() then
+				return
+			end
+			local i = singles[nextSingle]
+			nextSingle = nextSingle + 1
+			local a, b = ends(targets[i])
+			settle(i, single(map, a, b, waterWalking, hazards))
+		end
+		if not far[1] then
+			return
+		end
+		if not st then
+			start()
+			left = #far
+		end
+		while left > 0 do
+			local r = st.run(nil, want, true)
+			if r == "halt" then
+				return
+			end
+			for _, fk in ipairs(r and want[r] or {}) do
+				local f, k = fk[1], fk[2]
+				local c = st.done[r] + f.R.cost[k]
+				if not f.U or c < f.U then
+					f.U, f.id, f.k = c, r, k
+				end
+			end
+			-- a settled cost plus the target tile's search is a walk; once the least open bound reaches it, none cheaper
+			local top = st.top()
+			for _, f in ipairs(far) do
+				if not f.settled and (not r or f.U and (not top or f.U <= top)) then
+					f.settled, left = true, left - 1
+					if f.U then
+						settle(f.i, draw(f))
+					else
+						settle(f.i, false, "unreachable")
+					end
+					if halt() then
+						return
+					end
+				end
+			end
+		end
+	end
+	local batch = {}
+	function batch.resume()
+		batch.job = Mesh.Queue(function()
+			settle(nil, nil, "error")
+		end, go)
+		return batch.job
+	end
+	batch.resume()
+	return batch
 end

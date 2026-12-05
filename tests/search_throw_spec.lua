@@ -48,20 +48,7 @@ for row = 192, 194 do
 	end
 end
 build.gates(tiles)
--- Each tile's gate graph: a gate to the facing side costs the tile's width run, to a side it meets at a corner nothing.
-local edges = {}
-for key, tile in pairs(tiles) do
-	local list = {}
-	for i, g in ipairs(tile.gates) do
-		for j, h in ipairs(tile.gates) do
-			if i ~= j then
-				local across = math.floor(g.side / 2) == math.floor(h.side / 2)
-				list[#list + 1] = { i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
-			end
-		end
-	end
-	edges[key] = list
-end
+local edges = build.gateEdges(tiles)
 build.install(mesh, 0, tiles, edges)
 -- A throw inside a queued walk's own coroutine.
 local throwInPath
@@ -73,6 +60,24 @@ ns.Mesh.Request = function(map, a, b, opts, callback)
 		end)
 	end
 	return request(map, a, b, opts, callback)
+end
+-- And inside a batch's (Path.FindMany).
+local many = ns.Mesh.FindMany
+ns.Mesh.FindMany = function(map, from, targets, waterWalking, reverse, hazards, settle, halt)
+	if throwInPath then
+		local batch = {}
+		function batch.resume()
+			batch.job = ns.Mesh.Queue(function()
+				settle(nil, nil, "error")
+			end, function()
+				error("injected path throw")
+			end)
+			return batch.job
+		end
+		batch.resume()
+		return batch
+	end
+	return many(map, from, targets, waterWalking, reverse, hazards, settle, halt)
 end
 ns.faction, ns.level = "Alliance", 40
 
