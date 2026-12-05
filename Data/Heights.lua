@@ -2,7 +2,7 @@
 -- Source: classic-db creature spawns and QUESTGIVER, CHEST and GOOBER gameobject spawns, matched to the
 -- walking maps' surfaces by tools/bake_heights.lua.
 -- DB: https://github.com/cmangos/classic-db/tree/22b51464f1625f6ef6275771de1f5466c6f5d19e
--- SpawnHeights[map][row * 100 + col]: the spawns in walking-mesh tile (row, col) standing within a cell of
+-- SpawnHeights[map][row * 100 + col]: the spawns in ADT tile (row, col) standing within a cell of
 -- another surface more than ZTOL away, as space-separated world x, y and the height of the surface they
 -- stand on, in whole yards.
 local ns = select(2, ...)

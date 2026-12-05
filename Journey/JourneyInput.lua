@@ -155,6 +155,9 @@ local UNDERGROUND = {
 	[1458] = { floor = -43.1, surface = 55.718 },
 }
 
+-- The side of an ADT tile in yards, the unit Data/Heights.lua buckets spawns by.
+local ADT = 1600 / 3
+
 -- The height of the NPC or quest object spawn nearest (x, y) on map, within radius yards, when it stands over or
 -- under another walkable surface (Data/Heights.lua). QuestieDB's spawns have no height, so a journey to one ended on
 -- the cheapest surface there: the hill over Azurelode Mine rather than the miners inside it. With this height the walk
@@ -170,14 +173,13 @@ function ns.SpawnHeight(map, x, y, radius)
 	if not heights then
 		return nil
 	end
-	local TILE = ns.MeshTile.TILE
 	x, y = floor(x + 0.5), floor(y + 0.5)
-	-- A list is one walking-mesh tile's (row * 100 + col); the box's corners name every tile it reaches, a radius
-	-- being far below a tile.
+	-- A list is one ADT tile's (row * 100 + col, tools/gen_heights.py); the box's corners name every tile it reaches,
+	-- a radius being far below a tile.
 	local best, gap, seen = nil, radius * radius, {}
 	for _, dx in ipairs({ -radius, radius }) do
 		for _, dy in ipairs({ -radius, radius }) do
-			local k = (31 - floor((x + dx) / TILE)) * 100 + 31 - floor((y + dy) / TILE)
+			local k = (31 - floor((x + dx) / ADT)) * 100 + 31 - floor((y + dy) / ADT)
 			if not seen[k] then
 				seen[k] = true
 				for sx, sy, sz in (heights[k] or ""):gmatch("(%S+) (%S+) (%S+)") do

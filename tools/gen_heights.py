@@ -36,7 +36,7 @@ MAPS = ("0", "1")
 # objects a quest has you use). Doors, chairs, signs and traps are never a journey's goal.
 OBJECT_TYPES = {2, 3, 10}
 TUPLES = re.compile(r"\(((?:'(?:\\.|[^'\\])*'|[^()'])*)\)")
-# The walking mesh's tile side: Routing/MeshTile.lua's TILE.
+# The side of an ADT tile, the unit the lists bucket by (Journey/JourneyInput.lua's ADT).
 TILE = 1600 / 3
 
 
@@ -101,7 +101,7 @@ def bake(rows, pack):
 
 
 def tile_key(x, y):
-    """The walking-mesh tile (row * 100 + col) holding world (x, y), as Journey/JourneyInput.lua's ns.SpawnHeight
+    """The ADT tile (row * 100 + col) holding world (x, y), as Journey/JourneyInput.lua's ns.SpawnHeight
     computes it."""
     return (31 - math.floor(x / TILE)) * 100 + 31 - math.floor(y / TILE)
 
@@ -121,7 +121,7 @@ def render(kept):
         "-- Source: classic-db creature spawns and QUESTGIVER, CHEST and GOOBER gameobject spawns, matched to the",
         "-- walking mesh's surfaces by tools/bake_mesh_heights.lua.",
         f"-- DB: https://github.com/cmangos/classic-db/tree/{DB_REV}",
-        "-- SpawnHeights[map][row * 100 + col]: the spawns in walking-mesh tile (row, col) where an end placed without",
+        "-- SpawnHeights[map][row * 100 + col]: the spawns in ADT tile (row, col) where an end placed without",
         "-- a height lands on another surface than theirs, as space-separated world x, y and the height of the",
         "-- surface they stand on, in whole yards.",
         "local ns = select(2, ...)",
