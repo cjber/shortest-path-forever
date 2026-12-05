@@ -522,6 +522,7 @@ L["A recorded location is outside the walking map. The farming tour has stopped.
 	"Una ubicación registrada está fuera del mapa para caminar. La ruta de recolección se ha detenido." -- mt
 L["A recorded location could not be reached. The farming tour has stopped."] =
 	"No se pudo llegar a una ubicación registrada. La ruta de recolección se ha detenido." -- mt
+L["/path clear - end the current journey"] = "/path clear - terminar el viaje actual" -- mt
 L["/path farm - choose recorded gathering locations"] = "/path farm - elegir ubicaciones de recolección registradas" -- mt
 L["%d. %s (%.1f, %.1f)"] = "%d. %s (%.1f, %.1f)" -- mt
 L["A journey can have up to 64 stops."] = "Un viaje puede tener hasta 64 paradas." -- mt
@@ -667,6 +668,6 @@ L["Use engineering teleports"] = "Usar teletransportadores de ingeniería"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"Los viajes pueden empezar con un teletransportador de ingeniería de tus bolsas. Se cuenta el tiempo de reutilización."
 L["Equip %s, then use it when ready"] = "Equipa %s y úsalo cuando esté listo"
-L["Faster login."] = "Inicio de sesión más rápido."
+L["Faster routes with Follow roads on."] = "Rutas más rápidas con Seguir caminos activado." -- mt
 L["Finding your floor: walk a few steps or point at a nearby NPC."] =
 	"Buscando tu suelo: camina unos pasos o señala a un PNJ cercano."

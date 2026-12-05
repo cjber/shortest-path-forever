@@ -19,23 +19,13 @@ local function equal(actual, expected, label)
 	assert(actual == expected, label .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
 end
 
-local timers = {}
-env.C_Timer = {
-	After = function(_, fn)
-		timers[#timers + 1] = fn
-	end,
-}
 local combat = false
 env.InCombatLockdown = function()
 	return combat
 end
 -- The next frame: Subscribe's callbacks run.
 local function frame()
-	local due = timers
-	timers = {}
-	for _, fn in ipairs(due) do
-		fn()
-	end
+	driver.frame()
 end
 local heard = {}
 local function last()

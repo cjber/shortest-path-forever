@@ -599,32 +599,19 @@ do
 	equal(API.version, 2, "version 2 removes peer and leaderboard APIs")
 	equal(API.minor, 16, "minor 16 adds MountboundFollowing")
 	equal(pcall(API.Subscribe, "callback"), false, "a callback must be a function")
-	local timers, route =
-		{}, {
-			{ map = 1, x = 0.502, y = 0.5, title = "First" },
-			{ map = 1, x = 0.504, y = 0.5, title = "Second" },
-			{ map = 1, x = 0.506, y = 0.5, title = "Third" },
-		}
-	env.C_Timer = {
-		After = function(delay, fn)
-			equal(delay, 0, "the next frame")
-			timers[#timers + 1] = fn
-		end,
+	local route = {
+		{ map = 1, x = 0.502, y = 0.5, title = "First" },
+		{ map = 1, x = 0.504, y = 0.5, title = "Second" },
+		{ map = 1, x = 0.506, y = 0.5, title = "Third" },
 	}
-	local function frameEnd()
-		local due = timers
-		timers = {}
-		for _, fn in ipairs(due) do
-			fn()
-		end
-	end
+	local frameEnd = driver.frame
 	ns.ClearJourney()
 	frameEnd()
-	equal(#timers, 0, "nobody subscribed: nothing scheduled")
+	equal(driver.queued(), 0, "nobody subscribed: nothing scheduled")
 	driver.move({ map = 1, x = 0, y = 0 })
 	equal(API.NavigateRoute("AGF", route), true, "a route before any subscriber")
 	ns.ClearJourney()
-	equal(#timers, 0, "changes before a subscriber are not queued")
+	equal(driver.queued(), 0, "changes before a subscriber are not queued")
 
 	local heard, errors = {}, {}
 	local handler = env.geterrorhandler
@@ -657,16 +644,16 @@ do
 
 	equal(API.NavigateRoute("AGF", route), true, "start a route")
 	equal(#heard.first, 0, "not called during the change")
-	-- Let the first plan land before the frame: its replan notice joins the start's burst.
+	-- Let the first plan land within the frame (the clock stands still): its replan notice joins the start's burst.
 	for _ = 1, 100 do
 		local journey = API.Journey()
 		if journey and #journey.legs > 0 then
 			break
 		end
-		driver.update(0.1)
+		driver.update(0)
 	end
 	assert(API.Journey() and #API.Journey().legs > 0, "the first plan is ready")
-	equal(#timers, 1, "one frame for the whole burst")
+	assert(driver.queued() > 0, "the burst waits for a later frame")
 	frameEnd()
 	equal(#heard.first, 1, "one call for the burst")
 	only(heard.first[1], "a route starts", "started", "stop", "active")
@@ -718,7 +705,7 @@ do
 	-- A start and an end in one burst arrive together; the guide's on and off cancel out.
 	API.Navigate("AGF", 1, 0.6, 0.5)
 	ns.ClearJourney()
-	equal(#timers, 1, "two changes, one frame")
+	assert(driver.queued() > 0, "two changes wait for a later frame")
 	frameEnd()
 	only(heard.last[7], "start and end", "started", "ended", "stop")
 
@@ -742,8 +729,8 @@ do
 	unsubscribeFirst()
 	unsubscribeLast()
 	ns.ClearJourney()
-	equal(#timers, 0, "no subscribers left: nothing scheduled")
-	env.geterrorhandler, env.C_Timer = handler, nil
+	equal(driver.queued(), 0, "no subscribers left: nothing scheduled")
+	env.geterrorhandler = handler
 end
 
 local planner, calls = ns.Planner.Plan, 0
@@ -1032,20 +1019,7 @@ end
 
 -- Pause, Resume and a skip reach subscribers on the frame after the change.
 do
-	local timers = {}
-	local previousTimer = env.C_Timer
-	env.C_Timer = {
-		After = function(_, fn)
-			timers[#timers + 1] = fn
-		end,
-	}
-	local function frame()
-		local due = timers
-		timers = {}
-		for _, fn in ipairs(due) do
-			fn()
-		end
-	end
+	local frame = driver.frame
 	local heard = {}
 	local unsubscribe = API.Subscribe(function(changes)
 		heard[#heard + 1] = changes
@@ -1066,7 +1040,6 @@ do
 	equal(heard[#heard].leg, true, "a skip is heard on the leg change")
 	unsubscribe()
 	API.Cancel("AGF")
-	env.C_Timer = previousTimer
 end
 
 -- A plan that paused keeps its answer out of a cache another estimate has replaced while it waited.

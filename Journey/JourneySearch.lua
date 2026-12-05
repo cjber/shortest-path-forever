@@ -426,11 +426,10 @@ local function Plan(feasible, incumbent, job)
 end
 
 -- Reuse only the last two endpoint searches, from the same place (Path.ReuseMany).
--- One search owns the callbacks' shared revision, preview and probe budget across resumes
----@param includeGoal boolean?
+-- One search owns the callbacks' shared revision, preview and probe budget across resumes.
 ---@param forced boolean?
 ---@param replace boolean? the followed route is no longer valid
-local function RefreshCosts(includeGoal, forced, replace)
+local function RefreshCosts(forced, replace)
 	CancelPaths()
 	search = { initial = not followed, forced = forced, replace = replace or (search and search.replace) }
 	local here = Here()
@@ -464,9 +463,8 @@ local function RefreshCosts(includeGoal, forced, replace)
 		hazardKey = hazards and hazards.key,
 	}
 	startBatch = Batches.Create(scope, startBatch, here, false)
-	if includeGoal then
-		goalBatch = Batches.Create(scope, goalBatch, goal, true)
-	end
+	-- A replan can be the first search with a readable position. Reuse the goal only after checking its inputs.
+	goalBatch = Batches.Create(scope, goalBatch, goal, true)
 	startAt, refreshedAt = here, GetTime()
 	pendingCosts, costError = 2, nil
 	if search.initial then
@@ -881,7 +879,7 @@ local function Start(point, route, state, listener, replace, policy, retry)
 		Search.timing = { at = ns.Path.clock(), frames = work.frames, cpu = work.cpu }
 	end
 	Avoid()
-	RefreshCosts(true, false, replace == true)
+	RefreshCosts(false, replace == true)
 end
 
 -- Once per driver frame with a readable position: restarts a search whose inputs changed or whose callbacks waited
@@ -898,7 +896,7 @@ local function Poll(changed, replace)
 		local costsChanged = Avoid()
 		-- A wait keeps the current hazards and settings for the plan that follows it; only the wait decides the floor.
 		if (changed or costsChanged) and not floorWaiting then
-			RefreshCosts(true, true, replace)
+			RefreshCosts(true, replace)
 			return true
 		end
 	end
@@ -918,7 +916,7 @@ local function Poll(changed, replace)
 		end
 		-- The floor settled since the last check: plan from it now, with no new Start from the caller.
 		floorWaiting, waitCheckedAt = nil, nil
-		RefreshCosts(true, true)
+		RefreshCosts(true)
 		return true
 	end
 	-- No batch has started, or a callback waited for a readable position.
@@ -929,7 +927,7 @@ local function Poll(changed, replace)
 	end
 	-- Search callbacks may finish while position is unavailable; resume from readable endpoints.
 	if stale and not (followed and UnitOnTaxi("player")) then
-		RefreshCosts(true, true)
+		RefreshCosts(true)
 		return true
 	end
 end
@@ -958,12 +956,12 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 		waterMode = mode
 		Walks.Clear()
 		startCosts, goalCosts = {}, {}
-		RefreshCosts(true, false)
+		RefreshCosts(false)
 	elseif
 		goalBatch ~= nil and (goalBatch.teleports ~= options.teleports or goalBatch.partyPortals ~= partyPortals)
 	then
 		-- A new bind point, teleport or party mage: measure the walks on from where it lands.
-		RefreshCosts(true, false)
+		RefreshCosts(false)
 	elseif pendingCosts == 0 and Walks.Pending() == 0 and not (search and search.replace) then
 		local current = Here()
 		local leg = followed and followed.legs[progress.index]
@@ -983,7 +981,7 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 			and not riding
 			and (off or retry or walkedOn or moved and GetTime() - refreshedAt >= REFRESH_EVERY)
 		then
-			RefreshCosts(false, off or retry)
+			RefreshCosts(off or retry)
 		elseif changedRide or changedSpeed or not RetimeKept() then
 			-- Planned in a path job of its own; a newer tick's replan replaces one still running.
 			if replanning then
@@ -1007,7 +1005,7 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 				then
 					-- A timed replan can expose an alternative left bounded by the previous proof.
 					-- Resume its costs before letting it replace the route with settled geometry.
-					RefreshCosts(false, changedRide)
+					RefreshCosts(changedRide)
 				else
 					ns.Path.Checkpoint()
 					if version == pathVersion and goal then

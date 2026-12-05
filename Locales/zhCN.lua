@@ -513,6 +513,7 @@ L["A recorded location is outside the walking map. The farming tour has stopped.
 	"一个已记录的位置位于步行地图之外。采集巡回已停止。" -- mt
 L["A recorded location could not be reached. The farming tour has stopped."] =
 	"无法到达一个已记录的位置。采集巡回已停止。" -- mt
+L["/path clear - end the current journey"] = "/path clear - 结束当前旅程" -- mt
 L["/path farm - choose recorded gathering locations"] = "/path farm - 选择已记录的采集位置" -- mt
 L["%d. %s (%.1f, %.1f)"] = "%d. %s (%.1f, %.1f)" -- mt
 L["A journey can have up to 64 stops."] = "一次旅程最多可有64个停靠点。" -- mt
@@ -655,6 +656,6 @@ L["Use engineering teleports"] = "使用工程传送器"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"旅程可以从使用背包中的工程传送器开始，并计入冷却时间。"
 L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"
-L["Faster login."] = "登录更快。"
+L["Faster routes with Follow roads on."] = "开启沿道路行走时路线计算更快。" -- mt
 L["Finding your floor: walk a few steps or point at a nearby NPC."] =
 	"正在确定你所在的楼层：走几步，或指向附近的 NPC。"

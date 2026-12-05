@@ -36,6 +36,7 @@ _G.UiMapPoint = {
 	end,
 }
 _G.Enum = {
+	CompressionMethod = { Zlib = 1 },
 	FlightPathFaction = { Neutral = 0, Horde = 1, Alliance = 2 },
 	FlightPathState = { Current = 0, Reachable = 1, Unreachable = 2 },
 	UIMapType = { Cosmic = 0, World = 1, Continent = 2, Zone = 3, Dungeon = 4, Micro = 5, Orphan = 6 },
@@ -297,7 +298,7 @@ _G.MenuUtil = {
 			end,
 			CreateButton = function(_, text, click)
 				context[text] = { click = click }
-				return { SetEnabled = noop }
+				return { SetEnabled = noop, SetTooltip = noop }
 			end,
 		}
 		generator(owner, root)

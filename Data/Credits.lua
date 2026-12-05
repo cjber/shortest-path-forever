@@ -4,6 +4,13 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
+		{ name = "Gieryic", what = "Walks with Follow roads on calculate in a fraction of the time" },
+		{ name = "97Buckeye", what = "Walks with Follow roads on calculate in a fraction of the time" },
+		{ name = "user_ly2uawd9cubkvyzq", what = "Walks with Follow roads on calculate in a fraction of the time" },
+		{ name = "Enel3008", what = "Walks with Follow roads on calculate in a fraction of the time" },
+		{ name = "pala1", what = "RestedXP guides keep one destination while the step stays" },
+		{ name = "KonungrJoe", what = "/path clear ends the current journey" },
+		{ name = "user_g6ekag6wehbsf49n", what = "The report menu opens over map pins, so map marks can be cleared" },
 		{ name = "colsephiroth", what = "Journey-key clicks on Questie minimap icons plan a journey" },
 		{ name = "xalic", what = "No Lua error hovering Questie minimap icons" },
 		{ name = "brentpaterson", what = "Engineering teleporters in journeys" },

@@ -552,6 +552,7 @@ L["A recorded location is outside the walking map. The farming tour has stopped.
 	"Записанное место находится за пределами карты пеших путей. Маршрут сбора остановлен." -- mt
 L["A recorded location could not be reached. The farming tour has stopped."] =
 	"Не удалось добраться до записанного места. Маршрут сбора остановлен." -- mt
+L["/path clear - end the current journey"] = "/path clear - завершить текущее путешествие" -- mt
 L["/path farm - choose recorded gathering locations"] =
 	"/path farm - выбрать записанные места сбора" -- mt
 L["%d. %s (%.1f, %.1f)"] = "%d. %s (%.1f, %.1f)" -- mt
@@ -710,6 +711,7 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Маршрут может начаться с инженерного телепорта из сумки. Время восстановления учитывается."
 L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
-L["Faster login."] = "Более быстрый вход в игру."
+L["Faster routes with Follow roads on."] =
+	"Быстрее маршруты с включённым следованием по дорогам." -- mt
 L["Finding your floor: walk a few steps or point at a nearby NPC."] =
 	"Поиск вашего этажа: пройдите несколько шагов или укажите на ближайшего NPC."

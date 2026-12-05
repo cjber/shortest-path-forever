@@ -292,8 +292,10 @@ function ns.PlayerPicked()
 end
 
 -- The player's own clear. Menus and settings pass their own arguments to callbacks, so it takes none.
+-- Clearing ends a follow too, or the next party-member move would start the journey again.
 function ns.PlayerClear()
 	ns.PlayerRequest()
+	ns.StopFollowing()
 	ns.ClearJourney()
 end
 
@@ -573,7 +575,14 @@ function ns.FocusedTrackingChanged(event, ownedWaypoint, waypointChanged, captur
 			return
 		end
 		if questID then
-			if not GoalIsQuest(questID) and PlanQuest(questID, nil, nil, true) then
+			-- RestedXP selects the quests of its own step as the guide advances. That focus is the guide moving,
+			-- not the player choosing a destination, so it must not replace the journey while the step runs (#1520).
+			-- A focus that keeps the journey keeps its record, so clearing the focus later still ends it.
+			if ns.RestedXPStepQuest(questID) or GoalIsQuest(questID) then
+				if previousGoal and ns.JourneyGoal() == previousGoal then
+					focusedQuestGoal = previousGoal
+				end
+			elseif PlanQuest(questID, nil, nil, true) then
 				focusedQuestGoal = ns.JourneyGoal()
 			end
 		elseif previousGoal and ns.JourneyGoal() == previousGoal then
@@ -634,6 +643,15 @@ local function OnCanvasClick(map, button)
 	return true
 end
 
+-- The journey key's right-click is the map report gesture wherever it lands, including on a pin whose own right-click
+-- would otherwise act: a flight point's known-path menu, or the goal pin's clear.
+---@param map SPFMapCanvas
+---@param button string
+---@return boolean
+local function JourneyKeyReport(map, button)
+	return button == "RightButton" and ns.JourneyKeyDown() and OnCanvasClick(map, button)
+end
+
 local function OnMinimapClick(_, button)
 	if button ~= "LeftButton" or not ns.JourneyKeyDown() or JourneysOff() then
 		return
@@ -685,6 +703,9 @@ function ns.QuestPinID(pin, map)
 end
 
 local function OnPinClick(map, action, button)
+	if action == MapCanvasMixin.MouseAction.Click and JourneyKeyReport(map, button) then
+		return true
+	end
 	if action ~= MapCanvasMixin.MouseAction.Click or button ~= "LeftButton" then
 		return false
 	end
@@ -728,6 +749,9 @@ end
 ---@param button string
 ---@return boolean
 local function OnOwnPinClick(pin, button)
+	if JourneyKeyReport(pin:GetMap(), button) then
+		return true
+	end
 	if button ~= "LeftButton" or not ns.JourneyKeyDown() or ChatBoxOpen() then
 		return false
 	end

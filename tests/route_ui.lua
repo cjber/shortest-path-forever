@@ -31,7 +31,12 @@ assert(table.concat(tip, "\n"):find("Alt-click to plan a journey to this flight 
 flightPin:OnMouseLeave()
 ns.db.journeyKey = "shift"
 mapID = 1414
+-- The journey key's right-click on a flight icon is the map report gesture; a plain right-click is the icon's own.
 clickPin(flightPin, "RightButton")
+assert(context["Mark: road missing here"] and not context["Flight path known"], "the journey key opens the report menu")
+shiftDown = false
+clickPin(flightPin, "RightButton")
+shiftDown = true
 local knownToggle = assert(context["Flight path known"], "right-click opens the flight ownership menu")
 local wasKnown = knownToggle.get() == true
 knownToggle.click()

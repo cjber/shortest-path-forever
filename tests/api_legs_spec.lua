@@ -114,19 +114,8 @@ equal(API.Cancel("AGF"), true, "the teleport journey clears")
 ns.teleports, ns.teleportReady = nil, nil
 
 -- Subscribe says when a plan was worked out again, so a companion need not poll a "loading" journey.
-local timers, heard = {}, {}
-env.C_Timer = {
-	After = function(_, fn)
-		timers[#timers + 1] = fn
-	end,
-}
-local function frameEnd()
-	local due = timers
-	timers = {}
-	for _, fn in ipairs(due) do
-		fn()
-	end
-end
+local heard = {}
+local frameEnd = driver.frame
 local unsubscribe = API.Subscribe(function(changes)
 	heard[#heard + 1] = changes
 end)
@@ -135,7 +124,7 @@ equal(API.NavigateRoute("AGF", { { map = 1, x = 0.5, y = 0.52, title = "Goal" } 
 equal(#heard, 0, "the notice waits for the next frame")
 local first = settle()
 assert(first and #first.legs == 1, "the first plan is ready")
-assert(#timers > 0, "a plan worked out again is queued")
+assert(driver.queued() > 0, "a plan worked out again is queued")
 frameEnd()
 local replanned = false
 for _, changes in ipairs(heard) do
@@ -174,6 +163,6 @@ API.Cancel("AGF")
 frameEnd()
 unsubscribe()
 frameEnd()
-equal(#timers, 0, "no subscribers left: nothing scheduled")
+equal(driver.queued(), 0, "no subscribers left: nothing scheduled")
 
 print(("api_legs_spec: ok (%d checks)"):format(checks))

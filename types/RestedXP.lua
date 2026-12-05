@@ -35,7 +35,7 @@
 ---@field settings? {profile: {showEnabled: boolean?}}
 ---@field activeWaypoints? SPFRestedXPElement[]
 ---@field currentGuide? table
----@field RXPFrame? {activeSteps: {elements: SPFRestedXPElement[]?}[]?}
+---@field RXPFrame? {activeSteps: {active: boolean?, track: integer|string?, elements: SPFRestedXPElement[]?}[]?}
 ---@field hideArrow? boolean
 ---@field ResetArrowPosition? fun()
 ---@field UpdateMap fun(resetPins: boolean?)

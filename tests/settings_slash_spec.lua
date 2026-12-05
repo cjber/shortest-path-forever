@@ -39,4 +39,18 @@ assert(ways[1] == "Elwynn Forest 42.1 65.3 Goldshire", "/path way hands on the r
 env.SlashCmdList.SHORTESTPATHFOREVER("way")
 assert(ways[2] == "", "a bare /path way still answers, with its usage")
 
+local cleared = 0
+ns.PlayerClear = function()
+	cleared = cleared + 1
+end
+env.SlashCmdList.SHORTESTPATHFOREVER("clear")
+assert(cleared == 1, "/path clear uses the player's journey clear")
+
+local help = {}
+ns.Print = function(line)
+	help[#help + 1] = line
+end
+env.SlashCmdList.SHORTESTPATHFOREVER("help")
+assert(table.concat(help, "\n"):find("/path clear - end the current journey", 1, true), "help lists /path clear")
+
 print("settings slash commands: ok")

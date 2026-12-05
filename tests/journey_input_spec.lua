@@ -56,6 +56,10 @@ end
 local gamepad, tooltipShown, minimapTooltipPost = false, nil, nil
 local noticed = {}
 local ns = {
+	-- The report menu itself is UI/MapReport.lua's; here it never finds a spot to report.
+	OpenMapReportMenu = function()
+		return false
+	end,
 	db = { journey = true },
 	L = setmetatable({}, {
 		__index = function(_, key)
@@ -467,7 +471,38 @@ assert(
 	reportHint.lines[2] == "Alt-right-click the map to mark a road or wall for a report.",
 	"the map hint explains the report gesture with the chosen key"
 )
-ns.OpenMapReportMenu = nil
+
+-- The journey key's right-click is the report gesture on every pin, not only on blank map: a map pin's own right-click
+-- menu and a goal pin's clear must not swallow it.
+local savedKey, savedShift, savedAlt = ns.db.journeyKey, shift, alt
+ns.db.journeyKey, shift, alt, destination, reportClick = nil, true, false, nil, nil
+pin.pinTemplate, pin.poiInfo, pin.GetGlobalPosition = "FlightPointPinTemplate", { nodeID = 26, name = "Astranaar" }, nil
+assert(handler(map, 3, "RightButton"), "the journey key's right-click on a map pin opens the report menu")
+assert(reportClick[1] == map and reportClick[2] == 1440 and reportClick[3] == 0.25 and reportClick[4] == 0.75)
+assert(not destination, "and plans no journey")
+reportClick = nil
+own.marker = "stop"
+assert(ownClick(own, "RightButton"), "the journey key's right-click on our own pin opens the report menu")
+assert(reportClick and reportClick[2] == 1440, "with the spot under the pointer")
+shift, reportClick = false, nil
+assert(not handler(map, 3, "RightButton") and not reportClick, "a map pin keeps its own right-click without the key")
+assert(not ownClick(own, "RightButton") and not reportClick, "our own pin keeps its own right-click without the key")
+-- Journeys off: the report is not a journey, so the gesture still opens its menu.
+ns.db.journey, ns.db.journeyKey, shift, alt = false, nil, true, false
+reportClick = nil
+assert(canvasClick(map, "RightButton"), "with journeys off the journey-key right-click still opens the report menu")
+assert(reportClick and reportClick[2] == 1440, "and names the clicked map")
+ns.db.journey = true
+-- Alt chosen: Shift-right-click is not the gesture; Alt-right-click is.
+ns.db.journeyKey, shift, alt = "alt", true, false
+reportClick = nil
+assert(not canvasClick(map, "RightButton") and not reportClick, "with Alt chosen, Shift-right-click is not the gesture")
+alt = true
+assert(canvasClick(map, "RightButton") and reportClick, "Alt-right-click opens the report menu")
+ns.db.journeyKey, shift, alt = savedKey, savedShift, savedAlt
+ns.OpenMapReportMenu = function()
+	return false
+end
 
 -- The world map: a pin, the canvas, and our own icons all follow the chosen key.
 pin.pinTemplate, pin.poiInfo = "FlightPointPinTemplate", { nodeID = 26, name = "Astranaar" }

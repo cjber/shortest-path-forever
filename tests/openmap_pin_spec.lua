@@ -130,6 +130,7 @@ prior = goals.active[1]
 
 
 local openPin = assert(TomTom:AddWaypoint(mapID, x, y, { title = title, from = "OpenMap" }))
+runOnUpdate()
 runPending()
 assert(goals:GetNumActive() == 0, "A followed OpenMap pin has no duplicate SPF goal marker")
 assert(not prior:IsVisible(), "The released SPF frame cannot take mouse input")
@@ -148,13 +149,16 @@ assert(not ns.HasJourney(), "Removing the OpenMap pin cancels its own route")
 openPin = assert(TomTom:AddWaypoint(mapID, x, y, { title = title, from = "OpenMap" }))
 settle()
 assert(TomTom:AddWaypoint(mapID, x, y, { title = title, from = "TomTom/way" }))
+runOnUpdate()
 runPending()
 checkGoalPin("TomTom taking over at the same coordinates")
 assert(not TomTom:RemoveWaypoint(openPin), "An old OpenMap handle cannot clear a TomTom waypoint")
 
 assert(TomTom:AddWaypoint(mapID, x, y, { title = title, from = "OpenMap" }))
+runOnUpdate()
 runPending()
 assert(ShortestPathForever.API.Navigate("OpenMap", mapID, x, y))
+runOnUpdate()
 runPending()
 checkGoalPin("A map click forwarded by OpenMap")
 

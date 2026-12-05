@@ -14,6 +14,7 @@ local function scenario(final)
 		for _, fn in ipairs(work) do
 			fn()
 		end
+		d.frame()
 	end
 	d.load("UI/Looks.lua")
 	d.load("Core/APIInput.lua")

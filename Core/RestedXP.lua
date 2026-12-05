@@ -146,6 +146,37 @@ function ns.RestedXPHasActiveSteps()
 	return steps ~= nil and #steps > 0
 end
 
+-- Whether a quest is one of the running guide's own step quests. RestedXP selects these quests as its steps render,
+-- so a super-tracked quest changing from one of them to another is the guide advancing its step, not the player
+-- choosing a destination. The player's map pins and map clicks are their own choices.
+---@param questID number
+---@return boolean
+function ns.RestedXPStepQuest(questID)
+	if not (ns.db and ns.db.restedxp) then
+		return false
+	end
+	for _, step in ipairs(ActiveSteps() or {}) do
+		if step.active then
+			if tonumber(step.track) == questID then
+				return true
+			end
+			for _, element in ipairs(step.elements or {}) do
+				if tonumber(element.questId) == questID then
+					return true
+				end
+				if type(element.questIds) == "table" then
+					for _, id in ipairs(element.questIds) do
+						if tonumber(id) == questID then
+							return true
+						end
+					end
+				end
+			end
+		end
+	end
+	return false
+end
+
 -- Whether the current user waypoint is the pin RestedXP's own waypoint element set for a step under way. RestedXP
 -- records what it wrote (waypointSet, and the position read back from the client) and clears the pin only on that
 -- same match, so this is RestedXP's own record of ownership.

@@ -503,8 +503,10 @@ local function runPending()
 	end
 end
 -- The addon's frame scripts the client runs at the end of a frame, after its events: one OnUpdate pass each, so a
--- check can tell one-shot frame work from a C_Timer callback.
+-- check can tell one-shot frame work from a C_Timer callback. The client's cached GetTime moves on with the frame,
+-- which the API hub's subscribers wait for before they hear a burst.
 local function runOnUpdate()
+	T = T + 0.016
 	for index = coreFrames + 1, #frames do
 		local f = frames[index]
 		local fn = f.scripts and f.scripts.OnUpdate

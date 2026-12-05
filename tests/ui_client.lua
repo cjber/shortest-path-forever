@@ -4,12 +4,28 @@ local BLIZZARD_UI = (os.getenv("SPF_BLIZZARD_UI") or "tools/.cache/blizzard-ui")
 -- Loads the addon in toc order against stubs, fires ADDON_LOADED, runs tickers and a fake ride.
 local T, frames, tickers = 0, {}, {}
 local TOC = dofile("tests/toc_fields.lua").read("ShortestPathForever.toc")
+-- The client's zlib decoder, for the walking-map tiles.
+package.path = "tests/?.lua;" .. package.path
+local inflate = require("mesh_env").inflate
+_G.C_EncodingUtil = {
+	DecompressString = function(text)
+		return inflate(text)
+	end,
+}
 _G.C_AddOns = {
 	IsAddOnLoaded = function()
 		return false
 	end,
 	GetAddOnMetadata = function(name, field)
 		return name == "ShortestPathForever" and TOC[field] or nil
+	end,
+	-- A walking-map block, read as the client loads a LoadOnDemand addon.
+	LoadAddOn = function(name)
+		local f = loadfile("Mesh/" .. name .. "/Tiles.lua")
+		if f then
+			f()
+		end
+		return f ~= nil
 	end,
 }
 local uiScale = 1

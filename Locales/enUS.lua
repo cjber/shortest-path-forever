@@ -10,6 +10,7 @@ local L = setmetatable({}, {
 })
 ns.L = L
 
+L["/path clear - end the current journey"] = "/path clear - end the current journey"
 L["stop guiding"] = "stop guiding"
 L["guide this journey"] = "guide this journey"
 L["show it on the map"] = "show it on the map"
@@ -89,6 +90,6 @@ L["Use engineering teleports"] = "Use engineering teleports"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"Journeys can start with an engineering teleporter in your bags, cooldown counted."
 L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"
-L["Faster login."] = "Faster login."
+L["Faster routes with Follow roads on."] = "Faster routes with Follow roads on."
 L["Finding your floor: walk a few steps or point at a nearby NPC."] =
 	"Finding your floor: walk a few steps or point at a nearby NPC."
