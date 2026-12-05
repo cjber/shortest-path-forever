@@ -1,5 +1,5 @@
--- A walk whose gate-graph middle takes a fall into the next tile: a plateau in tile A, short of every border, falls into
--- tile B's floor, which a gate joins to tile C. The walk from the plateau to C can only take the fall, as a ledge
+-- A walk whose gate-graph middle takes a fall into the next tile: a plateau in tile A, short of every border, falls
+-- into tile B's floor, which a gate joins to tile C. The walk from the plateau to C can only take the fall, as a ledge
 -- record's step in the middle, and the drawn line carries the fall.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
@@ -42,8 +42,8 @@ local function triAt(tile, x, y)
 	end
 end
 
--- the ledge: the plateau's outline edge along y = 40 leaving (391, 40); B lies across A's low-y border, where A's y = 40
--- is B's y = 2040, so the landing (416, 1916) is some 8 yd out
+-- the ledge: the plateau's outline edge along y = 40 leaving (391, 40); B lies across A's low-y border, where A's
+-- y = 40 is B's y = 2040, so the landing (416, 1916) is some 8 yd out
 local start, edge = edgeAt(a, 391, 40)
 assert(start, "the plateau's ledge edge")
 a.falls[1] = {
