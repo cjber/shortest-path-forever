@@ -1,5 +1,6 @@
 -- The text of Data/Walks.lua from the walking mesh: running yards between every pair of fixed places on one landmass,
--- each the runtime's own Mesh.FindCost answer (Routing/MeshPath.lua), so a baked walk costs what the game would search.
+-- each the runtime's own Mesh.FindMany answer (Routing/MeshPath.lua), which costs a walk as Mesh.FindCost does, so a
+-- baked walk costs what the game would search.
 -- tools/bake_mesh_walks.lua runs it over a pack, tests/mesh_walks_spec.lua over built tiles.
 -- Use: local text = assert(loadfile("tools/mesh_walks.lua"))(ns, places, landmass)
 -- ns holds the mesh runtime with every place's tile installed, places is a list per map of { key, point } in key
@@ -20,22 +21,35 @@ geterrorhandler = function()
 	end
 end
 
--- Running yards from a to b, rounded, or false where no walk joins them.
-local function cost(map, a, b, waterWalking)
-	local yards, reason
-	Mesh.FindCost(map, a.point, b.point, function(c, why)
-		yards, reason = c, why
-	end, waterWalking)
+-- Running yards from a to each of targets, rounded, or false where no walk joins them: one batch from a.
+local function costs(map, a, targets, waterWalking)
+	local points, out = {}, {}
+	for i, b in ipairs(targets) do
+		points[i] = b.point
+	end
+	Mesh.FindMany(map, a.point, points, waterWalking, false, nil, function(i, yards, reason)
+		assert(i, ("map %d %s: %s"):format(map, a.key, tostring(reason)))
+		if yards then
+			out[i] = math.floor(yards + 0.5)
+		else
+			assert(
+				reason == "unreachable",
+				("map %d %s to %s: %s"):format(map, a.key, targets[i].key, tostring(reason))
+			)
+			out[i] = false
+		end
+	end, function()
+		return false
+	end)
 	while pending do
 		local fn = pending
 		pending = nil
 		fn()
 	end
-	if yards then
-		return math.floor(yards + 0.5)
+	for i, b in ipairs(targets) do
+		assert(out[i] ~= nil, ("map %d %s to %s: no answer"):format(map, a.key, b.key))
 	end
-	assert(reason == "unreachable", ("map %d %s to %s: %s"):format(map, a.key, b.key, tostring(reason)))
-	return false
+	return out
 end
 
 local maps = {}
@@ -70,13 +84,28 @@ line("-- there is no way through. Sorted keys; optional third/fourth values give
 line("ns.Walks = {")
 for _, map in ipairs(maps) do
 	local list = places[map]
+	-- each place's batch to every other place on its landmass, dry and water walking
+	local from = {}
+	for i, a in ipairs(list) do
+		local others, at = {}, {}
+		for j, b in ipairs(list) do
+			if j ~= i and landmass(a.point) == landmass(b.point) then
+				others[#others + 1], at[j] = b, #others + 1
+			end
+		end
+		local dry, wet = costs(map, a, others, false), costs(map, a, others, true)
+		from[i] = {}
+		for j, k in pairs(at) do
+			from[i][j] = { dry[k], wet[k] }
+		end
+	end
 	line(("\t[%d] = {"):format(map))
 	for i = 1, #list do
 		for j = i + 1, #list do
 			local a, b = list[i], list[j]
-			if landmass(a.point) == landmass(b.point) then
-				local dry, wet = cost(map, a, b, false), cost(map, a, b, true)
-				local backDry, backWet = cost(map, b, a, false), cost(map, b, a, true)
+			if from[i][j] then
+				local dry, wet = from[i][j][1], from[i][j][2]
+				local backDry, backWet = from[j][i][1], from[j][i][2]
 				local reverse = (dry ~= backDry or wet ~= backWet)
 						and (", " .. tostring(backDry) .. ", " .. tostring(backWet))
 					or ""
