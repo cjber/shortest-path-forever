@@ -11,8 +11,9 @@
 // searches run at once.
 //
 // Costs: walks start at gates and the landings of other tiles' records in the tile, and end at gates and the ledges of
-// the tile's records into other tiles, the nodes the corridor (Routing/MeshWalk.lua) enters and leaves by. A walk
-// with no falls stays in its piece; one with falls may leave it, so it is costed to every target in the tile.
+// the tile's records into other tiles, the nodes the corridor (Routing/MeshWalk.lua) enters and leaves by. Every walk
+// is costed to every target in the tile: one with no falls still leaves its piece at a corner it shares with another
+// (an end on a corner starts in every polygon round it, as the reach search's does) or by a step.
 //
 // Reach: a unit is the flat (not steep) polygons joined by shared edges, a region of the tile's triangles, which a walk
 // crosses every way. The same search runs from each unit as a whole, a root at every corner of its polygons at no
@@ -32,7 +33,6 @@
 #include <cstdlib>
 #include <cstring>
 #include <limits>
-#include <map>
 #include <string>
 #include <thread>
 #include <unordered_map>
@@ -81,7 +81,7 @@ struct Tile {
     std::vector<int> unit;                // each polygon's unit, -1 on steep ground
     int nunits = 0;
     struct Node {
-        int n, kind, piece, poly;
+        int n, kind, poly;
         double x, y;
     };
     std::vector<Node> nodes;  // bound nodes, ascending n
@@ -266,7 +266,6 @@ Tile readTile(const char *path) {
         if (node.kind < 0) {
             continue;
         }
-        node.piece = in.integer();
         node.poly = in.integer();
         node.x = in.num();
         node.y = in.num();
@@ -1544,11 +1543,9 @@ int main(int argc, char **argv) {
     for (long g : tile.unbound) {
         std::fprintf(out, "unbound %ld %ld\n", tile.key, g);
     }
-    std::map<int, std::vector<int>> byPiece;
     std::vector<int> all;
     for (size_t i = 0; i < tile.nodes.size(); i++) {
         all.push_back(static_cast<int>(i));
-        byPiece[tile.nodes[i].piece].push_back(static_cast<int>(i));
     }
     std::vector<Job> jobs;
     auto add = [&](const char *kind, const std::vector<int> &list, bool falls, bool rated) {
@@ -1558,9 +1555,7 @@ int main(int argc, char **argv) {
             }
         }
     };
-    for (const auto &piece : byPiece) {
-        add("edge", piece.second, false, false);
-    }
+    add("edge", all, false, false);
     // with no fall in the tile, a walk that may take falls is the walk with none
     bool fall = false;
     for (size_t r = 0; r < tile.rStart.size(); r++) {
@@ -1575,9 +1570,7 @@ int main(int argc, char **argv) {
     add("reach", all, false, false);
     // a swimmer's walks differ only where some polygon is liquid
     if (std::find(tile.water.begin(), tile.water.end(), 1) != tile.water.end()) {
-        for (const auto &piece : byPiece) {
-            add("swim", piece.second, false, true);
-        }
+        add("swim", all, false, true);
         if (fall) {
             add("swimfall", all, true, true);
         }

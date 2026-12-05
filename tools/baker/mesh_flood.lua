@@ -145,7 +145,7 @@ end
 for k = 0, tile.nnodes - 1 do
 	local t, x, y = point(k)
 	if t then
-		put(k, tile.node[k + 1], T.piece(tile, t), polyOf(tile, t), num(x), num(y))
+		put(k, tile.node[k + 1], polyOf(tile, t), num(x), num(y))
 	else
 		put(k, -1)
 	end
