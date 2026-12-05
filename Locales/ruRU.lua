@@ -717,6 +717,7 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Маршрут может начаться с инженерного телепорта из сумки. Время восстановления учитывается."
 L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
-L["Faster login."] = "Более быстрый вход в игру."
+L["Faster routes with Follow roads on."] =
+	"Быстрее маршруты с включённым следованием по дорогам." -- mt
 L["Finding your floor: walk a few steps or point at a nearby NPC."] =
 	"Поиск вашего этажа: пройдите несколько шагов или укажите на ближайшего NPC."

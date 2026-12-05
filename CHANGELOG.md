@@ -10,6 +10,21 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.53.0] - 2026-12-05
+
+<!-- discord-image: docs/screenshots/floors.png -->
+
+### Added
+
+- `/path clear` ends the current journey. It, the Clear journey key and the tracker's Clear journey also end a `/path follow`, which used to start the journey again when the party member moved. Thanks to KonungrJoe for asking on CurseForge.
+
+### Fixed
+
+- **Faster routes with Follow roads on.** Walks no longer take a minute or more to calculate: a short walk inside one zone is planned in a fraction of the time, along the same path. A journey whose position was briefly unreadable while planning no longer stops with a Lua error. Thanks to Gieryic for the timings on GitHub and to 97Buckeye, user_ly2uawd9cubkvyzq and Enel3008 for reporting this on CurseForge.
+- Journeys started at a lift landing use the walking map to find your floor when the client supplies no height. The tracker names the floor to ride to.
+- With a RestedXP guide running, the journey holds one destination while its step stays the same. RestedXP selects the quests of its own step as the guide advances; that focus is the guide moving, not the player choosing a destination, so it no longer replaces the journey. Thanks to pala1 and the other players who reported it on Discord.
+- The road and wall report menu opens with the journey key's right-click on map pins, not only on blank map, so "Clear marks" works there too: a flight point's own right-click menu and the destination pin no longer swallow the gesture. A plain right-click is unchanged. Thanks to user_g6ekag6wehbsf49n for asking on CurseForge.
+
 ## [1.52.3] - 2026-12-04
 
 ### Fixed

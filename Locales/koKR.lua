@@ -687,6 +687,6 @@ L["Use engineering teleports"] = "공학 순간이동기 사용"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"가방에 있는 공학 순간이동기로 여정을 시작할 수 있습니다. 재사용 대기시간도 계산합니다."
 L["Equip %s, then use it when ready"] = "%s 장착 후 사용 가능해지면 사용"
-L["Faster login."] = "더 빨라진 접속."
+L["Faster routes with Follow roads on."] = "도로 따라가기를 켜도 더 빨라진 경로 계산." -- mt
 L["Finding your floor: walk a few steps or point at a nearby NPC."] =
 	"바닥을 찾는 중: 몇 걸음 움직이거나 가까운 NPC를 가리키세요."
