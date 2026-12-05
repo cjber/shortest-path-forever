@@ -14,9 +14,9 @@ import sys
 from pathlib import Path
 
 try:
-    from tools.forever_tools import package
+    from tools.forever_tools import embed, package
 except ModuleNotFoundError:
-    from forever_tools import package
+    from forever_tools import embed, package
 
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
@@ -32,7 +32,11 @@ def mesh_blocks_of(root):
     index = root / "Data" / "MeshIndex.lua"
     if not index.is_file():
         return ()
-    names = mesh_blocks.read_index(index.read_text())
+    # The package step wraps every Lua file the TOC loads in ForeverCore's deferred chunk (forever_tools.embed) first.
+    data = index.read_bytes()
+    if data.startswith(embed.HEADER) and data.endswith(embed.FOOTER):
+        data = data[len(embed.HEADER) : -len(embed.FOOTER)]
+    names = mesh_blocks.read_index(data.decode())
     moved = dict(BLOCKS.findall((root / ".pkgmeta").read_text()))
     if moved != {n: n for n in names}:
         raise SystemExit(f".pkgmeta: move-folders must list exactly the indexed blocks, top level: {sorted(names)}")
