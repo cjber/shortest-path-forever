@@ -51,24 +51,15 @@ for _, invalid in ipairs({ math.huge, -math.huge, 0 / 0, "125" }) do
 	assert(guidance.point.z == nil and guidance.waypoints[1].z == nil and guidance.waypoints[2].z == nil)
 end
 -- A goal on another floor is a changed destination even when its map coordinates match.
-local timers, changed = {}, false
-env.C_Timer = {
-	After = function(_, fn)
-		timers[#timers + 1] = fn
-	end,
-}
+local changed = false
 local unsubscribe = API.Subscribe(function(changes)
 	changed = changed or changes.changed == true
 end)
 ns.JourneyChanged({ map = 1, x = 0, y = 0, z = -40 })
-for _, fn in ipairs(timers) do
-	fn()
-end
-timers, changed = {}, false
+driver.frame()
+changed = false
 ns.JourneyChanged({ map = 1, x = 0, y = 0, z = 125 })
-for _, fn in ipairs(timers) do
-	fn()
-end
+driver.frame()
 assert(changed, "a height-only destination change reaches subscribers")
 unsubscribe()
 print("api_height_spec: ok")

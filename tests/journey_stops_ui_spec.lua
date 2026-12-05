@@ -181,6 +181,13 @@ local function flush()
 	for _, fn in ipairs(pending) do
 		fn()
 	end
+	-- The clock moves on, then every shown frame runs its OnUpdate, as the API hub's subscribers wait for.
+	driver.frame()
+	for _, f in ipairs(frames) do
+		if f:IsShown() and f.scripts.OnUpdate then
+			f.scripts.OnUpdate(f, 0.016)
+		end
+	end
 	-- The frame's path jobs run after its timers, as the pump's do.
 	driver.path.runAll()
 end
@@ -200,7 +207,8 @@ for _, f in ipairs(frames) do
 	if f.kind == "ScrollFrame" then
 		scroll = f
 	end
-	eq(f.scripts.OnUpdate, nil, "no idle UI loop")
+	-- The API hub keeps a hidden OnUpdate frame per subscriber; only a shown one would loop while idle.
+	eq(f:IsShown() and f.scripts.OnUpdate or nil, nil, "no idle UI loop")
 end
 local status = window.children[2]
 local function statusIs(text, label)
@@ -319,9 +327,19 @@ eq(find("Resume").enabled, true, "paused controls")
 find("Resume"):Click()
 find("Close"):Click()
 eq(ns.HasJourney(), true, "close preserves guidance")
-local count = #frames
+-- Not the API hub's frame each Subscribe makes, which carries an OnUpdate.
+local function uiFrames()
+	local total = 0
+	for _, f in ipairs(frames) do
+		if not f.scripts.OnUpdate then
+			total = total + 1
+		end
+	end
+	return total
+end
+local count = uiFrames()
 ns.ShowJourneyStops()
-eq(#frames, count, "reopen reuses host and rows")
+eq(uiFrames(), count, "reopen reuses host and rows")
 eq(find("Pause").enabled, true, "reopen observes same route")
 find("Stop"):Click()
 eq(ns.HasJourney(), false, "stop owns cancellation")

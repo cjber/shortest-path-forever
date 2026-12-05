@@ -448,6 +448,26 @@ return {
 		end
 		path.settle()
 	end,
+	-- One rendered frame: the client's cached GetTime moves on and every shown frame runs its OnUpdate, as
+	-- ForeverCore's APIKit hub waits for before it calls a subscriber. No event, timer or search runs.
+	frame = function()
+		now = now + 16
+		for _, f in ipairs(frames) do
+			if not f.hidden and rawget(f, "OnUpdate") then
+				f:OnUpdate(0.016)
+			end
+		end
+	end,
+	-- How many shown frames wait on a later frame: one per subscriber while a burst is queued, none otherwise.
+	queued = function()
+		local count = 0
+		for _, f in ipairs(frames) do
+			if not f.hidden and rawget(f, "OnUpdate") then
+				count = count + 1
+			end
+		end
+		return count
+	end,
 	shown = function()
 		return shown
 	end,

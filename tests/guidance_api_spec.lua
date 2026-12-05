@@ -110,20 +110,9 @@ assert(again.point ~= guidance.point and again.waypoints ~= guidance.waypoints, 
 assert(again.waypoints[2] ~= guidance.waypoints[2], "no waypoint table is shared")
 
 -- A bend passed within the leg changes the point and tells subscribers, once.
-local timers, heard = {}, {}
+local heard = {}
 local clearedGuidance
-env.C_Timer = {
-	After = function(_, fn)
-		timers[#timers + 1] = fn
-	end,
-}
-local function frameEnd()
-	local due = timers
-	timers = {}
-	for _, fn in ipairs(due) do
-		fn()
-	end
-end
+local frameEnd = driver.frame
 local unsubscribe = API.Subscribe(function(changes)
 	heard[#heard + 1] = changes
 	if changes.guidance then
@@ -143,7 +132,7 @@ local unsubscribe = API.Subscribe(function(changes)
 end)
 driver.move({ map = 1, x = 40, y = 0, z = 0 })
 driver.update(0.1)
-equal(#timers, 1, "one burst for the bend")
+assert(driver.queued() > 0, "the bend waits for a later frame")
 frameEnd()
 assert(heard[1] and heard[1].guidance == true, "the bend under way is a guidance change")
 equal(heard[1].leg, nil, "a bend inside the leg is not a journey leg change")
@@ -323,5 +312,5 @@ assert(API.Guidance() == nil, "no journey after loading")
 
 unsubscribe()
 frameEnd()
-equal(#timers, 0, "no subscribers left: nothing scheduled")
+equal(driver.queued(), 0, "no subscribers left: nothing scheduled")
 print(("guidance_api_spec: ok (%d checks)"):format(checks))
