@@ -567,6 +567,11 @@ function ns.FocusedTrackingChanged(event, ownedWaypoint, waypointChanged, captur
 			return
 		end
 		if questID then
+			-- RestedXP selects the quests of its own step as the guide advances. That focus is the guide moving,
+			-- not the player choosing a destination, so it must not replace the journey while the step runs (#1520).
+			if ns.RestedXPStepQuest and ns.RestedXPStepQuest(questID) then
+				return
+			end
 			if not GoalIsQuest(questID) and PlanQuest(questID, nil, nil, true) then
 				focusedQuestGoal = ns.JourneyGoal()
 			end
