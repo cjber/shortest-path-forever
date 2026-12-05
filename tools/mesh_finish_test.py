@@ -30,9 +30,10 @@ local env = require("mesh_env")
 local T = env.load().MeshTile
 local dir, map = arg[1], tonumber(arg[2])
 env.unpack(dir)
--- the packed graph (S3, its section offsets and tile.edges) is laid out as the finish leaves it; its decoded edges
--- are compared instead, below
+-- the packed graph (S3, its section offsets, tile.edges and tile.swimEdges) is laid out as the finish leaves it; its
+-- decoded edges are compared instead, below
 local PASS = { graphFar = true, bytes = true, weighed = true, readBytes = true, edges = true, s3 = true }
+PASS.swimEdges = true
 PASS.s3start = true
 -- the lazy key memos (Routing/MeshGates.lua) hold what the searches so far have asked, not decoded fields
 for _, name in ipairs({ "Joined", "Portals", "PortalsInto" }) do
@@ -88,12 +89,15 @@ for _, key in ipairs(keys) do
 	end
 	tile.fall = fall
 	-- the graph stays packed in tile.edges and decodes per node (MeshTile.Edges): compare what it decodes to
-	local to, cost, flag = {}, {}, {}
-	for n = 1, tile.nnodes do
-		to[n], cost[n], flag[n] = {}, {}, {}
-		T.Edges(tile, n - 1, to[n], cost[n], flag[n])
+	for _, swim in ipairs({ false, true }) do
+		local to, cost, flag = {}, {}, {}
+		for n = 1, tile.nnodes do
+			to[n], cost[n], flag[n] = {}, {}, {}
+			T.Edges(tile, n - 1, to[n], cost[n], flag[n], swim)
+		end
+		tile[swim and "swimTo" or "to"], tile[swim and "swimCost" or "cost"], tile[swim and "swimFlag" or "flag"] =
+			to, cost, flag
 	end
-	tile.to, tile.cost, tile.flag = to, cost, flag
 	dump(tostring(key), tile, {})
 end
 """

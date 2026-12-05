@@ -7,7 +7,9 @@
 -- The cost search is confined to its tile (allow holds the tile alone), so a gate edge leads nowhere and a record
 -- landing in another tile is never taken: OUT holds the tile's own polygons, each triangle's polygon, the portal rows,
 -- the edges beyond each polygon edge inside the tile (Routing/MeshEdges.lua Beyond), and the records that land in it.
--- Every coordinate is written to 17 significant digits, which reads back as the same double.
+-- For the swim costs (Routing/Mesh.lua run() under opts.rate) it writes the swim rate (MeshTile.SWIM), each vertex's
+-- shore bit and each polygon's liquid class, the rate's inputs. Every coordinate is written to 17 significant digits,
+-- which reads back as the same double.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local dir, map, key, out = arg[1], tonumber(arg[2]), tonumber(arg[3]), arg[4]
@@ -17,6 +19,7 @@ local Mesh, T, E = ns.Mesh, ns.MeshTile, ns.MeshEdges
 local floor = math.floor
 local polygon, slot, cornerOf, vertex, polyOf = T.polygon, T.slot, T.cornerOf, T.vertex, T.polyOf
 local STEEP = 1 -- the steep ground class (Routing/Mesh.lua)
+local WATER = 2 -- the first liquid class, swum (Routing/MeshPath.lua)
 
 env.unpack(dir)
 
@@ -77,13 +80,15 @@ for g = 1, tile.ngates do
 	end
 end
 
-put("SPFFLOOD", 2, key, tile.falls and 1 or 0, tile.nv, tile.np, tile.nt, tile.nportals, #here, tile.nnodes, #unbound)
+put("SPFFLOOD", 3, key, tile.falls and 1 or 0, num(T.SWIM))
+put(tile.nv, tile.np, tile.nt, tile.nportals, #here, tile.nnodes, #unbound)
 for _, g in ipairs(unbound) do
 	put(g)
 end
 for v = 0, tile.nv - 1 do
 	local x, y = vertex(tile, v)
-	put(num(x), num(y), (T.corner(tile, v) and 1 or 0) + (T.bitAt(tile.slope, v) and 2 or 0))
+	local flag = (T.corner(tile, v) and 1 or 0) + (T.bitAt(tile.slope, v) and 2 or 0)
+	put(num(x), num(y), flag + (T.bitAt(tile.shore, v) and 4 or 0))
 end
 for t = 0, tile.nt - 1 do
 	put(polyOf(tile, t))
@@ -104,6 +109,7 @@ for P = 0, tile.np - 1 do
 	for k = 0, m - 1 do
 		put(cornerOf(tile, slot(tile, first + k)))
 	end
+	-- a polygon is rated by its first triangle (Routing/Mesh.lua rateOf)
 	local t = slot(tile, first)
 	if T.class(tile, t) == STEEP then
 		local nx, ny = Mesh.Downhill(tile, t)
@@ -111,6 +117,7 @@ for P = 0, tile.np - 1 do
 	else
 		put(0)
 	end
+	put(T.class(tile, t) >= WATER and 1 or 0)
 	-- the polygon edges beyond each edge, as the search walks it: the one across it, else its joins and portals
 	for e = 0, m - 1 do
 		local count = E.Beyond(tile, P, e, none, false)

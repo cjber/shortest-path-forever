@@ -27,6 +27,10 @@ function MeshTile.RecordKey(key, f)
 	return key * RECORDS + f
 end
 
+-- The cost of a swum step against a run one: the rate of liquid ground (triangle class 2 and up) when the player swims,
+-- which the router (Routing/MeshPath.lua) searches by and the bake costs the swim edges at (MeshTile.Edges).
+T.SWIM = 3.0
+
 -- The run speed (yd/s) and the client's gravity (yd/s^2): tools/baker/player.py RUN and GRAVITY, which price a fall.
 local RUN, GRAVITY = 7.0, 19.2911
 
@@ -294,7 +298,11 @@ local function landingTriangle(tile, t, e, step)
 		-- the contact lies in the triangle, so its height lies within the corners': one wholly above a step over the
 		-- midpoint, or wholly on the wrong side of a step below it for the record's kind, is passed over too
 		local zlo, zhi = min(CZ[1], CZ[2], CZ[3]), max(CZ[1], CZ[2], CZ[3])
-		if zlo > mz + STEP_UP + 1e-6 or (step and zhi < mz - STEP_UP - 1e-6) or (not step and zlo > mz - STEP_UP + 1e-6) then
+		if
+			zlo > mz + STEP_UP + 1e-6
+			or (step and zhi < mz - STEP_UP - 1e-6)
+			or (not step and zlo > mz - STEP_UP + 1e-6)
+		then
 			return
 		end
 		local nx, ny, d = contactOn(ax, ay, bx, by, CX, CY)
@@ -584,10 +592,41 @@ local function decodeEdges(s, from, i, k, ap, cp, flagAt, places, to, cost, flag
 	return ap, cp
 end
 
+-- Edges i .. last of the S3 edge columns of s, from column positions ap and cp, sorted by from node (0-based) from 0,
+-- as CSR: node n's run from edge first[n + 1] to first[n + 2] - 1, its ends from column position at[n + 1] and its
+-- costs from costAt[n + 1], decoded when read (MeshTile.Edges). Returns those and the positions after the edges.
+local function csr(s, ap, cp, i, last, nnodes)
+	local first, at, costAt, from = {}, {}, {}, 0
+	while i <= last do
+		local d = varint(s, ap)
+		from = from + d
+		-- the run of `from`: up to the next edge whose from delta (a one-byte varint when 0) is not 0; each edge holds
+		-- two varints in the ends column and one in the costs
+		local k, p = 1, skip(s, ap, 2)
+		while i + k <= last and byte(s, p) == 0 do
+			k, p = k + 1, skip(s, p, 2)
+		end
+		first[from + 1], at[from + 1], costAt[from + 1] = i, ap, cp
+		ap, cp, i = p, skip(s, cp, k), i + k
+		if i % 64 < k then
+			Check()
+		end
+	end
+	local nextFirst = last + 1
+	for n = nnodes, 1, -1 do
+		first[n] = first[n] or nextFirst
+		nextFirst = first[n]
+	end
+	first[nnodes + 1] = last + 1
+	return first, at, costAt, ap, cp
+end
+
 -- S3's incoming list, nodes and edges (columns INC_TILE to EDGE_FLAG of s, from start[c]), which a full tile and a
 -- far copy store alike: tile.incoming, tile.landingNode, tile.node and tile.ref by node, and the edges as CSR,
 -- tile.first by from node, left packed in s (tile.edges) and read through MeshTile.Edges. A dense tile has hundreds of
--- edges a node, so tables by edge would hold tens of MB where the packed columns hold a few hundred KB.
+-- edges a node, so tables by edge would hold tens of MB where the packed columns hold a few hundred KB. A tile with
+-- swim edges stores them after the edges in the same columns, their from deltas starting again at node 0:
+-- tile.swimFirst and tile.swimEdges, nil on a tile without them.
 local function graphTables(tile, s, start)
 	local incoming = {}
 	local tp, rp, lp = start[INC_TILE], start[INC_REF], start[INC_LAND]
@@ -614,33 +653,15 @@ local function graphTables(tile, s, start)
 			landingNode[MeshTile.RecordKey(inc.row * MeshTile.ROW + inc.col, inc.f)] = n - 1
 		end
 	end
-	-- edges, CSR by from node: node n's (0-based) run from edge first[n + 1] to first[n + 2] - 1, its ends from column
-	-- position edgeAt[n + 1] and its costs from costAt[n + 1], decoded when read (MeshTile.Edges)
-	local first, edgeAt, costAt = {}, {}, {}
+	-- the edges, then the swim edges (Edges), the swim count being what the flag column holds past tile.nedges
 	local ap, cp, flagAt = start[EDGE_ENDS], start[EDGE_COST], start[EDGE_FLAG] - 1
 	local places = tile.coding == 1 and nodePlaces(tile, kind, ref, incoming) or false
-	local i, from = 1, 0
-	while i <= tile.nedges do
-		local d = varint(s, ap)
-		from = from + d
-		-- the run of `from`: up to the next edge whose from delta (a one-byte varint when 0) is not 0; each edge holds
-		-- two varints in the ends column and one in the costs
-		local k, p = 1, skip(s, ap, 2)
-		while i + k <= tile.nedges and byte(s, p) == 0 do
-			k, p = k + 1, skip(s, p, 2)
-		end
-		first[from + 1], edgeAt[from + 1], costAt[from + 1] = i, ap, cp
-		ap, cp, i = p, skip(s, cp, k), i + k
-		if i % 64 < k then
-			Check()
-		end
+	local nall = start[EDGE_FLAG + 1] - start[EDGE_FLAG]
+	local first, edgeAt, costAt, swimFirst, swimAt, swimCostAt
+	first, edgeAt, costAt, ap, cp = csr(s, ap, cp, 1, tile.nedges, tile.nnodes)
+	if nall > tile.nedges then
+		swimFirst, swimAt, swimCostAt, ap, cp = csr(s, ap, cp, tile.nedges + 1, nall, tile.nnodes)
 	end
-	local nextFirst = tile.nedges + 1
-	for n = tile.nnodes, 1, -1 do
-		first[n] = first[n] or nextFirst
-		nextFirst = first[n]
-	end
-	first[tile.nnodes + 1] = tile.nedges + 1
 	assert(
 		tp == start[INC_REF]
 			and rp == start[INC_LAND]
@@ -649,20 +670,30 @@ local function graphTables(tile, s, start)
 			and np2 == start[EDGE_ENDS]
 			and ap == start[EDGE_COST]
 			and cp == start[EDGE_FLAG]
-			and flagAt + tile.nedges + 1 == start[EDGE_FLAG + 1],
+			and nall >= tile.nedges,
 		"S3 graph columns disagree"
 	)
 	tile.incoming, tile.landingNode = incoming, landingNode
 	tile.node, tile.ref, tile.first = kind, ref, first
 	tile.edges = { s = s, at = edgeAt, costAt = costAt, flagAt = flagAt, places = places }
+	tile.swimFirst = swimFirst
+	tile.swimEdges = swimFirst and { s = s, at = swimAt, costAt = swimCostAt, flagAt = flagAt, places = places }
 end
 
 ---The edges out of node n (0-based) of a tile whose graph is decoded (Graph): their count k, with their ends in
 ---to[1 .. k], their costs (lattice steps of running) in cost and their flags in flag, the caller's tables, which it
 ---reuses. The graph stays packed in S3 and a node's edges decode when read, so a tile holds a few numbers per node.
-function MeshTile.Edges(tile, n, to, cost, flag)
-	local i, e = tile.first[n + 1], tile.edges
-	local k = tile.first[n + 2] - i
+---With `swim` the edges are the swim set: the same graph costed by a swimmer, each liquid polygon's steps at
+---MeshTile.SWIM (Routing/Mesh.lua run() under opts.rate, which bends at shore vertices and splits a walk where the
+---rate changes). Only a tile where some swum cost differs from its plain cost stores them (tile.swimEdges, nil
+---elsewhere); on any other tile the plain edges are the swimmer's, so `swim` reads those.
+function MeshTile.Edges(tile, n, to, cost, flag, swim)
+	local first, e = tile.first, tile.edges
+	if swim and tile.swimEdges then
+		first, e = tile.swimFirst, tile.swimEdges
+	end
+	local i = first[n + 1]
+	local k = first[n + 2] - i
 	if k > 0 then
 		decodeEdges(e.s, n, i, k, e.at[n + 1], e.costAt[n + 1], e.flagAt, e.places, to, cost, flag)
 	end

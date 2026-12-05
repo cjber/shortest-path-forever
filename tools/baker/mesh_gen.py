@@ -92,13 +92,19 @@ def graph_edges(n, walks, falls):
     return kept + prune(n, [(a, b, cs, FALLS) for a, b, cs in falls], dist)
 
 
+# mesh_flood.cpp's cost lines: walking, walking with the tile's falls, and the two swum (Routing/Mesh.lua under the
+# swim rate, MeshTile.SWIM)
+COST_KINDS = ("edge", "fall", "swim", "swimfall")
+
+
 def run_costs(meshes, layouts, records, incoming, map_id, work, jobs, threads):
     """Every tile's costs between its S3 nodes and its reach, over the tiles encoded without edges or reach:
     tools/baker/mesh_flood.lua writes a tile as the runtime decodes it and tools/baker/mesh_flood.cpp searches it, one
     tile per pair and `jobs` at a time, each running `threads` searches at once. Returns {rc: [(from, to,
-    centi-seconds)]} twice, walking and walking with the tile's falls, and {rc: Reach} (mesh_units)."""
+    centi-seconds)]} for each kind of walk (COST_KINDS: walking and walking with the tile's falls, then the same two
+    costed by a swimmer, empty on a tile with no liquid ground) and {rc: Reach} (mesh_units)."""
     blobs = {
-        (map_id, *rc): compress(blob(m, layouts[rc], records[rc], incoming[rc], regions(m, layouts[rc]), []))
+        (map_id, *rc): compress(blob(m, layouts[rc], records[rc], incoming[rc], regions(m, layouts[rc]), [], []))
         for rc, m in meshes.items()
     }
     lua = work / "lua"
@@ -120,7 +126,7 @@ def run_costs(meshes, layouts, records, incoming, map_id, work, jobs, threads):
         print(f"costs {name} {time.time() - started:.0f} s", file=sys.stderr, flush=True)
         return out.read_text().splitlines()
 
-    walks, falls, reaches, unbound = {rc: [] for rc in meshes}, {rc: [] for rc in meshes}, {}, []
+    costs, reaches, unbound = {kind: {rc: [] for rc in meshes} for kind in COST_KINDS}, {}, []
     with ThreadPoolExecutor(jobs) as pool:
         for rc, lines in zip(meshes, pool.map(one, meshes), strict=True):
             reaches[rc] = reach(*parse(lines))
@@ -128,13 +134,13 @@ def run_costs(meshes, layouts, records, incoming, map_id, work, jobs, threads):
                 kind, _key, *rest = line.split()
                 if kind == "unbound":
                     unbound.append((rc, int(rest[0])))
-                elif kind in ("edge", "fall"):
+                elif kind in costs:
                     a, b, g = rest  # g in lattice steps, the double the search computes
                     cs = math.floor(float(g) / mesh_in.XY_STEPS / RUN * 100 + 0.5)
-                    (walks if kind == "edge" else falls)[rc].append((int(a), int(b), cs))
+                    costs[kind][rc].append((int(a), int(b), cs))
     if unbound:
         raise ValueError(f"gate rows the decoder binds to no border edge: {unbound[:10]}")
-    return walks, falls, reaches
+    return *costs.values(), reaches
 
 
 # ----------------------------------------------------------------------------------------------------------------
@@ -151,7 +157,8 @@ def read_tiles(map_id, tiles, jobs):
 @dataclass
 class Encoded:
     """A tile as written: its stored order, fall records, incoming list, reachability, S3 nodes and edges, the walking
-    and falls costs they were pruned from, and the blob and its far copy before compression."""
+    and falls costs they were pruned from, the swim edges (graph_columns) and the swum costs they were pruned from,
+    and the blob and its far copy before compression."""
 
     lay: Layout
     records: list
@@ -161,6 +168,9 @@ class Encoded:
     walks: list
     falls: list
     edges: list
+    swim_walks: list
+    swim_falls: list
+    swim: list
     raw: bytes
     far: bytes
 
@@ -170,15 +180,23 @@ def encode(meshes, layouts, records, incoming, map_id, work, jobs=1, threads=COS
     list, whose indices are into the sources' kept records. The search runs on the records the blob stores, as the
     runtime does: a step a portal admits is dropped, and the search crosses the portal instead."""
     kept = {rc: kept_records(m, layouts[rc], records[rc]) for rc, m in meshes.items()}
-    walks, falls, reaches = run_costs(meshes, layouts, kept, incoming, map_id, work, jobs, threads)
+    walks, falls, swim_walks, swim_falls, reaches = run_costs(
+        meshes, layouts, kept, incoming, map_id, work, jobs, threads
+    )
     out = {}
     for rc, m in meshes.items():
         lay, rec, inc, reach = layouts[rc], kept[rc], incoming[rc], reaches[rc]
         check_node_arcs(reach, walks[rc], falls[rc])
         nodes = nodes_of(rec, inc, len(m.gates))
         edges = graph_edges(len(nodes), walks[rc], falls[rc])
-        raw, far = blob(m, lay, rec, inc, reach, edges), far_blob(m, rec, inc, nodes, edges)
-        out[rc] = Encoded(lay, rec, inc, reach, nodes, walks[rc], falls[rc], edges, raw, far)
+        # a swimmer's graph is stored only where a swum cost differs; elsewhere the edges are the swimmer's too
+        swum = sorted(swim_walks[rc]), sorted(swim_falls[rc])
+        same = not swum[0] or swum == (sorted(walks[rc]), sorted(falls[rc]))
+        swim = [] if same else graph_edges(len(nodes), *swum)
+        raw, far = blob(m, lay, rec, inc, reach, edges, swim), far_blob(m, rec, inc, nodes, edges, swim)
+        out[rc] = Encoded(
+            lay, rec, inc, reach, nodes, walks[rc], falls[rc], edges, swim_walks[rc], swim_falls[rc], swim, raw, far
+        )
     return out
 
 

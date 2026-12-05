@@ -5,7 +5,9 @@
 // IN is the tile as tools/baker/mesh_flood.lua writes it. OUT gets "edge KEY FROM TO G" for walks with no falls,
 // "fall KEY FROM TO G" for walks that may take the tile's falls, G the cost in lattice steps to 17 significant
 // digits, and "unbound KEY GATE" for a gate row the decoder binds to no border edge; then "units KEY N U..." with each
-// of the N triangles' unit (-1 on steep ground) and "reach KEY FROM TO FALLS" for each first contact (below). THREADS
+// of the N triangles' unit (-1 on steep ground) and "reach KEY FROM TO FALLS" for each first contact (below); then,
+// on a tile with liquid ground, "swim KEY FROM TO G" and "swimfall KEY FROM TO G", the same walks costed by a swimmer
+// (Mesh.Costs under opts.rate: each liquid polygon's steps at the tile's swim rate, the others' at 1). THREADS
 // searches run at once.
 //
 // Costs: walks start at gates and the landings of other tiles' records in the tile, and end at gates and the ledges of
@@ -50,13 +52,16 @@ struct Tile {
     long key = 0;
     bool falls = false;                   // the search takes the records (MeshTile.FallFrom builds only then)
     std::vector<double> vx, vy;
-    std::vector<uint8_t> vflag;           // 1 corner (a walk may bend there), 2 steep ground
+    double swim = 1;                      // a liquid polygon's rate under the swim metric (MeshTile.SWIM)
+    std::vector<uint8_t> vflag;           // 1 corner (a walk may bend there), 2 steep ground, 4 shore (a rated walk
+                                          // may bend there too)
     std::vector<int> pFirst, pM;          // polygon P has pM[P] corners, numbered on from pFirst[P]
     std::vector<int> rFirst;              // from ring[rFirst[P]]: P's corners' vertices twice round
     std::vector<int> ring{0};             // after one unused slot, so a view from a corner before 0 is in range
     std::vector<double> ringX{0}, ringY{0};
     std::vector<uint8_t> steep;           // polygon is steep ground (one triangle)
     std::vector<double> snx, sny;         // its downhill direction (Mesh.Downhill)
+    std::vector<uint8_t> water;           // polygon is liquid ground (its first triangle's class), swum
     std::vector<int> bFirst, bCount;      // per polygon corner: the entries beyond that corner's edge (MeshEdges.Beyond)
     std::vector<int> bQ, bJ;              // far polygon and its edge
     std::vector<uint8_t> bMode;           // SHARED, JOIN or PORTAL
@@ -128,13 +133,14 @@ Tile readTile(const char *path) {
         std::exit(1);
     }
     in.at += 8;
-    if (in.integer() != 2) {
+    if (in.integer() != 3) {
         std::fprintf(stderr, "mesh_flood: %s has an unknown version\n", path);
         std::exit(1);
     }
     Tile t;
     t.key = in.integer();
     t.falls = in.integer() != 0;
+    t.swim = in.num();
     int nv = in.integer(), np = in.integer(), nt = in.integer(), nportals = in.integer();
     int nrec = in.integer(), nnodes = in.integer(), nunbound = in.integer();
     for (int i = 0; i < nunbound; i++) {
@@ -163,6 +169,7 @@ Tile readTile(const char *path) {
     t.steep.resize(np);
     t.snx.resize(np);
     t.sny.resize(np);
+    t.water.resize(np);
     for (int P = 0; P < np; P++) {
         int m = in.integer();
         t.pFirst[P] = static_cast<int>(t.bCount.size());
@@ -179,6 +186,7 @@ Tile readTile(const char *path) {
             t.snx[P] = in.num();
             t.sny[P] = in.num();
         }
+        t.water[P] = static_cast<uint8_t>(in.integer());
         for (int e = 0; e < m; e++) {
             int count = in.integer();
             t.bFirst.push_back(static_cast<int>(t.bQ.size()));
@@ -378,6 +386,15 @@ struct Search {
     const Tile &T;
     bool falls = false;
     bool aim = false;  // A* toward the one target
+    // rated (Mesh.lua opts.rate): each polygon's steps cost its rate (`rateOf`), here the rate of the polygon the node
+    // expanding now walks in; unrated every rate is 1
+    bool rated = false;
+    double here = 1;
+
+    double rateOf(int P) const { return rated && T.water[P] ? T.swim : 1; }
+
+    // Whether a walk may bend at vertex v: a corner, or rated also a shore vertex (Mesh.lua bends).
+    bool bends(int v) const { return (T.vflag[v] & 1) || (rated && (T.vflag[v] & 4)); }
     double hx = 0, hy = 0;
 
     // nodes, each on the heap with its keys: f, then its root's g
@@ -621,13 +638,14 @@ struct Search {
         }
     }
 
-    // Whether every point of the interval [s0, s1] of edge e is won by the cones expanded there, root r's rivals.
+    // Whether every point of the interval [s0, s1] of edge e is won by the cones expanded there, root r's rivals,
+    // all walking at `here` to it.
     bool beaten(const Edge &e, int r, double s0, double s1) {
         if (e.n == 0) {
             return false;
         }
         double cx = e.cx, cy = e.cy, ux = e.ux, uy = e.uy;
-        double bx = rX[r], by = rY[r], gB = rG[r];
+        double bx = rX[r], by = rY[r], gB = rG[r] / here;
         double sb = (bx - cx) * ux + (by - cy) * uy;
         double hb = std::fabs((bx - cx) * uy - (by - cy) * ux);
         won.clear();
@@ -635,7 +653,7 @@ struct Search {
             double lo = e.cones[i], hi = e.cones[i + 1];
             if (hi >= s0 && lo <= s1) {
                 int a = static_cast<int>(e.cones[i + 2]);
-                double ax = rX[a], ay = rY[a], gA = rG[a];
+                double ax = rX[a], ay = rY[a], gA = rG[a] / here;
                 if (gA - gB <= dist(ax, ay, bx, by) + DOM) {
                     double sa = (ax - cx) * ux + (ay - cy) * uy;
                     double ha = std::fabs((ax - cx) * uy - (ay - cy) * ux);
@@ -673,7 +691,7 @@ struct Search {
     }
 
     // A cone into P, unless rivals win all of it; into or out of steep ground (hasF: fx, fy the downhill way of the
-    // steep ground r walks) the walk turns on the edge instead (`shore`).
+    // steep ground r walks) or into ground of another rate the walk turns on the edge instead (`shore`).
     void pushCone(int r, double lx, double ly, double rx, double ry, int P, int k, int flag, double ldx, double ldy,
                   double rdx, double rdy, bool hasF, double fx, double fy) {
         if (lx == rx && ly == ry) {
@@ -682,7 +700,7 @@ struct Search {
         if (stops(P)) {
             return;
         }
-        if (hasF || T.steep[P]) {
+        if (hasF || T.steep[P] || (rated && rateOf(P) != here)) {
             shore(r, lx, ly, rx, ry, P, k, hasF, fx, fy);
             return;
         }
@@ -853,7 +871,7 @@ struct Search {
 
     // A root at (x, y) reached straight from root r, as newRoot.
     int reached(int r, double x, double y, int key, int turn) {
-        return newRoot(x, y, rG[r] + dist(rX[r], rY[r], x, y), r, key, turn);
+        return newRoot(x, y, rG[r] + here * dist(rX[r], rY[r], x, y), r, key, turn);
     }
 
     // Root r's walk meets edge k of polygon P on the interval (L, R), into or out of steep ground (hasF): it goes on
@@ -927,7 +945,7 @@ struct Search {
                 if (reachMode) {
                     nodeHit[i] = 1;
                 } else {
-                    pushNode(GOAL, r, P, i, 0, rG[r] + dist(rX[r], rY[r], p.x, p.y));
+                    pushNode(GOAL, r, P, i, 0, rG[r] + here * dist(rX[r], rY[r], p.x, p.y));
                 }
             }
         }
@@ -1190,7 +1208,7 @@ struct Search {
         }
         // what a mesh corner at an end of the interval sees round it, out of the root's sight, and the steep vertices
         // there (`rootSlope`)
-        if (rv && i > 2 && (T.vflag[qv[1]] & 1)) {
+        if (rv && i > 2 && bends(qv[1])) {
             double bx = qx[1], by = qy[1];
             int b = reached(r, bx, by, qv[1], -1);
             if (b >= 0) {
@@ -1208,7 +1226,7 @@ struct Search {
                 }
             }
         }
-        if (lv && j < m - 1 && (T.vflag[qv[m]] & 1)) {
+        if (lv && j < m - 1 && bends(qv[m])) {
             double ax = qx[m], ay = qy[m];
             int a = reached(r, ax, ay, qv[m], 1);
             if (a >= 0) {
@@ -1261,6 +1279,7 @@ struct Search {
                 }
             } else if (rG[root] <= best[rKey[root]]) {
                 int P = nPoly[id];
+                here = rateOf(P);
                 if (nKind[id] == POINT) {
                     expandPoint(id);
                 } else {
@@ -1279,9 +1298,11 @@ struct Search {
         }
     }
 
-    // Mesh.Costs: from a start at (x, y) in polygon P to every target, each reached target's .g its cost.
-    void run(double x, double y, int P, std::vector<Target> &targets, bool withFalls) {
+    // Mesh.Costs: from a start at (x, y) in polygon P to every target, each reached target's .g its cost; rated, the
+    // swimmer's.
+    void run(double x, double y, int P, std::vector<Target> &targets, bool withFalls, bool withRate) {
         falls = withFalls;
+        rated = withRate;
         setTargets(targets);
         aim = target.size() == 1;
         if (aim) {
@@ -1291,6 +1312,8 @@ struct Search {
         pushPoint(newRoot(x, y, 0, -1, startKey(), 0), P);
         loop();
         targets = target;
+        rated = false;
+        here = 1;
         reset();
     }
 
@@ -1371,12 +1394,13 @@ struct Search {
     }
 };
 
-// One search: the costs from node `from` to every other node of `list` (kind "edge" or "fall"), or the reach from a
-// unit (unit >= 0) or a node (kind "reach").
+// One search: the costs from node `from` to every other node of `list` (kind "edge" or "fall", "swim" or "swimfall"
+// rated), or the reach from a unit (unit >= 0) or a node (kind "reach").
 struct Job {
     const char *kind;
     const std::vector<int> *list;
     bool falls;
+    bool rated;
     int from;
     int unit;
 };
@@ -1396,7 +1420,7 @@ std::string costs(const Job &job, const Tile &tile, Search &search) {
     if (targets.empty()) {
         return text;
     }
-    search.run(a.x, a.y, a.poly, targets, job.falls);
+    search.run(a.x, a.y, a.poly, targets, job.falls, job.rated);
     char line[128];
     for (size_t i = 0; i < targets.size(); i++) {
         if (targets[i].reached) {
@@ -1486,15 +1510,15 @@ int main(int argc, char **argv) {
         byPiece[tile.nodes[i].piece].push_back(static_cast<int>(i));
     }
     std::vector<Job> jobs;
-    auto add = [&](const char *kind, const std::vector<int> &list, bool falls) {
+    auto add = [&](const char *kind, const std::vector<int> &list, bool falls, bool rated) {
         for (int from : list) {
             if (tile.nodes[from].kind != 1) {  // a ledge of the tile's own record is left, never started from
-                jobs.push_back({kind, &list, falls, from, -1});
+                jobs.push_back({kind, &list, falls, rated, from, -1});
             }
         }
     };
     for (const auto &piece : byPiece) {
-        add("edge", piece.second, false);
+        add("edge", piece.second, false, false);
     }
     // with no fall in the tile, a walk that may take falls is the walk with none
     bool fall = false;
@@ -1502,12 +1526,21 @@ int main(int argc, char **argv) {
         fall = fall || !tile.rStep[r];
     }
     if (fall) {
-        add("fall", all, true);
+        add("fall", all, true, false);
     }
     for (int u = 0; u < tile.nunits; u++) {
-        jobs.push_back({"reach", &all, false, -1, u});
+        jobs.push_back({"reach", &all, false, false, -1, u});
     }
-    add("reach", all, false);
+    add("reach", all, false, false);
+    // a swimmer's walks differ only where some polygon is liquid
+    if (std::find(tile.water.begin(), tile.water.end(), 1) != tile.water.end()) {
+        for (const auto &piece : byPiece) {
+            add("swim", piece.second, false, true);
+        }
+        if (fall) {
+            add("swimfall", all, true, true);
+        }
+    }
     // each search is independent of the others (run resets its state), so threads share them out and the lines are
     // written in job order: the output is the one a single search object gives
     std::vector<std::string> text(jobs.size());

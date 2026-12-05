@@ -654,8 +654,10 @@ def edge_order(places, edges, coding):
     return out
 
 
-def graph_columns(col, gates, incoming, nodes, edges, coding):
-    """The incoming list, nodes, and edges in edge_order with from as a delta, into GRAPH_COLUMNS of col."""
+def graph_columns(col, gates, incoming, nodes, edges, swim, coding):
+    """The incoming list, nodes, and edges in edge_order with from as a delta, into GRAPH_COLUMNS of col; then the swim
+    edges (the graph costed by a swimmer, empty where no cost differs) the same way in the same columns, their from
+    deltas starting again at node 0. S0 counts the edges; the swim edges are the rest of edge_flag."""
     for c in incoming:
         zigzag(col["inc_tile"], c.delta[0])
         zigzag(col["inc_tile"], c.delta[1])
@@ -667,13 +669,14 @@ def graph_columns(col, gates, incoming, nodes, edges, coding):
         col["node_kind"].append(kind)
         varint(col["node_ref"], ref)
     places = [node_place(gates, incoming, n) for n in nodes] if coding == PREDICTED else [None] * len(nodes)
-    prev = 0
-    for a, b, flag, v, signed in edge_order(places, edges, coding):
-        varint(col["edge_ends"], a - prev)
-        varint(col["edge_ends"], b)
-        (zigzag if signed else varint)(col["edge_cost"], v)
-        col["edge_flag"].append(flag)
-        prev = a
+    for group in (edges, swim):
+        prev = 0
+        for a, b, flag, v, signed in edge_order(places, group, coding):
+            varint(col["edge_ends"], a - prev)
+            varint(col["edge_ends"], b)
+            (zigzag if signed else varint)(col["edge_cost"], v)
+            col["edge_flag"].append(flag)
+            prev = a
 
 
 def columns(col, names):
@@ -686,7 +689,7 @@ def columns(col, names):
     return out
 
 
-def encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding):
+def encode_s3(mesh, lay, records, incoming, nodes, edges, swim, reach, coding):
     """S3: the records as link rows (link_rows), the incoming list, nodes, edges in edge_order with from as a
     delta, then the reach arcs the same way, stored as the columns of S3_COLUMNS: every column's byte length
     as a varint, then the columns (docs/nav-format.md 4.4). Coding 1 range codes the record columns (RecordColumns)
@@ -733,7 +736,7 @@ def encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding):
                 rc.put("codes", 4)
                 rc.put("escapes", b.end - a.end)
     rc.finish()
-    graph_columns(col, mesh.gates, incoming, nodes, edges, coding)
+    graph_columns(col, mesh.gates, incoming, nodes, edges, swim, coding)
     prev = 0
     for a, b, flag in reach.arcs:
         varint(col["arc_ends"], a - prev)
@@ -743,12 +746,12 @@ def encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding):
     return columns(col, S3_COLUMNS)
 
 
-def blob(mesh, lay, records, incoming, reach, edges, coding=PREDICTED):
-    """The tile's blob before compression."""
+def blob(mesh, lay, records, incoming, reach, edges, swim, coding=PREDICTED):
+    """The tile's blob before compression: `edges` the gate graph, `swim` its swim edges (graph_columns)."""
     nodes = nodes_of(records, incoming, len(mesh.gates))
     s1 = encode_s1(mesh, lay, reach) if coding == PREDICTED else s1_plain(mesh, lay, reach)
     s2 = encode_s2(mesh, lay)
-    s3 = encode_s3(mesh, lay, records, incoming, nodes, edges, reach, coding)
+    s3 = encode_s3(mesh, lay, records, incoming, nodes, edges, swim, reach, coding)
     counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.gates))
     graph = (len(records), len(incoming), len(nodes), len(edges), reach.ncomp, len(reach.arcs), len(mesh.portals))
     return assemble(mesh, coding, 1 if records else 0, (*counts, *graph), s1, s2, s3)
@@ -765,7 +768,7 @@ def assemble(mesh, coding, flags, counts, s1, s2, s3):
     return bytes(head + s0 + s1 + s2 + s3)
 
 
-def far_blob(mesh, records, incoming, nodes, edges, coding=PREDICTED):
+def far_blob(mesh, records, incoming, nodes, edges, swim, coding=PREDICTED):
     """The tile's far copy before compression (docs/nav-format.md 4.6): what a route that only crosses the tile reads
     (Routing/MeshWalk.lua), the same graph as the blob's, so a route over far copies equals one over the full
     tiles. S0 counts only gates, the ledge records, incoming, nodes and edges; S1 is empty; S2 holds the gate rows;
@@ -773,7 +776,7 @@ def far_blob(mesh, records, incoming, nodes, edges, coding=PREDICTED):
     name, and stores its ledge point, which a full tile derives from S1 and the record. It takes the full blob's
     coding, so their graph columns are the same bytes."""
     col = {k: bytearray() for k in FAR_COLUMNS}
-    graph_columns(col, mesh.gates, incoming, nodes, edges, coding)
+    graph_columns(col, mesh.gates, incoming, nodes, edges, swim, coding)
     ledges = [records[i] for kind, i in nodes if kind == LEDGE]
     for r in ledges:
         col["ledge_flags"].append(record_flags(r))

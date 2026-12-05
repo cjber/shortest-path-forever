@@ -454,6 +454,13 @@ allows falls (`mesh_gen.graph_edges`, `tools/baker/mesh_flood.cpp`). The cost se
 stored or admitted by a portal, and crosses no portal, so each edge costs a walk the runtime also finds; across a
 portal the runtime may find one no dearer.
 
+A tile with liquid ground may also store swim edges: the same two cost sets from the same search costed by a swimmer
+(`Routing/Mesh.lua` under `opts.rate`: each step of a polygon whose first triangle is class 2 or more costs
+`MeshTile.SWIM`, every other step 1, the walk bending at shore vertices too), pruned the same way. They follow the
+edges in the same three columns, laid out as the edges are, their `from` deltas starting again at node 0; `nedges`
+counts the edges alone, so the swim edges are the entries of `edge_flag` past `nedges`. A tile where every swum cost
+equals its walking cost stores none, and a swimmer reads its edges (`MeshTile.Edges` with `swim`).
+
 Records, one per step or fall of the tile but the steps a portal admits (4.3), stored as link rows. A record leaves
 an edge of `start_tri` (its ledge edge, stored key `3 start_tri + e`) and lands on `end_tri`. A link row is a run of
 records of one kind landing in this tile, each leaving the outline edge after the one before:

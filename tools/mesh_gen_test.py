@@ -43,9 +43,9 @@ for key in pairs(ShortestPathForeverMesh[map].index) do
 end
 table.sort(keys)
 -- node n's edges by target, then flag: the stored order within a node is the coding's (mesh_sections.edge_order)
-local function byTo(tile, n)
+local function byTo(tile, n, swim)
 	local to, cost, flag, list = {}, {}, {}, {}
-	for i = 1, T.Edges(tile, n - 1, to, cost, flag) do
+	for i = 1, T.Edges(tile, n - 1, to, cost, flag, swim) do
 		list[i] = { to = to[i], cost = cost[i], flag = flag[i] }
 	end
 	table.sort(list, function(a, b)
@@ -98,6 +98,10 @@ for _, key in ipairs(keys) do
 	for n = 1, tile.nnodes do
 		for _, e in ipairs(byTo(tile, n)) do
 			out("e", n - 1, e.to, math.floor(e.cost / 1.05 + 0.5), e.flag)
+		end
+		-- the swim edges, where the tile stores them
+		for _, e in ipairs(tile.swimEdges and byTo(tile, n, true) or {}) do
+			out("s", n - 1, e.to, math.floor(e.cost / 1.05 + 0.5), e.flag)
 		end
 	end
 	for k = 1, tile.narcs do
@@ -205,9 +209,9 @@ for key in pairs(ShortestPathForeverMesh[map].index) do
 end
 table.sort(keys)
 -- node n's edges by target, then flag: the stored order within a node is the coding's (mesh_sections.edge_order)
-local function byTo(tile, n)
+local function byTo(tile, n, swim)
 	local to, cost, flag, list = {}, {}, {}, {}
-	for i = 1, T.Edges(tile, n - 1, to, cost, flag) do
+	for i = 1, T.Edges(tile, n - 1, to, cost, flag, swim) do
 		list[i] = { to = to[i], cost = cost[i], flag = flag[i] }
 	end
 	table.sort(list, function(a, b)
@@ -234,6 +238,9 @@ for _, key in ipairs(keys) do
 		for _, e in ipairs(byTo(tile, n)) do
 			out("e", e.to, string.format("%.17g", e.cost), e.flag)
 		end
+		for _, e in ipairs(tile.swimEdges and byTo(tile, n, true) or {}) do
+			out("s", e.to, string.format("%.17g", e.cost), e.flag)
+		end
 		if tile.node[n] == 1 then
 			local r = T.Record(tile, tile.ref[n] + 1)
 			local far = string.format("%.17g %.17g", r.height, r.cost)
@@ -253,7 +260,8 @@ def crossing(lua, copy):
 
 
 def decode(blobs, work, fars):
-    """Run DUMP over the packed blobs and far copies: {key: {"head", "v", "t", "g", "j", "f", "i", "n", "e", "a"}}."""
+    """Run DUMP over the packed blobs and far copies: {key: {"head", "v", "t", "g", "j", "f", "i", "n", "e", "s",
+    "a"}}."""
     lua = work / "lua"
     mesh_blocks.write(lua, blobs, fars)
     script = work / "dump.lua"
@@ -265,7 +273,7 @@ def decode(blobs, work, fars):
     for line in text.splitlines():
         kind, *rest = line.split(" ")
         if kind == "tile":
-            cur = {"head": [int(v) for v in rest[1:]], **{k: [] for k in "vtgjfinea"}}
+            cur = {"head": [int(v) for v in rest[1:]], **{k: [] for k in "vtgjfinesa"}}
             tiles[int(rest[0])] = cur
         elif kind == "g":
             bar = rest.index("|")
@@ -429,6 +437,16 @@ class RoundTrip(unittest.TestCase):
             walking = [e for e in enc.edges if e[3] == 0]
             self.assertEqual(distances(n, walking), distances(n, [(*w, 0) for w in enc.walks]))
             self.assertEqual(distances(n, enc.edges), distances(n, [(*w, 0) for w in enc.walks + enc.falls]))
+            # the swim edges, stored where a swum cost differs, keep every swum distance the same way
+            self.assertEqual(dec["s"], sorted(enc.swim))
+            if enc.swim:
+                swum = [e for e in enc.swim if e[3] == 0]
+                self.assertEqual(distances(n, swum), distances(n, [(*w, 0) for w in enc.swim_walks]))
+                every = enc.swim_walks + enc.swim_falls
+                self.assertEqual(distances(n, enc.swim), distances(n, [(*w, 0) for w in every]))
+        # A's water is swum dearer than it is run; B is dry, so its edges are a swimmer's too
+        self.assertTrue(self.encoded[A].swim)
+        self.assertEqual((self.encoded[B].swim, self.encoded[B].swim_walks), ([], []))
         # in A the step onto the bridge lands where no walk leads off it: falls edges alone join it to the gates
         enc = self.encoded[A]
         index = {n: i for i, n in enumerate(enc.nodes)}
@@ -450,6 +468,7 @@ class RoundTrip(unittest.TestCase):
         self.assertEqual(full, [line[:-1] + "0" if line.startswith("tile") else line for line in far])
         self.assertTrue(any(line.startswith("f ") for line in far))  # a cross-tile record is read
         self.assertTrue(any(line.startswith("e ") for line in far))
+        self.assertTrue(any(line.startswith("s ") for line in far))  # and A's swim edges
         for enc in self.encoded.values():
             raw = enc.far
             self.assertEqual(raw[6] & mesh_sections.FAR_COPY, mesh_sections.FAR_COPY)
@@ -462,9 +481,11 @@ class RoundTrip(unittest.TestCase):
         for rc, enc in self.encoded.items():
             mesh = self.meshes[rc]
             raw = mesh_sections.blob(
-                mesh, enc.lay, enc.records, enc.incoming, enc.reach, enc.edges, mesh_sections.PLAIN
+                mesh, enc.lay, enc.records, enc.incoming, enc.reach, enc.edges, enc.swim, mesh_sections.PLAIN
             )
-            far = mesh_sections.far_blob(mesh, enc.records, enc.incoming, enc.nodes, enc.edges, mesh_sections.PLAIN)
+            far = mesh_sections.far_blob(
+                mesh, enc.records, enc.incoming, enc.nodes, enc.edges, enc.swim, mesh_sections.PLAIN
+            )
             self.assertEqual((raw[5], far[5], enc.raw[5]), (0, 0, 1))
             blobs[(0, *rc)], fars[(0, *rc)] = mesh_sections.compress(raw), mesh_sections.compress(far)
         work = Path(self.work.name) / "plain"
@@ -858,7 +879,7 @@ class Predicted(unittest.TestCase):
             regions = mesh_units.regions(m, lay)
             # pairs of regions as one component, as a join or a step both ways makes them, so a component recurs
             reach = mesh_units.Reach([(c + 1) // 2 for c in regions.comp], (regions.ncomp + 1) // 2, [])
-            raw = mesh_sections.blob(m, lay, [], [], reach, [], mesh_sections.PREDICTED)
+            raw = mesh_sections.blob(m, lay, [], [], reach, [], [], mesh_sections.PREDICTED)
             self.assertEqual(raw[5], mesh_sections.PREDICTED)
             verts, tris, classes, pieces, comps = predicted_s1(raw, cases)
             self.assertEqual(tris, lay.tris)
@@ -893,7 +914,7 @@ class LuaCoding1(unittest.TestCase):
                 blobs = {}
                 for rc, m in tiles.items():
                     lay = mesh_layout.layout(m)
-                    raw = mesh_sections.blob(m, lay, [], [], mesh_units.regions(m, lay), [], coding)
+                    raw = mesh_sections.blob(m, lay, [], [], mesh_units.regions(m, lay), [], [], coding)
                     self.assertEqual(raw[5], coding)
                     blobs[(0, *rc)] = mesh_sections.compress(raw)
                 (Path(work) / str(coding)).mkdir()

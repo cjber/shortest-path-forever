@@ -1,7 +1,8 @@
 """tools/baker/mesh_flood.cpp against the search it ports: on mesh_gen_test's synthetic tiles (steep ground, water, a
-join, a bridge, falls, a jump and steps), on a tile whose one walk crosses steep ground (`steep_tile`) and on rolling
-hills (`terrain_tile`) every cost the compiled flood writes is the double Mesh.Costs (Routing/Mesh.lua) computes for
-the same walk.
+join, a bridge, falls, a jump and steps), on a tile whose one walk crosses steep ground (`steep_tile`), on rolling
+hills (`terrain_tile`) and on hills round a lake every cost the compiled flood writes is the double Mesh.Costs
+(Routing/Mesh.lua) computes for the same walk, and every swum cost the double the same search computes under the
+swim rate (Routing/MeshPath.lua's rater: MeshTile.SWIM on liquid ground).
 
 python3 -I tools/mesh_flood_test.py
 """
@@ -26,10 +27,11 @@ import mesh_units  # noqa: E402
 import surface_build  # noqa: E402
 import surface_gen  # noqa: E402
 from grid import KEY  # noqa: E402
-from mesh_in import GROUND, STEEP  # noqa: E402
+from mesh_in import GROUND, STEEP, WATER  # noqa: E402
 
 # The walks mesh_flood.cpp costs, each by Mesh.Costs: from every node but a ledge to every node but a landing, within
-# a piece with no falls, across the tile with them. "KIND KEY FROM TO G" lines, G to 17 significant digits.
+# a piece with no falls, across the tile with them; on a tile with liquid ground the same again by Mesh.Costs's search
+# under the swim rate. "KIND KEY FROM TO G" lines, G to 17 significant digits.
 REFERENCE = r"""
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
@@ -69,7 +71,31 @@ for n = 0, tile.nnodes - 1 do
 		table.insert(byPiece[k], p)
 	end
 end
-local function costs(kind, list, falls)
+-- Mesh.Costs under opts.rate: liquid ground at MeshTile.SWIM, as Routing/MeshPath.lua rates a swimmer
+local function swum(start, targets, allow, falls)
+	Mesh.Guarded(function()
+		Mesh.Begin(map, {
+			falls = falls,
+			allow = allow,
+			rate = function(t2, t)
+				return T.class(t2, t) >= 2 and T.SWIM or 1
+			end,
+		})
+		local function placed(p)
+			return { tile = Mesh.Use(p.row, p.col), t = p.t, x = p.x, y = p.y, z = p.z }
+		end
+		local list = {}
+		for i, p in ipairs(targets) do
+			list[i] = placed(p)
+		end
+		Mesh.Run({ placed(start) }, list)
+		for i, p in ipairs(list) do
+			targets[i].g = p.g
+		end
+		Mesh.Release()
+	end)
+end
+local function costs(kind, list, falls, search)
 	for _, from in ipairs(list) do
 		local targets = {}
 		for _, to in ipairs(list) do
@@ -78,7 +104,7 @@ local function costs(kind, list, falls)
 			end
 		end
 		if from.from and targets[1] then
-			Mesh.Costs(map, from, targets, { [key] = true }, falls)
+			search(from, targets, { [key] = true }, falls)
 			for _, to in ipairs(targets) do
 				if to.g then
 					print(string.format("%s %d %d %d %.17g", kind, key, from.n, to.n, to.g))
@@ -87,14 +113,31 @@ local function costs(kind, list, falls)
 		end
 	end
 end
-for _, list in pairs(byPiece) do
-	costs("edge", list, false)
+local function plain(start, targets, allow, falls)
+	Mesh.Costs(map, start, targets, allow, falls)
 end
+local fall = false
 for k = 1, tile.nfalls do
 	local rec = T.Record(tile, k)
-	if rec.here and not rec.step then
-		costs("fall", all, true)
-		break
+	fall = fall or rec.here and not rec.step
+end
+-- liquid polygons, each rated by its first triangle (Routing/Mesh.lua rateOf)
+local wet = false
+for P = 0, tile.np - 1 do
+	wet = wet or T.class(tile, T.slot(tile, (T.polygon(tile, P)))) >= 2
+end
+for _, list in pairs(byPiece) do
+	costs("edge", list, false, plain)
+end
+if fall then
+	costs("fall", all, true, plain)
+end
+if wet then
+	for _, list in pairs(byPiece) do
+		costs("swim", list, false, swum)
+	end
+	if fall then
+		costs("swimfall", all, true, swum)
 	end
 end
 """
@@ -107,7 +150,7 @@ def parse(text):
         kind, _key, *rest = line.split()
         if kind == "unbound":
             unbound.add(int(rest[0]))
-        elif kind in ("edge", "fall"):
+        elif kind in mesh_gen.COST_KINDS:
             costs[kind, int(rest[0]), int(rest[1])] = float(rest[2])
     return costs, unbound
 
@@ -123,7 +166,7 @@ def run(meshes):
     incoming = {rc: mesh_layout.incoming_of(rc, records) for rc in meshes}
     blobs = {
         (0, *rc): mesh_sections.compress(
-            mesh_sections.blob(m, layouts[rc], records[rc], incoming[rc], mesh_units.regions(m, layouts[rc]), [])
+            mesh_sections.blob(m, layouts[rc], records[rc], incoming[rc], mesh_units.regions(m, layouts[rc]), [], [])
         )
         for rc, m in meshes.items()
     }
@@ -191,10 +234,10 @@ def steep_tile():
     return meshes
 
 
-def terrain_tile(n, cell, heights):
+def terrain_tile(n, cell, heights, liquid=lambda i, j: False):
     """A tile in its -X, -Y corner: an n by n grid of `cell` yd squares at heights(i, j) yd on their corners, each
     square two triangles classed by slope as the build does (surface_gen: ground to 50 degrees, steep to 61.6, none
-    steeper), gates on its -X and -Y borders."""
+    steeper), or liquid where liquid(i, j) holds for the square, gates on its -X and -Y borders."""
     rc = (41, 41)
     verts = [
         (
@@ -215,7 +258,9 @@ def terrain_tile(n, cell, heights):
                 wx, wy, wz = r[0] - p[0], r[1] - p[1], (r[2] - p[2]) * mesh_in.XY_STEPS / mesh_in.Z_STEPS
                 nx, ny, nz = uy * wz - uz * wy, uz * wx - ux * wz, ux * wy - uy * wx
                 cos = nz / (nx * nx + ny * ny + nz * nz) ** 0.5
-                if cos > math.cos(math.radians(50)):
+                if liquid(i, j):
+                    kind = WATER
+                elif cos > math.cos(math.radians(50)):
                     kind = GROUND
                 elif cos > math.cos(math.radians(61.6)):
                     kind = STEEP
@@ -244,6 +289,16 @@ def hills(i, j):
     return 30 + sum(a * math.sin(fx * i + p) * math.cos(fy * j + p) for a, fx, fy, p in HILLS)
 
 
+def lake(i, j):
+    """A pond across the line between the middle of the grid's -X and -Y borders, its shore a ragged ring, and a
+    channel in from the -X border, which splits its gate."""
+    return (i - 4.5) ** 2 + (j - 4.2) ** 2 < 8 + (i * 7 + j * 3) % 5 or i < 3 and 9 <= j <= 10
+
+
+def bowl(i, j):
+    return 30 + 0.05 * ((i - 7) ** 2 + (j - 7) ** 2)
+
+
 class Flood(unittest.TestCase):
     def test_every_cost_is_the_runtime_search(self):
         kinds = set()
@@ -252,7 +307,7 @@ class Flood(unittest.TestCase):
                 got, want = parse(got), parse(want)
                 self.assertEqual(got, want)
                 kinds |= {kind for kind, _a, _b in got[0]}
-        self.assertEqual(kinds, {"edge", "fall"})  # the fixture reaches both kinds of walk
+        self.assertEqual(kinds, set(mesh_gen.COST_KINDS))  # the fixture reaches every kind of walk
 
     def test_steep_turns_cost_as_the_runtime_search(self):
         ((got, want),) = run(steep_tile()).values()
@@ -267,6 +322,20 @@ class Flood(unittest.TestCase):
         ((got, want),) = run(meshes).values()
         got, want = parse(got), parse(want)
         self.assertGreater(len(want[0]), 100)  # walks between the many gates the hills cut
+        self.assertEqual(got, want)
+
+    def test_swimming_round_a_lake_costs_as_the_runtime_search(self):
+        # walks between the gates either swim across the pond at the swim rate or run round it, turning at its shore
+        meshes = terrain_tile(14, 3, bowl, lake)
+        (m,) = meshes.values()
+        self.assertGreater(sum(c == WATER for c in m.cls), 30)
+        ((got, want),) = run(meshes).values()
+        got, want = parse(got), parse(want)
+        swim = {(a, b): g for (kind, a, b), g in want[0].items() if kind == "swim"}
+        edge = {(a, b): g for (kind, a, b), g in want[0].items() if kind == "edge"}
+        self.assertEqual(swim.keys(), edge.keys())
+        self.assertTrue(any(swim[k] > edge[k] for k in swim))  # some walk crossed the pond
+        self.assertTrue(all(swim[k] >= edge[k] for k in swim))
         self.assertEqual(got, want)
 
 
