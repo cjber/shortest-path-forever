@@ -280,6 +280,8 @@ function MeshTile.source(map, key, far)
 		if not loaded then
 			error(string.format("mesh block %s did not load: %s", name, tostring(reason)), 0)
 		end
+		-- the load is a slice of its own: the inflate after it is a second call that cannot yield
+		Break()
 	end
 	return data.tiles[key]
 end
