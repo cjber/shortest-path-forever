@@ -132,15 +132,28 @@ def pack(blobs, groups, interface):
             for row, col in sorted(rc for m, *rc in source if m == map_id):
                 copy = source[(map_id, row, col)]
                 digest.update(f"{row * KEY + col} {len(copy)}\n".encode() + copy)
-        rows, far_rows = (
-            "".join(f"\t\t[{key}] = {n},\n" for key, n in sorted(where[f].items())) for f in (False, True)
-        )
+        rows, far_rows = (runs(where[f]) for f in (False, True))
         index.append(
             f'\t[{map_id}] = {{ digest = "{digest.hexdigest()[:16]}", tiles = {{}}, index = {{\n{rows}\t}}, '
             f"far = {{ tiles = {{}}, index = {{\n{far_rows}\t}} }} }},\n"
         )
-    files["Data/MeshIndex.lua"] = HEADER + "-- stylua: ignore\nShortestPathForeverMesh = {\n" + "".join(index) + "}\n"
+    files["Data/MeshIndex.lua"] = INDEX_HEAD + "".join(index) + INDEX_TAIL
     return files
+
+
+def runs(where):
+    """{tile key: block} as index rows, one a run of consecutive keys in one block: `first, count, block,`."""
+    rows, first, last, block = [], None, None, None
+    for key, n in sorted(where.items()):
+        if first is not None and key == last + 1 and n == block:
+            last = key
+            continue
+        if first is not None:
+            rows.append(f"\t\t{first}, {last - first + 1}, {block},\n")
+        first, last, block = key, key, n
+    if first is not None:
+        rows.append(f"\t\t{first}, {last - first + 1}, {block},\n")
+    return "".join(rows)
 
 
 def read_blobs(directory):
@@ -157,11 +170,27 @@ def read_blobs(directory):
     return found["spm"], found["far"]
 
 
+# The index lists runs of tile keys (runs()) to stay small; the file expands them into `index[key] = block` as it loads,
+# so every reader sees a plain table.
+INDEX_HEAD = HEADER + "-- stylua: ignore\nShortestPathForeverMesh = {\n"
+INDEX_TAIL = """}
+for _, data in pairs(ShortestPathForeverMesh) do
+\tfor _, part in ipairs({ data, data.far }) do
+\t\tlocal runs, index = part.index, {}
+\t\tfor i = 1, #runs, 3 do
+\t\t\tfor key = runs[i], runs[i] + runs[i + 1] - 1 do
+\t\t\t\tindex[key] = runs[i + 2]
+\t\t\tend
+\t\tend
+\t\tpart.index = index
+\tend
+end
+"""
 INDEX_MAP = re.compile(
-    r'\t\[(\d+)\] = \{ digest = "([0-9a-f]{16})", tiles = \{\}, index = \{\n((?:\t\t\[\d+\] = \d+,\n)*)\t\}, '
-    r"far = \{ tiles = \{\}, index = \{\n((?:\t\t\[\d+\] = \d+,\n)*)\t\} \} \},\n"
+    r'\t\[(\d+)\] = \{ digest = "([0-9a-f]{16})", tiles = \{\}, index = \{\n((?:\t\t\d+, \d+, \d+,\n)*)\t\}, '
+    r"far = \{ tiles = \{\}, index = \{\n((?:\t\t\d+, \d+, \d+,\n)*)\t\} \} \},\n"
 )
-INDEX_ROW = re.compile(r"\[(\d+)\] = (\d+),")
+INDEX_RUN = re.compile(r"(\d+), (\d+), (\d+),")
 
 
 def read_index(text):
@@ -169,7 +198,7 @@ def read_index(text):
     tile row in its walking index, the far index naming exactly the far groups of those tiles, each block
     number from 1 up with a tile in it. Raises ValueError otherwise, so a package never ships an index its blocks
     do not match."""
-    head, tail = HEADER + "-- stylua: ignore\nShortestPathForeverMesh = {\n", "}\n"
+    head, tail = INDEX_HEAD, INDEX_TAIL
     if not (text.startswith(head) and text.endswith(tail)):
         raise ValueError(
             f"Data/MeshIndex.lua is not a mesh_blocks.py index: {len(text)} characters, "
@@ -184,7 +213,10 @@ def read_index(text):
         if map_id not in MAPS or map_id in seen:
             raise ValueError(f"Data/MeshIndex.lua: map {map_id} is unnamed or listed twice")
         seen.add(map_id)
-        rows = [{int(k): int(n) for k, n in INDEX_ROW.findall(m[i])} for i in (3, 4)]
+        rows = [
+            {k: int(n) for a, count, n in INDEX_RUN.findall(m[i]) for k in range(int(a), int(a) + int(count))}
+            for i in (3, 4)
+        ]
         firsts = {mesh_finish.far_group_key((map_id, *divmod(k, KEY)))[1:] for k in rows[0]}
         if not rows[0] or rows[1].keys() != {row * KEY + col for row, col in firsts}:
             raise ValueError(f"Data/MeshIndex.lua: map {map_id} has no tiles, or far groups for other tiles")

@@ -223,6 +223,8 @@ the copies in that order. A far copy alone is a few hundred bytes, too few for d
 share. The groups fill `ShortestPathForeverMeshFar<map>_<nnn>` the same way. The main addon's `Data/MeshIndex.lua`
 maps every tile and every far group to its block, `ShortestPathForeverMesh[map] = { digest, index = { [key] = n },
 tiles, far = { index, tiles } }`, so a decoder loads a block on its first tile and never for a tile the index lacks.
+The file lists each index as runs of consecutive keys in one block, `first, count, block`, and expands them into
+that table as it loads.
 A decoder inflates the literal, then reads the header below from the inflated bytes.
 
 ```

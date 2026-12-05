@@ -140,7 +140,7 @@ class MeshBlocksTest(unittest.TestCase):
         toc = files["Mesh/ShortestPathForeverMesh0_001/ShortestPathForeverMesh0_001.toc"]
         self.assertIn("## Group: ShortestPathForever\n## LoadOnDemand: 1\n", toc)
         index = files["Data/MeshIndex.lua"]
-        self.assertIn("[40040] = 3,", index)
+        self.assertIn("\t\t40040, 1, 3,\n", index)
 
     def test_each_map_digest_names_its_tiles(self):
         def digests(blobs, far=b"far"):
@@ -209,9 +209,9 @@ class MeshBlocksTest(unittest.TestCase):
             ],
         )
         with self.assertRaises(ValueError):
-            mesh_blocks.read_index(index.replace("[1001] = 1,", "[1001] = 3,"))
+            mesh_blocks.read_index(index.replace("1001, 1, 1,", "1001, 1, 3,"))
         with self.assertRaises(ValueError):
-            mesh_blocks.read_index(mesh_blocks.HEADER + "-- stylua: ignore\nShortestPathForeverMesh = {\n}\n")
+            mesh_blocks.read_index(mesh_blocks.INDEX_HEAD + mesh_blocks.INDEX_TAIL)
 
     def test_an_imported_pack_replaces_the_checkouts_blocks_and_package_section(self):
         with tempfile.TemporaryDirectory() as temporary:
