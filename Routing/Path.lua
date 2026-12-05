@@ -603,7 +603,7 @@ local function roadGrid(st, swim, hz, reverse)
 	local stride = 2 ^ 20 -- room for base cells and the grid's three-symbol floor count
 	local extra = hz.roadFactor - 1
 	local N, cs = st.C * st.C, st.cs
-	local clusters, opened = {}, 0
+	local clusters = {}
 	local function split(id)
 		local offset = id - first
 		return floor(offset / stride), offset % stride
@@ -613,8 +613,7 @@ local function roadGrid(st, swim, hz, reverse)
 		local cluster = clusters[k]
 		if cluster == nil then
 			local nodes = nodesOf(st, k)
-			-- Keep a bounded number of detailed grids per search. The other clusters use their exact entrance costs.
-			if #nodes < 2 or opened >= max(Path.clusters, 4) or cellFactors(st, hz, k) then
+			if #nodes < 2 or cellFactors(st, hz, k) then
 				clusters[k] = false
 				return nil
 			end
@@ -640,7 +639,6 @@ local function roadGrid(st, swim, hz, reverse)
 			end
 			cluster = {
 				byID = byID,
-				at = at,
 				expand = function(u, visit)
 					node, relax = u, visit
 					local entries = byNode[u]
@@ -652,7 +650,7 @@ local function roadGrid(st, swim, hz, reverse)
 					step(u, cost)
 				end,
 			}
-			clusters[k], opened = cluster, opened + 1
+			clusters[k] = cluster
 		end
 		return cluster and cluster.byID[id] or nil
 	end
@@ -660,11 +658,7 @@ local function roadGrid(st, swim, hz, reverse)
 		local k, node = split(id)
 		clusters[k].expand(node, relax)
 	end
-	local function cell(id)
-		local k, node = split(id)
-		return k, node < N and node or clusters[k].at[node + 1]
-	end
-	return { first = first, split = split, enter = enter, expand = expand, cell = cell }
+	return { first = first, split = split, enter = enter, expand = expand }
 end
 
 -- The surfaces a point stands on: its snapped node, or for a point without a height every distinct surface within
@@ -980,7 +974,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 			return nil, "unreachable"
 		end
 
-		-- Abstract A* from START to GOAL through the entrance graph.
+		-- Search from START to GOAL. The entrance-only search uses geometric priority.
 		-- Rounded graph edges and snapping must not let the heuristic overstate the remaining cost: a point can
 		-- snap to a surface up to SNAP cells from the cell centre the heuristic measures to, and a drop shortens a
 		-- fall to less than the cell-centre distance it replaces. Subtract that reach before scaling.
@@ -990,14 +984,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 		local lower = max(0, 1 - 0.5 / cs)
 		local margin = SNAP * SQRT2 * cs
 		local function h(id)
-			local x, y
-			if detailed and id >= detailed.first then
-				local k, cell = detailed.cell(id)
-				x = x0 + (floor(k / st.ny) * C + floor(cell / C) + 0.5) * cs
-				y = y0 + (k % st.ny * C + cell % C + 0.5) * cs
-			else
-				x, y = nodeXY(st, id)
-			end
+			local x, y = nodeXY(st, id)
 			local dx, dy = abs(x - goalX), abs(y - goalY)
 			local gap = dx > dy and dx + (SQRT2 - 1) * dy or dy + (SQRT2 - 1) * dx
 			return max(0, gap - margin) * lower
@@ -1010,10 +997,12 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 			-- The scheduler's spare abstract search must not keep the detailed grid's cells.
 			g, distances, parent, stamp, closed = {}, {}, {}, {}, {}
 		end
+		-- Encoded drops can cost less than their horizontal span. Settle the shared frontier by cost
+		-- so a cheaper approach can reach a landing before it closes.
 		local function relax(v, gv, rv, fromNode)
 			if stamp[v] ~= gen or gv < g[v] then
 				g[v], distances[v], parent[v], stamp[v] = gv, rv, fromNode, gen
-				push(gv + (v == GOAL and 0 or h(v)), v)
+				push(gv + ((detailed or v == GOAL) and 0 or h(v)), v)
 			end
 		end
 		for id, distance in pairs(source) do
