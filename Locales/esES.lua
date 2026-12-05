@@ -621,8 +621,8 @@ L["%s-right-click the map to mark a road or wall for a report."] =
 	"Haz clic derecho en el mapa con %s para marcar un camino o un muro para un informe." -- mt
 L["Mark: road missing here"] = "Marcar: falta un camino aquí" -- mt
 L["Mark: wall here"] = "Marcar: hay un muro aquí" -- mt
-L["%s-right-click the map to copy the report or clear its marks."] =
-	"Haz clic derecho en el mapa con %s para copiar el informe o borrar sus marcas." -- mt
+L["%s-right-click this mark to remove it, copy the report or clear every mark."] =
+	"%s + clic derecho en esta marca para quitarla, copiar el informe o borrar todas las marcas." -- mt
 L["Save this spot in the report to help fix the walking map."] =
 	"Guarda este punto en el informe para ayudar a corregir el mapa de rutas a pie." -- mt
 L["This spot has no world coordinates. Choose another spot."] =
@@ -630,6 +630,9 @@ L["This spot has no world coordinates. Choose another spot."] =
 L["Copy road and wall report"] = "Copiar informe de caminos y muros" -- mt
 L["Open the report so you can copy and paste it into a bug report."] =
 	"Abre el informe para que puedas copiarlo y pegarlo en un informe de error." -- mt
+L["Remove this mark"] = "Quitar esta marca" -- mt
+L["Remove this mark from the map and report."] =
+	"Quita esta marca del mapa y del informe." -- mt
 L["Clear marks"] = "Borrar marcas" -- mt
 L["Remove all saved road and wall marks from the map and report."] =
 	"Elimina del mapa y del informe todas las marcas guardadas de caminos y muros." -- mt

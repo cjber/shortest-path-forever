@@ -658,8 +658,8 @@ L["%s-right-click the map to mark a road or wall for a report."] =
 	"Удерживая %s, щёлкните правой кнопкой мыши по карте, чтобы отметить дорогу или стену для отчёта." -- mt
 L["Mark: road missing here"] = "Отметить: здесь не хватает дороги" -- mt
 L["Mark: wall here"] = "Отметить: здесь есть стена" -- mt
-L["%s-right-click the map to copy the report or clear its marks."] =
-	"Удерживая %s, щёлкните правой кнопкой мыши по карте, чтобы скопировать отчёт или удалить отметки." -- mt
+L["%s-right-click this mark to remove it, copy the report or clear every mark."] =
+	"%s + правый клик по этой метке, чтобы удалить её, скопировать отчёт или стереть все метки." -- mt
 L["Save this spot in the report to help fix the walking map."] =
 	"Сохраняет это место в отчёте, чтобы помочь исправить карту пеших маршрутов." -- mt
 L["This spot has no world coordinates. Choose another spot."] =
@@ -667,6 +667,9 @@ L["This spot has no world coordinates. Choose another spot."] =
 L["Copy road and wall report"] = "Скопировать отчёт о дорогах и стенах" -- mt
 L["Open the report so you can copy and paste it into a bug report."] =
 	"Открывает отчёт, чтобы его можно было скопировать и вставить в сообщение об ошибке." -- mt
+L["Remove this mark"] = "Удалить эту метку" -- mt
+L["Remove this mark from the map and report."] =
+	"Удалить эту метку с карты и из отчёта." -- mt
 L["Clear marks"] = "Удалить отметки" -- mt
 L["Remove all saved road and wall marks from the map and report."] =
 	"Удаляет все сохранённые отметки дорог и стен с карты и из отчёта." -- mt

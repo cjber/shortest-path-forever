@@ -42,7 +42,7 @@ function Pin:OnAcquired(mark)
 end
 
 local function MenuHint()
-	return L["%s-right-click the map to copy the report or clear its marks."]:format(ns.JourneyKeyName())
+	return L["%s-right-click this mark to remove it, copy the report or clear every mark."]:format(ns.JourneyKeyName())
 end
 
 function Pin:OnMouseEnter()
@@ -87,6 +87,17 @@ local function Explain(entry, text)
 	end)
 end
 
+-- The mark under the pointer. Marks pass their clicks to the map, so the menu finds the one the click landed on.
+---@return SPFMapReportMark?
+local function HoveredMark()
+	for pin in pins:EnumerateActive() do
+		---@cast pin SPFMapReportPin
+		if pin:IsMouseMotionFocus() then
+			return pin.mark
+		end
+	end
+end
+
 ---@param map SPFMapCanvas
 ---@param mapID integer?
 ---@param x number
@@ -95,7 +106,21 @@ end
 function ns.OpenMapReportMenu(map, mapID, x, y)
 	local world = mapID and ns.WorldPoint(mapID, x, y)
 	local marks = ns.charDB.mapReportMarks
+	local hovered = HoveredMark()
 	ForeverCore.ContextMenu(map, function(_, root)
+		if hovered then
+			Explain(
+				root:CreateButton(L["Remove this mark"], function()
+					for i = #marks, 1, -1 do
+						if marks[i] == hovered then
+							table.remove(marks, i)
+						end
+					end
+					Draw(map:GetMapID())
+				end),
+				L["Remove this mark from the map and report."]
+			)
+		end
 		for _, kind in ipairs({ "road", "wall" }) do
 			local entry = root:CreateButton(LABEL[kind], function()
 				if not (mapID and world) then
