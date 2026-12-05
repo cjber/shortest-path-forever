@@ -10,7 +10,7 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
-## [1.53.1] - 2026-12-05
+## [1.53.2] - 2026-12-05
 
 ### Fixed
 
