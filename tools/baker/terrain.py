@@ -10,7 +10,9 @@ Only the standard library is used.
 
 import struct
 
-TILE = 1600.0 / 3.0
+from .grid import ADT_TILE
+
+TILE = ADT_TILE
 RESOLUTION = 128
 CELLS_PER_GRID = 16
 CELL_SIZE = 8

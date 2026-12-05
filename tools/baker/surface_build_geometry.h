@@ -4,8 +4,11 @@
 // ---------------------------------------------------------------------------------------------------------------
 // Constants: surface_gen.py and mesh_in.py
 
-static const double TILE = 1600.0 / 3.0;
-static const i64 XY_STEPS = 15, TILE_STEPS = 8000, XY_BIAS = 16, Z_STEPS = 2, Z_BASE_STEPS = 256;
+// The tile grid, as tools/baker/grid.py defines it: an ADT tile of 1600/3 yards cut into SUBDIV x SUBDIV tiles, GRID
+// of them along a continent edge, the tile (ORIGIN, ORIGIN) having its minimum corner at world (0, 0) from below.
+static const int SUBDIV = 4, GRID = 64 * SUBDIV, ORIGIN = GRID / 2 - 1;
+static const double TILE = 1600.0 / 3.0 / SUBDIV;
+static const i64 XY_STEPS = 15, TILE_STEPS = 8000 / SUBDIV, XY_BIAS = 16, Z_STEPS = 2, Z_BASE_STEPS = 256;
 static const i64 BORDER_TOLERANCE = 1;
 static const double SEAM_OVERLAP = 2, STEP_UP = 2.0;
 static const int GROUND = 0, STEEP = 1, WATER = 2, OCEAN = 3, NONE = -1;
@@ -418,7 +421,7 @@ static vector<Poly2> bed(const Poly3 &liquid, const vector<const Poly3 *> &solid
 // ---------------------------------------------------------------------------------------------------------------
 // The tile's faces
 
-static double tile_origin_x(int r) { return (31 - r) * TILE; }
+static double tile_origin_x(int r) { return (ORIGIN - r) * TILE; }
 
 struct TriKeyHash {
     size_t operator()(const std::pair<Tri, int> &k) const {

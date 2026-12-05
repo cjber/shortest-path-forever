@@ -116,7 +116,7 @@ class RawTriTest(unittest.TestCase):
         holes = bytearray(16 * 16 * 8)
         holes[0] = 0b10  # square (0, 1)
         data = map_bytes(v9, v8, bytes(holes))
-        mesh = rx.TileMesh(ROW, COL)
+        mesh = rx.TileMesh(rx.tile_box(ROW, COL))
         rx.add_terrain(mesh, Tile(data), ROW, COL)
         self.assertEqual(len(mesh.sources), 4 * (128 * 128 - 1))
         self.assertTrue(all(cross_z(mesh.coords, t) > 0 for t in range(len(mesh.sources))))
@@ -154,7 +154,7 @@ class RawTriTest(unittest.TestCase):
         self.assertEqual(corners[(2, 3)], (23.0, 33.0, 24.0, 34.0))
         self.assertEqual(corners[(3, 4)], (34.0, 44.0, 35.0, 45.0))
         self.assertEqual({s[2] for s in squares}, {4})
-        mesh = rx.TileMesh(ROW, COL)
+        mesh = rx.TileMesh(rx.tile_box(ROW, COL))
         rx.add_map_liquid(mesh, squares, ROW, COL)
         self.assertEqual(bytes(mesh.sources), bytes([rx.SOURCE_LIQUID]) * 6)
         self.assertTrue(all(cross_z(mesh.coords, t) > 0 for t in range(6)))
@@ -194,7 +194,7 @@ class RawTriTest(unittest.TestCase):
             vmtile([(1, "inside"), (2, "m2"), (2, "m2"), (3, "outside")])
         )
         rx.read_model.cache_clear()
-        mesh = rx.TileMesh(ROW, COL)
+        mesh = rx.TileMesh(rx.tile_box(ROW, COL))
         stats = rx.add_models(mesh, vmaps, 0, ROW, COL, {13: 1})
         self.assertEqual(stats, {"spawns": 3, "wmo_liquid_tiles": 2, "unknown_liquid_type": 0})
         inside, wmo_liquid = rx.SOURCE_INTERIOR, rx.SOURCE_WMO_LIQUID
@@ -210,7 +210,7 @@ class RawTriTest(unittest.TestCase):
         self.assertEqual(facing, [True, True, True, False, True, True, True])
 
     def test_clipping_keeps_the_inside_and_gives_each_border_piece_one_owner(self):
-        mesh = rx.TileMesh(ROW, COL)
+        mesh = rx.TileMesh(rx.tile_box(ROW, COL))
         low_x = -TILE
         # Spans the low-x border: the quad with x >= -TILE stays as two triangles, its cut corners on the border.
         self.assertEqual(mesh.add_clipped((low_x + 10, -5, 0), (low_x - 10, -5, 0), (low_x + 10, -15, 0), 2), 2)

@@ -265,7 +265,7 @@ class SurfaceFallTests(unittest.TestCase):
     def test_a_fall_lands_in_the_neighbouring_tile_by_its_own_numbering(self):
         # a block whose +Y side stands just short of the tile border: its fall that way lands on the next tile's
         # ground, attached to that tile's triangle in that tile's numbering
-        edge = mesh_in.TILE
+        edge = mesh_in.tile_origin(EAST)[1]
         tris = grid(200.0, edge - 40.0, 260.0, edge) + box(212.0, edge - 20.0, 232.0, edge - 0.2, 8.0)
         mesh, other, _radius, stats = falls(tris, grid(200.0, edge, 260.0, edge + 40.0))
         across = [f for f in mesh.falls if f.end_tile == EAST]

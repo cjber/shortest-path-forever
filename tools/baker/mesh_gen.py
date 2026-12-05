@@ -35,6 +35,7 @@ import mesh_finish  # noqa: E402
 import mesh_in  # noqa: E402
 import mesh_raw  # noqa: E402
 import surface_build  # noqa: E402
+from grid import KEY  # noqa: E402
 from mesh_layout import (  # noqa: E402
     RUN,
     Layout,
@@ -111,7 +112,7 @@ def run_costs(meshes, layouts, records, incoming, map_id, work, jobs, threads):
         name = f"{rc[0]:02d}_{rc[1]:02d}"
         tile, out = work / f"flood_{name}.txt", work / f"costs_{name}.txt"
         started = time.time()
-        key = str(rc[0] * 100 + rc[1])
+        key = str(rc[0] * KEY + rc[1])
         export = ["luajit", "tools/baker/mesh_flood.lua", str(lua), str(map_id), key, str(tile)]
         subprocess.run(["nice", "-n", "10", *export], cwd=ROOT, check=True, preexec_fn=limit)
         subprocess.run(["nice", "-n", "10", flood, tile, out, str(threads)], check=True, preexec_fn=limit)

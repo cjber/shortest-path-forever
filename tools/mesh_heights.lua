@@ -15,7 +15,7 @@
 -- report counts the spawns on no tile, those standing on nothing, and the spots whose rounded height moves them.
 local ns, spawns = ...
 local T = ns.MeshTile
-local TILE, STEPS = T.TILE, T.STEPS
+local STEPS = T.STEPS
 local floor = math.floor
 
 local function round(v)
@@ -26,7 +26,8 @@ end
 local byTile, tiles = {}, {}
 for _, s in ipairs(spawns) do
 	local x, y = round(s[3]), round(s[4])
-	local key = s[1] * 10000 + (31 - floor(x / TILE)) * 100 + 31 - floor(y / TILE)
+	local row, col = T.At(x, y)
+	local key = s[1] * T.MAP + row * T.ROW + col
 	if not byTile[key] then
 		byTile[key] = {}
 		tiles[#tiles + 1] = key
@@ -50,7 +51,7 @@ end
 
 local heightless = {}
 for _, key in ipairs(tiles) do
-	local map, row, col = floor(key / 10000), floor(key / 100) % 100, key % 100
+	local map, row, col = floor(key / T.MAP), floor(key / T.ROW) % T.ROW, key % T.ROW
 	local tile = T.Get(map, row, col)
 	if tile then
 		T.Prepare(tile)

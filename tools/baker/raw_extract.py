@@ -39,12 +39,18 @@ GetLiquidFlags computes it. Terrain and liquid are listed counterclockwise seen 
 their facing and are clipped to the tile; a piece lying in the tile's low-x or low-y border plane belongs to the
 neighbour, so each border piece is written once. Only exactly degenerate triangles (zero cross product) are dropped.
 
-Output, one file per tile at ``<out>/<map>/<row>_<col>.rawtri`` (two digits each): zlib of b"RTRI", uint32 version
-2, uint32 count, count * 9 float32 (x, y, z of the three corners), count uint8 sources and count uint8 liquid types,
-little endian.
+The tiles are the walking mesh's (grid.py): each ADT tile is extracted whole, then cut into SUBDIV x SUBDIV tiles by
+that same clip, and only the tiles are written. Output, one file per tile at ``<out>/<map>/<row>_<col>.rawtri`` (the
+row and column of grid.GRID, at least two digits): zlib of b"RTRI", uint32 version 2, uint32 count, count * 9 float32
+(x, y, z of the three corners), count uint8 sources and count uint8 liquid types, little endian.
 
-Run from the repository root: ``python3 -m tools.baker.raw_extract --extract DIR --rows 52 55 --cols 31 35``. Without
-``--rows`` and ``--cols`` it writes every tile that has a ``.map`` or a ``.vmtile``.
+Run from the repository root:
+
+    python3 -m tools.baker.raw_extract extract --extract DIR --rows 52 55 --cols 31 35 --out RAWDIR
+    python3 -m tools.baker.raw_extract split OLDDIR --out RAWDIR
+
+``extract`` takes ADT rows and columns; without ``--rows`` and ``--cols`` it writes every ADT tile that has a ``.map``
+or a ``.vmtile``. ``split`` cuts an existing tree of ADT-tile files the same way, so an extraction need not be repeated.
 """
 
 import argparse
@@ -57,6 +63,8 @@ from array import array
 from functools import lru_cache
 from pathlib import Path
 
+from .grid import ADT_EDGE, EDGE, SUBDIV
+from .grid import TILE as SUB_TILE
 from .overhead import MOD_HAS_BOUND, VMAP_MAGIC, Reader, transform
 from .terrain import TILE, Tile
 
@@ -86,12 +94,21 @@ LIQUID_TYPE_SOUND_BANK = 3  # LiquidTypeLoadInfo field order: Name, Texture[6], 
 
 
 def edge(k):
-    """The world x (or y) of the high edge of tile row (or column) k, the one expression every tile shares."""
-    return (32 - k) * TILE
+    """The world x (or y) of the high edge of ADT tile row (or column) k, the one expression every ADT tile shares."""
+    return (ADT_EDGE - k) * TILE
 
 
 def tile_box(row, col):
     return edge(row + 1), edge(row), edge(col + 1), edge(col)
+
+
+def sub_edge(k):
+    """The world x (or y) of the high edge of tile row (or column) k of the walking mesh's grid (grid.py)."""
+    return (EDGE - k) * SUB_TILE
+
+
+def sub_box(row, col):
+    return sub_edge(row + 1), sub_edge(row), sub_edge(col + 1), sub_edge(col)
 
 
 # ---------------------------------------------------------------- the rawtri file
@@ -315,10 +332,11 @@ def round32(point):
 
 
 class TileMesh:
-    """One tile's triangles in output order, with the counts the extract reports."""
+    """The triangles inside one (high x, low x, high y, low y) box, in output order, with the counts the extract
+    reports."""
 
-    def __init__(self, row, col):
-        self.box = tile_box(row, col)
+    def __init__(self, box):
+        self.box = box
         self.coords = array("f")
         self.sources = bytearray()
         self.liquids = bytearray()
@@ -413,7 +431,7 @@ def map_liquid(tile_data, liquid_offset):
 
 
 def add_terrain(mesh, tile, row, col):
-    top, left = 32 - row, 32 - col
+    top, left = ADT_EDGE - row, ADT_EDGE - col
     v9, v8 = tile.v9, tile.v8
     xs = [(top - i / GRID) * TILE for i in range(GRID + 1)]
     ys = [(left - j / GRID) * TILE for j in range(GRID + 1)]
@@ -439,7 +457,7 @@ def add_terrain(mesh, tile, row, col):
 
 
 def add_map_liquid(mesh, squares, row, col):
-    top, left = 32 - row, 32 - col
+    top, left = ADT_EDGE - row, ADT_EDGE - col
     for (i, j), (h00, h10, h01, h11), flags in squares:
         x0, x1 = (top - i / GRID) * TILE, (top - (i + 1) / GRID) * TILE
         y0, y1 = (left - j / GRID) * TILE, (left - (j + 1) / GRID) * TILE
@@ -485,7 +503,7 @@ def add_models(mesh, vmaps, map_id, row, col, liquid_flags):
 
 def extract_tile(extract, map_id, row, col, liquid_flags):
     """A TileMesh holding every surface triangle of one tile, with its stats."""
-    mesh = TileMesh(row, col)
+    mesh = TileMesh(tile_box(row, col))
     stats = mesh.stats
     path = Path(extract) / "maps" / f"{map_id:04d}_{row:02d}_{col:02d}.map"
     if path.is_file():
@@ -515,27 +533,46 @@ def bounds(coords):
     return (min(xs), max(xs)), (min(ys), max(ys)), (min(zs), max(zs))
 
 
-def main(argv=None):
-    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
-    parser.add_argument("--extract", type=Path, required=True, help="TrinityCore extract with maps, vmaps and dbc")
-    parser.add_argument("--map", type=int, default=0)
-    parser.add_argument("--rows", type=int, nargs=2, metavar=("FIRST", "LAST"), help="default: every tile")
-    parser.add_argument("--cols", type=int, nargs=2, metavar=("FIRST", "LAST"), help="default: every tile")
-    parser.add_argument("--out", type=Path, required=True, help="output root; tiles go to <out>/<map>/")
-    args = parser.parse_args(argv)
+def split_tile(coords, sources, liquids, row, col):
+    """One ADT tile's triangles cut into its SUBDIV x SUBDIV tiles: {(row, col): TileMesh} of those with triangles.
+
+    Each triangle is clipped to a tile by the rules of the ADT clip (add_clipped), so a piece in a tile's low-x or
+    low-y border plane belongs to the neighbouring tile, and a triangle crossing a tile line is written in both.
+    """
+    meshes = {}
+    for i in range(SUBDIV):
+        for j in range(SUBDIV):
+            sub = (SUBDIV * row + i, SUBDIV * col + j)
+            meshes[sub] = TileMesh(sub_box(*sub))
+    for face, source in enumerate(sources):
+        v = coords[9 * face : 9 * face + 9]
+        corners = tuple(v[0:3]), tuple(v[3:6]), tuple(v[6:9])
+        for mesh in meshes.values():
+            mesh.add_clipped(*corners, source, liquids[face])
+    return {sub: mesh for sub, mesh in meshes.items() if mesh.sources}
+
+
+def write_split(out, row, col, coords, sources, liquids):
+    """Write one ADT tile's tiles under ``out`` (a map's folder); returns how many files and triangles."""
+    meshes = split_tile(coords, sources, liquids, row, col)
+    for (r, c), mesh in meshes.items():
+        write_rawtri(out / f"{r:02d}_{c:02d}.rawtri", mesh.coords, mesh.sources, mesh.liquids)
+    return len(meshes), sum(len(mesh.sources) for mesh in meshes.values())
+
+
+def in_range(row, col, rows, cols):
+    return (not rows or rows[0] <= row <= rows[1]) and (not cols or cols[0] <= col <= cols[1])
+
+
+def run_extract(args):
     liquid_flags = liquid_flags_by_type(args.extract / "dbc" / "enUS")
-    tiles = [
-        (row, col)
-        for row, col in map_tiles(args.extract, args.map)
-        if (not args.rows or args.rows[0] <= row <= args.rows[1])
-        and (not args.cols or args.cols[0] <= col <= args.cols[1])
-    ]
-    for row, col in tiles:
+    out = args.out / str(args.map)
+    for row, col in map_tiles(args.extract, args.map):
+        if not in_range(row, col, args.rows, args.cols):
+            continue
         started = time.perf_counter()
         mesh = extract_tile(args.extract, args.map, row, col, liquid_flags)
-        raw, packed = write_rawtri(
-            args.out / str(args.map) / f"{row:02d}_{col:02d}.rawtri", mesh.coords, mesh.sources, mesh.liquids
-        )
+        files, triangles = write_split(out, row, col, mesh.coords, mesh.sources, mesh.liquids)
         kinds = bytes(source & ~SOURCE_INTERIOR for source in mesh.sources)
         report = {
             "tile": f"{row}_{col}",
@@ -549,11 +586,43 @@ def main(argv=None):
             **mesh.stats,
             "bounds": bounds(mesh.coords) if mesh.sources else None,
             "box": tile_box(row, col),
-            "raw_bytes": raw,
-            "zlib_bytes": packed,
+            "tiles": files,
+            "tile_triangles": triangles,
             "seconds": round(time.perf_counter() - started, 2),
         }
         print(json.dumps(report), flush=True)
+
+
+def run_split(args):
+    out = args.out / str(args.map)
+    for path in sorted((args.src / str(args.map)).glob("*.rawtri")):
+        row, col = (int(k) for k in path.stem.split("_"))
+        if not in_range(row, col, args.rows, args.cols):
+            continue
+        coords, sources, liquids = read_rawtri(path)
+        files, triangles = write_split(out, row, col, coords, sources, liquids)
+        print(
+            json.dumps(
+                {"tile": f"{row}_{col}", "triangles": len(sources), "tiles": files, "tile_triangles": triangles}
+            ),
+            flush=True,
+        )
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description=__doc__.split("\n\n")[0])
+    commands = parser.add_subparsers(dest="command", required=True)
+    extract = commands.add_parser("extract", help="write every tile of a TrinityCore extract")
+    extract.add_argument("--extract", type=Path, required=True, help="TrinityCore extract with maps, vmaps and dbc")
+    split = commands.add_parser("split", help="cut a tree of ADT-tile rawtri files into tiles")
+    split.add_argument("src", type=Path, help="root of the ADT-tile tree; its tiles are <src>/<map>/<row>_<col>.rawtri")
+    for command in (extract, split):
+        command.add_argument("--map", type=int, default=0)
+        command.add_argument("--rows", type=int, nargs=2, metavar=("FIRST", "LAST"), help="ADT rows; default: all")
+        command.add_argument("--cols", type=int, nargs=2, metavar=("FIRST", "LAST"), help="ADT columns; default: all")
+        command.add_argument("--out", type=Path, required=True, help="output root; tiles go to <out>/<map>/")
+    args = parser.parse_args(argv)
+    {"extract": run_extract, "split": run_split}[args.command](args)
 
 
 if __name__ == "__main__":

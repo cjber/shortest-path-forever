@@ -18,6 +18,7 @@ import mesh_in  # noqa: E402
 import mesh_sections  # noqa: E402
 import mesh_units  # noqa: E402
 import surface_gen  # noqa: E402
+from grid import KEY  # noqa: E402
 from mesh_in import GROUND, STEEP  # noqa: E402
 
 RC = (54, 33)
@@ -156,7 +157,7 @@ class Units(unittest.TestCase):
         dec = mesh_gen_test.decode(
             {(0, *RC): mesh_sections.compress(self.enc.raw)}, work, {(0, *RC): mesh_sections.compress(self.enc.far)}
         )
-        tile = dec[RC[0] * 100 + RC[1]]
+        tile = dec[RC[0] * KEY + RC[1]]
         self.assertEqual([row[8] for row in tile["t"]], self.enc.reach.comp)
         self.assertEqual(tile["a"], self.enc.reach.arcs)
 

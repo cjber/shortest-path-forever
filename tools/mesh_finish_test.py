@@ -73,7 +73,7 @@ local function dump(path, v, seen)
 	end
 end
 for _, key in ipairs(keys) do
-	local tile = T.Get(map, math.floor(key / 100), key % 100)
+	local tile = T.Get(map, math.floor(key / T.ROW), key % T.ROW)
 	T.Pin(tile)
 	T.Polygons(T.Geometry(tile))
 	T.Graph(T.Bind(tile))

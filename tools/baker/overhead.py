@@ -3,6 +3,7 @@
 import math
 import struct
 
+from .grid import ADT_EDGE
 from .terrain import TILE
 
 VMAP_MAGIC = b"VMAP_4.E"
@@ -52,6 +53,6 @@ def transform(position, rotation, scale):
         y, z = cx * y - sx * z, sx * y + cx * z
         x, z = cy * x + sy * z, -sy * x + cy * z
         x, y = cz * x - sz * y, sz * x + cz * y
-        return 32 * TILE - px - scale * x, 32 * TILE - py - scale * y, pz + scale * z
+        return ADT_EDGE * TILE - px - scale * x, ADT_EDGE * TILE - py - scale * y, pz + scale * z
 
     return world

@@ -466,8 +466,9 @@ def landing_derived(lay, r):
     return mesh_landing.derived(ledge, e, land, r.fall.landing)
 
 
-# MeshTile.Near's cells: 64 by 64 of 125 steps over tile-local steps less XY_BIAS, clamped to the grid
-NEAR_CELLS, NEAR_CELL = 64, 125
+# MeshTile.Near's cells: NEAR_CELLS by NEAR_CELLS of 125 steps over tile-local steps less XY_BIAS, clamped to the grid
+NEAR_CELL = 125
+NEAR_CELLS = mesh_in.TILE_STEPS // NEAR_CELL
 
 
 def near_cell(v):
@@ -555,7 +556,7 @@ S3_COLUMNS = (
     "arc_ends",
     "arc_flag",
 )
-# The S3 columns a route crossing the tile reads besides its records (MeshCorridor.lua): incoming, nodes and edges.
+# The S3 columns a route crossing the tile reads besides its records (Routing/MeshWalk.lua): incoming, nodes and edges.
 GRAPH_COLUMNS = S3_COLUMNS[S3_COLUMNS.index("inc_tile") : S3_COLUMNS.index("edge_flag") + 1]
 # A far copy's S3 (far_blob): the graph columns, then each ledge node's record: flags, ledge point, height and cost.
 FAR_COLUMNS = (*GRAPH_COLUMNS, "ledge_flags", "ledge_at", "ledge_far")
@@ -766,7 +767,7 @@ def assemble(mesh, coding, flags, counts, s1, s2, s3):
 
 def far_blob(mesh, records, incoming, nodes, edges, coding=PREDICTED):
     """The tile's far copy before compression (docs/nav-format.md 4.6): what a route that only crosses the tile reads
-    (Routing/MeshCorridor.lua), the same graph as the blob's, so a route over far copies equals one over the full
+    (Routing/MeshWalk.lua), the same graph as the blob's, so a route over far copies equals one over the full
     tiles. S0 counts only gates, the ledge records, incoming, nodes and edges; S1 is empty; S2 holds the gate rows;
     S3 the FAR_COLUMNS. A ledge node's record keeps its index (the node's ref), which other tiles' incoming lists
     name, and stores its ledge point, which a full tile derives from S1 and the record. It takes the full blob's

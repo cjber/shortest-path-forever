@@ -18,14 +18,15 @@ for _, file in ipairs({
 	assert(loadfile(file))("ShortestPathForever", ns)
 end
 env.unpack(pack)
-local TILE = ns.MeshTile.TILE
+local T = ns.MeshTile
 
 local places = {}
 for map, list in pairs(assert(loadfile("tools/walk_places.lua"))(ns)) do
 	local data = ShortestPathForeverMesh[map]
 	for _, place in ipairs(list) do
 		local p = place.point
-		if data and data.index[(31 - math.floor(p.x / TILE)) * 100 + 31 - math.floor(p.y / TILE)] then
+		local row, col = T.At(p.x, p.y)
+		if data and data.index[row * T.ROW + col] then
 			places[map] = places[map] or {}
 			table.insert(places[map], place)
 		else

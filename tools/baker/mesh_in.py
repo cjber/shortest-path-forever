@@ -4,15 +4,18 @@ encoder's join guard and the stored ends of falls."""
 
 import heapq
 import math
+import sys
 from bisect import bisect_left
 from collections import Counter, defaultdict
 from dataclasses import dataclass, field
 from fractions import Fraction
 from itertools import pairwise
+from pathlib import Path
 
-TILE = 1600 / 3  # yards, one ADT tile
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from grid import ORIGIN, TILE, TILE_STEPS  # noqa: E402,F401  (the tile grid, defined in grid.py)
+
 XY_STEPS = 15  # lattice steps per yard (4 steps is 0.2667 yd, so corners on that grid are exact)
-TILE_STEPS = 8000  # steps across a tile (TILE * XY_STEPS)
 XY_BIAS = (
     16  # coordinates are stored this many steps past the tile's minimum corner: a border corner may sit a hair out
 )
@@ -47,8 +50,8 @@ def fall_class(fall):
 
 
 def tile_origin(rc):
-    """World (X, Y) of a tile's minimum corner: rows count X and columns count Y down from 31 tiles."""
-    return (31 - rc[0]) * TILE, (31 - rc[1]) * TILE
+    """World (X, Y) of a tile's minimum corner: rows count X and columns count Y down from ORIGIN tiles."""
+    return (ORIGIN - rc[0]) * TILE, (ORIGIN - rc[1]) * TILE
 
 
 def neighbour(rc, side):

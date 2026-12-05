@@ -23,6 +23,7 @@ import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
 import mesh_units  # noqa: E402
 import surface_gen  # noqa: E402
+from grid import KEY  # noqa: E402
 
 A, B = (54, 33), (55, 33)  # B is across A's -X side (mesh_in.neighbour(A, 0))
 LO, HI = mesh_in.XY_BIAS, mesh_in.XY_BIAS + mesh_in.TILE_STEPS
@@ -56,7 +57,7 @@ local function out(...)
 	print(table.concat({ ... }, " "))
 end
 for _, key in ipairs(keys) do
-	local tile = T.Get(map, math.floor(key / 100), key % 100)
+	local tile = T.Get(map, math.floor(key / T.ROW), key % T.ROW)
 	T.Bind(tile)
 	T.Graph(tile)
 	out("tile", key, tile.nv, tile.nt, tile.npieces, tile.falls and 1 or 0)
@@ -80,7 +81,9 @@ for _, key in ipairs(keys) do
 	end
 	for f = 1, tile.nfalls do
 		local rec = T.Record(tile, f)
-		local lx, ly = (31 - rec.row) * 8000 - 16, (31 - rec.col) * 8000 - 16 -- the landing tile's vertex (0, 0)
+		-- the landing tile's vertex (0, 0)
+		local lx = (T.ORIGIN - rec.row) * T.TILE_STEPS - T.XY_BIAS
+		local ly = (T.ORIGIN - rec.col) * T.TILE_STEPS - T.XY_BIAS
 		local ledge = (rec.qx - tile.gx) .. " " .. (rec.qy - tile.gy)
 		local into = (rec.row - tile.row) .. " " .. (rec.col - tile.col)
 		out("f", rec.step and 1 or 0, rec.start, rec.edge, ledge, into, rec.finish, rec.lx - lx, rec.ly - ly,
@@ -188,7 +191,7 @@ def pair():
     return meshes
 
 
-# Prints each tile's crossing graph, as Routing/MeshCorridor.lua reads it, from the full tile (arg[3] "full") or its
+# Prints each tile's crossing graph, as Routing/MeshWalk.lua reads it, from the full tile (arg[3] "full") or its
 # far copy ("far"): gate rows, incoming list, nodes, edges and each ledge node's record.
 CROSSING = r"""
 package.path = "tests/?.lua;" .. package.path
@@ -216,7 +219,7 @@ local function out(...)
 	print(table.concat({ ... }, " "))
 end
 for _, key in ipairs(keys) do
-	local row, col = math.floor(key / 100), key % 100
+	local row, col = math.floor(key / T.ROW), key % T.ROW
 	local tile = copy == "far" and T.GetFar(map, row, col) or T.Geometry(T.Get(map, row, col))
 	T.Graph(T.Gates(tile))
 	out("tile", key, tile.far and 1 or 0)
@@ -306,7 +309,7 @@ class RoundTrip(unittest.TestCase):
 
     def each(self):
         for rc, mesh in self.meshes.items():
-            yield mesh, self.encoded[rc], self.decoded[rc[0] * 100 + rc[1]]
+            yield mesh, self.encoded[rc], self.decoded[rc[0] * KEY + rc[1]]
 
     def test_header_and_geometry(self):
         for mesh, enc, dec in self.each():
@@ -376,7 +379,7 @@ class RoundTrip(unittest.TestCase):
                 self.assertAlmostEqual(got[-1], row[-1], places=6)
         # A: two link rows' worth of in-tile falls plus a step and a fall into B, each a row of its own
         self.assertEqual(
-            sorted((r[0], r[5:7] != (0, 0)) for r in self.decoded[A[0] * 100 + A[1]]["f"]),
+            sorted((r[0], r[5:7] != (0, 0)) for r in self.decoded[A[0] * KEY + A[1]]["f"]),
             [(0, False), (0, False), (0, False), (0, True), (1, True)],
         )
         self.assertEqual(len(mesh_sections.link_rows(self.meshes[A], self.encoded[A].lay, self.encoded[A].records)), 3)
@@ -898,7 +901,7 @@ class LuaCoding1(unittest.TestCase):
         self.assertEqual(dumps[1], dumps[0])
         for rc, m in tiles.items():
             lay = mesh_layout.layout(m)
-            dec = dumps[1][rc[0] * 100 + rc[1]]
+            dec = dumps[1][rc[0] * KEY + rc[1]]
             self.assertEqual(dec["v"], [tuple(v) for v in lay.verts])
             self.assertEqual([row[:3] for row in dec["t"]], lay.tris)
             self.assertEqual([row[7] for row in dec["t"]], lay.piece)

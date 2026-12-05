@@ -2,7 +2,7 @@
 -- the decoded tile, read through the runtime's own accessors (Routing/MeshTile.lua and the modules it loads), and
 -- its S3 nodes. Run from the repository root:
 --     luajit tools/baker/mesh_flood.lua LUADIR MAP KEY OUT
--- LUADIR is a tools/baker/mesh_blocks.py --root, KEY is row * 100 + col.
+-- LUADIR is a tools/baker/mesh_blocks.py --root, KEY is row * MeshTile.ROW + col.
 --
 -- The cost search is confined to its tile (allow holds the tile alone), so a gate edge leads nowhere and a record
 -- landing in another tile is never taken: OUT holds the tile's own polygons, each triangle's polygon, the portal rows,
@@ -20,7 +20,7 @@ local STEEP = 1 -- the steep ground class (Routing/Mesh.lua)
 
 env.unpack(dir)
 
-local row, col = floor(key / 100), key % 100
+local row, col = floor(key / T.ROW), key % T.ROW
 local tile = assert(T.Get(map, row, col), "no tile " .. key)
 T.Pin(tile)
 T.Bind(tile)

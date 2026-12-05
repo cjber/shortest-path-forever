@@ -20,7 +20,7 @@ from tools.surface_gen_test import EAST, box, grid, quad  # noqa: E402
 
 TOP = [(222.0, 230.0, 8.0, 0.0, 0.0)]  # a shipped point on the block's top
 FOOT = [(205.0, 205.0, 0.0, 0.0, 0.0)]  # a shipped point on the ground off the block
-EDGE = mesh_in.TILE  # the tile's +Y border
+EDGE = mesh_in.tile_origin(EAST)[1]  # the tile's +Y border
 
 
 def lowest(mesh):

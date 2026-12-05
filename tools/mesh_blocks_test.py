@@ -20,6 +20,7 @@ import check_package  # noqa: E402
 import mesh_blocks  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
+from grid import KEY  # noqa: E402
 
 # Prints every tile of map 0 and its far copy, as hex, read through Routing/MeshTile.lua's loader after loading the
 # pack the way the client does (tests/mesh_env.lua).
@@ -92,7 +93,7 @@ class MeshBlocksTest(unittest.TestCase):
             root = Path(temporary)
             mesh_blocks.write(root, blobs, fars)
             got = self.dump(root)
-        self.assertEqual(got, {r * 100 + c: (b, fars[(m, r, c)]) for (m, r, c), b in blobs.items()})
+        self.assertEqual(got, {r * KEY + c: (b, fars[(m, r, c)]) for (m, r, c), b in blobs.items()})
 
     def test_the_literal_escapes_only_what_the_lexer_reads_otherwise(self):
         data = bytes(range(256)) + b"\x001\x00a\\0\r\n"
@@ -114,7 +115,7 @@ class MeshBlocksTest(unittest.TestCase):
     def test_blocks_fill_to_the_cap_in_curve_order(self):
         # A literal is about 1.02 bytes per stored byte: each small tile is about 0.4 of the cap, two fit, three do not.
         blobs = {
-            (0, r, c): blob(b"", noise(r * 100 + c, mesh_blocks.CAP * 2 // 5), b"", b"")
+            (0, r, c): blob(b"", noise(r * KEY + c, mesh_blocks.CAP * 2 // 5), b"", b"")
             for r in (10, 11)
             for c in (20, 21)
         }
@@ -125,14 +126,14 @@ class MeshBlocksTest(unittest.TestCase):
             if path.endswith("Tiles.lua") and "Far" not in path:
                 self.assertTrue(len(text) <= mesh_blocks.CAP or text.count(b"\nT[") == 1, path)
                 blocks[path.split("/")[1]] = sorted(
-                    int(line[2:6]) for line in text.split(b"\n") if line.startswith(b"T[")
+                    int(line[2 : line.index(b"]")]) for line in text.split(b"\n") if line.startswith(b"T[")
                 )
         # The curve runs 10_20, 11_20, 11_21, 10_21, then 40_40.
-        self.assertEqual(sorted(blocks.values()), [[1020, 1120], [1021, 1121], [4040]])
+        self.assertEqual(sorted(blocks.values()), [[10020, 11020], [10021, 11021], [40040]])
         toc = files["Mesh/ShortestPathForeverMesh0_001/ShortestPathForeverMesh0_001.toc"]
         self.assertIn("## Group: ShortestPathForever\n## LoadOnDemand: 1\n", toc)
         index = files["Data/MeshIndex.lua"]
-        self.assertIn("[4040] = 3,", index)
+        self.assertIn("[40040] = 3,", index)
 
     def test_each_map_digest_names_its_tiles(self):
         def digests(blobs, far=b"far"):
@@ -201,7 +202,7 @@ class MeshBlocksTest(unittest.TestCase):
             ],
         )
         with self.assertRaises(ValueError):
-            mesh_blocks.read_index(index.replace("[101] = 1,", "[101] = 3,"))
+            mesh_blocks.read_index(index.replace("[1001] = 1,", "[1001] = 3,"))
         with self.assertRaises(ValueError):
             mesh_blocks.read_index(mesh_blocks.HEADER + "-- stylua: ignore\nShortestPathForeverMesh = {\n}\n")
 

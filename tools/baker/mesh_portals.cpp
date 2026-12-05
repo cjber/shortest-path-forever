@@ -333,9 +333,9 @@ int main(int argc, char **argv) {
     vector<int> own_faces;
     load_faces(raw_dir, map_id, r, c, faces, own_faces);
 
-    // The lattice frame: world x is the tile's origin plus (lattice - XY_BIAS) / XY_STEPS, the origin (31 - row)
-    // * 8000 steps from the world's
-    auto frame_x = [&](double w, int rc) { return Q::of(w) * Q(XY_STEPS) - Q((31 - rc) * TILE_STEPS) + Q(XY_BIAS); };
+    // The lattice frame: world x is the tile's origin plus (lattice - XY_BIAS) / XY_STEPS, the origin (ORIGIN - row)
+    // * TILE_STEPS steps from the world's
+    auto frame_x = [&](double w, int rc) { return Q::of(w) * Q(XY_STEPS) - Q((ORIGIN - rc) * TILE_STEPS) + Q(XY_BIAS); };
     Q z_base = Q::frac(own.z_base, Z_BASE_STEPS);
     auto height = [&](int v) { return z_base + Q::frac(own.verts[v].z, Z_STEPS); };
     auto lat = [&](int v) { return own.lattice(v, 0, 0); };

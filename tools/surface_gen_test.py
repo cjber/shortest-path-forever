@@ -11,12 +11,12 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
 import mesh_in  # noqa: E402
 import surface_gen as s  # noqa: E402
-from mesh_in import GROUND, STEEP, TILE, WATER  # noqa: E402
+from mesh_in import GROUND, ORIGIN, STEEP, TILE, WATER  # noqa: E402
 
 from tools.baker import raw_extract  # noqa: E402
 
-RC = (31, 31)  # tile origin (0, 0)
-EAST = (31, 30)  # its +Y neighbour
+RC = (ORIGIN - 1, ORIGIN - 1)  # tile origin (TILE, TILE): it holds the fixtures between 200 and 260 yd
+EAST = (ORIGIN - 1, ORIGIN - 2)  # its +Y neighbour
 
 
 def write_rawtri(path, tris):
@@ -487,8 +487,12 @@ class SurfaceTests(unittest.TestCase):
             return (p[0] - u[0] - t * dx) ** 2 + (p[1] - u[1] - t * dy) ** 2
 
         reach = math.sqrt(0.5) + mesh_in.OUTLINE_IN / 16  # steps: the cell's half-diagonal plus the tolerance
+        ox, oy = (Fraction(v) for v in mesh_in.tile_origin(RC))
         for x, y in face:
-            p = (Fraction(x) * mesh_in.XY_STEPS + mesh_in.XY_BIAS, Fraction(y) * mesh_in.XY_STEPS + mesh_in.XY_BIAS)
+            p = (
+                (Fraction(x) - ox) * mesh_in.XY_STEPS + mesh_in.XY_BIAS,
+                (Fraction(y) - oy) * mesh_in.XY_STEPS + mesh_in.XY_BIAS,
+            )
             self.assertLessEqual(math.sqrt(min(gap2(p, u, w) for u, w in outline)), reach)
 
     def test_an_edge_runs_straight_past_corners_out_of_its_step(self):

@@ -25,6 +25,7 @@ import mesh_sections  # noqa: E402
 import mesh_units  # noqa: E402
 import surface_build  # noqa: E402
 import surface_gen  # noqa: E402
+from grid import KEY  # noqa: E402
 from mesh_in import GROUND, STEEP  # noqa: E402
 
 # The walks mesh_flood.cpp costs, each by Mesh.Costs: from every node but a ledge to every node but a landing, within
@@ -36,7 +37,7 @@ local ns = env.load()
 local Mesh, T = ns.Mesh, ns.MeshTile
 local dir, map, key = arg[1], tonumber(arg[2]), tonumber(arg[3])
 env.unpack(dir)
-local row, col = math.floor(key / 100), key % 100
+local row, col = math.floor(key / T.ROW), key % T.ROW
 local tile = T.Get(map, row, col)
 T.Pin(tile)
 T.Bind(tile)
@@ -135,7 +136,7 @@ def run(meshes):
         script = work / "reference.lua"
         script.write_text(REFERENCE)
         for rc in meshes:
-            key = str(rc[0] * 100 + rc[1])
+            key = str(rc[0] * KEY + rc[1])
             tile, got = work / f"{key}.flood", work / f"{key}.costs"
             export = ["luajit", "tools/baker/mesh_flood.lua", str(lua), "0", key, str(tile)]
             subprocess.run(export, cwd=ROOT, check=True)
