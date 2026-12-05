@@ -395,12 +395,6 @@ function ns.JourneyInfo(formatPlace)
 	-- Only this goal's own steps: a new goal lists none until its plan lands, never the journey it replaced.
 	if result then
 		ns.StepRows(rows, result, progress.index, formatPlace, loading)
-	elseif Search.Waiting() then
-		rows[1] = {
-			key = "floor",
-			text = L["Finding your floor: walk a few steps or point at a nearby NPC."],
-			grey = true,
-		}
 	elseif loading then
 		rows[1] = { key = "searching", text = L["Finding the fastest way…"], grey = true }
 	else

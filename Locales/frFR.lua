@@ -621,8 +621,8 @@ L["%s-right-click the map to mark a road or wall for a report."] =
 	"Maintenez %s et faites un clic droit sur la carte pour signaler une route ou un mur." -- mt
 L["Mark: road missing here"] = "Marquer : il manque une route ici" -- mt
 L["Mark: wall here"] = "Marquer : il y a un mur ici" -- mt
-L["%s-right-click the map to copy the report or clear its marks."] =
-	"Maintenez %s et faites un clic droit sur la carte pour copier le rapport ou effacer ses repères." -- mt
+L["%s-right-click this mark to remove it, copy the report or clear every mark."] =
+	"Maintenez %s et faites un clic droit sur ce repère pour le retirer, copier le rapport ou effacer tous les repères." -- mt
 L["Save this spot in the report to help fix the walking map."] =
 	"Enregistre cet endroit dans le rapport pour aider à corriger la carte des trajets à pied." -- mt
 L["This spot has no world coordinates. Choose another spot."] =
@@ -630,6 +630,8 @@ L["This spot has no world coordinates. Choose another spot."] =
 L["Copy road and wall report"] = "Copier le rapport sur les routes et les murs" -- mt
 L["Open the report so you can copy and paste it into a bug report."] =
 	"Ouvre le rapport pour que vous puissiez le copier et le coller dans un signalement de bug." -- mt
+L["Remove this mark"] = "Retirer ce repère" -- mt
+L["Remove this mark from the map and report."] = "Retire ce repère de la carte et du rapport." -- mt
 L["Clear marks"] = "Effacer les repères" -- mt
 L["Remove all saved road and wall marks from the map and report."] =
 	"Supprime tous les repères de routes et de murs de la carte et du rapport." -- mt
@@ -676,5 +678,3 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Les trajets peuvent débuter avec un téléporteur d’ingénierie dans vos sacs, temps de recharge compris." -- mt
 L["Equip %s, then use it when ready"] = "Équipez %s et utilisez-le dès qu’il est prêt" -- mt
 L["Walks follow the ground you can walk."] = "Les trajets suivent le sol sur lequel vous pouvez marcher." -- mt
-L["Finding your floor: walk a few steps or point at a nearby NPC."] =
-	"Recherche de votre sol : faites quelques pas ou pointez un PNJ proche." -- mt

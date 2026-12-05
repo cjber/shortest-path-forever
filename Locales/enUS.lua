@@ -46,8 +46,8 @@ L["%s-right-click the map to mark a road or wall for a report."] =
 	"%s-right-click the map to mark a road or wall for a report."
 L["Mark: road missing here"] = "Mark: road missing here"
 L["Mark: wall here"] = "Mark: wall here"
-L["%s-right-click the map to copy the report or clear its marks."] =
-	"%s-right-click the map to copy the report or clear its marks."
+L["%s-right-click this mark to remove it, copy the report or clear every mark."] =
+	"%s-right-click this mark to remove it, copy the report or clear every mark."
 L["Save this spot in the report to help fix the walking map."] =
 	"Save this spot in the report to help fix the walking map."
 L["This spot has no world coordinates. Choose another spot."] =
@@ -55,6 +55,8 @@ L["This spot has no world coordinates. Choose another spot."] =
 L["Copy road and wall report"] = "Copy road and wall report"
 L["Open the report so you can copy and paste it into a bug report."] =
 	"Open the report so you can copy and paste it into a bug report."
+L["Remove this mark"] = "Remove this mark"
+L["Remove this mark from the map and report."] = "Remove this mark from the map and report."
 L["Clear marks"] = "Clear marks"
 L["Remove all saved road and wall marks from the map and report."] =
 	"Remove all saved road and wall marks from the map and report."
@@ -91,5 +93,3 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Journeys can start with an engineering teleporter in your bags, cooldown counted."
 L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"
 L["Walks follow the ground you can walk."] = "Walks follow the ground you can walk."
-L["Finding your floor: walk a few steps or point at a nearby NPC."] =
-	"Finding your floor: walk a few steps or point at a nearby NPC."

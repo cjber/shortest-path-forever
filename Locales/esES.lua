@@ -615,8 +615,8 @@ L["%s-right-click the map to mark a road or wall for a report."] =
 	"Haz clic derecho en el mapa con %s para marcar un camino o un muro para un informe." -- mt
 L["Mark: road missing here"] = "Marcar: falta un camino aquí" -- mt
 L["Mark: wall here"] = "Marcar: hay un muro aquí" -- mt
-L["%s-right-click the map to copy the report or clear its marks."] =
-	"Haz clic derecho en el mapa con %s para copiar el informe o borrar sus marcas." -- mt
+L["%s-right-click this mark to remove it, copy the report or clear every mark."] =
+	"%s + clic derecho en esta marca para quitarla, copiar el informe o borrar todas las marcas." -- mt
 L["Save this spot in the report to help fix the walking map."] =
 	"Guarda este punto en el informe para ayudar a corregir el mapa de rutas a pie." -- mt
 L["This spot has no world coordinates. Choose another spot."] =
@@ -624,6 +624,8 @@ L["This spot has no world coordinates. Choose another spot."] =
 L["Copy road and wall report"] = "Copiar informe de caminos y muros" -- mt
 L["Open the report so you can copy and paste it into a bug report."] =
 	"Abre el informe para que puedas copiarlo y pegarlo en un informe de error." -- mt
+L["Remove this mark"] = "Quitar esta marca" -- mt
+L["Remove this mark from the map and report."] = "Quita esta marca del mapa y del informe." -- mt
 L["Clear marks"] = "Borrar marcas" -- mt
 L["Remove all saved road and wall marks from the map and report."] =
 	"Elimina del mapa y del informe todas las marcas guardadas de caminos y muros." -- mt
@@ -669,5 +671,3 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Los viajes pueden empezar con un teletransportador de ingeniería de tus bolsas. Se cuenta el tiempo de reutilización."
 L["Equip %s, then use it when ready"] = "Equipa %s y úsalo cuando esté listo"
 L["Walks follow the ground you can walk."] = "Los caminos siguen el suelo por el que puedes andar." -- mt
-L["Finding your floor: walk a few steps or point at a nearby NPC."] =
-	"Buscando tu suelo: camina unos pasos o señala a un PNJ cercano."

@@ -625,8 +625,8 @@ L["%s-right-click the map to mark a road or wall for a report."] =
 	"%s 키를 누른 채 지도를 우클릭하면 보고서에 길이나 벽을 표시할 수 있습니다." -- mt
 L["Mark: road missing here"] = "표시: 이곳에 길이 누락됨" -- mt
 L["Mark: wall here"] = "표시: 이곳에 벽이 있음" -- mt
-L["%s-right-click the map to copy the report or clear its marks."] =
-	"%s 키를 누른 채 지도를 우클릭하면 보고서를 복사하거나 표시를 지울 수 있습니다." -- mt
+L["%s-right-click this mark to remove it, copy the report or clear every mark."] =
+	"%s-우클릭으로 이 표시를 지우거나, 보고서를 복사하거나, 모든 표시를 지웁니다." -- mt
 L["Save this spot in the report to help fix the walking map."] =
 	"도보 경로 지도를 수정할 수 있도록 이 위치를 보고서에 저장합니다." -- mt
 L["This spot has no world coordinates. Choose another spot."] =
@@ -634,6 +634,8 @@ L["This spot has no world coordinates. Choose another spot."] =
 L["Copy road and wall report"] = "길 및 벽 보고서 복사" -- mt
 L["Open the report so you can copy and paste it into a bug report."] =
 	"버그 제보에 복사해 붙여넣을 수 있도록 보고서를 엽니다." -- mt
+L["Remove this mark"] = "이 표시 지우기" -- mt
+L["Remove this mark from the map and report."] = "이 표시를 지도와 보고서에서 지웁니다." -- mt
 L["Clear marks"] = "표시 지우기" -- mt
 L["Remove all saved road and wall marks from the map and report."] =
 	"지도와 보고서에서 저장된 길 및 벽 표시를 모두 지웁니다." -- mt
@@ -683,5 +685,3 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 L["Equip %s, then use it when ready"] = "%s 장착 후 사용 가능해지면 사용"
 L["Walks follow the ground you can walk."] =
 	"걸어서 가는 경로가 실제로 걸을 수 있는 지면을 따라갑니다." -- mt
-L["Finding your floor: walk a few steps or point at a nearby NPC."] =
-	"바닥을 찾는 중: 몇 걸음 움직이거나 가까운 NPC를 가리키세요."

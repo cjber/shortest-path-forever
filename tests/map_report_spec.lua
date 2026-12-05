@@ -22,6 +22,23 @@ local pool = {
 		drawn = {}
 	end,
 }
+-- The mark under the pointer: the pool's active pins answer IsMouseMotionFocus for it alone.
+local hoveredMark
+function pool.EnumerateActive()
+	local index = 0
+	return function()
+		index = index + 1
+		local mark = drawn[index]
+		if mark then
+			return {
+				mark = mark,
+				IsMouseMotionFocus = function()
+					return mark == hoveredMark
+				end,
+			}
+		end
+	end
+end
 local world = { map = 1, x = 1.123456789012345, y = -20 }
 local tooltip = {
 	IsForbidden = Constant(false),
@@ -143,7 +160,9 @@ local marks = ns.charDB.mapReportMarks
 assert(#marks == 1 and marks[1].map == 1440 and marks[1].world == world and drawn[1] == marks[1])
 assert(marks[1].kind == "road" and marks[1].x == 0.25 and marks[1].y == 0.75)
 mixin.OnMouseEnter({ mark = marks[1] })
-assert(tooltip.title == "Mark: road missing here" and tooltip.instruction:find("Alt%-right%-click"))
+assert(
+	tooltip.title == "Mark: road missing here" and tooltip.instruction:find("Alt%-right%-click this mark to remove it")
+)
 assert(mixin:ShouldMouseButtonBePassthrough("RightButton"), "hovering a mark still lets the map handle right-click")
 assert(
 	mixin:ShouldMouseButtonBePassthrough("LeftButton"),
@@ -184,6 +203,13 @@ end
 for key, value in pairs(baseline) do
 	assert(options[key] == value, "marks changed a planner option: " .. key)
 end
+hoveredMark = marks[5]
+entries = Open(0.05, 0.9)
+assert(entries[1].text == "Remove this mark" and #entries == 5, "a journey-key right-click on a mark can remove it")
+entries[1].onClick()
+assert(#marks == 19 and marks[5].x == 0.07 and #drawn == 19, "only the hovered mark is removed")
+hoveredMark = nil
+assert(Open(0.5, 0.5)[1].text ~= "Remove this mark", "off a mark the menu has no single-mark entry")
 Open(0.5, 0.5)[4].onClick()
 assert(#marks == 0 and #drawn == 0 and #Open(0.5, 0.5) == 2)
 print("map report: menu help, persistence list, cap, map visibility, report, planner isolation, and clear ok")
