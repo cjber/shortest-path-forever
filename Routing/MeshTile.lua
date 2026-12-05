@@ -885,19 +885,20 @@ local function touch(id)
 end
 
 -- Tile (row, col) of `map`, or its far copy, from `into` (a cache by id) or else parsed into it; false when the map
--- has none.
+-- has none. A miss is not kept: the index answers it again without parsing.
 local function load(into, map, row, col, far)
 	if row < 0 or row >= GRID or col < 0 or col >= GRID then
 		return false
 	end
 	local id = map * MAP + row * ROW + col
 	local tile = into[id]
-	if tile == nil then
+	if not tile then
 		local text = MeshTile.source(map, row * ROW + col, far)
-		tile = text and MeshTile.Parse(MeshTile.inflate(text), row, col) or false
-		if tile then
-			tile.id = id
+		if not text then
+			return false
 		end
+		tile = MeshTile.Parse(MeshTile.inflate(text), row, col)
+		tile.id = id
 		into[id] = tile
 	end
 	return tile
@@ -936,6 +937,12 @@ function MeshTile.Grew(tile)
 end
 
 ---Tile (row, col) of `map` when it is already decoded and prepared (MeshTile.Prepare), else nil: never decodes.
+---Whether `map` has tile (row, col), from its index alone: never loads or parses.
+function MeshTile.Has(map, row, col)
+	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[map]
+	return row >= 0 and row < GRID and col >= 0 and col < GRID and data and data.index[row * ROW + col] ~= nil or false
+end
+
 function MeshTile.Ready(map, row, col)
 	local tile = cache[map * MAP + row * ROW + col]
 	return tile and tile.bi and tile or nil
@@ -943,7 +950,8 @@ end
 
 -- Far copies by id. Weak: a corridor search holds the far copies it reads until it ends, so they take no place among
 -- the `limit` decoded tiles, and the collector frees them after.
-local farCache = {}
+local WEAK = { __mode = "v" }
+local farCache = setmetatable({}, WEAK)
 
 ---The far copy of tile (row, col) of `map` (docs/nav-format.md 4.6): its header and gate graph, which a route that
 ---only crosses the tile reads (Routing/MeshWalk.lua); its id is the tile's. False when the map has none.
@@ -964,7 +972,7 @@ end
 
 function MeshTile.Clear()
 	cache, order, pins, charged, total = {}, {}, {}, {}, 0
-	farCache = {}
+	farCache = setmetatable({}, WEAK)
 end
 
 function MeshTile.Resident()

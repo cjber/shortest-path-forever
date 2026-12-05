@@ -16,7 +16,7 @@ end
 -- With both ends in one tile or touching ones, the search over just those tiles is a candidate too.
 local Mesh = ns.Mesh
 local T = ns.MeshTile
-local floor, max, sqrt = math.floor, math.max, math.sqrt
+local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt
 local STEPS, KEY, Check = T.STEPS, Mesh.KEY, T.Check
 local ORIGIN, GRID = T.ORIGIN, T.GRID
 
@@ -29,7 +29,7 @@ local ORIGIN, GRID = T.ORIGIN, T.GRID
 -- smallest triangle it holds; a band holding none of them is no measurement, as in MeshFloor.lua. With neither, a
 -- point on the mesh names no floor: every floor holding it is an end, and the walk takes the cheapest. Returns the
 -- placed ends, one or more, all at the point's plane position.
-local function place(p)
+local function place(map, p)
 	local row, col = T.At(p.x, p.y)
 	local X, Y = p.x * STEPS, p.y * STEPS
 	local tile, t, rank = Mesh.Use(row, col), nil, nil
@@ -59,7 +59,8 @@ local function place(p)
 		local x0, y0 = (ORIGIN - i) * span - bias, (ORIGIN - j) * span - bias
 		local gx = max(x0 - X, 0, X - x0 - span - 2 * bias)
 		local gy = max(y0 - Y, 0, Y - y0 - span - 2 * bias)
-		local u = (not tile or gx * gx + gy * gy < rank) and Mesh.Use(i, j)
+		-- the index says which tiles exist, so the empty squares of a sparse map cost no load
+		local u = (not tile or gx * gx + gy * gy < rank) and T.Has(map, i, j) and Mesh.Use(i, j)
 		if u then
 			local v, _, k = T.Locate(u, X, Y, p.z)
 			if v and (not tile or k < rank) then
@@ -71,6 +72,7 @@ local function place(p)
 		if tile and rank <= max(0, (r - 1) * span - bias) ^ 2 then
 			break
 		end
+		Check()
 		for d = -r, r do
 			probe(row - r, col + d)
 			probe(row + r, col + d)
@@ -348,6 +350,20 @@ local function plan(map, starts, goals, opts, stats)
 	local function crossRate(x, y, px, py)
 		return hz and hz.Point(map, (x + px) / 2 / STEPS, (y + py) / 2 / STEPS) or 1
 	end
+	-- Where the walk from gate middle (x, y) to the peer gate's middle (px, py), both on the seam, steps over it: the
+	-- point of the peer stretch lo..hi (steps along the border from the far tile's corner, as the baker gives them)
+	-- nearest both, since only there do the two floors meet within a step. Returns the point and the walk's length.
+	local function crossing(og, side, lo, hi, x, y, px, py)
+		local alongY = side < 2
+		local base = alongY and og.gy or og.gx
+		local s, e = alongY and y or x, alongY and py or px
+		local u, v = max(base + lo, min(base + hi, s)), max(base + lo, min(base + hi, e))
+		if abs(s - v) + abs(v - e) < abs(s - u) + abs(u - e) then
+			u = v
+		end
+		local cx, cy = alongY and x or u, alongY and u or y
+		return cx, cy, dist(x, y, cx, cy) + dist(cx, cy, px, py)
+	end
 	-- On a tile whose factor varies the baked costs say nothing: node n's rated walks to the tile's other nodes are
 	-- searched here, once a plan, in the layout out() gives (the count at 0, then to, cost and flag per edge).
 	local recosted = {}
@@ -390,11 +406,14 @@ local function plan(map, starts, goals, opts, stats)
 	-- limit.
 	local function pass(seeds, ax, ay)
 		-- viaFall[id]: the edge reaching id is one whose walk takes its tile's falls (the bake's edge flag bit 0)
+		-- crossX, crossY[id]: where the crossing reaching id steps over the seam
 		local best, parent, how, h, done, viaFall = {}, {}, {}, newHeap(), {}, {}
-		local function push(g, n, c, from, kind, fall)
+		local crossX, crossY = {}, {}
+		local function push(g, n, c, from, kind, fall, cx, cy)
 			local id = g.id * KEY + n
 			if not done[id] and (not best[id] or c < best[id]) then
 				best[id], parent[id], how[id], viaFall[id] = c, from, kind, fall
+				crossX[id], crossY[id] = cx, cy
 				local x, y = at(g, n)
 				hPush(h, c + dist(x, y, ax, ay), id)
 			end
@@ -402,7 +421,7 @@ local function plan(map, starts, goals, opts, stats)
 		for _, sd in ipairs(seeds) do
 			push(sd[1], sd[2], sd[3], nil, "seed")
 		end
-		local st = { done = done, parent = parent, how = how, viaFall = viaFall }
+		local st = { done = done, parent = parent, how = how, viaFall = viaFall, crossX = crossX, crossY = crossY }
 		function st.run(limit, want, first)
 			local left = 0
 			for id in pairs(want or NONE) do
@@ -433,16 +452,18 @@ local function plan(map, starts, goals, opts, stats)
 					end
 					local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
 					if kind == 0 then
-						-- a crossing is the same both ways: the gates' middles apart
+						-- a crossing is the same both ways: from gate middle to gate middle through the peer stretch
 						local gate = g.gate[ref]
 						local orow, ocol = T.Beside(g.row, g.col, gate.side)
 						local og = orow and graph(orow, ocol)
 						if og then
-							for i = 1, #gate.peers, 3 do
-								local m = og.gateNode[gate.peers[i]]
+							local peers = gate.peers
+							for i = 1, #peers, 3 do
+								local m = og.gateNode[peers[i]]
 								if m then
 									local px, py = at(og, m)
-									push(og, m, c + crossRate(x, y, px, py) * dist(x, y, px, py), id, "cross")
+									local cx, cy, d = crossing(og, gate.side, peers[i + 1], peers[i + 2], x, y, px, py)
+									push(og, m, c + crossRate(x, y, px, py) * d, id, "cross", nil, cx, cy)
 								end
 							end
 						end
@@ -655,9 +676,10 @@ local function plan(map, starts, goals, opts, stats)
 	local _, pathA, rootA = rA.path(i0)
 	-- the searches end here: the draw needs only the walk's order, each step's kind and the two end paths, so their
 	-- state is let go before the draw decodes the walk's tiles
-	local how, viaFall = {}, {}
+	local how, viaFall, crossX, crossY = {}, {}, {}, {}
 	for i = 2, #order do
-		how[i], viaFall[i] = m.st.how[order[i]], m.st.viaFall[order[i]]
+		local o = order[i]
+		how[i], viaFall[i], crossX[i], crossY[i] = m.st.how[o], m.st.viaFall[o], m.st.crossX[o], m.st.crossY[o]
 	end
 	rA, rB, m.st = nil, nil, nil
 	line = {}
@@ -684,6 +706,9 @@ local function plan(map, starts, goals, opts, stats)
 				line[#line + 1] =
 					{ X = p.x, Y = p.y, z = p.z, fall = kind == "fall" or nil, link = 0, tile = tile, t = p.t }
 			end
+		elseif kind == "cross" then
+			-- the seam point the crossing was costed through; what follows starts at this tile's gate middle
+			line[#line + 1] = { X = crossX[i], Y = crossY[i], tile = tile }
 		end
 	end
 	-- the goal's search ran from the goal, so a link's mark (on the point ending it) sits on its ledge; in walking order
@@ -746,7 +771,7 @@ end
 local function walk(map, a, b, opts)
 	local falls = opts.falls ~= false
 	Mesh.Begin(map, { falls = falls })
-	local starts, goals = place(a), place(b)
+	local starts, goals = place(map, a), place(map, b)
 	Mesh.Release()
 	if not starts or not goals then
 		-- the map holds no triangle in reach of either: both ends are off it
