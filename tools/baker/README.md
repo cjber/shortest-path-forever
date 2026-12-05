@@ -61,17 +61,25 @@ commands and stage output.
 
 ## Walking mesh
 
-The walking map is a triangle mesh per 533-yard tile, in the format [docs/nav-format.md](../../docs/nav-format.md)
+The walking map is a triangle mesh per tile, in the format [docs/nav-format.md](../../docs/nav-format.md)
 describes. From an extraction, the bake runs in four steps, each resuming where a stopped run left off:
 
 ```sh
-python3 -m tools.baker.raw_extract --extract OUT/extract0-* --map 0 --out RAWDIR       # every surface triangle
+python3 -m tools.baker.raw_extract extract --extract OUT/extract0-* --map 0 --out RAWDIR   # every surface triangle, per tile
 python3 tools/baker/surface_bake.py RAWDIR SURFDIR --maps 0 1 2991                      # compiled surfaces
 python3 tools/baker/mesh_bake.py SURFDIR RAWDIR MESHDIR --maps 0 1 2991 --root PACK     # falls, portals, prune, encode, pack
 ```
 
 `raw_extract.py` writes the exact triangles the client collides with and stands on: terrain, ADT and WMO liquid, and
-WMO and M2 collision, nothing voxelised. `surface_bake.py` builds each tile's walkable surfaces from them (compiled
+WMO and M2 collision, nothing voxelised.
+
+A tile is a quarter of an ADT tile's side (1600/12 yards): each ADT tile is cut 4 x 4, and every piece is a tile of its
+own on a 256 x 256 grid. Row and column count down from tile 127 at world (0, 0), a tile's key is `row * 1000 + col`,
+and its files are named `<row>_<col>` (`tools/baker/grid.py` defines the grid, `surface_build_geometry.h` and the
+runtime's `MeshTile` repeat its constants). The cut is the last step of `raw_extract.py`'s `extract`; a tree of
+ADT-tile files from an earlier extraction converts with `python3 -m tools.baker.raw_extract split OLDDIR --out RAWDIR`.
+
+`surface_bake.py` builds each tile's walkable surfaces from them (compiled
 `surface_build.cpp`). `mesh_bake.py` then bakes every tile's steps and falls (`surface_falls.cpp`) and step portals
 (`mesh_portals.cpp`), drops what no route can use from the shipped places `mesh_seeds.lua` lists (`mesh_prune.py`),
 encodes each tile (`mesh_gen.py`, its gate graph costed by the runtime's own search compiled as `mesh_flood.cpp`) and

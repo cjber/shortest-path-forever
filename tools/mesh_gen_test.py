@@ -27,7 +27,7 @@ from grid import KEY  # noqa: E402
 
 A, B = (54, 33), (55, 33)  # B is across A's -X side (mesh_in.neighbour(A, 0))
 LO, HI = mesh_in.XY_BIAS, mesh_in.XY_BIAS + mesh_in.TILE_STEPS
-CELL = 2000  # steps, the synthetic grid's square
+CELL = mesh_in.TILE_STEPS // 4  # steps, the synthetic grid's square: four to a tile
 OPEN = 16777215  # MeshTile.OPEN
 
 # Prints what Routing/MeshTile.lua and MeshGraph.lua decode from every tile of a packed map, one record a line.

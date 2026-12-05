@@ -23,7 +23,7 @@ import mesh_sections  # noqa: E402
 # Prints every field of every tile of a packed map once the runtime has decoded it in full (Geometry, Polygons, Bind,
 # Graph and every record), one "path value" line each, strings as hex. Leaves out the header field that says the pass
 # emptied the graph columns (graphFar), as that is what the pass changes, and the tile cache's weight (bytes, weighed),
-# a measure of the tables' memory, not a decoded field.
+# a measure of the tables' memory, not a decoded field, the bytes the searches' memos add (readBytes) and those memos.
 TABLES = r"""
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
@@ -32,7 +32,12 @@ local dir, map = arg[1], tonumber(arg[2])
 env.unpack(dir)
 -- the packed graph (S3, its section offsets and tile.edges) is laid out as the finish leaves it; its decoded edges
 -- are compared instead, below
-local PASS = { graphFar = true, bytes = true, weighed = true, edges = true, s3 = true, s3start = true }
+local PASS = { graphFar = true, bytes = true, weighed = true, readBytes = true, edges = true, s3 = true }
+PASS.s3start = true
+-- the lazy key memos (Routing/MeshGates.lua) hold what the searches so far have asked, not decoded fields
+for _, name in ipairs({ "Joined", "Portals", "PortalsInto" }) do
+	PASS["memo" .. name] = true
+end
 local keys = {}
 for key in pairs(ShortestPathForeverMesh[map].index) do
 	keys[#keys + 1] = key
