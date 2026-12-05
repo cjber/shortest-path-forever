@@ -189,6 +189,84 @@ end
 local function Tree()
 	return { g = {}, r = {}, par = {}, stamp = {}, closed = {}, gen = 0 }
 end
+-- Iterate one cell's directed steps. Keep the decoded arrays alive across a budget yield, even if the grid is evicted.
+local function gridSteps(st, k, reverse, val, z, at)
+	local m, links = st.moves[k], st.links[k]
+	local fmt, back = st.fmt, reverse and st.linksIn[k]
+	local C, N = st.C, st.C * st.C
+	return function(u, relax)
+		local i = u + 1
+		local cell = u < N and u or at[i]
+		local ux, uy = floor(cell / C), cell % C
+		if u < N and fmt >= 4 then
+			directedBaseSteps(m, C, u, ux, uy, reverse, relax)
+		elseif u < N then
+			local mi = m[i] % 16
+			local px, mx = mi % 2 == 1, ux > 0 and m[i - C] % 2 == 1
+			local py, my = mi % 4 >= 2, uy > 0 and m[i - 1] % 4 >= 2
+			if px then
+				relax(u + C, 1)
+			end
+			if mx then
+				relax(u - C, 1)
+			end
+			if py then
+				relax(u + 1, 1)
+			end
+			if my then
+				relax(u - 1, 1)
+			end
+			if mi % 8 >= 4 then
+				relax(u + C + 1, SQRT2)
+			end
+			if mi >= 8 then
+				relax(u + C - 1, SQRT2)
+			end
+			if ux > 0 and uy > 0 and m[i - C - 1] % 8 >= 4 then
+				relax(u - C - 1, SQRT2)
+			end
+			if ux > 0 and uy < C - 1 and m[i - C + 1] % 16 >= 8 then
+				relax(u - C + 1, SQRT2)
+			end
+		end
+		local l
+		if reverse and fmt >= 2 then
+			l = back and back[i]
+		else
+			l = links[i]
+		end
+		if l then
+			for e = 1, #l do
+				if fmt >= 2 then
+					-- the cell offset, the landing layer and the cost in whole yards (0 for an ordinary step)
+					local entry = l[e]
+					local tx, ty = ux + entry % 16 - 8, uy + floor(entry / 16) % 16 - 8
+					if tx >= 0 and ty >= 0 and tx < C and ty < C then
+						local v = surface(st, k, tx * C + ty, floor(entry / 256) % 64 - 1, z[i], val, z, at)
+						if v then
+							local cost, free = floor(entry / 16384) % 4096, entry >= FREE
+							if cost > 0 then
+								relax(v, nil, cost, free)
+							else
+								relax(v, (tx ~= ux and ty ~= uy) and SQRT2 or 1, nil, free)
+							end
+						end
+					end
+				else
+					local d = l[e] % 8
+					local tx, ty = ux + DX[d], uy + DY[d]
+					if tx >= 0 and ty >= 0 and tx < C and ty < C then
+						local v = surface(st, k, tx * C + ty, floor(l[e] / 8) - 1, z[i], val, z, at)
+						if v then
+							relax(v, d >= 4 and SQRT2 or 1)
+						end
+					end
+				end
+			end
+		end
+	end
+end
+
 -- One grid search loop; splitting moves its retained arrays to upvalues on the hot path. g is the preference
 -- cost it orders by, weighted by the hazard profile where one is given, and r the real cost it reports. reverse
 -- follows the links that reach a node instead of the ones it leaves, so the tree's cost is a walk into the source and a
@@ -198,9 +276,9 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 	-- Search only enters populated grids, through snapped endpoints or decoded entrances.
 	---@cast val number[]
 	-- A paused search retains these arrays even if another job evicts its cluster.
-	local m, z, at, links = st.moves[k], st.z[k], st.at[k], st.links[k]
-	local fmt, back = st.fmt, reverse and st.linksIn[k]
-	local steep, bakedClimb = st.steep, fmt >= 3
+	local z, at = st.z[k], st.at[k]
+	local steps = gridSteps(st, k, reverse, val, z, at)
+	local steep, bakedClimb = st.steep, st.fmt >= 3
 	local C, cs = st.C, st.cs
 	local N = C * C
 	local g, r, par, stamp, closed = tree.g, tree.r, tree.par, tree.stamp, tree.closed
@@ -221,8 +299,8 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 	g[source + 1], r[source + 1], par[source + 1], stamp[source + 1] = 0, 0, -1, gen
 	push(0, source)
 
-	---@type number, number, number, number, number, number
-	local u, ux, uy, gu, ru, ui
+	---@type number, number, number, number
+	local u, gu, ru, ui
 	local function relax(v, length, override, free)
 		local i = v + 1
 		local previous = stamp[i] == gen and g[i]
@@ -303,74 +381,8 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 					return true
 				end
 			end
-			local cell = u < N and u or at[i]
-			gu, ru, ux, uy = g[i], r[i], floor(cell / C), cell % C
-			if u < N and fmt >= 4 then
-				directedBaseSteps(m, C, u, ux, uy, reverse, relax)
-			elseif u < N then
-				local mi = m[i] % 16
-				local px, mx = mi % 2 == 1, ux > 0 and m[i - C] % 2 == 1
-				local py, my = mi % 4 >= 2, uy > 0 and m[i - 1] % 4 >= 2
-				if px then
-					relax(u + C, 1)
-				end
-				if mx then
-					relax(u - C, 1)
-				end
-				if py then
-					relax(u + 1, 1)
-				end
-				if my then
-					relax(u - 1, 1)
-				end
-				if mi % 8 >= 4 then
-					relax(u + C + 1, SQRT2)
-				end
-				if mi >= 8 then
-					relax(u + C - 1, SQRT2)
-				end
-				if ux > 0 and uy > 0 and m[i - C - 1] % 8 >= 4 then
-					relax(u - C - 1, SQRT2)
-				end
-				if ux > 0 and uy < C - 1 and m[i - C + 1] % 16 >= 8 then
-					relax(u - C + 1, SQRT2)
-				end
-			end
-			local l
-			if reverse and fmt >= 2 then
-				l = back and back[i]
-			else
-				l = links[i]
-			end
-			if l then
-				for e = 1, #l do
-					if fmt >= 2 then
-						-- the cell offset, the landing layer and the cost in whole yards (0 for an ordinary step)
-						local entry = l[e]
-						local tx, ty = ux + entry % 16 - 8, uy + floor(entry / 16) % 16 - 8
-						if tx >= 0 and ty >= 0 and tx < C and ty < C then
-							local v = surface(st, k, tx * C + ty, floor(entry / 256) % 64 - 1, z[i], val, z, at)
-							if v then
-								local cost, free = floor(entry / 16384) % 4096, entry >= FREE
-								if cost > 0 then
-									relax(v, nil, cost, free)
-								else
-									relax(v, (tx ~= ux and ty ~= uy) and SQRT2 or 1, nil, free)
-								end
-							end
-						end
-					else
-						local d = l[e] % 8
-						local tx, ty = ux + DX[d], uy + DY[d]
-						if tx >= 0 and ty >= 0 and tx < C and ty < C then
-							local v = surface(st, k, tx * C + ty, floor(l[e] / 8) - 1, z[i], val, z, at)
-							if v then
-								relax(v, d >= 4 and SQRT2 or 1)
-							end
-						end
-					end
-				end
-			end
+			gu, ru = g[i], r[i]
+			steps(u, relax)
 		end
 	end
 	return goal == nil
@@ -581,6 +593,78 @@ local function customRoadEdges(st, swim, u, hz, reverse)
 	end
 	hk, hv, hn = keys, values, size
 	return edges, reals
+end
+
+-- At custom road weights, merge the walks from all entrances into one cell frontier. On directed grids with
+-- no hazard surcharge in the cluster, every local shortcut is just a walk in this same grid. Keep the baked
+-- border crossings, including their direction and price. Charged clusters keep the hazard-priced shortcuts.
+local function roadGrid(st, swim, hz, reverse)
+	local first = st.D.nx * st.D.ny * 4096
+	local stride = 2 ^ 20 -- room for base cells and the grid's three-symbol floor count
+	local extra = hz.roadFactor - 1
+	local N, cs = st.C * st.C, st.cs
+	local clusters, opened = {}, 0
+	local function split(id)
+		local offset = id - first
+		return floor(offset / stride), offset % stride
+	end
+	local function enter(id)
+		local k = floor(id / 4096)
+		local cluster = clusters[k]
+		if cluster == nil then
+			local nodes = nodesOf(st, k)
+			-- Keep a bounded number of detailed grids per search. The other clusters use their exact entrance costs.
+			if #nodes < 2 or opened >= max(Path.clusters, 4) or cellFactors(st, hz, k) then
+				clusters[k] = false
+				return nil
+			end
+			local byNode, byID = {}, {}
+			for _, entry in ipairs(nodes) do
+				local node = entrance(st, entry)
+				if node then
+					byID[entry] = first + k * stride + node
+					byNode[node] = byNode[node] or {}
+					byNode[node][#byNode[node] + 1] = entry
+				end
+			end
+			local val, z, at = st.val[k], st.z[k], st.at[k]
+			local step = gridSteps(st, k, reverse, val, z, at)
+			local base, roads = first + k * stride, Grid.roads(st, k)
+			local node, relax
+			local function cost(v, length, override)
+				local entered = reverse and node or v
+				local real = override or length * cs * (val[entered + 1] == 2 and swim or 1)
+				local cell = entered < N and entered or at[entered + 1]
+				local coverage = roads and (roads[entered] or roads[cell]) or 0
+				relax(base + v, real * (1 + extra * (1 - coverage)), real)
+			end
+			cluster = {
+				byID = byID,
+				at = at,
+				expand = function(u, visit)
+					node, relax = u, visit
+					local entries = byNode[u]
+					if entries then
+						for _, entry in ipairs(entries) do
+							visit(entry, 0, 0)
+						end
+					end
+					step(u, cost)
+				end,
+			}
+			clusters[k], opened = cluster, opened + 1
+		end
+		return cluster and cluster.byID[id] or nil
+	end
+	local function expand(id, relax)
+		local k, node = split(id)
+		clusters[k].expand(node, relax)
+	end
+	local function cell(id)
+		local k, node = split(id)
+		return k, node < N and node or clusters[k].at[node + 1]
+	end
+	return { first = first, split = split, enter = enter, expand = expand, cell = cell }
 end
 
 -- The surfaces a point stands on: its snapped node, or for a point without a height every distinct surface within
@@ -834,6 +918,8 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	local C = st.C
 	local roadsOn = hz and hz.roads and hz.roadFactor ~= 1
 	local offroad = hz and hz.roadFactor or OFFROAD
+	local customRoads = roadsOn and offroad ~= OFFROAD
+	local detailed = customRoads and st.fmt >= 4 and roadGrid(st, swim, hz)
 
 	local S, G = trees.S, trees.G
 	local starts, source, sourceReal, sourceVia = connectPoint(st, swim, sk, sc, from, roadsOn, hz)
@@ -904,7 +990,14 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 		local lower = max(0, 1 - 0.5 / cs)
 		local margin = SNAP * SQRT2 * cs
 		local function h(id)
-			local x, y = nodeXY(st, id)
+			local x, y
+			if detailed and id >= detailed.first then
+				local k, cell = detailed.cell(id)
+				x = x0 + (floor(k / st.ny) * C + floor(cell / C) + 0.5) * cs
+				y = y0 + (k % st.ny * C + cell % C + 0.5) * cs
+			else
+				x, y = nodeXY(st, id)
+			end
 			local dx, dy = abs(x - goalX), abs(y - goalY)
 			local gap = dx > dy and dx + (SQRT2 - 1) * dy or dy + (SQRT2 - 1) * dx
 			return max(0, gap - margin) * lower
@@ -912,9 +1005,14 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 		agen = agen + 1
 		local gen = agen
 		hn = 0
-		local function relax(v, gv, rv, parent)
-			if astamp[v] ~= gen or gv < ag[v] then
-				ag[v], areal[v], apar[v], astamp[v] = gv, rv, parent, gen
+		local g, distances, parent, stamp, closed = ag, areal, apar, astamp, aclosed
+		if detailed then
+			-- The scheduler's spare abstract search must not keep the detailed grid's cells.
+			g, distances, parent, stamp, closed = {}, {}, {}, {}, {}
+		end
+		local function relax(v, gv, rv, fromNode)
+			if stamp[v] ~= gen or gv < g[v] then
+				g[v], distances[v], parent[v], stamp[v] = gv, rv, fromNode, gen
 				push(gv + (v == GOAL and 0 or h(v)), v)
 			end
 		end
@@ -925,57 +1023,69 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 			relax(GOAL, direct, directReal, START)
 		end
 		local found = false
+		local u, gu, ru
+		local function step(v, choice, real)
+			if closed[v] ~= gen then
+				relax(v, gu + choice, ru + real, u)
+			end
+		end
 		while hn > 0 do
-			local u = pop()
-			if aclosed[u] ~= gen then
-				aclosed[u] = gen
+			u = pop()
+			if closed[u] ~= gen then
+				closed[u] = gen
 				tick()
 				if u == GOAL then
 					found = true
 					break
 				end
-				local gu = ag[u]
-				local ru = areal[u]
-				if target[u] then
-					relax(GOAL, gu + target[u], ru + targetReal[u], u)
-				end
-				nodesOf(st, floor(u / 4096))
-				local adj = adjacent(st, u, roadsOn == true)
-				local ratios = roadsOn and Grid.roadEdges(st, u) or nil
-				local custom, customReal
-				if roadsOn and offroad ~= OFFROAD then
+				gu, ru = g[u], distances[u]
+				if detailed and u >= detailed.first then
+					detailed.expand(u, step)
+				else
+					if target[u] then
+						relax(GOAL, gu + target[u], ru + targetReal[u], u)
+					end
 					local ku = floor(u / 4096)
-					for e = 1, #adj, 3 do
-						local v = adj[e]
-						if aclosed[v] ~= gen and floor(v / 4096) == ku then
-							custom, customReal = customRoadEdges(st, swim, u, hz)
-							break
+					nodesOf(st, ku)
+					local adj = adjacent(st, u, roadsOn == true)
+					local ratios = roadsOn and Grid.roadEdges(st, u) or nil
+					local custom, customReal
+					local entry = detailed and detailed.enter(u)
+					if entry then
+						step(entry, 0, 0)
+					elseif customRoads then
+						for e = 1, #adj, 3 do
+							local v = adj[e]
+							if closed[v] ~= gen and floor(v / 4096) == ku then
+								custom, customReal = customRoadEdges(st, swim, u, hz)
+								break
+							end
 						end
 					end
-				end
-				for e = 1, #adj, 3 do
-					local v = adj[e]
-					if aclosed[v] ~= gen and climbNodes(st, u, v) then
-						nodesOf(st, floor(v / 4096))
-						local yards = adj[e + cost2]
-						local factor = hz and hazard(st, hz, u, v) or 1
-						if custom and floor(v / 4096) == floor(u / 4096) then
-							if custom[v] then
-								relax(v, gu + custom[v], ru + customReal[v], u)
+					for e = 1, #adj, 3 do
+						local v = adj[e]
+						if not (entry and floor(v / 4096) == ku) and closed[v] ~= gen and climbNodes(st, u, v) then
+							nodesOf(st, floor(v / 4096))
+							local yards = adj[e + cost2]
+							local factor = hz and hazard(st, hz, u, v) or 1
+							if custom and floor(v / 4096) == floor(u / 4096) then
+								if custom[v] then
+									relax(v, gu + custom[v], ru + customReal[v], u)
+								end
+							elseif ratios then
+								local ei, m = (e + 2) / 3, cost2 == 2 and 2 or 0
+								relax(
+									v,
+									gu
+										+ yards
+											* roadChoice(ratios[ei * 4 - 3 + m], ratios[ei * 4 - 2 + m], offroad)
+											* factor,
+									ru + yards * ratios[ei * 4 - 2 + m],
+									u
+								)
+							else
+								relax(v, gu + yards * factor, ru + yards, u)
 							end
-						elseif ratios then
-							local ei, m = (e + 2) / 3, cost2 == 2 and 2 or 0
-							relax(
-								v,
-								gu
-									+ yards
-										* roadChoice(ratios[ei * 4 - 3 + m], ratios[ei * 4 - 2 + m], offroad)
-										* factor,
-								ru + yards * ratios[ei * 4 - 2 + m],
-								u
-							)
-						else
-							relax(v, gu + yards * factor, ru + yards, u)
 						end
 					end
 				end
@@ -984,10 +1094,10 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 		if not found then
 			return nil, "unreachable"
 		end
-		cost = areal[GOAL]
+		cost = distances[GOAL]
 		hops = { GOAL }
 		while hops[#hops] ~= START do
-			hops[#hops + 1] = apar[hops[#hops]]
+			hops[#hops + 1] = parent[hops[#hops]]
 		end
 
 		if (st.pathCount or 0) >= 16 then
@@ -1009,9 +1119,14 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 		return cost
 	end
 
+	local held
 	for _, hop in ipairs(hops) do
 		if hop ~= START and hop ~= GOAL then
-			Grid.Hold(job, st, floor(hop / 4096))
+			local k = detailed and hop >= detailed.first and detailed.split(hop) or floor(hop / 4096)
+			if k ~= held then
+				Grid.Hold(job, st, k)
+				held = k
+			end
 		end
 	end
 
@@ -1081,7 +1196,12 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	local R = trees.R
 	for i = #hops, 2, -1 do
 		local a, b = hops[i], hops[i - 1]
-		if a == START and b == GOAL then
+		if detailed and (a >= detailed.first or b >= detailed.first) then
+			-- A detail-to-entrance join is the same position, so it adds no drawing point.
+			if b >= detailed.first then
+				add(detailed.split(b))
+			end
+		elseif a == START and b == GOAL then
 			search(st, sk, swim, directFrom, S, directTo, nil, nil, roadsOn and Grid.roads(st, sk), hz)
 			local nodes = trace(S, directTo, {})
 			addAll(sk, nodes, #nodes, 1, -1)
@@ -1446,6 +1566,8 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 	local swim, cost2 = waterWalking and 1 or st.swim, waterWalking and 2 or 1
 	local roadsOn = hz and hz.roads and hz.roadFactor ~= 1
 	local offroad = hz and hz.roadFactor or OFFROAD
+	local customRoads = roadsOn and offroad ~= OFFROAD
+	local detailed = customRoads and st.fmt >= 4 and roadGrid(st, swim, hz, reverse)
 	local starts, source, sourceReal, _, sourceIn, sourceInReal =
 		connectPoint(st, swim, sk, sc, from, roadsOn, hz, reverse)
 	-- A target's connection to its own cluster, made once: false when it stands on no node.
@@ -1610,12 +1732,18 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 	for id, cost in pairs(seed) do
 		relax(id, cost, seedReal[id])
 	end
+	local u
+	local function step(v, choice, yards)
+		if not closed[v] then
+			relax(v, dist[u] + choice, real[u] + yards)
+		end
+	end
 	while hn > 0 and left > 0 do
 		-- Until the popped node's outgoing edges are relaxed, its key still bounds the frontier.
 		if job then
 			job.radius = hk[1]
 		end
-		local u = pop()
+		u = pop()
 		if not closed[u] then
 			closed[u] = true
 			if u < 0 then
@@ -1623,6 +1751,8 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 				if job then
 					job.revision = job.revision + 1
 				end
+			elseif detailed and u >= detailed.first then
+				detailed.expand(u, step)
 			else
 				local k = floor(u / 4096)
 				prepare(k)
@@ -1638,7 +1768,10 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 						and (reverse and st.fmt >= 2 and Grid.roadEdgesIn(st, u) or Grid.roadEdges(st, u))
 					or nil
 				local custom, customReal
-				if roadsOn and offroad ~= OFFROAD then
+				local entry = detailed and detailed.enter(u)
+				if entry then
+					step(entry, 0, 0)
+				elseif customRoads then
 					for e = 1, #adj, 3 do
 						local v = adj[e]
 						if not closed[v] and floor(v / 4096) == k then
@@ -1649,7 +1782,11 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 				end
 				for e = 1, #adj, 3 do
 					local v = adj[e]
-					if not closed[v] and climbNodes(st, reverse and v or u, reverse and u or v) then
+					if
+						not (entry and floor(v / 4096) == k)
+						and not closed[v]
+						and climbNodes(st, reverse and v or u, reverse and u or v)
+					then
 						local yards = adj[e + cost2]
 						local factor = hz and hazard(st, hz, u, v) or 1
 						if custom and floor(v / 4096) == k then
@@ -1678,7 +1815,7 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 		end
 		tick()
 	end
-	-- A reverse frontier spent is a proof: closed holds every entrance that walks into from, and nothing else does.
+	-- A reverse frontier spent is a proof: closed contains exactly the entrances that walk into from.
 	local exhausted = reverse and hn == 0
 	local any = false
 	for i = 1, #targets do
@@ -1694,7 +1831,17 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 			job.radius = huge
 			-- kept only for a goal no target reaches, where it is the small pocket that walks into it
 			if exhausted then
-				job.into, job.revision = closed, job.revision + 1
+				local into = closed
+				if detailed then
+					into = {}
+					for id in pairs(closed) do
+						if id >= 0 and id < detailed.first then
+							into[id] = true
+						end
+						tick()
+					end
+				end
+				job.into, job.revision = into, job.revision + 1
 			end
 		end
 		local keys, values, size = hk, hv, hn
