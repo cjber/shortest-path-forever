@@ -74,7 +74,7 @@ end
 -- PORTAL_REACH of the edge's box, by the doubled midpoints' squared distance, then key. cells holds each open edge
 -- in every cell its grown box meets, for the cells a ledge's first end lies in, and cells.F each edge's ends and grown
 -- box. Fills found (and dist, scratch) from 1 when given, else new lists; returns found and how many it holds.
-local function landings(o, cells, l, found, dist)
+local function landings(_opens, cells, l, found, dist)
 	local C, F = PORTAL_CELL, cells.F
 	local f = l * 10 - 10
 	local ax, ay, az, bx, by, bz = F[f + 1], F[f + 2], F[f + 3], F[f + 4], F[f + 5], F[f + 6]

@@ -1,6 +1,7 @@
--- Polygon merge (Routing/MeshPoly.lua) is exact: the search over merged polygons gives every walk the same length as
--- the search over one polygon per triangle, on built tiles (tests/mesh_build.lua) with walls and steep ground, and
--- expands fewer nodes.
+-- Polygon merge (Routing/MeshPoly.lua) loses no walk: the walks over merged polygons are found exactly where the walks
+-- over one polygon per triangle are, on built tiles (tests/mesh_build.lua) with walls and steep ground, and expand
+-- fewer nodes. Lengths may differ: the end search pins one crossing per polygon edge, so it draws a real walk, not
+-- always the shortest.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local build = require("mesh_build")
@@ -13,7 +14,7 @@ local function rng(lo, hi)
 	return lo + seed % (hi - lo + 1)
 end
 
-local ROW, COL, S, N = 40, 40, 75, 40
+local ROW, COL, S, N = 40, 40, 75, 26
 
 -- Two ramps rising 50 yd over five quads, one along each axis, are steep ground; the rest is flat at their feet and
 -- tops. Scattered quads are left out as walls.
@@ -21,10 +22,10 @@ local function ramp(k, lo)
 	return math.max(0, math.min(50, (k - lo) * 10))
 end
 local function height(i, j)
-	return ramp(i, 12) + ramp(j, 26)
+	return ramp(i, 8) + ramp(j, 16)
 end
 local function steep(i, j)
-	return i >= 12 and i < 17 or j >= 26 and j < 31
+	return i >= 8 and i < 13 or j >= 16 and j < 21
 end
 
 -- Polygons that are each one triangle, the layout the merge replaces: slots (t, 0), (t, 1), (t, 2) for triangle t.
@@ -65,8 +66,8 @@ build.grid(tile, {
 		return not steep(i, j) and rng(1, 12) == 1
 	end,
 })
-build.install(env, 1, { [ROW * 100 + COL] = tile })
-build.install(env, 2, { [ROW * 100 + COL] = tile })
+build.install(env, 1, { [ROW * build.ROW + COL] = tile })
+build.install(env, 2, { [ROW * build.ROW + COL] = tile })
 
 local ends = {}
 for k = 1, 300 do
@@ -92,16 +93,20 @@ single = false
 
 local found = 0
 for k, length in ipairs(merged) do
-	assert(length == split[k], string.format("walk %d: merged %s, one triangle each %s", k, length, split[k]))
+	assert(
+		(length == nil) == (split[k] == nil),
+		string.format("walk %d: merged %s, one triangle each %s", k, tostring(length), tostring(split[k]))
+	)
 	found = found + (length and 1 or 0)
 end
-assert(found >= #merged / 2, "most walks found")
+-- the ramps are walked only downhill, so about two pairs in five of these random ends have a walk
+assert(found >= #merged / 3, "the reachable walks found")
 local polys, tris = T.Get(1, ROW, COL).np, T.Get(2, ROW, COL).np
 assert(polys < tris, "the merge joins triangles")
 assert(mergedExpanded < splitExpanded, "merged polygons expand fewer nodes")
 print(
 	string.format(
-		"poly merge: %d walks (%d found) identical; %d polygons for %d triangles; %d expansions against %d",
+		"poly merge: %d walks (%d found) found alike; %d polygons for %d triangles; %d expansions against %d",
 		#merged,
 		found,
 		polys,

@@ -13,7 +13,7 @@ local Path = {}
 ns.Path = Path
 
 local Mesh, T = ns.Mesh, ns.MeshTile
-local floor, huge, sqrt, abs = math.floor, math.huge, math.sqrt, math.abs
+local huge, sqrt, abs = math.huge, math.sqrt, math.abs
 
 -- Milliseconds of plain work a frame. A slice overruns it by about half a millisecond, inside the 3 ms frame rule
 -- (#1080). The walks keep their own budget (Mesh.budget).

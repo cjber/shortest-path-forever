@@ -16,7 +16,7 @@ local MeshSight = {}
 ns.MeshSight = MeshSight
 
 local floor, abs = math.floor, math.abs
-local vertex, corners, class, STEPS, TILE = T.vertex, T.corners, T.class, T.STEPS, T.TILE
+local vertex, corners, class, STEPS = T.vertex, T.corners, T.class, T.STEPS
 local STEEP = 1
 local KEY = Mesh.KEY
 -- Two surfaces over a point are one floor when their planes differ by at most one z step (docs/nav-format.md 4.2).
@@ -280,7 +280,7 @@ local function pastEdge(tile, t, e, get, out)
 end
 
 -- relative float rounding: 64 ulps of a double
-local ROUND = 64 * 2 ^ -52
+local ULPS = 64 * 2 ^ -52
 
 ---Walks the segment from (x0, y0) in triangle t of `tile` to (x1, y1), global steps, over the triangles it crosses:
 ---fn(tile, t, s0, s1), when given, for each with the shares of the segment where it enters and leaves, a portal's gap
@@ -288,105 +288,108 @@ local ROUND = 64 * 2 ^ -52
 ---col)` gives the tiles a border gate leads into (nil: not entered). Returns the tile and triangle holding the far end,
 ---or nil when a wall or steep ground uphill stops the line first. `either`: steep ground passes both ways, to measure
 ---a line the search already walked from its far end.
-function MeshSight.Walk(tile, t, x0, y0, x1, y1, get, fn, either_)
+function MeshSight.Walk(tile0, t0, x0, y0, x1, y1, get, fn, either_)
 	ax, ay, dx, dy, either = x0, y0, x1 - x0, y1 - y0, either_
 	local length2 = dx * dx + dy * dy
 	if length2 == 0 then
 		if fn then
-			fn(tile, t, 0, 1)
+			fn(tile0, t0, 0, 1)
 		end
-		return tile, t
+		return tile0, t0
 	end
 	-- a start in steep ground uphill stops the walk, unless the start is on the edge or corner the line leaves by
 	-- (a crossing point the search stored): the line then never runs inside that triangle
-	local steepStart = climbs(tile, t)
+	local steepStart = climbs(tile0, t0)
 	-- from triangle t of `tile` at share s, with the triangles this try entered and the fn calls it owes
 	local function go(tile, t, s, entered, calls)
-	while true do
-		local key = tile.id * KEY + t
-		if entered[key] then
-			return nil
-		end
-		entered[key] = true
-		if not load(tile, t) then
-			return nil
-		end
-		local how, i, j = leave()
-		if not how then
-			return nil
-		end
-		local reached, cut
-		if how == EDGE then
-			local ix, iy, jx, jy = cx[i], cy[i], cx[j], cy[j]
-			-- the far end against the crossed edge, read the same way whichever triangle asks
-			local flip = ix > jx or (ix == jx and iy > jy)
-			local lx, ly, hx, hy = ix, iy, jx, jy
-			if flip then
-				lx, ly, hx, hy = jx, jy, ix, iy
-			end
-			local at = (hx - lx) * (y1 - ly) - (hy - ly) * (x1 - lx)
-			-- a far end on the edge itself (a crossing point the search stored) is in this triangle too: its
-			-- distance off the edge's line is then float rounding of the coordinates, a few ulps of their size
-			local ex, ey = hx - lx, hy - ly
-			local scale = math.max(math.abs(x1), math.abs(y1), 1)
-			reached = (flip and -at or at) >= 0 or at * at <= (ex * ex + ey * ey) * (ROUND * scale) ^ 2
-			local a0 = (jx - ix) * (y0 - iy) - (jy - iy) * (x0 - ix)
-			local a1 = (jx - ix) * (y1 - iy) - (jy - iy) * (x1 - ix)
-			cut = a0 / (a0 - a1)
-			if steepStart and a0 * a0 > (ex * ex + ey * ey) * (ROUND * math.max(math.abs(x0), math.abs(y0), 1)) ^ 2 then
+		while true do
+			local key = tile.id * KEY + t
+			if entered[key] then
 				return nil
 			end
-		else
-			reached = dx * (x1 - cx[i]) + dy * (y1 - cy[i]) <= 0
-			cut = (dx * (cx[i] - x0) + dy * (cy[i] - y0)) / length2
-			local ox, oy = cx[i] - x0, cy[i] - y0
-			if steepStart and ox * ox + oy * oy > (ROUND * math.max(math.abs(x0), math.abs(y0), 1)) ^ 2 then
+			entered[key] = true
+			if not load(tile, t) then
 				return nil
 			end
-		end
-		if steepStart and reached then
-			return nil
-		end
-		steepStart = false
-		if reached then
-			calls[#calls + 1] = { tile, t, s, 1 }
-			return tile, t, calls
-		end
-		cut = cut > s and cut or s
-		calls[#calls + 1] = { tile, t, s, cut }
-		local out = {}
-		if how == EDGE then
-			kind, px, py, qx, qy = EDGE, cx[i], cy[i], cx[j], cy[j]
-			pastEdge(tile, t, edgeOf(i, j), get, out)
-		else
-			kind, px, py = VERTEX, cx[i], cy[i]
-			pastVertex(tile, t, get, out)
-		end
-		if not out[2] then
-			if not out[1] then
+			local how, i, j = leave()
+			if not how then
 				return nil
 			end
-			tile, t, s = out[1][1], out[1][2], out[1][3] or cut
-		else
-			-- more than one way on: the first that reaches the far end
-			for _, c in ipairs(out) do
-				local e2, c2 = {}, {}
-				for k in pairs(entered) do
-					e2[k] = true
+			local reached, cut
+			if how == EDGE then
+				local ix, iy, jx, jy = cx[i], cy[i], cx[j], cy[j]
+				-- the far end against the crossed edge, read the same way whichever triangle asks
+				local flip = ix > jx or (ix == jx and iy > jy)
+				local lx, ly, hx, hy = ix, iy, jx, jy
+				if flip then
+					lx, ly, hx, hy = jx, jy, ix, iy
 				end
-				for n, v in ipairs(calls) do
-					c2[n] = v
+				local at = (hx - lx) * (y1 - ly) - (hy - ly) * (x1 - lx)
+				-- a far end on the edge itself (a crossing point the search stored) is in this triangle too: its
+				-- distance off the edge's line is then float rounding of the coordinates, a few ulps of their size
+				local ex, ey = hx - lx, hy - ly
+				local scale = math.max(math.abs(x1), math.abs(y1), 1)
+				reached = (flip and -at or at) >= 0 or at * at <= (ex * ex + ey * ey) * (ULPS * scale) ^ 2
+				local a0 = (jx - ix) * (y0 - iy) - (jy - iy) * (x0 - ix)
+				local a1 = (jx - ix) * (y1 - iy) - (jy - iy) * (x1 - ix)
+				cut = a0 / (a0 - a1)
+				if
+					steepStart
+					and a0 * a0 > (ex * ex + ey * ey) * (ULPS * math.max(math.abs(x0), math.abs(y0), 1)) ^ 2
+				then
+					return nil
 				end
-				local far, u, done = go(c[1], c[2], c[3] or cut, e2, c2)
-				if far then
-					return far, u, done
+			else
+				reached = dx * (x1 - cx[i]) + dy * (y1 - cy[i]) <= 0
+				cut = (dx * (cx[i] - x0) + dy * (cy[i] - y0)) / length2
+				local ox, oy = cx[i] - x0, cy[i] - y0
+				if steepStart and ox * ox + oy * oy > (ULPS * math.max(math.abs(x0), math.abs(y0), 1)) ^ 2 then
+					return nil
 				end
 			end
-			return nil
+			if steepStart and reached then
+				return nil
+			end
+			steepStart = false
+			if reached then
+				calls[#calls + 1] = { tile, t, s, 1 }
+				return tile, t, calls
+			end
+			cut = cut > s and cut or s
+			calls[#calls + 1] = { tile, t, s, cut }
+			local out = {}
+			if how == EDGE then
+				kind, px, py, qx, qy = EDGE, cx[i], cy[i], cx[j], cy[j]
+				pastEdge(tile, t, edgeOf(i, j), get, out)
+			else
+				kind, px, py = VERTEX, cx[i], cy[i]
+				pastVertex(tile, t, get, out)
+			end
+			if not out[2] then
+				if not out[1] then
+					return nil
+				end
+				tile, t, s = out[1][1], out[1][2], out[1][3] or cut
+			else
+				-- more than one way on: the first that reaches the far end
+				for _, c in ipairs(out) do
+					local e2, c2 = {}, {}
+					for k in pairs(entered) do
+						e2[k] = true
+					end
+					for n, v in ipairs(calls) do
+						c2[n] = v
+					end
+					local far, u, done = go(c[1], c[2], c[3] or cut, e2, c2)
+					if far then
+						return far, u, done
+					end
+				end
+				return nil
+			end
 		end
 	end
-	end
-	local far, u, calls = go(tile, t, 0, {}, {})
+	local far, u, calls = go(tile0, t0, 0, {}, {})
 	if far and fn then
 		for _, c in ipairs(calls) do
 			fn(c[1], c[2], c[3], c[4])

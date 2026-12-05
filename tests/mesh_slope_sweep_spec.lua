@@ -23,8 +23,8 @@ do
 	build.grid(tile, {
 		x0 = 16,
 		y0 = 16,
-		n = 30,
-		m = 30,
+		n = 26,
+		m = 26,
 		s = 75,
 		z = function(i, j)
 			if j < 20 then
@@ -36,7 +36,7 @@ do
 			return j < 20 and i >= 10 and i < 15
 		end,
 	})
-	build.install(env, 6, { [ROW * 100 + COL] = tile })
+	build.install(env, 6, { [ROW * build.ROW + COL] = tile })
 	local function at(ix, iy)
 		local x, y = build.world(ROW, COL, ix, iy)
 		return { x = x, y = y, X = x * T.STEPS, Y = y * T.STEPS }
@@ -50,7 +50,7 @@ do
 
 	local walks, up, none = 0, 0, 0
 	for _ = 1, 200 do
-		local p, q = at(rng(30, 2230), rng(30, 2230)), at(rng(30, 2230), rng(30, 2230))
+		local p, q = at(rng(30, 1940), rng(30, 1940)), at(rng(30, 1940), rng(30, 1940))
 		local walk = Mesh.Walk(6, p, q)
 		if walk then
 			walks = walks + 1

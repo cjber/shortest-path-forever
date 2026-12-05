@@ -9,6 +9,7 @@ local ns = {
 			return t
 		end,
 		Deadline = function() end,
+		ROW = 1000,
 	},
 }
 assert(loadfile("Routing/MeshQueue.lua"))("SPF", ns)
@@ -106,7 +107,7 @@ _G.geterrorhandler = function()
 	end
 end
 local answers = 0
-Mesh.Decode(1, { 4141 }, function(tiles)
+Mesh.Decode(1, { 41 * ns.MeshTile.ROW + 41 }, function(tiles)
 	answers = answers + 1
 	if tiles then
 		error("callback broke")

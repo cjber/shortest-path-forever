@@ -42,6 +42,8 @@ local KEEP = 50000
 ---@field Point fun(map: number, x: number, y: number): number -- the factor at a world point, at least 1
 -- Whether anything it charges for can lie in a box: the walking search's per-stretch test.
 ---@field Charged fun(map: number, minX: number, minY: number, maxX: number, maxY: number): boolean
+-- The one factor over a box, nil when it varies there.
+---@field Uniform fun(map: number, minX: number, minY: number, maxX: number, maxY: number): number?
 ---@field Chord fun(map: number, ax: number, ay: number, bx: number, by: number): number -- towns along a segment
 ---@field Near fun(map: number, minX: number, minY: number, maxX: number, maxY: number): boolean -- a town in the box
 ---@field TransportNear fun(map: number, x: number, y: number): boolean -- a dock or flight master within 200 yards
@@ -563,6 +565,44 @@ function Hazards.Profile(from, goal, here, landing)
 		end
 		return Near(map, minX, minY, maxX, maxY)
 	end
+	-- The factor at every point of a box, or nil where it may vary inside: a walking search scales a stretch's plain
+	-- costs by it instead of searching the stretch again. A town's ground is cut to its cells, so a box a town's box
+	-- meets is left to the search; a zone is read per cell, as Point reads it.
+	local function Uniform(map, minX, minY, maxX, maxY)
+		if Near(map, minX, minY, maxX, maxY) then
+			return nil
+		end
+		local within
+		for _, zone in ipairs(boxes) do
+			if
+				zone.map == map
+				and zone.minX <= maxX
+				and zone.maxX >= minX
+				and zone.minY <= maxY
+				and zone.maxY >= minY
+			then
+				if not (zone.minX <= minX and zone.maxX >= maxX and zone.minY <= minY and zone.maxY >= maxY) then
+					return nil
+				end
+				within = true
+			end
+		end
+		if not within then
+			return 1
+		end
+		local factor
+		for i = math.floor(minX / CELL), math.floor(maxX / CELL) do
+			for j = math.floor(minY / CELL), math.floor(maxY / CELL) do
+				local found = ZoneAt(map, i * CELL, j * CELL)
+				local f = found and zones[found] or 1
+				if factor and f ~= factor then
+					return nil
+				end
+				factor = f
+			end
+		end
+		return factor
+	end
 	local function TransportNear(map, x, y)
 		for _, node in pairs(ns.TaxiNodes) do
 			if node.map == map and Distance2(x, y, node.x, node.y) <= CONNECTOR_RADIUS ^ 2 then
@@ -664,6 +704,7 @@ function Hazards.Profile(from, goal, here, landing)
 		flightAllowance = allowance,
 		Point = Point,
 		Charged = Charged,
+		Uniform = Uniform,
 		Chord = Chord,
 		Near = Near,
 		TransportNear = TransportNear,

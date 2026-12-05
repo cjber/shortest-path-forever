@@ -272,22 +272,45 @@ do
 			table.remove(frames, 1)()
 		end
 	end
-	-- One flat tile, 520 yards square, with a Horde flight master and its 150-yard town in the middle. A walk bends
-	-- only at a corner, so a post 220 yards east of the town gives the way round one.
-	local ROW, COL, MAP = 40, 40, 21
-	local tile = build.tile(ROW, COL)
-	build.grid(tile, {
-		x0 = 16,
-		y0 = 16,
-		n = 104,
-		m = 104,
-		s = 75,
-		skip = function(i, j)
-			return i == 96 and j == 52
-		end,
-	})
-	build.install(menv, MAP, { [ROW * 100 + COL] = tile })
-	local cx, cy = build.world(ROW, COL, 3916, 3916)
+	-- Flat ground 533 yards square, 4 by 4 sub-tiles, with a Horde flight master and its 150-yard town in the middle. A
+	-- walk bends only at a corner, so a post 220 yards east of the town gives the way round one.
+	local R0, MAP = 160, 21
+	local tiles = {}
+	for row = R0, R0 + 3 do
+		for col = R0, R0 + 3 do
+			local tile = build.tile(row, col)
+			build.grid(tile, {
+				x0 = 16,
+				y0 = 16,
+				n = 20,
+				m = 20,
+				s = 100,
+				skip = function(i, j)
+					return row == R0 and col == R0 + 2 and i == 12 and j == 19
+				end,
+			})
+			tiles[row * build.ROW + col] = tile
+		end
+	end
+	build.gates(tiles)
+	-- Each tile's gate graph: a gate to the facing side costs the tile's width run, to a side it meets at a corner
+	-- nothing.
+	local edges = {}
+	for key, tile in pairs(tiles) do
+		local list = {}
+		for i, g in ipairs(tile.gates) do
+			for j, h in ipairs(tile.gates) do
+				if i ~= j then
+					local across = math.floor(g.side / 2) == math.floor(h.side / 2)
+					list[#list + 1] = { i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
+				end
+			end
+		end
+		edges[key] = list
+	end
+	build.install(menv, MAP, tiles, edges)
+	-- the middle of the square: step 3916 on both axes from the corner tile's vertex (0, 0)
+	local cx, cy = build.world(R0 + 3, R0 + 3, 3916, 3916)
 	local data = {
 		L = L,
 		db = { avoidHighZones = true },

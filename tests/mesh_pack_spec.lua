@@ -24,7 +24,7 @@ end
 -- A built tile of two flat triangles.
 local function flat(row, col)
 	local tile = build.tile(row, col)
-	build.grid(tile, { x0 = 16, y0 = 16, n = 1, m = 1, s = 7968 })
+	build.grid(tile, { x0 = 16, y0 = 16, n = 1, m = 1, s = build.TILE_STEPS })
 	return build.blob(tile)
 end
 
@@ -38,7 +38,7 @@ local function pack(T, of)
 		data.index[key] = n
 		local name = T.Block(7, n)
 		local fill = blocks[name] or function() end
-		local text = env.store(flat(math.floor(key / 100), key % 100))
+		local text = env.store(flat(math.floor(key / build.ROW), key % build.ROW))
 		blocks[name] = function()
 			fill()
 			data.tiles[key] = text
@@ -52,7 +52,7 @@ local T = ns.MeshTile
 
 expect(T.Block(0, 7), "ShortestPathForeverMesh0_007", "block 7 of map 0")
 
-pack(T, { [5230] = 1, [5231] = 1, [5235] = 2 })
+pack(T, { [52 * build.ROW + 30] = 1, [52 * build.ROW + 31] = 1, [52 * build.ROW + 35] = 2 })
 expect(#loaded, 0, "loads at idle")
 assert(T.Get(7, 52, 31), "tile 52_31")
 expect(#loaded, 1, "loads after the first tile")

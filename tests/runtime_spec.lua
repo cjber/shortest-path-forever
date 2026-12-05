@@ -98,9 +98,9 @@ for _, file in ipairs({
 }) do
 	setfenv(assert(loadfile("Routing/" .. file .. ".lua")), env)("ShortestPathForever", ns)
 end
-local tile = build.tile(31, 31)
-build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 199 })
-build.install(meshEnv, 0, { [3131] = tile })
+local tile = build.tile(127, 127)
+build.grid(tile, { x0 = 16, y0 = 16, n = 10, m = 10, s = 199 })
+build.install(meshEnv, 0, { [127 * build.ROW + 127] = tile })
 ns.MeshTile.inflate = function(text)
 	decoded = decoded + 1
 	return meshEnv.inflate(text)

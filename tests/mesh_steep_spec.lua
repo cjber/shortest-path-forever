@@ -2,10 +2,11 @@
 -- ground strictly downhill (Mesh.Descends) and stays on the mesh, bending at mesh corners and at turn points on the
 -- edges of steep ground (Mesh.lua `shore`). The reference walker below is Dijkstra over the corners and the grids of
 -- turn points on those edges, the sampled-turn model; a stretch on steep ground lies in one steep triangle, as the
--- search turns on every edge into and out of it. The search must find a walk whenever the model has one, no longer
--- than the model's, and every walk it returns must keep the steep rule. Its other turns (the ends of a cone's
--- interval, the crossing toward the goal) may make it shorter than the model, or find a walk the model has none
--- for: the spec reports how often.
+-- search turns on every edge into and out of it. The exact search (Mesh.Run) must find a walk whenever the model has
+-- one, no longer than the model's, and every walk it returns must keep the steep rule. Its other turns (the ends of a
+-- cone's interval, the crossing toward the goal) may make it shorter than the model, or find a walk the model has none
+-- for: the spec reports how often. The planned walk (Mesh.Walk) is found whenever the search finds one and keeps the
+-- steep rule too.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local build = require("mesh_build")
@@ -13,7 +14,8 @@ local ns = env.load()
 local Mesh, T = ns.Mesh, ns.MeshTile
 
 local ROW, COL = 40, 40
-local ORIGIN = (31 - ROW) * 8000 - 16 -- the tile's vertex (0, 0) in global steps, on both axes as ROW == COL
+-- the tile's vertex (0, 0) in global steps, on both axes as ROW == COL
+local ORIGIN = (T.ORIGIN - ROW) * build.TILE_STEPS - build.XY_BIAS
 local function world(ix, iy, z)
 	local x, y = build.world(ROW, COL, ix, iy)
 	return { x = x, y = y, z = z }
@@ -39,7 +41,7 @@ do
 	end
 	tile.tris = { { id.A, id.V, id.C }, { id.V, id.F, id.C } }
 	tile.cls, tile.piece = { 1, 1 }, { 0, 0 }
-	build.install(env, 21, { [ROW * 100 + COL] = tile })
+	build.install(env, 21, { [ROW * build.ROW + COL] = tile })
 	local function at(X, Y, z)
 		return world(O + X * S, O + Y * S, z)
 	end
@@ -287,7 +289,7 @@ for f = 1, FIXTURES do
 			end,
 		})
 		T.Clear()
-		build.install(env, 22, { [ROW * 100 + COL] = tile })
+		build.install(env, 22, { [ROW * build.ROW + COL] = tile })
 		local tris = model(tile)
 		-- the model turns where the search must: the tile's corners (MeshTile.Geometry) and the steep edges' grids
 		local tl = T.Prepare(T.Get(22, ROW, COL))
@@ -311,27 +313,55 @@ for f = 1, FIXTURES do
 		end
 		local a = spot()
 		local walker = a and settle(tris, pts, a)
+		local function placed(p)
+			local X, Y = ORIGIN + p[1], ORIGIN + p[2]
+			local t = assert(T.Locate(tl, X, Y), "an end on the mesh")
+			return { row = ROW, col = COL, t = t, x = X, y = Y, z = T.Height(tl, t, X, Y) }
+		end
+		-- the exact search's walk from a to b: its points and length in steps, or nil
+		local function exact(b)
+			Mesh.Begin(22, { falls = true })
+			local function onTile(p)
+				local q = placed(p)
+				q.tile = Mesh.Use(ROW, COL)
+				return q
+			end
+			local from, to = onTile(a), onTile(b)
+			Mesh.Run({ from }, { to }, true)
+			local points, length
+			if to.g then
+				points, length = Mesh.Trace(to)
+			end
+			Mesh.Release()
+			return points, length and length * 15
+		end
+		-- a walk's points start at a, end at b and keep the steep rule
+		local function kept(points, b, what)
+			local px, py = lattice(points[1])
+			assert(px == a[1] and py == a[2], what .. ": the walk starts at its start")
+			for k = 2, #points do
+				local qx, qy = lattice(points[k])
+				assert(allowed(tris, px, py, qx, qy), string.format("%s: stretch %d not allowed", what, k - 1))
+				px, py = qx, qy
+			end
+			assert(px == b[1] and py == b[2], what .. ": the walk ends at its goal")
+		end
 		local ends, wants = {}, {}
 		for _ = 1, a and PAIRS or 0 do
 			local b = spot()
 			if b then
 				local want = walker(b)
 				ends[#ends + 1], wants[#ends + 1] = b, want
-				local w = Mesh.Walk(22, world(a[1], a[2]), world(b[1], b[2]))
+				local points, got = exact(b)
 				local what = string.format("fixture %d, %d,%d -> %d,%d", f, a[1], a[2], b[1], b[2])
-				assert(w or want == math.huge, string.format("%s: model %s, no walk from the search", what, want))
-				if w then
+				assert(points or want == math.huge, string.format("%s: model %s, no walk from the search", what, want))
+				local w = Mesh.Walk(22, world(a[1], a[2]), world(b[1], b[2]))
+				assert((w ~= nil) == (points ~= nil), what .. ": the planned walk is found where the search finds one")
+				if points then
 					walks = walks + 1
 					extra = extra + (want == math.huge and 1 or 0)
-					local px, py = lattice(w.points[1])
-					assert(px == a[1] and py == a[2], what .. ": the walk starts at its start")
-					for k = 2, #w.points do
-						local qx, qy = lattice(w.points[k])
-						assert(allowed(tris, px, py, qx, qy), string.format("%s: stretch %d not allowed", what, k - 1))
-						px, py = qx, qy
-					end
-					assert(px == b[1] and py == b[2], what .. ": the walk ends at its goal")
-					local got = w.length * 15
+					kept(points, b, what)
+					kept(w.points, b, what .. ", planned")
 					assert(got <= want * (1 + 1e-9), string.format("%s: %.6f above the model's %.6f", what, got, want))
 					if want < math.huge and got < want * (1 - 1e-9) then
 						shorter = shorter + 1
@@ -344,16 +374,11 @@ for f = 1, FIXTURES do
 		end
 		-- the bake's search, every end from one start at once (Mesh.Costs, no goal to aim at): no dearer than the model
 		if ends[1] then
-			local function placed(p)
-				local X, Y = ORIGIN + p[1], ORIGIN + p[2]
-				local t = assert(T.Locate(tl, X, Y), "an end on the mesh")
-				return { row = ROW, col = COL, t = t, x = X, y = Y, z = T.Height(tl, t, X, Y) }
-			end
 			local targets = {}
 			for i, b in ipairs(ends) do
 				targets[i] = placed(b)
 			end
-			Mesh.Costs(22, placed(a), targets, { [ROW * 100 + COL] = true })
+			Mesh.Costs(22, placed(a), targets, { [ROW * build.ROW + COL] = true })
 			for i, p in ipairs(targets) do
 				local want, what = wants[i], string.format("fixture %d costs, end %d", f, i)
 				assert(p.g or want == math.huge, string.format("%s: model %s, no cost from the search", what, want))

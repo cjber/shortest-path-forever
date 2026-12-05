@@ -16,7 +16,6 @@ local LIQUID = 2 -- classes 2 (water) and 3 (ocean) are swum unless the player w
 local Check, Packer, varint, zigzag = MeshTile.Check, MeshTile.Packer, MeshTile.varint, MeshTile.zigzag
 local cornerOf, across, class, onLine = MeshTile.cornerOf, MeshTile.across, MeshTile.class, MeshTile.onLine
 local bitAt = MeshTile.bitAt
-local word, width = MeshTile.word, MeshTile.width
 
 -- Half-edges: entry i of the flat corner list (1-based, of triangle floor((i - 1) / 3)) stands for the edge from that
 -- corner to the next. Each vertex lists the half-edges leaving it in two flat arrays, head[v + 1] (0 for none) and
@@ -885,10 +884,10 @@ function MeshTile.Geometry(tile)
 			local g = ccw and not inner and (j + 2) % 3 or j
 			local q = cornerOf(tile, u, ccw and g or (j + 1) % 3)
 			local qx, qy = xs[q + 1] - ax, ys[q + 1] - ay
-			local nb = not inner and across(tile, u, g) or OPEN
-			if nb ~= OPEN then
+			local beyond = not inner and across(tile, u, g) or OPEN
+			if beyond ~= OPEN then
 				local v = cornerOf(tile, u, j)
-				u = nb
+				u = beyond
 				j = cornerOf(tile, u, 0) == v and 0 or cornerOf(tile, u, 1) == v and 1 or 2
 			else
 				-- a join's edge runs the other way along the line; it covers the point when it holds it and goes on

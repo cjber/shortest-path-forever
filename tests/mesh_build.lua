@@ -515,7 +515,98 @@ end
 
 -- Installs built tiles as map `map` of ShortestPathForeverMesh through env.store, each with the records of the others
 -- that land in it as its incoming list.
+-- Each tile's gate graph edges as the bake costs them (tools/baker/mesh_gen.py run_costs, unpruned): Mesh.Costs inside
+-- the tile from every node a walk starts at (a gate or an incoming landing) to every node it ends at (a gate or a
+-- ledge), walking, then with the tile's falls where that is cheaper (flag 1), in centi-seconds of running.
+local RUN, XY_STEPS = 7, 15 -- yd/s (mesh_layout.RUN), steps per yard
+local function costed(map, keys)
+	local ns = mesh()
+	local Mesh, T = ns.Mesh, ns.MeshTile
+	T.Clear()
+	local edgesByKey = {}
+	for _, key in ipairs(keys) do
+		local row, col = math.floor(key / ROW), key % ROW
+		local tile = T.Get(map, row, col)
+		T.Pin(tile)
+		-- a tile the runtime refuses to load (a spec's broken fixture) has no graph: the walk that reads it fails as
+		-- the runtime does
+		local loads = pcall(T.Bind, tile) and pcall(T.Graph, tile)
+		local all = {}
+		for n = 0, loads and tile.nnodes - 1 or -1 do
+			local kind, ref = tile.node[n + 1], tile.ref[n + 1] + 1
+			local p
+			if kind == 0 then
+				p = T.GatePoint(tile, ref)
+			elseif kind == 1 then
+				local rec = T.Record(tile, ref)
+				p = { t = rec.start, x = rec.qx, y = rec.qy }
+			else
+				local inc = tile.incoming[ref]
+				p = { t = inc.finish, x = inc.lx, y = inc.ly }
+			end
+			if p then
+				all[#all + 1] = {
+					row = row,
+					col = col,
+					t = p.t,
+					x = p.x,
+					y = p.y,
+					z = T.Height(tile, p.t, p.x, p.y),
+					n = n,
+					from = kind ~= 1,
+					to = kind ~= 3,
+				}
+			end
+		end
+		T.Unpin(tile)
+		local list = {}
+		for _, from in ipairs(all) do
+			if from.from then
+				local walk, fall = {}, {}
+				for _, to in ipairs(all) do
+					if to ~= from and to.to then
+						walk[#walk + 1] = { row = row, col = col, t = to.t, x = to.x, y = to.y, z = to.z }
+						fall[#fall + 1] = { row = row, col = col, t = to.t, x = to.x, y = to.y, z = to.z }
+					end
+				end
+				Mesh.Costs(map, from, walk, { [key] = true }, false)
+				Mesh.Costs(map, from, fall, { [key] = true }, true)
+				local k = 0
+				for _, to in ipairs(all) do
+					if to ~= from and to.to then
+						k = k + 1
+						local w, f = walk[k].g, fall[k].g
+						local function cs(g)
+							return math.floor(g / XY_STEPS / RUN * 100 + 0.5)
+						end
+						if w then
+							list[#list + 1] = { from.n, to.n, cs(w), 0 }
+						end
+						if f and (not w or cs(f) < cs(w)) then
+							list[#list + 1] = { from.n, to.n, cs(f), 1 }
+						end
+					end
+				end
+			end
+		end
+		edgesByKey[key] = list
+	end
+	T.Clear()
+	return edgesByKey
+end
+
+-- Installs the tiles as map `map`'s pack. Without `edgesByKey` each tile's gate graph is costed as the bake does
+-- (costed), so a walk can cross a tile between its ends.
 function build.install(env, map, tiles, edgesByKey)
+	if not edgesByKey then
+		build.install(env, map, tiles, {})
+		local keys = {}
+		for key in pairs(tiles) do
+			keys[#keys + 1] = key
+		end
+		table.sort(keys)
+		edgesByKey = costed(map, keys)
+	end
 	ShortestPathForeverMesh = ShortestPathForeverMesh or {}
 	local data = { side = GRID, digest = "built", index = {}, tiles = {}, far = { index = {}, tiles = {} } }
 	local incoming = {}

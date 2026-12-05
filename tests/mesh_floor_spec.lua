@@ -140,7 +140,7 @@ do
 		return 6 * (j - 5) / 4
 	end
 	build.install(env, BALCONY, {
-		[ROW * 100 + COL] = surfaces({
+		[ROW * build.ROW + COL] = surfaces({
 			{ i0 = 0, i1 = 40, j0 = 0, j1 = 5, z = flat(0) },
 			{ i0 = 20, i1 = 23, j0 = 5, j1 = 9, z = ramp },
 			{ i0 = 10, i1 = 23, j0 = 9, j1 = 10, z = flat(6) },
@@ -232,7 +232,7 @@ assert(measured == 2, "re-checks in 1.5 s under the balcony: " .. measured)
 local CITY = 2
 do
 	build.install(env, CITY, {
-		[ROW * 100 + COL] = surfaces({
+		[ROW * build.ROW + COL] = surfaces({
 			{ i0 = 0, i1 = 30, j0 = 0, j1 = 30, z = flat(0) },
 			{
 				i0 = 25,

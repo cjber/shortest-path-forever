@@ -36,14 +36,15 @@ end
 package.path = "tests/?.lua;" .. package.path
 local meshEnv, build = require("mesh_env"), require("mesh_build")
 ns.MeshTile.inflate = meshEnv.inflate
-local TILE = ns.MeshTile.TILE
 local function ground(map, x1, y1, x2, y2)
 	local tiles = {}
-	for row = 31 - math.floor(math.max(x1, x2) / TILE), 31 - math.floor(math.min(x1, x2) / TILE) do
-		for col = 31 - math.floor(math.max(y1, y2) / TILE), 31 - math.floor(math.min(y1, y2) / TILE) do
+	local row0, col0 = ns.MeshTile.At(math.max(x1, x2), math.max(y1, y2))
+	local row1, col1 = ns.MeshTile.At(math.min(x1, x2), math.min(y1, y2))
+	for row = row0, row1 do
+		for col = col0, col1 do
 			local tile = build.tile(row, col)
-			build.grid(tile, { x0 = 16, y0 = 16, n = 4, m = 4, s = 2000 })
-			tiles[row * 100 + col] = tile
+			build.grid(tile, { x0 = 16, y0 = 16, n = 1, m = 1, s = build.TILE_STEPS })
+			tiles[row * build.ROW + col] = tile
 		end
 	end
 	build.gates(tiles)
@@ -56,7 +57,7 @@ local function ground(map, x1, y1, x2, y2)
 			for j, h in ipairs(tile.gates) do
 				if i ~= j then
 					local across = math.floor(g.side / 2) == math.floor(h.side / 2)
-					list[#list + 1] = { i - 1, j - 1, across and math.floor(8000 * 100 / (15 * 7)) or 0, 0 }
+					list[#list + 1] = { i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
 				end
 			end
 		end

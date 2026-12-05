@@ -33,8 +33,8 @@ else
 	local tiles = {}
 	for row = 40, 41 do
 		local tile = build.tile(row, 40)
-		build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 200 })
-		tiles[row * 100 + 40] = tile
+		build.grid(tile, { x0 = 16, y0 = 16, n = 10, m = 10, s = 200 })
+		tiles[row * build.ROW + 40] = tile
 	end
 	build.gates(tiles)
 	build.install(env, 9, tiles)

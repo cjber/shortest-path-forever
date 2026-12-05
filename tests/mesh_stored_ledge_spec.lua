@@ -50,7 +50,7 @@ local function record(ledge)
 		ledge = ledge and ledge(tile, start, edge),
 	}
 	T.Clear()
-	build.install(env, MAP, { [ROW * 100 + COL] = tile })
+	build.install(env, MAP, { [ROW * build.ROW + COL] = tile })
 	tile = T.Get(MAP, ROW, COL)
 	T.Bind(tile)
 	T.Records(tile)

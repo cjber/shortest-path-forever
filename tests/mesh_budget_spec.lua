@@ -12,7 +12,7 @@ local tiles = {}
 for col = 40, 43 do
 	local tile = build.tile(ROW, col)
 	build.grid(tile, { x0 = 16, y0 = 16, n = 20, m = 20, s = 75, piece = 0 })
-	tiles[ROW * 100 + col] = tile
+	tiles[ROW * build.ROW + col] = tile
 end
 T.Clear()
 build.install(env, 3, tiles)

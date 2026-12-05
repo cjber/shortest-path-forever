@@ -30,7 +30,7 @@ local Floor = {}
 ns.Floor = Floor
 
 local T = ns.MeshTile
-local floor, min, max, sort = math.floor, math.min, math.max, table.sort
+local min, max, sort = math.min, math.max, table.sort
 
 local TRAIL = 1000 -- walked positions a floor is weighed over (the brief: the last ~1000)
 local RECHECK = 1 -- seconds between re-checks (the brief)

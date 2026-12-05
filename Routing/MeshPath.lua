@@ -11,12 +11,12 @@ end
 -- cost; points.wet is the drawn yards over water.
 local Mesh, T, MeshSight = ns.Mesh, ns.MeshTile, ns.MeshSight
 
-local floor, sqrt = math.floor, math.sqrt
-local STEPS, TILE = T.STEPS, T.TILE
+local sqrt = math.sqrt
+local STEPS = T.STEPS
 -- A swum yard counts as three running ones. Beyond the slower pace (4.7 against 7 yd/s),
 -- swimming means climbing out at a bank that may be a cliff, aggro from things that cannot be outrun, and fatigue far
 -- from shore. Walking on water is running.
-local SWIM = 3.0
+local SWIM = T.SWIM
 -- Triangle classes 2 (water) and 3 (ocean) are liquid surfaces, walked on their own floors (docs/nav-format.md).
 local WATER = 2
 
@@ -71,7 +71,7 @@ local function measure(map, points, swim)
 		if b.link then
 			cost = cost + b.link
 		else
-			local tile = get(T.At(a.x, a.y))
+			local tile = get(a.row, a.col)
 			stretches(tile, T.Locate(tile, a.X, a.Y, a.z), a.X, a.Y, b.X, b.Y, get, function(s0, s1, w)
 				local yards = (s1 - s0) * length
 				cost = cost + (w and swim or 1) * yards
@@ -90,7 +90,7 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 	local swim = waterWalking and 1 or SWIM
 	local opts = {}
 	if swim ~= 1 or hazards then
-		opts.rate = rater(map, swim, hazards)
+		opts.rate, opts.hazards, opts.swim = rater(map, swim, hazards), hazards, swim ~= 1
 	end
 	return Mesh.Request(map, from, to, opts, function(answer, reason)
 		if not answer then

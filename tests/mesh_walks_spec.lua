@@ -12,26 +12,26 @@ local function place(key, ix, iy, z)
 	return { key = key, point = { map = 21, x = x, y = y, z = z } }
 end
 
--- High ground (40 yd) west of quad column 18, low ground (0) east of column 22, and between them a steep band falling
+-- High ground (40 yd) west of quad column 10, low ground (0) east of column 14, and between them a steep band falling
 -- east, walked only downhill: east is reached from the west, never the west from the east.
 local tile = build.tile(ROW, COL)
 build.grid(tile, {
 	x0 = 16,
 	y0 = 16,
-	n = 40,
-	m = 40,
+	n = 26,
+	m = 26,
 	s = 75,
 	z = function(i)
-		return math.max(0, math.min(40, 40 - (i - 18) * 10))
+		return math.max(0, math.min(40, 40 - (i - 10) * 10))
 	end,
 	steep = function(i)
-		return i >= 18 and i < 22
+		return i >= 10 and i < 14
 	end,
 })
-build.install(env, 21, { [ROW * 100 + COL] = tile })
+build.install(env, 21, { [ROW * build.ROW + COL] = tile })
 
 local a, b, c, d =
-	place("a", 516, 1516, 40), place("b", 2516, 1516, 0), place("c", 516, 2516, 40), place("d", 2516, 2516, 0)
+	place("a", 316, 516, 40), place("b", 1816, 516, 0), place("c", 316, 1516, 40), place("d", 1816, 1516, 0)
 local function landmass(point)
 	return point == d.point and 2 or 1
 end
@@ -47,7 +47,7 @@ assert(
 local level = walks["a c"]
 assert(level[1] == 67 and level[2] == 67 and level[3] == nil, "a level walk costs its yards both ways, once")
 local down = walks["a b"]
-assert(down[1] == 133 and down[2] == 133, "down the steep band costs the straight yards")
+assert(down[1] == 100 and down[2] == 100, "down the steep band costs the straight yards")
 assert(down[3] == false and down[4] == false, "and the way back up is no walk, written as the reverse")
 local up = walks["b c"]
 assert(up[1] == false and up[2] == false and up[3] and up[3] == up[4], "a pair starting low is no walk forward")
@@ -61,6 +61,6 @@ local function lost(key, ix)
 	p.point.map = 22
 	return p
 end
-local ok, err = pcall(bake, ns, { [22] = { lost("e", 516), lost("f", 2516) } }, landmass)
+local ok, err = pcall(bake, ns, { [22] = { lost("e", 316), lost("f", 1816) } }, landmass)
 assert(not ok and err:find("offmesh"), "a place off the mesh fails the bake: " .. tostring(err))
 print("mesh walks: a place off the mesh fails the bake")

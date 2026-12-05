@@ -70,13 +70,14 @@ local function ground(spots)
 		local point, reach = spot[1], spot[2]
 		local tiles = byMap[point.map] or {}
 		byMap[point.map] = tiles
+		-- every sub-tile of the ADT tiles within `reach` of the point's
 		local row, col = 31 - math.floor(point.x / TILE), 31 - math.floor(point.y / TILE)
-		for r = row - reach, row + reach do
-			for c = col - reach, col + reach do
-				if not tiles[r * 100 + c] then
+		for r = 4 * (row - reach), 4 * (row + reach) + 3 do
+			for c = 4 * (col - reach), 4 * (col + reach) + 3 do
+				if not tiles[r * build.ROW + c] then
 					local tile = build.tile(r, c)
-					build.grid(tile, { x0 = 16, y0 = 16, n = 4, m = 4, s = 2000 })
-					tiles[r * 100 + c] = tile
+					build.grid(tile, { x0 = 16, y0 = 16, n = 1, m = 1, s = build.TILE_STEPS })
+					tiles[r * build.ROW + c] = tile
 				end
 			end
 		end
@@ -90,7 +91,8 @@ local function ground(spots)
 				for j, h in ipairs(tile.gates) do
 					if i ~= j then
 						local across = math.floor(g.side / 2) == math.floor(h.side / 2)
-						list[#list + 1] = { i - 1, j - 1, across and math.floor(8000 * 100 / (15 * 7)) or 0, 0 }
+						list[#list + 1] =
+							{ i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
 					end
 				end
 			end

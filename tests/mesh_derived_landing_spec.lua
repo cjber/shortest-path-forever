@@ -49,7 +49,7 @@ local function install(derived)
 		derived = derived,
 	}
 	T.Clear()
-	build.install(env, MAP, { [ROW * 100 + COL] = tile })
+	build.install(env, MAP, { [ROW * build.ROW + COL] = tile })
 	return build.tri(start)
 end
 

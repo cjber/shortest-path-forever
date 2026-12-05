@@ -1,6 +1,7 @@
--- Routing/Mesh.lua on built tiles (tests/mesh_build.lua): the exact search against the analytic shortest walk on flat
--- ground, round walls, across tile borders, down steep ground, and over falls; the sliced
--- request and the tile cache. The reported walks (mesh_repros_spec.lua) hold the real terrain.
+-- Routing/Mesh.lua on built tiles (tests/mesh_build.lua): the exact search (Mesh.Run) against the analytic shortest
+-- walk on flat ground, round walls and across tile borders, and the planned walk (Mesh.Walk) never shorter than it nor
+-- through a wall; down steep ground and over falls; the sliced request and the tile cache. The reported walks
+-- (mesh_repros_spec.lua) hold the real terrain.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local build = require("mesh_build")
@@ -23,24 +24,52 @@ local function near(a, b, tol, what)
 	assert(math.abs(a - b) <= tol, string.format("%s: %.6f vs %.6f", what, a, b))
 end
 
--- Flat ground, jittered irregular triangles: every walk is the straight line --------------------------------------
+-- The exact search's walk from world point a to b over every tile of `map`, taking falls unless `falls` is false: its
+-- points and length in yards, or nil.
+local function exact(map, a, b, falls)
+	Mesh.Begin(map, { falls = falls ~= false })
+	local function placed(p)
+		local tile = Mesh.Use(T.At(p.x, p.y))
+		local X, Y = p.x * T.STEPS, p.y * T.STEPS
+		return { tile = tile, t = T.Locate(tile, X, Y, p.z), x = X, y = Y, z = p.z }
+	end
+	local from, to = placed(a), placed(b)
+	Mesh.Run({ from }, { to }, true)
+	local points, length
+	if to.g then
+		points, length = Mesh.Trace(to)
+	end
+	Mesh.Release()
+	return points, length
+end
+
+-- Flat ground, jittered irregular triangles: every exact walk is the straight line, and no planned walk is shorter ---
 do
 	local tile = build.tile(ROW, COL)
-	build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 75, jitter = 30, rng = rng })
-	build.install(env, 1, { [ROW * 100 + COL] = tile })
-	local worst, total = 0, 0
+	build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 48, jitter = 19, rng = rng })
+	build.install(env, 1, { [ROW * build.ROW + COL] = tile })
+	local worst, planned, total = 0, 0, 0
 	for _ = 1, 200 do
-		local a = world(rng(30, 2990), rng(30, 2990))
-		local b = world(rng(30, 2990), rng(30, 2990))
-		local w = assert(Mesh.Walk(1, a, b), "flat walk")
+		local a = world(rng(30, 1900), rng(30, 1900))
+		local b = world(rng(30, 1900), rng(30, 1900))
+		local points, length = exact(1, a, b)
+		assert(points and #points == 2, "an exact flat walk has no bends")
 		local straight = math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
-		local ratio = w.length / straight
-		worst = math.max(worst, ratio)
+		worst = math.max(worst, length / straight)
+		local w = assert(Mesh.Walk(1, a, b), "flat walk")
+		assert(w.length >= straight - 1e-9, "a planned walk is no shorter than the straight line")
+		planned = math.max(planned, w.length / straight)
 		total = total + w.stats.expanded
-		assert(#w.points == 2, "a flat walk has no bends")
 	end
 	near(worst, 1, 1e-9, "flat worst ratio")
-	print(string.format("flat: 200 walks, worst ratio %.9f, mean expansions %.1f", worst, total / 200))
+	print(
+		string.format(
+			"flat: 200 walks, exact worst ratio %.9f, planned worst %.4f, mean expansions %.1f",
+			worst,
+			planned,
+			total / 200
+		)
+	)
 end
 
 -- Polygons (MeshTile.Polygons): every triangle in one strictly convex polygon whose corners are its triangles' corners,
@@ -221,7 +250,7 @@ local function visibility(w, a, b)
 end
 
 do
-	local S, N = 75, 40
+	local S, N = 48, 40
 	local hole = {}
 	-- a long wall with a gap, an L and a scatter of single blocks
 	for j = 5, 30 do
@@ -266,36 +295,55 @@ do
 			return hole[i * 10000 + j]
 		end,
 	})
-	build.install(env, 2, { [ROW * 100 + COL] = tile })
-	local worst, low, walks, total = 0, math.huge, 0, 0
+	build.install(env, 2, { [ROW * build.ROW + COL] = tile })
+	-- a tile's local steps (build.world) of a walk point
+	local gx = (T.ORIGIN - ROW) * build.TILE_STEPS - build.XY_BIAS
+	local gy = (T.ORIGIN - COL) * build.TILE_STEPS - build.XY_BIAS
+	local worst, low, planned, walks, total = 0, math.huge, 0, 0, 0
 	while walks < 150 do
-		local ax, ay, bx, by = rng(30, 2990), rng(30, 2990), rng(30, 2990), rng(30, 2990)
+		local ax, ay, bx, by = rng(30, 1900), rng(30, 1900), rng(30, 1900), rng(30, 1900)
 		if not wall.covered(ax, ay) and not wall.covered(bx, by) then
+			local _, length = exact(2, world(ax, ay), world(bx, by))
 			local w = Mesh.Walk(2, world(ax, ay), world(bx, by))
 			local want = visibility(wall, { ax, ay }, { bx, by }) / 15
+			local where = string.format("wall walk %d,%d -> %d,%d", ax, ay, bx, by)
 			if want < math.huge then
-				assert(w, "wall walk")
-				local ratio = w.length / want
-				local where = string.format("wall walk %d,%d -> %d,%d", ax, ay, bx, by)
+				assert(length and w, where)
+				local ratio = length / want
 				near(ratio, 1, 1e-9, where)
+				assert(w.length >= length - 1e-9, where .. ": the planned walk is no shorter than the exact")
+				for i = 2, #w.points do
+					local p, q = w.points[i - 1], w.points[i]
+					assert(not blocked(wall, p.X - gx, p.Y - gy, q.X - gx, q.Y - gy), where .. ": through a wall")
+				end
 				worst, low = math.max(worst, ratio), math.min(low, ratio)
+				planned = math.max(planned, w.length / length)
 				walks, total = walks + 1, total + w.stats.expanded
 			else
-				assert(not w, "a walk through the walls")
+				assert(not length and not w, where .. ": a walk through the walls")
 			end
 		end
 	end
 	near(worst, 1, 1e-9, "wall worst ratio")
 	near(low, 1, 1e-9, "wall lowest ratio")
-	print(string.format("walls: %d walks, ratio %.9f to %.9f, mean expansions %.1f", walks, low, worst, total / walks))
+	print(
+		string.format(
+			"walls: %d walks, exact ratio %.9f to %.9f, planned worst %.4f, mean expansions %.1f",
+			walks,
+			low,
+			worst,
+			planned,
+			total / walks
+		)
+	)
 end
 
 -- Across a tile border: two flat tiles with misaligned border vertices are one open floor ------------------------
 do
 	local a, b = build.tile(ROW, COL), build.tile(ROW, COL + 1)
-	build.grid(a, { x0 = 16, y0 = 16, n = 40, m = 40, s = 75, jitter = 30, rng = rng })
-	build.grid(b, { x0 = 16, y0 = 5016, n = 50, m = 50, s = 60, jitter = 25, rng = rng })
-	local tiles = { [ROW * 100 + COL] = a, [ROW * 100 + COL + 1] = b }
+	build.grid(a, { x0 = 16, y0 = 16, n = 40, m = 40, s = 48, jitter = 19, rng = rng })
+	build.grid(b, { x0 = 16, y0 = 816, n = 80, m = 50, s = 24, jitter = 10, rng = rng })
+	local tiles = { [ROW * build.ROW + COL] = a, [ROW * build.ROW + COL + 1] = b }
 	build.gates(tiles)
 	local peered = 0
 	for _, g in ipairs(a.gates) do
@@ -303,25 +351,26 @@ do
 	end
 	assert(peered == 1, "one gate faces the other tile")
 	build.install(env, 3, tiles)
-	local worst = 0
+	local worst, planned = 0, 0
 	for _ = 1, 60 do
-		local p = world(rng(30, 2990), rng(30, 2990))
-		local x, y = build.world(ROW, COL + 1, rng(30, 2990), rng(5030, 8000))
+		local p = world(rng(30, 1900), rng(30, 1900))
+		local x, y = build.world(ROW, COL + 1, rng(30, 1900), rng(846, 2000))
 		local q = { x = x, y = y, z = 0 }
 		local straight = math.sqrt((p.x - q.x) ^ 2 + (p.y - q.y) ^ 2)
+		local _, length = exact(3, p, q)
+		worst = math.max(worst, assert(length, "exact border walk") / straight)
 		local w = assert(Mesh.Walk(3, p, q), "border walk")
-		local all = assert(Mesh.Walk(3, p, q, { corridor = false }), "border walk, every tile")
-		near(all.length, w.length, 1e-9, "corridor and every tile")
-		assert(w.stats.corridor == 2 and not w.stats.fallback, "the corridor is the two tiles")
-		worst = math.max(worst, w.length / straight)
+		assert(w.stats.mode == "gates", "a walk between tiles crosses the gate graph")
+		assert(w.length >= straight - 1e-9, "a planned walk is no shorter than the straight line")
+		planned = math.max(planned, w.length / straight)
 	end
 	near(worst, 1, 1e-9, "border worst ratio")
-	print(string.format("border: 60 walks, worst ratio %.9f", worst))
+	print(string.format("border: 60 walks, exact worst ratio %.9f, planned worst %.4f", worst, planned))
 	-- a budget that fits the walk's two decoded tiles and no more: the walk pins both
 	local budget = T.budget
 	local from = world(500, 500)
 	local to = (function()
-		local x, y = build.world(ROW, COL + 1, 500, 7500)
+		local x, y = build.world(ROW, COL + 1, 500, 1900)
 		return { x = x, y = y, z = 0 }
 	end)()
 	assert(Mesh.Walk(3, from, to), "walk across the border")
@@ -331,19 +380,19 @@ do
 	T.budget = budget
 end
 
--- Two tiles whose floors stop short of their shared border: no gate joins them, so the corridor answers at once ----
+-- Two tiles whose floors stop short of their shared border: no gate joins them, so the gate graph answers at once ----
 do
 	local a, b = build.tile(ROW, COL), build.tile(ROW, COL + 1)
 	build.grid(a, { x0 = 16, y0 = 400, n = 10, m = 10, s = 75 })
-	build.grid(b, { x0 = 16, y0 = 5016, n = 10, m = 10, s = 75 })
-	local tiles = { [ROW * 100 + COL] = a, [ROW * 100 + COL + 1] = b }
+	build.grid(b, { x0 = 16, y0 = 1016, n = 10, m = 10, s = 75 })
+	local tiles = { [ROW * build.ROW + COL] = a, [ROW * build.ROW + COL + 1] = b }
 	build.gates(tiles)
 	build.install(env, 9, tiles)
-	local x, y = build.world(ROW, COL + 1, 300, 5300)
+	local x, y = build.world(ROW, COL + 1, 300, 1300)
 	local q = { x = x, y = y, z = 0 }
 	local w, reason = Mesh.Walk(9, world(300, 700), q)
 	assert(not w and reason == "unreachable", "no gate, no walk")
-	assert(not Mesh.Walk(9, world(300, 700), q, { corridor = false }), "every tile agrees")
+	assert(not Mesh.Walk(9, q, world(300, 700)), "nor back")
 	print("apart: tiles no gate joins are unreachable")
 end
 
@@ -362,7 +411,7 @@ do
 		for t = 1, #tris do
 			tile.cls[t] = 0
 		end
-		build.install(env, map, { [ROW * 100 + COL] = tile })
+		build.install(env, map, { [ROW * build.ROW + COL] = tile })
 		local ok, w, reason = pcall(Mesh.Walk, map, world(36, 121), world(320, 320))
 		return ok and not w and reason == "unreachable", ok and reason or w
 	end
@@ -395,7 +444,7 @@ do
 	end
 	tile.tris = { { 1, 2, 3 }, { 1, 3, 4 }, { 1, 4, 5 }, { 1, 5, 6 } }
 	tile.piece, tile.cls = { 0, 0, 0, 0 }, { 0, 0, 0, 0 }
-	build.install(env, 8, { [ROW * 100 + COL] = tile })
+	build.install(env, 8, { [ROW * build.ROW + COL] = tile })
 	local a, c, b = world(146, 141), world(116, 116), world(146, 91)
 	local w = assert(Mesh.Walk(8, a, b), "a walk round the fan")
 	local function d(p, q)
@@ -408,7 +457,7 @@ end
 -- A seam: two floors meeting on one line, joined, the east one split at (100, 150) on it. A join carries a walk
 -- across, so a vertex on the seam with floor all round it, or a straight wall through it, is no corner (on the weld
 -- seams of tile 52_35 such vertices rooted three quarters of the cost pass's work). Where the east floor stops short
--- of the seam's end, its corner on the seam juts into the joined ground and a walk round it bends there -----------
+-- of the seam's end, its corner on the seam juts into the joined ground and the exact walk round it bends there --
 do
 	local function seam(map, top)
 		local tile = build.tile(ROW, COL)
@@ -426,9 +475,11 @@ do
 		for t = 1, #tile.tris do
 			tile.piece[t], tile.cls[t] = 0, 0
 		end
-		build.install(env, map, { [ROW * 100 + COL] = tile })
+		build.install(env, map, { [ROW * build.ROW + COL] = tile })
 		local a, b = world(66, 206), world(206, 126)
-		local w = assert(Mesh.Walk(map, a, b), "a walk across the seam")
+		assert(Mesh.Walk(map, a, b), "a walk across the seam")
+		local _, length = exact(map, a, b)
+		local w = { length = assert(length, "an exact walk across the seam") }
 		local seamCorners, built = {}, T.Get(map, ROW, COL)
 		for v = 0, built.nv - 1 do
 			local x, y = T.vertex(built, v)
@@ -452,7 +503,7 @@ do
 	print("seam: a joined vertex is a corner only where the joined ground juts")
 end
 
--- Steep ground: a band rising 50 yd over 375 steps across the whole floor is walked down, never up -----------------
+-- Steep ground: a band rising 50 yd over 300 steps across the whole floor is walked down, never up -----------------
 do
 	local tile = build.tile(ROW, COL)
 	build.grid(tile, {
@@ -460,7 +511,7 @@ do
 		y0 = 16,
 		n = 30,
 		m = 10,
-		s = 75,
+		s = 60,
 		rng = rng,
 		z = function(i)
 			return math.max(0, math.min(50, (i - 10) * 10))
@@ -469,8 +520,8 @@ do
 			return i >= 10 and i < 15
 		end,
 	})
-	build.install(env, 4, { [ROW * 100 + COL] = tile })
-	local low, high = world(300, 400), world(1800, 300)
+	build.install(env, 4, { [ROW * build.ROW + COL] = tile })
+	local low, high = world(240, 400), world(1440, 300)
 	high.z = 50
 	assert(not Mesh.Walk(4, low, high), "no walk up steep ground")
 	local w = assert(Mesh.Walk(4, high, low), "a walk down steep ground")
@@ -547,7 +598,7 @@ do
 		ShortestPathForeverMesh[5] = nil
 		T.Clear()
 		top.z = case[1]
-		build.install(env, 5, { [ROW * 100 + COL] = fallTile(case[1]) })
+		build.install(env, 5, { [ROW * build.ROW + COL] = fallTile(case[1]) })
 		local w = Mesh.Walk(5, top, bottom, { falls = case[2] })
 		assert((w ~= nil) == case[3], string.format("fall %d yd with falls %s", case[1], tostring(case[2])))
 		if w then
@@ -563,19 +614,19 @@ do
 end
 
 -- Steps: ground and a floor 1.5 yd above it, one lattice step apart in the next tile, with no join across the gap:
--- the baked steps are the only way on and off the floor, always taken, and a walk onto the floor
--- reaches the border from its end by the reverse search --------------------------------------------------------------
+-- the baked steps are the only way on and off the floor, always taken: the exact walk goes straight through them, and
+-- a planned walk onto the floor reaches the border from its end by the reverse search ---------------------------------
 do
 	local function stepTile(steps)
 		local tile = build.tile(ROW, COL + 1)
-		local below = build.grid(tile, { x0 = 16, y0 = 6016, n = 10, m = 10, s = 200, piece = 0 })
+		local below = build.grid(tile, { x0 = 16, y0 = 1516, n = 10, m = 10, s = 50, piece = 0 })
 		local first = #tile.tris
 		local above = build.grid(tile, {
 			x0 = 16,
-			y0 = 4015,
+			y0 = 1015,
 			n = 10,
 			m = 10,
-			s = 200,
+			s = 50,
 			piece = steps and 0 or 1, -- the baker's pieces join a step's ends (mesh_in.pieces_of)
 			z = function()
 				return 1.5
@@ -596,7 +647,7 @@ do
 			end
 		end
 		if steps then
-			-- each edge's ledge point at x = 1116, across the one-step gap from the other's
+			-- each edge's ledge point at x = 291, across the one-step gap from the other's
 			local ft, fe, fp = at(first + 1, #tile.tris, above[5 * 10000 + 10], above[6 * 10000 + 10])
 			local gt, ge, gp = at(1, first, below[5 * 10000], below[6 * 10000])
 			for _, s in ipairs({ { ft, fe, gt, gp }, { gt, ge, ft, fp } }) do
@@ -616,14 +667,14 @@ do
 		end
 		return tile
 	end
-	local ground = world(1116, 1000)
-	local x, y = build.world(ROW, COL + 1, 1116, 5000)
+	local ground = world(291, 1000)
+	local x, y = build.world(ROW, COL + 1, 291, 1250)
 	local floor = { x = x, y = y, z = 1.5 }
 	local straight = math.sqrt((ground.x - floor.x) ^ 2 + (ground.y - floor.y) ^ 2)
 	for _, steps in ipairs({ true, false }) do
 		local a = build.tile(ROW, COL)
 		build.grid(a, { x0 = 16, y0 = 16, n = 10, m = 10, s = 200 })
-		local tiles = { [ROW * 100 + COL] = a, [ROW * 100 + COL + 1] = stepTile(steps) }
+		local tiles = { [ROW * build.ROW + COL] = a, [ROW * build.ROW + COL + 1] = stepTile(steps) }
 		build.gates(tiles)
 		ShortestPathForeverMesh[10] = nil
 		T.Clear()
@@ -636,15 +687,20 @@ do
 				if not steps then
 					assert(not w, what .. ": no way without the steps")
 				else
-					assert(w and w.stats.corridor == 2 and not w.stats.fallback, what .. ": the corridor holds it")
-					near(w.length, straight, 1e-9, what .. ": straight through the step")
-					local all = assert(Mesh.Walk(10, case[1], case[2], { falls = falls, corridor = false }), what)
-					near(all.length, w.length, 1e-9, what .. ": corridor and every tile")
+					local _, length = exact(10, case[1], case[2], falls)
+					near(
+						assert(length, what .. ": an exact walk"),
+						straight,
+						1e-9,
+						what .. ": straight through the step"
+					)
+					assert(w and w.stats.mode == "gates", what .. ": the gate graph holds it")
+					assert(w.length >= straight - 1e-9, what .. ": the planned walk is no shorter")
 				end
 			end
 		end
 	end
-	print("steps: on and off a floor a lattice step away, with and without falls, corridor and reverse search agree")
+	print("steps: on and off a floor a lattice step away, with and without falls, both ways")
 end
 
 -- Sliced requests answer as Walk does, a frame budget at a time; a cancelled one releases its tiles ----------------
@@ -654,7 +710,7 @@ do
 		pending = fn
 	end
 	Mesh.budget = 0.05
-	local p, q = world(100, 100), world(2900, 2900)
+	local p, q = world(100, 100), world(1900, 1900)
 	local want = Mesh.Walk(2, p, q)
 	local got, frames = nil, 0
 	Mesh.Request(2, p, q, nil, function(w)

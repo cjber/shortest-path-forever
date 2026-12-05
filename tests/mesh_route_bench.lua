@@ -81,7 +81,6 @@ Mesh.Request = function(map, a, b, opts, callback)
 	end)
 end
 
-local TILE = T.TILE
 -- Segments of the walk the mesh does not join in a straight line. A segment is clear when a line from a triangle
 -- under one end, near its height, reaches the other end, either way round; falls and links are not lines.
 local function blocked(map, points)
@@ -90,7 +89,7 @@ local function blocked(map, points)
 		return tile and T.Prepare(tile) or nil
 	end
 	local function clear(a, b)
-		local tile = get(31 - math.floor(a.x / TILE), 31 - math.floor(a.y / TILE))
+		local tile = get(T.At(a.x, a.y))
 		if not tile then
 			return false
 		end

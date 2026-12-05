@@ -107,27 +107,33 @@ local function ground(ns)
 	for _, point in ipairs(spots) do
 		local tiles = byMap[point.map] or {}
 		byMap[point.map] = tiles
+		-- every sub-tile of the nine ADT tiles around the point
 		local row, col = 31 - math.floor(point.x / TILE), 31 - math.floor(point.y / TILE)
-		for r = row - 1, row + 1 do
-			for c = col - 1, col + 1 do
-				if not tiles[r * 100 + c] then
+		for r = 4 * (row - 1), 4 * (row + 1) + 3 do
+			for c = 4 * (col - 1), 4 * (col + 1) + 3 do
+				if not tiles[r * build.ROW + c] then
 					local tile = build.tile(r, c)
 					local holes = {}
 					for _, hole in ipairs(HOLES) do
-						local hr, hc = 31 - math.floor(hole.x / TILE), 31 - math.floor(hole.y / TILE)
+						local hr, hc = ns.MeshTile.At(hole.x, hole.y)
 						if hole.map == point.map and hr == r and hc == c then
 							holes[#holes + 1] = hole
 						end
 					end
-					local n = #holes > 0 and 40 or 4
+					local n = #holes > 0 and 10 or 1
 					build.grid(tile, {
 						x0 = 16,
 						y0 = 16,
 						n = n,
 						m = n,
-						s = 8000 / n,
+						s = build.TILE_STEPS / n,
 						skip = function(i, j)
-							local x, y = build.world(r, c, 16 + (i + 0.5) * 8000 / n, 16 + (j + 0.5) * 8000 / n)
+							local x, y = build.world(
+								r,
+								c,
+								16 + (i + 0.5) * build.TILE_STEPS / n,
+								16 + (j + 0.5) * build.TILE_STEPS / n
+							)
 							for _, hole in ipairs(holes) do
 								if (x - hole.x) ^ 2 + (y - hole.y) ^ 2 < hole.radius ^ 2 then
 									return true
@@ -135,7 +141,7 @@ local function ground(ns)
 							end
 						end,
 					})
-					tiles[r * 100 + c] = tile
+					tiles[r * build.ROW + c] = tile
 				end
 			end
 		end
@@ -149,7 +155,8 @@ local function ground(ns)
 				for j, h in ipairs(tile.gates) do
 					if i ~= j then
 						local across = math.floor(g.side / 2) == math.floor(h.side / 2)
-						list[#list + 1] = { i - 1, j - 1, across and math.floor(8000 * 100 / (15 * 7)) or 0, 0 }
+						list[#list + 1] =
+							{ i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
 					end
 				end
 			end

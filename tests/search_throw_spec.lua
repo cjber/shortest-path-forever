@@ -29,20 +29,40 @@ for _, file in ipairs({
 	driver.load(file)
 end
 ns.MeshTile.inflate = mesh.inflate
--- Stormwind's tile of Eastern Kingdoms as level ground, so both ends of the walk stand on the mesh.
-local ROW, COL = 48, 30
-local tile = build.tile(ROW, COL)
-build.grid(tile, {
-	x0 = 16,
-	y0 = 16,
-	n = 40,
-	m = 40,
-	s = 199,
-	z = function()
-		return 94
-	end,
-})
-build.install(mesh, 0, { [ROW * 100 + COL] = tile })
+-- Stormwind's ground of Eastern Kingdoms as level sub-tiles, so both ends of the walk stand on the mesh.
+local tiles = {}
+for row = 192, 194 do
+	for col = 120, 123 do
+		local tile = build.tile(row, col)
+		build.grid(tile, {
+			x0 = 16,
+			y0 = 16,
+			n = 10,
+			m = 10,
+			s = 200,
+			z = function()
+				return 94
+			end,
+		})
+		tiles[row * build.ROW + col] = tile
+	end
+end
+build.gates(tiles)
+-- Each tile's gate graph: a gate to the facing side costs the tile's width run, to a side it meets at a corner nothing.
+local edges = {}
+for key, tile in pairs(tiles) do
+	local list = {}
+	for i, g in ipairs(tile.gates) do
+		for j, h in ipairs(tile.gates) do
+			if i ~= j then
+				local across = math.floor(g.side / 2) == math.floor(h.side / 2)
+				list[#list + 1] = { i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
+			end
+		end
+	end
+	edges[key] = list
+end
+build.install(mesh, 0, tiles, edges)
 -- A throw inside a queued walk's own coroutine.
 local throwInPath
 local request = ns.Mesh.Request

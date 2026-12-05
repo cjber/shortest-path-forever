@@ -15,10 +15,17 @@ assert(loadstring(read("tests/ui_client.lua") .. read("tests/ui_client_apis.lua"
 package.path = "tests/?.lua;" .. package.path
 local meshEnv = require("mesh_env")
 local build = require("mesh_build")
--- Level ground over the first 530 yards of map 1 each way.
-local tile = build.tile(31, 31)
-build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 199 })
-build.install(meshEnv, 1, { [3131] = tile })
+-- Level ground over the first 530 yards of map 1 each way: rows and columns 124 to 127.
+local tiles = {}
+for row = 124, 127 do
+	for col = 124, 127 do
+		local tile = build.tile(row, col)
+		build.grid(tile, { x0 = 16, y0 = 16, n = 10, m = 10, s = 200 })
+		tiles[row * build.ROW + col] = tile
+	end
+end
+build.gates(tiles)
+build.install(meshEnv, 1, tiles)
 ns.MeshTile.inflate = meshEnv.inflate
 ns.Path = actualPath
 local frames = {}

@@ -490,10 +490,26 @@ local function build(tile)
 		end
 		local ia, ib, ic, ja, jb, jc = ci[a], ci[b], ci[c], cj[a], cj[b], cj[c]
 		local i0, i1, j0, j1 = ia, ia, ja, ja
-		if ib < i0 then i0 = ib elseif ib > i1 then i1 = ib end
-		if ic < i0 then i0 = ic elseif ic > i1 then i1 = ic end
-		if jb < j0 then j0 = jb elseif jb > j1 then j1 = jb end
-		if jc < j0 then j0 = jc elseif jc > j1 then j1 = jc end
+		if ib < i0 then
+			i0 = ib
+		elseif ib > i1 then
+			i1 = ib
+		end
+		if ic < i0 then
+			i0 = ic
+		elseif ic > i1 then
+			i1 = ic
+		end
+		if jb < j0 then
+			j0 = jb
+		elseif jb > j1 then
+			j1 = jb
+		end
+		if jc < j0 then
+			j0 = jc
+		elseif jc > j1 then
+			j1 = jc
+		end
 		local q = t * 4
 		span[q + 1], span[q + 2], span[q + 3], span[q + 4] = i0, i1, j0, j1
 		for i = i0, i1 do
@@ -533,7 +549,6 @@ local function build(tile)
 			Check()
 		end
 	end
-	span = nil
 	tile.bi, tile.bo = packWords(slots, total, tile.w), offsets.done()
 end
 
@@ -719,7 +734,7 @@ function MeshTile.Locate(tile, x, y, z)
 		end
 	end
 	-- Rings of cells around the point's own: a triangle in no cell within ring r lies wholly beyond those cells, so at
-	-- least `gap` from the point in the plane, and no nearer in space.
+	-- least `room` from the point in the plane, and no nearer in space.
 	for r = 0, CELLS - 1 do
 		local i0, i1, j0, j1 = ci - r, ci + r, cj - r, cj + r
 		for i = i0, i1 do
@@ -732,20 +747,20 @@ function MeshTile.Locate(tile, x, y, z)
 			visit(i0, j)
 			visit(i1, j)
 		end
-		local gap = huge
+		local room = huge
 		if i0 > 0 then
-			gap = min(gap, lx - i0 * CELL)
+			room = min(room, lx - i0 * CELL)
 		end
 		if i1 < CELLS - 1 then
-			gap = min(gap, (i1 + 1) * CELL - lx)
+			room = min(room, (i1 + 1) * CELL - lx)
 		end
 		if j0 > 0 then
-			gap = min(gap, ly - j0 * CELL)
+			room = min(room, ly - j0 * CELL)
 		end
 		if j1 < CELLS - 1 then
-			gap = min(gap, (j1 + 1) * CELL - ly)
+			room = min(room, (j1 + 1) * CELL - ly)
 		end
-		if gap == huge or best and bestD < gap * gap then
+		if room == huge or best and bestD < room * room then
 			break
 		end
 	end

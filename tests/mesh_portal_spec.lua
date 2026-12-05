@@ -8,7 +8,7 @@ local ns = env.load()
 local Mesh, T, MeshSight = ns.Mesh, ns.MeshTile, ns.MeshSight
 
 local ROW, COL = 40, 40
-local O, S = 400, 10 -- local steps of the fixture's origin, and of one fixture unit
+local O, S = 16, 10 -- local steps of the fixture's origin, and of one fixture unit
 -- The gap between a ledge at x = 100 and its landing at XB: 7 steps, within the reach a step's landing may lie from its
 -- ledge (mesh_sections.PORTAL_REACH)
 local G = 7 / S
@@ -73,7 +73,7 @@ local function fixture(map, o)
 	if o.mirror then
 		tile.portals[2] = { landing[1], landing[2], ledge[1], ledge[2], true }
 	end
-	build.install(env, map, { [ROW * 100 + COL] = tile })
+	build.install(env, map, { [ROW * build.ROW + COL] = tile })
 	return tile
 end
 
@@ -136,7 +136,7 @@ do
 		tri(v, rim[i], rim[i + 1], 1)
 	end
 	tile.portals = { { ledge, 1, landing, 0, false } }
-	build.install(env, 10, { [ROW * 100 + COL] = tile })
+	build.install(env, 10, { [ROW * build.ROW + COL] = tile })
 	local w = assert(Mesh.Walk(10, at(80 + D, 8, 20), at(112 + D, 85, 19)), "round the landing's end through its fan")
 	local want = (math.sqrt(30 ^ 2 + 52 ^ 2) + math.sqrt(2 ^ 2 + 25 ^ 2)) * S / 15
 	assert(#w.points == 3 and near(w.length, want), string.format("%d points, %.9f vs %.9f", #w.points, w.length, want))
@@ -161,16 +161,19 @@ do
 	print("portal: a pair of edges stored twice is refused at load")
 end
 
--- A chain of k two-way steps, strips 100 wide across gaps of G at heights 20 and 19 in turn, searched to exhaustion
+-- A chain of k two-way steps, strips 25 by 50 across gaps of G at heights 20 and 19 in turn, searched to exhaustion
 -- (a second target stands on ground nothing reaches) forward from the first strip and in reverse from the last. The
 -- start sees the whole chain, so a step's ends root turned to what it cannot see, which is nothing: every strip added
 -- costs the search the same expansions. A pair stored twice would double the cones at every crossing.
 do
+	-- a strip's width, and the chain's pitch
+	local W = 25
+	local P = W + G
 	local function chain(map, k)
 		local tile, last = build.tile(ROW, COL), nil
 		local function quad(x0, y0, z, piece)
 			local n = #tile.verts
-			for _, p in ipairs({ { x0, y0 }, { x0 + 100, y0 }, { x0 + 100, y0 + 100 }, { x0, y0 + 100 } }) do
+			for _, p in ipairs({ { x0, y0 }, { x0 + W, y0 }, { x0 + W, y0 + 50 }, { x0, y0 + 50 } }) do
 				tile.verts[#tile.verts + 1] = { O + math.floor(p[1] * S + 0.5), O + p[2] * S, z * 2 }
 			end
 			local t = #tile.tris
@@ -179,15 +182,15 @@ do
 			return t
 		end
 		for i = 1, k + 1 do
-			local t = quad((i - 1) * XB, 0, i % 2 == 1 and 20 or 19, i - 1)
+			local t = quad((i - 1) * P, 0, i % 2 == 1 and 20 or 19, i - 1)
 			if last then
 				-- the right edge of the last strip (its first triangle's edge 1) to this one's left (its second's edge 2)
 				tile.portals[#tile.portals + 1] = { last, 1, t + 2, 2, true }
 			end
 			last = t + 1
 		end
-		quad(0, 200, 20, k + 1)
-		build.install(env, map, { [ROW * 100 + COL] = tile })
+		quad(0, 100, 20, k + 1)
+		build.install(env, map, { [ROW * build.ROW + COL] = tile })
 		local function search(from, to, reverse)
 			return Mesh.Guarded(function()
 				Mesh.Begin(map, { falls = false, reverse = reverse })
@@ -196,15 +199,15 @@ do
 					local X, Y = held.gx + O + x * S, held.gy + O + y * S
 					return { tile = held, t = T.Locate(held, X, Y, z), x = X, y = Y, z = z }
 				end
-				local goal = point(to[1], 50, to[2])
-				Mesh.Run({ point(from[1], 50, from[2]) }, { goal, point(50, 250, 20) })
-				assert(near(goal.g, k * XB * S), "straight along the chain: " .. tostring(goal.g))
+				local goal = point(to[1], 25, to[2])
+				Mesh.Run({ point(from[1], 25, from[2]) }, { goal, point(W / 2, 125, 20) })
+				assert(near(goal.g, k * P * S), "straight along the chain: " .. tostring(goal.g))
 				local n = Mesh.Running().expanded
 				Mesh.Release()
 				return n
 			end)
 		end
-		local first, final = { 50, 20 }, { k * XB + 50, k % 2 == 0 and 20 or 19 }
+		local first, final = { W / 2, 20 }, { k * P + W / 2, k % 2 == 0 and 20 or 19 }
 		return search(first, final), search(final, first, true)
 	end
 	local there, back = {}, {}
@@ -272,8 +275,9 @@ do
 	print("portal: a weighted walk swims on past the gap")
 end
 
--- A walk into the next tile ends on a landing below a one-way step. The corridor joins the goal to its tile's gate with
--- a reverse search, which crosses the step from its landing back to its ledge.
+-- A walk into the next tile ends on a landing below a one-way step. The exact search walks straight down across the
+-- border and the gap; the planned walk's goal end search runs in reverse from the goal to its tile's gates, crossing
+-- the step from its landing back to its ledge, and is no shorter.
 do
 	local a, b = build.tile(ROW, COL), build.tile(ROW, COL + 1)
 	local function quad(tile, x0, y0, x1, y1, z)
@@ -288,21 +292,33 @@ do
 		end
 	end
 	quad(a, 16, 16, 2016, 2016, 20)
-	quad(b, 16, 6016, 2016, 8016, 20) -- the ledge ground, at A's border
-	quad(b, 16, 5016, 2016, 6009, 19) -- the landing ground, across a gap of 7 steps
+	quad(b, 16, 1016, 2016, 2016, 20) -- the ledge ground, at A's border
+	quad(b, 16, 16, 2016, 1009, 19) -- the landing ground, across a gap of 7 steps
 	b.portals = { { 1, 0, 4, 1 } }
-	local tiles = { [ROW * 100 + COL] = a, [ROW * 100 + COL + 1] = b }
+	local tiles = { [ROW * build.ROW + COL] = a, [ROW * build.ROW + COL + 1] = b }
 	build.gates(tiles)
 	build.install(env, 8, tiles)
 	local function point(col, ix, iy, z)
 		local x, y = build.world(ROW, col, ix, iy)
 		return { x = x, y = y, z = z }
 	end
-	local from, to = point(COL, 1000, 1200, 20), point(COL + 1, 1000, 5500, 19)
-	for _, corridor in ipairs({ true, false }) do
-		local w = assert(Mesh.Walk(8, from, to, { corridor = corridor }), "down the step in the next tile")
-		assert(near(w.length, 3700 / 15), "straight down across the border and the gap: " .. w.length)
-	end
+	local from, to = point(COL, 1000, 1200, 20), point(COL + 1, 1000, 500, 19)
+	local length = Mesh.Guarded(function()
+		Mesh.Begin(8, { falls = true })
+		local function placed(p)
+			local tile = Mesh.Use(T.At(p.x, p.y))
+			local X, Y = p.x * T.STEPS, p.y * T.STEPS
+			return { tile = tile, t = T.Locate(tile, X, Y, p.z), x = X, y = Y, z = p.z }
+		end
+		local goal = placed(to)
+		Mesh.Run({ placed(from) }, { goal }, true)
+		local _, run = Mesh.Trace(goal)
+		Mesh.Release()
+		return run
+	end)
+	assert(near(length, 2700 / 15), "straight down across the border and the gap: " .. length)
+	local w = assert(Mesh.Walk(8, from, to), "down the step in the next tile")
+	assert(w.stats.mode == "gates" and w.length >= length - 1e-9, "the planned walk through the gate: " .. w.length)
 	print("portal: a reverse search crosses a one-way step from its landing")
 end
 

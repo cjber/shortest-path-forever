@@ -30,17 +30,17 @@ for _, f in ipairs({
 }) do
 	driver.load(f)
 end
--- Level ground over the nine tiles around Stormwind; the rows are the places on them.
+-- Level ground over the nine ADT tiles around Stormwind (144 sub-tiles); the rows are the places on them.
 package.path = "tests/?.lua;" .. package.path
 local meshEnv, build = require("mesh_env"), require("mesh_build")
 ns.MeshTile.inflate = meshEnv.inflate
-local ROWS, COLS = { 47, 49 }, { 29, 31 }
+local ROWS, COLS = { 188, 199 }, { 116, 127 }
 local tiles = {}
 for row = ROWS[1], ROWS[2] do
 	for col = COLS[1], COLS[2] do
 		local tile = build.tile(row, col)
-		build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 200 })
-		tiles[row * 100 + col] = tile
+		build.grid(tile, { x0 = 16, y0 = 16, n = 10, m = 10, s = 200 })
+		tiles[row * build.ROW + col] = tile
 	end
 end
 build.gates(tiles)
@@ -52,7 +52,7 @@ for key, tile in pairs(tiles) do
 		for j, h in ipairs(tile.gates) do
 			if i ~= j then
 				local across = math.floor(g.side / 2) == math.floor(h.side / 2)
-				list[#list + 1] = { i - 1, j - 1, across and math.floor(8000 * 100 / (15 * 7)) or 0, 0 }
+				list[#list + 1] = { i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
 			end
 		end
 	end
@@ -61,7 +61,7 @@ end
 build.install(meshEnv, 0, tiles, edges)
 driver.env.ShortestPathForeverMesh = ShortestPathForeverMesh
 local function onMesh(x, y)
-	local row, col = 31 - math.floor(x / ns.MeshTile.TILE), 31 - math.floor(y / ns.MeshTile.TILE)
+	local row, col = ns.MeshTile.At(x, y)
 	return row >= ROWS[1] and row <= ROWS[2] and col >= COLS[1] and col <= COLS[2]
 end
 driver.load("Core/APIInput.lua")

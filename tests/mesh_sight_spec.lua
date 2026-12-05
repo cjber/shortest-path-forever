@@ -16,7 +16,7 @@ end
 
 -- Global steps of a local lattice point of tile (ROW, col).
 local function steps(col, ix, iy)
-	return (31 - ROW) * T.TILE_STEPS - T.XY_BIAS + ix, (31 - col) * T.TILE_STEPS - T.XY_BIAS + iy
+	return (T.ORIGIN - ROW) * T.TILE_STEPS - T.XY_BIAS + ix, (T.ORIGIN - col) * T.TILE_STEPS - T.XY_BIAS + iy
 end
 
 local function getter(map)
@@ -54,32 +54,32 @@ do
 		y0 = 16,
 		n = 40,
 		m = 40,
-		s = 75,
+		s = 50,
 		skip = function(i, j)
 			return i == 20 and j == 20
 		end,
 	})
-	build.install(env, 1, { [ROW * 100 + COL] = tile })
-	assert(line(1, 166, 100, 166, 2900), "along a lattice line, edge after edge")
-	assert(line(1, 166, 166, 1366, 1366), "through the lattice's vertices")
-	assert(line(1, 166, 1366, 1366, 166), "along the split diagonals")
-	assert(line(1, 166, 166, 166, 166), "a point sees itself")
-	-- the hole is the square [1516, 1591] by [1516, 1591]
-	assert(not line(1, 1400, 1550, 1700, 1550), "a wall stops the line")
-	assert(line(1, 1291, 1216, 1891, 1816), "a line touching the wall's corner passes it")
-	assert(not line(1, 1691, 1416, 1491, 1616), "a line past the corner into the wall stops")
-	assert(line(1, 1516, 1300, 1516, 1700) == line(1, 1516, 1700, 1516, 1300), "along the wall's side, both ways alike")
+	build.install(env, 1, { [ROW * build.ROW + COL] = tile })
+	assert(line(1, 116, 72, 116, 1940), "along a lattice line, edge after edge")
+	assert(line(1, 116, 116, 916, 916), "through the lattice's vertices")
+	assert(line(1, 116, 916, 916, 116), "along the split diagonals")
+	assert(line(1, 116, 116, 116, 116), "a point sees itself")
+	-- the hole is the square [1016, 1066] by [1016, 1066]
+	assert(not line(1, 938, 1041, 1138, 1041), "a wall stops the line")
+	assert(line(1, 866, 816, 1266, 1216), "a line touching the wall's corner passes it")
+	assert(not line(1, 1133, 949, 999, 1083), "a line past the corner into the wall stops")
+	assert(line(1, 1016, 872, 1016, 1138) == line(1, 1016, 1138, 1016, 872), "along the wall's side, both ways alike")
 	print("sight: edges, vertices and a wall's corner")
 end
 
--- Jittered ground: every line between two points reaches. A corner moves at most 15 * sqrt(2) steps, under half the
--- 75 / sqrt(2) a triangle stands, so none folds over ----------------------------------------------------------------
+-- Jittered ground: every line between two points reaches. A corner moves at most 10 * sqrt(2) steps, under half the
+-- 50 / sqrt(2) a triangle stands, so none folds over ----------------------------------------------------------------
 do
 	local tile = build.tile(ROW, COL)
-	build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 75, jitter = 15, rng = rng })
-	build.install(env, 2, { [ROW * 100 + COL] = tile })
+	build.grid(tile, { x0 = 16, y0 = 16, n = 40, m = 40, s = 50, jitter = 10, rng = rng })
+	build.install(env, 2, { [ROW * build.ROW + COL] = tile })
 	for _ = 1, 300 do
-		assert(line(2, rng(16, 3016), rng(16, 3016), rng(16, 3016), rng(16, 3016)), "open ground")
+		assert(line(2, rng(16, 2016), rng(16, 2016), rng(16, 2016), rng(16, 2016)), "open ground")
 	end
 	print("sight: 300 lines over jittered open ground")
 end
@@ -92,7 +92,7 @@ do
 		y0 = 16,
 		n = 30,
 		m = 10,
-		s = 75,
+		s = 50,
 		z = function(i)
 			return math.max(0, math.min(50, (i - 10) * 10))
 		end,
@@ -100,38 +100,38 @@ do
 			return i >= 10 and i < 15
 		end,
 	})
-	build.install(env, 3, { [ROW * 100 + COL] = tile })
-	assert(not line(3, 300, 400, 1800, 300, 0), "steep ground uphill stops the line")
-	assert(line(3, 1800, 300, 300, 400, 50), "steep ground downhill passes")
-	assert(line(3, 300, 400, 1800, 300, 0, true), "measuring passes steep ground both ways")
+	build.install(env, 3, { [ROW * build.ROW + COL] = tile })
+	assert(not line(3, 216, 283, 1206, 216, 0), "steep ground uphill stops the line")
+	assert(line(3, 1206, 216, 216, 283, 50), "steep ground downhill passes")
+	assert(line(3, 216, 283, 1206, 216, 0, true), "measuring passes steep ground both ways")
 	print("sight: steep ground downhill only")
 end
 
 -- Mesh.Sight: a stacked floor, the standing floor, and the held tiles -------------------------------------------------
 do
 	local a, b = build.tile(ROW, COL), build.tile(ROW, COL + 1)
-	build.grid(a, { x0 = 16, y0 = 16, n = 40, m = 40, s = 75 })
+	build.grid(a, { x0 = 16, y0 = 16, n = 40, m = 40, s = 50 })
 	build.grid(a, {
-		x0 = 766,
-		y0 = 766,
+		x0 = 516,
+		y0 = 516,
 		n = 8,
 		m = 8,
-		s = 75,
+		s = 50,
 		piece = 1,
 		z = function()
 			return 10
 		end,
 	})
-	build.grid(b, { x0 = 16, y0 = 5016, n = 40, m = 40, s = 75 })
-	local tiles = { [ROW * 100 + COL] = a, [ROW * 100 + COL + 1] = b }
+	build.grid(b, { x0 = 16, y0 = 16, n = 40, m = 40, s = 50 })
+	local tiles = { [ROW * build.ROW + COL] = a, [ROW * build.ROW + COL + 1] = b }
 	build.gates(tiles)
 	build.install(env, 4, tiles)
-	local held = { [ROW * 100 + COL] = true, [ROW * 100 + COL + 1] = true }
+	local held = { [ROW * build.ROW + COL] = true, [ROW * build.ROW + COL + 1] = true }
 	local get = getter(4)
 	ns.Floor = {
 		Held = function()
 			return function(row, col)
-				return held[row * 100 + col] and get(row, col) or nil
+				return held[row * build.ROW + col] and get(row, col) or nil
 			end
 		end,
 	}
@@ -142,15 +142,15 @@ do
 	local function sight(from, to)
 		return Mesh.Sight(4, from.x, from.y, from.z, to)
 	end
-	local ground, under, upper = at(COL, 300, 300, 0), at(COL, 1000, 1000, 0), at(COL, 1000, 1000, 10)
+	local ground, under, upper = at(COL, 216, 216, 0), at(COL, 672, 672, 0), at(COL, 672, 672, 10)
 	assert(sight(ground, under), "under the balcony on the ground floor")
 	assert(not sight(ground, upper), "the balcony is another floor")
-	assert(sight(upper, at(COL, 1300, 1200, 10)), "across the balcony")
-	assert(not sight(upper, at(COL, 1700, 1200, 0)), "the balcony's edge stops the line")
+	assert(sight(upper, at(COL, 872, 816, 10)), "across the balcony")
+	assert(not sight(upper, at(COL, 1138, 816, 0)), "the balcony's edge stops the line")
 	assert(not sight({ x = ground.x, y = ground.y, z = 5 }, under), "standing on no floor sees nothing")
-	local beyond = at(COL + 1, 300, 7500, 0)
+	local beyond = at(COL + 1, 216, 1672, 0)
 	assert(sight(ground, beyond), "into the next tile")
-	held[ROW * 100 + COL + 1] = nil
+	held[ROW * build.ROW + COL + 1] = nil
 	assert(not sight(ground, beyond), "a tile the floor does not hold stops the line")
 	print("sight: stacked floors and held tiles")
 end

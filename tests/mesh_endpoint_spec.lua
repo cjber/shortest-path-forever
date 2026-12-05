@@ -60,7 +60,11 @@ local land0, land1 = flat({ x0 = 16, y0 = 766, n = 4, m = 4 }, 0, 0)
 local ISLE_COL = COL + 8
 local isle = build.tile(ROW, ISLE_COL)
 build.grid(isle, { x0 = 16, y0 = 16, n = 8, m = 4, s = Q })
-build.install(env, MAP, { [ROW * 100 + COL] = tile, [ROW * 100 + SWIM_COL] = swim, [ROW * 100 + ISLE_COL] = isle })
+build.install(
+	env,
+	MAP,
+	{ [ROW * build.ROW + COL] = tile, [ROW * build.ROW + SWIM_COL] = swim, [ROW * build.ROW + ISLE_COL] = isle }
+)
 
 local function at(ix, iy, z, band)
 	local x, y = build.world(ROW, COL, ix, iy)

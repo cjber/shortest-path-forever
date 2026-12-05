@@ -32,7 +32,7 @@ local env, build = require("mesh_env"), require("mesh_build")
 ns.MeshTile.inflate = env.inflate
 local low, high = ns.TaxiNodes[25], ns.TaxiNodes[22]
 local function rowCol(node)
-	return 31 - math.floor(node.x / ns.MeshTile.TILE), 31 - math.floor(node.y / ns.MeshTile.TILE)
+	return ns.MeshTile.At(node.x, node.y)
 end
 local function height(x)
 	return low.z + (high.z - low.z) * (x - low.x) / (high.x - low.x)
@@ -46,14 +46,14 @@ for row = math.min(r1, r2), math.max(r1, r2) do
 		build.grid(tile, {
 			x0 = 16,
 			y0 = 16,
-			n = 40,
-			m = 40,
+			n = 10,
+			m = 10,
 			s = 200,
 			z = function(i, j)
 				return height((build.world(row, col, 16 + i * 200, 16 + j * 200)))
 			end,
 		})
-		tiles[row * 100 + col] = tile
+		tiles[row * build.ROW + col] = tile
 	end
 end
 build.gates(tiles)
@@ -65,7 +65,7 @@ for key, tile in pairs(tiles) do
 		for j, h in ipairs(tile.gates) do
 			if i ~= j then
 				local across = math.floor(g.side / 2) == math.floor(h.side / 2)
-				list[#list + 1] = { i - 1, j - 1, across and math.floor(8000 * 100 / (15 * 7)) or 0, 0 }
+				list[#list + 1] = { i - 1, j - 1, across and math.floor(build.TILE_STEPS * 100 / (15 * 7)) or 0, 0 }
 			end
 		end
 	end

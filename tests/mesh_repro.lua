@@ -19,14 +19,14 @@ end
 
 ---The tile (row, col) under world point p.
 function repro.tileOf(T, p)
-	return 31 - math.floor(p.x / T.TILE), 31 - math.floor(p.y / T.TILE)
+	return T.At(p.x, p.y)
 end
 
 ---Whether the unpacked pack holds the tile under world point p of `map`.
 function repro.covers(T, map, p)
 	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[map]
 	local row, col = repro.tileOf(T, p)
-	return data ~= nil and data.index[row * 100 + col] ~= nil
+	return data ~= nil and data.index[row * T.ROW + col] ~= nil
 end
 
 local function cross(ax, ay, bx, by, px, py)
@@ -70,7 +70,7 @@ function repro.uphill(ns, map, walk)
 		return tile
 	end
 	local function stand(v)
-		local tile = get(31 - math.floor(v.X / T.TILE_STEPS), 31 - math.floor(v.Y / T.TILE_STEPS))
+		local tile = get(T.ORIGIN - math.floor(v.X / T.TILE_STEPS), T.ORIGIN - math.floor(v.Y / T.TILE_STEPS))
 		return tile, tile and T.Locate(tile, v.X, v.Y, v.z)
 	end
 	local tile, t = stand(walk.points[1])

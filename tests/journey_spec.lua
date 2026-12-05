@@ -191,17 +191,17 @@ local MESH = {
 package.path = "tests/?.lua;" .. package.path
 local mesh, build = require("mesh_env"), require("mesh_build")
 do
-	-- Flat ground over Auberdine, its docks and the shore to the south: rows 19 and 20, columns 30 and 31. A wall
+	-- Flat ground over Auberdine, its docks and the shore to the south: rows 76 to 83, columns 120 to 127. A wall
 	-- south of the town leaves a gap only to the west, so the walk south bends around it.
 	local tiles = {}
-	for row = 19, 20 do
-		for col = 30, 31 do
+	for row = 76, 83 do
+		for col = 120, 127 do
 			local tile = build.tile(row, col)
 			build.grid(tile, {
 				x0 = 16,
 				y0 = 16,
-				n = 40,
-				m = 40,
+				n = 10,
+				m = 10,
 				s = 200,
 				z = function()
 					return 10
@@ -211,7 +211,7 @@ do
 					return x > 6340 and y > 280 and y < 320
 				end,
 			})
-			tiles[row * 100 + col] = tile
+			tiles[row * build.ROW + col] = tile
 		end
 	end
 	build.gates(tiles)

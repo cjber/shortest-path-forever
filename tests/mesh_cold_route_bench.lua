@@ -83,13 +83,13 @@ do
 	local tiles = {}
 	for row = 40, 41 do
 		local tile = build.tile(row, 40)
-		build.grid(tile, { x0 = 16, y0 = 16, n = 80, m = 80, s = 100, jitter = 30, rng = rng })
-		tiles[row * 100 + 40] = tile
+		build.grid(tile, { x0 = 16, y0 = 16, n = 20, m = 20, s = 100, jitter = 30, rng = rng })
+		tiles[row * build.ROW + 40] = tile
 	end
 	build.gates(tiles)
 	build.install(env, 9, tiles)
 	local ax, ay = build.world(41, 40, 100, 100)
-	local bx, by = build.world(40, 40, 7900, 7900)
+	local bx, by = build.world(40, 40, 1900, 1900)
 	run("built 2 tiles, corner to corner", 9, { x = ax, y = ay, z = 0 }, { x = bx, y = by, z = 0 }, true)
 end
 
