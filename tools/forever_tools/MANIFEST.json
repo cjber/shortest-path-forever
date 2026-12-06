@@ -3,18 +3,19 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_tools",
-    "revision": "ad98e90b1a2638e6bb3fcdc99e5a7155c4fba362"
+    "revision": "95847ecfdac118fb5d9436231ba792d6737e764f"
   },
   "files": {
     "__init__.py": "845dbed90ad519817771603e96839d1ba970007d5a6d997a4a13fef416b8bcd1",
     "art.py": "1655e9998692b1a7691e585764b988712ee2c514253b538bf05633b7bdafa05d",
     "asset-registry.md": "3e741664174e32fc7e0d4ced833bb06b3803e552f785c19e404b26e8749d7a50",
-    "assets.py": "4123232a76505468c96ac43cc55b7fb12f9e8109147d3c597c80f47f59e672bf",
+    "assets.py": "ecbd824500c39ac1086c8431164db7fd5e793ebe9d440c5f161996343705f3be",
     "backdrops.txt": "815f66269b9159e8672e8f684318ceb58509758d26f9d03eed02a75c1a0962c3",
-    "changelog.py": "1acad3572262dacf917b91e6fe6ff716436bebe8fe5dcadafd1b0f45c513ad5c",
+    "changelog.py": "9810a382212bf5b65e7d38a5ea0c5b8fdf1e02fd3563970a4b2a26a7ea69d384",
     "client_calls.py": "fa4580628f34ae1f435c047ae4619c23fba96e6564c6f0b96e3947e6284b234a",
     "client_names.txt": "7c0518a6078c5ba5c20f746b989bdf6bdd9660607849394fb631e3788525e000",
     "core_archive.py": "1632838f537af9e998e883cc003834d9c98a324d1ac359f4d4d0f72e1e5ea1c9",
+    "core_flows.py": "4f1def0c2acd2203c8ae783743eac6fc04231edbecb0228d91b62877e0bb2b4b",
     "core_pin.py": "dfbcc4ed5de0e9c478b5fbd01156b814085d2069f82f5a9954eea51a59fe9d8e",
     "credits.py": "a9527fe1d97b001492d9bb6a5713a3439f1b69cfed21d26c1e55236c500c7e98",
     "credits_opt_out.txt": "6fa503d3e33dcd4af89fc140a6d263dee51e84625e5e2fd5298b3314e4e1d6ac",
@@ -43,7 +44,7 @@
     "pkgmeta.py": "05fba24959b21f39717a861f6412a342aba4614cd6c75dd5e36f2f7a336f435d",
     "progress_art.py": "4b4234219c1b54e838ad4f6ae6f4932f8471fcadc465cd983665f0dd1890dee4",
     "readable.py": "ad61c5eac674dd601f9d388607cab7c87acda21d0c633cd8ba0674bca96a3a6d",
-    "release_check.py": "227e204c2b7a3a5045a35596b283bd9b198b2fa64066044a5c1bc88328f48600",
+    "release_check.py": "578c5ed5fb8cf32a0eb48b27a95d858d4061ecd41af2ce9bc626e6119cd4d1d0",
     "report.py": "1b9a032d2625c80084c9b6d29b6ae4722a234f4e104709d2c5e6eb119ee9dc88",
     "require_slash.py": "93c10a1e4225f7d27147e0a71e7832119e6953132996e55913754def25f79fc8",
     "screens.py": "73cff50aaf036a3dd1c46f79eecd47940d8a77ecb185d6136cd792877bd7faa4",

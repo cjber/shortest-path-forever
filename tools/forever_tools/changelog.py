@@ -26,7 +26,13 @@ from pathlib import Path
 HEADING = re.compile(r"^## \[?(?P<version>\d+\.\d+\.\d+)\]? - \d{4}-\d{2}-\d{2}\s*$", re.MULTILINE)
 UNRELEASED = re.compile(r"^## \[Unreleased\]\s*$", re.MULTILINE)
 VERSION = re.compile(r"^v?(?P<major>\d+)\.(?P<minor>\d+)\.(?P<patch>\d+)$")
+BETA = re.compile(r"-beta\.\d+$")
 IMAGE = re.compile(r"<!--\s*discord-image:\s*(\S+)\s*-->")
+
+
+def notes_version(tag: str) -> str:
+    """The version whose entry a tag publishes: `v1.2.3` and its beta `v1.2.3-beta.2` both read the 1.2.3 entry."""
+    return BETA.sub("", tag.removeprefix("v"))
 
 
 def find(text: str, version: str) -> str | None:
@@ -403,7 +409,7 @@ def main(root: Path, argv: list[str] | None = None) -> None:
     if args.check is not None:
         tags = released(root)
         if args.check:
-            version = args.check.removeprefix("v")
+            version = notes_version(args.check)
             versions = [version]
             if paths:
                 names = ", ".join(path.name for path in paths)
@@ -422,4 +428,4 @@ def main(root: Path, argv: list[str] | None = None) -> None:
         return
     if not args.command:
         parser.error("give a version, unreleased, release, fragment or --check")
-    print(section(text, args.command.removeprefix("v")))
+    print(section(text, notes_version(args.command)))

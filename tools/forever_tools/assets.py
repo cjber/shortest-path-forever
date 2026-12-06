@@ -2,7 +2,8 @@
 
 Runtime Lua/XML and Python renderers use the Forever atlas set. Loose legacy frame chrome
 and templates which select it are forbidden, even inside an Art helper. `main` also runs `identity`, so
-an addon's assets check enforces the one in-game icon its TOC declares.
+an addon's assets check enforces the one in-game icon its TOC declares, and `core_flows`, so its AGENTS.md names
+the flows players rely on with a scenario each (WFA-41).
 """
 
 import argparse
@@ -336,10 +337,12 @@ def main() -> int:
         )
     ]
     # A local import avoids the cycle: identity reads string literals through this module.
-    from . import identity
+    from . import core_flows, identity
 
-    return int(identity.run(root)) | run(
-        [*runtime_files(root), *xml, *renderer_files(root)], root, strict_progress=options.strict_progress
+    return (
+        int(identity.run(root))
+        | core_flows.run(root)
+        | run([*runtime_files(root), *xml, *renderer_files(root)], root, strict_progress=options.strict_progress)
     )
 
 
