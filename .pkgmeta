@@ -20,10 +20,11 @@ ignore:
   - .agents
   - .claude
 
-# The mesh blocks' Tiles.lua hold raw bytes in string literals (tools/baker/mesh_blocks.py): copied as they are, never
-# through the packager's keyword and line-ending filters, which read text.
+# The coarse graph and the mesh blocks' Tiles.lua hold raw bytes in Lua strings. Copy them without the packager's
+# text filters so the runtime reads the original compressed data.
 plain-copy:
   - Mesh
+  - Data/MeshCoarse.lua
 
 # CurseForge relations: the CurseForge slug of every OptionalDeps folder in the root .toc (WFA-28).
 optional-dependencies:
