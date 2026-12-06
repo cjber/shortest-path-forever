@@ -19,6 +19,7 @@ visual proof a maintainer waives on purpose. Every other job must still pass, an
 import argparse
 import json
 import os
+import re
 import subprocess
 import sys
 import urllib.request
@@ -141,9 +142,23 @@ def curseforge_projects(root: Path) -> list[str]:
     return sorted(projects)
 
 
+BETA_LABEL = re.compile(r"beta\.\d+")
+
+
 def names_version(file_name: str, tag: str) -> bool:
-    """Whether a package name carries this tag: the packager names files `<Package>-<tag>[-<label>].zip`."""
-    return tag in file_name.removesuffix(".zip").split("-")
+    """Whether a package name carries this tag: the packager names files `<Package>-<tag>[-<label>].zip`.
+
+    A beta tag `v1.2.3-beta.1` is its own build: its file does not carry `v1.2.3`, so promoting the beta to the full
+    release is not refused as already published."""
+    parts = file_name.removesuffix(".zip").split("-")
+    wanted = tag.split("-")
+    for start in range(len(parts) - len(wanted) + 1):
+        if parts[start : start + len(wanted)] != wanted:
+            continue
+        following = parts[start + len(wanted) :]
+        if len(wanted) > 1 or not (following and BETA_LABEL.fullmatch(following[0])):
+            return True
+    return False
 
 
 def curseforge_json(url: str) -> dict:

@@ -139,10 +139,18 @@ jobs:
           # The packager picks the GitHub release tag from the tags on the commit, not from this run, and any tag
           # can outrank a lightweight one in its sort. Refuse before creating a new tag on a commit that already
           # carries another tag, so the checked ZIP cannot be attached to the wrong release.
+          # A full release promotes its own beta, so the same version's beta tags (v1.2.3-beta.N for v1.2.3) may sit on
+          # the commit; the packager sorts a beta tag ahead of its release, so they are deleted from this checkout
+          # (never from the repository) before the packager reads the tags.
           tags=$(git tag --points-at "$RELEASE_COMMIT")
           other=""
           while IFS= read -r tag; do
-            if [ -n "$tag" ] && [ "$tag" != "$RELEASE_TAG" ]; then
+            if [ -z "$tag" ] || [ "$tag" = "$RELEASE_TAG" ]; then
+              continue
+            fi
+            if printf '%s' "$tag" | grep -Eq "^${RELEASE_TAG//./\\.}-beta\\.[0-9]+$"; then
+              git tag --delete "$tag" > /dev/null
+            else
               other="${other:+$other }$tag"
             fi
           done <<< "$tags"
