@@ -4,7 +4,7 @@
 ## Author: cjber
 ## Version: 2.0.0
 ## Category: Map
-## OptionalDeps: QuestieDB, TweaksForever, RXPGuides, Guidelime, OpenXP, !KalielsTracker, GatherMate2, DugisGuideViewerZ, ForeverCore
+## OptionalDeps: QuestieDB, TweaksForever, RXPGuides, Guidelime, OpenXP, !KalielsTracker, GatherMate2, DugisGuideViewerZ, LibStub, ForeverCore
 ## X-License: GPL-3.0-or-later
 ## X-Website: https://github.com/cjber/shortest-path-forever
 ## X-Donate: https://github.com/sponsors/cjber
@@ -143,6 +143,7 @@ UI\Alert.lua
 UI\SettingsGuides.lua
 UI\SettingsMapMarks.lua
 UI\Settings.lua
+UI\Broker.lua
 UI\WhatsNew.lua
 Core\APIInput.lua
 Core\APIStops.lua

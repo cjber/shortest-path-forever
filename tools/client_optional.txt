@@ -2,3 +2,5 @@
 MSA_DropDownMenu_CreateInfo     !KalielsTracker
 MSA_DropDownMenu_AddButton      !KalielsTracker
 MSA_DropDownMenu_AddSeparator   !KalielsTracker
+# A display bar's LibStub (standalone, or embedded by the bar) finds LibDataBroker-1.1 for UI/Broker.lua's launcher.
+LibStub                         LibStub

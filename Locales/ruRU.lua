@@ -715,3 +715,8 @@ L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
 L["Walks follow the ground you can walk."] =
 	"Пешие маршруты идут по земле, по которой можно пройти." -- mt
+L["A launcher for your display bar."] =
+	"Кнопка запуска для вашей информационной панели." -- mt
+L["Shortest Path"] = "Shortest Path"
+L["Left-click: open settings"] = "Левый клик: открыть настройки" -- mt
+L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt
