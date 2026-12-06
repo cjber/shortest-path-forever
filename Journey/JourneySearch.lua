@@ -198,18 +198,20 @@ local function PrepareWalks(planned)
 end
 
 -- Compare against this route's own measured legs, at the same departure time as the challenger (JourneyEstimate.lua).
-local function EstimateKept(now)
+-- here, when the caller already has it: each Here() runs the range checks again.
+local function EstimateKept(now, here)
 	if not followed then
 		return nil
 	end
-	return Estimate.Kept(followed, progress, Here(), now, lastRunSpeed, Walks.Measured)
+	return Estimate.Kept(followed, progress, here or Here(), now, lastRunSpeed, Walks.Measured)
 end
 
 -- The drawn route's own timings from where you stand: what a timed tick owes the player, without a search, a plan or
 -- new geometry. False when a sailing the route waits for has moved to its next visit, or nothing can be estimated.
+---@param here SPFPoint? where you stand, when the caller already has it
 ---@return boolean
-local function RetimeKept()
-	local estimate = followed and EstimateKept(ns.NowMs())
+local function RetimeKept(here)
+	local estimate = followed and EstimateKept(ns.NowMs(), here)
 	if not estimate then
 		return false
 	end
@@ -946,14 +948,13 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 		-- A new bind point, teleport or party mage: measure the walks on from where it lands.
 		RefreshCosts(false)
 	elseif pendingCosts == 0 and Walks.Pending() == 0 and not (search and search.replace) then
-		local current = Here()
 		local leg = followed and followed.legs[progress.index]
-		local off = current and leg and leg.mode == "walk" and leg.measured and not ns.OnWalk(leg.walkPoints, current)
-		local moved = current and startAt and not SamePlace(startAt, current)
-		local retry = current
+		local off = here and leg and leg.mode == "walk" and leg.measured and not ns.OnWalk(leg.walkPoints, here)
+		local moved = here and startAt and not SamePlace(startAt, here)
+		local retry = here
 			and startAt
 			and moved
-			and (not followed or (leg and leg.walkError) or current.map ~= startAt.map)
+			and (not followed or (leg and leg.walkError) or here.map ~= startAt.map)
 		-- A teleport is cast where you stand, so its time holds wherever you go, while the walks searched from where
 		-- you stood stop describing here: walked on before casting, they are searched again. An unboarded boat
 		-- likewise needs the approach searched from here when the player leaves its dock.
@@ -965,7 +966,7 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 			and (off or retry or walkedOn or moved and GetTime() - refreshedAt >= REFRESH_EVERY)
 		then
 			RefreshCosts(off or retry)
-		elseif changedRide or changedSpeed or not RetimeKept() then
+		elseif changedRide or changedSpeed or not RetimeKept(here) then
 			-- Planned in a path job of its own; a newer tick's replan replaces one still running.
 			if replanning then
 				ns.Path.Cancel(replanning)
