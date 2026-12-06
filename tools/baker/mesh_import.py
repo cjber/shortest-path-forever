@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Imports a finished mesh pack into the checkout and regenerates what is baked from it.
 
-    python3 tools/baker/mesh_import.py PACK [--offline]    # PACK holds Mesh/ and Data/MeshIndex.lua (mesh_bake --root)
+    python3 tools/baker/mesh_import.py PACK [--offline] [--jobs N]  # PACK: Mesh/, Data/MeshIndex.lua (mesh_bake --root)
 
 Replaces Mesh/ and Data/MeshIndex.lua with the pack's and rewrites .pkgmeta's move-folders (mesh_blocks.import_pack),
 then, from the checkout's own copy, so the data matches the pack that ships: Data/Walks.lua (tools/bake_mesh_walks.lua),
@@ -42,10 +42,10 @@ def coarse(baked):
     return b"".join(out) + b"}\n"
 
 
-def regenerate(root, offline):
-    """From the pack in `root`: Data/Walks.lua, then Data/WalkZones.lua (which reads it), the long-range layer, and
-    the heights."""
-    atomic_write(root / "Data" / "Walks.lua", lua(root, "tools/bake_mesh_walks.lua", "."))
+def regenerate(root, offline, jobs=1):
+    """From the pack in `root`: Data/Walks.lua (its batches over `jobs` processes), then Data/WalkZones.lua (which
+    reads it), the long-range layer, and the heights."""
+    atomic_write(root / "Data" / "Walks.lua", lua(root, "tools/bake_mesh_walks.lua", ".", str(jobs)))
     atomic_write(root / "Data" / "WalkZones.lua", lua(root, "tools/bake_walk_zones.lua"))
     atomic_write(root / "Data" / "MeshCoarse.lua", coarse(lua(root, "tools/bake_mesh_coarse.lua", ".")))
     command = [sys.executable, "tools/gen_heights.py", "."] + (["--offline"] if offline else [])
@@ -57,10 +57,11 @@ def main():
     ap.add_argument("pack", type=Path)
     ap.add_argument("--root", type=Path, default=REPO, help="the checkout; default this one")
     ap.add_argument("--offline", action="store_true", help="gen_heights.py from its cache")
+    ap.add_argument("--jobs", type=int, default=1, help="processes for the walks' batches")
     args = ap.parse_args()
     names = mesh_blocks.import_pack(args.pack, args.root)
     print(f"{args.root}: {len(names)} blocks imported")
-    regenerate(args.root, args.offline)
+    regenerate(args.root, args.offline, args.jobs)
 
 
 if __name__ == "__main__":

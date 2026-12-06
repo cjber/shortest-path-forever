@@ -2,11 +2,14 @@
 -- each the runtime's own Mesh.FindMany answer (Routing/MeshPath.lua), which costs a walk as Mesh.FindCost does, so a
 -- baked walk costs what the game would search.
 -- tools/bake_mesh_walks.lua runs it over a pack, tests/mesh_walks_spec.lua over built tiles.
--- Use: local text = assert(loadfile("tools/mesh_walks.lua"))(ns, places, landmass)
+-- Use: local text = assert(loadfile("tools/mesh_walks.lua"))(ns, places, landmass[, shard])
 -- ns holds the mesh runtime with every place's tile installed, places is a list per map of { key, point } in key
 -- order (tools/walk_places.lua's), and landmass(point) names the landmass a point stands on. A place the mesh cannot
 -- stand on fails the bake: false in Data/Walks.lua means no walk joins the two, never a missing tile.
-local ns, places, landmass = ...
+-- shard splits the bake over processes: { k = K, n = N } searches only every Nth place's batch from the Kth (from 0)
+-- and returns their rows ("MAP I J DRY WET" lines), and { rows = TEXT } takes every batch from such rows instead of
+-- searching it.
+local ns, places, landmass, shard = ...
 local Mesh = ns.Mesh
 
 -- Each search runs inside one pump with no frame budget, and a failed search fails the bake.
@@ -58,6 +61,46 @@ for map in pairs(places) do
 end
 table.sort(maps)
 
+-- Each place's batch to every other place on its landmass, dry and water walking: from[map][i][j] = { dry, wet }.
+local from = {}
+for _, map in ipairs(maps) do
+	from[map] = {}
+end
+if shard and shard.rows then
+	local function value(v)
+		return v ~= "false" and tonumber(v)
+	end
+	for map, i, j, dry, wet in shard.rows:gmatch("(%d+) (%d+) (%d+) (%S+) (%S+)\n") do
+		local list = from[tonumber(map)]
+		list[tonumber(i)] = list[tonumber(i)] or {}
+		list[tonumber(i)][tonumber(j)] = { value(dry), value(wet) }
+	end
+else
+	local rows = {}
+	for _, map in ipairs(maps) do
+		local list = places[map]
+		for i, a in ipairs(list) do
+			if not shard or (i - 1) % shard.n == shard.k then
+				local others, at = {}, {}
+				for j, b in ipairs(list) do
+					if j ~= i and landmass(a.point) == landmass(b.point) then
+						others[#others + 1], at[j] = b, #others + 1
+					end
+				end
+				local dry, wet = costs(map, a, others, false), costs(map, a, others, true)
+				from[map][i] = {}
+				for j, k in pairs(at) do
+					from[map][i][j] = { dry[k], wet[k] }
+					rows[#rows + 1] = ("%d %d %d %s %s\n"):format(map, i, j, tostring(dry[k]), tostring(wet[k]))
+				end
+			end
+		end
+	end
+	if shard then
+		return table.concat(rows)
+	end
+end
+
 local out = {}
 local function line(s)
 	out[#out + 1] = s
@@ -83,29 +126,14 @@ line("-- Running yards between fixed places, { dry, water walking }, false where
 line("-- there is no way through. Sorted keys; optional third/fourth values give reverse costs when they differ.")
 line("ns.Walks = {")
 for _, map in ipairs(maps) do
-	local list = places[map]
-	-- each place's batch to every other place on its landmass, dry and water walking
-	local from = {}
-	for i, a in ipairs(list) do
-		local others, at = {}, {}
-		for j, b in ipairs(list) do
-			if j ~= i and landmass(a.point) == landmass(b.point) then
-				others[#others + 1], at[j] = b, #others + 1
-			end
-		end
-		local dry, wet = costs(map, a, others, false), costs(map, a, others, true)
-		from[i] = {}
-		for j, k in pairs(at) do
-			from[i][j] = { dry[k], wet[k] }
-		end
-	end
+	local list, got = places[map], from[map]
 	line(("\t[%d] = {"):format(map))
 	for i = 1, #list do
 		for j = i + 1, #list do
 			local a, b = list[i], list[j]
-			if from[i][j] then
-				local dry, wet = from[i][j][1], from[i][j][2]
-				local backDry, backWet = from[j][i][1], from[j][i][2]
+			if got[i] and got[i][j] then
+				local dry, wet = got[i][j][1], got[i][j][2]
+				local backDry, backWet = got[j][i][1], got[j][i][2]
 				local reverse = (dry ~= backDry or wet ~= backWet)
 						and (", " .. tostring(backDry) .. ", " .. tostring(backWet))
 					or ""

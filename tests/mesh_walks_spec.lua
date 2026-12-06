@@ -54,6 +54,14 @@ assert(up[1] == false and up[2] == false and up[3] and up[3] == up[4], "a pair s
 assert(not walks["a d"] and not walks["b d"] and not walks["c d"], "a pair across landmasses has no entry")
 print("mesh walks: costs each way, false for no walk, no pair across landmasses")
 
+-- Split over processes, each shard's rows taken together write the same text.
+local places = { [21] = { a, b, c, d } }
+local rows = bake(ns, places, landmass, { k = 0, n = 3 })
+	.. bake(ns, places, landmass, { k = 1, n = 3 })
+	.. bake(ns, places, landmass, { k = 2, n = 3 })
+assert(bake(ns, places, landmass, { rows = rows }) == text, "the shards' rows write the whole bake's text")
+print("mesh walks: shards' rows write the whole bake")
+
 -- A place on a map with no ground to stand on is never written as false.
 build.install(env, 22, {})
 local function lost(key, ix)
