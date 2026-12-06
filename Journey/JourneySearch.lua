@@ -505,6 +505,8 @@ local function RefreshCosts(forced, replace)
 		end
 	end
 	local consider, request
+	-- The search's own path job and whether costs arrived since its consider began (request).
+	local considering, again, againFinal = nil, false, false
 	-- Asks again once a bind point's walks have gone far enough that it cannot beat the plan (LandingPending). One
 	-- function per search, so each consider moves its radius rather than adding a listener.
 	local function landed()
@@ -650,6 +652,11 @@ local function RefreshCosts(forced, replace)
 			if stale() then
 				return
 			end
+			-- Costs that arrived at a checkpoint are planned with before the proof renders, or it would render twice.
+			if again then
+				againFinal = true
+				return
+			end
 			-- A walk callback can run at the checkpoint. Keep the proof pending until Render owns its result.
 			pendingCosts, settleRound = 0, settleRound + 1
 			Render(planned, forced)
@@ -666,7 +673,6 @@ local function RefreshCosts(forced, replace)
 	end
 	-- The search's own path job: the preview a first search shows, then consider again for as long as new costs
 	-- arrived while it ran. Callbacks only ask for it, so none of them plans in its own frame.
-	local considering, again, againFinal = nil, false, false
 	local function work(job)
 		if wantPreview then
 			wantPreview = false
