@@ -284,12 +284,14 @@ end
 -- (plan) and a batch (Routing/MeshMany.lua) share.
 local function corridor(map, opts, stats)
 	-- the far graphs by tile key: a gate-graph state is tile.key * KEY + node
-	local graphs = {}
+	-- decoded: how many far graphs this corridor has decoded
+	local graphs, decoded = {}, 0
 	local function graph(row, col)
 		local key = row * T.ROW + col
 		local g = graphs[key]
 		if g == nil then
 			g = T.GetFar(map, row, col) or false
+			decoded = decoded + 1
 			if g then
 				T.Gates(g)
 				T.Graph(g)
@@ -545,6 +547,24 @@ local function corridor(map, opts, stats)
 		function st.top()
 			return h.n > 0 and h.f[1] or nil
 		end
+		-- a seed added later; a state already settled keeps its cost
+		function st.seed(g, n, c)
+			push(g, n, c, nil, "seed")
+		end
+		-- settles the cheapest open state and returns its id, or false when that entry was stale
+		function st.pop()
+			local topF, id = hPop(h)
+			local g, n, c = graphOf(id), id % KEY, best[id]
+			local x, y = at(g, n)
+			if done[id] or topF > c + guess(x, y) + 1e-6 then
+				return false
+			end
+			done[id] = c
+			curId, curC = id, c
+			step(g, n, x, y, visit)
+			Check()
+			return id
+		end
 		function st.run(limit, want, first, tiles)
 			local left = 0
 			for id in pairs(want or NONE) do
@@ -556,16 +576,10 @@ local function corridor(map, opts, stats)
 				if limit and h.f[1] > limit then
 					return
 				end
-				local topF, id = hPop(h)
-				local g, n, c = graphOf(id), id % KEY, best[id]
-				local x, y = at(g, n)
-				if not done[id] and topF <= c + guess(x, y) + 1e-6 then
-					done[id] = c
-					curId, curC = id, c
-					step(g, n, x, y, visit)
-					Check()
+				local id = st.pop()
+				if id then
 					-- a state wanted goes back before a halt, which would lose it: once done it never pops again
-					if tiles and tiles[g.key] then
+					if tiles and tiles[graphOf(id).key] then
 						return id
 					end
 					if want and want[id] then
@@ -597,6 +611,9 @@ local function corridor(map, opts, stats)
 		expandIn = expandIn,
 		pass = pass,
 		spread = spread,
+		decoded = function()
+			return decoded
+		end,
 		-- keeps only the graphs of tile keys `keys`, the rest let go
 		keep = function(keys)
 			local kept = {}
@@ -745,8 +762,7 @@ local function plan(map, starts, goals, opts, stats)
 	-- overstates a walk's cost, so every node on a walk under L keeps its exact cost, and a walk the middle finds at or
 	-- under L is the cheapest. Else L grows and both run again. L starts a little over the ends' straight line and its
 	-- excess doubles a round, so the searches stay near the walk's own cost; the factor sets only how many rounds run,
-	-- never which walk is found. A round whose searches set nothing aside, or whose L reaches a known walk's cost, is the
-	-- last.
+	-- never which walk is found. A round whose L reaches a known walk's cost is the last.
 	-- each round resumes both searches from the labels the last one set aside
 	local function resume(r, tile, L)
 		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [tile.key] = true } })
@@ -754,7 +770,12 @@ local function plan(map, starts, goals, opts, stats)
 		Mesh.Release()
 	end
 	local D, excess = max(dist(a.x, a.y, b.x, b.y), STEPS), 1 / 16
-	local rA, rB, st, back, U, jb
+	local rA, rB, st, back, U, meet
+	-- atA, atB[id]: the end search's target index of a start- or goal-tile node seeded
+	local atA, atB = {}, {}
+	-- tilesF, tilesB: the far graphs the pass's and the reverse pass's steps decoded; tilesLast, the pass's by the last
+	-- round
+	local tilesF, tilesB, tilesLast = 0, 0, 0
 	while true do
 		local L = D * (1 + excess)
 		if best and L >= best then
@@ -767,85 +788,83 @@ local function plan(map, starts, goals, opts, stats)
 			rA = spread({ [a.tile.key] = true }, starts, toA, { limit = L, x = b.x, y = b.y })
 			rB = spread({ [b.tile.key] = true }, goals, toB, { limit = L, x = a.x, y = a.y, reverse = true })
 		end
-		local last = L == best or not (rA.pruned or rB.pruned)
-		if last then
-			L = best
-		end
-		-- only goal-tile nodes the goal's search reached lead on to the goal
-		local want, backSeeds = {}, {}
-		for i, n in pairs(nodeOfB) do
-			if rB.cost[i] then
-				want[gb.key * KEY + n] = true
-				backSeeds[#backSeeds + 1] = { gb, n, rB.cost[i] }
-			end
-		end
-		-- 2. the gate graph from the start tile's nodes on to the goal tile's. U is the cheapest settled goal-tile
-		-- node's cost plus its cost on to the goal. Pass bounds (cost plus the straight line to the goal) are lower
-		-- bounds on any walk through a node, so once the pass's bound passes U no unsettled node is on a cheaper walk.
-		local seeds, seedIds = {}, {}
+		-- 2. the gate graph from the start tile's nodes the start's search reached, at that cost, on to the goal tile's
+		-- nodes the goal's search reached. U is the cheapest settled goal-tile node's cost plus its cost on to the goal. A
+		-- state's bound (cost plus the straight line to the goal) never overstates a walk through it, so once U is under
+		-- L and no more than the least open bound, no cheaper walk is left. The pass lives across rounds: a node a round
+		-- adds as a seed costs at least L less its straight line to the goal, so no state already settled could be
+		-- reached cheaper through it.
+		st = st or pass({}, b.x, b.y)
 		for i, n in pairs(nodeOfA) do
-			if rA.cost[i] then
-				seeds[#seeds + 1] = { ga, n, rA.cost[i] }
-				seedIds[#seedIds + 1] = ga.key * KEY + n
+			if rA.cost[i] and not atA[ga.key * KEY + n] then
+				atA[ga.key * KEY + n] = i
+				st.seed(ga, n, rA.cost[i])
 			end
 		end
-		U, jb = nil, nil
-		if seeds[1] and backSeeds[1] then
-			st = pass(seeds, b.x, b.y)
-			local function settle()
-				for i, n in pairs(nodeOfB) do
-					local c, cb = st.done[gb.key * KEY + n], rB.cost[i]
-					if c and cb and (not U or c + cb < U) then
-						U, jb = c + cb, i
-					end
+		-- a goal-tile node the pass settled before the goal's search reached it joins a walk now
+		for i, n in pairs(nodeOfB) do
+			local id = gb.key * KEY + n
+			if rB.cost[i] and not atB[id] then
+				atB[id] = i
+				local c = st.done[id]
+				if c and (not U or c + rB.cost[i] < U) then
+					U, meet = c + rB.cost[i], id
 				end
 			end
-			if not last then
-				while st.run(U or L, want, true) do
-					settle()
-				end
-			else
-				-- The pass alone proves no walk only by settling every node the start reaches, which from open ground
-				-- is the continent. A reverse pass from the goal-tile nodes takes turns with it, each turn twice the
-				-- last; when it settles every node that leads to the goal and no start node is among them, there is no
-				-- walk. Whichever side is enclosed (a mesa top, a cave) runs out first, so either way the proof costs
-				-- about twice the smaller side.
-				back = pass(backSeeds, a.x, a.y, true)
-				local turn, settledFwd, settledBack = 64, 0, 0
-				function st.halt()
-					settledFwd = settledFwd + 1
-					return back and settledFwd >= turn
-				end
-				function back.halt()
-					settledBack = settledBack + 1
-					return settledBack >= turn
-				end
-				while true do
-					local r = st.run(U or best, want, true)
-					if r == "halt" then
-						if back.run() ~= "halt" then
-							for _, id in ipairs(seedIds) do
-								if back.done[id] then
-									back = false
-									break
-								end
-							end
-							if back then
-								return line
-							end
-						end
-						turn = turn * 2
-					elseif r then
-						settle()
-					else
+		end
+		local was = C.decoded()
+		while true do
+			local top = st.top()
+			if U and U <= L and (not top or U <= top) then
+				break
+			end
+			if not top or top > (U and min(U, L) or L) then
+				break
+			end
+			local id = st.pop()
+			local i = id and atB[id]
+			if i and (not U or st.done[id] + rB.cost[i] < U) then
+				U, meet = st.done[id] + rB.cost[i], id
+			end
+		end
+		tilesF = tilesF + C.decoded() - was
+		if U and U <= L then
+			break
+		end
+		-- with nothing open and nothing either end's search set aside, the pass has settled every node the start reaches
+		if not U and not st.top() and not (rA.pruned or rB.pruned) then
+			return line
+		end
+		-- From open ground that proof is the continent, so a round that finds no walk also carries on a reverse pass from
+		-- the goal-tile nodes, under L, until its steps have decoded as many far graphs as the pass had by the last round
+		-- (those are what a search holds in memory). Run out with no start-tile node settled, it proves there is no
+		-- walk. An enclosed goal (a mesa top, a cave) runs out within about the pass's own size, and a walk found in the
+		-- next round never pays more than the round before it.
+		-- once it settles a start-tile node there is a walk, and the reverse pass stops (back is false)
+		if not U and back ~= false and not (rA.pruned or rB.pruned) then
+			back = back or pass({}, a.x, a.y, true)
+			for id, i in pairs(atB) do
+				back.seed(gb, id % KEY, rB.cost[i])
+			end
+			while tilesB < tilesLast and back.top() and back.top() <= L do
+				was = C.decoded()
+				back.pop()
+				tilesB = tilesB + C.decoded() - was
+			end
+			if not back.top() then
+				for id in pairs(atA) do
+					if back.done[id] then
+						back = false
 						break
 					end
 				end
+				if back then
+					return line
+				end
 			end
-		elseif last then
-			return line
 		end
-		if last or U and U <= L then
+		tilesLast = tilesF
+		if L == best then
 			break
 		end
 		excess = excess * 2
@@ -853,27 +872,21 @@ local function plan(map, starts, goals, opts, stats)
 	if not U or best and U >= best then
 		return line
 	end
-	-- 4. the line: the start's funnel to the chosen start-tile node, each gate-graph step, the goal's funnel
-	local _, pathR, rootB = rB.path(jb)
-	local order, id = {}, gb.key * KEY + nodeOfB[jb]
+	-- 4. the line: the start's funnel to the walk's start-tile node, each gate-graph step, the goal's funnel
+	local order, how, viaFall, crossX, crossY = {}, {}, {}, {}, {}
+	local id = meet
 	while id do
 		table.insert(order, 1, id)
 		id = st.parent[id]
 	end
-	local i0
-	for i, n in pairs(nodeOfA) do
-		if n == order[1] % KEY then
-			i0 = i
-		end
-	end
-	local _, pathA, rootA = rA.path(i0)
-	-- the searches end here: the draw needs only the walk's order, each step's kind and the two end paths, so their
-	-- state is let go before the draw decodes the walk's tiles
-	local how, viaFall, crossX, crossY = {}, {}, {}, {}
 	for i = 2, #order do
 		local o = order[i]
 		how[i], viaFall[i], crossX[i], crossY[i] = st.how[o], st.viaFall[o], st.crossX[o], st.crossY[o]
 	end
+	local _, pathA, rootA = rA.path(atA[order[1]])
+	local _, pathR, rootB = rB.path(atB[order[#order]])
+	-- the searches end here: the draw needs only the walk's order, each step's kind and the two end paths, so their
+	-- state is let go before the draw decodes the walk's tiles
 	rA, rB, st, back = nil, nil, nil, nil -- luacheck: ignore 311
 	-- likewise the far graphs the middle searched: the draw reads only those its walk passes
 	local onWalk = {}
