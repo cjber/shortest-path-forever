@@ -21,10 +21,10 @@ def main() -> int:
     args = argparse.ArgumentParser(description=__doc__)
     args.add_argument("files", nargs="*", type=Path)
     root = Path(__file__).resolve().parent.parent
-    # The Mesh child addons hold only the walking map's deflated tile blobs: their bytes are data, never art calls,
+    # The Mesh child addons and the long-range layer hold only deflated blobs: their bytes are data, never art calls,
     # and a blob can spell a markup pattern by chance.
-    mesh = root / "Mesh"
-    code = [f for f in runtime_files(root) if not f.resolve().is_relative_to(mesh)]
+    mesh, coarse = root / "Mesh", (root / "Data" / "MeshCoarse.lua").resolve()
+    code = [f for f in runtime_files(root) if not f.resolve().is_relative_to(mesh) and f.resolve() != coarse]
     files = args.parse_args().files or [*code, *(root / "UI").rglob("*.xml")]
     # art.run skips every path in `helpers`; the vendored files are skipped for the same reason, not exempted as art
     # helpers, so its existence check still finds every one listed.
