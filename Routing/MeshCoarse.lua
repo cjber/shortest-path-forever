@@ -360,6 +360,8 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 	for i, c in pairs(seeds) do
 		relax(i, c, lengths[i])
 	end
+	---@class SPFCoarseSearch
+	---@field halt fun(): boolean?
 	local st = { done = done, real = real }
 	function st.top()
 		return hn > 0 and hc[1] or nil

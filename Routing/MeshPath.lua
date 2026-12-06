@@ -250,7 +250,8 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 	local C, st, srcR, srcIndex, srcNodeAt, want, starts
 	-- the long-range layer: its targets, map data, search and the entrances its targets wait on
 	local Coarse = ns.MeshCoarse
-	local layer, layerData, lst, lwant = {}, Coarse.Get(map), nil, {}
+	local layer, layerData, lwant = {}, Coarse.Get(map), {}
+	local lst ---@type SPFCoarseSearch
 	local begun, left, layerLeft, pops, backPops
 	-- the batch's own point and every target placed; those near it, or connector walks, go alone
 	local function setup()
@@ -318,8 +319,8 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		end
 		local p = C.pass(seeds, nil, nil, back, inside)
 		p.run()
-		local d, e = layerData, (layerData.first[s] or 1) - 1
-		local last = layerData.last[s] or 0
+		local d = layerData --[[@as table]]
+		local e, last = (d.first[s] or 1) - 1, d.last[s] or 0
 		return function()
 			while e < last do
 				e = e + 1
@@ -338,7 +339,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 	-- its tiles; each layer target waits on its square's entrances. With none of them reached the layer has nothing to
 	-- start from, and its targets join the gate-graph search.
 	local function startLayer(home, seeds)
-		local d = layerData
+		local d = layerData --[[@as table]]
 		local s0 = Coarse.Square(home.row, home.col)
 		local own = {}
 		for k, sd in ipairs(seeds) do
@@ -548,11 +549,12 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 					if not p then
 						break
 					end
-					local b = p.back.pop()
+					local back = p.back --[[@as SPFGatePass]]
+					local b = back.pop()
 					p.pops, backPops = p.pops + 1, backPops + 1
 					if b and starts[b] then
 						p.back = false
-					elseif not p.back.top() then
+					elseif not back.top() then
 						p.back, p.settled, left = false, true, left - 1
 						settle(p.i, false, "unreachable", bound(st.top()))
 					end

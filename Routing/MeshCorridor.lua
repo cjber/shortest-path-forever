@@ -334,6 +334,7 @@ local function corridor(map, opts, stats)
 		for _, sd in ipairs(seeds) do
 			push(sd[1], sd[2], sd[3], nil, "seed", nil, nil, nil, sd[4] or sd[3])
 		end
+		---@class SPFGatePass
 		local st = {
 			done = done,
 			parent = parent,
