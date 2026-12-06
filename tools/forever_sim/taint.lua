@@ -2,9 +2,9 @@
 --
 -- Every chunk is loaded with a chunk name naming its addon folder ("@SkillUpForever/UI/Tooltip.lua",
 -- "@Blizzard_SharedXML/SharedTooltipTemplates.lua"), and instrumented (transform.lua) so every table field
--- read and write calls __fsi_get / __fsi_set / __fsi_callm / __fsi_ctor here. A field written while an addon
--- runs carries that addon's taint; a secure reader of a tainted field becomes tainted by the addon, exactly as in
--- game. Globals use the same slot idea through the chunk environment.
+-- read and write calls the __fsi helpers below. A field written while an addon runs carries that addon's taint;
+-- a secure reader of a tainted field becomes tainted by the addon. Globals use the same slot idea through the
+-- chunk environment.
 --
 -- A call hook is still available (FOREVER_SIM_HOOK=1) to see each function as it starts; the normal path
 -- classifies a function from its chunk name only when it is first seen.
@@ -330,6 +330,34 @@ function M.fieldSet(t, k, v)
 	recordParent(t, k, v)
 	M.writeSlot(t, k, M.writer())
 	t[k] = v
+end
+
+-- Field operands come first as table/key pairs, then the RHS values. Visit exactly one value per
+-- target and return Name values with an explicit count so nils keep their positions.
+function M.multiAssign(layout, ...)
+	local operands = 0
+	for i = 1, #layout do
+		if layout:sub(i, i) == "I" then
+			operands = operands + 2
+		end
+	end
+	local operand, count = 1, 0
+	local names
+	for i = 1, #layout do
+		local value = select(operands + i, ...)
+		if layout:sub(i, i) == "I" then
+			local t, k = select(operand, ...)
+			M.fieldSet(t, k, value)
+			operand = operand + 2
+		else
+			names = names or {}
+			count = count + 1
+			names[count] = value
+		end
+	end
+	if names then
+		return unpack(names, 1, count)
+	end
 end
 
 -- A table constructor `{ ... }` writes every field it names. The table's own fields are fresh, so each (table, key)
@@ -741,6 +769,7 @@ end
 function M.installHelpers(G)
 	G.__fsi_get = M.fieldGet
 	G.__fsi_set = M.fieldSet
+	G.__fsi_massign = M.multiAssign
 	G.__fsi_callm = M.methodCall
 	G.__fsi_ctor = M.constructor
 end
