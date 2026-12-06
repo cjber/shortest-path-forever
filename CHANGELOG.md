@@ -30,7 +30,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 - `NavVersion()` names the walking mesh, so it changes with this release and every walk path and cost cached under an earlier value is stale. A checkout without a version token reports `mesh/` and each map's tile digest. The function and its contract are unchanged.
 
-## [1.53.1] - 2026-12-05
+## [1.53.2] - 2026-12-05
 
 ### Fixed
 

@@ -128,6 +128,14 @@ check(1005, 1006, 0, -6, mesa)
 check(1006, 1005, 6, 6)
 check(1027, 1028, 0, -6, mesa)
 check(1028, 1027, -6, -6)
+-- With no frame budget the search from both floors finishes, on a fresh map, before the floor settles; the replan
+-- from the settled floor must search again rather than reuse its costs (#1530).
+do
+	local budget = ns.Path.budget
+	ns.Path.budget = math.huge
+	check(1009, 1010, 0, -9)
+	ns.Path.budget = budget
+end
 check(1009, 1010, 0, -9)
 check(1010, 1009, 3, 3)
 

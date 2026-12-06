@@ -922,68 +922,41 @@ function Emitter:assign(statement)
 		self:expressionList(exprs)
 		return
 	end
-	-- A multiple assignment with a field target: Lua evaluates every target's table and key before any write,
-	-- so hold them in locals too. Writing each index as it is reached lets `t[#t + 1], t[#t + 2] = 1, 2`
-	-- count the first append in the second index and leave a nil hole.
-	self:raw("do")
-	local places = {}
-	local slot = 0
+	-- Keep the Name writes in the caller. Print their spelling without advancing the line, since an
+	-- earlier field operand can still need that source line when it is printed in the helper call.
+	local layout = {}
+	local hasName = false
 	for i, target in ipairs(targets) do
 		if target.tag == "Index" then
-			slot = slot + 1
-			local place = { obj = "__fsi_o" .. slot }
-			self:raw("local")
-			self:raw(place.obj)
-			if target.keyTok then
-				self:raw("=")
-				self:expression(target.obj)
-			else
-				place.key = "__fsi_k" .. slot
+			layout[i] = "I"
+		else
+			layout[i] = "N"
+			if hasName then
 				self:raw(",")
-				self:raw(place.key)
-				self:raw("=")
-				self:expression(target.obj)
-				self:raw(",")
-				self:expression(target.key)
 			end
-			self:raw(";")
-			places[i] = place
+			self:raw(target.token.text)
+			hasName = true
 		end
 	end
-	self:raw("local")
-	local temps = {}
-	for i = 1, #targets do
-		temps[i] = "__fsi_t" .. i
-		if i > 1 then
-			self:raw(",")
-		end
-		self:raw(temps[i])
+	if hasName then
+		self:raw("=")
 	end
-	self:raw("=")
-	self:expressionList(exprs)
+	self:raw("__fsi_massign(" .. quoted(table.concat(layout)) .. ",")
 	for i, target in ipairs(targets) do
-		self:raw(";")
-		if target.tag == "Index" then
-			local place = places[i]
-			self:raw("__fsi_set(")
-			self:raw(place.obj)
+		if layout[i] == "I" then
+			self:expression(target.obj)
 			self:raw(",")
 			if target.keyTok then
 				self:at(target.keyTok.line)
 				self:raw(quoted(target.keyTok.text))
 			else
-				self:raw(place.key)
+				self:expression(target.key)
 			end
 			self:raw(",")
-			self:raw(temps[i])
-			self:raw(")")
-		else
-			self:expression(target)
-			self:raw("=")
-			self:raw(temps[i])
 		end
 	end
-	self:raw("end")
+	self:expressionList(exprs)
+	self:raw(")")
 end
 
 ---------------------------------------------------------------------------

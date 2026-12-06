@@ -386,6 +386,25 @@ def add_core_support(scratch: Path, policy: Policy) -> list[str]:
     return []
 
 
+def _spec_failure_output(result: subprocess.CompletedProcess[str], scenario: bool) -> str:
+    stdout = result.stdout.rstrip().splitlines()
+    stderr = result.stderr.strip().splitlines()
+    lines = stdout + stderr
+    tail_start = max(0, len(lines) - 20)
+
+    # LuaJIT starts stderr with its error. ForeverSim prints the error after its FAIL header.
+    start = len(stdout)
+    if scenario:
+        start = next((i for i, line in enumerate(stdout) if line.startswith("FAIL ")), start)
+
+    head = []
+    for line in lines[start : min(start + 5, tail_start)]:
+        if line.strip() == "stack traceback:":
+            break
+        head.append(line)
+    return "\n".join(head + lines[tail_start:])
+
+
 def run_specs(root: Path, release: Path, policy: Policy) -> list[str]:
     """Run each spec from a scratch copy of the package with the test support laid over it, the pinned Core's
     `tests/` beside a packaged ForeverCore, and every runtime file from the package; failures as lines."""
@@ -419,7 +438,8 @@ def run_specs(root: Path, release: Path, policy: Policy) -> list[str]:
             if "ForeverCore" in policy.addons:
                 # The package is the runtime; add_core_support put the pinned checkout's tests/ beside it.
                 environment["FOREVER_CORE"] = str((Path(scratch) / "ForeverCore").resolve())
-            if spec.endswith("_scenario.lua"):
+            scenario = spec.endswith("_scenario.lua")
+            if scenario:
                 command = ["luajit", "tools/forever_sim/run.lua", spec]
                 cache = root / "tools/.cache/forever_sim"
                 if not cache.is_dir():
@@ -436,8 +456,8 @@ def run_specs(root: Path, release: Path, policy: Policy) -> list[str]:
                 problems.append(f"{spec}: still running on the packaged files after {SPEC_TIMEOUT} s")
                 continue
             if result.returncode:
-                tail = "\n".join((result.stdout + result.stderr).strip().splitlines()[-20:])
-                problems.append(f"{spec}: fails on the packaged files (exit {result.returncode}):\n{tail}")
+                output = _spec_failure_output(result, scenario)
+                problems.append(f"{spec}: fails on the packaged files (exit {result.returncode}):\n{output}")
             else:
                 print(f"{spec}: passes on the packaged files")
     return problems

@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_sim",
-    "revision": "4333f0b1edfbca83463f7c7c4494f1199845a61d"
+    "revision": "ad98e90b1a2638e6bb3fcdc99e5a7155c4fba362"
   },
   "files": {
     "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -22,7 +22,7 @@
     "restrictions.txt": "9a0fade77d3f15663ab66e0bc1c645be23b7278869a9c941a8292689e9ebae58",
     "run.lua": "e6e56667941e48b841cad93df9184974547ef47566daf0ac7cc91fca8dd1357b",
     "scenario.lua": "227896d2076339cfe2278286d34bdd835766c3b66f132864de91497e99f1e7f3",
-    "sim.lua": "8de7d3bb03d00a8bd475f4b873f820c1e37bdfee74d98f674c509cc1bb7de739",
+    "sim.lua": "9e398fd4ee3e3689c216ad8a46270663c3fd5e383bb4717df6f211cf1b6144f6",
     "stubgen.lua": "fc871f68a393374a4769d4d54165b5bc5f236bd39aab9322a5908a23209088ed",
     "stubs/Auctionator/Auctionator.lua": "86341db427d1a11728402a7afda87b0dc56f395e50087d015576fdb1db5fa72d",
     "stubs/Auctionator/Auctionator.toc": "4982689c03d9e4c5932ec5e0af619d6f1f4fcdcce701d323cf191e4fdb0d5b7f",
@@ -33,11 +33,11 @@
     "stubs/TomTom/TomTom.lua": "c5e0f96b474079ddd2fdb8664048b4b8181742036bea5532b844e1c02601ca00",
     "stubs/TomTom/TomTom.toc": "45589ad54bd4e945ba7be394fcb3c7fb5e205b700135719a93cf773b3c21f843",
     "sync.py": "e4ae90eccb6678113b99aa83ad13088c14a595b31eef030717443115be9aa653",
-    "taint.lua": "badc05c3b2177cc9ed6d9e7d6257d674365c3dfbdc7762fcfeb267eb4e9a3ddb",
+    "taint.lua": "1562ef964639de1616f3b5703a6dfc804bdb9c0f2e9e86ecc641ebc0b169d4ba",
     "templates.lua": "4039b5bbe8b2b9253b6c8027a7bba68d5b8bd3d7a7be99394a518f762d4e8fa0",
     "toc.lua": "0a12a89a407e9e43a9fa399cbcd80f2ca3729e07c890d2f5f108abb6b48ebc04",
     "tooltip.lua": "40c470b960fdfb372dd057f9ae46977d57ef993d964b49aa8afa82daef33aa99",
-    "transform.lua": "7d12c6805e503cb844bb6f815aba2fc9bde6f6c8360bcdd7e51c41c107a32bb2",
+    "transform.lua": "8839f2bb73a18d62a8e2f1be8883fda4c4b6832bcdfbf6b27150235f84f7794e",
     "undocumented_returns.lua": "b1d29cc3a0f2bf9cd4427c72d486885e128fc1ca28f00299cd0a501e851e0bf1",
     "veil.lua": "7e5deadc3d5714033d70e0a568096a1f08b196500f9692f3f185f11a8695aa36",
     "watch.lua": "a47223a177866d2b8bdef6042f00dd4f7f232944f44c6695adf8a903b3a45d96",
