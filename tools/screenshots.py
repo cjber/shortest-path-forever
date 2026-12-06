@@ -92,14 +92,8 @@ end
 ns.Mesh.budget = math.huge
 local function walk(map, a, b)
 	local points, why
-	ns.Mesh.Find(map, a, b, function(found, reason)
-		points, why = found, reason
-	end)
-	while pending do
-		local fn = pending
-		pending = nil
-		fn()
-	end
+	ns.Mesh.Find(map, a, b, function(found, reason) points, why = found, reason end)
+	while pending do local fn = pending; pending = nil; fn() end
 	assert(points, tostring(why))
 	return points
 end
