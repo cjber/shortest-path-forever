@@ -989,6 +989,7 @@ struct Search {
         return T.pM[P];
     }
 
+    // A steep vertex of P that r sees roots with a full expansion into every polygon round it (Mesh.lua rootSlope).
     void rootSlope(int r, int P, int a) {
         int v = qv[a];
         double vx = qx[a], vy = qy[a];
@@ -997,7 +998,9 @@ struct Search {
         }
         int b = reached(r, vx, vy, v, 0);
         if (b >= 0) {
-            pushPoint(b, P);
+            for (int Q : polysAt(vx, vy, P)) {
+                pushPoint(b, Q);
+            }
         }
     }
 

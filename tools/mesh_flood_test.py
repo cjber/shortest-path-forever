@@ -49,7 +49,7 @@ for g = 1, tile.ngates do
 		print(string.format("unbound %d %d", key, g - 1))
 	end
 end
-local all, byPiece = {}, {}
+local all = {}
 for n = 0, tile.nnodes - 1 do
 	local kind, ref = tile.node[n + 1], tile.ref[n + 1] + 1
 	local p
@@ -66,9 +66,6 @@ for n = 0, tile.nnodes - 1 do
 		p = { row = row, col = col, t = p.t, x = p.x, y = p.y, n = n, from = kind ~= 1, to = kind ~= 3 }
 		p.z = T.Height(tile, p.t, p.x, p.y)
 		all[#all + 1] = p
-		local k = T.piece(tile, p.t)
-		byPiece[k] = byPiece[k] or {}
-		table.insert(byPiece[k], p)
 	end
 end
 -- Mesh.Costs under opts.rate: liquid ground at MeshTile.SWIM, as Routing/MeshPath.lua rates a swimmer
@@ -126,16 +123,12 @@ local wet = false
 for P = 0, tile.np - 1 do
 	wet = wet or T.class(tile, T.slot(tile, (T.polygon(tile, P)))) >= 2
 end
-for _, list in pairs(byPiece) do
-	costs("edge", list, false, plain)
-end
+costs("edge", all, false, plain)
 if fall then
 	costs("fall", all, true, plain)
 end
 if wet then
-	for _, list in pairs(byPiece) do
-		costs("swim", list, false, swum)
-	end
+	costs("swim", all, false, swum)
 	if fall then
 		costs("swimfall", all, true, swum)
 	end

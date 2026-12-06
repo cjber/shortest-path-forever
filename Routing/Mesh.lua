@@ -776,9 +776,39 @@ local function load(tile, P, k)
 	return m
 end
 
+-- P and every other polygon of `tile` round its vertex v at (x, y). A cone meets a polygon at a corner only in a
+-- point, so a root on a corner (an end, a steep vertex) is reached, or leaves, through any of them; a walk down steep
+-- ground to its top corner comes only out of the ground above it.
+local function polysRound(tile, P, v, x, y)
+	local list, seen = { P }, { [P] = true }
+	T.Stack(tile, x, y, function(u)
+		local a, b, c = corners(tile, u)
+		local Q = polyOf(tile, u)
+		if (a == v or b == v or c == v) and not seen[Q] then
+			seen[Q] = true
+			list[#list + 1] = Q
+		end
+	end)
+	return list
+end
+
+-- The polygons of `tile` holding place p: its triangle's, and where p stands on one of that triangle's corners, every
+-- polygon round that corner (`polysRound`).
+local function polysAt(p)
+	local tile, t = p.tile, p.t
+	local P = polyOf(tile, t)
+	for _, v in ipairs({ corners(tile, t) }) do
+		local x, y = vertex(tile, v)
+		if x == p.x and y == p.y then
+			return polysRound(tile, P, v, x, y)
+		end
+	end
+	return { P }
+end
+
 -- A walk may turn into steep ground at any vertex of it, not only where flat ground bends round a corner. So each
 -- vertex of steep ground (tile.slope) of polygon P that root r sees, here corner a of the reused buffer, roots with a
--- full expansion.
+-- full expansion into every polygon round it: the steep ground it turns into may not touch P along an edge.
 local function rootSlope(r, tile, P, a)
 	local v, vx, vy = qv[a], qx[a], qy[a]
 	if not bitAt(tile.slope, v) or vx == rX[r] and vy == rY[r] or not sees(r, tile, P, vx, vy) then
@@ -787,7 +817,9 @@ local function rootSlope(r, tile, P, a)
 	local _, _, vz = vertex(tile, v)
 	local b = reached(r, vx, vy, vz, tile.key * KEY + v)
 	if b then
-		pushPoint(b, tile, P)
+		for _, Q in ipairs(polysRound(tile, P, v, vx, vy)) do
+			pushPoint(b, tile, Q)
+		end
 	end
 end
 
@@ -1095,31 +1127,6 @@ local function trim(starts, targets)
 			S.held[id] = nil
 		end
 	end
-end
-
--- The polygons of `tile` holding place p: its triangle's, and where p stands on one of that triangle's corners, every
--- polygon round that corner. A cone meets a polygon at a corner only in a point, so an end on a corner is reached, or
--- leaves, through any of them; a walk down steep ground to its top corner comes only out of the ground above it.
-local function polysAt(p)
-	local tile, t = p.tile, p.t
-	local P = polyOf(tile, t)
-	local list = { P }
-	for _, v in ipairs({ corners(tile, t) }) do
-		local x, y = vertex(tile, v)
-		if x == p.x and y == p.y then
-			local seen = { [P] = true }
-			T.Stack(tile, x, y, function(u)
-				local a, b, c = corners(tile, u)
-				local Q = polyOf(tile, u)
-				if (a == v or b == v or c == v) and not seen[Q] then
-					seen[Q] = true
-					list[#list + 1] = Q
-				end
-			end)
-			break
-		end
-	end
-	return list
 end
 
 -- Real routes, not the shortest: a search over polygons (cost through the edge points it enters by), steps, falls and
