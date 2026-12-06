@@ -78,9 +78,10 @@ struct Landing {
     int floor;              // its floor (`floors`)
 };
 
-// Each triangle's floor in s: its smallest triangle among those reached from it across shared edges and joins between
-// triangles both steep or both not. Steep ground parts floors: the walk does not climb it, so ground above a slope is a
-// floor of its own beside the ground below, and a slope one of its own beside both.
+// Each triangle's floor in s: of ground, its smallest triangle among the ground reached from it across shared edges and
+// joins; of steep ground, -1. Steep ground parts floors, as the walk does not climb it, so ground above a slope is a
+// floor of its own beside the ground below; and steep ground is no floor (mesh_prune.near_misses): the body slides off
+// it onto ground the slope's own falls reach, so one step onto it serves an edge.
 static vector<int> floors(const Surf &s) {
     vector<int> up(s.tris.size());
     for (int t = 0; t < (int)up.size(); t++) up[t] = t;
@@ -89,7 +90,7 @@ static vector<int> floors(const Surf &s) {
         return t;
     };
     auto join = [&](int a, int b) {
-        if ((s.cls[a] == STEEP) != (s.cls[b] == STEEP)) return;
+        if (s.cls[a] == STEEP || s.cls[b] == STEEP) return;
         a = root(a), b = root(b);
         up[std::max(a, b)] = std::min(a, b);
     };
@@ -97,7 +98,7 @@ static vector<int> floors(const Surf &s) {
         for (int k = 0; k < 3; k++)
             if (s.adj[t][k] >= 0) join(t, s.adj[t][k]);
     for (auto [a, b] : s.joins) join(a, b);
-    for (int t = 0; t < (int)up.size(); t++) up[t] = root(t);
+    for (int t = 0; t < (int)up.size(); t++) up[t] = s.cls[t] == STEEP ? -1 : root(t);
     return up;
 }
 
