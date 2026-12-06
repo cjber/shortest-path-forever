@@ -363,11 +363,15 @@ def main():
     ap.add_argument(
         "--cost-threads",
         type=int,
-        default=mesh_gen.COST_THREADS,
-        help="searches each encode's cost program runs at once (tools/baker/mesh_flood.cpp)",
+        help="searches each encode's cost program runs at once (tools/baker/mesh_flood.cpp); the cores over the lanes "
+        "unless given, since every lane's program runs at once and each thread takes stack under its address-space "
+        "cap (mesh_gen.COST_MEMORY)",
     )
     ap.add_argument("--root", help="where the pack goes (tools/baker/mesh_blocks.py --root); OUTDIR/lua unless given")
-    bake(ap.parse_args())
+    args = ap.parse_args()
+    if args.cost_threads is None:
+        args.cost_threads = max(1, (os.cpu_count() or 1) // args.lanes)
+    bake(args)
 
 
 if __name__ == "__main__":
