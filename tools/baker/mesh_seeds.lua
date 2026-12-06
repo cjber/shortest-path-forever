@@ -44,6 +44,8 @@ end
 for _, list in ipairs({ ns.TaxiNodes, ns.Entrances, ns.Docks, ns.Mailboxes }) do
 	for _, p in pairs(list) do
 		point(p, 0, 0)
+		-- a dock's ship berths on water; routes stand at its walk point (Routing/Planner.lua), the only floor near it
+		point(p.walk, 0, 0)
 	end
 end
 for _, list in ipairs({ ns.Portals, ns.Hops, ns.Teleports }) do

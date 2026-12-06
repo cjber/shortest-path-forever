@@ -25,7 +25,7 @@ REPO = Path(__file__).resolve().parents[2]
 
 
 def lua(root, script, *args):
-    return subprocess.run(["luajit", script, *args], cwd=root, check=True, capture_output=True).stdout
+    return subprocess.run(["luajit", script, *args], cwd=root, check=True, stdout=subprocess.PIPE).stdout
 
 
 def coarse(baked):
