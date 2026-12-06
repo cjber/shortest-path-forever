@@ -324,6 +324,24 @@ class SurfaceFallTests(unittest.TestCase):
                         sides.setdefault((f.start_tri, f.edge), set()).add(f.end[1] > 230.0)
                 self.assertIn({False, True}, sides.values())
 
+    def test_an_edge_steps_onto_each_slope_in_reach(self):
+        # ground whose east edge looks down onto two 55 degree slopes half a yard below it, a yard apart along the edge:
+        # the body slides off each onto different ground, so the edge keeps a step onto each, not only onto the better
+        x0 = 220.0 + 1 / mesh_in.XY_STEPS
+        drop = 2.0 * math.tan(math.radians(55.0))
+
+        def slope(y0, y1):
+            return quad((x0, y0, 0.5), (x0 + 2.0, y0, 0.5 - drop), (x0 + 2.0, y1, 0.5 - drop), (x0, y1, 0.5))
+
+        mesh, _other, _radius, _stats = falls(
+            grid(200.0, 212.0, 220.0, 248.0, z=1.0) + slope(212.0, 229.5) + slope(230.5, 248.0)
+        )
+        sides = {}
+        for f in mesh.falls:
+            if mesh.cls[f.start_tri] != mesh_in.STEEP and mesh.cls[f.end_tri] == mesh_in.STEEP:
+                sides.setdefault((f.start_tri, f.edge), set()).add(f.end[1] > 230.0)
+        self.assertIn({False, True}, sides.values())
+
 
 if __name__ == "__main__":
     unittest.main()
