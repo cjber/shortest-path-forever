@@ -256,7 +256,12 @@ local function decode(map)
 	return d
 end
 
----Map `map`'s layer, decoded on first use, or nil when the map has none.
+---Whether map `map` has a layer, without decoding it.
+function Coarse.Has(map)
+	return ShortestPathForeverMeshCoarse ~= nil and ShortestPathForeverMeshCoarse[map] ~= nil
+end
+
+---Map `map`'s layer, decoded on first use (yielding at the slice deadline inside a job), or nil when the map has none.
 function Coarse.Get(map)
 	local d = maps[map]
 	if d == nil then

@@ -172,7 +172,7 @@ function Mesh.FindCost(map, from, to, callback, waterWalking, hazards)
 		return noData(callback)
 	end
 	local Coarse = ns.MeshCoarse
-	if Coarse.Get(map) and not (hazards and hazards.ConnectorWalk(from, to)) then
+	if Coarse.Has(map) and not (hazards and hazards.ConnectorWalk(from, to)) then
 		local square = function(p)
 			return Coarse.Square(T.At(p.x, p.y))
 		end
@@ -248,13 +248,15 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 	end
 	local src, singles, far, nextSingle
 	local C, st, srcR, srcIndex, srcNodeAt, want, starts
-	-- the long-range layer: its targets, map data, search and the entrances its targets wait on
+	-- the long-range layer: its targets, map data (decoded inside the job, so a first decode is sliced), search and
+	-- the entrances its targets wait on
 	local Coarse = ns.MeshCoarse
-	local layer, layerData, lwant = {}, Coarse.Get(map), {}
+	local layer, layerData, lwant = {}, nil, {}
 	local lst ---@type SPFCoarseSearch
 	local begun, left, layerLeft, pops, backPops
 	-- the batch's own point and every target placed; those near it, or connector walks, go alone
 	local function setup()
+		layerData = Coarse.Get(map)
 		Mesh.Begin(map, { falls = true })
 		src = W.place(map, from)
 		Mesh.Release()
