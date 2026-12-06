@@ -19,6 +19,7 @@ struct Surf {
     vector<int> cls;
     vector<std::array<int, 3>> adj;
     std::set<std::pair<int, int>> joined;  // (triangle, edge) of every join's two edges
+    vector<std::pair<int, int>> joins;      // the two triangles of every join
 
     P3 world(int v) const {
         const V3 &p = verts[v];
@@ -67,6 +68,7 @@ static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s)
         int t = i32(), e = i32(), u = i32(), f = i32();
         at += 4 * 4;  // the overlap's ends
         s.joined.insert({t, e}), s.joined.insert({u, f});
+        s.joins.push_back({t, u});
     }
     return true;  // the gates follow; the falls do not use them
 }

@@ -12,10 +12,12 @@ the surface's point nearest the edge's midpoint, found exactly on the lattice. A
 above or below, is a step; one lower is a fall; one higher is a riser no step climbs, the rise being measured from the
 point of the edge the body leaves from (on a steep edge below the ledge), not from the ledge. Heights are compared
 exactly in the tiles' stored units, so a drop of exactly STEP_UP is a step, as mesh_in's STEP_UP rule reads it. The edge
-keeps the highest contact of each kind the move can take, of equally high ones the nearest in plan, then the smaller
-tile and triangle, so an edge can be both stepped and fallen off: a body on the step's surface still drops past its far
-side where the step's surface ends. A triangle the walk reaches turning about either end of the edge is no contact: the
-edge keeps one step, and one onto ground the walk already takes would hide ground past a gap. A move is not taken from a
+keeps the highest fall the move can take, of equally high ones the nearest in plan, then the smaller tile and triangle,
+and by the same order the best step onto each floor (a tile's triangles joined by shared edges and joins) in reach:
+the body steps from the edge onto whichever floor it chooses, so a second floor is a move of its own. An edge can be
+both stepped and fallen off: a body on the step's surface still drops past its far side where the step's surface ends.
+A triangle the walk reaches turning about either end of the edge is no contact: a step onto that floor would land on
+ground the walk already takes, in place of ground past a gap. A move is not taken from a
 point of the ledge at the foot of a wall (the build's own body test blocks the point one lattice step past the edge
 there, with the body on the higher of the ledge and the contact, since a step up lifts it onto the contact): the body
 leaves instead from the edge's lattice crossing clear of the wall nearest that point that still meets the surface within

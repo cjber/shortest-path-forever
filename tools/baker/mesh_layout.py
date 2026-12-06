@@ -219,18 +219,17 @@ def ledge_key(lay, f):
 
 def seam_order(mesh, lay, keep):
     """The indices `keep` of mesh.falls in the order the blob stores them: as link rows (4.4), each a run of in-tile
-    records of one kind on successive outline edges (outline_next) and each record into another tile a row of its own,
-    sorted by the first edge's key, then kind, then landing tile and triangle. A run starts at an edge whose outline
+    records of one kind on successive outline edges (outline_next) and each record into another tile, or onto a second
+    floor of the tile from an edge that already holds one of its kind, a row of its own, sorted by the first edge's key,
+    then kind, then landing tile and triangle. A run starts at an edge whose outline
     predecessor holds no record of its kind; the runs left are closed outlines, started at their smallest key."""
     adj, joined = stored_adjacency(mesh, lay), joined_keys(mesh, lay)
     here, rows = {}, []
     for i in keep:
         f = mesh.falls[i]
         k = (ledge_key(lay, f), f.kind)
-        if f.end_tile != mesh.rc:
+        if f.end_tile != mesh.rc or k in here:
             rows.append(((*k, f.end_tile, f.end_tri), [i]))
-        elif k in here:
-            raise ValueError(f"tile {mesh.rc}: two in-tile records of kind {f.kind} leave edge key {k[0]}")
         else:
             here[k] = i
 

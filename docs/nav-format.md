@@ -472,8 +472,10 @@ counts the edges alone, so the swim edges are the entries of `edge_flag` past `n
 equals its walking cost stores none, and a swimmer reads its edges (`MeshTile.Edges` with `swim`).
 
 Records, one per step or fall of the tile but the steps a portal admits (4.3), stored as link rows. A record leaves
-an edge of `start_tri` (its ledge edge, stored key `3 start_tri + e`) and lands on `end_tri`. A link row is a run of
-records of one kind landing in this tile, each leaving the outline edge after the one before:
+an edge of `start_tri` (its ledge edge, stored key `3 start_tri + e`) and lands on `end_tri`. An edge holds at most one
+fall and one step onto each floor in reach (`tools/baker/surface_falls.py`). A link row is a run of records of one kind landing in this tile, each
+leaving the outline edge after the one before; a record into another tile, or a second step from an edge that already
+leads a row, is a row of its own:
 
 ```
 link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow + 1, bits 3-4 dcol + 1)

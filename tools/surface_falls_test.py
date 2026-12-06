@@ -305,6 +305,19 @@ class SurfaceFallTests(unittest.TestCase):
         heights = {round(step.height, 1) for step in mesh.falls if step.kind == mesh_in.STEP and step.start[2] < 1.5}
         self.assertEqual(heights, {1.0, -1.0})
 
+    def test_an_edge_steps_onto_each_floor_in_reach(self):
+        # ground whose east edge looks onto two slabs a yard up, a yard apart along the edge: each is a floor the body
+        # can step onto from that edge, so the edge keeps a step onto each, not only onto the better one
+        x0 = 220.0 + 1 / mesh_in.XY_STEPS
+        north = grid(x0, 212.0, 240.0, 229.5, z=1.0, source=raw_extract.SOURCE_WMO)
+        south = grid(x0, 230.5, 240.0, 248.0, z=1.0, source=raw_extract.SOURCE_WMO)
+        mesh, _other, _radius, _stats = falls(grid(200.0, 212.0, 220.0, 248.0) + north + south)
+        sides = {}
+        for f in mesh.falls:
+            if f.kind == mesh_in.STEP and f.start[2] < 0.5:
+                sides.setdefault((f.start_tri, f.edge), set()).add(f.end[1] > 230.0)
+        self.assertIn({False, True}, sides.values())
+
 
 if __name__ == "__main__":
     unittest.main()

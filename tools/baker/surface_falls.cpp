@@ -75,7 +75,28 @@ struct Landing {
     L2 la, lb, lc;          // its corners on the lattice
     i64 h[3];               // its corners' heights
     Tri world;              // its corners in world yards
+    int floor;              // its floor: the triangles of its tile it shares an edge or a join with, in turn
 };
+
+// Each triangle's floor in s: its smallest triangle among those reached from it across shared edges and joins
+static vector<int> floors(const Surf &s) {
+    vector<int> up(s.tris.size());
+    for (int t = 0; t < (int)up.size(); t++) up[t] = t;
+    auto root = [&](int t) {
+        while (up[t] != t) t = up[t] = up[up[t]];
+        return t;
+    };
+    auto join = [&](int a, int b) {
+        a = root(a), b = root(b);
+        up[std::max(a, b)] = std::min(a, b);
+    };
+    for (int t = 0; t < (int)up.size(); t++)
+        for (int k = 0; k < 3; k++)
+            if (s.adj[t][k] >= 0) join(t, s.adj[t][k]);
+    for (auto [a, b] : s.joins) join(a, b);
+    for (int t = 0; t < (int)up.size(); t++) up[t] = root(t);
+    return up;
+}
 
 // The point of a counter-clockwise convex polygon nearest m in plan, and its squared distance from m
 static Q2 nearest_in_plan(const vector<Q2> &poly, const Q2 &m, mpq_class &d2) {
@@ -267,18 +288,38 @@ struct Contact {
     void offer(const Landing &l, const Q2 &n, const Q2 &s, const mpq_class &nz, const mpq_class &nd) {
         offers.push_back({&l, n, s, nz, nd});
     }
-    // takes the best offer `ok` admits, none when it admits none; `ok` may move the contact along the edge
-    template <class F> void choose(F ok) {
+    void rank() {
         std::sort(offers.begin(), offers.end(), [](const Offer &a, const Offer &b) {
             if (int high = cmp(a.z, b.z)) return high > 0;
             if (int near = cmp(a.d, b.d)) return near < 0;
             return std::tie(a.l->dr, a.l->dc, a.l->t) < std::tie(b.l->dr, b.l->dc, b.l->t);
         });
+    }
+    // takes the best offer `ok` admits, none when it admits none; `ok` may move the contact along the edge
+    template <class F> void choose(F ok) {
+        rank();
         for (const Offer &o : offers) {
             best = o.l, at = o.at, from = o.from, z = o.z, d = o.d;
             if (ok(*this)) return;
         }
         best = nullptr;
+    }
+    // the best offer `ok` admits onto each floor, best floor first: the body steps from the edge onto any floor within
+    // a step, so a second floor in reach is a move of its own, not a worse choice of the same move
+    template <class F> vector<Contact> choose_each(F ok) {
+        rank();
+        vector<Contact> out;
+        std::set<std::tuple<int, int, int>> done;
+        for (const Offer &o : offers) {
+            const std::tuple<int, int, int> floor{o.l->dr, o.l->dc, o.l->floor};
+            if (done.count(floor)) continue;
+            Contact k;
+            k.best = o.l, k.at = o.at, k.from = o.from, k.z = o.z, k.d = o.d;
+            if (!ok(k)) continue;
+            done.insert(floor);
+            out.push_back(k);
+        }
+        return out;
     }
 };
 
@@ -555,6 +596,7 @@ int main(int argc, char **argv) {
                 if (!read_surf(surf_dir, map_id, r + dr, c + dc, other)) continue;
                 s = &other;
             }
+            const vector<int> floor = floors(*s);
             for (int t = 0; t < (int)s->tris.size(); t++) {
                 const ITri &tri = s->tris[t];
                 Landing l = {dr, dc, t, {s->verts[tri[0]], s->verts[tri[1]], s->verts[tri[2]]}, s->z_base};
@@ -563,6 +605,7 @@ int main(int argc, char **argv) {
                 for (int k = 0; k < 3; k++) l.h[k] = s->z_base + Z_UNIT * l.stored[k].z;
                 P3 a = s->world(tri[0]), b = s->world(tri[1]), c = s->world(tri[2]);
                 l.world = {a, b, c};
+                l.floor = floor[t];
                 l.x0 = std::min({a.x, b.x, c.x}), l.x1 = std::max({a.x, b.x, c.x});
                 l.y0 = std::min({a.y, b.y, c.y}), l.y1 = std::max({a.y, b.y, c.y});
                 // a ledge is within the tile's border tolerance of it, and lands within the radius of its ledge
@@ -766,7 +809,7 @@ int main(int argc, char **argv) {
                 }
                 k.at = at, k.from = was, k.z = was_z;
             };
-            step.choose([&](Contact &k) {
+            const vector<Contact> steps = step.choose_each([&](Contact &k) {
                 if (!open(k, true)) return false;
                 lowest(k, true, [](const Contact &) { return true; });
                 return true;
@@ -800,12 +843,14 @@ int main(int argc, char **argv) {
                 std::snprintf(line, sizeof line, "walled %d %d %d\n", t, e, l);
                 out += line;
             }
-            if (!step.best && !fall.best) {
+            if (steps.empty() && !fall.best) {
                 if (any_walled) stats["walled"]++;
                 continue;
             }
-            for (auto [kind, c] : {std::pair{"step", &step}, std::pair{"fall", &fall}}) {
-                if (!c->best) continue;
+            vector<std::pair<const char *, const Contact *>> chosen;
+            for (const Contact &k : steps) chosen.push_back({"step", &k});
+            if (fall.best) chosen.push_back({"fall", &fall});
+            for (auto [kind, c] : chosen) {
                 stats[std::string(kind) + "s"]++;
                 if (c->best->dr || c->best->dc) stats[std::string(kind) + "s_cross_tile"]++;
                 double end[3];
