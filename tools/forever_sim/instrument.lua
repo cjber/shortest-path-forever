@@ -37,14 +37,14 @@ local REWRITER = (function()
 	return hash(table.concat(parts, "\0"))
 end)()
 
--- Rewrites a chunk; `addon` names the addon (addon code) or is nil for Blizzard's.
-function M.rewrite(src, addon)
-	local key = (addon or "-") .. "\0" .. src
+-- Rewrites a chunk. Only the loader knows the source owner, so loadstring leaves creation untracked.
+function M.rewrite(src, addon, trackCreation)
+	local key = (trackCreation and "+" or "-") .. (addon or "") .. "\0" .. src
 	local hit = cache[key]
 	if hit then
 		return hit
 	end
-	local out = Transform.rewrite(src, addon)
+	local out = Transform.rewrite(src, addon, trackCreation)
 	cache[key] = out
 	return out
 end
@@ -72,7 +72,7 @@ function M.rewriteBlizzard(src, cacheDir, build)
 		file:close()
 		return text
 	end
-	local out = M.rewrite(src, nil)
+	local out = M.rewrite(src, nil, true)
 	ensureDir(dir)
 	local token = (tostring({}) .. os.clock() .. os.time()):gsub("%W", "")
 	local tmp = path .. "." .. token .. ".tmp"

@@ -25,6 +25,7 @@ M.onHook = nil -- a successful object-form hooksecurefunc, for the separate WFA-
 -- nothing is written into the table itself: next, # and pairs see exactly what they did without the sim.
 M.slots = setmetatable({}, { __mode = "k" })
 M.owners = setmetatable({}, { __mode = "k" }) -- table -> "blizzard" or "addon", from its first field write
+local tableCreators = setmetatable({}, { __mode = "k" }) -- table -> addon name, false for client, nil if untracked
 M.parents = setmetatable({}, { __mode = "k" }) -- table -> { parent table, key } it was first stored under
 M.globalObjects = setmetatable({}, { __mode = "k" }) -- table-valued global -> its global name
 M.hits = {} -- secure reads of an addon-tainted slot, for the scenario gate
@@ -69,6 +70,7 @@ function M.reset()
 	M.globalTaint, M.globalInfo = {}, {}
 	M.addonFolders, M.secureFolders = {}, {}
 	M.slots, M.owners = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+	tableCreators = setmetatable({}, { __mode = "k" })
 	M.parents, M.globalObjects = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 	M.hits = {}
 	M.listeners = { taint = {}, untaint = {} }
@@ -378,9 +380,22 @@ function M.multiAssign(layout, ...)
 	end
 end
 
+-- A creator is supplied by the rewritten source or loader, independent of execution taint and writes.
+function M.markTableCreation(t, creator)
+	tableCreators[t] = creator
+	return t
+end
+
+function M.tableCreator(t)
+	return tableCreators[t]
+end
+
 -- A table constructor `{ ... }` writes every field it names. The table's own fields are fresh, so each (table, key)
 -- slot carries the taint of the execution that built it, exactly as `t.k = v` does.
-function M.constructor(t)
+function M.constructor(t, creator)
+	if creator ~= nil then
+		M.markTableCreation(t, creator)
+	end
 	local info, wrote
 	for k, v in next, t do
 		recordParent(t, k, v)

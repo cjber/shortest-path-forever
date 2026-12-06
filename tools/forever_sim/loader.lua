@@ -183,6 +183,7 @@ function M.build(sim)
 	end
 
 	local function loadFiles(dir, folder, toc, ns)
+		ns = ns or sim.taint.markTableCreation({}, false)
 		for _, rel in ipairs(toc.files) do
 			local path = dir .. "/" .. rel
 			-- Bootstrap files run once, before the load-on-demand addon.
@@ -216,7 +217,7 @@ function M.build(sim)
 				if M.eligible(toc.metadata) then
 					for _, rel in ipairs(toc.files) do
 						if toc.bootstrap[rel] and not bootstrapped[dir .. "/" .. rel] then
-							loadFiles(dir, name, { files = { rel } }, {})
+							loadFiles(dir, name, { files = { rel } })
 							bootstrapped[dir .. "/" .. rel] = true
 						end
 					end
@@ -250,7 +251,7 @@ function M.build(sim)
 					end
 				end
 			end
-			loadFiles(dir, subset, { files = files, bootstrap = toc.bootstrap }, {})
+			loadFiles(dir, subset, { files = files, bootstrap = toc.bootstrap })
 			L.loaded[name] = { blizzard = true, seconds = 0, partial = true }
 			-- A selected TOC still completes an addon load. Its deferred setup callbacks need the base name.
 			if not L.partialLoaded[subset] then
@@ -269,7 +270,7 @@ function M.build(sim)
 			if not toc or not M.eligible(toc.metadata) then
 				return false
 			end
-			loadFiles(dir, addon, { files = { rel }, bootstrap = toc and toc.bootstrap }, {})
+			loadFiles(dir, addon, { files = { rel }, bootstrap = toc and toc.bootstrap })
 			L.loaded[name] = { blizzard = true, seconds = 0, partial = true }
 			return true
 		end
@@ -291,7 +292,7 @@ function M.build(sim)
 			end
 		end
 		local started = os.clock()
-		loadFiles(dir, name, toc, {})
+		loadFiles(dir, name, toc)
 		L.loading[name] = nil
 		L.loaded[name] = { blizzard = true, seconds = os.clock() - started, toc = toc }
 		table.insert(L.order, name)
@@ -356,7 +357,7 @@ function M.build(sim)
 		assert(tocPath, "no TOC for " .. tostring(name) .. " in " .. dir)
 		local toc = M.parseToc(readFile(tocPath))
 		sim.taint.registerAddon(name, name)
-		local entry = { name = name, dir = dir, toc = toc, ns = {} }
+		local entry = { name = name, dir = dir, toc = toc, ns = sim.taint.markTableCreation({}, name) }
 		L.addons[name] = entry
 		L.addons[#L.addons + 1] = entry
 		return entry

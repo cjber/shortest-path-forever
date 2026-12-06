@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_sim",
-    "revision": "ec4cc8f857946b19601279ad7435822ef3784ff2"
+    "revision": "8cc9172cd6db93014686d8ab7bf80da638b627cc"
   },
   "files": {
     "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -15,10 +15,10 @@
     "fetch.py": "6df346b9d3dc518ec50578945a3be561d8acdc15f623b19a43afc878797508a9",
     "gen_client_surface.py": "f253a42a0ecdd3ab09062923f771bd5133dac1ade388582a2c6af168d7f88964",
     "gen_undocumented_returns.py": "14f0b49c360fda3824162e0adab5910afbeb7d79ea6bce367a885b6b78ea97bb",
-    "hookpolicy.lua": "61e7226f2695f2e2999caeed6ea41ecb23eeadfa4ca2c5168b568694241a0cf1",
-    "instrument.lua": "0458145c18888024db1b7aa9919ba4f462714348c27bebe3a97bbc4fd222c31c",
+    "hookpolicy.lua": "bec68e5153f14707d662357cb0c7fd7668773a35f9484135efcdb89bd2c9a980",
+    "instrument.lua": "2f317ea1024c2b76635fea2b5edf7168cb7baee9840367325db00bc9733a456e",
     "layout.lua": "2310ddc299e8fab165249b2378ae4b7f451f008c97078ad7f2dcbccad57b9ae2",
-    "loader.lua": "8cd35c555c685514e339b2143547d8c48373bf8fef11bb1fdccbe4ef738d2147",
+    "loader.lua": "bb92fe36de7acb3ba96744ab2fe713a42c3f37a36d03ef38f36b8157e9e2af34",
     "natives.lua": "bed663c22173fbba91df42b08e74f15a9ad5f9edc4567f641bb5a8f2fb2f861d",
     "restrictions.txt": "9a0fade77d3f15663ab66e0bc1c645be23b7278869a9c941a8292689e9ebae58",
     "run.lua": "e6e56667941e48b841cad93df9184974547ef47566daf0ac7cc91fca8dd1357b",
@@ -34,11 +34,11 @@
     "stubs/TomTom/TomTom.lua": "c5e0f96b474079ddd2fdb8664048b4b8181742036bea5532b844e1c02601ca00",
     "stubs/TomTom/TomTom.toc": "45589ad54bd4e945ba7be394fcb3c7fb5e205b700135719a93cf773b3c21f843",
     "sync.py": "e4ae90eccb6678113b99aa83ad13088c14a595b31eef030717443115be9aa653",
-    "taint.lua": "8944d036c9e188f838feb51660d402e48d14104e29b38ccf694c4d17ddc6f55b",
-    "templates.lua": "4039b5bbe8b2b9253b6c8027a7bba68d5b8bd3d7a7be99394a518f762d4e8fa0",
+    "taint.lua": "d1b88ff04c664ffdd32f80a01c682d35b5f99693799e3da7d6b8909521f2da22",
+    "templates.lua": "63dcb8f2b90d32eb391563c5e27a7c6d3b7fc377e5833dfa5363bcd54dc2cdb6",
     "toc.lua": "0a12a89a407e9e43a9fa399cbcd80f2ca3729e07c890d2f5f108abb6b48ebc04",
     "tooltip.lua": "40c470b960fdfb372dd057f9ae46977d57ef993d964b49aa8afa82daef33aa99",
-    "transform.lua": "8839f2bb73a18d62a8e2f1be8883fda4c4b6832bcdfbf6b27150235f84f7794e",
+    "transform.lua": "bdd739ee1330dc8d253fee2700b85143b343524eb01e67c93fc9d86aa9590d09",
     "undocumented_returns.lua": "b1d29cc3a0f2bf9cd4427c72d486885e128fc1ca28f00299cd0a501e851e0bf1",
     "veil.lua": "7e5deadc3d5714033d70e0a568096a1f08b196500f9692f3f185f11a8695aa36",
     "watch.lua": "a47223a177866d2b8bdef6042f00dd4f7f232944f44c6695adf8a903b3a45d96",

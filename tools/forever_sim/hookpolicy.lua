@@ -8,23 +8,26 @@
 --   client       the receiver was created by client code (creator nil or false), so the hook is a WFA-38 violation,
 --                even when a Blizzard template or an addon-owned parent surrounded its creation
 --   addon        the receiver was created by an addon, so it is not Blizzard's Lua state and the hook is exempt
---   unsupported  the receiver has no tracked widget creation (a plain or foreign table); the ledger does not guess
+--   unsupported  the receiver has no tracked creation; the ledger does not guess
 --
 -- Names, templates, parents, method origins and unknown tables are never evidence of client ownership. The ledger
--- is not part of the default scenario run: cjber/field-guide-forever#576 still carries a known client-widget hook,
--- so a scenario opts in with sim:expectNoDisallowedHooks(addon).
+-- is not part of the default scenario run. A scenario opts in with sim:expectNoDisallowedHooks(addon).
 local M = {}
 
-local function classify(state, target)
+local function classify(widget, taint, target)
 	if type(target) ~= "table" then
 		return "unsupported", nil, "the receiver is not a table"
 	end
-	local s = state[target]
-	if not s then
-		return "unsupported", nil, "the receiver has no tracked widget creation provenance"
+	local creator
+	if widget then
+		creator = widget.creator or false
+	elseif taint then
+		creator = taint.tableCreator(target)
 	end
-	local creator = s.creator
-	if creator == nil or creator == false then
+	if creator == nil then
+		return "unsupported", nil, "the receiver has no tracked creation provenance"
+	end
+	if creator == false then
 		return "client", nil, "the receiver was created by client code"
 	end
 	return "addon", creator, "the receiver was created by addon " .. tostring(creator)
@@ -55,8 +58,8 @@ function Ledger:record(call)
 	if not caller or not caller.addon then
 		return nil
 	end
-	local kind, creator, reason = classify(self.state, call.target)
 	local s = self.state[call.target]
+	local kind, creator, reason = classify(s, self.taint, call.target)
 	local entry = {
 		addon = caller.addon,
 		file = caller.source,
@@ -120,7 +123,7 @@ function Ledger:expectNoDisallowed(addon)
 	end
 	local lines = {}
 	if #violations > 0 then
-		lines[#lines + 1] = "object-form hooksecurefunc on client-owned widgets:"
+		lines[#lines + 1] = "object-form hooksecurefunc on client-owned receivers:"
 		for _, line in ipairs(violations) do
 			lines[#lines + 1] = "  " .. line
 		end
