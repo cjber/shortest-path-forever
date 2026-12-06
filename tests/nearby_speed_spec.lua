@@ -1,5 +1,5 @@
--- Drive the real Nearby panel on Eastern Kingdoms nav. Copy this file and services_panel_frames.lua to main and
--- run with --bench for a comparison without assertions. Add --reload to measure only a cold reload.
+-- Drive the real Nearby panel on built walking tiles around Stormwind. Copy this file and services_panel_frames.lua to
+-- main and run with --bench for a comparison without assertions. Add --reload to measure only a cold reload.
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns = driver.ns
 for _, f in ipairs({
@@ -10,15 +10,49 @@ for _, f in ipairs({
 	"Data/Walks.lua",
 	"Data/TownAreas.lua",
 	"Data/Heights.lua",
+	"Routing/MeshTile.lua",
 	"Data/IdleSpawns.lua",
 	"Data/Services.lua",
-	"Routing/PathGrid.lua",
+	"Routing/MeshGeometry.lua",
+	"Routing/MeshPoly.lua",
+	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGates.lua",
+	"Routing/MeshGraph.lua",
+	"Routing/MeshFalls.lua",
+	"Routing/MeshRecords.lua",
+	"Routing/MeshEdges.lua",
+	"Routing/Mesh.lua",
+	"Routing/MeshQueue.lua",
+	"Routing/MeshCorridor.lua",
+	"Routing/MeshWalk.lua",
+	"Routing/MeshSight.lua",
+	"Routing/MeshPath.lua",
+	"Routing/MeshCoarse.lua",
 	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 }) do
 	driver.load(f)
 end
-assert(loadfile("tools/load_nav.lua"))(0)
+-- Level ground over the nine ADT tiles around Stormwind (144 sub-tiles); the rows are the places on them.
+package.path = "tests/?.lua;" .. package.path
+local meshEnv, build = require("mesh_env"), require("mesh_build")
+ns.MeshTile.inflate = meshEnv.inflate
+local ROWS, COLS = { 188, 199 }, { 116, 127 }
+local tiles = {}
+for row = ROWS[1], ROWS[2] do
+	for col = COLS[1], COLS[2] do
+		local tile = build.tile(row, col)
+		build.grid(tile, { x0 = 16, y0 = 16, n = 10, m = 10, s = 200 })
+		tiles[row * build.ROW + col] = tile
+	end
+end
+build.gates(tiles)
+local edges = build.gateEdges(tiles)
+build.install(meshEnv, 0, tiles, edges)
+driver.env.ShortestPathForeverMesh = ShortestPathForeverMesh
+local function onMesh(x, y)
+	local row, col = ns.MeshTile.At(x, y)
+	return row >= ROWS[1] and row <= ROWS[2] and col >= COLS[1] and col <= COLS[2]
+end
 driver.load("Core/APIInput.lua")
 driver.load("Core/APIStops.lua")
 driver.load("Core/API.lua")
@@ -42,11 +76,18 @@ for _, f in ipairs({
 }) do
 	driver.load(f)
 end
-local nextFrame
+local due = {}
 ns.Path.after = function(fn, delay)
-	-- All three positions are visited within the terrain cache's 30-second linger.
 	if not delay then
-		nextFrame = fn
+		due[#due + 1] = fn
+	end
+end
+-- Frames in which a walk ran a slice.
+local walking = 0
+ns.Mesh.after = function(fn)
+	due[#due + 1] = function()
+		walking = walking + 1
+		fn()
 	end
 end
 ns.faction, ns.water, ns.speed, ns.known = "Alliance", false, 7, {}
@@ -54,13 +95,16 @@ for id in pairs(ns.TaxiNodes) do
 	ns.known[id] = true
 end
 ns.teleports, ns.teleportReady = {}, {}
-driver.load("Routing/Floor.lua")
+driver.load("Routing/MeshFloor.lua")
 
 local function ui(x, y)
 	return 0.5 - y / 50000, 0.5 - x / 50000
 end
 local rows = {}
 local function add(key, id, x, y)
+	if not onMesh(x, y) then
+		return
+	end
 	rows[key] = rows[key] or {}
 	local p = { map = 1453, id = id, name = key .. id, world = { map = 0, x = x, y = y } }
 	p.x, p.y = ui(x, y)
@@ -191,9 +235,7 @@ for _, method in ipairs({ "FindMany", "FindCost" }) do
 	end
 end
 local function pump()
-	local fn = nextFrame
-	nextFrame = nil
-	fn()
+	table.remove(due, 1)()
 end
 driver.load("UI/ServicesPanel.lua")
 
@@ -221,7 +263,7 @@ for index, step in ipairs(steps) do
 	at = step[2]
 	driver.move(at)
 	ns.Floor.Sample(0, at.x, at.y)
-	while nextFrame do
+	while due[1] do
 		pump()
 	end
 	jobs, currentFrame, decided = {}, 0, nil
@@ -232,7 +274,7 @@ for index, step in ipairs(steps) do
 		-- The move happened just after the preceding tick. Advance to the next movement check.
 		tick()
 	end
-	local first, allShown, walkFrames, slices = nil, nil, 0, 0
+	local first, allShown, walkFrames = nil, nil, 0
 	while currentFrame < 3000 do
 		local shown = 0
 		for key, value in pairs(times()) do
@@ -246,17 +288,14 @@ for index, step in ipairs(steps) do
 		if shown == #rowsInOrder then
 			allShown = allShown or currentFrame
 		end
-		if not nextFrame then
+		if not due[1] then
 			break
 		end
 		currentFrame = currentFrame + 1
+		local walked = walking
 		pump()
-		local total = 0
-		for _, job in ipairs(jobs) do
-			total = total + job.frames
-		end
-		if total > slices then
-			walkFrames, slices = walkFrames + 1, total
+		if walking > walked then
+			walkFrames = walkFrames + 1
 		end
 	end
 	print(
@@ -281,7 +320,7 @@ for index, step in ipairs(steps) do
 		and decided ~= nil
 		and allShown <= decided
 		and decided <= (strict and 400 or math.huge)
-		and not nextFrame
+		and not due[1]
 	if index > 1 then
 		movementPassed = movementPassed and tickSeconds <= 1 and allShown ~= nil and allShown <= 60 and #jobs > 0
 	end

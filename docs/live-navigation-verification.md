@@ -1,7 +1,7 @@
 # Verify navigation in the game client
 
-Use a packaged build. The AddOns directory must contain `ShortestPathForever` with its `Nav/` directory of
-compressed walking maps, and no separate walking-map addon. Leave unrelated addons enabled for the integration run. Capture the client build and addon version
+Use a packaged build. The AddOns directory must contain `ShortestPathForever` and the walking-mesh block addons
+`Data/MeshIndex.lua` names (`ShortestPathForeverMesh*`). Leave unrelated addons enabled for the integration run. Capture the client build and addon version
 with the results in [issue #103](https://github.com/cjber/shortest-path-forever/issues/103).
 
 ## Cold cross-continent journey
@@ -24,9 +24,9 @@ with the results in [issue #103](https://github.com/cjber/shortest-path-forever/
 ## Evidence
 
 Record the observed route, character travel options, client build, addon version and other loaded addons.
-Save `/path perf` output before and after landing. Its CPU and memory figures describe the main addon, decoded terrain included.
+Save `/path perf` output before and after landing. Its CPU and memory figures describe the main addon, decoded mesh tiles included.
 Capture errors or blocked-action messages verbatim. If a result fails, include the shortest reproducible sequence.
 
-These checks are pending. Offline specs cover retained-route arrival, cancellation, on-demand terrain decoding,
+These checks are pending. Offline specs cover retained-route arrival, cancellation, on-demand mesh tile loading,
 combat suspension and performance-memory accounting, but do not establish live loading or secure UI behaviour.
 Completion requires a manual in-game run.

@@ -16,11 +16,6 @@ if SPEC is None or SPEC.loader is None:
 LINT = importlib.util.module_from_spec(SPEC)
 sys.modules[SPEC.name] = LINT
 SPEC.loader.exec_module(LINT)
-PACK_SPEC = importlib.util.spec_from_file_location("pack_nav", Path(__file__).parents[1] / "tools/pack_nav.py")
-if PACK_SPEC is None or PACK_SPEC.loader is None:
-    raise RuntimeError("cannot load tools/pack_nav.py")
-PACK = importlib.util.module_from_spec(PACK_SPEC)
-PACK_SPEC.loader.exec_module(PACK)
 
 
 class CoverageTests(unittest.TestCase):
@@ -45,43 +40,6 @@ class CoverageTests(unittest.TestCase):
             )
             self.assertNotEqual(result.returncode, 0)
             self.assertIn("hard 10 MiB limit: Map.lua", result.stderr)
-
-
-class ToolArgumentTests(unittest.TestCase):
-    tools = Path(__file__).parents[1] / "tools"
-
-    def test_pack_rejects_an_explicit_split_part(self):
-        with tempfile.TemporaryDirectory(prefix="spf-pack-") as directory:
-            part = Path(directory) / "Nav1_floor.lua"
-            part.write_text(PACK.PART_HEADER)
-            result = subprocess.run(
-                [sys.executable, str(self.tools / "pack_nav.py"), str(part)],
-                capture_output=True,
-                text=True,
-                check=False,
-            )
-        self.assertNotEqual(result.returncode, 0)
-        self.assertIn("Nav1_floor.lua", result.stderr)
-
-    def test_gen_nav_rejects_a_missing_map_and_unknown_flags(self):
-        with tempfile.TemporaryDirectory(prefix="spf-nav-") as directory:
-            for args in (
-                ["out.lua", "--mapp", "1"],
-                ["out.lua"],
-                ["out.lua", "--map"],
-                ["a.lua", "b.lua", "--map", "1"],
-            ):
-                result = subprocess.run(
-                    [sys.executable, str(self.tools / "baker/gen_nav.py"), *args],
-                    cwd=directory,
-                    env={"NAV_MM": directory, "PATH": ""},
-                    capture_output=True,
-                    text=True,
-                    check=False,
-                )
-                self.assertEqual(result.returncode, 2, f"{args}: {result.stderr}")
-                self.assertIn("usage:", result.stderr)
-            self.assertEqual(list(Path(directory).iterdir()), [])
 
 
 class MultivalueTests(unittest.TestCase):
@@ -176,17 +134,12 @@ def write_strict_fixture(root, fixture):
     for source in root.glob("*.lua"):
         shutil.copy2(source, fixture / source.name)
     for source in [
-        *(root / name for name in ("Core", "Routing", "Journey", "Transport", "UI", "types", "Data", "Nav")),
+        *(root / name for name in ("Core", "Routing", "Journey", "Transport", "UI", "types", "Data")),
     ]:
         shutil.copytree(source, fixture / source.name)
     for name, mistake in (("Data/Routes.lua", "ns.Routes[241].period = false"),):
         with (fixture / name).open("a") as output:
             output.write("\n" + mistake + "\n")
-    for map_id in (0, 1, 2991):
-        path = fixture / f"Nav/Nav{map_id}.lua"
-        path.write_text(path.read_text().replace("\tcells = 67,", '\tcells = "bad",'))
-    path = fixture / "Nav/Nav1_1.lua"
-    path.write_text(path.read_text() + "\ndata.packed.floor[1] = false\n")
     (fixture / ".luarc.json").write_text(json.dumps(config))
     (fixture / "probe.lua").write_text("""
 C_ClassColor.GetClassColor("MAGE", 1)
@@ -305,15 +258,9 @@ class LuaLSGateTests(unittest.TestCase):
             self.assertIn("probe.lua:2: redundant-parameter:", printer.stdout)
             self.assertIn("Undefined field `NoSuchExport`", printer.stdout)
             self.assertIn("probe.lua:26: param-type-mismatch:", printer.stdout)
-            for name in (
-                "Data/Routes.lua",
-                "Nav/Nav0.lua",
-                "Nav/Nav1.lua",
-                "Nav/Nav1_1.lua",
-                "Nav/Nav2991.lua",
-            ):
-                codes = {d["code"] for d in diagnostics_by_file.get((fixture / name).as_uri(), [])}
-                self.assertIn("assign-type-mismatch", codes, f"Types lost or file skipped: {name}")
+            name = "Data/Routes.lua"
+            codes = {d["code"] for d in diagnostics_by_file.get((fixture / name).as_uri(), [])}
+            self.assertIn("assign-type-mismatch", codes, f"Types lost or file skipped: {name}")
 
 
 if __name__ == "__main__":

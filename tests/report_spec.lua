@@ -61,7 +61,7 @@ local leg = {
 local plan = { legs = { leg }, waterMode = false }
 local ns = {
 	core = { Report = shared.ReportFor("ShortestPathForever") },
-	db = { journey = true, avoidHighZones = true, followRoads = false, roadDetour = 50, useWaterWalking = false },
+	db = { journey = true, avoidHighZones = true, useWaterWalking = false },
 	charDB = { avoided = { { kind = "flight", ids = { "1:2", "2:3" }, name = "Fly to Test" } } },
 	Locate = function() end,
 	KnownFlightPointsByContinent = function()
@@ -94,7 +94,7 @@ local ns = {
 		return "Goal"
 	end,
 }
-env.ShortestPathForeverPathData = { [0] = { format = 3, cells = 67, zstep = 2, steep = true, climbChecked = true } }
+env.ShortestPathForeverMesh = { [0] = { digest = "abc123" } }
 local chunk = assert(loadfile("Core/Report.lua"))
 setfenv(chunk, env)("ShortestPathForever", ns)
 local function contains(text, expected)
@@ -105,11 +105,11 @@ local function report()
 end
 local text = report()
 contains(text, "ShortestPathForever test-version | WoW 1.60.1 (70938) 16001")
-contains(text, "avoidHighZones true, followRoads false, roadDetour 50, useWaterWalking false")
+contains(text, "avoidHighZones true, useWaterWalking false")
 contains(text, ("x %.17g y 2 z unknown"):format(leg.from.x))
 contains(text, "map 0 x 3 y 4 z 0")
 contains(text, "measured false, drawn false, placeholder true, deferred true; estimated cost false")
-contains(text, "format 3, cells 67, zstep 2, steep true, climbChecked true; revision unknown")
+contains(text, "Walking map 0: mesh abc123")
 contains(text, "Plan water walking: false")
 contains(text, "Avoided transport: 1\n  flight 1:2, 2:3 (Fly to Test)")
 assert(not text:find("Search first route", 1, true), "no timings before a journey search has any")
@@ -132,13 +132,13 @@ contains(text, "measured true, drawn true, placeholder unknown, deferred unknown
 -- A retained older drawing is not proof that the current search has measured this leg.
 leg.measured = false
 contains(report(), "measured false, drawn true")
-env.ShortestPathForeverPathData = nil
-ns.db.roadDetour, plan.waterMode, leg.estimated = nil, nil, nil
+env.ShortestPathForeverMesh = nil
+ns.db.useWaterWalking, plan.waterMode, leg.estimated = nil, nil, nil
 text = report()
-contains(text, "roadDetour unknown")
+contains(text, "useWaterWalking unknown")
 contains(text, "Plan water walking: unknown")
 contains(text, "estimated cost unknown")
-contains(text, "Nav map 0: unknown")
+contains(text, "Walking map 0: none")
 -- Completed walks must not crowd the active fifth leg out of the shared 1000-character section.
 leg.from.x, leg.from.y = -8949.951171875, -132.4931640625
 leg.to.x, leg.to.y, leg.to.z = -8833.37890625, 628.5546875, 94.375
@@ -163,11 +163,11 @@ contains(text, "Walk 5:")
 contains(text, ("map 0 x %.17g y 700.5 z 0"):format(active.from.x))
 contains(text, ("map 0 x %.17g y 800.25 z unknown"):format(active.to.x))
 contains(text, "measured false, drawn true, placeholder unknown, deferred unknown; estimated cost unknown")
-contains(text, "Nav map 0: unknown")
-env.ShortestPathForeverPathData = { [0] = { format = 3, cells = 67, zstep = 2, steep = true, climbChecked = true } }
+contains(text, "Walking map 0: none")
+env.ShortestPathForeverMesh = { [0] = { digest = "abc123" } }
 text = report()
 contains(text, "> 5. walk to Goal, 1s, walk failed: unreachable")
 contains(text, ("Walk 5: map 0 x %.17g y 700.5 z 0"):format(active.from.x))
 contains(text, ("map 0 x %.17g y 800.25 z unknown"):format(active.to.x))
-contains(text, "format 3, cells 67, zstep 2, steep true, climbChecked true; revision unknown")
+contains(text, "Walking map 0: mesh abc123")
 print("report_spec: passed")

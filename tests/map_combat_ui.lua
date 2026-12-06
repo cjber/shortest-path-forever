@@ -2,7 +2,7 @@
 -- client is not yet in lockdown while it delivers PLAYER_REGEN_DISABLED, and no longer is at PLAYER_REGEN_ENABLED, so
 -- the handler has to go by the event, not by InCombatLockdown().
 local source = ""
-for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_map.lua" }) do
+for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_client_apis.lua", "tests/ui_map.lua" }) do
 	local file = assert(io.open(part))
 	source = source .. file:read("*a")
 	file:close()

@@ -2,7 +2,10 @@
 
 # Written by the generators under tools/ (each file's header names its own); never hand-edit.
 Data/*.lua linguist-generated=true
-Nav/*.lua linguist-generated=true
 
 # Rewritten by tools/check_screenshots.py --record after a render.
 docs/screenshots/scenes/*.sha256 linguist-generated=true
+# A walking-map block's Tiles.lua holds raw bytes in string literals (tools/baker/mesh_blocks.py): diffs show it as binary.
+Mesh/*/Tiles.lua -diff linguist-generated=true
+# The long-range layer's blobs are raw zlib bytes in string literals (tools/baker/mesh_import.py).
+Data/MeshCoarse.lua -diff

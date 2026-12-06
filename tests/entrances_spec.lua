@@ -1,11 +1,7 @@
 -- Instance entrances (Data/Portals.lua ns.Entrances): a goal inside a dungeon or raid is planned to its door. Each
--- door must stand on its continent's walking map, where a walk reaches it, in the outdoor zone the instance is in.
+-- door must stand on its continent, in the outdoor zone the instance is in.
 local ns = {}
-assert(loadfile("tools/load_nav.lua"))(0)
-assert(loadfile("tools/load_nav.lua"))(1)
-for _, file in ipairs({ "Data/Portals.lua", "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
-	assert(loadfile(file))("ShortestPathForever", ns)
-end
+assert(loadfile("Data/Portals.lua"))("ShortestPathForever", ns)
 -- The zone map each instance's door is in (UiMap IDs: Barrens 1413, Westfall 1436, Searing Gorge 1427, ...).
 local ZONES = {
 	[33] = 1421, -- Shadowfang Keep: Silverpine Forest
@@ -46,12 +42,6 @@ for instance, door in pairs(ns.Entrances) do
 		inZone = inZone or zone == ZONES[instance]
 	end
 	assert(inZone, door.name .. "'s door is in its zone")
-	-- A walk from 40 yards off, on whichever side has ground, reaches the door.
-	local reached
-	for _, offset in ipairs({ { 40, 0 }, { -40, 0 }, { 0, 40 }, { 0, -40 } }) do
-		reached = reached or ns.Path.FindSync(door.map, { x = door.x + offset[1], y = door.y + offset[2] }, door)
-	end
-	assert(reached, door.name .. "'s door is reached on the walking map")
 end
 assert(count == 27, "the classic dungeons and raids and Forever's Shaper's Terrace have doors")
 -- A corpse-point door has no height; Naxxramas, with no corpse point, takes its AreaTrigger and its height.

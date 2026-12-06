@@ -1,6 +1,6 @@
 -- Per-kind visibility reaches the real map layer, including a mixed-service NPC's icon cache.
 local source = ""
-for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_map.lua" }) do
+for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_client_apis.lua", "tests/ui_map.lua" }) do
 	local file = assert(io.open(part))
 	source = source .. file:read("*a")
 	file:close()

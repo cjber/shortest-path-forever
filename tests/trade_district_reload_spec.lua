@@ -1,9 +1,17 @@
--- The reported Trade District start (#1518): a level 21 hunter targets Auctioneer Fitch from 60.37, 70.69 (uiMap
--- 1453). The only checks are Linen Bandage's 15 yd and Hunter's Mark's 100 yd, so the band holds the street and the
--- ground beneath it, and a walk from "player" used to start on the ground, straight through the Auction House. A
--- settled floor saved at logout keeps the street across the reload; when even that cannot tell, the API refuses.
-local ns = { db = {}, charDB = {} }
-assert(loadfile("tools/load_nav.lua"))(0)
+-- The reported Trade District start (#1518): a level 21 hunter targets Auctioneer Fitch. The only checks are Linen
+-- Bandage's 15 yd and Hunter's Mark's 100 yd, so the band holds the street and the ground beneath it, and a walk from
+-- "player" used to start on the ground, straight through the Auction House. A settled floor saved at logout keeps the
+-- street across the reload; when even that cannot tell, the API refuses.
+-- Built here as one tile of two stacked floors: the street at z 97 with a wall across it, the ground at z 60 under it.
+package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+local build = require("mesh_build")
+local ns = env.load()
+ns.db, ns.charDB = {}, {}
+
+local MAP, ROW, COL, Q, SIDE = 0, 40, 40, 75, 26 -- the tile, the quad side in steps (5 yd), quads a side
+local STREET, GROUND = 97, 60
+
 ns.Init = function(fn)
 	fn()
 end
@@ -22,7 +30,11 @@ _G.CreateFrame = function()
 	return frame
 end
 
-local map, player = 0, { map = 0, x = 0, y = 0, z = 97 }
+local now = 0
+_G.GetTime = function()
+	return now
+end
+local player = { map = MAP, x = 0, y = 0, z = STREET }
 local inCombat, swimming, falling = false, false, false
 local watching, onTaxi, nearLift = false, false, nil
 local units = {}
@@ -124,24 +136,9 @@ ns.NearestDockSpot = function()
 end
 ns.PlanContext = {}
 
-for _, file in ipairs({
-	"Routing/PathGrid.lua",
-	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
-	"Routing/Floor.lua",
-	"Data/IdleSpawns.lua",
-	"Data/SpellTargets.lua",
-	"Routing/Band.lua",
-	"Journey/JourneySearch.lua",
-	"Core/APIInput.lua",
-	"Core/APIWalks.lua",
-}) do
-	assert(loadfile(file))("ShortestPathForever", ns)
-end
-local Path, Floor, Input = ns.Path, ns.Floor, ns.APIInput
-
+-- Tile decodes wait for drain, as the client runs them on later frames.
 local queued = {}
-Path.after = function(fn)
+ns.Mesh.after = function(fn)
 	queued[#queued + 1] = fn
 end
 local function drain()
@@ -150,19 +147,77 @@ local function drain()
 	end
 end
 
--- Stormwind City (uiMap 1453) fractions in world yards, as the Trade District specs use.
-local function world(mx, my)
-	return { x = -7996 - my * 1158, y = 1723 - mx * 1738 }
+for _, file in ipairs({
+	"Routing/Path.lua",
+	"Data/SpellTargets.lua",
+	"Routing/Band.lua",
+	"Routing/MeshFloor.lua",
+	"Journey/JourneyEstimate.lua",
+	"Journey/JourneyBatches.lua",
+	"Journey/JourneySearch.lua",
+	"Core/APIInput.lua",
+	"Core/APIWalks.lua",
+}) do
+	assert(loadfile(file))("ShortestPathForever", ns)
 end
-local WALK7 = world(0.6037, 0.7069) -- 60.37, 70.69: Hunter's Mark only, the band holds both floors
-local WALK8 = world(0.6124, 0.7012) -- 61.24, 70.12: Linen Bandage answers, the band holds the street
-local GOAL = world(0.6136, 0.7306) -- 61.36, 73.06
--- Auctioneer Fitch's one idle spawn. His cell holds the street (96, 100) and the ground under the city (60).
+local Floor, Input, Mesh = ns.Floor, ns.APIInput, ns.Mesh
+
+-- Quad (i, j) of the street is a wall: a line across the tile with a way round either end.
+local function wall(i, j)
+	return i == 12 and j >= 4 and j <= 22
+end
+-- The street's height at lattice point (i, j): a yard up over a few quads, a step the walk takes on the same floor.
+local function street(i, j)
+	return (i >= 18 and i <= 20 and j >= 18 and j <= 20) and STREET + 1 or STREET
+end
+
+-- The two floors as quads on a lattice of Q steps, each floor's vertices its own, so the floors share no edge.
+do
+	local tile = build.tile(ROW, COL)
+	for _, floor in ipairs({ "ground", "street" }) do
+		local vid = {}
+		local function v(i, j)
+			local key = i * 100 + j
+			if not vid[key] then
+				local z = floor == "street" and street(i, j) or GROUND
+				tile.verts[#tile.verts + 1] = { 16 + i * Q, 16 + j * Q, z * 2 }
+				vid[key] = #tile.verts
+			end
+			return vid[key]
+		end
+		for i = 0, SIDE - 1 do
+			for j = 0, SIDE - 1 do
+				if not (floor == "street" and wall(i, j)) then
+					local a, b, c, d = v(i, j), v(i + 1, j), v(i + 1, j + 1), v(i, j + 1)
+					for _, tri in ipairs({ { a, b, d }, { b, c, d } }) do
+						tile.tris[#tile.tris + 1] = tri
+						tile.cls[#tile.cls + 1] = 0
+						tile.piece[#tile.piece + 1] = 0
+					end
+				end
+			end
+		end
+	end
+	local tiles = { [ROW * build.ROW + COL] = tile }
+	build.gates(tiles)
+	build.install(env, MAP, tiles)
+end
+
+-- World yards of lattice position (i, j) in quads.
+local function world(i, j)
+	local x, y = build.world(ROW, COL, 16 + i * Q, 16 + j * Q)
+	return { x = x, y = y }
+end
+local WALK7 = world(14.5, 9.5) -- 25 yd from Fitch: Hunter's Mark only, the band holds both floors
+local WALK8 = world(14.5, 6.5) -- 10 yd from Fitch: Linen Bandage answers, the band holds the street
+local GOAL = world(6.5, 13.5) -- across the wall
+-- Auctioneer Fitch's one idle spawn, on the street.
 local FITCH = 8719
 local fitch = {}
 do
-	local x, y, z = ns.IdleSpawns[map][FITCH]:match("^(%S+) (%S+) (%S+)$")
-	fitch.x, fitch.y, fitch.z = tonumber(x), tonumber(y), tonumber(z)
+	local p = world(14.5, 4.5)
+	ns.IdleSpawns = { [MAP] = { [FITCH] = string.format("%.2f %.2f %d", p.x, p.y, STREET) } }
+	fitch.x, fitch.y, fitch.z = p.x, p.y, STREET
 	fitch.guid = "Creature-0-0-0-0-8719-0000000001"
 	units.target = fitch
 end
@@ -172,10 +227,20 @@ local function equal(actual, expected, label)
 end
 
 local function sample(at)
+	now = now + 1
 	player.x, player.y = at.x, at.y
-	Floor.Sample(map, player.x, player.y)
+	Floor.Sample(MAP, player.x, player.y)
 	drain()
-	Floor.Sample(map, player.x, player.y)
+	Floor.Sample(MAP, player.x, player.y)
+end
+
+-- The walk from point to GOAL, which must stay on the street.
+local function onStreet(point, label)
+	local w = assert(Mesh.Walk(MAP, point, GOAL), "a walk to GOAL")
+	assert(#w.points > 2, label .. " bends round the wall")
+	for _, step in ipairs(w.points) do
+		assert(step.z > 85, label .. " stays on the street: " .. step.z)
+	end
 end
 
 local function logout()
@@ -192,7 +257,7 @@ end
 -- A reload starts the module fresh: no followed floor, and the saved record read again at its first sample.
 local function reload()
 	frames = {}
-	assert(loadfile("Routing/Floor.lua"))("ShortestPathForever", ns)
+	assert(loadfile("Routing/MeshFloor.lua"))("ShortestPathForever", ns)
 	Floor = ns.Floor
 	-- Core/Core.lua's PLAYER_ENTERING_WORLD handler calls exactly this; this small client does not load Core.lua.
 	-- The first world entry after load keeps the floor saved at logout.
@@ -206,7 +271,7 @@ local function saveStreet()
 	sample(WALK8)
 	units.target = nil
 	sample(WALK7)
-	assert(Floor.Height(map, WALK7.x, WALK7.y), "a settled street to save")
+	assert(Floor.Height(MAP, WALK7.x, WALK7.y), "a settled street to save")
 	logout()
 	return assert(ns.charDB.floor, "the floor is saved")
 end
@@ -230,7 +295,7 @@ do
 	Floor.Forget()
 	units.target = fitch
 	sample(WALK7)
-	equal(Floor.Height(map, WALK7.x, WALK7.y), nil, "the street and the ground are both still possible")
+	equal(Floor.Height(MAP, WALK7.x, WALK7.y), nil, "the street and the ground are both still possible")
 	local point, reason = Input.PlayerStart()
 	equal(point, nil, "the reported start has no height")
 	equal(reason, "floor", "the reported start refuses")
@@ -247,7 +312,7 @@ end
 
 -- A cold start before any sample: the decode is pending, so the floor is not known yet and both APIs refuse.
 do
-	Floor.Forget()
+	reload()
 	units.target = fitch
 	player.x, player.y = WALK7.x, WALK7.y
 	local point, reason = Input.PlayerStart()
@@ -264,15 +329,12 @@ do
 	Floor.Forget()
 	units.target = fitch
 	sample(WALK8)
-	local height = assert(Floor.Height(map, WALK8.x, WALK8.y), "the bandage settles the street")
+	local height = assert(Floor.Height(MAP, WALK8.x, WALK8.y), "the bandage settles the street")
 	assert(height > 85, "the settled floor is the street: " .. tostring(height))
 	local point, reason = Input.PlayerStart()
 	equal(reason, nil, "the narrow band does not refuse")
 	assert(point and point.z and point.z > 85, "the walk starts on the street")
-	local route = assert(Path.FindSync(map, point, GOAL))
-	for _, step in ipairs(route) do
-		assert(not step.z or step.z > 85, "the route stays on the streets: " .. tostring(step.z))
-	end
+	onStreet(point, "the route")
 end
 
 -- Across the reload: settle on the street at walk 8, walk to the reported spot while Floor follows it, save at
@@ -282,13 +344,13 @@ do
 	units.target = fitch
 	sample(WALK8)
 	units.target = nil
-	-- The street is followed a cell at a time to the reported spot; no range check can settle it there.
+	-- The street is followed to the reported spot; no range check can settle it there.
 	sample(WALK7)
-	local settled = assert(Floor.Height(map, WALK7.x, WALK7.y), "the street is followed to the reported spot")
+	local settled = assert(Floor.Height(MAP, WALK7.x, WALK7.y), "the street is followed to the reported spot")
 	assert(settled > 85, "and it is the street: " .. tostring(settled))
 	logout()
 	local record = assert(ns.charDB.floor, "logout saves the settled floor")
-	equal(record.map, map, "saved map")
+	equal(record.map, MAP, "saved map")
 	equal(record.z, settled, "saved height")
 	equal(record.nav, ns.NavVersion(), "saved walking data")
 
@@ -297,25 +359,14 @@ do
 	local point, reason = Input.PlayerStart()
 	equal(reason, nil, "the saved floor is not refused after a reload")
 	assert(point and point.z and point.z > 85, "the walk starts on the saved street: " .. tostring(point and point.z))
-	local route = assert(Path.FindSync(map, point, GOAL))
-	for _, step in ipairs(route) do
-		assert(not step.z or step.z > 85, "the reloaded route stays on the streets: " .. tostring(step.z))
-	end
+	onStreet(point, "the reloaded route")
 	equal(ns.charDB.floor, nil, "the saved floor is spent by its first fresh sample")
 end
 
 -- The travel tick's Forget when no position is readable yet (common in the first frames after login) leaves the
 -- saved floor for the first real sample.
 do
-	Floor.Forget()
-	units.target = fitch
-	sample(WALK8)
-	units.target = nil
-	sample(WALK7)
-	assert(Floor.Height(map, WALK7.x, WALK7.y), "a settled street to save")
-	logout()
-	assert(ns.charDB.floor, "the floor is saved")
-
+	saveStreet()
 	reload()
 	Floor.Forget() -- a tick with no position yet
 	sample(WALK7)
@@ -342,7 +393,7 @@ do
 	reload()
 	nearLift = 1001
 	player.x, player.y = WALK7.x, WALK7.y
-	Floor.Sample(map, player.x, player.y)
+	Floor.Sample(MAP, player.x, player.y)
 	nearLift = nil
 	equal(ns.charDB.floor, nil, "a lift clears the unspent floor")
 	Floor.Forget()
@@ -351,7 +402,7 @@ do
 	reload()
 	onTaxi = true
 	player.x, player.y = WALK7.x, WALK7.y
-	Floor.Sample(map, player.x, player.y)
+	Floor.Sample(MAP, player.x, player.y)
 	onTaxi = false
 	equal(ns.charDB.floor, nil, "a taxi clears the unspent floor")
 	Floor.Forget()
@@ -360,14 +411,7 @@ end
 -- A different walking version, a different spot, combat and a floor Floor never settled all drop the record.
 do
 	-- Walking data changed since the logout.
-	Floor.Forget()
-	units.target = fitch
-	sample(WALK8)
-	units.target = nil
-	sample(WALK7)
-	assert(Floor.Height(map, WALK7.x, WALK7.y))
-	logout()
-	assert(ns.charDB.floor, "saved before the version check")
+	saveStreet()
 	local nav = ns.NavVersion
 	ns.NavVersion = function()
 		return "other"
@@ -375,21 +419,16 @@ do
 	reload()
 	sample(WALK7)
 	equal(ns.charDB.floor, nil, "a saved floor is spent even when the version differs")
-	equal(Floor.Height(map, WALK7.x, WALK7.y), nil, "a different walking version leaves the floor unknown")
+	equal(Floor.Height(MAP, WALK7.x, WALK7.y), nil, "a different walking version leaves the floor unknown")
 	refuse(function()
 		return Input.PlayerStart()
 	end, "a different version")
 	ns.NavVersion = nav
 
-	-- The same floor saved at another spot.
-	Floor.Forget()
-	units.target = fitch
-	sample(WALK8)
-	units.target = nil
-	sample(WALK7)
-	assert(Floor.Height(map, WALK7.x, WALK7.y))
-	logout()
+	-- The same floor saved at another spot: WALK7 is 15 yd from WALK8, past the record's reach.
+	saveStreet()
 	reload()
+	units.target = nil
 	sample(WALK8)
 	equal(ns.charDB.floor, nil, "a saved floor is spent away from its spot")
 	refuse(function()
@@ -400,8 +439,8 @@ do
 	Floor.Forget()
 	units.target = fitch
 	sample(WALK8)
-	assert(Floor.Height(map, WALK8.x, WALK8.y))
-	ns.charDB.floor = { map = map, x = player.x, y = player.y, z = 99, nav = ns.NavVersion() }
+	assert(Floor.Height(MAP, WALK8.x, WALK8.y))
+	ns.charDB.floor = { map = MAP, x = player.x, y = player.y, z = 99, nav = ns.NavVersion() }
 	inCombat = true
 	logout()
 	inCombat = false
@@ -411,21 +450,22 @@ do
 	Floor.Forget()
 	units.target = nil
 	sample(WALK7)
-	equal(Floor.Height(map, WALK7.x, WALK7.y), nil, "no floor settled here")
-	ns.charDB.floor = { map = map, x = player.x, y = player.y, z = 99, nav = ns.NavVersion() }
+	equal(Floor.Height(MAP, WALK7.x, WALK7.y), nil, "no floor settled here")
+	ns.charDB.floor = { map = MAP, x = player.x, y = player.y, z = 99, nav = ns.NavVersion() }
 	logout()
 	equal(ns.charDB.floor, nil, "an unknown floor clears the saved floor")
 end
 
--- A Trade District cell (899, 1023) holds the street at 99 over the ground at 60, and the street at 98 in the next
--- cell is a step away: the walking map joins the two streets, so the floor is not split with the ground banded out.
+-- Where the street steps up a yard over the ground, the street's two heights are one floor the walk joins: with the
+-- ground banded out the floor is not split, and with no band the street and the ground are.
 do
-	local at = { x = -8839.8, y = 680.6 }
+	local at = world(19, 19)
 	Floor.Forget()
 	units.target = nil
 	sample(at)
-	local band = { map = map, lo = 85, hi = 200, anchors = {} }
-	assert(not Floor.Split(map, at.x, at.y, band), "two street surfaces a step apart are one floor")
+	equal(Floor.Split(MAP, at.x, at.y), true, "the street over the ground is split")
+	local band = { map = MAP, lo = 85, hi = 200, anchors = {} }
+	equal(Floor.Split(MAP, at.x, at.y, band), false, "the street's two heights a step apart are one floor")
 end
 
 print("trade_district_reload_spec: ok")

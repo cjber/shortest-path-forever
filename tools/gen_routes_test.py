@@ -1,4 +1,4 @@
-"""Generator tests: walk endpoints are appended to docks without touching transport data."""
+"""Generator tests: docks and routes render with their rounding, boarding surfaces and timetable units."""
 
 import importlib.util
 import re
@@ -14,7 +14,7 @@ if SPEC is None or SPEC.loader is None:
 GEN = importlib.util.module_from_spec(SPEC)
 SPEC.loader.exec_module(GEN)
 
-DOCKS = [(1, -1005.64, -3841.6, 0.0), (0, -14277.7, 582.9, -0.04)]
+DOCKS = [(1, -1005.64, -3841.6, 0.0), (0, -14277.7, 582.9, -0.04), (1, 10.0, 20.0, 5.0)]
 ROUTES = {
     241: {
         "kind": "boat",
@@ -26,7 +26,6 @@ ROUTES = {
         ],
     }
 }
-WALKS = ["{ map = 1, x = -991.0, y = -3832.8, z = 6.0 }", "nil"]
 
 
 def split(text):
@@ -35,26 +34,25 @@ def split(text):
 
 
 class RenderTests(unittest.TestCase):
-    def test_walk_endpoints_leave_transport_data_unchanged(self):
-        plain, walked = GEN.render(ROUTES, DOCKS), GEN.render(ROUTES, DOCKS, WALKS)
-        self.assertEqual(split(plain), split(walked))
-        self.assertIn("{ 1000, 2500, 1, -1005.6, -3841.6 },", split(walked))
-        self.assertIn("{ 100000, 110000, 0, -14277.7, 582.9, 1 },", split(walked))
-        self.assertIn("period = 350818,", split(walked))
+    def test_routes_carry_every_raw_transport_field(self):
+        routes = split(GEN.render(ROUTES, DOCKS))
+        self.assertIn("{ 1000, 2500, 1, -1005.6, -3841.6 },", routes)
+        self.assertIn("{ 100000, 110000, 0, -14277.7, 582.9, 1 },", routes)
+        self.assertIn("period = 350818,", routes)
 
-    def test_walk_is_appended_after_the_raw_dock_position(self):
-        docks = GEN.render(ROUTES, DOCKS, WALKS).split("ns.Docks = {")[1].split("\n}")[0].splitlines()
-        self.assertEqual(docks[1], "\t{ map = 1, x = -1005.6, y = -3841.6, z = 0.0, walk = " + WALKS[0] + " },")
-        self.assertEqual(docks[2], "\t{ map = 0, x = -14277.7, y = 582.9, z = 0.0 },")  # nil walk, -0.04 rounds to 0.0
-
-    def test_render_without_endpoints_has_no_walk_field(self):
+    def test_docks_are_rounded_raw_positions_with_their_boarding_surface(self):
         text = GEN.render(ROUTES, DOCKS)
-        self.assertNotIn("walk =", text)
+        docks = text.split("ns.Docks = {")[1].split("\n}")[0].splitlines()
+        self.assertEqual(
+            docks[1:],
+            [
+                "\t{ map = 1, x = -1005.6, y = -3841.6, z = 0.0, walk = " + GEN.BOARDING[(1, -1005.6, -3841.6)] + " },",
+                "\t{ map = 0, x = -14277.7, y = 582.9, z = 0.0, walk = " + GEN.BOARDING[(0, -14277.7, 582.9)] + " },",
+                "\t{ map = 1, x = 10.0, y = 20.0, z = 5.0 },",
+            ],
+        )
         self.assertEqual(len(re.findall(r"^\t\{ map = ", text, re.M)), len(DOCKS))
         self.assertTrue(text.endswith("}\n"))
-
-    def test_all_nil_endpoints_match_no_endpoints(self):
-        self.assertEqual(GEN.render(ROUTES, DOCKS, ["nil", "nil"]), GEN.render(ROUTES, DOCKS))
 
 
 if __name__ == "__main__":

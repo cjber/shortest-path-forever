@@ -395,10 +395,13 @@ end
 -- Re-measure when planning asks; no timer or idle polling is needed.
 Band.At = Band.Measure
 
--- Whether a surface at height z is one the player can be standing on.
+-- Whether a surface at height z is one the player can be standing on. err is how far the stored z may lie from the
+-- client's surface (MeshTile.HEIGHT_ERROR for the walking mesh), so a surface whose true height may be in the band is.
 ---@param band SPFBand
 ---@param z number
+---@param err number?
 ---@return boolean
-function Band.Holds(band, z)
-	return z >= band.lo and z <= band.hi
+function Band.Holds(band, z, err)
+	err = err or 0
+	return z + err >= band.lo and z - err <= band.hi
 end

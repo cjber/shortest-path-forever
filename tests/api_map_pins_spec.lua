@@ -1,7 +1,7 @@
 -- SuspendMapPins hides every pool's pins but the journey's, and the last owner's resume brings them back (#1375).
 assert(os.execute("bash tools/fetch_blizzard_ui.sh") == 0, "could not fetch the pinned Blizzard UI fixture")
 local source = ""
-for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_map.lua" }) do
+for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_client_apis.lua", "tests/ui_map.lua" }) do
 	local file = assert(io.open(part))
 	source = source .. file:read("*a")
 	file:close()

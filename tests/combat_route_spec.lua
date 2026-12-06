@@ -5,7 +5,7 @@ if not os.getenv("SPF_BLIZZARD_UI") then
 end
 
 local source = ""
-for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_map.lua" }) do
+for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_client_apis.lua", "tests/ui_map.lua" }) do
 	local file = assert(io.open(part))
 	source = source .. file:read("*a")
 	file:close()

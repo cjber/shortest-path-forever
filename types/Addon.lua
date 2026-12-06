@@ -8,7 +8,7 @@
 ---@field TaxiPaths SPFTaxiPath[]
 ---@field Portals SPFPortal[]
 ---@field Entrances table<number, SPFEntrance>
----@field Hops SPFTeleportHop[] same-map teleports within one walking place; read only by the nav bake (Data/Portals.lua)
+---@field Hops SPFTeleportHop[] same-map teleports within one walking place; read only by the mesh bake (Data/Portals.lua)
 ---@field Teleports SPFTeleport[]
 ---@field Landmasses SPFLandmass[]
 ---@field Zones table<number, SPFZone>
@@ -27,9 +27,6 @@
 ---@field Walks table<number, table<string, (number|false)[]>>
 ---@field WalkPlaces table<number, table<string, number[]>>
 ---@field WalkZones table<number, table<string, number[]>>? each baked walk's zone shares (Data/WalkZones.lua)
----@field RoadCells table<number, table<number, string>>
----@field RoadNodeCoverage table<number, table<number, string>>
----@field RoadEdges table<number, table<number, string>>
 ---@field SpawnHeights table<number, table<number, string>> spawns over or under another surface (Data/Heights.lua)
 ---@field TownAreas table<number, SPFTownArea> the client's town ground per flight master (Data/TownAreas.lua)
 ---@field ZoneCells table<number, {i0: number, j0: number, columns: string[]}>? the client's zone per 64-yard square (Data/ZoneCells.lua)
@@ -104,7 +101,6 @@
 ---@field offPathTolerance number
 ---@field hearthMinimumSavings number
 ---@field teleportMinimumSavings number
----@field roadDetour number
 ---@field flightAllowance number
 ---@field destinationPinSize number
 ---@field arrowScale number
@@ -452,8 +448,6 @@
 ---@field compassY? number
 ---@field corpse? boolean
 ---@field avoidHighZones? boolean -- walks go round zones whose lowest level is 4 or more above yours (Hazards.lua)
----@field followRoads? boolean -- walks prefer roads (Data/RoadCells.lua)
----@field roadDetour? number -- extra off-road cost in percent, 0 to 200, default 50
 ---@field flightAllowance? number -- extra minutes a journey may spend to fly instead of walking, default 0
 ---@field whatsNew? boolean
 ---@field seenVersion? string -- the version last loaded, for the line after an update (WhatsNew.lua)
@@ -523,30 +517,14 @@ ShortestPathForeverDB = nil
 ---@type SPFCharacterDatabase
 ShortestPathForeverCharDB = nil
 
----@class SPFNavData
----@field cells number
----@field nx number
----@field ny number
----@field cx0 number
----@field cy0 number
----@field swim number
----@field zstep number
----@field format? number 2 for a step mask plus one-way link records; 1 (absent) for symmetric links
----@field floorFormat? number encoding version for floor landing sets
----@field graphFormat? number encoding version for graph fields
----@field baseDegreeWidth? number base64 symbols per base-edge prefix count; absent means all edges are base
----@field degreeWidth? number base64 symbols per graph degree; absent for the original one-symbol maps
----@field steep? boolean graph cells spend flag 8 on steep ground; a step with a steep end goes downhill only
----@field climbChecked? boolean the baker validated every cluster crossing against the stored-height climb limit
----@field grid string[]
----@field graph string[]
----@field height string[]
----@field floor string[]
----@field ceiling? string[] cluster overhead surfaces and their source kinds
----@field counts? table<string, number> generated entry counts for repacking integrity
----@field packed? table<string, table<number, string[]>> compressed blocks indexed by field and cluster
----@type table<number, SPFNavData>
-ShortestPathForeverPathData = nil
+---@class SPFMeshIndex
+---@field side integer tiles per block edge of the map's LoadOnDemand addons
+---@field digest string the digest of every tile of the map, which names the walking data
+---@field index table<integer, true> every tile the map has, by row * 100 + col
+---@field tiles table<integer, string> each loaded tile's stored text, filled as its block loads
+---@field far? { tiles: table<integer, string> } the far gate-graph copies, kept in their own blocks
+---@type table<number, SPFMeshIndex>
+ShortestPathForeverMesh = nil
 
 ---@class SPFBandItem
 ---@field range number the on-use spell's max range in yards, from the client's own spell data
@@ -730,33 +708,28 @@ ShortestPathForeverPathData = nil
 ---@field waterWalking? boolean
 ---@field hazards? SPFHazards
 ---@field reverse? boolean
----@field draw? boolean prioritizes geometry and surface prefetch over cost searches
----@field coarse? boolean sketches geometry without decoding walking grids
----@field costOnly? boolean
----@field snapGoal? boolean
----@field decode? number[] -- clusters a Path.Decode job decodes for Floor.lua; it searches nothing
 ---@field cancelled? boolean
 ---@field paused? boolean
 ---@field done? boolean
 ---@field onError? fun() -- settles the owning search after a job or its callback throws
 ---@field reason? string -- why a finished job found nothing, kept for a caller that missed its callback
----@field frames number
----@field cpu number
----@field expansions? number
----@field sourceNode? number
----@field sourceCluster? number
+---@field cpu? number milliseconds a walk's own slices took (Routing/MeshQueue.lua)
+---@field started? boolean a walk's search is under way (Routing/MeshQueue.lua)
+---@field owner? SPFPathJob the batch a walk measures for, or the job a queued callback answers
 ---@field radius? number
 ---@field revision? number
----@field into? table<number, boolean> -- a spent reverse batch's closed entrances: every one that walks to its goal
----@field moved? SPFPoint -- the nearest ground a spent reverse batch's places reach, for a goal none of them reach
 ---@field valid? boolean
 ---@field costs? (number|false)[]
----@field choices? number[] weighted running yards for settled batch targets
----@field choice? number weighted running yards for a single cost probe
+---@field order? integer[] a batch's unsettled targets, nearest first
+---@field next? integer the first of order that may be unsettled
+---@field current? SPFPathJob the walk a batch is measuring
+---@field batch? { job: SPFPathJob, resume: fun(): SPFPathJob } a batch's search (Mesh.FindMany)
+---@field offmesh? boolean a batch's own point is off the mesh
+---@field offSide? "start"|"goal"|"both" the end of a cost walk off the mesh (Routing/MeshPath.lua)
+---@field draw? boolean a walk or decode someone waits to see: it runs before cost walks not yet started (MeshQueue.lua)
 ---@field co? thread
 ---@field callback? function
 ---@field progress? function
----@field scratch? table
 
 ---@class SPFDistanceCache
 ---@field result SPFPlan

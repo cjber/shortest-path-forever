@@ -18,6 +18,8 @@ the addon can use it once it shows the requested map.
 
 ## Minor history
 
+- Addon 2.0.0, no minor change: `NavVersion()` names the walking mesh that replaces the cell grid, so every walk
+  path and cost cached under a 1.x value is stale.
 - Version 2, `minor = 16` adds `MountboundFollowing`.
 - Version 2, `minor = 15` adds `PlanRoute`.
 - Version 2, `minor = 14` adds `NavigateRoute`'s `loop` option.
@@ -63,13 +65,13 @@ the addon can use it once it shows the requested map.
   take, or `false` when there is no way there with what this character knows, and `reason` is `nil` unless the whole
   batch could not answer. A second call from the same `owner` cancels the one still running. `opts.waterWalking` plans
   over water as if the player can cross it; without it the same setting and spell as journeys decide. These are plain
-  walking costs: unlike journeys they neither avoid hostile towns nor prefer roads.
+  walking costs: unlike journeys they do not avoid hostile towns.
 - `WalkPath(owner, from, to, callback, opts)` finds a plain walking path between two `{map, x, y}` places on the
   same walking map, without starting a journey or drawing guidance. It returns a cancel function that is safe to
   call twice and suppresses the callback. A new path request replaces the same owner's pending path request.
   The owner's `EstimateWalks` requests run independently. As with `EstimateWalks`, the search shares the addon's frame
   budget, waits out combat and never calls back inside the call. It uses the same `opts.waterWalking` and ignores
-  hostile-town avoidance and road preference. On success, `callback(path, reason)` receives a fresh
+  hostile-town avoidance. On success, `callback(path, reason)` receives a fresh
   `{waypoints, yards, navVersion}` table and a nil reason. Each waypoint is a fresh `{map, x, y}` in uiMapID and
   0-1 fractions. The list starts at `from`, includes the bends in order, and ends at the destination's snapped
   point. `yards` is the running-yard cost used by `EstimateWalks`.
@@ -97,8 +99,9 @@ the addon can use it once it shows the requested map.
   pending one, and the returned function cancels it. On failure `route` is `nil` and `reason` is `"unreachable"` or
   `"error"`.
 
-- `NavVersion()` returns a string naming the walking data this build ships. Drop cached walk paths and costs when
-  it changes. Compare a path's `navVersion` with `NavVersion()` to check the data version. For `"player"` origins,
+- `NavVersion()` returns a string naming the walking data (the walking mesh and baked walks) this build ships: the
+  addon's version, or in a checkout without one, `mesh/` and each map's tile digest. Drop cached walk paths and
+  costs when it changes. Compare a path's `navVersion` with `NavVersion()` to check the data version. For `"player"` origins,
   request a fresh path or costs whenever you need the current position and floor, even if the version stays
   the same.
 - `NavigateRoute(owner, stops, options)` guides through 1 to 64 `{map, x, y, title, tooltip, z}` stops in order, advancing on arrival

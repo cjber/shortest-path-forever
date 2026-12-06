@@ -44,7 +44,11 @@ def shipped_lua():
 def phrases():
     found = set(DYNAMIC)
     for path in shipped_lua():
-        text = path.read_text()
+        try:
+            text = path.read_bytes().decode("utf-8")
+        except UnicodeDecodeError:
+            # a binary data literal (the long-range layer's streams) is no code and holds no phrase
+            continue
         found.update(PHRASE.findall(text))
         found.update(PHRASE_HELPER.findall(text))
     return sorted(found)

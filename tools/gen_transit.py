@@ -58,8 +58,8 @@ RESTRICTED_NODES = {84, 85, 86, 87}
 CLASS_NODES = {62: "DRUID", 63: "DRUID"}
 # Continents with walking maps: the only places a route can continue from.
 MAPS = (0, 1, 2991)
-# A hop's landing is at most this far across the map from its trigger: gen_nav bakes a hop as one link whose landing
-# must lie within DROP_COLUMNS (4) of its 7.96-yard cells, and 30 yd never spans more than 4 cells.
+# A hop's landing is at most this far across the map from its trigger: a farther same-map teleport leaves the walking
+# place it starts in.
 HOP_REACH = 30
 # SpellEffect.Effect TELEPORT_UNITS (the classic number, and the number this client uses) and its destinations:
 # Zone level ranges: Forever's client links no zone to a level range (UiMap and AreaTable ContentTuningID are 0), so
@@ -333,50 +333,54 @@ def transports(animation, spawns, triggers, guarded_factions):
         (1490451, "Searing Gorge, west scaffold lift", [(149045, 6945)]),
         (1490461, "Searing Gorge, east scaffold lift", [(149046, 6946)]),
     ]
-    next_dock = 1001
-    for route_id, site, cars in sites:
-        car_frames = []
-        for template, guid in cars:
-            spawn = next(s for s in spawns[template] if s["guid"] == guid)
-            frames = world_track(tracks[template], spawn)
-            car_frames.append((template, frames))
-        landings = sorted(
-            (f for _, frames in car_frames for f in frames if f["depart"] > f["arrive"]), key=lambda f: -f["pos"][2]
-        )
+
+    def car_frames(template, guid):
+        spawn = next(s for s in spawns[template] if s["guid"] == guid)
+        return template, world_track(tracks[template], spawn)
+
+    def levels_of(frames):
         # A landing is a floor the car dwells at. Dwells within the player's 2-yard step of the floor above are the
         # same floor: the scaffold cars settle a yard or so apart on one landing.
         levels = []
-        for frame in landings:
+        for frame in sorted((f for f in frames if f["depart"] > f["arrive"]), key=lambda f: -f["pos"][2]):
             if levels and levels[-1][-1]["pos"][2] - frame["pos"][2] <= STEP:
                 levels[-1].append(frame)
             else:
                 levels.append([frame])
-        for level, members in enumerate(levels):
-            name = "Top" if level == 0 else "Bottom" if level == len(levels) - 1 else f"Level {len(levels) - level}"
-            pos = tuple(sum(f["pos"][axis] for f in members) / len(members) for axis in range(3))
-            docks[next_dock] = {**location(members[0]["map"], pos), "site": site, "name": name}
-            for frame in members:
-                frame["dock"] = next_dock
-            next_dock += 1
-        periods = {tracks[template][-1][0] for template, _ in car_frames}
-        # TB pairs differ by 33 ms per cycle: separate cars preserve each period and fitted epoch.
-        groups = [[car] for car in car_frames] if len(periods) > 1 else [car_frames]
-        for group in groups:
-            template = group[0][0]
-            key = template * 10 + 1 if len(groups) > 1 else route_id
-            frames = []
-            for _, car in group:
-                car[-1]["jump"] = 1
-                frames.extend(car)
+        return levels
+
+    runs = [(route_id, site, [car_frames(*car) for car in cars]) for route_id, site, cars in sites]
+    # Each car rides its own shaft, so its landings are its own docks and it is its own route: a landing averaged over
+    # two cars' positions stands over the gap between their shafts. First cars number their landings from 1001 in
+    # site order and second cars follow, keeping the first cars' IDs.
+    first = 1001
+    second = first + sum(len(levels_of(cars[0][1])) for _, _, cars in runs)
+    for route_id, site, cars in runs:
+        for index, (template, frames) in enumerate(cars):
+            levels = levels_of(frames)
+            for level, members in enumerate(levels):
+                name = "Top" if level == 0 else "Bottom" if level == len(levels) - 1 else f"Level {len(levels) - level}"
+                pos = tuple(sum(f["pos"][axis] for f in members) / len(members) for axis in range(3))
+                dock = first if index == 0 else second
+                docks[dock] = {**location(members[0]["map"], pos), "site": site, "name": name}
+                for frame in members:
+                    frame["dock"] = dock
+                if index == 0:
+                    first += 1
+                else:
+                    second += 1
+            frames[-1]["jump"] = 1
+            period = tracks[template][-1][0]
             # TB is slower than the Great Lift during its cruise.
             speed = 6 if template in (4170, 4171, 47296, 47297) else 8
-            fit = ride_fit([car for _, car in group], tracks[template][-1][0], speed)
+            fit = ride_fit([frames], period, speed)
+            key = route_id + 10 * index
             routes[key] = {
                 "kind": "lift",
                 "site": site,
-                "period": tracks[template][-1][0],
+                "period": period,
                 **({"fit": fit} if fit else {}),
-                "stops": stops_of(frames, tracks[template][-1][0]),
+                "stops": stops_of(frames, period),
                 "frames": frames,
             }
             if guarded_factions and site in guarded_factions:
@@ -644,8 +648,8 @@ def portals(triggers, teleports):
 def hops(triggers, teleports):
     """Teleports that move a player within one walking place, such as Stormwind's Wizard's Sanctum basement and its
     tower room: a trigger on a walking continent whose landing is on the same map within HOP_REACH yards. They are
-    no journey of their own, so they are not portals; gen_nav bakes each one as a one-way link between the floors
-    it joins, which keeps ground reached only through it (the Sanctum's trainers) and lets a walk take it."""
+    no journey of their own, so they are not portals; the mesh bake seeds both ends (tools/baker/mesh_seeds.lua), which
+    keeps ground reached only through one (the Sanctum's trainers)."""
     found = []
     for key, to in sorted(teleports.items()):
         row = triggers.get(key)
@@ -878,8 +882,8 @@ def main():
     portal_lines += assignment("ns.Entrances", doors)
     portal_lines += [
         f"-- Hops: same-map teleports landing within {HOP_REACH} yd on a walking continent (AreaTrigger source and",
-        "-- radius, classic-db areatrigger_teleport landing). gen_nav bakes each as a one-way link between the floors",
-        "-- it joins; the planner reads them only through the baked nav.",
+        "-- radius, classic-db areatrigger_teleport landing). The mesh bake keeps the ground at both ends; the planner",
+        "-- never reads them.",
         "",
         "-- stylua: ignore",
         "ns.Hops = {",

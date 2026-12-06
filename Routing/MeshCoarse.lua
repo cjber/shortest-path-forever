@@ -1,0 +1,446 @@
+---@class SPFNamespace
+local ns = select(2, ...)
+
+if ns.broken then
+	return
+end
+
+-- The long-range walking layer (docs/nav-format.md 9), which tools/bake_mesh_coarse.lua bakes into
+-- Data/MeshCoarse.lua: the entrances of every map square (an ADT, 4 x 4 tiles), what walking costs between each pair
+-- inside a square and across each seam, and each fixed place's cost to and from its square's entrances. A batch
+-- (Routing/MeshPath.lua FindMany) prices its far targets over it instead of searching the gate graph of every tile on
+-- the way. Costs are a swimmer's with falls, in lattice steps, a hazard profile charging each way by the mean factor
+-- on the straight line between its ends, as the planner charges any walk baked without hazards.
+---@class SPFMeshCoarse
+local Coarse = {}
+ns.MeshCoarse = Coarse
+
+local T = ns.MeshTile
+local Check = T.Check
+local floor, ceil, sqrt, log, exp, max, abs = math.floor, math.ceil, math.sqrt, math.log, math.exp, math.max, math.abs
+local byte = string.byte
+local STEPS, ROW, ORIGIN, TILE_STEPS = T.STEPS, T.ROW, T.ORIGIN, T.TILE_STEPS
+-- A gate-graph state is tile key * Mesh.KEY + node (Routing/MeshCorridor.lua); the layer keeps an entrance's node
+-- as its tile's place in the square times NODES plus the node.
+local KEY, NODES = ns.Mesh.KEY, 4096
+-- Squares are 4 tiles a side, keyed srow * SQUARE + scol.
+local SIDE, SQUARE = 4, 64
+-- An entrance's point is kept in units of QUANT steps from its square's low corner, MARGIN units added so a point a
+-- tile's bias puts past the corner stays positive.
+local QUANT, MARGIN = 8, 64
+-- A cost inside a square is coded against the straight line between its entrances (no shorter than a yard): code q
+-- is a cost of that line times RATIO ^ (q - 1). ESCAPE is a cost the codes cannot reach, kept in quarter yards.
+local RATIO, ESCAPE = 1 + 1 / 32, 255
+local LOG_RATIO = log(RATIO)
+Coarse.ESCAPE, Coarse.NODES, Coarse.RATIO = ESCAPE, NODES, RATIO
+
+---The square holding tile (row, col).
+function Coarse.Square(row, col)
+	return floor(row / SIDE) * SQUARE + floor(col / SIDE)
+end
+
+---Whether squares a and b are one square or touch, corners included.
+function Coarse.Touching(a, b)
+	return abs(floor(a / SQUARE) - floor(b / SQUARE)) <= 1 and abs(a % SQUARE - b % SQUARE) <= 1
+end
+
+---The tiles of square s, as (row, col) pairs.
+function Coarse.Tiles(s)
+	local r0, c0 = floor(s / SQUARE) * SIDE, s % SQUARE * SIDE
+	local i = -1
+	return function()
+		i = i + 1
+		if i < SIDE * SIDE then
+			return r0 + floor(i / SIDE), c0 + i % SIDE
+		end
+	end
+end
+
+-- Square s's low corner in global steps: tile row r covers x from (ORIGIN - r) * TILE_STEPS up.
+local function corner(s)
+	local r0, c0 = floor(s / SQUARE) * SIDE, s % SQUARE * SIDE
+	return (ORIGIN - r0 - SIDE + 1) * TILE_STEPS, (ORIGIN - c0 - SIDE + 1) * TILE_STEPS
+end
+
+---A point (global steps) of square s as the layer keeps it.
+function Coarse.Quantize(s, x, y)
+	local x0, y0 = corner(s)
+	return floor((x - x0) / QUANT + 0.5) + MARGIN, floor((y - y0) / QUANT + 0.5) + MARGIN
+end
+
+---The point (global steps) a kept point of square s stands for.
+function Coarse.Place(s, qx, qy)
+	local x0, y0 = corner(s)
+	return x0 + (qx - MARGIN) * QUANT, y0 + (qy - MARGIN) * QUANT
+end
+
+-- the length a cost between (x0, y0) and (x1, y1) is coded against
+local function base(x0, y0, x1, y1)
+	local dx, dy = x1 - x0, y1 - y0
+	return max(sqrt(dx * dx + dy * dy), STEPS)
+end
+
+---The code of cost c (steps) between two kept points, ESCAPE when no code reaches it.
+function Coarse.Code(c, x0, y0, x1, y1)
+	local b = base(x0, y0, x1, y1)
+	if c <= b then
+		return 1
+	end
+	local q = 1 + floor(log(c / b) / LOG_RATIO + 0.5)
+	return q < ESCAPE and q or ESCAPE
+end
+
+---A fixed place's point as the layer matches it: tenths of a yard, offset so both stay positive.
+function Coarse.PlaceKey(p)
+	return floor(p.x * 10 + 0.5) + 1000000, floor(p.y * 10 + 0.5) + 1000000
+end
+
+-- Decoding ------------------------------------------------------------------------------------------------------------
+
+local factor = {}
+for q = 1, ESCAPE - 1 do
+	factor[q] = exp((q - 1) * LOG_RATIO)
+end
+
+local maps = {}
+
+-- Map `map`'s layer decoded: entrances 1..n with ex, ey (global steps), node (gate-graph state, tile key * KEY +
+-- node) and sq (square); first[s] and last[s], the entrances of square s; the ways out of entrance i at
+-- out[i] .. out[i + 1] - 1 in to and cost (steps), inner ways first and crossings after; places by key.
+local function decode(map)
+	local text = ShortestPathForeverMeshCoarse and ShortestPathForeverMeshCoarse[map]
+	if not text then
+		return nil
+	end
+	local s = T.inflate(text)
+	local pos = 1
+	local function u8()
+		pos = pos + 1
+		return byte(s, pos - 1)
+	end
+	local function u16()
+		local a, b = byte(s, pos, pos + 1)
+		pos = pos + 2
+		return a + b * 256
+	end
+	local function varint()
+		local v, m = 0, 1
+		while true do
+			local b = byte(s, pos)
+			pos = pos + 1
+			if b < 128 then
+				return v + b * m
+			end
+			v, m = v + (b - 128) * m, m * 128
+		end
+	end
+	local d = { ex = {}, ey = {}, node = {}, sq = {}, first = {}, last = {}, places = {} }
+	local ex, ey, node, sq, first, last = d.ex, d.ey, d.node, d.sq, d.first, d.last
+	local squares, counts = {}, {}
+	for i = 1, u16() do
+		squares[i], counts[i] = u16(), u16()
+	end
+	local total, bitBytes = 0, 0
+	for i = 1, #squares do
+		total, bitBytes = total + counts[i], bitBytes + counts[i] * ceil(counts[i] / 8)
+	end
+	-- the entrances' node, x and y: u16 columns, all low bytes then all high bytes
+	local base0 = pos - 1
+	local function column(f, i)
+		local at = base0 + 2 * f * total + i
+		return byte(s, at) + byte(s, at + total) * 256
+	end
+	local n = 0
+	for i, sk in ipairs(squares) do
+		first[sk], last[sk] = n + 1, n + counts[i]
+		local r0, c0 = floor(sk / SQUARE) * SIDE, sk % SQUARE * SIDE
+		for _ = 1, counts[i] do
+			n = n + 1
+			local ref = column(0, n)
+			local sub, nd = floor(ref / NODES), ref % NODES
+			node[n] = ((r0 + floor(sub / SIDE)) * ROW + c0 + sub % SIDE) * KEY + nd
+			ex[n], ey[n] = Coarse.Place(sk, column(1, n), column(2, n))
+			sq[n] = sk
+		end
+		Check()
+	end
+	d.n = n
+	-- inner ways, square by square: every entrance row's bits (one for each entrance it reaches), then every row's
+	-- codes, one per way
+	local bitPos = base0 + 6 * total + 1
+	pos = bitPos + bitBytes
+	local innerTo, innerCost, innerAt = {}, {}, {}
+	local k = 0
+	for _, sk in ipairs(squares) do
+		local a, b = first[sk], last[sk]
+		for i = a, b do
+			innerAt[i] = k + 1
+			local reach, bits = {}, 0
+			for j = a, b do
+				if (j - a) % 8 == 0 then
+					bits = byte(s, bitPos)
+					bitPos = bitPos + 1
+				end
+				reach[j] = bits % 2 == 1
+				bits = floor(bits / 2)
+			end
+			for j = a, b do
+				if reach[j] then
+					local q = u8()
+					k = k + 1
+					innerTo[k] = j
+					innerCost[k] = q == ESCAPE and varint() / 4 * STEPS or base(ex[i], ey[i], ex[j], ey[j]) * factor[q]
+				end
+			end
+		end
+		Check()
+	end
+	innerAt[n + 1] = k + 1
+	-- crossings, by entrance from
+	local crossTo, crossCost, crossAt = {}, {}, {}
+	-- three columns, each after its length: the step in entrance from, entrance to against from, the coded cost
+	local count = varint()
+	local starts = {}
+	for c = 1, 3 do
+		local len = varint()
+		starts[c] = pos
+		pos = pos + len
+	end
+	local after = pos
+	local at = { starts[1], starts[2], starts[3] }
+	local function field(c)
+		pos = at[c]
+		local v = varint()
+		at[c] = pos
+		return v
+	end
+	local a, m = 0, 0
+	for _ = 1, count do
+		local na = a + field(1)
+		for i = a + 1, na do
+			crossAt[i] = m + 1
+		end
+		a = na
+		local dd = field(2)
+		m = m + 1
+		local j = a + (dd % 2 == 0 and dd / 2 or -(dd + 1) / 2)
+		crossTo[m] = j
+		pos = at[3]
+		local q = u8()
+		crossCost[m] = q == ESCAPE and varint() / 4 * STEPS or base(ex[a], ey[a], ex[j], ey[j]) * factor[q]
+		at[3] = pos
+	end
+	pos = after
+	for i = a + 1, n + 1 do
+		crossAt[i] = m + 1
+	end
+	d.innerTo, d.innerCost, d.innerAt = innerTo, innerCost, innerAt
+	d.crossTo, d.crossCost, d.crossAt = crossTo, crossCost, crossAt
+	-- places: key, point, square, then the cost to and from each entrance of the square (quarter yards plus one, 0 for
+	-- none)
+	for _ = 1, varint() do
+		local len = u8()
+		local key = s:sub(pos, pos + len - 1)
+		pos = pos + len
+		local qx, qy = varint(), varint()
+		local sk = u16()
+		local to, from = {}, {}
+		for i = first[sk], last[sk] do
+			local c = varint()
+			to[i] = c > 0 and (c - 1) / 4 * STEPS or nil
+			c = varint()
+			from[i] = c > 0 and (c - 1) / 4 * STEPS or nil
+		end
+		d.places[key] = { qx = qx, qy = qy, square = sk, to = to, from = from }
+	end
+	return d
+end
+
+---Whether map `map` has a layer, without decoding it.
+function Coarse.Has(map)
+	return ShortestPathForeverMeshCoarse ~= nil and ShortestPathForeverMeshCoarse[map] ~= nil
+end
+
+---Map `map`'s layer, decoded on first use (yielding at the slice deadline inside a job), or nil when the map has none.
+function Coarse.Get(map)
+	local d = maps[map]
+	if d == nil then
+		d = decode(map) or false
+		maps[map] = d
+	end
+	return d or nil
+end
+
+---The layer's entry for a batch target ({ kind, id, x, y } as Routing/Planner.lua Places gives it): its costs to and
+---from its square's entrances, or nil when it is not a place the layer baked.
+function Coarse.PlaceOf(d, target)
+	local place = target.kind and d.places[target.kind .. tostring(target.id)]
+	if place then
+		local qx, qy = Coarse.PlaceKey(target)
+		if place.qx == qx and place.qy == qy then
+			return place
+		end
+	end
+	return nil
+end
+
+-- Searching -----------------------------------------------------------------------------------------------------------
+
+---Dijkstra over the layer of `map` from seeds { [entrance] = cost (steps) }, lengths { [entrance] = steps } the seeds'
+---walks with no hazard charged, the ways charged by the hazard profile `hz` (nil for none), a walk backwards to the
+---seeds when `back`. Returns st: st.run(want, first) settles entrances until every entrance in `want` is settled (with
+---`first`, one of them, returned) or none is left, answering "halt" when st.halt() says stop (run it again to carry
+---on); st.done[i] is entrance i's settled cost and st.real[i] that walk's length with no hazard charged.
+function Coarse.Search(map, d, seeds, lengths, hz, back)
+	local ex, ey = d.ex, d.ey
+	local innerTo, innerCost, innerAt = d.innerTo, d.innerCost, d.innerAt
+	local crossTo, crossCost, crossAt = d.crossTo, d.crossCost, d.crossAt
+	if back then
+		innerTo, innerCost, innerAt = d.backTo, d.backCost, d.backAt
+		crossTo, crossCost, crossAt = d.backCrossTo, d.backCrossCost, d.backCrossAt
+	end
+	-- the factor over a square's whole ground, or false where it varies inside it
+	local factors = {}
+	local function factorOf(sk)
+		local f = factors[sk]
+		if f == nil then
+			f = 1
+			if hz then
+				local x0, y0 = corner(sk)
+				local span = SIDE * TILE_STEPS
+				f = hz.Uniform(map, x0 / STEPS, y0 / STEPS, (x0 + span) / STEPS, (y0 + span) / STEPS) or false
+			end
+			factors[sk] = f
+		end
+		return f
+	end
+	local function segment(i, j)
+		return hz.Segment(map, ex[i] / STEPS, ey[i] / STEPS, ex[j] / STEPS, ey[j] / STEPS)
+	end
+	local best, done, real = {}, {}, {}
+	local hc, hi, hn = {}, {}, 0
+	local function push(c, id)
+		hn = hn + 1
+		local j = hn
+		while j > 1 do
+			local p = floor(j / 2)
+			if hc[p] <= c then
+				break
+			end
+			hc[j], hi[j] = hc[p], hi[p]
+			j = p
+		end
+		hc[j], hi[j] = c, id
+	end
+	local function pop()
+		local c, id = hc[1], hi[1]
+		local lc, li = hc[hn], hi[hn]
+		hc[hn], hi[hn], hn = nil, nil, hn - 1
+		if hn > 0 then
+			local j = 1
+			while true do
+				local l, sm, sc = 2 * j, j, lc
+				if l <= hn and hc[l] < sc then
+					sm, sc = l, hc[l]
+				end
+				if l + 1 <= hn and hc[l + 1] < sc then
+					sm = l + 1
+				end
+				if sm == j then
+					break
+				end
+				hc[j], hi[j] = hc[sm], hi[sm]
+				j = sm
+			end
+			hc[j], hi[j] = lc, li
+		end
+		return c, id
+	end
+	local function relax(j, c, r)
+		if not done[j] and (not best[j] or c < best[j]) then
+			best[j], real[j] = c, r
+			push(c, j)
+		end
+	end
+	for i, c in pairs(seeds) do
+		relax(i, c, lengths[i])
+	end
+	---@class SPFCoarseSearch
+	---@field halt fun(): boolean?
+	local st = { done = done, real = real }
+	function st.top()
+		return hn > 0 and hc[1] or nil
+	end
+	function st.run(want, first)
+		local left = 0
+		for i in pairs(want or {}) do
+			if not done[i] then
+				left = left + 1
+			end
+		end
+		if want and left == 0 then
+			return
+		end
+		while hn > 0 do
+			local c, i = pop()
+			if not done[i] and c <= best[i] then
+				done[i] = c
+				local r = real[i]
+				local f = factorOf(d.sq[i])
+				for k = innerAt[i], innerAt[i + 1] - 1 do
+					local j, w = innerTo[k], innerCost[k]
+					relax(j, c + (f or segment(i, j)) * w, r + w)
+				end
+				for k = crossAt[i], crossAt[i + 1] - 1 do
+					local j, w = crossTo[k], crossCost[k]
+					relax(j, c + (hz and segment(i, j) or 1) * w, r + w)
+				end
+				Check()
+				if want and want[i] then
+					left = left - 1
+					if left == 0 or first then
+						return i
+					end
+				end
+				if st.halt and st.halt() then
+					return "halt"
+				end
+			end
+		end
+	end
+	return st
+end
+
+---The layer's ways reversed, built once per map for searches backwards (a batch measuring to the goal).
+function Coarse.Reverse(d)
+	if d.backAt then
+		return
+	end
+	local function flip(to, cost, at)
+		local count = {}
+		for i = 1, d.n do
+			count[i] = 0
+		end
+		for k = 1, #to do
+			count[to[k]] = count[to[k]] + 1
+		end
+		local rAt, rTo, rCost, fill = {}, {}, {}, {}
+		local k = 1
+		for i = 1, d.n do
+			rAt[i], fill[i] = k, k
+			k = k + count[i]
+		end
+		rAt[d.n + 1] = k
+		for i = 1, d.n do
+			for e = at[i], at[i + 1] - 1 do
+				local j = to[e]
+				rTo[fill[j]], rCost[fill[j]] = i, cost[e]
+				fill[j] = fill[j] + 1
+			end
+			Check()
+		end
+		return rTo, rCost, rAt
+	end
+	d.backTo, d.backCost, d.backAt = flip(d.innerTo, d.innerCost, d.innerAt)
+	d.backCrossTo, d.backCrossCost, d.backCrossAt = flip(d.crossTo, d.crossCost, d.crossAt)
+end

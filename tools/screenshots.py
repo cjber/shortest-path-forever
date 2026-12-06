@@ -3,7 +3,8 @@
     python3 tools/screenshots.py
     python3 tools/screenshots.py --scenes tracker minimap
     python3 tools/screenshots.py --verify --refs /path/to/refs
-FOREVER_CORE selects the shared renderer checkout. UI art and content data use the separate
+FOREVER_CORE selects the shared renderer checkout. SPF_MESH_PACK names the walking-mesh pack
+tools/baker/mesh_blocks.py wrote, which the walks are searched on. UI art and content data use the separate
 build pins in screenshots_art.py. First use downloads assets from wago.tools; subsequent
 runs use build-specific caches. Never reads the game
 installation or SavedVariables. See docs/screenshots.md for source and scene notes.
@@ -70,9 +71,11 @@ BOAT_COLOR = (0, 0.75, 1)
 def data():
     """Use the real Lua 5.1 path implementation; table serialization is the only adapter."""
     program = r"""
-local ns = {}
+package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+local ns = env.load()
 local files = { "Locales/enUS", "Data/Routes", "Data/Transports", "Data/Portals", "Data/Taxi" }
-local runtime = { "Transport/Model", "Routing/PathGrid", "Routing/Path", "Routing/Planner", "Routing/LegPoints" }
+local runtime = { "Transport/Model", "Routing/Path", "Routing/Planner", "Routing/LegPoints" }
 runtime[#runtime + 1] = "UI/FlightLines"
 for _, name in ipairs(runtime) do
 	files[#files + 1] = name
@@ -80,10 +83,17 @@ end
 for _, name in ipairs(files) do
 	assert(loadfile(name .. ".lua"))("ShortestPathForever", ns)
 end
-assert(loadfile("tools/load_nav.lua"))(0)
-assert(loadfile("tools/load_nav.lua"))(1)
+env.unpack(assert(os.getenv("SPF_MESH_PACK"), "set SPF_MESH_PACK to a pack tools/baker/mesh_blocks.py wrote"))
+-- Each walk runs inside one pump with no frame budget.
+local pending
+ns.Mesh.after = function(fn)
+	pending = fn
+end
+ns.Mesh.budget = math.huge
 local function walk(map, a, b)
-	local points, why = ns.Path.FindSync(map, a, b)
+	local points, why
+	ns.Mesh.Find(map, a, b, function(found, reason) points, why = found, reason end)
+	while pending do local fn = pending; pending = nil; fn() end
 	assert(points, tostring(why))
 	return points
 end

@@ -1,12 +1,49 @@
 -- A journey from a lift's landing starts on the floor you walked in on (#1472): the client gives no height there, so
--- without it the walking search starts on whichever floor is cheapest and no lift leg is planned. The landings, walks
--- and planner are the shipped ones, on the shipped walking maps.
+-- without it the walking search starts on whichever floor is cheapest and no lift leg is planned. The landings and
+-- planner are the shipped ones; the walks run on built mesh tiles, the top and the bottom of each lift a floor of its
+-- own over the landing with no way between them on foot.
+package.path = "tests/?.lua;" .. package.path
+local mesh, build = require("mesh_env"), require("mesh_build")
+local walking = mesh.load()
 local shipped = { Docks = {}, Routes = {} }
-assert(loadfile("tools/load_nav.lua"))(0)
-assert(loadfile("tools/load_nav.lua"))(1)
-for _, file in ipairs({ "Data/Transports.lua", "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
-	assert(loadfile(file))("ShortestPathForever", shipped)
+assert(loadfile("Data/Transports.lua"))("ShortestPathForever", shipped)
+
+-- Two floors over each lift's landing, 40 yd a side, at its top and bottom landings' heights.
+local Q, SIDE = 75, 8 -- the quad side in steps (5 yd), quads a side
+for map, lifts in pairs({ [0] = { { 1009, 1010 } }, [1] = { { 1005, 1006 } } }) do
+	local tiles = {}
+	for _, ends in ipairs(lifts) do
+		local top, bottom = shipped.Docks[ends[1]], shipped.Docks[ends[2]]
+		local row, col = walking.MeshTile.At(top.x, top.y)
+		local key = row * build.ROW + col
+		assert(not tiles[key], "one lift a tile")
+		local tile = build.tile(row, col)
+		tiles[key] = tile
+		-- Heights are stored over the tile's base (in 1/256 yd), which sits under its lowest floor.
+		local base = math.floor(math.min(top.z, bottom.z)) - 1
+		tile.zbase = base * 256
+		local x0, y0 = build.world(row, col, 0, 0)
+		local function origin(local0)
+			return math.max(16, math.min(16 + 2000 - SIDE * Q, math.floor(local0 - SIDE * Q / 2)))
+		end
+		local ox, oy = origin((top.x - x0) * 15), origin((top.y - y0) * 15)
+		for _, z in ipairs({ top.z, bottom.z }) do
+			build.grid(tile, {
+				x0 = ox,
+				y0 = oy,
+				n = SIDE,
+				m = SIDE,
+				s = Q,
+				z = function()
+					return z - base
+				end,
+			})
+		end
+	end
+	build.gates(tiles)
+	build.install(mesh, map, tiles)
 end
+
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns = driver.ns
 ns.faction = "Horde"
@@ -27,8 +64,8 @@ ns.Floor = {
 }
 
 local function walkCost(from, to)
-	local points, cost = shipped.Path.FindSync(from.map, from, to)
-	return points and cost or false
+	local w = walking.Mesh.Walk(from.map, from, to)
+	return w and w.length or false
 end
 
 local function check(here, there)

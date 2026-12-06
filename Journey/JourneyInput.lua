@@ -154,10 +154,13 @@ local UNDERGROUND = {
 	[1458] = { floor = -43.1, surface = 55.718 },
 }
 
+local ADT = 1600 / 3 -- an ADT tile's side in yards, the unit Data/Heights.lua buckets spawns by
+
 -- The height of the NPC or quest object spawn nearest (x, y) on map, within radius yards, when it stands over or
 -- under another walkable surface (Data/Heights.lua). QuestieDB's spawns have no height, so a journey to one ended on
 -- the cheapest surface there: the hill over Azurelode Mine rather than the miners inside it. With this height the walk
--- ends on the spawn's own floor (Path.lua's snap); a spawn with one surface around it is not listed and needs none.
+-- ends on the spawn's own floor; a spawn with one surface around it is not listed and needs none. The spot is rounded
+-- to whole yards first, as the rows were baked at whole yards.
 ---@param map number
 ---@param x number
 ---@param y number
@@ -165,18 +168,19 @@ local UNDERGROUND = {
 ---@return number?
 function ns.SpawnHeight(map, x, y, radius)
 	local heights = ns.SpawnHeights and ns.SpawnHeights[map]
-	local st = heights and ns.PathGrid.State(map)
-	if not st then
+	if not heights then
 		return nil
 	end
-	-- A list is one Nav cluster's; the box's corners name every cluster it reaches, a radius being far below a tile.
+	x, y = math.floor(x + 0.5), math.floor(y + 0.5)
+	-- A list is one ADT tile's (row * 100 + col, tools/gen_heights.py); the box's corners name every tile it reaches,
+	-- a radius being far below a tile.
 	local best, gap, seen = nil, radius * radius, {}
 	for _, dx in ipairs({ -radius, radius }) do
 		for _, dy in ipairs({ -radius, radius }) do
-			local k = ns.PathGrid.locate(st, x + dx, y + dy)
-			if k and not seen[k] then
+			local k = (31 - math.floor((x + dx) / ADT)) * 100 + 31 - math.floor((y + dy) / ADT)
+			if not seen[k] then
 				seen[k] = true
-				for sx, sy, sz in (heights[k + 1] or ""):gmatch("(%S+) (%S+) (%S+)") do
+				for sx, sy, sz in (heights[k] or ""):gmatch("(%S+) (%S+) (%S+)") do
 					local d = (tonumber(sx) - x) ^ 2 + (tonumber(sy) - y) ^ 2
 					if d <= gap then
 						best, gap = tonumber(sz), d

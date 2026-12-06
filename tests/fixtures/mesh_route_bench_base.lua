@@ -1,0 +1,27 @@
+-- Written by MESH_BENCH_SAVE=1 luajit -joff tests/mesh_route_bench.lua; read by that bench.
+return {
+	pack = "51635:f3d2fb00",
+	routes = {
+		["#1015 Dun Algaz pass up"] = { status = "ok", plan = 1.060, heap = 8.70, cost = 484.64 },
+		["#1015 Durotar cave Forsaken Assassin in"] = { status = "ok", plan = 1.015, heap = 10.37, cost = 10.13 },
+		["#1015 Ironforge Thonys to gryphons"] = { status = "ok", plan = 0.557, heap = 11.07, cost = 46.49 },
+		["#1015 Orgrimmar Karus to Doras"] = { status = "ok", plan = 7.511, heap = 38.66, cost = 196.84 },
+		["#1015 Orgrimmar Wabang to Koma"] = { status = "unreachable", plan = 1.581, heap = 19.65, cost = nil },
+		["#1015 Stormwind Mallory to gryphons"] = { status = "ok", plan = 6.635, heap = 32.79, cost = 840.15 },
+		["#1015 Thunder Bluff Bulrug to Torn"] = { status = "ok", plan = 0.471, heap = 7.32, cost = 30.68 },
+		["#1015 Undercity Doctor Marsh to west lift"] = { status = "ok", plan = 6.742, heap = 34.73, cost = 440.79 },
+		["#1015 Undercity bank to west lift"] = { status = "unreachable", plan = 1.749, heap = 13.50, cost = nil },
+		["#1015 Westfall cave Defias Digger in"] = { status = "ok", plan = 0.560, heap = 10.95, cost = 27.08 },
+		["#1015 Wetlands to Thelsamar"] = { status = "ok", plan = 5.973, heap = 29.01, cost = 1990.09 },
+		["#1108 Teldrassil walk 1"] = { status = "ok", plan = 7.602, heap = 47.14, cost = 750.41 },
+		["#1283 Barrens ridge"] = { status = "ok", plan = 0.326, heap = 6.38, cost = 32.31 },
+		["#1283 Gold Road to Camp Taurajo"] = { status = "ok", plan = 19.386, heap = 61.94, cost = 4187.44 },
+		["#1328 Orgrimmar Arnok to Karus"] = { status = "ok", plan = 4.874, heap = 23.76, cost = 396.04 },
+		["#1329 Stormwind canal bank"] = { status = "ok", plan = 1.557, heap = 20.02, cost = 41.51 },
+		["#1347 Darkshire to Stranglethorn"] = { status = "timeout", plan = 120.006, heap = 197.75, cost = nil },
+		["#1415 Stranglethorn to Redridge"] = { status = "ok", plan = 36.594, heap = 58.41, cost = 3045.76 },
+		["Goldshire to Darkshire"] = { status = "ok", plan = 26.390, heap = 144.14, cost = 1763.22 },
+		["Stormwind to Sentinel Hill"] = { status = "ok", plan = 32.593, heap = 167.62, cost = 2050.52 },
+		["Undercity lift dock to taxi 10"] = { status = "ok", plan = 30.683, heap = 109.58, cost = 2816.85 },
+	},
+}

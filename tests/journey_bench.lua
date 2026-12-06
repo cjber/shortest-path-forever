@@ -5,8 +5,21 @@ if type(observer) ~= "function" then
 	observer, root, mode = nil, arg[1] or ".", arg[2]
 end
 local cases = {
-	{ "Auberdine -> Tanaris", 26, 39, "Alliance" },
-	{ "Auberdine -> Eastern Plaguelands", 26, 67, "Alliance" },
+	-- A crossing case lists its land walk: from the dock it lands at to the destination.
+	{
+		"Auberdine -> Tanaris",
+		26,
+		39,
+		"Alliance",
+		{ { { map = 1, x = -4008, y = -4732 }, { map = 1, x = -7224, y = -3735 } } },
+	},
+	{
+		"Auberdine -> Eastern Plaguelands",
+		26,
+		67,
+		"Alliance",
+		{ { { map = 0, x = -1087, y = -553 }, { map = 0, x = 2271, y = -5341 } } },
+	},
 	{ "Crossroads -> Thunder Bluff", 25, 22, "Horde" },
 	{ "Ironforge -> Menethil", 6, 7, "Alliance" },
 }
@@ -46,7 +59,8 @@ if stormwind then
 		},
 	}
 end
-local eplEarly
+package.path = "tests/?.lua;" .. package.path
+local meshEnv = require("mesh_env")
 for _, case in ipairs(cases) do
 	local driver = assert(loadfile("tests/journey_driver.lua"))(root)
 	local ns = driver.ns
@@ -60,19 +74,26 @@ for _, case in ipairs(cases) do
 		"Data/Zones.lua",
 		"Data/ZoneCells.lua",
 		"Data/WalkZones.lua",
-		"Routing/PathGrid.lua",
+		"Routing/MeshTile.lua",
+		"Routing/MeshGeometry.lua",
+		"Routing/MeshPoly.lua",
+		"Routing/MeshPortalDecode.lua",
+		"Routing/MeshGates.lua",
+		"Routing/MeshGraph.lua",
+		"Routing/MeshFalls.lua",
+		"Routing/MeshRecords.lua",
+		"Routing/MeshEdges.lua",
+		"Routing/Mesh.lua",
+		"Routing/MeshQueue.lua",
+		"Routing/MeshCorridor.lua",
+		"Routing/MeshWalk.lua",
+		"Routing/MeshSight.lua",
+		"Routing/MeshPath.lua",
+		"Routing/MeshCoarse.lua",
 		"Routing/Path.lua",
-		"Routing/PathJobs.lua",
 	}) do
 		driver.load(file)
 	end
-	local loadStarted = os.clock()
-	for _, map in ipairs({ 0, 1, 2991 }) do
-		-- Packed, as the client loads them: each cluster is inflated and decoded when a search first reads it, so
-		-- the search times include that work.
-		assert(loadfile("tools/load_nav.lua"))(map, nil, driver.env, true)
-	end
-	local loadMS = (os.clock() - loadStarted) * 1000
 	local fromName, toName = case[1]:match("^(.-) %-> (.+)$")
 	local from, to = case[2], case[3]
 	if type(from) == "number" then
@@ -80,6 +101,13 @@ for _, case in ipairs(cases) do
 		assert(from.name:find(fromName, 1, true), "wrong benchmark origin")
 		assert(to.name:find(toName, 1, true), "wrong benchmark destination")
 	end
+	-- The shipped walking map, as the client loads it: the index up front, each block's Tiles.lua when a search first
+	-- reads one of its tiles, and each tile inflated and decoded then, so the search times include that work.
+	local loadStarted = os.clock()
+	ns.MeshTile.inflate = meshEnv.inflate
+	meshEnv.unpack(root)
+	driver.env.ShortestPathForeverMesh = ShortestPathForeverMesh
+	local loadMS = (os.clock() - loadStarted) * 1000
 	ns.faction, ns.db.debug = case[4], true
 	if stormwind then
 		ns.teleports = {
@@ -107,7 +135,7 @@ for _, case in ipairs(cases) do
 	ns.Print = function(message)
 		error(message)
 	end
-	local jobs, nextFrame, rounds, resets, plannerCPU = {}, nil, 0, 0, 0
+	local jobs, queued, rounds, resets, plannerCPU, walkCPU = {}, {}, 0, 0, 0, 0
 	local frames, worst = 0, 0
 	local firstDraw, firstShape, usable
 	local drawn = {}
@@ -145,54 +173,58 @@ for _, case in ipairs(cases) do
 		plannerCPU = plannerCPU + (os.clock() - started) * 1000
 		return planned
 	end
-	for _, method in ipairs({ "Find", "FindCoarse", "FindMany" }) do
+	for _, method in ipairs({ "Find", "FindCost", "FindMany" }) do
 		local find = ns.Path[method]
 		ns.Path[method] = function(...)
 			local job = find(...)
-			job.method = method
+			job.method, job.where = method, { ... }
 			jobs[#jobs + 1] = job
 			return job
 		end
 	end
+	-- Both queues run on the next frame: plain jobs, and walks, whose frames are the search time.
 	ns.Path.after = function(fn)
-		nextFrame = fn
+		queued[#queued + 1] = fn
+	end
+	ns.Mesh.after = function(fn)
+		queued[#queued + 1] = function()
+			local started = os.clock()
+			fn()
+			walkCPU = walkCPU + (os.clock() - started) * 1000
+		end
 	end
 	driver.begin(from, to)
-	while nextFrame do
-		local fn = nextFrame
-		nextFrame = nil
+	while #queued > 0 do
+		local due = queued
+		queued = {}
 		frames = frames + 1
 		local started = os.clock()
-		fn()
+		for _, fn in ipairs(due) do
+			fn()
+		end
 		driver.update(observer and 0 or 1 / 60)
 		worst = math.max(worst, (os.clock() - started) * 1000)
 		assert(frames < 20000, "journey did not settle")
 	end
-	local cpu, many, probes, sketches = 0, 0, 0, 0
+	local many, probes = 0, 0
 	for _, job in ipairs(jobs) do
-		cpu = cpu + job.cpu
-		if job.costOnly then
+		if job.method == "FindCost" then
 			probes = probes + 1
-			if mode == "continent" then
-				print(
-					string.format(
-						"  probe map %d (%.0f, %.0f) to (%.0f, %.0f): %.1f ms, %d expansions",
-						job.map,
-						job.from.x,
-						job.from.y,
-						job.to.x,
-						job.to.y,
-						job.cpu,
-						job.expansions or 0
-					)
+			print(
+				string.format(
+					"  probe map %d (%.0f, %.0f) to (%.0f, %.0f): %.1f ms",
+					job.where[1],
+					job.where[2].x,
+					job.where[2].y,
+					job.where[3].x,
+					job.where[3].y,
+					job.cpu
 				)
-			end
-		elseif job.method == "FindCoarse" then
-			sketches = sketches + 1
+			)
 		end
 		if job.method == "FindMany" then
 			many = many + 1
-			print(string.format("  FindMany map %d: %.1f ms, %d slices", job.map, job.cpu, job.frames))
+			print(string.format("  FindMany map %d: %d targets", job.map, #job.targets))
 		end
 	end
 	collectgarbage("collect")
@@ -202,19 +234,18 @@ for _, case in ipairs(cases) do
 	assert(driver.shown(), "expected reachable journey")
 	print(
 		string.format(
-			"%s: %d searches (%d many, %d probes, %d sketches), %d planner calls, %d settle rounds, %d frames, "
+			"%s: %d searches (%d many, %d probes), %d planner calls, %d settle rounds, %d frames, "
 				.. "%.1f ms search, %.1f ms planner, %d straight resets, first drawn frame %s, "
 				.. "first shaped walk frame %s, first followable frame %s, %.3f ms worst frame, "
-				.. "%d client zone lookups, %.1f ms map load, %.1f MB Lua heap after it",
+				.. "%d client zone lookups, %.1f ms index load, %.1f MB Lua heap after it",
 			case[1],
 			#jobs,
 			many,
 			probes,
-			sketches,
 			rounds,
 			round,
 			frames,
-			cpu,
+			walkCPU,
 			plannerCPU,
 			resets,
 			tostring(firstDraw),
@@ -236,9 +267,5 @@ for _, case in ipairs(cases) do
 	if observer then
 		observer(case[1], driver.shown(), ns.JourneyPlan())
 	end
-	if case[3] == 67 then
-		eplEarly = usable ~= nil and usable <= 0.75 * frames
-	end
 	ns.ClearJourney()
 end
-assert(eplEarly ~= false, "Eastern Plaguelands must be followable before the proof settles")

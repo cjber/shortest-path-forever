@@ -65,10 +65,13 @@ options.baked = {}
 compare()
 print("planner topology: timings, endpoints, taxi discovery, faction, water, speed: ok")
 
--- Cold decoding cannot happen in HasData/LowerBound or be poisoned by cancellation.
-local decoded, nextFrame, fakeTime = 0, nil, 0
+-- Cold decoding cannot happen in HasData/LowerBound or be poisoned by cancellation; walks and plain work slice over
+-- frames, and a cancelled job does no more work.
+package.path = "tests/?.lua;" .. package.path
+local meshEnv = require("mesh_env")
+local build = require("mesh_build")
+local decoded, frames, fakeTime = 0, {}, 0
 local env = setmetatable({
-	ShortestPathForeverPathData = {},
 	Enum = {},
 	C_AddOns = {
 		LoadAddOn = function()
@@ -76,71 +79,91 @@ local env = setmetatable({
 		end,
 	},
 }, { __index = _G })
-assert(loadfile("tools/load_nav.lua"))(0, nil, env, true)
-local decompress = env.C_EncodingUtil.DecompressString
-env.C_EncodingUtil.DecompressString = function(...)
-	decoded = decoded + 1
-	return decompress(...)
+for _, file in ipairs({
+	"MeshTile",
+	"MeshGeometry",
+	"MeshPoly",
+	"MeshPortalDecode",
+	"MeshGates",
+	"MeshGraph",
+	"MeshFalls",
+	"MeshRecords",
+	"MeshEdges",
+	"Mesh",
+	"MeshQueue",
+	"MeshCorridor",
+	"MeshWalk",
+	"MeshSight",
+	"MeshPath",
+	"MeshCoarse",
+	"Path",
+}) do
+	setfenv(assert(loadfile("Routing/" .. file .. ".lua")), env)("ShortestPathForever", ns)
 end
-for _, file in ipairs({ "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
-	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
+local tile = build.tile(127, 127)
+build.grid(tile, { x0 = 16, y0 = 16, n = 10, m = 10, s = 199 })
+build.install(meshEnv, 0, { [127 * build.ROW + 127] = tile })
+ns.MeshTile.inflate = function(text)
+	decoded = decoded + 1
+	return meshEnv.inflate(text)
 end
 local path = ns.Path
 path.after = function(fn)
-	nextFrame = fn
+	frames[#frames + 1] = fn
 end
-path.clock = function()
+ns.Mesh.after = path.after
+local function clock()
 	fakeTime = fakeTime + 0.02
 	return fakeTime
 end
-path.budget, path.cacheKB, path.graphKB = 0.01, 512, 64
-local from, to = { x = -9459, y = 43 }, { x = -8914, y = -135 }
+path.clock, ns.MeshTile.clock = clock, clock
+path.budget, ns.Mesh.budget = 0.01, 0.1
+local function pump(stop)
+	local count = 0
+	while #frames > 0 and not (stop and stop()) do
+		table.remove(frames, 1)()
+		count = count + 1
+		assert(count < 20000)
+	end
+	return count
+end
+local from, to = { x = 20, y = 20 }, { x = 500, y = 480 }
 assert(path.HasData(0) and not path.HasData(1))
 assert(path.LowerBound(0, from, to) > 0 and decoded == 0)
 local cancelled = path.Find(0, from, to, function()
 	error("cancelled callback")
 end)
-nextFrame()
-assert(decoded == 0)
 path.Cancel(cancelled)
-assert(cancelled.co == nil and cancelled.scratch == nil)
-local checkpoints, callbacks = 0, 0
-local job = path.Find(0, from, to, function(points)
+pump()
+assert(cancelled.cancelled and decoded == 0, "a walk cancelled before its frame decodes nothing")
+local callbacks = 0
+path.Find(0, from, to, function(points)
 	assert(points)
+	callbacks = callbacks + 1
+end)
+local walked = pump()
+assert(decoded > 0 and walked > 1 and callbacks == 1, "a walk decodes and searches over many frames")
+local checkpoints = 0
+local job = path.Run(function()
 	for _ = 1, 10 do
 		checkpoints = checkpoints + 1
 		path.Checkpoint()
 	end
-	callbacks = callbacks + 1
 end)
-local frames = 0
-while nextFrame do
-	local fn = nextFrame
-	nextFrame = nil
-	fn()
-	frames = frames + 1
-	assert(frames < 20000)
-end
-assert(decoded > 0 and frames > 20 and checkpoints == 10 and callbacks == 1)
-assert(job.co == nil and job.scratch == nil, "finished handles must release coroutine locals")
--- Cancelling a callback while it is suspended must prevent its remaining work.
+assert(pump() >= 10 and checkpoints == 10)
+assert(job.co == nil, "finished handles must release coroutine locals")
+-- Cancelling plain work while it is suspended must prevent its remaining work.
 local began, ended = false, false
-job = path.Find(0, from, to, function()
+job = path.Run(function()
 	began = true
 	path.Checkpoint()
 	ended = true
 end)
-while nextFrame and not began do
-	local fn = nextFrame
-	nextFrame = nil
-	fn()
-end
+pump(function()
+	return began
+end)
 assert(began and not ended)
 path.Cancel(job)
-while nextFrame do
-	local fn = nextFrame
-	nextFrame = nil
-	fn()
-end
+pump()
 assert(not ended)
-print("resumable decoding/callbacks, cold-decode cancellation and released coroutine state: ok")
+print("resumable decoding and work, cold-decode cancellation and released coroutine state: ok")

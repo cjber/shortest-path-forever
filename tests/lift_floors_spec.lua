@@ -1,10 +1,9 @@
--- The client has no height at a lift. These starts use positions on the landing approaches in the shipped maps.
+-- The client has no height at a lift. These starts use positions on the landing approaches, on the world mesh pack.
+package.path = "tests/?.lua;" .. package.path
+local meshEnv = require("mesh_env")
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns, env = driver.ns, driver.env
 ns.faction, ns.Docks, ns.Routes = "Horde", {}, {}
-for _, map in ipairs({ 0, 1 }) do
-	assert(loadfile("tools/load_nav.lua"))(map)
-end
 env.ForeverCore.Register = function()
 	return ns.core
 end
@@ -15,20 +14,41 @@ ns.WakeTravel = function() end
 for _, file in ipairs({
 	"Data/Transports.lua",
 	"Data/Walks.lua",
-	"Routing/PathGrid.lua",
+	"Routing/MeshTile.lua",
+	"Routing/MeshGeometry.lua",
+	"Routing/MeshPoly.lua",
+	"Routing/MeshPortalDecode.lua",
+	"Routing/MeshGates.lua",
+	"Routing/MeshGraph.lua",
+	"Routing/MeshFalls.lua",
+	"Routing/MeshRecords.lua",
+	"Routing/MeshEdges.lua",
+	"Routing/Mesh.lua",
+	"Routing/MeshQueue.lua",
+	"Routing/MeshCorridor.lua",
+	"Routing/MeshWalk.lua",
+	"Routing/MeshSight.lua",
+	"Routing/MeshPath.lua",
+	"Routing/MeshCoarse.lua",
 	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 	"Routing/Band.lua",
-	"Routing/Floor.lua",
+	"Routing/MeshFloor.lua",
 }) do
 	driver.load(file)
 end
+-- the world pack (Data/MeshIndex.lua and its Mesh/ blocks), each block loaded on demand as the client loads it
+meshEnv.unpack(".")
+ns.MeshTile.inflate = meshEnv.inflate
 
 local queue = {}
 ns.Path.after = function(fn, delay)
 	if not delay then
 		queue[#queue + 1] = fn
 	end
+end
+-- The walks run on the mesh queue's own frames.
+ns.Mesh.after = function(fn)
+	queue[#queue + 1] = fn
 end
 local function drain()
 	local frames = 0
@@ -39,11 +59,39 @@ local function drain()
 	end
 end
 
-local function check(fromID, toID, dx, dy)
+-- Walks the mesh's own walk from `start` (a point on one floor) to (x, y, z), sampling every two yards, as a player
+-- walking onto a landing is followed.
+local function walkOnto(start, x, y, z)
+	local w = assert(ns.Mesh.Walk(start.map, start, { x = x, y = y, z = z }))
+	local px, py
+	local function at(qx, qy)
+		for _ = 1, 2 do
+			driver.move({ map = start.map, x = qx, y = qy, z = 0 })
+			ns.JourneySearch.Here()
+			drain()
+		end
+		px, py = qx, qy
+	end
+	for _, p in ipairs(w.points) do
+		local n = px and math.ceil(math.sqrt((p.x - px) ^ 2 + (p.y - py) ^ 2) / 2) or 1
+		local ox, oy = px or p.x, py or p.y
+		for k = 1, n do
+			at(ox + (p.x - ox) * k / n, oy + (p.y - oy) * k / n)
+		end
+	end
+end
+
+-- From dock fromID plus (dx, dy), the journey to dock toID rides the lift once. With `start` the player walks there
+-- from it; without, they appear there with no floor followed and the walk from the lift's stops weighs the floors.
+local function check(fromID, toID, dx, dy, start)
 	local from, to = ns.Docks[fromID], ns.Docks[toID]
 	ns.Floor.Forget()
 	local name = ns.DockTitle(fromID)
-	driver.move({ map = from.map, x = from.x + dx, y = from.y + dy, z = 0 })
+	if start then
+		walkOnto(start, from.x + dx, from.y + dy, from.z)
+	else
+		driver.move({ map = from.map, x = from.x + dx, y = from.y + dy, z = 0 })
+	end
 	local goal = { map = to.map, x = to.x, y = to.y, z = to.z }
 	local plan
 	ns.JourneySearch.Start(goal, nil, { index = 1 }, function(route, news)
@@ -74,6 +122,14 @@ local function check(fromID, toID, dx, dy)
 	ns.JourneySearch.Clear()
 end
 
+-- Each Thunder Bluff car stands in its own shaft. Its top platform overhangs ground at the bottom floor's level, so
+-- there the player is followed walking on from the mesa top; beside the car at the bottom only that floor lies.
+local mesa = ns.Docks[1005]
+mesa = { map = mesa.map, x = mesa.x, y = mesa.y - 20, z = mesa.z }
+check(1005, 1006, 0, -6, mesa)
+check(1006, 1005, 6, 6)
+check(1027, 1028, 0, -6, mesa)
+check(1028, 1027, -6, -6)
 -- With no frame budget the search from both floors finishes, on a fresh map, before the floor settles; the replan
 -- from the settled floor must search again rather than reuse its costs (#1530).
 do
@@ -82,8 +138,6 @@ do
 	check(1009, 1010, 0, -9)
 	ns.Path.budget = budget
 end
-check(1005, 1006, -6, -6)
-check(1006, 1005, -6, 6)
 check(1009, 1010, 0, -9)
 check(1010, 1009, 3, 3)
 
@@ -116,33 +170,6 @@ local cases = {
 		end,
 	},
 	{
-		"movement",
-		function()
-			local dock = ns.Docks[1005]
-			local x, y = dock.x - 6, dock.y - 6
-			local st = ns.PathGrid.State(dock.map)
-			local _, cell = ns.PathGrid.locate(st, x, y)
-			local _, nextCell = ns.PathGrid.locate(st, x + 0.1, y)
-			assert(cell == nextCell, "both positions share a cell")
-			local findMany, count = ns.Path.FindMany, 0
-			ns.Path.FindMany = function(...)
-				count = count + 1
-				return findMany(...)
-			end
-			sample(dock.map, x, y)
-			if count == 0 then
-				drain()
-				sample(dock.map, x, y)
-			end
-			local started = count
-			sample(dock.map, x + 0.1, y)
-			ns.Path.FindMany = findMany
-			drain()
-			assert(started > 0 and count == started, "movement on the same cell keeps the pending probes")
-			assert(sample(dock.map, x + 0.1, y).z == 130, "the retained probes resolve the floor")
-		end,
-	},
-	{
 		"Freewind Post",
 		function()
 			local x, y = -5397.845, -2491.02
@@ -150,40 +177,6 @@ local cases = {
 			assert(
 				start.z and not ns.Floor.Split(1, x, y),
 				"a landing over an empty cell resolves on a neighbouring surface"
-			)
-		end,
-	},
-	{
-		"endpoint rescue",
-		function()
-			local fixture = assert(loadfile("tests/nav_fixture.lua"))()
-			local map, cs = 44, 1600 / 3 / 67
-			fixture.install(
-				map,
-				fixture.format2({
-					map = map,
-					nx = 1,
-					ny = 1,
-					cell = { [10] = { [10] = { z = 20 } }, [11] = { [10] = { z = 20 } } },
-					floor = { { 10, 10, 26 } },
-					node = { { 11, 10, 1 } },
-				})
-			)
-			local x, y = 10.5 * cs, 10.5 * cs
-			ns.Docks[1100] = { map = map, x = x + cs, y = y, z = 20 }
-			ns.Docks[1101] = { map = map, x = x + cs, y = y, z = 22 }
-			ns.Routes[1100] = { kind = "lift", stops = { { dock = 1100 }, { dock = 1101 } } }
-			driver.load("Routing/Floor.lua")
-			local costs = ns.Path.FindManySync(map, ns.Docks[1100], {
-				{ x = x, y = y, z = 20 },
-				{ x = x, y = y, z = 26 },
-			}, nil, true)
-			assert(costs[1] == cs and costs[2] == 0, "ordinary endpoint rescue makes the disconnected ledge cheaper")
-			local start = settle(map, x, y)
-			ns.Docks[1100], ns.Docks[1101], ns.Routes[1100] = nil, nil, nil
-			assert(
-				start.z == 20,
-				"a disconnected ledge cannot board by being relocated to the landing, got " .. tostring(start.z)
 			)
 		end,
 	},

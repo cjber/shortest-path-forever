@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Shortest Path Forever - Crossing map (Kalimdor 2)
+## Notes: Routes across part of Kalimdor. Loaded when a route needs it.
+## Group: ShortestPathForever
+## LoadOnDemand: 1
+## Dependencies: ShortestPathForever
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\AddOns\ShortestPathForever\media\Icon
+
+Tiles.lua

@@ -402,7 +402,6 @@ L["Hide the journey tracker"] = "隐藏旅程追踪"
 
 -- Travel stats.
 
-L["Follow roads"] = "沿道路行走" -- mt
 L["A flight would be quicker. Open a flight master's map in %s once to sync your flight points."] =
 	"飞行会更快。在%s打开一次飞行管理员的地图，以同步你的飞行点。" -- mt
 L["Eastern Kingdoms"] = "东部王国" -- mt
@@ -551,11 +550,6 @@ L["Ordering stopped while you are dead. Start again when you are alive."] =
 	"你已死亡，排序已停止。请在复活后重新开始。" -- mt
 L["Travel options changed. Start again to order these stops."] =
 	"旅行选项已更改。请重新开始以排列这些停靠点。" -- mt
-L["Prefer roads and paved streets. Roads painted with a zone's plain dirt are not known."] =
-	"优先选择道路和铺装街道。无法识别使用区域普通泥土地表纹理的道路。" -- mt
-L["Road detour allowance"] = "道路绕行余量" -- mt
-L["With Follow roads on, how much extra distance is worth taking to avoid the same distance off-road. 50% keeps the usual preference; 0% gives no road preference. This is not a limit on the whole walk."] =
-	"启用沿道路行走时，为避开等长的非道路路段，愿意多走的距离。50%保持通常的道路偏好；0%不优先选择道路。这不是整段步行距离的上限。" -- mt
 L["Point straight to the destination"] = "直接指向目的地" -- mt
 L["The game's navigation marker points straight to the destination, or to the current travel step on another map; the arrow does the same when that marker is off. Map marks and journey time keep following the route."] =
 	"游戏的导航标记直接指向目的地，若目的地在另一张地图上，则指向当前行程步骤；关闭该标记时，箭头也会指向同一目标。地图标记和行程时间仍沿用路线。" -- mt
@@ -664,7 +658,7 @@ L["Use engineering teleports"] = "使用工程传送器"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"旅程可以从使用背包中的工程传送器开始，并计入冷却时间。"
 L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"
-L["A launcher for your display bar."] = "信息条上的启动器。" -- mt
+L["Walks follow the ground you can walk."] = "步行路线沿着你能走的地面规划。" -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左键点击：打开设置" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+点击：继续 RestedXP 指南" -- mt

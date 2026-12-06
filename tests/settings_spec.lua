@@ -297,8 +297,6 @@ local ns = {
 		journeyKey = "shift",
 		routeColor = "gold",
 		routeStyle = "dotted",
-		followRoads = true,
-		roadDetour = 50,
 		flightAllowance = 0,
 		arrivalDistance = 15,
 		offPathTolerance = 15,
@@ -483,8 +481,6 @@ local groups = {
 		"zygor",
 		"mountbound",
 		"avoidHighZones",
-		"followRoads",
-		"roadDetour",
 		"flightAllowance",
 		"useWaterWalking",
 		"useHearthstone",
@@ -865,9 +861,6 @@ assert(Row("avoidHighZones").setting.default == true, "avoiding high zones is on
 local policyBefore = policyChanged
 Row("avoidHighZones").setting.onChanged()
 assert(policyChanged == policyBefore + 1, "the journey plans again with the new costs")
-assert(Row("followRoads").setting.default == true, "following roads is on by default")
-Row("followRoads").setting.onChanged()
-assert(policyChanged == policyBefore + 2, "following roads plans again with the new costs")
 assert(Row("tomtom").setting.default == true)
 assert(Row("tomtom").tooltip:find("TomTom", 1, true), "the row names the addon it answers")
 Row("tomtom").setting.onChanged()

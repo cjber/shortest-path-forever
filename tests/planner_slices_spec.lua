@@ -1,12 +1,10 @@
 -- The planner on the real path job queue with its budget already spent, so every checkpoint pauses: a plan sliced
 -- over frames answers as the whole plan does, and so do two plans queued on one topology cache and the next plan
 -- after one cancelled part way.
-local ns = {}
-assert(loadfile("tools/load_nav.lua"))(0)
+package.path = "tests/?.lua;" .. package.path
+local ns = require("mesh_env").load()
 for _, file in ipairs({
-	"Routing/PathGrid.lua",
 	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 	"Transport/Model.lua",
 	"Data/Routes.lua",
 	"Data/Transports.lua",

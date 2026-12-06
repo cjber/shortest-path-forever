@@ -11,7 +11,6 @@ local L = ns.L
 -- hazard count several times over while the route is chosen, but the walk's displayed time uses its real travel
 -- cost. The zones and towns the journey starts and ends in are never avoided, though a hostile town there is still
 -- named, and the walk straight to a goal inside a high-level zone pays for its yards in it (#1007).
-local ROAD_DETOUR_MAX = 200
 local FLIGHT_ALLOWANCE_MAX = 10
 local LEVEL_GAP, LEVEL_CAP = 4, 10
 local ZONE_CAP, TOWN_COST = 6, 6
@@ -41,8 +40,10 @@ local KEEP = 50000
 ---@class SPFHazards
 ---@field key string -- identifies the costs, for the searches' caches
 ---@field Point fun(map: number, x: number, y: number): number -- the factor at a world point, at least 1
--- Whether anything it charges for can lie in a box: the walking search's per-cluster test.
+-- Whether anything it charges for can lie in a box: the walking search's per-stretch test.
 ---@field Charged fun(map: number, minX: number, minY: number, maxX: number, maxY: number): boolean
+-- The one factor over a box, nil when it varies there.
+---@field Uniform fun(map: number, minX: number, minY: number, maxX: number, maxY: number): number?
 ---@field Chord fun(map: number, ax: number, ay: number, bx: number, by: number): number -- towns along a segment
 ---@field Near fun(map: number, minX: number, minY: number, maxX: number, maxY: number): boolean -- a town in the box
 ---@field TransportNear fun(map: number, x: number, y: number): boolean -- a dock or flight master within 200 yards
@@ -52,8 +53,6 @@ local KEEP = 50000
 ---@field goalZone? number -- the goal's high-level zone, charged on every walk into the goal
 -- The mean factor along it; shares are its baked Hazards.Shares, when it has them.
 ---@field Segment fun(map: number, ax: number, ay: number, bx: number, by: number, shares: number[]?): number
----@field roads? true -- Follow roads is on: walks prefer road cells (Path.lua)
----@field roadFactor? number -- cost of an off-road yard while choosing a walk, at least 1
 ---@field flightAllowance? number -- extra minutes a journey may spend to fly instead of walking
 ---@field zones table<number, number> -- [uiMap] = factor, for the avoided zones and hostile capitals
 ---@field cities table<number, boolean> -- every hostile capital, exempt ones included
@@ -71,7 +70,7 @@ local KEEP = 50000
 ---@field y1 number
 
 ---@class SPFHazardsModule
-local Hazards = { ROAD_DETOUR_MAX = ROAD_DETOUR_MAX, FLIGHT_ALLOWANCE_MAX = FLIGHT_ALLOWANCE_MAX }
+local Hazards = { FLIGHT_ALLOWANCE_MAX = FLIGHT_ALLOWANCE_MAX }
 ns.Hazards = Hazards
 
 -- The zone map under a world point, kept per CELL square: a search asks for thousands of points.
@@ -220,7 +219,7 @@ local function InTown(town, map, x, y)
 	return Cells(area)[i * area.h + j] == true
 end
 
--- The box a town's ground fits in, which is all the walking search's per-cluster test needs.
+-- The box a town's ground fits in, which is all the walking search's per-stretch test needs.
 ---@param town SPFHazardTown
 ---@return number, number, number, number
 local function TownBox(town)
@@ -303,28 +302,34 @@ local function TownShare(town, map, ax, ay, bx, by)
 	return inside / samples
 end
 
+-- The span [t0, t1] of fractions along a segment's axis (from, delta) that lies in [low, high], narrowed from the span
+-- given; t0 >= t1 when none does.
+local function ClipAxis(t0, t1, from, delta, low, high)
+	if delta == 0 then
+		if from < low or from > high then
+			return 1, 0
+		end
+		return t0, t1
+	end
+	local u, v = (low - from) / delta, (high - from) / delta
+	if u > v then
+		u, v = v, u
+	end
+	return math.max(t0, u), math.min(t1, v)
+end
+
 -- The part of a segment inside a zone's box, as the fractions t0 < t1 along it, or nil.
 local function Clip(zone, map, ax, ay, bx, by)
 	if zone.map ~= map then
 		return nil
 	end
-	local t0, t1 = 0, 1
-	for _, axis in ipairs({ { ax, bx - ax, zone.minX, zone.maxX }, { ay, by - ay, zone.minY, zone.maxY } }) do
-		local from, delta, low, high = axis[1], axis[2], axis[3], axis[4]
-		if delta == 0 then
-			if from < low or from > high then
-				return nil
-			end
-		else
-			local u, v = (low - from) / delta, (high - from) / delta
-			if u > v then
-				u, v = v, u
-			end
-			t0, t1 = math.max(t0, u), math.min(t1, v)
-			if t0 >= t1 then
-				return nil
-			end
-		end
+	local t0, t1 = ClipAxis(0, 1, ax, bx - ax, zone.minX, zone.maxX)
+	if t0 >= t1 then
+		return nil
+	end
+	t0, t1 = ClipAxis(t0, t1, ay, by - ay, zone.minY, zone.maxY)
+	if t0 >= t1 then
+		return nil
 	end
 	return t0, t1
 end
@@ -566,6 +571,44 @@ function Hazards.Profile(from, goal, here, landing)
 		end
 		return Near(map, minX, minY, maxX, maxY)
 	end
+	-- The factor at every point of a box, or nil where it may vary inside: a walking search scales a stretch's plain
+	-- costs by it instead of searching the stretch again. A town's ground is cut to its cells, so a box a town's box
+	-- meets is left to the search; a zone is read per cell, as Point reads it.
+	local function Uniform(map, minX, minY, maxX, maxY)
+		if Near(map, minX, minY, maxX, maxY) then
+			return nil
+		end
+		local within
+		for _, zone in ipairs(boxes) do
+			if
+				zone.map == map
+				and zone.minX <= maxX
+				and zone.maxX >= minX
+				and zone.minY <= maxY
+				and zone.maxY >= minY
+			then
+				if not (zone.minX <= minX and zone.maxX >= maxX and zone.minY <= minY and zone.maxY >= maxY) then
+					return nil
+				end
+				within = true
+			end
+		end
+		if not within then
+			return 1
+		end
+		local factor
+		for i = math.floor(minX / CELL), math.floor(maxX / CELL) do
+			for j = math.floor(minY / CELL), math.floor(maxY / CELL) do
+				local found = ZoneAt(map, i * CELL, j * CELL)
+				local f = found and zones[found] or 1
+				if factor and f ~= factor then
+					return nil
+				end
+				factor = f
+			end
+		end
+		return factor
+	end
 	local function TransportNear(map, x, y)
 		for _, node in pairs(ns.TaxiNodes) do
 			if node.map == map and Distance2(x, y, node.x, node.y) <= CONNECTOR_RADIUS ^ 2 then
@@ -612,12 +655,6 @@ function Hazards.Profile(from, goal, here, landing)
 		end
 		return 1 + extra
 	end
-	-- A saved percentage is an explicit cost tradeoff, not a hard limit on the whole walk's length.
-	local detour = ns.db.roadDetour
-	if type(detour) ~= "number" or detour ~= detour then
-		detour = 50
-	end
-	local roadFactor = ns.db.followRoads and (1 + math.max(0, math.min(ROAD_DETOUR_MAX, detour)) / 100) or nil
 	local allowance = ns.db.flightAllowance
 	if type(allowance) ~= "number" or allowance ~= allowance then
 		allowance = 0
@@ -669,14 +706,11 @@ function Hazards.Profile(from, goal, here, landing)
 	end
 	return {
 		-- Profiles with the same costs share cached searches across levels.
-		key = (faction or "")
-			.. ":"
-			.. table.concat(keys, ",")
-			.. (roadFactor and ":roads:" .. roadFactor or "")
-			.. (allowance > 0 and ":flight:" .. allowance or ""),
+		key = (faction or "") .. ":" .. table.concat(keys, ",") .. (allowance > 0 and ":flight:" .. allowance or ""),
 		flightAllowance = allowance,
 		Point = Point,
 		Charged = Charged,
+		Uniform = Uniform,
 		Chord = Chord,
 		Near = Near,
 		TransportNear = TransportNear,
@@ -684,8 +718,6 @@ function Hazards.Profile(from, goal, here, landing)
 		Segment = Segment,
 		Charge = Charge,
 		goalZone = goalCharge,
-		roads = ns.db.followRoads and true or nil,
-		roadFactor = roadFactor,
 		zones = zones,
 		cities = cities,
 		towns = towns,

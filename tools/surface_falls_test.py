@@ -1,0 +1,347 @@
+"""Tests for tools/baker/surface_falls.cpp and surface_falls.py on synthetic raw triangle sets (no client data).
+
+python3 -m unittest tools.surface_falls_test
+"""
+
+import math
+import subprocess
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+
+sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
+import mesh_in  # noqa: E402
+import surface_build  # noqa: E402
+import surface_falls  # noqa: E402
+import surface_gen  # noqa: E402
+
+from tools.baker import raw_extract  # noqa: E402
+from tools.surface_gen_test import EAST, RC, box, grid, quad, write_rawtri  # noqa: E402
+
+GROUND = grid(200.0, 200.0, 260.0, 260.0)
+
+
+def falls(tris, east=None):
+    """The tile's surface with its falls attached, its +Y neighbour's surface (when east gives that tile's raw
+    triangles), the stage's radius and its statistics."""
+    with tempfile.TemporaryDirectory() as work:
+        raw, surf = Path(work) / "raw", Path(work) / "surf"
+        tiles = {RC: tris} if east is None else {RC: tris, EAST: east}
+        for rc, raw_tris in tiles.items():
+            write_rawtri(surface_gen.tile_path(raw, 0, rc), raw_tris)
+        paths = {rc: surf / "0" / f"{rc[0]:02d}_{rc[1]:02d}.surf" for rc in tiles}
+        for rc, path in paths.items():
+            path.parent.mkdir(parents=True, exist_ok=True)
+            surface_build.build(raw, 0, rc, path)
+        out = Path(work) / "tile.falls"
+        argv = [surface_build.binary(surface_falls.SOURCE), surf, raw, "0", str(RC[0]), str(RC[1]), out]
+        printed = subprocess.run(argv, check=True, capture_output=True, text=True).stdout
+        mesh = surface_build.read_surface(paths[RC], RC)
+        surface_falls.attach(mesh, out)
+        other = None if east is None else surface_build.read_surface(paths[EAST], EAST)
+        radius = surface_falls.read(out)[0]
+    return mesh, other, radius, {key: int(n) for key, n in (line.split() for line in printed.splitlines())}
+
+
+def on_triangle(mesh, t, point):
+    """Is the stored lattice point (steps) inside or on triangle t of mesh."""
+    return mesh_in.contains(point, *(mesh.verts[v][:2] for v in mesh.tris[t]))
+
+
+def inside(box, x, y):
+    """Is (x, y) strictly inside the plan box (x0, y0, x1, y1)."""
+    return box[0] < x < box[2] and box[1] < y < box[3]
+
+
+class SurfaceFallTests(unittest.TestCase):
+    def test_a_cliff_drops_off_each_side_onto_the_ground_its_walls_cut_back(self):
+        # a block 8 yd high standing on wider ground: the build cuts the ground back from each wall by the body's
+        # reach, and the top's open edge on each side falls onto that ground, past the edge
+        mesh, _other, radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 8.0))
+        self.assertEqual(stats["falls"], len(mesh.falls))
+        sides = set()
+        for fall in mesh.falls:
+            (sx, sy, sz), (ex, ey, ez) = fall.start, fall.end
+            self.assertAlmostEqual(sz, 8.0, delta=0.25)
+            self.assertAlmostEqual(ez, 0.0, delta=0.25)
+            self.assertLessEqual(math.dist((sx, sy), (ex, ey)), radius)
+            self.assertTrue(ex < 212.0 or ex > 232.0 or ey < 212.0 or ey > 248.0)  # off the block, not inside it
+            self.assertGreaterEqual(fall.start_tri, 0)
+            self.assertEqual((fall.end_tile, fall.kind, fall.cls), (RC, mesh_in.FALL, mesh_in.SAFE))
+            self.assertAlmostEqual(mesh.height_at(fall.end_tri, *mesh.local(ex, ey)), 0.0, delta=0.25)
+            self.assertTrue(on_triangle(mesh, fall.start_tri, fall.ledge))
+            self.assertTrue(on_triangle(mesh, fall.end_tri, fall.landing))
+            sides.add((round(ex - sx, 1), round(ey - sy, 1)))
+        self.assertEqual(sides, {(0.4, 0.0), (-0.4, 0.0), (0.0, 0.4), (0.0, -0.4)})
+
+    def test_a_floor_at_a_walls_foot_does_not_fall_through_the_wall(self):
+        # a floor 5 yd over the ground that runs into a wall: past its edge at the wall's foot the ground lies within
+        # reach below, but the body stands in the wall, so only the floor's open sides fall
+        floor = grid(212.0, 212.0, 228.0, 248.0, z=5.0, source=raw_extract.SOURCE_WMO)
+        wall = box(228.0, 212.0, 232.0, 248.0, 15.0, bottom=5.0)
+        mesh, _other, _radius, stats = falls(GROUND + floor + wall)
+        self.assertGreater(stats["walled"], 0)
+        floor_falls = [fall for fall in mesh.falls if abs(fall.start[2] - 5.0) <= 0.25]
+        self.assertTrue(floor_falls)
+        for fall in floor_falls:  # none leaves the floor's edge at the wall, eastward
+            self.assertLessEqual(fall.end[0], fall.start[0])
+
+    def walled_edge(self, lintel_end):
+        """One long floor edge, z 5: past its south half a ledge half a yard down, past its north half ground a yard
+        and a half down, and over the edge's south part from y 212 to lintel_end a lintel just over a step above the
+        floor (clear of the floor by more than the body's reach, so the floor stays one edge), where the body cannot
+        leave the floor. The floor's one step, as (start, end)."""
+        floor = quad(
+            (212.0, 212.0, 5.0),
+            (228.0, 212.0, 5.0),
+            (228.0, 248.0, 5.0),
+            (212.0, 248.0, 5.0),
+            source=raw_extract.SOURCE_WMO,
+        )
+        south = box(228.2, 212.0, 240.0, 228.0, 4.5)
+        north = box(228.2, 228.0, 240.0, 248.0, 3.5)
+        lintel = box(228.45, 212.0, 240.0, lintel_end, 9.0, bottom=7.01)
+        mesh, _other, _radius, stats = falls(GROUND + floor + south + north + lintel)
+        self.assertGreater(stats["walled"], 0)
+        steps = [fall for fall in mesh.falls if fall.kind == mesh_in.STEP and abs(fall.start[2] - 5.0) <= 0.25]
+        self.assertEqual(len(steps), 1)
+        self.assertAlmostEqual(steps[0].start[0], 228.0, delta=0.1)
+        return steps[0].start, steps[0].end
+
+    def test_a_walled_contact_leaves_the_next_one_along_the_edge(self):
+        # the lintel runs on past the ledge by more than the body's reach, so no point of the edge clear of it meets
+        # the ledge: the walled ledge is the highest contact, and the edge still steps down onto the open ground
+        _start, (_ex, ey, ez) = self.walled_edge(228.6)
+        self.assertGreater(ey, 228.0)
+        self.assertAlmostEqual(ez, 3.5, delta=0.25)
+
+    def test_a_walled_contact_is_reached_from_the_edge_clear_of_the_wall(self):
+        # the lintel ends with the ledge: the ledge's nearest point to the edge's midpoint lies under the lintel, but
+        # from the edge just north of the lintel the body still meets the ledge's corner within reach, so the edge
+        # steps onto the highest contact from there
+        _start, (_ex, ey, ez) = self.walled_edge(228.0)
+        self.assertLessEqual(ey, 228.0)
+        self.assertAlmostEqual(ez, 4.5, delta=0.25)
+
+    def test_a_step_skips_ground_the_walk_reaches_about_the_edges_end(self):
+        # an L of floor, z 5: the edge along y 228 from x 212 to 228 faces a floor a yard down across a gap within
+        # reach, and at its east end the L's other arm runs on past the edge's line. That arm is the same floor the
+        # walk reaches turning about the corner, so every edge along y 228 steps down onto the lower floor
+        upper = grid(212.0, 228.0, 228.0, 248.0, z=5.0, source=raw_extract.SOURCE_WMO)
+        upper += grid(228.0, 212.0, 240.0, 248.0, z=5.0, source=raw_extract.SOURCE_WMO)
+        lower = quad(
+            (212.0, 212.0, 4.0),
+            (227.6, 212.0, 4.0),
+            (227.6, 227.7, 4.0),
+            (212.0, 227.7, 4.0),
+            source=raw_extract.SOURCE_WMO,
+        )
+        mesh, _other, _radius, _stats = falls(GROUND + upper + lower)
+        along = []
+        for t, tri in enumerate(mesh.tris):
+            for e in range(3):
+                a, b = (mesh.world(v) for v in (tri[e], tri[(e + 1) % 3]))
+                level = abs(a[2] - 5.0) < 0.25
+                if mesh.adj[t][e] < 0 and level and abs(a[1] - 228.0) < 0.1 and abs(b[1] - 228.0) < 0.1:
+                    along.append((t, e))
+        self.assertTrue(along)
+        steps = {(f.start_tri, f.edge): f for f in mesh.falls if f.kind == mesh_in.STEP}
+        for t, e in along:
+            self.assertIn((t, e), steps)
+            self.assertAlmostEqual(steps[t, e].end[2], 4.0, delta=0.25)
+
+    def test_a_drop_within_a_step_is_walked(self):
+        mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 1.5))
+        self.assertEqual((mesh.falls, stats["falls"]), ([], 0))
+
+    def test_a_drop_of_exactly_a_step_is_a_step(self):
+        # a slab whose east edge looks down onto a slope starting exactly a step below it: the contact's height is
+        # interpolated on the slope, where floats put it a hair under the step and called the drop a fall
+        top = quad((212.0, 212.0, 8.5), (230.0, 212.0, 8.5), (230.0, 241.2, 8.5), (212.0, 241.2, 8.5))
+        low = quad((230.0, 212.0, 6.5), (250.0, 212.0, -2.5), (250.0, 241.2, -3.96), (230.0, 241.2, 6.5))
+        mesh, _other, _radius, stats = falls(top + low)
+        self.assertEqual(stats["falls"], 0)
+        self.assertIn(2.0, {round(f.height, 9) for f in mesh.falls if f.kind == mesh_in.STEP})
+
+    def test_a_gap_narrower_than_the_body_is_not_fallen_through(self):
+        # a floor 5 yd over the ground with one square hole: a hole 0.6 yd across leaves no point a body of radius
+        # 0.389 yd can stand over clear of its rim, so its edges fall nowhere; a hole 1.2 yd across keeps its falls.
+        # The floor's outer sides fall either way.
+        for side, narrow in ((0.6, True), (1.2, False)):
+            hole = (220.0, 220.0, 220.0 + side, 220.0 + side)
+            floor = grid(220.0 - 4 * side, 220.0 - 4 * side, 220.0 + 5 * side, 220.0 + 5 * side, z=5.0, step=side)
+            floor = [tri for tri in floor if not inside(hole, *(sum(c[k] for c in tri[0]) / 3 for k in (0, 1)))]
+            mesh, _other, _radius, stats = falls(GROUND + floor)
+            rim = (hole[0] - 0.01, hole[1] - 0.01, hole[2] + 0.01, hole[3] + 0.01)
+            through = [f for f in mesh.falls if f.kind == mesh_in.FALL and inside(rim, *f.start[:2])]
+            outer = [f for f in mesh.falls if f.kind == mesh_in.FALL and f not in through]
+            self.assertTrue(outer)
+            self.assertEqual((through == [], stats["narrow_gap"] > 0), (narrow, narrow))
+
+    def test_a_drop_that_hurts_is_counted_not_baked(self):
+        mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, mesh_in.FALL_SAFE + 1))
+        self.assertEqual((mesh.falls, stats["falls"]), ([], 0))
+        self.assertGreater(stats["beyond_safe"], 0)
+
+    def test_a_steep_faces_uphill_edge_does_not_fall(self):
+        # a 55 degree face rising eastward to a sheer drop: walking off its top edge would mean climbing the face
+        # (Mesh.Descends), so that edge has no fall, while the cliff beside it, on flat ground, does
+        rise = 6.0 * math.tan(math.radians(55.0))
+        face = quad((212.0, 220.0, 0.0), (218.0, 220.0, rise), (218.0, 240.0, rise), (212.0, 240.0, 0.0))
+        drop = quad((218.0, 220.0, rise), (218.0, 220.0, 0.0), (218.0, 240.0, 0.0), (218.0, 240.0, rise))
+        mesh, _other, _radius, stats = falls(GROUND + face + drop)
+        self.assertGreater(stats["uphill"], 0)
+        self.assertEqual([f for f in mesh.falls if f.start[0] > 217.0 and f.end[0] > f.start[0]], [])
+
+    def test_a_steep_ledge_is_left_only_below_its_midpoint(self):
+        # a 55 degree ramp rising northward with a floor beside its upper half, a yard above the ramp's side edge at its
+        # midpoint: reaching the floor means walking up the steep edge, so the edge
+        # has no step onto it (Mesh.Descends)
+        rise = 4.0 * math.tan(math.radians(55.0))
+        ramp = quad((212.0, 220.0, 0.0), (218.0, 220.0, 0.0), (218.0, 224.0, rise), (212.0, 224.0, rise))
+        floor = grid(204.0, 223.0, 212.0, 232.0, z=rise / 2 + 1.0, source=raw_extract.SOURCE_WMO)
+        mesh, _other, _radius, _stats = falls(GROUND + ramp + floor)
+        onto = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and f.end[2] > f.start[2]]
+        self.assertEqual(onto, [])
+
+    def test_a_steep_ledge_is_stored_where_the_body_leaves_it(self):
+        # a 55 degree ramp rising northward with a floor half a yard up beside only the low part of its east edge (that
+        # edge's piece runs 1.5 to 5.5 yd up, its midpoint 3.5): the body slides down the ramp and leaves that edge
+        # below the floor's north end, 2.1 yd up, so the fall's ledge is stored there. A ledge stored at the midpoint
+        # would ask the route to stand higher on the ramp than any point the fall leaves from, and a route that
+        # reaches the ramp only lower would lose the fall
+        rise = 4.0 * math.tan(math.radians(55.0))
+        ramp = quad((212.0, 220.0, 0.0), (218.0, 220.0, 0.0), (218.0, 224.0, rise), (212.0, 224.0, rise))
+        floor = quad(
+            (218.2, 212.0, 0.5), (226.0, 212.0, 0.5), (226.0, 221.5, 0.5), (218.2, 221.5, 0.5), raw_extract.SOURCE_WMO
+        )
+        mesh, _other, _radius, _stats = falls(GROUND + ramp + floor)
+        onto = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and abs(f.end[2] - 0.5) <= 0.25]
+        self.assertEqual(len(onto), 1)
+        fall = onto[0]
+        corners = [mesh.verts[v] for v in mesh.tris[fall.start_tri]]
+        self.assertTrue(on_triangle(mesh, fall.start_tri, fall.ledge))
+        ledge = float(surface_falls.stored_height(corners, mesh.z_base, fall.ledge))
+        self.assertLessEqual(ledge, 1.5 * math.tan(math.radians(55.0)) + 0.1)
+        self.assertAlmostEqual(fall.height, ledge - 0.5, delta=0.25)
+
+    def test_a_steep_ledge_is_stored_below_its_midpoint_when_the_landing_runs_alongside(self):
+        # a 55 degree ramp rising northward with a floor half a yard up alongside its east edge: the floor is as near
+        # the edge's midpoint as any point below it, so the contact nearest the midpoint is level with it, but a body
+        # on the ramp slides down the edge and meets the floor lower too. The ledge is stored at the lowest point of
+        # the edge that still meets the floor, below the midpoint, so a route that reaches the ramp below the
+        # midpoint still takes the fall
+        rise = 4.0 * math.tan(math.radians(55.0))
+        ramp = quad((212.0, 220.0, 0.0), (218.0, 220.0, 0.0), (218.0, 224.0, rise), (212.0, 224.0, rise))
+        floor = quad(
+            (218.2, 212.0, 0.5), (226.0, 212.0, 0.5), (226.0, 230.0, 0.5), (218.2, 230.0, 0.5), raw_extract.SOURCE_WMO
+        )
+        mesh, _other, radius, _stats = falls(GROUND + ramp + floor)
+        onto = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and abs(f.end[2] - 0.5) <= 0.25]
+        self.assertTrue(onto)
+        for fall in onto:
+            corners = [mesh.verts[v] for v in mesh.tris[fall.start_tri]]
+            a, b = corners[fall.edge], corners[(fall.edge + 1) % 3]
+            mid = surface_falls.stored_height(corners, mesh.z_base, ((a[0] + b[0]) / 2, (a[1] + b[1]) / 2))
+            ledge = surface_falls.stored_height(corners, mesh.z_base, fall.ledge)
+            self.assertLess(float(ledge), float(mid) - 0.25)
+            plan = math.hypot(fall.landing[0] - fall.ledge[0], fall.landing[1] - fall.ledge[1]) / mesh_in.XY_STEPS
+            self.assertLessEqual(plan, radius + 0.1)
+
+    def test_a_steep_ledge_step_is_judged_from_where_the_body_leaves_it(self):
+        # a 55 degree ramp rising northward with a floor 3.9 yd up beside only the low end of one of its side edge's
+        # pieces (1.5 to 2.5 yd, stored at its midpoint, 2.0): the body reaches the floor leaving the edge at its low
+        # end, a 2.4 yd riser, though the stored ledge is within a step of the floor
+        rise = 4.0 * math.tan(math.radians(55.0))
+        ramp = quad((212.0, 220.0, 0.0), (218.0, 220.0, 0.0), (218.0, 224.0, rise), (212.0, 224.0, rise))
+        floor = quad(
+            (218.2, 212.0, 3.9), (226.0, 212.0, 3.9), (226.0, 220.7, 3.9), (218.2, 220.7, 3.9), raw_extract.SOURCE_WMO
+        )
+        mesh, _other, _radius, _stats = falls(GROUND + ramp + floor)
+        steps = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and f.kind == mesh_in.STEP]
+        self.assertEqual([f for f in steps if f.end[2] > 3.0], [])
+
+    def test_a_fall_lands_in_the_neighbouring_tile_by_its_own_numbering(self):
+        # a block whose +Y side stands just short of the tile border: its fall that way lands on the next tile's
+        # ground, attached to that tile's triangle in that tile's numbering
+        edge = mesh_in.tile_origin(EAST)[1]
+        tris = grid(200.0, edge - 40.0, 260.0, edge) + box(212.0, edge - 20.0, 232.0, edge - 0.2, 8.0)
+        mesh, other, _radius, stats = falls(tris, grid(200.0, edge, 260.0, edge + 40.0))
+        across = [f for f in mesh.falls if f.end_tile == EAST]
+        self.assertEqual((stats["falls_cross_tile"], {f.kind for f in across}), (len(across), {mesh_in.FALL}))
+        self.assertTrue(across)
+        for fall in across:
+            self.assertGreater(fall.end[1], edge)
+            self.assertAlmostEqual(other.height_at(fall.end_tri, *other.local(*fall.end[:2])), 0.0, delta=0.25)
+            self.assertTrue(on_triangle(other, fall.end_tri, fall.landing))
+
+    def test_a_step_across_an_unjoined_edge_links_both_ways(self):
+        # ground and a floor 1.5 yd above it, one lattice step apart: the build joins no edge across the gap, so the
+        # stage links each side's edge to the other by a step, down from the floor and up onto it
+        floor = grid(220.0 + 1 / mesh_in.XY_STEPS, 212.0, 240.0, 248.0, z=1.5, source=raw_extract.SOURCE_WMO)
+        mesh, _other, radius, stats = falls(grid(200.0, 212.0, 220.0, 248.0) + floor)
+        self.assertEqual((stats["falls"], stats["steps"]), (0, len(mesh.falls)))
+        heights = set()
+        for step in mesh.falls:
+            (sx, sy, _sz), (ex, ey, _ez) = step.start, step.end
+            self.assertEqual((step.kind, step.cls, step.end_tile), (mesh_in.STEP, mesh_in.SAFE, RC))
+            self.assertAlmostEqual(step.cost, math.dist((sx, sy), (ex, ey)))
+            self.assertLessEqual(step.cost, radius)
+            self.assertTrue(on_triangle(mesh, step.start_tri, step.ledge))
+            self.assertTrue(on_triangle(mesh, step.end_tri, step.landing))
+            heights.add(round(step.height, 1))
+        self.assertEqual(heights, {1.5, -1.5})
+
+    def test_a_step_up_a_stair_is_not_walled_by_the_next_tread(self):
+        # ground, a tread a yard up one lattice step east of it, and the next tread's riser, 1 to 2.5 yd up, starting
+        # just within the body's radius of the point past the ground's edge: the riser stands in the body over the
+        # ground but under a step over the first tread, where a step up lifts the body, so the ground steps up onto
+        # the tread as the tread steps down onto it
+        x0 = 220.0 + surface_gen.RADIUS + 0.5 / mesh_in.XY_STEPS
+        tread = grid(220.0 + 1 / mesh_in.XY_STEPS, 212.0, 240.0, 248.0, z=1.0, source=raw_extract.SOURCE_WMO)
+        stair = tread + box(x0, 212.0, 240.0, 248.0, 2.5, bottom=1.0)
+        mesh, _other, _radius, _stats = falls(grid(200.0, 212.0, 220.0, 248.0) + stair)
+        heights = {round(step.height, 1) for step in mesh.falls if step.kind == mesh_in.STEP and step.start[2] < 1.5}
+        self.assertEqual(heights, {1.0, -1.0})
+
+    def test_an_edge_steps_onto_each_floor_in_reach(self):
+        # ground whose east edge looks onto two slabs a yard up, a yard apart along the edge: each is a floor the body
+        # can step onto from that edge, so the edge keeps a step onto each, not only onto the better one. With a 55
+        # degree slope rising off both slabs' far ends they share edges through steep ground, which the walk does not
+        # climb, so they stay two floors
+        x0 = 220.0 + 1 / mesh_in.XY_STEPS
+        north = grid(x0, 212.0, 240.0, 229.5, z=1.0, source=raw_extract.SOURCE_WMO)
+        south = grid(x0, 230.5, 240.0, 248.0, z=1.0, source=raw_extract.SOURCE_WMO)
+        top = 1.0 + 4.0 * math.tan(math.radians(55.0))
+        slope = quad((240.0, 212.0, 1.0), (244.0, 212.0, top), (244.0, 248.0, top), (240.0, 248.0, 1.0))
+        for extra in ([], slope):
+            with self.subTest(slope=bool(extra)):
+                mesh, _other, _radius, _stats = falls(grid(200.0, 212.0, 220.0, 248.0) + north + south + extra)
+                sides = {}
+                for f in mesh.falls:
+                    if f.kind == mesh_in.STEP and f.start[2] < 0.5:
+                        sides.setdefault((f.start_tri, f.edge), set()).add(f.end[1] > 230.0)
+                self.assertIn({False, True}, sides.values())
+
+    def test_an_edge_steps_onto_each_slope_in_reach(self):
+        # ground whose east edge looks down onto two 55 degree slopes half a yard below it, a yard apart along the edge:
+        # the body slides off each onto different ground, so the edge keeps a step onto each, not only onto the better
+        x0 = 220.0 + 1 / mesh_in.XY_STEPS
+        drop = 2.0 * math.tan(math.radians(55.0))
+
+        def slope(y0, y1):
+            return quad((x0, y0, 0.5), (x0 + 2.0, y0, 0.5 - drop), (x0 + 2.0, y1, 0.5 - drop), (x0, y1, 0.5))
+
+        mesh, _other, _radius, _stats = falls(
+            grid(200.0, 212.0, 220.0, 248.0, z=1.0) + slope(212.0, 229.5) + slope(230.5, 248.0)
+        )
+        sides = {}
+        for f in mesh.falls:
+            if mesh.cls[f.start_tri] != mesh_in.STEEP and mesh.cls[f.end_tri] == mesh_in.STEEP:
+                sides.setdefault((f.start_tri, f.edge), set()).add(f.end[1] > 230.0)
+        self.assertIn({False, True}, sides.values())
+
+
+if __name__ == "__main__":
+    unittest.main()

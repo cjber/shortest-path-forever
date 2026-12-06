@@ -429,7 +429,6 @@ L["Hide the journey tracker"] = "Скрыть отслеживание марш�
 
 -- Travel stats.
 
-L["Follow roads"] = "Следовать дорогам" -- mt
 L["A flight would be quicker. Open a flight master's map in %s once to sync your flight points."] =
 	"Полёт был бы быстрее. Один раз откройте карту распорядителя полётов в зоне «%s», чтобы синхронизировать точки полёта." -- mt
 L["Eastern Kingdoms"] = "Восточные королевства" -- mt
@@ -595,11 +594,6 @@ L["Ordering stopped while you are dead. Start again when you are alive."] =
 	"Упорядочивание остановлено, потому что вы мертвы. Начните заново после воскрешения." -- mt
 L["Travel options changed. Start again to order these stops."] =
 	"Параметры путешествия изменились. Начните заново, чтобы упорядочить эти остановки." -- mt
-L["Prefer roads and paved streets. Roads painted with a zone's plain dirt are not known."] =
-	"Предпочитать дороги и мощёные улицы. Дороги с обычной текстурой земли этой зоны не распознаются." -- mt
-L["Road detour allowance"] = "Допустимый обход по дорогам" -- mt
-L["With Follow roads on, how much extra distance is worth taking to avoid the same distance off-road. 50% keeps the usual preference; 0% gives no road preference. This is not a limit on the whole walk."] =
-	"Когда включено следование дорогам, определяет, сколько дополнительного пути стоит пройти, чтобы избежать такого же расстояния вне дороги. 50% сохраняет обычное предпочтение; 0% не отдаёт предпочтения дорогам. Это не ограничение длины всего пути." -- mt
 L["Point straight to the destination"] = "Указывать прямо на цель" -- mt
 L["The game's navigation marker points straight to the destination, or to the current travel step on another map; the arrow does the same when that marker is off. Map marks and journey time keep following the route."] =
 	"Навигационная метка игры указывает прямо на пункт назначения или на текущий этап путешествия на другой карте; стрелка делает то же самое, когда эта метка отключена. Метки на карте и время путешествия по-прежнему следуют маршруту." -- mt
@@ -719,8 +713,8 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Маршрут может начаться с инженерного телепорта из сумки. Время восстановления учитывается."
 L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
-L["A launcher for your display bar."] =
-	"Кнопка запуска для вашей информационной панели." -- mt
+L["Walks follow the ground you can walk."] =
+	"Пешие маршруты идут по земле, по которой можно пройти." -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Левый клик: открыть настройки" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt

@@ -110,21 +110,11 @@ local function WalkEvidence(lines, leg, position)
 		Value(leg.walkDeferred),
 		Value(leg.estimated)
 	)
-	local data = ShortestPathForeverPathData and ShortestPathForeverPathData[leg.from.map]
-	if data then
-		lines[#lines + 1] = (
-			"    Nav map %s: format %s, cells %s, zstep %s, steep %s, climbChecked %s" .. "; revision unknown"
-		):format(
-			Value(leg.from.map),
-			Value(data.format),
-			Value(data.cells),
-			Value(data.zstep),
-			Value(data.steep),
-			Value(data.climbChecked)
-		)
-	else
-		lines[#lines + 1] = "    Nav map " .. Value(leg.from.map) .. ": unknown"
-	end
+	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[leg.from.map]
+	lines[#lines + 1] = "    Walking map "
+		.. Value(leg.from.map)
+		.. ": "
+		.. (data and "mesh " .. Value(data.digest) or "none")
 end
 
 -- Each step as the tracker times it (its own span, the wait apart), the one under way marked, and why a walk failed.
@@ -205,9 +195,10 @@ function ns.ReportLines()
 			OnOff(db.openxp)
 		),
 	}
-	lines[#lines + 1] = (
-		"Current walk settings: avoidHighZones %s, followRoads %s, roadDetour %s, " .. "useWaterWalking %s"
-	):format(Value(db.avoidHighZones), Value(db.followRoads), Value(db.roadDetour), Value(db.useWaterWalking))
+	lines[#lines + 1] = ("Current walk settings: avoidHighZones %s, useWaterWalking %s"):format(
+		Value(db.avoidHighZones),
+		Value(db.useWaterWalking)
+	)
 	local avoided = ns.charDB.avoided or {}
 	lines[#lines + 1] = ("Avoided transport: %d"):format(#avoided)
 	for _, entry in ipairs(avoided) do

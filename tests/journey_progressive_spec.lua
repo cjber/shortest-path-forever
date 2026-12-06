@@ -83,7 +83,6 @@ end
 -- The start batch knows A; the goal batch knows everything: B is the walk still being searched.
 local function half()
 	local start, back = walking.batches[made + 1], walking.batches[made + 2]
-	start.snapped, back.snapped = true, true
 	settle(back, function(target)
 		return yards(target, goal)
 	end)
@@ -153,7 +152,6 @@ for _, secondsD in ipairs({ 200, 900 }) do
 	begin()
 	assert(heard() == "searching" and not route)
 	local startBatch, goalBatch = walking.batches[made + 1], walking.batches[made + 2]
-	startBatch.snapped, goalBatch.snapped = true, true
 	settle(goalBatch, function(target)
 		return not at(target, exit2) and yards(target, goal) or nil
 	end)
@@ -292,7 +290,6 @@ for i = made + 1, #walking.batches do
 	end
 end
 -- Both have settled the targets on their own node; only B, far away, is still unknown.
-back.snapped, start.snapped = true, true
 settle(back, function(target)
 	return yards(target, goal)
 end)

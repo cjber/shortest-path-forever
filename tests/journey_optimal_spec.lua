@@ -8,22 +8,21 @@ for _, file in ipairs({
 	"Data/Portals.lua",
 	"Data/Walks.lua",
 	"Data/TownAreas.lua",
-	"Routing/PathGrid.lua",
-	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
 }) do
 	driver.load(file)
 end
-for _, map in ipairs({ 0, 1, 2991 }) do
-	assert(loadfile("tools/load_nav.lua"))(map)
+-- Walks are the fake's straight lines (tests/path_fake.lua); the full search below measures them the same way.
+local function walkCosts(point, targets)
+	local costs = {}
+	for i, target in ipairs(targets) do
+		costs[i] = target.map == point.map and math.sqrt((target.x - point.x) ^ 2 + (target.y - point.y) ^ 2)
+	end
+	return costs
 end
 ns.NowMs = function()
 	return 123456
 end
-local nextFrame, options
-ns.Path.after = function(fn)
-	nextFrame = fn
-end
+local options
 local plan = ns.Planner.Plan
 -- The last plan as the journey asked for it, without the feasible-only and incumbent limits of the proof's own plans.
 ns.Planner.Plan = function(o)
@@ -67,14 +66,7 @@ local function random(n)
 	return seed % n + 1
 end
 local function drain()
-	local frames = 0
-	while nextFrame do
-		local fn = nextFrame
-		nextFrame = nil
-		fn()
-		frames = frames + 1
-		assert(frames < 20000, "bounded search did not settle")
-	end
+	driver.path.settle()
 	assert(not ns.JourneyStatus())
 end
 local function full(o)
@@ -91,8 +83,7 @@ local function full(o)
 		if not reverse and o.to.map == point.map and ns.Planner.Landmass(o.to, o.landmasses) == mass then
 			targets[#targets + 1] = o.to
 		end
-		-- The same hazards as the journey's own searches: the other faction's towns are on every continent.
-		local costs = ns.Path.FindManySync(point.map, point, targets, o.waterWalking, reverse, o.hazards)
+		local costs = walkCosts(point, targets)
 		for i, target in ipairs(targets) do
 			walks[#walks + 1] =
 				{ from = reverse and target or point, to = reverse and point or target, cost = costs[i] }
@@ -204,8 +195,6 @@ ns.Path.FindMany = function(...)
 end
 ns.faction, ns.water, ns.speed, ns.known = "Alliance", false, 7, {}
 local from, destination = ns.TaxiNodes[26], ns.TaxiNodes[39]
--- Floor.lua keeps the player's own cluster decoded, so a reuse asked in the frame can answer there.
-ns.Path.Pin(from.map, { [ns.PathGrid.locate(ns.PathGrid.State(from.map), from.x, from.y)] = true })
 driver.begin(from, destination)
 drain()
 local count = #batches
@@ -405,9 +394,8 @@ do
 	local findMany, held = ns.Path.FindMany, nil
 	ns.Path.FindMany = function(map, point, targets, callback, ...)
 		if point == ns.teleports[1] then
-			local water = ...
 			held = function()
-				callback(ns.Path.FindManySync(map, point, targets, water))
+				callback(walkCosts(point, targets))
 			end
 			return { radius = 0 }
 		end
@@ -421,11 +409,7 @@ do
 	ns.ClearJourney()
 	ns.teleportReady = { 123456 }
 	driver.begin(ns.TaxiNodes[26], gadgetzan)
-	while nextFrame do
-		local fn = nextFrame
-		nextFrame = nil
-		fn()
-	end
+	driver.path.settle()
 	assert(ns.JourneyStatus(), "a ready hearth waits for its bind point's walks")
 	held()
 	drain()
@@ -446,11 +430,7 @@ do
 	ns.teleports[1] = { map = auberdine.map, x = auberdine.x, y = auberdine.y, spell = 8690, cast = 10000, bind = true }
 	local near = { map = gadgetzan.map, x = gadgetzan.x - 100, y = gadgetzan.y, z = gadgetzan.z }
 	driver.begin(near, gadgetzan)
-	while nextFrame do
-		local fn = nextFrame
-		nextFrame = nil
-		fn()
-	end
+	driver.path.settle()
 	assert(landing and ns.JourneyStatus(), "a hearth that could still win waits for its bind point's walks")
 	landing.radius = 200
 	if landing.progress then
@@ -518,7 +498,21 @@ do
 end
 print("hearth journey: a short walk past the bind point needs no hearth: ok")
 
--- A half-hour walk gives way to boats that arrive within a tenth of its time; a clearly quicker walk does not.
+-- A half-hour walk gives way to boats that arrive within a tenth of its time; a clearly quicker walk does not. Walks
+-- here cost a fifth over their straight line, as the mountains between Ironforge and the Wetlands make them.
+local finish = driver.path.finish
+driver.path.finish = function(ended, found, detail)
+	if ended.targets then
+		for i, cost in ipairs(found) do
+			found[i] = cost and cost * 1.2
+		end
+	elseif ended.costOnly then
+		found = found and found * 1.2
+	elseif found then
+		detail = detail * 1.2
+	end
+	return finish(ended, found, detail)
+end
 ns.faction, ns.water, ns.speed, ns.known = "Alliance", false, 7, {}
 local ironforge = { map = 0, x = -4918, y = -940, z = 502 }
 local silverpine = { map = 0, x = 500, y = 1000 }
@@ -547,3 +541,4 @@ local afoot = driver.shown()
 assert(#afoot.legs == 1 and afoot.legs[1].mode == "walk" and afoot.arrive - 123456 > 450000)
 ns.ClearJourney()
 print("long walks: a ride nearly as quick replaces one; a quicker walk stays: ok")
+driver.path.finish = finish

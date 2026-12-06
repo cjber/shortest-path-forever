@@ -1,9 +1,20 @@
--- The Trade District (#1511): every street cell there also holds the ground under the city, z 60, and the walking map
--- has a way along both, so a walk from a login or a reload on the street never tells them apart and a walk from
+-- The Trade District (#1511): every street there also stands over the ground under the city, z 60, and the walking
+-- mesh has a way along both, so a walk from a login or a reload on the street never tells them apart and a walk from
 -- "player" starts on the ground, straight through the buildings. The range checks to the vendors around you are the
 -- client's evidence of your height: one reading puts you on the street, and Floor keeps that as you walk on.
-local ns = {}
-assert(loadfile("tools/load_nav.lua"))(0)
+-- Built here as one tile of two stacked floors: the street at z 97 with a wall across it, the ground at z 60 under it.
+package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+local build = require("mesh_build")
+local ns = env.load()
+
+local MAP, ROW, COL, Q, SIDE = 0, 40, 40, 75, 26 -- the tile, the quad side in steps (5 yd), quads a side
+local STREET, GROUND = 97, 60
+
+local now = 0
+_G.GetTime = function()
+	return now
+end
 ns.Init = function(fn)
 	fn()
 end
@@ -12,9 +23,9 @@ _G.CreateFrame = function()
 end
 
 -- The client: a mage who knows Arcane Intellect (30 yd, an ally), and a range check that measures the 3D distance to
--- the player's real height, on the street at z 97.
+-- the player's real height, on the street.
 local INTELLECT = 1459
-local player = { x = 0, y = 0, z = 97 }
+local player = { x = 0, y = 0, z = STREET }
 local units = {}
 _G.UnitOnTaxi = function()
 	return false
@@ -87,84 +98,115 @@ _G.UnitGUID = function(token)
 	return units[token] and units[token].guid
 end
 
-for _, file in ipairs({
-	"Routing/PathGrid.lua",
-	"Routing/Path.lua",
-	"Routing/PathJobs.lua",
-	"Routing/Floor.lua",
-	"Data/IdleSpawns.lua",
-	"Data/SpellTargets.lua",
-	"Routing/Band.lua",
-}) do
+for _, file in ipairs({ "Data/SpellTargets.lua", "Routing/Band.lua" }) do
 	assert(loadfile(file))("ShortestPathForever", ns)
 end
-local Path, Floor = ns.Path, ns.Floor
-local frames = {}
-Path.after = function(fn)
-	frames[#frames + 1] = fn
+ns.Mesh.after = function(fn)
+	fn()
 end
-local function drain()
-	while #frames > 0 do
-		table.remove(frames, 1)()
-	end
+assert(loadfile("Routing/MeshFloor.lua"))("ShortestPathForever", ns)
+local Floor, Mesh = ns.Floor, ns.Mesh
+
+-- Quad (i, j) of the street is a wall: a line across the tile with a way round either end.
+local function wall(i, j)
+	return i == 12 and j >= 4 and j <= 22
 end
 
--- Stormwind City (uiMap 1453) fractions in world yards.
-local function world(mx, my)
-	return { x = -7996 - my * 1158, y = 1723 - mx * 1738 }
+-- The two floors as quads on a lattice of Q steps, each floor's vertices its own, so the floors share no edge.
+do
+	local tile = build.tile(ROW, COL)
+	for _, z in ipairs({ GROUND, STREET }) do
+		local vid = {}
+		local function v(i, j)
+			local key = i * 100 + j
+			if not vid[key] then
+				tile.verts[#tile.verts + 1] = { 16 + i * Q, 16 + j * Q, z * 2 }
+				vid[key] = #tile.verts
+			end
+			return vid[key]
+		end
+		for i = 0, SIDE - 1 do
+			for j = 0, SIDE - 1 do
+				if not (z == STREET and wall(i, j)) then
+					local a, b, c, d = v(i, j), v(i + 1, j), v(i + 1, j + 1), v(i, j + 1)
+					for _, tri in ipairs({ { a, b, d }, { b, c, d } }) do
+						tile.tris[#tile.tris + 1] = tri
+						tile.cls[#tile.cls + 1] = 0
+						tile.piece[#tile.piece + 1] = 0
+					end
+				end
+			end
+		end
+	end
+	local tiles = { [ROW * build.ROW + COL] = tile }
+	build.gates(tiles)
+	build.install(env, MAP, tiles)
 end
-local START, GOAL = world(0.6070, 0.6973), world(0.6136, 0.7306)
-local WALL, BACK = world(0.6090, 0.7210), world(0.6036, 0.7071) -- the reported walk pinned at WALL
--- A Trade District vendor on the street, 14 yd from START, with its one idle spawn.
+
+-- World yards of lattice position (i, j) in quads.
+local function world(i, j)
+	local x, y = build.world(ROW, COL, 16 + i * Q, 16 + j * Q)
+	return { x = x, y = y }
+end
+local START, GOAL = world(4.5, 13.5), world(20.5, 13.5)
+local WALL, BACK = world(11.5, 13.5), world(6.5, 18.5) -- the reported walk pinned at WALL, short of the wall
+-- A vendor on the street, 10 yd from START, with its one idle spawn.
 local VENDOR = 15659
 do
-	local x, y, z = ns.IdleSpawns[0][VENDOR]:match("^(%S+) (%S+) (%S+)$")
-	units.vendor = { x = tonumber(x), y = tonumber(y), z = tonumber(z), guid = "Creature-0-0-0-0-15659-0000000001" }
-	assert(units.vendor.z > 94 and (units.vendor.x - START.x) ^ 2 + (units.vendor.y - START.y) ^ 2 < 15 ^ 2)
+	local p = world(4.5, 15.5)
+	ns.IdleSpawns = { [MAP] = { [VENDOR] = string.format("%.2f %.2f %d", p.x, p.y, STREET) } }
+	units.vendor = { x = p.x, y = p.y, z = STREET, guid = "Creature-0-0-0-0-15659-0000000001" }
 end
 
--- Walk START to WALL and back to BACK a yard at a time, as the travel tick would, the decode jobs drained after
--- each sample; each(point) is called after every sample.
+local function sample(x, y)
+	now = now + 1
+	Floor.Sample(MAP, x, y)
+end
+
+-- Walk START to WALL and back to BACK a yard at a time, sampled once a second as the travel tick would; each(point)
+-- is called after every sample.
 local function walk(each)
 	for _, leg in ipairs({ { START, WALL }, { WALL, BACK } }) do
 		local a, b = leg[1], leg[2]
 		local steps = math.ceil(math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2))
 		for i = 0, steps do
 			player.x, player.y = a.x + i / steps * (b.x - a.x), a.y + i / steps * (b.y - a.y)
-			Floor.Sample(0, player.x, player.y)
-			drain()
-			Floor.Sample(0, player.x, player.y)
+			sample(player.x, player.y)
 			each(player)
 		end
 	end
 end
 
--- With no height the walk runs straight along the ground under the street; from the street it bends round the
--- buildings.
+local function route(from)
+	return assert(Mesh.Walk(MAP, from, GOAL), "a walk to GOAL").points
+end
+
+-- With no height the walk runs straight along the ground under the street; from the street it bends round the wall.
 do
-	local straight = assert(Path.FindSync(0, START, GOAL))
-	assert(#straight == 2, "with no height the walk runs straight under the street")
-	local street = assert(Path.FindSync(0, { x = START.x, y = START.y, z = 99 }, GOAL))
-	assert(#street > 2, "from the street the walk bends round the buildings")
+	local straight = route({ x = START.x, y = START.y })
+	assert(#straight == 2, "with no height the walk runs straight under the street: " .. #straight .. " points")
+	local street = route({ x = START.x, y = START.y, z = 99 })
+	assert(#street > 2, "from the street the walk bends round the wall")
 end
 
 -- Where a search from "player" starts (JourneySearch.lua's Here): the followed floor's height, or the heights Floor
 -- holds you may be on.
 local function here(p)
-	local z = Floor.Height(0, p.x, p.y)
-	return { x = p.x, y = p.y, z = z, band = not z and Floor.Band(0, p.x, p.y) or nil }
+	local z = Floor.Height(MAP, p.x, p.y)
+	return { x = p.x, y = p.y, z = z, band = not z and Floor.Band(MAP, p.x, p.y) or nil }
 end
 
--- No NPC in range: the walking map alone never settles the floor here, and the ground stays a surface you may be on.
+-- No NPC in range: the walking mesh alone never settles the floor here, and the ground stays a floor you may be on.
 do
 	Floor.Forget()
 	walk(function(p)
-		assert(Floor.Height(0, p.x, p.y) == nil, "two floors run side by side the whole walk")
-		assert(Floor.Band(0, p.x, p.y).lo < 60, "the ground under the city is held")
+		assert(Floor.Height(MAP, p.x, p.y) == nil, "two floors run side by side the whole walk")
+		assert(Floor.Band(MAP, p.x, p.y).lo < GROUND, "the ground under the city is held")
+		assert(Floor.Split(MAP, p.x, p.y) == true, "the floors here are split")
 	end)
 end
 
--- The vendor in range for the first few yards only: the band rules out the ground, and only the street is held to
+-- The vendor in range for the first few yards only: the reading rules out the ground, and the street is followed to
 -- the end of the walk, long after the vendor is out of range and out of the mouseover.
 do
 	Floor.Forget()
@@ -172,43 +214,41 @@ do
 	walk(function(p)
 		samples = samples + 1
 		units.mouseover = samples <= 3 and units.vendor or nil
-		local band = assert(Floor.Band(0, p.x, p.y))
-		ruled = ruled or band.lo > 85
+		local from = here(p)
+		ruled = ruled or from.z ~= nil and from.z > 85
 		if ruled then
-			assert(band.lo > 85, "the ground stays ruled out: " .. band.lo)
+			assert(from.z and from.z > 85, "the ground stays ruled out: " .. tostring(from.z))
 		end
 	end)
 	assert(ruled, "one reading rules out the ground")
-	local route = assert(Path.FindSync(0, here(player), GOAL))
-	for _, p in ipairs(route) do
-		assert(not p.z or p.z > 85, "the walk from the street stays on the streets: " .. tostring(p.z))
+	local points = route(here(player))
+	for _, p in ipairs(points) do
+		assert(p.z > 85, "the walk from the street stays on the street: " .. p.z)
 	end
-	assert(#route > 2, "and bends round the buildings")
-	-- A later reading that holds none of the floors kept is newer evidence: the cell's own surfaces inside it are taken.
-	-- Here a reading that bounds you to the ground under the city, as a fall through the street would.
+	assert(#points > 2, "and bends round the wall")
+	-- A later reading that holds only the other floor is newer evidence: here one that bounds you to the ground under
+	-- the city, as a fall through the street would.
 	local measure = ns.Band.Measure
 	ns.Band.Measure = function(map)
 		return { map = map, lo = 55, hi = 65, anchors = {} }
 	end
 	player.x = player.x + 4
-	Floor.Sample(0, player.x, player.y)
-	drain()
-	Floor.Sample(0, player.x, player.y)
+	for _ = 1, 3 do
+		sample(player.x, player.y)
+	end
 	ns.Band.Measure = measure
-	local band = assert(Floor.Band(0, player.x, player.y))
-	assert(band.hi < 70, "the ground is taken back: " .. band.lo .. " to " .. band.hi)
+	local z = assert(Floor.Height(MAP, player.x, player.y), "the reading names a floor")
+	assert(z < 70, "the ground is taken back: " .. z)
 end
 
--- The reported walk: just after a login at START, a vendor in range, and the walk to GOAL bends round the buildings.
+-- The reported walk: just after a login at START, a vendor in range, and the walk to GOAL bends round the wall.
 do
 	Floor.Forget()
 	player.x, player.y = START.x, START.y
 	units.mouseover = units.vendor
-	Floor.Sample(0, START.x, START.y)
-	drain()
-	Floor.Sample(0, START.x, START.y)
+	sample(START.x, START.y)
 	units.mouseover = nil
-	local route = assert(Path.FindSync(0, here(START), GOAL))
-	assert(#route > 2 and route[2].z > 85, "the walk starts on the street and bends round the buildings")
+	local points = route(here(START))
+	assert(#points > 2 and points[2].z > 85, "the walk starts on the street and bends round the wall")
 end
 print("floor_band_spec: ok")
