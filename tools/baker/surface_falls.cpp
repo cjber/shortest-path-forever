@@ -74,6 +74,7 @@ struct Landing {
     double x0, y0, x1, y1;  // its box in plan, world yards
     L2 la, lb, lc;          // its corners on the lattice
     i64 h[3];               // its corners' heights
+    Tri world;              // its corners in world yards
 };
 
 // The point of a counter-clockwise convex polygon nearest m in plan, and its squared distance from m
@@ -561,6 +562,7 @@ int main(int argc, char **argv) {
                 l.lc = s->lattice(tri[2], -dr, -dc);
                 for (int k = 0; k < 3; k++) l.h[k] = s->z_base + Z_UNIT * l.stored[k].z;
                 P3 a = s->world(tri[0]), b = s->world(tri[1]), c = s->world(tri[2]);
+                l.world = {a, b, c};
                 l.x0 = std::min({a.x, b.x, c.x}), l.x1 = std::max({a.x, b.x, c.x});
                 l.y0 = std::min({a.y, b.y, c.y}), l.y1 = std::max({a.y, b.y, c.y});
                 // a ledge is within the tile's border tolerance of it, and lands within the radius of its ledge
@@ -670,9 +672,12 @@ int main(int argc, char **argv) {
             const Tri ledge{own.world(own.tris[t][0]), own.world(own.tris[t][1]), own.world(own.tris[t][2])};
             bool any_walled = false;
             std::set<int> refused;  // the tile's own landings a wall keeps the body from at every point that meets them
-            auto walled = [&](const Q2 &s) {
+            // the body stands on the higher of the two floors there: the ledge for a move down, the landing for a step
+            // up, which lifts the body onto it, so a face above the step's tread but under the body's height over the
+            // ledge (the next tread of a stair) does not wall the step, as it does not wall the step down from it
+            auto walled = [&](const Q2 &s, const Landing &l, const mpq_class &z) {
                 double sx = ox + mpq_class(s.x / XY_STEPS).get_d(), sy = oy + mpq_class(s.y / XY_STEPS).get_d();
-                return body_blocked(faces, ledge, sx + (b.y - a.y) / length / XY_STEPS,
+                return body_blocked(faces, z > ledge_height(s) ? l.world : ledge, sx + (b.y - a.y) / length / XY_STEPS,
                                     sy - (b.x - a.x) / length / XY_STEPS);
             };
             // the edge's points the body may leave from on the lattice: its ends and where it crosses a lattice line,
@@ -697,7 +702,7 @@ int main(int argc, char **argv) {
             // within the radius at a contact of the same kind (the nearest, since the distance to a convex landing
             // grows away from its nearest point along the edge, no farther point meets it once one fails)
             auto open = [&](Contact &k, bool is_step) {
-                if (!walled(k.from)) return true;
+                if (!walled(k.from, *k.best, k.z)) return true;
                 any_walled = true;
                 if (!k.best->dr && !k.best->dc) refused.insert(k.best->t);
                 if (from.x == to.x && from.y == to.y) return false;
@@ -725,7 +730,8 @@ int main(int argc, char **argv) {
                         continue;
                     }
                     const mpq_class z = height_at(*k.best, n);
-                    if (z > ledge_height(s) + step_up || (z >= m_z - step_up) != is_step || walled(s)) continue;
+                    if (z > ledge_height(s) + step_up || (z >= m_z - step_up) != is_step || walled(s, *k.best, z))
+                        continue;
                     k.at = n, k.from = s, k.z = z;
                     if (!k.best->dr && !k.best->dc) refused.erase(k.best->t);
                     return true;
@@ -753,7 +759,8 @@ int main(int argc, char **argv) {
                     const Q2 n = nearest_in_plan(past, s, d2);
                     if (d2 > reach2) continue;
                     const mpq_class z = height_at(*k.best, n);
-                    if (z > ledge_height(s) + step_up || (z >= m_z - step_up) != is_step || walled(s)) continue;
+                    if (z > ledge_height(s) + step_up || (z >= m_z - step_up) != is_step || walled(s, *k.best, z))
+                        continue;
                     k.at = n, k.from = s, k.z = z;
                     if (fine(k)) return;
                 }

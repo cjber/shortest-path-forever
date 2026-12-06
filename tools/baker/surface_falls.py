@@ -17,9 +17,10 @@ tile and triangle, so an edge can be both stepped and fallen off: a body on the 
 side where the step's surface ends. A triangle the walk reaches turning about either end of the edge is no contact: the
 edge keeps one step, and one onto ground the walk already takes would hide ground past a gap. A move is not taken from a
 point of the ledge at the foot of a wall (the build's own body test blocks the point one lattice step past the edge
-there): the body leaves instead from the edge's lattice crossing clear of the wall nearest that point that still meets
-the surface within the radius at a contact of the same kind; the stage writes the tile's own surfaces a wall keeps
-from every such point (walled). A fall of FALL_SAFE or more, or within mesh_landing.EPS of it, is not baked (the client's
+there, with the body on the higher of the ledge and the contact, since a step up lifts it onto the contact): the body
+leaves instead from the edge's lattice crossing clear of the wall nearest that point that still meets the surface within
+the radius at a contact of the same kind; the stage writes the tile's own surfaces a wall keeps from every such point
+(walled). A fall of FALL_SAFE or more, or within mesh_landing.EPS of it, is not baked (the client's
 damaging falls); the next best contact stands in for one not taken. Nor is a fall through a gap narrower than the body:
 off an edge of a hole in the surface (a ring of open and wall edges on no tile border, winding over itself nowhere in
 plan) every point of which lies strictly within RADIUS of its ring, to below the ring's lowest corner. The body's axis

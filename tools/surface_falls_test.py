@@ -293,6 +293,18 @@ class SurfaceFallTests(unittest.TestCase):
             heights.add(round(step.height, 1))
         self.assertEqual(heights, {1.5, -1.5})
 
+    def test_a_step_up_a_stair_is_not_walled_by_the_next_tread(self):
+        # ground, a tread a yard up one lattice step east of it, and the next tread's riser, 1 to 2.5 yd up, starting
+        # just within the body's radius of the point past the ground's edge: the riser stands in the body over the
+        # ground but under a step over the first tread, where a step up lifts the body, so the ground steps up onto
+        # the tread as the tread steps down onto it
+        x0 = 220.0 + surface_gen.RADIUS + 0.5 / mesh_in.XY_STEPS
+        tread = grid(220.0 + 1 / mesh_in.XY_STEPS, 212.0, 240.0, 248.0, z=1.0, source=raw_extract.SOURCE_WMO)
+        stair = tread + box(x0, 212.0, 240.0, 248.0, 2.5, bottom=1.0)
+        mesh, _other, _radius, _stats = falls(grid(200.0, 212.0, 220.0, 248.0) + stair)
+        heights = {round(step.height, 1) for step in mesh.falls if step.kind == mesh_in.STEP and step.start[2] < 1.5}
+        self.assertEqual(heights, {1.0, -1.0})
+
 
 if __name__ == "__main__":
     unittest.main()
