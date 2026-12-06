@@ -67,6 +67,7 @@ local function newBroker(options)
 	local resumeResult = true
 	local ns = {
 		db = {},
+		Icon = "Interface\\Icons\\INV_Misc_Spyglass_03",
 		JourneyChanged = noop,
 		ArrowLeadChanged = noop,
 		OpenSettings = function()
@@ -177,7 +178,7 @@ local launcher = objects[1]
 local object = launcher.object
 check(launcher.name == "ShortestPathForever", "the launcher keeps the addon's name")
 check(object.type == "launcher" and object.label == "Shortest Path", "the launcher is labelled for the display bar")
-check(object.icon == "Interface\\AddOns\\ShortestPathForever\\media\\Icon", "the launcher wears the addon's icon")
+check(object.icon == b.ns.Icon, "the launcher wears the addon's icon")
 check(type(object.OnClick) == "function" and type(object.OnTooltipShow) == "function", "the launcher answers clicks")
 
 -- The shared availability predicate is the tracker's own: RestedXP with an arrow frame can be resumed.

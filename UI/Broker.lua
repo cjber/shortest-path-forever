@@ -5,7 +5,7 @@ if ns.broken then
 	return
 end
 local L = ns.L
-local ICON = "Interface\\AddOns\\ShortestPathForever\\media\\Icon"
+local registered = false
 
 -- A plain click opens the settings the addon compartment opens, so the two launch points cannot drift; Shift-click
 -- resumes the RestedXP guide through the tracker menu's own action.
@@ -33,7 +33,7 @@ local function OnTooltipShow(tooltip)
 end
 
 local function Register()
-	if LibStub == nil then
+	if registered or LibStub == nil then
 		return
 	end
 	local ldb = LibStub("LibDataBroker-1.1", true) --[[@as SPFDataBroker?]]
@@ -43,7 +43,7 @@ local function Register()
 	ldb:NewDataObject("ShortestPathForever", {
 		type = "launcher",
 		label = L["Shortest Path"],
-		icon = ICON,
+		icon = ns.Icon,
 		OnClick = OnClick,
 		OnTooltipShow = OnTooltipShow,
 	})
