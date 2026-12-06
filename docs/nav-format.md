@@ -778,16 +778,17 @@ there `E`'s consequences hold by measurement, not by derivation.
 
 `Data/MeshCoarse.lua` holds, per map, a layer over the gate graph (4.4) that prices a walk between places too far
 apart to search tile by tile. `tools/bake_mesh_coarse.lua` bakes it from a pack and `tools/baker/mesh_import.py`
-deflates each map's blob into one string; `Routing/MeshCoarse.lua` decodes and searches it, and the batch search
+deflates each map's blob into one zlib string (zopfli); `Routing/MeshCoarse.lua` decodes and searches it, and the batch search
 (`Routing/MeshPath.lua` FindMany) uses it for a target with a baked place in a square that does not touch the batch's
 own square.
 
 A square is an ADT: 4 x 4 tiles, keyed `srow * 64 + scol`. Its border nodes are the gate-graph nodes with a way into
-another square, or that another square's way lands on. They are grouped by the square they lead to and by mutual
-reach, and each group's first node is its entrance. A border node's walk from and to its entrance is charged on the
+another square, or that another square's way lands on. They are grouped by their tile, the square they lead to and
+mutual reach, and each group's first node is its entrance: a group spanning a whole seam would send every crossing
+through one node, a detour of hundreds of yards on a long seam. A border node's walk from and to its entrance is charged on the
 seam crossings, so every way through the layer is a real walk and its cost bounds the exact cost from above, up to the
-cost coding below. An inner way from entrance a to entrance b is kept unless a shortest walk from a to b passes
-another entrance, whose two ways then price it.
+cost coding below. An inner way from entrance a to entrance b is kept unless a walk through another entrance costs
+no more than one code step over it: the codes cannot tell the two apart, and the two ways through it price the walk.
 
 Costs are a swimmer's with falls, the batch search's terms. A hazard profile charges each way by the mean factor on
 the straight line between its ends, as the planner charges any walk baked without hazards.
@@ -798,7 +799,7 @@ All integers are little-endian; a varint is 7 bits per byte, low first.
 
 1. `u16` square count, then per square `u16` key and `u16` entrance count, the entrances in square order.
 2. The entrances as three `u16` columns: tile node (the tile's place in its square `(row % 4) * 4 + col % 4`, times
-   4096, plus the node), x and y (units of 4 steps from the square's low corner, plus 64). Each column is every
+   4096, plus the node), x and y (units of 8 steps from the square's low corner, plus 64). Each column is every
    entrance's low byte, then every high byte.
 3. The inner ways: per square, per entrance row, the reach bits over the square's entrances (one bit per entrance,
    eight to a byte); then, after every square's bits, every row's codes in the same order.
@@ -808,6 +809,6 @@ All integers are little-endian; a varint is 7 bits per byte, low first.
    plus 1,000,000), its `u16` square, and per entrance of that square a varint cost to and one from it, in quarter
    yards plus one, zero for no walk.
 
-A cost code q is the straight line between the two entrances (no shorter than a yard) times `(1 + 1/64)^(q - 1)`,
-rounded to the nearest code, so a coded cost is within 0.8% of the baked one. Code 255 is followed by the cost as a
+A cost code q is the straight line between the two entrances (no shorter than a yard) times `(1 + 1/32)^(q - 1)`,
+rounded to the nearest code, so a coded cost is within 1.6% of the baked one. Code 255 is followed by the cost as a
 varint in quarter yards. A map with no entrances has no blob.

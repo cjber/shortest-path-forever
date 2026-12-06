@@ -13,12 +13,12 @@ import argparse
 import re
 import subprocess
 import sys
-import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_blocks  # noqa: E402
+import mesh_finish  # noqa: E402
 from forever_tools.fsio import atomic_write  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -38,7 +38,7 @@ def coarse(baked):
         blob, at = baked[at : at + size], at + size
         squares = int.from_bytes(blob[:2], "little")
         if any(blob[4 + 4 * i : 6 + 4 * i] != b"\0\0" for i in range(squares)):
-            out.append(b'\t[%s] = "%s",\n' % (m[1], mesh_blocks.literal(zlib.compress(blob, 9))))
+            out.append(b'\t[%s] = "%s",\n' % (m[1], mesh_blocks.literal(mesh_finish.pack(blob))))
     return b"".join(out) + b"}\n"
 
 

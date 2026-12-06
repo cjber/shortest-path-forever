@@ -31,6 +31,8 @@ local function rate(tile, t)
 	return T.class(tile, t) >= 2 and SWIM or 1
 end
 local OPTS = { falls = true, swim = true, rate = rate }
+-- a seam crossing's key is entrance a * CROSS + entrance b: above any entrance count
+local CROSS = 2 ^ 20
 
 local out = {}
 local function u8(v)
@@ -192,14 +194,21 @@ for _, map in ipairs(maps) do
 				end
 			end
 		end
-		-- entrances: the border nodes grouped by the square they lead to and mutual reach, each group's first node its
-		-- entrance. A border node's offsets are its walk from and to its entrance, charged on the seam crossings, so a
-		-- way through the layer is a real walk: its cost bounds the exact cost from above.
+		-- entrances: the border nodes grouped by their tile, the square they lead to and mutual reach, each group's first
+		-- node its entrance. A group spans one tile's seam, not the square's: a seam-wide group sends every crossing
+		-- through one node, a detour of hundreds of yards on a long seam. A border node's offsets are its walk from and
+		-- to its entrance, charged on the seam crossings, so a way through the layer is a real walk: its cost bounds the
+		-- exact cost from above.
 		local list2, dist, rdist = {}, {}, {}
 		for _, u in ipairs(border) do
 			local own
 			for _, e in ipairs(list2) do
-				if e.side == side[u] and dist[e.node][u] and rdist[e.node][u] then
+				if
+					e.side == side[u]
+					and floor(e.node / KEY) == floor(u / KEY)
+					and dist[e.node][u]
+					and rdist[e.node][u]
+				then
 					own = e
 					break
 				end
@@ -216,8 +225,8 @@ for _, map in ipairs(maps) do
 			entOf[u] = own
 			offOut[u], offIn[u] = dist[own.node][u], rdist[own.node][u]
 		end
-		-- a way a to b is kept unless a shortest walk from a to b passes another entrance c: the search finds that
-		-- cost through c. Rounding in the sums can only keep a way the test could have dropped, never drop one.
+		-- a way a to b is kept unless a walk through another entrance c costs no more than one code step over it
+		-- (MeshCoarse.RATIO): the codes cannot tell the two apart, and the search finds the cost through c.
 		for _, a in ipairs(list2) do
 			local row, da = {}, dist[a.node]
 			for j, b in ipairs(list2) do
@@ -225,7 +234,7 @@ for _, map in ipairs(maps) do
 				if ab then
 					for _, c in ipairs(list2) do
 						local ac, cb = da[c.node], dist[c.node][b.node]
-						if c ~= a and c ~= b and ac and cb and ac + cb <= ab then
+						if c ~= a and c ~= b and ac and cb and ac + cb <= ab * C0.RATIO then
 							ab = nil
 							break
 						end
@@ -347,7 +356,7 @@ for _, map in ipairs(maps) do
 		local a, b = entOf[p[1]], entOf[p[2]]
 		if a and b then
 			local c = offOut[p[1]] + p[3] + offIn[p[2]]
-			local k = a.id * 65536 + b.id
+			local k = a.id * CROSS + b.id
 			if not cross[k] or c < cross[k] then
 				cross[k] = c
 			end
@@ -364,7 +373,7 @@ for _, map in ipairs(maps) do
 	local main, columns = out, { {}, {}, {} }
 	local prev = 0
 	for _, k in ipairs(keys) do
-		local a, b = floor(k / 65536), k % 65536
+		local a, b = floor(k / CROSS), k % CROSS
 		out = columns[1]
 		varint(a - prev)
 		prev = a

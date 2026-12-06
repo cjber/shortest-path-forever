@@ -69,8 +69,8 @@ local tile = ns.MeshWalk.place(1, foot)[1].tile
 Mesh.Release()
 assert(not Coarse.Touching(Coarse.Square(tile.row, tile.col), place.square), "it is beyond the batch's own squares")
 
--- coded costs are within half a code (1 + 1/64) of the baked one
-local LOW = 1 / (1 + 1 / 128)
+-- a coded cost is within half a code step of the baked one
+local LOW = 1 / (1 + (Coarse.RATIO - 1) / 2)
 for _, reverse in ipairs({ false, true }) do
 	local want = reverse and exact(node, foot) or exact(foot, node)
 	assert(type(want) == "number", "the exact walk")

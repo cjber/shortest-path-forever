@@ -27,12 +27,12 @@ local KEY, NODES = ns.Mesh.KEY, 4096
 local SIDE, SQUARE = 4, 64
 -- An entrance's point is kept in units of QUANT steps from its square's low corner, MARGIN units added so a point a
 -- tile's bias puts past the corner stays positive.
-local QUANT, MARGIN = 4, 64
+local QUANT, MARGIN = 8, 64
 -- A cost inside a square is coded against the straight line between its entrances (no shorter than a yard): code q
 -- is a cost of that line times RATIO ^ (q - 1). ESCAPE is a cost the codes cannot reach, kept in quarter yards.
-local RATIO, ESCAPE = 1 + 1 / 64, 255
+local RATIO, ESCAPE = 1 + 1 / 32, 255
 local LOG_RATIO = log(RATIO)
-Coarse.ESCAPE, Coarse.NODES = ESCAPE, NODES
+Coarse.ESCAPE, Coarse.NODES, Coarse.RATIO = ESCAPE, NODES, RATIO
 
 ---The square holding tile (row, col).
 function Coarse.Square(row, col)
