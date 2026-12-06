@@ -97,9 +97,10 @@ def read_surface(path, rc):
     for _ in range(count):
         side, lo, hi, z0, z1, floor, piece_of, cls_of, edges = ints(9)
         flat = ints(2 * edges)
-        gates.append(
-            mesh_in.Gate(side, lo, hi, z0, z1, floor, piece_of, cls_of, list(zip(flat[0::2], flat[1::2], strict=True)))
-        )
+        pairs = list(zip(flat[0::2], flat[1::2], strict=True))
+        # the format stores each gate's edges, not their spans: the loaded vertices hold the segment ends the spans are
+        spans = [mesh_in.edge_span(side, verts[tris[t][e]], verts[tris[t][(e + 1) % 3]]) for t, e in pairs]
+        gates.append(mesh_in.Gate(side, lo, hi, z0, z1, floor, piece_of, cls_of, pairs, spans))
     if at != len(data):
         raise ValueError(f"{path} has {len(data) - at} trailing bytes")
     origin = mesh_in.tile_origin(rc)

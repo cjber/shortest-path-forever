@@ -550,6 +550,13 @@ def faces_out(side, a, b):
     return along < 0 if side in (0, 3) else along > 0
 
 
+def edge_span(side, a, b):
+    """A gate edge's span (lo, hi, z at lo, z at hi) from its two directed ends a, b: their border coordinate and
+    height, low end first."""
+    axis = 1 if side < 2 else 0  # the coordinate running along the border
+    return (a[axis], b[axis], a[2], b[2]) if a[axis] <= b[axis] else (b[axis], a[axis], b[2], a[2])
+
+
 def pieces_of(tris, adj, joins, steps=(), portals=()):
     """Connected pieces of surface within the tile: triangles joined by shared edges, by joins, by the tile's own
     steps and by its portals (a step or portal may be one way, so a piece holds what a walk may join and the search
@@ -619,10 +626,9 @@ def build_gates(verts, tris, adj, cls, piece):
             # a WALL on the border is still a border edge: the decoder binds every unlinked border edge to its gate
             if adj[t][e] < 0 and (side := on_line(verts, tri, e)) is not None:
                 a, b = verts[tri[e]], verts[tri[(e + 1) % 3]]
-                axis = 1 if side < 2 else 0  # the coordinate running along the border
-                lo, hi = (a, b) if a[axis] <= b[axis] else (b, a)
-                if hi[axis] - lo[axis] >= 1 and faces_out(side, a, b):
-                    by_side[side].append((lo[axis], hi[axis], lo[2], hi[2], t, e))
+                span = edge_span(side, a, b)
+                if span[1] - span[0] >= 1 and faces_out(side, a, b):
+                    by_side[side].append((*span, t, e))
     gates = []
     for side in sorted(by_side):
         edges = sorted(by_side[side])
