@@ -307,16 +307,22 @@ class SurfaceFallTests(unittest.TestCase):
 
     def test_an_edge_steps_onto_each_floor_in_reach(self):
         # ground whose east edge looks onto two slabs a yard up, a yard apart along the edge: each is a floor the body
-        # can step onto from that edge, so the edge keeps a step onto each, not only onto the better one
+        # can step onto from that edge, so the edge keeps a step onto each, not only onto the better one. With a 55
+        # degree slope rising off both slabs' far ends they share edges through steep ground, which the walk does not
+        # climb, so they stay two floors
         x0 = 220.0 + 1 / mesh_in.XY_STEPS
         north = grid(x0, 212.0, 240.0, 229.5, z=1.0, source=raw_extract.SOURCE_WMO)
         south = grid(x0, 230.5, 240.0, 248.0, z=1.0, source=raw_extract.SOURCE_WMO)
-        mesh, _other, _radius, _stats = falls(grid(200.0, 212.0, 220.0, 248.0) + north + south)
-        sides = {}
-        for f in mesh.falls:
-            if f.kind == mesh_in.STEP and f.start[2] < 0.5:
-                sides.setdefault((f.start_tri, f.edge), set()).add(f.end[1] > 230.0)
-        self.assertIn({False, True}, sides.values())
+        top = 1.0 + 4.0 * math.tan(math.radians(55.0))
+        slope = quad((240.0, 212.0, 1.0), (244.0, 212.0, top), (244.0, 248.0, top), (240.0, 248.0, 1.0))
+        for extra in ([], slope):
+            with self.subTest(slope=bool(extra)):
+                mesh, _other, _radius, _stats = falls(grid(200.0, 212.0, 220.0, 248.0) + north + south + extra)
+                sides = {}
+                for f in mesh.falls:
+                    if f.kind == mesh_in.STEP and f.start[2] < 0.5:
+                        sides.setdefault((f.start_tri, f.edge), set()).add(f.end[1] > 230.0)
+                self.assertIn({False, True}, sides.values())
 
 
 if __name__ == "__main__":
