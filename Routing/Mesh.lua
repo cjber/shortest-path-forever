@@ -643,11 +643,10 @@ local SHORE_GAP, SHORE_MOST = 2 * STEPS, 32
 -- rate (`pushCone`): it goes on from turn points there, each a root seeing all of P, so the walk past the edge bends on
 -- it where the steep rule or the rates make it bend. The turn points are the grid points of the edge (SHORE_GAP, from
 -- P's corner k) in the interval, the edge's corners when the interval reaches them, and the interval's other ends. A
--- grid point is keyed by its edge and index, a corner by its mesh vertex (the key every root there shares), an end at
--- the nearest point of a grid 16 times finer, keyed by its edge and index; one root holds each place, and each key
--- names one point whichever root reaches it, so the cost and reach searches keep the same turns. A turn is a point the
--- walk reaches straight, strictly downhill out of steep ground (fx, fy), and past it the steep rule holds (`pass`), so
--- no walk is invented; the walk is within one grid gap per turn of the cheapest whose turns leave the steep rule that
+-- grid point is keyed by its edge and index, a corner by its mesh vertex (the key every root there shares), an end by
+-- its edge and the nearest point of a grid 16 times finer; one root holds each place. A turn is a point the walk
+-- reaches straight, strictly downhill out of steep ground (fx, fy), and past it the steep rule holds (`pass`), so no
+-- walk is invented; the walk is within one grid gap per turn of the cheapest whose turns leave the steep rule that
 -- slack.
 function shore(r, lx, ly, rx, ry, tile, P, k, fx, fy)
 	local e = edgeOf(tile, P, k)
@@ -681,8 +680,7 @@ function shore(r, lx, ly, rx, ry, tile, P, k, fx, fy)
 	end
 	local fine = SHORE_GAP / 16
 	local function near(s)
-		local i = floor(s / fine + 0.5)
-		at(cx + i * fine * ux, cy + i * fine * uy, base .. "f" .. i)
+		at(cx + s * ux, cy + s * uy, base .. "f" .. floor(s / fine + 0.5))
 	end
 	if s0 <= DOM then
 		corner(k)
