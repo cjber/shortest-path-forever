@@ -58,11 +58,11 @@ Mesh.dist = dist
 -- through a corner tests exactly on it.
 -- Coordinates are global lattice steps (docs/nav-format.md 2), costs steps of horizontal distance.
 local CONE, POINT, GOAL = 0, 1, 2
-local goalG = {} -- a GOAL node's cost to its target (its f adds the bound on from there)
 local LV, RV = 1, 2 -- flags: the interval's L (R) end is the corner of the edge it lies on
 -- The arrays live for one search, then go with it (`release`): kept, they would hold a long search's size and its
 -- tiles (nTile) after the tile cache let them go.
 local nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF
+local goalG -- a GOAL node's cost to its target (its f adds the bound on from there)
 local nLdx, nLdy, nRdx, nRdy
 local nLo, nHi, nSeen -- a cone's interval on its edge (`beaten`), and its edge's expanded cones when it was pushed
 local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap, rLink
@@ -72,7 +72,7 @@ local function fresh()
 	nLdx, nLdy, nRdx, nRdy = {}, {}, {}, {}
 	nLo, nHi, nSeen = {}, {}, {}
 	rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap, rLink = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
-	heap, free = {}, {}
+	heap, free, goalG = {}, {}, {}
 end
 fresh()
 -- Rated ground (opts.rate): each polygon costs its rate a step, at least 1, so a walk is dearer than its length where
@@ -635,7 +635,8 @@ end
 
 -- How far apart turn points stand on an edge into steep ground or ground of another rate, in steps: SHORE_GAP, doubled
 -- until the whole edge holds at most SHORE_MOST gaps. The spacing is the edge's own, so every walk onto the edge meets
--- the same points.
+-- the same points. SHORE_MOST bounds the roots one edge can add (a cost bound, not a fit to any route): the error it
+-- allows is stated below, one grid gap per turn, and mesh_flood.cpp shares both numbers so the baked costs agree.
 local SHORE_GAP, SHORE_MOST = 2 * STEPS, 32
 
 -- Root r's walk meets edge k of polygon P on the interval (L, R), into or out of steep ground or onto ground of another

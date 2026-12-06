@@ -271,6 +271,7 @@ function MeshTile.Bind(tile)
 		rowOf[concat({ row.side, row.floor, row.lo, row.hi, row.z0, row.z1 }, ",")] = g
 	end
 	local edgeGate, gateEdges, gatePiece = {}, {}, {}
+	local work = 0 -- overlap tests since the last Check: a long border must not hold one frame
 	for side = 0, 3 do
 		local edges = bySide[side + 1]
 		table.sort(edges, function(p, q)
@@ -297,6 +298,10 @@ function MeshTile.Bind(tile)
 				local o = edges[j]
 				if o[1] >= hi then
 					break
+				end
+				work = work + 1
+				if work % 256 == 0 then
+					Check()
 				end
 				local l, r = max(lo, o[1]), min(hi, o[2])
 				if r - l >= SEAM_OVERLAP then

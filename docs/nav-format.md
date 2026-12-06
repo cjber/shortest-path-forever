@@ -7,7 +7,8 @@ and `Routing/MeshGeometry.lua` (lazy decode) and `Routing/Mesh.lua` (search). Al
 
 ## 1. Addressing
 
-- Tile edge `TILE` = 533.33333 yd. Tile `(row, col)` has origin `((31-row)*TILE, (31-col)*TILE)` in world (X, Y).
+- A tile is one of the 4 x 4 sub-tiles of a client ADT tile (`tools/baker/grid.py`): tile edge `TILE` = 133.33333 yd,
+  256 tiles along a continent edge. Tile `(row, col)` has origin `((127-row)*TILE, (127-col)*TILE)` in world (X, Y).
 - Tile side numbers: 0 = -X (neighbour row+1), 1 = +X (row-1), 2 = -Y (col+1), 3 = +Y (col-1). `side ^ 1` is the
   opposite side.
 - A map is a directory of tiles; a tile is empty when it has no directory entry.
@@ -16,8 +17,8 @@ and `Routing/MeshGeometry.lua` (lazy decode) and `Routing/Mesh.lua` (search). Al
 
 Every vertex is rounded to a lattice.
 
-- XY: `x = (ix - 16) / 15` yd from the tile origin, `ix` in `0..8031`. The unit is 1/15 yd;
-  `TILE_STEPS` = 8000, `XY_BIAS` = 16 so a vertex may lie 16 steps outside the tile. Rounding error is at most half a
+- XY: `x = (ix - 16) / 15` yd from the tile origin, `ix` in `0..2031`. The unit is 1/15 yd;
+  `TILE_STEPS` = 2000, `XY_BIAS` = 16 so a vertex may lie 16 steps outside the tile. Rounding error is at most half a
   step (0.033 yd).
 - Z: `z = z_base + iz / 2` yd, `iz` an unsigned varint (0.5 yd steps). `z_base` is stored per tile as int32 in 1/256 yd,
   at or below the tile's lowest vertex, so `iz` is never negative. Rounding error is at most 0.25 yd.
