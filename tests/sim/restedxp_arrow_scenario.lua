@@ -456,7 +456,7 @@ for _, case in ipairs({
 		Elwynn(sim)
 		if case.tomtom then
 			local uid = { ELWYNN, 0.48, 0.60, title = "Goldshire", source = case.bridgeWaypoint and "RXPGuides" or nil }
-			local tomtom = FakeTomTom.New(not case.liveBridge and { uid } or nil, nil, true)
+			local tomtom = FakeTomTom.NewInSim(sim, not case.liveBridge and { uid } or nil, nil, true)
 			sim.G.TomTom = tomtom
 			local frame = sim.G.CreateFrame("Frame")
 			frame:RegisterEvent("PLAYER_LOGIN")
