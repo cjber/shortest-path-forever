@@ -270,6 +270,7 @@ files["Data/IdleSpawns.lua"] = { max_line_length = false }
 files["Data/TownAreas.lua"] = { max_line_length = false }
 files["Data/ZoneCells.lua"] = { max_line_length = false }
 files["Data/WalkZones.lua"] = { max_line_length = false }
+files["Data/MeshCoarse.lua"] = { max_line_length = false }
 
 files["tests/companion_maps_spec.lua"] = { globals = { "C_AddOns", "GetTime" } }
 -- The walks bake stands in for the client's error handler, so a failed search fails the bake with its message.
