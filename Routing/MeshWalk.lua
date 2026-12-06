@@ -288,6 +288,50 @@ local function leaving(a, b, ta, tb)
 	return min(side(x0, false), side(x1, false), side(y0, true), side(y1, true))
 end
 
+local function nearTiles(a, b)
+	local near
+	local dr, dc = b.row - a.row, b.col - a.col
+	if math.abs(dr) <= 1 and math.abs(dc) <= 1 then
+		near = { [a.key] = true, [b.key] = true }
+		if dr ~= 0 and dc ~= 0 then
+			near[(a.row + dr) * T.ROW + a.col] = true
+			near[a.row * T.ROW + a.col + dc] = true
+		end
+	end
+	return near
+end
+
+-- Run writes its answers on the targets.
+local function copyEnds(ends)
+	local copies = {}
+	for i, p in ipairs(ends) do
+		copies[i] = { tile = p.tile, t = p.t, x = p.x, y = p.y, z = p.z }
+	end
+	return copies
+end
+
+-- Prove which goals cannot be reached inside the same near tiles as their single searches. Search all goals so a
+-- hit on one floor cannot be mistaken for a miss on another.
+local function localMisses(map, starts, groups, rate)
+	local to, owner, misses = {}, {}, {}
+	for i, goals in pairs(groups) do
+		misses[i] = true
+		for _, goal in ipairs(copyEnds(goals)) do
+			to[#to + 1], owner[#owner + 1] = goal, i
+		end
+	end
+	local near = nearTiles(starts[1].tile, to[1].tile)
+	Mesh.Begin(map, { falls = true, rate = rate, allow = near })
+	Mesh.Run(starts, to, false)
+	Mesh.Release()
+	for j, goal in ipairs(to) do
+		if goal.g then
+			misses[owner[j]] = nil
+		end
+	end
+	return misses
+end
+
 -- The walk from ends `starts` to ends `goals` (place): its line ({ X, Y, z or tile and t, fall, link } in walking
 -- order), or nil.
 local function plan(map, starts, goals, opts, stats)
@@ -299,15 +343,7 @@ local function plan(map, starts, goals, opts, stats)
 	-- ends in one tile or in touching ones: the search over just those tiles is a candidate. Two touching tiles share a
 	-- border or a corner; across a corner the walk crosses one of the other two tiles of the block, so all four are
 	-- searched. The gate graph measures a crossing at its gate's middle, so a short walk over a border is drawn here.
-	local near
-	local dr, dc = b.tile.row - a.tile.row, b.tile.col - a.tile.col
-	if math.abs(dr) <= 1 and math.abs(dc) <= 1 then
-		near = { [a.tile.key] = true, [b.tile.key] = true }
-		if dr ~= 0 and dc ~= 0 then
-			near[(a.tile.row + dr) * T.ROW + a.tile.col] = true
-			near[a.tile.row * T.ROW + a.tile.col + dc] = true
-		end
-	end
+	local near = nearTiles(a.tile, b.tile)
 	if near then
 		local r = spread(near, starts, goals)
 		for i in ipairs(goals) do
@@ -321,17 +357,10 @@ local function plan(map, starts, goals, opts, stats)
 				stats.mode = "direct"
 			end
 		end
-		if not best then
+		if not best and not opts.localMiss then
 			-- Spread pins one crossing per polygon edge, so through steep ground it can miss a walk; Run's turn points
 			-- find it, as in drawEdge. Run marks the ends it reaches, so it gets copies.
-			local function copy(list)
-				local copies = {}
-				for i, p in ipairs(list) do
-					copies[i] = { tile = p.tile, t = p.t, x = p.x, y = p.y, z = p.z }
-				end
-				return copies
-			end
-			local from, to = copy(starts), copy(goals)
+			local from, to = copyEnds(starts), copyEnds(goals)
 			Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = near })
 			local s = Mesh.Running()
 			Mesh.Run(from, to, true)
@@ -580,8 +609,13 @@ local function walk(map, a, b, opts)
 		return nil, "offmesh"
 	end
 	local stats = { searches = 0, expanded = 0, middle = 0, runDrawn = 0 }
-	local line =
-		plan(map, starts, goals, { falls = falls, rate = opts.rate, hazards = opts.hazards, swim = opts.swim }, stats)
+	local line = plan(map, starts, goals, {
+		falls = falls,
+		rate = opts.rate,
+		hazards = opts.hazards,
+		swim = opts.swim,
+		localMiss = opts.localMiss,
+	}, stats)
 	if not line then
 		return nil, "unreachable"
 	end
@@ -631,6 +665,7 @@ end
 -- What a batch of walks from one point (Routing/MeshMany.lua) shares with a single walk.
 ns.MeshWalk = {
 	place = place,
+	localMisses = localMisses,
 	corridor = corridor,
 	tileNodes = tileNodes,
 	walk = walk,

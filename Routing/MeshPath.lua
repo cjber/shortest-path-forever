@@ -196,11 +196,12 @@ end
 -- Batches -----------------------------------------------------------------------------------------------------------
 
 -- One walk alone, measured: its cost as Mesh.FindCost gives it, or false and the reason.
-local function single(map, a, b, waterWalking, hazards)
+local function single(map, a, b, waterWalking, hazards, localMiss)
 	if hazards and hazards.ConnectorWalk(a, b) then
 		hazards = nil
 	end
 	local opts = optsFor(map, waterWalking, hazards)
+	opts.localMiss = localMiss
 	local w, reason = W.walk(map, a, b, opts)
 	if not w then
 		return false, reason
@@ -247,6 +248,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		return from, target
 	end
 	local src, singles, far, nextSingle
+	local connectorGroups, groupFor = {}, {}
 	local C, st, srcR, srcIndex, srcNodeAt, want, starts
 	-- the long-range layer: its targets, map data (decoded inside the job, so a first decode is sliced), search and
 	-- the entrances its targets wait on
@@ -278,8 +280,14 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 				else
 					---@cast src -nil
 					local tile, home = placed[1].tile, src[1].tile
-					if connector or abs(tile.row - home.row) <= 1 and abs(tile.col - home.col) <= 1 then
+					local near = abs(tile.row - home.row) <= 1 and abs(tile.col - home.col) <= 1
+					if connector or near then
 						singles[#singles + 1] = i
+						if connector and near and not reverse then
+							local group = connectorGroups[tile.key] or { count = 0, goals = {} }
+							group.count, group.goals[i] = group.count + 1, placed
+							connectorGroups[tile.key], groupFor[i] = group, group
+						end
 					elseif layerData and not Coarse.Touching(s0, Coarse.Square(tile.row, tile.col)) then
 						layer[#layer + 1] = { i = i, target = target, ends = placed, tile = tile }
 					else
@@ -524,7 +532,15 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 			local i = singles[nextSingle]
 			nextSingle = nextSingle + 1
 			local a, b = ends(targets[i])
-			settle(i, single(map, a, b, waterWalking, hazards))
+			local group = groupFor[i]
+			local localMiss
+			if group and group.count > 1 then
+				if not group.misses then
+					group.misses = W.localMisses(map, src, group.goals, optsFor(map, waterWalking, nil).rate)
+				end
+				localMiss = group.misses[i]
+			end
+			settle(i, single(map, a, b, waterWalking, hazards, localMiss))
 		end
 		if not far[1] and not layer[1] then
 			return
