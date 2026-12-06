@@ -25,46 +25,8 @@ Path.cacheKB = math.huge
 local follow = assert(loadfile("tests/walk_follow.lua"))().new(ns)
 local fixture = assert(loadfile("tests/fixtures/caves_cities.lua"))()
 local known = assert(loadfile("tests/fixtures/caves_cities_known.lua"))()
-local floor, sqrt, format = math.floor, math.sqrt, string.format
-
--- The grid walks eight directions, so a walk may be up to 1 / cos 22.5 degrees longer than the straight path, and
--- each end may stand its distance from its cell's centre off the grid.
-local OCTILE = 1 / math.cos(math.pi / 8)
-local function offset(st, x, y)
-	local cx = st.x0 + (floor((x - st.x0) / st.cs) + 0.5) * st.cs
-	local cy = st.y0 + (floor((y - st.y0) / st.cs) + 0.5) * st.cs
-	return sqrt((x - cx) ^ 2 + (y - cy) ^ 2)
-end
-
--- A costed link, a fall or a dry walk round a corner, can cost fewer running yards than the distance between its
--- drawn cell centers. Credit that measured difference when checking the horizontal lower bound. Interior points
--- name exact nodes; a segment that is no link of one step is no credit, but a marked drop must have its link.
-local function linkCredit(st, points)
-	local credit = 0
-	local ks, nodes, costs = {}, {}, {}
-	for i = 2, #points - 2 do
-		local a, b = points[i], points[i + 1]
-		do
-			local ak, ac = Grid.locate(st, a.x, a.y)
-			local bk, bc = Grid.locate(st, b.x, b.y)
-			local an = Grid.standing(st, ak, ac, a.z)
-			local bn = Grid.standing(st, bk, bc, b.z)
-			local gx, gy = floor((a.x - st.x0) / st.cs), floor((a.y - st.y0) / st.cs)
-			local dx, dy = floor((b.x - st.x0) / st.cs) - gx, floor((b.y - st.y0) / st.cs) - gy
-			local charge = math.huge
-			for j = 1, Grid.neighbours(st, ak, an, gx, gy, dx, dy, true, ks, nodes, costs) do
-				if ks[j] == bk and nodes[j] == bn and costs[j] > 0 then
-					charge = math.min(charge, costs[j])
-				end
-			end
-			assert(charge < math.huge or not a.jump, "marked drop has no matching link")
-			if charge < math.huge then
-				credit = credit + math.max(0, sqrt(dx * dx + dy * dy) * st.cs - charge)
-			end
-		end
-	end
-	return credit
-end
+local format = string.format
+local OCTILE, offset, linkCredit = follow.OCTILE, follow.offset, follow.linkCredit
 
 local failed = {} -- key -> kind
 local function key(...)

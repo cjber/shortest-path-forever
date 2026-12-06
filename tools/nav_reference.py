@@ -167,9 +167,10 @@ class Reference:
         best = min(((poly_distance(point, self.polys[k]["pts"]), k) for k in sorted(near)), default=None)
         return best[1] if best and best[0] <= 24 else None
 
-    def walk(self, a, b):
-        """The reference walk from point a to point b, (x, y, z) each, or None when the navmesh has none."""
-        s, t = self.locate(a), self.locate(b)
+    def walk(self, a, b, polys=None):
+        """The reference walk from point a to point b, (x, y, z) each, or None when the navmesh has none. polys names
+        the two ends' polys where the caller has already chosen them."""
+        s, t = polys or (self.locate(a), self.locate(b))
         if s is None or t is None:
             return None
         goal = (b[0], b[1])
@@ -219,10 +220,11 @@ class Reference:
         corridor.reverse()
         corridor = [(su[0], drop) for su, drop in corridor]
         # A drop has no portal: pull the string to its ledge, then on from its landing.
-        points, portals, start = [], [], (a[0], a[1])
+        points, portals, start, landings = [], [], (a[0], a[1]), {}
         for (u, _), (w, drop) in zip(corridor, corridor[1:], strict=False):
             if drop:
                 points += funnel(start, drop[0][:2], portals)
+                landings[len(points)] = drop[1][2]  # the next funnel's first point
                 portals, start = [], drop[1][:2]
                 continue
             p1, p2 = self.portal[(u, w)]
@@ -232,10 +234,12 @@ class Reference:
         points += funnel(start, goal, portals)
         flat = sum(math.dist(p, q) for p, q in zip(points, points[1:], strict=False) if p != q)
         # Each corner is looked up from the previous one's height: a corner sits on a poly edge, and on a long walk
-        # the start's height can be far beyond the nearest-poly fallback.
+        # the start's height can be far beyond the nearest-poly fallback. A drop's landing is looked up from its own
+        # height, which can be far below the ledge's.
         lifted = [tuple(a)]
-        for x, y in points[1:]:
-            lifted.append((x, y, self.height(self.locate((x, y, lifted[-1][2])), x, y)))
+        for i, (x, y) in enumerate(points[1:], 1):
+            z = landings.get(i, lifted[-1][2])
+            lifted.append((x, y, self.height(self.locate((x, y, z)), x, y)))
         lifted[-1] = tuple(b)
         return Walk(
             flat,
