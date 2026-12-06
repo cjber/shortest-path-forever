@@ -20,7 +20,7 @@ ns.Mesh = Mesh
 local T = ns.MeshTile
 local vertex, corners, cornerOf, class, isCorner, polyOf, polygon, slot, bitAt =
 	T.vertex, T.corners, T.cornerOf, T.class, T.corner, T.polyOf, T.polygon, T.slot, T.bitAt
-local floor, sqrt, huge = math.floor, math.sqrt, math.huge
+local floor, sqrt, huge, abs = math.floor, math.sqrt, math.huge, math.abs
 local STEPS = T.STEPS
 -- a tile key's scale in search keys, above any vertex, polygon or fall index; a search spans one map, so keys
 -- stay below 2^53 (a map id in the key would not: map 2991 times 2^24 already loses the low bits)
@@ -137,6 +137,15 @@ local function heapPop()
 	return top
 end
 
+-- Whether root a can walk to (x, y) at no more than cost g. The bound allows for rounding: two turn points a few
+-- ulps apart can each recompute the other from itself, so each new root's cost and place drift by rounding and the
+-- exact test, which the triangle inequality settles, never fires. ROUND is about 4096 ulps of the larger of the cost
+-- and the walk across the coordinates, far above that drift and far below any real difference in a walk.
+local ROUND = 2 ^ -40
+local function dominates(a, x, y, g)
+	return rG[a] + here * dist(rX[a], rY[a], x, y) <= g + ROUND * (g + here * (abs(x) + abs(y)))
+end
+
 -- A root at one key dominates another only when it can walk to the other's exact place at no greater cost. Fine shore
 -- keys are candidates for this test, not a license to replace one place with another. A corner turned round has
 -- `turn`, the side of the line from its parent through it that the parent cannot see (-1 right, 1 left).
@@ -147,7 +156,7 @@ local function newRoot(x, y, z, g, parent, key, fall, turn)
 		S.rootsAt[key] = same
 	end
 	for _, a in ipairs(same) do
-		if not rDead[a] and rG[a] + here * dist(rX[a], rY[a], x, y) <= g then
+		if not rDead[a] and dominates(a, x, y, g) then
 			return nil
 		end
 	end
@@ -158,7 +167,7 @@ local function newRoot(x, y, z, g, parent, key, fall, turn)
 	rDead[r] = false
 	same[#same + 1] = r
 	for _, a in ipairs(same) do
-		if a ~= r and not rDead[a] and rG[r] + here * dist(x, y, rX[a], rY[a]) <= rG[a] then
+		if a ~= r and not rDead[a] and dominates(r, rX[a], rY[a], rG[a]) then
 			rDead[a] = true
 		end
 	end

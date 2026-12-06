@@ -525,8 +525,11 @@ struct Search {
         return top;
     }
 
+    // Rounding bound as Routing/Mesh.lua's dominates explains: two turn points a few ulps apart recompute each other
+    // with drifting costs, which the exact test never prunes.
+    static constexpr double ROUND = 0x1p-40;
     bool dominates(int a, double x, double y, double g) const {
-        return rG[a] + here * dist(rX[a], rY[a], x, y) <= g;
+        return rG[a] + here * dist(rX[a], rY[a], x, y) <= g + ROUND * (g + here * (std::fabs(x) + std::fabs(y)));
     }
 
     // A new root, unless a root with the same key can reach its exact place no dearer.

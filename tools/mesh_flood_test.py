@@ -15,6 +15,8 @@ import unittest
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
+# A baked flood input (map 1, tile 131_142) where two shore turn points a few ulps apart recompute each other
+DRIFT_TILE = ROOT / "tools" / "fixtures" / "flood_1_131_142.txt"
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import mesh_blocks  # noqa: E402
@@ -301,6 +303,14 @@ class Flood(unittest.TestCase):
                 self.assertEqual(got, want)
                 kinds |= {kind for kind, _a, _b in got[0]}
         self.assertEqual(kinds, set(mesh_gen.COST_KINDS))  # the fixture reaches every kind of walk
+
+    def test_turn_points_a_rounding_apart_settle(self):
+        # with an exact dominance test each recomputed root drifted by rounding and the search never ended
+        flood = surface_build.binary(mesh_gen.FLOOD)
+        with tempfile.TemporaryDirectory() as work:
+            got = Path(work) / "costs"
+            subprocess.run([flood, DRIFT_TILE, got, "1"], check=True, timeout=60)
+            self.assertTrue(got.read_text())
 
     def test_steep_turns_cost_as_the_runtime_search(self):
         ((got, want),) = run(steep_tile()).values()
