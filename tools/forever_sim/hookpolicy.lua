@@ -10,8 +10,9 @@
 --   addon        the receiver was created by an addon, so it is not Blizzard's Lua state and the hook is exempt
 --   unsupported  the receiver has no tracked creation; the ledger does not guess
 --
--- Names, templates, parents, method origins and unknown tables are never evidence of client ownership. The ledger
--- is not part of the default scenario run. A scenario opts in with sim:expectNoDisallowedHooks(addon).
+-- Names, templates, parents, method origins and unknown tables are never evidence of client ownership. The runner
+-- asserts this for the repository's addon after every scenario and has no option to turn it off; a scenario that
+-- checks another addon itself calls sim:expectNoDisallowedHooks(addon).
 local M = {}
 
 local function classify(widget, taint, target)
