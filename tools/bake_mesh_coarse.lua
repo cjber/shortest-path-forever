@@ -1,6 +1,6 @@
 -- The long-range walking layer (docs/nav-format.md 9): per map, the entrances of every map square (ADT, 4 x 4 tiles)
 -- with the walking cost between each pair inside the square and across each seam, and each fixed place's cost to and
--- from its square's entrances. Searched with the runtime's own gate graph (Routing/MeshWalk.lua corridor) as a swimmer
+-- from its square's entrances. Searched with the runtime's own gate graph (Routing/MeshCorridor.lua) as a swimmer
 -- with falls, the batch searches' terms. Run from the repo root on a pack tools/baker/mesh_blocks.py wrote:
 --     luajit tools/bake_mesh_coarse.lua PACK [MAP] > OUT
 -- OUT holds, per map, a line "map ID BYTES" and then that many bytes; tools/baker/mesh_import.py deflates them into

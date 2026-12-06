@@ -12,7 +12,7 @@
 // searches run at once.
 //
 // Costs: walks start at gates and the landings of other tiles' records in the tile, and end at gates and the ledges of
-// the tile's records into other tiles, the nodes the corridor (Routing/MeshWalk.lua) enters and leaves by. Every walk
+// the tile's records into other tiles, the nodes the corridor (Routing/MeshCorridor.lua) enters and leaves by. Every walk
 // is costed to every target in the tile: one with no falls still leaves its piece at a corner it shares with another
 // (an end on a corner starts in every polygon round it, as the reach search's does) or by a step.
 //

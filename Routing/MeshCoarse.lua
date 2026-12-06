@@ -20,7 +20,7 @@ local Check = T.Check
 local floor, ceil, sqrt, log, exp, max, abs = math.floor, math.ceil, math.sqrt, math.log, math.exp, math.max, math.abs
 local byte = string.byte
 local STEPS, ROW, ORIGIN, TILE_STEPS = T.STEPS, T.ROW, T.ORIGIN, T.TILE_STEPS
--- A gate-graph state is tile key * Mesh.KEY + node (Routing/MeshWalk.lua corridor); the layer keeps an entrance's node
+-- A gate-graph state is tile key * Mesh.KEY + node (Routing/MeshCorridor.lua); the layer keeps an entrance's node
 -- as its tile's place in the square times NODES plus the node.
 local KEY, NODES = ns.Mesh.KEY, 4096
 -- Squares are 4 tiles a side, keyed srow * SQUARE + scol.

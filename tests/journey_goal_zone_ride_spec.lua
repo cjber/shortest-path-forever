@@ -22,6 +22,7 @@ local FILES = {
 	"Routing/MeshEdges.lua",
 	"Routing/Mesh.lua",
 	"Routing/MeshQueue.lua",
+	"Routing/MeshCorridor.lua",
 	"Routing/MeshWalk.lua",
 	"Routing/MeshSight.lua",
 	"Routing/MeshPath.lua",

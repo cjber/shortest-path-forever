@@ -884,7 +884,7 @@ function MeshTile.Record(tile, f)
 end
 
 ---Decodes the rest of S3 (Records first): the incoming list, the gate graph (CSR by from node) and the reach arcs,
----which the corridor reads (Routing/MeshWalk.lua). tile.incoming[i] is { row, col, f, finish, lx, ly }: record f
+---which the corridor reads (Routing/MeshCorridor.lua). tile.incoming[i] is { row, col, f, finish, lx, ly }: record f
 ---(1-based) of tile (row, col) landing on triangle finish at (lx, ly) in global steps; tile.landingNode[RecordKey(key,
 ---f)] its node (0-based).
 function MeshTile.Graph(tile)
