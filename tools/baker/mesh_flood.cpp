@@ -923,7 +923,8 @@ struct Search {
         };
         double fine = SHORE_GAP / 16;
         auto near = [&](double s) {
-            at(cx + s * ux, cy + s * uy, shoreKey(P, k, 1, static_cast<long>(std::floor(s / fine + 0.5))));
+            long i = static_cast<long>(std::floor(s / fine + 0.5));
+            at(cx + i * fine * ux, cy + i * fine * uy, shoreKey(P, k, 1, i));
         };
         if (s0 <= DOM) {
             corner(k);
