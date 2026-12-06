@@ -286,6 +286,52 @@ end
 
 -- Searching -----------------------------------------------------------------------------------------------------------
 
+---Whether any seed and wanted entrance share an undirected component. A negative answer proves the directed search
+---cannot reach any wanted entrance. A positive answer still needs the search.
+function Coarse.Connected(d, seeds, want)
+	if not next(seeds) or not next(want) then
+		return false
+	end
+	local components = d.components
+	if not components then
+		components = {}
+		for i = 1, d.n do
+			components[i] = i
+		end
+		local function root(i)
+			while components[i] ~= i do
+				components[i] = components[components[i]]
+				i = components[i]
+			end
+			return i
+		end
+		for i = 1, d.n do
+			for k = d.innerAt[i], d.innerAt[i + 1] - 1 do
+				components[root(d.innerTo[k])] = root(i)
+			end
+			for k = d.crossAt[i], d.crossAt[i + 1] - 1 do
+				components[root(d.crossTo[k])] = root(i)
+			end
+			Check()
+		end
+		for i = 1, d.n do
+			components[i] = root(i)
+			Check()
+		end
+		d.components = components
+	end
+	local starts = {}
+	for i in pairs(seeds) do
+		starts[components[i]] = true
+	end
+	for i in pairs(want) do
+		if starts[components[i]] then
+			return true
+		end
+	end
+	return false
+end
+
 ---Dijkstra over the layer of `map` from seeds { [entrance] = cost (steps) }, lengths { [entrance] = steps } the seeds'
 ---walks with no hazard charged, the ways charged by the hazard profile `hz` (nil for none), a walk backwards to the
 ---seeds when `back`. Returns st: st.run(want, first) settles entrances until every entrance in `want` is settled (with

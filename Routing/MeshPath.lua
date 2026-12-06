@@ -385,11 +385,6 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		if not layer[1] then
 			return
 		end
-		if reverse then
-			Coarse.Reverse(d)
-		end
-		lst = Coarse.Search(map, d, lseeds, lengths, hazards, reverse)
-		lst.halt = halt
 		for _, f in ipairs(layer) do
 			local place, x, y = f.place, f.target.x, f.target.y
 			if place then
@@ -406,6 +401,15 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 				end
 			end
 		end
+		-- The one-target price still falls back to an exact walk when the coarse graph cannot connect its ends.
+		if #targets == 1 and not Coarse.Connected(d, lseeds, lwant) then
+			lseeds = {}
+		end
+		if reverse and next(lseeds) then
+			Coarse.Reverse(d)
+		end
+		lst = Coarse.Search(map, d, lseeds, lengths, hazards, reverse)
+		lst.halt = halt
 	end
 	-- the gate-graph search from the batch's tile, and each far target's search of its own tile on to it
 	local function start()
