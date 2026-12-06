@@ -425,10 +425,12 @@ struct Search {
     std::vector<int> freeIds;
     // roots
     std::vector<double> rX, rY, rG;
-    std::vector<int> rParent, rKey, rTurn, rGap;
+    std::vector<int> rParent, rTurn, rGap;
+    std::vector<uint8_t> rDead;
     std::vector<double> best;  // by key: vertex v, then 2 per record, then the start, then turn points (`shore`)
     size_t fixedKeys;
     std::unordered_map<uint64_t, int> shoreKeys;
+    std::unordered_map<int, std::vector<int>> rootsAt;
     Seen seen;
     // dominance
     std::vector<Edge> edges;  // by polygon corner (pFirst[P] + k)
@@ -523,20 +525,34 @@ struct Search {
         return top;
     }
 
-    // A new root, unless one with the same key already has a cost no higher; -1 then.
+    bool dominates(int a, double x, double y, double g) const {
+        return rG[a] + here * dist(rX[a], rY[a], x, y) <= g;
+    }
+
+    // A new root, unless a root with the same key can reach its exact place no dearer.
     int newRoot(double x, double y, double g, int parent, int key, int turn) {
-        if (best[key] <= g) {
-            return -1;
+        auto &same = rootsAt[key];
+        for (int a : same) {
+            if (!rDead[a] && dominates(a, x, y, g)) {
+                return -1;
+            }
         }
-        best[key] = g;
         rX.push_back(x);
         rY.push_back(y);
         rG.push_back(g);
         rParent.push_back(parent);
-        rKey.push_back(key);
         rTurn.push_back(turn);
         rGap.push_back(-1);
-        return static_cast<int>(rX.size()) - 1;
+        rDead.push_back(0);
+        int r = static_cast<int>(rX.size()) - 1;
+        same.push_back(r);
+        best[key] = std::min(best[key], g);
+        for (int a : same) {
+            if (a != r && !rDead[a] && dominates(r, rX[a], rY[a], rG[a])) {
+                rDead[a] = 1;
+            }
+        }
+        return r;
     }
 
     double bound(int r, double lx, double ly, double rx, double ry) const {
@@ -1322,7 +1338,7 @@ struct Search {
                         break;
                     }
                 }
-            } else if (rG[root] <= best[rKey[root]]) {
+            } else if (!rDead[root]) {
                 int P = nPoly[id];
                 here = rateOf(P);
                 if (nKind[id] == POINT) {
@@ -1418,12 +1434,13 @@ struct Search {
         rY.clear();
         rG.clear();
         rParent.clear();
-        rKey.clear();
         rTurn.clear();
         rGap.clear();
+        rDead.clear();
         best.resize(fixedKeys);
         std::fill(best.begin(), best.end(), INF);
         shoreKeys.clear();
+        rootsAt.clear();
         rootAt.clear();
         for (int at : madeEdges) {
             edges[at].made = false;

@@ -65,13 +65,13 @@ local nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF
 local goalG -- a GOAL node's cost to its target (its f adds the bound on from there)
 local nLdx, nLdy, nRdx, nRdy
 local nLo, nHi, nSeen -- a cone's interval on its edge (`beaten`), and its edge's expanded cones when it was pushed
-local rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap, rLink
+local rX, rY, rZ, rG, rParent, rFall, rTurn, rGap, rLink, rDead
 local heap, free -- free: node ids done with, for reuse
 local function fresh()
 	nRoot, nTile, nPoly, nEdge, nKind, nFlag, nF = {}, {}, {}, {}, {}, {}, {}
 	nLdx, nLdy, nRdx, nRdy = {}, {}, {}, {}
 	nLo, nHi, nSeen = {}, {}, {}
-	rX, rY, rZ, rG, rParent, rKey, rFall, rTurn, rGap, rLink = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
+	rX, rY, rZ, rG, rParent, rFall, rTurn, rGap, rLink, rDead = {}, {}, {}, {}, {}, {}, {}, {}, {}, {}
 	heap, free, goalG = {}, {}, {}
 end
 fresh()
@@ -137,22 +137,34 @@ local function heapPop()
 	return top
 end
 
--- A new root, unless one with the same key already has a cost no higher (root-level pruning). Vertex roots are keyed
--- by tile and vertex, so each mesh corner is expanded from its cheapest root only. A corner turned round has `turn`,
--- the side of the line from its parent through it that the parent cannot see (-1 right, 1 left).
+-- A root at one key dominates another only when it can walk to the other's exact place at no greater cost. Fine shore
+-- keys are candidates for this test, not a license to replace one place with another. A corner turned round has
+-- `turn`, the side of the line from its parent through it that the parent cannot see (-1 right, 1 left).
 local function newRoot(x, y, z, g, parent, key, fall, turn)
-	local best = S.best[key]
-	if best and best <= g then
-		return nil
+	local same = S.rootsAt[key]
+	if not same then
+		same = {}
+		S.rootsAt[key] = same
 	end
-	S.best[key] = g
+	for _, a in ipairs(same) do
+		if not rDead[a] and rG[a] + here * dist(rX[a], rY[a], x, y) <= g then
+			return nil
+		end
+	end
 	local r = S.roots + 1
+	S.roots = r
+	rX[r], rY[r], rZ[r], rG[r], rParent[r], rFall[r], rTurn[r] = x, y, z, g, parent, fall, turn
+	rGap[r], rLink[r] = nil, nil
+	rDead[r] = false
+	same[#same + 1] = r
+	for _, a in ipairs(same) do
+		if a ~= r and not rDead[a] and rG[r] + here * dist(x, y, rX[a], rY[a]) <= rG[a] then
+			rDead[a] = true
+		end
+	end
 	if S.rootOf then
 		S.rootOf[key] = r
 	end
-	S.roots = r
-	rX[r], rY[r], rZ[r], rG[r], rParent[r], rKey[r], rFall[r], rTurn[r] = x, y, z, g, parent, key, fall, turn
-	rGap[r], rLink[r] = nil, nil
 	return r
 end
 
@@ -1085,7 +1097,7 @@ local function begin(map, opts, held)
 		edge = {},
 		reverse = opts.reverse,
 		held = held or {},
-		best = {},
+		rootsAt = {},
 		seen = {},
 		nodes = 0,
 		roots = 0,
@@ -1905,7 +1917,7 @@ local function run(starts, targets, any)
 					break
 				end
 			end
-		elseif rG[root] <= s.best[rKey[root]] and not (s.visible and rParent[root]) then
+		elseif not rDead[root] and not (s.visible and rParent[root]) then
 			local tile = nodeTile(id)
 			here = rateOf(tile, nPoly[id])
 			if nKind[id] == POINT then
