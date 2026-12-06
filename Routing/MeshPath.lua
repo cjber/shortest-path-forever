@@ -165,10 +165,26 @@ function Mesh.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
 	return job
 end
 
----Path.FindCost on the mesh: callback(cost, reason, job), cost as Mesh.Find's or nil with the reason.
+---Path.FindCost on the mesh: callback(cost, reason, job), cost as Mesh.Find's or nil with the reason. Ends in squares
+---apart are priced over the long-range layer, as a one-target Mesh.FindMany.
 function Mesh.FindCost(map, from, to, callback, waterWalking, hazards)
 	if not Mesh.Has(map) then
 		return noData(callback)
+	end
+	local Coarse = ns.MeshCoarse
+	if Coarse.Get(map) and not (hazards and hazards.ConnectorWalk(from, to)) then
+		local square = function(p)
+			return Coarse.Square(T.At(p.x, p.y))
+		end
+		if not Coarse.Touching(square(from), square(to)) then
+			local batch
+			batch = Mesh.FindMany(map, from, { to }, waterWalking, false, hazards, function(_, cost, reason)
+				callback(cost or nil, reason, batch.job)
+			end, function()
+				return false
+			end)
+			return batch.job
+		end
 	end
 	local job
 	job = search(map, from, to, waterWalking, hazards, nil, function(points, cost)
@@ -213,10 +229,11 @@ end
 ---from's tile nodes: a target settles once its cheapest node's cost plus its own tile's search on to it is no more than
 ---every bound still open, so no unsettled node is on a cheaper walk, and its walk is drawn and measured as a single
 ---walk's is; a far target's settle adds a fourth value, the yards (hazards charged) every target still open costs at
----least. A fixed place the long-range layer (Routing/MeshCoarse.lua) bakes, in a square not touching from's, is priced
----over the layer instead: from's walks to its own square's entrances, the layer's ways, the place's baked costs. Each
----way is a real walk, so the cost is a walk's length, which the walk later drawn for a chosen leg measures exactly; a
----place the layer does not reach is walked alone. halt() is asked as the search runs; once it says stop the job ends,
+---least. A target in a square not touching from's is priced over the long-range layer (Routing/MeshCoarse.lua)
+---instead: from's walks to its own square's entrances, the layer's ways, then the target's walks from its square's
+---entrances, baked for a fixed place and searched in its square's tiles for any other. Each way is a real walk, so the
+---cost is a walk's length, which the walk later drawn for a chosen leg measures exactly; a target the layer does not
+---reach is walked alone. halt() is asked as the search runs; once it says stop the job ends,
 ---and batch.resume() queues the rest.
 ---Returns the batch, batch.job its queued job.
 function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settle, halt)
@@ -260,6 +277,8 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 					local tile, home = placed[1].tile, src[1].tile
 					if connector or abs(tile.row - home.row) <= 1 and abs(tile.col - home.col) <= 1 then
 						singles[#singles + 1] = i
+					elseif layerData and not Coarse.Touching(s0, Coarse.Square(tile.row, tile.col)) then
+						layer[#layer + 1] = { i = i, target = target, ends = placed, tile = tile }
 					else
 						far[#far + 1] = { i = i, ends = placed, tile = tile }
 					end
@@ -267,23 +286,53 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 			end
 		end
 	end
-	-- The batch's tile's walk to its node k measured, in steps, the off-mesh stretch to the point not counted.
+	-- Spread R's walk between its points `ends` and node k of `tile` measured, in steps, the off-mesh stretch to the
+	-- point not counted; `back` when R ran backwards, a walk from the node to the points.
+	local function spreadLength(R, k, points, tile, back)
+		local _, path, root = R.path(k)
+		local line = {}
+		if back then
+			W.addReversed(line, path, tile)
+			W.pin(line[#line], points[root])
+		else
+			W.addPath(line, path, tile)
+			W.pin(line[1], points[root])
+		end
+		local walked = W.finish(line)
+		return walked[2] and opts.measure(walked) * STEPS or 0
+	end
+	-- The batch's tile's walk to its node k, as spreadLength.
 	local srcLength = {}
 	local function lengthTo(k)
 		if not srcLength[k] then
-			local _, path, root = srcR.path(k)
-			local line = {}
-			if reverse then
-				W.addReversed(line, path, src[1].tile)
-				W.pin(line[#line], src[root])
-			else
-				W.addPath(line, path, src[1].tile)
-				W.pin(line[1], src[root])
-			end
-			local points = W.finish(line)
-			srcLength[k] = points[2] and opts.measure(points) * STEPS or 0
+			srcLength[k] = spreadLength(srcR, k, src, src[1].tile, reverse)
 		end
 		return srcLength[k]
+	end
+	-- The entrances of square s a search of its tiles from seeds { graph, node, cost, length } reaches, backwards when
+	-- `back`: for each, e, the seed state its walk starts from, the cost and the length.
+	local function entrances(s, seeds, back)
+		local inside = {}
+		for row, col in Coarse.Tiles(s) do
+			inside[row * T.ROW + col] = true
+		end
+		local p = C.pass(seeds, nil, nil, back, inside)
+		p.run()
+		local d, e = layerData, (layerData.first[s] or 1) - 1
+		local last = layerData.last[s] or 0
+		return function()
+			while e < last do
+				e = e + 1
+				local id = d.node[e]
+				if p.done[id] then
+					local root = id
+					while p.parent[root] do
+						root = p.parent[root]
+					end
+					return e, root, p.done[id], p.real[id]
+				end
+			end
+		end
 	end
 	-- The layer's search, seeded at the entrances of the batch's square with the gate-graph walks to them that keep to
 	-- its tiles; each layer target waits on its square's entrances. With none of them reached the layer has nothing to
@@ -291,35 +340,46 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 	local function startLayer(home, seeds)
 		local d = layerData
 		local s0 = Coarse.Square(home.row, home.col)
-		local inside = {}
-		for row, col in Coarse.Tiles(s0) do
-			inside[row * T.ROW + col] = true
-		end
 		local own = {}
 		for k, sd in ipairs(seeds) do
 			own[k] = { sd[1], sd[2], sd[3], 0 }
 		end
-		local lp = C.pass(own, nil, nil, reverse, inside)
-		lp.run()
 		local lseeds, lengths, any = {}, {}, false
-		for e = d.first[s0] or 1, d.last[s0] or 0 do
-			local id = d.node[e]
-			if lp.done[id] then
-				local root = id
-				while lp.parent[root] do
-					root = lp.parent[root]
+		for e, root, c, r in entrances(s0, own, reverse) do
+			lseeds[e], lengths[e], any = c, lengthTo(srcIndex[root % KEY]) + r, true
+		end
+		-- a target the layer did not bake: its walks to its square's entrances, searched now as the batch's own are
+		local kept = {}
+		for _, f in ipairs(layer) do
+			if not f.place and any then
+				local g, tile = C.graph(f.tile.row, f.tile.col), f.tile
+				local flist, fNodeAt = nodeTargets(map, tile)
+				local R = C.spread({ [tile.key] = true }, f.ends, flist, { reverse = not reverse })
+				local fseeds, nodeK = {}, {}
+				for k, n in pairs(fNodeAt) do
+					if g and R.cost[k] then
+						fseeds[#fseeds + 1], nodeK[n] = { g, n, R.cost[k], 0 }, k
+					end
 				end
-				lseeds[e], lengths[e], any = lp.done[id], lengthTo(srcIndex[root % KEY]) + lp.real[id], true
+				f.costs = {}
+				for e, root, c, r in entrances(Coarse.Square(tile.row, tile.col), fseeds, not reverse) do
+					f.costs[e] = { c, spreadLength(R, nodeK[root % KEY], f.ends, tile, not reverse) + r }
+				end
+			end
+			if any and (f.place or next(f.costs)) then
+				kept[#kept + 1] = f
+			else
+				if not f.ends then
+					Mesh.Begin(map, { falls = true })
+					f.ends = W.place(map, f.target)
+					Mesh.Release()
+					f.tile = f.ends[1].tile
+				end
+				far[#far + 1] = { i = f.i, ends = f.ends, tile = f.tile }
 			end
 		end
-		if not any then
-			for _, f in ipairs(layer) do
-				Mesh.Begin(map, { falls = true })
-				local placed = W.place(map, f.target)
-				Mesh.Release()
-				far[#far + 1] = { i = f.i, ends = placed, tile = placed[1].tile }
-			end
-			layer = {}
+		layer = kept
+		if not layer[1] then
 			return
 		end
 		if reverse then
@@ -329,12 +389,18 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		lst.halt = halt
 		for _, f in ipairs(layer) do
 			local place, x, y = f.place, f.target.x, f.target.y
-			-- a forward walk ends entrance to place, a reverse one starts place to entrance
-			local costs = reverse and place.to or place.from
-			for e, c in pairs(costs) do
-				local factor = hazards and hazards.Segment(map, d.ex[e] / STEPS, d.ey[e] / STEPS, x, y) or 1
-				lwant[e] = lwant[e] or {}
-				lwant[e][#lwant[e] + 1] = { f, factor * c, c }
+			if place then
+				-- a forward walk ends entrance to place, a reverse one starts place to entrance
+				for e, c in pairs(reverse and place.to or place.from) do
+					local factor = hazards and hazards.Segment(map, d.ex[e] / STEPS, d.ey[e] / STEPS, x, y) or 1
+					lwant[e] = lwant[e] or {}
+					lwant[e][#lwant[e] + 1] = { f, factor * c, c }
+				end
+			else
+				for e, cr in pairs(f.costs) do
+					lwant[e] = lwant[e] or {}
+					lwant[e][#lwant[e] + 1] = { f, cr[1], cr[2] }
+				end
 			end
 		end
 	end

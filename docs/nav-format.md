@@ -779,8 +779,9 @@ there `E`'s consequences hold by measurement, not by derivation.
 `Data/MeshCoarse.lua` holds, per map, a layer over the gate graph (4.4) that prices a walk between places too far
 apart to search tile by tile. `tools/bake_mesh_coarse.lua` bakes it from a pack and `tools/baker/mesh_import.py`
 deflates each map's blob into one zlib string (zopfli); `Routing/MeshCoarse.lua` decodes and searches it, and the batch search
-(`Routing/MeshPath.lua` FindMany) uses it for a target with a baked place in a square that does not touch the batch's
-own square.
+(`Routing/MeshPath.lua` FindMany, and FindCost as a one-target batch) uses it for a target in a square that does not
+touch the batch's own square: a baked place by its baked costs, any other point by its walks to its square's entrances,
+searched in that square's tiles.
 
 A square is an ADT: 4 x 4 tiles, keyed `srow * 64 + scol`. Its border nodes are the gate-graph nodes with a way into
 another square, or that another square's way lands on. They are grouped by their tile, the square they lead to and
