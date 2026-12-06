@@ -37,6 +37,7 @@
 ---@field currentGuide? table
 ---@field RXPFrame? {activeSteps: {active: boolean?, track: integer|string?, elements: SPFRestedXPElement[]?}[]?}
 ---@field hideArrow? boolean
+---@field updateMap? boolean set while a map rebuild that replaces the arrow data is scheduled
 ---@field ResetArrowPosition? fun()
 ---@field UpdateMap fun(resetPins: boolean?)
 ---@field UpdateGotoSteps fun()

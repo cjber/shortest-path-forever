@@ -70,6 +70,7 @@ Credit for the reports and requests behind the addon.
 | 97Buckeye | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 8783352, #1330 |
 | user_ly2uawd9cubkvyzq | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 8784466, #1330 |
 | Enel3008 | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 100000263 (adventure-guide-forever), #1330 |
+| reallysketch | A RestedXP route no longer drops between waypoints | Discord, #1520 |
 | pala1 | RestedXP guides keep one destination while the step stays | Discord, #1520 |
 | KonungrJoe | /path clear ends the current journey | CurseForge |
 | user_g6ekag6wehbsf49n | The report menu opens over map pins, so map marks can be cleared | CurseForge |
