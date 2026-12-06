@@ -4,11 +4,11 @@ that pair of edges rather than as one point on each.
 
 The ledge is the step's edge, and must be open (not a tile border, not joined); a step from any other edge has no
 portal. A ledge holds one portal (the stored format's), so of an edge's steps onto several floors the first in the falls
-file to pass is the portal and the others stay records. The landing edges tried are the open edges (not a tile border, not joined) of the
-landing's star: the landing triangle and the ground triangles reached from it across edges through the step's stored
-landing (star). The walk from a crossing on to the landing stays in that ground triangle, and the landing leads on
-into the landing triangle at no length, so a portal onto the star reaches all the step reaches. Nearest the step's
-landing first, the first edge that passes every test is the portal:
+file to pass is the portal and the others stay records. The landing edges tried are the open edges (not a tile border,
+not joined) of the landing's star: the landing triangle and the ground triangles reached from it across edges through
+the step's stored landing (star). The walk from a crossing on to the landing stays in that ground triangle, and the
+landing leads on into the landing triangle at no length, so a portal onto the star reaches all the step reaches. Nearest
+the step's landing first, the first edge that passes every test is the portal:
 - the edges face each other: each edge's ends lie on or beyond the other's line on its outward side, not both on it.
   The quad ledge-start, ledge-end, landing-start, landing-end then turns one way at every corner (its four turns are
   those four signs) and has area, so it is convex and holds every crossing.
