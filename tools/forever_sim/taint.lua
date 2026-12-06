@@ -19,6 +19,7 @@ M.addonFolders = {} -- folder -> addon name
 M.globalTaint = {} -- global name -> addon that last wrote it
 M.globalInfo = {} -- global name -> { addon, file, line }
 M.listeners = { taint = {}, untaint = {} }
+M.onHook = nil -- a successful object-form hooksecurefunc, for the separate WFA-38 policy ledger
 
 -- (table, key) -> writer info. The outer table is weak-keyed so a table the game drops leaves no trace, and
 -- nothing is written into the table itself: next, # and pairs see exactly what they did without the sim.
@@ -71,6 +72,7 @@ function M.reset()
 	M.parents, M.globalObjects = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 	M.hits = {}
 	M.listeners = { taint = {}, untaint = {} }
+	M.onHook = nil
 	classified = {}
 	byFunction = setmetatable({}, { __mode = "k" })
 end
@@ -122,6 +124,22 @@ local function externalSite()
 	end
 end
 M.site = externalSite
+
+-- The immediate Lua caller as { addon, source, line }, skipping C frames and this file. The caller's chunk names
+-- the addon. Execution taint may have come from further down the stack.
+function M.caller()
+	local level = 2
+	while true do
+		local info = getinfo(level, "Sl")
+		if not info then
+			return nil
+		end
+		if info.what ~= "C" and info.source ~= THIS_SOURCE then
+			return { addon = classify(info.source) or nil, source = shortSource(info.source), line = info.currentline }
+		end
+		level = level + 1
+	end
+end
 
 -- The nearest addon frame on the Lua stack, optionally only `want`'s, as { addon, file, line }.
 function addonSite(want)
@@ -741,7 +759,8 @@ function M.install(G, env)
 		return not (info and info.addon), info and info.addon
 	end
 	G.hooksecurefunc = function(t, name, post)
-		if type(t) == "string" then
+		local global = type(t) == "string"
+		if global then
 			t, name, post = env, t, name
 		end
 		local original = t == env and G[name] or t[name]
@@ -760,6 +779,11 @@ function M.install(G, env)
 			G[name] = hooked
 		else
 			rawset_(t, name, hooked)
+		end
+		-- A separate policy ledger, not taint: the object form's method slot stays secure, so only this hook's own
+		-- immediate chunk and the receiver's creation provenance can decide WFA-38.
+		if not global and M.onHook then
+			M.onHook({ form = "object", target = t, method = name, caller = M.caller() })
 		end
 	end
 	M.installHelpers(G)

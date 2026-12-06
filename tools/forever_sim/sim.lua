@@ -186,6 +186,7 @@ function Sim.new(opts)
 	sim.locale = opts.locale or "enUS"
 	require("clientdata").build(sim)
 	require("widgets").build(sim)
+	require("hookpolicy").install(sim)
 	require("templates").build(sim)
 	require("tooltip").build(sim)
 	require("world").build(sim)
