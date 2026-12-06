@@ -389,11 +389,15 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 				local f = factorOf(d.sq[i])
 				for k = innerAt[i], innerAt[i + 1] - 1 do
 					local j, w = innerTo[k], innerCost[k]
-					relax(j, c + (f or segment(i, j)) * w, r + w)
+					if not done[j] then
+						relax(j, c + (f or segment(i, j)) * w, r + w)
+					end
 				end
 				for k = crossAt[i], crossAt[i + 1] - 1 do
 					local j, w = crossTo[k], crossCost[k]
-					relax(j, c + (hz and segment(i, j) or 1) * w, r + w)
+					if not done[j] then
+						relax(j, c + (hz and segment(i, j) or 1) * w, r + w)
+					end
 				end
 				Check()
 				if want and want[i] then
