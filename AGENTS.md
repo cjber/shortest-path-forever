@@ -61,6 +61,19 @@ A change's player-facing notes go in `changes/<issue>.md`; only the release comm
   parenthesized or carries `-- multi-value: reason`.
 - Before cleanup, dead-code or refactoring work, read the live roots and settled shapes in `.sloppatrol/instructions.md`.
 
+## Core flows
+
+The flows players rely on, each walked by a scenario that must stay green (WFA-41). A change to
+how one behaves ships as a CurseForge beta first.
+
+- Click the world map with the journey key to plan a route: `tests/sim/map_click_scenario.lua`
+- Follow the journey's step waypoints and on-screen arrow: `tests/sim/step_waypoint_scenario.lua`
+- Steer by the TomTom arrow: `tests/sim/tomtom_arrow_scenario.lua`
+- Steer by the RestedXP arrow: `tests/sim/restedxp_arrow_scenario.lua`
+- Shift-click a capital's town services pin to plan a journey there: `tests/sim/town_services_scenario.lua`
+- Collapse and expand a journey's steps: `tests/sim/journey_collapse_scenario.lua`
+- Plan and follow a journey with a controller: `tests/sim/gamepad_scenario.lua`
+
 ## Waivers
 
 Each is a WFA-28 exception: data neither QuestieDB nor AtlasLoot holds, from wago.tools tables at the pinned build plus
