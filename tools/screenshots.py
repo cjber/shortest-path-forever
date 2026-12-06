@@ -32,6 +32,7 @@ from screenshot_docks import dock_kinds, number_art, pin_art, zeppelin_art
 from screenshots_arrival import render as render_arrival
 from screenshots_art import Art
 from screenshots_floors import render as render_floors
+from screenshots_launcher import render as render_launcher
 from screenshots_maps import icon, map_base
 from screenshots_services import render as render_services
 from screenshots_services import render_better as render_services_better
@@ -761,6 +762,7 @@ SCENES = {
     ),
     "arrival": lambda ui: render_arrival(ui, compass_canvas),
     "cast_prompt": render_cast_prompt,
+    "launcher": render_launcher,
     "services": render_services,
     "services_search": render_services_search,
     "services_transmog": render_services_transmog,

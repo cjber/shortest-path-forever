@@ -664,7 +664,7 @@ L["Use engineering teleports"] = "使用工程传送器"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"旅程可以从使用背包中的工程传送器开始，并计入冷却时间。"
 L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"
-L["Faster routes with Follow roads on."] = "开启沿道路行走时路线计算更快。" -- mt
+L["A launcher for your display bar."] = "信息条上的启动器。" -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左键点击：打开设置" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+点击：继续 RestedXP 指南" -- mt

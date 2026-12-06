@@ -719,8 +719,8 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Маршрут может начаться с инженерного телепорта из сумки. Время восстановления учитывается."
 L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
-L["Faster routes with Follow roads on."] =
-	"Быстрее маршруты с включённым следованием по дорогам." -- mt
+L["A launcher for your display bar."] =
+	"Кнопка запуска для вашей информационной панели." -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Левый клик: открыть настройки" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt

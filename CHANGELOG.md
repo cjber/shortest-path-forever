@@ -10,6 +10,14 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.54.0] - 2026-12-06
+
+<!-- discord-image: docs/screenshots/launcher.png -->
+
+### Added
+
+- **A launcher for your display bar.** Click it to open Shortest Path's settings, or Shift-click it to resume the RestedXP guide. Its tooltip names your journey's destination. It appears when a display bar addon such as Titan Panel or ChocolateBar is installed. Thanks to n0kz for the suggestion on CurseForge.
+
 ## [1.53.2] - 2026-12-05
 
 ### Fixed

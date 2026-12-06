@@ -56,6 +56,7 @@ SOURCES = {
     "detached.png": TRACKER,
     "docks.png": PLANNER,
     "flight.png": PLANNER,
+    "launcher.png": ("tools/screenshots_launcher.py", "UI/Broker.lua"),
     "floors.png": ("tools/screenshots_floors.py",),
     "kalimdor.png": PLANNER,
     "minimap.png": PLANNER,
