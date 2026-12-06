@@ -449,6 +449,59 @@ do
 	print("enclosed: a goal walled off from open ground is proved unreachable from its own side")
 end
 
+-- A far target on a ledge in mid air: no node of its tile is reachable from it, so its reverse search starts empty
+-- and the batch answers it unreachable (the walks bake met one on the world pack) ------------------------------------
+do
+	local tiles = {}
+	for col = COL, COL + 2 do
+		local tile = build.tile(ROW, col)
+		build.grid(tile, { x0 = 16, y0 = 16, n = 10, m = 10, s = 200 })
+		tiles[ROW * build.ROW + col] = tile
+	end
+	local last = tiles[ROW * build.ROW + COL + 2]
+	local base = #last.verts
+	for _, v in ipairs({ { 900, 900, 400 }, { 1100, 900, 400 }, { 900, 1100, 400 } }) do
+		last.verts[#last.verts + 1] = v
+	end
+	last.tris[#last.tris + 1] = { base + 1, base + 2, base + 3 }
+	last.cls[#last.cls + 1], last.piece[#last.piece + 1] = 0, 1
+	build.gates(tiles)
+	build.install(env, 13, tiles)
+	local function at(col, ix, iy, z)
+		local x, y = build.world(ROW, col, ix, iy)
+		return { x = x, y = y, z = z or 0 }
+	end
+	local answers = {}
+	local pending
+	local after, budget = Mesh.after, Mesh.budget
+	Mesh.after, Mesh.budget = function(fn)
+		pending = fn
+	end, math.huge
+	Mesh.FindMany(
+		13,
+		at(COL, 1000, 1000),
+		{ at(COL + 2, 950, 950, 400), at(COL + 2, 1500, 1500) },
+		false,
+		false,
+		nil,
+		function(i, yards, reason)
+			answers[i] = yards or reason
+		end,
+		function()
+			return false
+		end
+	)
+	while pending do
+		local fn = pending
+		pending = nil
+		fn()
+	end
+	Mesh.after, Mesh.budget = after, budget
+	assert(answers[1] == "unreachable", "the ledge in mid air: " .. tostring(answers[1]))
+	assert(type(answers[2]) == "number", "the ground under it is reached: " .. tostring(answers[2]))
+	print("ledge: a far target that reaches no node of its tile is unreachable")
+end
+
 -- A join whose ends are off one line. Across one, pass carries a cone to ends that can lie outside it, so the cone
 -- turns inside out and re-covers the tile without end (tile 53_31: a crack one step wide; a sliver whose two edges
 -- meet at a corner and bound the same ground). Joins are derived at decode only between edges on one line, so both

@@ -552,7 +552,8 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 						break
 					end
 					local back = p.back --[[@as SPFGatePass]]
-					local b = back.pop()
+					-- a target that reaches no node of its tile starts with nothing open: no walk, as when it runs out
+					local b = back.top() and back.pop()
 					p.pops, backPops = p.pops + 1, backPops + 1
 					if b and starts[b] then
 						p.back = false
