@@ -96,3 +96,18 @@ for _, case in ipairs(cases) do
 		)
 	)
 end
+
+-- A short walk in open ground mid-tile: any walk leaving the tile costs more than the one inside it, so the planned
+-- walk is the near search's and reads no tile's gate graph. The cases above, whose walk round the wall costs more than
+-- a trip to the seam, still read it.
+local getFar, reads = T.GetFar, 0
+T.GetFar = function(...)
+	reads = reads + 1
+	return getFar(...)
+end
+local p, q = at(COL, 1000, 1000), at(COL, 1040, 1000)
+local walk = assert(Mesh.Walk(7, p, q), "a short walk")
+T.GetFar = getFar
+assert(math.abs(walk.length - dist(p, q)) < 1e-6, string.format("short walk %.6f vs %.6f", walk.length, dist(p, q)))
+assert(reads == 0, "a short walk inside one tile read " .. reads .. " gate graphs")
+print("short walk: no gate graph read")

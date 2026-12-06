@@ -667,6 +667,25 @@ local function middleLine(line, map, C, opts, stats, order, how, viaFall, crossX
 	end
 end
 
+-- The least |a q| + |q b| over the border of the rectangle of tiles from tile ta to tile tb, a and b inside it: per
+-- side, the sum along the side's line is convex, least where the line meets a to b mirrored in it, so that point
+-- clamped to the side is the side's least.
+local function leaving(a, b, ta, tb)
+	local x0, x1 = (ORIGIN - max(ta.row, tb.row)) * T.TILE, (ORIGIN - min(ta.row, tb.row) + 1) * T.TILE
+	local y0, y1 = (ORIGIN - max(ta.col, tb.col)) * T.TILE, (ORIGIN - min(ta.col, tb.col) + 1) * T.TILE
+	-- the sum at the point of side x = X (alongY false) or y = X (true) nearest the mirrored meeting
+	local function side(X, alongY)
+		local au, av, bu, bv, lo, hi = a.x, a.y, b.x, b.y, y0, y1
+		if alongY then
+			au, av, bu, bv, lo, hi = a.y, a.x, b.y, b.x, x0, x1
+		end
+		local da, db = abs(au - X), abs(bu - X)
+		local v = max(lo, min(hi, da + db > 0 and av + (bv - av) * da / (da + db) or av))
+		return dist(au, av, X, v) + dist(X, v, bu, bv)
+	end
+	return min(side(x0, false), side(x1, false), side(y0, true), side(y1, true))
+end
+
 -- The walk from ends `starts` to ends `goals` (place): its line ({ X, Y, z or tile and t, fall, link } in walking
 -- order), or nil.
 local function plan(map, starts, goals, opts, stats)
@@ -732,6 +751,12 @@ local function plan(map, starts, goals, opts, stats)
 				stats.mode = "direct"
 			end
 		end
+	end
+	-- The near tiles make a rectangle, and a walk that leaves it crosses its border at some q, so it costs at least
+	-- |a q| + |q b|. A near walk no dearer than the least such sum is the cheapest, and the gate graph is not read: its
+	-- walks inside the rectangle are the near search's own.
+	if best and best <= leaving(a, b, a.tile, b.tile) then
+		return line
 	end
 	local ga, gb = graph(a.tile.row, a.tile.col), graph(b.tile.row, b.tile.col)
 	if not (ga and gb) then
