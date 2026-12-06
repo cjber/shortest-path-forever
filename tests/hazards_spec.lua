@@ -360,7 +360,9 @@ do
 			costs = answered
 		end, nil, reverse, nil, hz)
 		pump()
-		assert(costs and math.abs(costs[1] - roundCost) < 1e-6 * roundCost, "the batch, reverse " .. tostring(reverse))
+		-- the walk costs no more than the batch gave: Spread keeps one label per polygon, so the batch's full end search
+		-- can keep a polygon's cheaper label with the worse crossing, where the walk's limited one sets that label aside
+		assert(costs and roundCost <= costs[1] * (1 + 1e-9), "the batch, reverse " .. tostring(reverse))
 	end
 
 	-- A journey that ends in the town is never avoided there, and the town is named under the walk.

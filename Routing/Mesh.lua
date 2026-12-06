@@ -1415,6 +1415,13 @@ function Mesh.Spread(starts, targets, opts)
 			end
 		end
 	end
+	-- labels popped over the limit wait in `deferred` for a resume under a higher one: a target left without a cost
+	-- may yet have one over the limit while any wait
+	local deferred = {}
+	local function defer(id)
+		deferred[#deferred + 1] = id
+		return true
+	end
 	local expanded = 0
 	-- settle on until every target is settled
 	local function advance()
@@ -1423,7 +1430,7 @@ function Mesh.Spread(starts, targets, opts)
 			if
 				id
 				and not done[id]
-				and not (limit and G[id] + dist(EB[6 * id + 4], EB[6 * id + 5], limX, limY) >= limit)
+				and not (limit and G[id] + dist(EB[6 * id + 4], EB[6 * id + 5], limX, limY) >= limit and defer(id))
 			then
 				done[id] = true
 				expanded = expanded + 1
@@ -1575,9 +1582,6 @@ function Mesh.Spread(starts, targets, opts)
 							then
 								g2 = nil
 							end
-							if g2 and limit and g2 + dist(cx, cy, limX, limY) >= limit then
-								g2 = nil
-							end
 							local id2 = g2 and label(key2, g2)
 							if id2 then
 								local s2 = steep(t2, P2)
@@ -1625,14 +1629,17 @@ function Mesh.Spread(starts, targets, opts)
 	end
 	advance()
 	local costOf = {}
-	for k, list in pairs(goalOf) do
-		local id = idOf[k]
-		if id and done[id] then
-			for _, i in ipairs(list) do
-				costOf[i] = onto(id, targets[i].x, targets[i].y)
+	local function costAll()
+		for k, list in pairs(goalOf) do
+			local id = idOf[k]
+			if id and done[id] then
+				for _, i in ipairs(list) do
+					costOf[i] = costOf[i] or onto(id, targets[i].x, targets[i].y)
+				end
 			end
 		end
 	end
+	costAll()
 	-- The line through a target's chain of edges: the funnel, its crossings free. Steep ground is walked only downhill,
 	-- so a crossing whose line climbs the steep polygon on either side is pinned to the point the search chose and the
 	-- funnel run again, until no line climbs.
@@ -1808,7 +1815,25 @@ function Mesh.Spread(starts, targets, opts)
 		end
 		return len, line, root[id]
 	end
-	return { cost = costOf, path = path }, expanded
+	-- pruned: a target still lacks a cost and a label waits over the limit
+	local res = { cost = costOf, path = path, pruned = left > 0 and deferred[1] ~= nil }
+	-- res.resume(limit): the search goes on under the higher `limit` (nil for none) from the labels it set aside, as
+	-- if it had run under that limit from the start; returns the states it settled
+	function res.resume(newLimit)
+		limit = newLimit
+		local waiting, before = deferred, expanded
+		deferred = {}
+		for _, id in ipairs(waiting) do
+			if not done[id] then
+				push(id, G[id] + h(EB[6 * id + 4], EB[6 * id + 5]))
+			end
+		end
+		advance()
+		costAll()
+		res.pruned = left > 0 and deferred[1] ~= nil
+		return expanded - before
+	end
+	return res, expanded
 end
 
 -- The search: from placed starts, each at no cost, to placed targets, until each is reached or nothing is left; with

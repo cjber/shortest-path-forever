@@ -7,9 +7,10 @@ end
 
 -- Walks between world points on the triangle mesh. A walk that leaves its tile crosses one of the tile's gates or
 -- ledges, so:
---   1. each end's polygon search (Mesh.Spread) costs the walk from that end to every node of its tile;
+--   1. each end's polygon search (Mesh.Spread) costs the walk from that end to the nodes of its tile, under a limit on
+--      the walk's cost that rises a round at a time;
 --   2. the bake's gate graph carries those costs from the start tile's nodes on to the goal tile's, by A* toward the
---      goal;
+--      goal, until a walk under the limit is found;
 --   3. the line: each end's funnel to its chosen node, and each gate-graph edge drawn by a search inside its tile.
 -- With both ends in one tile or touching ones, the search over just those tiles is a candidate too.
 ---@class SPFMesh
@@ -739,72 +740,115 @@ local function plan(map, starts, goals, opts, stats)
 	if not (toA[1] and toB[1]) then
 		return line
 	end
-	-- 1. each end's search to every node of its tile (the goal's in reverse: from the goal back to its nodes), as a
-	-- batch's (Routing/MeshPath.lua FindMany) searches its ends, so a walk costs what the batch gave it. With a walk
-	-- already known, a label whose cost plus its straight line to the other end exceeds it is on no cheaper walk.
-	local rA = spread({ [a.tile.key] = true }, starts, toA, { limit = best, x = b.x, y = b.y })
-	local rB = spread({ [b.tile.key] = true }, goals, toB, { limit = best, x = a.x, y = a.y, reverse = true })
-	-- only goal-tile nodes the goal's search reached lead on to the goal
-	local want, backSeeds = {}, {}
-	for i, n in pairs(nodeOfB) do
-		if rB.cost[i] then
-			want[gb.key * KEY + n] = true
-			backSeeds[#backSeeds + 1] = { gb, n, rB.cost[i] }
-		end
+	-- 1. each end's search to the nodes of its tile (the goal's in reverse: from the goal back to its nodes), under a
+	-- limit L: a label whose cost plus its straight line to the other end reaches L is set aside. The straight line never
+	-- overstates a walk's cost, so every node on a walk under L keeps its exact cost, and a walk the middle finds at or
+	-- under L is the cheapest. Else L grows and both run again. L starts a little over the ends' straight line and its
+	-- excess doubles a round, so the searches stay near the walk's own cost; the factor sets only how many rounds run,
+	-- never which walk is found. A round whose searches set nothing aside, or whose L reaches a known walk's cost, is the
+	-- last.
+	-- each round resumes both searches from the labels the last one set aside
+	local function resume(r, tile, L)
+		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [tile.key] = true } })
+		stats.expanded = stats.expanded + r.resume(L)
+		Mesh.Release()
 	end
-	-- 2. the gate graph from the start tile's nodes on to the goal tile's. U is the cheapest settled goal-tile node's cost
-	-- plus its cost on to the goal. Pass bounds (cost plus the straight line to the goal) are lower bounds on any walk
-	-- through a node, so once the pass's bound passes U no unsettled node is on a cheaper walk.
-	local seeds, seedIds = {}, {}
-	for i, n in pairs(nodeOfA) do
-		if rA.cost[i] then
-			seeds[#seeds + 1] = { ga, n, rA.cost[i] }
-			seedIds[#seedIds + 1] = ga.key * KEY + n
-		end
-	end
-	if not (seeds[1] and backSeeds[1]) then
-		return line
-	end
-	-- The pass alone proves no walk only by settling every node the start reaches, which from open ground is the
-	-- continent. A reverse pass from the goal-tile nodes takes turns with it, each turn twice the last; when it settles
-	-- every node that leads to the goal and no start node is among them, there is no walk. Whichever side is enclosed
-	-- (a mesa top, a cave) runs out first, so either way the proof costs about twice the smaller side.
-	local st, back = pass(seeds, b.x, b.y), pass(backSeeds, a.x, a.y, true)
-	local turn, settledFwd, settledBack = 64, 0, 0
-	function st.halt()
-		settledFwd = settledFwd + 1
-		return back and settledFwd >= turn
-	end
-	function back.halt()
-		settledBack = settledBack + 1
-		return settledBack >= turn
-	end
-	local U, jb
+	local D, excess = max(dist(a.x, a.y, b.x, b.y), STEPS), 1 / 16
+	local rA, rB, st, back, U, jb
 	while true do
-		local r = st.run(U or best, want, true)
-		if r == "halt" then
-			if back.run() ~= "halt" then
-				for _, id in ipairs(seedIds) do
-					if back.done[id] then
-						back = false
+		local L = D * (1 + excess)
+		if best and L >= best then
+			L = best
+		end
+		if rA then
+			resume(rA, a.tile, L)
+			resume(rB, b.tile, L)
+		else
+			rA = spread({ [a.tile.key] = true }, starts, toA, { limit = L, x = b.x, y = b.y })
+			rB = spread({ [b.tile.key] = true }, goals, toB, { limit = L, x = a.x, y = a.y, reverse = true })
+		end
+		local last = L == best or not (rA.pruned or rB.pruned)
+		if last then
+			L = best
+		end
+		-- only goal-tile nodes the goal's search reached lead on to the goal
+		local want, backSeeds = {}, {}
+		for i, n in pairs(nodeOfB) do
+			if rB.cost[i] then
+				want[gb.key * KEY + n] = true
+				backSeeds[#backSeeds + 1] = { gb, n, rB.cost[i] }
+			end
+		end
+		-- 2. the gate graph from the start tile's nodes on to the goal tile's. U is the cheapest settled goal-tile
+		-- node's cost plus its cost on to the goal. Pass bounds (cost plus the straight line to the goal) are lower
+		-- bounds on any walk through a node, so once the pass's bound passes U no unsettled node is on a cheaper walk.
+		local seeds, seedIds = {}, {}
+		for i, n in pairs(nodeOfA) do
+			if rA.cost[i] then
+				seeds[#seeds + 1] = { ga, n, rA.cost[i] }
+				seedIds[#seedIds + 1] = ga.key * KEY + n
+			end
+		end
+		U, jb = nil, nil
+		if seeds[1] and backSeeds[1] then
+			st = pass(seeds, b.x, b.y)
+			local function settle()
+				for i, n in pairs(nodeOfB) do
+					local c, cb = st.done[gb.key * KEY + n], rB.cost[i]
+					if c and cb and (not U or c + cb < U) then
+						U, jb = c + cb, i
+					end
+				end
+			end
+			if not last then
+				while st.run(U or L, want, true) do
+					settle()
+				end
+			else
+				-- The pass alone proves no walk only by settling every node the start reaches, which from open ground
+				-- is the continent. A reverse pass from the goal-tile nodes takes turns with it, each turn twice the
+				-- last; when it settles every node that leads to the goal and no start node is among them, there is no
+				-- walk. Whichever side is enclosed (a mesa top, a cave) runs out first, so either way the proof costs
+				-- about twice the smaller side.
+				back = pass(backSeeds, a.x, a.y, true)
+				local turn, settledFwd, settledBack = 64, 0, 0
+				function st.halt()
+					settledFwd = settledFwd + 1
+					return back and settledFwd >= turn
+				end
+				function back.halt()
+					settledBack = settledBack + 1
+					return settledBack >= turn
+				end
+				while true do
+					local r = st.run(U or best, want, true)
+					if r == "halt" then
+						if back.run() ~= "halt" then
+							for _, id in ipairs(seedIds) do
+								if back.done[id] then
+									back = false
+									break
+								end
+							end
+							if back then
+								return line
+							end
+						end
+						turn = turn * 2
+					elseif r then
+						settle()
+					else
 						break
 					end
 				end
-				if back then
-					return line
-				end
 			end
-			turn = turn * 2
-		elseif r then
-			for i, n in pairs(nodeOfB) do
-				local c, cb = st.done[gb.key * KEY + n], rB.cost[i]
-				if c and cb and (not U or c + cb < U) then
-					U, jb = c + cb, i
-				end
-			end
-		else
+		elseif last then
+			return line
+		end
+		if last or U and U <= L then
 			break
 		end
+		excess = excess * 2
 	end
 	if not U or best and U >= best then
 		return line
