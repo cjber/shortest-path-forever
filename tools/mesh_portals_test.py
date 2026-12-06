@@ -30,8 +30,9 @@ GAP = 1 / XY  # one lattice step: the build joins no edge across it
 WMO = raw_extract.SOURCE_WMO
 
 
-def portals(tris):
-    """The tile's surface with its steps and portals attached, the steps' radius and the portal stage's statistics."""
+def portals(tris, edit=None):
+    """The tile's surface with its steps and portals attached, the steps' radius and the portal stage's statistics;
+    edit, given, rewrites the falls file's lines before the portal stage reads them."""
     with tempfile.TemporaryDirectory() as work:
         raw, surf = Path(work) / "raw", Path(work) / "surf"
         write_rawtri(surface_gen.tile_path(raw, 0, RC), tris)
@@ -43,6 +44,8 @@ def portals(tris):
         subprocess.run(
             [surface_build.binary(surface_falls.SOURCE), surf, raw, *tile, falls], check=True, capture_output=True
         )
+        if edit:
+            falls.write_text("".join(edit(falls.read_text().splitlines(keepends=True))))
         argv = [surface_build.binary(mesh_portals.SOURCE), surf, raw, falls, *tile, out]
         printed = subprocess.run(argv, check=True, capture_output=True, text=True).stdout
         mesh = surface_build.read_surface(path, RC)
@@ -149,6 +152,19 @@ class PortalTests(unittest.TestCase):
         tris = {frozenset((g.ledge[0], g.landing[0])) for g in mesh.portals}
         self.assertEqual({frozenset((f.start_tri, f.end_tri)) for f in mesh.falls}, tris)
         self.assertEqual(mesh_portals.admitted(mesh), set(range(len(mesh.falls))))
+
+    def test_a_ledge_with_two_steps_is_one_portal(self):
+        # an edge steps onto each floor in reach (surface_falls), and the stored format holds one portal a ledge
+        # (mesh_sections.encode_portals): of two steps from one ledge the first to pass is the portal
+        def twice(lines):
+            first = next(i for i, line in enumerate(lines) if line.startswith("step "))
+            return lines[: first + 1] + lines[first:]
+
+        floor = grid(220.0 + GAP, 212.0, 240.0, 248.0, z=1.5, source=WMO)
+        mesh, _radius, stats = portals(grid(200.0, 212.0, 220.0, 248.0) + floor, twice)
+        self.assertEqual(stats["ledge_taken"], 1)
+        ledges = [g.ledge for g in mesh.portals]
+        self.assertEqual(len(set(ledges)), len(ledges))
 
     def crosses(self, mesh, f):
         """Does the step's walk from its ledge to its landing cross a portal's ledge edge, then its landing edge (either

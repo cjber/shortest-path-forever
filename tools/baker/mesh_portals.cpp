@@ -361,11 +361,15 @@ int main(int argc, char **argv) {
     Q reach2 = Q::of(radius) * Q(XY_STEPS) * Q::of(radius) * Q(XY_STEPS);
 
     std::map<std::string, i64> stats;
-    for (const char *key : {"steps", "cross_tile", "ledge_not_open", "no_facing", "height", "width", "walled",
-                            "portals", "two_way", "star"})
+    for (const char *key : {"steps", "cross_tile", "ledge_not_open", "ledge_taken", "no_facing", "height", "width",
+                            "walled", "portals", "two_way", "star"})
         stats[key] = 0;
-    // the steps' portals, one per ledge: ledge triangle and edge, landing triangle and edge, walkable back
+    // the steps' portals, one per ledge: ledge triangle and edge, landing triangle and edge, walkable back. An edge
+    // steps onto each floor in reach (surface_falls), and the stored format holds one portal a ledge
+    // (mesh_sections.encode_portals), so the edge's first step in the falls file to pass takes it and its other steps
+    // stay records.
     vector<std::array<int, 5>> found;
+    std::set<std::pair<int, int>> taken;
     for (int row = 0; std::getline(in, line); row++) {
         std::istringstream s(line);
         std::string kind;
@@ -383,6 +387,10 @@ int main(int argc, char **argv) {
         // stored format numbers ledges among the open edges only (mesh_sections.open_edges)
         if (own.adj[t][e] != OPEN || own.joined.count({t, e}) || on_line(own.verts, own.tris[t], e) >= 0) {
             stats["ledge_not_open"]++;
+            continue;
+        }
+        if (taken.count({t, e})) {
+            stats["ledge_taken"]++;
             continue;
         }
         int va = own.tris[t][e], vb = own.tris[t][(e + 1) % 3];
@@ -493,6 +501,7 @@ int main(int argc, char **argv) {
                 continue;
             }
             found.push_back({t, e, w, f, back ? 1 : 0});
+            taken.insert({t, e});
             if (w != u) stats["star"]++;
             refused = nullptr;
             break;
