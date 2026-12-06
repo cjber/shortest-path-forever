@@ -514,14 +514,20 @@ function MeshSight.Walk(tile0, t0, x0, y0, x1, y1, get, fn, either_)
 	-- a start in steep ground uphill stops the walk, unless the start is on the edge or corner the line leaves by
 	-- (a crossing point the search stored): the line then never runs inside that triangle
 	local steepStart = climbs(tile0, t0)
-	-- from triangle t of `tile` at share s, with the triangles this try entered and the fn calls it owes
-	local function go(tile, t, s, entered, calls)
+	-- Where the line goes on from a triangle depends only on the triangle and the line, so a triangle a try failed
+	-- from fails every later try that reaches it: `dead` keeps them, so branching ways on are each searched once.
+	local dead = {}
+	local go
+	-- from triangle t of `tile` at share s, with the triangles this try entered (also kept in `mine`) and the fn
+	-- calls it owes
+	local function try(tile, t, s, entered, calls, mine)
 		while true do
 			local key = tile.key * KEY + t
-			if entered[key] then
+			if entered[key] or dead[key] then
 				return nil
 			end
 			entered[key] = true
+			mine[#mine + 1] = key
 			if not load(tile, t) then
 				return nil
 			end
@@ -602,6 +608,16 @@ function MeshSight.Walk(tile0, t0, x0, y0, x1, y1, get, fn, either_)
 				return nil
 			end
 		end
+	end
+	function go(tile, t, s, entered, calls)
+		local mine = {}
+		local far, u, done = try(tile, t, s, entered, calls, mine)
+		if not far then
+			for _, key in ipairs(mine) do
+				dead[key] = true
+			end
+		end
+		return far, u, done
 	end
 	local far, u, calls = go(tile0, t0, 0, {}, {})
 	if far and fn then

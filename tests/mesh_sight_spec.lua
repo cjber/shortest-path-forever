@@ -72,6 +72,28 @@ do
 	print("sight: edges, vertices and a wall's corner")
 end
 
+-- A line along a lattice line leaves each vertex by two triangles, the two sides of the edge it runs along. A far end
+-- it cannot reach is refused once each triangle on the way has failed, not after every choice of sides (2 ^ 38 here) --
+do
+	local tile = build.tile(ROW, COL)
+	build.grid(tile, {
+		x0 = 16,
+		y0 = 16,
+		n = 40,
+		m = 40,
+		s = 50,
+		skip = function(i, j)
+			return (i == 39 and (j == 19 or j == 20)) or (j == 39 and (i == 19 or i == 20))
+		end,
+	})
+	build.install(env, 5, { [ROW * build.ROW + COL] = tile })
+	-- the holes are [1966, 2016] by [966, 1066] and [966, 1066] by [1966, 2016]
+	assert(not line(5, 66, 1016, 1991, 1016), "a far end in a hole along one lattice line")
+	assert(not line(5, 1016, 66, 1016, 1991), "and along the other")
+	assert(line(5, 66, 1016, 1941, 1016), "the same line short of the hole reaches")
+	print("sight: an unreachable end along a lattice line")
+end
+
 -- Jittered ground: every line between two points reaches. A corner moves at most 10 * sqrt(2) steps, under half the
 -- 50 / sqrt(2) a triangle stands, so none folds over ----------------------------------------------------------------
 do
