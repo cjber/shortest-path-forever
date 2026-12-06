@@ -266,7 +266,6 @@ function MeshTile.Bind(tile)
 			Check()
 		end
 	end
-	tile.border = nil
 	local rowOf = {}
 	for g, row in ipairs(tile.gate) do
 		rowOf[concat({ row.side, row.floor, row.lo, row.hi, row.z0, row.z1 }, ",")] = g
@@ -354,6 +353,7 @@ function MeshTile.Bind(tile)
 		end
 		Check()
 	end
-	tile.edgeGate, tile.gateEdges, tile.gatePiece = edgeGate, gateEdges, gatePiece
+	-- the border list goes only with the binding stored: a search stopped at a Check above binds the tile again
+	tile.edgeGate, tile.gateEdges, tile.gatePiece, tile.border = edgeGate, gateEdges, gatePiece, nil
 	return MeshTile.Grew(tile)
 end

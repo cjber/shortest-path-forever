@@ -849,14 +849,14 @@ end
 ---directed edges, found along the half-edge lists; each scratch list lives in the function that last reads it, so the
 ---decode holds the corners, the half-edge lists and the positions at most.
 function MeshTile.Geometry(tile)
-	if tile.t then
+	-- S1 (and the sweep's flags) go only once all is stored: a search stopped at a Check decodes the tile again
+	if not tile.s1 then
 		return tile
 	end
 	local nv = tile.nv
 	local xs, ys, zs, flag, out, shore, slope, tri, nb, pa = adjacency(tile)
 	-- a swept tile's corners and shore are the sweep's below, which the pack stored (docs/nav-format.md 4.7)
 	local swept = tile.swept
-	tile.swept = nil
 	MeshTile.FlagCorners(tile, xs, ys, out, flag, shore, swept)
 	local verts, shores, slopes = Packer(), Packer(), Packer()
 	local shoreBits, bit = 0, 1
@@ -879,7 +879,6 @@ function MeshTile.Geometry(tile)
 	end
 	-- stored shore bits are already the packed ones
 	tile.v, tile.shore, tile.slope = verts.done(), swept and swept:sub(-#swept / 2) or shores.done(), slopes.done()
-	tile.s1 = nil
 	polygons(tile, xs, ys, tri, nb, pa)
 	-- the open edges S2's portals choose from (Routing/MeshPortalDecode.lua), read here off the arrays: no triangle
 	-- across, not joined and off the tile's sides, ascending key, with their ends (x, y and stored height of each)
@@ -904,6 +903,6 @@ function MeshTile.Geometry(tile)
 			Check()
 		end
 	end
-	tile.opens = { K = K, E = ends.done(), n = n }
+	tile.opens, tile.s1, tile.swept = { K = K, E = ends.done(), n = n }, nil, nil
 	return MeshTile.Grew(tile)
 end

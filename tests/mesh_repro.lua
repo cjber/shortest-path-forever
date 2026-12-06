@@ -64,7 +64,7 @@ function repro.uphill(ns, map, walk)
 	local function get(row, col)
 		local tile = T.Get(map, row, col)
 		if tile then
-			T.Geometry(tile)
+			T.Prepare(tile) -- Sight crosses border gates, which need the tile bound
 			T.Graph(tile)
 		end
 		return tile
