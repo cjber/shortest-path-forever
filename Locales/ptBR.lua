@@ -676,3 +676,6 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"As viagens podem começar com um teleportador de engenharia nas suas bolsas. O tempo de recarga é levado em conta."
 L["Equip %s, then use it when ready"] = "Equipe %s e use quando estiver pronto"
 L["Faster routes with Follow roads on."] = "Rotas mais rápidas com Seguir estradas ativado." -- mt
+L["Shortest Path"] = "Shortest Path"
+L["Left-click: open settings"] = "Clique com o botão esquerdo: abrir as configurações" -- mt
+L["Shift-click: resume the RestedXP guide"] = "Shift+clique: retomar o guia do RestedXP" -- mt

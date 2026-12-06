@@ -313,6 +313,13 @@ function ns.ReplanRestedXP()
 	Sync()
 end
 
+-- Whether RestedXP has a guide to hand control back to: the tracker menu and the display-bar launcher share it.
+---@return boolean
+function ns.RestedXPResumable()
+	local rxp = RXP
+	return type(rxp) == "table" and not not rxp.arrowFrame
+end
+
 -- Let the player hand control back after pausing a guide, without waiting for its next native update. Returns whether
 -- a guide is followed now, which the public API answers with.
 ---@return boolean

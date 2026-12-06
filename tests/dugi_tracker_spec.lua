@@ -33,6 +33,9 @@ local ns = {
 	ResumeDugi = function()
 		resumed = resumed + 1
 	end,
+	RestedXPResumable = function()
+		return false
+	end,
 	SetOption = noop,
 }
 local modules = {}

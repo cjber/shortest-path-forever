@@ -129,6 +129,7 @@ UI\Alert.lua
 UI\SettingsGuides.lua
 UI\SettingsMapMarks.lua
 UI\Settings.lua
+UI\Broker.lua
 UI\WhatsNew.lua
 Core\APIInput.lua
 Core\APIStops.lua

@@ -221,6 +221,7 @@ read_globals[#read_globals + 1] = "EventRegistry"
 read_globals[#read_globals + 1] = "C_EncodingUtil"
 
 read_globals[#read_globals + 1] = "RXP"
+read_globals[#read_globals + 1] = "LibStub"
 
 read_globals[#read_globals + 1] = "OpenXP"
 

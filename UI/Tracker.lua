@@ -78,8 +78,7 @@ local function TrackerMenu(target, menu)
 		local hearth = menu:Action(L["Use Hearthstone"], ns.ToggleHearthstone)
 		-- Core returns its normal description, including the checkbox state used by its renderer.
 		hearth.kind, hearth.isSelected = "checkbox", ns.HearthstoneEnabled
-		local rxp = RXP
-		if type(rxp) == "table" and rxp.arrowFrame then
+		if ns.RestedXPResumable() then
 			menu:Action(L["Resume RestedXP guide"], function()
 				return ns.ResumeRestedXP(), L["That guide has no step to follow."]
 			end)

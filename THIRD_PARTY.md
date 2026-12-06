@@ -65,6 +65,7 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| n0kz | Display-bar launcher with shift-click to resume the RestedXP guide | CurseForge thread 100074385, #1534 |
 | [Gieryic](https://github.com/Gieryic) | Walks with Follow roads on calculate in a fraction of the time | GitHub, #1330 |
 | 97Buckeye | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 8783352, #1330 |
 | user_ly2uawd9cubkvyzq | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 8784466, #1330 |

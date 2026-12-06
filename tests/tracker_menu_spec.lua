@@ -19,7 +19,7 @@ env.DEFAULT_CHAT_FRAME = {
 }
 local journey, corpse, guided = true, false, false
 local guide, maps, cleared, hearth, resumes = 0, {}, 0, false, 0
-local options = {}
+local options, rxpResumable = {}, false
 shared.RegisterOpener("ShortestPathForever", function(where)
 	if refused then
 		return false, "Open the world map to see it."
@@ -68,6 +68,9 @@ local ns = {
 	end,
 	ResumeRestedXP = function()
 		return false
+	end,
+	RestedXPResumable = function()
+		return rxpResumable
 	end,
 	ResumeGuidelime = function()
 		resumes = resumes + 1
@@ -195,6 +198,7 @@ order(block, expected)
 order(menu(), expected)
 assert(entry(block, "Resume RestedXP guide") == nil, "RestedXP's entry waits for RestedXP")
 env.RXP = { arrowFrame = {} }
+rxpResumable = true
 expected = expectedOrder(true)
 block = menu("journey")
 order(block, expected)
