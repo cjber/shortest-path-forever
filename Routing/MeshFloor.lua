@@ -369,8 +369,12 @@ local function NearLift()
 	return dock and dock >= FIRST_LIFT and yards and yards <= LIFT and dock or nil
 end
 
+-- Runs on every progress tick, so with no landing it allocates nothing.
 ClearLanding = function()
-	for _, job in ipairs(landing and landing.jobs or {}) do
+	if not landing then
+		return
+	end
+	for _, job in ipairs(landing.jobs or {}) do
 		ns.Path.Cancel(job)
 	end
 	landing = nil
