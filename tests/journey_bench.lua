@@ -88,6 +88,7 @@ for _, case in ipairs(cases) do
 		"Routing/MeshWalk.lua",
 		"Routing/MeshSight.lua",
 		"Routing/MeshPath.lua",
+		"Routing/MeshCoarse.lua",
 		"Routing/Path.lua",
 	}) do
 		driver.load(file)

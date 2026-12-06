@@ -42,6 +42,7 @@ Data\Services.lua
 Data\Walks.lua
 Data\WalkZones.lua
 Data\MeshIndex.lua
+Data\MeshCoarse.lua
 Data\Heights.lua
 Data\IdleSpawns.lua
 Data\SpellTargets.lua
@@ -107,6 +108,7 @@ Routing\MeshQueue.lua
 Routing\MeshWalk.lua
 Routing\MeshSight.lua
 Routing\MeshPath.lua
+Routing\MeshCoarse.lua
 Routing\Path.lua
 Routing\MeshFloor.lua
 Routing\Band.lua

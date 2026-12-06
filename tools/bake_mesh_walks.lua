@@ -18,6 +18,8 @@ for _, file in ipairs({
 	assert(loadfile(file))("ShortestPathForever", ns)
 end
 env.unpack(pack)
+-- baked walks are each searched in full: the long-range layer only prices a batch's far places at run time
+ShortestPathForeverMeshCoarse = nil
 local T = ns.MeshTile
 
 local places = {}

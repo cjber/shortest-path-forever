@@ -24,6 +24,7 @@ for _, file in ipairs({
 	"Routing/MeshWalk.lua",
 	"Routing/MeshSight.lua",
 	"Routing/MeshPath.lua",
+	"Routing/MeshCoarse.lua",
 	"Routing/Path.lua",
 }) do
 	driver.load(file)

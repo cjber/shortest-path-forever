@@ -28,6 +28,7 @@ for _, file in ipairs({
 	"Routing/MeshWalk.lua",
 	"Routing/MeshSight.lua",
 	"Routing/MeshPath.lua",
+	"Routing/MeshCoarse.lua",
 	"Routing/Path.lua",
 	"Routing/Band.lua",
 	"Routing/MeshFloor.lua",

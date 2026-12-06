@@ -25,6 +25,7 @@ local FILES = {
 	"Routing/MeshWalk.lua",
 	"Routing/MeshSight.lua",
 	"Routing/MeshPath.lua",
+	"Routing/MeshCoarse.lua",
 	"Routing/Path.lua",
 }
 package.path = "tests/?.lua;" .. package.path

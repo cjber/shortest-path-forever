@@ -512,12 +512,11 @@ local function corridor(map, opts, stats)
 		end
 	end
 	-- A* over the gate graph from seeds { graph, node, cost } toward point (ax, ay). The bound is consistent, so a
-	-- state's cost is final when it pops (st.done). st.run(limit, want, first, tiles) carries on until the cheapest open
-	-- bound passes `limit`, or every state in `want` (or with `first` one of them) is done, or a state of a tile keyed in
-	-- `tiles` is; it returns that state's id, and can be run again with a higher limit.
+	-- state's cost is final when it pops (st.done).
 	-- With no point it is Dijkstra; with `back` it runs the ways backwards (expandIn), each node costing its walk on to
-	-- the seeds, and how[id] names the way out of id toward them rather than the way in.
-	local function pass(seeds, ax, ay, back)
+	-- the seeds, and how[id] names the way out of id toward them rather than the way in. inside, when given, is the set
+	-- of tile keys the search keeps to; st.real[id] is the walk's length with no hazard charged.
+	local function pass(seeds, ax, ay, back, inside)
 		local step = back and expandIn or expand
 		local function guess(x, y)
 			return ax and dist(x, y, ax, ay) or 0
@@ -525,31 +524,42 @@ local function corridor(map, opts, stats)
 		-- viaFall[id]: the edge reaching id is one whose walk takes its tile's falls (the bake's edge flag bit 0)
 		-- crossX, crossY[id]: where the crossing reaching id steps over the seam
 		local best, parent, how, h, done, viaFall = {}, {}, {}, newHeap(), {}, {}
-		local crossX, crossY = {}, {}
-		local function push(g, n, c, from, kind, fall, cx, cy)
+		local crossX, crossY, real = {}, {}, {}
+		local function push(g, n, c, from, kind, fall, cx, cy, r)
 			local id = g.key * KEY + n
+			if inside and not inside[g.key] then
+				return
+			end
 			if not done[id] and (not best[id] or c < best[id]) then
-				best[id], parent[id], how[id], viaFall[id] = c, from, kind, fall
+				best[id], parent[id], how[id], viaFall[id], real[id] = c, from, kind, fall, r
 				crossX[id], crossY[id] = cx, cy
 				local x, y = at(g, n)
 				hPush(h, c + guess(x, y), id)
 			end
 		end
-		local curId, curC
-		local function visit(og, m, cost, _, kind, fall, cx, cy)
-			push(og, m, curC + cost, curId, kind, fall, cx, cy)
+		local curId, curC, curR
+		local function visit(og, m, cost, length, kind, fall, cx, cy)
+			push(og, m, curC + cost, curId, kind, fall, cx, cy, curR + length)
 		end
 		for _, sd in ipairs(seeds) do
-			push(sd[1], sd[2], sd[3], nil, "seed")
+			push(sd[1], sd[2], sd[3], nil, "seed", nil, nil, nil, sd[4] or sd[3])
 		end
-		local st = { done = done, parent = parent, how = how, viaFall = viaFall, crossX = crossX, crossY = crossY }
+		local st = {
+			done = done,
+			parent = parent,
+			how = how,
+			viaFall = viaFall,
+			crossX = crossX,
+			crossY = crossY,
+			real = real,
+		}
 		-- the least bound still open, or nil once the search has settled all it reaches
 		function st.top()
 			return h.n > 0 and h.f[1] or nil
 		end
 		-- a seed added later; a state already settled keeps its cost
 		function st.seed(g, n, c)
-			push(g, n, c, nil, "seed")
+			push(g, n, c, nil, "seed", nil, nil, nil, c)
 		end
 		-- settles the cheapest open state and returns its id, or false when that entry was stale
 		function st.pop()
@@ -560,38 +570,15 @@ local function corridor(map, opts, stats)
 				return false
 			end
 			done[id] = c
-			curId, curC = id, c
+			curId, curC, curR = id, c, real[id]
 			step(g, n, x, y, visit)
 			Check()
 			return id
 		end
-		function st.run(limit, want, first, tiles)
-			local left = 0
-			for id in pairs(want or NONE) do
-				if not done[id] then
-					left = left + 1
-				end
-			end
+		-- settles every state the search reaches
+		function st.run()
 			while h.n > 0 do
-				if limit and h.f[1] > limit then
-					return
-				end
-				local id = st.pop()
-				if id then
-					-- a state wanted goes back before a halt, which would lose it: once done it never pops again
-					if tiles and tiles[graphOf(id).key] then
-						return id
-					end
-					if want and want[id] then
-						left = left - 1
-						if left == 0 or first then
-							return id
-						end
-					end
-					if st.halt and st.halt() then
-						return "halt"
-					end
-				end
+				st.pop()
 			end
 		end
 		return st

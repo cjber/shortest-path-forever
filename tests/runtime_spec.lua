@@ -94,6 +94,7 @@ for _, file in ipairs({
 	"MeshWalk",
 	"MeshSight",
 	"MeshPath",
+	"MeshCoarse",
 	"Path",
 }) do
 	setfenv(assert(loadfile("Routing/" .. file .. ".lua")), env)("ShortestPathForever", ns)

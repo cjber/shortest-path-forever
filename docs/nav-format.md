@@ -773,3 +773,41 @@ plane measured square to it (Cauchy-Schwarz on `(h + |g| r) / sqrt(1 + g^2)`). O
 liquid corners are within 0.2714 yd of their own plane vertically (`|g|` up to 1.2235) and the 75,429 WMO liquid
 corners within 0.2309 yd (every WMO liquid face there is level), both under the 0.306 yd vertex bound of ground, so
 there `E`'s consequences hold by measurement, not by derivation.
+
+## 9. Long-range layer
+
+`Data/MeshCoarse.lua` holds, per map, a layer over the gate graph (4.4) that prices a walk between places too far
+apart to search tile by tile. `tools/bake_mesh_coarse.lua` bakes it from a pack and `tools/baker/mesh_import.py`
+deflates each map's blob into one string; `Routing/MeshCoarse.lua` decodes and searches it, and the batch search
+(`Routing/MeshPath.lua` FindMany) uses it for a target with a baked place in a square that does not touch the batch's
+own square.
+
+A square is an ADT: 4 x 4 tiles, keyed `srow * 64 + scol`. Its border nodes are the gate-graph nodes with a way into
+another square, or that another square's way lands on. They are grouped by the square they lead to and by mutual
+reach, and each group's first node is its entrance. A border node's walk from and to its entrance is charged on the
+seam crossings, so every way through the layer is a real walk and its cost bounds the exact cost from above, up to the
+cost coding below. An inner way from entrance a to entrance b is kept unless a shortest walk from a to b passes
+another entrance, whose two ways then price it.
+
+Costs are a swimmer's with falls, the batch search's terms. A hazard profile charges each way by the mean factor on
+the straight line between its ends, as the planner charges any walk baked without hazards.
+
+### 9.1 Blob
+
+All integers are little-endian; a varint is 7 bits per byte, low first.
+
+1. `u16` square count, then per square `u16` key and `u16` entrance count, the entrances in square order.
+2. The entrances as three `u16` columns: tile node (the tile's place in its square `(row % 4) * 4 + col % 4`, times
+   4096, plus the node), x and y (units of 4 steps from the square's low corner, plus 64). Each column is every
+   entrance's low byte, then every high byte.
+3. The inner ways: per square, per entrance row, the reach bits over the square's entrances (one bit per entrance,
+   eight to a byte); then, after every square's bits, every row's codes in the same order.
+4. The crossings: varint count, then three columns, each after its varint length in bytes: the step in entrance from
+   (varint), entrance to against from (zigzag varint) and the cost code.
+5. The places: varint count, then per place a `u8` key length and the key, its point as two varints (tenths of a yard
+   plus 1,000,000), its `u16` square, and per entrance of that square a varint cost to and one from it, in quarter
+   yards plus one, zero for no walk.
+
+A cost code q is the straight line between the two entrances (no shorter than a yard) times `(1 + 1/64)^(q - 1)`,
+rounded to the nearest code, so a coded cost is within 0.8% of the baked one. Code 255 is followed by the cost as a
+varint in quarter yards. A map with no entrances has no blob.

@@ -1,0 +1,96 @@
+-- Routing/MeshCoarse.lua and Mesh.FindMany on the shipped pack: a batch prices a far baked place over the long-range
+-- layer at no less than the exact walk (the layer's ways are real walks, up to its cost coding), in both directions,
+-- and proves a target on an island (Thunder Bluff's top, map 1) unreachable without
+-- searching the map.
+package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+local ns = env.load()
+for _, file in ipairs({
+	"Data/Routes.lua",
+	"Data/Transports.lua",
+	"Data/Taxi.lua",
+	"Data/Portals.lua",
+	"Data/Teleports.lua",
+}) do
+	assert(loadfile(file))("ShortestPathForever", ns)
+end
+env.unpack(".")
+local Mesh, Coarse = ns.Mesh, ns.MeshCoarse
+local layer = ShortestPathForeverMeshCoarse
+assert(layer and layer[1], "the pack carries map 1's layer")
+
+local pending
+Mesh.after = function(fn)
+	pending = fn
+end
+local function pump()
+	while pending do
+		local fn = pending
+		pending = nil
+		fn()
+	end
+end
+
+local function exact(from, to)
+	local got
+	Mesh.FindCost(1, from, to, function(cost, reason)
+		got = cost or reason
+	end)
+	pump()
+	return got
+end
+
+local function many(from, targets, reverse)
+	local got = {}
+	Mesh.FindMany(1, from, targets, nil, reverse, nil, function(i, cost, reason)
+		assert(i, "the batch fails: " .. tostring(reason))
+		got[i] = cost or reason
+	end, function()
+		return false
+	end)
+	pump()
+	return got
+end
+
+-- the target: the Crossroads flight master, a baked place more than a square from Thunder Bluff's foot
+local node
+for id, n in pairs(ns.TaxiNodes) do
+	if n.map == 1 and math.abs(n.x + 441) < 60 and math.abs(n.y + 2596) < 60 then
+		node = { kind = "taxi", id = id, map = 1, x = n.x, y = n.y }
+	end
+end
+assert(node, "the Crossroads flight master")
+local d = Coarse.Get(1)
+local place = Coarse.PlaceOf(d, node)
+assert(place, "the layer baked it")
+local foot, island = { map = 1, x = -1285, y = 175 }, { map = 1, x = -1197, y = 30 }
+Mesh.Begin(1, { falls = true })
+local tile = ns.MeshWalk.place(1, foot)[1].tile
+Mesh.Release()
+assert(not Coarse.Touching(Coarse.Square(tile.row, tile.col), place.square), "it is beyond the batch's own squares")
+
+-- coded costs are within half a code (1 + 1/64) of the baked one
+local LOW = 1 / (1 + 1 / 128)
+for _, reverse in ipairs({ false, true }) do
+	local want = reverse and exact(node, foot) or exact(foot, node)
+	assert(type(want) == "number", "the exact walk")
+	local got = many(foot, { node }, reverse)[1]
+	assert(type(got) == "number" and got >= want * LOW, ("layer %s vs exact %.1f"):format(tostring(got), want))
+	print(("%s: layer %.1f yd, exact %.1f yd"):format(reverse and "to the foot" or "from the foot", got, want))
+end
+
+-- the island: proved unreachable from far off in both directions, and reached from its foot
+local far = { map = 1, x = -2300, y = -400 }
+for _, reverse in ipairs({ false, true }) do
+	local t = os.clock()
+	local got = many(far, { island }, reverse)[1]
+	assert(got == "unreachable", "the island from far off: " .. tostring(got))
+	print(
+		("island %s: unreachable in %.0f ms"):format(
+			reverse and "to far off" or "from far off",
+			(os.clock() - t) * 1000
+		)
+	)
+end
+assert(type(many(foot, { island })[1]) == "number", "the island is reached from its foot")
+print("mesh_coarse_spec: ok")

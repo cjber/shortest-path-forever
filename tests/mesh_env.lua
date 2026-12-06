@@ -36,8 +36,13 @@ env.store = env.deflate
 -- A pack written by tools/baker/mesh_blocks.py under `root`: its index read as the main addon loads it, and LoadAddOn
 -- reading a block's Tiles.lua as the client loads a LoadOnDemand addon.
 function env.unpack(root)
-	ShortestPathForeverMesh = nil
+	ShortestPathForeverMesh, ShortestPathForeverMeshCoarse = nil, nil
 	assert(loadfile(root .. "/Data/MeshIndex.lua"))()
+	-- the long-range layer, where the pack has one
+	local coarse = loadfile(root .. "/Data/MeshCoarse.lua")
+	if coarse then
+		coarse()
+	end
 	_G.C_AddOns = {
 		LoadAddOn = function(name)
 			local f = loadfile(root .. "/Mesh/" .. name .. "/Tiles.lua")
@@ -66,6 +71,7 @@ function env.load()
 		"MeshWalk",
 		"MeshSight",
 		"MeshPath",
+		"MeshCoarse",
 	}) do
 		assert(loadfile("Routing/" .. file .. ".lua"))("SPF", ns)
 	end

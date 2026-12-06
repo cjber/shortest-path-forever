@@ -5,13 +5,15 @@
 
 Replaces Mesh/ and Data/MeshIndex.lua with the pack's and rewrites .pkgmeta's move-folders (mesh_blocks.import_pack),
 then, from the checkout's own copy, so the data matches the pack that ships: Data/Walks.lua (tools/bake_mesh_walks.lua),
-Data/WalkZones.lua (tools/bake_walk_zones.lua, which reads the walks' keys), and Data/Heights.lua and
-Data/IdleSpawns.lua (tools/gen_heights.py).
+Data/WalkZones.lua (tools/bake_walk_zones.lua, which reads the walks' keys), Data/MeshCoarse.lua (coarse below), and
+Data/Heights.lua and Data/IdleSpawns.lua (tools/gen_heights.py).
 """
 
 import argparse
+import re
 import subprocess
 import sys
+import zlib
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
@@ -26,10 +28,26 @@ def lua(root, script, *args):
     return subprocess.run(["luajit", script, *args], cwd=root, check=True, capture_output=True).stdout
 
 
+def coarse(baked):
+    """Data/MeshCoarse.lua from tools/bake_mesh_coarse.lua's output: each map's layer as one zlib stream, a map with no
+    entrances left out (nothing to search)."""
+    out, at = [b"ShortestPathForeverMeshCoarse = {\n"], 0
+    while at < len(baked):
+        m = re.compile(rb"map (\d+) (\d+)\n").match(baked, at)
+        size, at = int(m[2]), m.end()
+        blob, at = baked[at : at + size], at + size
+        squares = int.from_bytes(blob[:2], "little")
+        if any(blob[4 + 4 * i : 6 + 4 * i] != b"\0\0" for i in range(squares)):
+            out.append(b'\t[%s] = "%s",\n' % (m[1], mesh_blocks.literal(zlib.compress(blob, 9))))
+    return b"".join(out) + b"}\n"
+
+
 def regenerate(root, offline):
-    """Data/Walks.lua, then Data/WalkZones.lua (which reads it), then the heights, from the pack in `root`."""
+    """From the pack in `root`: Data/Walks.lua, then Data/WalkZones.lua (which reads it), the long-range layer, and
+    the heights."""
     atomic_write(root / "Data" / "Walks.lua", lua(root, "tools/bake_mesh_walks.lua", "."))
     atomic_write(root / "Data" / "WalkZones.lua", lua(root, "tools/bake_walk_zones.lua"))
+    atomic_write(root / "Data" / "MeshCoarse.lua", coarse(lua(root, "tools/bake_mesh_coarse.lua", ".")))
     command = [sys.executable, "tools/gen_heights.py", "."] + (["--offline"] if offline else [])
     subprocess.run(command, cwd=root, check=True)
 
