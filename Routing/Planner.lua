@@ -682,8 +682,7 @@ local function Solve(options, cache, check, weigh)
 							---@type SPFAnchor?
 							local anchor = anchors and anchors[edge.route]
 							if anchor then
-								local _, _, departIn =
-									Model.Visit(route, edge.stop, (earliest - anchor.epoch) % route.period)
+								local _, _, departIn = Model.VisitAt(route, edge.stop, anchor, earliest)
 								wait = departIn
 							else
 								wait, estimated = route.period / 2, true

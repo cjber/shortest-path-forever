@@ -9,13 +9,11 @@ local ForeverCore = dofile("tests/forever_core.lua")
 
 local function login(saved, companions)
 	local frames = {}
-	local travelTick
 	local env = setmetatable({
 		ShortestPathForeverDB = saved,
 		SlashCmdList = {},
 		C_Timer = {
-			NewTicker = function(_, callback)
-				travelTick = callback
+			NewTicker = function()
 				return { Cancel = function() end }
 			end,
 		},
@@ -56,7 +54,6 @@ local function login(saved, companions)
 		env.InCombatLockdown = function()
 			return false
 		end
-		env.UnitOnTaxi = env.InCombatLockdown
 	end
 	local ns = {
 		Docks = { { name = "One" }, { name = "Two" }, { name = "Three" }, { name = "Four" }, { name = "Five" } },
@@ -108,19 +105,11 @@ local function login(saved, companions)
 	end
 	if companions then
 		setfenv(assert(loadfile("Data/Routes.lua")), env)("ShortestPathForever", ns)
-		local function idle()
-			return false
-		end
-		ns.IsObservingRide, ns.HasJourney = idle, idle
-		ns.NearestDock = function()
-			return 1, 0
-		end
 		setfenv(assert(loadfile("Transport/CompanionTimetables.lua")), env)("ShortestPathForever", ns)
 	end
 	fire("ADDON_LOADED", "ShortestPathForever")
 	return ns, ns.Timetable, function()
-		ns.WakeTravel()
-		assert(travelTick, "travel ticker started")()
+		clock.time = clock.time + 0.01
 	end
 end
 local function advance(seconds)
@@ -303,18 +292,19 @@ function voyager:GetNextArrival(service, side)
 end
 local nauticus = {
 	synced = observed - 7201,
+	phase = 113,
 	rtts = { [4] = 350.823 },
-	platforms = { [4] = { [1] = { index = 20 } } },
+	platforms = { [4] = { [1] = { index = 20 }, [2] = { index = 35 } } },
 }
 function nauticus:GetLastSync(id)
 	return id == 4 and self.synced + 300 or nil
 end
-function nauticus.GetKnownCycle(_, id)
-	return id == 4 and 350.823 + 113 or nil
+function nauticus.GetKnownCycle(self, id)
+	return id == 4 and 350.823 + self.phase or nil
 end
 function nauticus.GetCycleByIndex(_, id, index)
-	assert(id == 4 and index == 20, "Nauticus Ratchet platform index")
-	return 120
+	assert(id == 4, "Nauticus Ratchet transport")
+	return ({ [19] = 60, [20] = 120, [34] = 230, [35] = 290 })[index]
 end
 
 local tick
@@ -335,6 +325,14 @@ tick()
 departureIn(7000, "Nauticus predicts the next departure across a full cycle")
 equal(Timetable.Anchors()[routeID].seen, observed - 40, "planner receives server-clock sighting time")
 equal(ns.db.anchors[routeID], nil, "external timing stays out of saved variables")
+local other = assert(byRoute(Timetable.Departures(2), routeID))
+equal(other.arriveIn, 117000, "Nauticus supplies the arrival at the other dock")
+
+nauticus.phase = 120.001
+tick()
+departureIn(350822, "the just-departed boat stays away for the full longer Nauticus cycle")
+nauticus.phase = 113
+tick()
 
 voyager.timed = true
 tick()
@@ -349,7 +347,7 @@ tick()
 departureIn(7000, "malformed Voyager countdown falls back to Nauticus")
 voyager.departure = 19
 
-local localAnchor = { epoch = ns.NowMs() - ns.Routes[routeID].stops[1].depart + 23000, seen = observed - 30 }
+local localAnchor = { epoch = ns.NowMs() - ns.Routes[routeID].stops[1].depart + 23010, seen = observed - 30 }
 assert(Timetable.Sighted(routeID, localAnchor))
 voyager.seen = localAnchor.seen
 tick()

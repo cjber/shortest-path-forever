@@ -4,22 +4,28 @@ if ns.broken then
 	return
 end
 
--- A departure aligns each provider's cycle with ours, even when phase zero differs.
--- Each row names the SPF dock, Voyager service and side, and Nauticus transport and platform.
+-- SPF docks and Nauticus platforms are in our route's stop order. Voyager's service
+-- and side name the departure used to align the route with SPF's clock.
 local routes = {
-	[241] = { 1, "boat-bootybay-ratchet", "b", 4, 1 },
-	[285] = { 3, "zeppelin-orgrimmar-gromgol", "b", 2, 2 },
-	[292] = { 5, "boat-menethil-theramore", "a", 6, 1 },
-	[293] = { 7, "boat-auberdine-ruttheran", "b", 7, 1 },
-	[301] = { 11, "zeppelin-undercity-gromgol", "b", 3, 2 },
-	[302] = { 13, "zeppelin-orgrimmar-undercity", "a", 1, 1 },
-	[303] = { 15, "boat-feathermoon", "a", 8, 1 },
-	[11167] = { 9, "boat-menethil-southshore", "a", 5, 1 },
-	[11391] = { 18, "boat-tanaris-powderfuse", "a", 14, 2 },
-	[11398] = { 20, "airship-zephras-dalaran", "b", 13, 2 },
-	-- Voyager models the Mulgore stop with a different dwell. Use the Nauticus departure there.
-	[11457] = { 22, false, false, 12, 2 },
-	[11616] = { 24, "boat-stormwind-auberdine", "b", 11, 2 },
+	[241] = { docks = { 1, 2 }, service = "boat-bootybay-ratchet", side = "b", id = 4, platforms = { 1, 2 } },
+	[285] = { docks = { 3, 4 }, service = "zeppelin-orgrimmar-gromgol", side = "b", id = 2, platforms = { 2, 1 } },
+	[292] = { docks = { 5, 6 }, service = "boat-menethil-theramore", side = "a", id = 6, platforms = { 1, 2 } },
+	[293] = { docks = { 7, 8 }, service = "boat-auberdine-ruttheran", side = "b", id = 7, platforms = { 1, 2 } },
+	[301] = { docks = { 11, 12 }, service = "zeppelin-undercity-gromgol", side = "b", id = 3, platforms = { 2, 1 } },
+	[302] = { docks = { 13, 14 }, service = "zeppelin-orgrimmar-undercity", side = "a", id = 1, platforms = { 1, 2 } },
+	[303] = { docks = { 15, 16 }, service = "boat-feathermoon", side = "a", id = 8, platforms = { 1, 2 } },
+	[11167] = {
+		docks = { 9, 17, 10 },
+		service = "boat-menethil-southshore",
+		side = "a",
+		id = 5,
+		platforms = { 1, 2, 3 },
+	},
+	[11391] = { docks = { 18, 19 }, service = "boat-tanaris-powderfuse", side = "a", id = 14, platforms = { 2, 1 } },
+	[11398] = { docks = { 20, 21 }, service = "airship-zephras-dalaran", side = "b", id = 13, platforms = { 2, 1 } },
+	-- Voyager models a shorter dwell at Zephras than the route in SPF.
+	[11457] = { docks = { 22, 23 }, id = 12, platforms = { 2, 1 } },
+	[11616] = { docks = { 24, 25 }, service = "boat-stormwind-auberdine", side = "b", id = 11, platforms = { 2, 1 } },
 }
 -- Match Voyager's two-hour sighting lifetime for both companion feeds.
 local MAX_AGE = 7200
@@ -28,71 +34,114 @@ local function Finite(value)
 	return type(value) == "number" and math.abs(value) < math.huge
 end
 
+local function Fresh(age)
+	return Finite(age) and age >= 0 and age <= MAX_AGE
+end
+
 ---@param api SPFVoyagerAPI
-local function ReadVoyager(api, id, service, side)
-	if api:GetAPIVersion() == 1 then
-		local _, seconds, timed, _, route, age = api:GetNextArrival(service, side)
-		if timed == true and route == "path-" .. id then
-			-- Voyager rounds the last half-second before departure to zero.
-			return seconds == 0 and 0.25 or seconds, age
-		end
+---@param route SPFRoute
+---@return SPFCompanionAnchor?
+local function ReadVoyager(api, id, mapping, route, now, server)
+	if api:GetAPIVersion() ~= 1 or not mapping.service then
+		return
+	end
+	local _, seconds, timed, _, path, age = api:GetNextArrival(mapping.service, mapping.side)
+	if
+		timed == true
+		and path == "path-" .. id
+		and Fresh(age)
+		and Finite(seconds)
+		and seconds >= 0
+		and seconds <= math.ceil(route.period / 1000)
+	then
+		-- A rounded countdown at either end of the cycle can land on the wrong side of departure.
+		local untilDeparture = math.min(route.period - 1, seconds == 0 and 250 or seconds * 1000)
+		local seen = server - age
+		return { epoch = now + untilDeparture - route.stops[1].depart, seen = seen, expires = seen + MAX_AGE }
 	end
 end
 
 ---@param api SPFNauticus
-local function ReadNauticus(api, id, platform)
+---@return SPFCompanionAnchor?
+local function ReadNauticus(api, mapping, now, server)
+	local id = mapping.id
 	local period = api.rtts[id]
 	local platforms = api.platforms[id]
-	local stop = platforms and platforms[platform]
-	if not (Finite(period) and period > 0 and stop and stop.index) then
-		return
-	end
 	local synced = api:GetLastSync(id)
 	local cycle = api:GetKnownCycle(id)
-	local departure = api:GetCycleByIndex(id, stop.index)
-	if Finite(synced) and Finite(cycle) and Finite(departure) then
-		return (departure - cycle) % period, time() - synced
-	end
-end
-
----@return SPFCompanionAnchor?
-local function Anchor(ok, seconds, age, stop, now, server, source)
-	if ok and Finite(seconds) and seconds >= 0 and Finite(age) and age >= 0 and age <= MAX_AGE then
-		local seen = server - age
-		return { epoch = now + seconds * 1000 - stop.depart, seen = seen, expires = seen + MAX_AGE, source = source }
-	end
-end
-
-local function Refresh()
-	if InCombatLockdown() then
+	if not (Finite(period) and period > 0 and platforms and Finite(synced) and Finite(cycle)) then
 		return
 	end
-	local voyager, nauticus = VoyagerForeverAPI, NauticusClassic
-	if not (voyager or nauticus) then
+	local age = time() - synced
+	if not Fresh(age) then
 		return
 	end
-	local now, server = ns.NowMs(), GetServerTime()
-	local anchors = {}
-	for id, mapping in pairs(routes) do
-		local dock, service, side, transport, platform = unpack(mapping)
-		local route = ns.Routes[id]
-		local stop = route and route.stops[1]
-		if stop and stop.dock == dock then
-			local fromVoyager, fromNauticus
-			if voyager and service then
-				local ok, seconds, age = pcall(ReadVoyager, voyager, id, service, side)
-				fromVoyager = Anchor(ok, seconds, age, stop, now, server, "Voyager")
-			end
-			if nauticus then
-				local ok, seconds, age = pcall(ReadNauticus, nauticus, transport, platform)
-				fromNauticus = Anchor(ok, seconds, age, stop, now, server, "Nauticus")
-			end
-			anchors[id] = fromNauticus and ns.Model.Newer(fromNauticus, fromVoyager) and fromNauticus or fromVoyager
+	local stops = {}
+	for i, dock in ipairs(mapping.docks) do
+		local stop = platforms[mapping.platforms[i]]
+		if not (stop and stop.index) then
+			return
+		end
+		local arrival = api:GetCycleByIndex(id, stop.index - 1)
+		local departure = api:GetCycleByIndex(id, stop.index)
+		if
+			not (Finite(arrival) and Finite(departure) and arrival >= 0 and departure > arrival and departure <= period)
+		then
+			return
+		end
+		stops[dock] = { dock = dock, arrive = arrival * 1000, depart = departure * 1000 }
+	end
+	local seen = server - age
+	return {
+		epoch = math.floor(now - cycle * 1000 + 0.5),
+		seen = seen,
+		expires = seen + MAX_AGE,
+		period = period * 1000,
+		stops = stops,
+	}
+end
+
+local function Matches(route, docks)
+	if not route or #route.stops ~= #docks then
+		return false
+	end
+	for index, dock in ipairs(docks) do
+		if route.stops[index].dock ~= dock then
+			return false
 		end
 	end
-	ns.Timetable.SetCompanionAnchors(anchors)
+	return true
 end
 
-ns.Init(function()
-	ns.OnTravelTick(Refresh)
-end)
+local lastRead
+---@type table<number, SPFCompanionAnchor>
+local snapshot = {}
+
+-- Map tooltips and new journeys can ask while the travel ticker is asleep.
+-- Reuse the same snapshot when several consumers read it in one client frame.
+function ns.CompanionTimetables()
+	local voyager, nauticus = VoyagerForeverAPI, NauticusClassic
+	local frameTime = GetTime()
+	if (not voyager and not nauticus) or frameTime == lastRead or InCombatLockdown() then
+		return snapshot
+	end
+	lastRead = frameTime
+	local now, server = ns.NowMs(), GetServerTime()
+	snapshot = {}
+	for id, mapping in pairs(routes) do
+		local route = ns.Routes[id]
+		if Matches(route, mapping.docks) then
+			local fromVoyager, fromNauticus
+			if voyager then
+				local ok, result = pcall(ReadVoyager, voyager, id, mapping, route, now, server)
+				fromVoyager = ok and result or nil
+			end
+			if nauticus then
+				local ok, result = pcall(ReadNauticus, nauticus, mapping, now, server)
+				fromNauticus = ok and result or nil
+			end
+			snapshot[id] = fromNauticus and ns.Model.Newer(fromNauticus, fromVoyager) and fromNauticus or fromVoyager
+		end
+	end
+	return snapshot
+end

@@ -299,7 +299,8 @@ local function Options(from, to, policy)
 		end
 	end
 	for id, anchor in pairs(anchors) do
-		if anchorSnapshot[id] ~= anchor.epoch then
+		local previous = anchorSnapshot[id]
+		if not previous or previous.epoch ~= anchor.epoch or previous.period ~= anchor.period then
 			changed, revisionChanged = true, true
 		end
 	end
@@ -332,7 +333,7 @@ local function Options(from, to, policy)
 	if changed then
 		estimates, order, slot, anchorSnapshot = {}, {}, 1, {}
 		for id, anchor in pairs(anchors) do
-			anchorSnapshot[id] = anchor.epoch
+			anchorSnapshot[id] = anchor
 		end
 		context = options
 	end

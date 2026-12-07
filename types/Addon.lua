@@ -298,8 +298,9 @@
 ---@class SPFAnchor
 ---@field epoch number
 ---@field seen number
+---@field period? number -- measured cycle in ms, for a live companion observation
+---@field stops? table<number, SPFStop> -- measured stop offsets by dock
 ---@class SPFCompanionAnchor: SPFAnchor
----@field source string
 ---@field expires number
 ---@class SPFSample
 ---@field now number
