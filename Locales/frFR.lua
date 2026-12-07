@@ -686,5 +686,5 @@ L["Equip %s, then use it when ready"] = "Équipez %s et utilisez-le dès qu’il
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Clic gauche : ouvrir les options" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Maj+clic : reprendre le guide RestedXP" -- mt
-L["A TomTom waypoint you stopped following no longer starts a journey again at the next login."] =
-	"Un point de cheminement TomTom que vous avez cessé de suivre ne lance plus de voyage à la prochaine connexion." -- mt
+L["Boat and zeppelin countdowns can start before your first ride."] =
+	"Les comptes à rebours des bateaux et des zeppelins peuvent démarrer avant votre premier trajet." -- mt

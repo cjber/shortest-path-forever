@@ -667,5 +667,5 @@ L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左键点击：打开设置" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+点击：继续 RestedXP 指南" -- mt
-L["A TomTom waypoint you stopped following no longer starts a journey again at the next login."] =
-	"您已停止跟随的 TomTom 路径点不会在下次登录时再次开启旅程。" -- mt
+L["Boat and zeppelin countdowns can start before your first ride."] =
+	"船和飞艇的出发倒计时可以在你首次搭乘前开始。" -- mt

@@ -65,6 +65,16 @@ assert(db.seenVersion == shippedVersion)
 login(db)
 assert(#printed == 1)
 
+-- The packaged beta uses the base release's headline and remembers the exact version.
+local betaDB = { whatsNew = true, seenVersion = "1.4.0" }
+version = "v" .. shippedVersion .. "-beta.1"
+login(betaDB)
+assert(printed[2] == "updated to " .. shippedVersion .. "-beta.1. " .. ns.WHATS_NEW, "beta headline")
+assert(betaDB.seenVersion == shippedVersion .. "-beta.1")
+login(betaDB)
+assert(#printed == 2, "repeat beta login stays quiet")
+printed[2] = nil
+
 -- A maintenance release above it, as a core sync adds: silent, and still remembered.
 version = "v" .. Bump(shippedVersion)
 login(db)

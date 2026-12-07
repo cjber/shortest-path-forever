@@ -10,6 +10,18 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.55.0] - 2026-12-07
+
+<!-- discord-image: docs/screenshots/docks.png -->
+
+### Added
+
+- **Boat and zeppelin countdowns can start before your first ride.** When Voyager Forever or NauticusClassicResurrected has a recent sighting, Shortest Path can use it to time departures and plan journeys.
+
+### Fixed
+
+- The chat line that says what changed now appears after a beta update when you have it enabled.
+
 ## [1.54.2] - 2026-12-07
 
 ### Fixed
