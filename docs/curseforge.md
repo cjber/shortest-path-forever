@@ -11,7 +11,7 @@ Free, with nothing locked behind it. If it saves you time, you can [sponsor me o
 - Flight times with Frequent Flier are estimated until players confirm them.
 - Walking maps are built ahead of time, so patched terrain can route wrongly until an update.
 - The game names your bind point but not where it is, so the Hearthstone counts once you bind or hearth with the addon on.
-- A departure shows "no sighting yet" until you have ridden that route or a supported companion addon has recent boat or zeppelin timings.
+- Departures need a sighting. For boats and zeppelins, Voyager Forever and NauticusClassicResurrected can supply one before your first ride.
 - The game gives no player height, so standing still at a lift's landing right after a ride, the tracker can name the landing you rode from until you step off it.
 - The game cannot show another player's spells, so you list a party mage's portals yourself in the settings (Party mage portals).
 
@@ -44,7 +44,7 @@ These images are generated previews of the Shortest Path UI.
 - **Follow your guide.** RestedXP, Guidelime and OpenXP journeys are on by default, with no TomTom or bridge addon; without TomTom, other guides' waypoints work. Turn on *Follow Dugi guides* in Guidance to follow Dugi too; *Follow Mountbound guides* does the same for Mountbound. RestedXP and Dugi keep their own arrows; Guidelime's and OpenXP's arrows step aside while ours draws. Adventure Guide takes over when its RestedXP display is on.
 - **Choose what you see.** Hide Journey steps, the arrow, or all map marks (*Show Shortest Path marks*). With OpenMap on, the route crosses its stitched map into the neighbouring zones. Move and scale the arrow, choose whether its label shows the distance, the time left or both, and add the time left under the compass.
 - **Complete a step.** Click the current journey step and choose *Complete this step*, or *Skip this stop* on a farming tour. Skipping a Hearthstone leaves it out for that journey; other steps return if you still need them.
-- **See departures.** Dock and flight master tooltips show destinations and times. Shortest Path can use recent boat and zeppelin timings from Voyager Forever or NauticusClassicResurrected.
+- **See departures.** Dock and flight master tooltips show destinations and times.
 - **Travel prompts.** Hearthstone and teleport steps show what to cast. A sound and taskbar flash warn before a boat arrives; an optional ping marks arrival. A red route leads ghosts to their bodies.
 
 With the gamepad interface on, you open and turn the world map; Shortest Path won't. Its right-click menus and the Nearby services panel work as usual.
