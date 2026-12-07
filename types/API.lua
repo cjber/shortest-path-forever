@@ -62,7 +62,7 @@
 ---@field map integer -- uiMapID
 ---@field x number -- normalized 0-1
 ---@field y number -- normalized 0-1
----@field z? number -- world height in yards on returned places; absent when the planner holds no finite height
+---@field z? number -- finite world height in yards, optional for walking and route inputs and returned when known
 
 --- Where a journey ends: a place, and the goal's own title.
 ---@class SPFAPIJourneyGoal : SPFAPIPlace
@@ -149,7 +149,7 @@
 
 --- The route a journey would take, planned without starting one.
 ---@class SPFAPIPlannedRoute
----@field seconds number -- equal to Estimate's answer
+---@field seconds number -- equal to Estimate when both places omit z; includes measured endpoint walks otherwise
 ---@field legs SPFAPIRouteLeg[] -- fresh copies on every call
 ---@field navVersion string -- the walking data used for the waypoints
 
@@ -191,7 +191,7 @@
 
 ---@class SPFPublicAPI
 ---@field version integer -- 2 removes peer sharing and Leaderboard; callers accept 1 or 2 and reject future versions
----@field minor integer -- 16 adds MountboundFollowing; 15 adds PlanRoute; 14 adds NavigateRoute's loop option; 13 adds the "player" origin; 12 adds NavigateRoute's tourLine option; 11 adds the skipped result of Ended; 10 adds SetArrowShown and NavigateRoute's fadeLaterLegs option; 9 adds SuspendMapPins and ResumeMapPins; 8 adds NavigateRoute's stopMarkers option; 7 adds WalkPath; 6 adds NavigateRoute's options, ObserveStops and JourneyState; 5 standardizes ResumeRestedXP reasons; 4 adds optional z on returned places; 3 adds EstimateWalks and NavVersion; 2 adds each journey leg's from and to, ResumeRestedXP and the replan change; 1 adds Guidance and the guidance change; version 1 minor 3 added Journey, Pause, Resume, SkipLeg, Stats and the leg change
+---@field minor integer -- 17 accepts world height in WalkPath, EstimateWalks and PlanRoute; 16 adds MountboundFollowing; 15 adds PlanRoute; 14 adds NavigateRoute's loop option; 13 adds the "player" origin; 12 adds NavigateRoute's tourLine option; 11 adds the skipped result of Ended; 10 adds SetArrowShown and NavigateRoute's fadeLaterLegs option; 9 adds SuspendMapPins and ResumeMapPins; 8 adds NavigateRoute's stopMarkers option; 7 adds WalkPath; 6 adds NavigateRoute's options, ObserveStops and JourneyState; 5 standardizes ResumeRestedXP reasons; 4 adds optional z on returned places; 3 adds EstimateWalks and NavVersion; 2 adds each journey leg's from and to, ResumeRestedXP and the replan change; 1 adds Guidance and the guidance change; version 1 minor 3 added Journey, Pause, Resume, SkipLeg, Stats and the leg change
 ---@field Estimate fun(fromMap: integer|"player", fromX: number?, fromY: number?, toMap: integer, toX: number, toY: number): seconds: number?, reason: SPFAPINoRoute? -- travel seconds; use nil for both origin coordinates with "player"
 ---@field MountboundFollowing fun(): boolean -- whether the player wants Mountbound guide journeys
 ---@field Navigate fun(owner: string, map: integer, x: number, y: number, title?: string, kind?: SPFAPIStopKind): boolean -- starts/replaces guidance outside combat when journeys are enabled

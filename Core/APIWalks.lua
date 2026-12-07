@@ -100,7 +100,7 @@ local function StartPoint(owner, from, callback, opts)
 		return Input.PlayerStart()
 	end
 	if type(from) == "table" then
-		return Input.Point(from.map, from.x, from.y)
+		return Input.Point(from.map, from.x, from.y, from.z)
 	end
 end
 
@@ -109,7 +109,7 @@ end
 ---@return SPFPoint?
 local function TargetPoint(target, map)
 	if type(target) == "table" then
-		local point = Input.Point(target.map, target.x, target.y)
+		local point = Input.Point(target.map, target.x, target.y, target.z)
 		if point and point.map == map then
 			return point
 		end
@@ -247,6 +247,45 @@ function ns.WalkPath(owner, from, to, callback, opts)
 	return cancel
 end
 
+-- Refine the winning route's endpoint walks before trusting its time. A short straight-line distance between
+-- floors can hide a long detour, so keep planning on the measured cost until no candidate walk needs proof.
+---@param job SPFPathJob
+---@param from SPFPoint
+---@param to SPFPoint
+---@param measure fun(leg: SPFPendingWalk, options: SPFContextOptions): number|false|nil
+---@return number?, SPFAPINoRoute?, SPFLeg[]?, boolean?
+local function EstimateRoute(job, from, to, measure)
+	local options, now = ns.EstimateOptions(from, to)
+	local walks = {}
+	options.walks, options.endpointBounds = walks, true
+	if from.map == to.map and ns.Path.HasData(from.map) then
+		walks[1] =
+			{ from = from, to = to, cost = ns.Path.LowerBound(from.map, from, to), estimated = true, apart = true }
+	end
+	while true do
+		local plan = ns.Planner.Plan(options, job)
+		if not plan then
+			return nil, "unreachable"
+		end
+		local pending
+		for index = #plan.pendingWalks, 1, -1 do
+			local walk = plan.pendingWalks[index]
+			if ns.Path.HasData(walk.from.map) then
+				pending = walk
+				break
+			end
+		end
+		if not pending then
+			return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs, options.waterWalking
+		end
+		local cost = measure(pending, options)
+		if cost == nil then
+			return nil
+		end
+		walks[#walks + 1] = { from = pending.from, to = pending.to, cost = cost }
+	end
+end
+
 -- The route a journey would take between two places, with every leg's ends and each walk's bends, without starting a
 -- journey or touching the one under way. The plan is the estimate's own, in a path job; each walk is then searched like
 -- WalkPath's, one after another. A walk the walking maps cannot search keeps no waypoints.
@@ -260,7 +299,7 @@ function ns.PlanRoute(owner, from, to, callback)
 		return nil, "invalid"
 	end
 	local start, refusal = StartPoint(owner, from, callback)
-	local goal = start and Input.Point(to.map, to.x, to.y)
+	local goal = start and Input.Point(to.map, to.x, to.y, to.z)
 	if not start or not goal then
 		return nil, refusal or "invalid"
 	end
@@ -274,11 +313,14 @@ function ns.PlanRoute(owner, from, to, callback)
 	if previous then
 		previous()
 	end
-	local job
+	local job, probe, waterMode
 	local function cancel()
 		if routes[owner] == cancel then
 			routes[owner] = nil
 			ns.Path.Cancel(job)
+			if probe then
+				ns.Path.Cancel(probe)
+			end
 		end
 	end
 	local function finish(route, reason)
@@ -294,15 +336,20 @@ function ns.PlanRoute(owner, from, to, callback)
 			return finish(route)
 		end
 		local leg = walk.leg
+		local water = waterMode
+		if water == nil then
+			water = ns.JourneyWaterWalking()
+		end
 		job = ns.Path.Find(leg.from.map, leg.from, leg.to, function(points, cost)
 			if routes[owner] ~= cancel then
 				return
 			end
 			walk.detail.waypoints = points and type(cost) == "number" and Waypoints(points) or nil
 			search(index + 1)
-		end, (ns.JourneyWaterWalking()), nil, true)
+		end, water, nil, true)
 	end
-	-- Read now: the job runs on a later frame, by which time the caller may have reused its tables.
+	-- Snapshot the arguments before the queued job runs. Plain places keep the EstimateDetail plan and cache.
+	local hasHeight = (from ~= "player" and from.z ~= nil) or to.z ~= nil
 	---@type string|integer, number?, number?
 	local fromMap, fromX, fromY = "player", nil, nil
 	if from ~= "player" then
@@ -310,7 +357,24 @@ function ns.PlanRoute(owner, from, to, callback)
 	end
 	local toMap, toX, toY = to.map, to.x, to.y
 	job = ns.Path.Run(function(pathJob)
-		local seconds, reason, legs = ns.EstimateIn(pathJob, fromMap, fromX, fromY, toMap, toX, toY)
+		local seconds, reason, legs
+		if hasHeight then
+			seconds, reason, legs, waterMode = EstimateRoute(pathJob, start, goal, function(leg, options)
+				local cost
+				probe = ns.Path.FindCost(leg.from.map, leg.from, leg.to, function(yards, failure)
+					probe = nil
+					cost = yards
+					if failure == "unreachable" or failure == "offmesh" or failure == "outside" then
+						cost = false
+					end
+					ns.Path.Resume(pathJob)
+				end, options.waterWalking, options.hazards)
+				ns.Path.Wait()
+				return cost
+			end)
+		else
+			seconds, reason, legs = ns.EstimateIn(pathJob, fromMap, fromX, fromY, toMap, toX, toY)
+		end
 		return seconds and { seconds = seconds, legs = legs } or reason, nil
 	end, function(plan)
 		if routes[owner] ~= cancel then

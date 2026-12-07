@@ -238,7 +238,7 @@ function ns.JourneyStops()
 end
 
 ---@class SPFPublicAPI
-local API = { version = 2, minor = 16 }
+local API = { version = 2, minor = 17 }
 
 local function Differs(a, b)
 	for key, value in pairs(a) do
@@ -339,6 +339,8 @@ local function Options(from, to, policy)
 	end
 	return options, now
 end
+
+ns.EstimateOptions = Options
 
 -- Behind API.Estimate and EstimateDetail. Uncached, LuaJIT -joff: Auberdine -> Eastern Plaguelands 2.45 ms cold /
 -- 0.51 ms warm; JIT compilation can make the first call ~4 ms. Callers should make at most one uncached call per

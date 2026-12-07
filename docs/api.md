@@ -20,6 +20,7 @@ the addon can use it once it shows the requested map.
 
 - Addon 2.0.0, no minor change: `NavVersion()` names the walking mesh that replaces the cell grid, so every walk
   path and cost cached under a 1.x value is stale.
+- Version 2, `minor = 17` accepts optional world height in `WalkPath`, `EstimateWalks` and `PlanRoute`.
 - Version 2, `minor = 16` adds `MountboundFollowing`.
 - Version 2, `minor = 15` adds `PlanRoute`.
 - Version 2, `minor = 14` adds `NavigateRoute`'s `loop` option.
@@ -85,15 +86,24 @@ the addon can use it once it shows the requested map.
   of your spells; ask again then. Fixed `{map, x, y}` origins describe a map point even when the player
   stands there.
 
+  Each fixed origin and target can include `z`, a finite world height in yards. Use it when floors share the
+  same map coordinates, for example at a lift landing. Check `version == 2` and `minor >= 17` before relying
+  on input heights. Omitting `z` keeps the default floor selection.
+  An invalid height is refused with `"invalid"`. Returned walk waypoints still contain only `map`, `x` and `y`.
+
   Use `Estimate("player", nil, nil, toMap, toX, toY)` or the same arguments to `EstimateDetail` for a travel
   estimate from the player's current position. These estimates still omit endpoint terrain
   searches. Their cache uses the player's exact world position and known height.
 
 - `PlanRoute(owner, from, to, callback)` plans the route a journey would take from `from` (a `{map, x, y}` place or
   `"player"`) to `to`, without starting a journey, drawing guidance or changing the one under way. It uses the
-  player's own route settings and the same plan as `EstimateDetail`, under the addon's frame budget, and never calls
-  back inside the call. `callback(route, reason)` receives a fresh `{seconds, legs, navVersion}`: `seconds` equals
-  `Estimate`'s answer, and each leg is `{mode, text, seconds, from?, to?, waypoints?}` as `Journey()` words its legs.
+  player's route settings, runs under the addon's frame budget and never calls back inside the call. Both fixed
+  places accept the optional world height `z` described above. When both omit it, the plan is the same as
+  `EstimateDetail`. With an explicit height, the planner checks the walking costs at the endpoints before choosing
+  the route, so a lift can beat a detour on foot. These requests bypass the estimate cache and capture a
+  `"player"` origin and its floor when called. `callback(route, reason)` receives a fresh
+  `{seconds, legs, navVersion}`. Each leg is `{mode, text, seconds, from?, to?, waypoints?}` as `Journey()`
+  words its legs.
   A walk leg's `waypoints` are its start, bends and snapped end, as `WalkPath` gives them; a leg that is no walk, or a
   walk the walking maps cannot search, has none. As with `WalkPath`, a new call from the same `owner` replaces its
   pending one, and the returned function cancels it. On failure `route` is `nil` and `reason` is `"unreachable"` or
