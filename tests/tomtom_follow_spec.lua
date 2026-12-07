@@ -428,6 +428,36 @@ do
 	equal(c.ns.HasJourney(), false, "a waypoint removed during login plans nothing")
 end
 
+-- Cancelling the journey that follows TomTom's arrow turns its waypoint down: TomTom saves it and restores it at
+-- the next login, so without the record the journey would come back every time with nothing left to follow (#1547).
+do
+	local c = Boot(true)
+	local tomtom = c.login({ { 1, 0.4, 0.4, title = "Saved" } })
+	c.world()
+	c.frame()
+	local followed = tomtom.Arrow()
+	equal(c.API.CurrentStop("TomTom"), 1, "the saved waypoint is followed at login")
+	c.ns.ClearJourney()
+	equal(tomtom:IsValidWaypoint(followed), true, "clearing the journey leaves TomTom's own waypoint alone")
+	equal(type(c.ns.charDB.tomtomDismissed), "table", "the followed waypoint is turned down for later logins")
+
+	local later = Boot(true)
+	later.ns.charDB.tomtomDismissed = c.ns.charDB.tomtomDismissed
+	local again = later.login(tomtom:SavedWaypoints())
+	later.world()
+	later.frame()
+	equal(later.ns.HasJourney(), false, "the next login creates no journey for the waypoint the player ended")
+	-- The setting's own checkbox picks the arrow's waypoint up, and selecting it in TomTom follows it again.
+	later.ns.db.tomtomFollow = true
+	later.ns.RefreshTomTomFollow(true)
+	later.driver.path.settle()
+	equal(later.ns.HasJourney(), false, "turning the setting on does not revive a waypoint the player ended")
+	local restored = again.waypoints[1][next(again.waypoints[1])]
+	again:SetCrazyArrow(restored, 15, "Saved")
+	later.driver.path.settle()
+	equal(later.ns.JourneyInfo(), "Journey to Saved", "selecting the waypoint again is the player asking for it")
+end
+
 -- Turning the setting on follows the waypoint the arrow already points to, never over a journey under way.
 do
 	local c = Boot(false)

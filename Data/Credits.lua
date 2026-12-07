@@ -9,6 +9,10 @@ ns.Credits = {
 		{ name = "97Buckeye", what = "Walks with Follow roads on calculate in a fraction of the time" },
 		{ name = "user_ly2uawd9cubkvyzq", what = "Walks with Follow roads on calculate in a fraction of the time" },
 		{ name = "Enel3008", what = "Walks with Follow roads on calculate in a fraction of the time" },
+		{
+			name = "irspeshal",
+			what = "A TomTom waypoint you stopped following no longer starts a journey again at login",
+		},
 		{ name = "reallysketch", what = "A RestedXP route no longer drops between waypoints" },
 		{ name = "pala1", what = "RestedXP guides keep one destination while the step stays" },
 		{ name = "KonungrJoe", what = "/path clear ends the current journey" },
