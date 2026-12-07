@@ -175,22 +175,19 @@ local function decode(map)
 		local a, b = first[sk], last[sk]
 		for i = a, b do
 			innerAt[i] = k + 1
-			local reach, bits = {}, 0
+			local bits = 0
 			for j = a, b do
 				if (j - a) % 8 == 0 then
 					bits = byte(s, bitPos)
 					bitPos = bitPos + 1
 				end
-				reach[j] = bits % 2 == 1
-				bits = floor(bits / 2)
-			end
-			for j = a, b do
-				if reach[j] then
+				if bits % 2 == 1 then
 					local q = u8()
 					k = k + 1
 					innerTo[k] = j
 					innerCost[k] = q == ESCAPE and varint() / 4 * STEPS or base(ex[i], ey[i], ex[j], ey[j]) * factor[q]
 				end
+				bits = floor(bits / 2)
 			end
 		end
 		Check()
