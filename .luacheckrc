@@ -30,6 +30,9 @@ globals = {
 }
 read_globals = {
 	"ForeverCore",
+	"VoyagerForeverAPI",
+	"NauticusClassic",
+	"time",
 	"Guidelime",
 	"GuidelimeArrow",
 	"DugisGuideViewer",

@@ -44,13 +44,17 @@ function Model.FormatCountdown(ms)
 	return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 end
 
--- The next visit of `stop` at `phase`: docked now (departIn), or arriveIn and that visit's departIn.
+-- The next visit of a stop, as of server time `at`. Companion cycles can supply
+-- measured stop offsets and periods. Local sightings use SPF's route data.
 ---@param route SPFRoute
 ---@param stop SPFStop
----@param phase number
+---@param anchor SPFAnchor
+---@param at number
 ---@return boolean docked, number? arriveIn, number departIn
-function Model.Visit(route, stop, phase)
-	local period = route.period
+function Model.VisitAt(route, stop, anchor, at)
+	local period = anchor.period or route.period
+	stop = anchor.stops and anchor.stops[stop.dock] or stop
+	local phase = (at - anchor.epoch) % period
 	local stay = (stop.depart - stop.arrive) % period
 	local since = (phase - stop.arrive) % period
 	if since < stay then
@@ -80,9 +84,14 @@ end
 ---@param route SPFRoute
 ---@param from SPFStop
 ---@param to SPFStop
+---@param anchor? SPFAnchor
 ---@return number
-function Model.RideTime(route, from, to)
-	return (to.arrive - from.depart) % route.period
+function Model.RideTime(route, from, to, anchor)
+	local stops = anchor and anchor.stops
+	if stops then
+		from, to = stops[from.dock] or from, stops[to.dock] or to
+	end
+	return (to.arrive - from.depart) % (anchor and anchor.period or route.period)
 end
 
 -- Every phase at which the route passes within NEAR yards of (map, x, y) while moving. A docked boat is

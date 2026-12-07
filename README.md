@@ -19,7 +19,7 @@ Need a vendor, a trainer or an inn? The **Nearby services** tab on the world map
 - Flight times with Frequent Flier are estimated until players confirm them.
 - Walking maps are built ahead of time, so patched terrain can route wrongly until an update.
 - The game names your bind point but not where it is, so the Hearthstone counts once you bind or hearth with the addon on.
-- A boat, lift or tram shows "no sighting yet" until you have ridden that route once, because the game holds no timetables.
+- A departure shows "no sighting yet" until you have ridden that route or a supported companion addon has recent boat or zeppelin timings.
 - The game gives no player height, so standing still at a lift's landing right after a ride, the tracker can name the landing you rode from until you step off it.
 - The game says whether you can mount only where you stand, so a walk through a cave or other indoor stretch is timed at your mounted speed.
 - The game cannot show another player's spells, so you list a party mage's portals yourself in the settings (Party mage portals).
@@ -48,7 +48,7 @@ with you.
   ![Route and native waypoint on the minimap](docs/screenshots/minimap.png)
   Breadcrumbs show the walking route; the waypoint leads to the next step. A goal off the minimap waits on its rim.
 - **Set how close counts as arrived.** *Arrival distance* in Guidance sets how close counts as reaching your destination, from 5 to 50 yards. A map pin you set as that destination is cleared when you get there instead of left behind.
-- **See flights and departures.** Flight maps highlight your next flight, and a flight master's world map tooltip lists its flights and their times. Dock tooltips show destinations and departure times; nearby services count down in the tracker. Ride times improve estimates, from your own sightings kept across sessions and characters on your account.
+- **See flights and departures.** Flight maps highlight your next flight, and a flight master's world map tooltip lists its flights and their times. Dock tooltips show destinations and departure times; nearby services count down in the tracker. Your rides improve the estimates for all characters on your account. Shortest Path can also use recent boat and zeppelin timings from Voyager Forever or NauticusClassicResurrected.
   ![A smooth flight line leaving Stormwind](docs/screenshots/flight.png)
   Flight lines follow the route between flight points.
 

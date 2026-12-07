@@ -151,6 +151,18 @@ boat.from, boat.to = boat.to, boat.from
 boat.routes[7].kind = "lift"
 assert(only(Plan(boat), "lift").route == 7, "lifts ride like any other route")
 boat.routes[7].kind = "boat"
+boat.cache = {}
+boat.anchors[7] = {
+	epoch = 0,
+	period = 65000,
+	stops = {
+		[1] = { dock = 1, arrive = 0, depart = 18000 },
+		[1001] = { dock = 1001, arrive = 42000, depart = 52000 },
+	},
+}
+ride = only(Plan(boat), "boat")
+near(ride.wait, 17000)
+near(ride.arrive, 42000)
 boat.anchors = {}
 ride = only(Plan(boat), "boat")
 near(ride.wait, 30000)

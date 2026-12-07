@@ -11,7 +11,7 @@ Free, with nothing locked behind it. If it saves you time, you can [sponsor me o
 - Flight times with Frequent Flier are estimated until players confirm them.
 - Walking maps are built ahead of time, so patched terrain can route wrongly until an update.
 - The game names your bind point but not where it is, so the Hearthstone counts once you bind or hearth with the addon on.
-- A boat, lift or tram shows "no sighting yet" until you have ridden that route once, because the game holds no timetables.
+- Departures need a sighting. For boats and zeppelins, Voyager Forever and NauticusClassicResurrected can supply one before your first ride.
 - The game gives no player height, so standing still at a lift's landing right after a ride, the tracker can name the landing you rode from until you step off it.
 - The game cannot show another player's spells, so you list a party mage's portals yourself in the settings (Party mage portals).
 

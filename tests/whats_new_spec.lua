@@ -1,6 +1,6 @@
 -- After an update the addon says once what changed; a first install, the same version, a maintenance release, a
 -- checkout and the setting turned off stay quiet, and a missing saved table never errors.
--- The packager writes the release tag, so a store install reads its version with a leading v.
+-- Release builds stamp a bare version. Older builds can carry the release tag with a leading v.
 local version, printed, frame, handler = "v1.4.0", {}, nil, nil
 local env = setmetatable({
 	C_AddOns = {
@@ -64,6 +64,18 @@ assert(#printed == 1 and printed[1] == "updated to " .. shippedVersion .. ". " .
 assert(db.seenVersion == shippedVersion)
 login(db)
 assert(#printed == 1)
+
+-- Each distinct packaged version uses its base release's headline and remembers the exact version.
+local betaDB = { whatsNew = true, seenVersion = "1.4.0" }
+for _, packaged in ipairs({ shippedVersion .. "-beta.1", shippedVersion .. "-beta.2", shippedVersion }) do
+	version = packaged
+	login(betaDB)
+	assert(printed[2] == "updated to " .. packaged .. ". " .. ns.WHATS_NEW, packaged)
+	assert(betaDB.seenVersion == packaged)
+	login(betaDB)
+	assert(#printed == 2, "repeat login stays quiet")
+	printed[2] = nil
+end
 
 -- A maintenance release above it, as a core sync adds: silent, and still remembered.
 version = "v" .. Bump(shippedVersion)

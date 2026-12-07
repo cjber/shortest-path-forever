@@ -676,15 +676,17 @@ local function Solve(options, cache, check, weigh)
 						canLeave = false
 					end
 					if canLeave and lower[edge.to] and not ns.PlanBounds.Revisits(labels, current, edge.to) then
-						local wait, estimated = 0, edge.estimated or false
+						local wait, estimated, duration = 0, edge.estimated or false, edge.duration
 						if edge.route and not edge.aboard then
 							local route = options.routes[edge.route]
 							---@type SPFAnchor?
 							local anchor = anchors and anchors[edge.route]
 							if anchor then
-								local _, _, departIn =
-									Model.Visit(route, edge.stop, (earliest - anchor.epoch) % route.period)
+								local _, _, departIn = Model.VisitAt(route, edge.stop, anchor, earliest)
 								wait = departIn
+								if anchor.stops then
+									duration = Model.RideTime(route, edge.stop, edge.alighting, anchor)
+								end
 							else
 								wait, estimated = route.period / 2, true
 							end
@@ -692,7 +694,7 @@ local function Solve(options, cache, check, weigh)
 							wait = math.max(0, edge.ready - earliest)
 						end
 						local depart = earliest + wait
-						local finish = depart + edge.duration
+						local finish = depart + duration
 						if edge.mode == "flight" and not flying then
 							finish = finish + BOARDING
 						end

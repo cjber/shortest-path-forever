@@ -26,12 +26,9 @@ local function Store()
 	return saved
 end
 
--- Where in its loop a route is at server time `at` (ms).
-local function Phase(route, anchor, at)
-	return (at - anchor.epoch) % route.period
-end
-
 local listeners, version = {}, 0
+local empty = {}
+
 -- Called after every sighting that changes the timetable.
 ---@param fn fun()
 function Timetable.OnChange(fn)
@@ -61,11 +58,22 @@ function Timetable.Sighted(routeID, anchor)
 	return true
 end
 
--- The route's sighting, kept until a newer sighting replaces it.
+local function Companion()
+	return ns.CompanionTimetables and ns.CompanionTimetables() or empty
+end
+
+local function Select(localAnchor, external)
+	if external and GetServerTime() <= external.expires and Model.Newer(external, localAnchor) then
+		return external
+	end
+	return localAnchor
+end
+
+-- Prefer our own observation when timestamps tie.
 ---@param routeID number
 ---@return SPFAnchor?
 function Timetable.Anchor(routeID)
-	return Store()[routeID]
+	return Select(Store()[routeID], Companion()[routeID])
 end
 
 -- Every sighting, as the plain data the planner takes.
@@ -74,6 +82,9 @@ function Timetable.Anchors()
 	local anchors = {}
 	for routeID, anchor in pairs(Store()) do
 		anchors[routeID] = anchor
+	end
+	for routeID, external in pairs(Companion()) do
+		anchors[routeID] = Select(anchors[routeID], external)
 	end
 	return anchors
 end
@@ -90,7 +101,7 @@ function Timetable.Visit(routeID, stop, at)
 		return nil
 	end
 	local route = ns.Routes[routeID]
-	return Model.Visit(route, stop, Phase(route, anchor, at))
+	return Model.VisitAt(route, stop, anchor, at)
 end
 
 -- Timetable topology never changes with sightings; build it only when a dock first needs it.
@@ -124,17 +135,16 @@ end
 ---@param dockID number
 ---@return SPFDeparture[]
 function Timetable.Departures(dockID)
-	local departures, now, serverNow, store = {}, ns.NowMs(), GetServerTime(), Store()
+	local departures, now, serverNow = {}, ns.NowMs(), GetServerTime()
 	for _, visit in ipairs(Timetable.Visits(dockID)) do
 		local routeID = visit.route
 		local route = ns.Routes[routeID]
 		if ns.RouteShown(route) then
-			local anchor = store[routeID]
+			local anchor = Timetable.Anchor(routeID)
 			local departure = { route = routeID, kind = route.kind, to = visit.to, known = false }
 			if anchor then
 				departure.known = true
-				departure.docked, departure.arriveIn, departure.departIn =
-					Model.Visit(route, visit.stop, Phase(route, anchor, now))
+				departure.docked, departure.arriveIn, departure.departIn = Model.VisitAt(route, visit.stop, anchor, now)
 				departure.seen = serverNow - anchor.seen
 			end
 			departures[#departures + 1] = departure
@@ -176,10 +186,10 @@ function Timetable.NextStop(routeID)
 		return nil
 	end
 	local route = ns.Routes[routeID]
-	local phase = Phase(route, anchor, ns.NowMs())
+	local now = ns.NowMs()
 	local dockID, soonest
 	for _, stop in ipairs(route.stops) do
-		local docked, arriveIn = Model.Visit(route, stop, phase)
+		local docked, arriveIn = Model.VisitAt(route, stop, anchor, now)
 		if not docked and (not soonest or arriveIn < soonest) then
 			dockID, soonest = stop.dock, arriveIn
 		end

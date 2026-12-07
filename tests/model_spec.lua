@@ -29,16 +29,16 @@ assert(Model.FormatCountdown(-3) == "0:00")
 local ratchet = Routes[241]
 local stop = ratchet.stops[1]
 local stay = stop.depart - stop.arrive
-local docked, arriveIn, departIn = Model.Visit(ratchet, stop, stop.arrive - 5000)
+local docked, arriveIn, departIn = Model.VisitAt(ratchet, stop, { epoch = 0, seen = 0 }, stop.arrive - 5000)
 assert(not docked and arriveIn == 5000 and departIn == 5000 + stay)
-docked, arriveIn, departIn = Model.Visit(ratchet, stop, stop.arrive + 1000)
+docked, arriveIn, departIn = Model.VisitAt(ratchet, stop, { epoch = 0, seen = 0 }, stop.arrive + 1000)
 assert(docked and arriveIn == nil and departIn == stay - 1000)
-docked, arriveIn = Model.Visit(ratchet, stop, stop.depart + 1000)
+docked, arriveIn = Model.VisitAt(ratchet, stop, { epoch = 0, seen = 0 }, stop.depart + 1000)
 assert(not docked and arriveIn == ratchet.period - stay - 1000)
 local wrap = Routes[303].stops[1]
 assert(wrap.depart < wrap.arrive)
-assert((Model.Visit(Routes[303], wrap, 10)))
-assert((Model.Visit(Routes[303], wrap, Routes[303].period - 10)))
+assert((Model.VisitAt(Routes[303], wrap, { epoch = 0, seen = 0 }, 10)))
+assert((Model.VisitAt(Routes[303], wrap, { epoch = 0, seen = 0 }, Routes[303].period - 10)))
 
 -- Menethil -> Southshore -> Auberdine: from Menethil the boat goes on to both.
 local southshore = Routes[11167]

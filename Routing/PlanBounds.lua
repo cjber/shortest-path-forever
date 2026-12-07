@@ -79,10 +79,17 @@ function PlanBounds.Lower(topology, edges, goal, options, check)
 			local adjacent = (list == 1 and backward or added)[current] or NO_EDGES
 			for i = 1, #adjacent, 2 do
 				local node, edge = adjacent[i], adjacent[i + 1]
-				local cost = best + edge.duration
-				if edge.route and not edge.aboard and not (anchors and anchors[edge.route]) then
-					cost = cost + options.routes[edge.route].period / 2
+				local duration = edge.duration
+				if edge.route and not edge.aboard then
+					local anchor = anchors and anchors[edge.route]
+					local route = options.routes[edge.route]
+					if not anchor then
+						duration = duration + route.period / 2
+					elseif anchor.stops then
+						duration = ns.Model.RideTime(route, edge.stop, edge.alighting, anchor)
+					end
 				end
+				local cost = best + duration
 				if not done[node] and (not lower[node] or cost < lower[node]) then
 					lower[node] = cost
 					local j = seat[node] or #nearest + 1
