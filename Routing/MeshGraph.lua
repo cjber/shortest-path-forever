@@ -883,6 +883,26 @@ function MeshTile.Record(tile, f)
 	return rec
 end
 
+---Validates the packed reach arcs (nav-format 4.5), streaming them to emit when requested.
+function MeshTile.ReadReachArcs(tile, emit)
+	local s, start = tile.s3, tile.s3start
+	local nverts, narcs, from = tile.ncomp + tile.nnodes, tile.narcs, 0
+	local vp, arcFlagAt = start[ARC_ENDS], start[ARC_FLAG] - 1
+	for k = 1, narcs do
+		local delta, to
+		delta, vp = varint(s, vp)
+		to, vp = varint(s, vp)
+		if to < 1 or to > nverts then
+			error("S3 arc vertex out of bounds")
+		end
+		if emit then
+			from = from + delta
+			emit(from, to, byte(s, arcFlagAt + k) % 2 == 1)
+		end
+	end
+	assert(vp == start[ARC_FLAG] and arcFlagAt + narcs + 1 == start[ARC_FLAG + 1], "S3 arc columns disagree")
+end
+
 ---Decodes the rest of S3 (Records first): the incoming list, the gate graph (CSR by from node) and the reach arcs,
 ---which the corridor reads (Routing/MeshCorridor.lua). tile.incoming[i] is { row, col, f, finish, lx, ly }: record f
 ---(1-based) of tile (row, col) landing on triangle finish at (lx, ly) in global steps; tile.landingNode[RecordKey(key,
@@ -896,39 +916,6 @@ function MeshTile.Graph(tile)
 	MeshTile.Records(tile)
 	local s, start = tile.s3, tile.s3start
 	graphTables(tile, T.GraphSource(tile, s, start))
-	-- reach arcs (4.5) over vertices 1 .. ncomp + nnodes, sorted by from: arcFirst[v] .. arcFirst[v + 1] - 1 are v's
-	-- arcs out, and backFirst[v] .. backFirst[v + 1] - 1 index (in backArc) its arcs in
-	local nverts, narcs, from = tile.ncomp + tile.nnodes, tile.narcs, 0
-	local arcFrom, arcTo, arcFalls, arcFirst, backFirst, backArc, into = {}, {}, {}, {}, {}, {}, {}
-	for v = 1, nverts do
-		into[v] = 0
-	end
-	local vp, arcFlagAt = start[ARC_ENDS], start[ARC_FLAG] - 1
-	for k = 1, narcs do
-		local d
-		d, vp = varint(s, vp)
-		from = from + d
-		arcFrom[k] = from
-		arcTo[k], vp = varint(s, vp)
-		arcFalls[k] = byte(s, arcFlagAt + k) % 2 == 1
-		into[arcTo[k]] = into[arcTo[k]] + 1
-	end
-	assert(vp == start[ARC_FLAG] and arcFlagAt + narcs + 1 == start[ARC_FLAG + 1], "S3 arc columns disagree")
-	local k, next = 1, 1
-	for v = 1, nverts + 1 do
-		while k <= narcs and arcFrom[k] < v do
-			k = k + 1
-		end
-		arcFirst[v], backFirst[v] = k, next
-		if v <= nverts then
-			next, into[v] = next + into[v], next
-		end
-	end
-	for j = 1, narcs do
-		local v = arcTo[j]
-		backArc[into[v]], into[v] = j, into[v] + 1
-	end
-	tile.arcFrom, tile.arcTo, tile.arcFalls, tile.arcFirst = arcFrom, arcTo, arcFalls, arcFirst
-	tile.backFirst, tile.backArc = backFirst, backArc
+	MeshTile.ReadReachArcs(tile)
 	return T.Grew(tile)
 end

@@ -105,9 +105,9 @@ for _, key in ipairs(keys) do
 			out("s", n - 1, e.to, math.floor(e.cost / 1.05 + 0.5), e.flag)
 		end
 	end
-	for k = 1, tile.narcs do
-		out("a", tile.arcFrom[k], tile.arcTo[k], tile.arcFalls[k] and 1 or 0)
-	end
+	T.ReadReachArcs(tile, function(from, to, falls)
+		out("a", from, to, falls and 1 or 0)
+	end)
 end
 """
 
