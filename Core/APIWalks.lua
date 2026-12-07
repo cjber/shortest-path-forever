@@ -249,6 +249,45 @@ function ns.WalkPath(owner, from, to, callback, opts)
 	return cancel
 end
 
+-- Refine the winning route's endpoint walks before trusting its time. A short straight-line distance between
+-- floors can hide a long detour, so keep planning on the measured cost until no candidate walk needs proof.
+---@param job SPFPathJob
+---@param from SPFPoint
+---@param to SPFPoint
+---@param measure fun(leg: SPFPendingWalk, options: SPFContextOptions): number|false|nil
+---@return number?, SPFAPINoRoute?, SPFLeg[]?, boolean?
+local function EstimateRoute(job, from, to, measure)
+	local options, now = ns.EstimateOptions(from, to)
+	local walks = {}
+	options.walks, options.endpointBounds = walks, true
+	if from.map == to.map and ns.Path.HasData(from.map) then
+		walks[1] =
+			{ from = from, to = to, cost = ns.Path.LowerBound(from.map, from, to), estimated = true, apart = true }
+	end
+	while true do
+		local plan = ns.Planner.Plan(options, job)
+		if not plan then
+			return nil, "unreachable"
+		end
+		local pending
+		for index = #plan.pendingWalks, 1, -1 do
+			local walk = plan.pendingWalks[index]
+			if ns.Path.HasData(walk.from.map) then
+				pending = walk
+				break
+			end
+		end
+		if not pending then
+			return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs, options.waterWalking
+		end
+		local cost = measure(pending, options)
+		if cost == nil then
+			return nil
+		end
+		walks[#walks + 1] = { from = pending.from, to = pending.to, cost = cost }
+	end
+end
+
 -- The route a journey would take between two places, with every leg's ends and each walk's bends, without starting a
 -- journey or touching the one under way. The plan is the estimate's own, in a path job; each walk is then searched like
 -- WalkPath's, one after another. A walk the walking maps cannot search keeps no waypoints.
@@ -322,7 +361,7 @@ function ns.PlanRoute(owner, from, to, callback)
 	job = ns.Path.Run(function(pathJob)
 		local seconds, reason, legs
 		if hasHeight then
-			seconds, reason, legs, waterMode = ns.EstimateRouteIn(pathJob, start, goal, function(leg, options)
+			seconds, reason, legs, waterMode = EstimateRoute(pathJob, start, goal, function(leg, options)
 				local cost
 				probe = ns.Path.FindCost(leg.from.map, leg.from, leg.to, function(yards, failure)
 					probe = nil
