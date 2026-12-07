@@ -81,6 +81,7 @@ local function measure(map, points, swim)
 				wet = wet + (w and yards or 0)
 			end)
 		end
+		T.Check()
 	end
 	return cost, wet
 end
