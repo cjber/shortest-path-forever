@@ -705,13 +705,58 @@ local function Unfollow(uid)
 	end
 end
 
+-- A waypoint the player ended a followed journey on, by TomTom's own key. TomTom restores saved waypoints at login,
+-- so the restore of one the player turned down must not become a journey again (#1547).
+---@param uid? TomTomWaypoint
+---@return string?
+local function WaypointKey(uid)
+	if type(uid) ~= "table" or not (Number(uid[1]) and Number(uid[2]) and Number(uid[3])) then
+		return nil
+	end
+	return Key(uid[1], uid[2], uid[3], Text(uid.title) and uid.title or nil)
+end
+
+---@param uid? TomTomWaypoint
+---@return boolean
+local function TurnedDown(uid)
+	local key = WaypointKey(uid)
+	local list = ns.charDB and ns.charDB.tomtomDismissed
+	return key ~= nil and type(list) == "table" and list[key] == true
+end
+
+---@param uid? TomTomWaypoint
+local function TurnDown(uid)
+	local key = WaypointKey(uid)
+	local charDB = ns.charDB
+	if not (key and charDB) then
+		return
+	end
+	local list = charDB.tomtomDismissed
+	if type(list) ~= "table" then
+		list = {}
+		charDB.tomtomDismissed = list
+	end
+	list[key] = true
+end
+
+-- The player set the arrow on the waypoint again: it is theirs to follow once more.
+---@param uid? TomTomWaypoint
+local function ForgetTurnedDown(uid)
+	local key = WaypointKey(uid)
+	local list = ns.charDB and ns.charDB.tomtomDismissed
+	if key and type(list) == "table" then
+		list[key] = nil
+	end
+end
+
 -- Follows a waypoint set earlier. A journey already planned (a guide's, or the player's own) is not replaced by it;
--- a guide's bridge waypoint takes the guide's stop over, except while a corpse run has it waiting.
+-- a guide's bridge waypoint takes the guide's stop over, except while a corpse run has it waiting. A restore of a
+-- waypoint the player turned down is not followed.
 ---@param uid TomTomWaypoint?
 local function FollowEarlier(uid)
 	local tomtom = hooked
 	local handover = uid and GuideStop(uid) and not (ns.Corpse and ns.Corpse.Active())
-	if uid and tomtom and (not ns.HasJourney() or handover) then
+	if uid and tomtom and (not ns.HasJourney() or handover) and not TurnedDown(uid) then
 		local valid = tomtom.IsValidWaypoint
 		if type(valid) ~= "function" or valid(tomtom, uid) then
 			Follow(uid)
@@ -784,8 +829,12 @@ function ns.RefreshTomTomFollow(toggled)
 			end
 			arrowWaypoint = type(uid) == "table" and uid or nil
 			-- TomTom sets the arrow from inside AddWaypoint, so this is still inside the caller's own call: Questie's
-			-- quest is noted and Zygor's step is current. Record it for the journey Follow starts below.
+			-- quest is noted and Zygor's step is current. Record it for the journey Follow starts below. A selection
+			-- after login is the player's, so a waypoint they turned down before is theirs to follow again.
 			if arrowWaypoint and not (ns.IsOwnTomTomWaypoint and ns.IsOwnTomTomWaypoint(arrowWaypoint)) then
+				if live then
+					ForgetTurnedDown(arrowWaypoint)
+				end
 				WaypointQuests(arrowWaypoint, nil)
 			end
 			Follow(uid)
@@ -851,13 +900,20 @@ hooksecurefunc(ns, "PlayerRequest", function() -- taint-ok: Shortest Path owns t
 	waiting, pickingUp = nil, false
 end)
 
--- A journey that ends, or is replaced by the player or another addon, leaves no waypoint behind.
-hooksecurefunc(ns, "JourneyChanged", function()
+-- A journey that ends, or is replaced by the player or another addon, leaves no waypoint behind. A journey the
+-- player cancels or skips turns its TomTom waypoint down: TomTom saves it and restores it at the next login, so
+-- following the restore would bring back a journey the player ended (#1547).
+hooksecurefunc(ns, "JourneyChanged", function(_, reason)
+	local followed = following
 	if not API.CurrentStop(WaypointOwner(current or following)) then
 		following = nil
 		if active then
 			current = nil
 			Forget()
+		end
+		-- The RestedXP bridge owns its waypoint and puts it back itself.
+		if followed and followed.source ~= "RXPGuides" and (reason == "cleared" or reason == "skipped") then
+			TurnDown(followed)
 		end
 	end
 	SyncArrow()

@@ -234,6 +234,18 @@ function Fake.New(saved, wayframe, modern)
 		end
 		profile[Key(uid[1], uid[2], uid[3], uid.title)] = copy
 	end
+
+	-- The waypoints saved for the next session, in the shape New takes them: what a reload would restore.
+	function tomtom.SavedWaypoints()
+		local list = {}
+		for _, uid in pairs(profile) do
+			if type(uid) == "table" then
+				list[#list + 1] = uid
+			end
+		end
+		return list
+	end
+
 	return tomtom
 end
 

@@ -481,6 +481,7 @@
 ---@field taxiVersion number
 ---@field taxiScanned? boolean
 ---@field guideWaypoint? SPFGuideWaypoint
+---@field tomtomDismissed? table<string, boolean> -- TomTom waypoints the player stopped following (Core/TomTom.lua)
 ---@field journey? SPFKeptJourney|SPFKeptStops -- the player's own journey, kept across a reload (Resume.lua)
 ---@field journeyStops? {stops: SPFAPIStop[], manual: boolean} -- the Journey stops draft
 ---@field bind? SPFBindPoint
