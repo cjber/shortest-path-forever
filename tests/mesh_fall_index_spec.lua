@@ -62,6 +62,22 @@ local ok, walk = pcall(Mesh.Walk, MAP, { x = ax, y = ay, z = 30 }, { x = bx, y =
 assert(ok and walk, "a walk along the plateau reads no fall, so the unreadable one is no error: " .. tostring(walk))
 print("fall index: a walk that never reads a record does not derive it")
 
+-- The topology prepass must leave an unproven landing for exact search, even when it visits the ledge.
+local function placed(x, y, z)
+	local wx, wy = build.world(ROW, COL, x, y)
+	local tile = Mesh.Use(ROW, COL)
+	local X, Y = wx * T.STEPS, wy * T.STEPS
+	return { tile = tile, t = assert(T.Locate(tile, X, Y, z)), x = X, y = Y, z = z }
+end
+Mesh.Begin(MAP, { falls = true })
+local start, goal = placed(300, 400, 30), placed(1300, 400, 0)
+local checked, reached = pcall(Mesh.MayReach, { start }, { goal })
+Mesh.Release()
+assert(
+	checked and reached,
+	"the topology probe must leave lazy landing derivation to exact search: " .. tostring(reached)
+)
+
 -- the record a search reads at a ledge it passes again and again, with the collector running between the reads: its
 -- landing point is derived (LAND_DERIVED bit 0), its triangle stored
 install(1)
