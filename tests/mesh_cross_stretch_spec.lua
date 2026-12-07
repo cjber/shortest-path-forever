@@ -85,3 +85,20 @@ do
 		start, goal = goal, start
 	end
 end
+
+-- The reverse funnel turns on the seam endpoint at a later portal than the crossing.
+do
+	local walk = ns.MeshWalk
+	Mesh.Begin(MAP, { falls = false })
+	local start = assert(walk.place(MAP, world(COL, 300, 100)))[1]
+	local goal = assert(walk.place(MAP, world(COL + 1, 1900, 1940)))[1]
+	local result = Mesh.Spread({ goal }, { start }, { reverse = true })
+	assert(result.cost[1], "reverse spread crosses the constrained seam")
+	local _, path = result.path(1)
+	local line = {}
+	walk.addReversed(line, path, goal.tile)
+	local points = walk.finish(line)
+	assert(#points == 3 and points[1].col == COL and points[3].col == COL + 1)
+	assert(points[2].z == 0 and points[2].col == COL + 1, "the seam keeps its floor and outgoing tile")
+	Mesh.Release()
+end

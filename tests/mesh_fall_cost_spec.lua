@@ -15,7 +15,7 @@ end
 
 -- The plateau at `height` (pieces 0) and the floor at 0 (piece 1), 450 yd apart in x, joined by one fall from the
 -- plateau's corner nearest the floor to the floor's corner nearest the plateau.
-local function install(height)
+local function install(height, landingX)
 	local tile = build.tile(ROW, COL)
 	build.grid(tile, {
 		x0 = 16,
@@ -29,7 +29,7 @@ local function install(height)
 		end,
 	})
 	local first = #tile.tris
-	build.grid(tile, { x0 = 1216, y0 = 16, n = 10, m = 10, s = 75, piece = 1 })
+	build.grid(tile, { x0 = landingX, y0 = 16, n = 10, m = 10, s = 75, piece = 1 })
 	local function at(lo, hi, x, y)
 		for t = lo, hi do
 			for _, v in ipairs(tile.tris[t]) do
@@ -50,7 +50,7 @@ local function install(height)
 			end
 		end
 	end
-	local landing = { 1216, 391 }
+	local landing = { landingX, 391 }
 	tile.falls[1] = {
 		height = height,
 		cs = 150,
@@ -66,7 +66,7 @@ local function install(height)
 end
 
 local HEIGHT = 12
-install(HEIGHT)
+install(HEIGHT, 1216)
 local pending
 Mesh.after = function(fn)
 	pending = fn
@@ -88,3 +88,25 @@ end
 local want = planar + 7 * math.sqrt(2 * HEIGHT / 19.2911)
 assert(math.abs(cost - want) < 0.01, string.format("cost %.3f, want %.3f (planar %.3f)", cost, want, planar))
 print(string.format("mesh fall cost: %.3f yd, the fall's %.2f yd of time included", cost, cost - planar))
+
+-- In reverse the destination of the link is the physical ledge. Render its height before the marked landing.
+install(HEIGHT, 796)
+local W = ns.MeshWalk
+Mesh.Begin(MAP, { falls = true })
+local start = assert(W.place(MAP, world(300, 400, HEIGHT)))[1]
+local goal = assert(W.place(MAP, world(1450, 400, 0)))[1]
+local result = Mesh.Spread({ goal }, { start }, { reverse = true })
+assert(result.cost[1], "reverse spread reaches the ledge through the fall")
+local _, reverse = result.path(1)
+local line = {}
+W.addReversed(line, reverse, goal.tile)
+local rendered = W.finish(line)
+local count = 0
+for i, point in ipairs(rendered) do
+	if point.fall then
+		count = count + 1
+		assert(rendered[i - 1].z == HEIGHT and point.z == 0 and point.link > 0)
+	end
+end
+assert(count == 1)
+Mesh.Release()

@@ -171,7 +171,8 @@ local function addPath(line, path, tile)
 			fall = q.fall,
 			link = q.link and q.link / STEPS,
 			tile = q.tile or tile,
-			t = q.tile and q.t,
+			t = q.t,
+			z = q.z,
 		}
 	end
 end
@@ -187,8 +188,10 @@ local function addReversed(line, pathR, tile)
 			Y = q[2],
 			fall = nxt.fall,
 			link = nxt.link and nxt.link / STEPS,
-			tile = nxt.tile or tile,
-			t = nxt.tile and nxt.t,
+			tile = q.tile or tile,
+			t = q.t,
+			z = q.z,
+			departure = q.departure,
 		}
 	end
 end
@@ -573,8 +576,9 @@ local function finish(line)
 	local points, flat, deep, z = {}, 0, 0, nil
 	for _, q in ipairs(line) do
 		local prev = points[#points]
+		local departure = q.departure or q.tile
 		if prev and not q.link and q.X == prev.X and q.Y == prev.Y then
-			prev.row, prev.col = q.tile.row, q.tile.col
+			prev.row, prev.col = departure.row, departure.col
 			-- The placed end may repeat the last XY with its authoritative floor height.
 			if q.z and q.z ~= prev.z then
 				local prior = points[#points - 1]
@@ -599,8 +603,8 @@ local function finish(line)
 				z = qz,
 				fall = q.fall,
 				link = q.link,
-				row = q.tile.row,
-				col = q.tile.col,
+				row = departure.row,
+				col = departure.col,
 			}
 			points[#points + 1] = p
 			if prev and not p.fall then

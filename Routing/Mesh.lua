@@ -1423,7 +1423,7 @@ function Mesh.Spread(starts, targets, opts)
 								link = c,
 								fall = not rec.step,
 								land = tile,
-								landT = rec.finish,
+								landT = rec.start,
 							}
 						)
 						push(id2, g2 + h(rec.qx, rec.qy))
@@ -1777,7 +1777,7 @@ function Mesh.Spread(starts, targets, opts)
 		local chain = {}
 		while par[id] do
 			local b = 6 * id
-			local e = { EB[b], EB[b + 1], EB[b + 2], EB[b + 3], EB[b + 4], EB[b + 5], shared = sh[id] }
+			local e = { EB[b], EB[b + 1], EB[b + 2], EB[b + 3], EB[b + 4], EB[b + 5], shared = sh[id], label = id }
 			local x = extra[id]
 			if x then
 				e.near, e.from, e.into, e.pin = x.near, x.from, x.into, x.pin
@@ -1836,6 +1836,71 @@ function Mesh.Spread(starts, targets, opts)
 			end
 			line = split
 		end
+		-- A funnel corner belongs to the corridor polygon at its portal, even on stacked ground. A reverse
+		-- corner can also coincide with a preceding tile crossing; that tile owns the departing walk.
+		local cursor, owner = 1, id
+		for k, point in ipairs(line) do
+			local x, y = point[1], point[2]
+			local epsilon = 8 * 2 ^ -52 * (math.abs(x) + math.abs(y) + 1)
+			local prior = line[k - 1]
+			while at[cursor] and at[cursor] <= point.i do
+				local edge = chain[cursor]
+				if
+					reverse
+					and prior
+					and at[cursor] > prior.i
+					and Tl[owner] ~= Tl[edge.label]
+					and not point.departure
+					and not edge.near
+					and not edge.ledge
+				then
+					local dx, dy = edge[3] - edge[1], edge[4] - edge[2]
+					local px, py = x - edge[1], y - edge[2]
+					local length = sqrt(dx * dx + dy * dy)
+					local projection = px * dx + py * dy
+					if
+						length > 0
+						and math.abs(px * dy - py * dx) <= epsilon * length
+						and projection >= -epsilon * length
+						and projection <= (length + epsilon) * length
+					then
+						point.departure = Tl[owner]
+					end
+				end
+				owner = edge.label
+				cursor = cursor + 1
+			end
+			if not point.tile then
+				local tile, poly = Tl[owner], Pl[owner]
+				point.tile = tile
+				T.Stack(tile, x, y, function(triangle)
+					if polyOf(tile, triangle) == poly and (not point.t or triangle < point.t) then
+						point.t = triangle
+					end
+				end)
+				-- Rounding at a split intersection can place the point just past its polygon's edge.
+				if not point.t then
+					local first, count = polygon(tile, poly)
+					local best = epsilon * epsilon
+					for k2 = first, first + count - 1 do
+						local triangle, edge = slot(tile, k2)
+						local ax, ay = vertex(tile, cornerOf(tile, triangle, edge))
+						local bx, by = vertex(tile, cornerOf(tile, triangle, (edge + 1) % 3))
+						local dx, dy = bx - ax, by - ay
+						local len2 = dx * dx + dy * dy
+						if len2 > 0 then
+							local t = math.max(0, math.min(1, ((x - ax) * dx + (y - ay) * dy) / len2))
+							local edgeX, edgeY = ax + t * dx, ay + t * dy
+							local d2 = (x - edgeX) ^ 2 + (y - edgeY) ^ 2
+							if d2 <= best then
+								best, point.t, point.z = d2, triangle, T.Height(tile, triangle, edgeX, edgeY)
+							end
+						end
+					end
+				end
+			end
+		end
+
 		local len = 0
 		for j = 2, #line do
 			len = len + dist(line[j - 1][1], line[j - 1][2], line[j][1], line[j][2])
