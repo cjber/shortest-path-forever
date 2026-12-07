@@ -715,8 +715,6 @@ L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
 L["Walks follow the ground you can walk."] =
 	"Пешие маршруты идут по земле, по которой можно пройти." -- mt
-L["A RestedXP route no longer drops while the guide moves to its next waypoint."] =
-	"Маршрут RestedXP сохраняется, пока руководство переключается на следующую точку." -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Левый клик: открыть настройки" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt
