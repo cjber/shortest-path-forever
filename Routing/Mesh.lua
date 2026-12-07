@@ -1994,8 +1994,8 @@ function Mesh.MayReach(starts, targets)
 			if row.step or S.falls then
 				local land = use(row.row, row.col)
 				if land then
-					-- Leave unstored landings to the exact search, which derives them only when needed.
-					local finish = rawget(row, "finish")
+					-- An unresolved landing leaves reachability to the exact search.
+					local finish = T.ProbeFinish(row)
 					if not finish then
 						return true
 					end

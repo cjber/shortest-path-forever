@@ -852,6 +852,11 @@ function MeshTile.Row(tile, f)
 	return tile.fall[f] or tile.decodeRow(f)
 end
 
+---The landing for a reachability probe, or nil if geometry cannot resolve it.
+function MeshTile.ProbeFinish(rec)
+	return rawget(rec, "finish") or landingTriangle(rec.tile, rec.start, rec.edge, rec.step)
+end
+
 ---Record f's landing triangle, derived alone when the bake left it to the runtime: an index over every landing
 ---(LandInto) reads no ledge or landing points.
 function MeshTile.Finish(tile, f)
