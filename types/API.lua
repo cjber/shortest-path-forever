@@ -54,7 +54,7 @@
 ---@field newFlightPath? boolean -- true on a walk to a flight master this character has not discovered
 
 ---@class SPFAPIDetail
----@field seconds number -- equal to Estimate's answer
+---@field seconds number -- equal to Estimate when both places omit z; includes measured endpoint walks otherwise
 ---@field legs SPFAPILeg[] -- fresh copies on every call, never SPF's own tables
 
 --- A place as the API names it: a uiMapID and normalized 0-1 coordinates.
@@ -149,7 +149,7 @@
 
 --- The route a journey would take, planned without starting one.
 ---@class SPFAPIPlannedRoute
----@field seconds number -- equal to Estimate's answer
+---@field seconds number -- equal to Estimate when both places omit z; includes measured endpoint walks otherwise
 ---@field legs SPFAPIRouteLeg[] -- fresh copies on every call
 ---@field navVersion string -- the walking data used for the waypoints
 
