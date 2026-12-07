@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.54.2] - 2026-12-07
+
+### Fixed
+
+- **A TomTom waypoint you stopped following no longer starts a journey again at the next login.** Cancelling or skipping the route leaves that waypoint out of the login restore, without removing TomTom's own waypoint. Thanks to irspeshal for the report.
+
 ## [1.54.1] - 2026-12-06
 
 ### Fixed
