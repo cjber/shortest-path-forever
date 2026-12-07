@@ -341,6 +341,26 @@ local function localMisses(map, starts, groups, rate)
 	return misses
 end
 
+-- The diagonal proof can pin all four tiles. On budget exhaustion restart the exact search with fresh pins.
+-- A child coroutine lets the probe yield through Check on Lua 5.1 while keeping unrelated errors fatal.
+local function diagonalMayReach(map, opts, starts, goals)
+	local probe = coroutine.create(Mesh.MayReach)
+	local ok, reached = coroutine.resume(probe, starts, goals)
+	while ok and coroutine.status(probe) ~= "dead" do
+		coroutine.yield()
+		ok, reached = coroutine.resume(probe)
+	end
+	if ok then
+		return reached
+	end
+	if not T.IsBudgetError(reached) then
+		error(reached, 0)
+	end
+	Mesh.Release()
+	Mesh.Begin(map, opts)
+	return true
+end
+
 -- The walk from ends `starts` to ends `goals` (place): its line ({ X, Y, z or tile and t, fall, link } in walking
 -- order), or nil.
 local function plan(map, starts, goals, opts, stats)
@@ -370,26 +390,30 @@ local function plan(map, starts, goals, opts, stats)
 			-- Spread pins one crossing per polygon edge, so through steep ground it can miss a walk; Run's turn points
 			-- find it, as in drawEdge. Run marks the ends it reaches, so it gets copies.
 			local from, to = copyEnds(starts), copyEnds(goals)
-			Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = near })
-			local s = Mesh.Running()
-			Mesh.Run(from, to, true)
-			stats.expanded, stats.searches, stats.runDrawn =
-				stats.expanded + s.expanded, stats.searches + 1, stats.runDrawn + 1
-			local reached
-			for _, q in ipairs(to) do
-				if q.g and (not reached or q.g < reached.g) then
-					reached = q
+			local search = { falls = falls, rate = opts.rate, allow = near }
+			Mesh.Begin(map, search)
+			local diagonal = a.tile.row ~= b.tile.row and a.tile.col ~= b.tile.col
+			if not diagonal or diagonalMayReach(map, search, from, to) then
+				local s = Mesh.Running()
+				Mesh.Run(from, to, true)
+				stats.expanded, stats.searches, stats.runDrawn =
+					stats.expanded + s.expanded, stats.searches + 1, stats.runDrawn + 1
+				local reached
+				for _, q in ipairs(to) do
+					if q.g and (not reached or q.g < reached.g) then
+						reached = q
+					end
+				end
+				local chain = reached and Mesh.Trace(reached)
+				if chain then
+					best, line = reached.g, {}
+					for _, c in ipairs(chain) do
+						line[#line + 1] = { X = c.X, Y = c.Y, z = c.z, fall = c.fall, link = c.link, tile = a.tile }
+					end
+					stats.mode = "direct"
 				end
 			end
-			local chain = reached and Mesh.Trace(reached)
 			Mesh.Release()
-			if chain then
-				best, line = reached.g, {}
-				for _, c in ipairs(chain) do
-					line[#line + 1] = { X = c.X, Y = c.Y, z = c.z, fall = c.fall, link = c.link, tile = a.tile }
-				end
-				stats.mode = "direct"
-			end
 		end
 	end
 	-- The near tiles make a rectangle, and a walk that leaves it crosses its border at some q, so it costs at least

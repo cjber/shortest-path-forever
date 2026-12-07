@@ -80,3 +80,37 @@ assert(T.Resident() == 1, "the ended walk holds nothing past the budget, residen
 T.Clear()
 T.budget = 50 * 1024 * 1024
 print("mesh budget: byte budget held, pins and decodes past it raise, a walk's derivations charged and released")
+
+-- A diagonal topology probe may need all four tiles, while the exact search can trim intermediate tiles.
+local diagonal = {}
+for row = ROW, ROW + 1 do
+	for col = ROW, ROW + 1 do
+		local tile = build.tile(row, col)
+		build.grid(tile, { x0 = 16, y0 = 16, n = 20, m = 20, s = 100, piece = 0 })
+		diagonal[row * build.ROW + col] = tile
+	end
+end
+build.gates(diagonal)
+build.install(env, 9, diagonal, build.gateEdges(diagonal))
+ax, ay = build.world(ROW, ROW, 950, 950)
+bx, by = build.world(ROW + 1, ROW + 1, 950, 950)
+
+local Mesh = ns.Mesh
+local spread, isBudgetError = Mesh.Spread, T.IsBudgetError
+local exhausted = false
+Mesh.Spread = function()
+	Mesh.Spread = spread
+	return { cost = {} }, 0
+end
+T.IsBudgetError = function(reason)
+	exhausted = isBudgetError(reason)
+	return exhausted
+end
+T.budget = 160000
+local walk = Mesh.Walk(9, { x = ax, y = ay, z = 0 }, { x = bx, y = by, z = 0 })
+assert(exhausted, "the diagonal probe exceeded the tile budget")
+assert(walk, "the exact search still found the walk after releasing the probe's pins")
+assert(not Mesh.Running(), "the walk released its search state")
+T.IsBudgetError = isBudgetError
+T.Clear()
+T.budget = 50 * 1024 * 1024

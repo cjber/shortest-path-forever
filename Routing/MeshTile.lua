@@ -787,6 +787,10 @@ end
 
 local OVER = "the mesh tiles a search holds pass the heap budget"
 
+function MeshTile.IsBudgetError(reason)
+	return reason == OVER
+end
+
 ---Tile (row, col) of `map` with its header parsed (sections decode on first use), or false when the map has none.
 function MeshTile.Get(map, row, col)
 	local tile = load(cache, map, row, col)
