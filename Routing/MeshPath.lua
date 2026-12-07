@@ -74,7 +74,8 @@ local function measure(map, points, swim)
 			cost = cost + b.link
 		else
 			local tile = get(a.row, a.col)
-			stretches(tile, T.Locate(tile, a.X, a.Y, a.z), a.X, a.Y, b.X, b.Y, get, function(s0, s1, w)
+			local triangle = a.departureTriangle or T.Locate(tile, a.X, a.Y, a.z)
+			stretches(tile, triangle, a.X, a.Y, b.X, b.Y, get, function(s0, s1, w)
 				local yards = (s1 - s0) * length
 				cost = cost + (w and swim or 1) * yards
 				wet = wet + (w and yards or 0)

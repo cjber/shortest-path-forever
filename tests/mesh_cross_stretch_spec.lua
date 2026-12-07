@@ -88,10 +88,33 @@ end
 
 -- The reverse funnel turns on the seam endpoint at a later portal than the crossing.
 do
+	-- Put water under B's dry deck. Its upper gate now has one distinct piece under it.
+	local firstWater = #b.cls + 1
+	build.grid(b, { x0 = LO, y0 = 1916, n = 4, m = 2, s = 50, piece = 1 })
+	for t = firstWater, #b.cls do
+		b.cls[t] = 2
+	end
+	local hi = LO + 100
+	for _, gate in ipairs(b.gates) do
+		if gate.side == 3 then
+			gate.lo, gate.hi, gate.z0, gate.z1, gate.floor = LO, hi, 3, 0, 1
+		end
+	end
+	for _, pair in ipairs({ { a, 2 }, { b, 3 } }) do
+		for _, gate in ipairs(pair[1].gates) do
+			if gate.side == pair[2] then
+				for _, peer in ipairs(gate.peers) do
+					peer[3] = hi
+				end
+			end
+		end
+	end
+	local map = MAP + 2
+	build.install(env, map, tiles)
 	local walk = ns.MeshWalk
-	Mesh.Begin(MAP, { falls = false })
-	local start = assert(walk.place(MAP, world(COL, 300, 100)))[1]
-	local goal = assert(walk.place(MAP, world(COL + 1, 1900, 1940)))[1]
+	Mesh.Begin(map, { falls = false })
+	local start = assert(walk.place(map, world(COL, 300, 100)))[1]
+	local goal = assert(walk.place(map, world(COL + 1, 1900, 1940)))[1]
 	local result = Mesh.Spread({ goal }, { start }, { reverse = true })
 	assert(result.cost[1], "reverse spread crosses the constrained seam")
 	local _, path = result.path(1)
@@ -101,4 +124,20 @@ do
 	assert(#points == 3 and points[1].col == COL and points[3].col == COL + 1)
 	assert(points[2].z == 0 and points[2].col == COL + 1, "the seam keeps its floor and outgoing tile")
 	Mesh.Release()
+
+	-- Force this reconstructed segment through the public pricing entry point.
+	local segmentStart, segmentEnd = points[2], points[3]
+	local request = Mesh.Request
+	Mesh.Request = function(_, _, _, opts, callback)
+		local cost, wet = opts.measure({ segmentStart, segmentEnd })
+		callback({ points = { segmentStart, segmentEnd }, cost = cost, wet = wet })
+		return {}
+	end
+	local priced, cost
+	Mesh.Find(map, segmentStart, segmentEnd, function(resultPoints, resultCost)
+		priced, cost = resultPoints, resultCost
+	end)
+	Mesh.Request = request
+	assert(priced and priced[1].z == 0 and priced.wet == 0, "the seam departs on the dry deck")
+	assert(math.abs(cost - walk.dist(segmentStart.x, segmentStart.y, segmentEnd.x, segmentEnd.y)) < 1e-9)
 end

@@ -1865,6 +1865,21 @@ function Mesh.Spread(starts, targets, opts)
 						and projection <= (length + epsilon) * length
 					then
 						point.departure = Tl[owner]
+						-- Price the next segment on the surface the search crossed. The display floor
+						-- can lie on the other side of the seam, even at a different height.
+						local tile = point.departure
+						local first = polygon(tile, Pl[owner])
+						local triangle = slot(tile, first)
+						local piece, kind = T.piece(tile, triangle), class(tile, triangle)
+						T.Stack(tile, x, y, function(candidate)
+							if
+								T.piece(tile, candidate) == piece
+								and class(tile, candidate) == kind
+								and (not point.departureTriangle or candidate < point.departureTriangle)
+							then
+								point.departureTriangle = candidate
+							end
+						end)
 					end
 				end
 				owner = edge.label

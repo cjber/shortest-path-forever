@@ -192,6 +192,7 @@ local function addReversed(line, pathR, tile)
 			t = q.t,
 			z = q.z,
 			departure = q.departure,
+			departureTriangle = q.departureTriangle,
 		}
 	end
 end
@@ -579,6 +580,7 @@ local function finish(line)
 		local departure = q.departure or q.tile
 		if prev and not q.link and q.X == prev.X and q.Y == prev.Y then
 			prev.row, prev.col = departure.row, departure.col
+			prev.departureTriangle = q.departureTriangle
 			-- The placed end may repeat the last XY with its authoritative floor height.
 			if q.z and q.z ~= prev.z then
 				local prior = points[#points - 1]
@@ -605,6 +607,7 @@ local function finish(line)
 				link = q.link,
 				row = departure.row,
 				col = departure.col,
+				departureTriangle = q.departureTriangle,
 			}
 			points[#points + 1] = p
 			if prev and not p.fall then
