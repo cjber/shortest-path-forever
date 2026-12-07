@@ -118,15 +118,18 @@ local lastRead
 local snapshot = {}
 
 -- Map tooltips and new journeys can ask while the travel ticker is asleep.
--- Reuse the same snapshot when several consumers read it in one client frame.
+-- Share one reading per countdown second across tooltips, the tracker and planner estimates.
 function ns.CompanionTimetables()
 	local voyager, nauticus = VoyagerForeverAPI, NauticusClassic
-	local frameTime = GetTime()
-	if (not voyager and not nauticus) or frameTime == lastRead or InCombatLockdown() then
+	if not voyager and not nauticus then
 		return snapshot
 	end
-	lastRead = frameTime
-	local now, server = ns.NowMs(), GetServerTime()
+	local server = GetServerTime()
+	if server == lastRead or InCombatLockdown() then
+		return snapshot
+	end
+	lastRead = server
+	local now = ns.NowMs()
 	snapshot = {}
 	for id, mapping in pairs(routes) do
 		local route = ns.Routes[id]

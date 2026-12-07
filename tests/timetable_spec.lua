@@ -109,7 +109,7 @@ local function login(saved, companions)
 	end
 	fire("ADDON_LOADED", "ShortestPathForever")
 	return ns, ns.Timetable, function()
-		clock.time = clock.time + 0.01
+		clock.time, clock.server = clock.time + 1, clock.server + 1
 	end
 end
 local function advance(seconds)
@@ -321,6 +321,7 @@ tick()
 equal(Timetable.Anchor(routeID), nil, "untimed Voyager estimate and stale Nauticus sighting")
 
 nauticus.synced = observed - 40
+equal(Timetable.Anchor(routeID), nil, "timetable consumers share one snapshot per second")
 tick()
 departureIn(7000, "Nauticus predicts the next departure across a full cycle")
 equal(Timetable.Anchors()[routeID].seen, observed - 40, "planner receives server-clock sighting time")
@@ -347,7 +348,7 @@ tick()
 departureIn(7000, "malformed Voyager countdown falls back to Nauticus")
 voyager.departure = 19
 
-local localAnchor = { epoch = ns.NowMs() - ns.Routes[routeID].stops[1].depart + 23010, seen = observed - 30 }
+local localAnchor = { epoch = ns.NowMs() - ns.Routes[routeID].stops[1].depart + 24000, seen = observed - 30 }
 assert(Timetable.Sighted(routeID, localAnchor))
 voyager.seen = localAnchor.seen
 tick()
