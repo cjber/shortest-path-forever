@@ -631,6 +631,22 @@ function Hazards.Profile(from, goal, here, landing)
 		return dx * dx + dy * dy <= CONNECTOR_RADIUS ^ 2
 			and (TransportNear(start.map, start.x, start.y) or TransportNear(target.map, target.x, target.y))
 	end
+	-- Keep the original pricing order on each map. Hazards on other maps always contribute zero.
+	local townsByMap, zonesByMap, empty = {}, {}, {}
+	local function addToMap(byMap, map, value)
+		local entries = byMap[map]
+		if not entries then
+			entries = {}
+			byMap[map] = entries
+		end
+		entries[#entries + 1] = value
+	end
+	for _, town in ipairs(active) do
+		addToMap(townsByMap, town.map, town)
+	end
+	for _, id in ipairs(ids) do
+		addToMap(zonesByMap, ns.Zones[id].map, id)
+	end
 	-- The mean factor along a straight walk: what a walk baked without hazards costs here. A town counts the share of
 	-- the walk inside it; a zone, the share of samples inside its map's box that the zone's map holds. shares, when
 	-- given, are the walk's baked Hazards.Shares, which a first plan reads for thousands of walks instead of sampling.
@@ -646,11 +662,11 @@ function Hazards.Profile(from, goal, here, landing)
 			end
 			return 1 + extra
 		end
-		for _, town in ipairs(active) do
+		for _, town in ipairs(townsByMap[map] or empty) do
 			extra = extra + TownShare(town, map, ax, ay, bx, by) * (TOWN_COST - 1)
 		end
 		local length = math.sqrt(Distance2(ax, ay, bx, by))
-		for _, id in ipairs(ids) do
+		for _, id in ipairs(zonesByMap[map] or empty) do
 			extra = extra + ZoneShare(id, map, ax, ay, bx, by, length) * (zones[id] - 1)
 		end
 		return 1 + extra
