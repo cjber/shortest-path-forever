@@ -102,6 +102,22 @@ class MeshBlocksTest(unittest.TestCase):
         self.assertEqual(got["tile"], {r * KEY + c: b for (_m, r, c), b in blobs.items()})
         self.assertEqual(got["far"], {r * KEY + c: b for (_m, r, c), b in fars.items()})
 
+    def test_duplicate_tile_bytes_share_one_literal_inside_a_block(self):
+        data = blob(b"s0", noise(0, 400), b"", b"")
+        tiles = {(0, 52, c): data for c in (28, 29, 36)}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mesh_blocks.write(root, tiles, groups(tiles, data))
+            files = list(root.glob("Mesh/*/Tiles.lua"))
+            self.assertEqual(len(files), 2)
+            for path in files:
+                text = path.read_bytes()
+                self.assertEqual(text.count(mesh_blocks.literal(data)), 1)
+                self.assertIn(b"]=T[", text)
+            got = self.dump(root)
+        self.assertEqual(got["tile"], {r * KEY + c: data for _, r, c in tiles})
+        self.assertEqual(got["far"], {r * KEY + c: data for _, r, c in groups(tiles)})
+
     def test_the_literal_escapes_only_what_the_lexer_reads_otherwise(self):
         data = bytes(range(256)) + b"\x001\x00a\\0\r\n"
         text = mesh_blocks.literal(data)

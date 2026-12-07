@@ -76,15 +76,31 @@ def hilbert(row, col):
 
 
 def group(entries, overhead):
-    """Splits `entries`, [(key, text)] in curve order, into blocks whose text plus `overhead` stays within CAP."""
+    """Split curve-ordered (key, escaped literal body) pairs by their unshared assignment sizes."""
     blocks, size = [], 0
     for key, text in entries:
-        if not blocks or size + len(text) > CAP:
+        length = len(text) + len(str(key)) + len(b'T[] = ""\n')
+        if not blocks or size + length > CAP:
             blocks.append([])
             size = overhead
         blocks[-1].append((key, text))
-        size += len(text)
+        size += length
     return blocks
+
+
+def block_rows(block):
+    """Emit duplicate strings as references to an earlier key in the same load-on-demand block."""
+    seen = {}
+    rows = []
+    for key, text in block:
+        previous = seen.setdefault(text, key)
+        assignment = f'T[{key}] = "'.encode() + text + b'"\n'
+        if previous != key:
+            alias = f"T[{key}]=T[{previous}]\n".encode()
+            if len(alias) < len(assignment):
+                assignment = alias
+        rows.append(assignment)
+    return b"".join(rows)
 
 
 def block_name(map_id, n, far_copy=False):
@@ -120,11 +136,11 @@ def pack(blobs, groups, interface):
             entries = []
             for row, col in sorted((rc for m, *rc in source if m == map_id), key=lambda rc: hilbert(*rc)):
                 text = literal(source[(map_id, row, col)])
-                entries.append((row * KEY + col, f'T[{row * KEY + col}] = "'.encode() + text + b'"\n'))
+                entries.append((row * KEY + col, text))
             for n, block in enumerate(group(entries, len(head)), 1):
                 name = block_name(map_id, n, far_copy)
                 files[f"Mesh/{name}/{name}.toc"] = toc(interface, map_id, n, far_copy)
-                files[f"Mesh/{name}/Tiles.lua"] = head + b"".join(text for _key, text in block)
+                files[f"Mesh/{name}/Tiles.lua"] = head + block_rows(block)
                 for key, _text in block:
                     where[far_copy][key] = n
         digest = hashlib.sha256()
