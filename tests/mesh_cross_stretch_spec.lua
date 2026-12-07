@@ -55,6 +55,35 @@ end
 assert(inside, "the line steps over the A - B seam inside the peer stretch")
 print(string.format("mesh cross stretch: %.1f yd, the A - B seam crossed where the floors meet", w.length))
 
+-- A gate can bind several polygon edges. Each emitted crossing still lies on the source edge being expanded.
+do
+	local T, edges = ns.MeshTile, ns.MeshEdges
+	Mesh.Begin(MAP, { falls = false })
+	local tile = Mesh.Use(ROW, COL)
+	local crossings = 0
+	for key, gate in pairs(tile.edgeGate) do
+		if tile.gate[gate].side == 2 then
+			local triangle, edge = math.floor(key / 3), key % 3
+			local polygon = T.polyOf(tile, triangle)
+			local boundary = T.EdgeIn(tile, polygon, triangle, edge)
+			local ax = T.vertex(tile, T.cornerOf(tile, triangle, edge))
+			local bx = T.vertex(tile, T.cornerOf(tile, triangle, (edge + 1) % 3))
+			for i = 1, edges.Beyond(tile, polygon, boundary, Mesh.Use) do
+				if edges.bTile[i] ~= tile then
+					local cx, dx = edges.bCx[i], edges.bDx[i]
+					for _, u in ipairs({ edges.bU0[i], edges.bU1[i] }) do
+						local x = cx + u * (dx - cx)
+						assert(x >= math.min(ax, bx) and x <= math.max(ax, bx), "crossing stays on its source edge")
+					end
+					crossings = crossings + 1
+				end
+			end
+		end
+	end
+	assert(crossings > 1, "the fixture exercises overlapping edges")
+	Mesh.Release()
+end
+
 -- Short, straight walks can emit the placed goal on top of a point already drawn at the same XY.
 -- The placed height wins when the renderer merges those points.
 do

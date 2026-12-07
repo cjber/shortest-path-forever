@@ -14,7 +14,7 @@ ns.MeshEdges = Edges
 
 local T = ns.MeshTile
 local vertex, cornerOf, polyOf, polygon, slot = T.vertex, T.cornerOf, T.polyOf, T.polygon, T.slot
-local floor, OPEN = math.floor, T.OPEN
+local floor, min, max, OPEN = math.floor, math.min, math.max, T.OPEN
 
 -- The far polygon edges beyond edge e of polygon P, into the reused buffer: far tile, polygon and edge, the far edge's
 -- ends c (its corner) and d, the stretch u0..u1 of c -> d that touches this edge, and how to measure along it (SHARED:
@@ -96,11 +96,17 @@ function Edges.Beyond(tile, P, e, use, reverse)
 	if row and other then
 		local alongY = row.side < 2
 		local base = alongY and other.gy or other.gx
+		-- A gate can bind several polygon edges. Its peer overlap may extend beyond this edge.
+		local start, count = polygon(tile, P)
+		local ax, ay = vertex(tile, cornerOf(tile, t, te))
+		local bx, by = vertex(tile, cornerOf(tile, slot(tile, start + (e + 1) % count)))
+		local sourceA, sourceB = alongY and ay or ax, alongY and by or bx
+		local sourceLo, sourceHi = min(sourceA, sourceB), max(sourceA, sourceB)
 		local peers = row.peers
 		for i = 1, #peers, 3 do
 			local edges = other.gateEdges[peers[i] + 1]
-			if edges then
-				local lo, hi = base + peers[i + 1], base + peers[i + 2]
+			local lo, hi = max(sourceLo, base + peers[i + 1]), min(sourceHi, base + peers[i + 2])
+			if edges and lo < hi then
 				for _, kb in ipairs(edges) do
 					n = putKey(n, other, kb, alongY and ALONG_Y or ALONG_X)
 					-- the peer overlap as a stretch of the far edge
