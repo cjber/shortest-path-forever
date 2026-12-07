@@ -84,9 +84,14 @@ end
 ---@param route SPFRoute
 ---@param from SPFStop
 ---@param to SPFStop
+---@param anchor? SPFAnchor
 ---@return number
-function Model.RideTime(route, from, to)
-	return (to.arrive - from.depart) % route.period
+function Model.RideTime(route, from, to, anchor)
+	local stops = anchor and anchor.stops
+	if stops then
+		from, to = stops[from.dock] or from, stops[to.dock] or to
+	end
+	return (to.arrive - from.depart) % (anchor and anchor.period or route.period)
 end
 
 -- Every phase at which the route passes within NEAR yards of (map, x, y) while moving. A docked boat is

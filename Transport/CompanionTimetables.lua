@@ -42,7 +42,7 @@ end
 ---@param route SPFRoute
 ---@return SPFCompanionAnchor?
 local function ReadVoyager(api, id, mapping, route, now, server)
-	if api:GetAPIVersion() ~= 1 or not mapping.service then
+	if api:GetAPIVersion() < 1 or not mapping.service then
 		return
 	end
 	local _, seconds, timed, _, path, age = api:GetNextArrival(mapping.service, mapping.side)
