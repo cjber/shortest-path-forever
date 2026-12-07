@@ -320,9 +320,14 @@ local function localMisses(map, starts, groups, rate)
 			to[#to + 1], owner[#owner + 1] = goal, i
 		end
 	end
-	local near = nearTiles(starts[1].tile, to[1].tile)
+	local source, target = starts[1].tile, to[1].tile
+	local near = nearTiles(source, target)
+	-- A diagonal may pin two extra tiles. Only probe when the allowed set is the tiles the exact run keeps pinned.
+	local probe = near and (source.row == target.row or source.col == target.col)
 	Mesh.Begin(map, { falls = true, rate = rate, allow = near })
-	Mesh.Run(starts, to, false)
+	if not probe or Mesh.MayReach(starts, to) then
+		Mesh.Run(starts, to, false)
+	end
 	Mesh.Release()
 	for j, goal in ipairs(to) do
 		if goal.g then

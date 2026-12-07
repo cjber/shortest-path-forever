@@ -1866,6 +1866,66 @@ function Mesh.Spread(starts, targets, opts)
 	return res, expanded
 end
 
+-- A negative reachability proof for a forward search in its allowed tiles. Each exact successor is a polygon
+-- across an edge or portal, around a shared vertex, down a recorded link, or in the same polygon. Ignoring the
+-- angle and downhill restrictions admits extra walks, so a hit needs the exact search but a miss is definitive.
+function Mesh.MayReach(starts, targets)
+	local wanted = {}
+	for _, target in ipairs(targets) do
+		for _, P in ipairs(target.polys or polysAt(target)) do
+			wanted[target.tile.key * KEY + P] = true
+		end
+	end
+	local tiles, polys, seen = {}, {}, {}
+	local function visit(tile, P)
+		local key = tile.key * KEY + P
+		if not seen[key] then
+			seen[key] = true
+			tiles[#tiles + 1], polys[#polys + 1] = tile, P
+		end
+	end
+	for _, start in ipairs(starts) do
+		local tile = use(start.tile.row, start.tile.col)
+		for _, P in ipairs(polysAt(start)) do
+			visit(tile, P)
+		end
+	end
+	local i = 1
+	while tiles[i] do
+		local tile, P = tiles[i], polys[i]
+		if wanted[tile.key * KEY + P] then
+			return true
+		end
+		local first, count = polygon(tile, P)
+		for e = 0, count - 1 do
+			for n = 1, beyond(tile, P, e, use, false) do
+				visit(bTile[n], bPoly[n])
+			end
+			local v = cornerOf(tile, slot(tile, first + e))
+			if bitAt(tile.slope, v) then
+				local x, y = vertex(tile, v)
+				for _, Q in ipairs(polysRound(tile, P, v, x, y)) do
+					visit(tile, Q)
+				end
+			end
+		end
+		for _, f in ipairs(tile.fallFrom and tile.fallFrom[P] or EMPTY) do
+			local row = T.Row(tile, f)
+			if row.step or S.falls then
+				local land = use(row.row, row.col)
+				if land then
+					visit(land, polyOf(land, T.Finish(tile, f)))
+				end
+			end
+		end
+		i = i + 1
+		if i % 4 == 0 then
+			Check()
+		end
+	end
+	return false
+end
+
 -- The search: from placed starts, each at no cost, to placed targets, until each is reached or nothing is left; with
 -- `any`, until the first is reached, the cheapest from any start. With one target, or with `any` and targets at one
 -- plane point (the floors of a point given no height), the search is A* toward it; else it settles them all (h = 0).
