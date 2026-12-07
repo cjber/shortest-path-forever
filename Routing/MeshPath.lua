@@ -375,13 +375,13 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 				end
 				f.costs = {}
 				-- Different entrances can use the same measured connector to this target.
-				local lengths = {}
+				local targetLengths = {}
 				for e, root, c, r in entrances(Coarse.Square(tile.row, tile.col), fseeds, not reverse) do
 					local k = nodeK[root % KEY]
-					if lengths[k] == nil then
-						lengths[k] = spreadLength(R, k, f.ends, tile, not reverse)
+					if targetLengths[k] == nil then
+						targetLengths[k] = spreadLength(R, k, f.ends, tile, not reverse)
 					end
-					f.costs[e] = { c, lengths[k] + r }
+					f.costs[e] = { c, targetLengths[k] + r }
 				end
 			end
 			if any and (f.place or next(f.costs)) then
