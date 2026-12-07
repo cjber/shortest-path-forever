@@ -187,14 +187,14 @@ function M.build(sim)
 		end
 		local folder = chunkName:match("^([^/\\]+)[/\\]")
 		local addon = folder and Taint.addonFolders[folder]
-		local key = (addon and "+" or "-") .. chunkName .. "\0" .. code
+		local key = (addon or "") .. "\0" .. chunkName .. "\0" .. code
 		local chunk
 		local bytecode = chunkCache[key]
 		if bytecode then
 			chunk = loadstring(bytecode, "@" .. chunkName)
 		else
 			if addon then
-				code = Instrument.rewrite(code, addon)
+				code = Instrument.rewrite(code, addon, true)
 			else
 				-- Blizzard code carries field taint too; its rewritten source is cached per pinned build.
 				code = Instrument.rewriteBlizzard(code, sim.cache .. "/taint", sim.build)

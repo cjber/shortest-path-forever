@@ -237,6 +237,13 @@ function Fake.New(saved, wayframe, modern)
 	return tomtom
 end
 
+function Fake.NewInSim(sim, saved, wayframe, modern)
+	-- This host-side stand-in represents the table created by the TomTom addon.
+	local tomtom = Fake.New(saved, wayframe, modern)
+	sim.taint.markTableCreation(tomtom, "TomTom")
+	return tomtom
+end
+
 -- RestedXP-TomTom 1.5.2 takes ownership by waypoint identity. The quiet delay is a fixture value.
 function Fake.Bridge(env)
 	local quietDelay = 1

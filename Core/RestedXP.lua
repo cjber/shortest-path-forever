@@ -253,7 +253,13 @@ local function Sync()
 		or (element.parent and (element.parent.completed or element.parent.skip))
 		or (element.text and element.completed)
 	then
-		Clear()
+		-- RestedXP invalidates the element its arrow still holds before it publishes the next one: UpdateGotoSteps
+		-- marks a reached waypoint skipped and UpdateMap() only schedules the map rebuild, which replaces the arrow
+		-- data through UpdateArrowData when it completes. Cancelling on that stale element dropped the journey until
+		-- the publication, so keep it and let the rebuild's own update retarget it (#1520).
+		if not hooked.updateMap then
+			Clear()
+		end
 		return
 	end
 	local map, x, y = element.zone, element.x, element.y

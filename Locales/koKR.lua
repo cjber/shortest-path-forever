@@ -685,6 +685,8 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 L["Equip %s, then use it when ready"] = "%s 장착 후 사용 가능해지면 사용"
 L["Walks follow the ground you can walk."] =
 	"걸어서 가는 경로가 실제로 걸을 수 있는 지면을 따라갑니다." -- mt
+L["A RestedXP route no longer drops while the guide moves to its next waypoint."] =
+	"가이드가 다음 경유지로 넘어가는 동안에도 RestedXP 경로가 유지됩니다." -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "왼쪽 클릭: 설정 열기" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift 클릭: RestedXP 가이드 계속하기" -- mt

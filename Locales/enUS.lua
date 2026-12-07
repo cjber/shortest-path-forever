@@ -93,6 +93,8 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Journeys can start with an engineering teleporter in your bags, cooldown counted."
 L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"
 L["Walks follow the ground you can walk."] = "Walks follow the ground you can walk."
+L["A RestedXP route no longer drops while the guide moves to its next waypoint."] =
+	"A RestedXP route no longer drops while the guide moves to its next waypoint."
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Left-click: open settings"
 L["Shift-click: resume the RestedXP guide"] = "Shift-click: resume the RestedXP guide"

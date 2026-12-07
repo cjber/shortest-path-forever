@@ -19,11 +19,13 @@ M.addonFolders = {} -- folder -> addon name
 M.globalTaint = {} -- global name -> addon that last wrote it
 M.globalInfo = {} -- global name -> { addon, file, line }
 M.listeners = { taint = {}, untaint = {} }
+M.onHook = nil -- a successful object-form hooksecurefunc, for the separate WFA-38 policy ledger
 
 -- (table, key) -> writer info. The outer table is weak-keyed so a table the game drops leaves no trace, and
 -- nothing is written into the table itself: next, # and pairs see exactly what they did without the sim.
 M.slots = setmetatable({}, { __mode = "k" })
 M.owners = setmetatable({}, { __mode = "k" }) -- table -> "blizzard" or "addon", from its first field write
+local tableCreators = setmetatable({}, { __mode = "k" }) -- table -> addon name, false for client, nil if untracked
 M.parents = setmetatable({}, { __mode = "k" }) -- table -> { parent table, key } it was first stored under
 M.globalObjects = setmetatable({}, { __mode = "k" }) -- table-valued global -> its global name
 M.hits = {} -- secure reads of an addon-tainted slot, for the scenario gate
@@ -68,9 +70,11 @@ function M.reset()
 	M.globalTaint, M.globalInfo = {}, {}
 	M.addonFolders, M.secureFolders = {}, {}
 	M.slots, M.owners = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+	tableCreators = setmetatable({}, { __mode = "k" })
 	M.parents, M.globalObjects = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 	M.hits = {}
 	M.listeners = { taint = {}, untaint = {} }
+	M.onHook = nil
 	classified = {}
 	byFunction = setmetatable({}, { __mode = "k" })
 end
@@ -122,6 +126,22 @@ local function externalSite()
 	end
 end
 M.site = externalSite
+
+-- The immediate Lua caller as { addon, source, line }, skipping C frames and this file. The caller's chunk names
+-- the addon. Execution taint may have come from further down the stack.
+function M.caller()
+	local level = 2
+	while true do
+		local info = getinfo(level, "Sl")
+		if not info then
+			return nil
+		end
+		if info.what ~= "C" and info.source ~= THIS_SOURCE then
+			return { addon = classify(info.source) or nil, source = shortSource(info.source), line = info.currentline }
+		end
+		level = level + 1
+	end
+end
 
 -- The nearest addon frame on the Lua stack, optionally only `want`'s, as { addon, file, line }.
 function addonSite(want)
@@ -360,9 +380,22 @@ function M.multiAssign(layout, ...)
 	end
 end
 
+-- A creator is supplied by the rewritten source or loader, independent of execution taint and writes.
+function M.markTableCreation(t, creator)
+	tableCreators[t] = creator
+	return t
+end
+
+function M.tableCreator(t)
+	return tableCreators[t]
+end
+
 -- A table constructor `{ ... }` writes every field it names. The table's own fields are fresh, so each (table, key)
 -- slot carries the taint of the execution that built it, exactly as `t.k = v` does.
-function M.constructor(t)
+function M.constructor(t, creator)
+	if creator ~= nil then
+		M.markTableCreation(t, creator)
+	end
 	local info, wrote
 	for k, v in next, t do
 		recordParent(t, k, v)
@@ -741,7 +774,8 @@ function M.install(G, env)
 		return not (info and info.addon), info and info.addon
 	end
 	G.hooksecurefunc = function(t, name, post)
-		if type(t) == "string" then
+		local global = type(t) == "string"
+		if global then
 			t, name, post = env, t, name
 		end
 		local original = t == env and G[name] or t[name]
@@ -760,6 +794,11 @@ function M.install(G, env)
 			G[name] = hooked
 		else
 			rawset_(t, name, hooked)
+		end
+		-- A separate policy ledger, not taint: the object form's method slot stays secure, so only this hook's own
+		-- immediate chunk and the receiver's creation provenance can decide WFA-38.
+		if not global and M.onHook then
+			M.onHook({ form = "object", target = t, method = name, caller = M.caller() })
 		end
 	end
 	M.installHelpers(G)

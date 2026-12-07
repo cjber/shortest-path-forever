@@ -2,9 +2,9 @@
 --
 -- Every table field read (`t.k`, `t[k]`, a method call, and the walks `next`/`pairs` reach) becomes
 -- `__fsi_get(t, k)`, and every field write (`t.k = v`, `t[k] = v`, `rawset`, a named method definition, a table
--- constructor's fields) becomes `__fsi_set(t, k, v)` or `__fsi_ctor({...})`. The helpers in taint.lua record the
--- writer's execution taint per (table, key) slot and taint a secure reader of a tainted slot, which is the
--- client's rule.
+-- constructor's fields) becomes `__fsi_set(t, k, v)` or `__fsi_ctor({...}, creator)`.
+-- The helpers in taint.lua record the writer's execution taint per (table, key) slot and taint a secure reader
+-- of a tainted slot, which is the client's rule.
 --
 -- The parser is a real Lua 5.1 parser: it never looks at source with a pattern. The printer keeps every
 -- original token on its original line (comments are dropped, their lines become blank), so error messages
@@ -819,7 +819,7 @@ function Emitter:expression(expr)
 				self:expression(field.value)
 			end
 		end
-		self:raw("})")
+		self:raw("}" .. self.constructorOwner .. ")")
 	elseif tag == "BinOp" then
 		self:expression(expr.left)
 		self:at(expr.opTok and expr.opTok.line)
@@ -963,11 +963,12 @@ end
 -- Rewrite
 ---------------------------------------------------------------------------
 -- `mark` is the addon name (addon code) or nil (Blizzard code). Returns the rewritten source.
-function M.rewrite(text, mark)
+function M.rewrite(text, mark, trackCreation)
 	text = text:gsub("^\239\187\191", "")
 	local tokens = tokenize(text, mark and ("@" .. mark) or "=(blizzard)")
 	local body = parse(tokens, mark and ("@" .. mark) or "=(blizzard)")
-	local emitter = setmetatable({ out = {}, line = 1, mark = mark }, Emitter)
+	local constructorOwner = trackCreation and ("," .. (mark and quoted(mark) or "false")) or ""
+	local emitter = setmetatable({ out = {}, line = 1, mark = mark, constructorOwner = constructorOwner }, Emitter)
 	if mark then
 		emitter:raw("__fst(" .. quoted(mark) .. ");")
 	end

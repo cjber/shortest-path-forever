@@ -76,7 +76,7 @@ local function CheckTomTomArrow(sim, modern)
 	end
 	assert(ns and ns.db.tomtomArrow == false, "tomtomArrow defaults off")
 
-	local tomtom = FakeTomTom.New(nil, crazy, modern)
+	local tomtom = FakeTomTom.NewInSim(sim, nil, crazy, modern)
 	function tomtom.ShowHideCrazyArrow()
 		crazy:Show()
 		crazy:SetAlpha(0.7)

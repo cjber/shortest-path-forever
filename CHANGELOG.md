@@ -30,6 +30,12 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 - `NavVersion()` names the walking mesh, so it changes with this release and every walk path and cost cached under an earlier value is stale. A checkout without a version token reports `mesh/` and each map's tile digest. The function and its contract are unchanged.
 
+## [1.54.1] - 2026-12-06
+
+### Fixed
+
+- **A RestedXP route no longer drops while the guide moves to its next waypoint.** When a step reached a waypoint, Shortest Path briefly lost the route before the guide chose the next one. Thanks to reallysketch for the report.
+
 ## [1.54.0] - 2026-12-06
 
 <!-- discord-image: docs/screenshots/launcher.png -->

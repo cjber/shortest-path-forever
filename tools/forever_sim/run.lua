@@ -13,11 +13,12 @@
 -- Every scenario gets a fresh client with the repository's addon (the TOC at the root) registered. It fails on an
 -- error from its code, on any error the addon caused (one raised in its code or in execution it tainted), and on
 -- any gamepad-interface taint the addon left, unless its options say `allowErrors = true` or
--- `allowGamepadTaint = true`. After the declared scenarios, the runner runs Sim:exercise() for the repository's
--- addon, so a repository needs no scenario file for it; a declared scenario that calls Sim:exercise with its own
--- options replaces the automatic one. An addon whose TOC depends on ForeverCore gets that checkout (from
--- $FOREVER_CORE, else ../forever-core) loaded for the exercise, so its UI builds. Exit status: 0 when every
--- scenario passes.
+-- `allowGamepadTaint = true`. It also fails on any object-form hooksecurefunc whose receiver is not proved
+-- addon-created (WFA-38); that check has no exemption option. After the declared scenarios, the runner runs
+-- Sim:exercise() for the repository's addon, so a repository needs no scenario file for it; a declared scenario
+-- that calls Sim:exercise with its own options replaces the automatic one. An addon whose TOC depends on
+-- ForeverCore gets that checkout (from $FOREVER_CORE, else ../forever-core) loaded for the exercise, so its UI
+-- builds. Exit status: 0 when every scenario passes.
 local here = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "./"
 local Sim = dofile(here .. "sim.lua")
 local Loader = require("loader")
@@ -134,6 +135,10 @@ local function runScenario(sc)
 		end
 		if not opts.allowStrandedWaits and addonName then
 			sim:expectNoStrandedWaits(addonName)
+		end
+		-- WFA-38 has no exemption, so this runs for every scenario, with no option to turn it off.
+		if addonName then
+			sim:expectNoDisallowedHooks(addonName)
 		end
 	end, debug.traceback)
 	local seconds = os.clock() - t0
