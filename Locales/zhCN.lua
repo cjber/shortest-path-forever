@@ -664,8 +664,8 @@ L["Use engineering teleports"] = "使用工程传送器"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"旅程可以从使用背包中的工程传送器开始，并计入冷却时间。"
 L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"
-L["A RestedXP route no longer drops while the guide moves to its next waypoint."] =
-	"RestedXP 指引切换到下一个路径点时，路线会保持显示。" -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左键点击：打开设置" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+点击：继续 RestedXP 指南" -- mt
+L["A TomTom waypoint you stopped following no longer starts a journey again at the next login."] =
+	"您已停止跟随的 TomTom 路径点不会在下次登录时再次开启旅程。" -- mt

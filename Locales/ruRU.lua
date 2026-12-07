@@ -719,8 +719,8 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Маршрут может начаться с инженерного телепорта из сумки. Время восстановления учитывается."
 L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
-L["A RestedXP route no longer drops while the guide moves to its next waypoint."] =
-	"Маршрут RestedXP сохраняется, пока руководство переключается на следующую точку." -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Левый клик: открыть настройки" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt
+L["A TomTom waypoint you stopped following no longer starts a journey again at the next login."] =
+	"Точка маршрута TomTom, за которой вы перестали следовать, больше не начинает путешествие при следующем входе." -- mt

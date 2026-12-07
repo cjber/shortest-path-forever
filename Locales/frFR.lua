@@ -683,8 +683,8 @@ L["Use engineering teleports"] = "Utiliser les téléporteurs d’ingénierie" -
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"Les trajets peuvent débuter avec un téléporteur d’ingénierie dans vos sacs, temps de recharge compris." -- mt
 L["Equip %s, then use it when ready"] = "Équipez %s et utilisez-le dès qu’il est prêt" -- mt
-L["A RestedXP route no longer drops while the guide moves to its next waypoint."] =
-	"L’itinéraire RestedXP reste affiché pendant que le guide passe au prochain point de passage." -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Clic gauche : ouvrir les options" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Maj+clic : reprendre le guide RestedXP" -- mt
+L["A TomTom waypoint you stopped following no longer starts a journey again at the next login."] =
+	"Un point de cheminement TomTom que vous avez cessé de suivre ne lance plus de voyage à la prochaine connexion." -- mt
