@@ -14,11 +14,10 @@ local T = MeshTile
 local floor = math.floor
 local Check, wordAt, width, Packer, polyOf, RECORDS = T.Check, T.wordAt, T.width, T.Packer, T.polyOf, T.RECORDS
 
--- Record indexes by polygon from keys P * RECORDS + f: the keys sorted and packed as (P, f) words, and a weak table
--- whose list for P, { f, ... } or nil for none, is found by binary search when read.
-local function byPolygon(tile, keys)
+-- Record indexes by start polygon or triangle. Sorted (start, record) words back a weak cache of record lists.
+local function byStart(tile, keys, maxStart, cacheMissing)
 	table.sort(keys)
-	local pw, fw = width(tile.np), width(tile.nfalls)
+	local pw, fw = width(maxStart), width(tile.nfalls)
 	local stride, n = pw + fw, #keys
 	local packed = Packer()
 	for _, k in ipairs(keys) do
@@ -45,15 +44,16 @@ local function byPolygon(tile, keys)
 				list[#list + 1] = wordAt(s, lo * stride + 1 + pw, fw)
 				lo = lo + 1
 			end
-			-- a polygon with none is kept too (false outlives the weak table's collections): a search asks for
-			-- every polygon it expands
-			rawset(lists, P, list or false)
+			-- Only polygon lookups cache misses. Reverse triangle lookups check a packed bitmap first.
+			if list or cacheMissing then
+				rawset(lists, P, list or false)
+			end
 			return list
 		end,
 	})
 end
 
----The steps and falls leaving each polygon, fallFrom[P], as lists of record indexes found when read (byPolygon), nil
+---The steps and falls leaving each polygon, fallFrom[P], as lists of record indexes found when read, nil
 ---for none. Needs Polygons and Records. It reads each record's ledge triangle only: a landing is derived from the
 ---tile's geometry (Routing/MeshGraph.lua `derive`), so the index leaves it to the records a walk reads.
 function MeshTile.FallFrom(tile)
@@ -62,18 +62,42 @@ function MeshTile.FallFrom(tile)
 		tile.eachStart(function(f, t)
 			from[#from + 1] = polyOf(tile, t) * RECORDS + f
 		end)
-		tile.fallFrom = byPolygon(tile, from)
+		tile.fallFrom = byStart(tile, from, tile.np, true)
 		T.Grew(tile)
 	end
 	return tile.fallFrom
 end
 
+-- Only reverse search needs this index. The bitmap skips the binary search for triangles with no ledge records.
+local function byTriangle(tile)
+	if not tile.fallByTriangle then
+		local starts, maxStart, bits, marked = {}, 0, {}, {}
+		tile.eachStart(function(f, t)
+			starts[#starts + 1] = t * RECORDS + f
+			maxStart = math.max(maxStart, t)
+			if not marked[t] then
+				marked[t] = true
+				local i = floor(t / 8) + 1
+				bits[i] = (bits[i] or 0) + 2 ^ (t % 8)
+			end
+		end)
+		local packed = Packer()
+		for i = 1, floor(maxStart / 8) + 1 do
+			packed.put(bits[i] or 0, 1)
+		end
+		tile.fallByTriangle =
+			{ records = byStart(tile, starts, maxStart, false), present = packed.done(), last = maxStart }
+		T.Grew(tile)
+	end
+	return tile.fallByTriangle
+end
+
+local EMPTY = {}
 ---The steps and falls landing in polygon P within the tile, as a FallFrom list (nil for none). A reverse search reads
 ---it; it finds every landing, which a forward walk never does. Needs Polygons and Records. Only the landings that can
 ---reach P are derived: a landing's contact lies in its triangle and within REACH of the ledge edge (Routing/
 ---MeshGraph.lua `landingTriangle`), so the ledge triangle meets P's box widened by REACH. A function, not an indexed
 ---table: deriving a landing may yield the slice, which no metamethod can.
-local nearT, nearStamp = {}, 0
 function MeshTile.LandInto(tile, P)
 	local lists = tile.landInto
 	if not lists then
@@ -84,28 +108,23 @@ function MeshTile.LandInto(tile, P)
 	if list ~= nil then
 		return list or nil
 	end
-	local fallFrom, REACH = T.FallFrom(tile), T.REACH + 1e-6
+	local fallAt, REACH = byTriangle(tile), T.REACH + 1e-6
 	local first, m = T.polygon(tile, P)
 	local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
 	for k = 0, m - 1 do
 		local x, y = T.LocalVertex(tile, T.cornerOf(tile, T.slot(tile, first + k)))
 		x0, y0, x1, y1 = math.min(x0, x), math.min(y0, y), math.max(x1, x), math.max(y1, y)
 	end
-	nearStamp = nearStamp + 1
-	local mine, polys = nearStamp, {}
-	T.Near(tile, x0 - REACH, y0 - REACH, x1 + REACH, y1 + REACH, function(t)
-		nearT[t] = mine
-		polys[polyOf(tile, t)] = true
-	end)
-	-- Finish may yield and another walk may stamp nearT meanwhile: take the ledge records first
+	-- Finish may yield, so collect the records before resolving landings.
 	local cands = {}
-	for Q in pairs(polys) do
-		for _, f in ipairs(fallFrom[Q] or {}) do
-			if nearT[T.Row(tile, f).start] == mine then
+	local records, present, last = fallAt.records, fallAt.present, fallAt.last
+	T.Near(tile, x0 - REACH, y0 - REACH, x1 + REACH, y1 + REACH, function(t)
+		if t <= last and T.bitAt(present, t) then
+			for _, f in ipairs(records[t] or EMPTY) do
 				cands[#cands + 1] = f
 			end
 		end
-	end
+	end)
 	for _, f in ipairs(cands) do
 		if T.Row(tile, f).here and polyOf(tile, T.Finish(tile, f)) == P then
 			list = list or {}
