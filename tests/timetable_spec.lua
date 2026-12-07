@@ -7,13 +7,15 @@ local faction = "Alliance"
 -- Core.lua for the real Init, clock and faction filter; then the timetable, started as at login.
 local ForeverCore = dofile("tests/forever_core.lua")
 
-local function login(saved)
+local function login(saved, companions)
 	local frames = {}
+	local travelTick
 	local env = setmetatable({
 		ShortestPathForeverDB = saved,
 		SlashCmdList = {},
 		C_Timer = {
-			NewTicker = function()
+			NewTicker = function(_, callback)
+				travelTick = callback
 				return { Cancel = function() end }
 			end,
 		},
@@ -45,6 +47,17 @@ local function login(saved)
 			return frame
 		end,
 	}, { __index = _G })
+	if companions then
+		env.VoyagerForeverAPI = companions.voyager
+		env.NauticusClassic = companions.nauticus
+		env.time = function()
+			return clock.server + 300
+		end
+		env.InCombatLockdown = function()
+			return false
+		end
+		env.UnitOnTaxi = env.InCombatLockdown
+	end
 	local ns = {
 		Docks = { { name = "One" }, { name = "Two" }, { name = "Three" }, { name = "Four" }, { name = "Five" } },
 		Routes = {
@@ -93,8 +106,22 @@ local function login(saved)
 	}) do
 		setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 	end
+	if companions then
+		setfenv(assert(loadfile("Data/Routes.lua")), env)("ShortestPathForever", ns)
+		local function idle()
+			return false
+		end
+		ns.IsObservingRide, ns.HasJourney = idle, idle
+		ns.NearestDock = function()
+			return 1, 0
+		end
+		setfenv(assert(loadfile("Transport/CompanionTimetables.lua")), env)("ShortestPathForever", ns)
+	end
 	fire("ADDON_LOADED", "ShortestPathForever")
-	return ns, ns.Timetable
+	return ns, ns.Timetable, function()
+		ns.WakeTravel()
+		assert(travelTick, "travel ticker started")()
+	end
 end
 local function advance(seconds)
 	clock.time, clock.server = clock.time + seconds, clock.server + seconds
@@ -261,4 +288,78 @@ local newer = { epoch = ns.NowMs(), seen = clock.server }
 assert(Timetable.Sighted(10, newer), "a newer sighting replaces it")
 assert(saved.anchors[10].seen == newer.seen and saved.anchors[10].epoch == newer.epoch, "and is saved")
 equal(byRoute(Timetable.Departures(1), 10).seen, 0, "the newer sighting is the one counted down from")
+
+-- The companions are optional. Give each a different prediction for the same real Ratchet departure.
+local routeID, dockID = 241, 1
+local observed = clock.server
+local voyager = { seen = observed - 40, departure = 19, timed = false }
+function voyager.GetAPIVersion(_)
+	return 1
+end
+function voyager:GetNextArrival(service, side)
+	if service == "boat-bootybay-ratchet" and side == "b" then
+		return 0, self.departure, self.timed, 1, "path-241", clock.server - self.seen
+	end
+end
+local nauticus = {
+	synced = observed - 7201,
+	rtts = { [4] = 350.823 },
+	platforms = { [4] = { [1] = { index = 20 } } },
+}
+function nauticus:GetLastSync(id)
+	return id == 4 and self.synced + 300 or nil
+end
+function nauticus.GetKnownCycle(_, id)
+	return id == 4 and 350.823 + 113 or nil
+end
+function nauticus.GetCycleByIndex(_, id, index)
+	assert(id == 4 and index == 20, "Nauticus Ratchet platform index")
+	return 120
+end
+
+local tick
+ns, Timetable, tick = login({}, {})
+tick()
+equal(Timetable.Anchor(routeID), nil, "no companions")
+
+ns, Timetable, tick = login({}, { voyager = voyager, nauticus = nauticus })
+local function departureIn(expected, label)
+	local departure = assert(byRoute(Timetable.Departures(dockID), routeID))
+	assert(departure.departIn and math.abs(departure.departIn - expected) < 0.01, label)
+end
+tick()
+equal(Timetable.Anchor(routeID), nil, "untimed Voyager estimate and stale Nauticus sighting")
+
+nauticus.synced = observed - 40
+tick()
+departureIn(7000, "Nauticus predicts the next departure across a full cycle")
+equal(Timetable.Anchors()[routeID].seen, observed - 40, "planner receives server-clock sighting time")
+equal(ns.db.anchors[routeID], nil, "external timing stays out of saved variables")
+
+voyager.timed = true
+tick()
+departureIn(19000, "Voyager is preferred at equal external sighting times")
+
+voyager.departure = 0
+tick()
+departureIn(250, "Voyager rounds imminent departures down to zero")
+
+voyager.departure = math.huge
+tick()
+departureIn(7000, "malformed Voyager countdown falls back to Nauticus")
+voyager.departure = 19
+
+local localAnchor = { epoch = ns.NowMs() - ns.Routes[routeID].stops[1].depart + 23000, seen = observed - 30 }
+assert(Timetable.Sighted(routeID, localAnchor))
+voyager.seen = localAnchor.seen
+tick()
+departureIn(23000, "the local ride wins a tie")
+voyager.seen = observed
+tick()
+departureIn(19000, "a fresher companion timing takes precedence")
+equal(ns.db.anchors[routeID].epoch, localAnchor.epoch, "companion timing preserves the local ride")
+
+advance(7201)
+tick()
+equal(Timetable.Anchor(routeID), ns.db.anchors[routeID], "expired companions fall back to the saved local ride")
 print("timetable_spec: ok")

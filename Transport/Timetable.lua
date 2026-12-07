@@ -32,6 +32,15 @@ local function Phase(route, anchor, at)
 end
 
 local listeners, version = {}, 0
+---@type table<number, SPFCompanionAnchor>
+local companion = {}
+
+local function Changed()
+	version = version + 1
+	for _, fn in ipairs(listeners) do
+		fn()
+	end
+end
 -- Called after every sighting that changes the timetable.
 ---@param fn fun()
 function Timetable.OnChange(fn)
@@ -54,18 +63,43 @@ function Timetable.Sighted(routeID, anchor)
 		return false
 	end
 	store[routeID] = { epoch = anchor.epoch, seen = anchor.seen }
-	version = version + 1
-	for _, fn in ipairs(listeners) do
-		fn()
-	end
+	Changed()
 	return true
 end
 
--- The route's sighting, kept until a newer sighting replaces it.
+-- Companion timings describe a live departure, so they stay in memory and are refreshed
+-- against the provider's cycle. Notify the UI when the selected observation changes.
+---@param anchors table<number, SPFCompanionAnchor>
+function Timetable.SetCompanionAnchors(anchors)
+	local changed = false
+	for id in pairs(companion) do
+		if not anchors[id] then
+			changed = true
+			break
+		end
+	end
+	for id, new in pairs(anchors) do
+		local old = companion[id]
+		if not old or old.seen ~= new.seen or old.source ~= new.source then
+			changed = true
+			break
+		end
+	end
+	companion = anchors
+	if changed then
+		Changed()
+	end
+end
+
+-- Prefer our own observation when timestamps tie.
 ---@param routeID number
 ---@return SPFAnchor?
 function Timetable.Anchor(routeID)
-	return Store()[routeID]
+	local localAnchor, external = Store()[routeID], companion[routeID]
+	if external and GetServerTime() <= external.expires and Model.Newer(external, localAnchor) then
+		return external
+	end
+	return localAnchor
 end
 
 -- Every sighting, as the plain data the planner takes.
@@ -74,6 +108,9 @@ function Timetable.Anchors()
 	local anchors = {}
 	for routeID, anchor in pairs(Store()) do
 		anchors[routeID] = anchor
+	end
+	for routeID in pairs(companion) do
+		anchors[routeID] = Timetable.Anchor(routeID)
 	end
 	return anchors
 end
@@ -124,12 +161,12 @@ end
 ---@param dockID number
 ---@return SPFDeparture[]
 function Timetable.Departures(dockID)
-	local departures, now, serverNow, store = {}, ns.NowMs(), GetServerTime(), Store()
+	local departures, now, serverNow = {}, ns.NowMs(), GetServerTime()
 	for _, visit in ipairs(Timetable.Visits(dockID)) do
 		local routeID = visit.route
 		local route = ns.Routes[routeID]
 		if ns.RouteShown(route) then
-			local anchor = store[routeID]
+			local anchor = Timetable.Anchor(routeID)
 			local departure = { route = routeID, kind = route.kind, to = visit.to, known = false }
 			if anchor then
 				departure.known = true

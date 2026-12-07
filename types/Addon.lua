@@ -298,6 +298,9 @@
 ---@class SPFAnchor
 ---@field epoch number
 ---@field seen number
+---@class SPFCompanionAnchor: SPFAnchor
+---@field source string
+---@field expires number
 ---@class SPFSample
 ---@field now number
 ---@field phases number[]

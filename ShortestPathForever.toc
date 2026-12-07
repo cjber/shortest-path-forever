@@ -4,7 +4,7 @@
 ## Author: cjber
 ## Version: @project-version@
 ## Category: Map
-## OptionalDeps: QuestieDB, TweaksForever, RXPGuides, Guidelime, OpenXP, !KalielsTracker, GatherMate2, DugisGuideViewerZ, LibStub, ForeverCore
+## OptionalDeps: QuestieDB, TweaksForever, RXPGuides, Guidelime, OpenXP, !KalielsTracker, GatherMate2, DugisGuideViewerZ, LibStub, ForeverCore, VoyagerForever, NauticusClassicResurrected
 ## X-License: GPL-3.0-or-later
 ## X-Website: https://github.com/cjber/shortest-path-forever
 ## X-Donate: https://github.com/sponsors/cjber
@@ -57,6 +57,7 @@ Routing\QuestDestination.lua
 Core\Core.lua
 Core\Distance.lua
 Transport\Timetable.lua
+Transport\CompanionTimetables.lua
 Transport\TaxiTimes.lua
 Core\PlanContext.lua
 UI\MenuModifier.lua
