@@ -457,18 +457,43 @@ function ns.EstimateIn(job, fromMap, fromX, fromY, toMap, toX, toY, walk, bound,
 	return seconds, nil, entry.legs
 end
 
--- A route that supplies endpoint height already has projected points, including the live floor if requested.
+-- Refine the winning route's endpoint walks before trusting its time. A short straight-line distance between
+-- floors can hide a long detour, so keep planning on the measured cost until no candidate walk needs proof.
 ---@param job SPFPathJob
 ---@param from SPFPoint
 ---@param to SPFPoint
+---@param measure fun(leg: SPFPendingWalk, options: SPFContextOptions): number|false|nil
 ---@return number?, SPFAPINoRoute?, SPFLeg[]?
-function ns.EstimateRouteIn(job, from, to)
+function ns.EstimateRouteIn(job, from, to, measure)
 	local options, now = Options(from, to)
-	local plan = ns.Planner.Plan(options, job)
-	if not plan then
-		return nil, "unreachable"
+	local walks = {}
+	options.walks, options.endpointBounds = walks, true
+	if from.map == to.map and ns.Path.HasData(from.map) then
+		walks[1] =
+			{ from = from, to = to, cost = ns.Path.LowerBound(from.map, from, to), estimated = true, apart = true }
 	end
-	return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs
+	while true do
+		local plan = ns.Planner.Plan(options, job)
+		if not plan then
+			return nil, "unreachable"
+		end
+		local pending
+		for index = #plan.pendingWalks, 1, -1 do
+			local walk = plan.pendingWalks[index]
+			if ns.Path.HasData(walk.from.map) then
+				pending = walk
+				break
+			end
+		end
+		if not pending then
+			return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs
+		end
+		local cost = measure(pending, options)
+		if cost == nil then
+			return nil
+		end
+		walks[#walks + 1] = { from = pending.from, to = pending.to, cost = cost }
+	end
 end
 
 function API.Estimate(fromMap, fromX, fromY, toMap, toX, toY)

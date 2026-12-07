@@ -1,6 +1,6 @@
 -- A routing place can identify one floor of a stack by its world height.
 local driver = assert(loadfile("tests/journey_driver.lua"))()
-local env, path = driver.env, driver.path
+local ns, env, path = driver.ns, driver.env, driver.path
 driver.load("UI/Looks.lua")
 driver.load("Core/APIInput.lua")
 driver.load("Core/APIWalks.lua")
@@ -31,34 +31,44 @@ height(batch.targets[1], TO.z, "EstimateWalks destination")
 height(batch.targets[2], nil, "EstimateWalks destination without an explicit height")
 stop()
 
+local function runFlatPlan()
+	path.runAll()
+	for _, probe in ipairs(path.waiting(path.probes)) do
+		local x, y = probe.from.x - probe.to.x, probe.from.y - probe.to.y
+		path.finish(probe, math.sqrt(x * x + y * y))
+	end
+end
+
 local sameFloor = { map = 1, x = TO.x, y = TO.y, z = FROM.z }
 local origin = { map = FROM.map, x = FROM.x, y = FROM.y, z = FROM.z }
 local goal = { map = TO.map, x = TO.x, y = TO.y, z = TO.z }
 API.Estimate(origin.map, origin.x, origin.y, goal.map, goal.x, goal.y)
 stop = assert(API.PlanRoute("Height", origin, goal, receive))
 origin.z, goal.z = 12, 34
-path.runAll()
+runFlatPlan()
 local leg = path.finds[2]
 height(leg.from, FROM.z, "PlanRoute snapshots the walk origin")
 height(leg.to, TO.z, "PlanRoute snapshots the walk destination")
 stop()
 
 stop = assert(API.PlanRoute("Height", FROM, sameFloor, receive))
-path.runAll()
+runFlatPlan()
 local other = path.finds[3]
 height(other.from, FROM.z, "PlanRoute origin with a different destination height")
 height(other.to, sameFloor.z, "PlanRoute does not reuse a cached walk to the wrong floor")
 stop()
 
 stop = assert(API.PlanRoute("Height", origin, sameFloor, receive))
-path.runAll()
+runFlatPlan()
 local otherOrigin = path.finds[4]
 height(otherOrigin.from, origin.z, "PlanRoute does not reuse a cached walk from the wrong floor")
 height(otherOrigin.to, sameFloor.z, "PlanRoute keeps the same destination height")
 stop()
 
+local measured = #path.probes
 stop = assert(API.PlanRoute("Height", { map = FROM.map, x = FROM.x, y = FROM.y }, UNSET, receive))
 path.runAll()
+assert(#path.probes == measured, "a route without explicit height retains its estimate behavior")
 local without = path.finds[5]
 height(without.from, nil, "PlanRoute origin without an explicit height")
 height(without.to, nil, "PlanRoute destination without an explicit height")
@@ -77,13 +87,16 @@ for _, z in ipairs({ "55.718", false, {}, math.huge, -math.huge, 0 / 0, driver.s
 	invalid(API.PlanRoute("Height", bad, TO, receive))
 	invalid(API.PlanRoute("Height", FROM, bad, receive))
 end
-assert(#path.finds == 5 and #path.batches == 1 and #path.runs == 0, "invalid heights start no work")
+assert(
+	#path.finds == 5 and #path.batches == 1 and #path.probes == measured and #path.runs == 0,
+	"invalid heights start no work"
+)
 
 -- In the shipped Undercity map, the flight master is a short walk from the west lift bottom. The lift top
 -- has the exact same horizontal coordinates and is a long walk around the sewers.
-local shipped = {}
+local shipped = { Docks = {}, Routes = {} }
 assert(loadfile("tools/load_nav.lua"))(0)
-for _, file in ipairs({ "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
+for _, file in ipairs({ "Data/Transports.lua", "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
 	assert(loadfile(file))("ShortestPathForever", shipped)
 end
 
@@ -121,5 +134,51 @@ path.finish(cityBatch, shipped.Path.FindManySync(cityBatch.map, cityBatch.from, 
 
 short(cityCosts[1])
 assert(type(cityCosts[2]) == "number" and cityCosts[2] > 1000, "the lift top is a long walk around the sewers")
+
+ns.faction = "Horde"
+ns.Docks = { [1009] = shipped.Docks[1009], [1010] = shipped.Docks[1010] }
+ns.Routes = { [206491] = shipped.Routes[206491] }
+ns.DockTitle = function(id)
+	return ns.Docks[id].site .. ", " .. ns.Docks[id].name
+end
+path.bound = shipped.Path.LowerBound
+local ruins = tirisfal(1650, 240, 55.718)
+local route, refusal, answered
+local function complete(result, reason)
+	route, refusal, answered = result, reason, true
+end
+local cancel = assert(API.PlanRoute("Undercity", city, ruins, complete))
+path.runAll()
+local canceled = assert(path.waiting(path.probes)[1], "a route with height measures a candidate walk")
+cancel()
+cancel()
+assert(canceled.cancelled, "cancelling the route stops the pending walk measurement")
+path.finish(canceled, 1200)
+assert(not answered, "the measurement's late answer does not emit a route")
+
+assert(API.PlanRoute("Undercity", city, ruins, complete))
+path.runAll()
+assert(not answered, "the plan waits for its walks")
+for _ = 1, 32 do
+	if answered then
+		break
+	end
+	local probe = path.waiting(path.probes)[1]
+	local find = path.waiting(path.finds)[1]
+	assert(probe or find, "the plan has a cost or geometry job to resolve")
+	if probe then
+		local _, cost = shipped.Path.FindSync(probe.map, probe.from, probe.to, probe.water)
+		path.finish(probe, type(cost) == "number" and cost or nil, type(cost) == "string" and cost or nil)
+	else
+		path.finish(find, shipped.Path.FindSync(find.map, find.from, find.to, find.water))
+	end
+end
+
+assert(answered, "all candidate walks settled")
+assert(route, refusal)
+assert(#route.legs == 3, "the route walks to the lift, rides it and walks to the Ruins")
+assert(route.legs[1].mode == "walk" and route.legs[1].waypoints, "the first leg walks to the lower landing")
+assert(route.legs[2].mode == "lift", "the middle leg takes the west lift")
+assert(route.legs[3].mode == "walk" and route.legs[3].waypoints, "the last leg walks across the Ruins")
 
 print("api_route_height_spec ok")

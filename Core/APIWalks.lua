@@ -276,11 +276,14 @@ function ns.PlanRoute(owner, from, to, callback)
 	if previous then
 		previous()
 	end
-	local job
+	local job, probe
 	local function cancel()
 		if routes[owner] == cancel then
 			routes[owner] = nil
 			ns.Path.Cancel(job)
+			if probe then
+				ns.Path.Cancel(probe)
+			end
 		end
 	end
 	local function finish(route, reason)
@@ -315,7 +318,19 @@ function ns.PlanRoute(owner, from, to, callback)
 	job = ns.Path.Run(function(pathJob)
 		local seconds, reason, legs
 		if hasHeight then
-			seconds, reason, legs = ns.EstimateRouteIn(pathJob, start, goal)
+			seconds, reason, legs = ns.EstimateRouteIn(pathJob, start, goal, function(leg, options)
+				local cost
+				probe = ns.Path.FindCost(leg.from.map, leg.from, leg.to, function(yards, failure)
+					probe = nil
+					cost = yards
+					if failure == "unreachable" or failure == "offmesh" or failure == "outside" then
+						cost = false
+					end
+					ns.Path.Resume(pathJob)
+				end, options.waterWalking, options.hazards)
+				ns.Path.Wait()
+				return cost
+			end)
 		else
 			seconds, reason, legs = ns.EstimateIn(pathJob, fromMap, fromX, fromY, toMap, toX, toY)
 		end

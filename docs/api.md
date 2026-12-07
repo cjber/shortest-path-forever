@@ -85,7 +85,8 @@ the addon can use it once it shows the requested map.
   stands there.
 
   Each fixed origin and target can include `z`, a finite world height in yards. Use it when floors share the
-  same map coordinates, for example at a lift landing. Omitting `z` keeps the default floor selection.
+  same map coordinates, for example at a lift landing. Check `version == 2` and `minor >= 17` before relying
+  on input heights. Omitting `z` keeps the default floor selection.
   An invalid height is refused with `"invalid"`. Returned walk waypoints still contain only `map`, `x` and `y`.
 
   Use `Estimate("player", nil, nil, toMap, toX, toY)` or the same arguments to `EstimateDetail` for a travel
@@ -96,7 +97,8 @@ the addon can use it once it shows the requested map.
   `"player"`) to `to`, without starting a journey, drawing guidance or changing the one under way. It uses the
   player's route settings, runs under the addon's frame budget and never calls back inside the call. Both fixed
   places accept the optional world height `z` described above. When both omit it, the plan is the same as
-  `EstimateDetail`. `callback(route, reason)` receives a fresh `{seconds, legs, navVersion}`. Each leg is
+  `EstimateDetail`. With an explicit height, the planner checks the walking costs at the endpoints before choosing
+  the route, so a lift can beat a detour on foot. `callback(route, reason)` receives a fresh `{seconds, legs, navVersion}`. Each leg is
   `{mode, text, seconds, from?, to?, waypoints?}` as `Journey()` words its legs.
   A walk leg's `waypoints` are its start, bends and snapped end, as `WalkPath` gives them; a leg that is no walk, or a
   walk the walking maps cannot search, has none. As with `WalkPath`, a new call from the same `owner` replaces its
