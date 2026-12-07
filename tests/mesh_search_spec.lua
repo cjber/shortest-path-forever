@@ -26,7 +26,7 @@ end
 
 -- The exact search's walk from world point a to b over every tile of `map`, taking falls unless `falls` is false: its
 -- points and length in yards, or nil.
-local function exact(map, a, b, falls)
+local function exact(map, a, b, falls, expectedTopology)
 	Mesh.Begin(map, { falls = falls ~= false })
 	local function placed(p)
 		local tile = Mesh.Use(T.At(p.x, p.y))
@@ -34,9 +34,18 @@ local function exact(map, a, b, falls)
 		return { tile = tile, t = T.Locate(tile, X, Y, p.z), x = X, y = Y, z = p.z }
 	end
 	local from, to = placed(a), placed(b)
+	local possible
+	if expectedTopology ~= nil then
+		possible = Mesh.MayReach({ from }, { to })
+		assert(possible == expectedTopology, "unexpected local topology result")
+		Mesh.Release()
+		Mesh.Begin(map, { falls = falls ~= false })
+		from, to = placed(a), placed(b)
+	end
 	Mesh.Run({ from }, { to }, true)
 	local points, length
 	if to.g then
+		assert(possible ~= false, "the topology probe rejected a reachable exact goal")
 		points, length = Mesh.Trace(to)
 	end
 	Mesh.Release()
@@ -376,6 +385,7 @@ do
 		return { x = x, y = y, z = 0 }
 	end)()
 	assert(Mesh.Walk(3, from, to), "walk across the border")
+	assert(exact(3, from, to, true, true), "the exact search crosses the joined border")
 	T.budget = T.Bytes(T.Get(3, ROW, COL)) + T.Bytes(T.Get(3, ROW, COL + 1)) + 1
 	T.Clear()
 	assert(Mesh.Walk(3, from, to), "walk with a budget of two decoded tiles")
@@ -395,7 +405,30 @@ do
 	local w, reason = Mesh.Walk(9, world(300, 700), q)
 	assert(not w and reason == "unreachable", "no gate, no walk")
 	assert(not Mesh.Walk(9, q, world(300, 700)), "nor back")
+	assert(not exact(9, world(300, 700), q, true, false), "the exact search also misses without a gate")
 	print("apart: tiles no gate joins are unreachable")
+end
+
+-- Different floors at the same XY remain separate without a transition.
+do
+	local tile = build.tile(ROW, COL)
+	build.grid(tile, { x0 = 16, y0 = 16, n = 5, m = 5, s = 75, piece = 0 })
+	build.grid(tile, {
+		x0 = 16,
+		y0 = 16,
+		n = 5,
+		m = 5,
+		s = 75,
+		piece = 1,
+		z = function()
+			return 40
+		end,
+	})
+	build.install(env, 12, { [ROW * build.ROW + COL] = tile })
+	local lower, upper = world(200, 200), world(200, 200)
+	upper.z = 40
+	assert(not exact(12, lower, upper, true, false), "the same XY on a different floor is unreachable")
+	assert(not exact(12, upper, lower, true, false), "the opposite floor is also unreachable")
 end
 
 -- An enclosed goal beyond open ground: a 10 by 6 block of open tiles, then a tile whose floor joins the block and
@@ -631,6 +664,8 @@ do
 	high.z = 50
 	assert(not Mesh.Walk(4, low, high), "no walk up steep ground")
 	local w = assert(Mesh.Walk(4, high, low), "a walk down steep ground")
+	assert(exact(4, high, low, true, true), "the topology probe permits a downhill exact walk")
+	assert(not exact(4, low, high, true, true), "the exact search rules out the uphill direction")
 	-- the walk turns into and out of steep ground at shore turn points, each within one 2 yd grid gap of the straight
 	-- line's crossing
 	local straight = math.sqrt((high.x - low.x) ^ 2 + (high.y - low.y) ^ 2)
@@ -715,6 +750,8 @@ do
 			assert(landed, "the walk takes the fall")
 		end
 		assert(not Mesh.Walk(5, bottom, top, { falls = case[2] }), "no walk up a fall")
+		assert((exact(5, top, bottom, case[2], case[3]) ~= nil) == case[3], "the exact search obeys falls")
+		assert(not exact(5, bottom, top, case[2], false), "no exact walk up a fall")
 	end
 	print("falls: taken unless the walk takes none")
 end
@@ -792,8 +829,9 @@ do
 				local w = Mesh.Walk(10, case[1], case[2], { falls = falls })
 				if not steps then
 					assert(not w, what .. ": no way without the steps")
+					assert(not exact(10, case[1], case[2], falls, false), what .. ": no exact walk without the steps")
 				else
-					local _, length = exact(10, case[1], case[2], falls)
+					local _, length = exact(10, case[1], case[2], falls, true)
 					near(
 						assert(length, what .. ": an exact walk"),
 						straight,

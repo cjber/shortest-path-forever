@@ -95,6 +95,23 @@ do
 	assert(#w.points == 4 and near(w.length, want), string.format("%.9f vs %.9f", w.length, want))
 	local _, why = Mesh.Walk(1, at(160, 45, 19), at(50, 45, 20))
 	assert(why == "unreachable", "a one-way step is not climbed back")
+
+	local function placed(point)
+		local tile = Mesh.Use(ROW, COL)
+		local x, y = point.x * T.STEPS, point.y * T.STEPS
+		return { tile = tile, t = assert(T.Locate(tile, x, y, point.z)), x = x, y = y, z = point.z }
+	end
+	local ledge, landing = at(50, 45, 20), at(160, 45, 19)
+	for _, case in ipairs({ { ledge, landing, true }, { landing, ledge, false } }) do
+		Mesh.Begin(1, { falls = true })
+		assert(Mesh.MayReach({ placed(case[1]) }, { placed(case[2]) }) == case[3], "one-way portal topology")
+		Mesh.Release()
+		Mesh.Begin(1, { falls = true })
+		local start, goal = placed(case[1]), placed(case[2])
+		Mesh.Run({ start }, { goal }, true)
+		assert((goal.g ~= nil) == case[3], "one-way portal exact search")
+		Mesh.Release()
+	end
 	print("portal: crossed straight, bending at the edges' ends, one way")
 end
 
