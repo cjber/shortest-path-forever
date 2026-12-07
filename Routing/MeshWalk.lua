@@ -570,6 +570,15 @@ local function finish(line)
 		local prev = points[#points]
 		if prev and not q.link and q.X == prev.X and q.Y == prev.Y then
 			prev.row, prev.col = q.tile.row, q.tile.col
+			-- The placed end may repeat the last XY with its authoritative floor height.
+			if q.z and q.z ~= prev.z then
+				local prior = points[#points - 1]
+				if prior and not prev.fall then
+					local d = dist(prior.x, prior.y, prev.x, prev.y)
+					deep = deep - sqrt(d * d + (prev.z - prior.z) ^ 2) + sqrt(d * d + (q.z - prior.z) ^ 2)
+				end
+				prev.z, z = q.z, q.z
+			end
 		else
 			local qz = q.z
 			if not qz then

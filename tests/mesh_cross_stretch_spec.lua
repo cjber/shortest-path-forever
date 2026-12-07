@@ -54,3 +54,34 @@ for _, p in ipairs(w.points) do
 end
 assert(inside, "the line steps over the A - B seam inside the peer stretch")
 print(string.format("mesh cross stretch: %.1f yd, the A - B seam crossed where the floors meet", w.length))
+
+-- Short, straight walks can emit the placed goal on top of a point already drawn at the same XY.
+-- The placed height wins when the renderer merges those points.
+do
+	local low, high = build.tile(ROW, COL), build.tile(ROW, COL + 1)
+	build.grid(low, { x0 = 16, y0 = 16, n = 20, m = 20, s = 100 })
+	build.grid(high, {
+		x0 = 16,
+		y0 = 16,
+		n = 20,
+		m = 20,
+		s = 100,
+		z = function()
+			return 0.5
+		end,
+	})
+	local pair = { [ROW * build.ROW + COL] = low, [ROW * build.ROW + COL + 1] = high }
+	build.gates(pair)
+	build.install(env, MAP + 1, pair)
+
+	local start = world(COL, 351, 18)
+	local goal = world(COL + 1, 351, 2014)
+	goal.z = 0.5
+	for _ = 1, 2 do
+		local walk = assert(Mesh.Walk(MAP + 1, start, goal, { falls = false }))
+		assert(walk.stats.mode == "direct" and #walk.points == 2)
+		assert(walk.points[1].z == start.z and walk.points[2].z == goal.z, "the placed heights survive rendering")
+		assert(math.abs(walk.length3d - math.sqrt(walk.length ^ 2 + 0.5 ^ 2)) < 1e-9)
+		start, goal = goal, start
+	end
+end
