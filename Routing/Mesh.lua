@@ -27,6 +27,7 @@ local STEPS = T.STEPS
 local KEY = 16777216
 Mesh.KEY = KEY
 local STEEP = 1
+local EMPTY = {}
 local Check = T.Check
 local E = ns.MeshEdges
 local beyond, along = E.Beyond, E.Along
@@ -761,7 +762,7 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 		return
 	end
 	if S.reverse then
-		for _, f in ipairs(T.LandInto(tile, P) or {}) do
+		for _, f in ipairs(T.LandInto(tile, P) or EMPTY) do
 			local rec = T.Row(tile, f)
 			if rec.step or S.falls then
 				Mesh.FallEnds(tile, f, tile)
@@ -773,7 +774,7 @@ local function reach(r, tile, P, ldx, ldy, rdx, rdy)
 		end
 		return
 	end
-	for _, f in ipairs(tile.fallFrom[P] or {}) do
+	for _, f in ipairs(tile.fallFrom[P] or EMPTY) do
 		local rec = T.Row(tile, f)
 		if rec.step or S.falls then
 			local land = use(rec.row, rec.col)
@@ -1386,7 +1387,7 @@ function Mesh.Spread(starts, targets, opts)
 		-- steps and falls from this polygon: walk to the ledge, the link's cost, on from the landing (in reverse, from
 		-- a landing here back to its ledge, within the tile)
 		if reverse then
-			for _, f in ipairs(tile.fallFrom and T.LandInto(tile, P) or {}) do
+			for _, f in ipairs(tile.fallFrom and T.LandInto(tile, P) or EMPTY) do
 				local rec = T.Row(tile, f)
 				if rec.step or S.falls then
 					Mesh.FallEnds(tile, f, tile)
@@ -1433,7 +1434,7 @@ function Mesh.Spread(starts, targets, opts)
 		-- a step or fall is queued at a bound on its label's key, the walk to its ledge and the straight line on from
 		-- there (the link's cost is at least its run), and its landing is derived when that entry comes up: a link the
 		-- search never reaches costs no landing search and loads no tile
-		for _, f in ipairs(not reverse and tile.fallFrom and tile.fallFrom[P] or {}) do
+		for _, f in ipairs(not reverse and tile.fallFrom and tile.fallFrom[P] or EMPTY) do
 			local rec = T.Row(tile, f)
 			if rec.step or S.falls then
 				local ox, oy = T.Ledge(tile, f)
@@ -1469,7 +1470,7 @@ function Mesh.Spread(starts, targets, opts)
 				local tile, P = Tl[id], Pl[id]
 				local goals = goalOf[tile.key * KEY + P]
 				local arrived = false
-				for _, i in ipairs(goals or {}) do
+				for _, i in ipairs(goals or EMPTY) do
 					arrived = arrived or onto(id, targets[i].x, targets[i].y) ~= nil
 				end
 				-- a goal polygon counts once its label reaches a target there (steep ground may refuse the leg)
