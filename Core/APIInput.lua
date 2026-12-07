@@ -21,8 +21,9 @@ end
 ---@param map any
 ---@param x any
 ---@param y any
+---@param z? number
 ---@return SPFPoint?
-function Input.Point(map, x, y)
+function Input.Point(map, x, y, z)
 	if
 		not Input.Number(map)
 		or map <= 0
@@ -33,10 +34,15 @@ function Input.Point(map, x, y)
 		or x > 1
 		or y < 0
 		or y > 1
+		or not (Input.Number(z) or (canaccessvalue(z) and z == nil))
 	then
 		return nil
 	end
-	return ns.WorldPoint(map, x, y)
+	local point = ns.WorldPoint(map, x, y)
+	if point and z ~= nil then
+		point.z = z
+	end
+	return point
 end
 
 -- A world point as this API names places: the uiMapID C_Map projects it onto and 0-1 fractions there. It is the

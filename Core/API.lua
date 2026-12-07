@@ -238,7 +238,7 @@ function ns.JourneyStops()
 end
 
 ---@class SPFPublicAPI
-local API = { version = 2, minor = 16 }
+local API = { version = 2, minor = 17 }
 
 local function Differs(a, b)
 	for key, value in pairs(a) do
@@ -455,6 +455,20 @@ function ns.EstimateIn(job, fromMap, fromX, fromY, toMap, toX, toY, walk, bound,
 	end
 	local seconds = entry.seconds --[[@as number]]
 	return seconds, nil, entry.legs
+end
+
+-- A route that supplies endpoint height already has projected points, including the live floor if requested.
+---@param job SPFPathJob
+---@param from SPFPoint
+---@param to SPFPoint
+---@return number?, SPFAPINoRoute?, SPFLeg[]?
+function ns.EstimateRouteIn(job, from, to)
+	local options, now = Options(from, to)
+	local plan = ns.Planner.Plan(options, job)
+	if not plan then
+		return nil, "unreachable"
+	end
+	return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs
 end
 
 function API.Estimate(fromMap, fromX, fromY, toMap, toX, toY)

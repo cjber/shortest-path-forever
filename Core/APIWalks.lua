@@ -102,7 +102,7 @@ local function StartPoint(owner, from, callback, opts)
 		return Input.PlayerStart()
 	end
 	if type(from) == "table" then
-		return Input.Point(from.map, from.x, from.y)
+		return Input.Point(from.map, from.x, from.y, from.z)
 	end
 end
 
@@ -111,7 +111,7 @@ end
 ---@return SPFPoint?
 local function TargetPoint(target, map)
 	if type(target) == "table" then
-		local point = Input.Point(target.map, target.x, target.y)
+		local point = Input.Point(target.map, target.x, target.y, target.z)
 		if point and point.map == map then
 			return point
 		end
@@ -262,7 +262,7 @@ function ns.PlanRoute(owner, from, to, callback)
 		return nil, "invalid"
 	end
 	local start, refusal = StartPoint(owner, from, callback)
-	local goal = start and Input.Point(to.map, to.x, to.y)
+	local goal = start and Input.Point(to.map, to.x, to.y, to.z)
 	if not start or not goal then
 		return nil, refusal or "invalid"
 	end
@@ -304,7 +304,8 @@ function ns.PlanRoute(owner, from, to, callback)
 			search(index + 1)
 		end, (ns.JourneyWaterWalking()), nil, true)
 	end
-	-- Read now: the job runs on a later frame, by which time the caller may have reused its tables.
+	-- Snapshot the arguments before the queued job runs. Plain places keep the EstimateDetail plan and cache.
+	local hasHeight = (from ~= "player" and from.z ~= nil) or to.z ~= nil
 	---@type string|integer, number?, number?
 	local fromMap, fromX, fromY = "player", nil, nil
 	if from ~= "player" then
@@ -312,7 +313,12 @@ function ns.PlanRoute(owner, from, to, callback)
 	end
 	local toMap, toX, toY = to.map, to.x, to.y
 	job = ns.Path.Run(function(pathJob)
-		local seconds, reason, legs = ns.EstimateIn(pathJob, fromMap, fromX, fromY, toMap, toX, toY)
+		local seconds, reason, legs
+		if hasHeight then
+			seconds, reason, legs = ns.EstimateRouteIn(pathJob, start, goal)
+		else
+			seconds, reason, legs = ns.EstimateIn(pathJob, fromMap, fromX, fromY, toMap, toX, toY)
+		end
 		return seconds and { seconds = seconds, legs = legs } or reason, nil
 	end, function(plan)
 		if routes[owner] ~= cancel then
