@@ -463,7 +463,7 @@ end
 ---@param from SPFPoint
 ---@param to SPFPoint
 ---@param measure fun(leg: SPFPendingWalk, options: SPFContextOptions): number|false|nil
----@return number?, SPFAPINoRoute?, SPFLeg[]?
+---@return number?, SPFAPINoRoute?, SPFLeg[]?, boolean?
 function ns.EstimateRouteIn(job, from, to, measure)
 	local options, now = Options(from, to)
 	local walks = {}
@@ -486,7 +486,7 @@ function ns.EstimateRouteIn(job, from, to, measure)
 			end
 		end
 		if not pending then
-			return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs
+			return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs, options.waterWalking
 		end
 		local cost = measure(pending, options)
 		if cost == nil then

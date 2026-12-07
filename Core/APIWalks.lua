@@ -276,7 +276,7 @@ function ns.PlanRoute(owner, from, to, callback)
 	if previous then
 		previous()
 	end
-	local job, probe
+	local job, probe, waterMode
 	local function cancel()
 		if routes[owner] == cancel then
 			routes[owner] = nil
@@ -299,13 +299,17 @@ function ns.PlanRoute(owner, from, to, callback)
 			return finish(route)
 		end
 		local leg = walk.leg
+		local water = waterMode
+		if water == nil then
+			water = ns.JourneyWaterWalking()
+		end
 		job = ns.Path.Find(leg.from.map, leg.from, leg.to, function(points, cost)
 			if routes[owner] ~= cancel then
 				return
 			end
 			walk.detail.waypoints = points and type(cost) == "number" and Waypoints(points) or nil
 			search(index + 1)
-		end, (ns.JourneyWaterWalking()), nil, true)
+		end, water, nil, true)
 	end
 	-- Snapshot the arguments before the queued job runs. Plain places keep the EstimateDetail plan and cache.
 	local hasHeight = (from ~= "player" and from.z ~= nil) or to.z ~= nil
@@ -318,7 +322,7 @@ function ns.PlanRoute(owner, from, to, callback)
 	job = ns.Path.Run(function(pathJob)
 		local seconds, reason, legs
 		if hasHeight then
-			seconds, reason, legs = ns.EstimateRouteIn(pathJob, start, goal, function(leg, options)
+			seconds, reason, legs, waterMode = ns.EstimateRouteIn(pathJob, start, goal, function(leg, options)
 				local cost
 				probe = ns.Path.FindCost(leg.from.map, leg.from, leg.to, function(yards, failure)
 					probe = nil

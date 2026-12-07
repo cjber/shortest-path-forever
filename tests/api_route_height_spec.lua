@@ -156,9 +156,15 @@ assert(canceled.cancelled, "cancelling the route stops the pending walk measurem
 path.finish(canceled, 1200)
 assert(not answered, "the measurement's late answer does not emit a route")
 
+ns.JourneyWaterWalking = function()
+	return false
+end
 assert(API.PlanRoute("Undercity", city, ruins, complete))
 path.runAll()
 assert(not answered, "the plan waits for its walks")
+ns.JourneyWaterWalking = function()
+	return true
+end
 for _ = 1, 32 do
 	if answered then
 		break
@@ -170,6 +176,7 @@ for _ = 1, 32 do
 		local _, cost = shipped.Path.FindSync(probe.map, probe.from, probe.to, probe.water)
 		path.finish(probe, type(cost) == "number" and cost or nil, type(cost) == "string" and cost or nil)
 	else
+		assert(find.water == false, "geometry uses the water-walking mode the plan priced")
 		path.finish(find, shipped.Path.FindSync(find.map, find.from, find.to, find.water))
 	end
 end
