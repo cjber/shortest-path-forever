@@ -223,4 +223,50 @@ assert(route.legs[1].mode == "walk" and route.legs[1].waypoints, "the first leg 
 assert(route.legs[2].mode == "lift", "the middle leg takes the west lift")
 assert(route.legs[3].mode == "walk" and route.legs[3].waypoints, "the last leg walks across the Ruins")
 
+-- #1329: the old grid returned this exact chord as a dry straight leg through the canal bank.
+-- Use the API's explicit upper-floor request and its real path search against the shipped pack.
+local function stormwind(x, y)
+	return { map = 1453, x = x, y = y, z = 98 }
+end
+
+env.C_Map.GetWorldPosFromMapPos = function(map, point)
+	assert(map == 1453)
+	local x, y = point:GetXY()
+	return 0, env.CreateVector2D(-7996 - y * 1158, 1723 - x * 1738)
+end
+env.C_Map.GetMapPosFromWorldPos = function(map, point)
+	assert(map == 0)
+	local x, y = point:GetXY()
+	return 1453, env.CreateVector2D((1723 - y) / 1738, (-7996 - x) / 1158)
+end
+
+local start, destination = stormwind(0.6457107, 0.6942435), stormwind(0.6457107, 0.6598831)
+local canalPath, canalPoints
+ns.Path = shipped.Path
+local find = shipped.Path.Find
+shipped.Path.Find = function(map, from, to, callback, ...)
+	return find(map, from, to, function(points, cost, job)
+		canalPoints = points
+		callback(points, cost, job)
+	end, ...)
+end
+assert(API.WalkPath("Stormwind", start, destination, function(result, reason)
+	canalPath = assert(result, reason)
+end, { waterWalking = false }))
+pump()
+
+assert(canalPath and canalPoints and canalPoints.wet == 0, "the canal bank detour stays dry")
+assert(#canalPath.waypoints == #canalPoints, "the API preserves the detour's vertices")
+local first, last = canalPath.waypoints[1], canalPath.waypoints[#canalPath.waypoints]
+assert(math.abs(first.x - start.x) < 1e-9 and math.abs(first.y - start.y) < 1e-9)
+assert(math.abs(last.x - destination.x) < 1e-9 and math.abs(last.y - destination.y) < 1e-9)
+local detours = false
+for index, point in ipairs(canalPath.waypoints) do
+	assert(canalPoints[index].z > 95 and canalPoints[index].z < 100, "the walk follows the upper bank")
+	if math.abs(point.x - start.x) * 1738 >= 0.5 then
+		detours = true
+	end
+end
+assert(detours, "the public waypoints leave the blocked canal-bank chord")
+
 print("api_route_height_spec ok")
