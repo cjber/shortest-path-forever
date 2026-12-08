@@ -172,7 +172,7 @@ function MeshTile.LandInto(tile, P)
 	end
 	local reach = T.REACH + 1e-6
 	x0, y0, x1, y1 = x0 - reach, y0 - reach, x1 + reach, y1 + reach
-	local into, unresolved, seen, firstHits = nil, nil, nil, index.direct[P]
+	local merged, unresolved, firstHits = nil, nil, index.direct[P]
 	for i = sector(x0), sector(x1) do
 		for j = sector(y0), sector(y1) do
 			local k = i * SECTORS + j
@@ -183,12 +183,13 @@ function MeshTile.LandInto(tile, P)
 					if not firstHits then
 						firstHits = hits
 					else
-						if not into then
-							into, seen = {}, {}
+						if not merged then
+							merged = { items = {}, seen = {} }
 							for n, f in ipairs(firstHits) do
-								into[n], seen[f] = f, true
+								merged.items[n], merged.seen[f] = f, true
 							end
 						end
+						local into, seen = merged.items, merged.seen
 						for _, f in ipairs(hits) do
 							if not seen[f] then
 								into[#into + 1], seen[f] = f, true
@@ -214,11 +215,12 @@ function MeshTile.LandInto(tile, P)
 			T.Finish(tile, failed)
 		end
 	end
-	if into then
+	if merged then
 		Check()
-		table.sort(into)
+		table.sort(merged.items)
+		return merged.items
 	end
-	return into or firstHits
+	return firstHits
 end
 
 -- Neighbouring tiles by side: 0 = -X (row + 1), 1 = +X (row - 1), 2 = -Y (col + 1), 3 = +Y (col - 1).
