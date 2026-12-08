@@ -244,9 +244,34 @@ def far_groups(fars):
     return out
 
 
-def finish_all(blobs, fars, jobs, raw_dir):
+def transpose_far_group(raw):
+    """Store like fields together across the 16 slots, so deflate can reuse the graph columns' patterns."""
+    sizes, pos = [], 0
+    for _ in range(FAR_GROUP**2):
+        size, pos = read_varint(raw, pos)
+        sizes.append(size)
+    slots = []
+    for size in sizes:
+        if size:
+            tile = raw[pos : pos + size]
+            counts, s1, s2, s3 = Blob(tile).sections
+            slots.append((tile[:11] + counts, s1, s2, *split_columns(s3, mesh_sections.FAR_COLUMNS).values()))
+        else:
+            slots.append((b"",) * (3 + len(mesh_sections.FAR_COLUMNS)))
+        pos += size
+    if pos != len(raw):
+        raise ValueError("far copies do not fill the group")
+    head, body = bytearray((1,)), bytearray()
+    for field in zip(*slots, strict=True):
+        for value in field:
+            varint(head, len(value))
+            body.extend(value)
+    return bytes(head + body)
+
+
+def finish_all(blobs, fars, jobs, raw_dir, pack_group):
     """Every compressed blob of `blobs`, keyed (map, row, col), finished against its compressed far copy in `fars` and
-    the raw tiles under `raw_dir`, and the far copies' groups (far_groups), all packed (pack), `jobs` at a time:
+    the raw tiles under `raw_dir`, and the far groups, packed `jobs` at a time:
     ({key: blob}, {group key: group})."""
 
     def one(key):
@@ -255,5 +280,5 @@ def finish_all(blobs, fars, jobs, raw_dir):
     groups = far_groups({key: zlib.decompress(far) for key, far in fars.items()})
     with ThreadPoolExecutor(jobs) as pool:
         finished = dict(zip(blobs, pool.map(one, blobs), strict=True))
-        packed = dict(zip(groups, pool.map(pack, groups.values()), strict=True))
+        packed = dict(zip(groups, pool.map(pack_group, groups.values()), strict=True))
     return finished, packed

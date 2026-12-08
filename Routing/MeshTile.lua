@@ -730,11 +730,61 @@ local function touch(id)
 	order[#order + 1] = id
 end
 
--- Far copies come FAR_GROUP x FAR_GROUP tiles to a stream keyed by the group's first tile (docs/nav-format.md 3): a
--- varint length per tile in row-major order (0 for none), then the copies. The last group inflated is kept, as a
--- walk reads the far copies of neighbouring tiles together.
-local FAR_GROUP = 4
-local groupId, group
+-- Far copies come 4 x 4 tiles to a stream keyed by the group's first tile (docs/nav-format.md 3).
+-- Keep the last inflated group and its field offsets: a walk reads neighbouring far copies together.
+local FAR_GROUP, FAR_SLOTS, FAR_COLUMNS = 4, 16, 11
+local groupId, group, fields
+
+local function encodeVarint(n)
+	if n < 128 then
+		return char(n)
+	end
+	return char(n % 128 + 128) .. encodeVarint(floor(n / 128))
+end
+
+local function farFieldOffsets(data)
+	local offsets, pos, bodyOffset = {}, 2, 0
+	for i = 1, FAR_SLOTS * (3 + FAR_COLUMNS) do
+		local len
+		len, pos = varint(data, pos)
+		offsets[i] = bodyOffset
+		bodyOffset = bodyOffset + len
+	end
+	offsets[#offsets + 1] = bodyOffset
+	for i = 1, #offsets do
+		offsets[i] = offsets[i] + pos
+	end
+	return offsets
+end
+
+local function farField(i)
+	return group:sub(fields[i], fields[i + 1] - 1)
+end
+
+local function transposedFarTile(slot)
+	local i = slot + 1
+	local prefix = farField(i)
+	if #prefix == 0 then
+		return nil
+	end
+	local s1, s2 = farField(i + FAR_SLOTS), farField(i + 2 * FAR_SLOTS)
+	local sizes, columns = {}, {}
+	for col = 1, FAR_COLUMNS do
+		local value = farField(i + (col + 2) * FAR_SLOTS)
+		sizes[col], columns[col] = encodeVarint(#value), value
+	end
+	local s3 = concat(sizes) .. concat(columns)
+	local counts = prefix:sub(12)
+	return prefix:sub(1, 11)
+		.. encodeVarint(#counts)
+		.. encodeVarint(#s1)
+		.. encodeVarint(#s2)
+		.. encodeVarint(#s3)
+		.. counts
+		.. s1
+		.. s2
+		.. s3
+end
 
 ---Tile (row, col)'s inflated far copy, or nil when its group has none.
 function MeshTile.FarBlob(map, row, col)
@@ -746,9 +796,13 @@ function MeshTile.FarBlob(map, row, col)
 			return nil
 		end
 		group, groupId = MeshTile.inflate(text), id
+		fields = byte(group, 1) == 1 and farFieldOffsets(group) or nil
 	end
 	local slot, pos, at, len = row % FAR_GROUP * FAR_GROUP + col % FAR_GROUP, 1, 0, 0
-	for i = 0, FAR_GROUP * FAR_GROUP - 1 do
+	if fields then
+		return transposedFarTile(slot)
+	end
+	for i = 0, FAR_SLOTS - 1 do
 		local n
 		n, pos = varint(group, pos)
 		if i < slot then

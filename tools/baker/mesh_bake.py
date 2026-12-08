@@ -329,7 +329,9 @@ def bake(args):
             sys.exit(1)
     root = Path(args.root) if args.root else out / "lua"
     blobs, fars = mesh_blocks.read_blobs(out / "spm")
-    names = mesh_blocks.write(root, *mesh_finish.finish_all(blobs, fars, args.lanes, args.raw_dir))
+    names = mesh_blocks.write(
+        root, *mesh_finish.finish_all(blobs, fars, args.lanes, args.raw_dir, mesh_blocks.pack_far_group)
+    )
     print(f"{root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks")
 
 

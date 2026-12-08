@@ -219,9 +219,17 @@ literal of its raw bytes, `T[row * 1000 + col] = "..."`: only NUL, LF, CR, `"` a
 the tiles along a Hilbert curve over (row, col) and fills LoadOnDemand addons `ShortestPathForeverMesh<map>_<nnn>` in
 that order, each up to 1.5 MB of `Tiles.lua`; every block's TOC carries `## Group: ShortestPathForever`. The far
 copies (4.6), each a tile's gate graph alone, go 4 x 4 tiles to a zlib stream keyed by the group's first tile (row and
-col multiples of 4): a varint byte length for each of the 16 tiles in row-major order (0 for a tile with none), then
-the copies in that order. A far copy alone is a few hundred bytes, too few for deflate to find what its neighbours
-share. The groups fill `ShortestPathForeverMeshFar<map>_<nnn>` the same way. The main addon's `Data/MeshIndex.lua`
+col multiples of 4). The packer picks the layout that produces the shorter stored Lua literal:
+
+- Tile order: a varint byte length for each of the 16 tiles in row-major order (0 for a tile with none), then the
+  copies in that order.
+- Field order: an initial byte of 1 (a tile blob is always longer than one byte), then varint byte lengths for all
+  fields, then their bytes in the same order. Each field visits the 16 slots in row-major order. The fields are
+  the tile header's first 11 bytes joined to S0, S1, S2, and each of the eleven S3 columns in format order.
+  Missing tiles have zero lengths throughout. The reader restores the section and column lengths for the requested
+  tile. Grouping matching fields makes their repeated bytes available to deflate.
+
+The groups fill `ShortestPathForeverMeshFar<map>_<nnn>` the same way. The main addon's `Data/MeshIndex.lua`
 maps every tile and every far group to its block, `ShortestPathForeverMesh[map] = { digest, index = { [key] = n },
 tiles, far = { index, tiles } }`, so a decoder loads a block on its first tile and never for a tile the index lacks.
 The file lists each index as runs of consecutive keys in one block, `first, count, block`, and expands them into

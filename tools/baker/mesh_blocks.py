@@ -69,6 +69,13 @@ def quoted(data):
     return b'"' + literal(data) + b'"'
 
 
+def pack_far_group(raw):
+    """Choose the smaller installed Lua literal; ties keep the original layout."""
+    legacy = mesh_finish.pack(raw)
+    transposed = mesh_finish.pack(mesh_finish.transpose_far_group(raw))
+    return min((legacy, transposed), key=lambda data: len(quoted(data)))
+
+
 def hilbert(row, col):
     """The position of (row, col) along the Hilbert curve over the GRID x GRID square."""
     d, s = 0, GRID // 2
@@ -309,7 +316,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="tiles finished at once (mesh_finish.py)")
     args = ap.parse_args()
     blobs, fars = read_blobs(args.blobs)
-    names = write(args.root, *mesh_finish.finish_all(blobs, fars, args.jobs, args.raw))
+    names = write(args.root, *mesh_finish.finish_all(blobs, fars, args.jobs, args.raw, pack_far_group))
     print(f"{args.root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks")
 
 

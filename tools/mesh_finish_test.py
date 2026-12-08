@@ -87,6 +87,14 @@ local function dump(path, v, seen)
 		out:write(path, " ", tostring(v), "\n")
 	end
 end
+for key in pairs(ShortestPathForeverMesh[map].far.index) do
+	local row, col = math.floor(key / T.ROW), key % T.ROW
+	for dr = 0, 3 do
+		for dc = 0, 3 do
+			dump(("far.%d.%d"):format(row + dr, col + dc), T.FarBlob(map, row + dr, col + dc))
+		end
+	end
+end
 for _, key in ipairs(keys) do
 	local tile = T.Get(map, math.floor(key / T.ROW), key % T.ROW)
 	T.Pin(tile)
@@ -193,15 +201,27 @@ class Finish(unittest.TestCase):
         cls.work.cleanup()
 
     def test_finished_blobs_decode_to_the_same_tables(self):
-        finished, groups = mesh_finish.finish_all(self.blobs, self.fars, 2, self.raw_dir)
-        self.assertEqual({k: zlib.decompress(v) for k, v in groups.items()}, mesh_finish.far_groups(self.far))
+        finished, groups = mesh_finish.finish_all(self.blobs, self.fars, 2, self.raw_dir, mesh_blocks.pack_far_group)
         for data in finished.values():
             self.assertEqual(zlib.decompress(data)[6] & mesh_finish.FINISHED, mesh_finish.FINISHED)
         work = Path(self.work.name)
         (work / "encoded").mkdir()
         (work / "finished").mkdir()
         encoded = {k: mesh_sections.compress(v) for k, v in mesh_finish.far_groups(self.far).items()}
+        transposed = {
+            k: mesh_finish.pack(mesh_finish.transpose_far_group(v)) for k, v in mesh_finish.far_groups(self.far).items()
+        }
+        for key, packed in groups.items():
+            self.assertEqual(
+                len(mesh_blocks.quoted(packed)),
+                min(
+                    len(mesh_blocks.quoted(data))
+                    for data in (mesh_finish.pack(zlib.decompress(encoded[key])), transposed[key])
+                ),
+            )
+        (work / "transposed").mkdir()
         before = tables(self.blobs, encoded, work / "encoded")
+        self.assertEqual(tables(finished, transposed, work / "transposed"), before)
         after = tables(finished, groups, work / "finished")
         self.assertTrue(any(".to." in line for line in before))  # the graph is decoded
         self.assertTrue(any(".fall.1." in line for line in before))
