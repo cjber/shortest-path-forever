@@ -159,6 +159,80 @@ local function walk(job)
 	return job
 end
 
+-- The terrain over a point at height z: the depth (yd) of the lowest terrain floor above it, nil on the surface, over
+-- open ground, or under a floor the client does not call terrain (a bridge, a canopy). A cave's floor has the
+-- mountain's terrain above it (MeshTile.IsTerrain, docs/nav-format.md 4.7), which is the cover the walks' underground
+-- cue reads (#1015). Decodes the point's tile, as a walk's own tiles are already decoded.
+---@param map number
+---@param x number
+---@param y number
+---@param z number
+---@return number?
+function Path.Depth(map, x, y, z)
+	local row, col = T.At(x, y)
+	local tile = T.Ready(map, row, col)
+	if not tile then
+		tile = T.Get(map, row, col)
+		if not tile then
+			return nil
+		end
+		T.Prepare(tile)
+	end
+	local X, Y = x * T.STEPS, y * T.STEPS
+	local ceiling
+	T.Stack(tile, X, Y, function(t)
+		-- a walkable ground floor of the client's terrain over the point: a cave's roof, never a cliff face, which is
+		-- steep and no floor
+		if T.class(tile, t) == 0 and T.IsTerrain(tile, t) then
+			local height = T.Height(tile, t, X, Y)
+			if height > z and (not ceiling or height < ceiling) then
+				ceiling = height
+			end
+		end
+	end)
+	return ceiling and ceiling - z or nil
+end
+
+-- The share of the segment a to b before it comes under the terrain, when one end is covered and the other is not, by
+-- bisection on Path.Depth; nil when both ends are alike. The walks' drawing fades the covered part from this point
+-- (#1015).
+---@param map number
+---@param a table
+---@param b table
+---@return number?
+function Path.Entrance(map, a, b)
+	local into = Path.Depth(map, b.x, b.y, b.z) ~= nil
+	if (Path.Depth(map, a.x, a.y, a.z) ~= nil) == into then
+		return nil
+	end
+	local lo, hi = 0, 1
+	for _ = 1, 16 do
+		local u = (lo + hi) / 2
+		local x, y, z = a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u
+		if (Path.Depth(map, x, y, z) ~= nil) == into then
+			hi = u
+		else
+			lo = u
+		end
+	end
+	return (lo + hi) / 2
+end
+
+-- Marks a walk's points with their depth under the terrain, and each segment that crosses the cover with the share of
+-- it before the entrance (Path.Depth, Path.Entrance).
+local function annotate(map, points)
+	for _, p in ipairs(points) do
+		p.depth = Path.Depth(map, p.x, p.y, p.z)
+	end
+	for i = 2, #points do
+		local a, b = points[i - 1], points[i]
+		if (a.depth == nil) ~= (b.depth == nil) then
+			a.depthCut = Path.Entrance(map, a, b)
+		end
+	end
+	return points
+end
+
 -- A walk between two { x, y, z } points (z optional: it picks the floor to start or end on), searched sliced over
 -- frames. callback(points, cost, job) or callback(nil, reason, job): points are { map, x, y, z } from the start to the
 -- goal, and points.wet the yards over water. Cost is the walk's running yards, each swum yard counted as three unless
@@ -173,7 +247,12 @@ end
 ---@param snapGoal? boolean
 ---@return SPFPathJob
 function Path.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
-	return walk(Mesh.Find(map, from, to, callback, waterWalking, hazards, snapGoal))
+	return walk(Mesh.Find(map, from, to, function(points, cost, job)
+		if points then
+			annotate(map, points)
+		end
+		return callback(points, cost, job)
+	end, waterWalking, hazards, snapGoal))
 end
 
 -- A walk's cost alone: callback(cost, reason, job), the cost Find gives or nil and its reason.
@@ -232,7 +311,6 @@ function Path.Ground(map, x, y, z)
 	end)
 	return gap and (gap > 0 and "up" or gap < 0 and "down") or nil
 end
-
 local function plane(from, to)
 	local dx, dy = from.x - to.x, from.y - to.y
 	return sqrt(dx * dx + dy * dy)
