@@ -749,14 +749,14 @@ int main(int argc, char **argv) {
                             if (dist2(sx,nx)>reach2 || cross(q2(la),q2(lb),nx)>cross(q2(la),q2(lb),sx)) continue;
                             const mpq_class final=height_at(l,nx);
                             if (!checked_chords.emplace(su.x,su.y,nv.x,nv.y).second) continue;
-                            if (steep && ledge_height(sx)>max_departure) continue;
                             Contact replacement=k;
                             replacement.from=sx; replacement.at=nx; replacement.z=final; replacement.move_ledge=true;
                             double end[3];
                             written(replacement, end);
                             const L2 ledge = ledge_of(replacement);
                             const StoredMove move = stored_move(own, t, ledge, l, end, r, c);
-                            if (mpq_class(move.run2) > reach2) continue;
+                            if (mpq_class(move.run2) > reach2 ||
+                                (steep && move.ledge_height * Z_BASE_STEPS > max_departure)) continue;
                             const int witness = stored_chord(ledge, move);
                             if (!witness || (witness > 0 ? abs(move.drop) > STEP_UP : move.drop <= drop_eps ||
                                 move.drop >= fall_safe - drop_eps) || !stored_clear(ledge, l, move)) continue;
@@ -930,11 +930,19 @@ int main(int argc, char **argv) {
                 double end[3];
                 written(*c, end);
                 // Write the contact's departure when a step needs it or the edge is steep.
+                const L2 q = ledge_of(*c);
                 double sx = mx, sy = my, sz = mz;
                 if (steep || c->move_ledge) {
                     sx = ox + mpq_class(c->from.x / XY_STEPS).get_d();
                     sy = oy + mpq_class(c->from.y / XY_STEPS).get_d();
-                    sz = mpq_class(ledge_height(c->from) / Z_BASE_STEPS).get_d();
+                    // An alternate departure may snap inside the triangle, off the ledge's height profile.
+                    if (cross(from, to, c->from) != 0) {
+                        const ITri &tri = own.tris[t];
+                        const V3 corners[3] = {own.verts[tri[0]], own.verts[tri[1]], own.verts[tri[2]]};
+                        sz = plane_yards(corners, own.z_base, q).get_d();
+                    } else {
+                        sz = mpq_class(ledge_height(c->from) / Z_BASE_STEPS).get_d();
+                    }
                 }
                 std::snprintf(line, sizeof line, "%s %d %d %.17g %.17g %.17g %d %d %d %.17g %.17g %.17g", kind, t, e,
                               sx, sy, sz, c->best->dr, c->best->dc, c->best->t, end[0], end[1], end[2]);
@@ -943,7 +951,6 @@ int main(int argc, char **argv) {
                     std::snprintf(line, sizeof line, " %lld %lld %lld", (long long)k.x, (long long)k.y, (long long)k.z);
                     out += line;
                 }
-                const L2 q = ledge_of(*c);
                 std::snprintf(line, sizeof line, " %lld %lld %lld\n", (long long)c->best->z_base, (long long)q.x,
                               (long long)q.y);
                 out += line;

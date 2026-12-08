@@ -174,6 +174,22 @@ class SurfaceFallTests(unittest.TestCase):
         mesh, _other, _radius, _stats = falls(top + low)
         self.assertEqual({(f.kind, round(f.height, 9)) for f in mesh.falls}, {(mesh_in.FALL, 2.0)})
 
+    def test_alternate_fall_does_not_snap_uphill_from_a_level_steep_edge(self):
+        # The cooked ramp's bottom is on Y220. The surface snap can propose a point one lattice row uphill
+        # when proving a raw contact to the sliver of floor immediately below it.
+        ramp = quad(
+            (227.8, 220.033, 4), (230.2, 220.033, 4),
+            (230.233, 223.733, 9.585), (227.833, 223.733, 9.585),
+        )
+        floor = quad(
+            (227.7, 218.723, 1.8), (230.3, 218.723, 1.8),
+            (230.3, 219.723, 1.8), (227.7, 219.723, 1.8),
+        )
+        mesh, _other, _radius, _stats = falls(ramp + floor)
+        departures = [f for f in mesh.falls if f.kind == mesh_in.FALL and f.end[1] < 220]
+        self.assertTrue(departures)
+        self.assertTrue(all(move.start[1] <= 220 for move in departures))
+
     def test_alternate_contacts_can_store_falls_beyond_the_step_height(self):
         top = quad((212, 212, 5.12), (218, 212, 5.12), (218, 224, 5.12), (212, 224, 5.12))
         slope = quad((218.35, 212, 2.67), (224, 212, 2.67), (224, 224, 3.31), (218.35, 224, 3.31))
