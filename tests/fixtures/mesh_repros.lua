@@ -4,6 +4,7 @@
 -- walks = { { issue, name, map, x1, y1, z1, x2, y2, z2, checks } }, checks any of:
 --   back    the reverse walk exists too
 --   none    no walk is an answer the report accepts (the goal may be unreachable)
+--   sealed   the start is enclosed and the router must report it unreachable
 --   bends   the walk is not the straight line between its ends
 --   avoid   { x, y, r }: no step of the walk passes within r yards of (x, y), a wall point players reported
 --   via     { x, y, r }: a step of the walk passes within r yards of (x, y), the fixture row's own reach
@@ -14,13 +15,13 @@ return {
 		-- built from the client's own collision and body, has no exit from either, and 1.55 only walked them because
 		-- its first segment hopped the counter (the Undercity trace's is a 6.9 yd hop). They stay as rows so a walk
 		-- that crosses a counter fails the spec. The counter rows walk from where the player stands.
-		{ 1015, "Undercity bank to west lift", 0, 1600, 240.7, -52.1, 1596.2, 291.8, -40.8, { none = true } },
+		{ 1015, "Undercity bank to west lift", 0, 1600, 240.7, -52.1, 1596.2, 291.8, -40.8, { sealed = true } },
 		{ 1015, "Undercity bank counter to west lift", 0, 1602.983, 246.05, -52.359375, 1596.2, 291.8, -40.8, {} },
 		{ 1015, "Undercity Doctor Marsh to west lift", 0, 1400.7, 384.6, -66, 1596.2, 291.8, -40.8, {} },
 		{ 1015, "Ironforge Thonys to gryphons", 0, -4808.6, -1190.1, 505.9, -4821.1, -1152.4, 502.3, {} },
 		{ 1015, "Stormwind Mallory to gryphons", 0, -9056, 152.6, 115.1, -8835.8, 490.1, 109.7, {} },
 		{ 1015, "Orgrimmar Karus to Doras", 1, 1627.3, -4376.1, 11.8, 1676.2, -4313.4, 61.7, {} },
-		{ 1015, "Orgrimmar Wabang to Koma", 1, 1667.6, -4463.8, 20.1, 1632.4, -4382, 11.8, { none = true } },
+		{ 1015, "Orgrimmar Wabang to Koma", 1, 1667.6, -4463.8, 20.1, 1632.4, -4382, 11.8, { sealed = true } },
 		{ 1015, "Orgrimmar auction counter to Koma", 1, 1667.6, -4459, 18.96484375, 1632.4, -4382, 11.8, {} },
 		{ 1015, "Thunder Bluff Bulrug to Torn", 1, -1269.1, 46.1, 128.6, -1257.6, 19.6, 128.3, {} },
 		{ 1015, "Durotar cave Forsaken Assassin in", 1, 1774.8, -2707.9, 106.6, 1782.7, -2702.3, 102.9, {} },

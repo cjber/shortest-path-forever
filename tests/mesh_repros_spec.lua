@@ -25,6 +25,12 @@ end
 
 local function check(name, map, a, b, c)
 	local walk, reason = Mesh.Walk(map, a, b)
+	if c.sealed then
+		if walk or reason ~= "unreachable" then
+			fail(name, "expected an unreachable staff area, got " .. (walk and "a walk" or tostring(reason)))
+		end
+		return
+	end
 	if not walk then
 		if not c.none then
 			fail(name, "no walk (" .. tostring(reason) .. ")")
