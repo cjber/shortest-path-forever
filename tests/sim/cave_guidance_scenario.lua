@@ -26,6 +26,8 @@ scenario("The journey's current walking row gives one cave entrance instruction"
 	-- The walk's slices are not this scenario's subject; pin the frame budget so the run does not depend on how busy
 	-- the machine is (tests/mesh_budget_spec.lua and the benches hold the allowance itself).
 	ns.Mesh.budget, ns.Mesh.most = 24, 24
+	-- The marked entrance is 5.1 yards from this goal. Keep the journey active on both sides of the entrance.
+	ns.db.arrivalDistance = 5
 	local hint = "Descend underground"
 	sim:openObjectiveTracker()
 	sim:input(function()
@@ -75,6 +77,7 @@ scenario("The journey's current walking row gives one cave entrance instruction"
 		player.worldY, player.worldX = entrance.x, entrance.y
 	end)
 	sim:advance(1)
+	assert(ns.HasJourney(), "the journey is still active after entering the cave")
 	assert(not ns.GuideInstruction(), "crossing the entrance clears the cue")
 	assert(hints() == 0, "the tracker clears the cue after entering")
 	sim:expectNoErrors(ADDON)
