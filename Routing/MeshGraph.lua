@@ -12,6 +12,7 @@ local MeshTile = ns.MeshTile
 local T = MeshTile
 
 local byte, floor, min, max = string.byte, math.floor, math.min, math.max
+local char, concat = string.char, table.concat
 local varint, zigzag, Check = T.varint, T.zigzag, T.Check
 local wordAt, width, Packer = T.wordAt, T.width, T.Packer
 local across, cornerOf = T.across, T.cornerOf
@@ -420,6 +421,61 @@ local KEYS, COUNTS, FLAGS, FIRST, CODES, ESCAPES, FAR, LAND_DERIVED, DX, DY = 1,
 local INC_TILE, INC_REF, INC_LAND, NODE_KIND, NODE_REF = 11, 12, 13, 14, 15
 local EDGE_ENDS, EDGE_COST, EDGE_FLAG, ARC_ENDS, ARC_FLAG = 16, 17, 18, 19, 20
 local COLUMNS = 20
+local FAR_COLUMNS = EDGE_FLAG - INC_TILE + 1 + 3 -- graph columns plus the three ledge columns
+
+local function encodeVarint(n)
+	if n < 128 then
+		return char(n)
+	end
+	return char(n % 128 + 128) .. encodeVarint(floor(n / 128))
+end
+
+-- Far-group field layout (docs/nav-format.md 3): index the field lengths once per inflated group.
+function MeshTile.FarFieldOffsets(data, slots)
+	local offsets, pos, bodyOffset = {}, 2, 0
+	for i = 1, slots * (3 + FAR_COLUMNS) do
+		local len
+		len, pos = varint(data, pos)
+		offsets[i] = bodyOffset
+		bodyOffset = bodyOffset + len
+	end
+	offsets[#offsets + 1] = bodyOffset
+	for i = 1, #offsets do
+		offsets[i] = offsets[i] + pos
+	end
+	return offsets
+end
+
+local function farField(group, fields, i)
+	return group:sub(fields[i], fields[i + 1] - 1)
+end
+
+---Rebuild the requested far tile blob from its fields in the cached group.
+function MeshTile.TransposedFarTile(group, fields, slots, slot)
+	local i = slot + 1
+	local prefix = farField(group, fields, i)
+	if #prefix == 0 then
+		return nil
+	end
+	local s1, s2 = farField(group, fields, i + slots), farField(group, fields, i + 2 * slots)
+	local sizes, columns = {}, {}
+	for col = 1, FAR_COLUMNS do
+		local value = farField(group, fields, i + (col + 2) * slots)
+		sizes[col], columns[col] = encodeVarint(#value), value
+	end
+	local s3 = concat(sizes) .. concat(columns)
+	local counts = prefix:sub(12)
+	return prefix:sub(1, 11)
+		.. encodeVarint(#counts)
+		.. encodeVarint(#s1)
+		.. encodeVarint(#s2)
+		.. encodeVarint(#s3)
+		.. counts
+		.. s1
+		.. s2
+		.. s3
+end
+
 -- The cursors a link row keeps into the columns it reads, after its first record and key.
 local CURSORS = { FIRST, ESCAPES, FAR, DX, DY, CODES }
 
