@@ -48,13 +48,6 @@ local function targets(scope, point, withGoal)
 	return list
 end
 
--- XYZ alone does not identify a floor when the mesh places an endpoint by its height band.
-local function sameEndpoint(a, b)
-	local one, other = a.band, b.band
-	return SamePlace(a, b)
-		and (one == other or (one ~= nil and other ~= nil and one.lo == other.lo and one.hi == other.hi))
-end
-
 local function reuse(scope, batch, point, reverse)
 	if
 		not batch
@@ -68,7 +61,7 @@ local function reuse(scope, batch, point, reverse)
 	then
 		return false
 	end
-	return sameEndpoint(batch.point, point) and (reverse or sameEndpoint(batch.goal, scope.goal))
+	return SamePlace(batch.point, point) and (reverse or SamePlace(batch.goal, scope.goal))
 end
 
 -- The batch from point: the previous one when its search still applies, else a new one.

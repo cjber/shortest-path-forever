@@ -22,8 +22,14 @@ function Estimate.Worthwhile(gain, remaining)
 	return gain >= SWITCH_GAIN or gain >= remaining * SWITCH_SHARE
 end
 
+-- A change to a measured band changes which floors this endpoint can name.
 function Estimate.SamePlace(a, b)
-	return a.map == b.map and a.x == b.x and a.y == b.y and a.z == b.z
+	local one, other = a.band, b.band
+	return a.map == b.map
+		and a.x == b.x
+		and a.y == b.y
+		and a.z == b.z
+		and (one == other or (one ~= nil and other ~= nil and one.lo == other.lo and one.hi == other.hi))
 end
 local SamePlace = Estimate.SamePlace
 

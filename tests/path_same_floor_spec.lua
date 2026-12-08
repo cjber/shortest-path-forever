@@ -123,3 +123,17 @@ local new = Batches.Create({ places = {}, goal = lower }, old, fixedUpper, false
 assert(new ~= old, "a new goal floor band invalidates the forward batch")
 assert(measure(new) == false)
 print("journey batch reuse: changed endpoint or goal band replaces settled floor prices")
+
+-- A probe to a banded goal must bypass a colocated fixed place earlier in the batch.
+do
+	local unknownFloor = point()
+	local fixedStart = point(6, nil, 8)
+	fixedStart.kind = "start"
+	local batch = Batches.Create({ places = { unknownFloor }, goal = upper }, nil, fixedStart, false)
+	local planned = { pendingWalks = { { from = fixedStart, to = upper } } }
+	local probes = Batches.Probes(planned, batch)
+	assert(#probes == 1 and probes[1].index == 2, "the probe must settle the goal, not its bandless alias")
+	local equality = ns.JourneyEstimate.SamePlace
+	assert(not equality(upper, lower) and not equality(upper, unknownFloor))
+	assert(equality(upper, point(nil, { lo = upperBand.lo, hi = upperBand.hi })))
+end

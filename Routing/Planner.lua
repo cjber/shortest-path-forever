@@ -57,15 +57,24 @@ local function Gap(a, b)
 	return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + dz ^ 2)
 end
 
-local function PointKey(point)
-	return string.format(
+-- An unresolved height can still identify a floor by its band. The same ordered endpoints index both prices and paths.
+---@param point SPFPoint
+---@return string
+function Planner.PointKey(point)
+	local key = string.format(
 		"%d:%.17g:%.17g:%s",
 		point.map,
 		point.x,
 		point.y,
 		point.z and string.format("%.17g", point.z) or ""
 	)
+	local band = point.band
+	if band then
+		return key .. string.format(":%.17g:%.17g", band.lo, band.hi)
+	end
+	return key
 end
+local PointKey = Planner.PointKey
 
 -- Endpoint batches supply exact costs or lower bounds in running yards. Index once per plan: repeatedly
 -- scanning every measurement for every edge made frequent bounded plans more expensive than their searches.

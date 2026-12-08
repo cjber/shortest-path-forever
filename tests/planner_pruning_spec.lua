@@ -284,3 +284,21 @@ do
 	assert(Plan(o).arrive == fresh.arrive and modes(Plan(o)) == modes(fresh))
 end
 print("planner_pruning_spec: feasible-only walks, baked costs and incumbent cutoff: ok")
+
+-- A settled walk from a fixed landing cannot prove an unresolved walk from another floor at the same XY.
+do
+	local o = line(0)
+	local bind = point(o.from.x, o.from.y)
+	o.from.band = { lo = -0.25, hi = 0.25 }
+	o.to.z = 6
+	o.walks = { walk(bind, o.to, 1050), walk(o.from, o.to, 1000, true) }
+	o.feasibleOnly = true
+	assert(not Plan(o), "a bandless bind cannot prove a walk from a banded start")
+	o.feasibleOnly = nil
+	assert(Plan(o).legs[1].estimated, "the actual start's walk stays unresolved")
+
+	local landing = point(o.to.x, o.to.y)
+	o.to.z, o.to.band = nil, { lo = 5.75, hi = 6.25 }
+	o.walks = { walk(o.from, landing, 1050), walk(o.from, o.to, 1000, true) }
+	assert(Plan(o).legs[1].estimated, "the actual goal's walk stays unresolved")
+end

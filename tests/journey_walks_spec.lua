@@ -2,20 +2,12 @@ local map, loaded, jobs = 1, {}, {}
 local ns = {
 	JourneySearch = {
 		Walks = {},
-		SamePlace = function(a, b)
-			return a.map == b.map and a.x == b.x and a.y == b.y
-		end,
 	},
 	PlanContext = {},
 	db = {},
 	JourneyPosition = function()
 		return 0, 0, 0, map
 	end,
-	Planner = {
-		WalkPoints = function(a, b)
-			return { a, b }
-		end,
-	},
 	Path = {
 		HasData = function()
 			return true
@@ -31,6 +23,10 @@ local ns = {
 		Cancel = function() end,
 	},
 }
+assert(loadfile("Journey/JourneyEstimate.lua"))("ShortestPathForever", ns)
+ns.JourneySearch.SamePlace = ns.JourneyEstimate.SamePlace
+assert(loadfile("Routing/Planner.lua"))("ShortestPathForever", ns)
+assert(loadfile("Routing/LegPoints.lua"))("ShortestPathForever", ns)
 assert(loadfile("Journey/JourneyWalks.lua"))("ShortestPathForever", ns)
 local Walks = ns.JourneySearch.Walks
 local function plan(estimated)
@@ -93,4 +89,45 @@ do
 	assert(#jobs == searched, "the failure is cached, not searched again")
 	assert(not leg.measured and leg.walkPlaceholder, "the cached failure stays unmeasured")
 	assert(#leg.walkPoints == 0, "the cache does not resurrect the straight line")
+end
+
+-- A failed walk on one floor must never mask a walk at the same XY on another floor.
+do
+	Walks.Clear()
+	Walks.Cancel()
+	local lower, upper = plan(), plan()
+	lower.legs[1].from.band = { lo = -0.25, hi = 0.25 }
+	upper.legs[1].from.band = { lo = 5.75, hi = 6.25 }
+	Walks.Prepare(lower, nil, false, function() end)
+	jobs[#jobs].callback(nil, "unreachable", jobs[#jobs])
+	assert(lower.legs[1].walkError == "unreachable")
+	assert(not Walks.Measured(upper.legs[1]), "an old floor's failure must not count as this floor's measure")
+	local searched = #jobs
+	Walks.Prepare(upper, nil, false, function() end)
+	assert(#jobs == searched + 1, "a new floor must be searched")
+	local upperPoints = { upper.legs[1].from, upper.legs[1].to, wet = 0 }
+	jobs[#jobs].callback(upperPoints, 20, jobs[#jobs])
+	assert(upper.legs[1].measured and upper.legs[1].walkPoints == upperPoints)
+
+	local equalUpper = plan()
+	equalUpper.legs[1].from.band = { lo = 5.75, hi = 6.25 }
+	assert(Walks.Measured(equalUpper.legs[1]).points == upperPoints, "equal band values share the measurement")
+end
+
+-- The old route may still be on screen while searching, but its old-floor geometry must not stand in.
+do
+	Walks.Clear()
+	Walks.Cancel()
+	local lower, upper = plan(), plan()
+	local old, new = lower.legs[1], upper.legs[1]
+	old.from.band = { lo = -0.25, hi = 0.25 }
+	new.from.band = { lo = 5.75, hi = 6.25 }
+	old.measured, old.walkDrawn = true, true
+	old.walkPoints = { old.from, old.to }
+	ns.OnWalk = function()
+		return 1 -- The old path is still underneath in the plane.
+	end
+	assert(not Walks.SameJourney(upper, lower, 1, new.from), "overlapping floors represent different route starts")
+	Walks.Prepare(upper, lower.legs, false, function() end)
+	assert(new.walkPlaceholder and not new.walkDrawn, "do not draw geometry from the old floor")
 end

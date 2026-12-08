@@ -13,6 +13,7 @@ local WALK_CACHE_LIMIT = 64
 local Walks = ns.JourneySearch.Walks
 local SamePlace = ns.JourneySearch.SamePlace
 local Context = ns.PlanContext
+local PointKey = ns.Planner.PointKey
 
 -- A finished leg search: the path it found (or the one it failed to replace), why it failed, its running yards.
 ---@class SPFMeasuredWalk
@@ -30,6 +31,11 @@ local pendingWalks = 0
 ---@type SPFHazards?
 local hazards
 local landings
+
+-- A walk may still line up in the plane after a lift or a floor measurement changes.
+local function ChangedFloor(a, b)
+	return a.map == b.map and a.x == b.x and a.y == b.y and not SamePlace(a, b)
+end
 
 -- The same journey replanned from a few yards on: every leg goes the same way to the same place.
 function Walks.SameJourney(a, b, start, here)
@@ -49,6 +55,7 @@ function Walks.SameJourney(a, b, start, here)
 			or leg.route ~= other.route
 			or not SamePlace(leg.to, other.to)
 			or (index > 1 and not SamePlace(leg.from, other.from))
+			or (index == 1 and leg.mode == "walk" and ChangedFloor(leg.from, other.from))
 		then
 			return false
 		end
@@ -62,7 +69,7 @@ function Walks.SameJourney(a, b, start, here)
 end
 
 local function WalkKey(from, to)
-	return table.concat({ from.map, from.x, from.y, from.z or "", to.x, to.y, to.z or "" }, ":")
+	return PointKey(from) .. "|" .. PointKey(to)
 end
 
 local function CacheWalk(key, entry)
@@ -222,6 +229,7 @@ function Walks.Prepare(planned, drawn, water, done, index)
 					if
 						previous.mode == "walk"
 						and SamePlace(previous.to, leg.to)
+						and not ChangedFloor(previous.from, leg.from)
 						and previous.walkDrawn
 						and not previous.walkPlaceholder
 					then
