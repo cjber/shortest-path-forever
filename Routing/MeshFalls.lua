@@ -17,7 +17,7 @@ local Check, wordAt, width, Packer, polyOf, RECORDS = T.Check, T.wordAt, T.width
 -- Record indexes by start polygon or triangle. Sorted (start, record) words back a weak cache of record lists.
 local function byStart(tile, keys, maxStart, cacheMissing)
 	Check()
-	table.sort(keys)
+	keys = T.SortNumbers(keys)
 	Check()
 	local pw, fw = width(maxStart), width(tile.nfalls)
 	local stride, n = pw + fw, #keys
@@ -187,12 +187,18 @@ function MeshTile.LandInto(tile, P)
 							merged = { items = {}, seen = {} }
 							for n, f in ipairs(firstHits) do
 								merged.items[n], merged.seen[f] = f, true
+								if n % 128 == 0 then
+									Check()
+								end
 							end
 						end
 						local into, seen = merged.items, merged.seen
-						for _, f in ipairs(hits) do
+						for n, f in ipairs(hits) do
 							if not seen[f] then
 								into[#into + 1], seen[f] = f, true
+							end
+							if n % 128 == 0 then
+								Check()
 							end
 						end
 					end
@@ -217,8 +223,7 @@ function MeshTile.LandInto(tile, P)
 	end
 	if merged then
 		Check()
-		table.sort(merged.items)
-		return merged.items
+		return T.SortNumbers(merged.items)
 	end
 	return firstHits
 end

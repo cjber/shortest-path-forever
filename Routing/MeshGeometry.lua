@@ -587,35 +587,6 @@ local function addJoin(groups, key, to, edges)
 	group[#group + 1] = key * edges + to
 end
 
--- A single source can face arbitrarily many shorter edges. Merge oversized groups in Lua so the deadline
--- is checked during every pass, including the final merge of the two longest runs.
-local function sortJoins(group)
-	local n = #group
-	if n <= JOIN_GROUP then
-		table.sort(group)
-		return group
-	end
-	local out, width = {}, 1
-	while width < n do
-		for lo = 1, n, width * 2 do
-			local mid, hi = min(lo + width, n + 1), min(lo + width * 2, n + 1)
-			local left, right = lo, mid
-			for i = lo, hi - 1 do
-				if left < mid and (right >= hi or group[left] <= group[right]) then
-					out[i], left = group[left], left + 1
-				else
-					out[i], right = group[right], right + 1
-				end
-				if i % JOIN_GROUP == 0 then
-					Check()
-				end
-			end
-		end
-		group, out, width = out, group, width * 2
-	end
-	return group
-end
-
 -- The tile's joins (docs/nav-format.md 4.2), which S2 does not store: every pair of open edges off the tile's sides
 -- that form a seam (tools/baker/surface_gen.py seam): on one lattice line, running opposite ways, overlapping for a
 -- positive length, and within STEP_UP in height at both ends of the overlap. A folded ground wall, an open edge over
@@ -746,7 +717,7 @@ local function joins(tile, xs, ys, zs, tri, nb)
 	for g = 1, floor((K - 1) / JOIN_GROUP) + 1 do
 		local group = groups[g]
 		if group then
-			for i, pair in ipairs(sortJoins(group)) do
+			for i, pair in ipairs(MeshTile.SortNumbers(group)) do
 				local key = floor(pair / K)
 				n = n + 1
 				keys[n], tos[n] = key, pair - key * K

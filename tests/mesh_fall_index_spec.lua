@@ -148,3 +148,46 @@ end
 T.ProbeFinish = Probe
 assert(reads == 2, ("resolved once per completed or in-flight lookup, got %d"):format(reads))
 assert(next(tile.fall) == nil, "reverse lookup must not retain decoded records")
+
+-- A dense index must yield within its sort, and an abandoned coroutine must leave a clean retry.
+install(3, true)
+tile = T.Get(MAP, ROW, COL)
+T.Bind(tile)
+T.Records(tile)
+target = polygon(775, 400, 0)
+local source = T.Row(tile, 1).start
+local destination = assert(T.ProbeFinish(T.Row(tile, 1)))
+tile.nfalls = 2049
+tile.eachStart = function(fn)
+	for f = tile.nfalls, 2, -1 do
+		fn(f, source, destination)
+	end
+	fn(1, source)
+end
+local SortNumbers = T.SortNumbers
+T.SortNumbers = function(keys)
+	if #keys > 128 then
+		T.Deadline(0)
+	end
+	return SortNumbers(keys)
+end
+local interrupted = coroutine.create(function()
+	T.LandInto(tile, target)
+end)
+assert(coroutine.resume(interrupted))
+assert(coroutine.status(interrupted) == "suspended" and tile.landingSectors == nil)
+T.Deadline(math.huge)
+T.SortNumbers = SortNumbers
+local nativeSort = table.sort
+-- luacheck: push globals table.sort
+table.sort = function(keys, cmp)
+	assert(#keys <= 128, "a reverse lookup must bound every native sort")
+	return nativeSort(keys, cmp)
+end
+local hits = assert(T.LandInto(tile, target))
+table.sort = nativeSort
+-- luacheck: pop
+assert(#hits == tile.nfalls)
+for f = 1, tile.nfalls do
+	assert(hits[f] == f, "the merged index must preserve record order")
+end

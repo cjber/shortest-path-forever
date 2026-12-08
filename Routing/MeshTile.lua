@@ -79,6 +79,35 @@ local function Check()
 end
 MeshTile.Check = Check
 
+-- Sort numeric keys with deadline checks inside each merge. The returned table may differ from the input.
+function MeshTile.SortNumbers(group)
+	local batch = 128
+	local n = #group
+	if n <= batch then
+		table.sort(group)
+		return group
+	end
+	local out, width = {}, 1
+	while width < n do
+		for lo = 1, n, width * 2 do
+			local mid, hi = min(lo + width, n + 1), min(lo + width * 2, n + 1)
+			local left, right = lo, mid
+			for i = lo, hi - 1 do
+				if left < mid and (right >= hi or group[left] <= group[right]) then
+					out[i], left = group[left], left + 1
+				else
+					out[i], right = group[right], right + 1
+				end
+				if i % batch == 0 then
+					Check()
+				end
+			end
+		end
+		group, out, width = out, group, width * 2
+	end
+	return group
+end
+
 -- Reads -----------------------------------------------------------------------------------------------------------
 
 local function varint(s, pos)
