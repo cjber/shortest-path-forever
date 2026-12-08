@@ -950,6 +950,7 @@ int main(int argc, char **argv) {
                 if (!open(k, true)) return false;
                 lowest(k, true, stored_step);
                 if (stored_step(k)) return true;
+                if (steep) return false;  // lowest already tried every crossing downhill from this contact
                 k.move_ledge = true;
                 if (stored_step(k)) return true;
                 if (from.x == to.x && from.y == to.y) return false;

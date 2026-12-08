@@ -273,6 +273,26 @@ class SurfaceFallTests(unittest.TestCase):
         steps = [f for f in mesh.falls if mesh.cls[f.start_tri] == mesh_in.STEEP and f.kind == mesh_in.STEP]
         self.assertEqual([f for f in steps if f.end[2] > 3.0], [])
 
+    def test_snapped_step_does_not_move_its_departure_up_a_steep_ledge(self):
+        # The narrow landing at x=230.790 only encodes within reach uphill of the chosen contact.
+        # Move it one plan step closer for a control whose downhill departure does encode.
+        ramp = quad((227.8, 220, 0), (230.2, 220, 0), (230.615, 223.7, 5.585), (228.215, 223.7, 5.585))
+        for x, expected in ((230.790, 0), (230.723, 1)):
+            with self.subTest(x=x):
+                landing = quad(
+                    (x, 220.656, 3.264),
+                    (x + 0.7, 220.656, 3.264),
+                    (x + 0.7, 221.165, 3.264),
+                    (x, 221.165, 3.264),
+                    raw_extract.SOURCE_WMO,
+                )
+                mesh, _other, radius, _stats = falls(ramp + landing)
+                steps = [f for f in mesh.falls if f.kind == mesh_in.STEP and mesh.cls[f.start_tri] == mesh_in.STEEP]
+                self.assertEqual(len(steps), expected)
+                for step in steps:
+                    self.assert_stored_step(step, radius)
+                    self.assertAlmostEqual(step.height, -2.0)
+
     def test_a_fall_lands_in_the_neighbouring_tile_by_its_own_numbering(self):
         # a block whose +Y side stands just short of the tile border: its fall that way lands on the next tile's
         # ground, attached to that tile's triangle in that tile's numbering
