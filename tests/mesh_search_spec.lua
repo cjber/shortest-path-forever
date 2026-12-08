@@ -918,12 +918,12 @@ do
 		fn()
 	end
 	assert(reason[1] == false and reason[2] == "offmesh", "a point off the mesh fails its batch")
-	-- A target at the point but on another floor is searched, never priced at 0; on the point's floor it is 0.
+	-- Colocated targets wait for the sliced search to resolve their floors.
 	local here = world(300, 300)
 	here.z = 0
 	local above, same = { map = 2, x = here.x, y = here.y, z = 40 }, { map = 2, x = here.x, y = here.y, z = 0 }
 	local batch = ns.Path.FindMany(2, here, { above, same }, function() end)
-	assert(batch.costs[1] == nil and batch.costs[2] == 0, "a stacked target is a walk away, a colocated one is not")
+	assert(batch.costs[1] == nil and batch.costs[2] == nil, "colocated targets are not priced before resolution")
 	ns.Path.Cancel(batch)
 	print(string.format("requests: sliced walk in %d frames, cancel releases, Find and FindCost answer", frames))
 end

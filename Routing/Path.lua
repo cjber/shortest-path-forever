@@ -13,7 +13,7 @@ local Path = {}
 ns.Path = Path
 
 local Mesh, T = ns.Mesh, ns.MeshTile
-local huge, sqrt, abs, max = math.huge, math.sqrt, math.abs, math.max
+local huge, sqrt, max = math.huge, math.sqrt, math.max
 
 -- Milliseconds of plain work a frame. A slice overruns it by about half a millisecond, inside the 3 ms frame rule
 -- (#1080). The walks keep their own budget (Mesh.budget).
@@ -398,16 +398,6 @@ local function search(job)
 	batch.job.owner = job
 end
 
--- Whether two points at one plane point stand on one floor: an end stands on the surface within 10 yd of it
--- (MeshTile.Stand), so ends further apart, or with different height bands, may be on different floors.
-local function sameFloor(a, b)
-	if a.z and b.z and abs(a.z - b.z) > 10 then
-		return false
-	end
-	local one, other = a.band, b.band
-	return not ((one or other) and not (one and other and one.lo == other.lo and one.hi == other.hi))
-end
-
 -- Walk costs from one point to many: callback(costs, reason, job) completes once and progress(costs, nil, job) runs
 -- as each target settles. costs[i] is nil until settled, then the running-yard cost or false when no walk joins them;
 -- reverse measures each target's walk to `from`. job.radius is a bound on every unsettled walk, as the hazard
@@ -455,17 +445,11 @@ function Path.FindMany(map, from, targets, callback, waterWalking, reverse, prog
 		end)
 		return job
 	end
-	-- A target where the point stands, on its floor, is no walk away.
-	for i, target in ipairs(targets) do
-		if target.map == map and target.x == from.x and target.y == from.y and sameFloor(from, target) then
-			job.costs[i] = 0
-		else
-			job.order[#job.order + 1] = i
-		end
-	end
+	-- Even a target at the same XY can lie on a disconnected floor or need to snap to one.
 	local distance = {}
-	for _, i in ipairs(job.order) do
-		distance[i] = plane(from, targets[i])
+	for i, target in ipairs(targets) do
+		job.order[i] = i
+		distance[i] = plane(from, target)
 	end
 	table.sort(job.order, function(a, b)
 		return distance[a] < distance[b] or distance[a] == distance[b] and a < b
@@ -493,7 +477,9 @@ function Path.ReuseMany(job, point)
 		return false
 	end
 	local from = job.from
-	return from.x == point.x and from.y == point.y and sameFloor(from, point)
+	local a, b = from.band, point.band
+	local sameBand = a == b or (a and b and a.lo == b.lo and a.hi == b.hi)
+	return from.x == point.x and from.y == point.y and from.z == point.z and sameBand == true
 end
 
 -- Jobs --------------------------------------------------------------------------------------------------------------
