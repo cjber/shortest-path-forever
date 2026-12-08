@@ -72,25 +72,22 @@ do
 	assert(reverse.run(want, true) == 3 and reverse.run(want, true) == 1, "reverse rows keep forward direction's costs")
 	assert(reverse.real[1] == escaped and reverse.real[3] == ns.MeshTile.STEPS, "reverse decoded lengths are exact")
 
-	local missingEscape = env.deflate(env.inflate(forward):sub(1, 25))
-	layer[100] = { header, { [1] = { missingEscape, backwards } } }
-	local broken = Coarse.Search(100, Coarse.Get(100), { [1] = 0 }, { [1] = 0 })
-	layer[100] = nil
-	local ok, err = pcall(broken.run)
-	assert(
-		not ok and tostring(err):find("missing coarse escape cost", 1, true),
-		"an escape edge requires an encoded cost"
-	)
-
-	local invalid = word(0) .. word(4) .. env.inflate(forward):sub(9)
-	layer[101] = { header, { [1] = { env.deflate(invalid), backwards } } }
-	broken = Coarse.Search(101, Coarse.Get(101), seeds, seeds)
-	layer[101] = nil
-	ok, err = pcall(broken.run)
-	assert(
-		not ok and tostring(err):find("invalid coarse row offset", 1, true),
-		"invalid row indexes fail when accessed"
-	)
+	local raw = env.inflate(forward)
+	for index, malformed in ipairs({
+		{ raw:sub(1, 25), "missing coarse escape cost" },
+		{ word(0) .. word(4) .. raw:sub(9), "invalid coarse row offset" },
+		{ raw:sub(1, 16) .. bytes(4) .. raw:sub(18), "invalid coarse inner edge" },
+		{ raw:sub(1, 24) .. bytes(0) .. raw:sub(26), "invalid coarse inner edge" },
+		{ raw:sub(1, 25) .. word(2) .. raw:sub(30), "coarse escape cost on a regular edge" },
+	}) do
+		local map = 100 + index
+		layer[map] = { header, { [1] = { env.deflate(malformed[1]), backwards } } }
+		local origin = { [1] = 0, [3] = 0 }
+		local broken = Coarse.Search(map, Coarse.Get(map), origin, origin)
+		layer[map] = nil
+		local ok, err = pcall(broken.run)
+		assert(not ok and tostring(err):find(malformed[2], 1, true), tostring(err))
+	end
 end
 
 -- Two walks tie before penalties. The second walk only needs rating if the direct walk gained a penalty.

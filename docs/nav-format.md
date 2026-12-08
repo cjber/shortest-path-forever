@@ -807,7 +807,8 @@ A fixed place uses its baked entrance costs. Any other point uses walks searched
 
 The map header includes the component labels for inner ways. Reading its crossings joins components across
 squares. A search inflates only the square and direction it needs and reads its entrance row directly from the
-stream. Each used map keeps a 2 MiB cache of inflated inner rows across both directions, or one oversized stream.
+stream. Each used map caches up to 2 MiB of inflated row payloads across both directions, including escaped weights.
+Streams above the cache budget are used by the current search without adding them to the cache.
 Backward rows store the original directional cost codes and order the source entrances by index.
 
 A square is an ADT: 4 x 4 tiles, keyed `srow * 64 + scol`. Its border nodes are the gate-graph nodes with a way into

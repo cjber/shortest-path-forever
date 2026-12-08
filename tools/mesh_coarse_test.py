@@ -42,6 +42,12 @@ class MeshCoarseTest(unittest.TestCase):
             + struct.pack("<4I", 0, 300, 2, 300),
         )
 
+    def test_import_rejects_edges_that_cannot_be_used(self):
+        header = struct.pack("<3H", 1, 1, 1) + bytes(6)
+        for row, message in ((bytes((2, 1)), "outside the square"), (bytes((1, 0)), "zero coarse cost code")):
+            with self.subTest(row=row), self.assertRaisesRegex(ValueError, message):
+                mesh_coarse.index(header + row)
+
 
 if __name__ == "__main__":
     unittest.main()

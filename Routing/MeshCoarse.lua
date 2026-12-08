@@ -103,7 +103,7 @@ for q = 1, ESCAPE - 1 do
 end
 
 local maps = {}
--- Each used map holds at most 2 MiB of inflated inner rows across both directions, or one oversized row stream.
+-- Each used map caches at most 2 MiB of inflated inner-row payload across both directions.
 local INNER_CACHE_BYTES = 2 * 1024 * 1024
 
 -- A map's entrance columns, its square streams, seam crossings and keyed fixed-place anchors.
@@ -306,6 +306,24 @@ local function u32(s, pos)
 	return a + 256 * b + 65536 * c + 16777216 * d
 end
 
+-- Rare escape weights stay in their sorted binary records, so the cache counts the whole payload.
+local function escapeCost(s, offset, edge)
+	local lo, hi = 0, (#s + 1 - offset) / 8 - 1
+	while lo <= hi do
+		local mid = floor((lo + hi) / 2)
+		local pos = offset + mid * 8
+		local at = u32(s, pos)
+		if at == edge then
+			return u32(s, pos + 4) / 4 * STEPS
+		elseif at < edge then
+			lo = mid + 1
+		else
+			hi = mid - 1
+		end
+	end
+	error("missing coarse escape cost")
+end
+
 -- The inflated row index and fixed-width records share one string; rebuilding a table per edge would
 -- materialize every row even when the search visits only a handful of entrances.
 local function squareRows(d, sk, back)
@@ -317,12 +335,14 @@ local function squareRows(d, sk, back)
 	local key = 2 * sk + direction
 	local cache = d.squareCache
 	local rows = cache[key]
-	d.squareClock = d.squareClock + 1
 	if rows then
+		d.squareClock = d.squareClock + 1
 		rows.touched = d.squareClock
-		return rows.bytes, rows.offset, rows.escapes
+		return rows.bytes, rows.offset, rows.escapeStart
 	end
+	Check()
 	local s = T.inflate(packed[direction])
+	Check()
 	local n = d.last[sk] - d.first[sk] + 1
 	local offset = (n + 1) * 4 + 1
 	assert(#s >= offset - 1 and u32(s, 1) == 0, "invalid coarse row index")
@@ -334,17 +354,32 @@ local function squareRows(d, sk, back)
 		local at = u32(s, pos)
 		assert(at >= previous and at <= edgeCount, "invalid coarse row offset")
 		previous = at
-	end
-	local escapes
-	if escapeStart <= #s then
-		escapes = {}
-		for pos = escapeStart, #s, 8 do
-			local edge = u32(s, pos)
-			assert(edge < edgeCount and not escapes[edge], "invalid coarse escape index")
-			escapes[edge] = u32(s, pos + 4) / 4 * STEPS
+		if pos % 256 == 1 then
+			Check()
 		end
 	end
-	cache[key] = { bytes = s, offset = offset, escapes = escapes, touched = d.squareClock }
+	previous = -1
+	for pos = escapeStart, #s, 8 do
+		local edge = u32(s, pos)
+		assert(edge > previous and edge < edgeCount, "invalid coarse escape index")
+		assert(byte(s, offset + 3 * edge + 2) == ESCAPE, "coarse escape cost on a regular edge")
+		previous = edge
+		if (pos - escapeStart) % 512 == 504 then
+			Check()
+		end
+	end
+	-- Another sliced search can finish preparing the same row while this one yields.
+	rows = cache[key]
+	if rows then
+		d.squareClock = d.squareClock + 1
+		rows.touched = d.squareClock
+		return rows.bytes, rows.offset, rows.escapeStart
+	end
+	if #s > INNER_CACHE_BYTES then
+		return s, offset, escapeStart
+	end
+	d.squareClock = d.squareClock + 1
+	cache[key] = { bytes = s, offset = offset, escapeStart = escapeStart, touched = d.squareClock }
 	d.squareBytes = d.squareBytes + #s
 	while d.squareBytes > INNER_CACHE_BYTES do
 		local oldest, stamp
@@ -360,7 +395,7 @@ local function squareRows(d, sk, back)
 		cache[oldest] = nil
 	end
 	Check()
-	return s, offset, escapes
+	return s, offset, escapeStart
 end
 
 ---Dijkstra over the layer of `map` from seeds { [entrance] = cost (steps) }, lengths { [entrance] = steps } the seeds'
@@ -447,7 +482,7 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 		return hn > 0 and hc[1] or nil
 	end
 	function st.run(want, first)
-		local lastSquare, inner, offset, escapes, firstRow
+		local lastSquare, inner, offset, escapeStart, firstRow, lastRow
 		local left = 0
 		for i in pairs(want or {}) do
 			if not done[i] then
@@ -465,8 +500,8 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 				local sk = d.sq[i]
 				local f = factorOf(sk)
 				if sk ~= lastSquare then
-					inner, offset, escapes = squareRows(d, sk, back)
-					lastSquare, firstRow = sk, d.first[sk]
+					inner, offset, escapeStart = squareRows(d, sk, back)
+					lastSquare, firstRow, lastRow = sk, d.first[sk], d.last[sk]
 				end
 				if inner then
 					local row = (i - firstRow) * 4 + 1
@@ -475,10 +510,12 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 					for k = offset + 3 * firstEdge, offset + 3 * (lastEdge - 1), 3 do
 						local lo, high, code = byte(inner, k, k + 2)
 						local j = firstRow + lo + 256 * high
+						if j > lastRow or code == 0 then
+							error("invalid coarse inner edge")
+						end
+						local escaped = code == ESCAPE and escapeCost(inner, escapeStart, (k - offset) / 3)
 						if not done[j] then
-							local w = code == ESCAPE
-									and assert(escapes and escapes[(k - offset) / 3], "missing coarse escape cost")
-								or base(x, y, ex[j], ey[j]) * factor[code]
+							local w = escaped or base(x, y, ex[j], ey[j]) * factor[code]
 							-- Segment only adds penalties, so even the uncharged way must improve the label.
 							if f or not best[j] or c + w < best[j] then
 								relax(j, c + (f or segment(i, j)) * w, r + w)

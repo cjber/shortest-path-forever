@@ -85,7 +85,11 @@ def index(blob):
                 flag = bits & -bits
                 target = flag.bit_length() - 1
                 bits ^= flag
+                if target >= count:
+                    raise ValueError(f"square {square} row {source}: entrance {target} is outside the square")
                 code = blob[codes_pos]
+                if code == 0:
+                    raise ValueError(f"square {square} row {source}: zero coarse cost code")
                 codes_pos += 1
                 weight = None
                 if code == 255:
