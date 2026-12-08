@@ -22,7 +22,7 @@ import mesh_in  # noqa: E402
 SOURCE = Path(__file__).resolve().with_name("surface_build.cpp")
 PARTS = sorted(SOURCE.parent.glob("surface_build_*.h"))  # the parts surface_build.cpp includes
 MAGIC = b"SURF"
-VERSION = 4
+VERSION = 5
 
 
 def binary(source=SOURCE):
@@ -41,6 +41,15 @@ def binary(source=SOURCE):
         subprocess.run([compiler, *flags, "-o", partial, source, "-lmpfr", "-lgmp", "-lz"], check=True)
         partial.replace(path)
     return path
+
+
+def current(path):
+    """Whether an existing tile carries the current surface schema."""
+    try:
+        with path.open("rb") as surface:
+            return surface.read(8) == MAGIC + struct.pack("<i", VERSION)
+    except FileNotFoundError:
+        return False
 
 
 def build(raw_dir, map_id, rc, out):
@@ -87,6 +96,10 @@ def read_surface(path, rc):
     tris = list(zip(rows[0::9], rows[1::9], rows[2::9], strict=True))
     cls, poly, piece = list(rows[3::9]), list(rows[4::9]), list(rows[5::9])
     adj = [list(row) for row in zip(rows[6::9], rows[7::9], rows[8::9], strict=True)]
+    (provenance_bytes,) = ints(1)
+    if provenance_bytes < count or at + provenance_bytes > len(data) - 8:
+        raise ValueError(f"{path} has an invalid surface provenance length")
+    at += provenance_bytes
     (count,) = ints(1)
     flat = ints(8 * count)
     joins = [

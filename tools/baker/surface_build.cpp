@@ -45,6 +45,7 @@ typedef __int128 i128;
 #include "surface_build_geometry.h"
 #include "surface_build_weld.h"
 #include "surface_build_mesh.h"
+#include "surface_build_provenance.h"
 
 // ---------------------------------------------------------------------------------------------------------------
 // Output: little-endian, read by tools/baker/surface_build.py
@@ -113,7 +114,8 @@ int main(int argc, char **argv) {
     for (size_t v = 0; v < moved.size(); v++) frozen[v] |= moved[v];
     i64 removed, outline, paired;
     Frac worst;
-    simplify(w, bound, frozen, twins, classify, removed, outline, paired, worst);
+    vector<vector<int>> provenance;
+    simplify(w, bound, frozen, twins, classify, removed, outline, paired, worst, provenance);
     stats.set("simplified_away", (double)removed);
     stats.set("outline_simplified_away", (double)outline);
     stats.set("joins_simplified_away", (double)paired);
@@ -151,7 +153,7 @@ int main(int argc, char **argv) {
 
     Out o;
     o.buf = "SURF";
-    o.i32v(4);
+    o.i32v(SURFACE_VERSION);
     o.i64v(z_base);
     o.i32v((int32_t)stats.items.size());
     for (size_t i = 0; i < stats.items.size(); i++) {
@@ -172,6 +174,9 @@ int main(int argc, char **argv) {
         o.i32v(piece[t]);
         for (int u : adj[t]) o.i32v(u);
     }
+    const std::string faces_for_triangles = encode_provenance(provenance);
+    o.i32v((int32_t)faces_for_triangles.size());
+    o.buf += faces_for_triangles;
     o.i32v((int32_t)joins.size());
     for (auto &j : joins)
         for (i64 v : {(i64)j.t, (i64)j.e, (i64)j.u, (i64)j.f, j.x0, j.y0, j.x1, j.y1}) o.i32v((int32_t)v);

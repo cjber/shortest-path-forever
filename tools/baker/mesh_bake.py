@@ -28,6 +28,7 @@ SURFDIR, and into a fresh OUTDIR after any change to the surfaces, the seeds or 
 """
 
 import argparse
+import hashlib
 import os
 import pickle
 import subprocess
@@ -256,9 +257,33 @@ def encode_tile(out_dir, map_id, rc, threads):
     write(Path(out_dir) / "spm" / f"{map_id:04d}_{tile_name(rc)}.far", mesh_sections.compress(far))
 
 
+def verify_resume(out, args, falls_binary):
+    """Bind resumable outputs to the surface and raw files from their first bake."""
+    digest = hashlib.sha256(falls_binary.parent.name.encode())
+    for directory, suffix in ((args.surf_dir, "surf"), (args.raw_dir, "rawtri")):
+        directory = Path(directory).resolve()
+        for map_id in sorted(args.maps):
+            for path in sorted((directory / str(map_id)).glob(f"*.{suffix}")):
+                if suffix == "surf" and not surface_build.current(path):
+                    sys.exit(f"{path} needs a current surface build")
+                stat = path.stat()
+                digest.update(f"{path}\0{stat.st_size}\0{stat.st_mtime_ns}\n".encode())
+    stamp = out / ".surface-inputs"
+    value = digest.hexdigest().encode()
+    if stamp.exists():
+        if stamp.read_bytes() != value:
+            sys.exit(f"{out} has different baked inputs. Use a fresh output directory.")
+    elif any(out.iterdir()):
+        sys.exit(f"{out} has no surface input stamp. Use a fresh output directory.")
+    else:
+        write(stamp, value)
+
+
 def bake(args):
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
+    binary = surface_build.binary(surface_falls.SOURCE)  # compiled once, before any lane starts
+    verify_resume(out, args, binary)
     seeds_txt = out / "seeds.txt"
     if not seeds_txt.exists():
         listing = subprocess.run(
@@ -268,7 +293,6 @@ def bake(args):
     floor, cap = int(args.floor_gb * surface_bake.GB), args.cap_mb * surface_bake.MB
     if cap < COST_RESERVE:  # an encode's cost pass sets its own limit, which may not exceed the one it inherits
         sys.exit(f"--cap-mb must be at least {COST_RESERVE // surface_bake.MB} for the encode's cost pass")
-    binary = surface_build.binary(surface_falls.SOURCE)  # compiled once, before any lane starts
     portals = surface_build.binary(mesh_portals.SOURCE)
     surface_build.binary(mesh_gen.FLOOD)  # as is the encode's cost search
     tiles = []

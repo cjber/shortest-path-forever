@@ -51,7 +51,7 @@ def pending_tiles(raw_dir, out_dir, maps):
         for path in (Path(raw_dir) / str(map_id)).glob("*.rawtri"):
             row, col = (int(v) for v in path.stem.split("_"))
             out = Path(out_dir) / str(map_id) / f"{path.stem}.surf"
-            if not out.exists():
+            if not surface_build.current(out):
                 tiles.append((path.stat().st_size, map_id, row, col, out))
     tiles.sort(key=lambda tile: -tile[0])
     return [tile[1:] for tile in tiles]

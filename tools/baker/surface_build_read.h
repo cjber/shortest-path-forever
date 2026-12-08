@@ -2,6 +2,8 @@
 // stage (surface_falls.cpp) and the portal stage (mesh_portals.cpp). Include after surface_build_geometry.h,
 // surface_build_weld.h and surface_build_mesh.h.
 
+#include "surface_build_provenance.h"
+
 // A plan point in lattice steps from the tile's own origin, so every point of the tile and its neighbours is exact
 struct L2 {
     i64 x, y;
@@ -17,6 +19,7 @@ struct Surf {
     vector<V3> verts;
     vector<ITri> tris;
     vector<int> cls, source;
+    vector<vector<int>> provenance;
     vector<std::array<int, 3>> adj;
     std::set<std::pair<int, int>> joined;  // (triangle, edge) of every join's two edges
     vector<std::pair<int, int>> joins;      // the two triangles of every join
@@ -34,7 +37,7 @@ struct Surf {
     }
 };
 
-static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s) {
+static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s, bool with_provenance = false) {
     char name[64];
     std::snprintf(name, sizeof name, "/%d/%02d_%02d.surf", map_id, r, c);
     std::ifstream in(dir + name, std::ios::binary);
@@ -42,6 +45,7 @@ static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s)
     std::string data((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
     size_t at = 0;
     auto i32 = [&]() {
+        if (at > data.size() || data.size() - at < 4) throw std::runtime_error(dir + name + " is truncated");
         int32_t v;
         std::memcpy(&v, data.data() + at, 4);
         at += 4;
@@ -49,7 +53,7 @@ static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s)
     };
     if (data.compare(0, 4, "SURF") != 0) throw std::runtime_error(dir + name + " is not a surface build");
     at = 4;
-    if (i32() != 4) throw std::runtime_error(dir + name + " is not surface build version 4");
+    if (i32() != SURFACE_VERSION) throw std::runtime_error(dir + name + " needs a current surface build");
     std::memcpy(&s.z_base, data.data() + at, 8);
     at += 8;
     for (int n = i32(); n > 0; n--) at += i32() + 12;  // statistics: a key, its float flag and its 8 byte value
@@ -65,6 +69,11 @@ static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s)
         at += 4;  // piece
         for (int k = 0; k < 3; k++) s.adj[t][k] = i32();
     }
+    int provenance_bytes = i32();
+    if (provenance_bytes < 0 || at + provenance_bytes > data.size())
+        throw std::runtime_error(dir + name + " has truncated provenance");
+    if (with_provenance) s.provenance = decode_provenance(data, at, at + provenance_bytes, ntris);
+    at += provenance_bytes;
     for (int n = i32(); n > 0; n--) {
         int t = i32(), e = i32(), u = i32(), f = i32();
         at += 4 * 4;  // the overlap's ends

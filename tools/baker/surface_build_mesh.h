@@ -110,7 +110,8 @@ static bool simple_ring(const vector<V3> &verts, const vector<int> &ring) {
 
 static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char> &frozen,
                      const vector<std::pair<int, int>> &twins, const Classifier &classify, i64 &removed_out,
-                     i64 &outline_out, i64 &paired_out, Frac &worst_out) {
+                     i64 &outline_out, i64 &paired_out, Frac &worst_out,
+                     vector<vector<int>> &provenance) {
     const vector<V3> &verts = w.verts;
     vector<ITri> tris = w.tris;
     vector<int> cls = w.cls, poly = w.poly;
@@ -500,6 +501,9 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
         out.tris.push_back({renum[tris[t][0]], renum[tris[t][1]], renum[tris[t][2]]});
         out.cls.push_back(cls[t]);
         out.poly.push_back(poly[t]);
+        std::set<int> faces;
+        for (int original : cover[t]) faces.insert(w.poly[original]);
+        provenance.emplace_back(faces.begin(), faces.end());
     }
     w = std::move(out);
     removed_out = removed;

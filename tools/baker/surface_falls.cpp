@@ -76,6 +76,7 @@ struct Landing {
     i64 h[3];               // its corners' heights
     Tri world;              // its corners in world yards
     int floor;              // its floor (`floors`)
+    vector<int> provenance;
     int source;  // its representative original face
 };
 
@@ -335,229 +336,9 @@ static L2 lattice_point(const L2 &a, const L2 &b, const L2 &c, const mpq_class &
     return at;
 }
 
-struct Q3 {
-    mpq_class x, y, z;
-};
-
-// The point of triangle (a, b, c) nearest p in space, exactly: mesh_in.nearest_3d, operation for operation
-static Q3 nearest_3d(const Q3 &p, const Q3 &a, const Q3 &b, const Q3 &c) {
-    auto sub = [](const Q3 &u, const Q3 &v) { return Q3{u.x - v.x, u.y - v.y, u.z - v.z}; };
-    auto dot = [](const Q3 &u, const Q3 &v) { return mpq_class(u.x * v.x + u.y * v.y + u.z * v.z); };
-    auto at = [](const Q3 &o, const Q3 &u, const mpq_class &k) {
-        return Q3{o.x + k * u.x, o.y + k * u.y, o.z + k * u.z};
-    };
-    Q3 ab = sub(b, a), ac = sub(c, a), ap = sub(p, a), bp = sub(p, b), cp = sub(p, c);
-    mpq_class d1 = dot(ab, ap), d2 = dot(ac, ap), d3 = dot(ab, bp), d4 = dot(ac, bp);
-    mpq_class d5 = dot(ab, cp), d6 = dot(ac, cp);
-    if (d1 <= 0 && d2 <= 0) return a;
-    if (d3 >= 0 && d4 <= d3) return b;
-    if (d6 >= 0 && d5 <= d6) return c;
-    mpq_class vc = d1 * d4 - d3 * d2, vb = d5 * d2 - d1 * d6, va = d3 * d6 - d5 * d4;
-    if (vc <= 0 && d1 >= 0 && d3 <= 0) return at(a, ab, d1 / (d1 - d3));
-    if (vb <= 0 && d2 >= 0 && d6 <= 0) return at(a, ac, d2 / (d2 - d6));
-    if (va <= 0 && d4 - d3 >= 0 && d5 - d6 >= 0) return at(b, sub(c, b), (d4 - d3) / ((d4 - d3) + (d5 - d6)));
-    mpq_class total = va + vb + vc;
-    return at(at(a, ab, vb / total), ac, vc / total);
-}
-
-// The height in yards at stored (x, y) steps of the plane of a triangle with these stored corners on a tile of this
-// height base: mesh_in.plane_z
-static mpq_class plane_yards(const V3 s[3], i64 z_base, const L2 &p) {
-    mpq_class det = (s[1].y - s[0].y) * (s[2].x - s[0].x) - (s[1].x - s[0].x) * (s[2].y - s[0].y);
-    mpq_class u = mpq_class((s[1].y - s[0].y) * (p.x - s[0].x) - (s[1].x - s[0].x) * (p.y - s[0].y)) / det;
-    mpq_class w = mpq_class((p.y - s[0].y) * (s[2].x - s[0].x) - (p.x - s[0].x) * (s[2].y - s[0].y)) / det;
-    mpq_class z = s[0].z + u * (s[2].z - s[0].z) + w * (s[1].z - s[0].z);
-    return frac(z_base, Z_BASE_STEPS) + z / Z_STEPS;
-}
-
-// Where a record leaving own triangle t from point p of its edge (steps from the tile's origin, Surf::lattice) stores
-// its ledge: the triangle's stored lattice point nearest p, ties to the smaller (x, y)
-static L2 stored_ledge(const Surf &own, int t, const Q2 &p) {
-    const V3 s[3] = {own.verts[own.tris[t][0]], own.verts[own.tris[t][1]], own.verts[own.tris[t][2]]};
-    return lattice_point({s[0].x, s[0].y}, {s[1].x, s[1].y}, {s[2].x, s[2].y}, p.x + XY_BIAS, p.y + XY_BIAS);
-}
-
-struct StoredMove {
-    mpq_class drop;
-    i64 run2;
-    L2 landing;
-    mpq_class ledge_height;
-};
-
-// Drop in yards and squared run in lattice steps between the stored ledge and landing. Match
-// surface_falls.landing's snap of the written end before checking what MeshGraph.lua will decode.
-static StoredMove stored_move(const Surf &own, int t, const L2 &ledge, const Landing &l, const double end[3], int r,
-                              int c) {
-    const V3 s[3] = {own.verts[own.tris[t][0]], own.verts[own.tris[t][1]], own.verts[own.tris[t][2]]};
-    double ex = (end[0] - tile_origin_x(r + l.dr)) * XY_STEPS + XY_BIAS;
-    double ey = (end[1] - tile_origin_x(c + l.dc)) * XY_STEPS + XY_BIAS;
-    Q3 corner[3];
-    for (int k = 0; k < 3; k++)
-        corner[k] = {l.stored[k].x, l.stored[k].y,
-                     (frac(l.z_base, Z_BASE_STEPS) + frac(l.stored[k].z, Z_STEPS)) * XY_STEPS};
-    Q3 n = nearest_3d({ex, ey, mpq_class(end[2]) * XY_STEPS}, corner[0], corner[1], corner[2]);
-    L2 landing = lattice_point({l.stored[0].x, l.stored[0].y}, {l.stored[1].x, l.stored[1].y},
-                               {l.stored[2].x, l.stored[2].y}, n.x, n.y);
-    const i64 dx = landing.x - ledge.x - l.dr * TILE_STEPS;
-    const i64 dy = landing.y - ledge.y - l.dc * TILE_STEPS;
-    const mpq_class start = plane_yards(s, own.z_base, ledge);
-    return {start - plane_yards(l.stored, l.z_base, landing), dx * dx + dy * dy, landing, start};
-}
-
-// The body cannot drop through a closed gap in a surface that it cannot fit into: wherever its axis stands over such a
-// gap the gap's rim lies strictly within the body's radius in plan, so the body's base rests on the rim and stops no
-// lower than the rim's lowest point. A gap is a hole of the tile's surface (an inner ring of its open and wall edges,
-// on no tile border, winding over itself nowhere in plan) every point of which is strictly within RADIUS of the ring,
-// decided exactly. A fall off such a ring that lands lower than the ring's lowest corner is not baked; a step across it
-// is.
-
-// Is p strictly inside the gap (even-odd, which one_gap makes the gap; a point on the ring is within any radius of it)
-static bool inside_ring(const vector<Q2> &ring, const Q2 &p) {
-    bool in = false;
-    for (size_t i = 0, n = ring.size(); i < n; i++) {
-        const Q2 &a = ring[i], &b = ring[(i + 1) % n];
-        if ((a.y > p.y) != (b.y > p.y) && p.x < a.x + (p.y - a.y) * (b.x - a.x) / (b.y - a.y)) in = !in;
-    }
-    return in;
-}
-
-// Is every point of the gap strictly within RADIUS of its ring: branch and bound over squares, the distance
-// to the ring being 1-Lipschitz and a square of half side h lying within h sqrt 2 < 3h / 2 of its centre
-static bool narrow(const vector<Q2> &ring) {
-    const mpq_class radius = mpq_class(RADIUS) * XY_STEPS, radius2 = radius * radius;  // lattice steps
-    mpq_class x0 = ring[0].x, x1 = x0, y0 = ring[0].y, y1 = y0;
-    for (const Q2 &p : ring) {
-        if (p.x < x0) x0 = p.x;
-        if (p.x > x1) x1 = p.x;
-        if (p.y < y0) y0 = p.y;
-        if (p.y > y1) y1 = p.y;
-    }
-    mpq_class half = (x1 - x0 > y1 - y0 ? mpq_class(x1 - x0) : mpq_class(y1 - y0)) / 2;
-    struct Square {
-        Q2 c;
-        mpq_class h;
-    };
-    vector<Square> todo = {{{(x0 + x1) / 2, (y0 + y1) / 2}, half}};
-    // a square this small left undecided is a tie at the radius itself: the gap then counts as passable
-    const mpq_class smallest = mpq_class(1, 1 << 20);
-    while (!todo.empty()) {
-        Square q = todo.back();
-        todo.pop_back();
-        mpq_class d2 = segment_d2(q.c, ring.back(), ring[0]);
-        for (size_t i = 0; i + 1 < ring.size(); i++) {
-            mpq_class d = segment_d2(q.c, ring[i], ring[i + 1]);
-            if (d < d2) d2 = d;
-        }
-        bool in = inside_ring(ring, q.c);
-        if (in && d2 >= radius2) return false;  // the body's axis fits here, clear of the rim
-        mpq_class spread = 3 * q.h / 2, closer = radius - spread;
-        if (closer > 0 && d2 < closer * closer) continue;  // every point of the square is within the radius
-        if (!in && d2 > spread * spread) continue;         // the square lies wholly outside the polygon
-        if (q.h < smallest) return false;
-        mpq_class k = q.h / 2;
-        for (int sx : {-1, 1})
-            for (int sy : {-1, 1}) todo.push_back({{q.c.x + sx * k, q.c.y + sy * k}, k});
-    }
-    return true;
-}
-
-// Do the segments a b and c d cross at a point inside both
-static bool segments_cross(const L2 &a, const L2 &b, const L2 &c, const L2 &d) {
-    auto sign = [](i64 v) { return (v > 0) - (v < 0); };
-    return sign(side(a, b, c)) * sign(side(a, b, d)) < 0 && sign(side(c, d, a)) * sign(side(c, d, b)) < 0;
-}
-
-// Does the clockwise ring bound one gap: every plan point winds 0 or -1 times about it. A ring may touch itself where
-// two levels meet along a vertical step (the same plan point at two heights, or one plan segment walked down and back);
-// it bounds one gap as long as no part of it winds over another. Exact: with no crossing inside edges, the edges over
-// each vertical slab between consecutive corner x keep one order, and the winding steps by each edge's direction.
-static bool one_gap(const vector<L2> &ring) {
-    size_t n = ring.size();
-    for (size_t i = 0; i < n; i++)
-        for (size_t j = i + 2; j < n; j++)
-            if (segments_cross(ring[i], ring[(i + 1) % n], ring[j], ring[(j + 1) % n])) return false;
-    vector<i64> xs;
-    for (const L2 &p : ring) xs.push_back(p.x);
-    std::sort(xs.begin(), xs.end());
-    xs.erase(std::unique(xs.begin(), xs.end()), xs.end());
-    struct Cut {
-        i128 y;  // the edge's height at the slab's middle, times twice its run
-        i64 run;
-        int dir;
-    };
-    auto below = [](const Cut &u, const Cut &v) { return u.y * v.run < v.y * u.run; };
-    for (size_t k = 0; k + 1 < xs.size(); k++) {
-        i64 mid2 = xs[k] + xs[k + 1];
-        vector<Cut> cuts;
-        for (size_t i = 0; i < n; i++) {
-            L2 p = ring[i], q = ring[(i + 1) % n];
-            int dir = p.x < q.x ? 1 : -1;
-            if (q.x < p.x) std::swap(p, q);
-            if (p.x > xs[k] || q.x < xs[k + 1]) continue;
-            i64 run = q.x - p.x;
-            cuts.push_back({(i128)2 * p.y * run + (i128)(q.y - p.y) * (mid2 - 2 * p.x), run, dir});
-        }
-        std::sort(cuts.begin(), cuts.end(), below);
-        int w = 0;
-        for (size_t i = 0; i < cuts.size();) {
-            size_t j = i;
-            while (j < cuts.size() && !below(cuts[i], cuts[j])) w += cuts[j++].dir;
-            if (w != 0 && w != -1) return false;
-            i = j;
-        }
-    }
-    return true;
-}
-
-// Every edge (triangle, edge) on a narrow gap's ring, to the ring's lowest corner height (1/Z_BASE_STEPS yd). A ring
-// leaves each edge round its head through the triangles sharing that corner, so a corner where several rings meet
-// (two levels touching at one point) sends each ring on along its own surface.
-static std::map<std::pair<int, int>, i64> narrow_gaps(const Surf &s, i64 z_unit) {
-    // the boundary edge after te round its head: across the triangles that share that corner, to the next open or wall
-    // edge (the surface's adjacency is symmetric and its corners shared, so every ring closes)
-    auto next_edge = [&](std::pair<int, int> te) {
-        int t = te.first, k = (te.second + 1) % 3, b = s.tris[t][k];
-        while (s.adj[t][k] >= 0) {
-            int u = s.adj[t][k], f = 0;
-            while (f < 3 && !(s.tris[u][(f + 1) % 3] == b && s.tris[u][f] == s.tris[t][(k + 1) % 3])) f++;
-            if (f == 3) throw std::runtime_error("adjacency is not symmetric");
-            t = u, k = (f + 1) % 3;
-        }
-        return std::pair<int, int>{t, k};
-    };
-    auto head = [&](std::pair<int, int> te) { return s.tris[te.first][(te.second + 1) % 3]; };
-    auto tail = [&](std::pair<int, int> te) { return s.tris[te.first][te.second]; };
-    auto at = [&](int v) { return L2{s.verts[v].x, s.verts[v].y}; };
-    std::set<std::pair<int, int>> used;
-    std::map<std::pair<int, int>, i64> gaps;
-    for (int t0 = 0; t0 < (int)s.tris.size(); t0++)
-        for (int e0 = 0; e0 < 3; e0++) {
-            std::pair<int, int> start = {t0, e0};
-            if (s.adj[t0][e0] >= 0 || used.count(start)) continue;
-            vector<std::pair<int, int>> loop;
-            for (auto te = start; !used.count(te); te = next_edge(te)) {
-                used.insert(te);
-                loop.push_back(te);
-            }
-            vector<L2> ring;
-            i128 area2 = 0;
-            bool border = false;
-            for (auto te : loop) {
-                ring.push_back(at(tail(te)));
-                border |= on_line(s.verts, s.tris[te.first], te.second) >= 0;
-            }
-            for (size_t i = 0, n = ring.size(); i < n; i++)
-                area2 += (i128)ring[i].x * ring[(i + 1) % n].y - (i128)ring[(i + 1) % n].x * ring[i].y;
-            if (border || area2 >= 0) continue;  // the tile's outline, or one crossing its border
-            vector<Q2> poly;
-            for (auto it = ring.rbegin(); it != ring.rend(); ++it) poly.push_back(q2(*it));
-            if (!narrow(poly) || !one_gap(ring)) continue;  // a ring that winds over itself bounds no single gap
-            i64 low = INT64_MAX;
-            for (auto te : loop) low = std::min(low, s.z_base + z_unit * s.verts[tail(te)].z);
-            for (auto te : loop) gaps[te] = low;
-        }
-    return gaps;
-}
+#include "surface_falls_stored.h"
+#include "surface_falls_gap.h"
+#include "surface_falls_contact.h"
 
 int main(int argc, char **argv) {
     if (argc != 7) {
@@ -578,7 +359,7 @@ int main(int argc, char **argv) {
     const mpq_class reach2 = mpq_class(radius) * XY_STEPS * mpq_class(radius) * XY_STEPS;  // radius squared, in steps
 
     Surf own;
-    if (!read_surf(surf_dir, map_id, r, c, own)) throw std::runtime_error("no surface for the tile");
+    if (!read_surf(surf_dir, map_id, r, c, own, true)) throw std::runtime_error("no surface for the tile");
     const std::map<std::pair<int, int>, i64> gaps = narrow_gaps(own, Z_UNIT);
     double ox = tile_origin_x(r), oy = tile_origin_x(c);
     Index index;
@@ -587,7 +368,7 @@ int main(int argc, char **argv) {
             Surf other;
             const Surf *s = &own;
             if (dr || dc) {
-                if (!read_surf(surf_dir, map_id, r + dr, c + dc, other)) continue;
+                if (!read_surf(surf_dir, map_id, r + dr, c + dc, other, true)) continue;
                 s = &other;
             }
             const vector<int> floor = floors(*s);
@@ -595,6 +376,7 @@ int main(int argc, char **argv) {
                 const ITri &tri = s->tris[t];
                 Landing l = {dr, dc, t, {s->verts[tri[0]], s->verts[tri[1]], s->verts[tri[2]]}, s->z_base};
                 l.source = s->source[t];
+                l.provenance = s->provenance[t];
                 l.la = s->lattice(tri[0], -dr, -dc), l.lb = s->lattice(tri[1], -dr, -dc);
                 l.lc = s->lattice(tri[2], -dr, -dc);
                 for (int k = 0; k < 3; k++) l.h[k] = s->z_base + Z_UNIT * l.stored[k].z;
@@ -645,6 +427,11 @@ int main(int argc, char **argv) {
         }
         return p.z;
     };
+    RawGeometry raw{raw_dir, map_id, (ORIGIN - r) * TILE_STEPS, (ORIGIN - c) * TILE_STEPS, {}};
+    const mpq_class raw_reach2 = mpq_class(REACH) * XY_STEPS * mpq_class(REACH) * XY_STEPS;
+    const mpq_class raw_round2 = frac(1, 2);  // half a lattice step on each axis
+
+    RawHeightBounds raw_height{raw, {}};
     std::map<std::string, i64> stats;
     for (const char *key : {"ledge_edges", "uphill", "no_step", "no_landing", "beyond_safe", "walled", "narrow_gap", "stored_no_drop",
                             "steps", "steps_cross_tile", "falls", "falls_cross_tile"})
@@ -864,7 +651,164 @@ int main(int argc, char **argv) {
                 if (!l.dr && !l.dc) refused.erase(l.t);
                 return true;
             };
-            const vector<Contact> steps = step.choose_each([&](Contact &k) {
+            using PatchSlice=std::pair<const RawPatch *,vector<Q2>>;
+            vector<PatchSlice> sources;
+            bool sourced=false;
+            auto collect_source = [&] {
+                if (sourced) return;
+                sourced=true;
+                for (int f : own.provenance[t]) {
+                    const Box &box=faces.box[f];
+                    const double pad=1.0/XY_STEPS;
+                    if (box.x0>std::max(a.x,b.x)+pad || box.x1<std::min(a.x,b.x)-pad ||
+                        box.y0>std::max(a.y,b.y)+pad || box.y1<std::min(a.y,b.y)-pad) continue;
+                    for (const RawPatch &p : raw.get(r,c,f)) {
+                        auto part=around_edge(p.points,from,to,frac(1,2));
+                        if (!part.empty()) sources.emplace_back(&p,std::move(part));
+                    }
+                }
+            };
+            const auto gap=gaps.find({t,e});
+            vector<Contact> converted_fall;
+            auto prove = [&](Contact &k) {
+                const mpq_class max_departure = ledge_height(k.from);
+                const Landing &l=*k.best;
+                const Faces &destination=raw.tile(r+l.dr,c+l.dc).faces;
+                const Q2 cooked_s=k.from,cooked_n=k.at;
+                const auto probe=raw.world(cooked_n);
+                const ITri &tri=own.tris[t];
+                const L2 sa=own.lattice(tri[0],0,0), sb=own.lattice(tri[1],0,0), sc=own.lattice(tri[2],0,0);
+                const V3 support[3]={own.verts[tri[0]],own.verts[tri[1]],own.verts[tri[2]]};
+                int outcome=0;
+                std::set<std::tuple<i64,i64,i64,i64>> checked_chords;
+                auto chord = [&](const Q2 &sx, const Q2 &nx) {
+                    // Convex raw supports give a closed interval on the actual encoded chord.
+                    // An admissible nearest-rim pair is a sufficient witness; other branches
+                    // may search more chords without changing the allowed rise.
+                    const P2 sw=raw.world(sx), nw=raw.world(nx);
+                    for (int source_id : own.provenance[t]) {
+                        const Box &sb=faces.box[source_id];
+                        if (sw.x<sb.x0 || sw.x>sb.x1 || sw.y<sb.y0 || sw.y>sb.y1) continue;
+                        for (const RawPatch &p : raw.get(r,c,source_id)) {
+                            const auto a=supports(p.points,sx,nx);
+                            if (a.first!=0 || a.second<0) continue;
+                            for (int dest_id : l.provenance) {
+                                const Box &db=destination.box[dest_id];
+                                if (nw.x<db.x0 || nw.x>db.x1 || nw.y<db.y0 || nw.y>db.y1) continue;
+                                for (const RawPatch &q : raw.get(r+l.dr,c+l.dc,dest_id)) {
+                                    const auto b=supports(q.points,sx,nx);
+                                    if (b.second!=1 || b.first>1) continue;
+                                    const mpq_class left=std::min(a.second,b.first);
+                                    const Q2 u{sx.x+left*(nx.x-sx.x),sx.y+left*(nx.y-sx.y)};
+                                    const Q2 v{sx.x+b.first*(nx.x-sx.x),sx.y+b.first*(nx.y-sx.y)};
+                                    if (dist2(u,v)>raw_reach2) continue;
+                                    const mpq_class end=q.height(v), rise=end-p.height(u);
+                                    if (rise>step_up) continue;
+                                    if (rise<-step_up && (rise<=-(fall_safe-drop_eps)*Z_BASE_STEPS ||
+                                        (gap!=gaps.end() && end<gap->second))) continue;
+                                    const Tri &higher=rise>0 ? q.tri : p.tri;
+                                    if (raw.blocked_segment(faces,higher,u,v) || raw.blocked_segment(faces,higher,sx,nx))
+                                        continue;
+                                    return rise<-step_up ? -1 : 1;
+                                }
+                            }
+                        }
+                    }
+                    return 0;
+                };
+                auto stored_chord = [&](const Contact &candidate) {
+                    double end[3];
+                    written(candidate, end);
+                    const L2 ledge = ledge_of(candidate);
+                    const StoredMove move = stored_move(own, t, ledge, l, end, r, c);
+                    const Q2 start = q2({ledge.x - XY_BIAS, ledge.y - XY_BIAS});
+                    const Q2 landing = q2({move.landing.x - XY_BIAS - l.dr * TILE_STEPS,
+                                           move.landing.y - XY_BIAS - l.dc * TILE_STEPS});
+                    return chord(start, landing);
+                };
+                if (const int witness = stored_chord(k)) return witness;
+                collect_source();
+                auto consider=[&](const RawPatch &p,const RawPatch &q,const Q2 &u,const Q2 &v) {
+                    if (outcome || dist2(u,v)>raw_reach2 || segment_d2(u,from,to)>raw_round2) return;
+                    const mpq_class direction = cross(q2(la),q2(lb),v)-cross(q2(la),q2(lb),u);
+                    if (direction > 0) return;
+                    const mpq_class z=p.height(u), end=q.height(v), rise=end-z;
+                    if (rise>step_up || (direction==0 && rise>=0)) return;
+                    const bool is_step=rise>=-step_up;
+                    if (!is_step && (rise<=-(fall_safe-drop_eps)*Z_BASE_STEPS ||
+                        (gap!=gaps.end() && end<gap->second))) return;
+                    const auto starts=nearby_lattice(u,sa,sb,sc);
+                    const auto ends=nearby_lattice(v,l.la,l.lb,l.lc,1);
+                    for (const L2 &su : starts) {
+                        const Q2 sx=q2(su);
+                        const mpq_class initial=plane_yards(support,own.z_base,{su.x+XY_BIAS,su.y+XY_BIAS});
+                        for (const L2 &nv : ends) {
+                            const Q2 nx=q2(nv);
+                            if (dist2(sx,nx)>reach2 || cross(q2(la),q2(lb),nx)>cross(q2(la),q2(lb),sx)) continue;
+                            const mpq_class final=height_at(l,nx), drop=initial-final/Z_BASE_STEPS;
+                            if (!checked_chords.emplace(su.x,su.y,nv.x,nv.y).second) continue;
+                            if (steep && ledge_height(sx)>max_departure) continue;
+                            Contact replacement=k;
+                            replacement.from=sx; replacement.at=nx; replacement.z=final; replacement.move_ledge=true;
+                            const int witness = stored_chord(replacement);
+                            if (!witness || (witness > 0 ? abs(drop) > STEP_UP : drop <= drop_eps ||
+                                    drop >= fall_safe - drop_eps) || !stored_step(replacement)) continue;
+                            k=replacement;
+                            outcome=witness;
+                            return;
+                        }
+                    }
+                };
+                // First try the already selected cooked point, supported by each original patch covering it.
+                for (int f : l.provenance) {
+                    const Box &box=destination.box[f];
+                    const double pad=1.0/XY_STEPS;
+                    if (box.x0>probe.x+pad || box.x1<probe.x-pad || box.y0>probe.y+pad || box.y1<probe.y-pad) continue;
+                    for (const RawPatch &q : raw.get(r+l.dr,c+l.dc,f)) {
+                        mpq_class d;
+                        const Q2 v=nearest_patch(q.points,cooked_n,d);
+                        if (d>raw_round2) continue;
+                        for (const auto &[p,part] : sources) {
+                            const Q2 u=nearest_patch(part,cooked_s,d);
+                            if (d<=raw_round2) consider(*p,q,u,v);
+                            if (outcome) return outcome;
+                        }
+                    }
+                }
+                // A cooked nearest point can miss an admissible pair on a different patch or nearby position.
+                for (int f : l.provenance) {
+                    const Box &box=destination.box[f];
+                    if (box.x0>std::max(a.x,b.x)+radius || box.x1<std::min(a.x,b.x)-radius ||
+                        box.y0>std::max(a.y,b.y)+radius || box.y1<std::min(a.y,b.y)-radius) continue;
+                    for (const RawPatch &q : raw.get(r+l.dr,c+l.dc,f)) {
+                        const auto target=around_edge(beside_triangle(q.points,l),from,to,mpq_class(radius)*XY_STEPS);
+                        if (target.empty()) continue;
+                        const auto destination_points=samples(target);
+                        for (const auto &[p,part] : sources) {
+                            auto points=samples(part);
+                            mpq_class d;
+                            points.insert(points.begin(),nearest_patch(part,cooked_s,d));
+                            for (const Q2 &u : points) {
+                                const auto viable=clip_q(target,[&](const Q2 &v) {
+                                    return mpq_class(p->height(u)+step_up-q.height(v));
+                                });
+                                if (viable.empty()) continue;
+                                consider(*p,q,u,nearest_patch(viable,u,d));
+                                for (const Q2 &v : destination_points) {
+                                    consider(*p,q,u,v);
+                                    if (outcome) return outcome;
+                                }
+                            }
+                            for (const Q2 &v : destination_points) {
+                                consider(*p,q,nearest_patch(part,v,d),v);
+                                if (outcome) return outcome;
+                            }
+                        }
+                    }
+                }
+                return 0;
+            };
+            auto cooked_step = [&](Contact &k) {
                 if (!open(k, true)) return false;
                 lowest(k, true, stored_step);
                 if (stored_step(k)) return true;
@@ -894,8 +838,31 @@ int main(int argc, char **argv) {
                     if (stored_step(k)) return true;
                 }
                 return false;
+            };
+            const vector<Contact> steps = step.choose_each([&](Contact &k) {
+                if (!cooked_step(k)) return false;
+                const Landing &l=*k.best;
+                double end[3];
+                written(k,end);
+                const L2 ledge=ledge_of(k);
+                const StoredMove move=stored_move(own,t,ledge,l,end,r,c);
+                const Q2 sx=q2(L2{ledge.x-XY_BIAS,ledge.y-XY_BIAS});
+                const Q2 nx=q2(L2{move.landing.x-XY_BIAS-l.dr*TILE_STEPS,
+                                  move.landing.y-XY_BIAS-l.dc*TILE_STEPS});
+                const auto source = raw_height.bounds(r,c,own.provenance[t],sx,nx);
+                const auto dest = raw_height.bounds(r+l.dr,c+l.dc,l.provenance,sx,nx);
+                const mpq_class lower=dest.first-source.second;
+                const mpq_class upper=dest.second-source.first;
+                if (lower >= -step_up && upper <= step_up) { stats["raw_certain_step"]++; return true; }
+                if (lower > step_up) { stats["raw_certain_riser"]++; return false; }
+                stats["raw_step_checked"]++;
+                const int kind = prove(k);
+                if (kind < 0) converted_fall.push_back(k);
+                if (kind == 0) stats["raw_step_unproved"]++;
+                return kind > 0;
             });
-            auto gap = gaps.find({t, e});
+            for (const Contact &k : converted_fall)
+                fall.offer(*k.best,k.at,k.from,k.z,k.d);
             // why a fall is not baked, nullptr when it is: a fall is judged as the runtime reads it, between its stored
             // ends, so one of FALL_SAFE or more, or within DROP_EPS of it, is not baked, and the stored ends of a
             // contact lower than a step always drop by more than DROP_EPS (a sliver landing may hold no lattice point
@@ -910,6 +877,12 @@ int main(int argc, char **argv) {
                 return nullptr;
             };
             fall.choose([&](Contact &k) {
+                k.move_ledge = false;
+                for (const Contact &p : converted_fall)
+                    if (k.best==p.best && dist2(k.at,p.at)==0 && dist2(k.from,p.from)==0) {
+                        k.move_ledge = p.move_ledge;
+                        return !refuse(k);
+                    }
                 if (!open(k, false)) return false;
                 lowest(k, false, [&](const Contact &q) { return !refuse(q); });
                 if (const char *why = refuse(k)) {

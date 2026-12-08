@@ -163,17 +163,53 @@ class SurfaceFallTests(unittest.TestCase):
         mesh, _other, _radius, stats = falls(GROUND + box(212.0, 212.0, 232.0, 248.0, 1.5))
         self.assertEqual((mesh.falls, stats["falls"]), ([], 0))
 
-    def test_a_drop_of_exactly_a_step_is_a_step(self):
-        # a slab whose east edge looks down onto a slope starting exactly a step below it: the contact's height is
-        # interpolated on the slope, where floats put it a hair under the step and called the drop a fall
+    def test_a_slope_below_an_exact_two_yard_raw_rim_is_a_fall(self):
+        # The two-yard contour is under the slab's head clearance. The closest
+        # carved low support sits 2.03128 yd below the slab even though their
+        # encoded endpoints differ by exactly two yards.
         top = quad((212.0, 212.0, 8.5), (230.0, 212.0, 8.5), (230.0, 241.2, 8.5), (212.0, 241.2, 8.5))
         low = quad((230.0, 212.0, 6.5), (250.0, 212.0, -2.5), (250.0, 241.2, -3.96), (230.0, 241.2, 6.5))
-        mesh, _other, radius, stats = falls(top + low)
-        self.assertEqual(stats["falls"], 0)
-        steps = [f for f in mesh.falls if f.kind == mesh_in.STEP]
-        self.assertIn(2.0, {round(f.height, 9) for f in steps})
-        for step in steps:
-            self.assert_stored_step(step, radius)
+        mesh, _other, _radius, _stats = falls(top + low)
+        self.assertEqual({(f.kind, round(f.height, 9)) for f in mesh.falls}, {(mesh_in.FALL, 2.0)})
+
+    def test_flat_gapped_platforms_step_or_fall_at_the_raw_threshold(self):
+        for width in (0.35, 0.4):
+            x = 218 + width
+            far = quad((x, 212, 3), (224, 212, 3), (224, 224, 3), (x, 224, 3))
+            for rise in (1.77, 2.0, 2.23):
+                with self.subTest(width=width, rise=rise):
+                    z = 3 + rise
+                    near = quad((212, 212, z), (218, 212, z), (218, 224, z), (212, 224, z))
+                    mesh, _other, radius, _stats = falls(near + far)
+                    if rise <= mesh_in.STEP_UP:
+                        self.assertEqual(
+                            {(f.kind, f.height) for f in mesh.falls}, {(mesh_in.STEP, 2.0), (mesh_in.STEP, -2.0)}
+                        )
+                        for step in mesh.falls:
+                            self.assert_stored_step(step, radius)
+                    else:
+                        self.assertTrue(mesh.falls)
+                        self.assertEqual({f.kind for f in mesh.falls}, {mesh_in.FALL})
+                        self.assertTrue(all(f.height > 0 for f in mesh.falls))
+
+    def test_coincident_and_partial_edges_preserve_only_legal_joins(self):
+        for offset in (0, 3):
+            for rise in (1.77, 2.0, 2.23):
+                with self.subTest(offset=offset, rise=rise):
+                    low = quad((212, 212, 3), (218, 212, 3), (218, 224, 3), (212, 224, 3))
+                    z = 3 + rise
+                    high = quad(
+                        (218, 212 + offset, z),
+                        (224, 212 + offset, z),
+                        (224, 224 + offset, z),
+                        (218, 224 + offset, z),
+                    )
+                    mesh, _other, _radius, _stats = falls(low + high)
+                    if rise <= mesh_in.STEP_UP:
+                        self.assertTrue(mesh.joins)
+                    else:
+                        self.assertFalse(mesh.joins)
+                        self.assertEqual({f.kind for f in mesh.falls}, {mesh_in.FALL})
 
     def test_a_gap_narrower_than_the_body_is_not_fallen_through(self):
         # a floor 5 yd over the ground with one square hole: a hole 0.6 yd across leaves no point a body of radius
@@ -348,13 +384,20 @@ class SurfaceFallTests(unittest.TestCase):
         for height in (5.0, 5.20):
             with self.subTest(height=height):
                 near = quad((212, 212, height), (218, 212, height), (218, 224, height), (212, 224, height))
-                far = quad((218.4, 212, 3), (224, 212, 3), (224, 224, 3), (218.4, 224, 3))
+                # This distant floor holds the lattice base at Z3 when both comparison
+                # platforms are raised. The platforms stay within the true 2 yd step.
+                anchor = quad((245, 212, 3), (250, 212, 3), (250, 224, 3), (245, 224, 3))
+                low = height - 2.0
+                far = quad((218.4, 212, low), (224, 212, low), (224, 224, low), (218.4, 224, low))
                 wall = quad(
-                    (218.37, 210, 5.05), (218.37, 226, 5.05), (218.37, 226, 6.90), (218.37, 210, 6.90),
+                    (218.37, 210, 5.05),
+                    (218.37, 226, 5.05),
+                    (218.37, 226, 6.90),
+                    (218.37, 210, 6.90),
                     source=raw_extract.SOURCE_WMO,
                 )
-                clear, _other, _radius, _stats = falls(near + far)
-                blocked, _other, _radius, _stats = falls(near + far + wall)
+                clear, _other, _radius, _stats = falls(near + far + anchor)
+                blocked, _other, _radius, _stats = falls(near + far + anchor + wall)
                 self.assertEqual({step.height for step in clear.falls if step.kind == mesh_in.STEP}, {2.0, -2.0})
                 self.assertFalse(any(step.kind == mesh_in.STEP for step in blocked.falls))
 
@@ -364,7 +407,10 @@ class SurfaceFallTests(unittest.TestCase):
         near = [(((212, edge - 0.2, 5), (224, edge - 6, 5), (224, edge, 5)), raw_extract.SOURCE_WMO, 0)]
         far = quad((212, edge + 0.5, 5), (224, edge + 0.5, 5), (224, edge + 6, 5), (212, edge + 6, 5))
         wall = quad(
-            (210, edge + 0.45, 5), (226, edge + 0.45, 5), (226, edge + 0.45, 6.5), (210, edge + 0.45, 6.5),
+            (210, edge + 0.45, 5),
+            (226, edge + 0.45, 5),
+            (226, edge + 0.45, 6.5),
+            (210, edge + 0.45, 6.5),
             source=raw_extract.SOURCE_WMO,
         )
         clear, _other, radius, _stats = falls(near, far)
