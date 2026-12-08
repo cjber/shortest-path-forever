@@ -253,4 +253,78 @@ struct RawHeightBounds {
         if (!initialized) throw std::runtime_error("missing raw support planes");
         return out;
     }
+
+    // The raw bounds exclude endpoint height uncertainty. Travel still follows
+    // the encoded chord, and actual endpoint support faces cannot intercept it.
+    bool intercepts_fall(const Faces &faces, const Surf &own, int t, const L2 &ledge, const Landing &landing,
+                         const StoredMove &move) {
+        const Q2 a = q2({ledge.x - XY_BIAS, ledge.y - XY_BIAS});
+        const Q2 b = q2({move.landing.x - XY_BIAS - landing.dr * TILE_STEPS,
+                         move.landing.y - XY_BIAS - landing.dc * TILE_STEPS});
+        const int r = own.r + landing.dr, c = own.c + landing.dc;
+        const mpq_class source = bounds(own.r, own.c, own.provenance[t], a, a).first / Z_BASE_STEPS;
+        const mpq_class dest = bounds(r, c, landing.provenance, b, b).second / Z_BASE_STEPS;
+        const mpq_class end = move.ledge_height - move.drop;
+        const mpq_class high = std::min(source, move.ledge_height), low = std::max(dest, end);
+        if (high <= low) return false;
+        const P2 p = raw.world(a), q = raw.world(b);
+        const Box sweep{std::min(p.x, q.x), std::min(p.y, q.y), low.get_d(),
+                        std::max(p.x, q.x), std::max(p.y, q.y), high.get_d()};
+        const mpq_class radius(RADIUS), reach2 = radius * radius * XY_STEPS * XY_STEPS;
+        const Q2 origin{0, 0};
+        auto endpoint_support = [](const Tri &face, const Faces &supports, const vector<int> &ids) {
+            return std::any_of(ids.begin(), ids.end(), [&](int id) {
+                const Tri &candidate = supports.tris[id];
+                return p3_eq(face[0], candidate[0]) && p3_eq(face[1], candidate[1]) && p3_eq(face[2], candidate[2]);
+            });
+        };
+        for (int id : faces.near(sweep, RADIUS)) {
+            const Box &box = faces.box[id];
+            if (box.z1 <= sweep.z0 || box.z0 >= sweep.z1 ||
+                box.x0 > sweep.x1 + RADIUS || box.x1 < sweep.x0 - RADIUS ||
+                box.y0 > sweep.y1 + RADIUS || box.y1 < sweep.y0 - RADIUS ||
+                faces.source[id] == LIQUID || faces.source[id] == WMO_LIQUID) continue;
+            const Tri &face = faces.tris[id];
+            if (floor_class(face, faces.source[id], faces.liquid[id]) == NONE ||
+                endpoint_support(face, raw.tile(own.r, own.c).faces, own.provenance[t]) ||
+                endpoint_support(face, raw.tile(r, c).faces, landing.provenance)) continue;
+
+            vector<Q3> span;
+            for (const P3 &v : face) {
+                const Q2 point = raw.grid({v.x, v.y});
+                span.push_back({point.x, point.y, mpq_class(v.z)});
+            }
+            auto clip = [&](const mpq_class &limit, int sign) {
+                vector<Q3> inside;
+                for (size_t i = 0; i < span.size(); i++) {
+                    const auto &u = span[i], &v = span[(i + 1) % span.size()];
+                    if (sign * cmp(u.z, limit) >= 0) inside.push_back(u);
+                    if ((u.z < limit && v.z > limit) || (u.z > limit && v.z < limit)) {
+                        const mpq_class f = (limit - u.z) / (v.z - u.z);
+                        inside.push_back({u.x + f * (v.x - u.x), u.y + f * (v.y - u.y), limit});
+                    }
+                }
+                span = std::move(inside);
+            };
+            clip(low, 1);
+            clip(high, -1);
+            // Subtract the chord axis at each vertex's own Z. This affine
+            // projection preserves convexity, including for a sloped face.
+            vector<Q2> footprint;
+            for (const auto &v : span) {
+                const mpq_class f = (move.ledge_height - v.z) / move.drop;
+                footprint.push_back({v.x - a.x - f * (b.x - a.x), v.y - a.y - f * (b.y - a.y)});
+            }
+            bool left = false, right = false;
+            for (size_t i = 0; i < footprint.size(); i++) {
+                const Q2 &u = footprint[i], &v = footprint[(i + 1) % footprint.size()];
+                if (segment_d2(origin, u, v) < reach2) return true;
+                const int side = sgn(cross(u, v, origin));
+                left |= side > 0;
+                right |= side < 0;
+            }
+            if (left != right) return true;
+        }
+        return false;
+    }
 };

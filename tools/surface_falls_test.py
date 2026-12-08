@@ -220,6 +220,30 @@ class SurfaceFallTests(unittest.TestCase):
             any(move.kind == mesh_in.FALL and move.start[2] == 5 and move.end[2] == 0 for move in mesh.falls)
         )
 
+    def test_intervening_deck_blocks_ordinary_and_step_converted_falls(self):
+        def deck(x0, x1, y0, y1, z):
+            return quad((x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z))
+
+        top = deck(212, 218, 216, 220, 5.12)
+        low = deck(205, 230, 220.5, 232, 0)
+        near = deck(208, 222, 220.333, 224, 3.05)
+        # The ramp intersects the disk during the drop even though its far end
+        # is higher than the departure.
+        ramp = quad((208, 220.333, 3.4), (220, 220.333, 3.2), (220, 226, 5.6), (208, 226, 5.8))
+        scenarios = (
+            ("open", low, [], mesh_in.FALL),
+            ("flat deck", low, deck(208, 222, 220.333, 224, 3.4), mesh_in.STEP),
+            ("ramp", low, ramp, mesh_in.STEP),
+            ("clear on the right", low, deck(210, 214, 220.333, 224, 3.4), mesh_in.FALL),
+            ("open converted", near, [], mesh_in.FALL),
+            ("converted under deck", near, deck(208, 222, 220.18, 220.27, 4.2), mesh_in.STEP),
+        )
+        for name, landing, obstruction, kind in scenarios:
+            with self.subTest(scenario=name):
+                mesh, _other, _radius, _stats = falls(top + landing + obstruction)
+                north = [move for move in mesh.falls if move.start[:2] == (215, 220)]
+                self.assertEqual([move.kind for move in north], [kind])
+
     def test_alternate_contacts_can_store_falls_beyond_the_step_height(self):
         top = quad((212, 212, 5.12), (218, 212, 5.12), (218, 224, 5.12), (212, 224, 5.12))
         slope = quad((218.35, 212, 2.67), (224, 212, 2.67), (224, 224, 3.31), (218.35, 224, 3.31))

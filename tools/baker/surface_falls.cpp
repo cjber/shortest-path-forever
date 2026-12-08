@@ -339,7 +339,6 @@ static L2 lattice_point(const L2 &a, const L2 &b, const L2 &c, const mpq_class &
 #include "surface_falls_stored.h"
 #include "surface_falls_gap.h"
 #include "surface_falls_contact.h"
-
 int main(int argc, char **argv) {
     if (argc != 7) {
         std::fprintf(stderr, "usage: surface_falls SURFDIR RAWDIR MAP ROW COL OUT\n");
@@ -674,6 +673,12 @@ int main(int argc, char **argv) {
                 }
             };
             const auto gap=gaps.find({t,e});
+            auto refuse_fall = [&](const Contact &k, const L2 &ledge, const StoredMove &move) -> const char * {
+                if (move.drop <= drop_eps) return "stored_no_drop";
+                if (move.drop >= fall_safe - drop_eps) return "beyond_safe";
+                if (gap != gaps.end() && k.z < gap->second) return "narrow_gap";
+                return raw_height.intercepts_fall(faces, own, t, ledge, *k.best, move) ? "intercepted_fall" : nullptr;
+            };
             vector<Contact> converted_fall;
             auto prove = [&](Contact &k) {
                 const mpq_class max_departure = ledge_height(k.from);
@@ -732,12 +737,14 @@ int main(int argc, char **argv) {
                 double cooked_end[3];
                 written(k, cooked_end);
                 const L2 cooked_ledge = ledge_of(k);
-                if (const int witness = stored_chord(cooked_ledge, stored_move(own, t, cooked_ledge, l, cooked_end, r, c))) {
-                    if (witness > 0) return witness;
+                const auto cooked_move = stored_move(own, t, cooked_ledge, l, cooked_end, r, c);
+                const int cooked_witness = stored_chord(cooked_ledge, cooked_move);
+                if (cooked_witness > 0) return cooked_witness;
+                if (cooked_witness < 0 && !refuse_fall(k, cooked_ledge, cooked_move)) {
                     const auto source = raw_height.support_extrema(r, c, own.provenance[t]);
                     const auto dest = raw_height.support_extrema(r + l.dr, c + l.dc, l.provenance);
                     // Even the highest raw landing is too low for a step from the lowest raw departure.
-                    if (dest.second - source.first < -step_up) return witness;
+                    if (dest.second - source.first < -step_up) return cooked_witness;
                     fallback = k;
                 }
                 collect_source();
@@ -768,8 +775,8 @@ int main(int argc, char **argv) {
                             if (mpq_class(move.run2) > reach2 ||
                                 (steep && move.ledge_height * Z_BASE_STEPS > max_departure)) continue;
                             const int witness = stored_chord(ledge, move);
-                            if (!witness || (witness > 0 ? abs(move.drop) > STEP_UP : move.drop <= drop_eps ||
-                                move.drop >= fall_safe - drop_eps) || !stored_clear(ledge, l, move)) continue;
+                            if (!witness || (witness > 0 ? abs(move.drop) > STEP_UP : refuse_fall(replacement, ledge, move) != nullptr) ||
+                                !stored_clear(ledge, l, move)) continue;
                             if (witness > 0) {
                                 k = replacement;
                                 return true;
@@ -892,18 +899,11 @@ int main(int argc, char **argv) {
             });
             for (const Contact &k : converted_fall)
                 fall.offer(*k.best,k.at,k.from,k.z,k.d);
-            // why a fall is not baked, nullptr when it is: a fall is judged as the runtime reads it, between its stored
-            // ends, so one of FALL_SAFE or more, or within DROP_EPS of it, is not baked, and the stored ends of a
-            // contact lower than a step always drop by more than DROP_EPS (a sliver landing may hold no lattice point
-            // below the ledge near the contact, and the runtime cannot read such a row as a fall)
-            auto refuse = [&](const Contact &k) -> const char * {
+            auto refuse = [&](const Contact &k) {
                 double end[3];
                 written(k, end);
-                mpq_class drop = stored_move(own, t, ledge_of(k), *k.best, end, r, c).drop;
-                if (drop <= drop_eps) return "stored_no_drop";
-                if (drop >= fall_safe - drop_eps) return "beyond_safe";
-                if (gap != gaps.end() && k.z < gap->second) return "narrow_gap";
-                return nullptr;
+                const L2 ledge = ledge_of(k);
+                return refuse_fall(k, ledge, stored_move(own, t, ledge, *k.best, end, r, c));
             };
             fall.choose([&](Contact &k) {
                 k.move_ledge = false;

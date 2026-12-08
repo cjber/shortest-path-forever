@@ -564,7 +564,8 @@ highest lower than that, the nearest the edge's midpoint in plan of equally high
 and triangle. The body test one lattice step past the edge can refuse either move. A step is also refused when a
 raw wall crosses its stored centerline above both floor heights and below the body's collision height. A point
 supported by the representative original carved floor patch uses that floor when it is higher than the stored one.
-A fall through a gap narrower than the body is not
+A fall is refused if the body disk along its stored chord intersects an intervening raw solid floor, excluding the
+endpoint supports and their height bounds. A fall through a gap narrower than the body is not
 written: a hole of the tile's surface (a ring of open and wall edges on no tile border, winding 0 or -1 at every plan
 point, so it bounds one gap even where two levels touch along a step) every point of which lies strictly within the
 radius of its ring, decided exactly by branch and bound, gives no fall landing below the ring's lowest corner. The
