@@ -190,6 +190,19 @@ class SurfaceFallTests(unittest.TestCase):
         self.assertTrue(departures)
         self.assertTrue(all(move.start[1] <= 220 for move in departures))
 
+    def test_raw_step_on_a_slope_takes_priority_over_a_proved_fall(self):
+        top = quad((212, 218, 5.12), (215, 218, 5.12), (215, 220, 5.12), (212, 220, 5.12))
+        slope = quad(
+            (212.099, 220.251, 2.989), (214.980, 220.251, 3.172),
+            (214.980, 223.251, 3.152), (212.099, 223.251, 2.787),
+        )
+        mesh, _other, radius, _stats = falls(top + slope)
+        uphill = [f for f in mesh.falls if f.kind == mesh_in.STEP and f.start[1] >= 220.39 and f.height < 0]
+        self.assertEqual(len(uphill), 1)
+        reverse = [f for f in mesh.falls if (f.start_tri, f.end_tri) == (uphill[0].end_tri, uphill[0].start_tri)]
+        self.assertEqual([move.kind for move in reverse], [mesh_in.STEP])
+        self.assert_stored_step(reverse[0], radius)
+
     def test_alternate_contacts_can_store_falls_beyond_the_step_height(self):
         top = quad((212, 212, 5.12), (218, 212, 5.12), (218, 224, 5.12), (212, 224, 5.12))
         slope = quad((218.35, 212, 2.67), (224, 212, 2.67), (224, 224, 3.31), (218.35, 224, 3.31))

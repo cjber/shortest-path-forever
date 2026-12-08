@@ -683,12 +683,15 @@ int main(int argc, char **argv) {
                 const auto probe=raw.world(cooked_n);
                 const ITri &tri=own.tris[t];
                 const L2 sa=own.lattice(tri[0],0,0), sb=own.lattice(tri[1],0,0), sc=own.lattice(tri[2],0,0);
+                // Keep the first admissible fall while looking for a step that works with falls disabled.
+                Contact fallback;
                 std::set<std::tuple<i64,i64,i64,i64>> checked_chords;
                 auto chord = [&](const Q2 &sx, const Q2 &nx) {
                     // Convex raw supports give a closed interval on the actual encoded chord.
                     // An admissible nearest-rim pair is a sufficient witness; other branches
                     // may search more chords without changing the allowed rise.
                     const P2 sw=raw.world(sx), nw=raw.world(nx);
+                    int witness = 0;
                     for (int source_id : own.provenance[t]) {
                         const Box &sb=faces.box[source_id];
                         if (sw.x<sb.x0 || sw.x>sb.x1 || sw.y<sb.y0 || sw.y>sb.y1) continue;
@@ -712,12 +715,13 @@ int main(int argc, char **argv) {
                                     const Tri &higher=rise>0 ? q.tri : p.tri;
                                     if (raw.blocked_segment(faces,higher,u,v) || raw.blocked_segment(faces,higher,sx,nx))
                                         continue;
-                                    return rise >= -step_up ? 1 : -1;
+                                    if (rise >= -step_up) return 1;
+                                    witness = -1;
                                 }
                             }
                         }
                     }
-                    return 0;
+                    return witness;
                 };
                 auto stored_chord = [&](const L2 &ledge, const StoredMove &move) {
                     const Q2 start = q2({ledge.x - XY_BIAS, ledge.y - XY_BIAS});
@@ -728,18 +732,24 @@ int main(int argc, char **argv) {
                 double cooked_end[3];
                 written(k, cooked_end);
                 const L2 cooked_ledge = ledge_of(k);
-                if (const int witness = stored_chord(cooked_ledge, stored_move(own, t, cooked_ledge, l, cooked_end, r, c)))
-                    return witness;
+                if (const int witness = stored_chord(cooked_ledge, stored_move(own, t, cooked_ledge, l, cooked_end, r, c))) {
+                    if (witness > 0) return witness;
+                    const auto source = raw_height.support_extrema(r, c, own.provenance[t]);
+                    const auto dest = raw_height.support_extrema(r + l.dr, c + l.dc, l.provenance);
+                    // Even the highest raw landing is too low for a step from the lowest raw departure.
+                    if (dest.second - source.first < -step_up) return witness;
+                    fallback = k;
+                }
                 collect_source();
                 auto consider=[&](const RawPatch &p,const RawPatch &q,const Q2 &u,const Q2 &v) {
-                    if (dist2(u,v)>raw_reach2 || segment_d2(u,from,to)>raw_round2) return 0;
+                    if (dist2(u,v)>raw_reach2 || segment_d2(u,from,to)>raw_round2) return false;
                     const mpq_class direction = cross(q2(la),q2(lb),v)-cross(q2(la),q2(lb),u);
-                    if (direction > 0) return 0;
+                    if (direction > 0) return false;
                     const mpq_class z=p.height(u), end=q.height(v), rise=end-z;
-                    if (rise>step_up || (direction==0 && rise>=0)) return 0;
+                    if (rise>step_up || (direction==0 && rise>=0)) return false;
                     const bool is_step=rise>=-step_up;
                     if (!is_step && (rise<=-(fall_safe-drop_eps)*Z_BASE_STEPS ||
-                        (gap!=gaps.end() && end<gap->second))) return 0;
+                        (gap!=gaps.end() && end<gap->second))) return false;
                     const auto starts=nearby_lattice(u,sa,sb,sc);
                     const auto ends=nearby_lattice(v,l.la,l.lb,l.lc,1);
                     for (const L2 &su : starts) {
@@ -760,11 +770,14 @@ int main(int argc, char **argv) {
                             const int witness = stored_chord(ledge, move);
                             if (!witness || (witness > 0 ? abs(move.drop) > STEP_UP : move.drop <= drop_eps ||
                                 move.drop >= fall_safe - drop_eps) || !stored_clear(ledge, l, move)) continue;
-                            k = replacement;
-                            return witness;
+                            if (witness > 0) {
+                                k = replacement;
+                                return true;
+                            }
+                            if (!fallback.best) fallback = replacement;
                         }
                     }
-                    return 0;
+                    return false;
                 };
                 // First try the already selected cooked point, supported by each original patch covering it.
                 for (int f : l.provenance) {
@@ -777,9 +790,7 @@ int main(int argc, char **argv) {
                         if (d>raw_round2) continue;
                         for (const auto &[p,part] : sources) {
                             const Q2 u=nearest_patch(part,cooked_s,d);
-                            if (d<=raw_round2) {
-                                if (const int witness = consider(*p,q,u,v)) return witness;
-                            }
+                            if (d<=raw_round2 && consider(*p,q,u,v)) return 1;
                         }
                     }
                 }
@@ -801,18 +812,20 @@ int main(int argc, char **argv) {
                                     return mpq_class(p->height(u)+step_up-q.height(v));
                                 });
                                 if (viable.empty()) continue;
-                                if (const int witness = consider(*p,q,u,nearest_patch(viable,u,d))) return witness;
+                                if (consider(*p,q,u,nearest_patch(viable,u,d))) return 1;
                                 for (const Q2 &v : destination_points) {
-                                    if (const int witness = consider(*p,q,u,v)) return witness;
+                                    if (consider(*p,q,u,v)) return 1;
                                 }
                             }
                             for (const Q2 &v : destination_points) {
-                                if (const int witness = consider(*p,q,nearest_patch(part,v,d),v)) return witness;
+                                if (consider(*p,q,nearest_patch(part,v,d),v)) return 1;
                             }
                         }
                     }
                 }
-                return 0;
+                if (!fallback.best) return 0;
+                k = fallback;
+                return -1;
             };
             auto cooked_step = [&](Contact &k) {
                 if (!open(k, true)) return false;
