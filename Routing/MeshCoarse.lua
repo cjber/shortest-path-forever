@@ -17,7 +17,7 @@ ns.MeshCoarse = Coarse
 
 local T = ns.MeshTile
 local Check = T.Check
-local floor, ceil, sqrt, log, exp, max, abs = math.floor, math.ceil, math.sqrt, math.log, math.exp, math.max, math.abs
+local floor, sqrt, log, exp, max, abs = math.floor, math.sqrt, math.log, math.exp, math.max, math.abs
 local byte = string.byte
 local STEPS, ROW, ORIGIN, TILE_STEPS = T.STEPS, T.ROW, T.ORIGIN, T.TILE_STEPS
 -- A gate-graph state is tile key * Mesh.KEY + node (Routing/MeshCorridor.lua); the layer keeps an entrance's node
@@ -103,25 +103,10 @@ for q = 1, ESCAPE - 1 do
 end
 
 local maps = {}
--- Between the two directions this caps cached inner rows at about 3 MiB per map,
--- including the array growth overhead. Keep an oversized active square by itself.
-local INNER_CACHE_EDGES = 125000
+-- Each used map holds at most 2 MiB of inflated inner rows across both directions, or one oversized row stream.
+local INNER_CACHE_BYTES = 2 * 1024 * 1024
 
--- Map `map`'s layer indexed: entrances 1..n with ex, ey (global steps), node (gate-graph state, tile key * KEY +
--- node) and sq (square); first[s] and last[s], the entrances of square s; the ways out of entrance i at
--- lazy inner rows followed by the eager cross rows at crossAt[i] .. crossAt[i + 1] - 1; places by key.
-local setBits = {}
-for value = 0, 255 do
-	local offsets, bits = {}, value
-	for offset = 0, 7 do
-		if bits % 2 == 1 then
-			offsets[#offsets + 1] = offset
-		end
-		bits = floor(bits / 2)
-	end
-	setBits[value] = offsets
-end
-
+-- A map's entrance columns, its square streams, seam crossings and keyed fixed-place anchors.
 local function componentRoot(components, i)
 	while components[i] ~= i do
 		components[i] = components[components[i]]
@@ -131,12 +116,13 @@ local function componentRoot(components, i)
 end
 
 local function decode(map)
-	local text = ShortestPathForeverMeshCoarse and ShortestPathForeverMeshCoarse[map]
-	if not text then
+	local packed = ShortestPathForeverMeshCoarse and ShortestPathForeverMeshCoarse[map]
+	if not packed then
 		return nil
 	end
-	local s = T.inflate(text)
-	local pos = 1
+	local s = T.inflate(packed[1])
+	assert(s:sub(1, 2) == "C2", "unsupported coarse mesh format")
+	local pos = 3
 	local function u8()
 		pos = pos + 1
 		return byte(s, pos - 1)
@@ -163,9 +149,9 @@ local function decode(map)
 	for i = 1, u16() do
 		squares[i], counts[i] = u16(), u16()
 	end
-	local total, bitBytes = 0, 0
+	local total = 0
 	for i = 1, #squares do
-		total, bitBytes = total + counts[i], bitBytes + counts[i] * ceil(counts[i] / 8)
+		total = total + counts[i]
 	end
 	-- the entrances' node, x and y: u16 columns, all low bytes then all high bytes
 	local base0 = pos - 1
@@ -188,44 +174,15 @@ local function decode(map)
 		Check()
 	end
 	d.n = n
-	-- inner ways, square by square: every entrance row's bits (one for each entrance it reaches), then every row's
-	-- codes, one per way. Index the byte ranges and union the topology without decoding any costs.
-	local bitPos = base0 + 6 * total + 1
-	pos = bitPos + bitBytes
-	local components, descriptors = {}, {}
+	pos = base0 + 6 * total + 1
+	-- Precomputed roots cover inner ways. The small crossing list below joins roots across squares.
+	local components = {}
 	for i = 1, n do
-		components[i] = i
+		local a, b = u16(), u16()
+		components[i] = a + b * 65536
 	end
-	local innerCounts = {}
-	for _, sk in ipairs(squares) do
-		local a, b = first[sk], last[sk]
-		descriptors[sk] = { bitPos, pos }
-		for i = a, b do
-			local root = componentRoot(components, i)
-			local count = 0
-			for start = a, b, 8 do
-				local offsets = setBits[byte(s, bitPos)]
-				bitPos = bitPos + 1
-				for ii = 1, #offsets do
-					local j = start + offsets[ii]
-					if j > b then
-						break
-					end
-					local q = u8()
-					if q == ESCAPE then
-						varint()
-					end
-					count = count + 1
-					components[componentRoot(components, j)] = root
-				end
-			end
-			innerCounts[i] = count
-			Check()
-		end
-	end
-	d.innerCounts = innerCounts
-	d.innerSource, d.innerDescriptors = s, descriptors
-	d.squareCache, d.squareEdges, d.squareClock = {}, 0, 0
+	d.innerSquares = packed[2]
+	d.squareCache, d.squareBytes, d.squareClock = {}, 0, 0
 	-- crossings, by entrance from
 	local crossTo, crossCost, crossAt = {}, {}, {}
 	-- three columns, each after its length: the step in entrance from, entrance to against from, the coded cost
@@ -344,108 +301,66 @@ function Coarse.Connected(d, seeds, want)
 	return false
 end
 
--- A cache entry stores the outgoing square rows and, when requested, their transpose.
--- A weight is decoded once, from the original directional code and source.
+local function u32(s, pos)
+	local a, b, c, d = byte(s, pos, pos + 3)
+	return a + 256 * b + 65536 * c + 16777216 * d
+end
+
+-- The inflated row index and fixed-width records share one string; rebuilding a table per edge would
+-- materialize every row even when the search visits only a handful of entrances.
 local function squareRows(d, sk, back)
+	local packed = d.innerSquares[sk]
+	if not packed then
+		return
+	end
+	local direction = back and 2 or 1
+	local key = 2 * sk + direction
 	local cache = d.squareCache
-	local rows = cache[sk]
+	local rows = cache[key]
 	d.squareClock = d.squareClock + 1
-	if not rows then
-		local s, descriptor = d.innerSource, d.innerDescriptors[sk]
-		local bitPos, pos = descriptor[1], descriptor[2]
-		local ex, ey, counts = d.ex, d.ey, d.innerCounts
-		local a, b = d.first[sk], d.last[sk]
-		local to, cost, at = {}, {}, {}
-		local k = 0
-		for i = a, b do
-			at[i - a + 1] = k + 1
-			local x, y = ex[i], ey[i]
-			local left = counts[i]
-			for start = a, b, 8 do
-				if left == 0 then
-					bitPos = bitPos + floor((b - start) / 8) + 1
-					break
-				end
-				local offsets = setBits[byte(s, bitPos)]
-				bitPos = bitPos + 1
-				for ii = 1, #offsets do
-					local j = start + offsets[ii]
-					if j > b then
-						break
-					end
-					local q = byte(s, pos)
-					local w
-					pos = pos + 1
-					if q == ESCAPE then
-						local v, m = 0, 1
-						repeat
-							q = byte(s, pos)
-							pos = pos + 1
-							v, m = v + q % 128 * m, m * 128
-						until q < 128
-						w = v / 4 * STEPS
-					else
-						w = base(x, y, ex[j], ey[j]) * factor[q]
-					end
-					k = k + 1
-					to[k], cost[k] = j, w
-					left = left - 1
-				end
-			end
-			Check()
-		end
-		at[b - a + 2] = k + 1
-		rows = { to = to, cost = cost, at = at, a = a, b = b, edges = k, weight = k }
-		cache[sk] = rows
-		d.squareEdges = d.squareEdges + k
+	if rows then
+		rows.touched = d.squareClock
+		return rows.bytes, rows.offset, rows.escapes
 	end
-	rows.touched = d.squareClock
-	if back and not rows.backAt then
-		local a, b, count = rows.a, rows.b, {}
-		local n = b - a + 1
-		for i = 1, n do
-			count[i] = 0
-		end
-		for k = 1, rows.edges do
-			local j = rows.to[k] - a + 1
-			count[j] = count[j] + 1
-		end
-		local to, cost, at, fill = {}, {}, {}, {}
-		local k = 1
-		for i = 1, n do
-			at[i], fill[i] = k, k
-			k = k + count[i]
-		end
-		at[n + 1] = k
-		for i = 1, n do
-			for e = rows.at[i], rows.at[i + 1] - 1 do
-				local j = rows.to[e] - a + 1
-				to[fill[j]], cost[fill[j]] = i + a - 1, rows.cost[e]
-				fill[j] = fill[j] + 1
-			end
-			Check()
-		end
-		rows.backTo, rows.backCost, rows.backAt = to, cost, at
-		rows.weight = rows.weight + rows.edges
-		d.squareEdges = d.squareEdges + rows.edges
+	local s = T.inflate(packed[direction])
+	local n = d.last[sk] - d.first[sk] + 1
+	local offset = (n + 1) * 4 + 1
+	assert(#s >= offset - 1 and u32(s, 1) == 0, "invalid coarse row index")
+	local edgeCount = u32(s, n * 4 + 1)
+	local escapeStart = offset + 3 * edgeCount
+	assert(escapeStart <= #s + 1 and (#s + 1 - escapeStart) % 8 == 0, "invalid coarse row stream length")
+	local previous = 0
+	for pos = 5, n * 4 - 3, 4 do
+		local at = u32(s, pos)
+		assert(at >= previous and at <= edgeCount, "invalid coarse row offset")
+		previous = at
 	end
-	while d.squareEdges > INNER_CACHE_EDGES do
+	local escapes
+	if escapeStart <= #s then
+		escapes = {}
+		for pos = escapeStart, #s, 8 do
+			local edge = u32(s, pos)
+			assert(edge < edgeCount and not escapes[edge], "invalid coarse escape index")
+			escapes[edge] = u32(s, pos + 4) / 4 * STEPS
+		end
+	end
+	cache[key] = { bytes = s, offset = offset, escapes = escapes, touched = d.squareClock }
+	d.squareBytes = d.squareBytes + #s
+	while d.squareBytes > INNER_CACHE_BYTES do
 		local oldest, stamp
-		for key, entry in pairs(cache) do
-			if key ~= sk and (not stamp or entry.touched < stamp) then
-				oldest, stamp = key, entry.touched
+		for k, entry in pairs(cache) do
+			if k ~= key and (not stamp or entry.touched < stamp) then
+				oldest, stamp = k, entry.touched
 			end
 		end
 		if not oldest then
 			break
 		end
-		d.squareEdges = d.squareEdges - cache[oldest].weight
+		d.squareBytes = d.squareBytes - #cache[oldest].bytes
 		cache[oldest] = nil
 	end
-	if back then
-		return rows.backTo, rows.backCost, rows.backAt
-	end
-	return rows.to, rows.cost, rows.at
+	Check()
+	return s, offset, escapes
 end
 
 ---Dijkstra over the layer of `map` from seeds { [entrance] = cost (steps) }, lengths { [entrance] = steps } the seeds'
@@ -532,7 +447,7 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 		return hn > 0 and hc[1] or nil
 	end
 	function st.run(want, first)
-		local lastSquare, innerTo, innerCost, innerAt, firstRow
+		local lastSquare, inner, offset, escapes, firstRow
 		local left = 0
 		for i in pairs(want or {}) do
 			if not done[i] then
@@ -550,14 +465,21 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 				local sk = d.sq[i]
 				local f = factorOf(sk)
 				if sk ~= lastSquare then
-					innerTo, innerCost, innerAt = squareRows(d, sk, back)
+					inner, offset, escapes = squareRows(d, sk, back)
 					lastSquare, firstRow = sk, d.first[sk]
 				end
-				local row = i - firstRow + 1
-				for k = innerAt[row], innerAt[row + 1] - 1 do
-					local j, w = innerTo[k], innerCost[k]
-					if not done[j] then
-						relax(j, c + (f or segment(i, j)) * w, r + w)
+				if inner then
+					local row = (i - firstRow) * 4 + 1
+					local firstEdge, lastEdge = u32(inner, row), u32(inner, row + 4)
+					local x, y = ex[i], ey[i]
+					for k = offset + 3 * firstEdge, offset + 3 * (lastEdge - 1), 3 do
+						local lo, high, code = byte(inner, k, k + 2)
+						local j = firstRow + lo + 256 * high
+						if not done[j] then
+							local w = code == ESCAPE and escapes[(k - offset) / 3]
+								or base(x, y, ex[j], ey[j]) * factor[code]
+							relax(j, c + (f or segment(i, j)) * w, r + w)
+						end
 					end
 				end
 				for k = crossAt[i], crossAt[i + 1] - 1 do

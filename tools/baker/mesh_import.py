@@ -10,7 +10,6 @@ Data/Heights.lua and Data/IdleSpawns.lua (tools/gen_heights.py).
 """
 
 import argparse
-import re
 import subprocess
 import sys
 from pathlib import Path
@@ -18,7 +17,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import mesh_blocks  # noqa: E402
-import mesh_finish  # noqa: E402
+import mesh_coarse  # noqa: E402
 from forever_tools.fsio import atomic_write  # noqa: E402
 
 REPO = Path(__file__).resolve().parents[2]
@@ -28,26 +27,13 @@ def lua(root, script, *args):
     return subprocess.run(["luajit", script, *args], cwd=root, check=True, stdout=subprocess.PIPE).stdout
 
 
-def coarse(baked):
-    """Data/MeshCoarse.lua from tools/bake_mesh_coarse.lua's output: each map's layer as one zlib stream, a map with no
-    entrances left out (nothing to search)."""
-    out, at = [b"ShortestPathForeverMeshCoarse = {\n"], 0
-    while at < len(baked):
-        m = re.compile(rb"map (\d+) (\d+)\n").match(baked, at)
-        size, at = int(m[2]), m.end()
-        blob, at = baked[at : at + size], at + size
-        squares = int.from_bytes(blob[:2], "little")
-        if any(blob[4 + 4 * i : 6 + 4 * i] != b"\0\0" for i in range(squares)):
-            out.append(b'\t[%s] = "%s",\n' % (m[1], mesh_blocks.literal(mesh_finish.pack(blob))))
-    return b"".join(out) + b"}\n"
-
-
 def regenerate(root, offline, jobs=1):
     """From the pack in `root`: Data/Walks.lua (its batches over `jobs` processes), then Data/WalkZones.lua (which
     reads it), the long-range layer, and the heights."""
     atomic_write(root / "Data" / "Walks.lua", lua(root, "tools/bake_mesh_walks.lua", ".", str(jobs)))
     atomic_write(root / "Data" / "WalkZones.lua", lua(root, "tools/bake_walk_zones.lua"))
-    atomic_write(root / "Data" / "MeshCoarse.lua", coarse(lua(root, "tools/bake_mesh_coarse.lua", ".")))
+    coarse = mesh_coarse.baked_blobs(lua(root, "tools/bake_mesh_coarse.lua", "."))
+    atomic_write(root / "Data" / "MeshCoarse.lua", mesh_coarse.lua(coarse))
     command = [sys.executable, "tools/gen_heights.py", "."] + (["--offline"] if offline else [])
     subprocess.run(command, cwd=root, check=True)
 

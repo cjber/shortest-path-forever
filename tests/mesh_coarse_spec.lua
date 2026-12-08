@@ -25,9 +25,35 @@ do
 	local bytes = string.char
 	local squares = bytes(2, 0, 1, 0, 3, 0, 2, 0, 1, 0)
 	local entrances = string.rep("\0", 24)
-	local bits = bytes(6, 0, 2, 0)
-	local costs = bytes(255, 172, 2, 255, 172, 2, 1)
-	layer[99] = env.deflate(squares .. entrances .. bits .. costs .. string.rep("\0", 5))
+	local function word(n)
+		return bytes(n % 256, math.floor(n / 256), 0, 0)
+	end
+	local components = word(1) .. word(1) .. word(1) .. word(4)
+	local header = env.deflate("C2" .. squares .. entrances .. components .. string.rep("\0", 5))
+	local quarterYards = word(300)
+	local forward = env.deflate(
+		word(0)
+			.. word(2)
+			.. word(2)
+			.. word(3)
+			.. bytes(1, 0, 255, 2, 0, 255, 1, 0, 1)
+			.. word(0)
+			.. quarterYards
+			.. word(1)
+			.. quarterYards
+	)
+	local backwards = env.deflate(
+		word(0)
+			.. word(0)
+			.. word(2)
+			.. word(3)
+			.. bytes(0, 0, 255, 2, 0, 1, 0, 0, 255)
+			.. word(0)
+			.. quarterYards
+			.. word(2)
+			.. quarterYards
+	)
+	layer[99] = { header, { [1] = { forward, backwards } } }
 	local graph = Coarse.Get(99)
 	layer[99] = nil
 	local seeds = { [1] = 0 }
@@ -35,7 +61,7 @@ do
 	local want = { [2] = true, [3] = true }
 	assert(search.run(want, true) == 2 and search.run(want, true) == 3, "equal outgoing costs retain their order")
 	local escaped = 75 * ns.MeshTile.STEPS
-	assert(search.real[2] == escaped and search.real[3] == escaped, "both varint costs decode exactly")
+	assert(search.real[2] == escaped and search.real[3] == escaped, "both escaped costs decode exactly")
 	assert(Coarse.Connected(graph, { [2] = true }, { [1] = true }), "the connectivity check ignores direction")
 	assert(not Coarse.Connected(graph, seeds, { [4] = true }), "the isolated entrance stays disconnected")
 	seeds = { [2] = 0 }
@@ -45,6 +71,16 @@ do
 	want = { [3] = true, [1] = true }
 	assert(reverse.run(want, true) == 3 and reverse.run(want, true) == 1, "reverse rows keep forward direction's costs")
 	assert(reverse.real[1] == escaped and reverse.real[3] == ns.MeshTile.STEPS, "reverse decoded lengths are exact")
+
+	local invalid = word(0) .. word(4) .. env.inflate(forward):sub(9)
+	layer[100] = { header, { [1] = { env.deflate(invalid), backwards } } }
+	local broken = Coarse.Search(100, Coarse.Get(100), seeds, seeds)
+	layer[100] = nil
+	local ok, err = pcall(broken.run)
+	assert(
+		not ok and tostring(err):find("invalid coarse row offset", 1, true),
+		"invalid row indexes fail when accessed"
+	)
 end
 
 local pending

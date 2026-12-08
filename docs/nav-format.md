@@ -800,16 +800,15 @@ there `E`'s consequences hold by measurement, not by derivation.
 ## 9. Long-range layer
 
 `Data/MeshCoarse.lua` holds, per map, a layer over the gate graph (4.4) that prices a walk between places too far
-apart to search tile by tile. `tools/bake_mesh_coarse.lua` bakes it from a pack and `tools/baker/mesh_import.py`
-deflates each map's blob into one zlib string (zopfli); `Routing/MeshCoarse.lua` decodes and searches it, and the batch search
-(`Routing/MeshPath.lua` FindMany, and FindCost as a one-target batch) uses it for a target in a square that does not
-touch the batch's own square: a baked place by its baked costs, any other point by its walks to its square's entrances,
-searched in that square's tiles.
+apart to search tile by tile. `tools/bake_mesh_coarse.lua` bakes it from a pack. `tools/baker/mesh_coarse.py` indexes
+the baked layer into separate zlib streams and can convert an older generated layer without rebaking the terrain.
+`Routing/MeshCoarse.lua` searches it for a batch target in a square that does not touch the batch's own square.
+A fixed place uses its baked entrance costs. Any other point uses walks searched in its square's tiles.
 
-The runtime keeps each used map's inflated layer and indexes its inner ways by square. That pass reads the
-inner ways' bitmaps and crossing endpoints to label undirected components. Searches decode directional costs
-only for the squares they visit and keep a bounded cache of square rows. Backward rows retain each original
-edge's cost and order sources by entrance index, matching the forward graph's transpose.
+The map header includes the component labels for inner ways. Reading its crossings joins components across
+squares. A search inflates only the square and direction it needs and reads its entrance row directly from the
+stream. Each used map keeps a 2 MiB cache of inflated inner rows across both directions, or one oversized stream.
+Backward rows store the original directional cost codes and order the source entrances by index.
 
 A square is an ADT: 4 x 4 tiles, keyed `srow * 64 + scol`. Its border nodes are the gate-graph nodes with a way into
 another square, or that another square's way lands on. They are grouped by their tile, the square they lead to and
@@ -822,22 +821,36 @@ no more than one code step over it: the codes cannot tell the two apart, and the
 Costs are a swimmer's with falls, the batch search's terms. A hazard profile charges each way by the mean factor on
 the straight line between its ends, as the planner charges any walk baked without hazards.
 
-### 9.1 Blob
+### 9.1 Indexed streams
 
-All integers are little-endian; a varint is 7 bits per byte, low first.
+The map entry holds a header stream and a table keyed by square. The header and each directional square stream
+are separate zlib strings. All integers are little-endian. A varint is 7 bits per byte, low first.
 
-1. `u16` square count, then per square `u16` key and `u16` entrance count, the entrances in square order.
-2. The entrances as three `u16` columns: tile node (the tile's place in its square `(row % 4) * 4 + col % 4`, times
-   4096, plus the node), x and y (units of 8 steps from the square's low corner, plus 64). Each column is every
-   entrance's low byte, then every high byte.
-3. The inner ways: per square, per entrance row, the reach bits over the square's entrances (one bit per entrance,
-   eight to a byte); then, after every square's bits, every row's codes in the same order.
-4. The crossings: varint count, then three columns, each after its varint length in bytes: the step in entrance from
+The header contains the following fields.
+
+1. The format marker `C2`.
+2. `u16` square count, then per square `u16` key and `u16` entrance count.
+3. The entrances as three `u16` columns: tile node (the tile's place in its square `(row % 4) * 4 + col % 4`,
+   times 4096, plus the node), x and y (units of 8 steps from the square's low corner, plus 64). Each column is
+   every entrance's low byte, then every high byte.
+4. One `u32` component root per entrance, indexed from 1 in map order. These roots cover paths within squares.
+5. The crossings: varint count, then three columns, each after its varint length in bytes: the step in entrance from
    (varint), entrance to against from (zigzag varint) and the cost code.
-5. The places: varint count, then per place a `u8` key length and the key, its point as two varints (tenths of a yard
-   plus 1,000,000), its `u16` square, and per entrance of that square a varint cost to and one from it, in quarter
-   yards plus one, zero for no walk.
+6. The places: varint count, then per place a `u8` key length and the key, its point as two varints (tenths of a yard
+   plus 1,000,000), its `u16` square, and per entrance of that square a varint cost to and one from it. Costs are in
+   quarter yards plus one, with zero for no walk.
+
+A square with inner ways has two streams, forward followed by backward. Each starts with the entrance rows'
+`u32` edge offsets (indexed from 0), followed by the total edge count. Each edge then stores its target as a
+`u16` entrance index within the square (indexed from 0) and a `u8` cost code. The stream ends with one pair of
+`u32` values per edge with code 255, storing its edge offset and its exact cost in quarter yards.
 
 A cost code q is the straight line between the two entrances (no shorter than a yard) times `(1 + 1/32)^(q - 1)`,
-rounded to the nearest code, so a coded cost is within 1.6% of the baked one. Code 255 is followed by the cost as a
-varint in quarter yards. A map with no entrances has no blob.
+rounded to the nearest code, so a coded cost is within 1.6% of the baked one. For a crossing, code 255 is followed
+by the cost as a varint in quarter yards. A map with no entrances has no entry.
+
+To convert a copy of the previous generated layer and leave the baked terrain and fixed walks in place:
+
+```sh
+python3 tools/baker/mesh_coarse.py --legacy path/to/old/MeshCoarse.lua Data/MeshCoarse.lua
+```

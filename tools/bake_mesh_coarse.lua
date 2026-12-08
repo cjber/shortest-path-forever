@@ -3,7 +3,7 @@
 -- from its square's entrances. Searched with the runtime's own gate graph (Routing/MeshCorridor.lua) as a swimmer
 -- with falls, the batch searches' terms. Run from the repo root on a pack tools/baker/mesh_blocks.py wrote:
 --     luajit tools/bake_mesh_coarse.lua PACK [MAP] > OUT
--- OUT holds, per map, a line "map ID BYTES" and then that many bytes; tools/baker/mesh_import.py deflates them into
+-- OUT holds, per map, a line "map ID BYTES" and then that many bytes; tools/baker/mesh_coarse.py indexes them into
 -- Data/MeshCoarse.lua.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
