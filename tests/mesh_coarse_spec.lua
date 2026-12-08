@@ -173,7 +173,7 @@ end
 local node
 for id, n in pairs(ns.TaxiNodes) do
 	if n.map == 1 and math.abs(n.x + 441) < 60 and math.abs(n.y + 2596) < 60 then
-		node = { kind = "taxi", id = id, map = 1, x = n.x, y = n.y }
+		node = { kind = "taxi", id = id, map = 1, x = n.x, y = n.y, z = n.z }
 	end
 end
 assert(node, "the Crossroads flight master")
@@ -194,6 +194,16 @@ for _, reverse in ipairs({ false, true }) do
 	local got = many(foot, { node }, reverse)[1]
 	assert(type(got) == "number" and got >= want * LOW, ("layer %s vs exact %.1f"):format(tostring(got), want))
 	print(("%s: layer %.1f yd, exact %.1f yd"):format(reverse and "to the foot" or "from the foot", got, want))
+end
+
+-- The same dock ID and XY can name different floors near Ratchet. Its upper floor has no route to the Crossroads.
+local dock = ns.Docks[1030].walk or ns.Docks[1030]
+local lower = { kind = "dock", id = 1030, map = dock.map, x = dock.x, y = dock.y, z = dock.z }
+local upper = { kind = "dock", id = 1030, map = dock.map, x = dock.x, y = dock.y, z = 140.495 }
+for _, reverse in ipairs({ false, true }) do
+	local got = many(ns.TaxiNodes[25], { lower, upper }, reverse)
+	assert(type(got[1]) == "number", "the baked dock floor is reachable")
+	assert(got[2] == "unreachable", "the batch cannot use the lower dock's costs on the upper floor")
 end
 
 -- the island: proved unreachable from far off in both directions, and reached from its foot

@@ -845,6 +845,9 @@ The header contains the following fields.
 6. The places: varint count, then per place a `u8` key length and the key, its point as two varints (tenths of a yard
    plus 1,000,000), its `u16` square, and per entrance of that square a varint cost to and one from it. Costs are in
    quarter yards plus one, with zero for no walk.
+7. Optional fixed-point identities to the end of the header. Each has a `u8` key length, key, `u8` identity length
+   and exact unbanded `map:x:y:z` text. The runtime uses a place's precomputed costs only when the point matches its
+   baked identity. A legacy layer without identities still supports dynamically placed endpoints.
 
 A square with inner ways has two streams, forward followed by backward. Each starts with the entrance rows'
 `u32` edge offsets (indexed from 0), followed by the total edge count. Each edge then stores its target as a

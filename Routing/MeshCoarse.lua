@@ -96,9 +96,14 @@ function Coarse.Code(c, x0, y0, x1, y1)
 	return q < ESCAPE and q or ESCAPE
 end
 
----A fixed place's point as the layer matches it: tenths of a yard, offset so both stay positive.
+---The place row stores XY in tenths of a yard, offset so both stay positive.
 function Coarse.PlaceKey(p)
 	return floor(p.x * 10 + 0.5) + 1000000, floor(p.y * 10 + 0.5) + 1000000
+end
+
+---The exact unbanded point used to bake a place's entrance costs.
+function Coarse.PlaceIdentity(p)
+	return string.format("%d:%.17g:%.17g:%s", p.map, p.x, p.y, p.z and string.format("%.17g", p.z) or "")
 end
 
 -- Decoding ------------------------------------------------------------------------------------------------------------
@@ -229,7 +234,8 @@ local function decode(map)
 		local len = u8()
 		local key = s:sub(pos, pos + len - 1)
 		pos = pos + len
-		local qx, qy = varint(), varint()
+		varint()
+		varint()
 		local sk = u16()
 		local to, from = {}, {}
 		for i = first[sk], last[sk] do
@@ -238,8 +244,18 @@ local function decode(map)
 			c = varint()
 			from[i] = c > 0 and (c - 1) / 4 * STEPS or nil
 		end
-		d.places[key] = { qx = qx, qy = qy, square = sk, to = to, from = from }
+		d.places[key] = { square = sk, to = to, from = from }
 		Check()
+	end
+	-- Legacy layers have no verified fixed-point identities.
+	while pos <= #s do
+		local keyLength = u8()
+		local key = s:sub(pos, pos + keyLength - 1)
+		pos = pos + keyLength
+		local length = u8()
+		assert(d.places[key] and pos + length - 1 <= #s, "invalid coarse place identity")
+		d.places[key].identity = s:sub(pos, pos + length - 1)
+		pos = pos + length
 	end
 	return d
 end
@@ -259,15 +275,18 @@ function Coarse.Get(map)
 	return d or nil
 end
 
----The layer's entry for a batch target ({ kind, id, x, y } as Routing/Planner.lua Places gives it): its costs to and
+---The layer's entry for a batch target (as Routing/Planner.lua Places gives it): its costs to and
 ---from its square's entrances, or nil when it is not a place the layer baked.
 function Coarse.PlaceOf(d, target)
 	local place = target.kind and d.places[target.kind .. tostring(target.id)]
-	if place then
-		local qx, qy = Coarse.PlaceKey(target)
-		if place.qx == qx and place.qy == qy then
-			return place
-		end
+	if
+		place
+		and place.identity
+		and target.map
+		and not target.band
+		and place.identity == Coarse.PlaceIdentity(target)
+	then
+		return place
 	end
 	return nil
 end

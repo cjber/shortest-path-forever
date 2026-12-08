@@ -417,6 +417,14 @@ for _, map in ipairs(maps) do
 			varint(b and floor(b / STEPS * 4 + 0.5) + 1 or 0)
 		end
 	end
+	for _, place in ipairs(done) do
+		assert(not place.point.band, "a fixed anchor must have no floor band")
+		local identity = C0.PlaceIdentity(place.point)
+		u8(#place.key)
+		out[#out + 1] = place.key
+		u8(#identity)
+		out[#out + 1] = identity
+	end
 	local blob = table.concat(out)
 	io.write(("map %d %d\n"):format(map, #blob), blob)
 	io.stderr:write(
