@@ -733,21 +733,29 @@ local function touch(id)
 end
 
 -- Far copies come 4 x 4 tiles to a stream keyed by the group's first tile (docs/nav-format.md 3).
--- Keep the last inflated group and its field offsets: a walk reads neighbouring far copies together.
+-- Keep the two most recent inflated groups and their field offsets: walks can alternate across a group boundary.
 local FAR_GROUP, FAR_SLOTS = 4, 16
 local groupId, group, fields
+local previousId, previous, previousFields
 
 ---Tile (row, col)'s inflated far copy, or nil when its group has none.
 function MeshTile.FarBlob(map, row, col)
 	local row0, col0 = row - row % FAR_GROUP, col - col % FAR_GROUP
 	local id = map * MAP + row0 * ROW + col0
 	if groupId ~= id then
-		local text = MeshTile.source(map, row0 * ROW + col0, true)
-		if not text then
-			return nil
+		if previousId == id then
+			groupId, group, fields, previousId, previous, previousFields =
+				previousId, previous, previousFields, groupId, group, fields
+		else
+			local text = MeshTile.source(map, row0 * ROW + col0, true)
+			if not text then
+				return nil
+			end
+			local inflated = MeshTile.inflate(text)
+			previousId, previous, previousFields = groupId, group, fields
+			groupId, group = id, inflated
+			fields = byte(group, 1) == 1 and MeshTile.FarFieldOffsets(group, FAR_SLOTS) or nil
 		end
-		group, groupId = MeshTile.inflate(text), id
-		fields = byte(group, 1) == 1 and MeshTile.FarFieldOffsets(group, FAR_SLOTS) or nil
 	end
 	local slot, pos, at, len = row % FAR_GROUP * FAR_GROUP + col % FAR_GROUP, 1, 0, 0
 	if fields then
@@ -864,7 +872,8 @@ end
 function MeshTile.Clear()
 	cache, order, pins, charged, total = {}, {}, {}, {}, 0
 	farCache = setmetatable({}, WEAK)
-	groupId, group = nil, nil
+	groupId, group, fields = nil, nil, nil
+	previousId, previous, previousFields = nil, nil, nil
 end
 
 function MeshTile.Resident()
