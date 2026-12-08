@@ -79,7 +79,7 @@ def group(entries, overhead):
     """Split curve-ordered (key, escaped literal body) pairs by their unshared assignment sizes."""
     blocks, size = [], 0
     for key, text in entries:
-        length = len(text) + len(str(key)) + len(b'T[] = ""\n')
+        length = len(text) + len(str(key)) + len(b'T[]=""\n')
         if not blocks or size + length > CAP:
             blocks.append([])
             size = overhead
@@ -94,7 +94,7 @@ def block_rows(block):
     rows = []
     for key, text in block:
         previous = seen.setdefault(text, key)
-        assignment = f'T[{key}] = "'.encode() + text + b'"\n'
+        assignment = f'T[{key}]="'.encode() + text + b'"\n'
         if previous != key:
             alias = f"T[{key}]=T[{previous}]\n".encode()
             if len(alias) < len(assignment):

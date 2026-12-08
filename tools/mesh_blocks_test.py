@@ -114,6 +114,8 @@ class MeshBlocksTest(unittest.TestCase):
                 text = path.read_bytes()
                 self.assertEqual(text.count(mesh_blocks.literal(data)), 1)
                 self.assertIn(b"]=T[", text)
+                self.assertIn(b']="', text)
+                self.assertNotIn(b'] = "', text)
             got = self.dump(root)
         self.assertEqual(got["tile"], {r * KEY + c: data for _, r, c in tiles})
         self.assertEqual(got["far"], {r * KEY + c: data for _, r, c in groups(tiles)})
