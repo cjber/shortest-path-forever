@@ -12,7 +12,8 @@ local Mesh, T = ns.Mesh, ns.MeshTile
 
 local ROW, COL, MAP = 40, 40, 8
 
-local function install(derived)
+local function install(derived, near)
+	local floorX = near and 772 or 1216
 	local tile = build.tile(ROW, COL)
 	build.grid(tile, {
 		x0 = 16,
@@ -26,7 +27,7 @@ local function install(derived)
 		end,
 	})
 	local first = #tile.tris
-	build.grid(tile, { x0 = 1216, y0 = 16, n = 10, m = 10, s = 75, piece = 1 })
+	build.grid(tile, { x0 = floorX, y0 = 16, n = 10, m = 10, s = 75, piece = 1 })
 	local start, edge, finish
 	for t = 1, #tile.tris do
 		local tri = tile.tris[t]
@@ -34,7 +35,7 @@ local function install(derived)
 			local a, b = tile.verts[tri[c]], tile.verts[tri[c % 3 + 1]]
 			if t <= first and a[1] == 766 and a[2] == 391 and b[1] == 766 then
 				start, edge = t, c - 1
-			elseif t > first and a[1] == 1216 and a[2] == 391 then
+			elseif t > first and a[1] == floorX and a[2] == 391 then
 				finish = finish or t
 			end
 		end
@@ -47,7 +48,7 @@ local function install(derived)
 		drow = 0,
 		dcol = 0,
 		finish = build.tri(finish),
-		landing = { 1216, 391 },
+		landing = { floorX, 391 },
 		derived = derived,
 	}
 	T.Clear()
@@ -111,16 +112,39 @@ tile.read, tile.readBytes = nil, nil
 assert(kept > T.Bytes(tile), "the tile's bytes include the landings it keeps")
 print("fall index: a record read once derives its landing once")
 
--- The reverse index visits each valid record once, including when nearby polygons share its candidate buckets.
-local Finish, reads = T.Finish, 0
-T.Finish = function(...)
-	reads = reads + 1
-	return Finish(...)
-end
+-- An explicit destination remains authoritative even when the source lies outside the spatial index.
 local landing = T.polyOf(tile, T.Row(tile, 1).finish)
+local explicit = T.LandInto(tile, landing)
+assert(explicit and #explicit == 1 and explicit[1] == 1)
+
+install(3, true)
+tile = T.Get(MAP, ROW, COL)
+T.Bind(tile)
+T.Records(tile)
+local target = polygon(775, 400, 0)
+local distant = polygon(100, 100, 30)
+local Probe, reads = T.ProbeFinish, 0
+local worker = coroutine.create(function()
+	assert(T.LandInto(tile, target)[1] == 1)
+end)
+T.ProbeFinish = function(...)
+	reads = reads + 1
+	if coroutine.running() == worker then
+		coroutine.yield()
+	end
+	return Probe(...)
+end
+assert(T.LandInto(tile, distant) == nil and reads == 0, "distant query leaves the landing unresolved")
+assert(coroutine.resume(worker))
+assert(coroutine.status(worker) == "suspended" and reads == 1)
+assert(T.LandInto(tile, target)[1] == 1, "an interrupted resolution leaves a complete retry")
+local keptAfterRetry = T.Bytes(tile)
+assert(coroutine.resume(worker))
+assert(coroutine.status(worker) == "dead" and T.Bytes(tile) == keptAfterRetry)
 for p = 0, tile.np - 1 do
 	local records = T.LandInto(tile, p)
-	assert(p == landing and records and #records == 1 and records[1] == 1 or p ~= landing and not records)
+	assert(p == target and records and #records == 1 and records[1] == 1 or p ~= target and not records)
 end
-T.Finish = Finish
-assert(reads == 1, ("one reverse index read per record, got %d"):format(reads))
+T.ProbeFinish = Probe
+assert(reads == 2, ("resolved once per completed or in-flight lookup, got %d"):format(reads))
+assert(next(tile.fall) == nil, "reverse lookup must not retain decoded records")

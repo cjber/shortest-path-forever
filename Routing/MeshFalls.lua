@@ -16,13 +16,18 @@ local Check, wordAt, width, Packer, polyOf, RECORDS = T.Check, T.wordAt, T.width
 
 -- Record indexes by start polygon or triangle. Sorted (start, record) words back a weak cache of record lists.
 local function byStart(tile, keys, maxStart, cacheMissing)
+	Check()
 	table.sort(keys)
+	Check()
 	local pw, fw = width(maxStart), width(tile.nfalls)
 	local stride, n = pw + fw, #keys
 	local packed = Packer()
-	for _, k in ipairs(keys) do
+	for i, k in ipairs(keys) do
 		packed.put(floor(k / RECORDS), pw)
 		packed.put(k % RECORDS, fw)
+		if i % 128 == 0 then
+			Check()
+		end
 	end
 	local s = packed.done()
 	return setmetatable({}, {
@@ -68,55 +73,152 @@ function MeshTile.FallFrom(tile)
 	return tile.fallFrom
 end
 
--- Resolve each same-tile landing once, rather than visiting the same ledge from each nearby polygon.
-local function landings(tile)
-	local into, unresolved = {}, {}
-	tile.eachStart(function(f, t)
-		if T.Row(tile, f).here then
-			local finish = T.Finish(tile, f, true)
-			if finish then
-				into[#into + 1] = polyOf(tile, finish) * RECORDS + f
-			else
-				unresolved[#unresolved + 1] = t * RECORDS + f
+local min, max = math.min, math.max
+local SECTOR_CELLS = 4
+local SECTORS = T.CELLS / SECTOR_CELLS
+local function sector(x)
+	return floor(T.cellOf(x) / SECTOR_CELLS)
+end
+
+-- A record is indexed in every sector its source triangle's box touches. A landing point is in its
+-- destination polygon and within REACH of the source edge; a lookup can therefore skip the other sectors.
+local function sourceSectors(tile)
+	local builders, stored, fw = {}, {}, width(tile.nfalls)
+	tile.eachStart(function(f, t, u)
+		if u then
+			stored[#stored + 1] = polyOf(tile, u) * RECORDS + f
+			return
+		end
+		local a, b, c = T.corners(tile, t)
+		local ax, ay = T.LocalVertex(tile, a)
+		local bx, by = T.LocalVertex(tile, b)
+		local cx, cy = T.LocalVertex(tile, c)
+		for i = sector(min(ax, bx, cx)), sector(max(ax, bx, cx)) do
+			for j = sector(min(ay, by, cy)), sector(max(ay, by, cy)) do
+				local k = i * SECTORS + j
+				local out = builders[k]
+				if not out then
+					out = Packer()
+					builders[k] = out
+				end
+				out.put(f, fw)
 			end
 		end
 		Check()
-	end)
-	tile.unresolvedLandings = #unresolved > 0 and byStart(tile, unresolved, tile.nt, false) or nil
-	tile.landInto = byStart(tile, into, tile.np, false)
+	end, true)
+	for k, out in pairs(builders) do
+		builders[k] = out.done()
+		Check()
+	end
+	local direct = byStart(tile, stored, tile.np, false)
+	if tile.landingSectors then
+		return tile.landingSectors
+	end
+	local index = { sources = builders, direct = direct, fw = fw, outcomes = {}, sectors = {} }
+	tile.landingSectors = index
 	T.Grew(tile)
+	return index
 end
 
--- Preserve the error for a bad derived record only when its ledge could reach the polygon being searched.
-local function checkUnresolved(tile, P, unresolved)
+local function resolveSector(tile, index, k)
+	local source, fw = index.sources[k], index.fw
+	local into, bad, found, row = {}, {}, {}, {}
+	for at = 1, #source, fw do
+		local f = wordAt(source, at, fw)
+		local u = index.outcomes[f]
+		if not u then
+			local rec = tile.fall[f] or row[f]
+			if not rec then
+				row = tile.previewRow(f)
+				rec = row[f]
+			end
+			u = T.ProbeFinish(rec) or -rec.start - 1
+			found[f] = u
+		end
+		if u >= 0 then
+			into[#into + 1] = polyOf(tile, u) * RECORDS + f
+		else
+			bad[-u - 1] = bad[-u - 1] or f
+		end
+		Check()
+	end
+	local chunk = { into = byStart(tile, into, tile.np, false), bad = next(bad) and bad or nil }
+	local bytes = T.Weigh(chunk, tile)
+	-- A cancelled slice leaves neither partial outcomes nor a partial index visible to the next search.
+	if index.sectors[k] then
+		return index.sectors[k]
+	end
+	local added = 0
+	for f, u in pairs(found) do
+		if index.outcomes[f] == nil then
+			index.outcomes[f], added = u, added + 1
+		end
+	end
+	tile.readBytes = (tile.readBytes or 0) + added * 40 + 40 + bytes
+	index.sectors[k] = chunk
+	T.Grew(tile)
+	return chunk
+end
+
+---The same-tile steps and falls landing in polygon P, in record order or nil for none. Only lookups
+---near a failed record's source triangle raise its original error.
+function MeshTile.LandInto(tile, P)
+	local index = tile.landingSectors or sourceSectors(tile)
 	local first, m = T.polygon(tile, P)
 	local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
 	for k = 0, m - 1 do
 		local x, y = T.LocalVertex(tile, T.cornerOf(tile, T.slot(tile, first + k)))
-		x0, y0, x1, y1 = math.min(x0, x), math.min(y0, y), math.max(x1, x), math.max(y1, y)
+		x0, y0, x1, y1 = min(x0, x), min(y0, y), max(x1, x), max(y1, y)
 	end
-	local reach, failed = T.REACH + 1e-6, nil
-	T.Near(tile, x0 - reach, y0 - reach, x1 + reach, y1 + reach, function(t)
-		local records = unresolved[t]
-		if records and not failed then
-			failed = records[1]
+	local reach = T.REACH + 1e-6
+	x0, y0, x1, y1 = x0 - reach, y0 - reach, x1 + reach, y1 + reach
+	local into, unresolved, seen, firstHits = nil, nil, nil, index.direct[P]
+	for i = sector(x0), sector(x1) do
+		for j = sector(y0), sector(y1) do
+			local k = i * SECTORS + j
+			if index.sources[k] then
+				local chunk = index.sectors[k] or resolveSector(tile, index, k)
+				local hits = chunk.into[P]
+				if hits then
+					if not firstHits then
+						firstHits = hits
+					else
+						if not into then
+							into, seen = {}, {}
+							for n, f in ipairs(firstHits) do
+								into[n], seen[f] = f, true
+							end
+						end
+						for _, f in ipairs(hits) do
+							if not seen[f] then
+								into[#into + 1], seen[f] = f, true
+							end
+						end
+					end
+				end
+				if chunk.bad then
+					unresolved = unresolved or {}
+					unresolved[#unresolved + 1] = chunk.bad
+				end
+			end
 		end
-	end)
-	if failed then
-		T.Finish(tile, failed)
 	end
-end
-
----The steps and falls landing in polygon P within the tile, in record order or nil for none. A function, not an
----indexed table: deriving the tile's landings can yield the slice.
-function MeshTile.LandInto(tile, P)
-	if not tile.landInto then
-		landings(tile)
+	if unresolved then
+		local failed
+		T.Near(tile, x0, y0, x1, y1, function(t)
+			for _, bad in ipairs(unresolved) do
+				failed = failed or bad[t]
+			end
+		end)
+		if failed then
+			T.Finish(tile, failed)
+		end
 	end
-	if tile.unresolvedLandings then
-		checkUnresolved(tile, P, tile.unresolvedLandings)
+	if into then
+		Check()
+		table.sort(into)
 	end
-	return tile.landInto[P]
+	return into or firstHits
 end
 
 -- Neighbouring tiles by side: 0 = -X (row + 1), 1 = +X (row - 1), 2 = -Y (col + 1), 3 = +Y (col - 1).
