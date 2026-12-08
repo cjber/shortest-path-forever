@@ -127,6 +127,9 @@ end
 
 -- Cancelled searches leave both batches paused with their settled costs.
 local function CancelPaths()
+	if search and search.connectors then
+		search.connectors.rows = nil
+	end
 	pathVersion = pathVersion + 1
 	for job in pairs(probeJobs) do
 		ns.Path.Cancel(job)
@@ -332,6 +335,9 @@ FinishSearch = function()
 			return
 		end
 	end
+	if search.connectors then
+		search.connectors.rows = nil
+	end
 	search = nil
 	ReleaseCosts()
 	if keep then
@@ -441,6 +447,9 @@ local function RefreshCosts(forced, replace)
 	end
 	costsWaiting = nil
 	local owner = search
+	---@type SPFConnectorCache
+	local connectors = { rows = {} }
+	owner.connectors = connectors
 	local version = pathVersion
 	local options = Context.Options(here, goal, routePolicy)
 	local teleports, partyPortals = options.teleports, options.partyPortals
@@ -606,7 +615,8 @@ local function RefreshCosts(forced, replace)
 							request(true)
 						end
 					end
-					local probeJob = ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterMode, hazards)
+					local probeJob =
+						ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterMode, hazards, connectors)
 					probeJobs[probeJob], probeJob.onError = true, Search.JobFailed
 				end
 				return
@@ -729,7 +739,8 @@ local function RefreshCosts(forced, replace)
 				waterMode,
 				batch.reverse,
 				update,
-				hazards
+				hazards,
+				connectors
 			)
 		end
 		batch.job.onError = Search.JobFailed

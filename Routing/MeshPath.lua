@@ -169,7 +169,8 @@ end
 
 ---Path.FindCost on the mesh: callback(cost, reason, job), cost as Mesh.Find's or nil with the reason. Ends in squares
 ---apart are priced over the long-range layer, as a one-target Mesh.FindMany.
-function Mesh.FindCost(map, from, to, callback, waterWalking, hazards)
+---@param connectors? SPFConnectorCache
+function Mesh.FindCost(map, from, to, callback, waterWalking, hazards, connectors)
 	if not Mesh.Has(map) then
 		return noData(callback)
 	end
@@ -184,7 +185,7 @@ function Mesh.FindCost(map, from, to, callback, waterWalking, hazards)
 				callback(cost or nil, reason, batch.job)
 			end, function()
 				return false
-			end)
+			end, connectors)
 			return batch.job
 		end
 	end
@@ -239,7 +240,8 @@ end
 ---reach is walked alone. halt() is asked as the search runs; once it says stop the job ends,
 ---and batch.resume() queues the rest.
 ---Returns the batch, batch.job its queued job.
-function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settle, halt)
+---@param connectors? SPFConnectorCache
+function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settle, halt, connectors)
 	local opts = optsFor(map, waterWalking, hazards)
 	opts.falls = true
 	local stats = { searches = 0, expanded = 0, middle = 0, runDrawn = 0 }
@@ -251,7 +253,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 	end
 	local src, singles, far, nextSingle
 	local connectorGroups, groupFor = {}, {}
-	local C, st, srcR, srcIndex, srcNodeAt, want, starts
+	local C, st, srcR, srcIndex, want, starts
 	-- the long-range layer: its targets, map data (decoded inside the job, so a first decode is sliced), search and
 	-- the entrances its targets wait on
 	local Coarse = ns.MeshCoarse
@@ -314,14 +316,6 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		local walked = W.finish(line)
 		return walked[2] and opts.measure(walked) * STEPS or 0
 	end
-	-- The batch's tile's walk to its node k, as spreadLength.
-	local srcLength = {}
-	local function lengthTo(k)
-		if not srcLength[k] then
-			srcLength[k] = spreadLength(srcR, k, src, src[1].tile, reverse)
-		end
-		return srcLength[k]
-	end
 	-- The entrances of square s a search of its tiles from seeds { graph, node, cost, length } reaches, backwards when
 	-- `back`: for each, e, the seed state its walk starts from, the cost and the length.
 	local function entrances(s, seeds, back)
@@ -347,45 +341,85 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 			end
 		end
 	end
+	-- Connect placed endpoints to their square by the gate graph. Retain only the entrance rows for
+	-- later probes of the same floor, direction and rating. If the gate graph is needed for drawing,
+	-- its full endpoint spread remains local to this batch.
+	local sourceSeeds
+	local function endSpread(points, back)
+		local tile = points[1].tile
+		local graph = C.graph(tile.row, tile.col)
+		local list, nodeAt = nodeTargets(map, tile)
+		local R = C.spread({ [tile.key] = true }, points, list, { reverse = back })
+		local seeds, index = {}, {}
+		for k, n in pairs(nodeAt) do
+			index[n] = k
+			if graph and R.cost[k] then
+				seeds[#seeds + 1] = { graph, n, R.cost[k], 0 }
+			end
+		end
+		return R, seeds, index
+	end
+	local function sourceSpread()
+		if not srcR then
+			srcR, sourceSeeds, srcIndex = endSpread(src, reverse)
+		end
+		return srcR, sourceSeeds, srcIndex
+	end
+	local function connect(points, back, isSource)
+		local rated, key
+		if connectors and connectors.rows then
+			-- A profile can be replaced, even when its options look the same. Only its exact identity
+			-- and the ordered placed floors identify the rated search.
+			local rating = hazards or false
+			rated = connectors.rows[rating]
+			if not rated then
+				rated = {}
+				connectors.rows[rating] = rated
+			end
+			local parts = { map, back and 1 or 0, waterWalking and 1 or 0 }
+			for _, p in ipairs(points) do
+				parts[#parts + 1] = string.format("%d/%d/%.17g/%.17g/%.17g", p.tile.key, p.t, p.x, p.y, p.z)
+			end
+			key = table.concat(parts, ":")
+			if rated[key] then
+				return rated[key]
+			end
+		end
+		local R, seeds, index
+		if isSource then
+			R, seeds, index = sourceSpread()
+		else
+			R, seeds, index = endSpread(points, back)
+		end
+		local tile = points[1].tile
+		local costs, walks, lengths = {}, {}, {}
+		for e, root, c, r in entrances(Coarse.Square(tile.row, tile.col), seeds, back) do
+			local k = index[root % KEY]
+			if lengths[k] == nil then
+				lengths[k] = spreadLength(R, k, points, tile, back)
+			end
+			costs[e], walks[e] = c, lengths[k] + r
+		end
+		local rows = { costs = costs, walks = walks }
+		if rated then
+			rated[key] = rows
+		end
+		return rows
+	end
 	-- The layer's search, seeded at the entrances of the batch's square with the gate-graph walks to them that keep to
 	-- its tiles; each layer target waits on its square's entrances. With none of them reached the layer has nothing to
 	-- start from, and its targets join the gate-graph search.
-	local function startLayer(home, seeds)
+	local function startLayer()
 		local d = layerData --[[@as table]]
-		local s0 = Coarse.Square(home.row, home.col)
-		local own = {}
-		for k, sd in ipairs(seeds) do
-			own[k] = { sd[1], sd[2], sd[3], 0 }
-		end
-		local lseeds, lengths, any = {}, {}, false
-		for e, root, c, r in entrances(s0, own, reverse) do
-			lseeds[e], lengths[e], any = c, lengthTo(srcIndex[root % KEY]) + r, true
-		end
-		-- a target the layer did not bake: its walks to its square's entrances, searched now as the batch's own are
+		local entries = connect(src, reverse, true)
+		local lseeds, lengths = entries.costs, entries.walks
+		local any = next(lseeds) ~= nil
 		local kept = {}
 		for _, f in ipairs(layer) do
 			if not f.place and any then
-				local g, tile = C.graph(f.tile.row, f.tile.col), f.tile
-				local flist, fNodeAt = nodeTargets(map, tile)
-				local R = C.spread({ [tile.key] = true }, f.ends, flist, { reverse = not reverse })
-				local fseeds, nodeK = {}, {}
-				for k, n in pairs(fNodeAt) do
-					if g and R.cost[k] then
-						fseeds[#fseeds + 1], nodeK[n] = { g, n, R.cost[k], 0 }, k
-					end
-				end
-				f.costs = {}
-				-- Different entrances can use the same measured connector to this target.
-				local targetLengths = {}
-				for e, root, c, r in entrances(Coarse.Square(tile.row, tile.col), fseeds, not reverse) do
-					local k = nodeK[root % KEY]
-					if targetLengths[k] == nil then
-						targetLengths[k] = spreadLength(R, k, f.ends, tile, not reverse)
-					end
-					f.costs[e] = { c, targetLengths[k] + r }
-				end
+				f.entrances = connect(f.ends, not reverse)
 			end
-			if any and (f.place or next(f.costs)) then
+			if any and (f.place or next(f.entrances.costs)) then
 				kept[#kept + 1] = f
 			else
 				if not f.ends then
@@ -411,9 +445,9 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 					lwant[e][#lwant[e] + 1] = { f, factor * c, c }
 				end
 			else
-				for e, cr in pairs(f.costs) do
+				for e, c in pairs(f.entrances.costs) do
 					lwant[e] = lwant[e] or {}
-					lwant[e][#lwant[e] + 1] = { f, cr[1], cr[2] }
+					lwant[e][#lwant[e] + 1] = { f, c, f.entrances.walks[e] }
 				end
 			end
 		end
@@ -429,26 +463,21 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 	end
 	-- the gate-graph search from the batch's tile, and each far target's search of its own tile on to it
 	local function start()
-		local home = src[1].tile
 		C = W.corridor(map, opts, stats)
-		local gs = C.graph(home.row, home.col)
-		local list
-		list, srcNodeAt = nodeTargets(map, home)
-		srcR = C.spread({ [home.key] = true }, src, list, { reverse = reverse })
-		local seeds = {}
-		srcIndex = {}
-		for k, n in pairs(srcNodeAt) do
-			srcIndex[n] = k
-			if gs and srcR.cost[k] then
-				seeds[#seeds + 1] = { gs, n, srcR.cost[k] }
-			end
-		end
 		if layer[1] then
-			startLayer(home, seeds)
+			startLayer()
 		end
-		if far[1] then
-			st = C.pass(seeds, nil, nil, reverse)
+		if not far[1] then
+			srcR, sourceSeeds, srcIndex = nil, nil, nil
+			return
 		end
+		local _, seeded = sourceSpread()
+		sourceSeeds = nil
+		local seeds = {}
+		for k, seed in ipairs(seeded) do
+			seeds[k] = { seed[1], seed[2], seed[3] }
+		end
+		st = C.pass(seeds, nil, nil, reverse)
 		-- each far target searched from its point to its tile's nodes, those nodes wanted, and a reverse search from them
 		-- toward the batch's tile: run out with no start node settled, it proves there is no walk (an enclosed target, a
 		-- mesa top, runs out within its own size, where the batch's search would settle the continent)

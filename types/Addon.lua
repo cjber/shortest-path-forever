@@ -701,6 +701,13 @@ ShortestPathForeverMesh = nil
 ---@field discarded boolean[]
 ---@field count? number
 
+---@class SPFConnectorRows
+---@field costs table<integer, number>
+---@field walks table<integer, number>
+
+---@class SPFConnectorCache
+---@field rows? table<SPFHazards|false, table<string, SPFConnectorRows>> cleared when the owning journey search ends
+
 ---@class SPFPathJob
 ---@field nearbyWalks? table<SPFNearbyWalkBatch, true> batches retained by a Nearby measure
 ---@field nearbyOrigin? SPFPoint where a Nearby measure started (NearbyRank.lua)
@@ -712,6 +719,7 @@ ShortestPathForeverMesh = nil
 ---@field targets? SPFPoint[]
 ---@field waterWalking? boolean
 ---@field hazards? SPFHazards
+---@field connectors? SPFConnectorCache
 ---@field reverse? boolean
 ---@field cancelled? boolean
 ---@field paused? boolean

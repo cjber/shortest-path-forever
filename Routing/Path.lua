@@ -262,9 +262,10 @@ end
 ---@param callback fun(cost: number?, reason: string?, job: SPFPathJob)
 ---@param waterWalking? boolean
 ---@param hazards? SPFHazards
+---@param connectors? SPFConnectorCache
 ---@return SPFPathJob
-function Path.FindCost(map, from, to, callback, waterWalking, hazards)
-	return walk(Mesh.FindCost(map, from, to, callback, waterWalking, hazards))
+function Path.FindCost(map, from, to, callback, waterWalking, hazards, connectors)
+	return walk(Mesh.FindCost(map, from, to, callback, waterWalking, hazards, connectors))
 end
 
 -- Whether the line from (x, y) at `height` to point is clear (Routing/MeshSight.lua).
@@ -390,7 +391,8 @@ local function search(job)
 		end,
 		function()
 			return job.paused or job.cancelled
-		end
+		end,
+		job.connectors
 	)
 	job.batch, job.current = batch, batch.job
 	batch.job.owner = job
@@ -419,14 +421,16 @@ end
 ---@param reverse? boolean
 ---@param progress? fun(costs: (number|false)[], reason: nil, job: SPFPathJob)
 ---@param hazards? SPFHazards
+---@param connectors? SPFConnectorCache
 ---@return SPFPathJob
-function Path.FindMany(map, from, targets, callback, waterWalking, reverse, progress, hazards)
+function Path.FindMany(map, from, targets, callback, waterWalking, reverse, progress, hazards, connectors)
 	local job = {
 		map = map,
 		from = from,
 		targets = targets,
 		waterWalking = waterWalking,
 		hazards = hazards,
+		connectors = connectors,
 		reverse = reverse,
 		callback = callback,
 		progress = progress,
