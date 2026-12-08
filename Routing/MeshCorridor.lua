@@ -114,9 +114,9 @@ local function corridor(map, opts, stats)
 		end
 		return g.incoming[ref].lx, g.incoming[ref].ly
 	end
-	-- a node's edges out, decoded once and kept with the graph: the middle runs again under each new limit, and a warm
-	-- walk reads them again. One flat array per graph, a node's run at g.outAt[n]: its edge count, then to, cost and flag
-	-- per edge. A swimmer reads the tile's swum edges, kept apart.
+	-- Forward search reads each row from the packed graph into reusable arrays. Reverse search's incoming index
+	-- also needs random access to the cost and flag, so it keeps a flat array only for graphs it visits in reverse.
+	-- A swimmer's edges are kept apart.
 	local eTo, eCost, eFlag = {}, {}, {}
 	local swim = opts.swim
 	local AT, FLAT = swim and "swimOutAt" or "outAt", swim and "swimOutFlat" or "outFlat"
@@ -196,8 +196,8 @@ local function corridor(map, opts, stats)
 	-- On a tile whose factor varies inside it, an edge's walk is charged as the planner charges any walk baked without
 	-- hazards (Journey/Hazards.lua Segment): its baked cost times the mean factor along the straight line between its
 	-- nodes. Every factor is at least 1, so no edge costs less than its baked cost and the A* bound below holds.
-	-- The middle runs again under each new limit, so each edge's charge is kept, by graph and its place in the graph's
-	-- flat edge array; weak by graph, so the graphs keep lets go take their charges with them.
+	-- The edge's packed ordinal identifies it in both directions, whether its reverse index has been built or not.
+	-- Keep charges weak by graph so dropping a graph also frees its charges.
 	local charged = setmetatable({}, { __mode = "k" })
 	local function charge(g, x, y, m, i)
 		local byEdge = charged[g]
@@ -217,11 +217,12 @@ local function corridor(map, opts, stats)
 	-- fall, cx, cy) for each, cost as the search charges it and real its baked cost in steps, hazards aside.
 	local function expand(g, n, x, y, visit)
 		local f = factorOf(g)
-		local o, flat = out(g, n)
-		for i = o + 1, o + 3 * flat[o], 3 do
-			if falls or flat[i + 2] % 2 == 0 then
-				local m = flat[i]
-				visit(g, m, (f or charge(g, x, y, m, i)) * flat[i + 1], flat[i + 1], "edge", flat[i + 2] % 2 == 1)
+		local first = (swim and g.swimFirst or g.first)[n + 1]
+		local count = T.Edges(g, n, eTo, eCost, eFlag, swim)
+		for i = 1, count do
+			local edge, flag, m = eCost[i], eFlag[i], eTo[i]
+			if falls or flag % 2 == 0 then
+				visit(g, m, (f or charge(g, x, y, m, first + i)) * edge, edge, "edge", flag % 2 == 1)
 			end
 		end
 		local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
@@ -288,7 +289,9 @@ local function corridor(map, opts, stats)
 			local u, i = list[k], list[k + 1]
 			if falls or flat[i + 2] % 2 == 0 then
 				local ux, uy = at(g, u)
-				visit(g, u, (f or charge(g, ux, uy, n, i)) * flat[i + 1], flat[i + 1], "edge", flat[i + 2] % 2 == 1)
+				local first = (swim and g.swimFirst or g.first)[u + 1]
+				local edge = first + (i - g[AT][u] + 2) / 3
+				visit(g, u, (f or charge(g, ux, uy, n, edge)) * flat[i + 1], flat[i + 1], "edge", flat[i + 2] % 2 == 1)
 			end
 		end
 		local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
