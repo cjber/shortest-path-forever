@@ -328,7 +328,7 @@ int main(int argc, char **argv) {
     std::string surf_dir = argv[1], raw_dir = argv[2];
     int map_id = std::atoi(argv[4]), r = std::atoi(argv[5]), c = std::atoi(argv[6]);
     Surf own;
-    if (!read_surf(surf_dir, map_id, r, c, own)) throw std::runtime_error("no surface for the tile");
+    if (!read_surf(surf_dir, map_id, r, c, own, true)) throw std::runtime_error("no surface for the tile");
     Faces faces;
     vector<int> own_faces;
     load_faces(raw_dir, map_id, r, c, faces, own_faces);
@@ -337,6 +337,31 @@ int main(int argc, char **argv) {
     // * TILE_STEPS steps from the world's
     auto frame_x = [&](double w, int rc) { return Q::of(w) * Q(XY_STEPS) - Q((ORIGIN - rc) * TILE_STEPS) + Q(XY_BIAS); };
     Q z_base = Q::frac(own.z_base, Z_BASE_STEPS);
+    // A portal admits a continuum of crossings, so the witnessed step's endpoints cannot certify it.
+    // The extreme of every original support plane over an edge is at one of its two encoded ends.
+    auto rim_height = [&](int triangle, int v0, int v1) {
+        std::pair<Q, Q> bounds;
+        bool first = true;
+        for (int id : own.provenance[triangle]) {
+            const Tri &face = faces.tris.at(id);
+            const Q ax = frame_x(face[0].x, r), ay = frame_x(face[0].y, c);
+            const Q bx = frame_x(face[1].x, r) - ax, by = frame_x(face[1].y, c) - ay;
+            const Q cx = frame_x(face[2].x, r) - ax, cy = frame_x(face[2].y, c) - ay;
+            const Q det = bx * cy - by * cx;
+            if (!sgn(det)) throw std::runtime_error("vertical portal support plane");
+            const Q az = Q::of(face[0].z), bz = Q::of(face[1].z) - az, cz = Q::of(face[2].z) - az;
+            for (int v : {v0, v1}) {
+                const V3 &p = own.verts[v];
+                const Q x = Q(p.x) - ax, y = Q(p.y) - ay;
+                const Q z = az + (bz * (x * cy - y * cx) + cz * (bx * y - by * x)) / det;
+                if (first || z <= bounds.first) bounds.first = z;
+                if (first || bounds.second <= z) bounds.second = z;
+                first = false;
+            }
+        }
+        if (first) throw std::runtime_error("missing portal support planes");
+        return bounds;
+    };
     auto height = [&](int v) { return z_base + Q::frac(own.verts[v].z, Z_STEPS); };
     auto lat = [&](int v) { return own.lattice(v, 0, 0); };
     vector<std::pair<Q, Q>> body;  // the body polygon's corners in lattice steps
@@ -362,7 +387,7 @@ int main(int argc, char **argv) {
 
     std::map<std::string, i64> stats;
     for (const char *key : {"steps", "cross_tile", "ledge_not_open", "ledge_taken", "no_facing", "height", "width",
-                            "walled", "portals", "two_way", "star"})
+                            "walled", "raw_height", "portals", "two_way", "star"})
         stats[key] = 0;
     // the steps' portals, one per ledge: ledge triangle and edge, landing triangle and edge, walkable back. An edge
     // steps onto each floor in reach (surface_falls), and the stored format holds one portal a ledge
@@ -466,6 +491,12 @@ int main(int argc, char **argv) {
             }
             bool back = dist2(p, a, b) <= reach2 && dist2(q, a, b) <= reach2 &&
                         (own.cls[w] == GROUND || (own.cls[w] == STEEP && !uphill_only(own, w, f)));
+            const auto source = rim_height(t, va, vb), landing = rim_height(w, vc, vd);
+            const Q rise = Q::of(STEP_UP);
+            if (!(landing.second - source.first <= rise && source.second - landing.first <= rise)) {
+                refused = "raw_height";
+                continue;
+            }
             // the swept body: every crossing's body lies in the hull of the bodies standing at the four ends
             Hull hull;
             for (int v : {va, vb, vc, vd}) stand(v, hull);

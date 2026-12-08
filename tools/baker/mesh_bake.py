@@ -257,9 +257,15 @@ def encode_tile(out_dir, map_id, rc, threads):
     write(Path(out_dir) / "spm" / f"{map_id:04d}_{tile_name(rc)}.far", mesh_sections.compress(far))
 
 
-def verify_resume(out, args, falls_binary):
+def verify_resume(out, args, binaries, seeds):
     """Bind resumable outputs to the surface and raw files from their first bake."""
-    digest = hashlib.sha256(falls_binary.parent.name.encode())
+    digest = hashlib.sha256()
+    for binary in binaries:
+        digest.update(binary.parent.name.encode())
+    sources = ("mesh_bake.py", "mesh_prune.py", "mesh_in.py", "surface_falls.py", "surface_gen.py", "mesh_portals.py")
+    for name in sources:
+        digest.update(Path(__file__).with_name(name).read_bytes())
+    digest.update(seeds)
     for directory, suffix in ((args.surf_dir, "surf"), (args.raw_dir, "rawtri")):
         directory = Path(directory).resolve()
         for map_id in sorted(args.maps):
@@ -283,18 +289,21 @@ def bake(args):
     out = Path(args.out_dir)
     out.mkdir(parents=True, exist_ok=True)
     binary = surface_build.binary(surface_falls.SOURCE)  # compiled once, before any lane starts
-    verify_resume(out, args, binary)
+    portals = surface_build.binary(mesh_portals.SOURCE)
+    flood = surface_build.binary(mesh_gen.FLOOD)
+    listing = subprocess.run(
+        ["luajit", "tools/baker/mesh_seeds.lua"], cwd=mesh_gen.ROOT, check=True, capture_output=True
+    ).stdout
+    seeds = b"".join(sorted(listing.splitlines(keepends=True)))
+    verify_resume(out, args, (binary, portals, flood), seeds)
     seeds_txt = out / "seeds.txt"
+    if seeds_txt.exists() and seeds_txt.read_bytes() != seeds:
+        sys.exit(f"{seeds_txt} differs from the bake's seeds. Use a fresh output directory.")
     if not seeds_txt.exists():
-        listing = subprocess.run(
-            ["luajit", "tools/baker/mesh_seeds.lua"], cwd=mesh_gen.ROOT, check=True, capture_output=True
-        ).stdout
-        write(seeds_txt, listing)
+        write(seeds_txt, seeds)
     floor, cap = int(args.floor_gb * surface_bake.GB), args.cap_mb * surface_bake.MB
     if cap < COST_RESERVE:  # an encode's cost pass sets its own limit, which may not exceed the one it inherits
         sys.exit(f"--cap-mb must be at least {COST_RESERVE // surface_bake.MB} for the encode's cost pass")
-    portals = surface_build.binary(mesh_portals.SOURCE)
-    surface_build.binary(mesh_gen.FLOOD)  # as is the encode's cost search
     tiles = []
     for map_id in args.maps:
         for path in sorted((Path(args.surf_dir) / str(map_id)).glob("*.surf"), key=lambda p: -p.stat().st_size):

@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import zlib
 from fractions import Fraction
 from pathlib import Path
 
@@ -22,6 +23,7 @@ import surface_build  # noqa: E402
 import surface_falls  # noqa: E402
 import surface_gen  # noqa: E402
 
+from tools import mesh_gen_test  # noqa: E402
 from tools.baker import raw_extract  # noqa: E402
 from tools.surface_gen_test import RC, box, grid, quad, write_rawtri  # noqa: E402
 
@@ -227,6 +229,38 @@ class PortalTests(unittest.TestCase):
         mesh, radius, stats = portals(grid(200.0, 212.0, 220.0, 248.0) + floor)
         self.check(mesh, radius)
         self.assertGreater(stats["height"], 0)
+
+    def test_an_exact_point_step_does_not_admit_an_overheight_raw_portal(self):
+        source = quad((212, 212, 3), (218, 212, 3), (218, 224, 3), (212, 224, 3))
+        ramp = quad((218.2, 212, 4.99), (224, 212, 4.99), (224, 224, 5.23), (218.2, 224, 5.23))
+        mesh, _radius, stats = portals(source + ramp)
+        # Both encoded rim ends are 5, but the raw ramp rises above 5 by Y212.5.
+        self.assertGreater(stats["raw_height"], 0)
+        self.assertEqual(mesh.portals, [])
+        mesh.gates = []
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            encoded = mesh_gen_test.mesh_gen.encode_all({RC: mesh}, 0, root / "bake")[RC]
+            mesh_gen_test.decode({(0, *RC): zlib.compress(encoded.raw)}, root, {(0, *RC): zlib.compress(encoded.far)})
+            probe = root / "probe.lua"
+            probe.write_text("""package.path = "tests/?.lua;" .. package.path
+local env = require("mesh_env")
+local ns = env.load()
+env.unpack(arg[1])
+local start = {x=218, y=212+2/15,z=3}
+for _, y in ipairs({212+5/15,212.6}) do
+    local walk = assert(ns.Mesh.Walk(0, start, {x=218.2, y=y, z=5}, {}))
+    local steps = 0
+    for _, p in ipairs(walk.points) do
+        if p.link and not p.fall then
+            assert(p.y < 212.5, "step lands above the raw threshold")
+            steps = steps + 1
+        end
+    end
+    assert(steps == 1, "walk must use the certified point step")
+end
+""")
+            subprocess.run(["luajit", "-joff", probe, root / "lua"], check=True)
 
     def test_a_gap_wider_than_the_reach_at_one_end_is_refused(self):
         # a floor whose edge leans away from the ground's: near its narrow end the steps reach, but the edge's far end

@@ -13,7 +13,8 @@ the step's landing first, the first edge that passes every test is the portal:
   The quad ledge-start, ledge-end, landing-start, landing-end then turns one way at every corner (its four turns are
   those four signs) and has area, so it is convex and holds every crossing.
 - every pair of ends, one from each edge, differs in height by at most STEP_UP: heights are linear along each edge,
-  so the four pairs bound every crossing's rise.
+  so the four pairs bound every crossing's rise. The affine height bounds of every original supporting face also
+  have to fit the step limit over both edges. A failed span leaves the producer's witnessed point step as a record.
 - both ledge ends lie within the falls stage's radius of the landing edge in plan (distance to a segment is convex in
   the point, so the ends bound the whole edge); for the way back also both landing ends within the radius of the ledge.
 - no raw face other than liquid meets the convex hull of the body standing at the four ends. The body at an axis
