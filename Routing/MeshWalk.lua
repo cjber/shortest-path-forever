@@ -374,16 +374,34 @@ local function plan(map, starts, goals, opts, stats)
 	-- searched. The gate graph measures a crossing at its gate's middle, so a short walk over a border is drawn here.
 	local near = nearTiles(a.tile, b.tile)
 	if near then
-		local r = spread(near, starts, goals)
-		for i in ipairs(goals) do
-			local c = r.cost[i]
-			if c and (not best or c < best) then
-				local _, path, root = r.path(i)
-				best, line = c, {}
-				addPath(line, path, a.tile)
-				pin(line[1], starts[root])
-				pin(line[#line], goals[i])
-				stats.mode = "direct"
+		for direction = 1, 2 do
+			local reverse = direction == 2
+			-- Spread settles one crossing per polygon. Its reverse search can find a cheaper directed walk
+			-- through different crossings. A route at the straight-line bound needs no second candidate.
+			if reverse and (not best or best <= dist(a.x, a.y, b.x, b.y)) then
+				break
+			end
+			local from, to = starts, goals
+			if reverse then
+				from, to = goals, starts
+			end
+			local r = spread(near, from, to, { reverse = reverse })
+			for i in ipairs(to) do
+				local c = r.cost[i]
+				if c and (not best or c < best) then
+					local _, path, root = r.path(i)
+					best, line = c, {}
+					if reverse then
+						addReversed(line, path, b.tile)
+						pin(line[1], starts[i])
+						pin(line[#line], goals[root])
+					else
+						addPath(line, path, a.tile)
+						pin(line[1], starts[root])
+						pin(line[#line], goals[i])
+					end
+					stats.mode = "direct"
+				end
 			end
 		end
 		if not best and not opts.localMiss then

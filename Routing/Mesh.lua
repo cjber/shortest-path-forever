@@ -1502,6 +1502,7 @@ function Mesh.Spread(starts, targets, opts)
 						local key2 = t2.key * KEY + P2
 						-- A settled label cannot accept another crossing, regardless of its price.
 						if not done[idOf[key2]] then
+							local s2 = steep(t2, P2)
 							local ax, ay, bx, by, near
 							if mode == PORTAL then
 								-- a step across a gap: in through this edge's span of the row, out on the far edge's
@@ -1534,9 +1535,8 @@ function Mesh.Spread(starts, targets, opts)
 								end
 							end
 							local cx, cy, g2, F1, F2, F3, F4, F5, F6, F7, bank
-							if slope or steep(t2, P2) then
-								-- a pinned crossing (steep ground walked downhill): the line bends there, so the funnel starts
-								-- again from it
+							if slope then
+								-- Leave steep ground downhill from the pinned entry point.
 								local u = ((mx - ax) * ex + (my - ay) * ey) / (ex * ex + ey * ey)
 								u = u < k0 and k0 or u > k1 and k1 or u
 								cx, cy = ax + u * ex, ay + u * ey
@@ -1600,7 +1600,8 @@ function Mesh.Spread(starts, targets, opts)
 								cx, cy = ax + u * ex, ay + u * ey
 								g2 = AG + rate * dist(AX, AY, cx, cy)
 								F1, F2, F3, F4, F5, F6, F7 = AX, AY, AG, LX, LY, RX, RY
-								if rateOf(t2, P2) ~= rate then
+								-- Enter steep ground through the approach funnel before pinning the new crossing.
+								if s2 or rateOf(t2, P2) ~= rate then
 									F1, F2, F3, F4, F5, F6, F7 = cx, cy, g2, nil, nil, nil, nil
 									bank = true
 								end
@@ -1615,7 +1616,6 @@ function Mesh.Spread(starts, targets, opts)
 							end
 							local id2 = g2 and label(key2, g2)
 							if id2 then
-								local s2 = steep(t2, P2)
 								local x
 								if near or slope or s2 or bank then
 									x = {
