@@ -32,10 +32,19 @@ return {
 		return ffi.string(buffer, length - pad)
 	end,
 	DecompressString = function(source)
-		local buffer, size = ffi.new("unsigned char[16384]"), ffi.new("unsigned long[1]", 16384)
-		if zlib.uncompress(buffer, size, source, #source) ~= 0 then
-			return nil
+		-- The client's decoder takes any length; a fixed buffer fails the big mesh tile blobs, so grow one until the
+		-- inflate fits (tools/mesh_env.lua inflates the same way).
+		local cap = math.max(65536, #source * 16)
+		while true do
+			local buffer, size = ffi.new("unsigned char[?]", cap), ffi.new("unsigned long[1]", cap)
+			local rc = zlib.uncompress(buffer, size, source, #source)
+			if rc == 0 then
+				return ffi.string(buffer, tonumber(size[0]))
+			end
+			if rc ~= -5 or cap >= 1 << 28 then
+				return nil
+			end
+			cap = cap * 4
 		end
-		return ffi.string(buffer, tonumber(size[0]))
 	end,
 }
