@@ -201,8 +201,8 @@ local function decode(map)
 					innerCost[k] = q == ESCAPE and varint() / 4 * STEPS or base(ex[i], ey[i], ex[j], ey[j]) * factor[q]
 				end
 			end
+			Check()
 		end
-		Check()
 	end
 	innerAt[n + 1] = k + 1
 	-- crossings, by entrance from
@@ -224,7 +224,7 @@ local function decode(map)
 		return v
 	end
 	local a, m = 0, 0
-	for _ = 1, count do
+	for edge = 1, count do
 		local na = a + field(1)
 		for i = a + 1, na do
 			crossAt[i] = m + 1
@@ -238,6 +238,9 @@ local function decode(map)
 		local q = u8()
 		crossCost[m] = q == ESCAPE and varint() / 4 * STEPS or base(ex[a], ey[a], ex[j], ey[j]) * factor[q]
 		at[3] = pos
+		if edge % 128 == 0 then
+			Check()
+		end
 	end
 	pos = after
 	for i = a + 1, n + 1 do
@@ -261,6 +264,7 @@ local function decode(map)
 			from[i] = c > 0 and (c - 1) / 4 * STEPS or nil
 		end
 		d.places[key] = { qx = qx, qy = qy, square = sk, to = to, from = from }
+		Check()
 	end
 	return d
 end
