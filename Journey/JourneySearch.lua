@@ -66,7 +66,7 @@ local probeJobs, pathVersion = {}, 0
 local replanning
 local startBatch, goalBatch, startAt
 local refreshedAt = 0
-local startCosts, goalCosts = {}, {}
+local startCosts, goalCosts, pairProbes = {}, {}, {}
 local pendingCosts, settleRound = 0, 0
 local costError
 local costsWaiting
@@ -79,6 +79,48 @@ local function SamePlace(a, b)
 	return a.map == b.map and a.x == b.x and a.y == b.y and a.z == b.z
 end
 Search.SamePlace = SamePlace
+
+local function PairKey(from, to)
+	return string.format(
+		"%d:%.17g:%.17g:%s>%d:%.17g:%.17g:%s",
+		from.map,
+		from.x,
+		from.y,
+		tostring(from.z or ""),
+		to.map,
+		to.x,
+		to.y,
+		tostring(to.z or "")
+	)
+end
+
+local function CustomPortalOffered(portal, portals)
+	local id = Context.PortalID(portal)
+	for _, candidate in pairs(portals or {}) do
+		if
+			candidate.custom
+			and Context.PortalID(candidate) == id
+			and SamePlace(candidate.to, portal.to)
+			and candidate.seconds == portal.seconds
+		then
+			return true
+		end
+	end
+	return false
+end
+
+local function MissingCustomPortal(portals)
+	if not (followed and progress) then
+		return false
+	end
+	for index = progress.index, #followed.legs do
+		local leg = followed.legs[index]
+		if leg.portalData and not CustomPortalOffered(leg.portalData, portals) then
+			return true
+		end
+	end
+	return false
+end
 
 -- Where you stand, with the height of your floor when Floor.lua knows it: the walks then start on that floor rather
 -- than the cheapest surface near you. Where it is not one floor, the walks start on the surfaces inside the heights
@@ -195,6 +237,9 @@ local function MeasuredWalks(here)
 				{ from = here, to = walk.to, cost = walk.cost, estimated = walk.estimated, apart = walk.apart }
 		end
 	end
+	for _, walk in pairs(pairProbes) do
+		walks[#walks + 1] = walk
+	end
 	-- Drawing an offer must not supply a new cost to the proof that produced it.
 	local leg = followed and followed.legs[progress.index]
 	local rest = leg
@@ -238,9 +283,19 @@ local function EstimateKept(now)
 		return nil
 	end
 	local here = Here()
+	local currentPortals
 	local estimate = { now = now, arrive = now, legs = {} }
 	for index = progress.index, #followed.legs do
 		local leg = followed.legs[index]
+		if leg.portalData then
+			if currentPortals == nil then
+				local opts = Context.Options(here or goal, goal, routePolicy)
+				currentPortals = opts.portals or {}
+			end
+			if not CustomPortalOffered(leg.portalData, currentPortals) then
+				return nil
+			end
+		end
 		if
 			index == progress.index
 			and leg.route
@@ -601,6 +656,7 @@ end
 ---@param replace boolean? the followed route is no longer valid
 local function RefreshCosts(forced, replace)
 	CancelPaths()
+	pairProbes = {}
 	search = { initial = not followed, forced = forced, replace = replace or (search and search.replace) }
 	local here = Here()
 	if here and goal then
@@ -973,6 +1029,50 @@ local function RefreshCosts(forced, replace)
 				return
 			end
 		end
+		-- Companion portals have no baked walks to fixed places; prove any fixed-to-custom walk before committing.
+		local customProbes = {}
+		for _, leg in ipairs(planned and planned.pendingWalks or {}) do
+			if
+				leg.from.kind ~= "start"
+				and leg.to.kind ~= "goal"
+				and (leg.from.custom or leg.to.custom)
+				and ns.Path.HasData(leg.from.map)
+			then
+				local pairKey = PairKey(leg.from, leg.to)
+				if pairProbes[pairKey] == nil then
+					customProbes[#customProbes + 1] = { key = pairKey, leg = leg }
+				end
+			end
+		end
+		if #customProbes > 0 then
+			offerFeasible(feasible, planned)
+			if stale() then
+				return
+			end
+			planned.preview, search.candidate = true, planned
+			active(startBatch, false)
+			active(goalBatch, false)
+			local left = #customProbes
+			for _, probe in ipairs(customProbes) do
+				local leg = probe.leg
+				local function answer(cost, reason, finished)
+					probeJobs[finished] = nil
+					if version ~= pathVersion then
+						return
+					end
+					if cost or reason == "unreachable" or reason == "offmesh" or reason == "outside" then
+						pairProbes[probe.key] = { from = leg.from, to = leg.to, cost = cost or false }
+					end
+					left = left - 1
+					if left == 0 then
+						request(true)
+					end
+				end
+				local probeJob = ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterMode, hazards)
+				probeJobs[probeJob], probeJob.onError = true, Search.JobFailed
+			end
+			return
+		end
 		local needStart = planned and planned.needsStart and ns.Path.HasData(here.map)
 		local needGoal = planned and planned.needsGoal and ns.Path.HasData(goal.map)
 		-- Missing-map estimates remain the existing terminal fallback, never an endless search.
@@ -1197,7 +1297,7 @@ function Search.Clear(same, policy)
 	CancelPaths()
 	costsWaiting, floorUnsure, floorCheckedAt = nil, nil, nil
 	settleRound, costError = 0, nil
-	startCosts, goalCosts, startAt = {}, {}, nil
+	startCosts, goalCosts, pairProbes, startAt = {}, {}, {}, nil
 	if not repeated then
 		Walks.Clear()
 	end
@@ -1377,8 +1477,9 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 			or goalBatch.portals ~= options.portals
 		)
 	then
-		-- A new bind point, teleport, party mage or companion portal: measure the walks on from where it lands.
-		RefreshCosts(false)
+		-- A new bind point, teleport, party mage or companion portal: measure the walks on from where it lands,
+		-- and replace the followed route when a companion portal it relies on is no longer offered.
+		RefreshCosts(false, MissingCustomPortal(options.portals))
 	elseif pendingCosts == 0 and Walks.Pending() == 0 and not (search and search.replace) then
 		local current = Here()
 		local leg = followed and followed.legs[progress.index]

@@ -196,6 +196,7 @@
 ---@field pointKey? string
 ---@field bakedKey? string
 ---@field undiscovered? boolean
+---@field custom? boolean a companion portal's start or landing (Core/PortalProviders.lua)
 ---@class SPFDock : SPFPoint
 ---@field walk? SPFPoint -- walking endpoint on the boarding platform
 ---@field pin? SPFPoint -- map-visible substitute for an internal-map station

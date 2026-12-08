@@ -290,6 +290,7 @@ landings = {}
 ---@field costs? (number|false)[]
 ---@field waiting? fun()[]
 ---@field beyond? table<fun(), number>
+---@field custom? SPFPortal[]
 ---@field job SPFPathJob
 
 ---@param place SPFTeleportPlace
@@ -300,7 +301,13 @@ local function Landing(place, water)
 		return nil
 	end
 	local key = string.format("%d:%.17g:%.17g:%s", place.map, place.x, place.y, tostring(water))
+	local custom = ns.PortalProviders and ns.PortalProviders.Snapshot() or nil
 	local entry = landings[key]
+	if entry and entry.custom ~= custom then
+		ns.Path.Cancel(entry.job)
+		landings[key] = nil
+		entry = nil
+	end
 	if not entry then
 		local mass, targets = Context.Landmass(place), {}
 		-- Without the teleports' own destinations: a landing walks on to docks, flight points and portals.
@@ -310,7 +317,7 @@ local function Landing(place, water)
 			end
 		end
 		-- waiting: called when the search ends; beyond: called once its frontier passes their radius, or it ends.
-		entry = { targets = targets, waiting = {}, beyond = {} }
+		entry = { targets = targets, waiting = {}, beyond = {}, custom = custom }
 		landings[key] = entry
 		local function wake(radius)
 			local due = {}

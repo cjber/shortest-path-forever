@@ -309,4 +309,89 @@ do
 	ns.Portals = {}
 end
 
+-- Out-of-range uiMapID coordinates (such as 0-100 percentages) and unknown world maps are rejected.
+do
+	local unregister = API.RegisterPortalProvider("Companion", function()
+		return {
+			{ name = "Percent uiMap", from = { map = 1411, x = 52.3, y = 41.8 }, to = GOAL, seconds = 5 },
+			{ name = "Out of range uiMap", from = { map = 1411, x = 2, y = 0.5 }, to = GOAL, seconds = 5 },
+			{ name = "Unknown world", from = { map = 999999, x = 100, y = 200 }, to = GOAL, seconds = 5 },
+		}
+	end)
+	equal(Providers.Snapshot(), nil, "out-of-range uiMapID and unknown world maps are rejected")
+	unregister()
+end
+
+-- Mid-iteration unregistration and re-entrancy inside a provider callback never throw or record an error.
+do
+	local errorsBefore = ns.core and ns.core.Errors and #ns.core.Errors() or 0
+	local unregisterB
+	local unregisterA = API.RegisterPortalProvider("AProvider", function()
+		if unregisterB then
+			unregisterB()
+		end
+		-- Re-entrant Snapshot call via Estimate must not recurse infinitely.
+		API.Estimate(1, 0.5, 0.5, 1, 0.9, 0.5)
+		return { { name = "A route", from = START, to = GOAL, seconds = 5 } }
+	end)
+	unregisterB = API.RegisterPortalProvider("BProvider", function()
+		return { { name = "B route", from = START, to = GOAL, seconds = 6 } }
+	end)
+	local snapshot = assert(Providers.Snapshot())
+	equal(#snapshot, 1, "unregistered later provider is skipped cleanly")
+	equal(snapshot[1].name, "A route", "first provider survives re-entrant call")
+	local errorsAfter = ns.core and ns.core.Errors and #ns.core.Errors() or 0
+	equal(errorsAfter, errorsBefore, "neither mid-iteration unregistration nor re-entrancy logs an error")
+	unregisterA()
+	unregisterB()
+end
+
+-- An unbaked walk between a custom portal and another fixed place is emitted in pendingWalks so JourneySearch and
+-- PlanRoute prove it instead of trusting an unverified straight-line gap.
+do
+	local MID_A = { map = 1, x = 0, y = -9000 }
+	local MID_B = { map = 1, x = 0, y = -11000 }
+	local unregister = API.RegisterPortalProvider("Companion", function()
+		return {
+			{ name = "First hop", from = START, to = MID_A, seconds = 5 },
+			{ name = "Second hop", from = MID_B, to = GOAL, seconds = 5 },
+		}
+	end)
+	local from = assert(ns.APIInput.Point(1, 0.5, 0.5))
+	local to = assert(ns.APIInput.Point(1, 0.9, 0.5))
+	local options = ns.PlanContext.Options(from, to)
+	local plan = assert(ns.Planner.Plan(options))
+	local foundCustomPending = false
+	for _, pending in ipairs(plan.pendingWalks or {}) do
+		if pending.from.custom and pending.to.custom then
+			foundCustomPending = true
+		end
+	end
+	equal(foundCustomPending, true, "unbaked walk between custom portals is flagged in pendingWalks")
+	unregister()
+end
+
+-- When a followed journey relies on a companion portal that stops being offered, Replan replaces the obsolete route
+-- instead of keeping the vanished shortcut.
+do
+	local available = true
+	local unregister = API.RegisterPortalProvider("Companion", function()
+		if not available then
+			return nil
+		end
+		return { { name = "Temporary Shortcut", from = START, to = GOAL, seconds = 5 } }
+	end)
+	local from = assert(ns.APIInput.Point(1, 0.5, 0.5))
+	local to = assert(ns.APIInput.Point(1, 0.9, 0.5))
+	driver.begin(from, to)
+	local initial = driver.shown()
+	assert(initial and hasMode(initial, "portal"), "initial journey uses the available companion portal")
+	available = false
+	driver.update(5)
+	local updated = driver.shown()
+	assert(updated and not hasMode(updated, "portal"), "replan drops a vanished companion portal")
+	ns.ClearJourney()
+	unregister()
+end
+
 print(("api_portal_provider_spec: %d checks, ok"):format(checks))

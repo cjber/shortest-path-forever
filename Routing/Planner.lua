@@ -144,7 +144,7 @@ end
 ---@return SPFPlace[]
 function Planner.Places(options)
 	local places = {}
-	local function add(kind, id, point, label)
+	local function add(kind, id, point, label, custom)
 		places[#places + 1] = {
 			kind = kind,
 			id = id,
@@ -153,6 +153,7 @@ function Planner.Places(options)
 			y = point.y,
 			z = point.z,
 			label = label or point.label,
+			custom = custom or nil,
 		}
 	end
 	for _, id in ipairs(Keys(options.docks or {})) do
@@ -170,8 +171,8 @@ function Planner.Places(options)
 		if not portal.requires and Eligible(portal, options) then
 			-- Named from the portal itself: an end inside an instance such as the Deeprun Tram has no zone to fall
 			-- back on.
-			add("portal", id * 2 - 1, portal.from, assert(portal.name, "every portal needs a name"))
-			add("portal", id * 2, portal.to, Planner.PortalDestination(portal))
+			add("portal", id * 2 - 1, portal.from, assert(portal.name, "every portal needs a name"), portal.custom)
+			add("portal", id * 2, portal.to, Planner.PortalDestination(portal), portal.custom)
 		end
 	end
 	-- Keyed by spell, so a fixed destination finds its baked walks. Two devices that cast one spell, or a party mage's
@@ -294,6 +295,7 @@ local function Solve(options, cache, check, weigh)
 			z = point.z,
 			band = point.band,
 			label = point.label,
+			custom = point.custom,
 		}
 		nodes[index].pointKey = PointKey(point)
 		nodes[index].bakedKey = PlaceKey(nodes[index])
@@ -809,7 +811,7 @@ local function Solve(options, cache, check, weigh)
 			}
 			-- Zero-cost lower bounds may disappear from the displayed steps, but still need proof.
 			if leg.mode == "walk" and leg.estimated then
-				if leg.from.kind == "start" or leg.to.kind == "goal" then
+				if leg.from.kind == "start" or leg.to.kind == "goal" or leg.from.custom or leg.to.custom then
 					-- Its own record, so the probe costs this estimated walk, not one merged below (#1080).
 					pendingWalks[#pendingWalks + 1] = { mode = "walk", from = leg.from, to = leg.to, estimated = true }
 				end

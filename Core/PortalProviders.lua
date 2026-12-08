@@ -29,11 +29,55 @@ local callbacks = {}
 ---@type SPFPortal[]?
 local snapshot
 local snapshotKey
+local snapshotting = false
 
 ---@param value any
 ---@return boolean
 local function Number(value)
 	return canaccessvalue(value) and type(value) == "number" and value == value and math.abs(value) < math.huge
+end
+
+-- World/continent map IDs the addon routes on (0 = Eastern Kingdoms, 1 = Kalimdor, plus any map named by the
+-- shipped zones, walks, landmasses, docks, flight points or portals). Restricting world-yard coordinates to these
+-- maps keeps out-of-range uiMapID coordinates (such as 0-100 percentages) from being accepted as bogus worlds.
+---@param map any
+---@return boolean
+local function IsWorldMap(map)
+	if not (Number(map) and map >= 0 and map % 1 == 0) then
+		return false
+	end
+	if map == 0 or map == 1 then
+		return true
+	end
+	if ns.Walks and ns.Walks[map] ~= nil then
+		return true
+	end
+	for _, zone in pairs(ns.Zones or {}) do
+		if zone.map == map then
+			return true
+		end
+	end
+	for _, mass in ipairs(ns.Landmasses or {}) do
+		if mass.map == map then
+			return true
+		end
+	end
+	for _, dock in pairs(ns.Docks or {}) do
+		if dock.map == map then
+			return true
+		end
+	end
+	for _, node in pairs(ns.TaxiNodes or {}) do
+		if node.map == map then
+			return true
+		end
+	end
+	for _, portal in ipairs(ns.Portals or {}) do
+		if (portal.from and portal.from.map == map) or (portal.to and portal.to.map == map) then
+			return true
+		end
+	end
+	return false
 end
 
 ---@param id any
@@ -72,9 +116,10 @@ local function Point(raw)
 		if point then
 			return point
 		end
-		-- Eastern Kingdoms is world map 0, which is never a valid uiMapID.
-		if Number(map) and map == 0 then
-			local world = { map = 0, x = x, y = y }
+		-- Known world maps (for example 0 = Eastern Kingdoms, or 1 = Kalimdor when uiMapID 1 is absent) can hold
+		-- world-yard points near the origin.
+		if IsWorldMap(map) then
+			local world = { map = map, x = x, y = y }
 			if z ~= nil then
 				world.z = z
 			end
@@ -82,8 +127,8 @@ local function Point(raw)
 		end
 		return nil
 	end
-	-- World coordinates, not fractions: the continent map (0 = Eastern Kingdoms, 1 = Kalimdor, ...) and yards.
-	if Number(map) and map >= 0 and map % 1 == 0 then
+	-- World coordinates, not fractions: a known continent map and yards.
+	if IsWorldMap(map) then
 		local point = { map = map, x = x, y = y }
 		if z ~= nil then
 			point.z = z
@@ -236,13 +281,18 @@ end
 -- no answer returns nil without building anything.
 ---@return SPFPortal[]?
 function Providers.Snapshot()
+	if snapshotting then
+		return snapshot
+	end
 	if not next(callbacks) then
 		snapshot, snapshotKey = nil, nil
 		return nil
 	end
+	snapshotting = true
 	local portals, keys = {}, {}
 	for _, id in ipairs(SortedIDs()) do
-		local routes = Ask(id, callbacks[id])
+		local callback = callbacks[id]
+		local routes = callback and Ask(id, callback) or nil
 		if routes then
 			local offered, offeredKeys = {}, {}
 			local ok, err = pcall(Collect, id, routes, offered, offeredKeys)
@@ -262,6 +312,7 @@ function Providers.Snapshot()
 			break
 		end
 	end
+	snapshotting = false
 	if #portals == 0 then
 		snapshot, snapshotKey = nil, nil
 		return nil
