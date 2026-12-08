@@ -22,7 +22,7 @@ from tools.surface_gen_test import EAST, RC, box, grid, quad, write_rawtri  # no
 GROUND = grid(200.0, 200.0, 260.0, 260.0)
 
 
-def falls(tris, east=None):
+def falls(tris, east=None, east_contact_walls=()):
     """The tile's surface with its falls attached, its +Y neighbour's surface (when east gives that tile's raw
     triangles), the stage's radius and its statistics."""
     with tempfile.TemporaryDirectory() as work:
@@ -34,6 +34,8 @@ def falls(tris, east=None):
         for rc, path in paths.items():
             path.parent.mkdir(parents=True, exist_ok=True)
             surface_build.build(raw, 0, rc, path)
+        if east_contact_walls:
+            write_rawtri(surface_gen.tile_path(raw, 0, EAST), east + list(east_contact_walls))
         out = Path(work) / "tile.falls"
         argv = [surface_build.binary(surface_falls.SOURCE), surf, raw, "0", str(RC[0]), str(RC[1]), out]
         printed = subprocess.run(argv, check=True, capture_output=True, text=True).stdout
@@ -441,6 +443,21 @@ class SurfaceFallTests(unittest.TestCase):
         for step in steps:
             self.assert_stored_step(step, radius)
         self.assertFalse(any(f.kind == mesh_in.STEP and f.end_tile == EAST for f in blocked.falls))
+
+    def test_a_cross_tile_contact_loads_neighbor_walls_along_its_body_halo(self):
+        edge = mesh_in.TILE * 2
+        near = [(((212, edge - 0.2, 5), (224, edge - 6, 5), (224, edge, 5)), raw_extract.SOURCE_WMO, 0)]
+        far = quad((212, edge + 0.3, 5), (224, edge + 0.3, 7.03), (224, edge + 6, 7.03), (212, edge + 6, 5))
+        wall = quad(
+            (210, edge + 0.65, 5), (226, edge + 0.65, 5),
+            (226, edge + 0.65, 10), (210, edge + 0.65, 10), source=raw_extract.SOURCE_WMO,
+        )
+        # Hold the cooked contact fixed to exercise the raw collision pass independently of surface carving.
+        clear, _other, radius, _stats = falls(near, far)
+        blocked, _other, _radius, _stats = falls(near, far, east_contact_walls=wall)
+        self.assertLess(radius, 0.65)
+        self.assertEqual(sum(f.kind == mesh_in.STEP and f.end_tile == EAST for f in clear.falls), 2)
+        self.assertEqual(sum(f.kind == mesh_in.STEP and f.end_tile == EAST for f in blocked.falls), 1)
 
     def test_a_step_up_a_stair_is_not_walled_by_the_next_tread(self):
         # ground, a tread a yard up one lattice step east of it, and the next tread's riser, 1 to 2.5 yd up, starting

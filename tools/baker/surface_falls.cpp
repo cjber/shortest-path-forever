@@ -353,6 +353,7 @@ int main(int argc, char **argv) {
     // the body polygon's corner radius (the build cuts a floor that far from a wall), and the two surfaces' ends are
     // each rounded onto the lattice by up to half a step on both axes.
     const double radius = REACH + std::sqrt(2.0) / XY_STEPS;
+    const double landing_margin = radius + (double)BORDER_TOLERANCE / XY_STEPS;
     // Heights are compared exactly, in 1/Z_BASE_STEPS yd: a stored height is its tile's base plus Z_UNIT a half yard.
     const i64 Z_UNIT = Z_BASE_STEPS / Z_STEPS;
     const mpq_class step_up = mpq_class(STEP_UP) * Z_BASE_STEPS, fall_safe = FALL_SAFE, drop_eps = DROP_EPS;  // yd
@@ -386,9 +387,8 @@ int main(int argc, char **argv) {
                 l.x0 = std::min({a.x, b.x, c.x}), l.x1 = std::max({a.x, b.x, c.x});
                 l.y0 = std::min({a.y, b.y, c.y}), l.y1 = std::max({a.y, b.y, c.y});
                 // a ledge is within the tile's border tolerance of it, and lands within the radius of its ledge
-                double margin = radius + (double)BORDER_TOLERANCE / XY_STEPS;
-                if (l.x1 < ox - margin || l.x0 > ox + TILE + margin || l.y1 < oy - margin ||
-                    l.y0 > oy + TILE + margin)
+                if (l.x1 < ox - landing_margin || l.x0 > ox + TILE + landing_margin ||
+                    l.y1 < oy - landing_margin || l.y0 > oy + TILE + landing_margin)
                     continue;
                 index.add(l);
             }
@@ -519,7 +519,8 @@ int main(int argc, char **argv) {
             auto ledge_of = [&](const Contact &k) { return stored_ledge(own, t, (steep || k.move_ledge) ? k.from : m); };
             if (!faces_loaded) {
                 // Encoded step chords can run farther past the tile boundary than the floor carving margin.
-                load_faces(raw_dir, map_id, r, c, faces, own_faces, radius);
+                // Raw body clearance also queries REACH past the farthest possible landing.
+                load_faces(raw_dir, map_id, r, c, faces, own_faces, landing_margin + REACH);
                 faces_loaded = true;
             }
             // a ledge at the foot of a wall (the build's own body test blocks the point one lattice step out past the
