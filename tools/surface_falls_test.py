@@ -342,6 +342,39 @@ class SurfaceFallTests(unittest.TestCase):
         self.assertEqual(blocked.falls, [])
         self.assertGreater(stats.get("blocked_encoded_step", 0), 0)
 
+    def test_a_rounding_lip_cannot_hide_a_wall_above_the_higher_floor(self):
+        # Over the step, the body has the clearance interval of the higher floor.
+        # Using the lower, interpolated feet for its ceiling empties the clearance band near that landing.
+        for height in (5.0, 5.20):
+            with self.subTest(height=height):
+                near = quad((212, 212, height), (218, 212, height), (218, 224, height), (212, 224, height))
+                far = quad((218.4, 212, 3), (224, 212, 3), (224, 224, 3), (218.4, 224, 3))
+                wall = quad(
+                    (218.37, 210, 5.05), (218.37, 226, 5.05), (218.37, 226, 6.90), (218.37, 210, 6.90),
+                    source=raw_extract.SOURCE_WMO,
+                )
+                clear, _other, _radius, _stats = falls(near + far)
+                blocked, _other, _radius, _stats = falls(near + far + wall)
+                self.assertEqual({step.height for step in clear.falls if step.kind == mesh_in.STEP}, {2.0, -2.0})
+                self.assertFalse(any(step.kind == mesh_in.STEP for step in blocked.falls))
+
+    def test_a_cross_tile_step_checks_walls_past_the_surface_build_margin(self):
+        edge = mesh_in.TILE * 2
+        # Only one vertex touches the tile border so this departure uses a step and not a seam.
+        near = [(((212, edge - 0.2, 5), (224, edge - 6, 5), (224, edge, 5)), raw_extract.SOURCE_WMO, 0)]
+        far = quad((212, edge + 0.5, 5), (224, edge + 0.5, 5), (224, edge + 6, 5), (212, edge + 6, 5))
+        wall = quad(
+            (210, edge + 0.45, 5), (226, edge + 0.45, 5), (226, edge + 0.45, 6.5), (210, edge + 0.45, 6.5),
+            source=raw_extract.SOURCE_WMO,
+        )
+        clear, _other, radius, _stats = falls(near, far)
+        blocked, _other, _radius, _stats = falls(near, far + wall)
+        steps = [f for f in clear.falls if f.kind == mesh_in.STEP and f.end_tile == EAST]
+        self.assertTrue(steps)
+        for step in steps:
+            self.assert_stored_step(step, radius)
+        self.assertFalse(any(f.kind == mesh_in.STEP and f.end_tile == EAST for f in blocked.falls))
+
     def test_a_step_up_a_stair_is_not_walled_by_the_next_tread(self):
         # ground, a tread a yard up one lattice step east of it, and the next tread's riser, 1 to 2.5 yd up, starting
         # just within the body's radius of the point past the ground's edge: the riser stands in the body over the

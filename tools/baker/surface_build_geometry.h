@@ -529,9 +529,10 @@ static std::string tile_path(const std::string &dir, int map_id, int r, int c) {
     return dir + name;
 }
 
-static void load_faces(const std::string &dir, int map_id, int r, int c, Faces &faces, vector<int> &own) {
+static void load_faces(const std::string &dir, int map_id, int r, int c, Faces &faces, vector<int> &own,
+                       double pad = REACH) {
     double ox = tile_origin_x(r), oy = tile_origin_x(c);
-    double lo_x = ox - REACH, lo_y = oy - REACH, hi_x = ox + TILE + REACH, hi_y = oy + TILE + REACH;
+    double lo_x = ox - pad, lo_y = oy - pad, hi_x = ox + TILE + pad, hi_y = oy + TILE + pad;
     for (int dr : {0, -1, 1})
         for (int dc : {0, -1, 1}) {
             vector<float> co;

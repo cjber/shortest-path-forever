@@ -24,18 +24,19 @@ static bool body_blocked(const Faces &faces, const Tri &floor, double x, double 
 
 // A riser at or below the higher stored endpoint can be stepped over. A raw wall above this permitted
 // step height cannot intersect the body axis anywhere inside the encoded chord.
+// Use the clearance band over the higher floor, where the body is lifted for the step.
 static bool wall_crosses_step(const Faces &faces, const P3 &p, const P3 &q, double high) {
     const Box box{std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z),
                   std::max(p.x, q.x), std::max(p.y, q.y), high};
     if (p.x == q.x && p.y == q.y) return false;
-    const mpq_class x(p.x), y(p.y), z(p.z), dx = mpq_class(q.x) - x, dy = mpq_class(q.y) - y, dz = mpq_class(q.z) - z;
-    const mpq_class length2 = dx * dx + dy * dy, upper(high), head(HEIGHT);
+    const mpq_class x(p.x), y(p.y), dx = mpq_class(q.x) - x, dy = mpq_class(q.y) - y;
+    const mpq_class length2 = dx * dx + dy * dy, floor(high), ceiling = floor + mpq_class(HEIGHT);
     // Intersect the wall with the vertical plane containing the chord, then clip the intersection
     // to the open body strip over the chord. Do this in rational coordinates, including coplanarity.
     for (int g : faces.near(box, 0)) {
         const Box &bounds = faces.box[g];
         if (bounds.x0 > box.x1 || bounds.x1 < box.x0 || bounds.y0 > box.y1 || bounds.y1 < box.y0 ||
-            bounds.z0 >= std::max(p.z, q.z) + HEIGHT || bounds.z1 <= high || faces.source[g] == LIQUID ||
+            bounds.z0 >= ceiling || bounds.z1 <= high || faces.source[g] == LIQUID ||
             faces.source[g] == WMO_LIQUID)
             continue;
         const Tri &tri = faces.tris[g];
@@ -74,13 +75,13 @@ static bool wall_crosses_step(const Faces &faces, const P3 &p, const P3 &q, doub
         };
         clip([](const Q2 &p) { return p.x; });
         clip([](const Q2 &p) { return mpq_class(1 - p.x); });
-        clip([&](const Q2 &p) { return mpq_class(p.y - upper); });
-        clip([&](const Q2 &p) { return mpq_class(z + p.x * dz + head - p.y); });
+        clip([&](const Q2 &p) { return mpq_class(p.y - floor); });
+        clip([&](const Q2 &p) { return mpq_class(ceiling - p.y); });
         if (span.empty()) continue;
         Q2 middle{0, 0};
         for (const Q2 &point : span) middle.x += point.x, middle.y += point.y;
         middle.x /= span.size(), middle.y /= span.size();
-        if (middle.x > 0 && middle.x < 1 && middle.y > upper && middle.y < z + middle.x * dz + head) return true;
+        if (middle.x > 0 && middle.x < 1 && middle.y > floor && middle.y < ceiling) return true;
     }
     return false;
 }

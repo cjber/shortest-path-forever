@@ -731,7 +731,8 @@ int main(int argc, char **argv) {
             };
             auto ledge_of = [&](const Contact &k) { return stored_ledge(own, t, (steep || k.move_ledge) ? k.from : m); };
             if (!faces_loaded) {
-                load_faces(raw_dir, map_id, r, c, faces, own_faces);
+                // Encoded step chords can run farther past the tile boundary than the floor carving margin.
+                load_faces(raw_dir, map_id, r, c, faces, own_faces, radius);
                 faces_loaded = true;
             }
             // a ledge at the foot of a wall (the build's own body test blocks the point one lattice step out past the
