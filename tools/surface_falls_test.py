@@ -203,6 +203,23 @@ class SurfaceFallTests(unittest.TestCase):
         self.assertEqual([move.kind for move in reverse], [mesh_in.STEP])
         self.assert_stored_step(reverse[0], radius)
 
+    def test_step_and_fall_to_the_same_ground_vertex_store_only_the_step(self):
+        def deck(x0, x1, y0, y1, z):
+            return quad((x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z))
+
+        # The middle deck has two raw elevations either side of the step threshold.
+        # Both landings snap to the same vertex in its shared-edge ground fan.
+        top = deck(212, 218, 216, 220, 5.12)
+        middle = deck(212, 215, 220.333, 224, 3.05) + deck(215, 218, 220.333, 224, 3.20)
+        # The disk hits the middle deck before it can land on the lower deck from the north rim.
+        lower = deck(205, 230, 220.5, 232, 0)
+        mesh, _other, _radius, _stats = falls(top + middle + lower)
+        north = [move for move in mesh.falls if move.start[:2] == (215, 220)]
+        self.assertEqual([(move.kind, move.end[2]) for move in north], [(mesh_in.STEP, 3)])
+        self.assertTrue(
+            any(move.kind == mesh_in.FALL and move.start[2] == 5 and move.end[2] == 0 for move in mesh.falls)
+        )
+
     def test_alternate_contacts_can_store_falls_beyond_the_step_height(self):
         top = quad((212, 212, 5.12), (218, 212, 5.12), (218, 224, 5.12), (212, 224, 5.12))
         slope = quad((218.35, 212, 2.67), (224, 212, 2.67), (224, 224, 3.31), (218.35, 224, 3.31))

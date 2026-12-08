@@ -67,6 +67,29 @@ static StoredMove stored_move(const Surf &own, int t, const L2 &ledge, const Lan
     return {start - plane_yards(l.stored, l.z_base, landing), dx * dx + dy * dy, landing, start};
 }
 
+// Both moves reach the same vertex using only incident ground faces. A connected
+// floor can also contain joins, or walk round a corner, so its ID alone is insufficient.
+static bool same_ground_vertex(const Surf &surf, int first, int last, const L2 &point) {
+    int v = -1;
+    for (int vertex : surf.tris[first]) {
+        const V3 &corner = surf.verts[vertex];
+        if (corner.x == point.x && corner.y == point.y) v = vertex;
+    }
+    if (v < 0) return false;
+    vector<int> fan{first};
+    for (size_t i = 0; i < fan.size(); i++) {
+        if (fan[i] == last) return true;
+        for (int next : surf.adj[fan[i]]) {
+            if (next < 0 || surf.cls[next] != GROUND) continue;
+            const auto &tri = surf.tris[next];
+            if (std::find(tri.begin(), tri.end(), v) != tri.end() &&
+                std::find(fan.begin(), fan.end(), next) == fan.end())
+                fan.push_back(next);
+        }
+    }
+    return false;
+}
+
 // The body cannot drop through a closed gap in a surface that it cannot fit into: wherever its axis stands over such a
 // gap the gap's rim lies strictly within the body's radius in plan, so the body's base rests on the rim and stops no
 // lower than the rim's lowest point. A gap is a hole of the tile's surface (an inner ring of its open and wall edges,

@@ -936,7 +936,25 @@ int main(int argc, char **argv) {
             }
             vector<std::pair<const char *, const Contact *>> chosen;
             for (const Contact &k : steps) chosen.push_back({"step", &k});
-            if (fall.best) chosen.push_back({"fall", &fall});
+            // Retain the highest fall during selection: an intervening floor still
+            // blocks a lower drop even when the step already reaches that point.
+            auto duplicate_ground_landing = [&](const Contact &k) {
+                if (fall.best->dr || fall.best->dc || k.best->dr || k.best->dc ||
+                    k.best->floor != fall.best->floor || own.cls[k.best->t] != GROUND ||
+                    own.cls[fall.best->t] != GROUND) return false;
+                const L2 start = ledge_of(k), fall_start = ledge_of(fall);
+                if (start.x != fall_start.x || start.y != fall_start.y) return false;
+                double step_end[3], fall_end[3];
+                written(k, step_end);
+                written(fall, fall_end);
+                const auto step_move = stored_move(own, t, start, *k.best, step_end, r, c);
+                const auto fall_move = stored_move(own, t, start, *fall.best, fall_end, r, c);
+                const L2 p = step_move.landing;
+                return p.x == fall_move.landing.x && p.y == fall_move.landing.y && step_move.drop == fall_move.drop &&
+                       same_ground_vertex(own, k.best->t, fall.best->t, p);
+            };
+            if (fall.best && !std::any_of(steps.begin(), steps.end(), duplicate_ground_landing))
+                chosen.push_back({"fall", &fall});
             for (auto [kind, c] : chosen) {
                 stats[std::string(kind) + "s"]++;
                 if (c->best->dr || c->best->dc) stats[std::string(kind) + "s_cross_tile"]++;
