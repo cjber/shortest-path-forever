@@ -476,7 +476,8 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 						local lo, high, code = byte(inner, k, k + 2)
 						local j = firstRow + lo + 256 * high
 						if not done[j] then
-							local w = code == ESCAPE and escapes[(k - offset) / 3]
+							local w = code == ESCAPE
+									and assert(escapes and escapes[(k - offset) / 3], "missing coarse escape cost")
 								or base(x, y, ex[j], ey[j]) * factor[code]
 							relax(j, c + (f or segment(i, j)) * w, r + w)
 						end

@@ -713,8 +713,8 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 	"Маршрут может начаться с инженерного телепорта из сумки. Время восстановления учитывается."
 L["Equip %s, then use it when ready"] =
 	"Наденьте %s и используйте, когда предмет будет готов"
-L["Walks follow the ground you can walk."] =
-	"Пешие маршруты идут по земле, по которой можно пройти." -- mt
+L["Boat and zeppelin countdowns can start before your first ride."] =
+	"Обратный отсчёт до отправления корабля или дирижабля может начаться ещё до вашей первой поездки." -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Левый клик: открыть настройки" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt

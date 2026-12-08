@@ -92,7 +92,8 @@ L["Use engineering teleports"] = "Use engineering teleports"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"Journeys can start with an engineering teleporter in your bags, cooldown counted."
 L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"
-L["Walks follow the ground you can walk."] = "Walks follow the ground you can walk."
+L["Boat and zeppelin countdowns can start before your first ride."] =
+	"Boat and zeppelin countdowns can start before your first ride."
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Left-click: open settings"
 L["Shift-click: resume the RestedXP guide"] = "Shift-click: resume the RestedXP guide"

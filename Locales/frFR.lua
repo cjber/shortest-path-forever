@@ -677,7 +677,8 @@ L["Use engineering teleports"] = "Utiliser les téléporteurs d’ingénierie" -
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"Les trajets peuvent débuter avec un téléporteur d’ingénierie dans vos sacs, temps de recharge compris." -- mt
 L["Equip %s, then use it when ready"] = "Équipez %s et utilisez-le dès qu’il est prêt" -- mt
-L["Walks follow the ground you can walk."] = "Les trajets suivent le sol sur lequel vous pouvez marcher." -- mt
+L["Boat and zeppelin countdowns can start before your first ride."] =
+	"Les comptes à rebours des bateaux et des zeppelins peuvent démarrer avant votre premier trajet." -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Clic gauche : ouvrir les options" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Maj+clic : reprendre le guide RestedXP" -- mt

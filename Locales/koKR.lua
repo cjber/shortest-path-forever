@@ -683,8 +683,8 @@ L["Use engineering teleports"] = "공학 순간이동기 사용"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"가방에 있는 공학 순간이동기로 여정을 시작할 수 있습니다. 재사용 대기시간도 계산합니다."
 L["Equip %s, then use it when ready"] = "%s 장착 후 사용 가능해지면 사용"
-L["Walks follow the ground you can walk."] =
-	"걸어서 가는 경로가 실제로 걸을 수 있는 지면을 따라갑니다." -- mt
+L["Boat and zeppelin countdowns can start before your first ride."] =
+	"배와 비행선의 출발 카운트다운이 첫 탑승 전에도 시작될 수 있습니다." -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "왼쪽 클릭: 설정 열기" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift 클릭: RestedXP 가이드 계속하기" -- mt

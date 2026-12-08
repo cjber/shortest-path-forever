@@ -72,11 +72,21 @@ do
 	assert(reverse.run(want, true) == 3 and reverse.run(want, true) == 1, "reverse rows keep forward direction's costs")
 	assert(reverse.real[1] == escaped and reverse.real[3] == ns.MeshTile.STEPS, "reverse decoded lengths are exact")
 
-	local invalid = word(0) .. word(4) .. env.inflate(forward):sub(9)
-	layer[100] = { header, { [1] = { env.deflate(invalid), backwards } } }
-	local broken = Coarse.Search(100, Coarse.Get(100), seeds, seeds)
+	local missingEscape = env.deflate(env.inflate(forward):sub(1, 25))
+	layer[100] = { header, { [1] = { missingEscape, backwards } } }
+	local broken = Coarse.Search(100, Coarse.Get(100), { [1] = 0 }, { [1] = 0 })
 	layer[100] = nil
 	local ok, err = pcall(broken.run)
+	assert(
+		not ok and tostring(err):find("missing coarse escape cost", 1, true),
+		"an escape edge requires an encoded cost"
+	)
+
+	local invalid = word(0) .. word(4) .. env.inflate(forward):sub(9)
+	layer[101] = { header, { [1] = { env.deflate(invalid), backwards } } }
+	broken = Coarse.Search(101, Coarse.Get(101), seeds, seeds)
+	layer[101] = nil
+	ok, err = pcall(broken.run)
 	assert(
 		not ok and tostring(err):find("invalid coarse row offset", 1, true),
 		"invalid row indexes fail when accessed"
