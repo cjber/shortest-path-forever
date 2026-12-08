@@ -808,8 +808,7 @@ the baked layer into separate zlib streams and can convert an older generated la
 `Routing/MeshCoarse.lua` searches it for a batch target in a square that does not touch the batch's own square.
 A fixed place uses its baked entrance costs. Any other point uses walks searched in its square's tiles.
 
-The map header includes the component labels for inner ways. Reading its crossings joins components across
-squares. A search inflates only the square and direction it needs and reads its entrance row directly from the
+The baker labels connected entrances across the whole map, including crossings between squares. The header stores those labels. A search inflates only the square and direction it needs and reads its entrance row directly from the
 stream. Each used map caches up to 2 MiB of inflated row payloads across both directions, including escaped weights.
 Streams above the cache budget are used by the current search without adding them to the cache.
 Backward rows store the original directional cost codes and order the source entrances by index.
@@ -832,12 +831,13 @@ are separate zlib strings. All integers are little-endian. A varint is 7 bits pe
 
 The header contains the following fields.
 
-1. The format marker `C2`.
+1. The format marker `C3`.
 2. `u16` square count, then per square `u16` key and `u16` entrance count.
 3. The entrances as three `u16` columns: tile node (the tile's place in its square `(row % 4) * 4 + col % 4`,
    times 4096, plus the node), x and y (units of 8 steps from the square's low corner, plus 64). Each column is
    every entrance's low byte, then every high byte.
-4. One `u32` component root per entrance, indexed from 1 in map order. These roots cover paths within squares.
+4. A one-byte label width, then one component label of that width per entrance. Equal labels identify entrances connected by
+   walking edges or crossings when direction is ignored.
 5. The crossings: varint count, then three columns, each after its varint length in bytes: the step in entrance from
    (varint), entrance to against from (zigzag varint) and the cost code.
 6. The places: varint count, then per place a `u8` key length and the key, its point as two varints (tenths of a yard

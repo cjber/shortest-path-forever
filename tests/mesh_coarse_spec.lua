@@ -28,8 +28,8 @@ do
 	local function word(n)
 		return bytes(n % 256, math.floor(n / 256), 0, 0)
 	end
-	local components = word(1) .. word(1) .. word(1) .. word(4)
-	local header = env.deflate("C2" .. squares .. entrances .. components .. string.rep("\0", 5))
+	local components = bytes(1, 0, 0, 0, 1)
+	local header = env.deflate("C3" .. squares .. entrances .. components .. string.rep("\0", 5))
 	local quarterYards = word(300)
 	local forward = env.deflate(
 		word(0)
@@ -91,7 +91,7 @@ do
 		assert(not ok and tostring(err):find(malformed[2], 1, true), tostring(err))
 	end
 	local crossing = bytes(1, 1, 1, 1, 2, 2, 255, 4, 0)
-	layer[108] = { env.deflate("C2" .. squares .. entrances .. components .. crossing), {} }
+	layer[108] = { env.deflate("C3" .. squares .. entrances .. components .. crossing), {} }
 	local ok, err = pcall(Coarse.Get, 108)
 	layer[108] = nil
 	assert(not ok and tostring(err):find("invalid coarse escape weight", 1, true), tostring(err))

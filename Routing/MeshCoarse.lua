@@ -113,21 +113,13 @@ local maps = {}
 local INNER_CACHE_BYTES = 2 * 1024 * 1024
 
 -- A map's entrance columns, its square streams, seam crossings and keyed fixed-place anchors.
-local function componentRoot(components, i)
-	while components[i] ~= i do
-		components[i] = components[components[i]]
-		i = components[i]
-	end
-	return i
-end
-
 local function decode(map)
 	local packed = ShortestPathForeverMeshCoarse and ShortestPathForeverMeshCoarse[map]
 	if not packed then
 		return nil
 	end
 	local s = T.inflate(packed[1])
-	assert(s:sub(1, 2) == "C2", "unsupported coarse mesh format")
+	assert(s:sub(1, 2) == "C3", "unsupported coarse mesh format")
 	local pos = 3
 	local function u8()
 		pos = pos + 1
@@ -181,12 +173,11 @@ local function decode(map)
 	end
 	d.n = n
 	pos = base0 + 6 * total + 1
-	-- Precomputed roots cover inner ways. The small crossing list below joins roots across squares.
-	local components = {}
-	for i = 1, n do
-		local a, b = u16(), u16()
-		components[i] = a + b * 65536
-	end
+	local componentWidth = u8()
+	assert(componentWidth >= 1 and componentWidth <= 4, "invalid coarse component width")
+	d.componentWidth = componentWidth
+	d.components = s:sub(pos, pos + n * componentWidth - 1)
+	pos = pos + n * componentWidth
 	d.innerSquares = packed[2]
 	d.squareCache, d.squareBytes, d.squareClock = {}, 0, 0
 	-- crossings, by entrance from
@@ -217,7 +208,6 @@ local function decode(map)
 		local dd = field(2)
 		m = m + 1
 		local j = a + (dd % 2 == 0 and dd / 2 or -(dd + 1) / 2)
-		components[componentRoot(components, j)] = componentRoot(components, a)
 		crossTo[m] = j
 		pos = at[3]
 		local q = u8()
@@ -232,11 +222,6 @@ local function decode(map)
 	for i = a + 1, n + 1 do
 		crossAt[i] = m + 1
 	end
-	for i = 1, n do
-		components[i] = componentRoot(components, i)
-		Check()
-	end
-	d.components = components
 	d.crossTo, d.crossCost, d.crossAt = crossTo, crossCost, crossAt
 	-- places: key, point, square, then the cost to and from each entrance of the square (quarter yards plus one, 0 for
 	-- none)
@@ -295,13 +280,16 @@ function Coarse.Connected(d, seeds, want)
 	if not next(seeds) or not next(want) then
 		return false
 	end
-	local components = d.components
+	local labels, width = d.components, d.componentWidth
+	local function component(i)
+		return labels:sub((i - 1) * width + 1, i * width)
+	end
 	local starts = {}
 	for i in pairs(seeds) do
-		starts[components[i]] = true
+		starts[component(i)] = true
 	end
 	for i in pairs(want) do
-		if starts[components[i]] then
+		if starts[component(i)] then
 			return true
 		end
 	end

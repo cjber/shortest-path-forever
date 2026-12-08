@@ -26,7 +26,7 @@ class MeshCoarseTest(unittest.TestCase):
 
         count, indexed_header, streams = mesh_coarse.index(raw)
         self.assertEqual(count, 4)
-        self.assertEqual(zlib.decompress(indexed_header), b"C2" + header + struct.pack("<4I", 1, 1, 1, 4) + tail)
+        self.assertEqual(zlib.decompress(indexed_header), b"C3" + header + bytes((1, 0, 0, 0, 1)) + tail)
         self.assertEqual(list(streams), [1])
         forward, reverse = map(zlib.decompress, streams[1])
         self.assertEqual(
@@ -62,6 +62,21 @@ class MeshCoarseTest(unittest.TestCase):
                     else:
                         with self.assertRaisesRegex(ValueError, "invalid coarse escape weight"):
                             mesh_coarse.index(raw)
+
+    def test_crossing_merges_the_components_of_separate_squares(self):
+        header = struct.pack("<5H", 2, 1, 1, 2, 1) + bytes(12)
+        # Both squares have one entrance and no internal edge. A crossing goes from 1 to 2.
+        crossing = bytes((1, 1, 1, 1, 2, 1, 1, 0))
+        _, packed, _ = mesh_coarse.index(header + bytes(2) + crossing)
+        self.assertEqual(zlib.decompress(packed), b"C3" + header + bytes((1, 0, 0)) + crossing)
+
+    def test_disconnected_entrances_span_two_label_bytes(self):
+        count = 257
+        header = struct.pack("<3H", 1, 0, count) + bytes(6 * count)
+        raw = header + bytes(count * ((count + 7) // 8)) + bytes(5)
+        _, packed, _ = mesh_coarse.index(raw)
+        labels = struct.pack(f"<{count}H", *range(count))
+        self.assertEqual(zlib.decompress(packed), b"C3" + header + bytes((2,)) + labels + bytes(5))
 
     def test_import_rejects_edges_that_cannot_be_used(self):
         header = struct.pack("<3H", 1, 1, 1) + bytes(6)

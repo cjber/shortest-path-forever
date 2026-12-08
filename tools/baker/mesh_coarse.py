@@ -18,7 +18,7 @@ LEGACY_MAP = re.compile(rb'\s*\[(\d+)\] = "((?:[^"\\\r\n]|\\.)*)",')
 LUA_ESCAPE = re.compile(rb"\\(000|[0nr\"\\])")
 LUA_BYTES = {escaped[1:]: bytes((byte,)) for byte, escaped in mesh_blocks.ESCAPES.items()}
 LUA_BYTES[b"000"] = b"\0"
-VERSION = b"C2"
+VERSION = b"C3"
 U16 = struct.Struct("<H")
 U32 = struct.Struct("<I")
 SQUARE = struct.Struct("<HH")
@@ -59,7 +59,8 @@ def indexed_rows(rows):
     return zlib.compress(output, level=9)
 
 
-def validate_crossing_escapes(blob, pos, validate_weight):
+def crossings(blob, pos):
+    """Read the directed endpoints and any escaped weight in each crossing column."""
     count, pos = read_varint(blob, pos)
     columns = []
     for _ in range(3):
@@ -75,9 +76,10 @@ def validate_crossing_escapes(blob, pos, validate_weight):
         target = source + (delta // 2 if delta % 2 == 0 else -(delta + 1) // 2)
         code = costs[cp]
         cp += 1
+        weight = None
         if code == 255:
             weight, cp = read_varint(costs, cp)
-            validate_weight(weight, source - 1, target - 1)
+        yield source - 1, target - 1, weight
 
 
 def index(blob):
@@ -145,8 +147,18 @@ def index(blob):
         first += count
         if any(forward):
             streams[square] = indexed_rows(forward), indexed_rows(reverse)
-    validate_crossing_escapes(blob, codes_pos, validate_weight)
-    components = struct.pack(f"<{entrance_count}I", *(root(i) + 1 for i in range(entrance_count)))
+    for source, target, weight in crossings(blob, codes_pos):
+        if not (0 <= source < entrance_count and 0 <= target < entrance_count):
+            raise ValueError("coarse crossing entrance outside the map")
+        roots[root(target)] = root(source)
+        if weight is not None:
+            validate_weight(weight, source, target)
+
+    # Only equality matters for connectivity. Number the completed components by first appearance.
+    by_root = {}
+    labels = [by_root.setdefault(root(i), len(by_root)) for i in range(entrance_count)]
+    width = max(1, ((len(by_root) - 1).bit_length() + 7) // 8)
+    components = bytes([width]) + b"".join(label.to_bytes(width, "little") for label in labels)
     header = zlib.compress(VERSION + blob[:bits_start] + components + blob[codes_pos:], level=9)
     return entrance_count, header, streams
 
