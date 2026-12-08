@@ -379,16 +379,14 @@ local function landing(rec, allowMissing)
 	-- means baker and runtime disagree: fail naming the record, before reading finish re-enters this function.
 	local tile = rec.tile
 	local finish = landingTriangle(tile, rec.start, rec.edge, rec.step)
-	if not finish then
-		if allowMissing then
-			return nil
-		end
+	if finish then
+		rec.finish, readOf(tile).finish[rec.index] = finish, finish
+	elseif not allowMissing then
 		local what = rec.step and "step" or "fall"
 		local msg = "mesh tile %d_%d: no landing for the derived %s from triangle %d edge %d"
 		error(msg:format(tile.row, tile.col, what, rec.start, rec.edge))
 	end
-	rec.finish, readOf(tile).finish[rec.index] = finish, finish
-	return true
+	return finish ~= nil
 end
 local function derive(rec)
 	local tile = rec.tile
