@@ -885,17 +885,18 @@ function MeshTile.Records(tile)
 				local nxt = q + 1 < nrows and wordAt(rows, o + stride, fw) or nfalls + 1
 				---@type integer?, integer?
 				local t, e = floor(k / 3), k % 3
-				local fp = sameTile and wordAt(rows, o + fw + kw, ow)
-				local ep = sameTile and wordAt(rows, o + fw + kw + ow, ow)
-				local cp = sameTile and wordAt(rows, o + fw + kw + 5 * ow, ow)
+				local firstAt = sameTile and wordAt(rows, o + fw + kw, ow)
+				local escapeAt = sameTile and wordAt(rows, o + fw + kw + ow, ow)
+				local codeAt = sameTile and wordAt(rows, o + fw + kw + 5 * ow, ow)
 				local finish
 				for f = first, nxt - 1 do
 					if f > first then
 						t, e = outlineNext(tile, t, e)
 					end
 					local u
-					if fp and byte(records, start[LAND_DERIVED] + f - 1) % 4 < 2 then
-						finish, fp, cp, ep = storedFinish(tile, records, k, finish, fp, cp, ep)
+					if firstAt and byte(records, start[LAND_DERIVED] + f - 1) % 4 < 2 then
+						finish, firstAt, codeAt, escapeAt =
+							storedFinish(tile, records, k, finish, firstAt, codeAt, escapeAt)
 						u = finish
 					end
 					fn(f, t, u)
