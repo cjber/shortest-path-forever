@@ -481,22 +481,15 @@ function Path.FindMany(map, from, targets, callback, waterWalking, reverse, prog
 	return job
 end
 
--- Whether a finished or paused batch from job's point answers for `point` too: the same map, the same coordinates
--- (within 3 yards when sliced, a fixed place's own tolerance), height and height band.
+-- Whether a finished or paused batch also answers from the exact same coordinates and matching floor data.
 ---@param job SPFPathJob?
 ---@param point SPFPoint
----@param sliced? boolean
----@return boolean
-function Path.ReuseMany(job, point, sliced)
+function Path.ReuseMany(job, point)
 	if not job or not job.valid or job.map ~= point.map then
 		return false
 	end
 	local from = job.from
-	local dx, dy = from.x - point.x, from.y - point.y
-	if (sliced and dx * dx + dy * dy > 9) or (not sliced and (dx ~= 0 or dy ~= 0)) then
-		return false
-	end
-	return sameFloor(from, point)
+	return from.x == point.x and from.y == point.y and sameFloor(from, point)
 end
 
 -- Jobs --------------------------------------------------------------------------------------------------------------

@@ -465,9 +465,6 @@ local function RefreshCosts(forced, replace)
 		publish(nil, "searching")
 	end
 	local slices, lastRevision, probeCPU = 0, -1, 0
-	local function walks(batch)
-		return Batches.Walks(batch, goal, goalBatch, waterMode)
-	end
 	local function active(batch, needed)
 		if needed then
 			ns.Path.Resume(batch.job)
@@ -478,7 +475,7 @@ local function RefreshCosts(forced, replace)
 	local preview
 	local wantPreview = not followed
 	if wantPreview then
-		startCosts, goalCosts = walks(startBatch), walks(goalBatch)
+		startCosts, goalCosts = Batches.Walks(startBatch), Batches.Walks(goalBatch)
 	end
 	-- A search that has published (FinishSearch forgets it) or was replaced is never heard from again.
 	local function stale()
@@ -531,15 +528,6 @@ local function RefreshCosts(forced, replace)
 		then
 			return
 		end
-		local hadFixed = startBatch.fixedKey or goalBatch.fixedKey
-		Batches.FixedPlace(startBatch, places)
-		Batches.FixedPlace(goalBatch, places)
-		if stale() then
-			return
-		end
-		if not hadFixed and (startBatch.fixedKey or goalBatch.fixedKey) then
-			preview = nil
-		end
 		slices = slices + 1
 		local revision = (startBatch.job and startBatch.job.revision or 0)
 			+ (goalBatch.job and goalBatch.job.revision or 0)
@@ -547,7 +535,7 @@ local function RefreshCosts(forced, replace)
 			return
 		end
 		slices, lastRevision = 0, revision
-		startCosts, goalCosts = walks(startBatch), walks(goalBatch)
+		startCosts, goalCosts = Batches.Walks(startBatch), Batches.Walks(goalBatch)
 		local goalError = goalBatch.reason
 		-- Why an endpoint has no walk at all, a failed search first. A missing map is not one: its walks are estimated.
 		local startError = startBatch.reason ~= "nodata" and startBatch.reason or nil

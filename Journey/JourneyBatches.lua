@@ -97,45 +97,8 @@ function Batches.Create(scope, previous, point, reverse)
 	}
 end
 
-function Batches.FixedPlace(batch, places)
-	if batch.fixedChecked or not (batch.job and batch.job.valid) then
-		return
-	end
-	batch.fixedChecked = true
-	for _, place in ipairs(places) do
-		if
-			place.map == batch.point.map
-			and math.abs(place.x - batch.point.x) < 0.00001
-			and math.abs(place.y - batch.point.y) < 0.00001
-			and ns.Path.ReuseMany(batch.job, place, true)
-		then
-			batch.fixedKey = place.kind .. place.id
-			return
-		end
-	end
-end
-
-local function bakedBound(batch, target, goal, goalBatch, waterMode)
-	local first = batch.fixedKey
-	local last = target.kind and target.kind .. target.id or target == goal and goalBatch.fixedKey
-	local baked = first and last and ns.Walks[batch.point.map]
-	if not baked then
-		return 0
-	end
-	if first == last then
-		return 0
-	end
-	if batch.reverse then
-		first, last = last, first
-	end
-	local pair = baked[first < last and first .. " " .. last or last .. " " .. first]
-	local cost = pair and pair[(waterMode and 2 or 1) + (first > last and pair[3] ~= nil and 2 or 0)]
-	-- Baked costs round to whole yards. They strengthen the bound but never stand in for exact endpoint costs.
-	return cost and math.max(0, cost - 0.5) or 0
-end
-
 -- The batch's settled costs as walks, a lower bound standing in for each target not yet measured.
-function Batches.Walks(batch, goal, goalBatch, waterMode)
+function Batches.Walks(batch)
 	local list = {}
 	if not ns.Path.HasData(batch.point.map) then
 		return list
@@ -149,7 +112,8 @@ function Batches.Walks(batch, goal, goalBatch, waterMode)
 		local estimated = cost == nil
 		if estimated then
 			local lower = ns.Path.LowerBound(batch.point.map, batch.point, target)
-			cost = math.max(lower, radius, bakedBound(batch, target, goal, goalBatch, waterMode))
+			-- Fixed-place prices can exceed the live search cost, even on the same floors.
+			cost = math.max(lower, radius)
 		end
 		list[#list + 1] = {
 			from = batch.reverse and target or batch.point,

@@ -233,8 +233,35 @@ assert(#batches == count + 5, "clearing a journey releases both endpoint caches"
 ns.ClearJourney()
 print("journey cache: repeated goal, stationary refresh, movement and water invalidation: ok")
 
--- Rounded baked walks may strengthen bounds at a fixed endpoint, including clicks with no height.
--- They must never replace its exact forward/reverse cost or change the proved optimum.
+-- The neutral baked Ironforge walk is longer than a live endpoint walk, even with matching fixed heights.
+-- A heightless click at the same coordinates can also select a different floor.
+do
+	local Batches = ns.JourneyBatches
+	local ironforge, menethil = ns.TaxiNodes[6], ns.TaxiNodes[7]
+	local origin = { map = ironforge.map, x = ironforge.x, y = ironforge.y }
+	local goal = { map = menethil.map, x = menethil.x, y = menethil.y }
+	local places = {
+		{ kind = "taxi", id = 6, map = origin.map, x = origin.x, y = origin.y, z = ironforge.z },
+		{ kind = "taxi", id = 7, map = goal.map, x = goal.x, y = goal.y, z = menethil.z },
+	}
+	local scope = { places = places, goal = goal }
+	for _, explicitHeight in ipairs({ false, true }) do
+		if explicitHeight then
+			origin.z, goal.z = ironforge.z, menethil.z
+		end
+		local batch = Batches.Create(scope, nil, origin, false)
+		batch.job = { valid = true }
+		local walks = Batches.Walks(batch)
+		local direct = assert(walks[#walks])
+		assert(direct.to == goal and direct.estimated)
+		assert(
+			direct.cost == ns.Path.LowerBound(origin.map, origin, goal),
+			"an unresolved endpoint uses its physical lower bound"
+		)
+	end
+end
+
+-- The bounded endpoint search proves the same optimum as measuring all endpoints.
 for _, pair in ipairs({ { 26, 39 }, { 26, 67 }, { 25, 22 }, { 6, 7 } }) do
 	for _, water in ipairs({ false, true }) do
 		ns.faction, ns.water = pair[1] == 25 and "Horde" or "Alliance", water
@@ -243,7 +270,7 @@ for _, pair in ipairs({ { 26, 39 }, { 26, 67 }, { 25, 22 }, { 6, 7 } }) do
 		local bounded, exact = driver.shown(), full(options)
 		assert(
 			bounded and exact and math.abs(bounded.arrive - exact.arrive) < 1e-5,
-			("baked endpoint bounds must preserve the full-search optimum: %d to %d, water %s, %s against %s"):format(
+			("endpoint bounds must preserve the full-search optimum: %d to %d, water %s, %s against %s"):format(
 				pair[1],
 				pair[2],
 				tostring(water),
@@ -254,7 +281,7 @@ for _, pair in ipairs({ { 26, 39 }, { 26, 67 }, { 25, 22 }, { 6, 7 } }) do
 		ns.ClearJourney()
 	end
 end
-print("baked endpoint bounds: four journeys, both water modes, exact full-search costs: ok")
+print("endpoint bounds: four journeys, both water modes, exact full-search costs: ok")
 
 ns.faction, ns.water, ns.speed, ns.known = "Horde", false, 7, {}
 local notices, notice = {}, ns.Notice
