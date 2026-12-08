@@ -125,11 +125,15 @@ function Search.EndpointTargets(point, places)
 	return list, mass
 end
 
--- Cancelled searches leave both batches paused with their settled costs.
-local function CancelPaths()
+local function ReleaseConnectorRows()
 	if search and search.connectors then
 		search.connectors.rows = nil
 	end
+end
+
+-- Cancelled searches leave both batches paused with their settled costs.
+local function CancelPaths()
+	ReleaseConnectorRows()
 	pathVersion = pathVersion + 1
 	for job in pairs(probeJobs) do
 		ns.Path.Cancel(job)
@@ -335,9 +339,7 @@ FinishSearch = function()
 			return
 		end
 	end
-	if search.connectors then
-		search.connectors.rows = nil
-	end
+	ReleaseConnectorRows()
 	search = nil
 	ReleaseCosts()
 	if keep then
@@ -868,6 +870,7 @@ local function Start(point, route, state, listener, replace, policy, retry)
 	end
 	routePolicy = policy
 	goal, followed, progress, publish = point, route, state, listener
+	ReleaseConnectorRows()
 	search = nil
 	floorUnsure, floorCheckedAt = nil, nil
 	waterMode = (ns.JourneyWaterWalking())

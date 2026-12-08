@@ -309,6 +309,20 @@ walking.finish(landing, costs)
 assert(heard() == "" and via() == "A", "a search that is over is never heard from")
 walking.bound, ns.teleports, ns.teleportReady = bound, nil, nil
 Search.Reset()
+
+-- A retarget can arrive between position samples while the old batches are paused.
+local many, connectors = ns.Path.FindMany, nil
+ns.Path.FindMany = function(...)
+	connectors = select(9, ...)
+	return many(...)
+end
+begin()
+assert(connectors and connectors.rows)
+driver.move(nil)
+Search.Start(enter.B, nil, progress, listen, true)
+assert(connectors.rows == nil, "a retarget waiting for position releases the prior endpoint rows")
+Search.Reset()
+ns.Path.FindMany = many
 print(
 	"journey_progressive_spec: the measured offer guides before the proof, the optimum replaces it only when different, "
 		.. "later walks wait, a finished search stays quiet: ok"
