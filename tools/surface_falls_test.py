@@ -172,6 +172,15 @@ class SurfaceFallTests(unittest.TestCase):
         mesh, _other, _radius, _stats = falls(top + low)
         self.assertEqual({(f.kind, round(f.height, 9)) for f in mesh.falls}, {(mesh_in.FALL, 2.0)})
 
+    def test_alternate_contacts_can_store_falls_beyond_the_step_height(self):
+        top = quad((212, 212, 5.12), (218, 212, 5.12), (218, 224, 5.12), (212, 224, 5.12))
+        slope = quad((218.35, 212, 2.67), (224, 212, 2.67), (224, 224, 3.31), (218.35, 224, 3.31))
+        mesh, _other, _radius, _stats = falls(top + slope)
+        (drop,) = [f for f in mesh.falls if f.kind == mesh_in.FALL]
+        self.assertAlmostEqual(drop.start[1], 219.86666666666667)
+        self.assertGreater(drop.height, mesh_in.STEP_UP)
+        self.assertLess(drop.height, 2.01)
+
     def test_flat_gapped_platforms_step_or_fall_at_the_raw_threshold(self):
         for width in (0.35, 0.4):
             x = 218 + width

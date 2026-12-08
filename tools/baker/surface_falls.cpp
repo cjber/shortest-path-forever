@@ -622,13 +622,7 @@ int main(int argc, char **argv) {
                 }
                 k.at = at, k.from = was, k.z = was_z;
             };
-            auto stored_step = [&](const Contact &k) {
-                double end[3];
-                written(k, end);
-                const L2 q = ledge_of(k);
-                const Landing &l = *k.best;
-                const StoredMove move = stored_move(own, t, q, l, end, r, c);
-                if (abs(move.drop) > STEP_UP || mpq_class(move.run2) > reach2) return false;
+            auto stored_clear = [&](const L2 &q, const Landing &l, const StoredMove &move) {
                 const P3 start{ox + double(q.x - XY_BIAS) / XY_STEPS, oy + double(q.y - XY_BIAS) / XY_STEPS,
                                move.ledge_height.get_d()};
                 const P3 landing{tile_origin_x(r + l.dr) + double(move.landing.x - XY_BIAS) / XY_STEPS,
@@ -641,12 +635,22 @@ int main(int argc, char **argv) {
                     const double source = supported_height(r, c, own.source[t], start);
                     const double target = supported_height(r + l.dr, c + l.dc, l.source, landing);
                     const double floor = std::max({source, target, upper});
-                    if (floor == upper || wall_crosses_step(faces, start, landing, floor)) {
-                        stats["blocked_encoded_step"]++;
-                        any_walled = true;
-                        if (!l.dr && !l.dc) refused.insert(l.t);
-                        return false;
-                    }
+                    return floor != upper && !wall_crosses_step(faces, start, landing, floor);
+                }
+                return true;
+            };
+            auto stored_step = [&](const Contact &k) {
+                double end[3];
+                written(k, end);
+                const L2 q = ledge_of(k);
+                const Landing &l = *k.best;
+                const StoredMove move = stored_move(own, t, q, l, end, r, c);
+                if (abs(move.drop) > STEP_UP || mpq_class(move.run2) > reach2) return false;
+                if (!stored_clear(q, l, move)) {
+                    stats["blocked_encoded_step"]++;
+                    any_walled = true;
+                    if (!l.dr && !l.dc) refused.insert(l.t);
+                    return false;
                 }
                 if (!l.dr && !l.dc) refused.erase(l.t);
                 return true;
@@ -678,8 +682,6 @@ int main(int argc, char **argv) {
                 const auto probe=raw.world(cooked_n);
                 const ITri &tri=own.tris[t];
                 const L2 sa=own.lattice(tri[0],0,0), sb=own.lattice(tri[1],0,0), sc=own.lattice(tri[2],0,0);
-                const V3 support[3]={own.verts[tri[0]],own.verts[tri[1]],own.verts[tri[2]]};
-                int outcome=0;
                 std::set<std::tuple<i64,i64,i64,i64>> checked_chords;
                 auto chord = [&](const Q2 &sx, const Q2 &nx) {
                     // Convex raw supports give a closed interval on the actual encoded chord.
@@ -709,55 +711,59 @@ int main(int argc, char **argv) {
                                     const Tri &higher=rise>0 ? q.tri : p.tri;
                                     if (raw.blocked_segment(faces,higher,u,v) || raw.blocked_segment(faces,higher,sx,nx))
                                         continue;
-                                    return rise<-step_up ? -1 : 1;
+                                    return rise >= -step_up ? 1 : -1;
                                 }
                             }
                         }
                     }
                     return 0;
                 };
-                auto stored_chord = [&](const Contact &candidate) {
-                    double end[3];
-                    written(candidate, end);
-                    const L2 ledge = ledge_of(candidate);
-                    const StoredMove move = stored_move(own, t, ledge, l, end, r, c);
+                auto stored_chord = [&](const L2 &ledge, const StoredMove &move) {
                     const Q2 start = q2({ledge.x - XY_BIAS, ledge.y - XY_BIAS});
                     const Q2 landing = q2({move.landing.x - XY_BIAS - l.dr * TILE_STEPS,
                                            move.landing.y - XY_BIAS - l.dc * TILE_STEPS});
                     return chord(start, landing);
                 };
-                if (const int witness = stored_chord(k)) return witness;
+                double cooked_end[3];
+                written(k, cooked_end);
+                const L2 cooked_ledge = ledge_of(k);
+                if (const int witness = stored_chord(cooked_ledge, stored_move(own, t, cooked_ledge, l, cooked_end, r, c)))
+                    return witness;
                 collect_source();
                 auto consider=[&](const RawPatch &p,const RawPatch &q,const Q2 &u,const Q2 &v) {
-                    if (outcome || dist2(u,v)>raw_reach2 || segment_d2(u,from,to)>raw_round2) return;
+                    if (dist2(u,v)>raw_reach2 || segment_d2(u,from,to)>raw_round2) return 0;
                     const mpq_class direction = cross(q2(la),q2(lb),v)-cross(q2(la),q2(lb),u);
-                    if (direction > 0) return;
+                    if (direction > 0) return 0;
                     const mpq_class z=p.height(u), end=q.height(v), rise=end-z;
-                    if (rise>step_up || (direction==0 && rise>=0)) return;
+                    if (rise>step_up || (direction==0 && rise>=0)) return 0;
                     const bool is_step=rise>=-step_up;
                     if (!is_step && (rise<=-(fall_safe-drop_eps)*Z_BASE_STEPS ||
-                        (gap!=gaps.end() && end<gap->second))) return;
+                        (gap!=gaps.end() && end<gap->second))) return 0;
                     const auto starts=nearby_lattice(u,sa,sb,sc);
                     const auto ends=nearby_lattice(v,l.la,l.lb,l.lc,1);
                     for (const L2 &su : starts) {
                         const Q2 sx=q2(su);
-                        const mpq_class initial=plane_yards(support,own.z_base,{su.x+XY_BIAS,su.y+XY_BIAS});
                         for (const L2 &nv : ends) {
                             const Q2 nx=q2(nv);
                             if (dist2(sx,nx)>reach2 || cross(q2(la),q2(lb),nx)>cross(q2(la),q2(lb),sx)) continue;
-                            const mpq_class final=height_at(l,nx), drop=initial-final/Z_BASE_STEPS;
+                            const mpq_class final=height_at(l,nx);
                             if (!checked_chords.emplace(su.x,su.y,nv.x,nv.y).second) continue;
                             if (steep && ledge_height(sx)>max_departure) continue;
                             Contact replacement=k;
                             replacement.from=sx; replacement.at=nx; replacement.z=final; replacement.move_ledge=true;
-                            const int witness = stored_chord(replacement);
-                            if (!witness || (witness > 0 ? abs(drop) > STEP_UP : drop <= drop_eps ||
-                                    drop >= fall_safe - drop_eps) || !stored_step(replacement)) continue;
-                            k=replacement;
-                            outcome=witness;
-                            return;
+                            double end[3];
+                            written(replacement, end);
+                            const L2 ledge = ledge_of(replacement);
+                            const StoredMove move = stored_move(own, t, ledge, l, end, r, c);
+                            if (mpq_class(move.run2) > reach2) continue;
+                            const int witness = stored_chord(ledge, move);
+                            if (!witness || (witness > 0 ? abs(move.drop) > STEP_UP : move.drop <= drop_eps ||
+                                move.drop >= fall_safe - drop_eps) || !stored_clear(ledge, l, move)) continue;
+                            k = replacement;
+                            return witness;
                         }
                     }
+                    return 0;
                 };
                 // First try the already selected cooked point, supported by each original patch covering it.
                 for (int f : l.provenance) {
@@ -770,8 +776,9 @@ int main(int argc, char **argv) {
                         if (d>raw_round2) continue;
                         for (const auto &[p,part] : sources) {
                             const Q2 u=nearest_patch(part,cooked_s,d);
-                            if (d<=raw_round2) consider(*p,q,u,v);
-                            if (outcome) return outcome;
+                            if (d<=raw_round2) {
+                                if (const int witness = consider(*p,q,u,v)) return witness;
+                            }
                         }
                     }
                 }
@@ -793,15 +800,13 @@ int main(int argc, char **argv) {
                                     return mpq_class(p->height(u)+step_up-q.height(v));
                                 });
                                 if (viable.empty()) continue;
-                                consider(*p,q,u,nearest_patch(viable,u,d));
+                                if (const int witness = consider(*p,q,u,nearest_patch(viable,u,d))) return witness;
                                 for (const Q2 &v : destination_points) {
-                                    consider(*p,q,u,v);
-                                    if (outcome) return outcome;
+                                    if (const int witness = consider(*p,q,u,v)) return witness;
                                 }
                             }
                             for (const Q2 &v : destination_points) {
-                                consider(*p,q,nearest_patch(part,v,d),v);
-                                if (outcome) return outcome;
+                                if (const int witness = consider(*p,q,nearest_patch(part,v,d),v)) return witness;
                             }
                         }
                     }
