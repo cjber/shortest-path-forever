@@ -430,7 +430,7 @@ local function Plan(feasible, incumbent, job)
 	return planned
 end
 
--- Reuse only the last two endpoint searches, from the same place (Path.ReuseMany).
+-- Reuse only the last two endpoint searches, from the same point and floor inputs.
 -- One search owns the callbacks' shared revision, preview and probe budget across resumes.
 ---@param forced boolean?
 ---@param replace boolean? the followed route is no longer valid

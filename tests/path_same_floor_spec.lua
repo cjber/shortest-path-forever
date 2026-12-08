@@ -29,6 +29,11 @@ ns.Mesh.after = function(fn)
 	queue[#queue + 1] = fn
 end
 ns.Path.after = ns.Mesh.after
+local function pump()
+	while #queue > 0 do
+		table.remove(queue, 1)()
+	end
+end
 local x, y = build.world(row, col, 70, 76)
 local function point(z, band, offset)
 	return { map = map, x = x + (offset or 0), y = y, z = z, band = band }
@@ -51,9 +56,7 @@ local function compare(from, to, expected)
 		local job = ns.Path.FindMany(map, from, { to }, function(costs)
 			batched = costs[1]
 		end, nil, reverse)
-		while #queue > 0 do
-			table.remove(queue, 1)()
-		end
+		pump()
 		assert(batched == single, "batch and single walk disagree at the same XY")
 		assert(batched == expected, "unexpected cost at the same XY")
 		local band = from.band and { lo = from.band.lo, hi = from.band.hi }
@@ -80,8 +83,43 @@ local single
 ns.Path.FindCost(map, remote, remote, function(cost)
 	single = cost
 end)
-while #queue > 0 do
-	table.remove(queue, 1)()
-end
+pump()
 assert(snapped == single and single > 0, "an identical off-mesh endpoint still snaps")
 print("path same floor: stacked, ambiguous, banded and off-mesh endpoints match individual walks")
+
+ns.PlanContext = {
+	Landmass = function()
+		return 1
+	end,
+}
+assert(loadfile("Journey/JourneyEstimate.lua"))("SPF", ns)
+assert(loadfile("Journey/JourneyBatches.lua"))("SPF", ns)
+local Batches = ns.JourneyBatches
+local lowerBand = { lo = -0.25, hi = 0.25 }
+local upper, lower = point(nil, upperBand), point(nil, lowerBand)
+local fixedUpper = point(6)
+
+local function measure(batch)
+	batch.job = ns.Path.FindMany(map, batch.point, batch.targets, function(costs, reason, job)
+		Batches.Settle(batch, costs, reason, job)
+	end, nil, batch.reverse)
+	pump()
+	return batch.costs[1]
+end
+
+for _, reverse in ipairs({ false, true }) do
+	local scope = { places = { fixedUpper }, goal = fixedUpper }
+	local before = Batches.Create(scope, nil, upper, reverse)
+	assert(measure(before) == 0)
+	assert(Batches.Create(scope, before, point(nil, { lo = upperBand.lo, hi = upperBand.hi }), reverse) == before)
+	local after = Batches.Create(scope, before, lower, reverse)
+	assert(after ~= before, "a new floor band invalidates the batch")
+	assert(measure(after) == false)
+end
+
+local old = Batches.Create({ places = {}, goal = upper }, nil, fixedUpper, false)
+assert(measure(old) == 0)
+local new = Batches.Create({ places = {}, goal = lower }, old, fixedUpper, false)
+assert(new ~= old, "a new goal floor band invalidates the forward batch")
+assert(measure(new) == false)
+print("journey batch reuse: changed endpoint or goal band replaces settled floor prices")
