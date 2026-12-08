@@ -192,6 +192,18 @@ class SurfaceFallTests(unittest.TestCase):
                         self.assertEqual({f.kind for f in mesh.falls}, {mesh_in.FALL})
                         self.assertTrue(all(f.height > 0 for f in mesh.falls))
 
+    def test_overheight_cooked_contact_does_not_hide_the_lower_part_of_a_slope(self):
+        floor = quad((212, 212, 3), (218, 212, 3), (218, 215, 3), (212, 215, 3))
+        for low, expected in ((4.84, 3), (5.03, 0)):
+            with self.subTest(low=low):
+                ramp = quad((218.35, 212, low), (224, 212, low), (224, 215, 5.15), (218.35, 215, 5.15))
+                mesh, _other, radius, _stats = falls(floor + ramp)
+                climbs = [f for f in mesh.falls if f.kind == mesh_in.STEP and f.start[2] < f.end[2]]
+                self.assertEqual(len(climbs), expected)
+                for f in climbs:
+                    self.assert_stored_step(f, radius)
+                    self.assertLessEqual(low + (5.15 - low) * (f.end[1] - 212) / 3, 5)
+
     def test_coincident_and_partial_edges_preserve_only_legal_joins(self):
         for offset in (0, 3):
             for rise in (1.77, 2.0, 2.23):

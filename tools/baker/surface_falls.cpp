@@ -856,13 +856,14 @@ int main(int argc, char **argv) {
                 const mpq_class upper=dest.second-source.first;
                 if (lower >= -step_up && upper <= step_up) { stats["raw_certain_step"]++; return true; }
                 if (lower > step_up) {
-                    stats["raw_certain_riser"]++;
-                    if (!l.dr && !l.dc) {
-                        const auto raw_source = raw_height.support_extrema(r, c, own.provenance[t]);
-                        const auto raw_dest = raw_height.support_extrema(r, c, l.provenance);
-                        if (raw_dest.first - raw_source.second > step_up) risers.insert(l.t);
+                    const auto raw_source = raw_height.support_extrema(r, c, own.provenance[t]);
+                    const auto raw_dest = raw_height.support_extrema(r + l.dr, c + l.dc, l.provenance);
+                    // One overheight chord cannot rule out a lower contact somewhere else along a slope.
+                    if (raw_dest.first - raw_source.second > step_up) {
+                        stats["raw_certain_riser"]++;
+                        if (!l.dr && !l.dc) risers.insert(l.t);
+                        return false;
                     }
-                    return false;
                 }
                 stats["raw_step_checked"]++;
                 const int kind = prove(k);
