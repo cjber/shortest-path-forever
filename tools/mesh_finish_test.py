@@ -183,9 +183,30 @@ class GateDirections(unittest.TestCase):
             self.assertEqual(mesh_finish.read_varint(rows, 0)[0], gate.side | gate.floor << 4 | expected << 2)
         mesh.verts[1] = (line + 1, 80, 4)
         self.assertEqual(mesh_sections.gate_rows(mesh)[1], 0)
-        mesh.verts[1] = (line, 80, 4)
-        gate.spans = [(40, 60, 7, 6), (60, 80, 6, 4)]
-        self.assertEqual(mesh_sections.gate_rows(mesh)[1], 0)
+
+    def test_shared_midpoint_requires_a_continuous_seam_with_consistent_grade(self):
+        line = mesh_in.XY_BIAS
+        gate = mesh_in.Gate(
+            0,
+            40,
+            80,
+            4,
+            8,
+            3,
+            0,
+            mesh_in.STEEP,
+            [(0, 0), (1, 0)],
+            [(40, 60, 4, 6), (60, 80, 6, 8)],
+        )
+        verts = [(line, 40, 4), (line, 60, 6), (line, 80, 8), (line + 9, 60, 6)]
+        mesh = SimpleNamespace(verts=verts, tris=[(0, 1, 3), (1, 2, 3)])
+        self.assertEqual(mesh_sections.gate_direction(mesh, gate), 2)
+        for right_span in ((61, 80, 6, 8), (60, 80, 7, 8), (60, 80, 6, 5)):
+            gate.spans[1] = right_span
+            self.assertEqual(mesh_sections.gate_direction(mesh, gate), 0)
+        gate.spans[1] = (60, 80, 6, 8)
+        verts[2] = (line + 1, 80, 8)
+        self.assertEqual(mesh_sections.gate_direction(mesh, gate), 0)
 
 
 class Finish(unittest.TestCase):

@@ -330,7 +330,8 @@ peer: gate_index varint | lo varint | hi varint        // a stretch of the share
 
 When bit 6 is set, the first varint is `side | direction << 2 | floor << 4`. Direction 0 means no constraint,
 1 means downhill in increasing border coordinates, 2 means downhill in decreasing coordinates, and 3 means level
-steep ground. Only a steep midpoint strictly inside one exact seam edge supplies a direction. The coarse graph
+steep ground. A steep midpoint can take its direction from one exact seam edge, or from a continuous run of
+exact seam edges with the same grade sign when the midpoint is a shared vertex. The coarse graph
 clips each straight midpoint-to-midpoint crossing to the split points that respect both approaches. The detailed
 graph still uses the original peer interval to follow the actual triangles.
 

@@ -431,20 +431,34 @@ def gate_direction(mesh, gate):
     if gate.cls != mesh_in.STEEP:
         return 0
     mid = gate.lo + gate.hi
-    spans = [i for i, (lo, hi, _, _) in enumerate(gate.spans) if 2 * lo <= mid <= 2 * hi]
-    if len(spans) != 1:
-        return 0
-    i = spans[0]
-    lo, hi, z0, z1 = gate.spans[i]
-    if not 2 * lo < mid < 2 * hi:
-        return 0
-    t, e = gate.edges[i]
-    tri = mesh.tris[t]
     axis = int(gate.side >= 2)
     line = mesh_in.XY_BIAS + (gate.side % 2) * mesh_in.TILE_STEPS
-    if any(mesh.verts[tri[k]][axis] != line for k in (e, (e + 1) % 3)):
+
+    def on_seam(edge):
+        t, e = edge
+        tri = mesh.tris[t]
+        return all(mesh.verts[tri[k]][axis] == line for k in (e, (e + 1) % 3))
+
+    for i, (lo, hi, z0, z1) in enumerate(gate.spans):
+        if 2 * lo < mid < 2 * hi:
+            if any(2 * a <= mid <= 2 * b for j, (a, b, _, _) in enumerate(gate.spans) if i != j):
+                return 0
+            if on_seam(gate.edges[i]):
+                return 1 if z0 > z1 else 2 if z0 < z1 else 3
+            return 0
+
+    # A shared midpoint has no unique edge. Certify it only on a continuous exact seam whose
+    # spans all have the same grade sign, so either triangle gives the same crossing constraint.
+    if not any(2 * hi == mid for _, hi, _, _ in gate.spans[:-1]):
         return 0
-    return 1 if z0 > z1 else 2 if z0 < z1 else 3
+    previous_hi, previous_z = gate.lo, gate.z0
+    signs = set()
+    for (lo, hi, z0, z1), edge in zip(gate.spans, gate.edges, strict=True):
+        if lo != previous_hi or z0 != previous_z or not on_seam(edge):
+            return 0
+        signs.add(1 if z0 > z1 else 2 if z0 < z1 else 3)
+        previous_hi, previous_z = hi, z1
+    return signs.pop() if len(signs) == 1 and previous_hi == gate.hi else 0
 
 
 def gate_rows(mesh):
