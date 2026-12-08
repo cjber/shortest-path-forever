@@ -71,9 +71,8 @@ struct PairHash {
     }
 };
 
-// mesh_in.OUTLINE_IN and OUTLINE_OUT: how far, in sixteenths of a lattice step, an outline chord may pass from the
-// outline vertices it replaces, inward (cutting walkable area away) and outward (adding it)
-static const i64 OUTLINE_IN = 72, OUTLINE_OUT = 8;
+// mesh_in.OUTLINE_IN: how far, in sixteenths of a lattice step, an outline chord may cut the run it replaces.
+static const i64 OUTLINE_IN = 72;
 
 // mesh_in.segments_meet: whether closed segments p-q and a-b share a point
 static bool segments_meet(const V3 &p, const V3 &q, const V3 &a, const V3 &b) {
@@ -214,19 +213,18 @@ static void simplify(Welded &w, const vector<Frac> &bound_in, const vector<char>
 
     // the outline vertices each open edge stands for: those removed between its ends
     std::unordered_map<i64, vector<int>> skipped;
-    // whether p is within the outline tolerance of chord a -> b: OUTLINE_IN on its right (the chord cuts walkable area
-    // away), OUTLINE_OUT on its left (the chord adds area)
+    // Ordinary chords only cut the welded footprint. Both sides of a paired seam may move together.
     auto near_seg = [&](const V3 &p, const V3 &a, const V3 &b, bool paired) {
         i64 lx = b.x - a.x, ly = b.y - a.y, len2 = lx * lx + ly * ly;
         i64 along = (p.x - a.x) * lx + (p.y - a.y) * ly;
         i128 c = icross(a, b, p);
-        i128 e = c > 0 && !paired ? OUTLINE_OUT : OUTLINE_IN;
+        if (c > 0 && !paired) return false;
         if (along <= 0 || along >= len2) {
             const V3 &q = along <= 0 ? a : b;
             i64 dx = p.x - q.x, dy = p.y - q.y;
-            return (i128)256 * (dx * dx + dy * dy) <= e * e;
+            return (i128)256 * (dx * dx + dy * dy) <= OUTLINE_IN * OUTLINE_IN;
         }
-        return (i128)256 * c * c <= e * e * len2;
+        return (i128)256 * c * c <= (i128)OUTLINE_IN * OUTLINE_IN * len2;
     };
     auto within_cut = [&](int a, int v, int b, bool paired) {
         const V3 &pa = verts[a], &pb = verts[b];

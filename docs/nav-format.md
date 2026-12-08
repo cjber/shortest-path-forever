@@ -88,19 +88,20 @@ goes by the same refill with the chord `a -> b` as one more open edge, when all 
 
 - `v` is not frozen (the ends of an open edge on a tile side or of a join, found on the welded surface).
 - The corner is convex or straight with every star vertex within the wedge `b, v, a`, so the chord cuts the sliver
-  `a, v, b` away; or it is reflex with every other star vertex strictly left of the chord, so the chord adds it.
-- `v` and every outline vertex already removed between `a` and `b` lie within 0.3 yd of the chord on its right
-  (`mesh_in.OUTLINE_IN`, cutting ground away) and within half a plan step on its left (`OUTLINE_OUT`, adding it).
+  `a, v, b` away or leaves a straight edge unchanged.
+- On an ordinary outline, `v` and every outline vertex already removed between `a` and `b` lie on the chord or
+  within 0.3 yd to its right (`mesh_in.OUTLINE_IN`). Paired join chords can move together within that tolerance.
 - No live triangle holds the chord either way.
 
 The refill's error check (above) covers the chord where it crosses input edges, so its heights stay within the bound.
 The inward tolerance sits under the body's radius and matches the outline gap of an independent walking map of the
-same terrain (90% of its outline within 0.33 yd of ours); the outward one is the error the body polygon's corners
-already spend (2.2).
+same terrain (90% of its outline within 0.33 yd of ours). Keeping ordinary refills within the welded footprint
+preserves its clearance. The circumscribed body polygon touches the collision circle along each side and supplies
+no uniform clearance for an outward refill.
 
-Measured on crop tiles of the raw extract (rawtri v2, welded by `surface_gen.build_surface` with the simplification
-as the only merge), with mesh_sections' encoders (S1 coding 0 and 1, S2) under zlib level 9. "Welded" is the surface
-before this stage:
+The original outline tolerance was measured on crop tiles of the raw extract (rawtri v2, welded by
+`surface_gen.build_surface` with simplification as the only merge), using mesh_sections' encoders (S1 coding 0
+and 1, S2) under zlib level 9. "Welded" is the surface before this stage:
 
 | tile | triangles welded / simplified | terrain triangles | vertices | S1 coding 1, zlib | S1 coding 0, zlib | S2, zlib | simplify |
 |---|---|---|---|---|---|---|---|
@@ -130,7 +131,7 @@ rounded point) and `h = 0.25` yd (half a z step).
 | Weld, heights | none in plan | a vertex is within `h + |g| r` of its own face's plane, plus the floating-point tie term (per face under 2.5e-11 yd on the crop tiles' floors) | derived; the tie term measured per face, no all-tile bound derived |
 | Weld, loops dropped whole | removes the loop's area | | not derived (no bound); measured 0 |
 | Coplanar merge (simplify, bound 0) | unchanged | unchanged | derived, exact |
-| Simplify (2.1) | removes at most the band `r` = 0.047 yd wide along an open edge off tile sides and joins; adds none | within 181/256 yd on ground, 0 on steep, of the welded surface; exact along open edges | derived, exact |
+| Simplify (2.1) | an ordinary outline cuts away at most 0.3 yd from the welded outline; a paired seam can shift within 0.3 yd | within 181/256 yd on ground, 0 on steep, of the welded surface; exact along open edges | derived, exact |
 | Decode polygon merge (`Routing/MeshPoly.lua`) | unchanged; lengths exact | unchanged | derived, exact |
 | Reachability prune (`mesh_prune.py`) | adds no triangle; removes what no route reaches or leaves by the runtime's moves, no yard bound | unchanged | exact to the runtime's moves |
 | Join test (`surface_gen.seam`, `surface_gen.round_seams_apart`) | links open edges on one lattice line, running opposite ways and overlapping | never joins a source step over 2.0 yd; can miss one within 2.0 yd that stores over it, each end rounded by up to `h + |g| r` | exact one way |
@@ -156,9 +157,9 @@ The arguments:
   bounds that area. The builder counts both cases, and both were 0 on every crop tile below.
 - **Coplanar merge and simplify.** Both remove vertices and never move one, keep each triangle's class, and bound
   the height change exactly as 2.1 states: 181/256 yd on ground, 0 on steep and liquid. A closed fan's removal keeps
-  the plan set. An outline vertex's removal replaces a run of outline vertices by a chord within 0.3 yd of each on
-  the walkable side and half a plan step on the other, so the outline stays within `r` plus 0.3 yd of the exact
-  outline inward and `r` plus half a step outward.
+  the plan set. An ordinary outline chord can cut up to 0.3 yd inward and cannot add walkable area. Its inward
+  bound relative to the clipping result is `r` plus 0.3 yd, and its outward bound is the weld's `r`. A paired seam
+  can shift within 0.3 yd, keeping the two sides joined.
 - **Decode polygon merge.** The decoder merges non-steep triangles of one class and piece across shared edges into
   strictly convex polygons. The search's cost is plan distance (`Mesh.dist`), so the walkable set and every length
   are unchanged; steep triangles stay single, so the downhill rule (8.1) reads the same normals.

@@ -206,11 +206,11 @@ class MeshHelpers(unittest.TestCase):
 
     def test_simplify_cuts_an_outline_corner_only_within_its_tolerance(self):
         # a bottom outline a -> v -> b under two strips: v goes when it is within OUTLINE_IN (4.5 steps) below the
-        # chord a -> b, and stays when further, when it is frozen, or when it is above the chord by more than
-        # OUTLINE_OUT (half a step), since the chord would add that much ground
+        # chord a -> b or exactly collinear. It stays when farther, frozen or on the side that would add ground.
         a, b, c, d, e = (0, 10, 0), (20, 10, 0), (0, 20, 0), (10, 21, 0), (20, 20, 0)
         tris = [(1, 2, 4), (1, 4, 0), (0, 4, 3), (2, 5, 4)]
         for v, frozen, removed in (
+            ((10, 10, 0), set(), 1),
             ((10, 9, 0), set(), 1),
             ((10, 6, 0), set(), 1),
             ((10, 5, 0), set(), 0),

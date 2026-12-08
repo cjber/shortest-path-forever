@@ -19,12 +19,12 @@ from mesh_in import GROUND, TILE  # noqa: E402
 from tools import surface_gen_test as scenarios  # noqa: E402
 
 
-def build_both(tiles):
+def build_both(tiles, rc=scenarios.RC):
     with tempfile.TemporaryDirectory() as raw:
-        for rc, tris in tiles.items():
-            scenarios.write_rawtri(surface_gen.tile_path(raw, 0, rc), tris)
-        reference = surface_gen.build_tile(raw, 0, scenarios.RC)
-        compiled = surface_build.build_tile(raw, 0, scenarios.RC)
+        for tile_rc, tris in tiles.items():
+            scenarios.write_rawtri(surface_gen.tile_path(raw, 0, tile_rc), tris)
+        reference = surface_gen.build_tile(raw, 0, rc)
+        compiled = surface_build.build_tile(raw, 0, rc)
     if pickle.dumps(compiled) != pickle.dumps(reference):
         raise AssertionError(f"the compiled build differs from surface_gen's: {compiled.stats} != {reference.stats}")
     return compiled

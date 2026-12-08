@@ -31,10 +31,8 @@ GROUND, STEEP, WATER, OCEAN = 0, 1, 2, 3
 SIDES = ("-X", "+X", "-Y", "+Y")  # a tile's four borders; X is the world's north axis, Y its west axis
 SAFE, DAMAGING, LETHAL = 0, 1, 2  # fall classes
 WALK, FALL, STEP = 0, 1, 3  # edge kinds
-# How far, in sixteenths of a lattice step, an outline chord may pass from the outline vertices it replaces. Inward
-# (cutting walkable area away) 72 is 0.3 yd, under the body's RADIUS. Outward (adding area) 8 is half a step, the
-# error the body polygon's corners are allowed (surface_gen.SIDES), so the outline never grows past rounding.
-OUTLINE_IN, OUTLINE_OUT = 72, 8
+# An outline chord may cut away at most 72 sixteenths of a lattice step (0.3 yd), under the body's radius.
+OUTLINE_IN = 72
 OPEN, WALL = -1, -2  # adjacency with no neighbour: an open edge (a join or gate may link it), or folded ground's wall
 
 
@@ -286,11 +284,10 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify, twins=()):
     An outline vertex v, not in frozen, goes too where its star splits into open chains x0 -> ... -> xk, one per time
     the outline passes through v (more than one at a pinch), each of at least two triangles of one class and bound.
     Each chain is planned on its own: the chord a = xk -> b = x0 must be an edge no live triangle holds, and the ring
-    a, x0 .. xk must be a simple polygon, so the refill covers exactly the chain's footprint less or plus the sliver
-    a, v, b. v and every outline vertex removed before it between a and b (skipped) must lie within OUTLINE_IN of the
-    chord on its right and OUTLINE_OUT on its left, so the outline as a whole stays within those of the welded one.
-    An outline refill takes its chain's class: the chain is one class, and the sliver it gains is within OUTLINE_OUT
-    of it. The refill's error check covers the chord where it crosses input edges.
+    a, x0 .. xk must be a simple polygon. For an ordinary outline, v and each skipped vertex between a and b must
+    lie on the chord or within OUTLINE_IN to its right. This allows the refill to cut away the sliver a, v, b while
+    preserving the clearance of the welded outline. A refill takes its chain's class. The refill's error check
+    covers the chord where it crosses input edges.
 
     The error is exact and measured against the input triangles, not the current ones: the difference of two
     piecewise planar surfaces over one footprint peaks at a corner of their overlay, so it is taken at every input
@@ -367,16 +364,17 @@ def simplify(verts, tris, cls, poly, bound, frozen, classify, twins=()):
         return [(c_ts, c) for c_ts, c in chains if len(c_ts) > 1 and len({(cls[t], bound[t]) for t in c_ts}) == 1]
 
     def near_chord(p, pa, pb, paired):
-        """Whether p is within OUTLINE_IN right of segment pa -> pb or OUTLINE_OUT left of it, in sixteenth steps."""
+        """Whether p is within OUTLINE_IN of pa -> pb, on its right unless the seam has a paired refill."""
         lx, ly = pb[0] - pa[0], pb[1] - pa[1]
         length2 = lx * lx + ly * ly
         along = (p[0] - pa[0]) * lx + (p[1] - pa[1]) * ly
         c = cross(pa, pb, p)
-        e = OUTLINE_OUT if c > 0 and not paired else OUTLINE_IN
+        if c > 0 and not paired:
+            return False
         if along <= 0 or along >= length2:
             q = pa if along <= 0 else pb
-            return 256 * ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) <= e * e
-        return 256 * c * c <= e * e * length2
+            return 256 * ((p[0] - q[0]) ** 2 + (p[1] - q[1]) ** 2) <= OUTLINE_IN * OUTLINE_IN
+        return 256 * c * c <= OUTLINE_IN * OUTLINE_IN * length2
 
     def within_cut(a, v, b, paired):
         pa, pb = verts[a], verts[b]

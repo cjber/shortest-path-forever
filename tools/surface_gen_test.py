@@ -51,11 +51,11 @@ def box(x0, y0, x1, y1, top, bottom=0.0):
     return out
 
 
-def build(tiles):
+def build(tiles, rc=RC):
     with tempfile.TemporaryDirectory() as raw:
-        for rc, tris in tiles.items():
-            write_rawtri(s.tile_path(raw, 0, rc), tris)
-        return s.build_tile(raw, 0, RC)
+        for tile_rc, tris in tiles.items():
+            write_rawtri(s.tile_path(raw, 0, tile_rc), tris)
+        return s.build_tile(raw, 0, rc)
 
 
 def centroid(mesh, t):
@@ -474,12 +474,46 @@ class SurfaceTests(unittest.TestCase):
         for a, b in ((ground, ground), (ground, steep), (steep, steep)):
             self.assertLess(a + b, s.HEIGHT)
 
+    def test_outline_refill_keeps_clearance_from_a_raw_body_obstruction(self):
+        rc = (225, 134)
+        # Five raw faces from #1347: two floor triangles and three faces of the obstacle.
+        a = (-13012.5, -829.1666870117188, 70.40533447265625)
+        b = (-13016.6669921875, -829.1666870117188, 70.91609191894531)
+        c = (-13014.5830078125, -831.25, 70.42556762695312)
+        d = (-13016.6669921875, -833.3333129882812, 71.0226821899414)
+        p = (-13015.6376953125, -830.8004150390625, 72.8238525390625)
+        q = (-13015.1689453125, -830.765625, 70.65119171142578)
+        r = (-13017.9462890625, -830.60498046875, 70.78409576416016)
+        u = (-13017.8330078125, -830.8004150390625, 72.93892669677734)
+        v = (-13015.4560546875, -830.3671875, 73.2125244140625)
+        floor = (b, d, c)
+        triangles = [((a, b, c), s.TERRAIN, 0), (floor, s.TERRAIN, 0)]
+        triangles += [(t, raw_extract.SOURCE_DOODAD, 0) for t in ((p, q, r), (r, u, p), (v, p, u))]
+        center = (-13015.644666666667, -830.4126666666671)
+        blocker = tuple(0.94 * left + 0.06 * right for left, right in zip(p, q, strict=True))
+        gx, gy, base = s.plane(floor)
+        floor_z = gx * center[0] + gy * center[1] + base
+        self.assertLess(s.STEP, blocker[2] - floor_z)
+        self.assertLess(blocker[2] - floor_z, s.HEIGHT)
+        self.assertLess(math.dist(center, blocker[:2]), s.RADIUS)
+
+        mesh = build({rc: triangles}, rc)
+        self.assertGreater(len(mesh.tris), 0)
+        for t in mesh.tris:
+            pts = [mesh.world(i) for i in t]
+            self.assertFalse(
+                min(p[2] for p in pts) <= floor_z + 0.25
+                and max(p[2] for p in pts) >= floor_z - 0.25
+                and all(s.left_of(p, q)(center) >= -1e-9 for p, q in zip(pts, pts[1:] + pts[:1], strict=True)),
+                f"refill enters the obstructed body footprint: {pts}",
+            )
+
     def test_an_outline_moves_by_no_more_than_its_tolerance(self):
         # a flat ground face whose bottom bends out by one step (1/15 yd) at B and whose slanted top edge crosses the
         # hot cells of three corners of a deck a yard below, within the step: one on it, one just outside, one just
         # inside. Outline vertices go while the
-        # chord stays within mesh_in.OUTLINE_IN inside and OUTLINE_OUT outside the welded outline, so every corner of
-        # the face stays within the cell's half-diagonal r plus OUTLINE_IN of the outline
+        # chord stays within mesh_in.OUTLINE_IN inside the welded outline. Every corner stays within the cell's
+        # half-diagonal r plus OUTLINE_IN of the outline.
         q = Fraction(1, 15)
         face = [(200, 200), (230, 200 - q), (260, 200), (260, 230), (200, 226)]
         a, b, c, d, e, f, g, h = ((x, y, 0.0) for x, y in (*face, (200, 210), (230, 210), (260, 210)))
@@ -489,7 +523,7 @@ class SurfaceTests(unittest.TestCase):
         for x, y in ((230, 228), (215 + 8 * q, 227 + q), (245 + 7 * q, 229)):
             tris.append((((x, y, -1.0), (x + 1, y + 2, -1.0), (x - 1, y + 2, -1.0)), s.TERRAIN, 0))
         mesh = build({RC: [(tuple((float(x), float(y), z) for x, y, z in t), src, liq) for t, src, liq in tris]})
-        self.assertEqual(mesh.stats["outline_simplified_away"], 6)
+        self.assertEqual(mesh.stats["outline_simplified_away"], 5)
         edges = {(tri[k], tri[(k + 1) % 3]) for tri in mesh.tris for k in range(3)}
         outline = [(mesh.verts[u][:2], mesh.verts[w][:2]) for u, w in edges if (w, u) not in edges]
 
