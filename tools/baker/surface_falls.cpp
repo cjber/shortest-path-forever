@@ -76,6 +76,7 @@ struct Landing {
     i64 h[3];               // its corners' heights
     Tri world;              // its corners in world yards
     int floor;              // its floor (`floors`)
+    int source;  // its representative original face
 };
 
 // Each triangle's floor in s: its smallest triangle among the triangles of its own kind (ground or steep) reached from it
@@ -276,6 +277,69 @@ static bool body_blocked(const Faces &faces, const Tri &floor, double x, double 
     return false;
 }
 
+// A riser at or below the higher stored endpoint can be stepped over. A raw wall above this permitted
+// step height cannot intersect the body axis anywhere inside the encoded chord.
+static bool wall_crosses_step(const Faces &faces, const P3 &p, const P3 &q, double high) {
+    const Box box{std::min(p.x, q.x), std::min(p.y, q.y), std::min(p.z, q.z),
+                  std::max(p.x, q.x), std::max(p.y, q.y), high};
+    if (p.x == q.x && p.y == q.y) return false;
+    const mpq_class x(p.x), y(p.y), z(p.z), dx = mpq_class(q.x) - x, dy = mpq_class(q.y) - y, dz = mpq_class(q.z) - z;
+    const mpq_class length2 = dx * dx + dy * dy, upper(high), head(HEIGHT);
+    // Intersect the wall with the vertical plane containing the chord, then clip the intersection
+    // to the open body strip over the chord. Do this in rational coordinates, including coplanarity.
+    for (int g : faces.near(box, 0)) {
+        const Box &bounds = faces.box[g];
+        if (bounds.x0 > box.x1 || bounds.x1 < box.x0 || bounds.y0 > box.y1 || bounds.y1 < box.y0 ||
+            bounds.z0 >= std::max(p.z, q.z) + HEIGHT || bounds.z1 <= high || faces.source[g] == LIQUID ||
+            faces.source[g] == WMO_LIQUID)
+            continue;
+        const Tri &tri = faces.tris[g];
+        P3 n;
+        normal(tri, n.x, n.y, n.z);
+        if (std::abs(n.z) >= COS_STEEP * std::hypot(n.x, n.y, n.z)) continue;
+        Q2 at[3];
+        mpq_class side[3];
+        for (int i = 0; i < 3; ++i) {
+            const mpq_class tx = mpq_class(tri[i].x) - x, ty = mpq_class(tri[i].y) - y;
+            side[i] = dx * ty - dy * tx;
+            at[i] = {(dx * tx + dy * ty) / length2, mpq_class(tri[i].z)};
+        }
+        vector<Q2> span;
+        for (int i = 0; i < 3; ++i) {
+            const int j = (i + 1) % 3;
+            const mpq_class &a = side[i], &b = side[j];
+            if (a == 0) span.push_back(at[i]);
+            if ((a < 0 && b > 0) || (a > 0 && b < 0)) {
+                const mpq_class t = a / (a - b);
+                span.push_back({at[i].x + t * (at[j].x - at[i].x), at[i].y + t * (at[j].y - at[i].y)});
+            }
+        }
+        auto clip = [&](auto eval) {
+            vector<Q2> next;
+            for (size_t i = 0; i < span.size(); ++i) {
+                const Q2 &a = span[i], &b = span[(i + 1) % span.size()];
+                const mpq_class u = eval(a), v = eval(b);
+                if (u >= 0) next.push_back(a);
+                if ((u < 0 && v > 0) || (u > 0 && v < 0)) {
+                    const mpq_class t = u / (u - v);
+                    next.push_back({a.x + t * (b.x - a.x), a.y + t * (b.y - a.y)});
+                }
+            }
+            span = std::move(next);
+        };
+        clip([](const Q2 &p) { return p.x; });
+        clip([](const Q2 &p) { return mpq_class(1 - p.x); });
+        clip([&](const Q2 &p) { return mpq_class(p.y - upper); });
+        clip([&](const Q2 &p) { return mpq_class(z + p.x * dz + head - p.y); });
+        if (span.empty()) continue;
+        Q2 middle{0, 0};
+        for (const Q2 &point : span) middle.x += point.x, middle.y += point.y;
+        middle.x /= span.size(), middle.y /= span.size();
+        if (middle.x > 0 && middle.x < 1 && middle.y > upper && middle.y < z + middle.x * dz + head) return true;
+    }
+    return false;
+}
+
 // The best contact of one kind past a ledge that the move can take: the highest (z, 1/Z_BASE_STEPS yd), then the
 // nearest in plan to the edge's midpoint (d, squared steps), then the smaller tile and triangle. A contact the move
 // cannot take (a fall that hurts, say) leaves the next best.
@@ -399,6 +463,8 @@ static L2 stored_ledge(const Surf &own, int t, const Q2 &p) {
 struct StoredMove {
     mpq_class drop;
     i64 run2;
+    L2 landing;
+    mpq_class ledge_height;
 };
 
 // Drop in yards and squared run in lattice steps between the stored ledge and landing. Match
@@ -417,7 +483,8 @@ static StoredMove stored_move(const Surf &own, int t, const L2 &ledge, const Lan
                                {l.stored[2].x, l.stored[2].y}, n.x, n.y);
     const i64 dx = landing.x - ledge.x - l.dr * TILE_STEPS;
     const i64 dy = landing.y - ledge.y - l.dc * TILE_STEPS;
-    return {plane_yards(s, own.z_base, ledge) - plane_yards(l.stored, l.z_base, landing), dx * dx + dy * dy};
+    const mpq_class start = plane_yards(s, own.z_base, ledge);
+    return {start - plane_yards(l.stored, l.z_base, landing), dx * dx + dy * dy, landing, start};
 }
 
 // The body cannot drop through a closed gap in a surface that it cannot fit into: wherever its axis stands over such a
@@ -610,6 +677,7 @@ int main(int argc, char **argv) {
             for (int t = 0; t < (int)s->tris.size(); t++) {
                 const ITri &tri = s->tris[t];
                 Landing l = {dr, dc, t, {s->verts[tri[0]], s->verts[tri[1]], s->verts[tri[2]]}, s->z_base};
+                l.source = s->source[t];
                 l.la = s->lattice(tri[0], -dr, -dc), l.lb = s->lattice(tri[1], -dr, -dc);
                 l.lc = s->lattice(tri[2], -dr, -dc);
                 for (int k = 0; k < 3; k++) l.h[k] = s->z_base + Z_UNIT * l.stored[k].z;
@@ -630,6 +698,36 @@ int main(int argc, char **argv) {
     vector<int> own_faces;
     bool faces_loaded = false;
 
+    std::map<std::pair<int, int>, Faces> neighbour_faces;
+    struct Support {
+        Plane plane;
+        vector<Poly2> patches;
+    };
+    std::map<std::tuple<int, int, int>, Support> support;
+    auto supported_height = [&](int rr, int cc, int id, const P3 &p) {
+        auto [it, fresh] = support.try_emplace({rr, cc, id});
+        Support &f = it->second;
+        if (fresh) {
+            const Faces *raw = &faces;
+            if (rr != r || cc != c) {
+                auto [tile, missing] = neighbour_faces.try_emplace({rr, cc});
+                if (missing) {
+                    vector<int> own;
+                    load_faces(raw_dir, map_id, rr, cc, tile->second, own);
+                }
+                raw = &tile->second;
+            }
+            const int cls = floor_class(raw->tris.at(id), raw->source.at(id), raw->liquid.at(id));
+            if (cls != NONE) f.patches = floor_pieces(*raw, id, cls, f.plane);
+        }
+        for (const Poly2 &patch : f.patches) {
+            bool inside = true;
+            for (size_t i = 0; i < patch.size() && inside; ++i)
+                inside = left_of(patch[i], patch[(i + 1) % patch.size()], p.x, p.y) >= 0;
+            if (inside) return f.plane.gx * p.x + f.plane.gy * p.y + f.plane.c;
+        }
+        return p.z;
+    };
     std::map<std::string, i64> stats;
     for (const char *key : {"ledge_edges", "uphill", "no_step", "no_landing", "beyond_safe", "walled", "narrow_gap", "stored_no_drop",
                             "steps", "steps_cross_tile", "falls", "falls_cross_tile"})
@@ -822,8 +920,31 @@ int main(int argc, char **argv) {
             auto stored_step = [&](const Contact &k) {
                 double end[3];
                 written(k, end);
-                const StoredMove move = stored_move(own, t, ledge_of(k), *k.best, end, r, c);
-                return abs(move.drop) <= STEP_UP && mpq_class(move.run2) <= reach2;
+                const L2 q = ledge_of(k);
+                const Landing &l = *k.best;
+                const StoredMove move = stored_move(own, t, q, l, end, r, c);
+                if (abs(move.drop) > STEP_UP || mpq_class(move.run2) > reach2) return false;
+                const P3 start{ox + double(q.x - XY_BIAS) / XY_STEPS, oy + double(q.y - XY_BIAS) / XY_STEPS,
+                               move.ledge_height.get_d()};
+                const P3 landing{tile_origin_x(r + l.dr) + double(move.landing.x - XY_BIAS) / XY_STEPS,
+                                 tile_origin_x(c + l.dc) + double(move.landing.y - XY_BIAS) / XY_STEPS,
+                                 mpq_class(move.ledge_height - move.drop).get_d()};
+                const double upper = std::max(start.z, landing.z);
+                if (wall_crosses_step(faces, start, landing, upper)) {
+                    // Recover the original floor height only where its carved patch supports this endpoint.
+                    // A raw lip below that floor cannot cross the body over the step.
+                    const double source = supported_height(r, c, own.source[t], start);
+                    const double target = supported_height(r + l.dr, c + l.dc, l.source, landing);
+                    const double floor = std::max({source, target, upper});
+                    if (floor == upper || wall_crosses_step(faces, start, landing, floor)) {
+                        stats["blocked_encoded_step"]++;
+                        any_walled = true;
+                        if (!l.dr && !l.dc) refused.insert(l.t);
+                        return false;
+                    }
+                }
+                if (!l.dr && !l.dc) refused.erase(l.t);
+                return true;
             };
             const vector<Contact> steps = step.choose_each([&](Contact &k) {
                 if (!open(k, true)) return false;

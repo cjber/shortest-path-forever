@@ -22,9 +22,12 @@ ground the walk already takes, in place of ground past a gap. A move is not take
 point of the ledge at the foot of a wall (the build's own body test blocks the point one lattice step past the edge
 there, with the body on the higher of the ledge and the contact, since a step up lifts it onto the contact): the body
 leaves instead from the edge's lattice crossing clear of the wall nearest that point that still meets the surface within
-the radius at a contact of the same kind; the stage writes the tile's own surfaces a wall keeps from every such point
-(walled). A fall of FALL_SAFE or more, or within mesh_landing.EPS of it, is not baked (the client's
-damaging falls); the next best contact stands in for one not taken. Nor is a fall through a gap narrower than the body:
+the radius at a contact of the same kind. A raw wall above both endpoints' floors can also block the centerline of the
+stored step. The stage checks the original floor where its carved patch supports the endpoint, so a lip at the
+original floor height is passable even when the floor rounds down. The stage writes the tile's own surfaces a wall
+keeps from every eligible contact (walled). A fall of FALL_SAFE or more, or within mesh_landing.EPS of it, is not baked,
+since the client damages it. The next best contact stands in for one not taken. Nor is a fall through a gap narrower
+than the body:
 off an edge of a hole in the surface (a ring of open and wall edges on no tile border, winding over itself nowhere in
 plan) every point of which lies strictly within RADIUS of its ring, to below the ring's lowest corner. The body's axis
 cannot stand over such a gap clear of its rim, so it rests on the rim. A step across the gap stays. The stage writes

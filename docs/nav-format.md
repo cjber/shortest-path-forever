@@ -561,8 +561,10 @@ The producer takes the ledge edge and both triangles from the falls stage (`tool
 the step and the fall on them: the ledge's edge belongs to `start_tri`, and of the surfaces past that edge within the
 radius and no more than `STEP_UP` above it, the step lands on the highest within `STEP_UP` below it and the fall on the
 highest lower than that, the nearest the edge's midpoint in plan of equally high ones, then the smaller `(row, col)`
-and triangle. One wall
-test, the body standing one lattice step past the edge, refuses both. A fall through a gap narrower than the body is not
+and triangle. The body test one lattice step past the edge can refuse either move. A step is also refused when a
+raw wall crosses its stored centerline above both floor heights and below the body's collision height. A point
+supported by the representative original carved floor patch uses that floor when it is higher than the stored one.
+A fall through a gap narrower than the body is not
 written: a hole of the tile's surface (a ring of open and wall edges on no tile border, winding 0 or -1 at every plan
 point, so it bounds one gap even where two levels touch along a step) every point of which lies strictly within the
 radius of its ring, decided exactly by branch and bound, gives no fall landing below the ring's lowest corner. The

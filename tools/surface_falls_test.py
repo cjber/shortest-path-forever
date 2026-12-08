@@ -304,6 +304,24 @@ class SurfaceFallTests(unittest.TestCase):
             heights.add(round(step.height, 1))
         self.assertEqual(heights, {1.5, -1.5})
 
+    def test_a_raw_wall_between_same_height_floors_blocks_steps_both_ways(self):
+        # The body probe at step height misses this thin wall. Neither flat step can cross the wall's face.
+        near = quad((212, 212, 5), (218, 212, 5), (218, 224, 5), (212, 224, 5), source=raw_extract.SOURCE_WMO)
+        far = quad((218.4, 212, 5), (224, 212, 5), (224, 224, 5), (218.4, 224, 5), source=raw_extract.SOURCE_WMO)
+        wall = quad(
+            (218.2, 210, 5), (218.2, 226, 5), (218.2, 226, 6.5), (218.2, 210, 6.5), source=raw_extract.SOURCE_WMO
+        )
+        unobstructed, _other, radius, _stats = falls(near + far)
+        blocked, _other, _radius, stats = falls(near + far + wall)
+        self.assertEqual(
+            {(step.start[0], step.end[0]) for step in unobstructed.falls}, {(218.0, 218.4), (218.4, 218.0)}
+        )
+        for step in unobstructed.falls:
+            self.assertEqual(step.kind, mesh_in.STEP)
+            self.assert_stored_step(step, radius)
+        self.assertEqual(blocked.falls, [])
+        self.assertGreater(stats.get("blocked_encoded_step", 0), 0)
+
     def test_a_step_up_a_stair_is_not_walled_by_the_next_tread(self):
         # ground, a tread a yard up one lattice step east of it, and the next tread's riser, 1 to 2.5 yd up, starting
         # just within the body's radius of the point past the ground's edge: the riser stands in the body over the

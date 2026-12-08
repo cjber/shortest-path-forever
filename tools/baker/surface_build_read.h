@@ -16,7 +16,7 @@ struct Surf {
     i64 z_base;
     vector<V3> verts;
     vector<ITri> tris;
-    vector<int> cls;
+    vector<int> cls, source;
     vector<std::array<int, 3>> adj;
     std::set<std::pair<int, int>> joined;  // (triangle, edge) of every join's two edges
     vector<std::pair<int, int>> joins;      // the two triangles of every join
@@ -57,11 +57,12 @@ static bool read_surf(const std::string &dir, int map_id, int r, int c, Surf &s)
     s.verts.resize(i32());
     for (auto &v : s.verts) v.x = i32(), v.y = i32(), v.z = i32();
     int ntris = i32();
-    s.tris.resize(ntris), s.cls.resize(ntris), s.adj.resize(ntris);
+    s.tris.resize(ntris), s.cls.resize(ntris), s.adj.resize(ntris), s.source.resize(ntris);
     for (int t = 0; t < ntris; t++) {
         for (int k = 0; k < 3; k++) s.tris[t][k] = i32();
         s.cls[t] = i32();
-        at += 2 * 4;  // poly, piece
+        s.source[t] = i32();
+        at += 4;  // piece
         for (int k = 0; k < 3; k++) s.adj[t][k] = i32();
     }
     for (int n = i32(); n > 0; n--) {
