@@ -258,22 +258,42 @@ def encode_tile(out_dir, map_id, rc, threads):
 
 
 def verify_resume(out, args, binaries, seeds):
-    """Bind resumable outputs to the surface and raw files from their first bake."""
+    """Bind every resumable pass to its producers, seed points and input bytes."""
     digest = hashlib.sha256()
+
+    def add(path, label):
+        with path.open("rb") as stream:
+            digest.update(f"{label}\0".encode())
+            digest.update(hashlib.file_digest(stream, "sha256").digest())
+
     for binary in binaries:
-        digest.update(binary.parent.name.encode())
-    sources = ("mesh_bake.py", "mesh_prune.py", "mesh_in.py", "surface_falls.py", "surface_gen.py", "mesh_portals.py")
-    for name in sources:
-        digest.update(Path(__file__).with_name(name).read_bytes())
-    digest.update(seeds)
+        add(binary, f"native/{binary.name}")
+    root = mesh_gen.ROOT
+    bake_dir = root / "tools/baker"
+    # Python stages and their local imports, plus the Lua exporters invoked by encode and pack.
+    sources = """grid.py mesh_bake.py mesh_blocks.py mesh_corners.lua mesh_finish.py mesh_flood.lua mesh_gen.py
+        mesh_in.py mesh_landing.py mesh_layout.py mesh_portals.py mesh_prune.py mesh_range.py mesh_raw.py
+        mesh_sections.py mesh_seeds.lua mesh_units.py overhead.py player.py raw_extract.py surface_bake.py
+        surface_build.py surface_falls.py surface_gen.py terrain.py"""
+    for source in sorted(
+        [
+            *(bake_dir / name for name in sources.split()),
+            root / "tests/mesh_env.lua",
+            root / "tools/forever_tools/fsio.py",
+            *(root / "Routing").glob("Mesh*.lua"),
+        ]
+    ):
+        add(source, source.relative_to(root))
+    digest.update(b"seeds\0" + hashlib.sha256(seeds).digest())
+    # Stream each selected tile once. A same-size replacement with a restored timestamp can still change the bake.
     for directory, suffix in ((args.surf_dir, "surf"), (args.raw_dir, "rawtri")):
         directory = Path(directory).resolve()
-        for map_id in sorted(args.maps):
+        for map_id in sorted(set(args.maps)):
+            digest.update(f"{suffix}/{map_id}\0".encode())
             for path in sorted((directory / str(map_id)).glob(f"*.{suffix}")):
                 if suffix == "surf" and not surface_build.current(path):
                     sys.exit(f"{path} needs a current surface build")
-                stat = path.stat()
-                digest.update(f"{path}\0{stat.st_size}\0{stat.st_mtime_ns}\n".encode())
+                add(path, path.relative_to(directory))
     stamp = out / ".surface-inputs"
     value = digest.hexdigest().encode()
     if stamp.exists():

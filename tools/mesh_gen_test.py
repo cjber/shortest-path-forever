@@ -4,17 +4,23 @@ python3 -I tools/mesh_gen_test.py (the coding 1 tests are in tools/mesh_coding_t
 """
 
 import math
+import os
 import random
+import shutil
+import struct
 import subprocess
 import sys
 import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
+import mesh_bake  # noqa: E402
 import mesh_blocks  # noqa: E402
 import mesh_finish  # noqa: E402
 import mesh_gen  # noqa: E402
@@ -23,6 +29,7 @@ import mesh_landing  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
 import mesh_units  # noqa: E402
+import surface_build  # noqa: E402
 import surface_gen  # noqa: E402
 from grid import KEY  # noqa: E402
 
@@ -632,6 +639,48 @@ class LandingChoice(unittest.TestCase):
         far = (7, ((7199, 1623, 100.0), (7171, 1851, 103.0), (7164, 1666, 103.0)))
         near = (9, ((7196, 1655, 100.0), (7198, 1636, 100.0), (7196, 1656, 100.5)))
         self.assertEqual(mesh_landing.landing_triangle(ledge, 0, [far, near], False), (9, False))
+
+
+class BakeResume(unittest.TestCase):
+    def test_resume_uses_producer_and_tile_contents(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for name in ("tools/baker", "Routing"):
+                shutil.copytree(ROOT / name, root / name, ignore=shutil.ignore_patterns("__pycache__"))
+            for name in ("tests/mesh_env.lua", "tools/forever_tools/fsio.py"):
+                path = root / name
+                path.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copyfile(ROOT / name, path)
+            out = root / "out"
+            out.mkdir()
+            surf = root / "surface/0/00_00.surf"
+            raw = root / "raw/0/00_00.rawtri"
+            surf.parent.mkdir(parents=True)
+            raw.parent.mkdir(parents=True)
+            surf.write_bytes(surface_build.MAGIC + struct.pack("<i", surface_build.VERSION) + b"surface")
+            raw.write_bytes(b"raw")
+            binary = root / "native"
+            binary.write_bytes(b"native")
+            args = SimpleNamespace(surf_dir=surf.parents[1], raw_dir=raw.parents[1], maps=[0])
+            with (
+                patch.object(mesh_gen, "ROOT", root),
+                patch.object(mesh_bake, "__file__", root / "tools/baker/mesh_bake.py"),
+            ):
+
+                def verify():
+                    mesh_bake.verify_resume(out, args, (binary,), b"seeds")
+
+                verify()
+                verify()
+                for path in (root / "tools/baker/mesh_layout.py", root / "Routing/MeshGraph.lua", raw, surf, binary):
+                    with self.subTest(path=path.relative_to(root)):
+                        before, metadata = path.read_bytes(), path.stat()
+                        path.write_bytes(before[:-1] + bytes([before[-1] ^ 1]))
+                        os.utime(path, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+                        with self.assertRaisesRegex(SystemExit, "different baked inputs"):
+                            verify()
+                        path.write_bytes(before)
+                        verify()
 
 
 if __name__ == "__main__":
