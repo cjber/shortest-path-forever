@@ -4,7 +4,8 @@ scenario("The journey's current walking row gives one cave entrance instruction"
 	local player = sim.world.player
 	player.faction, player.race, player.raceFile = "Alliance", "Human", "Human"
 	player.map, player.x, player.y = 1429, 0.6, 0.5
-	player.worldY, player.worldX, player.instance = -9106.57, -545.27, 0
+	-- On the ground above the mine: the old point sat on the cliff top, where the mesh walks down the outside.
+	player.worldY, player.worldX, player.instance = -9066.6, -550.3, 0
 	sim.world.maps[947] = { name = "Azeroth", mapType = 1 }
 	sim.world.maps[1415] = { name = "Eastern Kingdoms", parent = 947, mapType = 2 }
 	sim.world.maps[1429] = { name = "Elwynn Forest", parent = 1415, mapType = 3 }
