@@ -10,26 +10,6 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
-## [2.0.0] - 2026-12-01
-
-<!-- discord-image: docs/screenshots/floors.png -->
-
-### Changed
-
-- **Walks follow the ground you can walk.** Every walk is planned on a detailed walking map of floors, stairs, ramps and lifts. In Undercity, Ironforge, Stormwind, Orgrimmar, Thunder Bluff and in caves and mines, a walk keeps to the real floors and passages and ends on the floor you asked for. (#1015, #1328)
-- **Slopes and walls.** Walks keep to ground you can climb and go round mountains, cliffs and walls, taking a steep slope only downhill when that is shorter. Beside water, such as the Stormwind canals, they keep to the banks unless water walking is on. (#1108, #1283, #1329, #1347, #1415)
-- **Safe drops.** A route can drop from a ledge or cliff when the fall is under 14.57 yards, the height the game lets you survive unharmed. It never takes a longer fall. (#1474)
-- **The walking map loads as you need it.** Logging in reads only a list of areas, and each area loads when a route first needs it, so memory stays low and the first route is ready within seconds. Later routes reuse the areas already read. (#971, #1280, #1330, #1431)
-- **Short walks.** A route under 200 yards is planned and shown, planning the same route again picks up where it left off, and a goal close by is walked to rather than reached by a ride out and back. (#1300, #1358, #1414)
-
-### Removed
-
-- **Follow roads and Road detour allowance.** Walks take the quickest way over the ground you can walk, so these two Guidance settings are gone.
-
-### For addon authors
-
-- `NavVersion()` names the walking mesh, so it changes with this release and every walk path and cost cached under an earlier value is stale. A checkout without a version token reports `mesh/` and each map's tile digest. The function and its contract are unchanged.
-
 ## [1.55.0] - 2026-12-07
 
 <!-- discord-image: docs/screenshots/docks.png -->

@@ -570,8 +570,10 @@ landing is stored at the triangle's point nearest the end in space, computed in 
 point in plan, ties to the smaller `(x, y)` (`mesh_in.end_point`). Every landing's tile has a surface and is encoded;
 the encoder refuses a landing on a triangle its tile's prune dropped, since the prune seeds every landing it is given.
 
-Class from the fall height `h` yd: safe below 14.57, lethal at 69.03 or more (damage fraction `0.018*h - 0.2426`
-reaches 1), damaging between. The falls stage writes only safe falls, and the encoder refuses a record of any other
+The bake uses TrinityCore’s `Player::HandleFall` model. It classifies a drop under 14.57 yd as safe and a drop at
+or above 69.03 yd as lethal (the damage fraction `0.018*h - 0.2426` reaches 1). The intervening heights are
+classed as damaging. Calibration against the Forever client is tracked in #1474. The falls stage writes only the
+safe class, and the encoder refuses a record of any other
 class or of a kind other than step or fall (`mesh_layout.fall_records`), so a link row stores no class.
 
 ### 4.5 Reachability (S1 comp, S3 arcs)
@@ -673,9 +675,9 @@ enough for indices of 2^16 and more (two more bytes per index, about six indices
 unmeasured and larger. This is an estimate from those counts, not a measurement: the decoder's owner measures the
 heap per simplified tile and sets the cache size from it.
 
-Decode is a coroutine that yields every work budget slice (about 1 ms) so a frame never exceeds the 3 ms worst-frame
-budget. The cache holds the decoded tiles the heap budget allows and evicts the least recently used; the whole Lua heap
-stays under 50 MB.
+Decode runs in a coroutine with checkpoints between chunks of work. Native inflation runs in one call. The target
+is a worst frame of 3 ms and a Lua heap below 50 MB. The tile cache evicts its least recently used entries. The
+compressed terrain strings also occupy Lua heap for the lifetime of the addon.
 
 ## 7. Producer notes
 
