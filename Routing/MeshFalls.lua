@@ -68,77 +68,55 @@ function MeshTile.FallFrom(tile)
 	return tile.fallFrom
 end
 
--- Only reverse search needs this index. The bitmap skips the binary search for triangles with no ledge records.
-local function byTriangle(tile)
-	if not tile.fallByTriangle then
-		local starts, maxStart, bits, marked = {}, 0, {}, {}
-		tile.eachStart(function(f, t)
-			starts[#starts + 1] = t * RECORDS + f
-			maxStart = math.max(maxStart, t)
-			if not marked[t] then
-				marked[t] = true
-				local i = floor(t / 8) + 1
-				bits[i] = (bits[i] or 0) + 2 ^ (t % 8)
+-- Resolve each same-tile landing once, rather than visiting the same ledge from each nearby polygon.
+local function landings(tile)
+	local into, unresolved = {}, {}
+	tile.eachStart(function(f, t)
+		if T.Row(tile, f).here then
+			local finish = T.Finish(tile, f, true)
+			if finish then
+				into[#into + 1] = polyOf(tile, finish) * RECORDS + f
+			else
+				unresolved[#unresolved + 1] = t * RECORDS + f
 			end
-		end)
-		local packed = Packer()
-		for i = 1, floor(maxStart / 8) + 1 do
-			packed.put(bits[i] or 0, 1)
 		end
-		tile.fallByTriangle =
-			{ records = byStart(tile, starts, maxStart, false), present = packed.done(), last = maxStart }
-		T.Grew(tile)
-	end
-	return tile.fallByTriangle
+		Check()
+	end)
+	tile.unresolvedLandings = #unresolved > 0 and byStart(tile, unresolved, tile.nt, false) or nil
+	tile.landInto = byStart(tile, into, tile.np, false)
+	T.Grew(tile)
 end
 
-local EMPTY = {}
----The steps and falls landing in polygon P within the tile, as a FallFrom list (nil for none). A reverse search reads
----it; it finds every landing, which a forward walk never does. Needs Polygons and Records. Only the landings that can
----reach P are derived: a landing's contact lies in its triangle and within REACH of the ledge edge (Routing/
----MeshGraph.lua `landingTriangle`), so the ledge triangle meets P's box widened by REACH. A function, not an indexed
----table: deriving a landing may yield the slice, which no metamethod can.
-function MeshTile.LandInto(tile, P)
-	local lists = tile.landInto
-	if not lists then
-		lists = setmetatable({}, { __mode = "v" })
-		tile.landInto = lists
-	end
-	local list = lists[P]
-	if list ~= nil then
-		return list or nil
-	end
-	local fallAt, REACH = byTriangle(tile), T.REACH + 1e-6
+-- Preserve the error for a bad derived record only when its ledge could reach the polygon being searched.
+local function checkUnresolved(tile, P, unresolved)
 	local first, m = T.polygon(tile, P)
 	local x0, y0, x1, y1 = math.huge, math.huge, -math.huge, -math.huge
 	for k = 0, m - 1 do
 		local x, y = T.LocalVertex(tile, T.cornerOf(tile, T.slot(tile, first + k)))
 		x0, y0, x1, y1 = math.min(x0, x), math.min(y0, y), math.max(x1, x), math.max(y1, y)
 	end
-	-- Finish may yield, so collect the records before resolving landings.
-	local cands = {}
-	local records, present, last = fallAt.records, fallAt.present, fallAt.last
-	T.Near(tile, x0 - REACH, y0 - REACH, x1 + REACH, y1 + REACH, function(t)
-		if t <= last and T.bitAt(present, t) then
-			for _, f in ipairs(records[t] or EMPTY) do
-				cands[#cands + 1] = f
-			end
+	local reach, failed = T.REACH + 1e-6, nil
+	T.Near(tile, x0 - reach, y0 - reach, x1 + reach, y1 + reach, function(t)
+		local records = unresolved[t]
+		if records and not failed then
+			failed = records[1]
 		end
 	end)
-	for _, f in ipairs(cands) do
-		if T.Row(tile, f).here and polyOf(tile, T.Finish(tile, f)) == P then
-			list = list or {}
-			list[#list + 1] = f
-		end
-		Check()
+	if failed then
+		T.Finish(tile, failed)
 	end
-	if list then
-		table.sort(list)
+end
+
+---The steps and falls landing in polygon P within the tile, in record order or nil for none. A function, not an
+---indexed table: deriving the tile's landings can yield the slice.
+function MeshTile.LandInto(tile, P)
+	if not tile.landInto then
+		landings(tile)
 	end
-	-- a polygon with none is kept too (false outlives the weak table's collections): a search asks for every polygon
-	-- it expands
-	lists[P] = list or false
-	return list
+	if tile.unresolvedLandings then
+		checkUnresolved(tile, P, tile.unresolvedLandings)
+	end
+	return tile.landInto[P]
 end
 
 -- Neighbouring tiles by side: 0 = -X (row + 1), 1 = +X (row - 1), 2 = -Y (col + 1), 3 = +Y (col - 1).

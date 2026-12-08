@@ -371,7 +371,7 @@ local function readOf(tile)
 	return read
 end
 -- rec's landing triangle, derived when the bake left it to the runtime; true when it derived one
-local function landing(rec)
+local function landing(rec, allowMissing)
 	if rawget(rec, "finish") then
 		return false
 	end
@@ -380,6 +380,9 @@ local function landing(rec)
 	local tile = rec.tile
 	local finish = landingTriangle(tile, rec.start, rec.edge, rec.step)
 	if not finish then
+		if allowMissing then
+			return nil
+		end
 		local what = rec.step and "step" or "fall"
 		local msg = "mesh tile %d_%d: no landing for the derived %s from triangle %d edge %d"
 		error(msg:format(tile.row, tile.col, what, rec.start, rec.edge))
@@ -914,14 +917,14 @@ function MeshTile.ProbeFinish(rec)
 end
 
 ---Record f's landing triangle, derived alone when the bake left it to the runtime: an index over every landing
----(LandInto) reads no ledge or landing points.
-function MeshTile.Finish(tile, f)
+---(LandInto) reads no ledge or landing points. With allowMissing it returns nil for an unresolvable derived record.
+function MeshTile.Finish(tile, f, allowMissing)
 	local rec = T.Row(tile, f)
-	if landing(rec) then
+	if landing(rec, allowMissing) then
 		tile.readBytes = tile.readBytes + 40
 		T.Grew(tile)
 	end
-	return rec.finish
+	return rawget(rec, "finish")
 end
 
 ---Record f's ledge in global steps, without its landing: a search bounds a fall by it before deriving the landing.

@@ -78,10 +78,23 @@ assert(
 	"the topology probe must leave lazy landing derivation to exact search: " .. tostring(reached)
 )
 
+-- A reverse lookup away from the bad ledge still succeeds. One that could use it keeps the strict error.
+local tile = T.Get(MAP, ROW, COL)
+T.Bind(tile)
+T.Records(tile)
+local function polygon(x, y, z)
+	local wx, wy = build.world(ROW, COL, x, y)
+	return T.polyOf(tile, assert(T.Locate(tile, wx * T.STEPS, wy * T.STEPS, z)))
+end
+local away, result = pcall(T.LandInto, tile, polygon(1300, 400, 0))
+assert(away and result == nil, "an unrelated invalid landing cannot fail a reverse lookup")
+local atLedge, err = pcall(T.LandInto, tile, T.polyOf(tile, T.Row(tile, 1).start))
+assert(not atLedge and err:find("no landing for the derived fall", 1, true), "reverse lookup at the invalid ledge")
+
 -- the record a search reads at a ledge it passes again and again, with the collector running between the reads: its
 -- landing point is derived (LAND_DERIVED bit 0), its triangle stored
 install(1)
-local tile = T.Get(MAP, ROW, COL)
+tile = T.Get(MAP, ROW, COL)
 T.Bind(tile)
 T.Records(tile)
 local lx, ly = T.Record(tile, 1).lx, T.Record(tile, 1).ly
@@ -97,3 +110,17 @@ assert(T.Bytes(tile) == kept, "a record read again keeps nothing more")
 tile.read, tile.readBytes = nil, nil
 assert(kept > T.Bytes(tile), "the tile's bytes include the landings it keeps")
 print("fall index: a record read once derives its landing once")
+
+-- The reverse index visits each valid record once, including when nearby polygons share its candidate buckets.
+local Finish, reads = T.Finish, 0
+T.Finish = function(...)
+	reads = reads + 1
+	return Finish(...)
+end
+local landing = T.polyOf(tile, T.Row(tile, 1).finish)
+for p = 0, tile.np - 1 do
+	local records = T.LandInto(tile, p)
+	assert(p == landing and records and #records == 1 and records[1] == 1 or p ~= landing and not records)
+end
+T.Finish = Finish
+assert(reads == 1, ("one reverse index read per record, got %d"):format(reads))
