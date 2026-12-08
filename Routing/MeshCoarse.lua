@@ -107,6 +107,18 @@ local maps = {}
 -- Map `map`'s layer decoded: entrances 1..n with ex, ey (global steps), node (gate-graph state, tile key * KEY +
 -- node) and sq (square); first[s] and last[s], the entrances of square s; the ways out of entrance i at
 -- out[i] .. out[i + 1] - 1 in to and cost (steps), inner ways first and crossings after; places by key.
+local setBits = {}
+for value = 0, 255 do
+	local offsets, bits = {}, value
+	for offset = 0, 7 do
+		if bits % 2 == 1 then
+			offsets[#offsets + 1] = offset
+		end
+		bits = floor(bits / 2)
+	end
+	setBits[value] = offsets
+end
+
 local function decode(map)
 	local text = ShortestPathForeverMeshCoarse and ShortestPathForeverMeshCoarse[map]
 	if not text then
@@ -175,19 +187,19 @@ local function decode(map)
 		local a, b = first[sk], last[sk]
 		for i = a, b do
 			innerAt[i] = k + 1
-			local bits = 0
-			for j = a, b do
-				if (j - a) % 8 == 0 then
-					bits = byte(s, bitPos)
-					bitPos = bitPos + 1
-				end
-				if bits % 2 == 1 then
+			for start = a, b, 8 do
+				local offsets = setBits[byte(s, bitPos)]
+				bitPos = bitPos + 1
+				for ii = 1, #offsets do
+					local j = start + offsets[ii]
+					if j > b then
+						break
+					end
 					local q = u8()
 					k = k + 1
 					innerTo[k] = j
 					innerCost[k] = q == ESCAPE and varint() / 4 * STEPS or base(ex[i], ey[i], ex[j], ey[j]) * factor[q]
 				end
-				bits = floor(bits / 2)
 			end
 		end
 		Check()
