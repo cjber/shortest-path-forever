@@ -103,10 +103,13 @@ for q = 1, ESCAPE - 1 do
 end
 
 local maps = {}
+-- Between the two directions this caps cached inner rows at about 3 MiB per map,
+-- including the array growth overhead. Keep an oversized active square by itself.
+local INNER_CACHE_EDGES = 125000
 
--- Map `map`'s layer decoded: entrances 1..n with ex, ey (global steps), node (gate-graph state, tile key * KEY +
+-- Map `map`'s layer indexed: entrances 1..n with ex, ey (global steps), node (gate-graph state, tile key * KEY +
 -- node) and sq (square); first[s] and last[s], the entrances of square s; the ways out of entrance i at
--- out[i] .. out[i + 1] - 1 in to and cost (steps), inner ways first and crossings after; places by key.
+-- lazy inner rows followed by the eager cross rows at crossAt[i] .. crossAt[i + 1] - 1; places by key.
 local setBits = {}
 for value = 0, 255 do
 	local offsets, bits = {}, value
@@ -117,6 +120,14 @@ for value = 0, 255 do
 		bits = floor(bits / 2)
 	end
 	setBits[value] = offsets
+end
+
+local function componentRoot(components, i)
+	while components[i] ~= i do
+		components[i] = components[components[i]]
+		i = components[i]
+	end
+	return i
 end
 
 local function decode(map)
@@ -178,15 +189,20 @@ local function decode(map)
 	end
 	d.n = n
 	-- inner ways, square by square: every entrance row's bits (one for each entrance it reaches), then every row's
-	-- codes, one per way
+	-- codes, one per way. Index the byte ranges and union the topology without decoding any costs.
 	local bitPos = base0 + 6 * total + 1
 	pos = bitPos + bitBytes
-	local innerTo, innerCost, innerAt = {}, {}, {}
-	local k = 0
+	local components, descriptors = {}, {}
+	for i = 1, n do
+		components[i] = i
+	end
+	local innerCounts = {}
 	for _, sk in ipairs(squares) do
 		local a, b = first[sk], last[sk]
+		descriptors[sk] = { bitPos, pos }
 		for i = a, b do
-			innerAt[i] = k + 1
+			local root = componentRoot(components, i)
+			local count = 0
 			for start = a, b, 8 do
 				local offsets = setBits[byte(s, bitPos)]
 				bitPos = bitPos + 1
@@ -196,15 +212,20 @@ local function decode(map)
 						break
 					end
 					local q = u8()
-					k = k + 1
-					innerTo[k] = j
-					innerCost[k] = q == ESCAPE and varint() / 4 * STEPS or base(ex[i], ey[i], ex[j], ey[j]) * factor[q]
+					if q == ESCAPE then
+						varint()
+					end
+					count = count + 1
+					components[componentRoot(components, j)] = root
 				end
 			end
+			innerCounts[i] = count
 			Check()
 		end
 	end
-	innerAt[n + 1] = k + 1
+	d.innerCounts = innerCounts
+	d.innerSource, d.innerDescriptors = s, descriptors
+	d.squareCache, d.squareEdges, d.squareClock = {}, 0, 0
 	-- crossings, by entrance from
 	local crossTo, crossCost, crossAt = {}, {}, {}
 	-- three columns, each after its length: the step in entrance from, entrance to against from, the coded cost
@@ -233,6 +254,7 @@ local function decode(map)
 		local dd = field(2)
 		m = m + 1
 		local j = a + (dd % 2 == 0 and dd / 2 or -(dd + 1) / 2)
+		components[componentRoot(components, j)] = componentRoot(components, a)
 		crossTo[m] = j
 		pos = at[3]
 		local q = u8()
@@ -246,7 +268,11 @@ local function decode(map)
 	for i = a + 1, n + 1 do
 		crossAt[i] = m + 1
 	end
-	d.innerTo, d.innerCost, d.innerAt = innerTo, innerCost, innerAt
+	for i = 1, n do
+		components[i] = componentRoot(components, i)
+		Check()
+	end
+	d.components = components
 	d.crossTo, d.crossCost, d.crossAt = crossTo, crossCost, crossAt
 	-- places: key, point, square, then the cost to and from each entrance of the square (quarter yards plus one, 0 for
 	-- none)
@@ -274,7 +300,7 @@ function Coarse.Has(map)
 	return ShortestPathForeverMeshCoarse ~= nil and ShortestPathForeverMeshCoarse[map] ~= nil
 end
 
----Map `map`'s layer, decoded on first use (yielding at the slice deadline inside a job), or nil when the map has none.
+---Map `map`'s layer, indexed on first use (yielding at the slice deadline inside a job), or nil when the map has none.
 function Coarse.Get(map)
 	local d = maps[map]
 	if d == nil then
@@ -306,33 +332,6 @@ function Coarse.Connected(d, seeds, want)
 		return false
 	end
 	local components = d.components
-	if not components then
-		components = {}
-		for i = 1, d.n do
-			components[i] = i
-		end
-		local function root(i)
-			while components[i] ~= i do
-				components[i] = components[components[i]]
-				i = components[i]
-			end
-			return i
-		end
-		for i = 1, d.n do
-			for k = d.innerAt[i], d.innerAt[i + 1] - 1 do
-				components[root(d.innerTo[k])] = root(i)
-			end
-			for k = d.crossAt[i], d.crossAt[i + 1] - 1 do
-				components[root(d.crossTo[k])] = root(i)
-			end
-			Check()
-		end
-		for i = 1, d.n do
-			components[i] = root(i)
-			Check()
-		end
-		d.components = components
-	end
 	local starts = {}
 	for i in pairs(seeds) do
 		starts[components[i]] = true
@@ -345,6 +344,110 @@ function Coarse.Connected(d, seeds, want)
 	return false
 end
 
+-- A cache entry stores the outgoing square rows and, when requested, their transpose.
+-- A weight is decoded once, from the original directional code and source.
+local function squareRows(d, sk, back)
+	local cache = d.squareCache
+	local rows = cache[sk]
+	d.squareClock = d.squareClock + 1
+	if not rows then
+		local s, descriptor = d.innerSource, d.innerDescriptors[sk]
+		local bitPos, pos = descriptor[1], descriptor[2]
+		local ex, ey, counts = d.ex, d.ey, d.innerCounts
+		local a, b = d.first[sk], d.last[sk]
+		local to, cost, at = {}, {}, {}
+		local k = 0
+		for i = a, b do
+			at[i - a + 1] = k + 1
+			local x, y = ex[i], ey[i]
+			local left = counts[i]
+			for start = a, b, 8 do
+				if left == 0 then
+					bitPos = bitPos + floor((b - start) / 8) + 1
+					break
+				end
+				local offsets = setBits[byte(s, bitPos)]
+				bitPos = bitPos + 1
+				for ii = 1, #offsets do
+					local j = start + offsets[ii]
+					if j > b then
+						break
+					end
+					local q = byte(s, pos)
+					local w
+					pos = pos + 1
+					if q == ESCAPE then
+						local v, m = 0, 1
+						repeat
+							q = byte(s, pos)
+							pos = pos + 1
+							v, m = v + q % 128 * m, m * 128
+						until q < 128
+						w = v / 4 * STEPS
+					else
+						w = base(x, y, ex[j], ey[j]) * factor[q]
+					end
+					k = k + 1
+					to[k], cost[k] = j, w
+					left = left - 1
+				end
+			end
+			Check()
+		end
+		at[b - a + 2] = k + 1
+		rows = { to = to, cost = cost, at = at, a = a, b = b, edges = k, weight = k }
+		cache[sk] = rows
+		d.squareEdges = d.squareEdges + k
+	end
+	rows.touched = d.squareClock
+	if back and not rows.backAt then
+		local a, b, count = rows.a, rows.b, {}
+		local n = b - a + 1
+		for i = 1, n do
+			count[i] = 0
+		end
+		for k = 1, rows.edges do
+			local j = rows.to[k] - a + 1
+			count[j] = count[j] + 1
+		end
+		local to, cost, at, fill = {}, {}, {}, {}
+		local k = 1
+		for i = 1, n do
+			at[i], fill[i] = k, k
+			k = k + count[i]
+		end
+		at[n + 1] = k
+		for i = 1, n do
+			for e = rows.at[i], rows.at[i + 1] - 1 do
+				local j = rows.to[e] - a + 1
+				to[fill[j]], cost[fill[j]] = i + a - 1, rows.cost[e]
+				fill[j] = fill[j] + 1
+			end
+			Check()
+		end
+		rows.backTo, rows.backCost, rows.backAt = to, cost, at
+		rows.weight = rows.weight + rows.edges
+		d.squareEdges = d.squareEdges + rows.edges
+	end
+	while d.squareEdges > INNER_CACHE_EDGES do
+		local oldest, stamp
+		for key, entry in pairs(cache) do
+			if key ~= sk and (not stamp or entry.touched < stamp) then
+				oldest, stamp = key, entry.touched
+			end
+		end
+		if not oldest then
+			break
+		end
+		d.squareEdges = d.squareEdges - cache[oldest].weight
+		cache[oldest] = nil
+	end
+	if back then
+		return rows.backTo, rows.backCost, rows.backAt
+	end
+	return rows.to, rows.cost, rows.at
+end
+
 ---Dijkstra over the layer of `map` from seeds { [entrance] = cost (steps) }, lengths { [entrance] = steps } the seeds'
 ---walks with no hazard charged, the ways charged by the hazard profile `hz` (nil for none), a walk backwards to the
 ---seeds when `back`. Returns st: st.run(want, first) settles entrances until every entrance in `want` is settled (with
@@ -352,10 +455,8 @@ end
 ---on); st.done[i] is entrance i's settled cost and st.real[i] that walk's length with no hazard charged.
 function Coarse.Search(map, d, seeds, lengths, hz, back)
 	local ex, ey = d.ex, d.ey
-	local innerTo, innerCost, innerAt = d.innerTo, d.innerCost, d.innerAt
 	local crossTo, crossCost, crossAt = d.crossTo, d.crossCost, d.crossAt
 	if back then
-		innerTo, innerCost, innerAt = d.backTo, d.backCost, d.backAt
 		crossTo, crossCost, crossAt = d.backCrossTo, d.backCrossCost, d.backCrossAt
 	end
 	-- the factor over a square's whole ground, or false where it varies inside it
@@ -431,6 +532,7 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 		return hn > 0 and hc[1] or nil
 	end
 	function st.run(want, first)
+		local lastSquare, innerTo, innerCost, innerAt, firstRow
 		local left = 0
 		for i in pairs(want or {}) do
 			if not done[i] then
@@ -445,8 +547,14 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 			if not done[i] and c <= best[i] then
 				done[i] = c
 				local r = real[i]
-				local f = factorOf(d.sq[i])
-				for k = innerAt[i], innerAt[i + 1] - 1 do
+				local sk = d.sq[i]
+				local f = factorOf(sk)
+				if sk ~= lastSquare then
+					innerTo, innerCost, innerAt = squareRows(d, sk, back)
+					lastSquare, firstRow = sk, d.first[sk]
+				end
+				local row = i - firstRow + 1
+				for k = innerAt[row], innerAt[row + 1] - 1 do
 					local j, w = innerTo[k], innerCost[k]
 					if not done[j] then
 						relax(j, c + (f or segment(i, j)) * w, r + w)
@@ -474,9 +582,9 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 	return st
 end
 
----The layer's ways reversed, built once per map for searches backwards (a batch measuring to the goal).
+---The layer's crossings reversed once per map for searches backwards (a batch measuring to the goal).
 function Coarse.Reverse(d)
-	if d.backAt then
+	if d.backCrossAt then
 		return
 	end
 	local function flip(to, cost, at)
@@ -504,6 +612,5 @@ function Coarse.Reverse(d)
 		end
 		return rTo, rCost, rAt
 	end
-	d.backTo, d.backCost, d.backAt = flip(d.innerTo, d.innerCost, d.innerAt)
 	d.backCrossTo, d.backCrossCost, d.backCrossAt = flip(d.crossTo, d.crossCost, d.crossAt)
 end

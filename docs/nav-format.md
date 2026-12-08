@@ -804,6 +804,11 @@ deflates each map's blob into one zlib string (zopfli); `Routing/MeshCoarse.lua`
 touch the batch's own square: a baked place by its baked costs, any other point by its walks to its square's entrances,
 searched in that square's tiles.
 
+The runtime keeps each used map's inflated layer and indexes its inner ways by square. That pass reads the
+inner ways' bitmaps and crossing endpoints to label undirected components. Searches decode directional costs
+only for the squares they visit and keep a bounded cache of square rows. Backward rows retain each original
+edge's cost and order sources by entrance index, matching the forward graph's transpose.
+
 A square is an ADT: 4 x 4 tiles, keyed `srow * 64 + scol`. Its border nodes are the gate-graph nodes with a way into
 another square, or that another square's way lands on. They are grouped by their tile, the square they lead to and
 mutual reach, and each group's first node is its entrance: a group spanning a whole seam would send every crossing

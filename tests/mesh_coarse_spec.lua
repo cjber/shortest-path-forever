@@ -19,6 +19,34 @@ local Mesh, Coarse = ns.Mesh, ns.MeshCoarse
 local layer = ShortestPathForeverMeshCoarse
 assert(layer and layer[1], "the pack carries map 1's layer")
 
+-- Two equal encoded escapes out of 1, one separate directed edge 3 -> 2, and an isolated entrance 4.
+-- These small rows exercise cost and queue ordering independently of the published terrain.
+do
+	local bytes = string.char
+	local squares = bytes(2, 0, 1, 0, 3, 0, 2, 0, 1, 0)
+	local entrances = string.rep("\0", 24)
+	local bits = bytes(6, 0, 2, 0)
+	local costs = bytes(255, 172, 2, 255, 172, 2, 1)
+	layer[99] = env.deflate(squares .. entrances .. bits .. costs .. string.rep("\0", 5))
+	local graph = Coarse.Get(99)
+	layer[99] = nil
+	local seeds = { [1] = 0 }
+	local search = Coarse.Search(99, graph, seeds, seeds)
+	local want = { [2] = true, [3] = true }
+	assert(search.run(want, true) == 2 and search.run(want, true) == 3, "equal outgoing costs retain their order")
+	local escaped = 75 * ns.MeshTile.STEPS
+	assert(search.real[2] == escaped and search.real[3] == escaped, "both varint costs decode exactly")
+	assert(Coarse.Connected(graph, { [2] = true }, { [1] = true }), "the connectivity check ignores direction")
+	assert(not Coarse.Connected(graph, seeds, { [4] = true }), "the isolated entrance stays disconnected")
+	seeds = { [2] = 0 }
+	assert(not Coarse.Search(99, graph, seeds, seeds).run({ [1] = true }), "2 cannot reach 1 forwards")
+	Coarse.Reverse(graph)
+	local reverse = Coarse.Search(99, graph, seeds, seeds, nil, true)
+	want = { [3] = true, [1] = true }
+	assert(reverse.run(want, true) == 3 and reverse.run(want, true) == 1, "reverse rows keep forward direction's costs")
+	assert(reverse.real[1] == escaped and reverse.real[3] == ns.MeshTile.STEPS, "reverse decoded lengths are exact")
+end
+
 local pending
 Mesh.after = function(fn)
 	pending = fn
