@@ -23,6 +23,9 @@ scenario("The journey's current walking row gives one cave entrance instruction"
 		end
 	end
 	assert(ns, "Shortest Path loaded")
+	-- The walk's slices are not this scenario's subject; pin the frame budget so the run does not depend on how busy
+	-- the machine is (tests/mesh_budget_spec.lua and the benches hold the allowance itself).
+	ns.Mesh.budget, ns.Mesh.most = 24, 24
 	local hint = "Descend underground"
 	sim:openObjectiveTracker()
 	sim:input(function()
