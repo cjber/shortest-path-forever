@@ -1499,7 +1499,9 @@ function Mesh.Spread(starts, targets, opts)
 					for n = 1, beyond(tile, P, k, use, reverse) do
 						local mode = bMode[n]
 						local t2, P2 = bTile[n], bPoly[n]
-						do
+						local key2 = t2.key * KEY + P2
+						-- A settled label cannot accept another crossing, regardless of its price.
+						if not done[idOf[key2]] then
 							local ax, ay, bx, by, near
 							if mode == PORTAL then
 								-- a step across a gap: in through this edge's span of the row, out on the far edge's
@@ -1517,7 +1519,6 @@ function Mesh.Spread(starts, targets, opts)
 								local cx, cy, ex, ey = bCx[n], bCy[n], bDx[n] - bCx[n], bDy[n] - bCy[n]
 								ax, ay, bx, by = cx + bU0[n] * ex, cy + bU0[n] * ey, cx + bU1[n] * ex, cy + bU1[n] * ey
 							end
-							local key2 = t2.key * KEY + P2
 							-- the edge point nearest the previous one; out of steep ground, the nearest that is downhill of it
 							local ex, ey = bx - ax, by - ay
 							local k0, k1 = 0, 1
