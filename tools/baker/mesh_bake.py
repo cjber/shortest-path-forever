@@ -324,8 +324,9 @@ def bake(args):
     floor, cap = int(args.floor_gb * surface_bake.GB), args.cap_mb * surface_bake.MB
     if cap < COST_RESERVE:  # an encode's cost pass sets its own limit, which may not exceed the one it inherits
         sys.exit(f"--cap-mb must be at least {COST_RESERVE // surface_bake.MB} for the encode's cost pass")
+    maps = list(dict.fromkeys(args.maps))
     tiles = []
-    for map_id in args.maps:
+    for map_id in maps:
         for path in sorted((Path(args.surf_dir) / str(map_id)).glob("*.surf"), key=lambda p: -p.stat().st_size):
             tiles.append((map_id, tuple(int(v) for v in path.stem.split("_"))))
     me = [sys.executable, str(Path(__file__).resolve())]
@@ -365,7 +366,7 @@ def bake(args):
     )
     for name, output, argv, reserve in passes:
         if name == "prune":
-            for map_id in args.maps:
+            for map_id in maps:
                 failed = reach_map(args, out, map_id, [rc for m, rc in tiles if m == map_id], floor, cap)
                 if failed:
                     print(f"{len(failed)} tiles failed reach: {failed}; run again to go on", file=sys.stderr)

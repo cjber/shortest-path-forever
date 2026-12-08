@@ -76,7 +76,7 @@ def verify_inputs(raw_dir, out_dir, maps, binary):
 def pending_tiles(raw_dir, out_dir, maps):
     """(map, row, col, output) for every raw tile without an output yet, largest first so the long ones start early."""
     tiles = []
-    for map_id in maps:
+    for map_id in dict.fromkeys(maps):
         for path in (Path(raw_dir) / str(map_id)).glob("*.rawtri"):
             row, col = (int(v) for v in path.stem.split("_"))
             out = Path(out_dir) / str(map_id) / f"{path.stem}.surf"

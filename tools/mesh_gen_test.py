@@ -643,6 +643,16 @@ class LandingChoice(unittest.TestCase):
 
 
 class BakeResume(unittest.TestCase):
+    def test_repeated_maps_schedule_each_surface_once(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            for m in (1, 0):
+                raw = root / "raw" / str(m)
+                raw.mkdir(parents=True)
+                (raw / "01_02.rawtri").touch()
+            jobs = surface_bake.pending_tiles(root / "raw", root / "out", [1, 0, 1])
+            self.assertEqual([job[:3] for job in jobs], [(1, 1, 2), (0, 1, 2)])
+
     def test_surface_resume_checks_neighbour_inputs(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
