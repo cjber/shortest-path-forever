@@ -516,7 +516,8 @@ link row: key delta varint | count varint | flags u8 (bit 0 step, bits 1-2 drow 
 - The ledge `(qx, qy)` is the ledge edge's ledge point, the lattice point of `start_tri` (closed) nearest the edge's
   midpoint, ties to the smaller `(x, y)` (`mesh_in.ledge_point`), plus the ledge delta when derived bit 2 is set:
   then the record stores its ledge less that point in global steps (`ledge dx`, `ledge dy`, in the dx and dy
-  columns ahead of the landing's). A record on ground stores none. One on steep ground stores the lattice point of
+  columns ahead of the landing's). A step on ground can use this delta when its midpoint would put the stored
+  move out of reach. A record on steep ground stores the lattice point of
   `start_tri` nearest where the body leaves the edge, when that is not the ledge point: the lowest point of the edge
   on the lattice (its lower end or a lattice-line crossing) that still meets the landing within the body's radius. The
   body reaches a steep triangle only below the height it entered at and slides downhill along the edge, so a ledge
@@ -566,7 +567,8 @@ written: a hole of the tile's surface (a ring of open and wall edges on no tile 
 point, so it bounds one gap even where two levels touch along a step) every point of which lies strictly within the
 radius of its ring, decided exactly by branch and bound, gives no fall landing below the ring's lowest corner. The
 body's axis cannot stand over such a gap clear of the rim, so the body rests on it. A tie at the radius counts as
-passable. The ledge is the edge's ledge point on ground and where the body leaves the edge on steep ground; the
+passable. A step's stored endpoints must be within the same plan radius and at most STEP_UP apart in height.
+The ledge uses the body's departure on steep ground and when a ground step needs it to meet those limits. The
 landing is stored at the triangle's point nearest the end in space, computed in exact rational arithmetic with heights in plan steps, rounded to the triangle's lattice point nearest that
 point in plan, ties to the smaller `(x, y)` (`mesh_in.end_point`). Every landing's tile has a surface and is encoded;
 the encoder refuses a landing on a triangle its tile's prune dropped, since the prune seeds every landing it is given.

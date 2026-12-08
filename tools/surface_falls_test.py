@@ -55,6 +55,13 @@ def inside(box, x, y):
 
 
 class SurfaceFallTests(unittest.TestCase):
+    def assert_stored_step(self, step, radius):
+        """Check the step displacement at the lattice points that S3 encodes."""
+        delta = tuple(b - a for a, b in zip(RC, step.end_tile, strict=True))
+        dx, dy = (b - a - d * mesh_in.TILE_STEPS for a, b, d in zip(step.ledge, step.landing, delta, strict=True))
+        self.assertLessEqual(math.hypot(dx, dy) / mesh_in.XY_STEPS, radius)
+        self.assertLessEqual(abs(step.height), mesh_in.STEP_UP)
+
     def test_a_cliff_drops_off_each_side_onto_the_ground_its_walls_cut_back(self):
         # a block 8 yd high standing on wider ground: the build cuts the ground back from each wall by the body's
         # reach, and the top's open edge on each side falls onto that ground, past the edge
@@ -102,11 +109,12 @@ class SurfaceFallTests(unittest.TestCase):
         south = box(228.2, 212.0, 240.0, 228.0, 4.5)
         north = box(228.2, 228.0, 240.0, 248.0, 3.5)
         lintel = box(228.45, 212.0, 240.0, lintel_end, 9.0, bottom=7.01)
-        mesh, _other, _radius, stats = falls(GROUND + floor + south + north + lintel)
+        mesh, _other, radius, stats = falls(GROUND + floor + south + north + lintel)
         self.assertGreater(stats["walled"], 0)
         steps = [fall for fall in mesh.falls if fall.kind == mesh_in.STEP and abs(fall.start[2] - 5.0) <= 0.25]
         self.assertEqual(len(steps), 1)
         self.assertAlmostEqual(steps[0].start[0], 228.0, delta=0.1)
+        self.assert_stored_step(steps[0], radius)
         return steps[0].start, steps[0].end
 
     def test_a_walled_contact_leaves_the_next_one_along_the_edge(self):
@@ -160,9 +168,12 @@ class SurfaceFallTests(unittest.TestCase):
         # interpolated on the slope, where floats put it a hair under the step and called the drop a fall
         top = quad((212.0, 212.0, 8.5), (230.0, 212.0, 8.5), (230.0, 241.2, 8.5), (212.0, 241.2, 8.5))
         low = quad((230.0, 212.0, 6.5), (250.0, 212.0, -2.5), (250.0, 241.2, -3.96), (230.0, 241.2, 6.5))
-        mesh, _other, _radius, stats = falls(top + low)
+        mesh, _other, radius, stats = falls(top + low)
         self.assertEqual(stats["falls"], 0)
-        self.assertIn(2.0, {round(f.height, 9) for f in mesh.falls if f.kind == mesh_in.STEP})
+        steps = [f for f in mesh.falls if f.kind == mesh_in.STEP]
+        self.assertIn(2.0, {round(f.height, 9) for f in steps})
+        for step in steps:
+            self.assert_stored_step(step, radius)
 
     def test_a_gap_narrower_than_the_body_is_not_fallen_through(self):
         # a floor 5 yd over the ground with one square hole: a hole 0.6 yd across leaves no point a body of radius

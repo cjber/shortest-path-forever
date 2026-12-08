@@ -358,7 +358,7 @@ local function landingPoint(tile, t, e, u)
 end
 
 -- What a record derives from the tile's geometry on first read: the ledge (qx, qy), the ledge point of its edge plus
--- the record's stored ledge delta (ldx, ldy, none on ground), and
+-- the record's stored ledge delta (ldx, ldy), and
 -- the landing (lx, ly), the ledge plus the stored delta or else landingPoint's, in global steps; for a record within
 -- the tile also both ends' plane heights (qz, lz, yards), the height it falls and its cost in steps of running: the
 -- walk from ledge to landing, and for a fall the time it falls at the client's gravity, run (player.drop_cost).

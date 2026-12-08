@@ -287,6 +287,7 @@ struct Contact {
     };
     vector<Offer> offers;
     const Landing *best = nullptr;
+    bool move_ledge = false;
     Q2 at, from;  // the contact, and the point of the ledge's edge nearest it
     mpq_class z, d;
     void offer(const Landing &l, const Q2 &n, const Q2 &s, const mpq_class &nz, const mpq_class &nd) {
@@ -395,12 +396,15 @@ static L2 stored_ledge(const Surf &own, int t, const Q2 &p) {
     return lattice_point({s[0].x, s[0].y}, {s[1].x, s[1].y}, {s[2].x, s[2].y}, p.x + XY_BIAS, p.y + XY_BIAS);
 }
 
-// How far a row falls between its stored ends, as the runtime derives it (Routing/MeshGraph.lua derive): the ledge as
-// stored on own triangle t, the landing where surface_falls.landing stores the row's written end on l (its triangle's
-// lattice point nearest, in plan, its point nearest the end in space, from the same doubles), each on its triangle's
-// plane. The landing tile is (r + l.dr, c + l.dc).
-static mpq_class stored_drop(const Surf &own, int t, const L2 &ledge, const Landing &l, const double end[3], int r,
-                             int c) {
+struct StoredMove {
+    mpq_class drop;
+    i64 run2;
+};
+
+// Drop in yards and squared run in lattice steps between the stored ledge and landing. Match
+// surface_falls.landing's snap of the written end before checking what MeshGraph.lua will decode.
+static StoredMove stored_move(const Surf &own, int t, const L2 &ledge, const Landing &l, const double end[3], int r,
+                              int c) {
     const V3 s[3] = {own.verts[own.tris[t][0]], own.verts[own.tris[t][1]], own.verts[own.tris[t][2]]};
     double ex = (end[0] - tile_origin_x(r + l.dr)) * XY_STEPS + XY_BIAS;
     double ey = (end[1] - tile_origin_x(c + l.dc)) * XY_STEPS + XY_BIAS;
@@ -411,7 +415,9 @@ static mpq_class stored_drop(const Surf &own, int t, const L2 &ledge, const Land
     Q3 n = nearest_3d({ex, ey, mpq_class(end[2]) * XY_STEPS}, corner[0], corner[1], corner[2]);
     L2 landing = lattice_point({l.stored[0].x, l.stored[0].y}, {l.stored[1].x, l.stored[1].y},
                                {l.stored[2].x, l.stored[2].y}, n.x, n.y);
-    return plane_yards(s, own.z_base, ledge) - plane_yards(l.stored, l.z_base, landing);
+    const i64 dx = landing.x - ledge.x - l.dr * TILE_STEPS;
+    const i64 dy = landing.y - ledge.y - l.dc * TILE_STEPS;
+    return {plane_yards(s, own.z_base, ledge) - plane_yards(l.stored, l.z_base, landing), dx * dx + dy * dy};
 }
 
 // The body cannot drop through a closed gap in a surface that it cannot fit into: wherever its axis stands over such a
@@ -708,7 +714,7 @@ int main(int argc, char **argv) {
                 end[0] = ox + mpq_class(k.at.x / XY_STEPS).get_d(), end[1] = oy + mpq_class(k.at.y / XY_STEPS).get_d();
                 end[2] = mpq_class(k.z / Z_BASE_STEPS).get_d();
             };
-            auto ledge_of = [&](const Contact &k) { return stored_ledge(own, t, steep ? k.from : m); };
+            auto ledge_of = [&](const Contact &k) { return stored_ledge(own, t, (steep || k.move_ledge) ? k.from : m); };
             if (!faces_loaded) {
                 load_faces(raw_dir, map_id, r, c, faces, own_faces);
                 faces_loaded = true;
@@ -813,10 +819,41 @@ int main(int argc, char **argv) {
                 }
                 k.at = at, k.from = was, k.z = was_z;
             };
+            auto stored_step = [&](const Contact &k) {
+                double end[3];
+                written(k, end);
+                const StoredMove move = stored_move(own, t, ledge_of(k), *k.best, end, r, c);
+                return abs(move.drop) <= STEP_UP && mpq_class(move.run2) <= reach2;
+            };
             const vector<Contact> steps = step.choose_each([&](Contact &k) {
                 if (!open(k, true)) return false;
-                lowest(k, true, [](const Contact &) { return true; });
-                return true;
+                lowest(k, true, stored_step);
+                if (stored_step(k)) return true;
+                k.move_ledge = true;
+                if (stored_step(k)) return true;
+                if (from.x == to.x && from.y == to.y) return false;
+                // The closest cooked contact can snap out of range. Try the other lattice crossings
+                // on this same edge, nearest the qualifying contact first.
+                crossing_points();
+                const vector<Q2> past = past_line(la, lb, *k.best);
+                const bool by_x = abs(to.x - from.x) > abs(to.y - from.y);
+                const mpq_class at_k =
+                    by_x ? (k.from.x - from.x) / (to.x - from.x) : (k.from.y - from.y) / (to.y - from.y);
+                vector<mpq_class> candidates = crossings;
+                std::stable_sort(candidates.begin(), candidates.end(), [&](const mpq_class &a, const mpq_class &b) {
+                    return abs(a - at_k) < abs(b - at_k);
+                });
+                for (const auto &f : candidates) {
+                    const Q2 s = {from.x + f * (to.x - from.x), from.y + f * (to.y - from.y)};
+                    mpq_class d2;
+                    const Q2 n = nearest_in_plan(past, s, d2);
+                    if (d2 > reach2) continue;
+                    const mpq_class z = height_at(*k.best, n);
+                    if (z > ledge_height(s) + step_up || z < m_z - step_up || walled(s, *k.best, z)) continue;
+                    k.at = n, k.from = s, k.z = z;
+                    if (stored_step(k)) return true;
+                }
+                return false;
             });
             auto gap = gaps.find({t, e});
             // why a fall is not baked, nullptr when it is: a fall is judged as the runtime reads it, between its stored
@@ -826,7 +863,7 @@ int main(int argc, char **argv) {
             auto refuse = [&](const Contact &k) -> const char * {
                 double end[3];
                 written(k, end);
-                mpq_class drop = stored_drop(own, t, ledge_of(k), *k.best, end, r, c);
+                mpq_class drop = stored_move(own, t, ledge_of(k), *k.best, end, r, c).drop;
                 if (drop <= drop_eps) return "stored_no_drop";
                 if (drop >= fall_safe - drop_eps) return "beyond_safe";
                 if (gap != gaps.end() && k.z < gap->second) return "narrow_gap";
@@ -859,9 +896,9 @@ int main(int argc, char **argv) {
                 if (c->best->dr || c->best->dc) stats[std::string(kind) + "s_cross_tile"]++;
                 double end[3];
                 written(*c, end);
-                // the point the body leaves from: the contact's point of the edge on steep ground, else the midpoint
+                // Write the contact's departure when a step needs it or the edge is steep.
                 double sx = mx, sy = my, sz = mz;
-                if (steep) {
+                if (steep || c->move_ledge) {
                     sx = ox + mpq_class(c->from.x / XY_STEPS).get_d();
                     sy = oy + mpq_class(c->from.y / XY_STEPS).get_d();
                     sz = mpq_class(ledge_height(c->from) / Z_BASE_STEPS).get_d();

@@ -27,14 +27,12 @@ the radius at a contact of the same kind; the stage writes the tile's own surfac
 damaging falls); the next best contact stands in for one not taken. Nor is a fall through a gap narrower than the body:
 off an edge of a hole in the surface (a ring of open and wall edges on no tile border, winding over itself nowhere in
 plan) every point of which lies strictly within RADIUS of its ring, to below the ring's lowest corner. The body's axis
-cannot stand over such a gap clear of its rim, so it rests on the rim; a step across the gap stays. Each is the edge's
-midpoint to the contact; the stage writes the ledge's triangle and edge and the landing's triangle, in its own tile's
-surface numbering. The ledge is stored at mesh_in.ledge_point of its edge on ground, which the walk reaches from any
-point of the edge; on steep ground, which the body reaches only below the height it entered at, it is stored where
-the body leaves the edge (the triangle's lattice point nearest that point), so no ledge stored above that point hides
-a fall. The landing is stored at mesh_in.end_point of its triangle, and a fall's height is taken between those
-stored ends on their triangles' planes, exactly as the runtime derives it, so the stage judges FALL_SAFE on the
-height every reader sees.
+cannot stand over such a gap clear of its rim, so it rests on the rim. A step across the gap stays. The stage writes
+the ledge's triangle and edge and the landing's triangle in their tiles' surface numbering. On ground, the ledge
+defaults to mesh_in.ledge_point of its edge. When a step needs the contact's departure to stay within reach after
+snapping, or when the edge is steep, it uses the triangle's lattice point nearest that departure. The landing is stored
+at mesh_in.end_point of its triangle. Between those stored ends, a step must stay within the stage's plan radius
+and STEP_UP in either direction. A fall must stay below FALL_SAFE on their triangles' planes.
 
 tools/baker/mesh_bake.py runs the stage on every tile (its falls pass). attach(mesh, path) gives a TileMesh its own
 steps and falls (mesh.falls, by kind); arrivals(rc, falls_dir) gives the landings of the neighbours' steps and falls
@@ -62,7 +60,7 @@ class Row:
     kind: int  # mesh_in.STEP or mesh_in.FALL
     start_tri: int
     edge: int  # the ledge's edge of start_tri
-    start: tuple  # (X, Y, Z), the point the body leaves the edge from: the contact's on steep ground, else the midpoint
+    start: tuple  # (X, Y, Z), the ledge midpoint or the departure chosen for steep ground or a step
     delta: tuple  # the landing tile less this tile, (rows, columns)
     end_tri: int
     end: tuple  # (X, Y, Z), the landing
