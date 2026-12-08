@@ -10,6 +10,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from types import SimpleNamespace
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "tools"))
@@ -154,6 +155,23 @@ def tables(blobs, groups, work):
     script.write_text(TABLES)
     run = subprocess.run(["luajit", str(script), str(lua), "0"], cwd=ROOT, check=True, capture_output=True, text=True)
     return run.stdout.splitlines()
+
+
+class GateDirections(unittest.TestCase):
+    def test_only_exact_steep_midpoint_edges_supply_a_direction(self):
+        line = mesh_in.XY_BIAS
+        gate = mesh_in.Gate(0, 40, 80, 7, 4, 3, 0, mesh_in.STEEP, [(0, 0)], [(40, 80, 7, 4)])
+        mesh = SimpleNamespace(verts=[(line, 40, 7), (line, 80, 4), (line + 9, 40, 4)], tris=[(0, 1, 2)], gates=[gate])
+        for z0, z1, expected in ((7, 4, 1), (4, 7, 2), (4, 4, 3)):
+            gate.spans = [(40, 80, z0, z1)]
+            rows, flags = mesh_sections.gate_rows(mesh)
+            self.assertEqual(flags, mesh_sections.GATE_DIRECTIONS)
+            self.assertEqual(mesh_finish.read_varint(rows, 0)[0], gate.side | gate.floor << 4 | expected << 2)
+        mesh.verts[1] = (line + 1, 80, 4)
+        self.assertEqual(mesh_sections.gate_rows(mesh)[1], 0)
+        mesh.verts[1] = (line, 80, 4)
+        gate.spans = [(40, 60, 7, 6), (60, 80, 6, 4)]
+        self.assertEqual(mesh_sections.gate_rows(mesh)[1], 0)
 
 
 class Finish(unittest.TestCase):

@@ -34,6 +34,7 @@ from mesh_layout import (  # noqa: E402
 
 MAGIC = b"SPM1"
 VERSION = 10
+GATE_DIRECTIONS = 64  # flags bit 6: S2 gate heads hold an optional midpoint direction
 # the `coding` byte: plain varints, or the codings encode_s1, RecordColumns and edge_bound define
 PLAIN, PREDICTED = 0, 1
 
@@ -425,22 +426,40 @@ def encode_portals(mesh, lay):
     return bits + ranks + flags
 
 
+def gate_direction(mesh, gate):
+    """The downhill direction at a steep gate midpoint, when its exact border edge identifies it."""
+    if gate.cls != mesh_in.STEEP:
+        return 0
+    mid = gate.lo + gate.hi
+    spans = [i for i, (lo, hi, _, _) in enumerate(gate.spans) if 2 * lo <= mid <= 2 * hi]
+    if len(spans) != 1:
+        return 0
+    i = spans[0]
+    lo, hi, z0, z1 = gate.spans[i]
+    if not 2 * lo < mid < 2 * hi:
+        return 0
+    t, e = gate.edges[i]
+    tri = mesh.tris[t]
+    axis = int(gate.side >= 2)
+    line = mesh_in.XY_BIAS + (gate.side % 2) * mesh_in.TILE_STEPS
+    if any(mesh.verts[tri[k]][axis] != line for k in (e, (e + 1) % 3)):
+        return 0
+    return 1 if z0 > z1 else 2 if z0 < z1 else 3
+
+
 def gate_rows(mesh):
-    """S2's gate rows, each with its peers."""
+    """S2's gate rows and the header flag they need."""
+    directions = [gate_direction(mesh, g) for g in mesh.gates]
+    tagged = any(directions)
     out = bytearray()
-    for g in mesh.gates:
-        for n in (g.side | g.floor << 2, g.lo, g.hi, g.z0, g.z1, len(g.peers)):
+    for g, direction in zip(mesh.gates, directions, strict=True):
+        head = g.side | (g.floor << 4 | direction << 2 if tagged else g.floor << 2)
+        for n in (head, g.lo, g.hi, g.z0, g.z1, len(g.peers)):
             varint(out, n)
         for index, lo, hi in g.peers:
             for n in (index, lo, hi):
                 varint(out, n)
-    return out
-
-
-def encode_s2(mesh, lay):
-    """S2: gate rows, then the portals (encode_portals). The joins are derived at decode (check_joins)."""
-    check_joins(mesh, lay)
-    return gate_rows(mesh) + encode_portals(mesh, lay)
+    return out, GATE_DIRECTIONS if tagged else 0
 
 
 def link_rows(mesh, lay, records):
@@ -750,11 +769,13 @@ def blob(mesh, lay, records, incoming, reach, edges, swim, coding=PREDICTED):
     """The tile's blob before compression: `edges` the gate graph, `swim` its swim edges (graph_columns)."""
     nodes = nodes_of(records, incoming, len(mesh.gates))
     s1 = encode_s1(mesh, lay, reach) if coding == PREDICTED else s1_plain(mesh, lay, reach)
-    s2 = encode_s2(mesh, lay)
+    check_joins(mesh, lay)
+    gates, flags = gate_rows(mesh)
+    s2 = gates + encode_portals(mesh, lay)
     s3 = encode_s3(mesh, lay, records, incoming, nodes, edges, swim, reach, coding)
     counts = (len(lay.verts), len(lay.tris), len(set(lay.piece)), len(mesh.gates))
     graph = (len(records), len(incoming), len(nodes), len(edges), reach.ncomp, len(reach.arcs), len(mesh.portals))
-    return assemble(mesh, coding, 1 if records else 0, (*counts, *graph), s1, s2, s3)
+    return assemble(mesh, coding, flags | bool(records), (*counts, *graph), s1, s2, s3)
 
 
 def assemble(mesh, coding, flags, counts, s1, s2, s3):
@@ -785,8 +806,8 @@ def far_blob(mesh, records, incoming, nodes, edges, swim, coding=PREDICTED):
         for v in far_values(r):
             varint(col["ledge_far"], v)
     counts = (0, 0, 0, len(mesh.gates), len(ledges), len(incoming), len(nodes), len(edges), 0, 0, 0)
-    flags = (1 if records else 0) | FAR_COPY
-    return assemble(mesh, coding, flags, counts, b"", gate_rows(mesh), columns(col, FAR_COLUMNS))
+    gates, flags = gate_rows(mesh)
+    return assemble(mesh, coding, flags | FAR_COPY | bool(records), counts, b"", gates, columns(col, FAR_COLUMNS))
 
 
 def compress(raw):

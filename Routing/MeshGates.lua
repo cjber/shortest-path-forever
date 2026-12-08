@@ -44,7 +44,12 @@ function MeshTile.Gates(tile)
 	for g = 1, tile.gatesFar and 0 or tile.ngates do
 		local head
 		head, pos = varint(s, pos)
-		local row = { side = head % 4, floor = floor(head / 4), peers = {} }
+		local row = {
+			side = head % 4,
+			floor = floor(head / (tile.gateDirections and 16 or 4)),
+			direction = tile.gateDirections and floor(head / 4) % 4 or 0,
+			peers = {},
+		}
 		row.lo, pos = varint(s, pos)
 		row.hi, pos = varint(s, pos)
 		row.z0, pos = varint(s, pos)

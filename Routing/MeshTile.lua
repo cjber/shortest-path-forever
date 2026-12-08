@@ -350,6 +350,7 @@ function MeshTile.Parse(blob, row, col)
 		graphFar = floor(flags / 4) % 2 == 1,
 		-- S2 holds only the portals and the far copy the gate rows (4.7), which Gates reads as MeshGates.lua FarGates
 		gatesFar = floor(flags / 16) % 2 == 1,
+		gateDirections = floor(flags / 64) % 2 == 1,
 		s1 = sections[2],
 		s2 = sections[3],
 		s3 = sections[4],

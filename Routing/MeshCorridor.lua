@@ -163,11 +163,30 @@ local function corridor(map, opts, stats)
 	-- Where the walk from gate middle (x, y) to the peer gate's middle (px, py), both on the seam, steps over it: the
 	-- point of the peer stretch lo..hi (steps along the border from the far tile's corner, as the baker gives them)
 	-- nearest both, since only there do the two floors meet within a step. Returns the point and the walk's length.
-	local function crossing(og, side, lo, hi, x, y, px, py)
-		local alongY = side < 2
+	local function crossing(og, gate, peer, lo, hi, x, y, px, py)
+		local alongY = gate.side < 2
 		local base = alongY and og.gy or og.gx
 		local s, e = alongY and y or x, alongY and py or px
-		local u, v = max(base + lo, min(base + hi, s)), max(base + lo, min(base + hi, e))
+		-- Each certified midpoint constrains the split along this straight seam leg. A level steep edge
+		-- permits only a zero-length approach. Keep the height-qualified peer stretch for the detailed search.
+		local first, last = base + lo, base + hi
+		local lower, upper = first, last
+		if gate.direction == 1 or gate.direction == 3 then
+			lower = max(lower, s)
+		end
+		if gate.direction == 2 or gate.direction == 3 then
+			upper = min(upper, s)
+		end
+		if peer.direction == 2 or peer.direction == 3 then
+			lower = max(lower, e)
+		end
+		if peer.direction == 1 or peer.direction == 3 then
+			upper = min(upper, e)
+		end
+		if lower > upper then
+			return nil
+		end
+		local u, v = max(lower, min(upper, s)), max(lower, min(upper, e))
 		if abs(s - v) + abs(v - e) < abs(s - u) + abs(u - e) then
 			u = v
 		end
@@ -207,7 +226,7 @@ local function corridor(map, opts, stats)
 		end
 		local kind, ref = g.node[n + 1], g.ref[n + 1] + 1
 		if kind == 0 then
-			-- a crossing is the same both ways: from gate middle to gate middle through the peer stretch
+			-- from the gate middle to the peer middle through the height-qualified stretch
 			local gate = g.gate[ref]
 			local orow, ocol = T.Beside(g.row, g.col, gate.side)
 			local og = orow and graph(orow, ocol)
@@ -217,8 +236,11 @@ local function corridor(map, opts, stats)
 					local m = og.gateNode[peers[i]]
 					if m then
 						local px, py = at(og, m)
-						local cx, cy, d = crossing(og, gate.side, peers[i + 1], peers[i + 2], x, y, px, py)
-						visit(og, m, crossRate(cx, cy) * d, d, "cross", nil, cx, cy)
+						local cx, cy, d =
+							crossing(og, gate, og.gate[peers[i] + 1], peers[i + 1], peers[i + 2], x, y, px, py)
+						if cx then
+							visit(og, m, crossRate(cx, cy) * d, d, "cross", nil, cx, cy)
+						end
 					end
 				end
 			end
@@ -283,8 +305,10 @@ local function corridor(map, opts, stats)
 					for j = 1, #back, 3 do
 						if back[j] == ref - 1 then
 							local px, py = at(og, m)
-							local cx, cy, d = crossing(g, far.side, back[j + 1], back[j + 2], px, py, x, y)
-							visit(og, m, crossRate(cx, cy) * d, d, "cross", nil, cx, cy)
+							local cx, cy, d = crossing(g, far, gate, back[j + 1], back[j + 2], px, py, x, y)
+							if cx then
+								visit(og, m, crossRate(cx, cy) * d, d, "cross", nil, cx, cy)
+							end
 						end
 					end
 				end

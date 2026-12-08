@@ -195,6 +195,8 @@ def finish(raw, far_raw, key, raw_dir):
             raise ValueError(f"the far copy's {k} column is not the blob's")
         cols[k] = b""
     blob.sections[3] = bytes(mesh_sections.columns(cols, mesh_sections.S3_COLUMNS))
+    if (blob.flags ^ far.flags) & mesh_sections.GATE_DIRECTIONS:
+        raise ValueError("the far copy's gate direction format is not the blob's")
     rows = far.sections[2]
     if blob.sections[2][: len(rows)] != rows:
         raise ValueError("the far copy's gate rows are not the blob's")

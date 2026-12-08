@@ -231,7 +231,8 @@ A decoder inflates the literal, then reads the header below from the inflated by
 ```
 inflated  magic "SPM1" (4) | version u8 = 10 | coding u8 | flags u8 (bit 0: has records, bit 1: far copy,
           bit 2: graph in the far copy, bit 3: S1 ends in the swept bits,
-          bit 4: S2's gate rows in the far copy, bit 5: S1 ends in the terrain runs) | z_base i32 (1/256 yd)
+          bit 4: S2's gate rows in the far copy, bit 5: S1 ends in the terrain runs,
+          bit 6: gate rows carry a midpoint direction) | z_base i32 (1/256 yd)
           | sizes: varints for S0, S1, S2, S3 byte lengths, then S0 S1 S2 S3
 ```
 
@@ -314,6 +315,12 @@ peer: gate_index varint | lo varint | hi varint        // a stretch of the share
 ```
 
 `lo`/`hi` are lattice steps along the border; `z0`/`z1` the surface's `iz` at `lo` and `hi`.
+
+When bit 6 is set, the first varint is `side | direction << 2 | floor << 4`. Direction 0 means no constraint,
+1 means downhill in increasing border coordinates, 2 means downhill in decreasing coordinates, and 3 means level
+steep ground. Only a steep midpoint strictly inside one exact seam edge supplies a direction. The coarse graph
+clips each straight midpoint-to-midpoint crossing to the split points that respect both approaches. The detailed
+graph still uses the original peer interval to follow the actual triangles.
 
 `floor` is the number of distinct surfaces under the gate on its side (`mesh_in.floors`). It counts the distinct
 pieces with a border edge on that side that overlaps the gate's edge by at least `SEAM_OVERLAP` (2 steps) and is
