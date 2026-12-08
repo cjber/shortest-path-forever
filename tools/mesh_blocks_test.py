@@ -112,9 +112,9 @@ class MeshBlocksTest(unittest.TestCase):
             self.assertEqual(len(files), 2)
             for path in files:
                 text = path.read_bytes()
-                self.assertEqual(text.count(mesh_blocks.literal(data)), 1)
+                self.assertEqual(text.count(mesh_blocks.quoted(data)), 1)
                 self.assertIn(b"]=T[", text)
-                self.assertIn(b']="', text)
+                self.assertIn(b"]=" + mesh_blocks.quoted(data), text)
                 self.assertNotIn(b'] = "', text)
             got = self.dump(root)
         self.assertEqual(got["tile"], {r * KEY + c: data for _, r, c in tiles})
@@ -127,6 +127,18 @@ class MeshBlocksTest(unittest.TestCase):
         # each of the five escaped bytes costs one more byte, the NUL before a digit three: 5 in the range, 7 after it
         self.assertEqual(len(text), len(data) + 12)
         self.assertEqual(set(text), set(range(256)) - {0, 10, 13})  # every byte but these is written raw
+
+    def test_literal_chooses_the_shorter_delimiter(self):
+        single = b'"' * 5 + b"\x001\x00a\\\r\n'"
+        double = b"'" * 5 + b'\x001\x00a\\\r\n"'
+        self.assertEqual(mesh_blocks.quoted(single)[:1], b"'")
+        self.assertEqual(mesh_blocks.quoted(double)[:1], b'"')
+        self.assertEqual(mesh_blocks.quoted(bytes((39, 34)))[:1], b'"')
+        tiles = {(0, 52, 28): single, (0, 52, 29): double}
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            mesh_blocks.write(root, tiles, groups(tiles, single))
+            self.assertEqual(self.dump(root)["tile"], {r * KEY + c: b for (_, r, c), b in tiles.items()})
 
     def test_the_curve_visits_every_tile_once_stepping_to_a_neighbour(self):
         order = sorted(

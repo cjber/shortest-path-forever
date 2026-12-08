@@ -50,15 +50,23 @@ MAPS = {0: "Eastern Kingdoms", 1: "Kalimdor", 2991: "Zephras Isle"}
 PACKAGE = re.compile(r"# Mesh blocks, written by tools/baker/mesh_blocks\.py\.\nmove-folders:\n(?:  [^\n]+\n)*\n?")
 # The bytes a quoted Lua 5.1 string cannot hold raw (literal()), each with its escape. A NUL before a digit is the
 # first group, written `\000`, since `\0` would take the digit into its value.
-ESCAPES = {0: b"\\0", 10: b"\\n", 13: b"\\r", 34: b'\\"', 92: b"\\\\"}
+ESCAPES = {0: b"\\0", 10: b"\\n", 13: b"\\r", 34: b'\\"', 39: b"\\'", 92: b"\\\\"}
 ESCAPED = re.compile(rb'(\0(?=[0-9]))|[\0\n\r"\\]')
+SINGLE_ESCAPED = re.compile(ESCAPED.pattern.replace(b'"', b"'"))
 
 
-def literal(data):
-    """`data` as the body of a double-quoted Lua 5.1 string, as bytes: every byte raw but the five the lexer reads
-    otherwise: LF and CR end the line (an unfinished string), `"` ends the string, a backslash starts an escape, and NUL
+def literal(data, pattern=ESCAPED):
+    """`data` as the body of a quoted Lua 5.1 string, as bytes: every byte raw but the five the lexer reads
+    otherwise: LF and CR end the line, the delimiter ends the string, a backslash starts an escape, and NUL
     is escaped so no reader of the file meets a C string end."""
-    return ESCAPED.sub(lambda m: b"\\000" if m[1] else ESCAPES[m[0][0]], data)
+    return pattern.sub(lambda m: b"\\000" if m[1] else ESCAPES[m[0][0]], data)
+
+
+def quoted(data):
+    """The shorter Lua literal for these bytes; ties keep double quotes."""
+    if data.count(b"'") < data.count(b'"'):
+        return b"'" + literal(data, SINGLE_ESCAPED) + b"'"
+    return b'"' + literal(data) + b'"'
 
 
 def hilbert(row, col):
@@ -76,10 +84,10 @@ def hilbert(row, col):
 
 
 def group(entries, overhead):
-    """Split curve-ordered (key, escaped literal body) pairs by their unshared assignment sizes."""
+    """Split curve-ordered (key, quoted Lua literal) pairs by their unshared assignment sizes."""
     blocks, size = [], 0
     for key, text in entries:
-        length = len(text) + len(str(key)) + len(b'T[]=""\n')
+        length = len(text) + len(str(key)) + len(b"T[]=\n")
         if not blocks or size + length > CAP:
             blocks.append([])
             size = overhead
@@ -94,7 +102,7 @@ def block_rows(block):
     rows = []
     for key, text in block:
         previous = seen.setdefault(text, key)
-        assignment = f'T[{key}]="'.encode() + text + b'"\n'
+        assignment = f"T[{key}]=".encode() + text + b"\n"
         if previous != key:
             alias = f"T[{key}]=T[{previous}]\n".encode()
             if len(alias) < len(assignment):
@@ -135,7 +143,7 @@ def pack(blobs, groups, interface):
             head = (HEADER + f"local T = ShortestPathForeverMesh[{map_id}].{table}\n").encode()
             entries = []
             for row, col in sorted((rc for m, *rc in source if m == map_id), key=lambda rc: hilbert(*rc)):
-                text = literal(source[(map_id, row, col)])
+                text = quoted(source[(map_id, row, col)])
                 entries.append((row * KEY + col, text))
             for n, block in enumerate(group(entries, len(head)), 1):
                 name = block_name(map_id, n, far_copy)
