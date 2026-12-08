@@ -642,6 +642,40 @@ do
 	print("seam: a joined vertex is a corner only where the joined ground juts")
 end
 
+-- One long open edge faces 160 disjoint edges. Even that single source must leave room for a frame deadline.
+do
+	local tile, count = build.tile(ROW, COL), 160
+	local function triangle(a, b, c)
+		local v, t = #tile.verts, #tile.tris + 1
+		tile.verts[v + 1], tile.verts[v + 2], tile.verts[v + 3] = a, b, c
+		tile.tris[t], tile.cls[t], tile.piece[t] = { v + 1, v + 2, v + 3 }, 0, 0
+	end
+	triangle({ 100, 100, 0 }, { 100, 100 + 4 * count, 0 }, { 80, 100, 0 })
+	for k = count, 1, -1 do
+		local y = 100 + k * 4
+		triangle({ 100, y, 0 }, { 100, y - 4, 0 }, { 120, y - 2, 0 })
+	end
+	build.install(env, 14, { [ROW * build.ROW + COL] = tile })
+	local built, sort, largest = assert(T.Get(14, ROW, COL)), table.sort, 0
+	-- luacheck: push globals table.sort
+	table.sort = function(list, cmp)
+		largest = math.max(largest, #list)
+		return sort(list, cmp)
+	end
+	T.Geometry(built)
+	table.sort = sort
+	-- luacheck: pop
+	assert(largest <= 128, "uninterruptible sort of " .. largest .. " directed joins")
+	local first, n = T.Joined(built, 0)
+	assert(built.njoins == count and n == count, "every short edge meets the long edge")
+	for k = 1, count do
+		local key = k * 3
+		assert(T.JoinTo(built, first + k - 1) == key, "destinations remain in edge order")
+		local reverse, peers = T.Joined(built, key)
+		assert(peers == 1 and T.JoinTo(built, reverse) == 0, "every short edge links back")
+	end
+end
+
 -- Steep ground: a band rising 50 yd over 300 steps across the whole floor is walked down, never up -----------------
 do
 	local tile = build.tile(ROW, COL)

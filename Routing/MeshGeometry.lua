@@ -575,7 +575,7 @@ local function triangles(tile)
 	return xs, ys, zs, tri, nb, pa
 end
 
--- Sort at most 128 source edges at a time so a dense seam does not occupy a whole frame.
+-- Group nearby source keys so ordinary seams fit in one bounded native sort.
 local JOIN_GROUP = 128
 local function addJoin(groups, key, to, edges)
 	local at = floor(key / JOIN_GROUP) + 1
@@ -585,6 +585,35 @@ local function addJoin(groups, key, to, edges)
 		groups[at] = group
 	end
 	group[#group + 1] = key * edges + to
+end
+
+-- A single source can face arbitrarily many shorter edges. Merge oversized groups in Lua so the deadline
+-- is checked during every pass, including the final merge of the two longest runs.
+local function sortJoins(group)
+	local n = #group
+	if n <= JOIN_GROUP then
+		table.sort(group)
+		return group
+	end
+	local out, width = {}, 1
+	while width < n do
+		for lo = 1, n, width * 2 do
+			local mid, hi = min(lo + width, n + 1), min(lo + width * 2, n + 1)
+			local left, right = lo, mid
+			for i = lo, hi - 1 do
+				if left < mid and (right >= hi or group[left] <= group[right]) then
+					out[i], left = group[left], left + 1
+				else
+					out[i], right = group[right], right + 1
+				end
+				if i % JOIN_GROUP == 0 then
+					Check()
+				end
+			end
+		end
+		group, out, width = out, group, width * 2
+	end
+	return group
 end
 
 -- The tile's joins (docs/nav-format.md 4.2), which S2 does not store: every pair of open edges off the tile's sides
@@ -650,14 +679,23 @@ local function joins(tile, xs, ys, zs, tri, nb)
 			local q = p - 1
 			while q > 0 and LO[ORD[q]] > lo do
 				ORD[q + 1], q = ORD[q], q - 1
+				if n > JOIN_GROUP and q % JOIN_GROUP == 0 then
+					Check()
+				end
 			end
 			ORD[q + 1] = p
 		end
 		-- a wall's edges share both vertices, so both ends along the axis
 		for x = 1, n - 1 do
 			local p = ORD[x]
+			if x % 16 == 0 then
+				Check()
+			end
 			for y = x + 1, n do
 				local q = ORD[y]
+				if n > JOIN_GROUP and y % JOIN_GROUP == 0 then
+					Check()
+				end
 				if LO[q] ~= LO[p] then
 					break
 				end
@@ -668,11 +706,17 @@ local function joins(tile, xs, ys, zs, tri, nb)
 		end
 		for x = 1, n - 1 do
 			local p = ORD[x]
+			if x % 16 == 0 then
+				Check()
+			end
 			if not WALL[p] then
 				local a, b = A[p], B[p]
 				local pa, la, za, dz = axis[a], axis[b] - axis[a], zs[a], zs[b] - zs[a]
 				for y = x + 1, n do
 					local q = ORD[y]
+					if n > JOIN_GROUP and y % JOIN_GROUP == 0 then
+						Check()
+					end
 					if LO[q] >= HI[p] then
 						break
 					end
@@ -702,11 +746,13 @@ local function joins(tile, xs, ys, zs, tri, nb)
 	for g = 1, floor((K - 1) / JOIN_GROUP) + 1 do
 		local group = groups[g]
 		if group then
-			table.sort(group)
-			for _, pair in ipairs(group) do
+			for i, pair in ipairs(sortJoins(group)) do
 				local key = floor(pair / K)
 				n = n + 1
 				keys[n], tos[n] = key, pair - key * K
+				if i % JOIN_GROUP == 0 then
+					Check()
+				end
 			end
 			Check()
 		end
