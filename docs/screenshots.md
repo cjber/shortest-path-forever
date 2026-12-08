@@ -1,15 +1,16 @@
 # Reproducing the media
 
-`tools/screenshots.py` uses Pillow 12+, LuaJIT and the shared renderer in the sibling
+`tools/screenshots.py` uses the Pillow version pinned in [tools/pyproject.toml](../tools/pyproject.toml),
+LuaJIT and the shared renderer in the sibling
 `forever-core` checkout. Set `FOREVER_CORE` if it is not beside this repository, and `SPF_MESH_PACK` to the
 walking-mesh pack `tools/baker/mesh_blocks.py` wrote. UI art and fonts use
 `UI_ART_BUILD` in `tools/screenshots_art.py`; generated map and content data use `BUILD` from
 `tools/gen_routes.py`, imported as `DATA_BUILD`. `~/.cache/wowmock/<build>/` holds the assets. No game installation or
-SavedVariables are read. Verified with Pillow 12.3.0 / FreeType 2.14.3.
+SavedVariables are read.
 
 ```sh
-python3 tools/screenshots.py --verify
-python3 tools/screenshots.py --verify --refs /path/to/refs
+uv run --project tools --frozen --group dev python tools/screenshots.py --verify
+uv run --project tools --frozen --group dev python tools/screenshots.py --verify --refs /path/to/refs
 ```
 
 `--verify` renders every output twice with fresh UI/font objects and requires
