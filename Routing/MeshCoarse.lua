@@ -479,13 +479,16 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 							local w = code == ESCAPE
 									and assert(escapes and escapes[(k - offset) / 3], "missing coarse escape cost")
 								or base(x, y, ex[j], ey[j]) * factor[code]
-							relax(j, c + (f or segment(i, j)) * w, r + w)
+							-- Segment only adds penalties, so even the uncharged way must improve the label.
+							if f or not best[j] or c + w < best[j] then
+								relax(j, c + (f or segment(i, j)) * w, r + w)
+							end
 						end
 					end
 				end
 				for k = crossAt[i], crossAt[i + 1] - 1 do
 					local j, w = crossTo[k], crossCost[k]
-					if not done[j] then
+					if not done[j] and (not hz or not best[j] or c + w < best[j]) then
 						relax(j, c + (hz and segment(i, j) or 1) * w, r + w)
 					end
 				end

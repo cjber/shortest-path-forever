@@ -93,6 +93,45 @@ do
 	)
 end
 
+-- Two walks tie before penalties. The second walk only needs rating if the direct walk gained a penalty.
+do
+	local steps = ns.MeshTile.STEPS
+	local row = string.char(0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 3, 0, 0, 0)
+	local edges = string.char(1, 0, 1, 2, 0, 1, 2, 0, 1)
+	local seeds = { [1] = 0 }
+	for _, crossing in ipairs({ false, true }) do
+		local graph = {
+			ex = { 0, steps, 2 * steps },
+			ey = { 0, 0, 0 },
+			sq = { 1, 1, 1 },
+			first = { 1 },
+			last = { 3 },
+			innerSquares = crossing and {} or { { env.deflate(row .. edges) } },
+			squareCache = {},
+			squareClock = 0,
+			squareBytes = 0,
+			crossAt = crossing and { 1, 3, 4, 4 } or { 1, 1, 1, 1 },
+			crossTo = { 2, 3, 3 },
+			crossCost = { steps, 2 * steps, steps },
+		}
+		for _, directPenalty in ipairs({ false, true }) do
+			local rated = false
+			local profile = {
+				Uniform = function() end,
+				Segment = function(_, x, _, goal)
+					if x == 1 then
+						rated = true
+					end
+					return directPenalty and x == 0 and goal == 2 and 3 or 1
+				end,
+			}
+			local search = Coarse.Search(0, graph, seeds, seeds, profile)
+			assert(search.run({ [3] = true }, true) == 3 and search.done[3] == 2 * steps)
+			assert(rated == directPenalty, "rate the alternative only when it can improve the tentative cost")
+		end
+	end
+end
+
 local pending
 Mesh.after = function(fn)
 	pending = fn
