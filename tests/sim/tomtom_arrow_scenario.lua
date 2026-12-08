@@ -67,6 +67,9 @@ local function CheckTomTomArrow(sim, modern)
 		return enableState and enableState(name, character)
 	end
 
+	local encoding = dofile("tools/nav_encoding.lua")
+	sim.impl["C_EncodingUtil.DecodeBase64"] = encoding.DecodeBase64
+	sim.impl["C_EncodingUtil.DecompressString"] = encoding.DecompressString
 	sim:login()
 	local ns
 	for _, entry in ipairs(sim.loader.addons) do
