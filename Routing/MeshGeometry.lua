@@ -575,13 +575,25 @@ local function triangles(tile)
 	return xs, ys, zs, tri, nb, pa
 end
 
+-- Sort at most 128 source edges at a time so a dense seam does not occupy a whole frame.
+local JOIN_GROUP = 128
+local function addJoin(groups, key, to, edges)
+	local at = floor(key / JOIN_GROUP) + 1
+	local group = groups[at]
+	if not group then
+		group = {}
+		groups[at] = group
+	end
+	group[#group + 1] = key * edges + to
+end
+
 -- The tile's joins (docs/nav-format.md 4.2), which S2 does not store: every pair of open edges off the tile's sides
 -- that form a seam (tools/baker/surface_gen.py seam): on one lattice line, running opposite ways, overlapping for a
 -- positive length, and within STEP_UP in height at both ends of the overlap. A folded ground wall, an open edge over
 -- the same two vertices as another open edge, is never joined. Edges are bucketed by line (the reduced direction with
 -- its sign fixed, and the cross product of a point with it); a line of one edge stays a number, and each line of more
--- is swept along its major axis. Packs each join both ways, sorted by key and then by the pair's place in (key_a,
--- key_b) order, as tile.joinKey (the key) and tile.joinTo (the key it meets), words of tile.jw bytes.
+-- is swept along its major axis. Each join is stored both ways, first by source key, then by destination key.
+-- For a given source this also gives the order of the undirected (lower key, higher key) pairs.
 local function joins(tile, xs, ys, zs, tri, nb)
 	local nt, rise = tile.nt, MeshTile.STEP_UP * 2 -- the step in stored heights, two a yard
 	local lines, multi, multiAxis = {}, {}, {}
@@ -624,7 +636,8 @@ local function joins(tile, xs, ys, zs, tri, nb)
 	end
 	-- per line, in scratch arrays by place p: each edge's ends, extent along the axis and wall mark, and the places
 	-- in order of the extent's low end
-	local K, pairs_, A, B, LO, HI, WALL, ORD = nt * 3, {}, {}, {}, {}, {}, {}, {}
+	local K, groups = nt * 3, {}
+	local A, B, LO, HI, WALL, ORD = {}, {}, {}, {}, {}, {}
 	for li = 1, #multi do
 		local line, axis = multi[li], multiAxis[li]
 		local n = #line
@@ -674,7 +687,8 @@ local function joins(tile, xs, ys, zs, tri, nb)
 							and abs((za * la + (t - pa) * dz) * lc - (zc * lc + (t - pc) * dc) * la) <= limit
 						then
 							local i, j = line[p], line[q]
-							pairs_[#pairs_ + 1] = (min(i, j) - 1) * K + max(i, j) - 1
+							addJoin(groups, i - 1, j - 1, K)
+							addJoin(groups, j - 1, i - 1, K)
 						end
 					end
 				end
@@ -683,23 +697,21 @@ local function joins(tile, xs, ys, zs, tri, nb)
 		-- a line's pass is quadratic in its edges, so a count of lines bounds no slice
 		Check()
 	end
-	local n = #pairs_
-	tile.njoins = n
-	table.sort(pairs_)
-	local order, to = {}, {}
-	n = n * 2
-	for j = 1, n / 2 do
-		local ka = floor(pairs_[j] / K)
-		local kb = pairs_[j] - ka * K
-		order[j * 2 - 1], to[j * 2 - 1] = ka * n + j * 2 - 2, kb
-		order[j * 2], to[j * 2] = kb * n + j * 2 - 1, ka
-	end
-	table.sort(order)
 	local jw, keys, tos = MeshTile.width(K), {}, {}
-	for i = 1, n do
-		local k = order[i]
-		keys[i], tos[i] = floor(k / n), to[k % n + 1]
+	local n = 0
+	for g = 1, floor((K - 1) / JOIN_GROUP) + 1 do
+		local group = groups[g]
+		if group then
+			table.sort(group)
+			for _, pair in ipairs(group) do
+				local key = floor(pair / K)
+				n = n + 1
+				keys[n], tos[n] = key, pair - key * K
+			end
+			Check()
+		end
 	end
+	tile.njoins = n / 2
 	tile.joinKey, tile.joinTo, tile.jw = MeshTile.packWords(keys, n, jw), MeshTile.packWords(tos, n, jw), jw
 end
 
