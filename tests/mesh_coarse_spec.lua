@@ -30,6 +30,16 @@ do
 	end
 	local components = bytes(1, 0, 0, 0, 1)
 	local header = env.deflate("C3" .. squares .. entrances .. components .. string.rep("\0", 5))
+	-- Old layers have place prices but no trailing exact-floor identities.
+	local key = "taxi1"
+	local zero = bytes(192, 132, 61) -- world 0, stored as 1,000,000
+	local placeRow = bytes(1, #key) .. key .. zero .. zero .. bytes(2, 0, 5, 9)
+	local legacy = "C3" .. squares .. entrances .. components .. string.rep("\0", 4) .. placeRow
+	layer[109] = { env.deflate(legacy), {} }
+	local old = Coarse.Get(109)
+	assert(old.places[key].to[4] and old.places[key].from[4], "legacy place costs are readable")
+	assert(not Coarse.PlaceOf(old, { kind = "taxi", id = 1, map = 109, x = 0, y = 0 }))
+	layer[109] = nil
 	local quarterYards = word(300)
 	local forward = env.deflate(
 		word(0)
@@ -180,6 +190,9 @@ assert(node, "the Crossroads flight master")
 local d = Coarse.Get(1)
 local place = Coarse.PlaceOf(d, node)
 assert(place, "the layer baked it")
+node.band = { lo = node.z - 1, hi = node.z + 1 }
+assert(not Coarse.PlaceOf(d, node), "a floor band requires a fresh search even at the baked coordinates")
+node.band = nil
 local foot, island = { map = 1, x = -1285, y = 175 }, { map = 1, x = -1197, y = 30 }
 Mesh.Begin(1, { falls = true })
 local tile = ns.MeshWalk.place(1, foot)[1].tile

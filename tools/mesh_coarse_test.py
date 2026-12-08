@@ -15,7 +15,11 @@ class MeshCoarseTest(unittest.TestCase):
     def test_import_preserves_forward_order_transpose_escapes_and_header_tail(self):
         # One square with three entrances and an isolated entrance in a second square.
         header = struct.pack("<5H", 2, 1, 3, 2, 1) + bytes(24)
-        tail = bytes(5)
+        # A fixed place in square 2, its two costs and the exact point used to bake them.
+        key = b"\x05taxi1"
+        identity = b"99:0:0:10"
+        place = key + bytes((192, 132, 61)) * 2 + struct.pack("<H2B", 2, 5, 9)
+        tail = bytes(4) + b"\x01" + place + key + bytes([len(identity)]) + identity
         raw = header + bytes((6, 0, 2, 0, 255, 172, 2, 255, 172, 2, 1)) + tail
         packed = mesh_blocks.literal(zlib.compress(raw))
         legacy = b'ShortestPathForeverMeshCoarse = {\n\t[99] = "' + packed + b'",\n}\n'
