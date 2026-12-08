@@ -1,5 +1,5 @@
 -- luacheck: read globals scenario ADDON
-local ForeverCore = dofile("tests/forever_core.lua")
+local addons = dofile("tests/sim/addons.lua")
 
 -- A RestedXP stand-in, written from what the addon does in public: an arrow frame with a texture and a label, the
 -- guide's active waypoints, and a ticker that re-runs its goto update and shows its arrow, as the addon's loop does.
@@ -93,7 +93,7 @@ end
 -- A standalone RestedXP step keeps RestedXP's own arrow before and after the route lands: Shortest Path draws the
 -- route and plans the journey but never a second arrow (#1246).
 scenario("a RestedXP step keeps RestedXP's arrow while the route is searched and after it lands", {
-	addons = ForeverCore.addons(),
+	addons = addons,
 }, function(sim)
 	local dead = false
 	sim.impl.UnitIsDeadOrGhost = function(unit)
@@ -152,7 +152,7 @@ scenario("a RestedXP step keeps RestedXP's arrow while the route is searched and
 end)
 
 scenario("RestedXP walk hints stay faded on both maps while the route is searched", {
-	addons = ForeverCore.addons(),
+	addons = addons,
 }, function(sim)
 	-- The simulator does not supply a minimap radius. Use a view that contains the walk's first bend.
 	sim.impl["C_Minimap.GetViewRadius"] = function()
@@ -270,7 +270,7 @@ end)
 
 -- Turning a quest in moves RestedXP to its next step: the routed arrow the player chose leads that step too (#1311).
 scenario("the routed arrow leads the next RestedXP step after a turn-in", {
-	addons = ForeverCore.addons(),
+	addons = addons,
 }, function(sim)
 	local inside = {}
 	sim.impl["C_Minimap.IsInsideQuestBlob"] = function(questID)
@@ -450,7 +450,7 @@ for _, case in ipairs({
 	},
 }) do
 	scenario("login work with " .. case.name, {
-		addons = ForeverCore.addons(),
+		addons = addons,
 		stubs = { Questie = {} },
 	}, function(sim)
 		Elwynn(sim)

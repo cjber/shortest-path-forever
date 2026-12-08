@@ -1,5 +1,5 @@
 -- luacheck: read globals scenario ADDON
-local ForeverCore = dofile("tests/forever_core.lua")
+local addons = dofile("tests/sim/addons.lua")
 local FakeTomTom = assert(loadfile("tests/tomtom_fake.lua"))()
 
 local function CheckTomTomArrow(sim, modern)
@@ -147,7 +147,7 @@ end
 
 for _, modern in ipairs({ false, true }) do
 	scenario("TomTom arrow option with " .. (modern and "immediate" or "deferred") .. " arrow removal", {
-		addons = ForeverCore.addons(),
+		addons = addons,
 	}, function(sim)
 		CheckTomTomArrow(sim, modern)
 	end)

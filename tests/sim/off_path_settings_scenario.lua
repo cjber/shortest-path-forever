@@ -1,7 +1,7 @@
 -- luacheck: read globals scenario ADDON
-local ForeverCore = dofile("tests/forever_core.lua")
+local addons = dofile("tests/sim/addons.lua")
 
-scenario("Guidance saves off-path tolerance from an older saved file", { addons = ForeverCore.addons() }, function(sim)
+scenario("Guidance saves off-path tolerance from an older saved file", { addons = addons }, function(sim)
 	local variable = "ShortestPathForever_offPathTolerance"
 	sim.impl["C_SettingsUtil.OpenSettingsPanel"] = function(id, element)
 		return sim.G.SettingsPanel:OpenToCategory(id, element)
