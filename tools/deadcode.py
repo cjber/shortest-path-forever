@@ -4,6 +4,8 @@ import argparse
 import ast
 import re
 import sys
+import xml.etree.ElementTree as ET
+from collections import Counter
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -63,24 +65,53 @@ def scan():
         ):
             symbol = match.group(1) or match.group(2)
             definitions.append((path, content, match.start(), symbol))
+    members = re.compile(r"""\bns\s*(?:\.\s*([A-Za-z_]\w*)\b|\[\s*['"]([A-Za-z_]\w*)['"]\s*\])""")
+    refs = Counter(a or b for source in texts.values() for a, b in members.findall(source))
     for path, content, offset, symbol in definitions:
-        pattern = re.compile(rf"\bns\s*(?:\.\s*{re.escape(symbol)}\b|\[\s*['\"]{re.escape(symbol)}['\"]\s*\])")
-        refs = sum(len(pattern.findall(source)) for source in texts.values())
         key = f"{rel(path)}:{symbol}"
-        if refs <= 1 and key not in allow:
+        if refs[symbol] <= 1 and key not in allow:
             errors.append((rel(path), content.count("\n", 0, offset) + 1, f"unreferenced namespace member ns.{symbol}"))
 
     toc_entries = set()
+    xml_files = {p.resolve() for p in source_files("*.xml")}
+    manifests = []
     for toc in source_files("*.toc"):
-        for line in toc.read_text(encoding="utf-8", errors="replace").splitlines():
-            entry = line.split("#", 1)[0].strip().replace("\\", "/").lstrip("./")
+        for line in toc.read_text(encoding="utf-8-sig", errors="replace").splitlines():
+            entry = line.split("#", 1)[0].strip().replace("\\", "/").removeprefix("./")
             if entry.lower().endswith(".lua"):
                 toc_entries.add(entry)
+            elif entry.lower().endswith(".xml"):
+                manifests.append((toc.parent / entry).resolve())
+    xml_scripts = set()
+    while manifests:
+        manifest = manifests.pop()
+        if manifest not in xml_files:
+            continue
+        xml_files.remove(manifest)
+        try:
+            tree = ET.parse(manifest)
+        except ET.ParseError as error:
+            errors.append((rel(manifest), error.position[0], f"invalid addon XML: {error}"))
+            continue
+        for element in tree.iter():
+            tag = element.tag.removeprefix("{http://www.blizzard.com/wow/ui/}")
+            if tag not in {"Script", "Include"}:
+                continue
+            for attribute in ("file", "virtualFile"):
+                filename = element.get(attribute)
+                if filename:
+                    path = (manifest.parent / filename.replace("\\", "/")).resolve()
+                    if path.suffix.lower() == ".xml":
+                        manifests.append(path)
+                    elif path.suffix.lower() == ".lua":
+                        xml_scripts.add(path)
     for path in source_files("*.lua"):
         name = rel(path)
         if ignored(path):
             continue
-        if not any(name == entry or name.endswith("/" + entry) for entry in toc_entries):
+        if path.resolve() not in xml_scripts and not any(
+            name == entry or name.endswith("/" + entry) for entry in toc_entries
+        ):
             errors.append((name, 1, "Lua file is not named by any TOC"))
 
     reference_sources = []
