@@ -69,6 +69,13 @@ def quoted(data):
     return b'"' + literal(data) + b'"'
 
 
+def pack_near_tile(raw, stock=None):
+    """Choose the shortest stored tile literal, optionally reusing its existing compressed bytes."""
+    original = mesh_finish.pack(raw) if stock is None else stock
+    candidates = (mesh_finish.pack(tile) for tile in mesh_finish.near_variants(raw))
+    return min((original, *candidates), key=lambda data: len(quoted(data)))
+
+
 def pack_far_group(raw):
     """Choose the smaller installed Lua literal; ties keep the original layout."""
     legacy = mesh_finish.pack(raw)
@@ -316,7 +323,7 @@ def main():
     ap.add_argument("--jobs", type=int, default=os.cpu_count(), help="tiles finished at once (mesh_finish.py)")
     args = ap.parse_args()
     blobs, fars = read_blobs(args.blobs)
-    names = write(args.root, *mesh_finish.finish_all(blobs, fars, args.jobs, args.raw, pack_far_group))
+    names = write(args.root, *mesh_finish.finish_all(blobs, fars, args.jobs, args.raw, pack_near_tile, pack_far_group))
     print(f"{args.root / 'Mesh'}: {len(blobs)} tiles in {len(names)} blocks")
 
 

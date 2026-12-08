@@ -492,12 +492,24 @@ end
 
 -- S1's vertices and triangles, with t (three corners), c (class byte), p (piece) and comp (ground component) packed
 -- into the tile. Returns the positions, the corners and the half-edge lists; the walk's entry list ends here.
+local classExpansion = {}
+for value = 0, 255 do
+	local char = string.char
+	classExpansion[char(value)] = char(value % 4, floor(value / 4) % 4, floor(value / 16) % 4, floor(value / 64))
+end
+
 local function triangles(tile)
 	local nt, s = tile.nt, tile.s1
 	local xs, ys, zs, tri, entry, pos, nb = (tile.coding == 1 and walkedS1 or plainS1)(tile)
 	tile.t = MeshTile.packWords(tri, nt * 3, tile.w)
-	tile.c = s:sub(pos, pos + nt - 1)
-	pos = pos + nt
+	if tile.classPacked then
+		local size = floor((nt + 3) / 4)
+		tile.c = (s:sub(pos, pos + size - 1):gsub(".", classExpansion)):sub(1, nt)
+		pos = pos + size
+	else
+		tile.c = s:sub(pos, pos + nt - 1)
+		pos = pos + nt
+	end
 	-- pieces: coding 0 stores a varint a triangle; coding 1 one a walk (mesh_sections.walk_pieces), numbered by first use
 	-- (0 the next new one, else piece + 1), which the walk's other triangles take from the one it came from. entry[t]
 	-- becomes t's piece: the triangle a walk came from is placed, so read, before it.

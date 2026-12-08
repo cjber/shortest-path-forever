@@ -40,6 +40,7 @@ env.unpack(dir)
 -- decoded edges are compared instead, below
 local PASS = { graphFar = true, bytes = true, weighed = true, readBytes = true, edges = true, s3 = true }
 PASS.gatesFar = true
+PASS.classPacked, PASS.arcPacked = true, true
 -- the terrain runs are the pass's own addition (IsTerrain's test reads them)
 PASS.terrain = true
 PASS.swimEdges = true
@@ -100,6 +101,11 @@ for _, key in ipairs(keys) do
 	T.Pin(tile)
 	T.Polygons(T.Geometry(tile))
 	T.Graph(T.Bind(tile))
+	local arcs = {}
+	T.ReadReachArcs(tile, function(from, to, swim)
+		arcs[#arcs + 1] = { from, to, swim }
+	end)
+	dump(tostring(key) .. ".arcs", arcs, {})
 	local fall = {}
 	for f = 1, tile.nfalls do
 		fall[f] = T.Record(tile, f)
@@ -201,7 +207,9 @@ class Finish(unittest.TestCase):
         cls.work.cleanup()
 
     def test_finished_blobs_decode_to_the_same_tables(self):
-        finished, groups = mesh_finish.finish_all(self.blobs, self.fars, 2, self.raw_dir, mesh_blocks.pack_far_group)
+        finished, groups = mesh_finish.finish_all(
+            self.blobs, self.fars, 2, self.raw_dir, mesh_blocks.pack_near_tile, mesh_blocks.pack_far_group
+        )
         for data in finished.values():
             self.assertEqual(zlib.decompress(data)[6] & mesh_finish.FINISHED, mesh_finish.FINISHED)
         work = Path(self.work.name)
@@ -223,6 +231,22 @@ class Finish(unittest.TestCase):
         before = tables(self.blobs, encoded, work / "encoded")
         self.assertEqual(tables(finished, transposed, work / "transposed"), before)
         after = tables(finished, groups, work / "finished")
+        for bits in (
+            mesh_finish.CLASS_PACKED,
+            mesh_finish.ARC_PACKED,
+            mesh_finish.CLASS_PACKED | mesh_finish.ARC_PACKED,
+        ):
+            variant_dir = work / f"near-{bits}"
+            variant_dir.mkdir()
+            variants = {}
+            used = False
+            for key, raw in self.raw.items():
+                stock = mesh_finish.finish(raw, self.far[key], key, self.raw_dir)
+                alternative = next((v for v in mesh_finish.near_variants(stock) if v[5] ^ stock[5] == bits), None)
+                used |= alternative is not None
+                variants[key] = mesh_sections.compress(alternative if alternative is not None else stock)
+            self.assertTrue(used, f"fixture has no near variant for coding bits {bits}")
+            self.assertEqual(tables(variants, groups, variant_dir), before)
         self.assertTrue(any(".to." in line for line in before))  # the graph is decoded
         self.assertTrue(any(".fall.1." in line for line in before))
         self.assertEqual(after, before)

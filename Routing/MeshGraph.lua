@@ -949,10 +949,21 @@ function MeshTile.ReadReachArcs(tile, emit)
 	local s, start = tile.s3, tile.s3start
 	local nverts, narcs, from = tile.ncomp + tile.nnodes, tile.narcs, 0
 	local vp, arcFlagAt = start[ARC_ENDS], start[ARC_FLAG] - 1
+	local sourceEnd, targetAt
+	if tile.arcPacked then
+		local sourceLength
+		sourceLength, vp = varint(s, vp)
+		sourceEnd = vp + sourceLength
+		targetAt = sourceEnd
+	end
 	for k = 1, narcs do
 		local delta, to
 		delta, vp = varint(s, vp)
-		to, vp = varint(s, vp)
+		if targetAt then
+			to, targetAt = varint(s, targetAt)
+		else
+			to, vp = varint(s, vp)
+		end
 		if to < 1 or to > nverts then
 			error("S3 arc vertex out of bounds")
 		end
@@ -961,7 +972,12 @@ function MeshTile.ReadReachArcs(tile, emit)
 			emit(from, to, byte(s, arcFlagAt + k) % 2 == 1)
 		end
 	end
-	assert(vp == start[ARC_FLAG] and arcFlagAt + narcs + 1 == start[ARC_FLAG + 1], "S3 arc columns disagree")
+	assert(
+		(not sourceEnd or vp == sourceEnd)
+			and (targetAt or vp) == start[ARC_FLAG]
+			and arcFlagAt + narcs + 1 == start[ARC_FLAG + 1],
+		"S3 arc columns disagree"
+	)
 end
 
 ---Decodes the rest of S3 (Records first): the incoming list, the gate graph (CSR by from node) and the reach arcs,

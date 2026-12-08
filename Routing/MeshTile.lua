@@ -299,7 +299,7 @@ function MeshTile.Parse(blob, row, col)
 	assert(blob:sub(1, 4) == "SPM1", "not a mesh tile")
 	local version, coding, flags = byte(blob, 5, 7)
 	assert(version == 10, "unknown mesh tile version " .. version)
-	assert(coding == 0 or coding == 1, "unknown mesh tile coding " .. coding)
+	assert(coding < 8, "unknown mesh tile coding " .. coding)
 	local a, b, c, d = byte(blob, 8, 11)
 	local zb = a + b * 256 + c * 65536 + d * 16777216
 	if zb >= 2147483648 then
@@ -342,7 +342,9 @@ function MeshTile.Parse(blob, row, col)
 		gx = (ORIGIN - row) * TILE_STEPS - XY_BIAS,
 		gy = (ORIGIN - col) * TILE_STEPS - XY_BIAS,
 		zb = zb / 256,
-		coding = coding,
+		coding = coding % 2,
+		classPacked = floor(coding / 2) % 2 == 1,
+		arcPacked = floor(coding / 4) == 1,
 		falls = flags % 2 == 1,
 		-- a far copy (docs/nav-format.md 4.6): the gate graph alone, which Graph decodes as MeshFalls.lua FarGraph
 		far = floor(flags / 2) % 2 == 1,

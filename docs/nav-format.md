@@ -245,6 +245,10 @@ inflated  magic "SPM1" (4) | version u8 = 10 | coding u8 | flags u8 (bit 0: has 
 ```
 
 A decoder refuses a version or coding it does not know. Bit fields pack least significant bit first.
+The coding byte's bit 0 selects the geometry encoding (0 or 1). For finished near tiles, bit 1 replaces
+coding-1 class bytes in S1 with four two-bit values per byte. Bit 2 stores S3's reach arc endpoint stream
+as a varint length of the source deltas, the source deltas, then the targets. The arc flags and arc ordering
+are unchanged. The packer compares the original and applicable alternatives by quoted Lua size.
 
 A tile decodes alone, with one exception: gate peers (4.3) name the neighbour's gate by side and index, and are
 resolved only when that neighbour's S2 is decoded. The router needs S1 to enter a tile, S2 to cross a border, S3 to

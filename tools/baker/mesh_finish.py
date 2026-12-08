@@ -269,13 +269,60 @@ def transpose_far_group(raw):
     return bytes(head + body)
 
 
-def finish_all(blobs, fars, jobs, raw_dir, pack_group):
+# High bits of the coding byte leave the seam direction flag untouched.
+CLASS_PACKED, ARC_PACKED = 2, 4
+
+
+def near_variants(raw):
+    """Yield exact alternatives for a finished near tile's class bytes and reach arc columns."""
+    tile = Blob(raw)
+    if tile.coding & (CLASS_PACKED | ARC_PACKED):
+        return
+    s1, s3 = tile.sections[1], tile.sections[3]
+    packed_classes = None
+    if tile.coding == 1 and tile.counts[1]:
+        size, start = read_varint(s1, 0)
+        start += size
+        stop = start + tile.counts[1]
+        classes = bytearray((tile.counts[1] + 3) // 4)
+        for i, kind in enumerate(s1[start:stop]):
+            classes[i // 4] |= kind << (i % 4 * 2)
+        packed_classes = s1[:start] + classes + s1[stop:]
+        tile.sections[1], tile.coding = packed_classes, tile.coding | CLASS_PACKED
+        yield tile.raw()
+        tile.sections[1], tile.coding = s1, tile.coding ^ CLASS_PACKED
+
+    fields = split_columns(s3, mesh_sections.S3_COLUMNS)
+    arcs = fields["arc_ends"]
+    if arcs:
+        starts, targets, pos = bytearray(), bytearray(), 0
+        for _ in fields["arc_flag"]:
+            start, pos = read_varint(arcs, pos)
+            target, pos = read_varint(arcs, pos)
+            varint(starts, start)
+            varint(targets, target)
+        if pos != len(arcs):
+            raise ValueError("arc endpoints do not fill the column")
+        head = bytearray()
+        varint(head, len(starts))
+        fields["arc_ends"] = head + starts + targets
+        tile.sections[3], tile.coding = (
+            mesh_sections.columns(fields, mesh_sections.S3_COLUMNS),
+            tile.coding | ARC_PACKED,
+        )
+        yield tile.raw()
+        if packed_classes is not None:
+            tile.sections[1], tile.coding = packed_classes, tile.coding | CLASS_PACKED
+            yield tile.raw()
+
+
+def finish_all(blobs, fars, jobs, raw_dir, pack_tile, pack_group):
     """Every compressed blob of `blobs`, keyed (map, row, col), finished against its compressed far copy in `fars` and
     the raw tiles under `raw_dir`, and the far groups, packed `jobs` at a time:
     ({key: blob}, {group key: group})."""
 
     def one(key):
-        return pack(finish(zlib.decompress(blobs[key]), zlib.decompress(fars[key]), key, raw_dir))
+        return pack_tile(finish(zlib.decompress(blobs[key]), zlib.decompress(fars[key]), key, raw_dir))
 
     groups = far_groups({key: zlib.decompress(far) for key, far in fars.items()})
     with ThreadPoolExecutor(jobs) as pool:

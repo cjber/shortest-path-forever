@@ -261,7 +261,10 @@ def bake(args):
         mean = {k: sum(e[k] for e in table.values()) / n for k in ("raw", "mesh", "gates", "graph", "zlib")}
         print("mean      " + " ".join(f"{k} {v:,.0f}" for k, v in mean.items()))
     mesh_blocks.write(
-        out / "lua", *mesh_finish.finish_all(blobs, fars, args.jobs, mesh_raw.RAW, mesh_blocks.pack_far_group)
+        out / "lua",
+        *mesh_finish.finish_all(
+            blobs, fars, args.jobs, mesh_raw.RAW, mesh_blocks.pack_near_tile, mesh_blocks.pack_far_group
+        ),
     )
     print(f"{n} tiles, read {read_s:.0f} s, total {time.time() - started:.0f} s", file=sys.stderr)
 
