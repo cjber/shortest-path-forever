@@ -68,7 +68,7 @@ function ns.AvoidJourneyTransport(leg)
 			if leg.route then
 				ids[1] = leg.route
 			elseif leg.portal then
-				local portal = ns.Portals and ns.Portals[leg.portal]
+				local portal = leg.portalData or (ns.Portals and ns.Portals[leg.portal])
 				if portal then
 					ids[1] = ns.PlanContext.PortalID(portal)
 				end

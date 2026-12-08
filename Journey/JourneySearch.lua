@@ -1370,9 +1370,14 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 		startCosts, goalCosts = {}, {}
 		RefreshCosts(false)
 	elseif
-		goalBatch ~= nil and (goalBatch.teleports ~= options.teleports or goalBatch.partyPortals ~= partyPortals)
+		goalBatch ~= nil
+		and (
+			goalBatch.teleports ~= options.teleports
+			or goalBatch.partyPortals ~= partyPortals
+			or goalBatch.portals ~= options.portals
+		)
 	then
-		-- A new bind point, teleport or party mage: measure the walks on from where it lands.
+		-- A new bind point, teleport, party mage or companion portal: measure the walks on from where it lands.
 		RefreshCosts(false)
 	elseif pendingCosts == 0 and Walks.Pending() == 0 and not (search and search.replace) then
 		local current = Here()

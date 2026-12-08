@@ -1,6 +1,6 @@
 # Addon API
 
-Addons can use `ShortestPathForever.API` (`version = 2`, `minor = 16`) with uiMapIDs and normalized 0-1 coordinates.
+Addons can use `ShortestPathForever.API` (`version = 2`, `minor = 18`) with uiMapIDs and normalized 0-1 coordinates.
 Version 2 removes peer sharing and `Leaderboard`; callers must accept versions 1 and 2 and reject future versions. Check that a function exists before calling it, because an older
 addon may not have it yet. The full types are in [`types/API.lua`](../types/API.lua). On ForeverCore 1.3.2 or
 later, the API is also listed by `ForeverCore.APIKit.Addons()`.
@@ -18,6 +18,7 @@ the addon can use it once it shows the requested map.
 
 ## Minor history
 
+- Version 2, `minor = 18` adds `RegisterPortalProvider`.
 - Version 2, `minor = 17` accepts optional world height in `WalkPath`, `EstimateWalks` and `PlanRoute`.
 - Version 2, `minor = 16` adds `MountboundFollowing`.
 - Version 2, `minor = 15` adds `PlanRoute`.
@@ -229,6 +230,22 @@ the addon can use it once it shows the requested map.
   reported. Calls are synchronous. A callback may cancel or replace the route; the arrival it was called for is then
   not processed further. An error in a callback goes to the game's error handler without stopping the journey. It returns a function that unsubscribes, safe to call twice, or `nil, "invalid"` for an
   owner that is not a nonblank string or a callback that is not a function.
+- `RegisterPortalProvider(id, callback)` offers your addon's one-way travel routes to every plan, such as a quest
+  teleport or a reusable shortcut. Use your addon's name as `id`. `callback()` is called again on every new plan and
+  returns an array of routes this character can use now, or `nil` or `{}` when none are; your addon owns the quest,
+  faction and reset checks behind that answer, so removing a route from the answer stops Shortest Path using it.
+  Each route is `{name, from, to, seconds?, kind?}`: `name` is a non-blank string the tracker uses for the step and
+  the avoid menu, `from` and `to` are the route's start and landing, `seconds` is its travel time (optional, default
+  5, also accepted as `travel` or `time`), and `kind` is `"portal"` (the default) or `"passage"`. A route is one-way:
+  only `from` to `to` is planned. `from` and `to` take a uiMapID in `uiMap` or `map` with 0-1 `x` and `y`, or the
+  planner's own `map` with world-yard `x` and `y`; optional `z` is a finite world height in yards. The routes are
+  considered beside the shipped portals, walks, flights and boats, and are counted as portals in the travel journal.
+  They are not added to the world map's portal pins and are never saved. A callback that throws is recorded in the
+  error journal and treated as offering nothing, and a malformed route is skipped, so one provider cannot break
+  planning or another provider. Registering the same `id` again replaces its callback. It returns a function that
+  removes this registration, safe to call twice and inert once the id has been registered again, or `nil, "invalid"`
+  for a blank `id` or a callback that is not a function. The same routes returned on consecutive plans reuse the same
+  planner tables, so a cheap callback can be called on every plan without rebuilding the route graph.
 - `Stats()` publishes this character's travel records in the suite's statistics shape.
 
 Use your addon's name as `owner`; starting another journey replaces ownership.

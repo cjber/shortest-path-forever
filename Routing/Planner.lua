@@ -327,7 +327,14 @@ local function Solve(options, cache, check, weigh)
 		for id, portal in pairs(options.portals or {}) do
 			local from, to = portals[id * 2 - 1], portals[id * 2]
 			if from and to then
-				Edge(from, to, { mode = portal.kind, duration = portal.seconds * 1000, portal = id })
+				-- A companion portal is kept beside its planner ID: an avoided transport must still name it after the
+				-- planner's table is gone.
+				Edge(from, to, {
+					mode = portal.kind,
+					duration = portal.seconds * 1000,
+					portal = id,
+					portalData = portal.custom and portal or nil,
+				})
 			end
 		end
 		for _, path in ipairs(options.taxiPaths or {}) do
@@ -789,6 +796,7 @@ local function Solve(options, cache, check, weigh)
 				estimated = labels.estimated[current],
 				route = edge.route,
 				portal = edge.portal,
+				portalData = edge.portalData,
 				aboard = edge.aboard,
 				boarding = edge.stop,
 				alighting = edge.alighting,

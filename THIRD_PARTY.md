@@ -65,6 +65,7 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| [rml9ty](https://github.com/rml9ty) | Companion addons can register custom one-way portal routes | GitHub, #1562 |
 | n0kz | Display-bar launcher with shift-click to resume the RestedXP guide | CurseForge thread 100074385, #1534 |
 | [Gieryic](https://github.com/Gieryic) | Walks with Follow roads on calculate in a fraction of the time | GitHub, #1330 |
 | 97Buckeye | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 8783352, #1330 |

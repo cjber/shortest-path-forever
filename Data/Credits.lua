@@ -4,6 +4,7 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
+		{ name = "rml9ty", what = "Companion addons can register custom one-way portal routes" },
 		{ name = "n0kz", what = "Display-bar launcher with shift-click to resume the RestedXP guide" },
 		{ name = "Gieryic", what = "Walks with Follow roads on calculate in a fraction of the time" },
 		{ name = "97Buckeye", what = "Walks with Follow roads on calculate in a fraction of the time" },

@@ -597,7 +597,7 @@ end
 -- Subscribe: one call per burst of guidance changes, on the next frame, each subscriber isolated from the others.
 do
 	equal(API.version, 2, "version 2 removes peer and leaderboard APIs")
-	equal(API.minor, 17, "minor 17 accepts world height on walking and route inputs")
+	equal(API.minor, 18, "minor 18 adds RegisterPortalProvider")
 	equal(pcall(API.Subscribe, "callback"), false, "a callback must be a function")
 	local route = {
 		{ map = 1, x = 0.502, y = 0.5, title = "First" },

@@ -59,6 +59,7 @@ Core\Distance.lua
 Transport\Timetable.lua
 Transport\CompanionTimetables.lua
 Transport\TaxiTimes.lua
+Core\PortalProviders.lua
 Core\PlanContext.lua
 UI\MenuModifier.lua
 UI\NearbyGroups.lua

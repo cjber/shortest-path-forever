@@ -340,6 +340,7 @@ load("Core/Distance.lua")
 -- The real timetable, with no sightings until a spec records one.
 load("Transport/Timetable.lua")
 load("Transport/TaxiTimes.lua")
+load("Core/PortalProviders.lua")
 load("Core/PlanContext.lua")
 load("Routing/Savings.lua")
 load("Routing/PlanBounds.lua")

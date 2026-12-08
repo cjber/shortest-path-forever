@@ -232,6 +232,7 @@
 ---@field faction? string
 ---@field requires? string
 ---@field seconds number
+---@field custom? boolean a companion addon's route, read again on each plan (Core/PortalProviders.lua)
 ---@class SPFTeleportHop
 ---@field from SPFPoint the trigger's centre
 ---@field radius number
@@ -580,6 +581,7 @@ ShortestPathForeverPathData = nil
 ---@field wait number
 ---@field estimated? boolean
 ---@field portal? number
+---@field portalData? SPFPortal a companion portal, kept beside its planner ID for the avoid menu
 ---@field route? number
 ---@field aboard? boolean
 ---@field boarding? SPFStop
