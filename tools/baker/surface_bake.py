@@ -2,13 +2,14 @@
 
 A tile starts only while the machine can hold it: every running tile may grow to the per-tile address-space cap, and
 MemAvailable must stay above the floor even if they all do. Tiles already written are skipped, so a stopped bake
-resumes where it was; each tile's own output goes to OUTDIR/MAP/RR_CC.log and one line per tile, with its seconds and
-peak resident memory, to OUTDIR/bake.log.
+resumes where it was if the raw inputs and the compiled builder match. Each tile's own output goes to
+OUTDIR/MAP/RR_CC.log and one line per tile, with its seconds and peak resident memory, to OUTDIR/bake.log.
 
     python3 tools/baker/surface_bake.py RAWDIR OUTDIR --maps 0 1 2991 [--lanes 4] [--floor-gb 6] [--cap-mb 2930]
 """
 
 import argparse
+import hashlib
 import os
 import resource
 import signal
@@ -18,7 +19,9 @@ import time
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 import surface_build  # noqa: E402
+from forever_tools.fsio import atomic_write  # noqa: E402
 
 GB = 1 << 30
 MB = 1 << 20
@@ -42,6 +45,32 @@ def resident(pid):
     except FileNotFoundError:
         pass
     return 0
+
+
+def verify_inputs(raw_dir, out_dir, maps, binary):
+    """Bind each map's surfaces to the builder and every raw tile its neighbours can read."""
+    with binary.open("rb") as stream:
+        builder = hashlib.file_digest(stream, "sha256")
+    for map_id in sorted(set(maps)):
+        source = Path(raw_dir) / str(map_id)
+        target = Path(out_dir) / str(map_id)
+        sources = sorted(source.glob("*.rawtri"))
+        if not sources:
+            sys.exit(f"{source} has no raw tiles")
+        digest = builder.copy()
+        for path in sources:
+            with path.open("rb") as stream:
+                digest.update(path.name.encode() + b"\0")
+                digest.update(hashlib.file_digest(stream, "sha256").digest())
+        stamp, value = target / ".raw-inputs", digest.hexdigest().encode()
+        if stamp.exists():
+            if stamp.read_bytes() != value:
+                sys.exit(f"{target} has different surface inputs. Use a fresh surface directory.")
+        elif any(target.glob("*.surf")):
+            sys.exit(f"{target} has unstamped surfaces. Use a fresh surface directory.")
+        else:
+            target.mkdir(parents=True, exist_ok=True)
+            atomic_write(stamp, value)
 
 
 def pending_tiles(raw_dir, out_dir, maps):
@@ -121,6 +150,7 @@ def main():
     parser.add_argument("--cap-mb", type=int, default=2930, help="address-space cap per tile (ulimit -v)")
     args = parser.parse_args()
     binary = surface_build.binary()  # compiled once, before any lane starts
+    verify_inputs(args.raw_dir, args.out_dir, args.maps, binary)
     jobs = [
         (f"{map_id}\t{row:02d}_{col:02d}", [binary, args.raw_dir, str(map_id), str(row), str(col), out], out)
         for map_id, row, col, out in pending_tiles(args.raw_dir, args.out_dir, args.maps)

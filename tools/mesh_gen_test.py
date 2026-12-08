@@ -29,6 +29,7 @@ import mesh_landing  # noqa: E402
 import mesh_layout  # noqa: E402
 import mesh_sections  # noqa: E402
 import mesh_units  # noqa: E402
+import surface_bake  # noqa: E402
 import surface_build  # noqa: E402
 import surface_gen  # noqa: E402
 from grid import KEY  # noqa: E402
@@ -642,6 +643,24 @@ class LandingChoice(unittest.TestCase):
 
 
 class BakeResume(unittest.TestCase):
+    def test_surface_resume_checks_neighbour_inputs(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            raw, out, binary = root / "raw", root / "surf", root / "builder"
+            binary.write_bytes(b"native")
+            (raw / "0").mkdir(parents=True)
+            for tile in ("00_00", "00_01"):
+                (raw / "0" / f"{tile}.rawtri").write_bytes(b"raw")
+            surface_bake.verify_inputs(raw, out, [0], binary)
+            (out / "0" / "00_00.surf").write_bytes(surface_build.MAGIC + struct.pack("<i", surface_build.VERSION))
+            surface_bake.verify_inputs(raw, out, [0], binary)
+            neighbour = raw / "0" / "00_01.rawtri"
+            metadata = neighbour.stat()
+            neighbour.write_bytes(b"new")
+            os.utime(neighbour, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
+            with self.assertRaisesRegex(SystemExit, "different surface inputs"):
+                surface_bake.verify_inputs(raw, out, [0], binary)
+
     def test_resume_uses_producer_and_tile_contents(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp)
