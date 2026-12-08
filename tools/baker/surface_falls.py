@@ -10,8 +10,9 @@ off it by at most the body polygon's corner radius (the build cuts a floor that 
 the surface's ends are each rounded onto the lattice by up to half a step on both axes. Its contact with a surface is
 the surface's point nearest the edge's midpoint, found exactly on the lattice. A contact within STEP_UP of the ledge,
 above or below, is a step; one lower is a fall; one higher is a riser no step climbs, the rise being measured from the
-point of the edge the body leaves from (on a steep edge below the ledge), not from the ledge. Heights are compared
-exactly in the tiles' stored units, so a drop of exactly STEP_UP is a step, as mesh_in's STEP_UP rule reads it. The edge
+point of the edge the body leaves from (on a steep edge below the ledge), not from the ledge. Stored motion must meet
+the packed step and fall limits. The physical rise is checked from the original floor planes over the encoded chord.
+When their bound crosses the step limit, supported intervals on the chord prove a step or a safe downward fall. The edge
 keeps the highest fall the move can take, of equally high ones the nearest in plan, then the smaller tile and triangle,
 and by the same order the best step onto each floor in reach (a tile's triangles joined by shared edges and joins,
 steep ground apart from the rest, as the walk does not climb it): the body steps from the edge onto whichever floor it
@@ -25,7 +26,8 @@ leaves instead from the edge's lattice crossing clear of the wall nearest that p
 the radius at a contact of the same kind. A raw wall above both endpoints' floors can also block the centerline of the
 stored step. The stage checks the original floor where its carved patch supports the endpoint, so a lip at the
 original floor height is passable even when the floor rounds down. The stage writes the tile's own surfaces a wall
-keeps from every eligible contact (walled). A fall of FALL_SAFE or more, or within mesh_landing.EPS of it, is not baked,
+keeps from every eligible contact (walled), or whose raw support is entirely beyond the step height (riser).
+A fall of FALL_SAFE or more, or within mesh_landing.EPS of it, is not baked,
 since the client damages it. The next best contact stands in for one not taken. Nor is a fall through a gap narrower
 than the body:
 off an edge of a hole in the surface (a ring of open and wall edges on no tile border, winding over itself nowhere in
@@ -73,18 +75,18 @@ class Row:
 
 
 def read(path):
-    """The radius, the rows of the steps and falls the stage wrote to path, and its walled ledges: {(triangle, edge):
-    {landing triangle}} of the tile's own landings a wall at the edge keeps the body from."""
+    """Radius, moves and two ledge maps of landing triangles: wall-blocked and physically too high."""
     lines = Path(path).read_text().splitlines()
     key, radius = lines[0].split()
     if key != "radius":
         raise ValueError(f"{path} is not a falls file")
-    rows, walled = [], {}
+    rows = []
+    barriers = {"walled": {}, "riser": {}}
     for line in lines[1:]:
         kind, *v = line.split()
-        if kind == "walled":
+        if kind in barriers:
             t, e, landing = (int(k) for k in v)
-            walled.setdefault((t, e), set()).add(landing)
+            barriers[kind].setdefault((t, e), set()).add(landing)
             continue
         n = [int(k) for k in v[11:]]
         rows.append(
@@ -101,7 +103,7 @@ def read(path):
                 (n[10], n[11]),
             )
         )
-    return float(radius), rows, walled
+    return float(radius), rows, barriers["walled"], barriers["riser"]
 
 
 def landing(row, rc):
@@ -148,8 +150,8 @@ def make_fall(mesh, row):
 
 def attach(mesh, path):
     """Set mesh.falls to the steps and falls the stage wrote to path for the tile of surface build mesh, and
-    mesh.walled to its walled ledges (read)."""
-    _radius, rows, mesh.walled = read(path)
+    its ledge barriers to the native stage's proofs (read)."""
+    _radius, rows, mesh.walled, mesh.risers = read(path)
     mesh.falls = [make_fall(mesh, row) for row in rows]
 
 

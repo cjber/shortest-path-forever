@@ -168,11 +168,12 @@ def edge_distance(a, b, x, y):
     return (a[0] + s * ex - x) ** 2 + (a[1] + s * ey - y) ** 2
 
 
-def open_near(S, w, x, y, d, part):
+def open_near(S, w, x, y, d, part, corner_support):
     """Whether triangle w's plan point nearest (x, y), d steps² away, lies on an open edge of w (one with no
     neighbour, no join and on no tile border, the edges tools/baker/surface_falls.py steps off) that the body leaving
     it meets (x, y) from: (x, y) lies strictly past the edge's line, as the stage meets a surface, and no wall bars the
-    edge from the floor `part` (a set of triangles), the stage having found one at every point of it that meets them."""
+    edge from the floor `part` (a set of triangles), the stage having found one at every point of it that meets them.
+    A corner is also beyond step height if the raw support of every triangle at the corner is too high."""
     mesh = S.mesh
     pts = [mesh.verts[v] for v in mesh.tris[w]]
 
@@ -185,6 +186,7 @@ def open_near(S, w, x, y, d, part):
         and (w, e) not in S.border
         and past(pts[e], pts[(e + 1) % 3])
         and not mesh.walled.get((w, e), set()) & part
+        and not corner_support <= mesh.risers.get((w, e), set())
         and edge_distance(pts[e], pts[(e + 1) % 3], x, y) == d
         for e in range(3)
     )
@@ -384,6 +386,10 @@ def near_misses(S, height, least=NEAR_MISS):
             continue
         members = set(part)
         rim = sorted({int(t[w, k]) for w in part for e in range(3) if mesh.adj[w][e] < 0 for k in (e, (e + 1) % 3)})
+        corner_triangles = defaultdict(set)
+        for w in part:
+            for corner in mesh.tris[w]:
+                corner_triangles[corner].add(w)
         for corner in rim:
             x, y, z = mesh.verts[corner]
             c = S.near(S.index, (p[corner, 0], p[corner, 1]) * 2, RADIUS, lambda c: height[c] > -np.inf)
@@ -397,7 +403,9 @@ def near_misses(S, height, least=NEAR_MISS):
             # between the two, so no move joins them there: a buried layer, not a near miss. Off reached floor the
             # body steps only across an open edge; past any other edge it stands on the neighbour, which covers the
             # corner when it is floor within a step.
-            if near and min(d for d, _, _ in near) > 0 and any(open_near(S, w, x, y, d, members) for d, w, _ in near):
+            if near and min(d for d, _, _ in near) > 0 and any(
+                open_near(S, w, x, y, d, members, corner_triangles[corner]) for d, w, _ in near
+            ):
                 found.append((size, (float(p[corner, 0]), float(p[corner, 1]), float(p[corner, 2]))))
                 break
     return found

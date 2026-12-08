@@ -209,6 +209,21 @@ struct RawHeightBounds {
     };
     using HeightBounds = std::pair<mpq_class, mpq_class>;
     std::map<std::tuple<int,int,int>, RawPlane> raw_planes;
+    HeightBounds support_extrema(int r, int c, const vector<int> &ids) {
+        const auto &faces = raw.tile(r, c).faces;
+        HeightBounds height;
+        bool first = true;
+        for (int id : ids)
+            for (const P3 &p : faces.tris.at(id)) {
+                const mpq_class z = mpq_class(p.z) * Z_BASE_STEPS;
+                if (first || z < height.first) height.first = z;
+                if (first || z > height.second) height.second = z;
+                first = false;
+            }
+        if (first) throw std::runtime_error("missing raw support faces");
+        return height;
+    }
+
     HeightBounds bounds(int rr, int cc, const vector<int> &ids, const Q2 &first, const Q2 &last) {
         HeightBounds out;
         bool initialized=false;

@@ -134,6 +134,8 @@ class TileMesh:
     portals: list = field(default_factory=list)
     walled: dict = field(default_factory=dict)  # surface_falls.read: walled ledges, for mesh_prune.near_misses
 
+    risers: dict = field(default_factory=dict)  # ledges whose raw supported height is too low for that landing
+
     def world(self, v):
         x, y, z = self.verts[v]
         return (

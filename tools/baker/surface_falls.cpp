@@ -839,6 +839,7 @@ int main(int argc, char **argv) {
                 }
                 return false;
             };
+            std::set<int> risers;
             const vector<Contact> steps = step.choose_each([&](Contact &k) {
                 if (!cooked_step(k)) return false;
                 const Landing &l=*k.best;
@@ -854,7 +855,15 @@ int main(int argc, char **argv) {
                 const mpq_class lower=dest.first-source.second;
                 const mpq_class upper=dest.second-source.first;
                 if (lower >= -step_up && upper <= step_up) { stats["raw_certain_step"]++; return true; }
-                if (lower > step_up) { stats["raw_certain_riser"]++; return false; }
+                if (lower > step_up) {
+                    stats["raw_certain_riser"]++;
+                    if (!l.dr && !l.dc) {
+                        const auto raw_source = raw_height.support_extrema(r, c, own.provenance[t]);
+                        const auto raw_dest = raw_height.support_extrema(r, c, l.provenance);
+                        if (raw_dest.first - raw_source.second > step_up) risers.insert(l.t);
+                    }
+                    return false;
+                }
                 stats["raw_step_checked"]++;
                 const int kind = prove(k);
                 if (kind < 0) converted_fall.push_back(k);
@@ -895,6 +904,10 @@ int main(int argc, char **argv) {
             // the bake lacks
             for (int l : refused) {
                 std::snprintf(line, sizeof line, "walled %d %d %d\n", t, e, l);
+                out += line;
+            }
+            for (int landing : risers) {
+                std::snprintf(line, sizeof line, "riser %d %d %d\n", t, e, landing);
                 out += line;
             }
             if (steps.empty() && !fall.best) {
