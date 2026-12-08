@@ -2,6 +2,7 @@
 """Write the indexed coarse layer from bake_mesh_coarse.lua output or a legacy generated Lua layer."""
 
 import argparse
+import math
 import re
 import struct
 import sys
@@ -10,6 +11,7 @@ from pathlib import Path
 
 import mesh_blocks
 from forever_tools.fsio import atomic_write
+from grid import ADT_GRID, SUBDIV, TILE_STEPS
 
 MAP_HEADER = re.compile(rb"map (\d+) (\d+)\n")
 LEGACY_MAP = re.compile(rb'\s*\[(\d+)\] = "((?:[^"\\\r\n]|\\.)*)",')
@@ -22,6 +24,9 @@ U32 = struct.Struct("<I")
 SQUARE = struct.Struct("<HH")
 EDGE = struct.Struct("<HB")
 ESCAPE = struct.Struct("<II")
+# Coarse entrance coordinates use an eight-step lattice and a common margin (which cancels in distances).
+QUANT = 8
+STEPS = 15
 
 
 def read_varint(blob, pos):
@@ -54,6 +59,27 @@ def indexed_rows(rows):
     return zlib.compress(output, level=9)
 
 
+def validate_crossing_escapes(blob, pos, validate_weight):
+    count, pos = read_varint(blob, pos)
+    columns = []
+    for _ in range(3):
+        length, pos = read_varint(blob, pos)
+        columns.append(memoryview(blob)[pos : pos + length])
+        pos += length
+    sources, targets, costs = columns
+    source = sp = tp = cp = 0
+    for _ in range(count):
+        delta, sp = read_varint(sources, sp)
+        source += delta
+        delta, tp = read_varint(targets, tp)
+        target = source + (delta // 2 if delta % 2 == 0 else -(delta + 1) // 2)
+        code = costs[cp]
+        cp += 1
+        if code == 255:
+            weight, cp = read_varint(costs, cp)
+            validate_weight(weight, source - 1, target - 1)
+
+
 def index(blob):
     """Convert the baker's bitmap/code stream without re-quantizing costs or revisiting terrain."""
     (square_count,) = U16.unpack_from(blob)
@@ -63,6 +89,23 @@ def index(blob):
     bit_pos = header_end + 3 * U16.size * entrance_count
     bits_start = bit_pos
     codes_pos = bit_pos + sum(count * ((count + 7) // 8) for _, count in squares)
+    entrance_squares = [square for square, count in squares for _ in range(count)]
+
+    def point(i):
+        square = entrance_squares[i]
+        at = header_end + i
+        x = blob[at + 2 * entrance_count] + 256 * blob[at + 3 * entrance_count]
+        y = blob[at + 4 * entrance_count] + 256 * blob[at + 5 * entrance_count]
+        row, col = divmod(square, ADT_GRID)
+        return x * QUANT - row * SUBDIV * TILE_STEPS, y * QUANT - col * SUBDIV * TILE_STEPS
+
+    def validate_weight(weight, source, target):
+        x0, y0 = point(source)
+        x1, y1 = point(target)
+        base = max(math.hypot(x1 - x0, y1 - y0), STEPS)
+        if weight < math.floor(base / STEPS * 4 + 0.5):
+            raise ValueError("invalid coarse escape weight")
+
     roots = list(range(entrance_count))
     streams = {}
 
@@ -94,6 +137,7 @@ def index(blob):
                 weight = None
                 if code == 255:
                     weight, codes_pos = read_varint(blob, codes_pos)
+                    validate_weight(weight, first + source, first + target)
                 forward[source].append((target, code, weight))
                 # The forward stream enumerates sources and destinations in entrance order.
                 reverse[target].append((source, code, weight))
@@ -101,6 +145,7 @@ def index(blob):
         first += count
         if any(forward):
             streams[square] = indexed_rows(forward), indexed_rows(reverse)
+    validate_crossing_escapes(blob, codes_pos, validate_weight)
     components = struct.pack(f"<{entrance_count}I", *(root(i) + 1 for i in range(entrance_count)))
     header = zlib.compress(VERSION + blob[:bits_start] + components + blob[codes_pos:], level=9)
     return entrance_count, header, streams

@@ -42,6 +42,27 @@ class MeshCoarseTest(unittest.TestCase):
             + struct.pack("<4I", 0, 300, 2, 300),
         )
 
+    def test_import_escape_weight_respects_quarter_yard_rounding(self):
+        for crossing in (False, True):
+            for separation, weight, valid in ((0, 0, False), (30, 4, False), (2, 4, True)):
+                with self.subTest(crossing=crossing, separation=separation, weight=weight):
+                    squares = (2, 0, 1, 65, 1) if crossing else (1, 1, 2)
+                    header = struct.pack(f"<{len(squares)}H", *squares)
+                    # Adjacent diagonal squares shift both stored coordinates by 1000 lattice units.
+                    qx, qy = (1000 + separation, 1000) if crossing else (separation, 0)
+                    columns = bytes((0, 0, 0, 0, 0, qx % 256, 0, qx // 256, 0, qy % 256, 0, qy // 256))
+                    stream = (
+                        bytes((0, 0, 1, 1, 1, 1, 2, 2, 255, weight, 0))
+                        if crossing
+                        else bytes((2, 0, 255, weight)) + bytes(5)
+                    )
+                    raw = header + columns + stream
+                    if valid:
+                        mesh_coarse.index(raw)
+                    else:
+                        with self.assertRaisesRegex(ValueError, "invalid coarse escape weight"):
+                            mesh_coarse.index(raw)
+
     def test_import_rejects_edges_that_cannot_be_used(self):
         header = struct.pack("<3H", 1, 1, 1) + bytes(6)
         for row, message in ((bytes((2, 1)), "outside the square"), (bytes((1, 0)), "zero coarse cost code")):

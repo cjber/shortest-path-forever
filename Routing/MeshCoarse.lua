@@ -80,6 +80,12 @@ local function base(x0, y0, x1, y1)
 	return max(sqrt(dx * dx + dy * dy), STEPS)
 end
 
+local function decodedEscape(weight, x0, y0, x1, y1)
+	-- The baker rounds costs to the nearest quarter yard after coding against this base.
+	assert(weight >= floor(base(x0, y0, x1, y1) / STEPS * 4 + 0.5), "invalid coarse escape weight")
+	return weight / 4 * STEPS
+end
+
 ---The code of cost c (steps) between two kept points, ESCAPE when no code reaches it.
 function Coarse.Code(c, x0, y0, x1, y1)
 	local b = base(x0, y0, x1, y1)
@@ -215,7 +221,8 @@ local function decode(map)
 		crossTo[m] = j
 		pos = at[3]
 		local q = u8()
-		crossCost[m] = q == ESCAPE and varint() / 4 * STEPS or base(ex[a], ey[a], ex[j], ey[j]) * factor[q]
+		crossCost[m] = q == ESCAPE and decodedEscape(varint(), ex[a], ey[a], ex[j], ey[j])
+			or base(ex[a], ey[a], ex[j], ey[j]) * factor[q]
 		at[3] = pos
 		if edge % 128 == 0 then
 			Check()
@@ -307,14 +314,14 @@ local function u32(s, pos)
 end
 
 -- Rare escape weights stay in their sorted binary records, so the cache counts the whole payload.
-local function escapeCost(s, offset, edge)
+local function escapeWeight(s, offset, edge)
 	local lo, hi = 0, (#s + 1 - offset) / 8 - 1
 	while lo <= hi do
 		local mid = floor((lo + hi) / 2)
 		local pos = offset + mid * 8
 		local at = u32(s, pos)
 		if at == edge then
-			return u32(s, pos + 4) / 4 * STEPS
+			return u32(s, pos + 4)
 		elseif at < edge then
 			lo = mid + 1
 		else
@@ -513,7 +520,8 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 						if j > lastRow or code == 0 then
 							error("invalid coarse inner edge")
 						end
-						local escaped = code == ESCAPE and escapeCost(inner, escapeStart, (k - offset) / 3)
+						local escaped = code == ESCAPE
+							and decodedEscape(escapeWeight(inner, escapeStart, (k - offset) / 3), x, y, ex[j], ey[j])
 						if not done[j] then
 							local w = escaped or base(x, y, ex[j], ey[j]) * factor[code]
 							-- Segment only adds penalties, so even the uncharged way must improve the label.

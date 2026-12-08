@@ -24,7 +24,7 @@ assert(layer and layer[1], "the pack carries map 1's layer")
 do
 	local bytes = string.char
 	local squares = bytes(2, 0, 1, 0, 3, 0, 2, 0, 1, 0)
-	local entrances = string.rep("\0", 24)
+	local entrances = string.rep("\0", 8) .. bytes(30) .. string.rep("\0", 15)
 	local function word(n)
 		return bytes(n % 256, math.floor(n / 256), 0, 0)
 	end
@@ -75,6 +75,8 @@ do
 	local raw = env.inflate(forward)
 	for index, malformed in ipairs({
 		{ raw:sub(1, 25), "missing coarse escape cost" },
+		{ raw:sub(1, 29) .. word(0) .. raw:sub(34), "invalid coarse escape weight" },
+		{ raw:sub(1, 29) .. word(4) .. raw:sub(34), "invalid coarse escape weight" },
 		{ word(0) .. word(4) .. raw:sub(9), "invalid coarse row offset" },
 		{ raw:sub(1, 16) .. bytes(4) .. raw:sub(18), "invalid coarse inner edge" },
 		{ raw:sub(1, 24) .. bytes(0) .. raw:sub(26), "invalid coarse inner edge" },
@@ -88,6 +90,11 @@ do
 		local ok, err = pcall(broken.run)
 		assert(not ok and tostring(err):find(malformed[2], 1, true), tostring(err))
 	end
+	local crossing = bytes(1, 1, 1, 1, 2, 2, 255, 4, 0)
+	layer[108] = { env.deflate("C2" .. squares .. entrances .. components .. crossing), {} }
+	local ok, err = pcall(Coarse.Get, 108)
+	layer[108] = nil
+	assert(not ok and tostring(err):find("invalid coarse escape weight", 1, true), tostring(err))
 end
 
 -- Two walks tie before penalties. The second walk only needs rating if the direct walk gained a penalty.
