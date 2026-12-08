@@ -33,25 +33,24 @@ end
 -- The stored text of a blob, as tools/baker/mesh_blocks.py writes it.
 env.store = env.deflate
 
--- A pack written by tools/baker/mesh_blocks.py under `root`: its index read as the main addon loads it, and LoadAddOn
--- reading a block's Tiles.lua as the client loads a LoadOnDemand addon.
+function env.load_tiles(root, ...)
+	local file = assert(io.open(root .. "/Mesh/Mesh.xml"))
+	local manifest = file:read("*a")
+	file:close()
+	for path in manifest:gmatch('<Script file="([^"]+)"') do
+		assert(loadfile(root .. "/Mesh/" .. path:gsub("\\", "/")))(...)
+	end
+end
+
+-- Load the generated pack in the same order as the addon's TOC.
 function env.unpack(root)
 	ShortestPathForeverMesh, ShortestPathForeverMeshCoarse = nil, nil
 	assert(loadfile(root .. "/Data/MeshIndex.lua"))()
-	-- the long-range layer, where the pack has one
+	env.load_tiles(root)
 	local coarse = loadfile(root .. "/Data/MeshCoarse.lua")
 	if coarse then
 		coarse()
 	end
-	_G.C_AddOns = {
-		LoadAddOn = function(name)
-			local f = loadfile(root .. "/Mesh/" .. name .. "/Tiles.lua")
-			if f then
-				f()
-			end
-			return f ~= nil
-		end,
-	}
 end
 
 function env.load()

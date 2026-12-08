@@ -86,16 +86,15 @@ encodes each tile (`mesh_gen.py`, its gate graph costed by the runtime's own sea
 packs the blobs (`mesh_blocks.py`). Both bake drivers start a tile only while the machine can hold it, and keep
 MemAvailable above `--floor-gb`.
 
-The pack under `PACK` is `Data/MeshIndex.lua` and the LoadOnDemand block addons in `Mesh/`, which `.pkgmeta` moves to
-the top level of the release. `Routing/MeshTile.lua` loads a block on its first tile.
+The pack under `PACK` is `Data/MeshIndex.lua` and the Lua files in `Mesh/`. The TOC loads those files through
+`Mesh/Mesh.xml` inside the main addon. Routes inflate individual compressed tiles as they need them.
 
 The bake uses the player's own movement limits (`player.py`): ground from 50 to 61.6 degrees is steep and walked only
 downhill, a step reaches 2.0 yards, and a fall hurts past 14.57 yards. A fall costs the walk plus free fall's time at
 the client's gravity (19.2911 yd/s²) run at 7 yd/s; slope never changes speed.
 
 A finished pack is imported with one command from the repository root. It replaces `Mesh/` and `Data/MeshIndex.lua`,
-rewrites `.pkgmeta`'s `move-folders` for every block, and regenerates what is baked from the checkout's copy of the
-pack: `Data/Walks.lua` (`tools/bake_mesh_walks.lua`, the runtime's own search), `Data/WalkZones.lua`
+and regenerates these files from the checkout's copy of the pack: `Data/Walks.lua` (`tools/bake_mesh_walks.lua`, the runtime's own search), `Data/WalkZones.lua`
 (`tools/bake_walk_zones.lua`, which reads only the walks' keys), and `Data/Heights.lua` and `Data/IdleSpawns.lua`
 (`tools/gen_heights.py`):
 
@@ -103,8 +102,8 @@ pack: `Data/Walks.lua` (`tools/bake_mesh_walks.lua`, the runtime's own search), 
 python3 tools/baker/mesh_import.py PACK
 ```
 
-`tools/check_package.py` builds its list of addons from the imported `Data/MeshIndex.lua` and requires each block's TOC
-and files, so a package missing a block fails.
+`tools/check_package.py` checks that the manifest loads every indexed mesh file and that the release contains a
+single addon folder.
 
 TrinityCore replaces terrain extraction only. Route timings, lifts, portals and teleport destinations still
 use the separately pinned CMaNGOS sources documented in `AGENTS.md`.

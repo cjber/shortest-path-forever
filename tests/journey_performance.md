@@ -1,9 +1,8 @@
 # Journey performance
 
-The walking mesh ships as an index in the main addon (`Data/MeshIndex.lua`) and LoadOnDemand block addons. Login
-reads only the index; a block loads, and a tile decodes, only when a route needs one of its tiles
-(`docs/nav-format.md`). Decoded tiles are cached up to `MeshTile.limit`, least recently used first, and a running
-search pins the tiles it holds.
+The addon loads the walking mesh index and compressed tile scripts at login. A route inflates and decodes
+only the tiles it needs (`docs/nav-format.md`). Decoded tiles are cached up to `MeshTile.limit`, least
+recently used first, and a running search pins the tiles it holds.
 
 Walks run on their own queue under `Mesh.Allowance` (3 ms a frame on the move, the frame's headroom up to 24 ms standing); plans, orderings and callbacks run on the plain queue
 under `Path.budget` (2.5 ms). Both budgets are cooperative: one native call or garbage

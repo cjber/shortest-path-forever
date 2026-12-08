@@ -96,9 +96,13 @@ function repro.uphill(ns, map, walk)
 				local bx, by, bz = T.vertex(at, b)
 				local cx, cy, cz = T.vertex(at, c)
 				for _, e in ipairs({ { ax, ay, bx, by }, { bx, by, cx, cy }, { cx, cy, ax, ay } }) do
-					if
-						(1 - u) * cross(e[1], e[2], e[3], e[4], px, py) + u * cross(e[1], e[2], e[3], e[4], qx, qy) <= 0
-					then
+					-- Fractional funnel points are rounded in lattice coordinates. Use MeshSight's
+					-- 2^-32 coordinate bound projected onto this edge's normal: a rounded point
+					-- on the edge still does not put the walk inside the steep triangle.
+					local side = (1 - u) * cross(e[1], e[2], e[3], e[4], px, py)
+						+ u * cross(e[1], e[2], e[3], e[4], qx, qy)
+					local round = (math.abs(e[3] - e[1]) + math.abs(e[4] - e[2])) * 2 ^ -32
+					if side <= round then
 						return
 					end
 				end

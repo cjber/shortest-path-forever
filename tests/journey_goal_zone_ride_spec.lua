@@ -40,7 +40,7 @@ local function journey(case)
 	for _, file in ipairs(FILES) do
 		driver.load(file)
 	end
-	-- the world pack (Data/MeshIndex.lua and its Mesh/ blocks), each block loaded on demand as the client loads it
+	-- the world pack (Data/MeshIndex.lua and its Mesh/ blocks), with tiles decoded on demand
 	meshEnv.unpack(".")
 	ns.MeshTile.inflate = meshEnv.inflate
 	ns.faction, ns.level, ns.db.avoidHighZones = case.faction, case.level, true

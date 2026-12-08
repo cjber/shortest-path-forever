@@ -1,22 +1,12 @@
--- What the walking mesh costs at login (#1431): reading the mesh index and loading the mesh modules, with no route
--- asked for, loads no block addon and decodes no tile. Reports the index's and the modules' load times and the heap
--- they add (a built index's time is the time to build it).
+-- What the walking mesh costs at login (#1431): loading the compressed pack and mesh modules decodes no tile. Reports
+-- both load times and the total heap they add before a route is requested.
 -- luajit -joff tests/mesh_login_bench.lua
 -- On the real walking mesh's index (Data/MeshIndex.lua or MESH_CROP) when there is one, else on built tiles of a map.
 package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local build = require("mesh_build")
 
-local loads, inflates = 0, 0
-local function count()
-	local addon = C_AddOns.LoadAddOn
-	_G.C_AddOns = {
-		LoadAddOn = function(name)
-			loads = loads + 1
-			return addon(name)
-		end,
-	}
-end
+local inflates = 0
 
 collectgarbage("collect")
 local heap, t0 = collectgarbage("count"), os.clock()
@@ -25,10 +15,10 @@ local shipped = io.open("Data/MeshIndex.lua")
 if shipped then
 	shipped:close()
 	env.unpack(".")
-	source = "shipped index"
+	source = "shipped pack"
 elseif os.getenv("MESH_CROP") then
 	env.unpack(os.getenv("MESH_CROP") .. "/lua")
-	source = "crop index"
+	source = "crop pack"
 else
 	local tiles = {}
 	for row = 40, 41 do
@@ -38,15 +28,9 @@ else
 	end
 	build.gates(tiles)
 	build.install(env, 9, tiles)
-	_G.C_AddOns = {
-		LoadAddOn = function()
-			return false
-		end,
-	}
 	source = "built index (no walking pack)"
 end
-local indexMS = (os.clock() - t0) * 1000
-count()
+local packMS = (os.clock() - t0) * 1000
 
 local t1 = os.clock()
 local ns = env.load()
@@ -68,17 +52,15 @@ for _, data in pairs(ShortestPathForeverMesh) do
 end
 print(
 	string.format(
-		"%s: %d maps, %d tiles listed, index %.1f ms, modules %.1f ms, heap %+.0f KB, %d block loads, %d decoded, %d kept",
+		"%s: %d maps, %d tiles listed, pack %.1f ms, modules %.1f ms, heap %+.0f KB, %d decoded, %d kept",
 		source,
 		maps,
 		keys,
-		indexMS,
+		packMS,
 		modulesMS,
 		kb,
-		loads,
 		inflates,
 		ns.MeshTile.Resident()
 	)
 )
-assert(loads == 0, loads .. " block addons loaded before any route")
 assert(inflates == 0 and ns.MeshTile.Resident() == 0, "tiles decoded before any route")

@@ -6,10 +6,10 @@ local T, frames, tickers = 0, {}, {}
 local TOC = dofile("tests/toc_fields.lua").read("ShortestPathForever.toc")
 -- The client's zlib decoder, for the walking-map tiles.
 package.path = "tests/?.lua;" .. package.path
-local inflate = require("mesh_env").inflate
+local meshEnv = require("mesh_env")
 _G.C_EncodingUtil = {
 	DecompressString = function(text)
-		return inflate(text)
+		return meshEnv.inflate(text)
 	end,
 }
 _G.C_AddOns = {
@@ -18,15 +18,6 @@ _G.C_AddOns = {
 	end,
 	GetAddOnMetadata = function(name, field)
 		return name == "ShortestPathForever" and TOC[field] or nil
-	end,
-	-- A walking-map block, read as the client loads a LoadOnDemand addon: in the checkout's Mesh/, or beside the
-	-- addon where the package puts it (.pkgmeta).
-	LoadAddOn = function(name)
-		local f = loadfile("Mesh/" .. name .. "/Tiles.lua") or loadfile("../" .. name .. "/Tiles.lua")
-		if f then
-			f()
-		end
-		return f ~= nil
 	end,
 }
 local uiScale = 1

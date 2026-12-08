@@ -36,7 +36,7 @@ for _, file in ipairs({
 }) do
 	driver.load(file)
 end
--- the world pack (Data/MeshIndex.lua and its Mesh/ blocks), each block loaded on demand as the client loads it
+-- the world pack (Data/MeshIndex.lua and its Mesh/ blocks), with tiles decoded on demand
 meshEnv.unpack(".")
 ns.MeshTile.inflate = meshEnv.inflate
 

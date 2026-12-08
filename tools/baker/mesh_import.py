@@ -3,8 +3,8 @@
 
     python3 tools/baker/mesh_import.py PACK [--offline] [--jobs N]  # PACK: Mesh/, Data/MeshIndex.lua (mesh_bake --root)
 
-Replaces Mesh/ and Data/MeshIndex.lua with the pack's and rewrites .pkgmeta's move-folders (mesh_blocks.import_pack),
-then, from the checkout's own copy, so the data matches the pack that ships: Data/Walks.lua (tools/bake_mesh_walks.lua),
+Imports Mesh/ and Data/MeshIndex.lua (mesh_blocks.import_pack), then regenerates the dependent data from the checkout:
+Data/Walks.lua (tools/bake_mesh_walks.lua),
 Data/WalkZones.lua (tools/bake_walk_zones.lua, which reads the walks' keys), Data/MeshCoarse.lua (coarse below), and
 Data/Heights.lua and Data/IdleSpawns.lua (tools/gen_heights.py).
 """

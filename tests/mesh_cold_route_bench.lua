@@ -10,7 +10,7 @@ local repro = require("mesh_repro")
 local ns = env.load()
 local Mesh, T = ns.Mesh, ns.MeshTile
 
-local decodes, loads = 0, 0
+local decodes = 0
 local parse = T.Parse
 T.Parse = function(...)
 	decodes = decodes + 1
@@ -98,13 +98,6 @@ if not source then
 	print("real pairs: no walking pack (Data/MeshIndex.lua or MESH_CROP), they wait on the bake")
 	return
 end
-local addon = C_AddOns.LoadAddOn
-_G.C_AddOns = {
-	LoadAddOn = function(name)
-		loads = loads + 1
-		return addon(name)
-	end,
-}
 local routes = {
 	{ "Goldshire -> Darkshire", 0, { x = -9459, y = 43 }, { x = -10515.46, y = -1261.65, z = 41.34 } },
 	{ "Stormwind -> Sentinel Hill", 0, { x = -8849, y = 647.9, z = 98 }, { x = -10628.89, y = 1036.68, z = 34.06 } },
@@ -122,6 +115,4 @@ for _, p in ipairs(routes) do
 		run(p[1], p[2], p[3], p[4], false)
 	end
 end
-print(
-	string.format("real pairs on the %s: %d block loads, tile cache budget %.0f MB", source, loads, T.budget / 1048576)
-)
+print(string.format("real pairs on the %s: tile cache budget %.0f MB", source, T.budget / 1048576))

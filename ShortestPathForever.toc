@@ -42,6 +42,7 @@ Data\Services.lua
 Data\Walks.lua
 Data\WalkZones.lua
 Data\MeshIndex.lua
+Mesh\Mesh.xml
 Data\MeshCoarse.lua
 Data\Heights.lua
 Data\IdleSpawns.lua

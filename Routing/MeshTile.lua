@@ -79,16 +79,6 @@ local function Check()
 end
 MeshTile.Check = Check
 
--- Ends the slice now when slicing: the next step is one call that cannot yield (a block load), so it starts a slice of
--- its own instead of adding to this one's work.
-local function Break()
-	if deadline < huge then
-		gap = 0
-		yield()
-		last = MeshTile.clock()
-	end
-end
-
 -- Reads -----------------------------------------------------------------------------------------------------------
 
 local function varint(s, pos)
@@ -258,35 +248,18 @@ function MeshTile.inflate(text)
 	return C_EncodingUtil.DecompressString(text, Enum.CompressionMethod.Zlib)
 end
 
----The LoadOnDemand addon holding block `n` of `map`, or of its far copies with `far` (tools/baker/mesh_blocks.py
----names them).
-function MeshTile.Block(map, n, far)
-	return string.format("ShortestPathForeverMesh%s%d_%03d", far and "Far" or "", map, n)
-end
-
--- The stored text of tile `key` on `map`, or with `far` the far group `key` is the first tile of, or nil when the map
--- has none.
--- Data/MeshIndex.lua maps each tile to its block; the block addon loads on the tile's first read and fills `tiles`
--- with every tile of the block. A block that fails to load is an error (the caller reports it and the next read tries
--- again), never a tile the map lacks.
+-- The addon loads the compressed tile strings with the index. Only a route that needs a tile or far group decodes it.
 function MeshTile.source(map, key, far)
 	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[map]
 	data = data and far and data.far or data
-	local n = data and data.index[key]
-	if not n then
+	if not data or not data.index[key] then
 		return nil
 	end
-	if data.tiles[key] == nil then
-		local name = MeshTile.Block(map, n, far)
-		Break()
-		local loaded, reason = C_AddOns.LoadAddOn(name)
-		if not loaded then
-			error(string.format("mesh block %s did not load: %s", name, tostring(reason)), 0)
-		end
-		-- the load is a slice of its own: the inflate after it is a second call that cannot yield
-		Break()
+	local text = data.tiles[key]
+	if not text then
+		error(string.format("mesh map %d lacks indexed %s %d", map, far and "far group" or "tile", key), 0)
 	end
-	return data.tiles[key]
+	return text
 end
 
 -- Header and S0 ---------------------------------------------------------------------------------------------------

@@ -20,7 +20,7 @@ goes on from the heights it stored):
   encode  every tile's blob (tools/baker/mesh_gen.py): its gates matched to its neighbours' pruned gates, its steps
           and falls across a border linked through the eight neighbours' .links, its gate graph costed by the
           runtime's own search, to OUTDIR/spm/MAP_RR_CC.spm, and its far copy to .far
-  pack    every blob, as tools/baker/mesh_finish.py finishes it, into the LoadOnDemand blocks and Data/MeshIndex.lua
+  pack    every blob, as tools/baker/mesh_finish.py finishes it, into Lua blocks and Data/MeshIndex.lua
           (tools/baker/mesh_blocks.py) under ROOT (OUTDIR/lua unless given)
 A pass starts only once the one before it has finished with no failures, since a tile reads its neighbours' outputs.
 One line per tile and pass, with its seconds and peak resident memory, goes to OUTDIR/bake.log. Bake only a complete

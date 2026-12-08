@@ -1,34 +1,22 @@
--- A tile whose block addon fails to load is an error, not a tile the map lacks: the failure is raised with the
--- client's reason, and the next read loads the block again instead of finding a cached "no tile".
+-- A missing string for an indexed tile is a broken package. An unindexed tile is outside the mesh.
 package.path = "tests/?.lua;" .. package.path
-local env = require("mesh_env")
-local ns = env.load()
-local T = ns.MeshTile
-local KEY = 41 * T.ROW + 41
-
-local loads, disabled = 0, true
-_G.ShortestPathForeverMesh = { [7] = { index = { [KEY] = 1 }, tiles = {} } }
-_G.C_AddOns = {
-	LoadAddOn = function()
-		loads = loads + 1
-		if disabled then
-			return false, "DISABLED"
-		end
-		ShortestPathForeverMesh[7].tiles[KEY] = "stored"
-		return true
-	end,
+local T = require("mesh_env").load().MeshTile
+local key = 41 * T.ROW + 41
+ShortestPathForeverMesh = {
+	[7] = {
+		index = { [key] = 1 },
+		tiles = {},
+		far = { index = { [key] = 1 }, tiles = { [key] = "stored far group" } },
+	},
 }
 
-assert(T.source(7, 9999) == nil, "a tile the map lacks is nil")
-assert(loads == 0, "an unindexed tile loads nothing")
+assert(T.source(7, 9999) == nil, "an unindexed tile is absent")
+assert(T.source(8, key) == nil, "an unindexed map is absent")
+assert(T.source(7, key, true) == "stored far group", "far groups have a separate index")
 
-local ok, err = pcall(T.source, 7, KEY)
-assert(not ok and tostring(err):find("ShortestPathForeverMesh7_001") and tostring(err):find("DISABLED"), err)
-
-local ok2 = pcall(T.Get, 7, 41, 41)
-assert(not ok2, "Get raises too")
-assert(T.Ready(7, 41, 41) == nil, "no tile cached for the failed load")
-
-disabled = false
-assert(T.source(7, KEY) == "stored", "the next read loads the block again")
-print("source: a failed block load is an error and caches nothing")
+local ok, err = pcall(T.Get, 7, 41, 41)
+assert(not ok and err:find("mesh map 7 lacks indexed tile " .. key, 1, true), err)
+assert(T.Ready(7, 41, 41) == nil, "a missing indexed tile is not cached")
+ShortestPathForeverMesh[7].tiles[key] = "stored tile"
+assert(T.source(7, key) == "stored tile", "the indexed string is returned directly")
+print("mesh source: missing indexed tiles raise an error")

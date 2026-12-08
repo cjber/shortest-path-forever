@@ -101,8 +101,7 @@ for _, case in ipairs(cases) do
 		assert(from.name:find(fromName, 1, true), "wrong benchmark origin")
 		assert(to.name:find(toName, 1, true), "wrong benchmark destination")
 	end
-	-- The shipped walking map, as the client loads it: the index up front, each block's Tiles.lua when a search first
-	-- reads one of its tiles, and each tile inflated and decoded then, so the search times include that work.
+	-- The client loads the compressed terrain at login. Search timings include inflation and decoding as needed.
 	local loadStarted = os.clock()
 	ns.MeshTile.inflate = meshEnv.inflate
 	meshEnv.unpack(root)

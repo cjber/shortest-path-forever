@@ -216,8 +216,8 @@ The unit is one blob per tile. The blob is one zlib stream (the client's native 
 four sections; nothing precedes or follows it. `tools/baker/mesh_blocks.py` writes each blob as a raw Lua string
 literal of its raw bytes, `T[row * 1000 + col] = "..."`: only NUL, LF, CR, `"` and `\` are escaped (`\0`, `\n`, `\r`,
 `\"`, `\\`; a NUL before a digit as `\000`), so a literal is about 1.02 bytes per blob byte. Per map it orders
-the tiles along a Hilbert curve over (row, col) and fills LoadOnDemand addons `ShortestPathForeverMesh<map>_<nnn>` in
-that order, each up to 1.5 MB of `Tiles.lua`; every block's TOC carries `## Group: ShortestPathForever`. The far
+the tiles along a Hilbert curve over (row, col) and writes Lua scripts of up to 1.5 MB. The addon's TOC
+loads them through `Mesh/Mesh.xml` after `Data/MeshIndex.lua`. The far
 copies (4.6), each a tile's gate graph alone, go 4 x 4 tiles to a zlib stream keyed by the group's first tile (row and
 col multiples of 4). The packer picks the layout that produces the shorter stored Lua literal:
 
@@ -229,11 +229,9 @@ col multiples of 4). The packer picks the layout that produces the shorter store
   Missing tiles have zero lengths throughout. The reader restores the section and column lengths for the requested
   tile. Grouping matching fields makes their repeated bytes available to deflate.
 
-The groups fill `ShortestPathForeverMeshFar<map>_<nnn>` the same way. The main addon's `Data/MeshIndex.lua`
-maps every tile and every far group to its block, `ShortestPathForeverMesh[map] = { digest, index = { [key] = n },
-tiles, far = { index, tiles } }`, so a decoder loads a block on its first tile and never for a tile the index lacks.
-The file lists each index as runs of consecutive keys in one block, `first, count, block`, and expands them into
-that table as it loads.
+The index lists each tile and far group as runs of consecutive keys within one script, `first, count, block`.
+At login it expands the runs into each map's `index` and `far.index`; the scripts populate `tiles` and
+`far.tiles` with compressed strings. The decoder reads a string only when a route needs its tile.
 A decoder inflates the literal, then reads the header below from the inflated bytes.
 
 ```

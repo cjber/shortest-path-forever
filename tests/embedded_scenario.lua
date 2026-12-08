@@ -20,14 +20,10 @@ local function check(sim, when)
 	assert(type(db) == "table" and type(db.ForeverCoreStore) == "table", when .. ": core's settings mirror")
 end
 
-scenario(
-	"embedded ForeverCore boots without the standalone addon",
-	{ addons = dofile("tests/sim/mesh_blocks.lua") },
-	function(sim)
-		sim:login()
-		-- exercise drives the addon on this client, then on a fresh one after /reload, and returns that one.
-		local reloaded = sim:exercise()
-		check(sim, "login")
-		check(reloaded, "after reload")
-	end
-)
+scenario("embedded ForeverCore boots without the standalone addon", {}, function(sim)
+	sim:login()
+	-- exercise drives the addon on this client, then on a fresh one after /reload, and returns that one.
+	local reloaded = sim:exercise()
+	check(sim, "login")
+	check(reloaded, "after reload")
+end)

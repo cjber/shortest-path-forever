@@ -157,7 +157,7 @@ class MeshBlocksTest(unittest.TestCase):
             for c in (20, 21)
         }
         blobs[(0, 40, 40)] = blob(b"", noise(9, mesh_blocks.CAP * 11 // 10), b"", b"")  # a literal over the cap alone
-        files = mesh_blocks.pack(blobs, {}, "16001")
+        files = mesh_blocks.pack(blobs, {})
         blocks = {}
         for path, text in files.items():
             if path.endswith("Tiles.lua") and "Far" not in path:
@@ -167,14 +167,14 @@ class MeshBlocksTest(unittest.TestCase):
                 )
         # The curve runs 10_20, 11_20, 11_21, 10_21, then 40_40.
         self.assertEqual(sorted(blocks.values()), [[10020, 11020], [10021, 11021], [40040]])
-        toc = files["Mesh/ShortestPathForeverMesh0_001/ShortestPathForeverMesh0_001.toc"]
-        self.assertIn("## Group: ShortestPathForever\n## LoadOnDemand: 1\n", toc)
+        self.assertNotIn(".toc", "".join(files))
+        self.assertIn('<Script file="ShortestPathForeverMesh0_001\\Tiles.lua"/>', files[mesh_blocks.MANIFEST])
         index = files["Data/MeshIndex.lua"]
         self.assertIn("\t\t40040, 1, 3,\n", index)
 
     def test_each_map_digest_names_its_tiles(self):
         def digests(blobs, far=b"far"):
-            index = mesh_blocks.pack(blobs, groups(blobs, far), "16001")["Data/MeshIndex.lua"]
+            index = mesh_blocks.pack(blobs, groups(blobs, far))["Data/MeshIndex.lua"]
             return dict(re.findall(r'\[(\d+)\] = \{ digest = "([0-9a-f]{16})"', index))
 
         a, b, c = blob(b"a", b"", b"", b""), blob(b"b", b"", b"", b""), blob(b"c", b"", b"", b"")
@@ -185,27 +185,19 @@ class MeshBlocksTest(unittest.TestCase):
         self.assertEqual(rebaked["1"], base["1"])
         self.assertNotEqual(digests({(0, 1, 1): a, (0, 1, 2): b, (1, 2, 2): c}, b"other far copy"), base)
 
-    def test_repack_replaces_blocks_and_the_package_section(self):
+    def test_repack_replaces_blocks_and_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             (root / ".pkgmeta").write_text(PKGMETA)
             two = {(0, 1, 1): blob(b"a", b"", b"", b""), (1, 62, 62): blob(b"b", b"", b"", b"")}
             mesh_blocks.write(root, two, groups(two))
             one = {(0, 1, 1): blob(b"c", b"", b"", b"")}
-            mesh_blocks.write(root, one, groups(one))
-            names = ["ShortestPathForeverMesh0_001", "ShortestPathForeverMeshFar0_001"]
-            self.assertEqual(sorted(p.name for p in (root / "Mesh").iterdir()), names)
-            block = root / "Mesh" / names[0]
-            self.assertEqual(sorted(p.name for p in block.iterdir()), ["LICENSE", names[0] + ".toc", "Tiles.lua"])
-            self.assertEqual(
-                (root / ".pkgmeta").read_text(),
-                PKGMETA
-                + "\n# Mesh blocks, written by tools/baker/mesh_blocks.py.\nmove-folders:\n"
-                + "".join(f"  ShortestPathForever/Mesh/{n}: {n}\n" for n in names),
-            )
+            names = mesh_blocks.write(root, one, groups(one))
+            self.assertEqual(names, ["ShortestPathForeverMesh0_001", "ShortestPathForeverMeshFar0_001"])
+            self.assertEqual(mesh_blocks.validate_pack(root, (root / mesh_blocks.INDEX).read_text()), names)
             mesh_blocks.write(root, {}, {})
             self.assertEqual((root / ".pkgmeta").read_text(), PKGMETA)
-            self.assertEqual(list((root / "Mesh").iterdir()), [])
+            self.assertEqual(list((root / "Mesh").iterdir()), [root / mesh_blocks.MANIFEST])
 
     def test_a_bake_directory_reads_each_blob_with_its_far_copy_past_the_logs(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -219,16 +211,15 @@ class MeshBlocksTest(unittest.TestCase):
 
     def test_a_map_without_a_name_is_refused(self):
         with self.assertRaises(ValueError):
-            mesh_blocks.pack({(9, 0, 0): blob(b"", b"", b"", b"")}, {}, "16001")
+            mesh_blocks.pack({(9, 0, 0): blob(b"", b"", b"", b"")}, {})
 
     def _pack(self, root, tiles):
-        (root / "Data").mkdir()
         mesh_blocks.write(root, tiles, groups(tiles))
         return root
 
     def test_the_index_names_its_blocks_and_refuses_a_gap(self):
         tiles = {(0, 1, 1): blob(b"a", b"", b"", b""), (1, 62, 62): blob(b"b", b"", b"", b"")}
-        index = mesh_blocks.pack(tiles, groups(tiles), "16001")["Data/MeshIndex.lua"]
+        index = mesh_blocks.pack(tiles, groups(tiles))["Data/MeshIndex.lua"]
         self.assertEqual(
             mesh_blocks.read_index(index),
             [
@@ -243,44 +234,34 @@ class MeshBlocksTest(unittest.TestCase):
         with self.assertRaises(ValueError):
             mesh_blocks.read_index(mesh_blocks.INDEX_HEAD + mesh_blocks.INDEX_TAIL)
 
-    def test_an_imported_pack_replaces_the_checkouts_blocks_and_package_section(self):
+    def test_an_imported_pack_replaces_the_checkouts_blocks_and_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
             pack, repo = Path(temporary, "pack"), Path(temporary, "repo")
-            pack.mkdir()
-            (repo / "Data").mkdir(parents=True)
-            (repo / "Mesh" / "ShortestPathForeverMesh0_009").mkdir(parents=True)
-            (repo / ".pkgmeta").write_text(
-                PKGMETA + "\n" + mesh_blocks.package_section(["ShortestPathForeverMesh0_009"])
-            )
+            self._pack(repo, {(1, 62, 62): blob(b"b", b"", b"", b"")})
             self._pack(pack, {(0, 1, 1): blob(b"a", b"", b"", b"")})
             names = mesh_blocks.import_pack(pack, repo)
-            self.assertEqual(sorted(p.name for p in (repo / "Mesh").iterdir()), names)
-            self.assertEqual(
-                (repo / "Data" / "MeshIndex.lua").read_bytes(), (pack / "Data" / "MeshIndex.lua").read_bytes()
-            )
-            self.assertEqual((repo / ".pkgmeta").read_text(), PKGMETA + "\n" + mesh_blocks.package_section(names))
+            self.assertEqual(mesh_blocks.mesh_names(repo), names)
+            for filename in (mesh_blocks.INDEX, mesh_blocks.MANIFEST):
+                self.assertEqual((repo / filename).read_bytes(), (pack / filename).read_bytes())
             (pack / "Mesh" / names[0] / "Tiles.lua").unlink()
             with self.assertRaises(ValueError):
                 mesh_blocks.import_pack(pack, repo)
 
-    def test_the_package_policy_holds_the_indexed_blocks_and_requires_their_files(self):
+    def test_package_requires_one_addon_and_a_complete_mesh_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
-            pack, repo = Path(temporary, "pack"), Path(temporary, "repo")
-            pack.mkdir()
-            (repo / "Data").mkdir(parents=True)
-            (repo / ".pkgmeta").write_text(PKGMETA)
-            self.assertEqual(check_package.mesh_blocks_of(repo), (), "a checkout without a pack")
-            self._pack(pack, {(0, 1, 1): blob(b"a", b"", b"", b"")})
-            names = mesh_blocks.import_pack(pack, repo)
-            self.assertEqual(check_package.mesh_blocks_of(repo), tuple(names))
-            toc = repo / "Mesh" / names[0] / f"{names[0]}.toc"
-            toc.unlink()
-            with self.assertRaises(SystemExit):
-                check_package.mesh_blocks_of(repo)
-            toc.write_text("x")
-            (repo / ".pkgmeta").write_text(PKGMETA)
-            with self.assertRaises(SystemExit):
-                check_package.mesh_blocks_of(repo)
+            root = Path(temporary)
+            self.assertIsNone(check_package.validate_mesh(root), "a checkout without a pack")
+            self._pack(root, {(0, 1, 1): blob(b"a", b"", b"", b"")})
+            toc = root / "ShortestPathForever.toc"
+            toc.write_text("Data\\MeshIndex.lua\nMesh\\Mesh.xml\n")
+            self.assertIsNone(check_package.validate_mesh(root))
+            self.assertEqual(check_package.POLICY.addons, ("ShortestPathForever",))
+            toc.write_text("Mesh\\Mesh.xml\nData\\MeshIndex.lua\n")
+            with self.assertRaisesRegex(SystemExit, "must immediately follow"):
+                check_package.validate_mesh(root)
+            (root / mesh_blocks.MANIFEST).write_text(mesh_blocks.manifest([]))
+            with self.assertRaisesRegex(SystemExit, "scripts do not match"):
+                check_package.validate_mesh(root)
 
 
 if __name__ == "__main__":
