@@ -28,7 +28,8 @@ VERSION = 4
 def binary(source=SOURCE):
     """The compiled program of source (the builder, or a stage that includes its parts), compiling it when this
     source has no build yet."""
-    digest = hashlib.sha256(b"".join(path.read_bytes() for path in (source, *PARTS))).hexdigest()[:16]
+    stage_parts = sorted(source.parent.glob(f"{source.stem}_*.h")) if source != SOURCE else []
+    digest = hashlib.sha256(b"".join(path.read_bytes() for path in (source, *PARTS, *stage_parts))).hexdigest()[:16]
     cache = Path(os.environ.get("XDG_CACHE_HOME", Path.home() / ".cache")) / "spf-surface-build" / digest
     path = cache / source.stem
     if not path.exists():
