@@ -638,6 +638,8 @@ L["Use TomTom's arrow"] = "使用 TomTom 的箭頭" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"安裝 TomTom 時，用 TomTom 的箭頭指向每一步，替代本插件箭頭與遊戲標記。" -- mt
 L["Mailbox"] = "郵箱" -- mt
+L["Cooking fire"] = "烹飪用火" -- mt
+L["A permanent fire for cooking recipes that need one."] = "用於需要火的烹飪配方的不滅火源。" -- mt
 L["Skip this stop"] = "跳過此採集點" -- mt
 L["Destination queued until combat ends."] = "目的地已排入佇列，戰鬥結束後規劃。" -- mt
 L["Keep the compass visible without a journey"] = "沒有旅程時仍顯示羅盤"
@@ -663,6 +665,4 @@ L["Boat and zeppelin countdowns can start before your first ride."] =
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左鍵點擊：開啟設定" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+點擊：繼續 RestedXP 指南" -- mt
-L["Phase %s: %.1f ms, %d runs, longest %.1f ms"] = "階段 %s：%.1f 毫秒，執行 %d 次，最長 %.1f 毫秒" -- mt
-L["Job %s: %.1f ms"] = "工作 %s：%.1f 毫秒" -- mt
-L["Walk phase timings reset."] = "已重設步行路線各階段用時。" -- mt
+L["Permanent cooking fires in Nearby services."] = "附近服務新增永久烹飪火堆。" -- mt

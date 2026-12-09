@@ -5,16 +5,16 @@ if ns.broken then
 	return
 end
 
--- QuestieDB as the Nearby services list reads it: who sells what, and where a service NPC stands. The database is
--- read through its public API only (WFA-28), a slice a frame, after Questie has finished its own start, because
--- Questie's corrections change what the database says. What was read is kept in the saved variables under the inputs
--- that produced it, so a later session adopts it whole and reads nothing.
+-- QuestieDB as the Nearby services list reads it: who sells what, where a service NPC stands, and where the permanent
+-- cooking stations stand. The database is read through its public API only (WFA-28), a slice a frame, after Questie
+-- has finished its own start, because Questie's corrections change what the database says. What was read is kept in
+-- the saved variables under the inputs that produced it, so a later session adopts it whole and reads nothing.
 
 local ADDON = "QuestieDB"
--- The contract this file was written against: QuestieDB checks a range, so a newer additive release keeps working.
--- The entities and zone tables read here are type-checked by Fit, so a database that is not the one this was written
--- for says so in the list rather than throwing.
-local CONTRACT = 2
+-- The contract this file asks QuestieDB for by name (GetLibQuestieDB); a newer additive release keeps working. The
+-- entities and zone tables read here are type-checked by Fit, so a database that is not the one this was written for
+-- says so in the list rather than throwing.
+local CONTRACT = 6
 -- Questie can load and never report ready, when its own start stops on an error for one character. Past this the
 -- database is read as it stands, and that read is not kept: the next login reads the corrected one.
 local READY_WAIT = 60
@@ -23,6 +23,9 @@ local READY_WAIT = 60
 local ITEM_FIELDS = { "vendors", "class", "subClass", "name", "requiredLevel" }
 local NPC_FIELDS = { "name", "friendlyToFaction", "npcFlags", "subName" }
 local NPC_SPAWNS = { "spawns" }
+-- A cooking station's own name and its spawns, read together: an object's row is small, and every station the
+-- generator lists is wanted. Its spawns are Era percentages, which EraToForever projects onto this client.
+local OBJECT_FIELDS = { "name", "spawns" }
 
 -- "idle" before anything is asked, "waiting" for Questie's ready callback, "reading" through the database a slice a
 -- frame, "ready" with a read in hand, "missing" without QuestieDB, "failed" when it does not read as this file does.
@@ -55,11 +58,34 @@ end
 
 ---@class SPFNearbyQuestieFit
 ---@field lib table QuestieDB's public API
+---@field object? table QuestieDB's Object entity, for the cooking stations (absent on a database without it)
+---@field toForever? fun(area: integer, x: number, y: number): number, number Era percentages at this client's scale
 ---@field flags table<string, integer> its active NPC flags
 ---@field area table<integer, integer>
 ---@field areaOverride table<integer, integer>
 ---@field parent table<integer, integer>
 ---@field parentOverride table<integer, integer>
+
+-- QuestieDB's library, asked for once: a refused contract makes QuestieDB tell the player, so it is not asked again.
+-- A QuestieDB from before GetLibQuestieDB still publishes the LibQuestieDB global. Nil when it is missing or refused.
+---@type table?
+local library
+local asked = false
+
+---@return any
+local function Library()
+	if not asked then
+		asked = true
+		local get = rawget(_G, "GetLibQuestieDB")
+		if type(get) == "function" then
+			local ok, lib = pcall(get, CONTRACT, addonName)
+			library = ok and lib or nil
+		else
+			library = rawget(_G, "LibQuestieDB")
+		end
+	end
+	return library
+end
 
 -- QuestieDB as this file reads it, or the state to answer with: "missing" when it is not installed, "failed" when it
 -- is not the one this file was written for or cannot be read. Every part is type-checked here, once, so the scan and
@@ -67,15 +93,12 @@ end
 ---@return SPFNearbyQuestieFit? fit
 ---@return string? failure
 local function Fit()
-	local lib = rawget(_G, "LibQuestieDB")
+	local lib = Library()
 	if lib == nil then
-		return nil, "missing"
+		-- Installed but refused (GetLibQuestieDB answered nil) is a failure; nothing installed is missing.
+		return nil, rawget(_G, "GetLibQuestieDB") and "failed" or "missing"
 	end
-	if type(lib) ~= "table" or type(lib.RequireContract) ~= "function" then
-		return nil, "failed"
-	end
-	local called, fits = pcall(lib.RequireContract, CONTRACT)
-	if not (called and fits) then
+	if type(lib) ~= "table" then
 		return nil, "failed"
 	end
 	local support = lib.Support
@@ -98,8 +121,20 @@ local function Fit()
 	if type(npc) ~= "table" or type(npc.GetAll) ~= "function" or type(npc.GetAllIds) ~= "function" then
 		return nil, "failed"
 	end
+	-- A database without the Object entity still answers the NPC read: the cooking stations then go unlisted rather
+	-- than the whole list failing.
+	local object = lib.Object
+	if not (type(object) == "table" and type(object.GetAll) == "function") then
+		object = nil
+	end
+	local toForever = lib.EraToForever
+	if type(toForever) ~= "function" then
+		toForever = nil
+	end
 	return {
 		lib = lib,
+		object = object,
+		toForever = toForever,
 		flags = flags,
 		area = area,
 		areaOverride = Table(private.areaIdToUiMapIdOverride) or {},
@@ -142,7 +177,7 @@ local function Key()
 		"locale=" .. tostring(locale),
 		"faction=" .. Faction(),
 		"nearby=" .. Metadata(addonName, "Version"),
-		"services=3",
+		"services=4",
 	}, "\n")
 end
 
@@ -156,7 +191,12 @@ local function Saved(key)
 	if type(saved) ~= "table" or saved.key ~= key then
 		return nil
 	end
-	if type(saved.flags) ~= "table" or type(saved.items) ~= "table" or type(saved.npcs) ~= "table" then
+	if
+		type(saved.flags) ~= "table"
+		or type(saved.items) ~= "table"
+		or type(saved.npcs) ~= "table"
+		or type(saved.objects) ~= "table"
+	then
 		return nil
 	end
 	local itemID, item = next(saved.items)
@@ -286,6 +326,61 @@ local function Scan(fit, wanted, yield)
 		end
 		yield()
 	end
+	-- The permanent cooking stations, one object ID each from the generator's classic-db classification: no client
+	-- table names a fire's place, so QuestieDB's own spawns are the Forever coordinates (#1542). A spawn in one of the
+	-- four zones this client moved is projected by QuestieDB's EraToForever; elsewhere its percentages are already
+	-- this client's.
+	local objects = {}
+	if fit.object then
+		for _, id in ipairs(ns.CookingFires or {}) do
+			local values = fit.object.GetAll(id, OBJECT_FIELDS)
+			local name, spawns = values and values[1], values and values[2]
+			if type(name) == "string" and type(spawns) == "table" then
+				local spots = {}
+				for area, points in pairs(spawns) do
+					local map = type(area) == "number" and Map(area) or nil
+					for _, spot in ipairs(map and type(points) == "table" and points or {}) do
+						local x, y = spot[1], spot[2]
+						if fit.toForever and type(x) == "number" and type(y) == "number" then
+							local called, freshX, freshY = pcall(fit.toForever, area, x, y)
+							if called then
+								x, y = freshX, freshY
+							else
+								-- A projection that cannot answer drops the spawn: a raw Era position in a moved
+								-- zone would send the player to the wrong place.
+								x, y = nil, nil
+							end
+						end
+						if
+							type(x) == "number"
+							and type(y) == "number"
+							and x >= 0
+							and x <= 100
+							and y >= 0
+							and y <= 100
+						then
+							spots[#spots + 1] = { map, x / 100, y / 100 }
+						end
+					end
+				end
+				-- QuestieDB groups spawns by area, whose order a Lua table does not promise: sorted by map and
+				-- position, a station keeps the same places and the same row ids from one read to the next.
+				table.sort(spots, function(a, b)
+					if a[1] ~= b[1] then
+						return a[1] < b[1]
+					end
+					if a[2] ~= b[2] then
+						return a[2] < b[2]
+					end
+					return a[3] < b[3]
+				end)
+				if spots[1] then
+					objects[id] = { name = name, spawns = spots }
+				end
+			end
+			yield()
+		end
+	end
 	-- A copy of the flags this read was grouped by, so the saved read owns everything it holds.
 	local constants = {}
 	for name, value in pairs(fit.flags) do
@@ -293,7 +388,7 @@ local function Scan(fit, wanted, yield)
 			constants[name] = value
 		end
 	end
-	return { flags = constants, items = items, npcs = npcs }
+	return { flags = constants, items = items, npcs = npcs, objects = objects }
 end
 
 -- Keeps a read for the next session, under the key that produced it. A read that began without Questie's own
@@ -469,11 +564,16 @@ end
 ---@field flags integer QuestieDB's active NPC flags
 ---@field spawns SPFNearbySpawn[] where it stands, on maps the zone tables place
 
+---@class SPFNearbyObjectRow
+---@field name string
+---@field spawns SPFNearbySpawn[] where it stands, in this client's coordinates
+
 ---@class SPFNearbyQuestieRead
 ---@field key? string the inputs the read was made under
 ---@field flags table<string, integer> QuestieDB's active NPC flags
 ---@field items table<integer, SPFNearbyItemRow>
 ---@field npcs table<integer, SPFNearbyNpcRow>
+---@field objects table<integer, SPFNearbyObjectRow> the permanent cooking stations
 
 ---@class SPFNearbyQuestie
 ---@field Read fun(flags: string[], onRead: SPFNearbyQuestieAnswer)

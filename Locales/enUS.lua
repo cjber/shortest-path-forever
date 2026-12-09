@@ -79,6 +79,8 @@ L["Use TomTom's arrow"] = "Use TomTom's arrow"
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."
 L["Mailbox"] = "Mailbox"
+L["Cooking fire"] = "Cooking fire"
+L["A permanent fire for cooking recipes that need one."] = "A permanent fire for cooking recipes that need one."
 L["Follow Mountbound guides"] = "Follow Mountbound guides"
 L["Plan journeys to Mountbound's current guide step."] = "Plan journeys to Mountbound's current guide step."
 L["Mountbound"] = "Mountbound"
@@ -92,8 +94,9 @@ L["Use engineering teleports"] = "Use engineering teleports"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"Journeys can start with an engineering teleporter in your bags, cooldown counted."
 L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"
-L["Boat and zeppelin countdowns can start before your first ride."] =
-	"Boat and zeppelin countdowns can start before your first ride."
+L["A RestedXP route no longer drops while the guide moves to its next waypoint."] =
+	"A RestedXP route no longer drops while the guide moves to its next waypoint."
+L["Permanent cooking fires in Nearby services."] = "Permanent cooking fires in Nearby services."
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Left-click: open settings"
 L["Shift-click: resume the RestedXP guide"] = "Shift-click: resume the RestedXP guide"

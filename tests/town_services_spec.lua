@@ -314,7 +314,15 @@ for _, group in ipairs(ns.NearbyGroups.vendors) do
 	wear(ns.TownServiceKind and ns.TownServiceKind(group) or group.key, group.tracking)
 end
 for _, group in ipairs(ns.NearbyGroups.services) do
-	wear(group.key, group.tracking)
+	if group.art then
+		local file = ns.Art.File(group.art)
+		check(
+			type(file) == "string" and file:find("\\media\\", 1, true) ~= nil,
+			group.key .. " wears the addon's own file art, not another service's mark"
+		)
+	else
+		wear(group.key, group.tracking)
+	end
 end
 for key, tracking in pairs(ns.NearbyGroups.roles) do
 	wear(key, tracking)
@@ -621,6 +629,28 @@ ns.SetTownServiceGroupShown(mailbox, false)
 check(find(9001) == nil, "the mailbox checkbox hides its pins")
 ns.SetTownServiceGroupShown(mailbox, true)
 check(find(9001) ~= nil, "checking the mailbox checkbox restores its pin")
+
+-- A permanent cooking fire has no client map mark, so it wears the addon's own campfire, row and pin alike (#1542).
+local cooking = group("services", "cooking", "Cooking fire")
+cooking.icon, cooking.art = nil, "CookingFire"
+groups = { cooking }
+index = { cooking = { place(9002, "Campfire", 1800, -4900) } }
+ns.db.townServiceKinds = nil
+ns.db.townServices = "all"
+ns.RefreshTownServices()
+check(ns.Defaults.townServiceCooking == false, "cooking fires start hidden")
+check(find(9002) == nil, "so no cooking fire pin shows until its checkbox is ticked")
+ns.SetTownServiceGroupShown(cooking, true)
+check(ns.TownServiceFilterable(cooking), "cooking fires have their own map checkbox")
+check(
+	find(9002) and find(9002).Texture.texture == "Interface\\AddOns\\ShortestPathForever\\media\\CookingFire",
+	"a cooking fire pin wears the addon's own campfire"
+)
+check(find(9002) and find(9002).Texture.atlas == nil, "and no client atlas, so it never borrows another service's mark")
+ns.SetTownServiceGroupShown(cooking, false)
+check(find(9002) == nil, "the cooking fire checkbox hides its pins")
+ns.SetTownServiceGroupShown(cooking, true)
+check(find(9002) ~= nil, "checking the cooking fire checkbox restores its pin")
 
 check(#errors == 0, table.concat(errors, "\n"))
 

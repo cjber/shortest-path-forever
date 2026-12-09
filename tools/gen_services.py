@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate food, drink, trainer, battlemaster and mailbox tables for the pinned Forever client (stdlib)."""
+"""Generate food, drink, trainer, battlemaster, mailbox and cooking fire tables for the pinned client (stdlib)."""
 
 import argparse
 import csv
@@ -40,6 +40,13 @@ LEARNABLE_PROFESSIONS = (129, 164, 165, 171, 182, 185, 186, 197, 202, 333, 356, 
 MAGE = 8
 # gameobject_template.type: GAMEOBJECT_TYPE_MAILBOX.
 MAILBOX_TYPE = 19
+# gameobject_template.type: GAMEOBJECT_TYPE_SPELL_FOCUS, whose data0 names a SpellFocusObject.
+SPELL_FOCUS_TYPE = 8
+# SpellFocusObject.dbc 4 is Cooking Fire: a Cooking recipe's fire requirement is met beside an object with this focus
+# (#1542). The client's own tables do not export the focus, so these object IDs are the one source that names a
+# permanent cooking station. A campfire a player or a spell creates at runtime has no template and no spawn row here,
+# so this list never holds one.
+COOKING_FIRE_FOCUS = 4
 # Forever's own trainers, which classic-db does not hold and no client table names: the NPCs QuestieDB's Forever store
 # flags as trainers (npcFlags TRAINER) that are absent from classic-db, each typed with the role it trains (facts, no
 # text copied). Without them Zephras Isle, its own world map, lists no trainer at all (#1082). NPCs whose role is not
@@ -245,6 +252,23 @@ def mailboxes(template_rows, spawn_rows):
         for row in sorted(spawn_rows, key=lambda row: int(row["guid"]))
         if int(row["id"]) in mailbox_entries
     ]
+
+
+def cooking_fires(template_rows, spawn_rows):
+    """Permanent cooking station object IDs, classified by the Classic spell focus and joined to persistent spawns.
+
+    SpellFocusObject 4 is Cooking Fire. A station the data names but no spawn row places is left out: no client table
+    carries a live position, and the object is unknown on this client. QuestieDB supplies each station's Forever
+    coordinates at runtime (UI/NearbyQuestie.lua), so only the classification ships.
+    """
+    spawned = {int(row["id"]) for row in spawn_rows}
+    return sorted(
+        int(row["entry"])
+        for row in template_rows
+        if int(row["type"]) == SPELL_FOCUS_TYPE
+        and int(row["data0"]) == COOKING_FIRE_FOCUS
+        and int(row["entry"]) in spawned
+    )
 
 
 def skill_line_categories(skill_line):
@@ -523,6 +547,7 @@ def main():
     trainers = db["npc_trainer"]
     templates = db["npc_trainer_template"]
     mailbox_spawns = mailboxes(db["gameobject_template"], db["gameobject"])
+    cooking_stations = cooking_fires(db["gameobject_template"], db["gameobject"])
     food, drink = food_and_drink(tables["ItemXItemEffect"], tables["ItemEffect"], tables["SpellEffect"])
     categories = skill_line_categories(tables["SkillLine"])
     skill_spells = profession_skill_spells(tables["SkillLineAbility"], categories)
@@ -565,6 +590,9 @@ def main():
         "-- PortalTrainers: [npc] = class of a mage trainer whose every taught spell opens or lands at a destination.",
         "-- Battlemasters: [npc] = battleground template, from classic-db battlemaster_entry.",
         "-- Mailboxes: [spawn] = classic-db gameobject spawns whose template type is GAMEOBJECT_TYPE_MAILBOX (19).",
+        "-- CookingFires: the object IDs whose classic-db template is GAMEOBJECT_TYPE_SPELL_FOCUS (8) with",
+        "-- data0 SpellFocusObject 4 (Cooking Fire) and a persistent spawn. Spell-created campfires have neither a",
+        "-- template nor a spawn, so they are never listed. QuestieDB gives each station its Forever spawns.",
         "-- ItemProfessions: [item] = the profession skill lines its goods supply, from a recipe's RequiredSkill and",
         "-- the reagents and tools or totems a profession's spells use, for the items a vendor sells. An item with",
         "-- none is absent: it serves every character.",
@@ -580,6 +608,7 @@ def main():
     lines += assignment("ns.PortalTrainers", render(portals))
     lines += assignment("ns.Battlemasters", render(battlemasters_by_npc))
     lines += assignment("ns.Mailboxes", render(mailbox_spawns))
+    lines += assignment("ns.CookingFires", render_array(cooking_stations))
     lines += assignment("ns.ItemProfessions", render_lists(supplies))
     publish({ROOT / "Data" / "Services.lua": "\n".join(lines)})
     print(
@@ -587,6 +616,7 @@ def main():
         f"{len(icons)} profession icons, {len(weapons)} weapon masters, "
         f"{len(classes)} class trainers, {len(portals)} portal trainers, "
         f"{len(battlemasters_by_npc)} battlemasters, {len(mailbox_spawns)} mailboxes, "
+        f"{len(cooking_stations)} cooking fires, "
         f"{len(supplies)} vendor items for professions"
     )
 

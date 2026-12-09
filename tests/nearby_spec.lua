@@ -1,3 +1,4 @@
+local Contract = dofile("tests/questiedb_fake.lua")
 local function noop() end
 local timers, initializers, frames, navigated = {}, {}, {}, {}
 local clock, busy, combat = 0, false, false
@@ -145,10 +146,6 @@ local function menuNode()
 	return node
 end
 local lib = {
-	RequireContract = function(v)
-		assert(v == 2)
-		return true
-	end,
 	Enum = { npcFlags = flags, byExpansion = { Classic = { npcFlags = flags } } },
 	Support = {
 		Get = function(name)
@@ -189,7 +186,7 @@ local lib = {
 	},
 }
 local env = setmetatable({
-	LibQuestieDB = lib,
+	GetLibQuestieDB = Contract(lib),
 	TweaksForever = {
 		API = {
 			version = 2,
@@ -351,6 +348,7 @@ env.EventUtil = {
 setfenv(assert(loadfile("Locales/enUS.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("Data/Services.lua")), env)("ShortestPathForever", ns)
 ns.Mailboxes = {}
+ns.CookingFires = {}
 -- The fixture class trainers for the player's class, beside the companion addon's own list.
 ns.ClassTrainers = { [7] = 1 }
 for _, file in ipairs({
@@ -441,7 +439,7 @@ assert(navigated[#navigated][5] == "Warrior trainer", "a service chosen from the
 assert(mapOpens == opensBefore, "the minimap's menu routes without opening the world map")
 for _, item in ipairs(groups) do
 	assert(
-		type(item.tracking) == "string" and item.tracking ~= "",
+		type(item.tracking) == "string" and item.tracking ~= "" or item.art ~= nil,
 		"every group carries the tracking atlas its world map pin wears: " .. item.key
 	)
 end
@@ -648,7 +646,7 @@ assert(navigated[#navigated][5] == "Neutral repairs")
 -- A fresh copy of the menu over another QuestieDB, read to the end, then opened here or on another continent.
 local function fresh(questie, away, L, mailboxes)
 	local elsewhere = false
-	env.LibQuestieDB = questie
+	env.GetLibQuestieDB = Contract(questie)
 	local starts = {}
 	local copy = setmetatable({
 		L = L or ns.L,
@@ -743,7 +741,7 @@ assert(
 		and menuEntries[1].text == "Nearby services"
 		and menuEntries[1].children[2].text == "Nearby services need the QuestieDB addon."
 )
-env.LibQuestieDB = lib
+env.GetLibQuestieDB = Contract(lib)
 -- The planner's own travel cost chooses between the shortlist: an Alliance hunter in Auberdine takes the Teldrassil
 -- boat to Darnassus rather than walk to Kaerbrus, though Kaerbrus is the closest by straight line.
 do
@@ -837,10 +835,7 @@ do
 			end,
 		},
 	}
-	travelEnv.LibQuestieDB = {
-		RequireContract = function(version)
-			return version == 2
-		end,
+	travelEnv.GetLibQuestieDB = Contract({
 		Enum = { npcFlags = flags, byExpansion = { Classic = { npcFlags = flags } } },
 		Support = {
 			Get = function(name)
@@ -868,7 +863,7 @@ do
 				return { row[1], row[3], row[4], row[5], n = 4 }
 			end,
 		},
-	}
+	})
 	local routed
 	local api = travelEnv.ShortestPathForever.API
 	api.NavigateRoute = function(_, stops)

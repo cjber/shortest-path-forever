@@ -690,6 +690,9 @@ L["Use TomTom's arrow"] = "Использовать стрелку TomTom" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"Если установлен TomTom, направляет стрелку TomTom на каждый шаг вместо нашей стрелки и игрового маркера." -- mt
 L["Mailbox"] = "Почтовый ящик" -- mt
+L["Cooking fire"] = "Костёр для готовки" -- mt
+L["A permanent fire for cooking recipes that need one."] =
+	"Постоянный костёр для рецептов готовки, которым он нужен." -- mt
 L["Skip this stop"] = "Пропустить эту остановку" -- mt
 L["Destination queued until combat ends."] = "Пункт назначения ожидает окончания боя." -- mt
 L["Keep the compass visible without a journey"] = "Показывать компас и без путешествия"
@@ -718,7 +721,5 @@ L["Boat and zeppelin countdowns can start before your first ride."] =
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Левый клик: открыть настройки" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt
-L["Phase %s: %.1f ms, %d runs, longest %.1f ms"] =
-	"Этап %s: %.1f мс, запусков: %d, самый долгий %.1f мс" -- mt
-L["Job %s: %.1f ms"] = "Задача %s: %.1f мс" -- mt
-L["Walk phase timings reset."] = "Время этапов пеших маршрутов сброшено." -- mt
+L["Permanent cooking fires in Nearby services."] =
+	"Постоянные костры для готовки в «Услугах поблизости»." -- mt

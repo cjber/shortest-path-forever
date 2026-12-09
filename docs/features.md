@@ -126,7 +126,8 @@ For standalone RestedXP guides, open **RestedXP arrow** in Guidance and choose *
 - **Find nearby services.** Open the minimap's tracking menu or the world map's and pick *Nearby services*, or use
   `/spfnear`. Vendors are grouped by what they sell: arrows, bullets, food, drink, bags, trade supplies, reagents,
   and weapons and armour. Trainers are grouped by your own class, by portal training for mages, and by profession.
-  It also lists battlemasters, repairs, innkeepers, banks, auction houses, flight masters and stable masters. Pick a
+  It also lists battlemasters, repairs, innkeepers, banks, auction houses, flight masters, stable masters and the
+  permanent cooking fires a recipe's fire requirement needs. Pick a
   group to route to the nearest friendly location in your installed QuestieDB. Arrows, shot, food and drink go to the best goods for your level sold around you; when better
   ones are sold farther away on your continent, a row under the group offers that trip with its own travel time.
   Dungeons and raids have a section of their own: every door on your continent, nearest first by travel time, and a

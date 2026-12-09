@@ -73,12 +73,20 @@ local groups = {
 	{ section = "vendors", key = "arrows", label = "Arrows", icon = 2512 },
 	{ section = "vendors", key = "bank", label = "Bank", icon = 4496 },
 	{ section = "trainers", key = "class", label = "Class trainer", icon = "Class", iconFile = 136249 },
+	{
+		section = "services",
+		key = "cooking",
+		label = "Cooking fire",
+		art = "CookingFire",
+		tip = "A permanent fire for cooking recipes that need one.",
+	},
 	{ section = "entrances", key = "entrance:36", label = "The Deadmines", icon = "questlog-questtypeicon-dungeon" },
 }
 local places = {
 	arrows = { { id = 1, name = "Dalmond", title = "General Goods", map = 100, x = 0.1, y = 0.1 } },
 	bank = { { id = 2, name = "Karus", title = "Banker", map = 100, x = 0.2, y = 0.2 } },
 	class = { { id = 3, name = "Mage trainer", title = "Mage Trainer", map = 100, x = 0.3, y = 0.3 } },
+	cooking = { { id = 5, name = "Campfire", map = 100, x = 0.4, y = 0.4 } },
 	["entrance:36"] = {
 		{ id = 36, name = "The Deadmines", title = "Westfall", map = 100, x = 0.9, y = 0.9, entrance = 36 },
 	},
@@ -92,6 +100,9 @@ local shift, linked = false, nil
 local tooltip = { shown = false }
 function tooltip:SetOwner(owner)
 	self.owner = owner
+end
+function tooltip:SetText(text)
+	self.text = text
 end
 function tooltip:SetItemByID(itemID)
 	self.itemID = itemID
@@ -114,6 +125,9 @@ ns.Art = {
 	end,
 	Fit = function(texture, atlas, width, height)
 		texture.fit = { atlas = atlas, width = width, height = height }
+	end,
+	GroupArt = function(texture, group)
+		texture.icon = "art:" .. group.art
 	end,
 	RowArt = function() end,
 	Band = function() end,
@@ -141,7 +155,7 @@ ns.NearbyServices = {
 	Sections = function(_, query)
 		sectionReads = sectionReads + 1
 		local list = {}
-		for _, section in ipairs({ "vendors", "trainers", "entrances" }) do
+		for _, section in ipairs({ "vendors", "trainers", "services", "entrances" }) do
 			local rows = {}
 			for _, group in ipairs(groups) do
 				local place = places[group.key][1]
@@ -421,6 +435,24 @@ assert(
 	"with the client's dungeon mark, at its own size"
 )
 assert(raidRow.Detail.text == "Westfall", "and the zone under the instance")
+
+-- A permanent cooking fire row wears the addon's own art and one line saying what it is for.
+local cookingRow
+for _, f in ipairs(created) do
+	if f.key == "cooking" and f.Item then
+		cookingRow = f
+	end
+end
+assert(cookingRow and cookingRow.Label.text == "Cooking fire", "a cooking fire row names the service")
+assert(cookingRow.Icon.icon == "art:CookingFire", "and wears the addon's own campfire, not another service's mark")
+assert(cookingRow.Detail.text == "Campfire", "with the station's own name under it")
+cookingRow.scripts.OnEnter(cookingRow)
+assert(
+	tooltip.shown and tooltip.text == "A permanent fire for cooking recipes that need one.",
+	"and a one-line tooltip over the row"
+)
+cookingRow.scripts.OnLeave(cookingRow)
+assert(not tooltip.shown, "leaving hides the cooking fire's tooltip")
 
 -- Better goods farther away: a one-line row right under Arrows, its item icon wearing the client's upgrade arrow, its
 -- goods and their zone, and a time of its own from its own ranking.

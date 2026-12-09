@@ -25,6 +25,33 @@ Art.ZEPPELIN_FILE = "Interface\\AddOns\\ShortestPathForever\\media\\Zeppelin"
 -- one NPC, since no one service's icon can speak for the rest.
 Art.TOWN_GROUP_FILE = "Interface\\AddOns\\ShortestPathForever\\media\\TownGroup"
 
+-- The addon's own art a service group names instead of a client atlas, by the group's `art`. A permanent cooking
+-- station has no tracking mark, and the cooking profession's mark is its trainer's, so a station wears its own
+-- campfire (media/CookingFire.tga; #1542).
+Art.FILES = {
+	CookingFire = "Interface\\AddOns\\ShortestPathForever\\media\\CookingFire",
+}
+
+---@param name string
+---@return string?
+function Art.File(name)
+	return Art.FILES[name]
+end
+
+-- A service group's mark at `size` across: the addon's own square file when the group names one (`art`), else the
+-- client's map tracking atlas fitted at its native aspect, so a pin and its row wear the same thing.
+---@param texture Texture
+---@param group SPFNearbyGroup
+---@param size number
+function Art.GroupArt(texture, group, size)
+	local file = group.art and Art.File(group.art)
+	if file then
+		Art.Icon(texture, file, size)
+	elseif group.tracking then
+		Art.Fit(texture, group.tracking, size, size)
+	end
+end
+
 -- The client art each journey mode wears, the same choice the map's own pins make (UI/Map.lua's SetTransportIcon,
 -- UI/Looks.lua's flight master), so a mode looks alike on the map, the minimap and the tracker. Each is looked up in
 -- the client before it is drawn.

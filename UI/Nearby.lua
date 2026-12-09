@@ -459,7 +459,9 @@ local function BuildGroups()
 			key = service.key,
 			label = service.label,
 			icon = service.icon,
+			art = service.art,
 			tracking = service.tracking,
+			tip = service.tip,
 			npcs = GroupNPCs(service.key),
 		})
 	end
@@ -732,9 +734,11 @@ end
 ---@field section "vendors"|"trainers"|"services"|"entrances"
 ---@field key string
 ---@field label string
----@field icon number|string
+---@field icon? number|string
 ---@field iconFile? integer a square client content icon the Nearby services row shows; never drawn on a map
----@field tracking string the client's minimap tracking atlas the world map's service pins wear
+---@field art? string the addon's own file art (UI/Art.lua's FILES) the row and the map pin wear instead of an atlas
+---@field tracking? string the client's minimap tracking atlas the world map's service pins wear
+---@field tip? string a one-line explanation of what the group offers, shown over its row
 ---@field npcs number[]
 ---@field skill? integer a profession group's skill line
 ---@field entrance? integer a dungeon or raid group's instance map ID
@@ -791,6 +795,7 @@ end
 ---@field world SPFPoint
 ---@field hostile? boolean the place stands in a town of the player's other side (Nearby's Hostile)
 ---@field entrance? integer the instance map ID when the place is a dungeon or raid door
+---@field station? integer the cooking station object ID when the place is a permanent cooking fire
 
 function Items(key, npcID)
 	local byNpc = vendorItems[key]

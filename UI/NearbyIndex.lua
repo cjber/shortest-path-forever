@@ -128,6 +128,33 @@ function Index.Assemble(read, context, done, failed)
 				coroutine.yield()
 			end
 		end
+		-- Permanent cooking stations: static objects, one place per spawn, so each fire is its own pin and row. Their
+		-- map and position are already this client's coordinates (UI/NearbyQuestie.lua asks QuestieDB for them), and
+		-- WorldPoint gives the world place the same terrain and floor checks every other service goes through.
+		for _, id in ipairs(ns.CookingFires or {}) do
+			local object = read.objects and read.objects[id]
+			if object then
+				for at, spawn in ipairs(object.spawns) do
+					local map, x, y = spawn[1], spawn[2], spawn[3]
+					local world = ns.WorldPoint(map, x, y)
+					if world then
+						local place = {
+							id = id * 1000 + at,
+							station = id,
+							name = object.name,
+							map = map,
+							x = x,
+							y = y,
+							world = world,
+							hostile = context.Hostile and context.Hostile(world) or nil,
+						}
+						index.cooking = index.cooking or {}
+						index.cooking[#index.cooking + 1] = place
+					end
+					coroutine.yield()
+				end
+			end
+		end
 		-- A service the other side's town holds is offered only where this continent has none in a friendly town: its
 		-- town makes the trip unsafe to take, whatever the NPC's own standing. A group with no friendly alternative
 		-- keeps its hostile-town places, so the list can still name the only one there is.

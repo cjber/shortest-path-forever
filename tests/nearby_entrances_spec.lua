@@ -2,6 +2,7 @@
 -- other continent's left out, the panel's travel times ordering the doors once they land and the straight line
 -- before then, and the door stop JourneyInput.lua builds when one is picked, in the panel's sections and the
 -- tracking menu.
+local Contract = dofile("tests/questiedb_fake.lua")
 local notices = 0
 local timers, trackingMenus, journeys = {}, {}, {}
 -- Where Core.Locate puts a door: the fixture's zone map at the door's own fractions, in the zone its x names.
@@ -40,9 +41,6 @@ end
 -- A QuestieDB with nothing in it: this fixture's places are the instance doors, which need no NPC rows.
 local function QuestieDB()
 	return {
-		RequireContract = function(version)
-			return version == 2
-		end,
 		Enum = { npcFlags = {}, byExpansion = { Classic = { npcFlags = {} } } },
 		Support = {
 			Get = function(name)
@@ -70,7 +68,7 @@ local function QuestieDB()
 end
 
 local env = setmetatable({
-	LibQuestieDB = QuestieDB(),
+	GetLibQuestieDB = Contract(QuestieDB()),
 	CreateFrame = function()
 		return { RegisterEvent = function() end, SetScript = function() end }
 	end,

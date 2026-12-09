@@ -40,6 +40,7 @@ local FILTERS = {
 	{ option = "townServiceRepair", label = L["Repair"], groups = { repair = true } },
 	{ option = "townServiceBank", label = L["Bank"], groups = { bank = true } },
 	{ option = "townServiceMailbox", label = L["Mailbox"], groups = { mailbox = true } },
+	{ option = "townServiceCooking", label = L["Cooking fire"], groups = { cooking = true } },
 	{ option = "townServiceTransmog", label = L["Transmogrifier"], groups = { transmog = true } },
 	{ option = "townServiceAuction", label = L["Auction house"], groups = { auction = true } },
 	{ option = "townServiceBattlemaster", label = L["Battlemaster"], groups = { battlemaster = true } },
@@ -551,8 +552,9 @@ end
 local function PaintPin(texture, cluster)
 	local shared = SharedService(cluster)
 	if shared then
-		-- Map art only (UI/NearbyGroups.lua): the square icon a Nearby services row shows never reaches the map.
-		Art.Fit(texture, shared.tracking, PIN_SIZE, PIN_SIZE)
+		-- The group's map mark only (UI/NearbyGroups.lua, Art.GroupArt): the square item icon a Nearby services row
+		-- shows never reaches the map, and a group with no atlas wears the addon's own art.
+		Art.GroupArt(texture, shared, PIN_SIZE)
 	else
 		-- A pin for different services speaks for no one service, so it wears the addon's own stall, square as file
 		-- art is, with every service in its tooltip.
@@ -854,9 +856,11 @@ function ns.TownServiceMinimapEntries()
 	return list
 end
 
--- A service pin's art: the client's map icon for the NPC's most useful service, as on the world map.
+-- A service pin's art: the map icon for the place's most useful service, as on the world map, or the addon's own
+-- file art where the service has no atlas.
 function ns.PaintTownServiceIcon(texture, entry, size)
-	Art.Fit(texture, Primary(entry --[[@as table]]).tracking, size, size)
+	local primary = Primary(entry) --[[@as SPFNearbyGroup]]
+	Art.GroupArt(texture, primary, size)
 end
 
 -- The world map's tooltip for one NPC.

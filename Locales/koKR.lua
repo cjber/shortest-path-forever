@@ -662,6 +662,9 @@ L["Use TomTom's arrow"] = "TomTom 화살표 사용" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"TomTom이 설치되어 있으면 자체 화살표와 게임 표시 대신 TomTom 화살표로 각 단계를 가리킵니다." -- mt
 L["Mailbox"] = "우체통" -- mt
+L["Cooking fire"] = "요리용 모닥불" -- mt
+L["A permanent fire for cooking recipes that need one."] =
+	"불이 필요한 요리법을 위한 영구적인 모닥불입니다." -- mt
 L["Skip this stop"] = "이 채집 지점 건너뛰기" -- mt
 L["Destination queued until combat ends."] = "전투가 끝날 때까지 목적지가 대기합니다." -- mt
 L["Keep the compass visible without a journey"] = "여정 없이도 나침반 표시"
@@ -688,6 +691,4 @@ L["Boat and zeppelin countdowns can start before your first ride."] =
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "왼쪽 클릭: 설정 열기" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift 클릭: RestedXP 가이드 계속하기" -- mt
-L["Phase %s: %.1f ms, %d runs, longest %.1f ms"] = "단계 %s: %.1f ms, %d회 실행, 최장 %.1f ms" -- mt
-L["Job %s: %.1f ms"] = "작업 %s: %.1f ms" -- mt
-L["Walk phase timings reset."] = "도보 경로 단계별 시간을 초기화했습니다." -- mt
+L["Permanent cooking fires in Nearby services."] = "주변 서비스에 상시 요리용 불 추가." -- mt

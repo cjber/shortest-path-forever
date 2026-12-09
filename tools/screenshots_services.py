@@ -10,6 +10,7 @@ the class, portal and battlemaster rows on their own.
 """
 
 import math
+from pathlib import Path
 
 from PIL import Image, ImageChops, ImageDraw
 from wowmock import (  # ty: ignore[import-not-found]
@@ -54,6 +55,8 @@ BADGE_WIDTH, BADGE_HEIGHT = 11, 12
 PAD = 6
 LIST_TOP = 4 + TITLE_HEIGHT + 6
 
+ROOT = Path(__file__).resolve().parent.parent
+
 PLAYER = (36.3, 45.0)
 W_YARDS, H_YARDS, SPEED = 6550, 4366, 7
 
@@ -89,6 +92,8 @@ SERVICES = [
     ("Bank", ("atlas", "Banker"), "Idriana", "Darnassus", None, None, "6:05"),
     ("Auction house", ("atlas", "Auctioneer"), "Auctioneer Tolon", "Darnassus", None, None, "6:40"),
     ("Battlemaster", ("atlas", "BattleMaster"), "Aethalas", "Warsong Gulch Battlemaster", None, None, "6:35"),
+    # QuestieDB object 1932, a permanent Campfire in Darkshore (39.6, 53.7), wearing the addon's own fire art.
+    ("Cooking fire", ("file", "CookingFire"), "Campfire", None, 39.6, 53.7, None, "Campfire"),
 ]
 
 # The search scene types "water", the first thing a player runs out of. UI/Nearby.lua's Matching keeps an NPC when
@@ -177,7 +182,12 @@ def time_of(entry):
 
 
 def icon(canvas, ref, x, y, size):
-    """An item's square file whole but for its edge, or an atlas fitted at its native aspect into the box."""
+    """An item's square file whole but for its edge, the addon's own square art whole, or an atlas fitted at its
+    native aspect into the box."""
+    if ref[0] == "file":
+        with Image.open(ROOT / "media" / f"{ref[1]}.tga") as source:
+            canvas.draw(source.convert("RGBA"), x, y, size, size)
+        return
     if ref[0] == "item":
         image = canvas.ui.texture(canvas.ui.item(ref[1]).icon)
         trim = round(image.width * 0.08)
@@ -445,6 +455,11 @@ def render_filters(ui):
     groups = (("Trainers", TRAINERS[:4]), ("Services", SERVICES[:4]))
     checked = {"Portal trainer": False, "Blacksmithing": False}
     return scene(ui, [(panel(ui, groups=groups, checked=checked), 0, 0)])
+
+
+def render_cooking(ui):
+    """The Services section on its own: the permanent cooking fire row, its own art and the station's name."""
+    return scene(ui, [(panel(ui, groups=(("Services", [SERVICES[-1]]),)), 0, 0)])
 
 
 def render_transmog(ui):

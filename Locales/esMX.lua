@@ -650,6 +650,9 @@ L["Use TomTom's arrow"] = "Usar la flecha de TomTom" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"Con TomTom instalado, apunta la flecha de TomTom a cada paso en lugar de nuestra flecha y el marcador del juego." -- mt
 L["Mailbox"] = "Buzón" -- mt
+L["Cooking fire"] = "Fogata de cocina" -- mt
+L["A permanent fire for cooking recipes that need one."] =
+	"Una fogata permanente para recetas de cocina que necesitan una." -- mt
 L["Skip this stop"] = "Omitir esta parada" -- mt
 L["Destination queued until combat ends."] = "Destino en espera hasta que termine el combate." -- mt
 L["Keep the compass visible without a journey"] = "Mantener la brújula visible sin un viaje"
@@ -675,6 +678,4 @@ L["Boat and zeppelin countdowns can start before your first ride."] =
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Clic izquierdo: abrir la configuración" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Mayús+clic: reanudar la guía de RestedXP" -- mt
-L["Phase %s: %.1f ms, %d runs, longest %.1f ms"] = "Fase %s: %.1f ms, %d ejecuciones, la más larga %.1f ms" -- mt
-L["Job %s: %.1f ms"] = "Tarea %s: %.1f ms" -- mt
-L["Walk phase timings reset."] = "Tiempos por fase de los trayectos a pie reiniciados." -- mt
+L["Permanent cooking fires in Nearby services."] = "Fogatas de cocina permanentes en Servicios cercanos." -- mt

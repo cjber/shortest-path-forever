@@ -1,4 +1,5 @@
 -- luacheck: read globals scenario ADDON
+local Contract = dofile("tests/questiedb_fake.lua")
 local ForeverCore = dofile("tests/forever_core.lua")
 -- The world map's filter menu (MENU_WORLD_MAP_TRACKING) carries three of our modifiers: the map filters (UI/Map.lua),
 -- the Nearby services submenu (UI/Nearby.lua, also on MENU_MINIMAP_TRACKING) and the town services levels
@@ -33,9 +34,6 @@ local function FakeQuestieDB()
 		[3] = { "Brother Wilhelm", "Paladin Trainer", { [12] = { { 41.1, 66.0 } } }, "A", 16 },
 	}
 	return {
-		RequireContract = function()
-			return true
-		end,
 		Enum = {
 			npcFlags = {
 				VENDOR = 4,
@@ -95,7 +93,7 @@ local function Login(sim, saved)
 			end
 		end
 	end
-	G.LibQuestieDB = FakeQuestieDB()
+	G.GetLibQuestieDB = Contract(FakeQuestieDB())
 	-- QuestieDB's zone tables are Lua source that Nearby loads in an empty environment. The simulator's loadstring
 	-- instruments the chunk with a global marker that environment lacks (cjber/forever-core#99), so load these
 	-- data chunks plainly, as the client does.

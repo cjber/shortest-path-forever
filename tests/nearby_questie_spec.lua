@@ -3,6 +3,7 @@
 -- under the inputs that produced it, so a later session reads nothing. An NPC's spawns are read only when the rest of
 -- its row puts it in the list. A database that does not read says so once, in the list, instead of throwing out of the
 -- menu and trying again every time it opens.
+local Contract = dofile("tests/questiedb_fake.lua")
 local FLAGS = {
 	VENDOR = 4,
 	TRAINER = 16,
@@ -28,9 +29,6 @@ local function QuestieDB(count)
 	}
 	local items = { [2512] = { { 9103 }, 6, 2, "Rough Arrow", 1 } }
 	return {
-		RequireContract = function(version)
-			return version == 2
-		end,
 		Enum = { npcFlags = FLAGS, byExpansion = { Classic = { npcFlags = FLAGS } } },
 		Support = {
 			Get = function(name)
@@ -180,7 +178,12 @@ local function Load(options)
 		SlashCmdList = {},
 	}, { __index = _G })
 	env._G = env
-	env.LibQuestieDB = options.lib
+	if options.global then
+		-- A QuestieDB from before GetLibQuestieDB: only the global is published.
+		env.LibQuestieDB = options.lib
+	else
+		env.GetLibQuestieDB = Contract(options.lib)
+	end
 	env.Questie = options.questie
 	local ns = { db = options.db or {}, charDB = {} }
 	---@param label string
@@ -483,6 +486,77 @@ do
 	assert(#run.reported == 0 and #second.reported == 0, "nothing was thrown")
 end
 
+-- The permanent cooking stations come from QuestieDB's Object entity: the generator's classic-db classification lists
+-- each station by object ID, and the client's own tables hold no fire position. An Era spawn is projected by
+-- EraToForever, and a station with no spawn is dropped.
+do
+	local count = { items = 0, npcs = 0, objects = 0 }
+	local lib = QuestieDB(count)
+	lib.Object = {
+		GetAll = function(id, fields)
+			assert(fields[1] == "name" and fields[2] == "spawns", "a station's name and spawns together")
+			count.objects = count.objects + 1
+			if id ~= 1932 then
+				return nil
+			end
+			return { "Campfire", { [12] = { { 40, 60 }, { 41, 61 } }, [77] = { { 10, 20 } } }, n = 2 }
+		end,
+	}
+	lib.EraToForever = function(area, x, y)
+		assert(area == 12 or area == 77, "the area the spawn is in is projected")
+		return x + 1, y + 2
+	end
+	local db = {}
+	local run = Load({ lib = lib, db = db })
+	run.ns.CookingFires = { 1932, 1999 }
+	run.Login()
+	run.ns.NearbyServices.Request()
+	run.Run(true)
+	local objects = db.nearbyRead and db.nearbyRead.objects
+	assert(type(objects) == "table", "the stations are part of the kept read")
+	assert(count.objects == 2, "each listed station is asked about once")
+	assert(objects[1932] and objects[1932].name == "Campfire", "a station keeps QuestieDB's own name")
+	assert(#objects[1932].spawns == 2, "and only the spawns whose area the zone tables place")
+	assert(
+		objects[1932].spawns[1][1] == 1429
+			and math.abs(objects[1932].spawns[1][2] - 0.41) < 1e-9
+			and math.abs(objects[1932].spawns[1][3] - 0.62) < 1e-9,
+		"with EraToForever applied before the index reads them"
+	)
+	assert(objects[1999] == nil, "a station with no row is not kept")
+
+	-- A later session adopts the saved stations and asks QuestieDB for none of them again.
+	local second = Load({ lib = lib, db = db })
+	second.ns.CookingFires = { 1932, 1999 }
+	second.Login()
+	second.ns.NearbyServices.Request()
+	second.Run(true)
+	assert(count.objects == 2, "a saved read reads no station again")
+	local cookingGroup
+	for _, group in ipairs(second.ns.NearbyServices.Groups()) do
+		if group.key == "cooking" then
+			cookingGroup = group
+		end
+	end
+	assert(
+		cookingGroup and cookingGroup.label == "Cooking fire" and cookingGroup.art == "CookingFire",
+		"cooking fires are a Nearby service group wearing the addon's own art"
+	)
+	local fire = second.ns.NearbyServices.Index().cooking[1]
+	assert(
+		fire
+			and fire.station == 1932
+			and fire.id == 1932001
+			and fire.name == "Campfire"
+			and fire.npc == nil
+			and fire.map == 1429
+			and math.abs(fire.x - 0.41) < 1e-9
+			and math.abs(fire.y - 0.62) < 1e-9,
+		"each station spawn is its own static Nearby place with no NPC target"
+	)
+	assert(#run.reported == 0 and #second.reported == 0, "nothing was thrown")
+end
+
 -- Without Questie there are no corrections to wait for: the database is read at once, and kept.
 do
 	local count = { items = 0, npcs = 0, spawns = 0 }
@@ -588,12 +662,6 @@ for _, case in ipairs({
 			lib.Npc.GetAllIds = nil
 		end,
 	},
-	{
-		why = "a database without the contract",
-		break_ = function(lib)
-			lib.RequireContract = nil
-		end,
-	},
 }) do
 	local count = { items = 0, npcs = 0, spawns = 0 }
 	local lib = QuestieDB(count)
@@ -612,6 +680,36 @@ for _, case in ipairs({
 	assert(run.ns.NearbyServices.State() == "failed", case.why .. ": opening the menu again keeps the answer")
 	assert(count.items == 0 and count.npcs == 0, case.why .. ": and reads nothing again")
 	assert(#run.reported == 0, case.why .. ": nor does it throw again")
+end
+
+-- QuestieDB refusing the contract (GetLibQuestieDB answers nil): the list says it could not read it, silently, and
+-- QuestieDB is asked once.
+do
+	local asked = 0
+	local run = Load({ lib = nil })
+	run.env.GetLibQuestieDB = function()
+		asked = asked + 1
+		return nil
+	end
+	run.Login()
+	run.ns.NearbyServices.Request()
+	run.Run(true)
+	assert(run.ns.NearbyServices.State() == "failed", "a refused contract reads as a failure")
+	run.OpenMenu()
+	run.OpenMenu()
+	assert(asked == 1, "a refused contract is not asked for again")
+	assert(#run.reported == 0, "a refused contract throws nothing")
+end
+
+-- A QuestieDB from before GetLibQuestieDB: the global it publishes is read as before.
+do
+	local count = { items = 0, npcs = 0, spawns = 0 }
+	local run = Load({ lib = QuestieDB(count), global = true })
+	run.Login()
+	run.ns.NearbyServices.Request()
+	run.Run(true)
+	assert(run.ns.NearbyServices.State() == "ready", "the global is read when there is no GetLibQuestieDB")
+	assert(#run.reported == 0)
 end
 
 -- No QuestieDB at all: the one plain line saying what to install.
@@ -669,8 +767,8 @@ do
 	local sections = run.ns.NearbyServices.Sections({ map = 1, x = 480, y = 846 }, "transmog")
 	assert(#sections == 1 and sections[1].section == "services", "transmog search finds the service section")
 	assert(sections[1].rows[1].npc.id == 270581, "the search row leads to the flagged NPC")
-	-- A saved scan made before services=3 omitted newly classified service NPCs, even at the same addon version.
-	db.nearbyRead.key = db.nearbyRead.key:gsub("\nservices=3", "\nservices=2")
+	-- A saved scan made before a later services read omitted newly classified service NPCs, even at the same version.
+	db.nearbyRead.key = assert((db.nearbyRead.key:gsub("\nservices=%d+", "\nservices=2")))
 	local old = db.nearbyRead
 	local second = Load({ lib = lib, db = db })
 	second.Login()

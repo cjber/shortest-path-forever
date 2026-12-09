@@ -184,9 +184,11 @@ local function PaintRow(row)
 		Art.Icon(row.Icon, ItemIcon(row.itemID), ICON)
 	elseif group.iconFile then
 		Art.Icon(row.Icon, group.iconFile, ICON)
+	elseif group.art then
+		Art.GroupArt(row.Icon, group, ICON)
 	elseif type(icon) == "number" then
 		Art.Icon(row.Icon, ItemIcon(icon), ICON)
-	else
+	elseif icon then
 		Art.Fit(row.Icon, icon, ICON, ICON)
 	end
 	row.Label:SetText(group.label)
@@ -290,6 +292,20 @@ local function CreateRow(parent)
 	row.Detail:SetWordWrap(false)
 	row:SetScript("OnClick", function(self)
 		ns.NearbyServices.Navigate(self.key, self.place)
+	end)
+	-- A group with a one-line explanation shows it over its row; an NPC service needs none.
+	row:SetScript("OnEnter", function(self)
+		local tip = self.group and self.group.tip
+		if tip then
+			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+			GameTooltip:SetText(tip)
+			GameTooltip:Show()
+		end
+	end)
+	row:SetScript("OnLeave", function(self)
+		if GameTooltip:IsOwned(self) then
+			GameTooltip:Hide()
+		end
 	end)
 	return row
 end
