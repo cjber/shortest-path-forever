@@ -57,7 +57,7 @@ function Walk.corridor(_, opts)
 		graph = function(row)
 			return { key = row * Tile.ROW }
 		end,
-		spread = function(_, points, _, options)
+		endSpread = function(_, points, _, options)
 			spreads = spreads + 1
 			local t = points[1]
 			local rate = (opts.rate and opts.rate(t.tile, t.t, t.x, t.y) or 1)

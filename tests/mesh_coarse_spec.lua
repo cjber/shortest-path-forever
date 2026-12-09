@@ -309,6 +309,12 @@ do
 			w and math.abs(w.length - case.yards) < 1,
 			("the entrance on a seam is reached across it: %s"):format(tostring(w and w.length))
 		)
+		-- priced apart, the batch's own search of the entrance's tile backs Spread with turn points the same way
+		local priced = exact(case, entrance)
+		assert(
+			type(priced) == "number" and math.abs(priced - case.yards) < 1,
+			("the entrance on a seam is priced across it: %s"):format(tostring(priced))
+		)
 	end
 	local w = Mesh.Walk(1, { x = -466.93, y = -1597.33, z = 91.57 }, { x = entrance.x, y = entrance.y })
 	assert(w, "a point a hair off the seam with no height stands on its floor")

@@ -518,47 +518,6 @@ local function plan(map, starts, goals, opts, stats)
 		stats.expanded = stats.expanded + r.resume(L)
 		Mesh.Release()
 	end
-	-- An end's search over its tiles, from its ends to their nodes (in reverse, from the nodes to its ends), with Spread's
-	-- answer. Spread pins one crossing per polygon edge, so on steep ground at an end, walked only one way, it can run out
-	-- with no node reached where the walk bends on an edge (#1575); Run's turn points find those walks, as in drawEdge.
-	local function endSearch(tiles, ends, nodes, o)
-		local r = spread(tiles, ends, nodes, o)
-		if r.pruned or next(r.cost) then
-			return r
-		end
-		local from, to = copyEnds(ends), copyEnds(nodes)
-		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = tiles, reverse = o.reverse })
-		local s = Mesh.Running()
-		Mesh.Run(from, to)
-		stats.expanded, stats.searches = stats.expanded + s.expanded, stats.searches + 1
-		local paths = {}
-		for i, q in ipairs(to) do
-			if q.g then
-				r.cost[i] = q.g
-				local chain, path, root = Mesh.Trace(q), {}, 1
-				for k, c in ipairs(chain) do
-					path[k] = { c.X, c.Y, z = c.z, fall = c.fall, link = c.link and c.link * STEPS }
-				end
-				-- the ends share their point and differ by floor: the walk starts on the one at its first point's height
-				for e, p in ipairs(ends) do
-					if p.z == chain[1].z then
-						root = e
-						break
-					end
-				end
-				paths[i] = { chain = path, root = root }
-			end
-		end
-		Mesh.Release()
-		-- nothing was set aside, so no round adds to it
-		r.resume = function()
-			return 0
-		end
-		r.path = function(i)
-			return nil, paths[i].chain, paths[i].root
-		end
-		return r
-	end
 	local D, excess = max(dist(a.x, a.y, b.x, b.y), STEPS), 1 / 16
 	local rA, rB, st, back, U, meet
 	-- atA, atB[id]: the end search's target index of a start- or goal-tile node seeded
@@ -575,8 +534,8 @@ local function plan(map, starts, goals, opts, stats)
 			resume(rA, aTiles, L)
 			resume(rB, bTiles, L)
 		else
-			rA = endSearch(aTiles, starts, toA, { limit = L, x = b.x, y = b.y })
-			rB = endSearch(bTiles, goals, toB, { limit = L, x = a.x, y = a.y, reverse = true })
+			rA = C.endSpread(aTiles, starts, toA, { limit = L, x = b.x, y = b.y })
+			rB = C.endSpread(bTiles, goals, toB, { limit = L, x = a.x, y = a.y, reverse = true })
 		end
 		-- 2. the gate graph from the start tile's nodes the start's search reached, at that cost, on to the goal tile's
 		-- nodes the goal's search reached. U is the cheapest settled goal-tile node's cost plus its cost on to the goal. A

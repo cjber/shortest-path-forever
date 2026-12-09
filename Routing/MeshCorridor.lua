@@ -408,6 +408,55 @@ local function corridor(map, opts, stats)
 		stats.expanded, stats.searches = stats.expanded + (expanded or 0), stats.searches + 1
 		return r
 	end
+	-- An end's search over tiles `allow`, from its ends to their nodes (in reverse, from the nodes to its ends), with
+	-- Spread's answer. Spread pins one crossing per polygon edge, so on steep ground at an end, walked only one way, it
+	-- can run out with no node reached where the walk bends on an edge (#1575); Run's turn points find those walks, as
+	-- in drawEdge. Run writes its answers on its targets, so it gets copies.
+	local function copyEnds(ends)
+		local copies = {}
+		for i, p in ipairs(ends) do
+			copies[i] = { tile = p.tile, t = p.t, x = p.x, y = p.y, z = p.z }
+		end
+		return copies
+	end
+	local function endSpread(allow, ends, nodes, o)
+		local r = spread(allow, ends, nodes, o)
+		if r.pruned or next(r.cost) then
+			return r
+		end
+		local from, to = copyEnds(ends), copyEnds(nodes)
+		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = allow, reverse = o.reverse })
+		local s = Mesh.Running()
+		Mesh.Run(from, to)
+		stats.expanded, stats.searches = stats.expanded + s.expanded, stats.searches + 1
+		local paths = {}
+		for i, q in ipairs(to) do
+			if q.g then
+				r.cost[i] = q.g
+				local chain, path, root = Mesh.Trace(q), {}, 1
+				for k, step in ipairs(chain) do
+					path[k] = { step.X, step.Y, z = step.z, fall = step.fall, link = step.link and step.link * STEPS }
+				end
+				-- the ends share their point and differ by floor: the walk starts on the one at its first point's height
+				for e, p in ipairs(ends) do
+					if p.z == chain[1].z then
+						root = e
+						break
+					end
+				end
+				paths[i] = { chain = path, root = root }
+			end
+		end
+		Mesh.Release()
+		-- nothing was set aside, so no round adds to it
+		r.resume = function()
+			return 0
+		end
+		r.path = function(i)
+			return nil, paths[i].chain, paths[i].root
+		end
+		return r
+	end
 	return {
 		graph = graph,
 		graphOf = graphOf,
@@ -416,6 +465,7 @@ local function corridor(map, opts, stats)
 		expandIn = expandIn,
 		pass = pass,
 		spread = spread,
+		endSpread = endSpread,
 		decoded = function()
 			return decoded
 		end,

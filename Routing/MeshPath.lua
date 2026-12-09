@@ -485,7 +485,7 @@ local function nodeTargets(map, tile)
 	local list, nodeAt = {}, {}
 	for n, p in pairs(W.tileNodes(map, tile) or {}) do
 		if p then
-			list[#list + 1] = { tile = tile, t = p.t, x = p.x, y = p.y }
+			list[#list + 1] = { tile = tile, t = p.t, x = p.x, y = p.y, z = p.z }
 			nodeAt[#list] = n
 		end
 	end
@@ -615,7 +615,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		local tile = points[1].tile
 		local graph = C.graph(tile.row, tile.col)
 		local list, nodeAt = nodeTargets(map, tile)
-		local R = C.spread({ [tile.key] = true }, points, list, { reverse = back })
+		local R = C.endSpread({ [tile.key] = true }, points, list, { reverse = back })
 		local seeds, index = {}, {}
 		for k, n in pairs(nodeAt) do
 			index[n] = k
@@ -777,7 +777,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 			local key = f.tile.key
 			local g = C.graph(f.tile.row, f.tile.col)
 			local flist, fNodeAt = nodeTargets(map, f.tile)
-			f.R = C.spread({ [key] = true }, f.ends, flist, { reverse = not reverse })
+			f.R = C.endSpread({ [key] = true }, f.ends, flist, { reverse = not reverse })
 			f.back, f.pops = C.pass({}, src[1].x, src[1].y, not reverse), 0
 			for k, n in pairs(fNodeAt) do
 				if g and f.R.cost[k] then
