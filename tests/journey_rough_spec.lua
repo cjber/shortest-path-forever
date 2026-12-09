@@ -111,20 +111,20 @@ do
 		batch.progress(batch.costs, nil, batch)
 	end
 	path.runAll()
-	assert(test.shown() == rough, "keep the placeholder until the geometry is measured")
+	assert(test.shown() == rough and not select(3, journey.JourneyInfo()), "nothing is followed while the proof runs")
+	proving = false
+	for _, batch in ipairs(path.batches) do
+		path.costs(batch, 350)
+	end
+	assert(#path.waiting(path.finds) > 0, "the proved plan's walk is measured before it is drawn")
+	assert(test.shown() == rough, "keep the placeholder until the walk is drawn")
 	for _, find in ipairs(path.waiting(path.finds)) do
 		path.finish(find, { find.from, find.to }, 350)
 	end
 	local followed = select(3, journey.JourneyInfo())
 	assert(
-		followed and followed.legs[1].measured and journey.JourneyStatus(),
-		"measured route replaces the rough line during proof"
+		followed and followed.legs[1].measured and not journey.JourneyStatus(),
+		"the proof draws the route it commits"
 	)
-	local shown = test.shown()
-	assert(not shown.rough and shown.legs[1].measured)
-	proving = false
-	for _, batch in ipairs(path.batches) do
-		path.costs(batch, 350)
-	end
-	assert(test.shown() == shown and not journey.JourneyStatus(), "the same proved route needs no map redraw")
+	assert(not test.shown().rough and test.shown().legs[1].measured)
 end

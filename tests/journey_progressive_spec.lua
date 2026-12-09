@@ -1,5 +1,5 @@
--- A first search draws its estimate, then follows a route of settled walks while the proof continues, once every
--- route the bounds still allow starts with the same walk.
+-- A first search draws its estimate, then publishes only the route its proof commits, once every route the bounds
+-- still allow has been proved.
 -- Every walk on ground already read is measured with the plan; a cancelled or restarted search never speaks late.
 local SPEED = 7
 local function at(a, b)
@@ -115,73 +115,21 @@ local function finish(batch)
 	walking.finish(batch, costs)
 end
 
--- While a walk not yet measured could start a faster route, nothing is followed: offering A would send the player one
--- way while the proof may choose B (#1032). The proof's route is then the one route.
+-- While a walk not yet measured could start a faster route, nothing is followed: the proof's route is the one route.
 seconds.B = 280
 begin()
 assert(heard() == "searching" and not route)
 local start, back = half()
 assert(heard() == "rough" and not route, "the estimate is drawn at once, never followed")
 geometry()
-assert(heard() == "" and not route, "no offer while B's bound could beat A")
+assert(heard() == "" and not route, "no route is followed while B's bound could beat A")
 assert(#walking.waiting(walking.finds) == 0, "no walk is drawn before the proof")
 exhaust()
 finish(start)
 finish(back)
 geometry()
-assert(
-	heard() == "route" and via() == "B" and not route.provisional and Search.Status() == 0,
-	"the optimum is the route"
-)
+assert(heard() == "route" and via() == "B" and Search.Status() == 0, "the optimum is the route")
 Search.Reset()
-
--- With the first walk settled and shared by every route the bounds still allow, the player follows it while the goal
--- side is proved: two passages lead on from A, and the walk on from the second one is still being searched. The
--- proof keeps the offered route without redrawing it, or replaces it exactly once.
-local portals = ns.Portals
-ns.Portals = {
-	{ name = "Passage to C", kind = "passage", from = enter.A, to = exit, seconds = 5 },
-	{ name = "Passage to D", kind = "passage", from = enter.A, to = exit2, seconds = 5 },
-}
-local function exitOf(planned)
-	local far = planned.legs[2] and planned.legs[2].to
-	return far and (at(far, exit) and "C" or at(far, exit2) and "D")
-end
-for _, secondsD in ipairs({ 200, 900 }) do
-	seconds.D = secondsD
-	begin()
-	assert(heard() == "searching" and not route)
-	local startBatch, goalBatch = walking.batches[made + 1], walking.batches[made + 2]
-	settle(goalBatch, function(target)
-		return not at(target, exit2) and yards(target, goal) or nil
-	end)
-	settle(startBatch, function(target)
-		return at(target, enter.A) and yards(origin, target) or at(target, origin) and 0 or nil
-	end)
-	assert(heard() == "rough" and not route)
-	geometry()
-	assert(heard() == "route" and via() == "A" and exitOf(route) == "C" and route.provisional, "follow the shared walk")
-	assert(Search.Status() > 0 and select(2, Search.Status()) == 0, "the proof is still in progress")
-	local first = route
-	local leg = first.legs[1]
-	assert(leg.measured and not leg.walkDeferred and #leg.walkPoints >= 2)
-	exhaust()
-	finish(startBatch)
-	finish(goalBatch)
-	geometry()
-	if secondsD < 600 then
-		assert(heard() == "route" and exitOf(route) == "D" and route ~= first, "replace the offer exactly once")
-	else
-		assert(heard() == "times" and route == first, "keep the offered route without redrawing")
-	end
-	assert(not route.provisional and Search.Status() == 0)
-	driver.update(0.2)
-	Search.Poll()
-	geometry()
-	assert(heard() == "", "the proved route stays in place")
-	Search.Reset()
-end
-ns.Portals = portals
 
 -- A cancelled search is never heard from again, though its rough route was drawn.
 begin()
@@ -328,6 +276,6 @@ assert(connectors.rows == nil, "a retarget waiting for position releases the pri
 Search.Reset()
 ns.Path.FindMany = many
 print(
-	"journey_progressive_spec: the measured offer guides before the proof, the optimum replaces it only when different, "
-		.. "a walk on ground already read is drawn with the plan, a finished search stays quiet: ok"
+	"journey_progressive_spec: the proof publishes the one route, a walk on ground already read is drawn with the "
+		.. "plan, a finished search stays quiet: ok"
 )

@@ -24,7 +24,7 @@ local PointKey = ns.Planner.PointKey
 
 ---@type table<string, SPFMeasuredWalk>
 local walkCache = {}
-local walkOrder, walkPending, walkJobs = {}, {}, {}
+local walkOrder, walkPending = {}, {}
 local pathJobs, pathVersion = {}, 0
 local pendingWalks = 0
 -- What every walk here is searched to keep away from (Hazards.lua), and the walks on from bind points.
@@ -168,7 +168,7 @@ local function FindWalk(planned, leg, key, water, done)
 			return
 		end
 		pendingWalks = pendingWalks - 1
-		walkPending[key], walkJobs[key] = nil, nil
+		walkPending[key] = nil
 		for _, entry in ipairs(waiting) do
 			entry.apply(points, cost)
 		end
@@ -185,40 +185,7 @@ local function FindWalk(planned, leg, key, water, done)
 		end
 		done()
 	end, water, hazards)
-	pathJobs[job], walkJobs[key], job.onError = true, job, ns.JourneySearch.JobFailed
-end
-
--- A plan that will not be followed: the searches only it waited for stop.
----@param planned SPFPlan
-function Walks.Drop(planned)
-	for key, legs in pairs(roughLegs) do
-		for leg, owner in pairs(legs) do
-			if owner == planned then
-				legs[leg] = nil
-			end
-		end
-		if next(legs) == nil then
-			roughLegs[key] = nil
-			local job = refineJobs[key]
-			if job then
-				pathJobs[job], refineJobs[key] = nil, nil
-				ns.Path.Cancel(job)
-			end
-		end
-	end
-	for key, waiting in pairs(walkPending) do
-		for at = #waiting, 1, -1 do
-			if waiting[at].plan == planned then
-				table.remove(waiting, at)
-			end
-		end
-		if #waiting == 0 then
-			local job = walkJobs[key]
-			pathJobs[job], walkPending[key], walkJobs[key] = nil, nil, nil
-			pendingWalks = pendingWalks - 1
-			ns.Path.Cancel(job)
-		end
-	end
+	pathJobs[job], job.onError = true, ns.JourneySearch.JobFailed
 end
 
 -- The walk to draw now: the first one at or after the leg being followed. A walk whose map was not loaded when the
@@ -249,7 +216,7 @@ end
 -- ground the client is already reading is searched; one whose map is not loaded yet, like the far side of a boat, is
 -- put off until the player arrives and the map loads.
 local function PrepareLeg(planned, leg, drawn, water, done, map)
-	leg.walkDeferred, leg.walkOffered = nil, nil
+	leg.walkDeferred = nil
 	local key = WalkKey(leg.from, leg.to)
 	local entry = walkCache[key]
 	leg.measured, leg.walkError, leg.walkCost = false, nil, leg.yards
@@ -297,16 +264,14 @@ local function PrepareLeg(planned, leg, drawn, water, done, map)
 end
 
 -- Gives each of a plan's walking legs its path (PrepareLeg), so the route on the map is walked rather than a straight
--- line across it. An offer, followed while the proof of the best route runs, searches only its first walk: its later
--- walks are drawn once it is accepted (Walks.Accept), so they never hold up the proof. drawn are the legs on show,
--- whose paths stand in for the walks that replace them. done runs after each search lands, once its legs are updated.
+-- line across it. drawn are the legs on show, whose paths stand in for the walks that replace them. done runs after
+-- each search lands, once its legs are updated.
 ---@param planned SPFPlan?
 ---@param drawn SPFLeg[]?
 ---@param water boolean? whether walks may cross water
 ---@param done fun()
 ---@param index integer? the leg being followed
----@param offer boolean? the plan is an offer
-function Walks.Prepare(planned, drawn, water, done, index, offer)
+function Walks.Prepare(planned, drawn, water, done, index)
 	if not planned or (planned.prepared and not Walks.NeedsPrepare(planned, index)) then
 		return
 	end
@@ -315,24 +280,8 @@ function Walks.Prepare(planned, drawn, water, done, index, offer)
 	local _, _, _, map = ns.JourneyPosition()
 	local active = ActiveWalk(planned, index)
 	for at, leg in ipairs(planned.legs) do
-		if leg.mode == "walk" and offer and at ~= active then
-			leg.walkOffered = true
-			leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder = ns.Planner.WalkPoints(leg.from, leg.to), false, true
-		elseif leg.mode == "walk" and (not resume or at == active and leg.walkDeferred and leg.from.map == map) then
+		if leg.mode == "walk" and (not resume or at == active and leg.walkDeferred and leg.from.map == map) then
 			PrepareLeg(planned, leg, drawn, water, done, map)
-		end
-	end
-end
-
--- An offer the proof kept: its walks put off while it was only offered are drawn now, ahead of the player.
----@param planned SPFPlan
----@param water boolean?
----@param done fun()
-function Walks.Accept(planned, water, done)
-	local _, _, _, map = ns.JourneyPosition()
-	for _, leg in ipairs(planned.legs) do
-		if leg.walkOffered then
-			PrepareLeg(planned, leg, nil, water, done, map)
 		end
 	end
 end
@@ -356,7 +305,7 @@ function Walks.Cancel()
 	for job in pairs(pathJobs) do
 		ns.Path.Cancel(job)
 	end
-	pathJobs, walkPending, walkJobs, pendingWalks, refineJobs = {}, {}, {}, 0, {}
+	pathJobs, walkPending, pendingWalks, refineJobs = {}, {}, 0, {}
 end
 
 -- Measured in another water mode, or for a journey that is over.

@@ -185,29 +185,6 @@ do
 	assert(Walks.Pending() == 0)
 end
 
--- An offered plan searches only the walk the player is on: the rest stay straight until the proof keeps the offer,
--- and Accept searches them then.
-do
-	Walks.Clear()
-	Walks.Cancel()
-	map = 1
-	local before = #jobs
-	local offered = {
-		legs = {
-			{ mode = "walk", from = { map = 1, x = 1, y = 2 }, to = { map = 1, x = 3, y = 4 }, yards = 100 },
-			{ mode = "flight", from = { map = 1, x = 3, y = 4 }, to = { map = 1, x = 5, y = 6 }, yards = 0 },
-			{ mode = "walk", from = { map = 1, x = 5, y = 6 }, to = { map = 1, x = 7, y = 8 }, yards = 200 },
-		},
-	}
-	Walks.Prepare(offered, nil, false, function() end, nil, true)
-	assert(#jobs == before + 1 and jobs[#jobs].from == offered.legs[1].from, "only the walk the player is on")
-	local later = offered.legs[3]
-	assert(later.walkOffered and later.walkPlaceholder and #later.walkPoints == 2, "the later walk is drawn straight")
-	Walks.Accept(offered, false, function() end)
-	assert(#jobs == before + 2 and jobs[#jobs].from == later.from, "accepting the offer searches the later walk")
-	assert(not later.walkOffered)
-end
-
 -- A walk answered with rough stretches is shown at once and walked in full a stretch at a time, each refinement
 -- landing on the leg and telling the journey, until no rough stretch is left.
 do
@@ -248,4 +225,4 @@ do
 	assert(runs[2].rough and runs[2].points[1] == p[2] and runs[2].points[3] == p[4])
 	assert(not runs[3].rough and runs[3].points[1] == p[4] and runs[3].points[3] == p[6])
 end
-print("journey_walks offer and refine: ok")
+print("journey_walks refine: ok")

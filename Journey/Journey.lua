@@ -604,10 +604,9 @@ local function Follow(route, news)
 			ns.JourneyReplanned()
 		end
 	end
-	-- A provisional route is followed while the proof runs; stop observers hear only the proved one.
+	-- Every published route is proved, so stop observers hear it.
 	local settled = goal
-	local observe = ns.JourneyStopObserved and not (result and result.provisional)
-	if (observe and ns.JourneyStopObserved("settled", settled) == false) or goal ~= settled then
+	if (ns.JourneyStopObserved and ns.JourneyStopObserved("settled", settled) == false) or goal ~= settled then
 		return
 	end
 	UpdateProgress()

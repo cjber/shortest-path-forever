@@ -124,7 +124,8 @@ assert(new ~= old, "a new goal floor band invalidates the forward batch")
 assert(measure(new) == false)
 print("journey batch reuse: changed endpoint or goal band replaces settled floor prices")
 
--- A probe to a banded goal must bypass a colocated fixed place earlier in the batch.
+-- A probe to a banded goal must bypass a colocated fixed place earlier in the batch; a banded place is the same place
+-- only on the same band.
 do
 	local unknownFloor = point()
 	local fixedStart = point(6, nil, 8)

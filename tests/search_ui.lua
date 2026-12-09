@@ -138,7 +138,7 @@ drawn(false)
 assert(tracker.blocks[1].rows[1].key == 1 and tracker.Header.Text:GetText():find("yd",1,true))
 assert(not spinner.Anim:IsPlaying() and spinner.hidden)
 
--- The rough line gives way to measured guidance before the proof finishes.
+-- The rough line stays until the proof publishes the one route it commits.
 begin()
 proving = true
 for _, batch in ipairs(batches()) do
@@ -147,16 +147,18 @@ for _, batch in ipairs(batches()) do
 end
 path.runAll()
 roughRoute()
-finish()
-assert(waypoint and ns.GuideTargets(), "measured guidance starts during the proof")
-local offered = select(3, ns.JourneyInfo())
-assert(offered.provisional and tracker.blocks[1].rows[1].key == 1)
-assert(ShortestPathForeverCompass:IsShown())
-local pin = drawn(true)
+assert(not waypoint and not ns.GuideTargets(), "nothing guides while the proof runs")
+assert(select(3, ns.JourneyInfo()) == nil, "no route is followed while the proof runs")
 proving = false
 ready()
-assert(drawn(false) == pin and select(3, ns.JourneyInfo()) == offered, "the same proof keeps the route")
-assert(#jobs() == 0)
+roughRoute()
+assert(#jobs() > 0, "the proved plan's walk is measured before it is drawn")
+finish()
+drawn(false)
+assert(waypoint and ns.GuideTargets(), "measured guidance starts with the proved route")
+assert(tracker.blocks[1].rows[1].key == 1)
+assert(ShortestPathForeverCompass:IsShown())
+assert(not ns.JourneyStatus())
 
 -- If the proof finishes before geometry is available, the rough line stays until the proved walk is drawn.
 for _, replace in ipairs({false, true}) do

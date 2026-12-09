@@ -50,10 +50,7 @@ ns.JourneySearch.Start = function(point, route, state, listener)
 			end
 			published[#published + 1] = {
 				rough = news == "rough" and planned.rough,
-				arrive = planned.arrive,
-				provisional = planned.provisional,
 				sketched = sketched,
-				leg = planned.legs[1],
 				legs = planned.legs,
 			}
 		end
@@ -147,28 +144,22 @@ for i = 1, 30 do
 	drain()
 	local bounded, exact = driver.shown(), full(options)
 	assert((bounded ~= nil) == (exact ~= nil), "reachability differs for pair " .. i)
-	local offered = false
 	local sketched = false
 	for at, route in ipairs(published) do
 		if route.rough then
 			if at > 1 then
 				assert(
-					published[1].rough and not offered and not sketched and route.sketched,
-					"only one sketch may update the rough route before a followable route"
+					published[1].rough and not sketched and route.sketched,
+					"only one sketch may update the rough route before the proved route"
 				)
 				sketched = true
 			else
 				assert(not route.sketched, "the rough estimate is drawn before the sketch")
 			end
-		elseif route.provisional then
-			assert(not offered and (route.leg.mode == "walk" and route.leg.measured), "only one measured offer")
-			offered = true
 		else
 			assert(at == #published, "the proved route is published last")
 		end
 	end
-	local settled = ns.JourneyPlan()
-	assert(not (settled and settled.provisional), "the proof settles the followed route")
 	published = {}
 	if bounded then
 		reachable = reachable + 1

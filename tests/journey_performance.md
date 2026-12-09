@@ -20,10 +20,9 @@ not loaded yet, like the far side of a boat, waits until the player arrives and 
 `Estimate` and `EstimateDetail` still plan whole in their caller's frame: another addon may ask from inside a C call
 (a secure hook), where Lua 5.1 cannot yield (#717).
 
-A feasible route can be followed while the search continues to prove the final route. The first walking leg must be
-measured before that route is offered; until then the estimate draws its walks as straight lines. Cancellation,
-destination changes and water-mode changes invalidate outstanding work. The completed initial search must match an
-unrestricted exact-cost plan.
+A first search draws only its estimate, with unmeasured walks as straight lines, and publishes the route its proof
+commits: the player never follows a draft. Cancellation, destination changes and water-mode changes invalidate
+outstanding work. The completed initial search must match an unrestricted exact-cost plan.
 
 ## Verification
 

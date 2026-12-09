@@ -7,14 +7,14 @@ end
 
 -- The search for a journey's fastest way: one bounded FindMany from where you stand and one back from the goal,
 -- short A* probes for the candidate's own walks, the plan they settle, that plan's walking geometry (JourneyWalks.lua)
--- and whether it replaces the route you are following. A first search draws its estimate, then follows a measured
--- route while the proof runs.
+-- and whether it replaces the route you are following. A first search draws its estimate until the proof publishes the
+-- one route it commits.
 -- Journey.lua starts, steps and cancels the search and follows what it publishes.
 local PROBE_BUDGET = 60 -- ms before switching from candidate costs to shared endpoint searches
 local REFRESH_EVERY = 60
 local Context, Estimate, Batches = ns.PlanContext, ns.JourneyEstimate, ns.JourneyBatches
 local Worthwhile, SamePlace = Estimate.Worthwhile, Estimate.SamePlace
-local Remaining, CopyPlan, Elapsed = Estimate.Remaining, Estimate.CopyPlan, Estimate.Elapsed
+local Remaining, Elapsed = Estimate.Remaining, Estimate.Elapsed
 ---@class SPFJourneySearch
 ---@field timing {at: number, frames: integer, cpu: number, first: table?, last: table?}? the last search's timings
 local Search = {}
@@ -39,7 +39,7 @@ local goal, followed
 local progress
 ---@type fun(route: SPFPlan?, news: SPFSearchNews)
 local publish
--- One search from its first batch to its proof: its provisional offer and the candidate it must still prove.
+-- One search from its first batch to its proof: the candidate it must still prove.
 local search
 local FinishSearch
 -- The mode this journey's walks were searched in, and the hazards they keep away from (Hazards.lua).
@@ -232,10 +232,9 @@ local function MeasuredWalks(here)
 	for _, walk in pairs(pairProbes) do
 		walks[#walks + 1] = walk
 	end
-	-- Drawing an offer must not supply a new cost to the proof that produced it.
+	-- The walk being followed contributes the rest of it, so the proof keeps the stretch underfoot.
 	local leg = followed and followed.legs[progress.index]
 	local rest = leg
-		and not followed.provisional
 		and followed.waterMode == waterMode
 		and followed.hazards == (hazards and hazards.key)
 		and leg.mode == "walk"
@@ -248,14 +247,13 @@ local function MeasuredWalks(here)
 end
 
 -- A plan being followed draws from the leg you are on; any other starts at its first.
-local function PrepareWalks(planned, offer)
+local function PrepareWalks(planned)
 	Walks.Prepare(
 		planned,
 		followed and followed.legs,
 		waterMode,
 		FinishSearch,
-		planned == followed and progress.index or 1,
-		offer
+		planned == followed and progress.index or 1
 	)
 end
 
@@ -331,29 +329,12 @@ local function ReleaseCosts()
 	end
 end
 
--- Follow the settled walks once the first leg can guide the player.
-local function Offer()
-	local offer = search.offer
-	local first = offer.legs[1]
-	if first.measured then
-		offer.provisional = true
-		Commit(offer)
-	end
-end
-
 FinishSearch = function()
 	if not search then
 		return
 	end
 	if pendingCosts > 0 then
-		if search.offer and not followed then
-			Offer()
-		end
 		return
-	end
-	if search.offer and not followed then
-		Walks.Drop(search.offer)
-		search.offer = nil
 	end
 	if Walks.Pending() > 0 then
 		return
@@ -390,25 +371,10 @@ FinishSearch = function()
 			valid = false
 		end
 	end
-	local provisional = followed and followed.provisional
-	local refine = search.refine or search.initial and not provisional
-	-- A provisional route yields to the proof even for a small gain. Ordinary replans keep their switching threshold.
-	local keep
-	if provisional then
-		-- On a taxi Plan returns the followed route itself, including any legs already passed.
-		keep = planned == followed or not forced and same
-	else
-		keep = followed and planned and estimate and (not valid or (not forced and (same or not better)))
-	end
+	local refine = search.refine
+	local keep = followed and planned and estimate and (not valid or (not forced and (same or not better)))
 	if search.replace then
 		keep = false
-	end
-	if keep and provisional then
-		-- The offer is the route: the walks it put off are drawn before the proof is done with them.
-		Walks.Accept(followed, waterMode, FinishSearch)
-		if Walks.Pending() > 0 then
-			return
-		end
 	end
 	if not keep and followed and (UnitOnTaxi("player") or search.replace and planned == followed) then
 		-- Boarding can happen while the candidate is planning or its walks are being drawn.
@@ -427,9 +393,6 @@ FinishSearch = function()
 	Waiting()
 	ReleaseCosts()
 	if keep then
-		if provisional and Search.timing then
-			Search.timing.last = Elapsed(Search.timing)
-		end
 		Estimate.Keep(followed, planned, estimate, same, refine, waterMode, progress.index, Walks.Measured)
 		return publish(followed, refine and "walks" or "times")
 	end
@@ -457,7 +420,7 @@ local function Render(planned, forced)
 		PrepareWalks(kept)
 	end
 	local estimate = not search.initial and not forced and EstimateKept(planned and planned.now or ns.NowMs())
-	if estimate and planned and Walks.Pending() == 0 and not search.refine and not followed.provisional then
+	if estimate and planned and Walks.Pending() == 0 and not search.refine then
 		local gain = estimate.arrive - planned.arrive
 		if not Worthwhile(gain, estimate.arrive - planned.now) then
 			FinishSearch()
@@ -579,28 +542,6 @@ local function RefreshCosts(forced, replace)
 	local function stale()
 		return version ~= pathVersion or search ~= owner or not goal
 	end
-	-- An offer starts with a walk the player can retrace, the walk the best route the bounds still allow starts with
-	-- too: a transport-first fallback, or a walk to a ride that an unmeasured walk may beat, can send the player away
-	-- while the proof would choose otherwise (#1032).
-	local function offerFeasible(feasible, planned)
-		local first = feasible and feasible.legs[1]
-		local lead = planned and planned.legs[1]
-		if
-			pendingCosts > 0
-			and search.initial
-			and not search.offer
-			and not followed
-			and first
-			and first.mode == "walk"
-			and lead
-			and lead.mode == "walk"
-			and SamePlace(lead.to, first.to)
-		then
-			search.offer = CopyPlan(feasible)
-			PrepareWalks(search.offer, true)
-			Offer()
-		end
-	end
 	local consider, request
 	-- The search's own path job and whether costs arrived since its consider began (request).
 	local considering, again, againFinal = nil, false, false
@@ -645,8 +586,8 @@ local function RefreshCosts(forced, replace)
 		if goalError and goalError ~= "nodata" then
 			startCosts[#startCosts + 1] = { from = here, to = goal, cost = false }
 		end
-		-- What the settled walks alone give: the arrival every other route must beat, and a route to follow if the
-		-- proof still has far to go.
+		-- What the settled walks alone give: the arrival every other route must beat, and the incumbent the proof plans
+		-- with.
 		local feasible = Plan(true, nil, job)
 		if stale() then
 			return
@@ -678,10 +619,6 @@ local function RefreshCosts(forced, replace)
 		if probeCPU < PROBE_BUDGET then
 			local probes, waiting = Batches.Probes(planned, startBatch, goalBatch)
 			if #probes > 0 or waiting then
-				offerFeasible(feasible, planned)
-				if stale() then
-					return
-				end
 				planned.preview, search.candidate = true, planned
 				active(startBatch, false)
 				active(goalBatch, false)
@@ -733,10 +670,6 @@ local function RefreshCosts(forced, replace)
 			end
 		end
 		if #customProbes > 0 then
-			offerFeasible(feasible, planned)
-			if stale() then
-				return
-			end
 			planned.preview, search.candidate = true, planned
 			active(startBatch, false)
 			active(goalBatch, false)
@@ -794,10 +727,6 @@ local function RefreshCosts(forced, replace)
 			pendingCosts, settleRound = 0, settleRound + 1
 			Render(planned, forced)
 		else
-			offerFeasible(feasible, planned)
-			if stale() then
-				return
-			end
 			if planned and planned ~= followed then
 				planned.preview = true
 			end
@@ -815,9 +744,8 @@ local function RefreshCosts(forced, replace)
 			end
 			if preview then
 				preview.preview, search.candidate = true, preview
-				-- A first search draws this estimate at once, its walks as straight lines, before it has a measured route
-				-- to follow.
-				-- An estimate whose zero walks left no legs would read as arrival, so it waits for the proof.
+				-- A first search draws this estimate at once, its walks as straight lines, until the proof publishes the
+				-- route it commits. An estimate whose zero walks left no legs would read as arrival, so it waits.
 				if not followed and search.initial and not search.rough and #preview.legs > 0 then
 					search.rough = true
 					publish(Estimate.Rough(preview), "rough")
@@ -1198,7 +1126,7 @@ function Search.Replanning()
 	return replanning ~= nil
 end
 
--- loading: a first search is still running, with at most a measured route to follow.
+-- loading: a first search is still running, with no route followed until its proof publishes one.
 ---@return number pending, number round, string? error, boolean loading
 function Search.Status()
 	return pendingCosts + Walks.Pending(), settleRound, costError, search ~= nil and search.initial
