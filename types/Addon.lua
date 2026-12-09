@@ -160,6 +160,8 @@
 ---@field band? SPFBand -- the heights the player may be standing at, when a walk starts from where they stand (Band.lua)
 ---@field depth? number -- yards below terrain on this walk node
 ---@field depthCut? number -- fraction of the outgoing walk segment where terrain cover changes
+---@field rough? integer[] -- the squares the walk's rough stretch ending here lies in, drawn straight until refined (MeshPath.lua)
+---@field triangle? {row: integer, col: integer, t: integer} -- the mesh triangle the point stands on, for a walk from or to it
 ---@field jump? number
 ---@field label? string
 ---@field details? string[] -- a stop's own detail lines, in the caller's order (API.lua)

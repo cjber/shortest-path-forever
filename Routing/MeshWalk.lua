@@ -30,6 +30,14 @@ local ORIGIN, GRID = T.ORIGIN, T.GRID
 -- point on the mesh names no floor: every floor holding it is an end, and the walk takes the cheapest. Returns the
 -- placed ends, one or more, all at the point's plane position.
 local function place(map, p)
+	-- A point that names its triangle (a layer entrance, a gate's point) stands there: on a seam its place alone could
+	-- name a triangle of the other tile that the walk through it never reaches.
+	local on = p.triangle
+	local own = on and Mesh.Use(on.row, on.col)
+	if own then
+		local x, y = p.x * STEPS, p.y * STEPS
+		return { { tile = own, t = on.t, x = x, y = y, z = T.Height(own, on.t, x, y), off = false } }
+	end
 	local row, col = T.At(p.x, p.y)
 	local X, Y = p.x * STEPS, p.y * STEPS
 	local tile, t, rank = Mesh.Use(row, col), nil, nil

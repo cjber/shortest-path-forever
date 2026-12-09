@@ -95,7 +95,8 @@ local function answer(map, from, to, w, snapGoal)
 		points[1] = { map = map, x = from.x, y = from.y, z = from.z }
 	end
 	for _, p in ipairs(w.points) do
-		points[#points + 1] = { map = map, x = p.x, y = p.y, z = p.z, fall = p.fall, rough = p.rough }
+		points[#points + 1] =
+			{ map = map, x = p.x, y = p.y, z = p.z, fall = p.fall, rough = p.rough, triangle = p.triangle }
 	end
 	if w.startOff then
 		cost = cost + dist(from, points[2])
@@ -147,14 +148,21 @@ local function routeKey(map, a, b)
 	return string.format("%d:%.17g:%.17g:%.17g:%.17g", map, a.x, a.y, b.x, b.y)
 end
 
--- Entrance e of layer data d as a point { x, y, z } in yards: its gate-graph node's place on its tile, inside
--- Mesh.Begin.
+-- Entrance e of layer data d as a point { x, y, z } in yards on the triangle it names: its gate-graph node's place on
+-- its tile, inside Mesh.Begin.
 local function entrancePoint(map, d, e)
 	local id = d.node[e]
 	local key = floor(id / KEY)
 	local tile = Mesh.Use(floor(key / T.ROW), key % T.ROW)
 	local q = tile and W.node(map, tile, id % KEY)
-	return q and { map = map, x = q.x / STEPS, y = q.y / STEPS, z = q.z }
+	return q
+		and {
+			map = map,
+			x = q.x / STEPS,
+			y = q.y / STEPS,
+			z = q.z,
+			triangle = { row = tile.row, col = tile.col, t = q.t },
+		}
 end
 
 -- The walk along a layer route: from `from` in full to its first entrance and from its last entrance in full to `to`,
@@ -261,62 +269,119 @@ function Mesh.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
 	return job
 end
 
----Walks the first rough stretch of a walk Mesh.Find answered (its point marked `rough`, drawn straight from the point
----before it) in full, inside the squares it crosses: callback(points, nil, job), the same points but that stretch
----walked, or callback(nil, reason, job). A stretch the squares hold no walk for is searched without them.
+-- The square holding a point in yards.
+local function squareOf(p)
+	return ns.MeshCoarse.Square(T.At(p.x, p.y))
+end
+
+---Walks the next square of a walk Mesh.Find answered with rough stretches (each ended by a point marked `rough`, the
+---squares it lies in, and drawn straight from the point before it): callback(points, nil, job), the same walk walked
+---in full across the square ahead, or callback(nil, reason, job). The walk is searched on to the far side of the
+---square after it, inside the squares on the way, and kept only to where it enters that square, so no entrance pins
+---where it crosses a seam; the last square is walked to the end of the rough stretches. A stretch the squares hold
+---no walk for is searched without them.
 ---@param map number
 ---@param points SPFWalkPoints
 ---@param callback fun(points: SPFWalkPoints?, reason: string?, job: SPFPathJob)
 ---@param waterWalking? boolean
 ---@param hazards? SPFHazards
 function Mesh.Refine(map, points, callback, waterWalking, hazards)
-	local at
+	local at, last
 	for i = 2, #points do
 		if points[i].rough then
-			at = i
-			break
+			at = at or i
+			last = i
 		end
 	end
 	assert(at, "no rough stretch to refine")
-	local a, b, opts = points[at - 1], points[at], optsFor(map, waterWalking, hazards)
+	-- here, the square the walk is in (a seam crossing's far one); ahead, the square after it, whose far side the
+	-- search reaches (the stretch inside it, or the last rough point when it is the walk's last square).
+	local here, ahead, to = points[at].rough[2], nil, at
+	for i = at, last do
+		local r = points[i].rough[2]
+		if r ~= here then
+			ahead = ahead or r
+			if r ~= ahead then
+				break
+			end
+		end
+		to = i
+	end
+	local a, b, opts = points[at - 1], points[to], optsFor(map, waterWalking, hazards)
 	local job
 	job = Mesh.Queue(function(_, reason)
 		callback(nil, reason, job)
 	end, function()
-		opts.inside = {}
-		for _, s in ipairs(b.rough) do
-			for row, col in ns.MeshCoarse.Tiles(s) do
-				opts.inside[row * T.ROW + col] = true
+		local function walkTo()
+			opts.inside = {}
+			for i = at, to do
+				for _, s in ipairs(points[i].rough) do
+					for row, col in ns.MeshCoarse.Tiles(s) do
+						opts.inside[row * T.ROW + col] = true
+					end
+				end
+			end
+			return W.walk(map, a, b, opts)
+		end
+		local w, reason = walkTo()
+		-- An entrance on steep ground at a seam is reached only from the tile across it, which the gate graph cannot
+		-- end a walk through (#1575): the stretch's own entrance, which the walk reaches from the square it is in, holds.
+		if not w and to > at then
+			to, b, ahead = at, points[at], nil
+			w, reason = walkTo()
+		end
+		if not w then
+			return { nil, reason }
+		end
+		-- The cut is the middle of the walk's first straight line inside the square ahead, not one of its turns: a turn
+		-- sits on a tile's or polygon's border, where the next search could not place its start.
+		local cut, kept = #w.points, {}
+		if ahead and to < last then
+			for i = 2, #w.points - 2 do
+				local p, q = w.points[i], w.points[i + 1]
+				if squareOf(p) == ahead and not (q.fall or q.link) then
+					cut = i + 1
+					kept[cut] = {
+						x = (p.x + q.x) / 2,
+						y = (p.y + q.y) / 2,
+						z = p.z and q.z and (p.z + q.z) / 2,
+						X = (p.X + q.X) / 2,
+						Y = (p.Y + q.Y) / 2,
+					}
+					break
+				end
 			end
 		end
-		local w, reason = W.walk(map, a, b, opts)
-		if not w then
-			opts.inside = nil
-			w, reason = W.walk(map, a, b, opts)
+		for i = 1, cut - (kept[cut] and 1 or 0) do
+			kept[i] = w.points[i]
 		end
-		if w then
-			w.cost, w.wet = opts.measure(w.points)
-		end
-		return { w, reason }
+		local _, wet = opts.measure(kept)
+		return { kept, wet, cut < #w.points }
 	end, function(found)
-		local w = found[1]
-		if not w then
+		local kept = found[1]
+		if not kept then
 			return callback(nil, found[2], job)
 		end
 		local out = {}
 		for i = 1, at - 1 do
 			out[i] = points[i]
 		end
-		for i = 2, #w.points - 1 do
-			local p = w.points[i]
+		for i = 2, #kept - 1 do
+			local p = kept[i]
 			out[#out + 1] = { map = map, x = p.x, y = p.y, z = p.z, fall = p.fall }
 		end
-		local last = w.points[#w.points]
-		out[#out + 1] = { map = map, x = b.x, y = b.y, z = b.z, fall = last.fall }
-		for i = at + 1, #points do
+		local tail = kept[#kept]
+		if found[3] then
+			-- Cut where it enters the square ahead: the rough stretch from here to that square's far side stays.
+			out[#out + 1] = { map = map, x = tail.x, y = tail.y, z = tail.z, fall = tail.fall }
+			out[#out + 1] = points[to]
+		else
+			out[#out + 1] = { map = map, x = b.x, y = b.y, z = b.z, fall = tail.fall }
+		end
+		for i = to + 1, #points do
 			out[#out + 1] = points[i]
 		end
-		out.wet = (points.wet or 0) + w.wet
+		out.wet = (points.wet or 0) + found[2]
 		callback(out, nil, job)
 	end)
 	job.draw = true
