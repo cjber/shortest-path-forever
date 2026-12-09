@@ -3,7 +3,7 @@
 -- MOD_INCREASE_SPEED, 31, on the travel forms listed in tools/gen_speeds.py).
 -- MountSkills: [riding skill spell] = percent added to a mount's speed. TravelForms: [form spell] = percent
 -- added to run speed. Which the character knows and can use is read from the client.
--- DB2: https://wago.tools/db2 (CSV build 1.60.1.71309).
+-- DB2: https://wago.tools/db2 (CSV build 1.60.1.71346).
 ---@type string, SPFNamespace
 local _, ns = ...
 

@@ -1467,10 +1467,11 @@ function M.build(sim)
 	impl.Frame.CreateFontString = function(self, name, layer, template)
 		return sim.templates.createRegion("FontString", name, self, template, layer)
 	end
-	impl.Frame.CreateAnimationGroup = function(self, name, template)
+	-- Every Region animates in the client (frames, textures, font strings), so the animation API sits on Region.
+	impl.Region.CreateAnimationGroup = function(self, name, template)
 		return sim.templates.createAnimationGroup(self, name, template)
 	end
-	impl.Frame.GetAnimationGroups = function(self)
+	impl.Region.GetAnimationGroups = function(self)
 		return unpack(st(self).animationGroups or {})
 	end
 	impl.Frame.SetClampedToScreen = function(self, on)

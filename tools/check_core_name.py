@@ -78,6 +78,7 @@ def added_lines(base, root):
         cwd=root,
         capture_output=True,
         text=True,
+        errors="surrogateescape",
         check=False,
     )
     if shown.returncode:
