@@ -638,7 +638,9 @@ index = { cooking = { place(9002, "Campfire", 1800, -4900) } }
 ns.db.townServiceKinds = nil
 ns.db.townServices = "all"
 ns.RefreshTownServices()
-check(ns.Defaults.townServiceCooking == true, "cooking fires show by default")
+check(ns.Defaults.townServiceCooking == false, "cooking fires start hidden")
+check(find(9002) == nil, "so no cooking fire pin shows until its checkbox is ticked")
+ns.SetTownServiceGroupShown(cooking, true)
 check(ns.TownServiceFilterable(cooking), "cooking fires have their own map checkbox")
 check(
 	find(9002) and find(9002).Texture.texture == "Interface\\AddOns\\ShortestPathForever\\media\\CookingFire",
