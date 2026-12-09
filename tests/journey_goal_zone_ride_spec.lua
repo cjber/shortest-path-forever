@@ -11,6 +11,7 @@ local FILES = {
 	"Data/Zones.lua",
 	"Data/ZoneCells.lua",
 	"Data/WalkZones.lua",
+	"Routing/MeshPhase.lua",
 	"Routing/MeshTile.lua",
 	"Routing/MeshGeometry.lua",
 	"Routing/MeshPoly.lua",

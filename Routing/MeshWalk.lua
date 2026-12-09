@@ -16,6 +16,7 @@ end
 ---@class SPFMesh
 local Mesh = ns.Mesh
 local T = ns.MeshTile
+local Phase = ns.MeshPhase
 local abs, floor, max, min, sqrt = math.abs, math.floor, math.max, math.min, math.sqrt
 local STEPS, KEY, Check = T.STEPS, Mesh.KEY, T.Check
 local ORIGIN, GRID = T.ORIGIN, T.GRID
@@ -406,6 +407,7 @@ local function plan(map, starts, goals, opts, stats)
 	-- searched. The gate graph measures a crossing at its gate's middle, so a short walk over a border is drawn here.
 	local near = nearTiles(a.tile, b.tile)
 	if near then
+		local outer = Phase.Enter("near search")
 		for direction = 1, 2 do
 			local reverse = direction == 2
 			-- Spread settles one crossing per polygon. Its reverse search can find a cheaper directed walk
@@ -465,6 +467,7 @@ local function plan(map, starts, goals, opts, stats)
 			end
 			Mesh.Release()
 		end
+		Phase.Enter(outer)
 	end
 	-- The near tiles make a rectangle, and a walk that leaves it crosses its border at some q, so it costs at least
 	-- |a q| + |q b|. A near walk no dearer than the least such sum is the cheapest, and the gate graph is not read: its
@@ -500,9 +503,11 @@ local function plan(map, starts, goals, opts, stats)
 		end
 		return list, nodeAt
 	end
+	local outer = Phase.Enter("end search")
 	local aTiles, bTiles = endTiles(map, starts, falls), endTiles(map, goals, falls)
 	local toA, nodeOfA = targets(aTiles)
 	local toB, nodeOfB = targets(bTiles)
+	Phase.Enter(outer)
 	if not (toA[1] and toB[1]) then
 		return line
 	end
@@ -530,6 +535,7 @@ local function plan(map, starts, goals, opts, stats)
 		if best and L >= best then
 			L = best
 		end
+		outer = Phase.Enter("end search")
 		if rA then
 			resume(rA, aTiles, L)
 			resume(rB, bTiles, L)
@@ -537,6 +543,7 @@ local function plan(map, starts, goals, opts, stats)
 			rA = C.endSpread(aTiles, starts, toA, { limit = L, x = b.x, y = b.y })
 			rB = C.endSpread(bTiles, goals, toB, { limit = L, x = a.x, y = a.y, reverse = true })
 		end
+		Phase.Enter("far search")
 		-- 2. the gate graph from the start tile's nodes the start's search reached, at that cost, on to the goal tile's
 		-- nodes the goal's search reached. U is the cheapest settled goal-tile node's cost plus its cost on to the goal. A
 		-- state's bound (cost plus the straight line to the goal) never overstates a walk through it, so once U is under
@@ -577,10 +584,12 @@ local function plan(map, starts, goals, opts, stats)
 		end
 		tilesF = tilesF + C.decoded() - was
 		if U and U <= L then
+			Phase.Enter(outer)
 			break
 		end
 		-- with nothing open and nothing either end's search set aside, the pass has settled every node the start reaches
 		if not U and not st.top() and not (rA.pruned or rB.pruned) then
+			Phase.Enter(outer)
 			return line
 		end
 		-- From open ground that proof is the continent, so a round that finds no walk also carries on a reverse pass from
@@ -607,11 +616,13 @@ local function plan(map, starts, goals, opts, stats)
 					end
 				end
 				if back then
+					Phase.Enter(outer)
 					return line
 				end
 			end
 		end
 		tilesLast = tilesF
+		Phase.Enter(outer)
 		if L == best then
 			break
 		end
@@ -643,11 +654,13 @@ local function plan(map, starts, goals, opts, stats)
 	end
 	C.keep(onWalk)
 	line = {}
+	outer = Phase.Enter("draw")
 	addPath(line, pathA, a.tile)
 	pin(line[1], starts[rootA])
 	middleLine(line, map, C, opts, stats, order, how, viaFall, crossX, crossY)
 	addReversed(line, pathR, b.tile)
 	pin(line[#line], goals[rootB])
+	Phase.Enter(outer)
 	stats.middle, stats.mode = #order, "gates"
 	return line
 end
@@ -705,9 +718,11 @@ end
 
 local function walk(map, a, b, opts)
 	local falls = opts.falls ~= false
+	local outer = Phase.Enter("place")
 	Mesh.Begin(map, { falls = falls })
 	local starts, goals = place(map, a), place(map, b)
 	Mesh.Release()
+	Phase.Enter(outer)
 	if not starts or not goals then
 		-- the map holds no triangle in reach of either: both ends are off it
 		return nil, "offmesh"
@@ -730,7 +745,9 @@ local function walk(map, a, b, opts)
 	if not line then
 		return nil, "unreachable"
 	end
+	outer = Phase.Enter("draw")
 	local points, flat, deep = finish(line)
+	Phase.Enter(outer)
 	return {
 		length = flat,
 		length3d = deep,

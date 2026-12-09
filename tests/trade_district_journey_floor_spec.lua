@@ -7,6 +7,7 @@ local mesh, build = require("mesh_env"), require("mesh_build")
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns, env = driver.ns, driver.env
 for _, file in ipairs({
+	"Routing/MeshPhase.lua",
 	"Routing/MeshTile.lua",
 	"Routing/MeshGeometry.lua",
 	"Routing/MeshPoly.lua",

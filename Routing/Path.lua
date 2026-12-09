@@ -89,7 +89,9 @@ pump = function()
 			break
 		end
 		local co = job.co
+		local outer = ns.MeshPhase.Enter("plan")
 		local ok, a, b = coroutine.resume(co, job)
+		ns.MeshPhase.Enter(outer)
 		if not ok then
 			job.done, job.co = true, nil
 			-- A cancelled job belongs to a search already replaced: its throw is recorded, the current search runs on.

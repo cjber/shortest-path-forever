@@ -26,6 +26,7 @@ env.CreateColor = function(r, g, b)
 end
 ns.db.corpse = true
 for _, file in ipairs({
+	"Routing/MeshPhase.lua",
 	"Routing/MeshTile.lua",
 	"Routing/MeshGeometry.lua",
 	"Routing/MeshPoly.lua",

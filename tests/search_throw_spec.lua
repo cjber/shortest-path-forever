@@ -10,6 +10,7 @@ for _, file in ipairs({
 	"Data/Portals.lua",
 	"Data/Walks.lua",
 	"Data/TownAreas.lua",
+	"Routing/MeshPhase.lua",
 	"Routing/MeshTile.lua",
 	"Routing/MeshGeometry.lua",
 	"Routing/MeshPoly.lua",

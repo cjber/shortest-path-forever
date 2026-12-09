@@ -33,6 +33,7 @@ SHARED = (
     "tools/screenshot_docks.py",
 )
 MESH = (
+    "Phase",
     "Tile",
     "Geometry",
     "Poly",

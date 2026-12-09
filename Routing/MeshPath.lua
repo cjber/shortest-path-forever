@@ -12,6 +12,7 @@ end
 ---@class SPFMesh
 local Mesh = ns.Mesh
 local T, MeshSight, W = ns.MeshTile, ns.MeshSight, ns.MeshWalk
+local Phase = ns.MeshPhase
 
 local sqrt, abs, huge, floor = math.sqrt, math.abs, math.huge, math.floor
 local STEPS, KEY = T.STEPS, Mesh.KEY
@@ -136,6 +137,7 @@ end
 -- with the share of it before the entrance. A rough point and the straight line to it are left unmarked: where a rough
 -- stretch goes underground is known once it is refined, and its tiles are not decoded until then.
 local function annotate(map, points, first, last)
+	local outer = Phase.Enter("measure")
 	for i = first, last do
 		local p = points[i]
 		if not p.rough and p.z then
@@ -149,6 +151,7 @@ local function annotate(map, points, first, last)
 			a.depthCut = entrance(map, a, b)
 		end
 	end
+	Phase.Enter(outer)
 	return points
 end
 
@@ -185,7 +188,10 @@ local function optsFor(map, waterWalking, hazards)
 	local swim = waterWalking and 1 or SWIM
 	local opts = {
 		measure = function(points)
-			return measure(map, points, swim)
+			local outer = Phase.Enter("measure")
+			local cost, wet = measure(map, points, swim)
+			Phase.Enter(outer)
+			return cost, wet
 		end,
 	}
 	if swim ~= 1 or hazards then
@@ -321,7 +327,7 @@ function Mesh.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
 	job = search(map, from, to, waterWalking, hazards, snapGoal, function(points, cost)
 		callback(points, cost, job)
 	end)
-	job.draw = true
+	job.draw, job.kind = true, "find"
 	return job
 end
 
@@ -429,7 +435,7 @@ function Mesh.Refine(map, points, callback, waterWalking, hazards)
 	end, function(found)
 		callback(found[1], found[2], job)
 	end)
-	job.draw = true
+	job.draw, job.kind, job.phase = true, "refine", "refine"
 	return job
 end
 
@@ -459,6 +465,7 @@ function Mesh.FindCost(map, from, to, callback, waterWalking, hazards, connector
 	job = search(map, from, to, waterWalking, hazards, nil, function(points, cost)
 		callback(points and cost, not points and cost or nil, job)
 	end)
+	job.kind = "cost"
 	return job
 end
 
@@ -615,7 +622,9 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		local tile = points[1].tile
 		local graph = C.graph(tile.row, tile.col)
 		local list, nodeAt = nodeTargets(map, tile)
+		local outer = Phase.Enter("end search")
 		local R = C.endSpread({ [tile.key] = true }, points, list, { reverse = back })
+		Phase.Enter(outer)
 		local seeds, index = {}, {}
 		for k, n in pairs(nodeAt) do
 			index[n] = k
@@ -979,6 +988,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		batch.job = Mesh.Queue(function()
 			settle(nil, nil, "error")
 		end, go)
+		batch.job.kind, batch.job.phase = "many", "far search"
 		return batch.job
 	end
 	batch.resume()

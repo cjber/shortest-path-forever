@@ -12,6 +12,7 @@ local ns = {
 		ROW = 1000,
 	},
 }
+assert(loadfile("Routing/MeshPhase.lua"))("SPF", ns)
 assert(loadfile("Routing/MeshQueue.lua"))("SPF", ns)
 local Mesh = ns.Mesh
 local pending

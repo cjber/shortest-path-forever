@@ -675,3 +675,6 @@ L["Boat and zeppelin countdowns can start before your first ride."] =
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Clic izquierdo: abrir la configuración" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Mayús+clic: reanudar la guía de RestedXP" -- mt
+L["Phase %s: %.1f ms, %d runs, longest %.1f ms"] = "Fase %s: %.1f ms, %d ejecuciones, la más larga %.1f ms" -- mt
+L["Job %s: %.1f ms"] = "Tarea %s: %.1f ms" -- mt
+L["Walk phase timings reset."] = "Tiempos por fase de los trayectos a pie reiniciados." -- mt

@@ -10,7 +10,7 @@ end
 -- decode) runs before the cost walks queued ahead of it that have not started.
 ---@class SPFMesh
 local Mesh = ns.Mesh
-local T = ns.MeshTile
+local T, Phase = ns.MeshTile, ns.MeshPhase
 local floor, huge = math.floor, math.huge
 
 local queue, scheduled, pumped = {}, false, false
@@ -88,9 +88,13 @@ pump = function()
 		local t0 = T.clock()
 		T.Deadline(finish)
 		job.started = true
+		local outer = Phase.Enter(job.phase)
 		local ok, err = coroutine.resume(job.co)
+		job.phase = Phase.Enter(outer) or job.phase
 		T.Deadline(huge)
-		job.cpu = job.cpu + T.clock() - t0
+		local spent = T.clock() - t0
+		job.cpu = job.cpu + spent
+		Phase.jobs[job.kind] = (Phase.jobs[job.kind] or 0) + spent
 		if coroutine.status(job.co) == "dead" then
 			-- By identity: the job's own callback may have cancelled it already.
 			for i = 1, #queue do
@@ -138,7 +142,8 @@ end
 -- Queues coroutine fn as a job; callback(nil, "error") answers it when fn fails (reported to the error handler).
 -- With `finish`, fn's return value goes to finish(value) once the job has ended.
 local function enqueue(callback, fn, finish)
-	local job = { callback = callback, co = coroutine.create(fn), cpu = 0, finish = finish }
+	local job =
+		{ callback = callback, co = coroutine.create(fn), cpu = 0, finish = finish, kind = "walk", phase = "walk" }
 	queue[#queue + 1] = job
 	schedule()
 	return job
@@ -206,6 +211,6 @@ function Mesh.Decode(map, keys, callback)
 		end
 		return tiles
 	end, callback)
-	job.draw = true
+	job.draw, job.kind, job.phase = true, "decode", "tile load"
 	return job
 end

@@ -96,6 +96,7 @@ UI\TurnAround.lua
 UI\CastButton.lua
 UI\Arrow.lua
 UI\Compass.lua
+Routing\MeshPhase.lua
 Routing\MeshTile.lua
 Routing\MeshGeometry.lua
 Routing\MeshPoly.lua

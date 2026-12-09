@@ -83,6 +83,37 @@ local function Perf()
 		ns.Print("Memory accounting is unavailable on this client.")
 	end
 end
+-- The walks' milliseconds since the last call, by phase (with how often it ran and its longest stretch, the one a
+-- frame cannot split) and by job kind; then starts counting afresh.
+local function Phases()
+	local Phase = ns.MeshPhase
+	for _, entry in ipairs({ { "Phase", Phase.ms }, { "Job", Phase.jobs } }) do
+		local names = {}
+		for name in pairs(entry[2]) do
+			names[#names + 1] = name
+		end
+		table.sort(names, function(a, b)
+			return entry[2][a] > entry[2][b]
+		end)
+		for _, name in ipairs(names) do
+			if entry[1] == "Phase" then
+				ns.Print(
+					string.format(
+						L["Phase %s: %.1f ms, %d runs, longest %.1f ms"],
+						name,
+						Phase.ms[name],
+						Phase.runs[name] or 0,
+						Phase.most[name] or 0
+					)
+				)
+			else
+				ns.Print(string.format(L["Job %s: %.1f ms"], name, entry[2][name]))
+			end
+		end
+	end
+	ns.Print(L["Walk phase timings reset."])
+	Phase.Reset()
+end
 -- Rows go in through Settings.RegisterInitializer, which inserts them from Blizzard's secure delegate.
 -- Settings.CreateCheckbox inserts from our code instead, and the settings search reads every layout, so that
 -- tainted it: a restricted button in the results (Social's Discord Sign In) was then blocked and blamed on us.
@@ -851,6 +882,9 @@ ns.Init(function()
 			return
 		elseif message == "perf" then
 			Perf()
+			return
+		elseif message == "phases" then
+			Phases()
 			return
 		elseif message == "stats" then
 			local stats = ns.TravelStats()

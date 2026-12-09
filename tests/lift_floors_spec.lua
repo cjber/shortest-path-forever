@@ -14,6 +14,7 @@ ns.WakeTravel = function() end
 for _, file in ipairs({
 	"Data/Transports.lua",
 	"Data/Walks.lua",
+	"Routing/MeshPhase.lua",
 	"Routing/MeshTile.lua",
 	"Routing/MeshGeometry.lua",
 	"Routing/MeshPoly.lua",

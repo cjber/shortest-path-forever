@@ -55,6 +55,8 @@ MeshTile.clock = debugprofilestop or function()
 end
 local deadline = huge
 
+local Phase = ns.MeshPhase
+
 function MeshTile.Deadline(limit)
 	deadline = limit
 end
@@ -69,6 +71,7 @@ local function Check()
 		if d > gap then
 			gap = d
 		end
+		Phase.Stretch(d)
 		if now + gap > deadline then
 			gap = 0
 			yield()
@@ -753,7 +756,7 @@ function MeshTile.FarBlob(map, row, col)
 			if not text then
 				return nil
 			end
-			local inflated = MeshTile.inflate(text)
+			local inflated = Phase.Whole("inflate", MeshTile.inflate, text)
 			previousId, previous, previousFields = groupId, group, fields
 			groupId, group = id, inflated
 			fields = byte(group, 1) == 1 and MeshTile.FarFieldOffsets(group, FAR_SLOTS) or nil
@@ -784,17 +787,14 @@ local function load(into, map, row, col, far)
 	local id = map * MAP + row * ROW + col
 	local tile = into[id]
 	if not tile then
-		local blob
-		if far then
-			blob = MeshTile.FarBlob(map, row, col)
-		else
-			local text = MeshTile.source(map, row * ROW + col)
-			blob = text and MeshTile.inflate(text)
-		end
-		if not blob then
+		local was = Phase.Enter("tile load")
+		local text = not far and MeshTile.source(map, row * ROW + col)
+		local blob = far and MeshTile.FarBlob(map, row, col) or text and Phase.Whole("inflate", MeshTile.inflate, text)
+		tile = blob and MeshTile.Parse(blob, row, col)
+		Phase.Enter(was)
+		if not tile then
 			return false
 		end
-		tile = MeshTile.Parse(blob, row, col)
 		tile.id = id
 		into[id] = tile
 	end

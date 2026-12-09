@@ -8,7 +8,7 @@ local ns = {
 		end,
 		Release = function() end,
 	},
-	MeshTile = { STEPS = 1, SWIM = 3, ROW = 10, Check = function() end },
+	MeshTile = { STEPS = 1, SWIM = 3, ROW = 10, Check = function() end, clock = os.clock },
 	MeshWalk = {},
 	MeshSight = {},
 	MeshCoarse = {},
@@ -130,6 +130,7 @@ function Coarse.Search(_, _, seeds, lengths)
 	return st
 end
 
+assert(loadfile("Routing/MeshPhase.lua"))("SPF", ns)
 assert(loadfile("Routing/MeshPath.lua"))("SPF", ns)
 local origin, destination = { x = 0, y = 0, z = 1 }, { x = 2, y = 0, z = 1 }
 local cache = { rows = {} }

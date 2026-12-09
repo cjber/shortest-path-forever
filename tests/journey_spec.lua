@@ -176,6 +176,7 @@ ns.ClearJourney()
 -- Auberdine on built mesh tiles (Eastern Kingdoms has none) and the actual Guide consumer, with synchronous waypoint
 -- notifications.
 local MESH = {
+	"Routing/MeshPhase.lua",
 	"Routing/MeshTile.lua",
 	"Routing/MeshGeometry.lua",
 	"Routing/MeshPoly.lua",

@@ -80,6 +80,7 @@ local env = setmetatable({
 	},
 }, { __index = _G })
 for _, file in ipairs({
+	"MeshPhase",
 	"MeshTile",
 	"MeshGeometry",
 	"MeshPoly",

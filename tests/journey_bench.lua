@@ -93,6 +93,7 @@ for _, case in ipairs(cases) do
 		"Data/Zones.lua",
 		"Data/ZoneCells.lua",
 		"Data/WalkZones.lua",
+		"Routing/MeshPhase.lua",
 		"Routing/MeshTile.lua",
 		"Routing/MeshGeometry.lua",
 		"Routing/MeshPoly.lua",
@@ -246,6 +247,13 @@ for _, case in ipairs(cases) do
 			print(string.format("  FindMany map %d: %d targets", job.map, #job.targets))
 		end
 	end
+	-- Where the walks' time went (/path phases): each phase's milliseconds and its longest unsplit stretch.
+	local phases, Phase = {}, ns.MeshPhase
+	for name, ms in pairs(Phase.ms) do
+		phases[#phases + 1] = string.format("%s %.0f/%.1f", name, ms, Phase.most[name])
+	end
+	table.sort(phases)
+	print("  phases (ms/longest): " .. table.concat(phases, ", "))
 	collectgarbage("collect")
 	local residentKB = collectgarbage("count")
 	local settling, round = ns.JourneyStatus()

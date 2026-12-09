@@ -186,6 +186,7 @@ assert(
 
 -- The real queue must park a ranking and wake it from a FindMany callback, even for a terminal fallback.
 for _, file in ipairs({
+	"Routing/MeshPhase.lua",
 	"Routing/MeshTile.lua",
 	"Routing/MeshGeometry.lua",
 	"Routing/MeshPoly.lua",

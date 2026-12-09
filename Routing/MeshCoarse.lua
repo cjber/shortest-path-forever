@@ -123,7 +123,7 @@ local function decode(map)
 	if not packed then
 		return nil
 	end
-	local s = T.inflate(packed[1])
+	local s = ns.MeshPhase.Whole("inflate", T.inflate, packed[1])
 	assert(s:sub(1, 2) == "C3", "unsupported coarse mesh format")
 	local pos = 3
 	local function u8()
@@ -269,7 +269,9 @@ end
 function Coarse.Get(map)
 	local d = maps[map]
 	if d == nil then
+		local was = ns.MeshPhase.Enter("tile load")
 		d = decode(map) or false
+		ns.MeshPhase.Enter(was)
 		maps[map] = d
 	end
 	return d or nil
@@ -355,7 +357,7 @@ local function squareRows(d, sk, back)
 		return rows.bytes, rows.offset, rows.escapeStart
 	end
 	Check()
-	local s = T.inflate(packed[direction])
+	local s = ns.MeshPhase.Whole("inflate", T.inflate, packed[direction])
 	Check()
 	local n = d.last[sk] - d.first[sk] + 1
 	local offset = (n + 1) * 4 + 1

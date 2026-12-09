@@ -13,6 +13,7 @@ for _, file in ipairs({
 	"Data/Walks.lua",
 	"Data/TownAreas.lua",
 	"Data/Heights.lua",
+	"Routing/MeshPhase.lua",
 	"Routing/MeshTile.lua",
 }) do
 	driver.load(file)

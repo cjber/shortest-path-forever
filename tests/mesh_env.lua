@@ -107,6 +107,7 @@ end
 function env.load()
 	local ns = {}
 	for _, file in ipairs({
+		"MeshPhase",
 		"MeshTile",
 		"MeshGeometry",
 		"MeshPoly",
