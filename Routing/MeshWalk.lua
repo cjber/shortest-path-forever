@@ -501,7 +501,7 @@ local function plan(map, starts, goals, opts, stats)
 		-- L and no more than the least open bound, no cheaper walk is left. The pass lives across rounds: a node a round
 		-- adds as a seed costs at least L less its straight line to the goal, so no state already settled could be
 		-- reached cheaper through it.
-		st = st or pass({}, b.x, b.y)
+		st = st or pass({}, b.x, b.y, nil, opts.inside)
 		for i, n in pairs(nodeOfA) do
 			if rA.cost[i] and not atA[ga.key * KEY + n] then
 				atA[ga.key * KEY + n] = i
@@ -549,7 +549,7 @@ local function plan(map, starts, goals, opts, stats)
 		-- next round never pays more than the round before it.
 		-- once it settles a start-tile node there is a walk, and the reverse pass stops (back is false)
 		if not U and back ~= false and not (rA.pruned or rB.pruned) then
-			back = back or pass({}, a.x, a.y, true)
+			back = back or pass({}, a.x, a.y, true, opts.inside)
 			for id, i in pairs(atB) do
 				back.seed(gb, id % KEY, rB.cost[i])
 			end
@@ -672,13 +672,20 @@ local function walk(map, a, b, opts)
 		return nil, "offmesh"
 	end
 	local stats = { searches = 0, expanded = 0, middle = 0, runDrawn = 0 }
-	local line = plan(map, starts, goals, {
+	local o = {
 		falls = falls,
 		rate = opts.rate,
 		hazards = opts.hazards,
 		swim = opts.swim,
 		localMiss = opts.localMiss,
-	}, stats)
+		inside = opts.inside,
+	}
+	local line = plan(map, starts, goals, o, stats)
+	-- a corridor that holds no walk (the layer's costs are coded, not exact) proves nothing: search the whole map
+	if not line and o.inside then
+		o.inside = nil
+		line = plan(map, starts, goals, o, stats)
+	end
 	if not line then
 		return nil, "unreachable"
 	end
@@ -697,7 +704,8 @@ end
 ---length3d, points, stats, startOff, goalOff }, or nil and "offmesh" when the map holds no triangle to place its ends
 ---on, or nil and "unreachable". Runs to completion; the game uses Request. opts: falls = false to take none; rate, the
 ---search's cost rate (Routing/MeshPath.lua); hazards, the profile it charges, which rates the gate graph's middle;
----swim, to read the tiles' swum edges.
+---swim, to read the tiles' swum edges; inside, the tile keys its gate-graph search keeps to (all of them when none
+---there holds a walk).
 function Mesh.Walk(map, a, b, opts)
 	return Mesh.Guarded(walk, map, a, b, opts or {})
 end

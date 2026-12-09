@@ -127,12 +127,43 @@ local function optsFor(map, waterWalking, hazards)
 	return opts
 end
 
+-- The squares of the long-range layer's walk for each pair of ends a batch priced over it, by hazard profile and
+-- swimming: the layer has found the walk through those squares, so Mesh.Find keeps its gate-graph search to their
+-- tiles rather than spreading over the continent. A profile's routes go with it.
+local routes = setmetatable({}, { __mode = "k" })
+local NO_HAZARDS, ROUTES_KEPT = {}, 256
+
+local function routesOf(hazards, waterWalking)
+	local byProfile = routes[hazards or NO_HAZARDS]
+	if not byProfile then
+		byProfile = { [true] = { n = 0 }, [false] = { n = 0 } }
+		routes[hazards or NO_HAZARDS] = byProfile
+	end
+	return byProfile[waterWalking == true]
+end
+
+local function routeKey(map, a, b)
+	return string.format("%d:%.17g:%.17g:%.17g:%.17g", map, a.x, a.y, b.x, b.y)
+end
+
 -- The walk from `from` to `to` as Path.Find answers it: callback(points, cost) or callback(nil, reason).
 local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
+	local opts
 	if hazards and hazards.ConnectorWalk(from, to) then
-		hazards = nil
+		opts = optsFor(map, waterWalking, nil)
+	else
+		opts = optsFor(map, waterWalking, hazards)
+		local squares = routesOf(hazards, waterWalking)[routeKey(map, from, to)]
+		if squares then
+			opts.inside = {}
+			for s in pairs(squares) do
+				for row, col in ns.MeshCoarse.Tiles(s) do
+					opts.inside[row * T.ROW + col] = true
+				end
+			end
+		end
 	end
-	return Mesh.Request(map, from, to, optsFor(map, waterWalking, hazards), function(w, reason)
+	return Mesh.Request(map, from, to, opts, function(w, reason)
 		if not w then
 			return callback(nil, reason)
 		end
@@ -461,6 +492,20 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		lst = Coarse.Search(map, d, lseeds, lengths, hazards, reverse)
 		lst.halt = halt
 	end
+	-- The squares of a layer target's walk, kept for Mesh.Find to draw it through.
+	local function remember(f)
+		local kept, squares, e = routesOf(hazards, waterWalking), {}, f.via
+		while e do
+			squares[layerData.sq[e]] = true
+			e = lst.parent[e]
+		end
+		if kept.n >= ROUTES_KEPT then
+			kept = { n = 0 }
+			routes[hazards or NO_HAZARDS][waterWalking == true] = kept
+		end
+		local a, b = ends(f.target)
+		kept[routeKey(map, a, b)], kept.n = squares, kept.n + 1
+	end
 	-- the gate-graph search from the batch's tile, and each far target's search of its own tile on to it
 	local function start()
 		C = W.corridor(map, opts, stats)
@@ -659,7 +704,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 				local f = wc[1]
 				local c = lst.done[r] + wc[2]
 				if not f.U or c < f.U then
-					f.U, f.length = c, lst.real[r] + wc[3]
+					f.U, f.length, f.via = c, lst.real[r] + wc[3], r
 				end
 			end
 			local top = lst.top()
@@ -667,6 +712,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 				if not f.settled and (not r or f.U and (not top or f.U <= top)) then
 					f.settled, layerLeft = true, layerLeft - 1
 					if f.U then
+						remember(f)
 						local b = top or huge
 						for _, g in ipairs(layer) do
 							if not g.settled and g.U and g.U < b then

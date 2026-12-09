@@ -209,6 +209,31 @@ for _, reverse in ipairs({ false, true }) do
 	print(("%s: layer %.1f yd, exact %.1f yd"):format(reverse and "to the foot" or "from the foot", got, want))
 end
 
+-- A walk a batch priced over the layer is drawn through the layer's squares: its gate-graph search keeps to their
+-- tiles instead of spreading over the continent, and finds a walk no dearer than the layer's price.
+do
+	local request, inside = Mesh.Request, nil
+	Mesh.Request = function(map, a, b, opts, callback)
+		inside = opts.inside
+		return request(map, a, b, opts, callback)
+	end
+	local priced = many(foot, { node })[1]
+	local drawn
+	Mesh.Find(1, foot, node, function(points, cost)
+		drawn = points and cost
+	end)
+	pump()
+	Mesh.Request = request
+	Mesh.Begin(1, { falls = true })
+	local goal = ns.MeshWalk.place(1, node)[1].tile
+	Mesh.Release()
+	assert(inside and inside[tile.key] and inside[goal.key], "the drawn walk keeps to the layer's squares")
+	assert(
+		type(drawn) == "number" and drawn * LOW <= priced,
+		("drawn %s vs layer %.1f"):format(tostring(drawn), priced)
+	)
+end
+
 -- The same dock ID and XY can name different floors near Ratchet. Its upper floor has no route to the Crossroads.
 local dock = ns.Docks[1030].walk or ns.Docks[1030]
 local lower = { kind = "dock", id = 1030, map = dock.map, x = dock.x, y = dock.y, z = dock.z }

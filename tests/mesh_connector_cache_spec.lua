@@ -86,6 +86,7 @@ function Coarse.Get()
 		first = { [0] = 1, [2] = 2, [3] = 3 },
 		last = { [0] = 1, [2] = 2, [3] = 3 },
 		node = { 1, 2001, 3001 },
+		sq = { 0, 2, 3 },
 	}
 end
 function Coarse.Square(row)
@@ -113,13 +114,13 @@ function Coarse.Connected(_, _, want)
 end
 function Coarse.Search(_, _, seeds, lengths)
 	local src = next(seeds)
-	local st = { done = {}, real = {} }
+	local st = { done = {}, real = {}, parent = {} }
 	function st.run(want)
 		local dest = next(want)
 		if not src then
 			return
 		end
-		st.done[dest], st.real[dest] = seeds[src], lengths[src]
+		st.done[dest], st.real[dest], st.parent[dest] = seeds[src], lengths[src], src
 		return dest
 	end
 	function st.top() end

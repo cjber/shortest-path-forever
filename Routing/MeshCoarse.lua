@@ -416,7 +416,8 @@ end
 ---walks with no hazard charged, the ways charged by the hazard profile `hz` (nil for none), a walk backwards to the
 ---seeds when `back`. Returns st: st.run(want, first) settles entrances until every entrance in `want` is settled (with
 ---`first`, one of them, returned) or none is left, answering "halt" when st.halt() says stop (run it again to carry
----on); st.done[i] is entrance i's settled cost and st.real[i] that walk's length with no hazard charged.
+---on); st.done[i] is entrance i's settled cost, st.real[i] that walk's length with no hazard charged and st.parent[i]
+---the entrance its walk comes through last (nil for a seed).
 function Coarse.Search(map, d, seeds, lengths, hz, back)
 	local ex, ey = d.ex, d.ey
 	local crossTo, crossCost, crossAt = d.crossTo, d.crossCost, d.crossAt
@@ -441,7 +442,7 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 	local function segment(i, j)
 		return hz.Segment(map, ex[i] / STEPS, ey[i] / STEPS, ex[j] / STEPS, ey[j] / STEPS)
 	end
-	local best, done, real = {}, {}, {}
+	local best, done, real, parent = {}, {}, {}, {}
 	local hc, hi, hn = {}, {}, 0
 	local function push(c, id)
 		hn = hn + 1
@@ -480,9 +481,9 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 		end
 		return c, id
 	end
-	local function relax(j, c, r)
+	local function relax(j, c, r, from)
 		if not done[j] and (not best[j] or c < best[j]) then
-			best[j], real[j] = c, r
+			best[j], real[j], parent[j] = c, r, from
 			push(c, j)
 		end
 	end
@@ -491,7 +492,7 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 	end
 	---@class SPFCoarseSearch
 	---@field halt fun(): boolean?
-	local st = { done = done, real = real }
+	local st = { done = done, real = real, parent = parent }
 	function st.top()
 		return hn > 0 and hc[1] or nil
 	end
@@ -533,7 +534,7 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 							local w = escaped or base(x, y, ex[j], ey[j]) * factor[code]
 							-- Segment only adds penalties, so even the uncharged way must improve the label.
 							if f or not best[j] or c + w < best[j] then
-								relax(j, c + (f or segment(i, j)) * w, r + w)
+								relax(j, c + (f or segment(i, j)) * w, r + w, i)
 							end
 						end
 					end
@@ -541,7 +542,7 @@ function Coarse.Search(map, d, seeds, lengths, hz, back)
 				for k = crossAt[i], crossAt[i + 1] - 1 do
 					local j, w = crossTo[k], crossCost[k]
 					if not done[j] and (not hz or not best[j] or c + w < best[j]) then
-						relax(j, c + (hz and segment(i, j) or 1) * w, r + w)
+						relax(j, c + (hz and segment(i, j) or 1) * w, r + w, i)
 					end
 				end
 				Check()
