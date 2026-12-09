@@ -156,17 +156,24 @@ do
 
 	-- Force this reconstructed segment through the public pricing entry point.
 	local segmentStart, segmentEnd = points[2], points[3]
-	local request = Mesh.Request
-	Mesh.Request = function(_, _, _, opts, callback)
-		local cost, wet = opts.measure({ segmentStart, segmentEnd })
-		callback({ points = { segmentStart, segmentEnd }, cost = cost, wet = wet })
-		return {}
+	local search = walk.walk
+	walk.walk = function()
+		return { points = { segmentStart, segmentEnd } }
+	end
+	local pending
+	Mesh.after = function(fn)
+		pending = fn
 	end
 	local priced, cost
 	Mesh.Find(map, segmentStart, segmentEnd, function(resultPoints, resultCost)
 		priced, cost = resultPoints, resultCost
 	end)
-	Mesh.Request = request
+	while pending do
+		local fn = pending
+		pending = nil
+		fn()
+	end
+	walk.walk = search
 	assert(priced and priced[1].z == 0 and priced.wet == 0, "the seam departs on the dry deck")
 	assert(math.abs(cost - walk.dist(segmentStart.x, segmentStart.y, segmentEnd.x, segmentEnd.y)) < 1e-9)
 end
