@@ -10,11 +10,21 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
-## [1.55.1] - 2026-12-09
+## [1.56.0] - 2026-12-09
 
 <!-- forever-core-sync -->
 
 - Ships with the same shared code as your other Forever addons, so they keep working together.
+
+<!-- discord-image: docs/screenshots/services_cooking.png -->
+
+### Added
+
+- **Permanent cooking fires in Nearby services.** The list and the map now find the nearest permanent cooking fire, so a cooking recipe that needs a fire can be made there. Thanks to kabushiki for the idea.
+
+### Changed
+
+- **Nearby services ask QuestieDB for its current interface by name.** Nothing changes in the list; an installed QuestieDB that does not support it shows the usual "could not read" line, and an older QuestieDB keeps working.
 
 ## [1.55.0] - 2026-12-09
 
