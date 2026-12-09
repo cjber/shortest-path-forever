@@ -727,3 +727,5 @@ L["Left-click: open settings"] = "Левый клик: открыть настр
 L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt
 L["Boat and zeppelin countdowns can start before your first ride."] =
 	"Обратный отсчёт до отправления корабля или дирижабля может начаться ещё до вашей первой поездки." -- mt
+L["Permanent cooking fires in Nearby services."] =
+	"Постоянные костры для готовки в «Услугах поблизости»." -- mt

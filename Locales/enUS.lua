@@ -98,6 +98,7 @@ L["A RestedXP route no longer drops while the guide moves to its next waypoint."
 	"A RestedXP route no longer drops while the guide moves to its next waypoint."
 L["Boat and zeppelin countdowns can start before your first ride."] =
 	"Boat and zeppelin countdowns can start before your first ride."
+L["Permanent cooking fires in Nearby services."] = "Permanent cooking fires in Nearby services."
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Left-click: open settings"
 L["Shift-click: resume the RestedXP guide"] = "Shift-click: resume the RestedXP guide"

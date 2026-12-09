@@ -671,3 +671,4 @@ L["Left-click: open settings"] = "左鍵點擊：開啟設定" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+點擊：繼續 RestedXP 指南" -- mt
 L["Boat and zeppelin countdowns can start before your first ride."] =
 	"船和飛艇的出發倒數可以在你首次搭乘前開始。" -- mt
+L["Permanent cooking fires in Nearby services."] = "附近服務新增永久烹飪火堆。" -- mt

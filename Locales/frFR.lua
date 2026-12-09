@@ -691,3 +691,4 @@ L["Left-click: open settings"] = "Clic gauche : ouvrir les options" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Maj+clic : reprendre le guide RestedXP" -- mt
 L["Boat and zeppelin countdowns can start before your first ride."] =
 	"Les comptes à rebours des bateaux et des zeppelins peuvent démarrer avant votre premier trajet." -- mt
+L["Permanent cooking fires in Nearby services."] = "Feux de cuisine permanents dans Services à proximité." -- mt
