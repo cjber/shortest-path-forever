@@ -721,6 +721,21 @@ function shore(r, lx, ly, rx, ry, tile, P, k, fx, fy)
 	end
 end
 
+-- The steep rule is strict, so a crossing out of steep ground clamped onto the level line through its entry, at
+-- range end u of (k0, k1) along edge (ex, ey), is refused: the walk turns instead at the nearest of `shore`'s turn
+-- points strictly inside the range, a grid point or the edge's corner. Returns its place along the edge.
+function Mesh.Inside(ex, ey, k0, k1, u)
+	local length, gap = sqrt(ex * ex + ey * ey), SHORE_GAP
+	while length / gap > SHORE_MOST do
+		gap = gap * 2
+	end
+	local du = gap / length
+	if u <= k0 then
+		return math.min(k1, (floor(k0 / du) + 1) * du)
+	end
+	return math.max(k0, (math.ceil(k1 / du) - 1) * du)
+end
+
 -- One step or fall link from root r: a root at its near end `a` (the ledge, or in a reverse search the landing), then
 -- one at its far end b, whose search goes on in polygon Q of tile far. `fall` marks the far root
 -- of a fall.
@@ -1540,6 +1555,14 @@ function Mesh.Spread(starts, targets, opts)
 								local u = ((mx - ax) * ex + (my - ay) * ey) / (ex * ex + ey * ey)
 								u = u < k0 and k0 or u > k1 and k1 or u
 								cx, cy = ax + u * ex, ay + u * ey
+								if
+									k0 <= k1
+									and (cx ~= mx or cy ~= my)
+									and not descends(sx * (cx - mx) + sy * (cy - my))
+								then
+									u = Mesh.Inside(ex, ey, k0, k1, u)
+									cx, cy = ax + u * ex, ay + u * ey
+								end
 								g2 = k0 <= k1 and g + rate * dist(mx, my, cx, cy) or nil
 								F1, F2, F3 = cx, cy, g2
 							else
