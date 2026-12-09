@@ -182,12 +182,16 @@ class SurfaceFallTests(unittest.TestCase):
         # The cooked ramp's bottom is on Y220. The surface snap can propose a point one lattice row uphill
         # when proving a raw contact to the sliver of floor immediately below it.
         ramp = quad(
-            (227.8, 220.033, 4), (230.2, 220.033, 4),
-            (230.233, 223.733, 9.585), (227.833, 223.733, 9.585),
+            (227.8, 220.033, 4),
+            (230.2, 220.033, 4),
+            (230.233, 223.733, 9.585),
+            (227.833, 223.733, 9.585),
         )
         floor = quad(
-            (227.7, 218.723, 1.8), (230.3, 218.723, 1.8),
-            (230.3, 219.723, 1.8), (227.7, 219.723, 1.8),
+            (227.7, 218.723, 1.8),
+            (230.3, 218.723, 1.8),
+            (230.3, 219.723, 1.8),
+            (227.7, 219.723, 1.8),
         )
         mesh, _other, _radius, _stats = falls(ramp + floor)
         departures = [f for f in mesh.falls if f.kind == mesh_in.FALL and f.end[1] < 220]
@@ -197,8 +201,10 @@ class SurfaceFallTests(unittest.TestCase):
     def test_raw_step_on_a_slope_takes_priority_over_a_proved_fall(self):
         top = quad((212, 218, 5.12), (215, 218, 5.12), (215, 220, 5.12), (212, 220, 5.12))
         slope = quad(
-            (212.099, 220.251, 2.989), (214.980, 220.251, 3.172),
-            (214.980, 223.251, 3.152), (212.099, 223.251, 2.787),
+            (212.099, 220.251, 2.989),
+            (214.980, 220.251, 3.172),
+            (214.980, 223.251, 3.152),
+            (212.099, 223.251, 2.787),
         )
         mesh, _other, radius, _stats = falls(top + slope)
         uphill = [f for f in mesh.falls if f.kind == mesh_in.STEP and f.start[1] >= 220.39 and f.height < 0]
@@ -547,8 +553,11 @@ class SurfaceFallTests(unittest.TestCase):
         near = [(((212, edge - 0.2, 5), (224, edge - 6, 5), (224, edge, 5)), raw_extract.SOURCE_WMO, 0)]
         far = quad((212, edge + 0.3, 5), (224, edge + 0.3, 7.03), (224, edge + 6, 7.03), (212, edge + 6, 5))
         wall = quad(
-            (210, edge + 0.65, 5), (226, edge + 0.65, 5),
-            (226, edge + 0.65, 10), (210, edge + 0.65, 10), source=raw_extract.SOURCE_WMO,
+            (210, edge + 0.65, 5),
+            (226, edge + 0.65, 5),
+            (226, edge + 0.65, 10),
+            (210, edge + 0.65, 10),
+            source=raw_extract.SOURCE_WMO,
         )
         # Hold the cooked contact fixed to exercise the raw collision pass independently of surface carving.
         clear, _other, radius, _stats = falls(near, far)

@@ -403,8 +403,10 @@ def near_misses(S, height, least=NEAR_MISS):
             # between the two, so no move joins them there: a buried layer, not a near miss. Off reached floor the
             # body steps only across an open edge; past any other edge it stands on the neighbour, which covers the
             # corner when it is floor within a step.
-            if near and min(d for d, _, _ in near) > 0 and any(
-                open_near(S, w, x, y, d, members, corner_triangles[corner]) for d, w, _ in near
+            if (
+                near
+                and min(d for d, _, _ in near) > 0
+                and any(open_near(S, w, x, y, d, members, corner_triangles[corner]) for d, w, _ in near)
             ):
                 found.append((size, (float(p[corner, 0]), float(p[corner, 1]), float(p[corner, 2]))))
                 break
