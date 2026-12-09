@@ -190,7 +190,9 @@ scenario(
 			weapon = index.weapon,
 			cooking = { place(6, "Campfire", -11000, -2000) },
 		}
+		-- Cooking fires start hidden, so the player ticks them in the map's filter first.
 		sim:input(function()
+			ns.SetTownServiceGroupShown(cooking, true)
 			ns.RefreshTownServices()
 		end)
 		sim:advance(0.2)
