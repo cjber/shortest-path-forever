@@ -4,10 +4,14 @@ Shortest Path Forever is a World of Warcraft: Forever addon written in Lua 5.1. 
 here, so what is measured is the planner under its own offline benches, which stub the client API and
 load the addon files the TOC lists, in order.
 
-Two benchmarks, both `kind: command`:
+Three benchmarks:
 
 - `planner.journey` runs `luajit -joff tests/journey_bench.lua`. The script plans four journeys and
   fails unless each settles into one committed route; it prints the worst frame but asserts no budget.
+- `planner.client` (`kind: custom`) runs the same bench over the in-game comparison's routes
+  (`tests/journey_bench.lua . ingame`) and reports `client_shaped_ms`, the seconds the client takes to
+  the shaped walk: the bench simulates the client's frame (the rest of the game's frame time, and the
+  client's slower Lua) so the planner's frame allowance and slicing play out as in game.
 - `planner.hearth` runs `luajit -joff tests/hearth_savings_bench.lua`, the hearthstone savings
   comparison. Its strict 3 ms budget is a local machine budget (AGENTS.md says so), which is why this
   benchmark runs it without `SPF_BENCH_STRICT`.
@@ -17,8 +21,6 @@ numbers will not be visible. Anything worth keeping also has to pass the repo's 
 `luacheck .`, `tools/typecheck.sh` and every spec, with lua-language-server 3.19.1 and stylua 2.5.2,
 which are the CI pins rather than whatever this machine has installed.
 
-A `custom` benchmark that printed the planner's own milliseconds as `{"metrics": {"plan_ms": ...}}`
-would remove the startup noise. That is the improvement to make if these numbers prove too coarse.
 
 ## On pull requests
 

@@ -1,9 +1,13 @@
--- Real Journey + nav data, one pump per simulated 60 Hz frame. Optional args: a baseline source directory, then
+-- Real Journey + nav data, one pump per simulated client frame. Optional args: a baseline source directory, then
 -- "continent", "ingame", "orgrimmar", "sched" or "stormwind" for cases kept out of the default set Speedpatrol times.
 local observer, root, mode = ...
 if type(observer) ~= "function" then
 	observer, root, mode = nil, arg[1] or ".", arg[2]
 end
+-- The client this projects to, from the in-game timing of the Stormwind -> Lakeshire plan beside this bench under
+-- luajit -joff: the rest of the game spent about 26 ms a frame, and the client's Lua ran the plan's 2.7 s here in
+-- 14.2 s.
+local GAME_FRAME, CLIENT_LUA = 26, 5
 local cases = {
 	-- A crossing case lists its land walk: from the dock it lands at to the destination.
 	{
@@ -80,6 +84,8 @@ local meshEnv = require("mesh_env")
 -- search changes it, so cases starting on one continent share one load. Search timings include inflation and decoding
 -- as needed.
 local loadMS, loadedMap
+-- Every case's client seconds, summed for Speedpatrol's planner.client.
+local clientShapedTotal, clientTotal = 0, 0
 for _, case in ipairs(cases) do
 	local driver = assert(loadfile("tests/journey_driver.lua"))(root)
 	local ns = driver.ns
@@ -213,18 +219,33 @@ for _, case in ipairs(cases) do
 			walkCPU = walkCPU + (os.clock() - started) * 1000
 		end
 	end
+	-- The client's frame: the slicers read a clock on which the rest of the game spends GAME_FRAME ms between pumps
+	-- and Lua runs CLIENT_LUA times slower than here, so each slice gets the allowance and does the work it does in the
+	-- client. A frame takes GAME_FRAME plus its scaled work; the client times sum those.
+	local offset = 0
+	local function clientClock()
+		return offset + os.clock() * 1000 * CLIENT_LUA
+	end
+	ns.MeshTile.clock, ns.Path.clock = clientClock, clientClock
+	local clientMS, clientShaped = 0, nil
 	driver.begin(from, to)
 	while #queued > 0 do
 		local due = queued
 		queued = {}
 		frames = frames + 1
+		offset = offset + GAME_FRAME
 		local started = os.clock()
 		for _, fn in ipairs(due) do
 			fn()
 		end
-		driver.update(observer and 0 or 1 / 60)
-		worst = math.max(worst, (os.clock() - started) * 1000)
-		assert(frames < 20000, "journey did not settle")
+		driver.update(observer and 0 or GAME_FRAME / 1000)
+		local spent = (os.clock() - started) * 1000
+		worst = math.max(worst, spent)
+		clientMS = clientMS + GAME_FRAME + spent * CLIENT_LUA
+		if firstShape and not clientShaped then
+			clientShaped = clientMS
+		end
+		assert(frames < 200000, "journey did not settle")
 	end
 	local many, probes = 0, 0
 	for _, job in ipairs(jobs) do
@@ -264,7 +285,8 @@ for _, case in ipairs(cases) do
 			"%s: %d searches (%d many, %d probes), %d planner calls, %d settle rounds, %d frames, "
 				.. "%.1f ms search, %.1f ms planner, %d straight resets, first drawn frame %s, "
 				.. "first shaped walk frame %s, first followable frame %s, %.3f ms worst frame, "
-				.. "%d client zone lookups, %.1f ms index load, %.1f MB Lua heap after it",
+				.. "%d client zone lookups, %.1f ms index load, %.1f MB Lua heap after it, "
+				.. "client %.1f s to the shaped walk, %.1f s to settle",
 			case[1],
 			#jobs,
 			many,
@@ -281,7 +303,9 @@ for _, case in ipairs(cases) do
 			worst,
 			lookups,
 			loadMS,
-			residentKB / 1024
+			residentKB / 1024,
+			(clientShaped or clientMS) / 1000,
+			clientMS / 1000
 		)
 	)
 	-- These clicks are on isolated ground. Moving the goal replaces both endpoint searches once.
@@ -294,5 +318,9 @@ for _, case in ipairs(cases) do
 	if observer then
 		observer(case[1], driver.shown(), ns.JourneyPlan())
 	end
+	clientShapedTotal, clientTotal = clientShapedTotal + (clientShaped or clientMS), clientTotal + clientMS
 	ns.ClearJourney()
 end
+print(
+	string.format('{"metrics": {"client_shaped_ms": %.0f, "client_settled_ms": %.0f}}', clientShapedTotal, clientTotal)
+)

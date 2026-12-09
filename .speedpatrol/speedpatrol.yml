@@ -24,6 +24,16 @@ benchmarks:
     kind: command
     run: luajit -joff tests/journey_bench.lua
     tags: [planner]
+  # The in-game comparison's routes, timed as the client would see them: the bench's simulated client frame and
+  # Lua speed (tests/journey_bench.lua) turn its CPU into seconds to the shaped walk, free of luajit's startup.
+  - id: planner.client
+    kind: custom
+    run: luajit -joff tests/journey_bench.lua . ingame
+    primary: client_shaped_ms
+    metrics:
+      client_shaped_ms: { unit: ms, better: lower }
+      client_settled_ms: { unit: ms, better: lower }
+    tags: [planner]
   - id: planner.hearth
     kind: command
     run: luajit -joff tests/hearth_savings_bench.lua
