@@ -40,6 +40,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import mesh_blocks  # noqa: E402
 import mesh_finish  # noqa: E402
 import mesh_gen  # noqa: E402
@@ -51,6 +52,8 @@ import mesh_sections  # noqa: E402
 import surface_bake  # noqa: E402
 import surface_build  # noqa: E402
 import surface_falls  # noqa: E402
+
+from tools.baker import raw_extract  # noqa: E402
 
 AROUND = [(dr, dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if dr or dc]  # the eight neighbour tiles
 COST_RESERVE = mesh_gen.COST_MEMORY  # an encode's cost pass, on top of the tile's own cap
@@ -293,6 +296,11 @@ def verify_resume(out, args, binaries, seeds):
             for path in sorted((directory / str(map_id)).glob(f"*.{suffix}")):
                 if suffix == "surf" and not surface_build.current(path):
                     sys.exit(f"{path} needs a current surface build")
+                if suffix == "rawtri":
+                    try:
+                        raw_extract.check_grid(path)
+                    except ValueError as error:
+                        sys.exit(str(error))
                 add(path, path.relative_to(directory))
     stamp = out / ".surface-inputs"
     value = digest.hexdigest().encode()

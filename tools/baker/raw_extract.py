@@ -72,7 +72,11 @@ sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from forever_tools.fsio import atomic_write  # noqa: E402
 
 MAGIC = b"RTRI"
-VERSION = 2
+# The version names the grid a file's tile is on: VERSION one of the walking mesh's tiles (grid.py), ADT_VERSION one
+# whole ADT tile, as extraction wrote it before the mesh moved to the finer grid. `split` cuts an ADT tree onto the
+# grid; every other reader takes only grid tiles, so an ADT tree, whose names are valid on both grids, is never baked.
+VERSION = 3
+ADT_VERSION = 2
 
 SOURCE_TERRAIN = 0
 SOURCE_LIQUID = 1
@@ -114,14 +118,14 @@ def sub_box(row, col):
 # ---------------------------------------------------------------- the rawtri file
 
 
-def encode(coords, sources, liquids):
+def encode(coords, sources, liquids, version=VERSION):
     count = len(sources)
     if len(coords) != 9 * count or len(liquids) != count:
         raise ValueError("rawtri arrays disagree on the triangle count")
     floats = array("f", coords)
     if sys.byteorder != "little":
         floats.byteswap()
-    return MAGIC + struct.pack("<II", VERSION, count) + floats.tobytes() + bytes(sources) + bytes(liquids)
+    return MAGIC + struct.pack("<II", version, count) + floats.tobytes() + bytes(sources) + bytes(liquids)
 
 
 def write_rawtri(path, coords, sources, liquids):
@@ -132,12 +136,20 @@ def write_rawtri(path, coords, sources, liquids):
     return len(raw), len(packed)
 
 
-def decode(raw):
-    if raw[:4] != MAGIC:
+def header(raw, expect=VERSION):
+    """The triangle count of a rawtri header, refusing a file on another grid than `expect` names."""
+    if len(raw) < 12 or raw[:4] != MAGIC:
         raise ValueError("not a rawtri file")
     version, count = struct.unpack_from("<II", raw, 4)
-    if version != VERSION:
+    if version == ADT_VERSION and expect == VERSION:
+        raise ValueError("rawtri version 2 is a whole ADT tile; cut its tree with `raw_extract split`")
+    if version != expect:
         raise ValueError(f"unsupported rawtri version {version}")
+    return count
+
+
+def decode(raw, expect=VERSION):
+    count = header(raw, expect)
     start = 12
     end = start + 36 * count
     if len(raw) != end + 2 * count:
@@ -149,9 +161,22 @@ def decode(raw):
     return coords, raw[end : end + count], raw[end + count :]
 
 
-def read_rawtri(path):
+def read_rawtri(path, expect=VERSION):
     """(coords array('f') of 9 floats per triangle, source bytes, liquid bytes) for one tile."""
-    return decode(zlib.decompress(Path(path).read_bytes()))
+    try:
+        return decode(zlib.decompress(Path(path).read_bytes()), expect)
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from None
+
+
+def check_grid(path):
+    """Refuse a raw tile that is not on the walking mesh's grid, reading only its header."""
+    with Path(path).open("rb") as stream:
+        head = zlib.decompressobj().decompress(stream.read(256), 12)
+    try:
+        header(head)
+    except ValueError as error:
+        raise ValueError(f"{path}: {error}") from None
 
 
 # ---------------------------------------------------------------- LiquidType.db2 (WDC5)
@@ -599,7 +624,7 @@ def run_split(args):
         row, col = (int(k) for k in path.stem.split("_"))
         if not in_range(row, col, args.rows, args.cols):
             continue
-        coords, sources, liquids = read_rawtri(path)
+        coords, sources, liquids = read_rawtri(path, ADT_VERSION)
         files, triangles = write_split(out, row, col, coords, sources, liquids)
         print(
             json.dumps(

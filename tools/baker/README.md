@@ -77,7 +77,8 @@ A tile is a quarter of an ADT tile's side (1600/12 yards): each ADT tile is cut 
 own on a 256 x 256 grid. Row and column count down from tile 127 at world (0, 0), a tile's key is `row * 1000 + col`,
 and its files are named `<row>_<col>` (`tools/baker/grid.py` defines the grid, `surface_build_geometry.h` and the
 runtime's `MeshTile` repeat its constants). The cut is the last step of `raw_extract.py`'s `extract`; a tree of
-ADT-tile files from an earlier extraction converts with `python3 -m tools.baker.raw_extract split OLDDIR --out RAWDIR`.
+ADT-tile files from an earlier extraction converts with `python3 -m tools.baker.raw_extract split OLDDIR --out RAWDIR`. A raw file's version names its grid, so
+the bake refuses an unsplit ADT-tile tree, whose tile names are valid on both grids.
 
 `surface_bake.py` builds each tile's walkable surfaces from them (compiled
 `surface_build.cpp`). `mesh_bake.py` then bakes every tile's steps and falls (`surface_falls.cpp`) and step portals

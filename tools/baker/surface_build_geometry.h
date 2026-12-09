@@ -514,7 +514,9 @@ static bool read_rawtri(const std::string &path, vector<float> &coords, vector<u
     uint32_t version, count;
     std::memcpy(&version, raw.data() + 4, 4);
     std::memcpy(&count, raw.data() + 8, 4);
-    if (version != 2) throw std::runtime_error("unsupported rawtri version: " + path);
+    // raw_extract.VERSION: a tile of this grid; version 2 is a whole ADT tile, which raw_extract split cuts.
+    if (version == 2) throw std::runtime_error("rawtri version 2 is a whole ADT tile, run raw_extract split: " + path);
+    if (version != 3) throw std::runtime_error("unsupported rawtri version: " + path);
     if (raw.size() != 12 + 38 * (size_t)count) throw std::runtime_error("rawtri length disagrees: " + path);
     coords.resize(9 * (size_t)count);
     std::memcpy(coords.data(), raw.data() + 12, 36 * (size_t)count);

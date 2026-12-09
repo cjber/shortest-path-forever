@@ -20,8 +20,11 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 import surface_build  # noqa: E402
 from forever_tools.fsio import atomic_write  # noqa: E402
+
+from tools.baker import raw_extract  # noqa: E402
 
 GB = 1 << 30
 MB = 1 << 20
@@ -59,6 +62,10 @@ def verify_inputs(raw_dir, out_dir, maps, binary):
             sys.exit(f"{source} has no raw tiles")
         digest = builder.copy()
         for path in sources:
+            try:
+                raw_extract.check_grid(path)
+            except ValueError as error:
+                sys.exit(str(error))
             with path.open("rb") as stream:
                 digest.update(path.name.encode() + b"\0")
                 digest.update(hashlib.file_digest(stream, "sha256").digest())

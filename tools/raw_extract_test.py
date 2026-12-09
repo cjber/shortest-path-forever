@@ -1,9 +1,12 @@
 import struct
 import tempfile
 import unittest
+import zlib
+from array import array
 from pathlib import Path
 
 from tools.baker import raw_extract as rx
+from tools.baker import surface_bake
 from tools.baker.terrain import TILE, Tile
 
 ROW = COL = 32  # tile (32, 32) spans x and y in [-TILE, 0], so a model at 32 * TILE lands at minus its local x, y
@@ -109,6 +112,27 @@ class RawTriTest(unittest.TestCase):
         version_one = rx.encode(coords, [2, 3], [0, 4])
         with self.assertRaisesRegex(ValueError, "version 1"):
             rx.decode(version_one[:4] + struct.pack("<I", 1) + version_one[8:])
+
+    def test_an_adt_tree_is_split_onto_the_grid_and_refused_unsplit(self):
+        # One triangle well inside ADT tile (ROW, COL), whose name is a valid tile name on the finer grid too.
+        x, y = rx.edge(ROW) - 10.0, rx.edge(COL) - 10.0
+        coords = [x, y, 0.0, x - 2.0, y, 0.0, x, y - 2.0, 0.0]
+        adt = self.root / "adt"
+        path = adt / "0" / f"{ROW}_{COL}.rawtri"
+        path.parent.mkdir(parents=True)
+        path.write_bytes(zlib.compress(rx.encode(coords, [0], [0], rx.ADT_VERSION)))
+        for refuse in (rx.check_grid, rx.read_rawtri):
+            with self.assertRaisesRegex(ValueError, "whole ADT tile; cut its tree with `raw_extract split`"):
+                refuse(path)
+        with self.assertRaisesRegex(SystemExit, "whole ADT tile"):
+            surface_bake.verify_inputs(adt, self.root / "surf", [0], Path(surface_bake.__file__))
+        grid = self.root / "grid"
+        rx.main(["split", str(adt), "--map", "0", "--out", str(grid)])
+        (tile,) = (grid / "0").glob("*.rawtri")
+        rx.check_grid(tile)
+        got, _, _ = rx.read_rawtri(tile)
+        self.assertEqual(list(got), list(array("f", coords)))
+        self.assertEqual(tile.stem, f"{rx.SUBDIV * ROW}_{rx.SUBDIV * COL}")
 
     def test_terrain_skips_holes_and_matches_the_height_field(self):
         v9 = [float((i * 7 + j * 3) % 11) for i in range(129) for j in range(129)]
