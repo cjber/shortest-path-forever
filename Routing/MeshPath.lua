@@ -86,6 +86,72 @@ local function measure(map, points, swim)
 	return cost, wet
 end
 
+-- The terrain over a point at height z: the depth (yd) of the lowest terrain floor above it, nil on the surface, over
+-- open ground, or under a floor the client does not call terrain (a bridge, a canopy). A cave's floor has the
+-- mountain's terrain above it (MeshTile.IsTerrain, docs/nav-format.md 4.7), which is the cover the walks' underground
+-- cue reads (#1015). Runs inside a walk's job, so decoding the point's tile keeps to the frame budget.
+local function depth(map, x, y, z)
+	local tile = T.Get(map, T.At(x, y))
+	if not tile then
+		return nil
+	end
+	T.Prepare(tile)
+	local X, Y = x * STEPS, y * STEPS
+	local ceiling
+	T.Stack(tile, X, Y, function(t)
+		-- a walkable ground floor of the client's terrain over the point: a cave's roof, never a cliff face, which is
+		-- steep and no floor
+		if T.class(tile, t) == 0 and T.IsTerrain(tile, t) then
+			local height = T.Height(tile, t, X, Y)
+			if height > z and (not ceiling or height < ceiling) then
+				ceiling = height
+			end
+		end
+	end)
+	return ceiling and ceiling - z or nil
+end
+
+-- The share of the segment a to b before it comes under the terrain, when one end is covered and the other is not, by
+-- bisection on depth(); nil when both ends are alike. The walks' drawing fades the covered part from this point
+-- (#1015).
+local function entrance(map, a, b)
+	local into = b.depth ~= nil
+	if (a.depth ~= nil) == into then
+		return nil
+	end
+	local lo, hi = 0, 1
+	for _ = 1, 16 do
+		local u = (lo + hi) / 2
+		local x, y, z = a.x + (b.x - a.x) * u, a.y + (b.y - a.y) * u, a.z + (b.z - a.z) * u
+		if (depth(map, x, y, z) ~= nil) == into then
+			hi = u
+		else
+			lo = u
+		end
+	end
+	return (lo + hi) / 2
+end
+
+-- Marks points[first..last] with their depth under the terrain, and each segment among them that crosses the cover
+-- with the share of it before the entrance. A rough point and the straight line to it are left unmarked: where a rough
+-- stretch goes underground is known once it is refined, and its tiles are not decoded until then.
+local function annotate(map, points, first, last)
+	for i = first, last do
+		local p = points[i]
+		if not p.rough and p.z then
+			p.depth = depth(map, p.x, p.y, p.z)
+		end
+		T.Check()
+	end
+	for i = first + 1, last do
+		local a, b = points[i - 1], points[i]
+		if not (a.rough or b.rough) and a.z and b.z then
+			a.depthCut = entrance(map, a, b)
+		end
+	end
+	return points
+end
+
 -- A walk's answer (Mesh.Walk's, measured) as Path.Find gives it: points { map, x, y, z, fall } from `from` to `to`
 -- with points.wet, and the cost, an end off the mesh adding its straight line to the mesh.
 local function answer(map, from, to, w, snapGoal)
@@ -215,30 +281,20 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 		opts = optsFor(map, waterWalking, hazards)
 		route = routesOf(hazards, waterWalking)[routeKey(map, from, to)]
 	end
-	if route then
-		return Mesh.Queue(callback, function()
-			local w = layerWalk(map, from, to, route, opts)
-			if w then
-				return { w }
-			end
-			local reason
-			w, reason = W.walk(map, from, to, opts)
-			if w then
-				w.cost, w.wet = opts.measure(w.points)
-			end
-			return { w, reason }
-		end, function(found)
-			if not found[1] then
-				return callback(nil, found[2])
-			end
-			callback(answer(map, from, to, found[1], snapGoal))
-		end)
-	end
-	return Mesh.Request(map, from, to, opts, function(w, reason)
+	-- The answer is built and marked inside the job, where its tile decodes keep to the frame budget.
+	return Mesh.Queue(callback, function()
+		local w, reason = route and layerWalk(map, from, to, route, opts)
 		if not w then
-			return callback(nil, reason)
+			w, reason = W.walk(map, from, to, opts)
+			if not w then
+				return { nil, reason }
+			end
+			w.cost, w.wet = opts.measure(w.points)
 		end
-		callback(answer(map, from, to, w, snapGoal))
+		local points, cost = answer(map, from, to, w, snapGoal)
+		return { annotate(map, points, 1, #points), cost }
+	end, function(found)
+		callback(found[1], found[2])
 	end)
 end
 
@@ -356,12 +412,6 @@ function Mesh.Refine(map, points, callback, waterWalking, hazards)
 			kept[i] = w.points[i]
 		end
 		local _, wet = opts.measure(kept)
-		return { kept, wet, cut < #w.points }
-	end, function(found)
-		local kept = found[1]
-		if not kept then
-			return callback(nil, found[2], job)
-		end
 		local out = {}
 		for i = 1, at - 1 do
 			out[i] = points[i]
@@ -371,18 +421,22 @@ function Mesh.Refine(map, points, callback, waterWalking, hazards)
 			out[#out + 1] = { map = map, x = p.x, y = p.y, z = p.z, fall = p.fall }
 		end
 		local tail = kept[#kept]
-		if found[3] then
+		if cut < #w.points then
 			-- Cut where it enters the square ahead: the rough stretch from here to that square's far side stays.
 			out[#out + 1] = { map = map, x = tail.x, y = tail.y, z = tail.z, fall = tail.fall }
 			out[#out + 1] = points[to]
 		else
 			out[#out + 1] = { map = map, x = b.x, y = b.y, z = b.z, fall = tail.fall }
 		end
+		-- the walked stretch and the segments joining it to the walk before and after it
+		local walked = #out + 1
 		for i = to + 1, #points do
 			out[#out + 1] = points[i]
 		end
-		out.wet = (points.wet or 0) + found[2]
-		callback(out, nil, job)
+		out.wet = (points.wet or 0) + wet
+		return { annotate(map, out, at - 1, math.min(walked, #out)) }
+	end, function(found)
+		callback(found[1], found[2], job)
 	end)
 	job.draw = true
 	return job
