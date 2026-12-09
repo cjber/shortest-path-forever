@@ -61,18 +61,9 @@ end
 ---@param point SPFPoint
 ---@return string
 function Planner.PointKey(point)
-	local key = string.format(
-		"%d:%.17g:%.17g:%s",
-		point.map,
-		point.x,
-		point.y,
-		point.z and string.format("%.17g", point.z) or ""
-	)
-	local band = point.band
-	if band then
-		return key .. string.format(":%.17g:%.17g", band.lo, band.hi)
-	end
-	return key
+	local z, band = point.z and string.format("%.17g", point.z) or "", point.band
+	local floor = band and string.format(":%.17g:%.17g", band.lo, band.hi) or ""
+	return string.format("%d:%.17g:%.17g:%s%s", point.map, point.x, point.y, z, floor)
 end
 local PointKey = Planner.PointKey
 
@@ -110,9 +101,8 @@ end
 -- options.baked holds walks searched ahead of time between fixed places, per map; options.waterWalking picks
 -- which of their two costs applies. They were searched without hazards, so options.hazards weights one by the hazards
 -- on the straight way between its ends, as the walking search would weight the yards it walks inside them.
--- Each map's baked walks indexed by both ends, built once per table: joining the two keys for every pair of places
--- made strings by the thousand on each cold topology. A baked table is immutable, as the topology cache already
--- assumes of every table in CACHE_KEYS: new walks come as a new table (Data/Walks.lua is generated), never an edit.
+-- Each map's baked walks indexed by both ends, once per table (joining keys per pair made strings by the thousand). A
+-- baked table is immutable, as CACHE_KEYS assumes: new walks come as a new table (Data/Walks.lua), never an edit.
 local byEnds = setmetatable({}, { __mode = "k" })
 local function BakedPairs(baked)
 	local index = byEnds[baked]
