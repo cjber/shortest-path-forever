@@ -669,7 +669,8 @@ L["With TomTom installed, point TomTom's arrow at each step instead of our arrow
 	"TomTom이 설치되어 있으면 자체 화살표와 게임 표시 대신 TomTom 화살표로 각 단계를 가리킵니다." -- mt
 L["Mailbox"] = "우체통" -- mt
 L["Cooking fire"] = "요리용 모닥불" -- mt
-L["A permanent fire for cooking recipes that need one."] = "불이 필요한 요리법을 위한 영구적인 모닥불입니다." -- mt
+L["A permanent fire for cooking recipes that need one."] =
+	"불이 필요한 요리법을 위한 영구적인 모닥불입니다." -- mt
 L["Skip this stop"] = "이 채집 지점 건너뛰기" -- mt
 L["Destination queued until combat ends."] = "전투가 끝날 때까지 목적지가 대기합니다." -- mt
 L["Keep the compass visible without a journey"] = "여정 없이도 나침반 표시"

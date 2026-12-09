@@ -663,7 +663,8 @@ L["With TomTom installed, point TomTom's arrow at each step instead of our arrow
 	"Avec TomTom installé, pointe la flèche de TomTom vers chaque étape au lieu de notre flèche et du marqueur du jeu." -- mt
 L["Mailbox"] = "Boîte aux lettres" -- mt
 L["Cooking fire"] = "Feu de cuisson" -- mt
-L["A permanent fire for cooking recipes that need one."] = "Un feu permanent pour les recettes de cuisine qui en ont besoin." -- mt
+L["A permanent fire for cooking recipes that need one."] =
+	"Un feu permanent pour les recettes de cuisine qui en ont besoin." -- mt
 L["Skip this stop"] = "Passer cette étape de collecte" -- mt
 L["Destination queued until combat ends."] = "Destination en attente jusqu’à la fin du combat." -- mt
 L["Keep the compass visible without a journey"] = "Garder la boussole visible sans trajet" -- mt
