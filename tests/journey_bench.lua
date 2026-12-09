@@ -250,7 +250,7 @@ for _, case in ipairs(cases) do
 	-- Where the walks' time went (/path phases): each phase's milliseconds and its longest unsplit stretch.
 	local phases, Phase = {}, ns.MeshPhase
 	for name, ms in pairs(Phase.ms) do
-		phases[#phases + 1] = string.format("%s %.0f/%.1f", name, ms, Phase.most[name])
+		phases[#phases + 1] = string.format("%s %.0f/%.1f", name, ms, Phase.most[name] or 0)
 	end
 	table.sort(phases)
 	print("  phases (ms/longest): " .. table.concat(phases, ", "))
