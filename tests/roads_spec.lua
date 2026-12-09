@@ -96,9 +96,19 @@ local road, roadCost = Path.FindSync(0, from, to, false, profile("r", true))
 assert(plain and road and plainCost and roadCost)
 local plainShare, roadShare = share(plain), share(road)
 assert(roadShare > plainShare, ("road share %.3f is not above plain %.3f"):format(roadShare, plainShare))
+-- Road weighting prices settled road cells cheaper, so the road walk's own cost can sit below the plain walk's while
+-- its ground distance is not shorter. Check the distance it walks instead: the preference never buys a shortcut.
+local function length(points)
+	local total = 0
+	for i = 2, #points do
+		total = total + math.sqrt((points[i].x - points[i - 1].x) ^ 2 + (points[i].y - points[i - 1].y) ^ 2)
+	end
+	return total
+end
+local plainLength, roadLength = length(plain), length(road)
 assert(
-	roadCost >= plainCost and roadCost <= plainCost * 1.5,
-	("road cost %.1f, plain %.1f"):format(roadCost, plainCost)
+	roadLength >= plainLength - 1 and roadLength <= plainLength * 1.5,
+	("road walk %.1f yd, plain walk %.1f yd"):format(roadLength, plainLength)
 )
 
 -- With no profile at all the search is the same as the plain profile, cost and points.

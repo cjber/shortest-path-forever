@@ -174,9 +174,10 @@ function Walks.NeedsPrepare(planned, index)
 end
 
 -- Gives each of a plan's walking legs its path: the measured one, or the best drawing there is while a search for
--- it runs. Only the walk being followed (or next) is searched; a later walk with a known cost, like one on a
--- continent not yet loaded, is put off until it is that walk. drawn are the legs on show, whose paths stand in for
--- the walks that replace them. done runs after each search lands, once its legs are updated.
+-- it runs. Every walk on ground the client is already reading is searched, so the route on the map is walked rather
+-- than a straight line across it. Only a walk whose map is not loaded yet, like the far side of a boat, is put off
+-- until the player arrives and the map loads. drawn are the legs on show, whose paths stand in for the walks that
+-- replace them. done runs after each search lands, once its legs are updated.
 ---@param planned SPFPlan?
 ---@param drawn SPFLeg[]?
 ---@param water boolean? whether walks may cross water
@@ -208,11 +209,8 @@ function Walks.Prepare(planned, drawn, water, done, index)
 						leg.yards = entry.cost
 					end
 				end
-			elseif
-				not leg.estimated
-				and (at ~= active or map and leg.from.map ~= map and not ns.Path.IsLoaded(leg.from.map))
-			then
-				-- Exact costs already prove this leg; draw it once it is the walk to follow, or its continent loads.
+			elseif not leg.estimated and map and leg.from.map ~= map and not ns.Path.IsLoaded(leg.from.map) then
+				-- A walk on a map not read yet: exact costs already prove it, and its geometry waits for arrival.
 				leg.walkDeferred = true
 				leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder =
 					ns.Planner.WalkPoints(leg.from, leg.to), false, true

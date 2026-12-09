@@ -94,3 +94,29 @@ do
 	assert(not leg.measured and leg.walkPlaceholder, "the cached failure stays unmeasured")
 	assert(#leg.walkPoints == 0, "the cache does not resurrect the straight line")
 end
+
+-- Every walk on ground the client is reading is searched with the plan, not only the next one on foot: a walk after
+-- a flight or a lift used to stay a straight placeholder until the player arrived (Discord, kirbs.xyz, #1566).
+do
+	Walks.Clear()
+	Walks.Cancel()
+	map = 1
+	loaded[1] = true
+	local before = #jobs
+	local multi = {
+		legs = {
+			{ mode = "walk", from = { map = 1, x = 1, y = 2 }, to = { map = 1, x = 3, y = 4 }, yards = 100 },
+			{ mode = "flight", from = { map = 1, x = 3, y = 4 }, to = { map = 1, x = 5, y = 6 }, yards = 0 },
+			{ mode = "walk", from = { map = 1, x = 5, y = 6 }, to = { map = 1, x = 7, y = 8 }, yards = 200 },
+		},
+	}
+	Walks.Prepare(multi, nil, false, function() end)
+	assert(#jobs == before + 2, "both walks on loaded ground are searched")
+	assert(Walks.Pending() == 2, "two searches are running")
+	jobs[#jobs - 1].callback({ multi.legs[1].from, multi.legs[1].to, wet = 0 }, 100, jobs[#jobs - 1])
+	jobs[#jobs].callback({ multi.legs[3].from, multi.legs[3].to, wet = 0 }, 200, jobs[#jobs])
+	local after = multi.legs[3]
+	assert(after.measured and not after.walkPlaceholder, "the walk after the flight is drawn as walked")
+	assert(not after.walkDeferred, "it is no longer deferred")
+	assert(Walks.Pending() == 0)
+end

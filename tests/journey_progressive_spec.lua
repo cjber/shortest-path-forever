@@ -1,6 +1,6 @@
 -- A first search draws its estimate, then follows a route of settled walks while the proof continues, once every
 -- route the bounds still allow starts with the same walk.
--- Later walks wait until they are next on foot, and a cancelled or restarted search never speaks late.
+-- Every walk on ground already read is measured with the plan; a cancelled or restarted search never speaks late.
 local SPEED = 7
 local function at(a, b)
 	return a.map == b.map and a.x == b.x and a.y == b.y
@@ -223,7 +223,9 @@ Search.Poll()
 assert(heard() == "", "no oscillation after settling")
 Search.Reset()
 
--- A walk beyond the one being followed is drawn when it becomes the next on foot, keeping the progress made.
+-- A walk beyond the one being followed is measured with the plan when its ground is already read: the whole route is
+-- drawn as walked, not as a straight line across the map. (A walk on a map not read yet still waits for arrival;
+-- journey_arrival_spec covers that.)
 begin()
 heard()
 start, back = half()
@@ -234,7 +236,10 @@ geometry()
 heard()
 local settled = route
 local last = settled.legs[#settled.legs]
-assert(last.mode == "walk" and last.walkDeferred and not last.measured, "the walk from C is not drawn yet")
+assert(
+	last.mode == "walk" and last.measured and not last.walkDeferred and #last.walkPoints >= 2,
+	"the walk from C is drawn with the plan"
+)
 local finds = #walking.finds
 progress.index, progress.departed = #settled.legs, false
 -- The journey resumes where the player now stands, at the exit of the passage.
@@ -243,11 +248,10 @@ driver.move(origin)
 made = #walking.batches
 Search.Start(goal, settled, progress, listen)
 finish(walking.batches[made + 1])
-assert(#walking.finds == finds + 1, "the next walk on foot is searched")
 geometry()
 assert(route == settled and progress.index == #settled.legs, "progress is kept")
-assert(last.measured and not last.walkDeferred and #last.walkPoints >= 2)
-assert(heard():find("walks") and Search.Status() == 0)
+assert(#walking.finds == finds, "the measured walk from C is reused, not searched again")
+assert(Search.Status() == 0)
 Search.Reset()
 -- A route listener can end the journey immediately, including a route starting at a passage.
 from = enter.A
@@ -314,5 +318,5 @@ walking.bound, ns.teleports, ns.teleportReady = bound, nil, nil
 Search.Reset()
 print(
 	"journey_progressive_spec: the measured offer guides before the proof, the optimum replaces it only when different, "
-		.. "later walks wait, a finished search stays quiet: ok"
+		.. "a walk on ground already read is drawn with the plan, a finished search stays quiet: ok"
 )
