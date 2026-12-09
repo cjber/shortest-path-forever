@@ -3,6 +3,7 @@
 -- Trade Supplies vendor selling thread and dye follows Tailoring while one selling flux follows Blacksmithing, and
 -- a general vendor with no profession goods always shows. The same rule dresses the world map's town services
 -- (tests/town_services_spec).
+local Contract = dofile("tests/questiedb_fake.lua")
 local timers = {}
 
 local FLAGS = { VENDOR = 4, TRAINER = 16 }
@@ -39,9 +40,6 @@ table.sort(npcIDs)
 
 local function QuestieDB()
 	return {
-		RequireContract = function(version)
-			return version == 2
-		end,
 		Enum = { npcFlags = FLAGS, byExpansion = { Classic = { npcFlags = FLAGS } } },
 		Support = {
 			Get = function(name)
@@ -107,7 +105,7 @@ local function menuNode()
 end
 
 local env = setmetatable({
-	LibQuestieDB = QuestieDB(),
+	GetLibQuestieDB = Contract(QuestieDB()),
 	CreateFrame = function()
 		return { RegisterEvent = function() end, SetScript = function() end }
 	end,

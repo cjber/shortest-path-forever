@@ -2,6 +2,7 @@
 -- one. The index QuestieDB feeds Nearby services is marked with the side each place's town belongs to, using
 -- Journey/Hazards.lua's own hostile-town rule, and a hostile-town place is dropped where the same service has a
 -- friendly-town provider on that continent. The map's service pins read the same index, so they lose it too.
+local Contract = dofile("tests/questiedb_fake.lua")
 local timers = {}
 local flags = { VENDOR = 4 }
 local NPCS = {
@@ -25,9 +26,6 @@ table.sort(itemIDs)
 table.sort(npcIDs)
 
 local lib = {
-	RequireContract = function(version)
-		return version == 2
-	end,
 	Enum = { npcFlags = flags, byExpansion = { Classic = { npcFlags = flags } } },
 	Support = {
 		Get = function(name)
@@ -64,7 +62,7 @@ local lib = {
 }
 
 local env = setmetatable({
-	LibQuestieDB = lib,
+	GetLibQuestieDB = Contract(lib),
 	CreateFrame = function()
 		return { RegisterEvent = function() end, SetScript = function() end }
 	end,

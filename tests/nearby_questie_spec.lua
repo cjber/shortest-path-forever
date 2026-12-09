@@ -3,6 +3,7 @@
 -- under the inputs that produced it, so a later session reads nothing. An NPC's spawns are read only when the rest of
 -- its row puts it in the list. A database that does not read says so once, in the list, instead of throwing out of the
 -- menu and trying again every time it opens.
+local Contract = dofile("tests/questiedb_fake.lua")
 local FLAGS = {
 	VENDOR = 4,
 	TRAINER = 16,
@@ -28,9 +29,6 @@ local function QuestieDB(count)
 	}
 	local items = { [2512] = { { 9103 }, 6, 2, "Rough Arrow", 1 } }
 	return {
-		RequireContract = function(version)
-			return version == 2
-		end,
 		Enum = { npcFlags = FLAGS, byExpansion = { Classic = { npcFlags = FLAGS } } },
 		Support = {
 			Get = function(name)
@@ -180,7 +178,12 @@ local function Load(options)
 		SlashCmdList = {},
 	}, { __index = _G })
 	env._G = env
-	env.LibQuestieDB = options.lib
+	if options.global then
+		-- A QuestieDB from before GetLibQuestieDB: only the global is published.
+		env.LibQuestieDB = options.lib
+	else
+		env.GetLibQuestieDB = Contract(options.lib)
+	end
 	env.Questie = options.questie
 	local ns = { db = options.db or {}, charDB = {} }
 	---@param label string
@@ -588,12 +591,6 @@ for _, case in ipairs({
 			lib.Npc.GetAllIds = nil
 		end,
 	},
-	{
-		why = "a database without the contract",
-		break_ = function(lib)
-			lib.RequireContract = nil
-		end,
-	},
 }) do
 	local count = { items = 0, npcs = 0, spawns = 0 }
 	local lib = QuestieDB(count)
@@ -612,6 +609,36 @@ for _, case in ipairs({
 	assert(run.ns.NearbyServices.State() == "failed", case.why .. ": opening the menu again keeps the answer")
 	assert(count.items == 0 and count.npcs == 0, case.why .. ": and reads nothing again")
 	assert(#run.reported == 0, case.why .. ": nor does it throw again")
+end
+
+-- QuestieDB refusing the contract (GetLibQuestieDB answers nil): the list says it could not read it, silently, and
+-- QuestieDB is asked once.
+do
+	local asked = 0
+	local run = Load({ lib = nil })
+	run.env.GetLibQuestieDB = function()
+		asked = asked + 1
+		return nil
+	end
+	run.Login()
+	run.ns.NearbyServices.Request()
+	run.Run(true)
+	assert(run.ns.NearbyServices.State() == "failed", "a refused contract reads as a failure")
+	run.OpenMenu()
+	run.OpenMenu()
+	assert(asked == 1, "a refused contract is not asked for again")
+	assert(#run.reported == 0, "a refused contract throws nothing")
+end
+
+-- A QuestieDB from before GetLibQuestieDB: the global it publishes is read as before.
+do
+	local count = { items = 0, npcs = 0, spawns = 0 }
+	local run = Load({ lib = QuestieDB(count), global = true })
+	run.Login()
+	run.ns.NearbyServices.Request()
+	run.Run(true)
+	assert(run.ns.NearbyServices.State() == "ready", "the global is read when there is no GetLibQuestieDB")
+	assert(#run.reported == 0)
 end
 
 -- No QuestieDB at all: the one plain line saying what to install.

@@ -11,10 +11,10 @@ end
 -- that produced it, so a later session adopts it whole and reads nothing.
 
 local ADDON = "QuestieDB"
--- The contract this file was written against: QuestieDB checks a range, so a newer additive release keeps working.
--- The entities and zone tables read here are type-checked by Fit, so a database that is not the one this was written
--- for says so in the list rather than throwing.
-local CONTRACT = 2
+-- The contract this file asks QuestieDB for by name (GetLibQuestieDB); a newer additive release keeps working. The
+-- entities and zone tables read here are type-checked by Fit, so a database that is not the one this was written for
+-- says so in the list rather than throwing.
+local CONTRACT = 6
 -- Questie can load and never report ready, when its own start stops on an error for one character. Past this the
 -- database is read as it stands, and that read is not kept: the next login reads the corrected one.
 local READY_WAIT = 60
@@ -61,21 +61,39 @@ end
 ---@field parent table<integer, integer>
 ---@field parentOverride table<integer, integer>
 
+-- QuestieDB's library, asked for once: a refused contract makes QuestieDB tell the player, so it is not asked again.
+-- A QuestieDB from before GetLibQuestieDB still publishes the LibQuestieDB global. Nil when it is missing or refused.
+---@type table?
+local library
+local asked = false
+
+---@return any
+local function Library()
+	if not asked then
+		asked = true
+		local get = rawget(_G, "GetLibQuestieDB")
+		if type(get) == "function" then
+			local ok, lib = pcall(get, CONTRACT, addonName)
+			library = ok and lib or nil
+		else
+			library = rawget(_G, "LibQuestieDB")
+		end
+	end
+	return library
+end
+
 -- QuestieDB as this file reads it, or the state to answer with: "missing" when it is not installed, "failed" when it
 -- is not the one this file was written for or cannot be read. Every part is type-checked here, once, so the scan and
 -- the assembly never index something that is not there.
 ---@return SPFNearbyQuestieFit? fit
 ---@return string? failure
 local function Fit()
-	local lib = rawget(_G, "LibQuestieDB")
+	local lib = Library()
 	if lib == nil then
-		return nil, "missing"
+		-- Installed but refused (GetLibQuestieDB answered nil) is a failure; nothing installed is missing.
+		return nil, rawget(_G, "GetLibQuestieDB") and "failed" or "missing"
 	end
-	if type(lib) ~= "table" or type(lib.RequireContract) ~= "function" then
-		return nil, "failed"
-	end
-	local called, fits = pcall(lib.RequireContract, CONTRACT)
-	if not (called and fits) then
+	if type(lib) ~= "table" then
 		return nil, "failed"
 	end
 	local support = lib.Support

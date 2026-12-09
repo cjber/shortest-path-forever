@@ -28,7 +28,7 @@ Things reached indirectly: none of them is dead code, even when no file calls it
   `DEFAULTS`, account-wide `anchors` owned by Transport/Timetable.lua, debug trace) persist in players' saved files.
 - Slash commands `/path`, `/shortestpath` (`SLASH_SHORTESTPATHFOREVER*`, `SlashCmdList`) and `/spfnear`
   (`SLASH_SPFNEAR1`, `SlashCmdList.SPFNEAR`, UI/Nearby.lua).
-- UI/Nearby.lua reads two optional globals other addons define: `LibQuestieDB` and `TweaksForever.API`.
+- UI/Nearby.lua reads `GetLibQuestieDB` (QuestieDB, contract 6; the `LibQuestieDB` global only on a QuestieDB without it) and `TweaksForever.API`, which other addons define.
 - `tools/*.py` are run by hand (README), except those a workflow runs: `ci.yml` runs `check_generated.py`,
   `changelog.py --check`, `repo_rules.py`, `check_core_shared.py` and `typecheck.sh`; `release.yml` runs
   `release_check.py` and `changelog.py`.

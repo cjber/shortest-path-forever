@@ -1,5 +1,6 @@
 -- UI/Nearby.lua's level tiers on arrows, shot, food and drink: which vendor a row goes to for your level, what it
 -- names, and the better goods farther away it offers as a trip of its own, in the panel's rows and the tracking menu.
+local Contract = dofile("tests/questiedb_fake.lua")
 local timers, trackingMenus = {}, {}
 local function node(text)
 	local n = { text = text, children = {} }
@@ -80,7 +81,7 @@ env.ForeverCore = { Text = coreNs.Text }
 
 -- Nearby.lua over a fixture QuestieDB, read to the end. Its map points are the UI map's percent in thousandths.
 local function load(questie)
-	env.LibQuestieDB = questie
+	env.GetLibQuestieDB = Contract(questie)
 	local starts = {}
 	local ns = {
 		Init = function(fn)
@@ -149,9 +150,6 @@ do
 	end
 	table.sort(tierIDs)
 	local tierLib = {
-		RequireContract = function(v)
-			return v == 2
-		end,
 		Enum = {
 			npcFlags = {
 				VENDOR = 4,

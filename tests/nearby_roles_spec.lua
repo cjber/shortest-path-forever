@@ -1,6 +1,7 @@
 -- Battlemasters, portal trainers and the player's own class trainers in Nearby services (#688): each NPC is grouped
 -- by the role the shipped classic-db data names for it, never by its title; the other side's NPCs are left out; a
 -- portal trainer is offered to mages only; and each row's journey carries the stop kind its nameplate arrows read.
+local Contract = dofile("tests/questiedb_fake.lua")
 local timers, navigated = {}, {}
 local FLAGS = { VENDOR = 4, TRAINER = 16 }
 
@@ -18,9 +19,6 @@ local NPCS = {
 
 local function QuestieDB()
 	return {
-		RequireContract = function(version)
-			return version == 2
-		end,
 		Enum = { npcFlags = FLAGS, byExpansion = { Classic = { npcFlags = FLAGS } } },
 		Support = {
 			Get = function(name)
@@ -57,7 +55,7 @@ local function QuestieDB()
 end
 
 local env = setmetatable({
-	LibQuestieDB = QuestieDB(),
+	GetLibQuestieDB = Contract(QuestieDB()),
 	CreateFrame = function()
 		return { RegisterEvent = function() end, SetScript = function() end }
 	end,
