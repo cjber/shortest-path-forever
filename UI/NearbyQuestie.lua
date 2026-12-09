@@ -327,6 +327,10 @@ local function Scan(fit, wanted, yield)
 							local called, freshX, freshY = pcall(fit.toForever, area, x, y)
 							if called then
 								x, y = freshX, freshY
+							else
+								-- A projection that cannot answer drops the spawn: a raw Era position in a moved
+								-- zone would send the player to the wrong place.
+								x, y = nil, nil
 							end
 						end
 						if
@@ -341,6 +345,17 @@ local function Scan(fit, wanted, yield)
 						end
 					end
 				end
+				-- QuestieDB groups spawns by area, whose order a Lua table does not promise: sorted by map and
+				-- position, a station keeps the same places and the same row ids from one read to the next.
+				table.sort(spots, function(a, b)
+					if a[1] ~= b[1] then
+						return a[1] < b[1]
+					end
+					if a[2] ~= b[2] then
+						return a[2] < b[2]
+					end
+					return a[3] < b[3]
+				end)
 				if spots[1] then
 					objects[id] = { name = name, spawns = spots }
 				end

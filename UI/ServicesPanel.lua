@@ -188,7 +188,7 @@ local function PaintRow(row)
 		Art.GroupArt(row.Icon, group, ICON)
 	elseif type(icon) == "number" then
 		Art.Icon(row.Icon, ItemIcon(icon), ICON)
-	else
+	elseif icon then
 		Art.Fit(row.Icon, icon, ICON, ICON)
 	end
 	row.Label:SetText(group.label)

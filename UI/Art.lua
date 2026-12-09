@@ -47,7 +47,7 @@ function Art.GroupArt(texture, group, size)
 	local file = group.art and Art.File(group.art)
 	if file then
 		Art.Icon(texture, file, size)
-	else
+	elseif group.tracking then
 		Art.Fit(texture, group.tracking, size, size)
 	end
 end
