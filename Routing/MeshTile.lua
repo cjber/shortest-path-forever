@@ -624,9 +624,9 @@ MeshTile.cross = cross
 -- The cache --------------------------------------------------------------------------------------------------------
 
 -- Decoded tiles by map and key, least recently used evicted once their bytes pass `budget` unless a running search pins
--- them. The budget is the heap the walking map may hold in decoded tiles (the whole mesh stays near 50 MB with the
--- block strings, which the client cannot unload).
-MeshTile.budget = 50 * 1024 * 1024
+-- them. The budget is the heap the walking map may hold in decoded tiles, beside the loaded packs' compressed strings,
+-- which the client cannot unload. A walk across a continent decodes more than it holds and decodes some twice.
+MeshTile.budget = 25 * 1024 * 1024
 -- charged[id] is what tile id last weighed (MeshTile.Bytes) and total their sum, so a cache hit costs no weighing.
 local cache, order, pins, charged, total = {}, {}, {}, {}, 0
 
