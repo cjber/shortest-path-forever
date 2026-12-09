@@ -209,8 +209,17 @@ for _, reverse in ipairs({ false, true }) do
 	print(("%s: layer %.1f yd, exact %.1f yd"):format(reverse and "to the foot" or "from the foot", got, want))
 end
 
--- A walk a batch priced over the layer is drawn along the layer's route: its ends in full, the stretch between them
--- through the route's entrances with no search of the tiles on the way, and its cost the price's within a code step.
+-- A walk a batch priced over the layer is drawn along the layer's route: its ends in full and the stretches between
+-- its entrances rough, with no search of the tiles on the way, its cost the price's within a code step. Mesh.Refine
+-- then walks the rough stretches one at a time, each inside its squares, to a walk no longer than the price allows.
+local function rough(points)
+	for i = 2, #points do
+		if points[i].rough then
+			return true
+		end
+	end
+	return false
+end
 for _, reverse in ipairs({ false, true }) do
 	local a, b = foot, node
 	if reverse then
@@ -229,6 +238,26 @@ for _, reverse in ipairs({ false, true }) do
 	pump()
 	Mesh.Request = request
 	assert(not searched, "the drawn walk searches only its ends")
+	assert(rough(points), "the stretch between the ends is drawn rough")
+	local first = points
+	local steps = 0
+	while rough(points) do
+		local refined, why
+		Mesh.Refine(1, points, function(p, reason)
+			refined, why = p, reason
+		end)
+		pump()
+		assert(refined, "a rough stretch refines: " .. tostring(why))
+		assert(#refined >= #points, "a refined stretch keeps the rest of the walk")
+		points, steps = refined, steps + 1
+	end
+	assert(points[1].x == first[1].x and points[#points].x == first[#first].x, "refining keeps the ends")
+	local length = 0
+	for i = 2, #points do
+		length = length + math.sqrt((points[i].x - points[i - 1].x) ^ 2 + (points[i].y - points[i - 1].y) ^ 2)
+	end
+	assert(length * LOW <= priced, ("refined %.1f yd vs layer %.1f"):format(length, priced))
+	print(("refined in %d steps to %.1f yd"):format(steps, length))
 	assert(type(drawn) == "number", "the drawn walk")
 	assert(drawn * LOW <= priced and priced * LOW <= drawn, ("drawn %.1f vs layer %.1f"):format(drawn, priced))
 	print(

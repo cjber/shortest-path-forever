@@ -34,6 +34,19 @@ function Planner.WalkContradicts(leg, cost)
 	return math.abs(cost - leg.yards) > tolerance
 end
 
+-- Whether a walk Find answered still has a stretch drawn rough: a straight line between the long-range layer's
+-- entrances, at the point marked `rough` that ends it.
+---@param points SPFWalkPoints?
+---@return boolean
+function Planner.IsRough(points)
+	for i = 2, #(points or {}) do
+		if points[i].rough then
+			return true
+		end
+	end
+	return false
+end
+
 -- World points in travel order; jump marks a teleport to the next point. Keep this free of map APIs.
 ---@param leg SPFLeg
 ---@param routes table<number, SPFRoute>

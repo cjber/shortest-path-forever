@@ -813,6 +813,21 @@ end
 -- Settings can change the visible pins without replanning.
 ns.RefreshJourneyMapIcons = RefreshShownMap
 
+-- A walk's points as runs to draw: walked stretches solid, and each stretch still rough (a point marked `rough` ends
+-- it, a straight line between the long-range layer's entrances, Routing/MeshPath.lua) in the placeholder's style.
+local function WalkRuns(points)
+	local runs, run = {}, nil
+	for i = 2, #points do
+		local rough = points[i].rough ~= nil
+		if not run or run.rough ~= rough then
+			run = { rough = rough, points = { points[i - 1] } }
+			runs[#runs + 1] = run
+		end
+		run.points[#run.points + 1] = points[i]
+	end
+	return runs
+end
+
 ---@param destination SPFPoint?
 ---@param route SPFPlan?
 function ns.SetJourneyRoute(destination, route)
@@ -820,14 +835,27 @@ function ns.SetJourneyRoute(destination, route)
 	geometryRevision = geometryRevision + 1
 	paths = {}
 	for _, leg in ipairs(route and route.legs or {}) do
-		paths[#paths + 1] = {
-			mode = leg.mode,
-			color = leg.color,
-			points = ns.Planner.LegPoints(leg, ns.Routes),
-			-- A walk still drawn as a straight placeholder is an unmeasured hint, never the solid route (#894).
-			preview = leg.walkPlaceholder or nil,
-			placeholder = leg.walkPlaceholder or nil,
-		}
+		local points = ns.Planner.LegPoints(leg, ns.Routes)
+		if leg.mode == "walk" and not leg.walkPlaceholder and ns.Planner.IsRough(points) then
+			for _, run in ipairs(WalkRuns(points)) do
+				paths[#paths + 1] = {
+					mode = leg.mode,
+					color = leg.color,
+					points = run.points,
+					preview = run.rough or nil,
+					placeholder = run.rough or nil,
+				}
+			end
+		else
+			paths[#paths + 1] = {
+				mode = leg.mode,
+				color = leg.color,
+				points = points,
+				-- A walk still drawn as a straight placeholder is an unmeasured hint, never the solid route (#894).
+				preview = leg.walkPlaceholder or nil,
+				placeholder = leg.walkPlaceholder or nil,
+			}
+		end
 	end
 	stops, stopIndex = nil, nil
 	if destination and not destination.corpse and ns.JourneyStops then

@@ -95,7 +95,7 @@ local function answer(map, from, to, w, snapGoal)
 		points[1] = { map = map, x = from.x, y = from.y, z = from.z }
 	end
 	for _, p in ipairs(w.points) do
-		points[#points + 1] = { map = map, x = p.x, y = p.y, z = p.z, fall = p.fall }
+		points[#points + 1] = { map = map, x = p.x, y = p.y, z = p.z, fall = p.fall, rough = p.rough }
 	end
 	if w.startOff then
 		cost = cost + dist(from, points[2])
@@ -157,8 +157,10 @@ local function entrancePoint(map, d, e)
 	return q and { map = map, x = q.x / STEPS, y = q.y / STEPS, z = q.z }
 end
 
--- The walk along a layer route: from `from` in full to its first entrance, straight through its entrances, and in
--- full from its last entrance to `to`, as Mesh.Walk answers with cost and wet; nil when an end leg holds no walk.
+-- The walk along a layer route: from `from` in full to its first entrance and from its last entrance in full to `to`,
+-- the stretches between its entrances drawn rough, as Mesh.Walk answers with cost and wet; nil when an end leg holds
+-- no walk. A rough stretch ends at a point marked `rough`, the squares its walk lies in, which Mesh.Refine walks in
+-- full. The cost is the layer's price, which the rough stretches' walks are the walk of.
 local function layerWalk(map, from, to, route, opts)
 	local d, chain, through = route.data, route.chain, {}
 	Mesh.Begin(map, { falls = true })
@@ -168,6 +170,9 @@ local function layerWalk(map, from, to, route, opts)
 	Mesh.Release()
 	if #through < #chain then
 		return nil
+	end
+	for i = 2, #through do
+		through[i].rough = { d.sq[chain[i - 1]], d.sq[chain[i]] }
 	end
 	local a = W.walk(map, from, through[1], opts)
 	local b = a and W.walk(map, through[#through], to, opts)
@@ -180,7 +185,8 @@ local function layerWalk(map, from, to, route, opts)
 	for i = 2, #through - 1 do
 		points[#points + 1] = through[i]
 	end
-	for i = 2, #b.points do
+	b.points[1].rough = through[#through].rough
+	for i = #through > 1 and 1 or 2, #b.points do
 		points[#points + 1] = b.points[i]
 	end
 	return {
@@ -250,6 +256,68 @@ function Mesh.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
 	local job
 	job = search(map, from, to, waterWalking, hazards, snapGoal, function(points, cost)
 		callback(points, cost, job)
+	end)
+	job.draw = true
+	return job
+end
+
+---Walks the first rough stretch of a walk Mesh.Find answered (its point marked `rough`, drawn straight from the point
+---before it) in full, inside the squares it crosses: callback(points, nil, job), the same points but that stretch
+---walked, or callback(nil, reason, job). A stretch the squares hold no walk for is searched without them.
+---@param map number
+---@param points SPFWalkPoints
+---@param callback fun(points: SPFWalkPoints?, reason: string?, job: SPFPathJob)
+---@param waterWalking? boolean
+---@param hazards? SPFHazards
+function Mesh.Refine(map, points, callback, waterWalking, hazards)
+	local at
+	for i = 2, #points do
+		if points[i].rough then
+			at = i
+			break
+		end
+	end
+	assert(at, "no rough stretch to refine")
+	local a, b, opts = points[at - 1], points[at], optsFor(map, waterWalking, hazards)
+	local job
+	job = Mesh.Queue(function(_, reason)
+		callback(nil, reason, job)
+	end, function()
+		opts.inside = {}
+		for _, s in ipairs(b.rough) do
+			for row, col in ns.MeshCoarse.Tiles(s) do
+				opts.inside[row * T.ROW + col] = true
+			end
+		end
+		local w, reason = W.walk(map, a, b, opts)
+		if not w then
+			opts.inside = nil
+			w, reason = W.walk(map, a, b, opts)
+		end
+		if w then
+			w.cost, w.wet = opts.measure(w.points)
+		end
+		return { w, reason }
+	end, function(found)
+		local w = found[1]
+		if not w then
+			return callback(nil, found[2], job)
+		end
+		local out = {}
+		for i = 1, at - 1 do
+			out[i] = points[i]
+		end
+		for i = 2, #w.points - 1 do
+			local p = w.points[i]
+			out[#out + 1] = { map = map, x = p.x, y = p.y, z = p.z, fall = p.fall }
+		end
+		local last = w.points[#w.points]
+		out[#out + 1] = { map = map, x = b.x, y = b.y, z = b.z, fall = last.fall }
+		for i = at + 1, #points do
+			out[#out + 1] = points[i]
+		end
+		out.wet = (points.wet or 0) + w.wet
+		callback(out, nil, job)
 	end)
 	job.draw = true
 	return job

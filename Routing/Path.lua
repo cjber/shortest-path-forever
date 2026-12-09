@@ -226,7 +226,8 @@ local function annotate(map, points)
 	end
 	for i = 2, #points do
 		local a, b = points[i - 1], points[i]
-		if (a.depth == nil) ~= (b.depth == nil) then
+		-- A rough stretch is a straight line, not the walk: where it goes underground is known once it is refined.
+		if not b.rough and (a.depth == nil) ~= (b.depth == nil) then
 			a.depthCut = Path.Entrance(map, a, b)
 		end
 	end
@@ -253,6 +254,23 @@ function Path.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
 		end
 		return callback(points, cost, job)
 	end, waterWalking, hazards, snapGoal))
+end
+
+-- Walks a Find answer's first rough stretch in full: callback(points, nil, job) with the walk that stretch walked, or
+-- callback(nil, reason, job).
+---@param map number
+---@param points SPFWalkPoints
+---@param callback fun(points: SPFWalkPoints?, reason: string?, job: SPFPathJob)
+---@param waterWalking? boolean
+---@param hazards? SPFHazards
+---@return SPFPathJob
+function Path.Refine(map, points, callback, waterWalking, hazards)
+	return walk(Mesh.Refine(map, points, function(refined, reason, job)
+		if refined then
+			annotate(map, refined)
+		end
+		return callback(refined, reason, job)
+	end, waterWalking, hazards))
 end
 
 -- A walk's cost alone: callback(cost, reason, job), the cost Find gives or nil and its reason.

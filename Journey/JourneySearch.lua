@@ -239,14 +239,22 @@ local function MeasuredWalks(here)
 end
 
 -- A plan being followed draws from the leg you are on; any other starts at its first.
-local function PrepareWalks(planned)
+local function PrepareWalks(planned, offer)
 	Walks.Prepare(
 		planned,
 		followed and followed.legs,
 		waterMode,
 		FinishSearch,
-		planned == followed and progress.index or 1
+		planned == followed and progress.index or 1,
+		offer
 	)
+end
+
+-- A walk refined a stretch further (JourneyWalks.lua) redraws the route being followed.
+function Walks.Refined()
+	if followed then
+		publish(followed, "walks")
+	end
 end
 
 -- Compare against this route's own measured legs, at the same departure time as the challenger (JourneyEstimate.lua).
@@ -385,6 +393,13 @@ FinishSearch = function()
 	end
 	if search.replace then
 		keep = false
+	end
+	if keep and provisional then
+		-- The offer is the route: the walks it put off are drawn before the proof is done with them.
+		Walks.Accept(followed, waterMode, FinishSearch)
+		if Walks.Pending() > 0 then
+			return
+		end
 	end
 	if not keep and followed and (UnitOnTaxi("player") or search.replace and planned == followed) then
 		-- Boarding can happen while the candidate is planning or its walks are being drawn.
@@ -570,7 +585,7 @@ local function RefreshCosts(forced, replace)
 			and SamePlace(lead.to, first.to)
 		then
 			search.offer = CopyPlan(feasible)
-			PrepareWalks(search.offer)
+			PrepareWalks(search.offer, true)
 			Offer()
 		end
 	end
