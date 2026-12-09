@@ -194,6 +194,21 @@ class PruneTests(unittest.TestCase):
         mesh.risers.clear()
         self.assertEqual(len(mesh_prune.near_misses(surface, height)), 1)
 
+    def test_raw_riser_proved_where_the_body_meets_a_sloped_floor_is_no_near_miss(self):
+        # map 0 140_118: the high floor is 2.23 yd up at the edge and slopes down away from it to within a step of the
+        # low one, so only the part of it within reach of the edge proves that no step climbs it
+        low = quad((200, 202, 3), (230, 202, 3), (230, 224, 3), (200, 224, 3))
+        high = quad((230.35, 202, 5.23), (260, 202, 4.6), (260, 224, 4.6), (230.35, 224, 5.23))
+        mesh, _other, _radius, _stats = falls(low + high)
+        self.assertTrue(mesh.risers)
+        self.assertEqual({f.kind for f in mesh.falls}, {mesh_in.FALL})
+        height = flood(mesh, [(210, 211, 3, 0, 0)])
+        self.assertTrue(np.any(height == -np.inf))
+        surface = mesh_prune.Surface(mesh)
+        self.assertEqual(mesh_prune.near_misses(surface, height), [])
+        mesh.risers.clear()
+        self.assertEqual(len(mesh_prune.near_misses(surface, height)), 1)
+
     def test_two_triangles_on_one_place_keep_the_ground_and_link_it(self):
         # map 0 56_27: shallow water and the ground under it welded onto one vertex set, every edge of both a folded
         # wall, a sealed island with a gate of its own on each shared border

@@ -339,6 +339,7 @@ static L2 lattice_point(const L2 &a, const L2 &b, const L2 &c, const mpq_class &
 #include "surface_falls_stored.h"
 #include "surface_falls_gap.h"
 #include "surface_falls_contact.h"
+#include "surface_falls_riser.h"
 int main(int argc, char **argv) {
     if (argc != 7) {
         std::fprintf(stderr, "usage: surface_falls SURFDIR RAWDIR MAP ROW COL OUT\n");
@@ -490,6 +491,7 @@ int main(int argc, char **argv) {
             std::set<int> walked;
             walked_about(own, t, ea, walked);
             walked_about(own, t, eb, walked);
+            RawRiser riser{raw, r, c, own.provenance[t], from, to, step_up};
             Contact step, fall;
             index.near(mx, my, radius + length / 2, [&](const Landing &l) {
                 if (!l.dr && !l.dc && walked.count(l.t)) return;
@@ -503,13 +505,19 @@ int main(int argc, char **argv) {
                 // a riser no step climbs: the body climbs it from the point it leaves from (s), which on a steep edge
                 // is below the stored midpoint, so the rise is the edge's height there to the contact's, not the
                 // stored ledge's
-                if (z > ledge_height(s) + step_up) return;
+                if (z > ledge_height(s) + step_up) {
+                    riser(l);
+                    return;
+                }
                 mpq_class to_m = (n.x - m.x) * (n.x - m.x) + (n.y - m.y) * (n.y - m.y);
                 (z >= m_z - step_up ? step : fall).offer(l, n, s, z, to_m);
             });
             if (step.offers.empty()) stats["no_step"]++;
             if (fall.offers.empty()) stats["no_landing"]++;
-            if (step.offers.empty() && fall.offers.empty()) continue;
+            if (step.offers.empty() && fall.offers.empty()) {
+                riser.write(out, t, e);
+                continue;
+            }
             // a contact's end as the row writes it, world yards
             auto written = [&](const Contact &k, double end[3]) {
                 end[0] = ox + mpq_class(k.at.x / XY_STEPS).get_d(), end[1] = oy + mpq_class(k.at.y / XY_STEPS).get_d();
@@ -865,7 +873,6 @@ int main(int argc, char **argv) {
                 }
                 return false;
             };
-            std::set<int> risers;
             const vector<Contact> steps = step.choose_each([&](Contact &k) {
                 if (!cooked_step(k)) return false;
                 const Landing &l=*k.best;
@@ -881,15 +888,11 @@ int main(int argc, char **argv) {
                 const mpq_class lower=dest.first-source.second;
                 const mpq_class upper=dest.second-source.first;
                 if (lower >= -step_up && upper <= step_up) { stats["raw_certain_step"]++; return true; }
-                if (lower > step_up) {
-                    const auto raw_source = raw_height.support_extrema(r, c, own.provenance[t]);
-                    const auto raw_dest = raw_height.support_extrema(r + l.dr, c + l.dc, l.provenance);
-                    // One overheight chord cannot rule out a lower contact somewhere else along a slope.
-                    if (raw_dest.first - raw_source.second > step_up) {
-                        stats["raw_certain_riser"]++;
-                        if (!l.dr && !l.dc) risers.insert(l.t);
-                        return false;
-                    }
+                // One chord's bounds cannot rule out a lower contact somewhere else along a slope: the riser is
+                // certain only when every raw contact the move can meet is.
+                if (riser(l)) {
+                    stats["raw_certain_riser"]++;
+                    return false;
                 }
                 stats["raw_step_checked"]++;
                 const int kind = prove(k);
@@ -926,10 +929,7 @@ int main(int argc, char **argv) {
                 std::snprintf(line, sizeof line, "walled %d %d %d\n", t, e, l);
                 out += line;
             }
-            for (int landing : risers) {
-                std::snprintf(line, sizeof line, "riser %d %d %d\n", t, e, landing);
-                out += line;
-            }
+            riser.write(out, t, e);
             if (steps.empty() && !fall.best) {
                 if (any_walled) stats["walled"]++;
                 continue;

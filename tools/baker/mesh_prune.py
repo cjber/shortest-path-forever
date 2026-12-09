@@ -173,7 +173,8 @@ def open_near(S, w, x, y, d, part, corner_support):
     neighbour, no join and on no tile border, the edges tools/baker/surface_falls.py steps off) that the body leaving
     it meets (x, y) from: (x, y) lies strictly past the edge's line, as the stage meets a surface, and no wall bars the
     edge from the floor `part` (a set of triangles), the stage having found one at every point of it that meets them.
-    A corner is also beyond step height if the raw support of every triangle at the corner is too high."""
+    A corner is also beyond step height if the falls pass proved a riser to it: the raw support the body can meet
+    near the edge rises more than a step everywhere, even where the stored heights round it to a step."""
     mesh = S.mesh
     pts = [mesh.verts[v] for v in mesh.tris[w]]
 

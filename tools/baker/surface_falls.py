@@ -26,7 +26,8 @@ leaves instead from the edge's lattice crossing clear of the wall nearest that p
 the radius at a contact of the same kind. A raw wall above both endpoints' floors can also block the centerline of the
 stored step. The stage checks the original floor where its carved patch supports the endpoint, so a lip at the
 original floor height is passable even when the floor rounds down. The stage writes the tile's own surfaces a wall
-keeps from every eligible contact (walled), or whose raw support is entirely beyond the step height (riser).
+keeps from every eligible contact (walled), or whose raw support within the raw reach of the edge is more than a step
+above the edge's own raw floor everywhere (riser), whether its stored heights round the rise to a step or not.
 A fall of FALL_SAFE or more, or within mesh_landing.EPS of it, is not baked,
 since the client damages it. The next best contact stands in for one not taken. Nor is a fall through a gap narrower
 than the body:
