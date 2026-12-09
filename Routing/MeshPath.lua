@@ -207,6 +207,7 @@ end
 local routes = setmetatable({}, { __mode = "k" })
 local NO_HAZARDS, ROUTES_KEPT = {}, 256
 
+---@return SPFLayerRoutes
 local function routesOf(hazards, waterWalking)
 	local byProfile = routes[hazards or NO_HAZARDS]
 	if not byProfile then
@@ -228,6 +229,7 @@ local function entrancePoint(map, d, e)
 	local tile = Mesh.Use(floor(key / T.ROW), key % T.ROW)
 	local q = tile and W.node(map, tile, id % KEY)
 	return q
+		and tile
 		and {
 			map = map,
 			x = q.x / STEPS,
@@ -256,7 +258,7 @@ local function layerWalk(map, from, to, route, opts)
 	end
 	local a = W.walk(map, from, through[1], opts)
 	local b = a and W.walk(map, through[#through], to, opts)
-	if not b then
+	if not (a and b) then
 		return nil
 	end
 	a.cost, a.wet = opts.measure(a.points)
@@ -289,8 +291,9 @@ local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
 	end
 	-- The answer is built and marked inside the job, where its tile decodes keep to the frame budget.
 	return Mesh.Queue(callback, function()
-		local w, reason = route and layerWalk(map, from, to, route, opts)
+		local w = route and layerWalk(map, from, to, route, opts)
 		if not w then
+			local reason
 			w, reason = W.walk(map, from, to, opts)
 			if not w then
 				return { nil, reason }
@@ -739,6 +742,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 	-- A layer target's route, kept for Mesh.Find to draw it along.
 	local function remember(f)
 		local kept, chain, e = routesOf(hazards, waterWalking), {}, f.via
+		local data = assert(layerData, "a layer target needs its layer data")
 		while e do
 			chain[#chain + 1] = e
 			e = lst.parent[e]
@@ -755,7 +759,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 			routes[hazards or NO_HAZARDS][waterWalking == true] = kept
 		end
 		local a, b = ends(f.target)
-		kept[routeKey(map, a, b)] = { data = layerData, chain = chain, middle = lst.real[f.via] - lst.real[seed] }
+		kept[routeKey(map, a, b)] = { data = data, chain = chain, middle = lst.real[f.via] - lst.real[seed] }
 		kept.n = kept.n + 1
 	end
 	-- the gate-graph search from the batch's tile, and each far target's search of its own tile on to it

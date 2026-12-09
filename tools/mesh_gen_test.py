@@ -18,6 +18,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
 sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import mesh_bake  # noqa: E402
@@ -33,6 +34,8 @@ import surface_bake  # noqa: E402
 import surface_build  # noqa: E402
 import surface_gen  # noqa: E402
 from grid import KEY  # noqa: E402
+
+from tools.baker import raw_extract  # noqa: E402
 
 A, B = (54, 33), (55, 33)  # B is across A's -X side (mesh_in.neighbour(A, 0))
 LO, HI = mesh_in.XY_BIAS, mesh_in.XY_BIAS + mesh_in.TILE_STEPS
@@ -660,13 +663,13 @@ class BakeResume(unittest.TestCase):
             binary.write_bytes(b"native")
             (raw / "0").mkdir(parents=True)
             for tile in ("00_00", "00_01"):
-                (raw / "0" / f"{tile}.rawtri").write_bytes(b"raw")
+                (raw / "0" / f"{tile}.rawtri").write_bytes(zlib.compress(raw_extract.encode([0.0] * 9, [0], [0])))
             surface_bake.verify_inputs(raw, out, [0], binary)
             (out / "0" / "00_00.surf").write_bytes(surface_build.MAGIC + struct.pack("<i", surface_build.VERSION))
             surface_bake.verify_inputs(raw, out, [0], binary)
             neighbour = raw / "0" / "00_01.rawtri"
             metadata = neighbour.stat()
-            neighbour.write_bytes(b"new")
+            neighbour.write_bytes(zlib.compress(raw_extract.encode([1.0] * 9, [0], [0])))
             os.utime(neighbour, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
             with self.assertRaisesRegex(SystemExit, "different surface inputs"):
                 surface_bake.verify_inputs(raw, out, [0], binary)
@@ -687,7 +690,7 @@ class BakeResume(unittest.TestCase):
             surf.parent.mkdir(parents=True)
             raw.parent.mkdir(parents=True)
             surf.write_bytes(surface_build.MAGIC + struct.pack("<i", surface_build.VERSION) + b"surface")
-            raw.write_bytes(b"raw")
+            raw.write_bytes(zlib.compress(raw_extract.encode([0.0] * 9, [0], [0])))
             binary = root / "native"
             binary.write_bytes(b"native")
             args = SimpleNamespace(surf_dir=surf.parents[1], raw_dir=raw.parents[1], maps=[0])
@@ -704,7 +707,13 @@ class BakeResume(unittest.TestCase):
                 for path in (root / "tools/baker/mesh_layout.py", root / "Routing/MeshGraph.lua", raw, surf, binary):
                     with self.subTest(path=path.relative_to(root)):
                         before, metadata = path.read_bytes(), path.stat()
-                        path.write_bytes(before[:-1] + bytes([before[-1] ^ 1]))
+                        # A raw tile stays a real tile: the bake reads its header before it hashes its contents.
+                        after = (
+                            zlib.compress(raw_extract.encode([1.0] * 9, [0], [0]))
+                            if path == raw
+                            else before[:-1] + bytes([before[-1] ^ 1])
+                        )
+                        path.write_bytes(after)
                         os.utime(path, ns=(metadata.st_atime_ns, metadata.st_mtime_ns))
                         with self.assertRaisesRegex(SystemExit, "different baked inputs"):
                             verify()

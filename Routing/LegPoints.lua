@@ -39,7 +39,10 @@ end
 ---@param points SPFWalkPoints?
 ---@return boolean
 function Planner.IsRough(points)
-	for i = 2, #(points or {}) do
+	if not points then
+		return false
+	end
+	for i = 2, #points do
 		if points[i].rough then
 			return true
 		end

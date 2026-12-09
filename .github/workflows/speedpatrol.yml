@@ -54,6 +54,8 @@ jobs:
       # the table above is the one comment on the pull request, and these slices are judged by hand.
       - name: Find the previous head of this branch
         id: previous_head
+        # A failed main comparison must not skip the branch slice: its timing still reports to the job summary.
+        if: ${{ !cancelled() }}
         env:
           ACTION: ${{ github.event.action }}
           BEFORE: ${{ github.event.before }}

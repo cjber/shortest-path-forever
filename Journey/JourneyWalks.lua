@@ -209,7 +209,7 @@ function Walks.NeedsPrepare(planned, index)
 	local _, _, _, map = ns.JourneyPosition()
 	local at = planned and ActiveWalk(planned, index)
 	local leg = planned and at and planned.legs[at]
-	return leg ~= nil and leg.walkDeferred == true and leg.from.map == map and ns.Path.HasData(map)
+	return map ~= nil and leg ~= nil and leg.walkDeferred == true and leg.from.map == map and ns.Path.HasData(map)
 end
 
 -- Gives a walking leg its path: the measured one, or the best drawing there is while a search for it runs. A walk on

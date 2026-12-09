@@ -448,14 +448,17 @@ local function corridor(map, opts, stats)
 			end
 		end
 		Mesh.Release()
-		-- nothing was set aside, so no round adds to it
-		r.resume = function()
-			return 0
-		end
-		r.path = function(i)
-			return nil, paths[i].chain, paths[i].root
-		end
-		return r
+		-- nothing was set aside, so no round adds to it; the traced paths are this result's own
+		return {
+			cost = r.cost,
+			pruned = r.pruned,
+			resume = function()
+				return 0
+			end,
+			path = function(i)
+				return nil, paths[i].chain, paths[i].root
+			end,
+		}
 	end
 	return {
 		graph = graph,

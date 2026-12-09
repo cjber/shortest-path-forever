@@ -537,6 +537,7 @@ ShortestPathForeverCharDB = nil
 ---@field index table<integer, true> every tile the map has, by row * 100 + col
 ---@field tiles table<integer, string> each loaded tile's stored text, filled as its block loads
 ---@field far? { tiles: table<integer, string> } the far gate-graph copies, kept in their own blocks
+---@field loaded? boolean whether this map's tiles have loaded
 ---@type table<number, SPFMeshIndex>
 ShortestPathForeverMesh = nil
 
@@ -752,6 +753,15 @@ ShortestPathForeverMesh = nil
 ---@field co? thread
 ---@field callback? function
 ---@field progress? function
+
+---@class SPFLayerRoute
+---@field data table the layer data the route's entrances belong to
+---@field chain integer[] the entrance chain in walking order
+---@field middle number the yards between the first and last entrance, steps
+
+---@class SPFLayerRoutes
+---@field n integer routes kept under this profile and swimming mode
+---@field [string] SPFLayerRoute a route by Mesh.Find's pair key
 
 ---@class SPFDistanceCache
 ---@field result SPFPlan
