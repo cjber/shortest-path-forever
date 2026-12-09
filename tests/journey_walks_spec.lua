@@ -20,6 +20,11 @@ local ns = {
 			jobs[#jobs + 1] = job
 			return job
 		end,
+		Refine = function(m, points, callback)
+			local job = { map = m, points = points, callback = callback, refine = true }
+			jobs[#jobs + 1] = job
+			return job
+		end,
 		Cancel = function() end,
 	},
 }
@@ -29,6 +34,10 @@ assert(loadfile("Routing/Planner.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/LegPoints.lua"))("ShortestPathForever", ns)
 assert(loadfile("Journey/JourneyWalks.lua"))("ShortestPathForever", ns)
 local Walks = ns.JourneySearch.Walks
+local refinedCalls = 0
+function Walks.Refined()
+	refinedCalls = refinedCalls + 1
+end
 local function plan(estimated)
 	return {
 		legs = {
@@ -157,3 +166,68 @@ do
 	assert(not after.walkDeferred, "it is no longer deferred")
 	assert(Walks.Pending() == 0)
 end
+
+-- An offered plan searches only the walk the player is on: the rest stay straight until the proof keeps the offer,
+-- and Accept searches them then.
+do
+	Walks.Clear()
+	Walks.Cancel()
+	map = 1
+	local before = #jobs
+	local offered = {
+		legs = {
+			{ mode = "walk", from = { map = 1, x = 1, y = 2 }, to = { map = 1, x = 3, y = 4 }, yards = 100 },
+			{ mode = "flight", from = { map = 1, x = 3, y = 4 }, to = { map = 1, x = 5, y = 6 }, yards = 0 },
+			{ mode = "walk", from = { map = 1, x = 5, y = 6 }, to = { map = 1, x = 7, y = 8 }, yards = 200 },
+		},
+	}
+	Walks.Prepare(offered, nil, false, function() end, nil, true)
+	assert(#jobs == before + 1 and jobs[#jobs].from == offered.legs[1].from, "only the walk the player is on")
+	local later = offered.legs[3]
+	assert(later.walkOffered and later.walkPlaceholder and #later.walkPoints == 2, "the later walk is drawn straight")
+	Walks.Accept(offered, false, function() end)
+	assert(#jobs == before + 2 and jobs[#jobs].from == later.from, "accepting the offer searches the later walk")
+	assert(not later.walkOffered)
+end
+
+-- A walk answered with rough stretches is shown at once and walked in full a stretch at a time, each refinement
+-- landing on the leg and telling the journey, until no rough stretch is left.
+do
+	Walks.Clear()
+	Walks.Cancel()
+	map = 1
+	local leg = plan().legs[1]
+	local roughPlan = { legs = { leg } }
+	Walks.Prepare(roughPlan, nil, false, function() end)
+	local find = jobs[#jobs]
+	local mid = { map = 0, x = 2, y = 3, rough = { 1, 2 } }
+	local rough = { leg.from, mid, leg.to, wet = 0 }
+	find.callback(rough, 195, find)
+	assert(leg.walkPoints == rough and leg.measured, "the rough walk is drawn at once")
+	local refine = jobs[#jobs]
+	assert(refine.refine and refine.points == rough, "its rough stretch is walked next")
+	local half = { leg.from, { map = 0, x = 1.5, y = 2.5 }, mid, leg.to, wet = 1 }
+	refine.callback(half, nil, refine)
+	assert(leg.walkPoints == half and leg.wet == 1 and refinedCalls == 1, "a refinement lands on the leg")
+	assert(jobs[#jobs].refine and jobs[#jobs].points == half, "a walk still rough is walked on")
+	local full = { leg.from, { map = 0, x = 1.5, y = 2.5 }, { map = 0, x = 2, y = 3 }, leg.to, wet = 1 }
+	local last = #jobs
+	jobs[last].callback(full, nil, jobs[last])
+	assert(leg.walkPoints == full and refinedCalls == 2 and #jobs == last, "a walk with no rough stretch stops")
+end
+
+-- The map draws a partly refined walk as runs: walked stretches solid, rough ones in the placeholder's style, each run
+-- starting where the last ended.
+do
+	local p = {}
+	for i = 1, 6 do
+		p[i] = { map = 0, x = i, y = 0 }
+	end
+	p[3].rough, p[4].rough = { 1 }, { 1, 2 }
+	local runs = ns.Planner.WalkRuns(p)
+	assert(#runs == 3, "walked, rough, walked")
+	assert(not runs[1].rough and #runs[1].points == 2 and runs[1].points[2] == p[2])
+	assert(runs[2].rough and runs[2].points[1] == p[2] and runs[2].points[3] == p[4])
+	assert(not runs[3].rough and runs[3].points[1] == p[4] and runs[3].points[3] == p[6])
+end
+print("journey_walks offer and refine: ok")

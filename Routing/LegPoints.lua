@@ -47,6 +47,23 @@ function Planner.IsRough(points)
 	return false
 end
 
+-- A walk's points as runs to draw, { rough, points } in order: walked stretches, and each stretch still rough (drawn
+-- in the placeholder's style). Neighbouring runs share their end point.
+---@param points SPFWalkPoints
+---@return { rough: boolean, points: SPFPoint[] }[]
+function Planner.WalkRuns(points)
+	local runs, run = {}, nil
+	for i = 2, #points do
+		local rough = points[i].rough ~= nil
+		if not run or run.rough ~= rough then
+			run = { rough = rough, points = { points[i - 1] } }
+			runs[#runs + 1] = run
+		end
+		run.points[#run.points + 1] = points[i]
+	end
+	return runs
+end
+
 -- World points in travel order; jump marks a teleport to the next point. Keep this free of map APIs.
 ---@param leg SPFLeg
 ---@param routes table<number, SPFRoute>
