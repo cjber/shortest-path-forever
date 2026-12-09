@@ -254,6 +254,75 @@ struct RawHeightBounds {
         return out;
     }
 
+    // Cut a solid wall by the vertical plane of the fall. In this plane the
+    // body's axis spans from the descending foot to HEIGHT above it.
+    bool wall_intercepts_fall(const vector<Q3> &face, const Q2 &a, const Q2 &b, const StoredMove &move,
+                              const mpq_class &low, const mpq_class &high, const Surf &own, int source) {
+        const mpq_class dx = b.x - a.x, dy = b.y - a.y, len2 = dx * dx + dy * dy;
+        if (len2 == 0) return false;
+        Q2 point[3], plan[3];
+        mpq_class side[3];
+        for (int i = 0; i < 3; i++) {
+            const auto &p = face[i];
+            plan[i] = {p.x, p.y};
+            side[i] = cross(a, b, plan[i]);
+            point[i] = {((p.x-a.x)*dx+(p.y-a.y)*dy)/len2, p.z};
+        }
+        // Following a wall on its plane is distinct from crossing it.
+        if (side[0] == 0 && side[1] == 0 && side[2] == 0) return false;
+        vector<Q2> cut;
+        for (int i = 0; i < 3; i++) {
+            const int j = (i + 1) % 3;
+            if (side[i] == 0) cut.push_back(point[i]);
+            if (sgn(side[i]) * sgn(side[j]) < 0) {
+                const mpq_class f = side[i] / (side[i] - side[j]);
+                cut.push_back({point[i].x + f * (point[j].x - point[i].x),
+                               point[i].y + f * (point[j].y - point[i].y)});
+            }
+        }
+        if (cut.empty()) return false;
+        const mpq_class first = (move.ledge_height - high) / move.drop;
+        const mpq_class last = (move.ledge_height - low) / move.drop;
+        auto above_foot = [&](const Q2 &p) { return mpq_class(p.y - move.ledge_height + p.x * move.drop); };
+        cut = clip_q(cut, [&](const Q2 &p) { return mpq_class(p.x - first); });
+        cut = clip_q(cut, [&](const Q2 &p) { return mpq_class(last - p.x); });
+        cut = clip_q(cut, above_foot);
+        cut = clip_q(cut, [&](const Q2 &p) { return mpq_class(mpq_class(HEIGHT) - above_foot(p)); });
+        if (cut.empty()) return false;
+        Q2 hit{0, 0};
+        for (const Q2 &p : cut) hit.x += p.x, hit.y += p.y;
+        hit.x /= cut.size(), hit.y /= cut.size();
+        if (!(first < hit.x && hit.x < last && above_foot(hit) > 0 && above_foot(hit) < HEIGHT)) return false;
+
+        // A vertical cliff attached to the source rim can lie a fraction of a
+        // lattice step beyond its snapped departure. A genuine outward exit
+        // across that same raw edge does not enter an independent obstacle.
+        const Q2 u = plan[0], v = dist2(u, plan[1]) > 0 ? plan[1] : plan[2];
+        if (dist2(u, v) == 0 || cross(u, v, plan[1]) != 0 || cross(u, v, plan[2]) != 0 ||
+            hit.x * hit.x * len2 > frac(1, 2)) return true;
+        const Faces &supports = raw.tile(own.r, own.c).faces;
+        for (int id : own.provenance[source]) {
+            const Tri &support = supports.tris[id];
+            for (int i = 0; i < 3; i++) {
+                const P3 &p = support[i], &q = support[(i+1)%3], &inside = support[(i+2)%3];
+                const Q2 s = raw.grid({p.x,p.y}), e = raw.grid({q.x,q.y});
+                if (cross(u,v,s) != 0 || cross(u,v,e) != 0 || segment_d2(a,s,e) > frac(1,2) ||
+                    sgn(cross(u,v,b)) * sgn(cross(u,v,raw.grid({inside.x,inside.y}))) >= 0) continue;
+                const mpq_class sx = e.x - s.x, sy = e.y - s.y, edge2 = sx*sx + sy*sy;
+                if (edge2 == 0) continue;
+                bool attached = false, rises = false;
+                for (const auto &w : face) {
+                    const mpq_class along = ((w.x-s.x)*sx + (w.y-s.y)*sy) / edge2;
+                    const mpq_class rim = mpq_class(p.z) + along * (mpq_class(q.z) - p.z);
+                    attached |= w.z == rim && along >= 0 && along <= 1;
+                    rises |= w.z > rim;
+                }
+                if (attached && !rises) return false;
+            }
+        }
+        return true;
+    }
+
     // The raw bounds exclude endpoint height uncertainty. Travel still follows
     // the encoded chord, and actual endpoint support faces cannot intercept it.
     bool intercepts_fall(const Faces &faces, const Surf &own, int t, const L2 &ledge, const Landing &landing,
@@ -272,6 +341,10 @@ struct RawHeightBounds {
                         std::max(p.x, q.x), std::max(p.y, q.y), high.get_d()};
         const mpq_class radius(RADIUS), reach2 = radius * radius * XY_STEPS * XY_STEPS;
         const Q2 origin{0, 0};
+        auto project = [&](const Q3 &v) {
+            const mpq_class f = (move.ledge_height - v.z) / move.drop;
+            return Q2{v.x - a.x - f * (b.x - a.x), v.y - a.y - f * (b.y - a.y)};
+        };
         auto endpoint_support = [](const Tri &face, const Faces &supports, const vector<int> &ids) {
             return std::any_of(ids.begin(), ids.end(), [&](int id) {
                 const Tri &candidate = supports.tris[id];
@@ -280,19 +353,28 @@ struct RawHeightBounds {
         };
         for (int id : faces.near(sweep, RADIUS)) {
             const Box &box = faces.box[id];
-            if (box.z1 <= sweep.z0 || box.z0 >= sweep.z1 ||
+            if (box.z1 <= sweep.z0 || box.z0 >= sweep.z1 + HEIGHT ||
                 box.x0 > sweep.x1 + RADIUS || box.x1 < sweep.x0 - RADIUS ||
                 box.y0 > sweep.y1 + RADIUS || box.y1 < sweep.y0 - RADIUS ||
                 faces.source[id] == LIQUID || faces.source[id] == WMO_LIQUID) continue;
             const Tri &face = faces.tris[id];
-            if (floor_class(face, faces.source[id], faces.liquid[id]) == NONE ||
-                endpoint_support(face, raw.tile(own.r, own.c).faces, own.provenance[t]) ||
-                endpoint_support(face, raw.tile(r, c).faces, landing.provenance)) continue;
+            const bool wall = floor_class(face, faces.source[id], faces.liquid[id]) == NONE;
+            if (wall) {
+                // A face outside the axis's plan box cannot cross its center.
+                if (box.x0 > sweep.x1 || box.x1 < sweep.x0 || box.y0 > sweep.y1 || box.y1 < sweep.y0) continue;
+            } else if (box.z0 >= sweep.z1 || endpoint_support(face, raw.tile(own.r, own.c).faces, own.provenance[t]) ||
+                       endpoint_support(face, raw.tile(r, c).faces, landing.provenance)) {
+                continue;
+            }
 
             vector<Q3> span;
             for (const P3 &v : face) {
                 const Q2 point = raw.grid({v.x, v.y});
                 span.push_back({point.x, point.y, mpq_class(v.z)});
+            }
+            if (wall) {
+                if (wall_intercepts_fall(span, a, b, move, low, high, own, t)) return true;
+                continue;
             }
             auto clip = [&](const mpq_class &limit, int sign) {
                 vector<Q3> inside;
@@ -311,10 +393,7 @@ struct RawHeightBounds {
             // Subtract the chord axis at each vertex's own Z. This affine
             // projection preserves convexity, including for a sloped face.
             vector<Q2> footprint;
-            for (const auto &v : span) {
-                const mpq_class f = (move.ledge_height - v.z) / move.drop;
-                footprint.push_back({v.x - a.x - f * (b.x - a.x), v.y - a.y - f * (b.y - a.y)});
-            }
+            for (const auto &v : span) footprint.push_back(project(v));
             bool left = false, right = false;
             for (size_t i = 0; i < footprint.size(); i++) {
                 const Q2 &u = footprint[i], &v = footprint[(i + 1) % footprint.size()];

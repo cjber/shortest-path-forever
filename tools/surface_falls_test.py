@@ -84,6 +84,10 @@ class SurfaceFallTests(unittest.TestCase):
             sides.add((round(ex - sx, 1), round(ey - sy, 1)))
         self.assertEqual(sides, {(0.4, 0.0), (-0.4, 0.0), (0.0, 0.4), (0.0, -0.4)})
 
+        # Rounding the same top inward must still allow outward falls on every side.
+        shifted, _other, _radius, _stats = falls(GROUND + box(212.03, 212.03, 232.03, 248.03, 8.0))
+        self.assertEqual(len([move for move in shifted.falls if move.start[2] == 8.0]), 4)
+
     def test_a_floor_at_a_walls_foot_does_not_fall_through_the_wall(self):
         # a floor 5 yd over the ground that runs into a wall: past its edge at the wall's foot the ground lies within
         # reach below, but the body stands in the wall, so only the floor's open sides fall
@@ -243,6 +247,30 @@ class SurfaceFallTests(unittest.TestCase):
                 mesh, _other, _radius, _stats = falls(top + landing + obstruction)
                 north = [move for move in mesh.falls if move.start[:2] == (215, 220)]
                 self.assertEqual([move.kind for move in north], [kind])
+
+    def test_a_wall_crossing_the_middle_of_a_drop_blocks_it(self):
+        top = quad((212, 216, 5.12), (218, 216, 5.12), (218, 220, 5.12), (212, 220, 5.12))
+        lower = quad((205, 220.5, 0), (230, 220.5, 0), (230, 232, 0), (205, 232, 0))
+
+        def wall(lo, hi, z0=2.6, z1=3.8):
+            return quad(
+                (lo, 220.25, z0),
+                (hi, 220.25, z0),
+                (hi, 220.25, z1),
+                (lo, 220.25, z1),
+                source=raw_extract.SOURCE_WMO,
+            )
+
+        for name, obstacle, expected in (
+            ("open", [], [mesh_in.FALL]),
+            ("mid-flight wall", wall(210, 220), []),
+            ("clear to the side", wall(210, 212), [mesh_in.FALL]),
+            ("wall above flight", wall(210, 220, 5.5, 6.1), [mesh_in.FALL]),
+        ):
+            with self.subTest(scenario=name):
+                mesh, _other, _radius, _stats = falls(top + lower + obstacle)
+                north = [move for move in mesh.falls if move.start[:2] == (215, 220)]
+                self.assertEqual([move.kind for move in north], expected)
 
     def test_alternate_contacts_can_store_falls_beyond_the_step_height(self):
         top = quad((212, 212, 5.12), (218, 212, 5.12), (218, 224, 5.12), (212, 224, 5.12))
