@@ -781,9 +781,9 @@ function Mesh.Away(map)
 	return data ~= nil and not data.loaded
 end
 
--- Each continent's tiles are a LoadOnDemand addon (ShortestPathForeverMesh<map>), parsed in one call far longer than a
--- frame, so they load only on entering the world, behind the loading screen, for the continent entered. The far data
--- loads with the addon, for every continent. A failed load leaves the map without tiles.
+-- Each continent's tiles and far copies are a LoadOnDemand addon (ShortestPathForeverMesh<map>), parsed in one call far
+-- longer than a frame, so they load only on entering the world, behind the loading screen, for the continent entered.
+-- A failed load leaves the map without tiles.
 function Mesh.Arrive()
 	local _, _, _, map = ns.PlayerPosition()
 	local data = map and ShortestPathForeverMesh and ShortestPathForeverMesh[map]

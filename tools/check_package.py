@@ -48,7 +48,7 @@ def mesh_addons(root):
 
 def validate_mesh(root):
     """Validate the generated mesh (its files, child TOCs and licences), .pkgmeta's move of each child addon to the
-    top level, and the main TOC's load order before packaging."""
+    top level, and the main TOC's index before packaging."""
     text = mesh_index(root)
     if text is None:
         return
@@ -60,10 +60,8 @@ def validate_mesh(root):
     if dict(MOVED.findall((root / ".pkgmeta").read_text())) != {n: n for n in names}:
         raise SystemExit(f".pkgmeta: move-folders must list exactly the walking-map addons, top level: {list(names)}")
     toc = (root / "ShortestPathForever.toc").read_text().replace("\\", "/").splitlines()
-    if toc.count(mesh_blocks.MANIFEST) != 1 or toc.count(mesh_blocks.INDEX) != 1:
-        raise SystemExit("ShortestPathForever.toc: list the mesh index and manifest once each")
-    if toc.index(mesh_blocks.MANIFEST) != toc.index(mesh_blocks.INDEX) + 1:
-        raise SystemExit("ShortestPathForever.toc: the mesh manifest must immediately follow the index")
+    if toc.count(mesh_blocks.INDEX) != 1:
+        raise SystemExit("ShortestPathForever.toc: list the mesh index once")
 
 
 # The smoke spec fetches the pinned Blizzard UI fixture with tools/fetch_blizzard_ui.sh on first run.

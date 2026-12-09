@@ -8,3 +8,4 @@
 ## IconTexture: Interface\AddOns\ShortestPathForever\media\Icon
 
 Tiles001.lua
+Far001.lua

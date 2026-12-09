@@ -76,11 +76,10 @@ if stormwind then
 end
 package.path = "tests/?.lua;" .. package.path
 local meshEnv = require("mesh_env")
--- The client loads the compressed terrain at login, once; no search changes it, so every case shares one load.
--- Search timings include inflation and decoding as needed.
-local loadStarted = os.clock()
-meshEnv.unpack(root)
-local loadMS = (os.clock() - loadStarted) * 1000
+-- The client holds the compressed terrain of the continent the player is on, loaded behind its loading screen; no
+-- search changes it, so cases starting on one continent share one load. Search timings include inflation and decoding
+-- as needed.
+local loadMS, loadedMap
 for _, case in ipairs(cases) do
 	local driver = assert(loadfile("tests/journey_driver.lua"))(root)
 	local ns = driver.ns
@@ -120,6 +119,11 @@ for _, case in ipairs(cases) do
 		from, to = ns.TaxiNodes[from], ns.TaxiNodes[to]
 		assert(from.name:find(fromName, 1, true), "wrong benchmark origin")
 		assert(to.name:find(toName, 1, true), "wrong benchmark destination")
+	end
+	if from.map ~= loadedMap then
+		local loadStarted = os.clock()
+		meshEnv.unpack(root, from.map)
+		loadMS, loadedMap = (os.clock() - loadStarted) * 1000, from.map
 	end
 	ns.MeshTile.inflate = meshEnv.inflate
 	driver.env.ShortestPathForeverMesh = ShortestPathForeverMesh

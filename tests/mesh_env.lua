@@ -33,16 +33,6 @@ end
 -- The stored text of a blob, as tools/baker/mesh_blocks.py writes it.
 env.store = env.deflate
 
--- The far blocks the main addon's Mesh/Mesh.xml lists, loaded as the client loads that manifest.
-function env.load_far(root, ...)
-	local file = assert(io.open(root .. "/Mesh/Mesh.xml"))
-	local manifest = file:read("*a")
-	file:close()
-	for path in manifest:gmatch('<Script file="([^"]+)"') do
-		assert(loadfile(root .. "/Mesh/" .. path:gsub("\\", "/")))(...)
-	end
-end
-
 -- The files a child addon's TOC lists, in order, as a function that loads them with `...`; nil when `dir` holds no
 -- TOC named `name`.
 local function toc_loader(dir, name)
@@ -72,9 +62,8 @@ function env.load_pack(root, map, ...)
 	load(...)
 end
 
--- The far blocks, then every indexed map's walking-map addon. Returns the maps whose tiles it loaded.
+-- Every indexed map's walking-map addon. Returns the maps whose tiles it loaded.
 function env.load_tiles(root, ...)
-	env.load_far(root, ...)
 	local maps = {}
 	for map in pairs(ShortestPathForeverMesh) do
 		env.load_pack(root, map, ...)
@@ -96,12 +85,18 @@ function env.loadAddOn(root)
 	end
 end
 
--- Load the generated pack in the same order as the addon's TOC, with every map's tiles marked loaded.
-function env.unpack(root)
+-- Load the generated pack in the same order as the addon's TOC, with every map's tiles marked loaded; with `map`, only
+-- that continent's, as the client holds the continent the player is on.
+function env.unpack(root, map)
 	ShortestPathForeverMesh, ShortestPathForeverMeshCoarse = nil, nil
 	assert(loadfile(root .. "/Data/MeshIndex.lua"))()
-	for _, map in ipairs(env.load_tiles(root)) do
+	if map then
+		env.load_pack(root, map)
 		ShortestPathForeverMesh[map].loaded = true
+	else
+		for _, loaded in ipairs(env.load_tiles(root)) do
+			ShortestPathForeverMesh[loaded].loaded = true
+		end
 	end
 	local coarse = loadfile(root .. "/Data/MeshCoarse.lua")
 	if coarse then

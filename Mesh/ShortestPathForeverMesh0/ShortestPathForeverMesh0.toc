@@ -34,3 +34,11 @@ Tiles024.lua
 Tiles025.lua
 Tiles026.lua
 Tiles027.lua
+Far001.lua
+Far002.lua
+Far003.lua
+Far004.lua
+Far005.lua
+Far006.lua
+Far007.lua
+Far008.lua
