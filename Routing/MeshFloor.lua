@@ -23,8 +23,8 @@ end
 -- walk's start no longer leans on a floor (JourneySearch.Here).
 -- Falling, the walk is weighed from where you took off to where you land: a floor that holds both was a jump on it, and
 -- a chosen floor that holds no landing was fallen from.
--- Reading a tile never decodes: the tiles around you decode as a job under the walks' frame budget (Mesh.Decode), and
--- a step waits for them.
+-- Reading a tile never decodes: the tiles around you decode as a job under the planner's frame allowance
+-- (Mesh.Decode), and a step waits for them.
 ---@class SPFMeshFloor
 local Floor = {}
 ns.Floor = Floor

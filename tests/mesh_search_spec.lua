@@ -506,8 +506,8 @@ do
 	end
 	local answers = {}
 	local pending
-	local after, budget = Mesh.after, Mesh.budget
-	Mesh.after, Mesh.budget = function(fn)
+	local after, limit = Mesh.after, Mesh.limit
+	Mesh.after, Mesh.limit = function(fn)
 		pending = fn
 	end, math.huge
 	Mesh.FindMany(
@@ -529,7 +529,7 @@ do
 		pending = nil
 		fn()
 	end
-	Mesh.after, Mesh.budget = after, budget
+	Mesh.after, Mesh.limit = after, limit
 	assert(answers[1] == "unreachable", "the ledge in mid air: " .. tostring(answers[1]))
 	assert(type(answers[2]) == "number", "the ground under it is reached: " .. tostring(answers[2]))
 	print("ledge: a far target that reaches no node of its tile is unreachable")
@@ -887,7 +887,7 @@ do
 	Mesh.after = function(fn)
 		pending = fn
 	end
-	Mesh.budget = 0.05
+	Mesh.limit = 0.05
 	local p, q = world(100, 100), world(1900, 1900)
 	local want = Mesh.Walk(2, p, q)
 	local got, frames = nil, 0

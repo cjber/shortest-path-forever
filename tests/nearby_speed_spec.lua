@@ -235,7 +235,9 @@ for _, method in ipairs({ "FindMany", "FindCost" }) do
 		return job
 	end
 end
+-- One client frame: the clock moves on and the queued slice runs.
 local function pump()
+	driver.tick()
 	table.remove(due, 1)()
 end
 driver.load("UI/ServicesPanel.lua")

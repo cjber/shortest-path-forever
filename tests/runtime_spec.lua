@@ -118,7 +118,7 @@ local function clock()
 	return fakeTime
 end
 path.clock, ns.MeshTile.clock = clock, clock
-path.budget, ns.Mesh.budget = 0.01, 0.1
+ns.Mesh.limit = 0.01
 local function pump(stop)
 	local count = 0
 	while #frames > 0 and not (stop and stop()) do

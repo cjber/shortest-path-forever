@@ -28,7 +28,7 @@ Path.clock = function()
 	now = now + 1
 	return now
 end
-Path.budget = -1
+ns.Mesh.limit = -1
 local function frame()
 	local due = frames
 	frames = {}

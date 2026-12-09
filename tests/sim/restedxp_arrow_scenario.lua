@@ -84,10 +84,10 @@ local function LoginWithRestedXP(sim)
 		end
 	end
 	assert(ns, "full addon namespace loaded")
-	-- These scenarios check which arrow leads, not the frame budget the game gives a walk: pin it, so the walk's
-	-- slices and the runs' wall time do not depend on how busy the machine is (tests/mesh_budget_spec.lua and the
+	-- These scenarios check which arrow leads, not the frame allowance the game gives a walk: pin it, so the walk's
+	-- slices and the runs' wall time do not depend on how busy the machine is (tests/mesh_queue_spec.lua and the
 	-- benches hold the allowance itself).
-	ns.Mesh.budget, ns.Mesh.most = 24, 24
+	ns.Mesh.limit = 24
 	sim:runAs("RXPGuides", RXP_STANDIN)
 	local rxp = sim.G.RXP
 	local element = sim.G.CopyTable(GOLDSHIRE)

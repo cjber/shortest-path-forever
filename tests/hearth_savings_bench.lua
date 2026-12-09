@@ -1,5 +1,5 @@
--- Both searches fit the unchanged 3 ms planner budget, including a cold topology. CI asserts the plan only;
--- SPF_BENCH_STRICT=1 also asserts the budget, which shared runners are too slow and noisy to hold.
+-- Both searches stay inside a few milliseconds, including a cold topology. CI asserts the plan only;
+-- SPF_BENCH_STRICT=1 also holds them under 3 ms, which shared runners are too slow and noisy to hold.
 local strict = os.getenv("SPF_BENCH_STRICT") == "1"
 local ns = {}
 for _, file in ipairs({

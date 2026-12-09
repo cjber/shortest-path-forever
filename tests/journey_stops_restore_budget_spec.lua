@@ -44,9 +44,11 @@ for i = 1, 64 do
 end
 ns.charDB = { journey = { stops = stops } }
 
--- Every projection of a stop onto the world costs a tenth of the budget, as validating one costs on a slow client.
+-- Every projection of a stop onto the world costs a tenth of a frame's allowance, as validating one costs on a slow
+-- client.
 local now, spent = 0, 0
-local COST = ns.Path.budget / 10
+local FRAME = ns.Mesh.shown
+local COST = FRAME / 10
 ns.Path.clock = function()
 	return now
 end
@@ -73,8 +75,5 @@ end
 assert(ns.JourneyGoal() and ns.JourneyGoal().label == "Stop 1", "the saved route starts")
 assert(#ns.JourneyStopsEditor.Current().activeStops == 64, "all 64 stops are kept")
 assert(frames > 1, "the stops are not all validated in one frame")
-assert(
-	worst <= ns.Path.budget + COST,
-	"a frame validated " .. worst .. " ms of stops, over the " .. ns.Path.budget .. " ms budget"
-)
+assert(worst <= FRAME + COST, "a frame validated " .. worst .. " ms of stops, over the " .. FRAME .. " ms allowance")
 print("journey_stops_restore_budget_spec: ok", frames, "frames, worst", worst)

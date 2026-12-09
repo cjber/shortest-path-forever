@@ -78,9 +78,9 @@ local function CheckTomTomArrow(sim, modern)
 		end
 	end
 	assert(ns and ns.db.tomtomArrow == false, "tomtomArrow defaults off")
-	-- These scenarios check which arrow leads, not the frame budget: pin it, so the walk's slices do not depend on
-	-- how busy the machine is (tests/mesh_budget_spec.lua and the benches hold the allowance itself).
-	ns.Mesh.budget, ns.Mesh.most = 24, 24
+	-- These scenarios check which arrow leads, not the frame allowance: pin it, so the walk's slices do not depend on
+	-- how busy the machine is (tests/mesh_queue_spec.lua and the benches hold the allowance itself).
+	ns.Mesh.limit = 24
 
 	local tomtom = FakeTomTom.NewInSim(sim, nil, crazy, modern)
 	function tomtom.ShowHideCrazyArrow()

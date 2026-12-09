@@ -15,28 +15,59 @@ local floor, huge = math.floor, math.huge
 
 local queue, scheduled, pumped = {}, false, false
 local min, max = math.min, math.max
--- Milliseconds a frame. On the move a walk keeps to the 3 ms frame rule. Standing still the player is waiting on the
--- walk (WFA-13's one-off job), so it takes the frame's headroom: what is left of a 30 fps frame once the rest of the
--- game's frame time is spent, never under the moving budget and never over `most`.
-Mesh.budget, Mesh.most = 3, 24
-local FRAME, MARGIN = 1000 / 30, 4
--- The rest of the game's frame time, a running estimate that rises fast and falls slowly, so a heavy frame is
--- believed at once and a light one only once it lasts. It starts at a 60 fps frame. lastStart is the previous pump's
--- clock when that pump ran the frame before, lastSpent its work.
-local other, lastStart, lastSpent = 1000 / 60, nil, 0
+-- Milliseconds a frame for the planner's two queues, this one and the plain jobs in Routing/Path.lua: they share one
+-- allowance. A player waiting for a route has nothing to follow yet, so the search is that frame's one-off work: it
+-- takes 16 ms on the move, where a frame is tight, and what a 30 fps frame leaves standing once the rest of the game
+-- is spent, 16 to 30 ms. Once a route is drawn both queues only refine an answer the player already has, and keep to
+-- 4 ms a frame between them.
+Mesh.waitingFloor, Mesh.waitingCap, Mesh.shown = 16, 30, 4
+local FRAME, MARGIN = 1000 / 30, 6
+-- A first search is in flight and nothing is drawn to follow yet: Journey/JourneySearch.lua sets it while the player
+-- waits, and Mesh.Allowance reads it.
+Mesh.waiting = false
+-- Specs and tools that drive the queues without a client frame set the allowance every pump gets instead of the rule
+-- above: math.huge for none (tools/mesh_walks.lua), a tiny value to slice hard (tests/mesh_search_spec.lua).
+Mesh.limit = nil
 
--- This frame's milliseconds for walks.
+-- The rest of the game's frame time, a running estimate that rises fast and falls slowly, so a heavy frame is
+-- believed at once and a light one only once it lasts. It starts at a 60 fps frame. spent is what both queues ran
+-- since the frame `began`; an idle gap samples as one heavy frame, which only holds a standing search at its floor.
+local other = 1000 / 60
+local spent, began = 0, nil
+-- The frame `began` belongs to, as the client's GetTime: it holds one value for the whole frame, so a call reading
+-- another value opens the next frame. No GetTime (offline tools) means every call opens one.
+local frameKey
+
+---Milliseconds this frame's pump may run. The frame's second pump gets what the first left.
+---@param now number
+---@return number
 function Mesh.Allowance(now)
-	if lastStart then
-		local sample = min(max(now - lastStart - lastSpent, 0), 200)
-		other = other + (sample > other and 0.5 or 0.05) * (sample - other)
+	if Mesh.limit then
+		return Mesh.limit
 	end
-	lastStart = now
+	local key = GetTime and GetTime()
+	if key == nil or not began or key ~= frameKey then
+		if began then
+			local sample = min(max(now - began - spent, 0), 200)
+			other = other + (sample > other and 0.5 or 0.05) * (sample - other)
+		end
+		began, spent, frameKey = now, 0, key
+	end
 	-- a client that cannot say counts as moving
-	if not GetUnitSpeed or GetUnitSpeed("player") ~= 0 then
-		return Mesh.budget
+	local moving = not GetUnitSpeed or GetUnitSpeed("player") ~= 0
+	if not Mesh.waiting then
+		return max(Mesh.shown - spent, 0)
 	end
-	return min(max(FRAME - other - MARGIN, Mesh.budget), Mesh.most)
+	if moving then
+		return Mesh.waitingFloor
+	end
+	return min(max(FRAME - other - MARGIN - spent, Mesh.waitingFloor), Mesh.waitingCap)
+end
+
+---Records what a pump spent, off the frame's allowance left for the other queue.
+---@param ms number
+function Mesh.Spent(ms)
+	spent = spent + ms
 end
 
 Mesh.after = function(fn)
@@ -78,12 +109,14 @@ pump = function()
 			end)
 		end
 		combatWait:RegisterEvent("PLAYER_REGEN_ENABLED")
-		lastStart = nil
 		return
 	end
-	local began = T.clock()
-	local finish = began + Mesh.Allowance(began)
-	while queue[1] and T.clock() < finish do
+	local started = T.clock()
+	local finish = started + Mesh.Allowance(started)
+	repeat
+		if not queue[1] then
+			break
+		end
 		local job = front()
 		local t0 = T.clock()
 		T.Deadline(finish)
@@ -92,9 +125,9 @@ pump = function()
 		local ok, err = coroutine.resume(job.co)
 		job.phase = Phase.Enter(outer) or job.phase
 		T.Deadline(huge)
-		local spent = T.clock() - t0
-		job.cpu = job.cpu + spent
-		Phase.jobs[job.kind] = (Phase.jobs[job.kind] or 0) + spent
+		local used = T.clock() - t0
+		job.cpu = job.cpu + used
+		Phase.jobs[job.kind] = (Phase.jobs[job.kind] or 0) + used
 		if coroutine.status(job.co) == "dead" then
 			-- By identity: the job's own callback may have cancelled it already.
 			for i = 1, #queue do
@@ -130,12 +163,8 @@ pump = function()
 				end
 			end
 		end
-	end
-	lastSpent = T.clock() - began
-	-- an idle gap is no frame to measure
-	if not queue[1] then
-		lastStart = nil
-	end
+	until T.clock() >= finish
+	Mesh.Spent(T.clock() - started)
 	schedule()
 end
 
@@ -149,9 +178,9 @@ local function enqueue(callback, fn, finish)
 	return job
 end
 
----Queues fn to run sliced in the walks' frame budget, never inside this call; callback(nil, "error") answers when fn
----fails. With `finish`, fn's return value goes to finish(value) outside the coroutine once the job has ended. Returns
----the job, which Mesh.Cancel drops.
+---Queues fn to run sliced in the planner's frame allowance, never inside this call; callback(nil, "error") answers
+---when fn fails. With `finish`, fn's return value goes to finish(value) outside the coroutine once the job has ended.
+---Returns the job, which Mesh.Cancel drops.
 Mesh.Queue = enqueue
 
 ---Drops a queued walk; one already searching stops and releases its tiles. The job is marked cancelled, which
@@ -198,8 +227,9 @@ function Mesh.Busy()
 	return busy
 end
 
----Queues decoding tiles `keys` (row * T.ROW + col) of `map` for a reader outside a walk, in the walks' frame budget:
----callback(tiles) gets each prepared tile (MeshTile.Prepare) by key, none for a key the map lacks; nil on an error.
+---Queues decoding tiles `keys` (row * T.ROW + col) of `map` for a reader outside a walk, in the planner's frame
+---allowance: callback(tiles) gets each prepared tile (MeshTile.Prepare) by key, none for a key the map lacks; nil on
+---an error.
 function Mesh.Decode(map, keys, callback)
 	local job = enqueue(callback, function()
 		local tiles = {}

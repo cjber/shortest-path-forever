@@ -54,6 +54,7 @@ end
 local function drain()
 	local frames = 0
 	while #queue > 0 do
+		driver.tick()
 		table.remove(queue, 1)()
 		frames = frames + 1
 		assert(frames < 10000, "the route search settles")
@@ -131,14 +132,8 @@ check(1005, 1006, 0, -6, mesa)
 check(1006, 1005, 6, 6)
 check(1027, 1028, 0, -6, mesa)
 check(1028, 1027, -6, -6)
--- With no frame budget the search from both floors finishes, on a fresh map, before the floor settles; the replan
--- from the settled floor must search again rather than reuse its costs (#1530).
-do
-	local budget = ns.Path.budget
-	ns.Path.budget = math.huge
-	check(1009, 1010, 0, -9)
-	ns.Path.budget = budget
-end
+-- A fresh map's floor settles while the search runs: the replan from the settled floor searches again rather than
+-- reuse the costs measured from both floors (#1530).
 check(1009, 1010, 0, -9)
 check(1010, 1009, 3, 3)
 

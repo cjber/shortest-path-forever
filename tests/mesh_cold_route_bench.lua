@@ -1,6 +1,7 @@
 -- The first walk after login against the next one (#1330): one sliced Mesh.Request with an empty tile cache, then the
--- same request again. Reports the frames each took, the worst frame against Mesh.budget and the issue's 2 ms frame,
--- and how many tiles each decoded. A repeated plan reuses the decoded tiles: the warm walk decodes none.
+-- same request again. Reports the frames each took, the worst frame against Mesh.shown (the 4 ms both queues keep to
+-- once a route is drawn) and the issue's 2 ms frame, and how many tiles each decoded. A repeated plan reuses the
+-- decoded tiles: the warm walk decodes none.
 -- luajit -joff tests/mesh_cold_route_bench.lua
 -- Built tiles always; on the real walking mesh (Data/MeshIndex.lua or MESH_CROP) also the issue's pairs the pack holds.
 package.path = "tests/?.lua;" .. package.path
@@ -58,7 +59,7 @@ local function run(label, map, a, b, warmDecodes)
 	print(
 		string.format(
 			"%-36s %7.1f yd  cold %3d frames, worst %s, %3d decodes  warm %3d frames, worst %s, %3d decodes"
-				.. "  (budget %g ms, issue frame 2 ms)",
+				.. "  (allowance %g ms, issue frame 2 ms)",
 			label,
 			cold.length,
 			coldFrames,
@@ -67,7 +68,7 @@ local function run(label, map, a, b, warmDecodes)
 			warmFrames,
 			warmWorst,
 			warmDecoded,
-			Mesh.budget
+			Mesh.shown
 		)
 	)
 end

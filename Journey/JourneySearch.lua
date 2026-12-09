@@ -44,6 +44,15 @@ local search
 local FinishSearch
 -- The mode this journey's walks were searched in, and the hazards they keep away from (Hazards.lua).
 local waterMode
+-- Whether a first search is running with nothing drawn to follow. It is exactly search.initial, the state
+-- JourneyStatus reports as loading; the planner's frame allowance (Routing/MeshQueue.lua) reads it to give such a
+-- search the frame's one-off work instead of the 4 ms a drawn route leaves.
+local function Waiting()
+	local mesh = ns.Mesh
+	if mesh then
+		mesh.waiting = search ~= nil and search.initial == true
+	end
+end
 ---@type SPFRoutePolicy
 local routePolicy = "normal"
 ---@type SPFHazards?
@@ -415,6 +424,7 @@ FinishSearch = function()
 	end
 	ReleaseConnectorRows()
 	search = nil
+	Waiting()
 	ReleaseCosts()
 	if keep then
 		if provisional and Search.timing then
@@ -428,6 +438,7 @@ end
 
 local function Render(planned, forced)
 	search = search or { initial = not followed }
+	Waiting()
 	search.candidate, search.forced = planned, forced
 	local resume = Walks.NeedsPrepare(followed, progress.index)
 	search.refine = followed and (not followed.prepared or resume)
@@ -512,6 +523,7 @@ local function RefreshCosts(forced, replace)
 	CancelPaths()
 	pairProbes = {}
 	search = { initial = not followed, forced = forced, replace = replace or (search and search.replace) }
+	Waiting()
 	local here = Here()
 	if here and goal then
 		-- The start could be on a street or under it: plan from both, and again once the floor settles.
@@ -883,6 +895,7 @@ end
 function Search.Cancel()
 	CancelPaths()
 	search = nil
+	Waiting()
 end
 
 -- A goal is about to start: stops the work in flight and forgets the measured costs, keeping the batches a repeated
@@ -918,6 +931,7 @@ function Search.Reset()
 	Search.Clear(false)
 	DiscardBatches()
 	search = nil
+	Waiting()
 	-- plannerCache is kept: Planner.Plan rebuilds the graph itself whenever an input it was built from differs (its
 	-- CACHE_KEYS, waterWalking and hazards among them) and rewrites the two endpoints for the new journey, so a
 	-- journey started after this one plans against a warm graph instead of paying the whole build on its first
@@ -991,6 +1005,7 @@ local function Start(point, route, state, listener, replace, policy, retry)
 	goal, followed, progress, publish = point, route, state, listener
 	ReleaseConnectorRows()
 	search = nil
+	Waiting()
 	floorUnsure, floorCheckedAt = nil, nil
 	waterMode = (ns.JourneyWaterWalking())
 	origin = nil

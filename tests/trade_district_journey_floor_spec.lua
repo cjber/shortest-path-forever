@@ -32,11 +32,11 @@ for _, file in ipairs({
 	driver.load(file)
 end
 ns.MeshTile.inflate = mesh.inflate
--- Every clock read costs a tenth of the budget, so slices end alike however loaded the machine is.
+-- Every clock read costs a tenth of the drawn-route allowance, so slices end alike however loaded the machine is.
 do
 	local now = 0
 	ns.Path.clock = function()
-		now = now + ns.Path.budget / 10
+		now = now + ns.Mesh.shown / 10
 		return now
 	end
 	ns.MeshTile.clock = ns.Path.clock

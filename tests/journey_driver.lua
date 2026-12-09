@@ -461,6 +461,10 @@ return {
 			end
 		end
 	end,
+	-- One client frame's clock, as GetTime reports it: no event, timer, OnUpdate or search runs.
+	tick = function(ms)
+		now = now + (ms or 16)
+	end,
 	-- How many shown frames wait on a later frame: one per subscriber while a burst is queued, none otherwise.
 	queued = function()
 		local count = 0

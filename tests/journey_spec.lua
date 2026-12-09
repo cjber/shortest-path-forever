@@ -278,10 +278,10 @@ for _, destination in ipairs({ { map = 1, x = 6400, y = 100 }, { map = 0, x = -3
 			live.load(file)
 		end
 		addon.MeshTile.inflate = mesh.inflate
-		-- Every clock read costs a tenth of the budget, so slices end alike however loaded the machine is.
+		-- Every clock read costs a tenth of the drawn-route allowance, so slices end alike however loaded the machine is.
 		local now = 0
 		addon.Path.clock = function()
-			now = now + addon.Path.budget / 10
+			now = now + addon.Mesh.shown / 10
 			return now
 		end
 		addon.MeshTile.clock = addon.Path.clock

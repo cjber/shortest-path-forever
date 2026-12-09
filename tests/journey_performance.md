@@ -4,10 +4,12 @@ The addon loads the walking mesh index and compressed tile scripts at login. A r
 only the tiles it needs (`docs/nav-format.md`). Decoded tiles are cached up to `MeshTile.limit`, least
 recently used first, and a running search pins the tiles it holds.
 
-Walks run on their own queue under `Mesh.Allowance` (3 ms a frame on the move, the frame's headroom up to 24 ms standing); plans, orderings and callbacks run on the plain queue
-under `Path.budget` (2.5 ms). Both budgets are cooperative: one native call or garbage
-collection can exceed them. Combat pauses both queues until it ends. No event, tooltip, click or callback plans in its
-own frame: it starts a job and shows the answer when it lands (`tests/frame_budget_spec.lua`).
+Walks and plans share one frame allowance (`Mesh.Allowance` in `Routing/MeshQueue.lua`): while a journey search is in
+flight with nothing drawn to follow, it is 16 ms on the move or what a 30 fps frame leaves standing once the rest of
+the game is spent, 16 to 30 ms; once a route is drawn both queues keep to 4 ms a frame between them. The allowance is
+cooperative: one native call or garbage collection can exceed it. Combat pauses both queues until it ends. No event,
+tooltip, click or callback plans in its own frame: it starts a job and shows the answer when it lands
+(`tests/frame_budget_spec.lua`).
 
 The journey search uses lower bounds (the distance in the plane, which no walk beats) to decide which endpoint walks
 still need exact costs. A feasible plan uses a single earliest label per arrival state to find a valid incumbent

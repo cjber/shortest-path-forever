@@ -84,12 +84,12 @@ for _, name in ipairs(files) do
 	assert(loadfile(name .. ".lua"))("ShortestPathForever", ns)
 end
 env.unpack((assert(os.getenv("SPF_MESH_PACK"), "set SPF_MESH_PACK to a pack tools/baker/mesh_blocks.py wrote")))
--- Each walk runs inside one pump with no frame budget.
+-- Each walk runs inside one pump with no frame allowance.
 local pending
 ns.Mesh.after = function(fn)
 	pending = fn
 end
-ns.Mesh.budget = math.huge
+ns.Mesh.limit = math.huge
 local function walk(map, a, b)
 	local points, why
 	ns.Mesh.Find(map, a, b, function(found, reason) points, why = found, reason end)

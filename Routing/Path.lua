@@ -15,9 +15,8 @@ ns.Path = Path
 local Mesh, T = ns.Mesh, ns.MeshTile
 local huge, sqrt, max = math.huge, math.sqrt, math.max
 
--- Milliseconds of plain work a frame. A slice overruns it by about half a millisecond, inside the 3 ms frame rule
--- (#1080). The walks keep their own budget (Mesh.budget).
-Path.budget = 2.5
+-- Plain work runs under the frame allowance the walks also use (Mesh.Allowance, Routing/MeshQueue.lua): the two
+-- queues share it.
 Path.clock = debugprofilestop or function()
 	return os.clock() * 1000
 end
@@ -82,7 +81,7 @@ pump = function()
 		return
 	end
 	local began = Path.clock()
-	deadline = began + Path.budget
+	deadline = began + Mesh.Allowance(began)
 	repeat
 		local job = table.remove(queue, 1)
 		if not job then
@@ -120,12 +119,14 @@ pump = function()
 		end
 	until Path.clock() >= deadline
 	deadline = huge
-	Path.work.frames, Path.work.cpu = Path.work.frames + 1, Path.work.cpu + Path.clock() - began
+	local spent = Path.clock() - began
+	Mesh.Spent(spent)
+	Path.work.frames, Path.work.cpu = Path.work.frames + 1, Path.work.cpu + spent
 	schedule()
 end
 
--- Idle work skips frames a queued job or walk holds or one since the last call spent, so they never share a budget.
--- Both queues are asked every time, so each forgets the frames it reported.
+-- Idle work skips frames a queued job or walk holds or one since the last call spent, so they never share a frame's
+-- allowance. Both queues are asked every time, so each forgets the frames it reported.
 function Path.Busy()
 	local busy = pumped or #queue > 0
 	pumped = false

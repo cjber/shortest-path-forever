@@ -1,5 +1,6 @@
 -- Routing/MeshQueue.lua: a paused job keeps its coroutine and runs on when resumed, a search already under way keeps
--- its slot (the search state is shared), a finished job is done, and Busy reports frames the queue ran.
+-- its slot (the search state is shared), a finished job is done, Busy reports frames the queue ran, and one frame
+-- allowance is shared by the walks and the plain queue.
 local t = 0
 local ns = {
 	Mesh = { Release = function() end },
@@ -19,7 +20,7 @@ local pending
 Mesh.after = function(fn)
 	pending = fn
 end
-Mesh.budget = 1.5 -- one resume a frame under the clock above
+Mesh.limit = 1.5 -- one resume a frame under the clock above
 
 local function frame()
 	local fn = pending
@@ -120,23 +121,80 @@ assert(answers == 1, "the callback ran " .. answers .. " times")
 assert(#reported == 1 and tostring(reported[1]):find("callback broke"), "its error reaches the error handler once")
 print("mesh queue: a Decode callback that errors answers once")
 
--- The frame's allowance: the moving budget on the move or when the client cannot say; standing, the headroom left in
--- a 30 fps frame once the rest of the frame is spent, between the moving budget and Mesh.most.
-local speed
+-- One frame's allowance is shared by the walks and the plain queue: while the player waits for a route the search is
+-- the frame's one-off work, 16 ms on the move or what a 30 fps frame leaves standing (16 to 30 ms); once a route is
+-- drawn both queues keep to 4 ms. What one queue already spent comes off the other's share. A frame is the client's
+-- GetTime, which steps here one call at a time.
+local speed, now, clientFrame = 7, 0, 0
 _G.GetUnitSpeed = function()
 	return speed
 end
-speed = 7
-assert(Mesh.Allowance(0) == Mesh.budget, "moving keeps the frame rule")
-speed = 0
-Mesh.budget, Mesh.most = 3, 24
-local light = Mesh.Allowance(1000 / 60)
-assert(light > Mesh.budget and light <= Mesh.most, "standing takes the light frame's headroom, got " .. light)
-local now = 1000 / 60
-for _ = 1, 4 do
-	now = now + 60
-	Mesh.Allowance(now)
+_G.GetTime = function()
+	return clientFrame
 end
-assert(Mesh.Allowance(now + 60) == Mesh.budget, "a heavy frame leaves only the moving budget")
-_G.GetUnitSpeed = nil
-print("mesh queue: allowance follows the frame's headroom standing, the frame rule moving")
+local function nextFrame(ms)
+	now = now + ms
+	clientFrame = clientFrame + 1
+	return now
+end
+Mesh.limit = nil
+Mesh.waiting = true
+assert(Mesh.Allowance(now) == 16, "waiting on the move: the 16 ms floor")
+
+-- 40 light standing frames of 2 ms: the rest of the game's frame time falls, and the allowance rises off the floor
+-- towards the 30 ms cap.
+speed = 0
+for _ = 1, 40 do
+	Mesh.Allowance(nextFrame(2))
+end
+local standing = Mesh.Allowance(nextFrame(2))
+assert(standing > 16 and standing <= 30, "standing on a light frame takes the headroom, got " .. standing)
+Mesh.Spent(5)
+local left = Mesh.Allowance(now)
+assert(
+	math.abs(left - (standing - 5)) < 1e-9,
+	"the second pump gets what the first left, got " .. left .. " of " .. standing
+)
+
+-- A heavy frame leaves the floor for a waiting player standing still.
+assert(Mesh.Allowance(nextFrame(60)) == 16, "a heavy frame leaves the 16 ms floor")
+
+-- With a route drawn both queues refine it under 4 ms a frame.
+Mesh.waiting = false
+assert(Mesh.Allowance(nextFrame(2)) == 4, "a drawn route keeps the frame to 4 ms")
+Mesh.Spent(1)
+assert(Mesh.Allowance(now) == 3, "the rest of the frame goes to the other queue")
+
+-- A frame only the walk pump ran, then a frame the plain pump opens alone: the new frame's own share is whole, not
+-- reduced by what the walk pump spent on the last one.
+Mesh.Spent(3)
+assert(Mesh.Allowance(nextFrame(2)) == 4, "the queue that opens a frame is not charged for the frame before")
+_G.GetUnitSpeed, _G.GetTime = nil, nil
+print("mesh queue: allowance is one frame's work while waiting, 4 ms once a route is drawn")
+
+-- Combat pauses the queue until it ends, as the plain queue does.
+local inCombat, combatFrame = true, nil
+_G.InCombatLockdown = function()
+	return inCombat
+end
+_G.CreateFrame = function()
+	combatFrame = {
+		SetScript = function(self, _, fn)
+			self.onEvent = fn
+		end,
+		RegisterEvent = function() end,
+		UnregisterEvent = function() end,
+	}
+	return combatFrame
+end
+Mesh.limit = 1.5
+local held = job("combat", 1)
+frame()
+assert(not held.started and combatFrame, "a walk waits for combat to end")
+inCombat = false
+combatFrame.onEvent(combatFrame)
+frame()
+frame()
+assert(held.done, "the walk runs once combat ends")
+_G.InCombatLockdown, _G.CreateFrame = nil, nil
+print("mesh queue: combat pauses the queue until it ends")

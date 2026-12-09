@@ -39,7 +39,7 @@ other addons build on.
 Not specs: run them with `luajit -joff`.
 
 - `journey_bench.lua` prints every search and the worst frame of a journey. AGENTS.md keeps
-  that frame under 3 ms; `journey_performance.md` has the search's own 2 ms budget and how it is shared.
+  that frame under 3 ms; `journey_performance.md` has the shared frame allowance and how it is split.
 - `hearth_savings_bench.lua` checks the Hearthstone comparison's plan; `SPF_BENCH_STRICT=1` adds its 3 ms budget.
 - `planner_speed_bench.lua` checks that a run-speed change reuses the planner's graph.
 - `runtime_bench.lua` and `activity_bench.lua` drive the whole client, so they need `tools/fetch_blizzard_ui.sh` run

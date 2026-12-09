@@ -67,10 +67,10 @@ ns.faction, ns.db.debug = "Horde", true
 ns.Print = function(message)
 	error(message)
 end
--- Every clock read costs a tenth of the plain budget, so walks and plans slice often, whatever the machine.
+-- Every clock read costs a tenth of the drawn-route allowance, so walks and plans slice often, whatever the machine.
 local now = 0
 ns.Path.clock = function()
-	now = now + ns.Path.budget / 10
+	now = now + ns.Mesh.shown / 10
 	return now
 end
 ns.MeshTile.clock = ns.Path.clock

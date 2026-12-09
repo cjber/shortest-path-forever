@@ -12,12 +12,12 @@
 local ns, places, landmass, shard = ...
 local Mesh = ns.Mesh
 
--- Each search runs inside one pump with no frame budget, and a failed search fails the bake.
+-- Each search runs inside one pump with no frame allowance, and a failed search fails the bake.
 local pending
 Mesh.after = function(fn)
 	pending = fn
 end
-Mesh.budget = math.huge
+Mesh.limit = math.huge
 geterrorhandler = function()
 	return function(err)
 		error(err, 0)

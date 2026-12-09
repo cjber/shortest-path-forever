@@ -35,7 +35,7 @@ Things reached indirectly: none of them is dead code, even when no file calls it
   `release_check.py` and `changelog.py`.
   `tools/bake_mesh_walks.lua` writes `Data/Walks.lua` from a mesh pack; `tools/baker/bake.sh` builds pinned
   TrinityCore extractors and runs `trinity.py`.
-- Test seams: `Path.after`, `Path.clock` and `Path.budget` are replaced by specs. Specs that load Journey without
+- Test seams: `Path.after`, `Path.clock` and `Mesh.limit` are replaced by specs. Specs that load Journey without
   the walking search get `tests/path_fake.lua`, the whole `ns.Path` surface Journey calls; Journey has no
   branch for a missing or partial `ns.Path`. Planner.Plan's
   `exactMaps` option has no runtime caller; planner_spec and journey_optimal_spec use it for exact-cost
