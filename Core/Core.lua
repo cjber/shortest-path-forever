@@ -60,6 +60,7 @@ local DEFAULTS = {
 	townServiceRepair = false,
 	townServiceBank = true,
 	townServiceMailbox = true,
+	townServiceCooking = true,
 	townServiceAuction = true,
 	townServiceTransmog = true,
 	townServiceBattlemaster = true,

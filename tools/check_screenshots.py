@@ -44,8 +44,8 @@ PLANNER = (
     "UI/FlightLines.lua",
 )
 TRACKER = ("tools/screenshots_tracker.py", *PLANNER)
-SERVICES = ("tools/screenshots_services.py",)
-TOWN = ("tools/screenshots_town.py", "media/TownGroup.tga")
+SERVICES = ("tools/screenshots_services.py", "media/CookingFire.tga")
+TOWN = ("tools/screenshots_town.py", "media/TownGroup.tga", "media/CookingFire.tga")
 SOURCES = {
     "arrival.png": ("tools/screenshots_arrival.py",),
     "cast_prompt.png": ("UI/Arrow.lua",),
@@ -62,12 +62,14 @@ SOURCES = {
     "minimap.png": PLANNER,
     "services.png": SERVICES,
     "services_better.png": SERVICES,
+    "services_cooking.png": SERVICES,
     "services_filters.png": SERVICES,
     "services_roles.png": SERVICES,
     "services_search.png": SERVICES,
     "services_transmog.png": SERVICES,
     "stops.png": PLANNER,
     "town_services.png": TOWN,
+    "town_services_cooking.png": TOWN,
     "town_services_zoom.png": TOWN,
     "tracker.png": TRACKER,
 }

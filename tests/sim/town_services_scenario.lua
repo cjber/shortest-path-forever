@@ -137,7 +137,11 @@ scenario(
 		local wears = {}
 		for _, list in ipairs({ ns.NearbyGroups.vendors, ns.NearbyGroups.services }) do
 			for _, entry in ipairs(list) do
-				wears[#wears + 1] = entry.tracking
+				if entry.art then
+					assert(ns.Art.File(entry.art), entry.art .. " is the addon's own map art")
+				else
+					wears[#wears + 1] = entry.tracking
+				end
 			end
 		end
 		for _, map in ipairs({ ns.NearbyGroups.roles, ns.NearbyGroups.professions }) do
@@ -173,6 +177,36 @@ scenario(
 			end
 		end
 		assert(foundIcon and foundWeapon, "the blacksmithing mark and the weapon master are drawn")
+
+		-- A permanent cooking fire has no client mark: its pin wears the addon's own campfire (#1542).
+		local cooking = group("services", "cooking", "Cooking fire", nil)
+		cooking.art = "CookingFire"
+		groups[5] = cooking
+		-- A new index table, so the layer rebuilds its entries: it reuses the one it built last.
+		index = {
+			bank = index.bank,
+			innkeeper = index.innkeeper,
+			["profession:164"] = index["profession:164"],
+			weapon = index.weapon,
+			cooking = { place(6, "Campfire", -11000, -2000) },
+		}
+		sim:input(function()
+			ns.RefreshTownServices()
+		end)
+		sim:advance(0.2)
+		local fireFile = ns.Art.File("CookingFire")
+		local foundFire, foundFireAtlas
+		for _, pin in ipairs(pins.active) do
+			for _, point in ipairs(pin.cluster.services) do
+				if point.entry.id == 6 then
+					foundFire = pin.Texture:GetTexture() == fireFile
+					foundFireAtlas = pin.Texture:GetAtlas()
+				end
+			end
+		end
+		assert(foundFire, "the cooking fire pin wears the addon's own campfire art")
+		assert(foundFireAtlas == nil, "and no client atlas, so it never borrows another service's mark")
+
 		sim:input(function()
 			ns.SetTownServiceGroupShown(groups[4], false)
 		end)

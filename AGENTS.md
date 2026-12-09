@@ -106,7 +106,10 @@ CMaNGOS classic-db where named. Live client values win wherever the client offer
 - `Data/Services.lua` (food and drink, profession goods, trainers, mage portal trainers, battlemasters and mailboxes): `ItemSparse`,
   `ItemXItemEffect`, `SpellEffect`, `SkillLineAbility` and related tables with classic-db vendor, trainer and
   battlemaster tables; mailbox locations are classic-db `gameobject_template` rows of type `GAMEOBJECT_TYPE_MAILBOX`
-  joined to `gameobject` spawns. QuestieDB's `foodType` is 0 for every vendor item and it has no trainer spells. Forever's own
+  joined to `gameobject` spawns. Cooking fires are the classic-db type-8 `GAMEOBJECT_TYPE_SPELL_FOCUS` templates whose
+  `data0` is SpellFocusObject 4 (Cooking Fire) and that have a persistent spawn; each station's Forever coordinates are
+  read from QuestieDB's `Object` spawns at runtime (spell-created campfires have no template or spawn row, so are never
+  listed). QuestieDB's `foodType` is 0 for every vendor item and it has no trainer spells. Forever's own
   trainers are in neither database nor any client table, so `tools/gen_services.py` types each one's role by NPC ID
   (`FOREVER_CLASS_TRAINERS`, `FOREVER_PROFESSION_TRAINERS`); without them Zephras Isle listed no trainer (#1082).
 - `Data/SpellTargets.lua` (spells and on-use items that target another unit): `SpellEffect.ImplicitTarget`,

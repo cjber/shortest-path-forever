@@ -351,6 +351,7 @@ env.EventUtil = {
 setfenv(assert(loadfile("Locales/enUS.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("Data/Services.lua")), env)("ShortestPathForever", ns)
 ns.Mailboxes = {}
+ns.CookingFires = {}
 -- The fixture class trainers for the player's class, beside the companion addon's own list.
 ns.ClassTrainers = { [7] = 1 }
 for _, file in ipairs({
@@ -441,7 +442,7 @@ assert(navigated[#navigated][5] == "Warrior trainer", "a service chosen from the
 assert(mapOpens == opensBefore, "the minimap's menu routes without opening the world map")
 for _, item in ipairs(groups) do
 	assert(
-		type(item.tracking) == "string" and item.tracking ~= "",
+		type(item.tracking) == "string" and item.tracking ~= "" or item.art ~= nil,
 		"every group carries the tracking atlas its world map pin wears: " .. item.key
 	)
 end

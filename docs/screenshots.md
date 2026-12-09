@@ -38,12 +38,14 @@ pixels never enter product media.
 | `services_better.png` | The same tab for that hunter at level 25 with a bow: Dalmond still sells only Sharp Arrow, so a one-line row under Arrows offers Razor Arrow in Darnassus with its own time and the upgrade arrow on its icon; Auberdine already sells the best food and drink for 25 |
 | `services_search.png` | The same tab while `water` is typed into its search box: the nearest food and drink vendors selling something that matches, each row naming only the item that matched |
 | `services_roles.png` | The same tab's class, portal and battlemaster rows on their own: the class trainer and portal trainer in Darnassus, and the battlemaster there, each with the boat's time |
+| `services_cooking.png` | The Services section on its own: the permanent cooking fire row, wearing the addon's own campfire, naming the nearest station and its walking time |
 | `town_services.png` | Stormwind City zoomed out: services of the same kind share that kind's tracking icon, and only different kinds of service that truly overlap share the addon's own market stall, with the group's services and the click journey hint in the tooltip |
 | `town_services_zoom.png` | The same city zoomed into the Trade District at full zoom: one pin per NPC, each wearing its own tracking icon (the repairer's anvil, the auctioneer's coins, the baker's bread and milk), with close pins spread so none is hidden |
+| `town_services_cooking.png` | The same city with a permanent cooking fire hovered: its pin wears the addon's own campfire, and the tooltip names the service and the station |
 | `demo.gif` | Eight-second montage: route pulse/settle, tracker countdown and gliding compass; under 0.5 MB |
 
-`tools/screenshots_services.py` draws the services scene,
-`tools/screenshots_town.py` the two town services scenes, on `tools/screenshots_maps.py`'s shared map frame;
+`tools/screenshots_services.py` draws the services scenes,
+`tools/screenshots_town.py` the three town services scenes, on `tools/screenshots_maps.py`'s shared map frame;
 `tools/screenshots_tracker.py` the detached tracker's heading, and
 `tools/screenshots_arrival.py` the arrival pin and its tinted compass.
 `tools/screenshots_floors.py` draws the stop above the ground at Sentinel Hill.

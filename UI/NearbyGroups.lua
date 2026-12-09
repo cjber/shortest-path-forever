@@ -11,6 +11,7 @@ local L = ns.L
 -- types/Addon.lua (SPFVendorGroup and SPFServiceGroup).
 --
 -- `icon` is what the Nearby services row shows: the goods' own item for a vendor, the tracking atlas for a service.
+-- `art` names the addon's own file art a group wears instead of a tracking atlas, on its row and its map pin alike.
 -- `tracking` is the atlas the world map's service pin wears: the client's minimap tracking art, or the world map's own
 -- marks where the tracking sheet has none, so a pin looks like the map's own and never a square item icon. Each kind
 -- of service the map filter lists wears its own, so no pin borrows another service's mark (#978, #985); every name is
@@ -23,6 +24,8 @@ local L = ns.L
 -- - Weapons and armour: the minimap's steel armoury shield (`Warfronts-BaseMapIcons-Empty-Armory-Minimap`), not the
 --   transmogrifier's purple banners, which belong to the transmogrifier.
 -- - Weapon master: the tracking sheet's sword (`UpgradeItem-32x32`), apart from the class trainer's book.
+-- - Cooking fire: the addon's own campfire (`media/CookingFire.tga`, `art`), since no atlas marks a permanent cooking
+--   station and the cooking profession's mark belongs to its trainer (#1542).
 
 -- Vendors grouped by what they sell: QuestieDB's item class and subclass, and the food and drink item IDs in
 -- Data/Services.lua.
@@ -73,6 +76,12 @@ local SERVICES = {
 		tracking = "poi-transmogrifier",
 	},
 	{ key = "mailbox", label = L["Mailbox"], icon = "Mailbox", tracking = "Mailbox" },
+	{
+		key = "cooking",
+		label = L["Cooking fire"],
+		art = "CookingFire",
+		tip = L["A permanent fire for cooking recipes that need one."],
+	},
 }
 
 -- The trainers' map art, by group key: the class trainer's book, the weapon master's sword and the battlemaster's

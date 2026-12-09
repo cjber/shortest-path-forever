@@ -8,6 +8,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen_services import (
     battlemasters,
     class_trainers,
+    cooking_fires,
     food_and_drink,
     mailboxes,
     portal_trainers,
@@ -108,6 +109,24 @@ class MailboxTest(unittest.TestCase):
                 {"id": 3, "map": 1, "x": 3.5, "y": 4.5},
             ],
         )
+
+
+class CookingFireTest(unittest.TestCase):
+    def test_only_spawned_cooking_focus_objects_are_stations(self):
+        templates = [
+            {"entry": "20", "type": "8", "data0": "4"},
+            {"entry": "10", "type": "8", "data0": "4"},
+            {"entry": "30", "type": "8", "data0": "1"},
+            {"entry": "40", "type": "5", "data0": "4"},
+            {"entry": "50", "type": "8", "data0": "4"},
+        ]
+        spawns = [
+            {"guid": "1", "id": "20"},
+            {"guid": "2", "id": "40"},
+            {"guid": "3", "id": "30"},
+            {"guid": "4", "id": "20"},
+        ]
+        self.assertEqual(cooking_fires(templates, spawns), [20])
 
 
 class SkillTest(unittest.TestCase):
