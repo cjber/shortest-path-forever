@@ -48,6 +48,7 @@ end
 """
 
 PKGMETA = "package-as: ShortestPathForever\n\nignore:\n  - tools\n"
+MOVE = "\nmove-folders:\n"
 
 
 def varints(values):
@@ -108,7 +109,7 @@ class MeshBlocksTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as temporary:
             root = Path(temporary)
             mesh_blocks.write(root, tiles, groups(tiles, data))
-            files = list(root.glob("Mesh/*/Tiles.lua"))
+            files = [root / path for path in mesh_blocks.mesh_files(root) if "/Tiles" in path]
             self.assertEqual(len(files), 2)
             for path in files:
                 text = path.read_bytes()
@@ -160,15 +161,15 @@ class MeshBlocksTest(unittest.TestCase):
         files = mesh_blocks.pack(blobs, {})
         blocks = {}
         for path, text in files.items():
-            if path.endswith("Tiles.lua") and "Far" not in path:
+            if "/Tiles" in path and "Far" not in path:
                 self.assertTrue(len(text) <= mesh_blocks.CAP or text.count(b"\nT[") == 1, path)
-                blocks[path.split("/")[1]] = sorted(
+                blocks[path] = sorted(
                     int(line[2 : line.index(b"]")]) for line in text.split(b"\n") if line.startswith(b"T[")
                 )
         # The curve runs 10_20, 11_20, 11_21, 10_21, then 40_40.
         self.assertEqual(sorted(blocks.values()), [[10020, 11020], [10021, 11021], [40040]])
-        self.assertNotIn(".toc", "".join(files))
-        self.assertIn('<Script file="ShortestPathForeverMesh0_001\\Tiles.lua"/>', files[mesh_blocks.MANIFEST])
+        self.assertIn("Tiles003.lua\n", files["Mesh/ShortestPathForeverMesh0/ShortestPathForeverMesh0.toc"])
+        self.assertNotIn("Tiles004.lua", files["Mesh/ShortestPathForeverMesh0/ShortestPathForeverMesh0.toc"])
         index = files["Data/MeshIndex.lua"]
         self.assertIn("\t\t40040, 1, 3,\n", index)
 
@@ -193,8 +194,19 @@ class MeshBlocksTest(unittest.TestCase):
             mesh_blocks.write(root, two, groups(two))
             one = {(0, 1, 1): blob(b"c", b"", b"", b"")}
             names = mesh_blocks.write(root, one, groups(one))
-            self.assertEqual(names, ["ShortestPathForeverMesh0_001", "ShortestPathForeverMeshFar0_001"])
-            self.assertEqual(mesh_blocks.validate_pack(root, (root / mesh_blocks.INDEX).read_text()), names)
+            self.assertEqual(
+                names, ["Mesh/ShortestPathForeverMesh0/Tiles001.lua", "Mesh/ShortestPathForeverMeshFar0_001/Tiles.lua"]
+            )
+            self.assertEqual(
+                sorted(mesh_blocks.validate_pack(root, (root / mesh_blocks.INDEX).read_text())),
+                mesh_blocks.mesh_files(root),
+            )
+            self.assertFalse((root / "Mesh/ShortestPathForeverMesh1").exists())
+            old = root / "Mesh/ShortestPathForeverMesh0_001/Tiles.lua"
+            old.parent.mkdir()
+            old.write_bytes(b"old layout")
+            mesh_blocks.write(root, one, groups(one))
+            self.assertFalse(old.parent.exists())
             mesh_blocks.write(root, {}, {})
             self.assertEqual((root / ".pkgmeta").read_text(), PKGMETA)
             self.assertEqual(list((root / "Mesh").iterdir()), [root / mesh_blocks.MANIFEST])
@@ -222,12 +234,7 @@ class MeshBlocksTest(unittest.TestCase):
         index = mesh_blocks.pack(tiles, groups(tiles))["Data/MeshIndex.lua"]
         self.assertEqual(
             mesh_blocks.read_index(index),
-            [
-                "ShortestPathForeverMesh0_001",
-                "ShortestPathForeverMesh1_001",
-                "ShortestPathForeverMeshFar0_001",
-                "ShortestPathForeverMeshFar1_001",
-            ],
+            {0: (1, 1), 1: (1, 1)},
         )
         with self.assertRaises(ValueError):
             mesh_blocks.read_index(index.replace("1001, 1, 1,", "1001, 1, 3,"))
@@ -240,12 +247,97 @@ class MeshBlocksTest(unittest.TestCase):
             self._pack(repo, {(1, 62, 62): blob(b"b", b"", b"", b"")})
             self._pack(pack, {(0, 1, 1): blob(b"a", b"", b"", b"")})
             names = mesh_blocks.import_pack(pack, repo)
-            self.assertEqual(mesh_blocks.mesh_names(repo), names)
+            self.assertEqual([n for n in mesh_blocks.mesh_files(repo) if "/Tiles" in n], names)
             for filename in (mesh_blocks.INDEX, mesh_blocks.MANIFEST):
                 self.assertEqual((repo / filename).read_bytes(), (pack / filename).read_bytes())
-            (pack / "Mesh" / names[0] / "Tiles.lua").unlink()
+            (pack / names[0]).unlink()
             with self.assertRaises(ValueError):
                 mesh_blocks.import_pack(pack, repo)
+
+    def _child(self, root):
+        self._pack(root, {(0, 1, 1): blob(b"a", b"", b"", b"")})
+        return root / "Mesh/ShortestPathForeverMesh0"
+
+    def test_a_maps_tiles_are_one_load_on_demand_addon(self):
+        interface = mesh_blocks.main_interface()
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            two = {
+                (0, r, c): blob(b"a", noise(r * 7 + c, mesh_blocks.CAP * 2 // 5), b"", b"")
+                for r in (10, 11)
+                for c in (20, 21)
+            }
+            mesh_blocks.write(root, two, groups(two))
+            child = root / "Mesh/ShortestPathForeverMesh0"
+            self.assertEqual(
+                (child / "ShortestPathForeverMesh0.toc").read_text(),
+                f"## Interface: {interface}\n"
+                "## Title: Shortest Path Forever - Walking map (Eastern Kingdoms)\n"
+                "## Notes: Walkable ground for walking routes in Eastern Kingdoms. Loaded on arrival there.\n"
+                "## Group: ShortestPathForever\n"
+                "## LoadOnDemand: 1\n"
+                "## Dependencies: ShortestPathForever\n"
+                "## X-License: GPL-3.0-or-later\n"
+                "## IconTexture: Interface\\AddOns\\ShortestPathForever\\media\\Icon\n\n"
+                "Tiles001.lua\nTiles002.lua\n",
+            )
+            self.assertEqual(
+                sorted(p.name for p in child.iterdir()),
+                ["LICENSE", "ShortestPathForeverMesh0.toc", "Tiles001.lua", "Tiles002.lua"],
+            )
+            self.assertEqual((child / "LICENSE").read_bytes(), (ROOT / "LICENSE").read_bytes())
+            self.assertTrue(
+                (child / "Tiles001.lua")
+                .read_bytes()
+                .startswith(mesh_blocks.HEADER.encode() + b"local T = ShortestPathForeverMesh[0].tiles\n")
+            )
+
+    def test_the_manifest_lists_only_far_blocks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            self._child(root)
+            self.assertEqual(
+                (root / mesh_blocks.MANIFEST).read_text(),
+                '<Ui xmlns="http://www.blizzard.com/wow/ui/">\n'
+                '\t<Script file="ShortestPathForeverMeshFar0_001\\Tiles.lua"/>\n</Ui>\n',
+            )
+
+    def test_validate_refuses_a_toc_listing_a_missing_file_or_a_stale_interface(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            toc = self._child(root) / "ShortestPathForeverMesh0.toc"
+            index = (root / mesh_blocks.INDEX).read_text()
+            good = toc.read_text()
+            mesh_blocks.validate_pack(root, index)
+            toc.write_text(good + "Tiles002.lua\n")
+            with self.assertRaisesRegex(ValueError, r"--tocs"):
+                mesh_blocks.validate_pack(root, index)
+            toc.write_text(good.replace(f"Interface: {mesh_blocks.main_interface()}", "Interface: 10000"))
+            with self.assertRaisesRegex(ValueError, r"--tocs"):
+                mesh_blocks.validate_pack(root, index)
+            toc.write_text(good.replace("LoadOnDemand: 1", "LoadOnDemand: 0"))
+            with self.assertRaisesRegex(ValueError, r"--tocs"):
+                mesh_blocks.validate_pack(root, index)
+            toc.write_text(good)
+            (toc.parent / "LICENSE").write_bytes(b"other")
+            with self.assertRaisesRegex(ValueError, "stale or edited"):
+                mesh_blocks.validate_pack(root, index)
+            (toc.parent / "LICENSE").write_bytes((ROOT / "LICENSE").read_bytes())
+            (toc.parent / "notes.txt").write_text("x")
+            with self.assertRaisesRegex(ValueError, "not a file"):
+                mesh_blocks.validate_pack(root, index)
+
+    def test_tocs_rewrites_the_scaffolding_and_keeps_the_blocks(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            child = self._child(root)
+            tiles = (child / "Tiles001.lua").read_bytes()
+            (child / "ShortestPathForeverMesh0.toc").write_text("## Interface: 10000\n")
+            (child / "LICENSE").unlink()
+            (root / mesh_blocks.MANIFEST).write_text("")
+            mesh_blocks.refresh(root)
+            mesh_blocks.validate_pack(root, (root / mesh_blocks.INDEX).read_text())
+            self.assertEqual((child / "Tiles001.lua").read_bytes(), tiles)
 
     def test_package_requires_one_addon_and_a_complete_mesh_manifest(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -254,13 +346,20 @@ class MeshBlocksTest(unittest.TestCase):
             self._pack(root, {(0, 1, 1): blob(b"a", b"", b"", b"")})
             toc = root / "ShortestPathForever.toc"
             toc.write_text("Data\\MeshIndex.lua\nMesh\\Mesh.xml\n")
+            (root / ".pkgmeta").write_text(PKGMETA)
+            with self.assertRaisesRegex(SystemExit, "move-folders"):
+                check_package.validate_mesh(root)
+            (root / ".pkgmeta").write_text(
+                PKGMETA + MOVE + "  ShortestPathForever/Mesh/ShortestPathForeverMesh0: ShortestPathForeverMesh0\n"
+            )
             self.assertIsNone(check_package.validate_mesh(root))
-            self.assertEqual(check_package.POLICY.addons, ("ShortestPathForever",))
+            self.assertEqual(check_package.mesh_addons(root), ("ShortestPathForeverMesh0",))
             toc.write_text("Mesh\\Mesh.xml\nData\\MeshIndex.lua\n")
             with self.assertRaisesRegex(SystemExit, "must immediately follow"):
                 check_package.validate_mesh(root)
-            (root / mesh_blocks.MANIFEST).write_text(mesh_blocks.manifest([]))
-            with self.assertRaisesRegex(SystemExit, "scripts do not match"):
+            toc.write_text("Data\\MeshIndex.lua\nMesh\\Mesh.xml\n")
+            (root / mesh_blocks.MANIFEST).write_text(mesh_blocks.manifest({}))
+            with self.assertRaisesRegex(SystemExit, "--tocs"):
                 check_package.validate_mesh(root)
 
 

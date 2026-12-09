@@ -6,4 +6,4 @@ useDefault = true
 # the triangle-mesh blocks of tools/baker/mesh_blocks.py.
 [[allowlists]]
 description = "generated walking-map data"
-paths = ['''^Nav/Nav\d+(?:_\d+)?\.lua$''', '''^Mesh/[^/]+/Tiles\.lua$''']
+paths = ['''^Nav/Nav\d+(?:_\d+)?\.lua$''', '''^Mesh/[^/]+/Tiles\d*\.lua$''']

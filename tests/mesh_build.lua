@@ -638,7 +638,8 @@ function build.install(env, map, tiles, edgesByKey)
 		edgesByKey = costed(map, keys)
 	end
 	ShortestPathForeverMesh = ShortestPathForeverMesh or {}
-	local data = { side = GRID, digest = "built", index = {}, tiles = {}, far = { index = {}, tiles = {} } }
+	local data =
+		{ side = GRID, digest = "built", loaded = true, index = {}, tiles = {}, far = { index = {}, tiles = {} } }
 	local incoming = {}
 	local keys = {}
 	for key in pairs(tiles) do

@@ -369,6 +369,30 @@ local function diagonalMayReach(map, opts, starts, goals)
 	return true
 end
 
+-- The tiles an end's own search walks, by key: its tile, and each touching tile its triangles meet. A triangle on a
+-- seam may leave its tile only across that seam, as steep ground walked only downhill does (#1575).
+local function endTiles(map, ends, falls)
+	local tile, span = ends[1].tile, T.TILE_STEPS
+	local tiles = { [tile.key] = tile }
+	Mesh.Begin(map, { falls = falls })
+	for i = tile.row - 1, tile.row + 1 do
+		for j = tile.col - 1, tile.col + 1 do
+			local x0, y0 = (ORIGIN - i) * span, (ORIGIN - j) * span
+			local key = i * T.ROW + j
+			if not tiles[key] and T.Has(map, i, j) then
+				for _, e in ipairs(ends) do
+					if T.Touches(tile, e.t, x0, y0, x0 + span, y0 + span) then
+						tiles[key] = Mesh.Use(i, j)
+						break
+					end
+				end
+			end
+		end
+	end
+	Mesh.Release()
+	return tiles
+end
+
 -- The walk from ends `starts` to ends `goals` (place): its line ({ X, Y, z or tile and t, fall, link } in walking
 -- order), or nil.
 local function plan(map, starts, goals, opts, stats)
@@ -448,27 +472,37 @@ local function plan(map, starts, goals, opts, stats)
 	if best and best <= leaving(a, b, a.tile, b.tile) then
 		return line
 	end
-	local ga, gb = graph(a.tile.row, a.tile.col), graph(b.tile.row, b.tile.col)
-	if not (ga and gb) then
-		return line
-	end
-	local na, nb = tileNodes(map, a.tile) or NONE, tileNodes(map, b.tile) or NONE
 	-- a node whose straight lines to both ends already pass the known walk's cost is on no cheaper walk
 	local function inside(p)
 		return not best or dist(a.x, a.y, p.x, p.y) + dist(p.x, p.y, b.x, b.y) < best
 	end
-	local function targets(nodes, tile)
-		local list, nodeAt = {}, {}
-		for n, p in pairs(nodes) do
-			if p and inside(p) then
-				list[#list + 1] = { tile = tile, t = p.t, x = p.x, y = p.y }
-				nodeAt[#list] = n
+	-- graphs[key]: the gate graph of each end tile with one
+	local graphs = {}
+	-- the nodes of an end's tiles: its search's targets, and the gate-graph id of each
+	local function targets(tiles)
+		local keys, list, nodeAt = {}, {}, {}
+		for key in pairs(tiles) do
+			keys[#keys + 1] = key
+		end
+		table.sort(keys)
+		for _, key in ipairs(keys) do
+			local tile = tiles[key]
+			local g, nodes = graph(tile.row, tile.col), tileNodes(map, tile)
+			if g and nodes then
+				graphs[g.key] = g
+				for n, p in pairs(nodes) do
+					if p and inside(p) then
+						list[#list + 1] = { tile = tile, t = p.t, x = p.x, y = p.y, z = p.z }
+						nodeAt[#list] = g.key * KEY + n
+					end
+				end
 			end
 		end
 		return list, nodeAt
 	end
-	local toA, nodeOfA = targets(na, a.tile)
-	local toB, nodeOfB = targets(nb, b.tile)
+	local aTiles, bTiles = endTiles(map, starts, falls), endTiles(map, goals, falls)
+	local toA, nodeOfA = targets(aTiles)
+	local toB, nodeOfB = targets(bTiles)
 	if not (toA[1] and toB[1]) then
 		return line
 	end
@@ -479,10 +513,51 @@ local function plan(map, starts, goals, opts, stats)
 	-- excess doubles a round, so the searches stay near the walk's own cost; the factor sets only how many rounds run,
 	-- never which walk is found. A round whose L reaches a known walk's cost is the last.
 	-- each round resumes both searches from the labels the last one set aside
-	local function resume(r, tile, L)
-		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = { [tile.key] = true } })
+	local function resume(r, tiles, L)
+		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = tiles })
 		stats.expanded = stats.expanded + r.resume(L)
 		Mesh.Release()
+	end
+	-- An end's search over its tiles, from its ends to their nodes (in reverse, from the nodes to its ends), with Spread's
+	-- answer. Spread pins one crossing per polygon edge, so on steep ground at an end, walked only one way, it can run out
+	-- with no node reached where the walk bends on an edge (#1575); Run's turn points find those walks, as in drawEdge.
+	local function endSearch(tiles, ends, nodes, o)
+		local r = spread(tiles, ends, nodes, o)
+		if r.pruned or next(r.cost) then
+			return r
+		end
+		local from, to = copyEnds(ends), copyEnds(nodes)
+		Mesh.Begin(map, { falls = falls, rate = opts.rate, allow = tiles, reverse = o.reverse })
+		local s = Mesh.Running()
+		Mesh.Run(from, to)
+		stats.expanded, stats.searches = stats.expanded + s.expanded, stats.searches + 1
+		local paths = {}
+		for i, q in ipairs(to) do
+			if q.g then
+				r.cost[i] = q.g
+				local chain, path, root = Mesh.Trace(q), {}, 1
+				for k, c in ipairs(chain) do
+					path[k] = { c.X, c.Y, z = c.z, fall = c.fall, link = c.link and c.link * STEPS }
+				end
+				-- the ends share their point and differ by floor: the walk starts on the one at its first point's height
+				for e, p in ipairs(ends) do
+					if p.z == chain[1].z then
+						root = e
+						break
+					end
+				end
+				paths[i] = { chain = path, root = root }
+			end
+		end
+		Mesh.Release()
+		-- nothing was set aside, so no round adds to it
+		r.resume = function()
+			return 0
+		end
+		r.path = function(i)
+			return nil, paths[i].chain, paths[i].root
+		end
+		return r
 	end
 	local D, excess = max(dist(a.x, a.y, b.x, b.y), STEPS), 1 / 16
 	local rA, rB, st, back, U, meet
@@ -497,11 +572,11 @@ local function plan(map, starts, goals, opts, stats)
 			L = best
 		end
 		if rA then
-			resume(rA, a.tile, L)
-			resume(rB, b.tile, L)
+			resume(rA, aTiles, L)
+			resume(rB, bTiles, L)
 		else
-			rA = spread({ [a.tile.key] = true }, starts, toA, { limit = L, x = b.x, y = b.y })
-			rB = spread({ [b.tile.key] = true }, goals, toB, { limit = L, x = a.x, y = a.y, reverse = true })
+			rA = endSearch(aTiles, starts, toA, { limit = L, x = b.x, y = b.y })
+			rB = endSearch(bTiles, goals, toB, { limit = L, x = a.x, y = a.y, reverse = true })
 		end
 		-- 2. the gate graph from the start tile's nodes the start's search reached, at that cost, on to the goal tile's
 		-- nodes the goal's search reached. U is the cheapest settled goal-tile node's cost plus its cost on to the goal. A
@@ -510,15 +585,14 @@ local function plan(map, starts, goals, opts, stats)
 		-- adds as a seed costs at least L less its straight line to the goal, so no state already settled could be
 		-- reached cheaper through it.
 		st = st or pass({}, b.x, b.y, nil, opts.inside)
-		for i, n in pairs(nodeOfA) do
-			if rA.cost[i] and not atA[ga.key * KEY + n] then
-				atA[ga.key * KEY + n] = i
-				st.seed(ga, n, rA.cost[i])
+		for i, id in pairs(nodeOfA) do
+			if rA.cost[i] and not atA[id] then
+				atA[id] = i
+				st.seed(graphs[floor(id / KEY)], id % KEY, rA.cost[i])
 			end
 		end
 		-- a goal-tile node the pass settled before the goal's search reached it joins a walk now
-		for i, n in pairs(nodeOfB) do
-			local id = gb.key * KEY + n
+		for i, id in pairs(nodeOfB) do
 			if rB.cost[i] and not atB[id] then
 				atB[id] = i
 				local c = st.done[id]
@@ -559,7 +633,7 @@ local function plan(map, starts, goals, opts, stats)
 		if not U and back ~= false and not (rA.pruned or rB.pruned) then
 			back = back or pass({}, a.x, a.y, true, opts.inside)
 			for id, i in pairs(atB) do
-				back.seed(gb, id % KEY, rB.cost[i])
+				back.seed(graphs[floor(id / KEY)], id % KEY, rB.cost[i])
 			end
 			while tilesB < tilesLast and back.top() and back.top() <= L do
 				was = C.decoded()
@@ -738,7 +812,25 @@ end
 
 ---Whether `map` has mesh tiles loaded.
 function Mesh.Has(map)
-	return ShortestPathForeverMesh ~= nil and ShortestPathForeverMesh[map] ~= nil
+	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[map]
+	return data ~= nil and data.loaded == true
+end
+
+---Whether `map` has mesh tiles that load only behind the loading screen into it (Mesh.Arrive).
+function Mesh.Away(map)
+	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[map]
+	return data ~= nil and not data.loaded
+end
+
+-- Each continent's tiles are a LoadOnDemand addon (ShortestPathForeverMesh<map>), parsed in one call far longer than a
+-- frame, so they load only on entering the world, behind the loading screen, for the continent entered. The far data
+-- loads with the addon, for every continent. A failed load leaves the map without tiles.
+function Mesh.Arrive()
+	local _, _, _, map = ns.PlayerPosition()
+	local data = map and ShortestPathForeverMesh and ShortestPathForeverMesh[map]
+	if data and not data.loaded then
+		data.loaded = C_AddOns.LoadAddOn("ShortestPathForeverMesh" .. map) == true
+	end
 end
 
 -- What a batch of walks from one point (Routing/MeshMany.lua) shares with a single walk.

@@ -86,8 +86,12 @@ encodes each tile (`mesh_gen.py`, its gate graph costed by the runtime's own sea
 packs the blobs (`mesh_blocks.py`). Both bake drivers start a tile only while the machine can hold it, and keep
 MemAvailable above `--floor-gb`.
 
-The pack under `PACK` is `Data/MeshIndex.lua` and the Lua files in `Mesh/`. The TOC loads those files through
-`Mesh/Mesh.xml` inside the main addon. Routes inflate individual compressed tiles as they need them.
+The pack under `PACK` is `Data/MeshIndex.lua` and `Mesh/`. The main addon loads the far blocks
+(`Mesh/ShortestPathForeverMeshFar<map>_<nnn>/Tiles.lua`) through `Mesh/Mesh.xml`. Each map's tile blocks are the
+`Tiles<nnn>.lua` files of one LoadOnDemand addon, `Mesh/ShortestPathForeverMesh<map>/`, with its TOC and a copy of
+`LICENSE`; `.pkgmeta` moves it beside the main addon, and the client loads it when a route first needs that map's tiles.
+Routes inflate individual compressed tiles as they need them. After an Interface bump,
+`python3 tools/baker/mesh_blocks.py --tocs` rewrites the TOCs, licences and manifest without a rebake.
 
 The bake uses the player's own movement limits (`player.py`): ground from 50 to 61.6 degrees is steep and walked only
 downhill, a step reaches 2.0 yards, and a fall hurts past 14.57 yards. A fall costs the walk plus free fall's time at

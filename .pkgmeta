@@ -20,7 +20,7 @@ ignore:
   - .agents
   - .claude
 
-# The coarse graph and the mesh blocks' Tiles.lua hold raw bytes in Lua strings. Copy them without the packager's
+# The coarse graph and the mesh blocks' Lua files hold raw bytes in Lua strings. Copy them without the packager's
 # text filters so the runtime reads the original compressed data.
 plain-copy:
   - Mesh
@@ -39,3 +39,9 @@ optional-dependencies:
 # it on the project page but never installs it as a required dependency.
 embedded-libraries:
   - forevercore
+
+# Each map's walking-map addon, written by tools/baker/mesh_blocks.py, moves to the top level beside the main addon.
+move-folders:
+  ShortestPathForever/Mesh/ShortestPathForeverMesh0: ShortestPathForeverMesh0
+  ShortestPathForever/Mesh/ShortestPathForeverMesh1: ShortestPathForeverMesh1
+  ShortestPathForever/Mesh/ShortestPathForeverMesh2991: ShortestPathForeverMesh2991

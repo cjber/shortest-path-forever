@@ -33,7 +33,8 @@ end
 -- The stored text of a blob, as tools/baker/mesh_blocks.py writes it.
 env.store = env.deflate
 
-function env.load_tiles(root, ...)
+-- The far blocks the main addon's Mesh/Mesh.xml lists, loaded as the client loads that manifest.
+function env.load_far(root, ...)
 	local file = assert(io.open(root .. "/Mesh/Mesh.xml"))
 	local manifest = file:read("*a")
 	file:close()
@@ -42,11 +43,66 @@ function env.load_tiles(root, ...)
 	end
 end
 
--- Load the generated pack in the same order as the addon's TOC.
+-- The files a child addon's TOC lists, in order, as a function that loads them with `...`; nil when `dir` holds no
+-- TOC named `name`.
+local function toc_loader(dir, name)
+	local file = io.open(dir .. "/" .. name .. ".toc")
+	if not file then
+		return nil
+	end
+	local files = {}
+	for line in file:lines() do
+		line = line:gsub("\r$", "")
+		if line ~= "" and line:sub(1, 2) ~= "##" then
+			files[#files + 1] = line
+		end
+	end
+	file:close()
+	return function(...)
+		for _, path in ipairs(files) do
+			assert(loadfile(dir .. "/" .. path:gsub("\\", "/")))(...)
+		end
+	end
+end
+
+-- Map `map`'s LoadOnDemand walking-map addon (Mesh/ShortestPathForeverMesh<map>/), its TOC's files in order.
+function env.load_pack(root, map, ...)
+	local name = "ShortestPathForeverMesh" .. map
+	local load = assert(toc_loader(root .. "/Mesh/" .. name, name), "no walking-map addon " .. name)
+	load(...)
+end
+
+-- The far blocks, then every indexed map's walking-map addon. Returns the maps whose tiles it loaded.
+function env.load_tiles(root, ...)
+	env.load_far(root, ...)
+	local maps = {}
+	for map in pairs(ShortestPathForeverMesh) do
+		env.load_pack(root, map, ...)
+		maps[#maps + 1] = map
+	end
+	return maps
+end
+
+-- A stand-in for C_AddOns.LoadAddOn: loads the child addon `name` from the checkout's Mesh/<name>/ or, in the package,
+-- from beside the main addon (../<name>/), and returns true; false, "MISSING" when neither holds it.
+function env.loadAddOn(root)
+	return function(name)
+		local load = toc_loader(root .. "/Mesh/" .. name, name) or toc_loader(root .. "/../" .. name, name)
+		if not load then
+			return false, "MISSING"
+		end
+		load()
+		return true
+	end
+end
+
+-- Load the generated pack in the same order as the addon's TOC, with every map's tiles marked loaded.
 function env.unpack(root)
 	ShortestPathForeverMesh, ShortestPathForeverMeshCoarse = nil, nil
 	assert(loadfile(root .. "/Data/MeshIndex.lua"))()
-	env.load_tiles(root)
+	for _, map in ipairs(env.load_tiles(root)) do
+		ShortestPathForeverMesh[map].loaded = true
+	end
 	local coarse = loadfile(root .. "/Data/MeshCoarse.lua")
 	if coarse then
 		coarse()

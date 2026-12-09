@@ -68,8 +68,9 @@ local function check(name, beforeLogin, body)
 			.. '\nwaypointProvider:RefreshAllData()\nfireEvent("ADDON_LOADED", "ShortestPathForever")'
 			-- Login reads TOC metadata; the remaining checks retain the client addon-loading API.
 			.. '\n_G.C_AddOns = { GetAddOnMetadata = function() return "@project-version@" end,'
-			.. " IsAddOnLoaded = function() return false end }"
-			.. '\nfireEvent("PLAYER_LOGIN")\n_G.C_AddOns = { IsAddOnLoaded = function() return false end }'
+			.. " IsAddOnLoaded = function() return false end, LoadAddOn = C_AddOns.LoadAddOn }"
+			.. '\nfireEvent("PLAYER_LOGIN")\n_G.C_AddOns = { IsAddOnLoaded = function() return false end,'
+			.. " LoadAddOn = C_AddOns.LoadAddOn }"
 	end, 1)
 	local run = assert(
 		loadstring(
@@ -487,6 +488,7 @@ local wpu = [[
 _G.C_AddOns = {
  IsAddOnLoaded = function(name) return name == "WaypointUI" end,
  GetAddOnMetadata = function() return "@project-version@" end,
+ LoadAddOn = C_AddOns.LoadAddOn,
 }
 local navTracking, navWaypoint = true, nil
 local newCalls, cleared = {}, 0
@@ -638,7 +640,7 @@ check(
 	"",
 	[[
 -- Earlier cases leave their fake in the shared global table; absent means both are gone.
-_G.WaypointUIAPI, _G.C_AddOns = nil, { IsAddOnLoaded = function() return false end }
+_G.WaypointUIAPI, _G.C_AddOns = nil, { IsAddOnLoaded = function() return false end, LoadAddOn = C_AddOns.LoadAddOn }
 start()
 assert(waypoint and supertracked and waypointCalls > 0, "absent Waypoint UI: we write and track the waypoint")
 assert(ns.IsJourneyGuided())

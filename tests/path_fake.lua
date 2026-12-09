@@ -22,6 +22,9 @@ return function()
 	function Path.IsLoaded()
 		return fake.data
 	end
+	function Path.Away()
+		return false
+	end
 	function Path.LowerBound(map, from, to)
 		return fake.bound and fake.bound(map, from, to) or 0
 	end

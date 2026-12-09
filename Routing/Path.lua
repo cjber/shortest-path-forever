@@ -210,6 +210,13 @@ function Path.HasData(map)
 	return Mesh.Has(map)
 end
 
+-- Whether map has walking data that loads only on arriving there (behind its loading screen).
+---@param map number
+---@return boolean
+function Path.Away(map)
+	return Mesh.Away(map)
+end
+
 -- Whether some of map's walking data is already decoded, so drawing a walk there costs no load.
 ---@param map number
 ---@return boolean

@@ -841,7 +841,10 @@ end
 ---Whether `map` has tile (row, col), from its index alone: never loads or parses.
 function MeshTile.Has(map, row, col)
 	local data = ShortestPathForeverMesh and ShortestPathForeverMesh[map]
-	return row >= 0 and row < GRID and col >= 0 and col < GRID and data and data.index[row * ROW + col] ~= nil or false
+	if not (data and data.loaded) then
+		return false
+	end
+	return row >= 0 and row < GRID and col >= 0 and col < GRID and data.index[row * ROW + col] ~= nil
 end
 
 function MeshTile.Ready(map, row, col)
@@ -956,9 +959,12 @@ end
 function MeshTile.Stack(tile, x, y, fn)
 	local bi, bo = buckets(tile)
 	local k = cellOf(x - tile.gx) * CELLS + cellOf(y - tile.gy) + 1
+	-- held as MeshTile.Nearest (Routing/MeshSight.lua) holds it: a point a float conversion leaves a hair off an edge
+	-- is on it there, so every triangle Nearest places a point in is one of its stack
+	local nearest = MeshTile.Nearest
 	for i = offset(bo, k), offset(bo, k + 1) - 1 do
 		local t = word(bi, tile.w, i)
-		if MeshTile.Touches(tile, t, x, y, x, y) then
+		if MeshTile.Touches(tile, t, x, y, x, y) or select(3, nearest(tile, t, x, y)) == 0 then
 			fn(t)
 		end
 	end

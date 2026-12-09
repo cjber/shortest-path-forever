@@ -1,5 +1,5 @@
 -- Real Journey + nav data, one pump per simulated 60 Hz frame. Optional args: a baseline source directory, then
--- "continent", "orgrimmar", "sched" or "stormwind" for cases kept out of the default set Speedpatrol times.
+-- "continent", "ingame", "orgrimmar", "sched" or "stormwind" for cases kept out of the default set Speedpatrol times.
 local observer, root, mode = ...
 if type(observer) ~= "function" then
 	observer, root, mode = nil, arg[1] or ".", arg[2]
@@ -40,6 +40,21 @@ elseif mode == "sched" then
 		{ "Stormwind -> Sentinel Hill", trade, { map = 0, x = -10628.89, y = 1036.68, z = 34.06 }, "Alliance" },
 		{ "Goldshire -> Darkshore", goldshire, { map = 1, x = 6341.38, y = 557.68, z = 16.29 }, "Alliance" },
 		{ "Goldshire -> Darkshire", goldshire, { map = 0, x = -10515.46, y = -1261.65, z = 41.34 }, "Alliance" },
+	}
+elseif mode == "ingame" then
+	-- The in-game comparison's routes: its goals are map clicks, here at the world points they name.
+	local trade = { map = 0, x = -8849, y = 647.9, z = 98 }
+	cases = {
+		{ "Stormwind -> Darkshire", trade, { map = 0, x = -10563, y = -1192 }, "Alliance" },
+		{ "Stormwind -> Lakeshire", trade, { map = 0, x = -9226.6, y = -2267.2 }, "Alliance" },
+		{ "Stormwind -> Sentinel Hill", trade, { map = 0, x = -10496.5, y = 1057 }, "Alliance" },
+		{ "Trade District -> Dwarven District", trade, { map = 0, x = -8378.1, y = 628.1 }, "Alliance" },
+		{
+			"Darkshore -> Astranaar",
+			{ map = 1, x = 6206.8, y = -156.2 },
+			{ map = 1, x = 2751, y = -376.1 },
+			"Alliance",
+		},
 	}
 elseif mode == "orgrimmar" then
 	local from = { map = 1, x = 1630, y = -4420, z = 15 }

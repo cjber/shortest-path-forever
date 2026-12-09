@@ -368,24 +368,15 @@ function Mesh.Refine(map, points, callback, waterWalking, hazards)
 	job = Mesh.Queue(function(_, reason)
 		callback(nil, reason, job)
 	end, function()
-		local function walkTo()
-			opts.inside = {}
-			for i = at, to do
-				for _, s in ipairs(points[i].rough) do
-					for row, col in ns.MeshCoarse.Tiles(s) do
-						opts.inside[row * T.ROW + col] = true
-					end
+		opts.inside = {}
+		for i = at, to do
+			for _, s in ipairs(points[i].rough) do
+				for row, col in ns.MeshCoarse.Tiles(s) do
+					opts.inside[row * T.ROW + col] = true
 				end
 			end
-			return W.walk(map, a, b, opts)
 		end
-		local w, reason = walkTo()
-		-- An entrance on steep ground at a seam is reached only from the tile across it, which the gate graph cannot
-		-- end a walk through (#1575): the stretch's own entrance, which the walk reaches from the square it is in, holds.
-		if not w and to > at then
-			to, b, ahead = at, points[at], nil
-			w, reason = walkTo()
-		end
+		local w, reason = W.walk(map, a, b, opts)
 		if not w then
 			return { nil, reason }
 		end

@@ -242,7 +242,7 @@ function Walks.NeedsPrepare(planned, index)
 	local _, _, _, map = ns.JourneyPosition()
 	local at = planned and ActiveWalk(planned, index)
 	local leg = planned and at and planned.legs[at]
-	return leg ~= nil and leg.walkDeferred == true and leg.from.map == map
+	return leg ~= nil and leg.walkDeferred == true and leg.from.map == map and ns.Path.HasData(map)
 end
 
 -- Gives a walking leg its path: the measured one, or the best drawing there is while a search for it runs. A walk on
@@ -267,8 +267,13 @@ local function PrepareLeg(planned, leg, drawn, water, done, map)
 			end
 		end
 		Refine(key, water)
-	elseif not leg.estimated and map and leg.from.map ~= map and not ns.Path.IsLoaded(leg.from.map) then
-		-- A walk on a map not read yet: exact costs already prove it, and its geometry waits for arrival.
+	elseif
+		map
+		and leg.from.map ~= map
+		and (ns.Path.Away(leg.from.map) or not leg.estimated and not ns.Path.IsLoaded(leg.from.map))
+	then
+		-- A walk on a continent whose tiles load on arrival, or on a map not read yet that exact costs already prove: its
+		-- geometry waits for arrival.
 		leg.walkDeferred = true
 		leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder = ns.Planner.WalkPoints(leg.from, leg.to), false, true
 	elseif leg.from.map == leg.to.map and ns.Path.HasData(leg.from.map) then

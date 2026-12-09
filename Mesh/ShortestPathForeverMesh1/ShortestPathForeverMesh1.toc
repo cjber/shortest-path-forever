@@ -1,0 +1,40 @@
+## Interface: 16001
+## Title: Shortest Path Forever - Walking map (Kalimdor)
+## Notes: Walkable ground for walking routes in Kalimdor. Loaded on arrival there.
+## Group: ShortestPathForever
+## LoadOnDemand: 1
+## Dependencies: ShortestPathForever
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\AddOns\ShortestPathForever\media\Icon
+
+Tiles001.lua
+Tiles002.lua
+Tiles003.lua
+Tiles004.lua
+Tiles005.lua
+Tiles006.lua
+Tiles007.lua
+Tiles008.lua
+Tiles009.lua
+Tiles010.lua
+Tiles011.lua
+Tiles012.lua
+Tiles013.lua
+Tiles014.lua
+Tiles015.lua
+Tiles016.lua
+Tiles017.lua
+Tiles018.lua
+Tiles019.lua
+Tiles020.lua
+Tiles021.lua
+Tiles022.lua
+Tiles023.lua
+Tiles024.lua
+Tiles025.lua
+Tiles026.lua
+Tiles027.lua
+Tiles028.lua
+Tiles029.lua
+Tiles030.lua
+Tiles031.lua

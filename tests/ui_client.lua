@@ -19,6 +19,9 @@ _G.C_AddOns = {
 	GetAddOnMetadata = function(name, field)
 		return name == "ShortestPathForever" and TOC[field] or nil
 	end,
+	-- A walking-map addon, loaded as the client loads a LoadOnDemand one: from the checkout's Mesh/, or beside the addon
+	-- where the package puts it (.pkgmeta).
+	LoadAddOn = meshEnv.loadAddOn("."),
 }
 local uiScale = 1
 local shiftDown, mouseFoci = true, {}

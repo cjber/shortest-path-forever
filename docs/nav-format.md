@@ -217,8 +217,9 @@ The unit is one blob per tile. The blob is one zlib stream (the client's native 
 four sections; nothing precedes or follows it. `tools/baker/mesh_blocks.py` writes each blob as a raw Lua string
 literal of its raw bytes, `T[row * 1000 + col] = "..."`: only NUL, LF, CR, `"` and `\` are escaped (`\0`, `\n`, `\r`,
 `\"`, `\\`; a NUL before a digit as `\000`), so a literal is about 1.02 bytes per blob byte. Per map it orders
-the tiles along a Hilbert curve over (row, col) and writes Lua scripts of up to 1.5 MB. The addon's TOC
-loads them through `Mesh/Mesh.xml` after `Data/MeshIndex.lua`. The far
+the tiles along a Hilbert curve over (row, col) and writes Lua scripts of up to 1.5 MB. A map's tile scripts are
+the files of its LoadOnDemand addon `Mesh/ShortestPathForeverMesh<map>/`; the main addon's TOC loads the far blocks
+through `Mesh/Mesh.xml` after `Data/MeshIndex.lua`. The far
 copies (4.6), each a tile's gate graph alone, go 4 x 4 tiles to a zlib stream keyed by the group's first tile (row and
 col multiples of 4). The packer picks the layout that produces the shorter stored Lua literal:
 

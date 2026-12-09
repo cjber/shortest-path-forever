@@ -1,4 +1,4 @@
-local map, loaded, jobs = 1, {}, {}
+local map, loaded, away, jobs = 1, {}, {}, {}
 local ns = {
 	JourneySearch = {
 		Walks = {},
@@ -9,8 +9,11 @@ local ns = {
 		return 0, 0, 0, map
 	end,
 	Path = {
-		HasData = function()
-			return true
+		Away = function(m)
+			return away[m] == true
+		end,
+		HasData = function(m)
+			return not away[m]
 		end,
 		IsLoaded = function(m)
 			return loaded[m] == true
@@ -74,6 +77,21 @@ Walks.Cancel()
 loaded[0] = true
 Walks.Prepare(plan(), nil, false, function() end)
 assert(#jobs == 3, "already loaded terrain should still refine distant geometry")
+-- A continent whose tiles load on arrival draws even an estimated walk as a placeholder, searched once they load.
+Walks.Cancel()
+away[0] = true
+local abroad = plan(true)
+Walks.Prepare(abroad, nil, false, function() end)
+assert(#jobs == 3 and abroad.legs[1].walkDeferred and abroad.legs[1].walkPlaceholder, "no search before arrival")
+assert(not abroad.legs[1].walkError, "a continent not entered yet is no missing map")
+map = 0
+assert(not Walks.NeedsPrepare(abroad), "arrival waits for the continent's tiles")
+away[0] = nil
+assert(Walks.NeedsPrepare(abroad))
+Walks.Prepare(abroad, nil, false, function() end)
+assert(#jobs == 4 and jobs[4].map == 0, "the walk is searched once its tiles load")
+Walks.Cancel()
+map = 1
 print("journey_walks_spec: ok")
 
 -- A failed search never leaves its straight placeholder as the leg's points, and never caches it as a measured

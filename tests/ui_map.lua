@@ -433,7 +433,7 @@ for line in io.lines("ShortestPathForever.toc") do
 	if line:match("%.lua$") and not line:find("^Libs\\ForeverCore\\") and not line:find("^ForeverCore%u%l+%.lua$") then
 		assert(loadfile((line:gsub("\\", "/"))))("ShortestPathForever", ns)
 	elseif line == "Mesh\\Mesh.xml" then
-		meshEnv.load_tiles(".", "ShortestPathForever", ns)
+		meshEnv.load_far(".", "ShortestPathForever", ns)
 	end
 end
 local actualPath = ns.Path

@@ -657,6 +657,7 @@ ns.Init(function()
 		elseif event == "PLAYER_STOPPED_MOVING" then
 			moving = false
 		elseif event == "PLAYER_ENTERING_WORLD" then
+			ns.Mesh.Arrive()
 			moving = IsPlayerMoving()
 			if ns.db.compass and ns.db.compassWithoutJourney then
 				ns.RefreshCompass()

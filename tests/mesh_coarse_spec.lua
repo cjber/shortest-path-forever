@@ -294,4 +294,23 @@ for _, reverse in ipairs({ false, true }) do
 	)
 end
 assert(type(many(foot, { island })[1]) == "number", "the island is reached from its foot")
+-- A walk ending on a layer entrance whose steep triangle at a seam leaves its tile only across that seam (#1575). From
+-- the second start, the goal's own search over its tiles pins crossings no downhill walk passes and reaches none of
+-- their nodes; the walk is found by turn points. The entrance's yards come from its steps (1/15 yd), so they lie a
+-- float's hair off the seam, where the point still stands on its floor.
+do
+	local entrance = { x = -4563 / 15, y = -8000 / 15, z = 59.37, triangle = { row = 130, col = 132, t = 854 } }
+	for _, case in ipairs({
+		{ x = -466.93, y = -1597.33, z = 91.57, yards = 1114.4 },
+		{ x = -7004 / 15, y = -23960 / 15, z = 91.56640625, yards = 1113.9 },
+	}) do
+		local w = Mesh.Walk(1, case, entrance)
+		assert(
+			w and math.abs(w.length - case.yards) < 1,
+			("the entrance on a seam is reached across it: %s"):format(tostring(w and w.length))
+		)
+	end
+	local w = Mesh.Walk(1, { x = -466.93, y = -1597.33, z = 91.57 }, { x = entrance.x, y = entrance.y })
+	assert(w, "a point a hair off the seam with no height stands on its floor")
+end
 print("mesh_coarse_spec: ok")

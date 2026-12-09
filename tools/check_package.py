@@ -9,6 +9,7 @@ files.
     python3 tools/check_package.py
 """
 
+import re
 import sys
 from pathlib import Path
 
@@ -21,19 +22,43 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import mesh_blocks  # noqa: E402
 
+MOVED = re.compile(r"^  ShortestPathForever/Mesh/(\S+): (\S+)$", re.MULTILINE)
 
-def validate_mesh(root):
-    """Validate the main addon's generated mesh and its TOC load order before packaging."""
+
+def mesh_index(root):
+    """The text of Data/MeshIndex.lua as the checkout holds it, or None in a checkout without a pack."""
     index = root / mesh_blocks.INDEX
     if not index.is_file():
-        return
+        return None
+    # The package step wraps every Lua file the TOC loads in ForeverCore's deferred chunk (forever_tools.embed) first.
     data = index.read_bytes()
     if data.startswith(embed.HEADER) and data.endswith(embed.FOOTER):
         data = data[len(embed.HEADER) : -len(embed.FOOTER)]
+    return data.decode()
+
+
+def mesh_addons(root):
+    """The LoadOnDemand walking-map addons the index lists, one per map."""
+    text = mesh_index(root)
     try:
-        mesh_blocks.validate_pack(root, data.decode())
+        return () if text is None else tuple(mesh_blocks.addon_name(m) for m in sorted(mesh_blocks.read_index(text)))
     except ValueError as error:
         raise SystemExit(str(error)) from error
+
+
+def validate_mesh(root):
+    """Validate the generated mesh (its files, child TOCs and licences), .pkgmeta's move of each child addon to the
+    top level, and the main TOC's load order before packaging."""
+    text = mesh_index(root)
+    if text is None:
+        return
+    try:
+        mesh_blocks.validate_pack(root, text)
+    except ValueError as error:
+        raise SystemExit(str(error)) from error
+    names = mesh_addons(root)
+    if dict(MOVED.findall((root / ".pkgmeta").read_text())) != {n: n for n in names}:
+        raise SystemExit(f".pkgmeta: move-folders must list exactly the walking-map addons, top level: {list(names)}")
     toc = (root / "ShortestPathForever.toc").read_text().replace("\\", "/").splitlines()
     if toc.count(mesh_blocks.MANIFEST) != 1 or toc.count(mesh_blocks.INDEX) != 1:
         raise SystemExit("ShortestPathForever.toc: list the mesh index and manifest once each")
@@ -43,7 +68,7 @@ def validate_mesh(root):
 
 # The smoke spec fetches the pinned Blizzard UI fixture with tools/fetch_blizzard_ui.sh on first run.
 POLICY = package.Policy(
-    addons=("ShortestPathForever",),
+    addons=("ShortestPathForever", *mesh_addons(ROOT)),
     specs=(
         "tests/smoke_spec.lua",
         "tests/core_dependency_spec.lua",

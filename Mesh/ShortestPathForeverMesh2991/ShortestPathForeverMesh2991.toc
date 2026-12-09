@@ -1,0 +1,10 @@
+## Interface: 16001
+## Title: Shortest Path Forever - Walking map (Zephras Isle)
+## Notes: Walkable ground for walking routes in Zephras Isle. Loaded on arrival there.
+## Group: ShortestPathForever
+## LoadOnDemand: 1
+## Dependencies: ShortestPathForever
+## X-License: GPL-3.0-or-later
+## IconTexture: Interface\AddOns\ShortestPathForever\media\Icon
+
+Tiles001.lua

@@ -114,7 +114,7 @@ local function WalkEvidence(lines, leg, position)
 	lines[#lines + 1] = "    Walking map "
 		.. Value(leg.from.map)
 		.. ": "
-		.. (data and "mesh " .. Value(data.digest) or "none")
+		.. (data and "mesh " .. Value(data.digest) .. (data.loaded and "" or ", tiles load on arrival") or "none")
 end
 
 -- Each step as the tracker times it (its own span, the wait apart), the one under way marked, and why a walk failed.
