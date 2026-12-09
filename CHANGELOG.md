@@ -15,7 +15,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 <!-- forever-core-sync -->
 
 - Ships with the same shared code as your other Forever addons, so they keep working together.
-- Cooking fires start hidden on the map. Tick Cooking fire under Town services in the map filter to show them.
+- Cooking fires are hidden on the map again, including for anyone who updated to 1.56.0. Tick Cooking fire under Town services in the map filter to show them.
 
 ## [1.56.0] - 2026-12-09
 

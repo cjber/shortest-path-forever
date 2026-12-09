@@ -572,6 +572,14 @@ frame:SetScript("OnEvent", function(self, _, name)
 		end
 		ns.db.quietDefaults = 1
 	end
+	-- Cooking fires shipped on by default in 1.56.0 and are off now; the fill wrote that `true` into every save, so it
+	-- clears once. `cookingQuiet` records that this ran: whatever the player sets afterwards stands.
+	if ns.db.cookingQuiet == nil then
+		if ns.db.townServiceCooking == true then
+			ns.db.townServiceCooking = nil
+		end
+		ns.db.cookingQuiet = 1
+	end
 	-- Before `restedxpArrow`, "Hide RestedXP's arrow" decided who drew the arrow for a standalone RestedXP guide: ours
 	-- led and RestedXP's hid, or both stayed when the box was off. The fill below wrote "restedxp" into every save
 	-- since, so a save holding it never chose it. `restedxpHideArrow` exists in every older save and in no new one
