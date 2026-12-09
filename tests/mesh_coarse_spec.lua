@@ -209,28 +209,35 @@ for _, reverse in ipairs({ false, true }) do
 	print(("%s: layer %.1f yd, exact %.1f yd"):format(reverse and "to the foot" or "from the foot", got, want))
 end
 
--- A walk a batch priced over the layer is drawn through the layer's squares: its gate-graph search keeps to their
--- tiles instead of spreading over the continent, and finds a walk no dearer than the layer's price.
-do
-	local request, inside = Mesh.Request, nil
-	Mesh.Request = function(map, a, b, opts, callback)
-		inside = opts.inside
-		return request(map, a, b, opts, callback)
+-- A walk a batch priced over the layer is drawn along the layer's route: its ends in full, the stretch between them
+-- through the route's entrances with no search of the tiles on the way, and its cost the price's within a code step.
+for _, reverse in ipairs({ false, true }) do
+	local a, b = foot, node
+	if reverse then
+		a, b = node, foot
 	end
-	local priced = many(foot, { node })[1]
-	local drawn
-	Mesh.Find(1, foot, node, function(points, cost)
-		drawn = points and cost
+	local request, searched = Mesh.Request, false
+	Mesh.Request = function(...)
+		searched = true
+		return request(...)
+	end
+	local priced = many(foot, { node }, reverse)[1]
+	local drawn, points
+	Mesh.Find(1, a, b, function(p, cost)
+		drawn, points = p and cost, p
 	end)
 	pump()
 	Mesh.Request = request
-	Mesh.Begin(1, { falls = true })
-	local goal = ns.MeshWalk.place(1, node)[1].tile
-	Mesh.Release()
-	assert(inside and inside[tile.key] and inside[goal.key], "the drawn walk keeps to the layer's squares")
-	assert(
-		type(drawn) == "number" and drawn * LOW <= priced,
-		("drawn %s vs layer %.1f"):format(tostring(drawn), priced)
+	assert(not searched, "the drawn walk searches only its ends")
+	assert(type(drawn) == "number", "the drawn walk")
+	assert(drawn * LOW <= priced and priced * LOW <= drawn, ("drawn %.1f vs layer %.1f"):format(drawn, priced))
+	print(
+		("drawn %s: %.1f yd in %d points, layer %.1f yd"):format(
+			reverse and "to the foot" or "from the foot",
+			drawn,
+			#points,
+			priced
+		)
 	)
 end
 

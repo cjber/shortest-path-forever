@@ -13,7 +13,7 @@ end
 local Mesh = ns.Mesh
 local T, MeshSight, W = ns.MeshTile, ns.MeshSight, ns.MeshWalk
 
-local sqrt, abs, huge = math.sqrt, math.abs, math.huge
+local sqrt, abs, huge, floor = math.sqrt, math.abs, math.huge, math.floor
 local STEPS, KEY = T.STEPS, Mesh.KEY
 -- A swum yard counts as three running ones. Beyond the slower pace (4.7 against 7 yd/s),
 -- swimming means climbing out at a bank that may be a cliff, aggro from things that cannot be outrun, and fatigue far
@@ -127,9 +127,10 @@ local function optsFor(map, waterWalking, hazards)
 	return opts
 end
 
--- The squares of the long-range layer's walk for each pair of ends a batch priced over it, by hazard profile and
--- swimming: the layer has found the walk through those squares, so Mesh.Find keeps its gate-graph search to their
--- tiles rather than spreading over the continent. A profile's routes go with it.
+-- The long-range layer's walk for each pair of ends a batch priced over it, by hazard profile and swimming: its
+-- entrances in walking order and the yards between the first and the last, steps. Mesh.Find draws the walk's ends in
+-- full and the stretch between them along those entrances, the walk the price was found for. A profile's routes go
+-- with it.
 local routes = setmetatable({}, { __mode = "k" })
 local NO_HAZARDS, ROUTES_KEPT = {}, 256
 
@@ -146,22 +147,78 @@ local function routeKey(map, a, b)
 	return string.format("%d:%.17g:%.17g:%.17g:%.17g", map, a.x, a.y, b.x, b.y)
 end
 
+-- Entrance e of layer data d as a point { x, y, z } in yards: its gate-graph node's place on its tile, inside
+-- Mesh.Begin.
+local function entrancePoint(map, d, e)
+	local id = d.node[e]
+	local key = floor(id / KEY)
+	local tile = Mesh.Use(floor(key / T.ROW), key % T.ROW)
+	local q = tile and W.node(map, tile, id % KEY)
+	return q and { map = map, x = q.x / STEPS, y = q.y / STEPS, z = q.z }
+end
+
+-- The walk along a layer route: from `from` in full to its first entrance, straight through its entrances, and in
+-- full from its last entrance to `to`, as Mesh.Walk answers with cost and wet; nil when an end leg holds no walk.
+local function layerWalk(map, from, to, route, opts)
+	local d, chain, through = route.data, route.chain, {}
+	Mesh.Begin(map, { falls = true })
+	for i, e in ipairs(chain) do
+		through[i] = entrancePoint(map, d, e)
+	end
+	Mesh.Release()
+	if #through < #chain then
+		return nil
+	end
+	local a = W.walk(map, from, through[1], opts)
+	local b = a and W.walk(map, through[#through], to, opts)
+	if not b then
+		return nil
+	end
+	a.cost, a.wet = opts.measure(a.points)
+	b.cost, b.wet = opts.measure(b.points)
+	local points = a.points
+	for i = 2, #through - 1 do
+		points[#points + 1] = through[i]
+	end
+	for i = 2, #b.points do
+		points[#points + 1] = b.points[i]
+	end
+	return {
+		points = points,
+		cost = a.cost + route.middle / STEPS + b.cost,
+		wet = a.wet + b.wet,
+		startOff = a.startOff,
+		goalOff = b.goalOff,
+	}
+end
+
 -- The walk from `from` to `to` as Path.Find answers it: callback(points, cost) or callback(nil, reason).
 local function search(map, from, to, waterWalking, hazards, snapGoal, callback)
-	local opts
+	local opts, route
 	if hazards and hazards.ConnectorWalk(from, to) then
 		opts = optsFor(map, waterWalking, nil)
 	else
 		opts = optsFor(map, waterWalking, hazards)
-		local squares = routesOf(hazards, waterWalking)[routeKey(map, from, to)]
-		if squares then
-			opts.inside = {}
-			for s in pairs(squares) do
-				for row, col in ns.MeshCoarse.Tiles(s) do
-					opts.inside[row * T.ROW + col] = true
-				end
+		route = routesOf(hazards, waterWalking)[routeKey(map, from, to)]
+	end
+	if route then
+		return Mesh.Queue(callback, function()
+			local w = layerWalk(map, from, to, route, opts)
+			if w then
+				return { w }
 			end
-		end
+			local reason
+			w, reason = W.walk(map, from, to, opts)
+			if w then
+				w.cost, w.wet = opts.measure(w.points)
+			end
+			return { w, reason }
+		end, function(found)
+			if not found[1] then
+				return callback(nil, found[2])
+			end
+			callback(answer(map, from, to, found[1], snapGoal))
+		end)
 	end
 	return Mesh.Request(map, from, to, opts, function(w, reason)
 		if not w then
@@ -492,19 +549,27 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		lst = Coarse.Search(map, d, lseeds, lengths, hazards, reverse)
 		lst.halt = halt
 	end
-	-- The squares of a layer target's walk, kept for Mesh.Find to draw it through.
+	-- A layer target's route, kept for Mesh.Find to draw it along.
 	local function remember(f)
-		local kept, squares, e = routesOf(hazards, waterWalking), {}, f.via
+		local kept, chain, e = routesOf(hazards, waterWalking), {}, f.via
 		while e do
-			squares[layerData.sq[e]] = true
+			chain[#chain + 1] = e
 			e = lst.parent[e]
+		end
+		local seed = chain[#chain]
+		-- the search's parents run back to the batch's square; walking order starts at the walk's start
+		if not reverse then
+			for k = 1, #chain / 2 do
+				chain[k], chain[#chain + 1 - k] = chain[#chain + 1 - k], chain[k]
+			end
 		end
 		if kept.n >= ROUTES_KEPT then
 			kept = { n = 0 }
 			routes[hazards or NO_HAZARDS][waterWalking == true] = kept
 		end
 		local a, b = ends(f.target)
-		kept[routeKey(map, a, b)], kept.n = squares, kept.n + 1
+		kept[routeKey(map, a, b)] = { data = layerData, chain = chain, middle = lst.real[f.via] - lst.real[seed] }
+		kept.n = kept.n + 1
 	end
 	-- the gate-graph search from the batch's tile, and each far target's search of its own tile on to it
 	local function start()

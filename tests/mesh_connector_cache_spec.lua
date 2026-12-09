@@ -115,6 +115,9 @@ end
 function Coarse.Search(_, _, seeds, lengths)
 	local src = next(seeds)
 	local st = { done = {}, real = {}, parent = {} }
+	if src then
+		st.done[src], st.real[src] = seeds[src], lengths[src]
+	end
 	function st.run(want)
 		local dest = next(want)
 		if not src then

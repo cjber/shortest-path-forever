@@ -739,6 +739,7 @@ ns.MeshWalk = {
 	localMisses = localMisses,
 	corridor = corridor,
 	tileNodes = tileNodes,
+	node = nodeOf,
 	walk = walk,
 	middleLine = middleLine,
 	finish = finish,
