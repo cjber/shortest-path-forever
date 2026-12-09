@@ -71,8 +71,9 @@ TOWN_SERVICES = [
     ("Jenova Stoneshield", "Stable Master", 67.2, 37.7, ["Stable master"]),
     ("Olivia Burnside", "Banker", 64.3, 80.8, ["Bank"]),
     ("Auctioneer Chilton", None, 60.9, 71.5, ["Auction house"]),
-    # QuestieDB object 24760, a permanent Warm Fire in the city (area 1519).
-    ("Warm Fire", None, 36.8, 76.52, ["Cooking fire"]),
+    # QuestieDB object 24760, a permanent Warm Fire in the city (area 1519): its Era spawn (36.8, 76.52) projected
+    # by EraToForever to this client.
+    ("Warm Fire", None, 48.15, 83.65, ["Cooking fire"]),
 ]
 
 
