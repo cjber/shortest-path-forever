@@ -231,8 +231,9 @@ scenario("RestedXP walk hints stay faded on both maps while the route is searche
 	assert(WaitForWalk(), "both maps drew one measured walk from the player to Goldshire")
 	assert(API.CurrentStop("RestedXP") == 1, "the guide step became a journey")
 
-	-- Stage the overlap with a deferred walk to the same stop alongside the real measured leg. Give the deferred
-	-- leg its own height key so it cannot reuse the measured leg's cached geometry.
+	-- Stage a walk still drawing a placeholder to the same stop alongside the real measured leg. Give it its own height
+	-- key so it cannot reuse the measured leg's cached geometry. The placeholder is set by hand: this scenario checks
+	-- how the maps draw an unmeasured walk, not when a journey decides to search one.
 	local measured = route.legs[1]
 	local pending = {
 		mode = "walk",
@@ -240,7 +241,9 @@ scenario("RestedXP walk hints stay faded on both maps while the route is searche
 		to = setmetatable({ z = (measured.to.z or 0) + 1 }, { __index = measured.to }),
 		yards = measured.yards,
 	}
-	ns.JourneySearch.Walks.Prepare({ legs = { pending } }, nil, nil, function() end, 2)
+	pending.walkDeferred = true
+	pending.walkPoints, pending.walkDrawn, pending.walkPlaceholder =
+		ns.Planner.WalkPoints(pending.from, pending.to), false, true
 	assert(pending.walkDeferred, "the second walk is still awaiting its geometry")
 	local function CheckForDuplicates()
 		assert(

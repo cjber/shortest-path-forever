@@ -96,8 +96,9 @@ local road, roadCost = Path.FindSync(0, from, to, false, profile("r", true))
 assert(plain and road and plainCost and roadCost)
 local plainShare, roadShare = share(plain), share(road)
 assert(roadShare > plainShare, ("road share %.3f is not above plain %.3f"):format(roadShare, plainShare))
--- Road weighting prices settled road cells cheaper, so the road walk's own cost can sit below the plain walk's while
--- its ground distance is not shorter. Check the distance it walks instead: the preference never buys a shortcut.
+-- The reported cost is the walked path's real yards, not the preference price. The two profiles search different
+-- routes, so the road route's real cost can sit a few yards under the plain optimum; what matters is that following
+-- roads never buys a shortcut, which the drawn ground distance shows, and never makes the walk much longer.
 local function length(points)
 	local total = 0
 	for i = 2, #points do
@@ -110,6 +111,7 @@ assert(
 	roadLength >= plainLength - 1 and roadLength <= plainLength * 1.5,
 	("road walk %.1f yd, plain walk %.1f yd"):format(roadLength, plainLength)
 )
+assert(roadCost <= plainCost * 1.5, ("road cost %.1f, plain %.1f"):format(roadCost, plainCost))
 
 -- With no profile at all the search is the same as the plain profile, cost and points.
 local none, noneCost = Path.FindSync(0, from, to)

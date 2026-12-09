@@ -149,8 +149,8 @@ function Walks.Drop(planned)
 	end
 end
 
--- The walk to draw now: the first one at or after the leg being followed. Costs prove every other walk, and its
--- drawing waits until it is the next one on foot.
+-- The walk to draw now: the first one at or after the leg being followed. A walk whose map was not loaded when the
+-- plan was made is searched when it becomes this one.
 ---@param planned SPFPlan
 ---@param index integer?
 ---@return integer?
