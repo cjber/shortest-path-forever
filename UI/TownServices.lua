@@ -859,7 +859,8 @@ end
 -- A service pin's art: the map icon for the place's most useful service, as on the world map, or the addon's own
 -- file art where the service has no atlas.
 function ns.PaintTownServiceIcon(texture, entry, size)
-	Art.GroupArt(texture, Primary(entry --[[@as table]]), size)
+	local primary = Primary(entry) --[[@as SPFNearbyGroup]]
+	Art.GroupArt(texture, primary, size)
 end
 
 -- The world map's tooltip for one NPC.
