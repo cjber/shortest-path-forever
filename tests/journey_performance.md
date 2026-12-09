@@ -12,8 +12,9 @@ own frame: it starts a job and shows the answer when it lands (`tests/frame_budg
 The journey search uses lower bounds (the distance in the plane, which no walk beats) to decide which endpoint walks
 still need exact costs. A feasible plan uses a single earliest label per arrival state to find a valid incumbent
 quickly. The final optimiser keeps visited-set alternatives to prove the optimum, and the incumbent arrival lets the
-planner discard labels that cannot beat it. The route's current walking leg gets its geometry first; later legs with
-known costs wait until they become the next walk to follow. A plan given its path job pauses at the budget. The public
+planner discard labels that cannot beat it. The route's current walking leg gets its geometry first. Every walk on
+ground the client has loaded is then searched with the plan, so the whole route is drawn as walked; a walk on a map
+not loaded yet, like the far side of a boat, waits until the player arrives and it loads. A plan given its path job pauses at the budget. The public
 `Estimate` and `EstimateDetail` still plan whole in their caller's frame: another addon may ask from inside a C call
 (a secure hook), where Lua 5.1 cannot yield (#717).
 

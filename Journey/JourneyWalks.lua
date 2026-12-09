@@ -156,8 +156,8 @@ function Walks.Drop(planned)
 	end
 end
 
--- The walk to draw now: the first one at or after the leg being followed. Costs prove every other walk, and its
--- drawing waits until it is the next one on foot.
+-- The walk to draw now: the first one at or after the leg being followed. A walk whose map was not loaded when the
+-- plan was made is searched when it becomes this one.
 ---@param planned SPFPlan
 ---@param index integer?
 ---@return integer?
@@ -181,9 +181,10 @@ function Walks.NeedsPrepare(planned, index)
 end
 
 -- Gives each of a plan's walking legs its path: the measured one, or the best drawing there is while a search for
--- it runs. Only the walk being followed (or next) is searched; a later walk with a known cost, like one on a
--- continent not yet loaded, is put off until it is that walk. drawn are the legs on show, whose paths stand in for
--- the walks that replace them. done runs after each search lands, once its legs are updated.
+-- it runs. Every walk on ground the client is already reading is searched, so the route on the map is walked rather
+-- than a straight line across it. Only a walk whose map is not loaded yet, like the far side of a boat, is put off
+-- until the player arrives and the map loads. drawn are the legs on show, whose paths stand in for the walks that
+-- replace them. done runs after each search lands, once its legs are updated.
 ---@param planned SPFPlan?
 ---@param drawn SPFLeg[]?
 ---@param water boolean? whether walks may cross water
@@ -215,11 +216,8 @@ function Walks.Prepare(planned, drawn, water, done, index)
 						leg.yards = entry.cost
 					end
 				end
-			elseif
-				not leg.estimated
-				and (at ~= active or map and leg.from.map ~= map and not ns.Path.IsLoaded(leg.from.map))
-			then
-				-- Exact costs already prove this leg; draw it once it is the walk to follow, or its continent loads.
+			elseif not leg.estimated and map and leg.from.map ~= map and not ns.Path.IsLoaded(leg.from.map) then
+				-- A walk on a map not read yet: exact costs already prove it, and its geometry waits for arrival.
 				leg.walkDeferred = true
 				leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder =
 					ns.Planner.WalkPoints(leg.from, leg.to), false, true
@@ -298,6 +296,7 @@ landings = {}
 ---@field costs? (number|false)[]
 ---@field waiting? fun()[]
 ---@field beyond? table<fun(), number>
+---@field custom? SPFPortal[]
 ---@field job SPFPathJob
 
 ---@param place SPFTeleportPlace
@@ -308,7 +307,13 @@ local function Landing(place, water)
 		return nil
 	end
 	local key = string.format("%d:%.17g:%.17g:%s", place.map, place.x, place.y, tostring(water))
+	local custom = ns.PortalProviders and ns.PortalProviders.Snapshot() or nil
 	local entry = landings[key]
+	if entry and entry.custom ~= custom then
+		ns.Path.Cancel(entry.job)
+		landings[key] = nil
+		entry = nil
+	end
 	if not entry then
 		local mass, targets = Context.Landmass(place), {}
 		-- Without the teleports' own destinations: a landing walks on to docks, flight points and portals.
@@ -318,7 +323,7 @@ local function Landing(place, water)
 			end
 		end
 		-- waiting: called when the search ends; beyond: called once its frontier passes their radius, or it ends.
-		entry = { targets = targets, waiting = {}, beyond = {} }
+		entry = { targets = targets, waiting = {}, beyond = {}, custom = custom }
 		landings[key] = entry
 		local function wake(radius)
 			local due = {}

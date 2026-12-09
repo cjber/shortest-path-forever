@@ -10,7 +10,7 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
-## [1.55.0] - 2026-12-07
+## [1.55.0] - 2026-12-09
 
 <!-- discord-image: docs/screenshots/docks.png -->
 
@@ -18,9 +18,19 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 - **Boat and zeppelin countdowns can start before your first ride.** When Voyager Forever or NauticusClassicResurrected has a recent sighting, Shortest Path can use it to time departures and plan journeys.
 
+### Changed
+
+- **Routes prefer the paths players have walked in and around capitals and their buildings.** Polestar's recorded trails now include building floors outside the capitals, so a route through a town or a building follows the way people actually walk. Data used with permission; see `THIRD_PARTY.md`.
+
 ### Fixed
 
 - The chat line that says what changed now appears after a beta update when you have it enabled.
+- **The walks after a flight, boat or lift are drawn as walked as soon as the journey is planned.** They used to stay a straight dotted line across the terrain until the player arrived, which read as the pathing breaking. Reported on Discord by kirbs.xyz.
+
+### For addon authors
+
+- `RegisterPortalProvider(id, callback)` lets a companion addon offer its own one-way travel routes, such as a quest teleport or a reusable shortcut. The callback is asked on every new plan for the routes available to the current character, and each route is considered beside the shipped portals. Requested by rml9ty.
+- WalkPath, EstimateWalks and PlanRoute accept an optional world height on each place so you can route to the correct level at lifts and other stacked floors.
 
 ## [1.54.2] - 2026-12-07
 

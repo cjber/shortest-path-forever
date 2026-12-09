@@ -238,7 +238,7 @@ function ns.JourneyStops()
 end
 
 ---@class SPFPublicAPI
-local API = { version = 2, minor = 17 }
+local API = { version = 2, minor = 18 }
 
 local function Differs(a, b)
 	for key, value in pairs(a) do
@@ -756,6 +756,23 @@ function API.ObserveStops(owner, callback)
 		return APIKit.Invalid()
 	end
 	return Stops.Observe(owner, callback)
+end
+
+-- A companion's one-way shortcuts, offered to every plan from now on. The callback is asked on each new plan for the
+-- routes this character can use now, so quest state, faction and resets stay the companion's own. Registering the same
+-- id again replaces its callback; the returned function removes this registration, safe to call twice.
+---@param id string
+---@param callback fun(): SPFAPIPortalRoute[]?
+---@return (fun())?, ForeverCoreAPIInvalid?
+function API.RegisterPortalProvider(id, callback)
+	if not Owner(id) or not (canaccessvalue(callback) and type(callback) == "function") then
+		return APIKit.Invalid()
+	end
+	local unregister = ns.PortalProviders and ns.PortalProviders.Register(id, callback)
+	if unregister then
+		return unregister
+	end
+	return APIKit.Invalid()
 end
 
 ---@return SPFAPIGuidance?, SPFAPIGuidanceReason?

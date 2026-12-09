@@ -142,6 +142,26 @@
 ---@field distance? number -- yards from the player to the stop under way; absent with no stop or on another map
 ---@field reach number -- the player's arrival distance setting, in yards
 
+--- A point a portal provider returns: uiMapID and 0-1 fractions (`uiMap` or `map`, optionally with a world height),
+--- or the planner's own continent map and world yards (`map` with coordinates outside 0-1).
+---@class SPFAPIPortalPlace
+---@field map? integer -- uiMapID with 0-1 fractions, or the continent map ID with world yards
+---@field uiMap? integer -- uiMapID with 0-1 fractions
+---@field x number
+---@field y number
+---@field z? number -- world height in yards
+
+--- One one-way route a companion addon offers to planning. `from` reaches `to` only; the companion owns the quest,
+--- faction and reset checks behind whether it is returned at all.
+---@class SPFAPIPortalRoute
+---@field name string -- the route's name, as the tracker words its step and the avoided transport names it
+---@field from SPFAPIPortalPlace -- where the route starts
+---@field to SPFAPIPortalPlace -- where it lands
+---@field seconds? number -- travel seconds; the shipped portal allowance (5) when omitted
+---@field travel? number -- travel seconds, read when `seconds` is absent
+---@field time? number -- travel seconds, read when `seconds` and `travel` are absent
+---@field kind? "portal"|"passage" -- the step's mode; "portal" (the default) or "passage"
+
 ---@class SPFAPIWalkPath
 ---@field waypoints SPFAPIPlace[] -- the start, bends and snapped destination in uiMap fractions
 ---@field yards number -- the running-yard cost
@@ -191,7 +211,7 @@
 
 ---@class SPFPublicAPI
 ---@field version integer -- 2 removes peer sharing and Leaderboard; callers accept 1 or 2 and reject future versions
----@field minor integer -- 17 accepts world height in WalkPath, EstimateWalks and PlanRoute; 16 adds MountboundFollowing; 15 adds PlanRoute; 14 adds NavigateRoute's loop option; 13 adds the "player" origin; 12 adds NavigateRoute's tourLine option; 11 adds the skipped result of Ended; 10 adds SetArrowShown and NavigateRoute's fadeLaterLegs option; 9 adds SuspendMapPins and ResumeMapPins; 8 adds NavigateRoute's stopMarkers option; 7 adds WalkPath; 6 adds NavigateRoute's options, ObserveStops and JourneyState; 5 standardizes ResumeRestedXP reasons; 4 adds optional z on returned places; 3 adds EstimateWalks and NavVersion; 2 adds each journey leg's from and to, ResumeRestedXP and the replan change; 1 adds Guidance and the guidance change; version 1 minor 3 added Journey, Pause, Resume, SkipLeg, Stats and the leg change
+---@field minor integer -- 18 adds RegisterPortalProvider; 17 accepts world height in WalkPath, EstimateWalks and PlanRoute; 16 adds MountboundFollowing; 15 adds PlanRoute; 14 adds NavigateRoute's loop option; 13 adds the "player" origin; 12 adds NavigateRoute's tourLine option; 11 adds the skipped result of Ended; 10 adds SetArrowShown and NavigateRoute's fadeLaterLegs option; 9 adds SuspendMapPins and ResumeMapPins; 8 adds NavigateRoute's stopMarkers option; 7 adds WalkPath; 6 adds NavigateRoute's options, ObserveStops and JourneyState; 5 standardizes ResumeRestedXP reasons; 4 adds optional z on returned places; 3 adds EstimateWalks and NavVersion; 2 adds each journey leg's from and to, ResumeRestedXP and the replan change; 1 adds Guidance and the guidance change; version 1 minor 3 added Journey, Pause, Resume, SkipLeg, Stats and the leg change
 ---@field Estimate fun(fromMap: integer|"player", fromX: number?, fromY: number?, toMap: integer, toX: number, toY: number): seconds: number?, reason: SPFAPINoRoute? -- travel seconds; use nil for both origin coordinates with "player"
 ---@field MountboundFollowing fun(): boolean -- whether the player wants Mountbound guide journeys
 ---@field Navigate fun(owner: string, map: integer, x: number, y: number, title?: string, kind?: SPFAPIStopKind): boolean -- starts/replaces guidance outside combat when journeys are enabled
@@ -201,6 +221,7 @@
 ---@field Journey fun(): journey: SPFAPIJourney?, reason: SPFAPINotReady? -- the journey under way, whoever owns it, or nil and why there is none
 ---@field JourneyState fun(): state: SPFAPIJourneyState?, reason: SPFAPINotReady? -- whether the journey is busy, pending, settling, failed or blocked, or nil and why there is none to read
 ---@field ObserveStops fun(owner: string, callback: fun(phase: "arrived"|"settled", index: integer, stop: SPFAPIObservedStop, state: SPFAPIJourneyState)): unsubscribe: (fun())?, reason: ForeverCoreAPIInvalid? -- calls back inside the planner's own step for that owner's running route
+---@field RegisterPortalProvider fun(id: string, callback: fun(): SPFAPIPortalRoute[]?): unsubscribe: (fun())?, reason: ForeverCoreAPIInvalid? -- offers one-way routes to every plan, read again on each plan; returns a removal function safe to call twice
 ---@field Guidance fun(): guidance: SPFAPIGuidance?, reason: SPFAPIGuidanceReason? -- the next point the arrow leads to and every bend of the leg under way, as fresh copies, or nil and why there is no point
 ---@field Pause fun(owner: string): boolean -- stops that owner's guidance and keeps its goal; false for another owner, no journey, an already stopped journey or combat
 ---@field Resume fun(owner: string): boolean -- starts that owner's guidance again on the same goal; false for another owner, no journey, an already guided journey or combat

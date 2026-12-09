@@ -37,21 +37,62 @@ end
 
 -- Each edit replaces the saved list. Its identity versions the filtered tables, which in turn version
 -- the planner topology and the public estimate cache.
-local routeSource, taxiSource, portalSource, routeFaction, version
+local routeSource, taxiSource, portalSource, portalCustom, routeFaction, version
 local routes, taxiPaths, portals
+
+-- Companion portals (Core/PortalProviders.lua) are numbered past the shipped ones, because Data/Walks.lua addresses
+-- the static portals' endpoints by their own indexes. They have no baked walks and are measured like any other place.
+local CUSTOM_PORTAL = 1000000
+
+-- The shipped portals, then the providers' routes now, without the ones the player avoids. Without a provider answer
+-- and with nothing avoided this is the shipped table itself, so a plan with no companion addons allocates nothing.
+---@param source table<number, SPFPortal>
+---@param custom SPFPortal[]?
+---@param excluded table<string, boolean>
+---@return table<number, SPFPortal>
+local function MergePortals(source, custom, excluded)
+	local merged = source
+	if custom then
+		merged = {}
+		for id, portal in ipairs(source or empty) do
+			merged[id] = portal
+		end
+		for index, portal in ipairs(custom) do
+			merged[CUSTOM_PORTAL + index - 1] = portal
+		end
+	end
+	if not next(excluded) then
+		return merged
+	end
+	local remaining, matched = {}, false
+	for id, portal in pairs(merged or empty) do
+		if excluded[Context.PortalID(portal)] then
+			matched = true
+		else
+			-- Keep the original keys: baked walks address static portal endpoints by these IDs.
+			remaining[id] = portal
+		end
+	end
+	return matched and remaining or merged
+end
 
 local function Transport(faction)
 	local avoided = Context.Avoided()
+	-- Asked on every plan, so a companion's routes follow the quest state it owns. The snapshot is stable by value,
+	-- so an unchanged answer keeps this plan, and every later one, on the same topology.
+	local custom = ns.PortalProviders and ns.PortalProviders.Snapshot() or nil
 	if
 		routeSource == ns.Routes
 		and taxiSource == ns.TaxiPaths
 		and portalSource == ns.Portals
+		and portalCustom == custom
 		and routeFaction == faction
 		and version == avoided
 	then
 		return routes, taxiPaths, portals
 	end
-	routeSource, taxiSource, portalSource, routeFaction, version = ns.Routes, ns.TaxiPaths, ns.Portals, faction, avoided
+	routeSource, taxiSource, portalSource, portalCustom, routeFaction, version =
+		ns.Routes, ns.TaxiPaths, ns.Portals, custom, faction, avoided
 	local excludedRoutes, excludedHops, excludedPortals = {}, {}, {}
 	for _, entry in ipairs(avoided) do
 		local excluded = entry.kind == "flight" and excludedHops
@@ -84,20 +125,7 @@ local function Transport(faction)
 			end
 		end
 	end
-	if next(excludedPortals) and portalSource then
-		local remaining, matched = {}, false
-		for id, portal in ipairs(portalSource) do
-			if excludedPortals[Context.PortalID(portal)] then
-				matched = true
-			else
-				-- Keep the original keys: baked walks address portal endpoints by these IDs.
-				remaining[id] = portal
-			end
-		end
-		if matched then
-			portals = remaining
-		end
-	end
+	portals = MergePortals(portalSource, custom, excludedPortals)
 	return routes, taxiPaths, portals
 end
 
