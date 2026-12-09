@@ -138,6 +138,26 @@ local function check(mode)
 		assert(waypoint == nil, "a cast for a different destination clears the old waypoint")
 		ns.JourneyGuide.To(nextGoal, { goal, nextGoal }, nextGoal)
 		expectWaypoint(0.6, 0.5)
+
+		-- A far walk is drawn rough between the long-range layer's entrances and walked in full as the player goes
+		-- (Routing/MeshPath.lua): the arrow follows the rough line, takes the refined one where it lands, and the step
+		-- waypoint stays where it was.
+		local before = writes
+		local turn = { map = 0, x = 550, y = 450 }
+		local entrance = { map = 0, x = 580, y = 480, rough = { 1, 2 } }
+		local rough = { goal, turn, entrance, { map = 0, x = 600, y = 500, rough = { 2 } } }
+		ns.JourneyGuide.To(nextGoal, rough, nextGoal)
+		assert(ns.GuideState() == turn and ns.ArrowLeads(), "the arrow leads along the walked start")
+		player.worldY, player.worldX = turn.x, turn.y
+		sim:advance(0.2)
+		assert(ns.GuideState() == entrance, "the arrow leads on along the rough stretch")
+		local side = { map = 0, x = 600, y = 450 }
+		local refined = { goal, turn, side, { map = 0, x = 600, y = 500 } }
+		ns.JourneyGuide.Retarget()
+		ns.JourneyGuide.To(nextGoal, refined, nextGoal)
+		assert(ns.GuideState() == side and ns.ArrowLeads(), "the refined walk's next turn leads")
+		expectWaypoint(0.6, 0.5)
+		assert(writes == before, "refining the walk never rewrites the step waypoint")
 		sim:expectNoErrors(ADDON)
 	end)
 end

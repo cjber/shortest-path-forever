@@ -131,6 +131,27 @@ local function CheckTomTomArrow(sim, modern)
 	local nextUid = tomtom.Arrow()
 	assert(nextUid and nextUid ~= second, "the next target can use TomTom again")
 
+	-- A far walk drawn rough between the long-range layer's entrances (Routing/MeshPath.lua): TomTom's arrow follows
+	-- the rough line and moves to the refined walk's next turn when it lands.
+	local function at(uid, x, y)
+		return uid and math.abs(uid[2] - x) < 1e-6 and math.abs(uid[3] - y) < 1e-6
+	end
+	local turn = { map = 0, x = 400, y = 250 }
+	local rough =
+		{ bend, turn, { map = 0, x = 500, y = 400, rough = { 1, 2 } }, { map = 0, x = 600, y = 500, rough = { 2 } } }
+	ns.JourneyGuide.Retarget()
+	ns.JourneyGuide.To(nextGoal, rough, nextGoal)
+	assert(at(tomtom.Arrow(), 0.4, 0.25), "TomTom leads along the walked start")
+	player.worldY, player.worldX = turn.x, turn.y
+	ns.AdvanceGuide()
+	local onRough = tomtom.Arrow()
+	assert(at(onRough, 0.5, 0.4), "TomTom leads on along the rough stretch")
+	ns.JourneyGuide.Retarget()
+	ns.JourneyGuide.To(nextGoal, { bend, turn, { map = 0, x = 500, y = 300 }, { map = 0, x = 600, y = 500 } }, nextGoal)
+	nextUid = tomtom.Arrow()
+	assert(at(nextUid, 0.5, 0.3), "TomTom takes the refined walk's next turn")
+	assert(not tomtom:IsValidWaypoint(onRough), "the rough stretch's waypoint is replaced")
+
 	ns.JourneyGuide.Stop("cleared")
 	assert(not tomtom:IsValidWaypoint(nextUid), "stopping removes our driven waypoint")
 

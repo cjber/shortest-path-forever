@@ -138,6 +138,30 @@ scenario("a RestedXP step keeps RestedXP's arrow while the route is searched and
 	end
 	SelectArrow("shortestPath")
 	assert(ns.ArrowLeads() and not Theirs(), "the routed arrow takes over after the plan lands")
+	-- A far walk is drawn rough between the long-range layer's entrances and refined as the player goes
+	-- (Routing/MeshPath.lua): the routed arrow leads through both, and RestedXP's stays down.
+	local walk
+	for _, leg in ipairs(ns.JourneyPlan().legs) do
+		if leg.mode == "walk" and leg.walkPoints then
+			walk = leg
+			break
+		end
+	end
+	local drawn = walk.walkPoints
+	local mid, tail = drawn[math.ceil(#drawn / 2)], drawn[#drawn]
+	walk.walkPoints = {
+		drawn[1],
+		{ map = mid.map, x = mid.x, y = mid.y, z = mid.z, rough = { 1, 2 } },
+		{ map = tail.map, x = tail.x, y = tail.y, z = tail.z, rough = { 2 } },
+		wet = 0,
+	}
+	ns.JourneySearch.Walks.Refined()
+	sim:advance(0.5)
+	assert(ns.ArrowLeads() and not Theirs(), "the routed arrow leads along a rough walk")
+	walk.walkPoints = drawn
+	ns.JourneySearch.Walks.Refined()
+	sim:advance(0.5)
+	assert(ns.ArrowLeads() and not Theirs(), "the routed arrow leads along the refined walk")
 	SelectArrow("both")
 	assert(ns.ArrowLeads() and Theirs(), "both arrows are visible in both mode")
 	SelectArrow("shortestPath")
