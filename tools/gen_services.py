@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate food, drink, trainer, battlemaster, mailbox and cooking fire tables for the pinned Forever client (stdlib)."""
+"""Generate food, drink, trainer, battlemaster, mailbox and cooking fire tables for the pinned client (stdlib)."""
 
 import argparse
 import csv

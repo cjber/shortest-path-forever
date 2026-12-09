@@ -696,6 +696,8 @@ L["Use TomTom's arrow"] = "Использовать стрелку TomTom" -- mt
 L["With TomTom installed, point TomTom's arrow at each step instead of our arrow and the game's marker."] =
 	"Если установлен TomTom, направляет стрелку TomTom на каждый шаг вместо нашей стрелки и игрового маркера." -- mt
 L["Mailbox"] = "Почтовый ящик" -- mt
+L["Cooking fire"] = "Костёр для готовки" -- mt
+L["A permanent fire for cooking recipes that need one."] = "Постоянный костёр для рецептов готовки, которым он нужен." -- mt
 L["Skip this stop"] = "Пропустить эту остановку" -- mt
 L["Destination queued until combat ends."] = "Пункт назначения ожидает окончания боя." -- mt
 L["Keep the compass visible without a journey"] = "Показывать компас и без путешествия"
