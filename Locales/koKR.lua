@@ -695,6 +695,4 @@ L["Equip %s, then use it when ready"] = "%s 장착 후 사용 가능해지면 �
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "왼쪽 클릭: 설정 열기" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift 클릭: RestedXP 가이드 계속하기" -- mt
-L["Boat and zeppelin countdowns can start before your first ride."] =
-	"배와 비행선의 출발 카운트다운이 첫 탑승 전에도 시작될 수 있습니다." -- mt
 L["Permanent cooking fires in Nearby services."] = "주변 서비스에 상시 요리용 불 추가." -- mt

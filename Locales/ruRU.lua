@@ -725,7 +725,5 @@ L["Equip %s, then use it when ready"] =
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Левый клик: открыть настройки" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt
-L["Boat and zeppelin countdowns can start before your first ride."] =
-	"Обратный отсчёт до отправления корабля или дирижабля может начаться ещё до вашей первой поездки." -- mt
 L["Permanent cooking fires in Nearby services."] =
 	"Постоянные костры для готовки в «Услугах поблизости»." -- mt

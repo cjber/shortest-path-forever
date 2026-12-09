@@ -669,6 +669,4 @@ L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左键点击：打开设置" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+点击：继续 RestedXP 指南" -- mt
-L["Boat and zeppelin countdowns can start before your first ride."] =
-	"船和飞艇的出发倒计时可以在你首次搭乘前开始。" -- mt
 L["Permanent cooking fires in Nearby services."] = "附近服务中新增永久烹饪火堆。" -- mt

@@ -96,8 +96,6 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"
 L["A RestedXP route no longer drops while the guide moves to its next waypoint."] =
 	"A RestedXP route no longer drops while the guide moves to its next waypoint."
-L["Boat and zeppelin countdowns can start before your first ride."] =
-	"Boat and zeppelin countdowns can start before your first ride."
 L["Permanent cooking fires in Nearby services."] = "Permanent cooking fires in Nearby services."
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Left-click: open settings"
