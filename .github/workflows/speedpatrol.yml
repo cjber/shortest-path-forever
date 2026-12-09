@@ -49,3 +49,28 @@ jobs:
           fail-on-regression: true
           rounds: 3
           package: speedpatrol@0.2.0
+      # planner.client times the in-game comparison's routes, and main has no `ingame` mode to compare them with, so
+      # it is timed against this branch's previous head on a push. It reports without failing, in the job summary:
+      # the table above is the one comment on the pull request, and these slices are judged by hand.
+      - name: Find the previous head of this branch
+        id: previous_head
+        env:
+          ACTION: ${{ github.event.action }}
+          BEFORE: ${{ github.event.before }}
+        run: |
+          if [ "$ACTION" != synchronize ] || [ "$BEFORE" = 0000000000000000000000000000000000000000 ] ||
+            ! git cat-file -e "$BEFORE^{commit}" 2>/dev/null; then
+            echo "No previous head of this branch to compare planner.client against."
+            exit 0
+          fi
+          echo "sha=$BEFORE" >> "$GITHUB_OUTPUT"
+      - name: Time planner.client against the previous head
+        if: ${{ !cancelled() && steps.previous_head.outputs.sha != '' }}
+        uses: agent-labs-dev/speedpatrol@5d4320e75e7bb42e4c0fca356a4ea8d17684d638 # v0
+        with:
+          base: ${{ steps.previous_head.outputs.sha }}
+          benchmarks: planner.client
+          comment: 'false'
+          fail-on-regression: 'false'
+          rounds: 3
+          package: speedpatrol@0.2.0

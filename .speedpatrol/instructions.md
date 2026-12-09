@@ -25,8 +25,10 @@ which are the CI pins rather than whatever this machine has installed.
 ## On pull requests
 
 `.github/workflows/speedpatrol.yml` runs `speedpatrol compare` on every pull request: three A/B rounds
-against the base branch, over `planner.journey` and `planner.hearth` only, failing the job on a regression. CI's `check` job
-runs both benches as well.
+against the base branch over `planner.journey` and `planner.hearth`, failing the job on a regression, and
+three A/B rounds over `planner.client` against this branch's previous head, which only reports: main has no
+`ingame` mode to compare it with, and the slices are judged by hand. That table is in the job summary,
+where it does not replace the pull request's comment. CI's `check` job runs both benches as well.
 
 ## Never do these things
 
