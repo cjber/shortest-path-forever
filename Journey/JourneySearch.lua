@@ -1036,7 +1036,7 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 			and (off or retry or walkedOn or moved and GetTime() - refreshedAt >= REFRESH_EVERY)
 		then
 			RefreshCosts(off or retry)
-		elseif changedRide or changedSpeed or not RetimeKept(here) then
+		elseif changedRide or changedSpeed or (followed and not RetimeKept(here)) then
 			-- Planned in a path job of its own; a newer tick's replan replaces one still running.
 			if replanning then
 				ns.Path.Cancel(replanning)

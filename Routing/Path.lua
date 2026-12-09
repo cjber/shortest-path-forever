@@ -272,10 +272,11 @@ end
 
 -- Batches ---------------------------------------------------------------------------------------------------------
 
--- The batch done: every target settled, or the search failed.
+-- The batch done: every target settled, or the search failed. Its answer is delivered even when the batch was paused
+-- with its search already under way: a paused job has no other way to report costs it settled.
 local function finished(job, reason)
 	job.current, job.done, job.reason = nil, true, reason
-	if not job.paused and job.callback then
+	if job.callback then
 		job.callback(job.costs, reason, job)
 	end
 end

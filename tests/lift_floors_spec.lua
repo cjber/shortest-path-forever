@@ -132,9 +132,14 @@ check(1005, 1006, 0, -6, mesa)
 check(1006, 1005, 6, 6)
 check(1027, 1028, 0, -6, mesa)
 check(1028, 1027, -6, -6)
--- A fresh map's floor settles while the search runs: the replan from the settled floor searches again rather than
--- reuse the costs measured from both floors (#1530).
-check(1009, 1010, 0, -9)
+-- With no frame limit the search from both floors finishes on a fresh map before the floor settles; the replan from
+-- the settled floor must search again rather than reuse its costs (#1530).
+do
+	local limit = ns.Mesh.limit
+	ns.Mesh.limit = math.huge
+	check(1009, 1010, 0, -9)
+	ns.Mesh.limit = limit
+end
 check(1010, 1009, 3, 3)
 
 local function sample(map, x, y)
