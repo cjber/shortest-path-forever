@@ -660,8 +660,9 @@ L["Use engineering teleports"] = "使用工程傳送器"
 L["Journeys can start with an engineering teleporter in your bags, cooldown counted."] =
 	"旅程可以從使用背包中的工程傳送器開始，並計入冷卻時間。"
 L["Equip %s, then use it when ready"] = "裝備%s，冷卻結束後使用"
-L["Boat and zeppelin countdowns can start before your first ride."] =
-	"船和飛艇的出發倒數可以在你首次搭乘前開始。" -- mt
+L["Phase %s: %.1f ms, %d runs, longest %.1f ms"] = "階段 %s：%.1f 毫秒，執行 %d 次，最長 %.1f 毫秒" -- mt
+L["Job %s: %.1f ms"] = "工作 %s：%.1f 毫秒" -- mt
+L["Walk phase timings reset."] = "已重設步行路線各階段用時。" -- mt
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左鍵點擊：開啟設定" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+點擊：繼續 RestedXP 指南" -- mt
