@@ -99,7 +99,7 @@ local function Arrow()
 	local zgv = Zygor()
 	local pointer = zgv and Table(zgv.Pointer)
 	local arrow = pointer and pointer ~= hiddenPointer and Table(pointer.ArrowFrame)
-	return zgv, pointer, arrow and Table(arrow.waypoint)
+	return zgv, pointer, arrow and Table(arrow.waypoint) or nil
 end
 
 -- The same guide point can reach the TomTom integration while this route is already under way: the step's goal, or the
