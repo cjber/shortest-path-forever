@@ -86,22 +86,45 @@ local hooked = setmetatable({}, { __mode = "k" })
 ---@type table?
 local hiddenPointer
 local scheduled = false
+local Schedule
 local targetMap, targetX, targetY, targetTitle, targetQuests
 
 local function Enabled()
 	return ns.db and ns.db.zygor and ns.db.journey
 end
 
--- The same guide point can reach the TomTom integration while this route is already under way.
+-- Zygor's live arrow: the viewer, its pointer, and the waypoint it shows, unless the pointer is hidden.
+---@return table? zgv, table? pointer, table? waypoint
+local function Arrow()
+	local zgv = Zygor()
+	local pointer = zgv and Table(zgv.Pointer)
+	local arrow = pointer and pointer ~= hiddenPointer and Table(pointer.ArrowFrame)
+	return zgv, pointer, arrow and Table(arrow.waypoint)
+end
+
+-- The same guide point can reach the TomTom integration while this route is already under way: the step's goal, or the
+-- route hop the arrow shows while Zygor's travel system forwards it to TomTom hop by hop.
 function ns.ZygorFollows(map, x, y)
-	return Enabled()
-		and canaccessvalue(map)
-		and canaccessvalue(x)
-		and canaccessvalue(y)
-		and map == targetMap
-		and x == targetX
-		and y == targetY
-		and API.CurrentStop(OWNER) ~= nil
+	if not (Enabled() and canaccessvalue(map) and canaccessvalue(x) and canaccessvalue(y)) then
+		return false
+	end
+	if API.CurrentStop(OWNER) == nil then
+		return false
+	end
+	if map == targetMap and x == targetX and y == targetY then
+		return true
+	end
+	local _, pointer, waypoint = Arrow()
+	return pointer ~= nil
+		and waypoint ~= nil
+		and canaccessvalue(waypoint.type)
+		and waypoint.type == "route"
+		and canaccessvalue(waypoint.m)
+		and canaccessvalue(waypoint.x)
+		and canaccessvalue(waypoint.y)
+		and waypoint.m == map
+		and waypoint.x == x
+		and waypoint.y == y
 end
 
 local function Clear()
@@ -141,19 +164,35 @@ local function ViewerOpen(zgv)
 	return frame:IsShown() and true or false
 end
 
+-- Zygor may create its guide window after the last refresh, so each sync hooks a frame it has not seen yet.
+---@param zgv table
+local function HookFrame(zgv)
+	local frame = zgv.Frame
+	if
+		canaccessvalue(frame)
+		and type(frame) == "table"
+		and type(frame.HookScript) == "function"
+		and not hooked[frame]
+	then
+		hooked[frame] = { OnShow = true, OnHide = true }
+		frame:HookScript("OnShow", Schedule) -- taint-ok: Zygor owns this frame.
+		frame:HookScript("OnHide", Schedule) -- taint-ok: Zygor owns this frame.
+	end
+end
+
 local function Sync()
 	if not Enabled() then
 		Clear()
 		return
 	end
-	local zgv = Zygor()
-	if zgv and not ViewerOpen(zgv) then
-		Clear()
-		return
+	local zgv, pointer, waypoint = Arrow()
+	if zgv then
+		HookFrame(zgv)
+		if not ViewerOpen(zgv) then
+			Clear()
+			return
+		end
 	end
-	local pointer = zgv and Table(zgv.Pointer)
-	local arrow = pointer and pointer ~= hiddenPointer and Table(pointer.ArrowFrame)
-	local waypoint = arrow and Table(arrow.waypoint)
 	-- Zygor's travel system moves the arrow along its own route: follow the step's destination instead of its next hop.
 	if pointer and waypoint and waypoint.type == "route" then
 		waypoint = Table(pointer.DestinationWaypoint) or waypoint
@@ -218,7 +257,7 @@ local function Sync()
 end
 
 -- One step change can update the pointer several times. Read the settled arrow after Zygor's calls return.
-local function Schedule()
+function Schedule()
 	if not Enabled() or scheduled then
 		return
 	end
@@ -266,17 +305,7 @@ function ns.RefreshZygor()
 		Hook(zgv, "SetCurrentStep", Schedule)
 		-- Opening or closing the guide window starts or drops its journey straight away.
 		Hook(zgv, "SetVisible", Schedule)
-		local frame = zgv.Frame
-		if
-			canaccessvalue(frame)
-			and type(frame) == "table"
-			and type(frame.HookScript) == "function"
-			and not hooked[frame]
-		then
-			hooked[frame] = { OnShow = true, OnHide = true }
-			frame:HookScript("OnShow", Schedule) -- taint-ok: Zygor owns this frame.
-			frame:HookScript("OnHide", Schedule) -- taint-ok: Zygor owns this frame.
-		end
+		HookFrame(zgv)
 		local pointer = Table(zgv.Pointer)
 		if pointer then
 			Hook(pointer, "ShowArrow", function(_, waypoint)

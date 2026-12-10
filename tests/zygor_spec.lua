@@ -298,4 +298,43 @@ do
 	assert(c.ns.JourneyGoal().submitted.x == 0.7, "and its goal is still the step's")
 end
 
+-- A route hop with no destination to prefer is still followed, and a destination on another map is the goal's map.
+do
+	local c = Boot()
+	c.pointer:ShowArrow({ m = 1, x = 0.2, y = 0.8, title = "Hop alone", type = "route" })
+	c.enable()
+	assert(c.ns.JourneyGoal().submitted.x == 0.2 and c.ns.JourneyGoal().submitted.y == 0.8, "a bare hop is the goal")
+end
+
+do
+	local c = Boot()
+	c.pointer.DestinationWaypoint = { m = 10, x = 0.3, y = 0.6, title = "Across the sea" }
+	c.pointer:ShowArrow({ m = 1, x = 0.2, y = 0.8, title = "Boat", type = "route" })
+	c.enable()
+	assert(c.ns.JourneyGoal().submitted.map == 10, "a destination on another map is the goal's map")
+end
+
+-- #1599 with TomTom: Zygor forwards each route hop to TomTom, which must not replace the journey to the step's goal.
+do
+	local c = Boot(FakeTomTom.New())
+	local waypointer = {}
+	c.zgv.WaypointFunctions = { tomtom = waypointer }
+	c.zgv.ConnectedWaypointer = waypointer
+	c.pointer.DestinationWaypoint = { m = 1, x = 0.7, y = 0.4, title = "Turn in the quest" }
+	local hop = { m = 1, x = 0.2, y = 0.8, title = "Flight master", type = "route" }
+	c.pointer:ShowArrow(hop)
+	c.enable()
+	assert(c.API.CurrentStop("Zygor") == 1 and #c.calls == 1, "the journey goes to the step's goal")
+	c.env.TomTom:AddWaypoint(hop.m, hop.x, hop.y, { title = hop.title })
+	c.frame()
+	assert(c.ns.JourneyOwner() == "Zygor" and #c.calls == 1, "TomTom's route hop does not replace it")
+	local nextHop = { m = 1, x = 0.25, y = 0.78, title = "Next hop", type = "route" }
+	c.pointer:ShowArrow(nextHop)
+	c.frame()
+	c.env.TomTom:AddWaypoint(nextHop.m, nextHop.x, nextHop.y, { title = nextHop.title })
+	c.frame()
+	assert(c.ns.JourneyOwner() == "Zygor" and #c.calls == 1, "the following hop leaves it alone too")
+	assert(c.ns.JourneyGoal().submitted.x == 0.7, "and the goal is still the step's")
+end
+
 print("zygor: ok")
