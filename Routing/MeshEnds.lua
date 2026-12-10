@@ -9,6 +9,7 @@ end
 -- once and every later search at the same endpoint reuses it. The walking mesh's batches (Routing/MeshPath.lua) and
 -- single walks (Routing/MeshWalk.lua) both go through here, so a place costs what a batch's end search costs.
 ---@class SPFMeshEnds
+---@field Current SPFEndStore? the journey's current end store, read by single walks in Routing/MeshWalk.lua
 local Ends = {}
 ns.MeshEnds = Ends
 local T, W, Phase = ns.MeshTile, ns.MeshWalk, ns.MeshPhase
