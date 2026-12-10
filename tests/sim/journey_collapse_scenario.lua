@@ -18,10 +18,6 @@ scenario("Journey stays collapsed when the last quest is untracked", { addons = 
 		end
 	end
 	assert(ns, "SPF loaded")
-	-- The client's FontString is a Region and animates; the simulator's widget layer only gives CreateAnimationGroup to
-	-- frames and textures. The flight-point warning row pulses its own text (UI/Tracker.lua SetPulse), and without the
-	-- client method that layout error would leave the Journey block unused (cjber/forever-core#1197).
-	sim.widgets.methods.FontString.CreateAnimationGroup = sim.widgets.methods.Frame.CreateAnimationGroup
 	-- Use named world points so the titles cannot depend on simulated zone lookups or pin state.
 	local firstGoal = { map = 0, x = -3896.5, y = -593, z = 6, label = "Menethil Harbor" }
 	local secondGoal = { map = 1, x = -4008, y = -4732.3, z = 6, label = "Theramore" }
