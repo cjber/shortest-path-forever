@@ -22,6 +22,7 @@ return function()
 	function Path.IsLoaded()
 		return fake.data
 	end
+	function Path.LayerPoints() end
 	function Path.Away()
 		return false
 	end

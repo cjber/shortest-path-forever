@@ -221,6 +221,11 @@ local function routeKey(map, a, b)
 	return string.format("%d:%.17g:%.17g:%.17g:%.17g", map, a.x, a.y, b.x, b.y)
 end
 
+-- The long-range layer's route between two ends, by hazard profile and swimming mode. nil when no batch kept one.
+function Mesh.LayerRoute(map, from, to, waterWalking, hazards)
+	return routesOf(hazards, waterWalking)[routeKey(map, from, to)]
+end
+
 -- Entrance e of layer data d as a point { x, y, z } in yards on the triangle it names: its gate-graph node's place on
 -- its tile, inside Mesh.Begin.
 local function entrancePoint(map, d, e)
@@ -334,11 +339,6 @@ function Mesh.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
 	return job
 end
 
--- The square holding a point in yards.
-local function squareOf(p)
-	return ns.MeshCoarse.Square(T.At(p.x, p.y))
-end
-
 ---Walks the next square of a walk Mesh.Find answered with rough stretches (each ended by a point marked `rough`, the
 ---squares it lies in, and drawn straight from the point before it): callback(points, nil, job), the same walk walked
 ---in full across the square ahead, or callback(nil, reason, job). The walk is searched on to the far side of the
@@ -395,7 +395,7 @@ function Mesh.Refine(map, points, callback, waterWalking, hazards)
 		if ahead and to < last then
 			for i = 2, #w.points - 2 do
 				local p, q = w.points[i], w.points[i + 1]
-				if squareOf(p) == ahead and not (q.fall or q.link) then
+				if ns.MeshCoarse.Square(T.At(p.x, p.y)) == ahead and not (q.fall or q.link) then
 					cut = i + 1
 					kept[cut] = {
 						x = (p.x + q.x) / 2,

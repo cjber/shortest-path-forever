@@ -15,6 +15,10 @@ local SamePlace = ns.JourneySearch.SamePlace
 local Context = ns.PlanContext
 local PointKey = ns.Planner.PointKey
 
+-- Nil walks lazily; the bench sets it to measure every walk before a plan publishes, so its route must be the one
+-- laziness chooses.
+Walks.eager = nil
+
 -- A finished leg search: the path it found (or the one it failed to replace), why it failed, its running yards.
 ---@class SPFMeasuredWalk
 ---@field points? SPFWalkPoints
@@ -94,6 +98,14 @@ local function ShowRough(planned, leg, key, points)
 	end
 end
 
+-- The known drawing of a walk not measured yet: the long-range layer's line between its ends when the plan's batches
+-- kept one, else the straight line every placeholder uses. The map draws a placeholder as a hint.
+local function ShowPlaceholder(leg, water)
+	local layer = ns.Path.LayerPoints(leg.from.map, leg.from, leg.to, water, hazards)
+	leg.walkPoints = layer or ns.Planner.WalkPoints(leg.from, leg.to)
+	leg.walkDrawn, leg.walkPlaceholder = false, true
+end
+
 -- Walks the cached walk's rough stretches in full one after another, in walking order, so the stretch ahead of the
 -- player is drawn long before it is reached; each lands on every leg still showing the walk it refined, and
 -- Walks.Refined hears of it. A stretch the mesh holds no walk for keeps its rough line.
@@ -130,10 +142,12 @@ local function Refine(key, water)
 	pathJobs[job], refineJobs[key], job.onError = true, job, ns.JourneySearch.JobFailed
 end
 
-local function FindWalk(planned, leg, key, water, done)
+local function FindWalk(planned, leg, key, water, done, replan)
 	local version, previous = pathVersion, leg.walkPoints
 	-- A straight placeholder is not a drawn walk: only points an earlier search measured are kept through this one.
 	local measuredBefore = previous ~= nil and not leg.walkPlaceholder
+	-- The cost the plan chose this leg on: a measured walk that costs more makes the choice worth searching again.
+	local chosen = leg.yards
 	if not previous then
 		previous = ns.Planner.WalkPoints(leg.from, leg.to)
 		leg.walkPoints, leg.walkPlaceholder = previous, true
@@ -154,12 +168,13 @@ local function FindWalk(planned, leg, key, water, done)
 			leg.walkPoints = measuredBefore and previous or {}
 			leg.walkDrawn, leg.walkPlaceholder = measuredBefore, not measuredBefore
 		end
+		return points ~= nil and cost > chosen
 	end
 	if walkPending[key] then
-		walkPending[key][#walkPending[key] + 1] = { plan = planned, apply = apply }
+		walkPending[key][#walkPending[key] + 1] = { plan = planned, apply = apply, replan = replan }
 		return
 	end
-	local waiting = { { plan = planned, apply = apply } }
+	local waiting = { { plan = planned, apply = apply, replan = replan } }
 	walkPending[key] = waiting
 	pendingWalks = pendingWalks + 1
 	local job = ns.Path.Find(leg.from.map, leg.from, leg.to, function(points, cost, finished)
@@ -169,8 +184,11 @@ local function FindWalk(planned, leg, key, water, done)
 		end
 		pendingWalks = pendingWalks - 1
 		walkPending[key] = nil
+		local worse
 		for _, entry in ipairs(waiting) do
-			entry.apply(points, cost)
+			if entry.apply(points, cost) and entry.replan then
+				worse = entry.replan
+			end
 		end
 		CacheWalk(key, {
 			-- A failed search never stores its straight placeholder as a measured walk (#894).
@@ -184,6 +202,9 @@ local function FindWalk(planned, leg, key, water, done)
 			ns.Print(string.format("walking cost mismatch: planned %.1f, found %s", leg.yards, tostring(cost)))
 		end
 		done()
+		if worse then
+			worse()
+		end
 	end, water, hazards)
 	pathJobs[job], job.onError = true, ns.JourneySearch.JobFailed
 end
@@ -201,7 +222,8 @@ local function ActiveWalk(planned, index)
 	end
 end
 
--- Whether the walk to draw now was put off until you could reach it.
+-- Whether the walk to draw now still needs a search: the leg the player has reached, or one put off until its map was
+-- readable.
 ---@param planned SPFPlan?
 ---@param index integer? the leg being followed
 ---@return boolean
@@ -209,32 +231,49 @@ function Walks.NeedsPrepare(planned, index)
 	local _, _, _, map = ns.JourneyPosition()
 	local at = planned and ActiveWalk(planned, index)
 	local leg = planned and at and planned.legs[at]
-	return map ~= nil and leg ~= nil and leg.walkDeferred == true and leg.from.map == map and ns.Path.HasData(map)
+	if not (map and leg) or leg.from.map ~= map then
+		return false
+	end
+	if leg.walkDeferred then
+		return ns.Path.HasData(map)
+	end
+	return not leg.measured and not leg.walkError and leg.from.map == leg.to.map and ns.Path.HasData(map)
+end
+
+-- Shows a leg the walk already searched for its pair, in this water and hazard mode.
+local function ShowCached(planned, leg, key, water)
+	local entry = walkCache[key]
+	if not entry then
+		return false
+	end
+	ShowRough(planned, leg, key, entry.points or {})
+	leg.measured = entry.reason == nil
+	leg.walkDrawn = entry.points ~= nil
+	leg.walkPlaceholder = entry.reason ~= nil and entry.points == nil or nil
+	leg.wet, leg.walkError = entry.points and entry.points.wet, entry.reason
+	leg.hazardNotes = entry.notes
+	if entry.cost then
+		leg.walkCost = entry.cost
+		if planned.preview then
+			leg.yards = entry.cost
+		end
+	end
+	Refine(key, water)
+	return true
 end
 
 -- Gives a walking leg its path: the measured one, or the best drawing there is while a search for it runs. A walk on
 -- ground the client is already reading is searched; one whose map is not loaded yet, like the far side of a boat, is
--- put off until the player arrives and the map loads.
-local function PrepareLeg(planned, leg, drawn, water, done, map)
+-- put off until the player arrives and the map loads. replan runs when a walk searched after the route was published
+-- costs more than the plan chose it on.
+local function PrepareLeg(planned, leg, drawn, water, done, map, replan)
 	leg.walkDeferred = nil
 	local key = WalkKey(leg.from, leg.to)
-	local entry = walkCache[key]
 	leg.measured, leg.walkError, leg.walkCost = false, nil, leg.yards
-	if entry then
-		ShowRough(planned, leg, key, entry.points or {})
-		leg.measured = entry.reason == nil
-		leg.walkDrawn = entry.points ~= nil
-		leg.walkPlaceholder = entry.reason ~= nil and entry.points == nil or nil
-		leg.wet, leg.walkError = entry.points and entry.points.wet, entry.reason
-		leg.hazardNotes = entry.notes
-		if entry.cost then
-			leg.walkCost = entry.cost
-			if planned.preview then
-				leg.yards = entry.cost
-			end
-		end
-		Refine(key, water)
-	elseif
+	if ShowCached(planned, leg, key, water) then
+		return
+	end
+	if
 		map
 		and leg.from.map ~= map
 		and (ns.Path.Away(leg.from.map) or not leg.estimated and not ns.Path.IsLoaded(leg.from.map))
@@ -257,31 +296,45 @@ local function PrepareLeg(planned, leg, drawn, water, done, map)
 				break
 			end
 		end
-		FindWalk(planned, leg, key, water, done)
+		FindWalk(planned, leg, key, water, done, replan)
 	else
 		leg.walkPoints, leg.walkError = {}, "nodata"
 	end
 end
 
--- Gives each of a plan's walking legs its path (PrepareLeg), so the route on the map is walked rather than a straight
--- line across it. drawn are the legs on show, whose paths stand in for the walks that replace them. done runs after
--- each search lands, once its legs are updated.
+-- Gives the walk being followed its path, and every other walking leg the drawing already known for it, so a plan
+-- publishes as soon as the walk under foot is measured. Later walks are searched when the player reaches their legs
+-- (NeedsPrepare); eager measures all of them first, for the bench's route-identity check. drawn are the legs on show,
+-- whose paths stand in for the walks that replace them. done runs after each search lands, once its legs are updated.
 ---@param planned SPFPlan?
 ---@param drawn SPFLeg[]?
 ---@param water boolean? whether walks may cross water
 ---@param done fun()
 ---@param index integer? the leg being followed
-function Walks.Prepare(planned, drawn, water, done, index)
-	if not planned or (planned.prepared and not Walks.NeedsPrepare(planned, index)) then
+---@param replan fun()? runs when the active walk measured after publication costs more than the plan chose
+function Walks.Prepare(planned, drawn, water, done, index, replan)
+	if not planned then
 		return
 	end
-	local resume = planned.prepared
+	local needs = Walks.NeedsPrepare(planned, index)
+	local first = not planned.prepared
+	if not first and not needs then
+		return
+	end
 	planned.prepared = true
 	local _, _, _, map = ns.JourneyPosition()
 	local active = ActiveWalk(planned, index)
+	local every = Walks.eager and first
 	for at, leg in ipairs(planned.legs) do
-		if leg.mode == "walk" and (not resume or at == active and leg.walkDeferred and leg.from.map == map) then
-			PrepareLeg(planned, leg, drawn, water, done, map)
+		if leg.mode == "walk" then
+			if at == active or every then
+				PrepareLeg(planned, leg, drawn, water, done, map, at == active and replan or nil)
+			elseif first and not leg.walkPoints then
+				local key = WalkKey(leg.from, leg.to)
+				if not ShowCached(planned, leg, key, water) then
+					ShowPlaceholder(leg, water)
+				end
+			end
 		end
 	end
 end

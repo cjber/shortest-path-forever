@@ -15,7 +15,8 @@ python3 tools/gate.py --changed     # only the steps the diff against origin/mai
 
 `gate.py` loads ForeverCore from `$FOREVER_CORE`, else `../forever-core`: set it in a worktree. CI adds the simulator,
 the benches (`tests/journey_bench.lua`, `hearth_savings_bench.lua`, timed by Speedpatrol; the 3 ms worst-frame budget
-is local, `SPF_BENCH_STRICT=1`), `tests/ui.sh`, shellcheck, shfmt, the package build, actionlint, zizmor and gitleaks.
+is local, `SPF_BENCH_STRICT=1`, and the journey bench's eager route check is `SPF_BENCH_ROUTES=1`), `tests/ui.sh`,
+shellcheck, shfmt, the package build, actionlint, zizmor and gitleaks.
 A change's player-facing notes go in `changes/<issue>.md`; only the release commit edits `CHANGELOG.md`
 (`python3 tools/changelog.py release X.Y.Z`). Release: `.agents/skills/release/SKILL.md`.
 

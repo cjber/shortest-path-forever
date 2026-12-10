@@ -1,4 +1,6 @@
 local map, loaded, away, jobs = 1, {}, {}, {}
+-- The real Path.LayerPoints, when the plan's batches kept no layer line for a pair.
+local function noLayer() end
 local ns = {
 	JourneySearch = {
 		Walks = {},
@@ -29,6 +31,7 @@ local ns = {
 			return job
 		end,
 		Cancel = function() end,
+		LayerPoints = noLayer,
 	},
 }
 assert(loadfile("Journey/JourneyEstimate.lua"))("ShortestPathForever", ns)
@@ -159,8 +162,8 @@ do
 	assert(new.walkPlaceholder and not new.walkDrawn, "do not draw geometry from the old floor")
 end
 
--- Every walk on ground the client is reading is searched with the plan, not only the next one on foot: a walk after
--- a flight or a lift used to stay a straight placeholder until the player arrived (Discord, kirbs.xyz, #1566).
+-- A plan publishes as soon as the walk the player is on is measured. Every other walking leg is drawn from what is
+-- already known: a layer line the plan's batches kept, or a straight placeholder.
 do
 	Walks.Clear()
 	Walks.Cancel()
@@ -174,15 +177,65 @@ do
 			{ mode = "walk", from = { map = 1, x = 5, y = 6 }, to = { map = 1, x = 7, y = 8 }, yards = 200 },
 		},
 	}
+	local coarse = {
+		{ map = 1, x = 5, y = 6 },
+		{ map = 1, x = 6, y = 7 },
+		{ map = 1, x = 7, y = 8 },
+	}
+	ns.Path.LayerPoints = function(m, _, to)
+		return m == 1 and to.x == 7 and coarse or nil
+	end
 	Walks.Prepare(multi, nil, false, function() end)
-	assert(#jobs == before + 2, "both walks on loaded ground are searched")
-	assert(Walks.Pending() == 2, "two searches are running")
-	jobs[#jobs - 1].callback({ multi.legs[1].from, multi.legs[1].to, wet = 0 }, 100, jobs[#jobs - 1])
-	jobs[#jobs].callback({ multi.legs[3].from, multi.legs[3].to, wet = 0 }, 200, jobs[#jobs])
-	local after = multi.legs[3]
-	assert(after.measured and not after.walkPlaceholder, "the walk after the flight is drawn as walked")
-	assert(not after.walkDeferred, "it is no longer deferred")
-	assert(Walks.Pending() == 0)
+	assert(#jobs == before + 1, "only the walk the player is on is searched")
+	assert(Walks.Pending() == 1, "one search is running")
+	local first, later = multi.legs[1], multi.legs[3]
+	assert(later.walkPoints == coarse and later.walkPlaceholder and not later.measured)
+	assert(not later.walkDrawn and not later.walkError, "the later walk is drawn as a hint")
+	jobs[#jobs].callback({ first.from, first.to, wet = 0 }, 100, jobs[#jobs])
+	assert(first.measured and Walks.Pending() == 0)
+	-- Reaching the later leg measures it then, through the same queue.
+	assert(Walks.NeedsPrepare(multi, 3), "the reached walk still needs its geometry")
+	Walks.Prepare(multi, nil, false, function() end, 3)
+	assert(#jobs == before + 2, "the reached walk is searched")
+	jobs[#jobs].callback({ later.from, later.to, wet = 0 }, 200, jobs[#jobs])
+	assert(later.measured and not later.walkPlaceholder and Walks.Pending() == 0)
+	ns.Path.LayerPoints = noLayer
+end
+
+-- A reached walk that costs more than the plan chose it on tells the journey to search again; one that matches the
+-- chosen cost does not.
+do
+	for _, measured in ipairs({ 200, 250 }) do
+		Walks.Clear()
+		Walks.Cancel()
+		map = 1
+		local multi = {
+			legs = {
+				{ mode = "walk", from = { map = 1, x = 1, y = 2 }, to = { map = 1, x = 3, y = 4 }, yards = 100 },
+				{ mode = "flight", from = { map = 1, x = 3, y = 4 }, to = { map = 1, x = 5, y = 6 }, yards = 0 },
+				{ mode = "walk", from = { map = 1, x = 5, y = 6 }, to = { map = 1, x = 7, y = 8 }, yards = 200 },
+			},
+		}
+		Walks.Prepare(multi, nil, false, function() end)
+		local first = multi.legs[1]
+		jobs[#jobs].callback({ first.from, first.to, wet = 0 }, 100, jobs[#jobs])
+		local done, replans = 0, 0
+		Walks.Prepare(
+			multi,
+			nil,
+			false,
+			function()
+				done = done + 1
+			end,
+			3,
+			function()
+				replans = replans + 1
+			end
+		)
+		local later = multi.legs[3]
+		jobs[#jobs].callback({ later.from, later.to, wet = 0 }, measured, jobs[#jobs])
+		assert(done == 1 and replans == (measured > 200 and 1 or 0), "a costlier walk replans")
+	end
 end
 
 -- A walk answered with rough stretches is shown at once and walked in full a stretch at a time, each refinement

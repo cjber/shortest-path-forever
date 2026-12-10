@@ -227,6 +227,28 @@ function Path.IsLoaded(map)
 	return T.Loaded(map)
 end
 
+-- The long-range layer's kept route between two ends as a coarse line, for a walk not measured yet: the entrances its
+-- search passed through, in walking order. nil when no batch kept a route for this pair, hazards and swimming mode.
+---@param map number
+---@param from SPFPoint
+---@param to SPFPoint
+---@param waterWalking? boolean
+---@param hazards? SPFHazards
+---@return SPFWalkPoints?
+function Path.LayerPoints(map, from, to, waterWalking, hazards)
+	local route = Mesh.LayerRoute(map, from, to, waterWalking, hazards)
+	if not route then
+		return nil
+	end
+	local d = route.data
+	local points = { { map = map, x = from.x, y = from.y } }
+	for _, e in ipairs(route.chain) do
+		points[#points + 1] = { map = map, x = d.ex[e] / T.STEPS, y = d.ey[e] / T.STEPS }
+	end
+	points[#points + 1] = { map = map, x = to.x, y = to.y }
+	return points
+end
+
 -- How a point at height z stands against the terrain under it: "up" on a floor above it, "down" on one below it, nil
 -- on the terrain itself, with no height, or where its tile is not decoded: a map pin asks, and never decodes.
 ---@param map number

@@ -103,8 +103,8 @@ assert(not ns.JourneyStatus())
 local route = assert(driver.shown(), "expected a reachable journey")
 for _, leg in ipairs(route.legs) do
 	assert(
-		leg.mode ~= "walk" or (leg.measured or leg.walkDeferred) and not leg.walkError,
-		"the committed route's walks are proven"
+		leg.mode ~= "walk" or (leg.measured or leg.walkDeferred or leg.walkPlaceholder) and not leg.walkError,
+		"the committed route's walks are measured or drawn as hints"
 	)
 end
 print("journey_slices_spec: ok")

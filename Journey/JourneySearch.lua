@@ -21,6 +21,7 @@ local Search = {}
 ns.JourneySearch = Search
 -- JourneyWalks.lua fills this in; nothing outside the search uses it.
 ---@class SPFJourneyWalks
+---@field eager? boolean measure every walk before publishing, for the bench's route-identity check; nil follows lazily
 local Walks = {}
 Search.Walks = Walks
 Search.SamePlace = SamePlace
@@ -247,13 +248,14 @@ local function MeasuredWalks(here)
 end
 
 -- A plan being followed draws from the leg you are on; any other starts at its first.
-local function PrepareWalks(planned)
+local function PrepareWalks(planned, done, replan)
 	Walks.Prepare(
 		planned,
 		followed and followed.legs,
 		waterMode,
-		FinishSearch,
-		planned == followed and progress.index or 1
+		done or FinishSearch,
+		planned == followed and progress.index or 1,
+		replan
 	)
 end
 
@@ -819,6 +821,22 @@ local function RefreshCosts(forced, replace)
 	end
 end
 
+-- The player has reached a walk drawn from what the plan knew: measure it now, in the same queue the first walk used,
+-- and redraw when it lands. A walk that costs more than the plan chose it on replans from where the player is.
+local function MeasureWalk()
+	if pendingCosts > 0 or Walks.Pending() > 0 or not (followed and progress) then
+		return
+	end
+	if search and search.replace then
+		return
+	end
+	if Walks.NeedsPrepare(followed, progress.index) then
+		PrepareWalks(followed, Walks.Refined, function()
+			RefreshCosts(true)
+		end)
+	end
+end
+
 -- Stops the work in flight and forgets the search; the walks, costs and batches stay for the journey to resume with.
 function Search.Cancel()
 	CancelPaths()
@@ -1036,6 +1054,8 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 			and (off or retry or walkedOn or moved and GetTime() - refreshedAt >= REFRESH_EVERY)
 		then
 			RefreshCosts(off or retry)
+		elseif not (flying or riding) and Walks.NeedsPrepare(followed, progress.index) then
+			MeasureWalk()
 		elseif changedRide or changedSpeed or (followed and not RetimeKept(here)) then
 			-- Planned in a path job of its own; a newer tick's replan replaces one still running.
 			if replanning then
@@ -1111,6 +1131,13 @@ end
 function Search.Replan(riding, flying, changedRide, changedSpeed)
 	if goal then
 		Checked(Replan, riding, flying, changedRide, changedSpeed)
+	end
+end
+
+-- The leg being followed advanced: measure the walk it reached, if it is still drawn from what the plan knew.
+function Search.LegAdvanced()
+	if goal then
+		Checked(MeasureWalk)
 	end
 end
 

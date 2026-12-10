@@ -14,11 +14,15 @@ tooltip, click or callback plans in its own frame: it starts a job and shows the
 The journey search uses lower bounds (the distance in the plane, which no walk beats) to decide which endpoint walks
 still need exact costs. A feasible plan uses a single earliest label per arrival state to find a valid incumbent
 quickly. The final optimiser keeps visited-set alternatives to prove the optimum, and the incumbent arrival lets the
-planner discard labels that cannot beat it. The route's current walking leg gets its geometry first. Every walk on
-ground the client has loaded is then searched with the plan, so the whole route is drawn as walked; a walk on a map
-not loaded yet, like the far side of a boat, waits until the player arrives and it loads. A plan given its path job pauses at the budget. The public
-`Estimate` and `EstimateDetail` still plan whole in their caller's frame: another addon may ask from inside a C call
-(a secure hook), where Lua 5.1 cannot yield (#717).
+planner discard labels that cannot beat it. The route's current walking leg gets its geometry first, and the proof
+publishes once that walk is measured. Later walking legs are drawn from what the plan already knew: the long-range
+layer's line where a batch kept one, else the straight line every placeholder uses, marked as placeholders. When the
+player reaches a later walking leg, by advancing onto its leg or by arriving on its map after a ride, that walk is
+searched then in the same path queue. A walk measured then that costs more than the plan chose it on plans the journey
+again from where the player stands. `tests/journey_bench.lua` runs every case lazily and, through `Walks.eager`, with
+every walk measured before publishing, and requires the same route leg by leg. A plan given its path job pauses at the
+budget. The public `Estimate` and `EstimateDetail` still plan whole in their caller's frame: another addon may ask from
+inside a C call (a secure hook), where Lua 5.1 cannot yield (#717).
 
 A first search draws only its estimate, with unmeasured walks as straight lines, and publishes the route its proof
 commits: the player never follows a draft. Cancellation, destination changes and water-mode changes invalidate

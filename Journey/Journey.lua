@@ -702,6 +702,7 @@ local function Update(self, elapsed)
 		self.elapsed, self.replannedAt = 0, GetTime()
 		Search.Replan(riding, flying, changedRide, changedSpeed)
 	elseif index ~= progress.index then
+		Search.LegAdvanced()
 		Refresh()
 	end
 	-- Trimming is presentation work, independent of the five-second planning/search cadence.

@@ -549,6 +549,7 @@ ShortestPathForeverMesh = nil
 ---@class SPFWalkPoints
 ---@field [integer] SPFPoint
 ---@field wet? number
+
 ---@class SPFDrawPath
 ---@field mode SPFMode
 ---@field points SPFWalkPoints
