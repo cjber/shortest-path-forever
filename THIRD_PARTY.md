@@ -65,6 +65,8 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| [icouldonlygetthisname](https://github.com/icouldonlygetthisname) | Follow Zygor only while the guide window is open | GitHub, #1598 |
+| [icouldonlygetthisname](https://github.com/icouldonlygetthisname) | Follow Zygor to the step's goal, not its route hop | GitHub, #1599 |
 | [kabushiki](https://github.com/kabushiki) | Permanent cooking fires in Nearby services | GitHub, #1542 |
 | [babyhuey](https://github.com/babyhuey) | Opt-in setting that takes the journey's next flight | GitHub, #1559 |
 | [rml9ty](https://github.com/rml9ty) | Companion addons can register custom one-way portal routes | GitHub, #1562 |

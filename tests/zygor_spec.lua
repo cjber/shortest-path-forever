@@ -67,6 +67,35 @@ local function Boot(tomtom)
 	function zgv:SetCurrentStep(step)
 		self.CurrentStep = step
 	end
+	-- Zygor's guide window: shows and hides itself, and runs the frame scripts it was given.
+	local window = { shown = true, scripts = {} }
+	function window:IsShown()
+		return self.shown
+	end
+	function window:HookScript(name, fn)
+		self.scripts[name] = fn
+	end
+	function window:SetShown(shown)
+		if self.shown == shown then
+			return
+		end
+		self.shown = shown
+		local script = self.scripts[shown and "OnShow" or "OnHide"]
+		if script then
+			script(self)
+		end
+	end
+	function window:Show()
+		self:SetShown(true)
+	end
+	function window:Hide()
+		self:SetShown(false)
+	end
+	-- Zygor's visibility setter changes the frame without running its scripts, so its own hook is what resyncs.
+	function zgv:SetVisible(shown)
+		self.Frame.shown = shown and true or false
+	end
+	zgv.Frame = window
 	client.zgv, client.pointer = zgv, pointer
 	env.ZGV, env.TomTom = zgv, tomtom
 	ns.db.zygor, ns.db.tomtom, ns.db.tomtomFollow = false, true, tomtom ~= nil
@@ -203,6 +232,109 @@ do
 	c.pointer:ShowArrow({ m = 1, x = 0.65, y = 0.5, title = "Guide point" })
 	c.enable()
 	assert(c.API.CurrentStop("SPF:Stops:1:1") == 1 and not c.API.CurrentStop("Zygor"), "the stops route stays")
+end
+
+-- #1598: Zygor keeps its pointer running while its guide window is closed, and follows nothing then.
+do
+	local c = Boot()
+	c.zgv.Frame:Hide()
+	c.pointer:ShowArrow({ m = 1, x = 0.6, y = 0.5, title = "Guide step" })
+	c.enable()
+	assert(not c.ns.HasJourney(), "a closed guide window follows nothing")
+	assert(c.API.Navigate("SkillUpForever", 1, 0.3, 0.4, "Vendor"), "another addon starts its journey")
+	c.frame()
+	assert(c.API.CurrentStop("SkillUpForever") == 1, "a closed guide leaves that journey alone")
+
+	c.zgv:SetCurrentStep({ goals = { { questid = 100 } } })
+	c.pointer:ShowArrow({ m = 1, x = 0.62, y = 0.5, title = "Guide step moved" })
+	c.frame()
+	assert(c.API.CurrentStop("SkillUpForever") == 1 and #c.calls == 0, "the pointer's journey does not replace it")
+	c.pointer:HideArrow()
+	c.frame()
+	assert(c.API.CurrentStop("SkillUpForever") == 1, "hiding the arrow cancels no journey the guide does not own")
+
+	c.pointer:ShowArrow({ m = 1, x = 0.62, y = 0.5, title = "Guide step moved" })
+	c.zgv.Frame:Show()
+	c.frame()
+	assert(c.API.CurrentStop("Zygor") == 1 and c.ns.JourneyOwner() == "Zygor", "showing the window follows its step")
+	assert(c.ns.JourneyGoal().submitted.x == 0.62, "the shown window follows the arrow's point")
+	c.zgv.Frame:Hide()
+	c.frame()
+	assert(not c.ns.HasJourney(), "closing the window drops the guide's own journey")
+
+	c.zgv:SetVisible(true)
+	c.frame()
+	assert(c.API.CurrentStop("Zygor") == 1, "Zygor's own visibility setter starts the journey")
+	c.zgv:SetVisible(false)
+	c.frame()
+	assert(not c.ns.HasJourney(), "and drops it when the guide closes")
+end
+
+-- A viewer that publishes no readable frame is followed as before, since the window's state is unknown.
+do
+	local c = Boot()
+	c.zgv.Frame = nil
+	c.pointer:ShowArrow({ m = 1, x = 0.6, y = 0.5, title = "Goldshire" })
+	c.enable()
+	assert(c.API.CurrentStop("Zygor") == 1, "a viewer with no frame keeps following its pointer")
+	c.zgv.Frame = "unexpected"
+	c.pointer:ShowArrow({ m = 1, x = 0.61, y = 0.5 })
+	c.frame()
+	assert(c.ns.JourneyGoal().submitted.x == 0.61, "an unreadable frame still follows")
+end
+
+-- #1599: Zygor's travel system moves the arrow along its own route; the journey goes to the step's goal instead.
+do
+	local c = Boot()
+	c.pointer.DestinationWaypoint = { m = 1, x = 0.7, y = 0.4, title = "Turn in the quest" }
+	c.pointer:ShowArrow({ m = 1, x = 0.2, y = 0.8, title = "Flight master", type = "route" })
+	c.enable()
+	assert(c.API.CurrentStop("Zygor") == 1, "a route hop follows the step's goal")
+	assert(c.ns.JourneyGoal().submitted.x == 0.7 and c.ns.JourneyGoal().submitted.y == 0.4, "not the route's first hop")
+	assert(c.ns.JourneyInfo() == "Journey to Turn in the quest", "the journey uses the step's goal title")
+	c.pointer:ShowArrow({ m = 1, x = 0.25, y = 0.75, title = "Next hop", type = "route" })
+	c.frame()
+	assert(#c.calls == 1, "the next route hop keeps the planned journey")
+	assert(c.ns.JourneyGoal().submitted.x == 0.7, "and its goal is still the step's")
+end
+
+-- A route hop with no destination to prefer is still followed, and a destination on another map is the goal's map.
+do
+	local c = Boot()
+	c.pointer:ShowArrow({ m = 1, x = 0.2, y = 0.8, title = "Hop alone", type = "route" })
+	c.enable()
+	assert(c.ns.JourneyGoal().submitted.x == 0.2 and c.ns.JourneyGoal().submitted.y == 0.8, "a bare hop is the goal")
+end
+
+do
+	local c = Boot()
+	c.pointer.DestinationWaypoint = { m = 10, x = 0.3, y = 0.6, title = "Across the sea" }
+	c.pointer:ShowArrow({ m = 1, x = 0.2, y = 0.8, title = "Boat", type = "route" })
+	c.enable()
+	assert(c.ns.JourneyGoal().submitted.map == 10, "a destination on another map is the goal's map")
+end
+
+-- #1599 with TomTom: Zygor forwards each route hop to TomTom, which must not replace the journey to the step's goal.
+do
+	local c = Boot(FakeTomTom.New())
+	local waypointer = {}
+	c.zgv.WaypointFunctions = { tomtom = waypointer }
+	c.zgv.ConnectedWaypointer = waypointer
+	c.pointer.DestinationWaypoint = { m = 1, x = 0.7, y = 0.4, title = "Turn in the quest" }
+	local hop = { m = 1, x = 0.2, y = 0.8, title = "Flight master", type = "route" }
+	c.pointer:ShowArrow(hop)
+	c.enable()
+	assert(c.API.CurrentStop("Zygor") == 1 and #c.calls == 1, "the journey goes to the step's goal")
+	c.env.TomTom:AddWaypoint(hop.m, hop.x, hop.y, { title = hop.title })
+	c.frame()
+	assert(c.ns.JourneyOwner() == "Zygor" and #c.calls == 1, "TomTom's route hop does not replace it")
+	local nextHop = { m = 1, x = 0.25, y = 0.78, title = "Next hop", type = "route" }
+	c.pointer:ShowArrow(nextHop)
+	c.frame()
+	c.env.TomTom:AddWaypoint(nextHop.m, nextHop.x, nextHop.y, { title = nextHop.title })
+	c.frame()
+	assert(c.ns.JourneyOwner() == "Zygor" and #c.calls == 1, "the following hop leaves it alone too")
+	assert(c.ns.JourneyGoal().submitted.x == 0.7, "and the goal is still the step's")
 end
 
 print("zygor: ok")
