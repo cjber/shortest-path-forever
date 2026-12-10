@@ -105,6 +105,8 @@ read_globals = {
 	"DrawOneHopLines",
 	"DrawLine",
 	"C_TaxiMap",
+	"TakeTaxiNode",
+	"C_GossipInfo",
 	"C_SuperTrack",
 	"UnitFactionGroup",
 	"UnitExists",

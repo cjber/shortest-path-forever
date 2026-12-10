@@ -289,6 +289,8 @@ local ns = {
 		dugi = false,
 		zygor = false,
 		mountbound = true,
+		-- Flying for the player is opt-in.
+		autoTaxi = false,
 		compassWithoutJourney = false,
 		compassTime = false,
 		arrivalSound = false,
@@ -494,6 +496,7 @@ local groups = {
 		"engineeringTeleports",
 		"guideStops",
 		"taxiRoute",
+		"autoTaxi",
 		"corpse",
 	},
 	["Party mage portals"] = {
@@ -751,6 +754,8 @@ journeySteps.setting.onChanged()
 assert(trackerRefreshed == trackerRefreshes + 1, "the journey switch redraws the tracker")
 assert(Row("guideStops").setting.default == true)
 assert(Row("taxiRoute").setting.default == true)
+assert(Row("autoTaxi").setting.default == false, "flying for the player is opt-in")
+assert(Row("autoTaxi").tooltip:find("Shift", 1, true), "the tooltip says how to skip it")
 assert(Row("flightPathReminder").setting.default == true, "new flight-master reminders are on by default")
 local hearth = Row("hearthMinimumSavings")
 assert(hearth.kind == "slider" and hearth.setting.default == 0)

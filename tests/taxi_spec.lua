@@ -125,7 +125,7 @@ local env = setmetatable({
 		error("never guess a slot from unverified coordinates")
 	end,
 	TakeTaxiNode = function()
-		error("never fly automatically")
+		error("never fly unless the autoTaxi setting asks")
 	end,
 	TaxiFrame = widget(),
 	TaxiRouteMap = widget(),
@@ -340,6 +340,66 @@ assert(visibleLines() == 0 and not target.locked and env.TaxiRoute1:IsShown(), "
 ns.db.taxiRoute = true
 ns.RefreshTaxiRoute()
 assert(visibleLines() == 2 and target.locked)
+
+-- Taking the flight is opt-in (autoTaxi). On, opening the map flies to the lit destination once per opening, even
+-- though both the OnShow hook and TAXIMAP_OPENED reach it; Shift leaves the choice to the player.
+local taken, shift = {}, false
+env.TakeTaxiNode = function(slot)
+	taken[#taken + 1] = slot
+end
+env.IsShiftKeyDown = function()
+	return shift
+end
+local function reopen()
+	env.TaxiFrame:Hide()
+	env.TaxiFrame:Show()
+	event("TAXIMAP_OPENED")
+end
+ns.db.autoTaxi = true
+reopen()
+assert(#taken == 1 and taken[1] == 1, "the setting flies to the destination slot once per opening")
+shift = true
+reopen()
+assert(#taken == 1, "holding Shift leaves the flight to the player")
+shift = false
+mapNodes[1].state = unreachable
+reopen()
+assert(#taken == 1, "nothing is taken when no destination slot can be proven")
+mapNodes[1].state = reachable
+-- The flight master's "where can I fly" line is picked only when the journey flies next.
+local selected = {}
+local options = { { icon = 132053, gossipOptionID = 7 }, { icon = 132057, gossipOptionID = 9 } }
+env.C_GossipInfo = {
+	GetOptions = function()
+		return options
+	end,
+	SelectOption = function(id)
+		selected[#selected + 1] = id
+	end,
+}
+event("GOSSIP_SHOW")
+assert(#selected == 1 and selected[1] == 9, "the taxi option is picked when the next leg flies")
+shift = true
+event("GOSSIP_SHOW")
+assert(#selected == 1, "Shift skips the gossip pick too")
+shift = false
+publish({ walk, walk, flight })
+event("GOSSIP_SHOW")
+assert(#selected == 1, "a later flight is not the next step")
+publish()
+options = { { icon = 132053, gossipOptionID = 7 } }
+event("GOSSIP_SHOW")
+assert(#selected == 1, "an NPC with no taxi option is left alone")
+-- Off, the default, never flies or picks.
+ns.db.autoTaxi = false
+env.TakeTaxiNode = function()
+	error("never fly automatically while the setting is off")
+end
+options = { { icon = 132057, gossipOptionID = 9 } }
+event("GOSSIP_SHOW")
+reopen()
+assert(#selected == 1 and #taken == 1, "the setting off never flies or picks")
+env.IsShiftKeyDown, env.C_GossipInfo = nil, nil
 
 publish({ { mode = "flight", from = { id = 101 }, to = { id = 102 } } })
 assert(visibleLines() == 1 and not target.locked and other.locked, "a changed leg clears the old glow and surplus hop")

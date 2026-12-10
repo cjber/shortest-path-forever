@@ -244,6 +244,9 @@ L["Starts a journey when you super-track a quest or a flight point, so a control
 	"Inicia uma jornada quando você foca uma missão ou um ponto de voo, então um controle não precisa de clique no mapa. A jornada de um addon de guia não é alterada."
 L["Stop %d of %d"] = "Parada %d de %d" -- mt
 L["Stop %d of %d: %s"] = "Parada %d de %d: %s"
+L["Take the flight automatically"] = "Pegar o voo automaticamente" -- mt
+L["Talking to a flight master opens the map and takes your journey's next flight. Hold Shift to choose yourself."] =
+	"Falar com um mestre de voo abre o mapa e pega o próximo voo da sua jornada. Segure Shift para escolher você mesmo." -- mt
 L["Teleport to %s"] = "Teleporte para %s"
 L["The journey's time left, as the tracker shows it, beside the distance to your next turn."] =
 	"O tempo restante da jornada, como o rastreador mostra, ao lado da distância até a próxima curva."

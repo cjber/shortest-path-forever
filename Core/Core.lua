@@ -135,6 +135,8 @@ local DEFAULTS = {
 	zygor = false,
 	mountbound = true,
 	taxiRoute = true,
+	-- Opt-in: at a flight master, take the journey's next flight (Shift skips it). Transport/Taxi.lua.
+	autoTaxi = false,
 	teleports = true,
 	-- An engineering device for Gadgetzan or Everlook is offered
 	-- like a class teleport (Transport/Teleports.lua).
