@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.57.0] - 2026-12-10
+
+### Added
+
+- An opt-in setting, "Take the flight automatically" (Guidance, under Map), picks the flight master's "Show me where I can fly" and takes your journey's next flight. Hold Shift to choose yourself. It is off by default. Thanks to babyhuey (#1559).
+
 ## [1.56.3] - 2026-12-10
 
 ### Changed
