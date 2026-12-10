@@ -154,6 +154,10 @@ local function Sync()
 	local pointer = zgv and Table(zgv.Pointer)
 	local arrow = pointer and pointer ~= hiddenPointer and Table(pointer.ArrowFrame)
 	local waypoint = arrow and Table(arrow.waypoint)
+	-- Zygor's travel system moves the arrow along its own route: follow the step's destination instead of its next hop.
+	if pointer and waypoint and waypoint.type == "route" then
+		waypoint = Table(pointer.DestinationWaypoint) or waypoint
+	end
 	if not zgv or not waypoint then
 		Clear()
 		return

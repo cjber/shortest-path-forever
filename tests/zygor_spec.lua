@@ -283,4 +283,19 @@ do
 	assert(c.ns.JourneyGoal().submitted.x == 0.61, "an unreadable frame still follows")
 end
 
+-- #1599: Zygor's travel system moves the arrow along its own route; the journey goes to the step's goal instead.
+do
+	local c = Boot()
+	c.pointer.DestinationWaypoint = { m = 1, x = 0.7, y = 0.4, title = "Turn in the quest" }
+	c.pointer:ShowArrow({ m = 1, x = 0.2, y = 0.8, title = "Flight master", type = "route" })
+	c.enable()
+	assert(c.API.CurrentStop("Zygor") == 1, "a route hop follows the step's goal")
+	assert(c.ns.JourneyGoal().submitted.x == 0.7 and c.ns.JourneyGoal().submitted.y == 0.4, "not the route's first hop")
+	assert(c.ns.JourneyInfo() == "Journey to Turn in the quest", "the journey uses the step's goal title")
+	c.pointer:ShowArrow({ m = 1, x = 0.25, y = 0.75, title = "Next hop", type = "route" })
+	c.frame()
+	assert(#c.calls == 1, "the next route hop keeps the planned journey")
+	assert(c.ns.JourneyGoal().submitted.x == 0.7, "and its goal is still the step's")
+end
+
 print("zygor: ok")
