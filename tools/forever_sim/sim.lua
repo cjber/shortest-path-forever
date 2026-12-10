@@ -12,6 +12,7 @@ local here = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "./"
 package.path = here .. "?.lua;" .. package.path
 
 local Taint = require("taint")
+local Clock = require("clock")
 local Secret = require("veil")
 local Docs = require("docs")
 
@@ -144,6 +145,9 @@ local docsCache = {}
 
 function Sim.new(opts)
 	opts = opts or {}
+	-- The virtual CPU clock's count hook, and the JIT off so the hook sees addon code inside loops: debugprofilestop
+	-- must read the same work on every host (clock.lua).
+	Clock.start()
 	local sim = setmetatable({}, Sim)
 	-- Kept so Sim:reload builds the same client; registered holds the addons and stubs in registration order.
 	sim.opts = opts
@@ -155,6 +159,10 @@ function Sim.new(opts)
 	sim.verbose = opts.verbose or os.getenv("FOREVER_SIM_VERBOSE") == "1"
 	sim.taint = Taint
 	sim.gaps = {}
+	-- The instructions this client's debugprofilestop counts, from its boot on, and where debugprofilestart last
+	-- moved its origin (clock.lua).
+	sim.clockBase = Clock.count
+	sim.profileBase = nil
 	-- True only while a hardware input's synchronous call runs, so a hardware-event restriction can refuse a call
 	-- made from a timer or an event.
 	sim.hardwareInput = false
@@ -368,6 +376,12 @@ end
 
 function Sim:global(name)
 	return self.G[name]
+end
+
+-- The VM instructions the simulator has run since this client started (a multiple of clock.lua's hook period).
+-- Scenario code that counts work reads this; debug.sethook would replace the VM's one hook and stop the clock.
+function Sim:instructions()
+	return Clock.instructions(self.clockBase)
 end
 
 -- Errors since the last call (or all), as { message, traceback, taint }.

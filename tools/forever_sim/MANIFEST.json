@@ -3,13 +3,14 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_sim",
-    "revision": "19c1d87af391874c86cc839d5b9c7e48e44ac89c"
+    "revision": "a0b2f4c91450cf5b1fa738d489560b574bf05ac1"
   },
   "files": {
     "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
-    "client.lua": "a4fac31613ab6da09840d00cdddc1c73641711be7e17a33be0f0a28c673c169a",
+    "client.lua": "e11f222bc03b3de2c140a0200fd2591f1cc0046207aca2ea302aeb39241522d5",
     "client_surface.lua": "ed88a5d95c4f444509df1bc8cf2743a80b386501f8e712f104a0bbf11cdaf02e",
     "clientdata.lua": "303930badfe8576b9e05cba367709e5a34e414074c6d2c7e418d81405ca3f6f1",
+    "clock.lua": "d84f3b57f9c2b08880a79601431ec43b1200110d6d54748fde994f7d519a9edc",
     "core_load.lua": "a2c6b4146b0f6a56c34dca6263b0cccd0c2c4a20c12982151bab1600e9adfa90",
     "docs.lua": "2d47348e20f34b1274d857b46b0ed4cc12ced502f16034271303565c3d248e04",
     "fetch.py": "6df346b9d3dc518ec50578945a3be561d8acdc15f623b19a43afc878797508a9",
@@ -21,9 +22,9 @@
     "loader.lua": "bb92fe36de7acb3ba96744ab2fe713a42c3f37a36d03ef38f36b8157e9e2af34",
     "natives.lua": "bed663c22173fbba91df42b08e74f15a9ad5f9edc4567f641bb5a8f2fb2f861d",
     "restrictions.txt": "9a0fade77d3f15663ab66e0bc1c645be23b7278869a9c941a8292689e9ebae58",
-    "run.lua": "b87a660278d76eae45eb0d416c4fce5eee950d3d90859d32421c027a520511d6",
+    "run.lua": "58cbf7c236542b5ddac3a4d4121d457f7c76f87b9d2e0f27d8aa6711ccd89aba",
     "scenario.lua": "227896d2076339cfe2278286d34bdd835766c3b66f132864de91497e99f1e7f3",
-    "sim.lua": "9506da895c37ec83bee27710d1b23efe3166abe05eee8dce7274a88d040a5fe8",
+    "sim.lua": "f7263f9070ce54fe54e89a62fac259982f7f5c752f064f40e8a65aba3b987c4c",
     "stubgen.lua": "fc871f68a393374a4769d4d54165b5bc5f236bd39aab9322a5908a23209088ed",
     "stubs/Auctionator/Auctionator.lua": "86341db427d1a11728402a7afda87b0dc56f395e50087d015576fdb1db5fa72d",
     "stubs/Auctionator/Auctionator.toc": "4982689c03d9e4c5932ec5e0af619d6f1f4fcdcce701d323cf191e4fdb0d5b7f",
@@ -34,7 +35,7 @@
     "stubs/TomTom/TomTom.lua": "c5e0f96b474079ddd2fdb8664048b4b8181742036bea5532b844e1c02601ca00",
     "stubs/TomTom/TomTom.toc": "45589ad54bd4e945ba7be394fcb3c7fb5e205b700135719a93cf773b3c21f843",
     "sync.py": "e4ae90eccb6678113b99aa83ad13088c14a595b31eef030717443115be9aa653",
-    "taint.lua": "d1b88ff04c664ffdd32f80a01c682d35b5f99693799e3da7d6b8909521f2da22",
+    "taint.lua": "b6e09533d57c81dd871400b2c19a05e4efc84dd5af2e2ef750f046d03b4bc8bd",
     "templates.lua": "63dcb8f2b90d32eb391563c5e27a7c6d3b7fc377e5833dfa5363bcd54dc2cdb6",
     "toc.lua": "0a12a89a407e9e43a9fa399cbcd80f2ca3729e07c890d2f5f108abb6b48ebc04",
     "tooltip.lua": "40c470b960fdfb372dd057f9ae46977d57ef993d964b49aa8afa82daef33aa99",
