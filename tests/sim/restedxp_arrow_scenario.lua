@@ -408,17 +408,13 @@ end)
 
 local FakeTomTom = dofile("tests/tomtom_fake.lua")
 
-local function Measure(label, action)
-	local interval = 10000
-	local instructions, started = 0, os.clock()
-	debug.sethook(function()
-		instructions = instructions + interval
-		assert(instructions < 100000000, "login instruction limit exceeded in " .. label)
-	end, "", interval)
+local function Measure(sim, label, action)
+	local started, before = sim.G.debugprofilestop(), sim:instructions()
 	local ok, err = xpcall(action, debug.traceback)
-	debug.sethook()
-	print(("%s: %.1f ms, ~%d Lua instructions"):format(label, (os.clock() - started) * 1000, instructions))
+	local elapsed, instructions = sim.G.debugprofilestop() - started, sim:instructions() - before
+	print(("%s: %.1f ms, ~%d Lua instructions"):format(label, elapsed, instructions))
 	assert(ok, err)
+	assert(instructions < 100000000, "login instruction limit exceeded in " .. label)
 end
 
 local goal = { map = 0, x = -9350, y = -130, label = "Goldshire" }
@@ -475,7 +471,7 @@ for _, case in ipairs({
 		if case.liveBridge then
 			FakeTomTom.Bridge(sim.G)
 		end
-		Measure(case.name .. " login", function()
+		Measure(sim, case.name .. " login", function()
 			sim:login({
 				savedVariables = {
 					ShortestPathForeverDB = { tomtomFollow = case.tomtom, tomtomArrow = case.tomtom },
@@ -483,7 +479,7 @@ for _, case in ipairs({
 				},
 			})
 		end)
-		Measure(case.name .. " next two seconds", function()
+		Measure(sim, case.name .. " next two seconds", function()
 			sim:advance(2)
 		end)
 		local ns
