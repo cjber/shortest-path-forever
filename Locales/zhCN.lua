@@ -243,6 +243,9 @@ L["Starts a journey when you super-track a quest or a flight point, so a control
 	"当您聚焦任务或飞行点时开始旅程，因此控制器无需 地图点击。指南插件的自有旅程不受影响。"
 L["Stop %d of %d"] = "第%d站，共%d站" -- mt
 L["Stop %d of %d: %s"] = "第%d站，共%d站：%s"
+L["Take the flight automatically"] = "自动乘坐航班" -- mt
+L["Talking to a flight master opens the map and takes your journey's next flight. Hold Shift to choose yourself."] =
+	"与飞行管理员对话会打开地图并乘坐旅程的下一段航班。按住 Shift 可自行选择。" -- mt
 L["Teleport to %s"] = "传送到%s"
 L["The journey's time left, as the tracker shows it, beside the distance to your next turn."] =
 	"旅程剩余时间（与追踪栏显示的一致），显示在到下一个转弯的距离旁。"

@@ -420,6 +420,7 @@
 ---@field tomtomFollow? boolean -- with TomTom installed, a journey follows the waypoint its arrow points to
 ---@field tomtomArrow? boolean -- with TomTom installed, point TomTom's arrow at each journey step
 ---@field taxiRoute? boolean
+---@field autoTaxi? boolean -- take the journey's next flight at a flight master; Shift skips it (Taxi.lua)
 ---@field useWaterWalking? boolean
 ---@field townServiceKinds? table<string, boolean>
 ---@field teleports? boolean -- plan class teleports with a destination of their own

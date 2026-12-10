@@ -599,6 +599,11 @@ ns.Init(function()
 		ns.RefreshTaxiRoute
 	)
 	Checkbox(
+		"autoTaxi",
+		L["Take the flight automatically"],
+		L["Talking to a flight master opens the map and takes your journey's next flight. Hold Shift to choose yourself."]
+	)
+	Checkbox(
 		"corpse",
 		L["Show the way to your corpse"],
 		L["While you are a ghost, a red dotted path leads to your body. Your journey waits until you are alive again."],

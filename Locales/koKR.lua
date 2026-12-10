@@ -252,6 +252,9 @@ L["Starts a journey when you super-track a quest or a flight point, so a control
 	"퀘스트나 비행 지점을 집중하면 여정을 시작하므로 컨트롤러에서 지도 클릭이 필요 없습니다. 가이드 애드온의 자체 여정은 그대로 둡니다."
 L["Stop %d of %d"] = "정거장 %d/%d" -- mt
 L["Stop %d of %d: %s"] = "정거장 %d/%d: %s"
+L["Take the flight automatically"] = "비행 자동 타기" -- mt
+L["Talking to a flight master opens the map and takes your journey's next flight. Hold Shift to choose yourself."] =
+	"비행 조련사와 대화하면 지도가 열리고 여정의 다음 비행을 이용합니다. Shift 키를 누르고 있으면 직접 선택할 수 있습니다." -- mt
 L["Teleport to %s"] = "%s(으)로 순간이동"
 L["The journey's time left, as the tracker shows it, beside the distance to your next turn."] =
 	"추적기에 표시되는 여정의 남은 시간을 다음 갈림길까지의 거리 옆에 표시합니다."

@@ -260,6 +260,9 @@ L["Starts a journey when you super-track a quest or a flight point, so a control
 	"Начинает маршрут, когда вы выбираете задание или пункт полёта, так что геймпаду не нужен щелчок по карте. Маршрут аддона-гида не затрагивается."
 L["Stop %d of %d"] = "Остановка %d из %d" -- mt
 L["Stop %d of %d: %s"] = "Остановка %d из %d: %s"
+L["Take the flight automatically"] = "Автоматически использовать полет" -- mt
+L["Talking to a flight master opens the map and takes your journey's next flight. Hold Shift to choose yourself."] =
+	"Разговор с распорядителем полетов открывает карту и выполняет следующий полет маршрута. Удерживайте Shift, чтобы выбрать самостоятельно." -- mt
 L["Teleport to %s"] = "Телепорт: %s"
 L["The journey's time left, as the tracker shows it, beside the distance to your next turn."] =
 	"Оставшееся время маршрута, как на панели отслеживания, рядом с расстоянием до следующего поворота."

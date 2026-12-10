@@ -64,6 +64,7 @@ local expected = {
 	"#Map",
 	"guideStops",
 	"taxiRoute",
+	"autoTaxi",
 	"corpse",
 }
 local actual = {}
