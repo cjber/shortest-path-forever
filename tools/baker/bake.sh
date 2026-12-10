@@ -39,9 +39,9 @@ fi
 source_diff=(git -C "$SOURCE" diff --binary --full-index --no-ext-diff --no-textconv --diff-algorithm=myers --unified=1)
 "${source_diff[@]}" -- . ':(exclude)src/common/mmaps_common' ':(exclude)src/tools/mmaps_generator' ':(exclude)src/tools/extractor_common' \
 	':(exclude)dep/recastnavigation' | cmp -s "$PATCH" - || {
-	echo "TrinityCore source differs from the pinned patch; use a fresh OUT" >&2
-	exit 1
-}
+		echo "TrinityCore source differs from the pinned patch; use a fresh OUT" >&2
+		exit 1
+	}
 "${source_diff[@]}" -- src/tools/extractor_common | cmp -s "$CLIENT_PATCH" - || {
 	echo "TrinityCore client source differs from the pinned patch; use a fresh OUT" >&2
 	exit 1
