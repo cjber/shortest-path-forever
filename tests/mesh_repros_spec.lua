@@ -18,6 +18,15 @@ local function point(x, y, z)
 	return { x = x, y = y, z = z }
 end
 
+-- The 3D distance in yards from segment pq to (x, y, z): a wall point in a stacked place is on one floor, and a walk
+-- on another floor above or below it is not at it.
+local function apart3(p, q, x, y, z)
+	local dx, dy, dz = q.x - p.x, q.y - p.y, q.z - p.z
+	local n = dx * dx + dy * dy + dz * dz
+	local s = n > 0 and math.max(0, math.min(1, ((x - p.x) * dx + (y - p.y) * dy + (z - p.z) * dz) / n)) or 0
+	return math.sqrt((p.x + s * dx - x) ^ 2 + (p.y + s * dy - y) ^ 2 + (p.z + s * dz - z) ^ 2)
+end
+
 local failures, ran, waiting = {}, 0, {}
 local function fail(name, why)
 	failures[#failures + 1] = name .. ": " .. why
@@ -45,10 +54,21 @@ local function check(name, map, a, b, c)
 		fail(name, "the straight line")
 	end
 	if c.avoid then
-		local x, y, r = c.avoid[1], c.avoid[2], c.avoid[3]
+		local x, y, r, z = c.avoid[1], c.avoid[2], c.avoid[3], c.avoid[4]
 		for i = 2, #walk.points do
-			if repro.apart(walk.points[i - 1], walk.points[i], x, y) <= r then
-				fail(name, string.format("passes within %d yd of the wall at %.1f, %.1f", r, x, y))
+			local p, q = walk.points[i - 1], walk.points[i]
+			local d = z and apart3(p, q, x, y, z) or repro.apart(p, q, x, y)
+			if d <= r then
+				fail(
+					name,
+					string.format(
+						"passes within %d yd of the wall at %.1f, %.1f%s",
+						r,
+						x,
+						y,
+						z and string.format(", %.2f", z) or ""
+					)
+				)
 				break
 			end
 		end

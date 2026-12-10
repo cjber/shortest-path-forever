@@ -6,7 +6,8 @@
 --   none    no walk is an answer the report accepts (the goal may be unreachable)
 --   sealed   the start is enclosed and the router must report it unreachable
 --   bends   the walk is not the straight line between its ends
---   avoid   { x, y, r }: no step of the walk passes within r yards of (x, y), a wall point players reported
+--   avoid   { x, y, r } or { x, y, r, z }: no step of the walk passes within r yards of the point, a wall point players
+--           reported; with a z the step is measured in 3D, so a walk on a floor above or below the point's is not at it
 --   via     { x, y, r }: a step of the walk passes within r yards of (x, y), the fixture row's own reach
 -- stylua: ignore
 return {
@@ -39,5 +40,12 @@ return {
 			{ none = true, avoid = { -11737.66, -975.99, 1 } } },
 		{ 1415, "Stranglethorn to Redridge", 0, -11630.4, -975.6, 90, -9602.2, -1903.7, nil,
 			{ none = true, avoid = { -11737.66, -975.99, 1 } } },
+		-- The Stockade door (Data/Portals.lua 34) at map 1453's 50.35, 66.18 is world -8762.42, 848.09, from
+		-- UiMapAssignment 1453's region on map 0; its ledge is 86.5 yd where the Warden at the door stands. The
+		-- report's dead end at 52.49, 69.85 is -8804.93, 810.90, a stone nook under the canal arch on the canal floor
+		-- at 59.45: the client blocks north, north-west and west there, and only south and south-east are open. The
+		-- street walk crosses the arch 38 yd above the nook, which the 3D check lets past.
+		{ 1595, "Stockade from Trade District", 0, -8849, 647.9, 98, -8762.38, 848.01, 86.5,
+			{ bends = true, avoid = { -8804.93, 810.9, 1, 59.45 } } },
 	},
 }
