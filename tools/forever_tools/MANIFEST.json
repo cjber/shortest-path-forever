@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_tools",
-    "revision": "ee48a4c07f5c853a590ab594f79f201921ac8e4b"
+    "revision": "2368866a228bea5a6e7a3fc3db8f5f0a08b2fb15"
   },
   "files": {
     "__init__.py": "845dbed90ad519817771603e96839d1ba970007d5a6d997a4a13fef416b8bcd1",
@@ -16,7 +16,7 @@
     "client_names.txt": "7c0518a6078c5ba5c20f746b989bdf6bdd9660607849394fb631e3788525e000",
     "core_archive.py": "1632838f537af9e998e883cc003834d9c98a324d1ac359f4d4d0f72e1e5ea1c9",
     "core_flows.py": "4f1def0c2acd2203c8ae783743eac6fc04231edbecb0228d91b62877e0bb2b4b",
-    "core_pin.py": "01142c45849c93fdea3182b964258ce911902bfe40c383b16c3e81540cf84ba3",
+    "core_pin.py": "449eb9f59233ba2ffebded0b42e57318951517750e138d699a38d384372bd5ff",
     "credits.py": "a9527fe1d97b001492d9bb6a5713a3439f1b69cfed21d26c1e55236c500c7e98",
     "credits_opt_out.txt": "6fa503d3e33dcd4af89fc140a6d263dee51e84625e5e2fd5298b3314e4e1d6ac",
     "csvtable.py": "afcfd1ce82104d3c0094eb9b07eb19d544b689d2284fb22b6a4a5c12229fca05",

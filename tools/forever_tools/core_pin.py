@@ -141,13 +141,26 @@ def compare_latest(pin, latest, *, pin_path=PIN_PATH):
 
 
 def tags_at(root):
-    """Every tag pointing at `root`'s HEAD, or None when git cannot read them."""
-    result = subprocess.run(
-        ["git", "tag", "--points-at", "HEAD"], cwd=root, capture_output=True, text=True, check=False
-    )
-    if result.returncode != 0:
+    """Every tag pointing at `root`'s HEAD, here or on `origin`, or None when git cannot read the local ones.
+
+    A consumer's release run deletes the same-version beta tags from its checkout before the packager reads the tags
+    (the packager sorts a beta ahead of its release), so the beta a promotion releases is read from `origin` too.
+    """
+    local = subprocess.run(["git", "tag", "--points-at", "HEAD"], cwd=root, capture_output=True, text=True, check=False)
+    if local.returncode != 0:
         return None
-    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+    tags = {line.strip() for line in local.stdout.splitlines() if line.strip()}
+    head = subprocess.run(["git", "rev-parse", "HEAD"], cwd=root, capture_output=True, text=True, check=False)
+    remote = subprocess.run(
+        ["git", "ls-remote", "--tags", "origin"], cwd=root, capture_output=True, text=True, check=False
+    )
+    if head.returncode == 0 and remote.returncode == 0:
+        for line in remote.stdout.splitlines():
+            sha, _, ref = line.partition("\t")
+            # An annotated tag is listed twice: its own object, then `^{}` with the commit it names.
+            if sha == head.stdout.strip() and ref.startswith("refs/tags/"):
+                tags.add(ref.removeprefix("refs/tags/").removesuffix("^{}"))
+    return sorted(tags)
 
 
 def release_tag(root):
