@@ -7,10 +7,12 @@
 -- chunk environment.
 --
 -- A call hook is still available (FOREVER_SIM_HOOK=1) to see each function as it starts; the normal path
--- classifies a function from its chunk name only when it is first seen.
+-- classifies a function from its chunk name only when it is first seen. LuaJIT keeps one hook per VM, so the call
+-- watch registers with the CPU clock's dispatcher (clock.lua) rather than installing a hook of its own.
 local M = {}
 
-local getinfo, sethook = debug.getinfo, debug.sethook
+local Clock = require("clock")
+local getinfo = debug.getinfo
 
 M.current = nil -- the addon tainting the running code, or nil when secure
 M.origin = nil -- how the current taint was picked up: { addon, kind, write = {file,line}, read = {file,line}, ... }
@@ -420,12 +422,7 @@ function M.methodCall(t, k, ...)
 	return f(t, ...)
 end
 
-local function hook()
-	local info = getinfo(2, "f")
-	local f = info and info.func
-	if not f then
-		return
-	end
+local function hook(f)
 	local addon = byFunction[f]
 	if addon == nil then
 		local s = getinfo(f, "S")
@@ -437,17 +434,14 @@ local function hook()
 	end
 end
 
-function M.attach(thread)
-	M.hooked = true
-	if thread then
-		sethook(thread, hook, "c")
-	else
-		sethook(hook, "c")
-	end
+-- The optional call watch. The clock always owns the VM's one hook for its instruction count; attaching adds the call
+-- mask to it, so neither consumer clobbers the other.
+function M.attach()
+	Clock.watchCalls(hook)
 end
 
 function M.detach()
-	sethook()
+	Clock.unwatchCalls(hook)
 end
 
 -- The error sink: (message, traceback, taint) for each error the client would report.
@@ -626,33 +620,7 @@ function M.install(G, env)
 			t,
 			0
 	end
-	local create, wrap = coroutine.create, coroutine.wrap
-	local co = {}
-	for k, v in pairs(coroutine) do
-		co[k] = v
-	end
-	co.create = function(f)
-		local thread = create(f)
-		if M.hooked then
-			M.attach(thread)
-		end
-		return thread
-	end
-	co.wrap = function(f)
-		local thread = create(f)
-		if M.hooked then
-			M.attach(thread)
-		end
-		return function(...)
-			local r = { coroutine.resume(thread, ...) }
-			if not r[1] then
-				error(r[2], 2)
-			end
-			return unpack(r, 2, table.maxn(r))
-		end
-	end
-	local _ = wrap
-	G.coroutine = co
+	-- The clock's hook is per VM, so a coroutine needs no hook of its own: create and wrap stay the client's.
 
 	-- The table library mutates slots in C; record those writes with the running taint, as a field write would.
 	local table_ = G.table

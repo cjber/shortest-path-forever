@@ -3,6 +3,7 @@
 local Secret = require("veil")
 local Docs = require("docs")
 local Surface = require("client_surface")
+local Clock = require("clock")
 
 local M = {}
 
@@ -141,9 +142,11 @@ function M.build(sim)
 		return debug.traceback("", 2)
 	end
 	G.debugprofilestop = function()
-		return os.clock() * 1000
+		return Clock.now(sim)
 	end
-	G.debugprofilestart = function() end
+	G.debugprofilestart = function()
+		sim.profileBase = Clock.raw(sim)
+	end
 	G.GetTime = function()
 		return sim.time
 	end

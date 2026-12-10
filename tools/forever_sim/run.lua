@@ -22,6 +22,7 @@
 local here = debug.getinfo(1, "S").source:match("^@(.*[/\\])") or "./"
 local Sim = dofile(here .. "sim.lua")
 local Loader = require("loader")
+local Clock = require("clock")
 
 local args = { ... }
 local verbose = false
@@ -98,11 +99,27 @@ local function declare(name, options, fn)
 	scenarios[#scenarios + 1] = { name = name, options = options or {}, fn = fn, file = Sim.currentFile }
 end
 
+-- A scenario's globals: the host's, except sethook. The simulator's virtual CPU clock owns the VM's one hook
+-- (clock.lua), so a scenario that installs its own fails at that line with how to count work instead of stopping the
+-- clock where nobody would notice. A scenario reads sim.instructions().
+local scenarioDebug = setmetatable({
+	sethook = function()
+		error(
+			"a scenario must not call debug.sethook: the simulator's virtual CPU clock owns the VM hook. "
+				.. "Read sim.instructions() instead.",
+			2
+		)
+	end,
+}, { __index = debug })
+
 for _, path in ipairs(paths) do
 	for _, file in ipairs(listFiles(path)) do
 		Sim.currentFile = file
 		local chunk = assert(loadfile(file))
-		setfenv(chunk, setmetatable({ scenario = declare, Sim = Sim, ADDON = addonName }, { __index = _G }))
+		setfenv(
+			chunk,
+			setmetatable({ scenario = declare, Sim = Sim, ADDON = addonName, debug = scenarioDebug }, { __index = _G })
+		)
 		chunk()
 	end
 end
@@ -127,6 +144,16 @@ local function runScenario(sc)
 			sim:addon(extra[1], extra[2])
 		end
 		sc.fn(sim)
+		-- The scenario must leave the clock's hook in place: a hook it installed and then removed would have frozen
+		-- debugprofilestop for the rest of the run, silently. Its own debug.sethook raises at the call, so this
+		-- catches a hook installed through a module the scenario loaded.
+		if not Clock.installed() then
+			error(
+				"the scenario replaced the simulator's instruction hook (debug.sethook); the virtual CPU clock stopped. "
+					.. "Read sim.instructions() instead.",
+				0
+			)
+		end
 		if not opts.allowErrors and addonName then
 			sim:expectNoErrors(addonName)
 		end
