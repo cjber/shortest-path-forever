@@ -67,6 +67,35 @@ local function Boot(tomtom)
 	function zgv:SetCurrentStep(step)
 		self.CurrentStep = step
 	end
+	-- Zygor's guide window: shows and hides itself, and runs the frame scripts it was given.
+	local window = { shown = true, scripts = {} }
+	function window:IsShown()
+		return self.shown
+	end
+	function window:HookScript(name, fn)
+		self.scripts[name] = fn
+	end
+	function window:SetShown(shown)
+		if self.shown == shown then
+			return
+		end
+		self.shown = shown
+		local script = self.scripts[shown and "OnShow" or "OnHide"]
+		if script then
+			script(self)
+		end
+	end
+	function window:Show()
+		self:SetShown(true)
+	end
+	function window:Hide()
+		self:SetShown(false)
+	end
+	-- Zygor's visibility setter changes the frame without running its scripts, so its own hook is what resyncs.
+	function zgv:SetVisible(shown)
+		self.Frame.shown = shown and true or false
+	end
+	zgv.Frame = window
 	client.zgv, client.pointer = zgv, pointer
 	env.ZGV, env.TomTom = zgv, tomtom
 	ns.db.zygor, ns.db.tomtom, ns.db.tomtomFollow = false, true, tomtom ~= nil
@@ -203,6 +232,55 @@ do
 	c.pointer:ShowArrow({ m = 1, x = 0.65, y = 0.5, title = "Guide point" })
 	c.enable()
 	assert(c.API.CurrentStop("SPF:Stops:1:1") == 1 and not c.API.CurrentStop("Zygor"), "the stops route stays")
+end
+
+-- #1598: Zygor keeps its pointer running while its guide window is closed, and follows nothing then.
+do
+	local c = Boot()
+	c.zgv.Frame:Hide()
+	c.pointer:ShowArrow({ m = 1, x = 0.6, y = 0.5, title = "Guide step" })
+	c.enable()
+	assert(not c.ns.HasJourney(), "a closed guide window follows nothing")
+	assert(c.API.Navigate("SkillUpForever", 1, 0.3, 0.4, "Vendor"), "another addon starts its journey")
+	c.frame()
+	assert(c.API.CurrentStop("SkillUpForever") == 1, "a closed guide leaves that journey alone")
+
+	c.zgv:SetCurrentStep({ goals = { { questid = 100 } } })
+	c.pointer:ShowArrow({ m = 1, x = 0.62, y = 0.5, title = "Guide step moved" })
+	c.frame()
+	assert(c.API.CurrentStop("SkillUpForever") == 1 and #c.calls == 0, "the pointer's journey does not replace it")
+	c.pointer:HideArrow()
+	c.frame()
+	assert(c.API.CurrentStop("SkillUpForever") == 1, "hiding the arrow cancels no journey the guide does not own")
+
+	c.pointer:ShowArrow({ m = 1, x = 0.62, y = 0.5, title = "Guide step moved" })
+	c.zgv.Frame:Show()
+	c.frame()
+	assert(c.API.CurrentStop("Zygor") == 1 and c.ns.JourneyOwner() == "Zygor", "showing the window follows its step")
+	assert(c.ns.JourneyGoal().submitted.x == 0.62, "the shown window follows the arrow's point")
+	c.zgv.Frame:Hide()
+	c.frame()
+	assert(not c.ns.HasJourney(), "closing the window drops the guide's own journey")
+
+	c.zgv:SetVisible(true)
+	c.frame()
+	assert(c.API.CurrentStop("Zygor") == 1, "Zygor's own visibility setter starts the journey")
+	c.zgv:SetVisible(false)
+	c.frame()
+	assert(not c.ns.HasJourney(), "and drops it when the guide closes")
+end
+
+-- A viewer that publishes no readable frame is followed as before, since the window's state is unknown.
+do
+	local c = Boot()
+	c.zgv.Frame = nil
+	c.pointer:ShowArrow({ m = 1, x = 0.6, y = 0.5, title = "Goldshire" })
+	c.enable()
+	assert(c.API.CurrentStop("Zygor") == 1, "a viewer with no frame keeps following its pointer")
+	c.zgv.Frame = "unexpected"
+	c.pointer:ShowArrow({ m = 1, x = 0.61, y = 0.5 })
+	c.frame()
+	assert(c.ns.JourneyGoal().submitted.x == 0.61, "an unreadable frame still follows")
 end
 
 print("zygor: ok")

@@ -4,6 +4,7 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
+		{ name = "icouldonlygetthisname", what = "Follow Zygor only while the guide window is open" },
 		{ name = "kabushiki", what = "Permanent cooking fires in Nearby services" },
 		{ name = "babyhuey", what = "Opt-in setting that takes the journey's next flight" },
 		{ name = "rml9ty", what = "Companion addons can register custom one-way portal routes" },

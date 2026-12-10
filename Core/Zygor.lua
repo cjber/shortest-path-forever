@@ -129,12 +129,28 @@ local function WaypointTitle(waypoint)
 	return Title(waypoint.arrowtitle) or Title(waypoint.title) or OWNER
 end
 
+-- Zygor keeps its step and arrow while its guide window is closed, so a player following another addon would have
+-- their journey taken. A frame that cannot be read counts as open, as it did before viewers published one.
+---@param zgv table
+---@return boolean
+local function ViewerOpen(zgv)
+	local frame = zgv.Frame
+	if not canaccessvalue(frame) or type(frame) ~= "table" or type(frame.IsShown) ~= "function" then
+		return true
+	end
+	return frame:IsShown() and true or false
+end
+
 local function Sync()
 	if not Enabled() then
 		Clear()
 		return
 	end
 	local zgv = Zygor()
+	if zgv and not ViewerOpen(zgv) then
+		Clear()
+		return
+	end
 	local pointer = zgv and Table(zgv.Pointer)
 	local arrow = pointer and pointer ~= hiddenPointer and Table(pointer.ArrowFrame)
 	local waypoint = arrow and Table(arrow.waypoint)
@@ -244,6 +260,19 @@ function ns.RefreshZygor()
 	local zgv = Zygor()
 	if zgv then
 		Hook(zgv, "SetCurrentStep", Schedule)
+		-- Opening or closing the guide window starts or drops its journey straight away.
+		Hook(zgv, "SetVisible", Schedule)
+		local frame = zgv.Frame
+		if
+			canaccessvalue(frame)
+			and type(frame) == "table"
+			and type(frame.HookScript) == "function"
+			and not hooked[frame]
+		then
+			hooked[frame] = { OnShow = true, OnHide = true }
+			frame:HookScript("OnShow", Schedule) -- taint-ok: Zygor owns this frame.
+			frame:HookScript("OnHide", Schedule) -- taint-ok: Zygor owns this frame.
+		end
 		local pointer = Table(zgv.Pointer)
 		if pointer then
 			Hook(pointer, "ShowArrow", function(_, waypoint)
