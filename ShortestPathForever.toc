@@ -41,7 +41,6 @@ Data\ZoneCells.lua
 Data\Services.lua
 Data\Walks.lua
 Data\WalkZones.lua
-Data\PlaceGates.lua
 Data\MeshIndex.lua
 Data\MeshCoarse.lua
 Data\Heights.lua
@@ -115,7 +114,6 @@ Routing\MeshSight.lua
 Routing\MeshEnds.lua
 Routing\MeshPath.lua
 Routing\MeshCoarse.lua
-Routing\PlaceGates.lua
 Routing\Path.lua
 Routing\MeshFloor.lua
 Routing\Band.lua

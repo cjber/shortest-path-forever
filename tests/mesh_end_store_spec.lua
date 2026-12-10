@@ -1,5 +1,6 @@
--- Endpoint connector reuse keeps only the coarse entrances. A changed floor, traversal direction, swim mode
--- or hazard profile needs its own price. A probe still walks exactly if the coarse graph cannot connect its ends.
+-- The journey's end-spread store: one spread per endpoint, direction, swimming mode and hazard profile. The same
+-- endpoint reused across two searches is spread once; a changed floor, direction, swim mode or hazard profile is a
+-- different key. The store keeps spreads for reuse until the journey drops it; a released store recomputes.
 local ns = {
 	Mesh = {
 		KEY = 100,
@@ -134,37 +135,37 @@ assert(loadfile("Routing/MeshPhase.lua"))("SPF", ns)
 assert(loadfile("Routing/MeshEnds.lua"))("SPF", ns)
 assert(loadfile("Routing/MeshPath.lua"))("SPF", ns)
 local origin, destination = { x = 0, y = 0, z = 1 }, { x = 2, y = 0, z = 1 }
-local cache = { rows = {} }
+local store = ns.MeshEnds.Store()
 local function batch(from, to, reverse, water, hazard, entries)
 	local result
 	local queued = Mesh.FindMany(0, from, { to }, water, reverse, hazard, function(_, cost)
 		result = cost
 	end, function()
 		return false
-	end, entries)
+	end, entries, reverse and "goal" or "start", reverse and nil or "goal")
 	queued.job.run()
 	return assert(result)
 end
-local function probe(from, to, entries)
+local function probe(from, to, entries, role)
 	local result
 	local job = Mesh.FindCost(0, from, to, function(cost)
 		result = cost
-	end, true, nil, entries)
+	end, true, nil, entries, role)
 	job.run()
 	return assert(result)
 end
-local plain = batch(origin, destination, false, true, nil, cache)
+local plain = batch(origin, destination, false, true, nil, store)
 assert(spreads == 2 and gatePasses == 2)
-assert(probe(origin, destination, cache) == plain, "cost probe and batch price the same walk")
-assert(batch(destination, origin, true, true, nil, cache) == plain, "opposite visitor reuses its matching directions")
-assert(spreads == 2 and gatePasses == 2, "both exact visitors reuse compact connector rows")
-assert(batch(origin, destination, true, true, nil, cache) == plain and spreads == 4, "direction is part of the key")
+assert(probe(origin, destination, store, "start") == plain, "cost probe and batch price the same walk")
+assert(batch(destination, origin, true, true, nil, store) == plain, "opposite visitor reuses its matching directions")
+assert(spreads == 2 and gatePasses == 2, "both exact visitors reuse the store's spreads and entrance rows")
+assert(batch(origin, destination, true, true, nil, store) == plain and spreads == 4, "direction is part of the key")
 local upper = { x = 0, y = 0, z = 2 }
 local dual = { x = 0, y = 0 }
-local upperCost = batch(upper, destination, false, true, nil, cache)
-local dualCost = batch(dual, destination, false, true, nil, cache)
+local upperCost = batch(upper, destination, false, true, nil, store)
+local dualCost = batch(dual, destination, false, true, nil, store)
 assert(upperCost ~= dualCost and dualCost ~= plain, "the ordered floor alternatives are part of the key")
-assert(batch(upper, destination, false, false, nil, cache) > upperCost, "the swim rate is part of the key")
+assert(batch(upper, destination, false, false, nil, store) > upperCost, "the swim rate is part of the key")
 local function profile(multiplier)
 	return {
 		ConnectorWalk = function()
@@ -176,15 +177,25 @@ local function profile(multiplier)
 	}
 end
 local one, two = profile(2), profile(3)
-assert(batch(upper, destination, false, true, one, cache) > upperCost)
-assert(batch(upper, destination, false, true, two, cache) > batch(upper, destination, false, true, one, cache))
-assert(probe(origin, { x = 3, y = 0, z = 1 }, cache) == 97 and exactWalks == 1, "disconnected coarse probe still walks")
+assert(batch(upper, destination, false, true, one, store) > upperCost)
+assert(batch(upper, destination, false, true, two, store) > batch(upper, destination, false, true, one, store))
+assert(
+	probe(origin, { x = 3, y = 0, z = 1 }, store, "start") == 97 and exactWalks == 1,
+	"disconnected coarse probe still walks"
+)
+-- A new start drops the old start's spreads; the journey's goal entries stay.
+local first = { { tile = { key = 1 }, t = 1, x = 0, y = 0, z = 1 } }
+local nextStart = { { tile = { key = 2 }, t = 1, x = 1, y = 0, z = 1 } }
+ns.MeshEnds.KeepStart(store, 0, first, true, nil)
+store.spreads[false].startOnly = {}
+store.start.startOnly = true
+ns.MeshEnds.KeepStart(store, 0, nextStart, true, nil)
+assert(store.spreads[false].startOnly == nil, "a new start drops the old start's spreads")
+local released = setmetatable({ store }, { __mode = "v" })
+store = nil
+assert(store == nil, "the journey's store is dropped")
 collectgarbage("collect")
-assert(next(weak) == nil, "cached rows keep no settled spread or placed tile alive")
-local retired = setmetatable({ cache.rows }, { __mode = "v" })
-cache.rows = nil
-collectgarbage("collect")
-assert(retired[1] == nil, "a paused caller can keep the cache handle after the journey releases its rows")
+assert(released[1] == nil and next(weak) == nil, "dropping the store releases its spreads and placed tiles")
 local before = spreads
-assert(probe(origin, destination, cache) == plain and spreads == before + 2, "a released cache recomputes")
-print("compact connector cache ok")
+assert(probe(origin, destination, nil, "start") == plain and spreads == before + 2, "a released store recomputes")
+print("journey end store ok")

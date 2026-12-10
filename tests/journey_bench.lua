@@ -84,6 +84,8 @@ if stormwind then
 end
 package.path = "tests/?.lua;" .. package.path
 local meshEnv = require("mesh_env")
+-- SPF_BENCH_ENDS=1 reports how each case's end searches were priced: store hits and new spreads.
+local endsReport = os.getenv("SPF_BENCH_ENDS") == "1"
 -- The client holds the compressed terrain of the continent the player is on, loaded behind its loading screen; no
 -- search changes it, so cases starting on one continent share one load. Search timings include inflation and decoding
 -- as needed.
@@ -253,6 +255,9 @@ local function run(case, eager, watch)
 	end
 	ns.MeshTile.clock, ns.Path.clock = clientClock, clientClock
 	local clientMS, clientShaped = 0, nil
+	if endsReport then
+		ns.MeshEnds.ResetStats()
+	end
 	driver.begin(from, to)
 	while #queued > 0 do
 		local due = queued
@@ -340,6 +345,10 @@ local function run(case, eager, watch)
 				clientMS / 1000
 			)
 		)
+	end
+	if endsReport and not eager then
+		local ends = ns.MeshEnds.stats
+		print(string.format("  ends: %d store hits, %d new spreads", ends.hit, ends.miss))
 	end
 	-- These clicks are on isolated ground. Moving the goal replaces both endpoint searches once.
 	local batches = mode == "orgrimmar" and 4 or stormwind and 3 or 2

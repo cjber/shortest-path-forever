@@ -263,19 +263,6 @@ assert(heard() == "" and via() == "A", "a search that is over is never heard fro
 walking.bound, ns.teleports, ns.teleportReady = bound, nil, nil
 Search.Reset()
 
--- A retarget can arrive between position samples while the old batches are paused.
-local many, connectors = ns.Path.FindMany, nil
-ns.Path.FindMany = function(...)
-	connectors = select(9, ...)
-	return many(...)
-end
-begin()
-assert(connectors and connectors.rows)
-driver.move(nil)
-Search.Start(enter.B, nil, progress, listen, true)
-assert(connectors.rows == nil, "a retarget waiting for position releases the prior endpoint rows")
-Search.Reset()
-ns.Path.FindMany = many
 print(
 	"journey_progressive_spec: the proof publishes the one route, a later walk is drawn and measured when it is "
 		.. "reached, a finished search stays quiet: ok"

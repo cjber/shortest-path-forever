@@ -20,12 +20,11 @@ ignore:
   - .agents
   - .claude
 
-# The coarse graph, the mesh blocks' Lua files and the baked place rows hold raw bytes in Lua strings. Copy them
-# without the packager's text filters so the runtime reads the original compressed data.
+# The coarse graph and the mesh blocks' Lua files hold raw bytes in Lua strings. Copy them without the packager's text
+# filters so the runtime reads the original compressed data.
 plain-copy:
   - Mesh
   - Data/MeshCoarse.lua
-  - Data/PlaceGates.lua
 
 # CurseForge relations: the CurseForge slug of every OptionalDeps folder in the root .toc (WFA-28).
 optional-dependencies:

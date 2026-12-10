@@ -65,6 +65,9 @@ local probeJobs, pathVersion = {}, 0
 local replanning
 local startBatch, goalBatch, startAt
 local refreshedAt = 0
+-- The journey's end spreads, shared by both endpoint batches and every replan until its goal or the journey ends.
+---@type SPFEndStore?
+local endStore
 local startCosts, goalCosts, pairProbes = {}, {}, {}
 local pendingCosts, settleRound = 0, 0
 local costError
@@ -177,15 +180,8 @@ function Search.EndpointTargets(point, places)
 	return list, mass
 end
 
-local function ReleaseConnectorRows()
-	if search and search.connectors then
-		search.connectors.rows = nil
-	end
-end
-
 -- Cancelled searches leave both batches paused with their settled costs.
 local function CancelPaths()
-	ReleaseConnectorRows()
 	pathVersion = pathVersion + 1
 	for job in pairs(probeJobs) do
 		ns.Path.Cancel(job)
@@ -390,7 +386,6 @@ FinishSearch = function()
 			return
 		end
 	end
-	ReleaseConnectorRows()
 	search = nil
 	Waiting()
 	ReleaseCosts()
@@ -501,9 +496,12 @@ local function RefreshCosts(forced, replace)
 	end
 	costsWaiting = nil
 	local owner = search
-	---@type SPFConnectorCache
-	local connectors = { rows = {} }
-	owner.connectors = connectors
+	if ns.MeshEnds then
+		if not endStore then
+			endStore = ns.MeshEnds.Store()
+		end
+		ns.MeshEnds.Current = endStore
+	end
 	local version = pathVersion
 	local options = Context.Options(here, goal, routePolicy)
 	local teleports, partyPortals = options.teleports, options.partyPortals
@@ -643,8 +641,9 @@ local function RefreshCosts(forced, replace)
 							request(true)
 						end
 					end
+					local role = leg.from.kind == "start" and "start" or leg.from.kind == "goal" and "goal" or nil
 					local probeJob =
-						ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterMode, hazards, connectors)
+						ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterMode, hazards, endStore, role)
 					probeJobs[probeJob], probeJob.onError = true, Search.JobFailed
 				end
 				return
@@ -803,7 +802,9 @@ local function RefreshCosts(forced, replace)
 				batch.reverse,
 				update,
 				hazards,
-				connectors
+				endStore,
+				batch.reverse and "goal" or "start",
+				batch.reverse and nil or "goal"
 			)
 		end
 		batch.job.onError = Search.JobFailed
@@ -854,6 +855,12 @@ function Search.Clear(same, policy)
 	policy = policy or "normal"
 	local repeated = same and policy == routePolicy and (ns.JourneyWaterWalking()) == waterMode
 	CancelPaths()
+	if not same then
+		endStore = nil
+		if ns.MeshEnds then
+			ns.MeshEnds.Current = nil
+		end
+	end
 	costsWaiting, floorUnsure, floorCheckedAt = nil, nil, nil
 	settleRound, costError = 0, nil
 	startCosts, goalCosts, pairProbes, startAt = {}, {}, {}, nil
@@ -918,6 +925,11 @@ local function Avoid()
 	if (profile and profile.key) ~= (hazards and hazards.key) then
 		hazards = profile
 		Walks.SetHazards(profile)
+		-- Spreads priced under the old profile are kept for nothing: the store is per hazard profile.
+		endStore = nil
+		if ns.MeshEnds then
+			ns.MeshEnds.Current = nil
+		end
 		startCosts, goalCosts = {}, {}
 		return true
 	end
@@ -948,8 +960,14 @@ local function Start(point, route, state, listener, replace, policy, retry)
 		route = nil
 	end
 	routePolicy = policy
+	-- A new goal's endpoint is another end: its spread is not the old goal's.
+	if not goal or not SamePlace(goal, point) then
+		endStore = nil
+		if ns.MeshEnds then
+			ns.MeshEnds.Current = nil
+		end
+	end
 	goal, followed, progress, publish = point, route, state, listener
-	ReleaseConnectorRows()
 	search = nil
 	Waiting()
 	floorUnsure, floorCheckedAt = nil, nil

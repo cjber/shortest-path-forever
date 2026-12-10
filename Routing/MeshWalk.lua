@@ -511,6 +511,35 @@ local function plan(map, starts, goals, opts, stats)
 	if not (toA[1] and toB[1]) then
 		return line
 	end
+	-- Each end's own tile, when the end's set is exactly that one tile: a full spread reaches every node exactly, and
+	-- the limit a live search runs under only prunes, so the journey's stored spread can seed this end instead.
+	local Ends = ns.MeshEnds
+	local store = (Ends and (opts.endStore or Ends.Current)) or nil
+	local waterWalking = not opts.swim
+	local function fullEnd(tiles, points, back, nodeAt)
+		local tile = points[1].tile
+		local own = tiles[tile.key] ~= nil
+		for key in pairs(tiles) do
+			if key ~= tile.key then
+				own = false
+				break
+			end
+		end
+		if not Ends or falls == false or not own then
+			return nil
+		end
+		local nodes = {}
+		for i, id in ipairs(nodeAt) do
+			nodes[i] = id % KEY
+		end
+		local entry = Ends.Get(store, map, points, back, waterWalking, opts.hazards)
+		if entry then
+			return Ends.EntrySpread(entry, nodes)
+		end
+		return nil
+	end
+	local fullA = fullEnd(aTiles, starts, false, nodeOfA)
+	local fullB = fullEnd(bTiles, goals, true, nodeOfB)
 	-- 1. each end's search to the nodes of its tile (the goal's in reverse: from the goal back to its nodes), under a
 	-- limit L: a label whose cost plus its straight line to the other end reaches L is set aside. The straight line never
 	-- overstates a walk's cost, so every node on a walk under L keeps its exact cost, and a walk the middle finds at or
@@ -540,8 +569,8 @@ local function plan(map, starts, goals, opts, stats)
 			resume(rA, aTiles, L)
 			resume(rB, bTiles, L)
 		else
-			rA = C.endSpread(aTiles, starts, toA, { limit = L, x = b.x, y = b.y })
-			rB = C.endSpread(bTiles, goals, toB, { limit = L, x = a.x, y = a.y, reverse = true })
+			rA = fullA or C.endSpread(aTiles, starts, toA, { limit = L, x = b.x, y = b.y })
+			rB = fullB or C.endSpread(bTiles, goals, toB, { limit = L, x = a.x, y = a.y, reverse = true })
 		end
 		Phase.Enter("far search")
 		-- 2. the gate graph from the start tile's nodes the start's search reached, at that cost, on to the goal tile's
@@ -735,6 +764,7 @@ local function walk(map, a, b, opts)
 		swim = opts.swim,
 		localMiss = opts.localMiss,
 		inside = opts.inside,
+		endStore = opts.endStore,
 	}
 	local line = plan(map, starts, goals, o, stats)
 	-- a corridor that holds no walk (the layer's costs are coded, not exact) proves nothing: search the whole map

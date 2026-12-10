@@ -5,7 +5,6 @@
 
 Imports Mesh/ and Data/MeshIndex.lua (mesh_blocks.import_pack), then regenerates the dependent data from the checkout:
 Data/Walks.lua (tools/bake_mesh_walks.lua),
-Data/PlaceGates.lua (tools/bake_place_gates.lua),
 Data/WalkZones.lua (tools/bake_walk_zones.lua, which reads the walks' keys), Data/MeshCoarse.lua (coarse below), and
 Data/Heights.lua and Data/IdleSpawns.lua (tools/gen_heights.py).
 """
@@ -32,7 +31,6 @@ def regenerate(root, offline, jobs=1):
     """From the pack in `root`: Data/Walks.lua (its batches over `jobs` processes), then Data/WalkZones.lua (which
     reads it), the long-range layer, and the heights."""
     atomic_write(root / "Data" / "Walks.lua", lua(root, "tools/bake_mesh_walks.lua", ".", str(jobs)))
-    atomic_write(root / "Data" / "PlaceGates.lua", lua(root, "tools/bake_place_gates.lua", "."))
     atomic_write(root / "Data" / "WalkZones.lua", lua(root, "tools/bake_walk_zones.lua"))
     coarse = mesh_coarse.baked_blobs(lua(root, "tools/bake_mesh_coarse.lua", "."))
     atomic_write(root / "Data" / "MeshCoarse.lua", mesh_coarse.lua(coarse))

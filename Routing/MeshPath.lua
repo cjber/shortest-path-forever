@@ -444,8 +444,9 @@ end
 
 ---Path.FindCost on the mesh: callback(cost, reason, job), cost as Mesh.Find's or nil with the reason. Ends in squares
 ---apart are priced over the long-range layer, as a one-target Mesh.FindMany.
----@param connectors? SPFConnectorCache
-function Mesh.FindCost(map, from, to, callback, waterWalking, hazards, connectors)
+---@param store SPFEndStore?
+---@param role string? the journey endpoint the walk starts from
+function Mesh.FindCost(map, from, to, callback, waterWalking, hazards, store, role)
 	if not Mesh.Has(map) then
 		return noData(callback)
 	end
@@ -455,12 +456,13 @@ function Mesh.FindCost(map, from, to, callback, waterWalking, hazards, connector
 			return Coarse.Square(T.At(p.x, p.y))
 		end
 		if not Coarse.Touching(square(from), square(to)) then
+			local targetRole = to.kind == "goal" and "goal" or to.kind == "start" and "start" or nil
 			local batch
 			batch = Mesh.FindMany(map, from, { to }, waterWalking, false, hazards, function(_, cost, reason)
 				callback(cost or nil, reason, batch.job)
 			end, function()
 				return false
-			end, connectors)
+			end, store, role, targetRole)
 			return batch.job
 		end
 	end
@@ -490,8 +492,8 @@ local function single(map, a, b, waterWalking, hazards, localMiss)
 	return cost
 end
 
--- An end's spread to the gate-graph nodes of its tile and the walk lengths back from each node are shared with the
--- baked place rows (Mesh.EndGates): Routing/MeshEnds.lua prices both, so a place costs what a batch's end search costs.
+-- An end's spread to the gate-graph nodes of its tile and the walk lengths back from each node are shared through the
+-- journey's store (Routing/MeshEnds.lua), so a batch and a single walk that draws the leg price an end the same way.
 
 ---Walk costs from `from` to every one of `targets` (each target's to `from` when reverse) in one sliced job:
 ---settle(i, cost, reason) as each is known, cost the running yards Mesh.FindCost gives or false with reason "offmesh"
@@ -507,10 +509,13 @@ end
 ---reach is walked alone. halt() is asked as the search runs; once it says stop the job ends,
 ---and batch.resume() queues the rest.
 ---Returns the batch, batch.job its queued job.
----@param connectors? SPFConnectorCache
-function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settle, halt, connectors)
+---@param store SPFEndStore? the journey's end spreads, shared by both endpoint batches and their replans
+---@param role string? the journey endpoint the batch starts from ("start" or "goal")
+---@param targetRole string? the journey endpoint a target is, when it is not a fixed place
+function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settle, halt, store, role, targetRole)
 	local opts = optsFor(map, waterWalking, hazards)
 	opts.falls = true
+	opts.endStore = store
 	local stats = { searches = 0, expanded = 0, middle = 0, runDrawn = 0 }
 	local function ends(target)
 		if reverse then
@@ -562,7 +567,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 					elseif layerData and not Coarse.Touching(s0, Coarse.Square(tile.row, tile.col)) then
 						layer[#layer + 1] = { i = i, target = target, ends = placed, tile = tile }
 					else
-						far[#far + 1] = { i = i, ends = placed, tile = tile }
+						far[#far + 1] = { i = i, ends = placed, tile = tile, target = target }
 					end
 				end
 			end
@@ -593,57 +598,40 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 			end
 		end
 	end
-	-- Connect placed endpoints to their square by the gate graph. Retain only the entrance rows for
-	-- later probes of the same floor, direction and rating. If the gate graph is needed for drawing,
-	-- its full endpoint spread remains local to this batch.
-	local sourceSeeds
-	local function endSpread(points, back)
-		return Ends.spread(map, C, points, back)
-	end
+	-- Connect placed endpoints to their square by the gate graph. The spread, its end lengths and the entrance rows
+	-- live in the journey's store, so the other batch and every later search reuse them.
+	local sourceSeeds, srcEntry
 	local function sourceSpread()
 		if not srcR then
-			srcR, sourceSeeds, srcIndex = endSpread(src, reverse)
+			srcEntry = Ends.ConnectSpread(store, role, map, C, waterWalking, src, reverse, hazards)
+			srcR, sourceSeeds, srcIndex = srcEntry.R, srcEntry.seeds, srcEntry.index
 		end
 		return srcR, sourceSeeds, srcIndex
 	end
 	local function connect(points, back, isSource)
-		local rated, key
-		if connectors and connectors.rows then
-			-- A profile can be replaced, even when its options look the same. Only its exact identity
-			-- and the ordered placed floors identify the rated search.
-			local rating = hazards or false
-			rated = connectors.rows[rating]
-			if not rated then
-				rated = {}
-				connectors.rows[rating] = rated
-			end
-			local parts = { map, back and 1 or 0, waterWalking and 1 or 0 }
-			for _, p in ipairs(points) do
-				parts[#parts + 1] = string.format("%d/%d/%.17g/%.17g/%.17g", p.tile.key, p.t, p.x, p.y, p.z)
-			end
-			key = table.concat(parts, ":")
-			if rated[key] then
-				return rated[key]
-			end
-		end
-		local R, seeds, index
+		local spread
 		if isSource then
-			R, seeds, index = sourceSpread()
+			sourceSpread()
+			spread = srcEntry
 		else
-			R, seeds, index = endSpread(points, back)
+			spread = Ends.ConnectSpread(store, targetRole, map, C, waterWalking, points, back, hazards)
+		end
+		if spread.entry and spread.entry.rows then
+			return spread.entry.rows
 		end
 		local tile = points[1].tile
-		local costs, walks, lengths = {}, {}, {}
-		for e, root, c, r in entrances(Coarse.Square(tile.row, tile.col), seeds, back) do
-			local k = index[root % KEY]
-			if lengths[k] == nil then
-				lengths[k] = Ends.length(opts, R, k, points, tile, back)
+		local costs, walks = {}, {}
+		for e, root, c, r in entrances(Coarse.Square(tile.row, tile.col), spread.seeds, back) do
+			local n = root % KEY
+			local k = spread.index[n]
+			local length = k and Ends.Length(spread.entry, opts, k, points, tile, back)
+			if length then
+				costs[e], walks[e] = c, length + r
 			end
-			costs[e], walks[e] = c, lengths[k] + r
 		end
 		local rows = { costs = costs, walks = walks }
-		if rated then
-			rated[key] = rows
+		if spread.entry then
+			spread.entry.rows = rows
 		end
 		return rows
 	end
@@ -658,7 +646,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		local kept = {}
 		for _, f in ipairs(layer) do
 			if not f.place and any then
-				f.entrances = connect(f.ends, not reverse)
+				f.entrances = connect(f.ends, not reverse, false)
 			end
 			if any and (f.place or next(f.entrances.costs)) then
 				kept[#kept + 1] = f
@@ -669,7 +657,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 					Mesh.Release()
 					f.tile = f.ends[1].tile
 				end
-				far[#far + 1] = { i = f.i, ends = f.ends, tile = f.tile }
+				far[#far + 1] = { i = f.i, ends = f.ends, tile = f.tile, target = f.target }
 			end
 		end
 		layer = kept
@@ -752,8 +740,8 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		for _, f in ipairs(far) do
 			local key = f.tile.key
 			local g = C.graph(f.tile.row, f.tile.col)
-			local flist, fNodeAt = Ends.targets(map, f.tile)
-			f.R = C.endSpread({ [key] = true }, f.ends, flist, { reverse = not reverse })
+			local _, fNodeAt = Ends.targets(map, f.tile)
+			f.R = Ends.NodeSpread(store, targetRole, map, C, waterWalking, f.ends, not reverse, hazards, fNodeAt)
 			f.back, f.pops = C.pass({}, src[1].x, src[1].y, not reverse), 0
 			for k, n in pairs(fNodeAt) do
 				if g and f.R.cost[k] then
@@ -960,18 +948,4 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 	end
 	batch.resume()
 	return batch
-end
-
----The gate-graph nodes of `place`'s own tile that an end spread reaches, each with its walk's cost and length in steps:
----rows[node] = { cost, length }, the place to the node or, with `back`, the node to the place, priced as a batch's end
----is under waterWalking and hazards. A node the spread does not reach has no entry. nil when `map` has no mesh or the
----place stands off it. The bake records these rows in Data/PlaceGates.lua, and Routing/MeshEnds.lua prices them.
----@param map number
----@param place SPFPoint
----@param waterWalking? boolean
----@param hazards? SPFHazards
----@param back? boolean
----@return table<integer, number[]>?
-function Mesh.EndGates(map, place, waterWalking, hazards, back)
-	return Ends.EndGates(map, place, optsFor, waterWalking, hazards, back)
 end
