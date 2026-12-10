@@ -10,6 +10,13 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.57.1] - 2026-12-10
+
+### Fixed
+
+- Follow Zygor follows a guide only while its window is open, so a closed Zygor guide no longer takes over and then cancels another addon's journey, or starts one at login. Thanks to icouldonlygetthisname (#1598).
+- Follow Zygor plans to the step's goal when Zygor's travel system is on, instead of each hop of Zygor's own route. Thanks to icouldonlygetthisname (#1599).
+
 ## [1.57.0] - 2026-12-10
 
 ### Added
