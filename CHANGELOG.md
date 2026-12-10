@@ -10,6 +10,13 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.56.3] - 2026-12-10
+
+### Changed
+
+- Travel, service and spell-range data follow game build 1.60.1.71346: four spells changed which units they can target, so range checks use the current lists (#1582).
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
 ## [1.56.2] - 2026-12-09
 
 <!-- forever-core-sync -->
