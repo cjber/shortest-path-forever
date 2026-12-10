@@ -46,6 +46,7 @@ MESH = (
     "Corridor",
     "Walk",
     "Sight",
+    "Ends",
     "Path",
 )
 # What tools/screenshots.py data() runs under LuaJIT for the routes, docks and stops it draws, on the walking mesh

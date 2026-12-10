@@ -131,6 +131,7 @@ function Coarse.Search(_, _, seeds, lengths)
 end
 
 assert(loadfile("Routing/MeshPhase.lua"))("SPF", ns)
+assert(loadfile("Routing/MeshEnds.lua"))("SPF", ns)
 assert(loadfile("Routing/MeshPath.lua"))("SPF", ns)
 local origin, destination = { x = 0, y = 0, z = 1 }, { x = 2, y = 0, z = 1 }
 local cache = { rows = {} }

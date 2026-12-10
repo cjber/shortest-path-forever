@@ -12,7 +12,7 @@ end
 ---@class SPFMesh
 local Mesh = ns.Mesh
 local T, MeshSight, W = ns.MeshTile, ns.MeshSight, ns.MeshWalk
-local Phase = ns.MeshPhase
+local Phase, Ends = ns.MeshPhase, ns.MeshEnds
 
 local sqrt, abs, huge, floor = math.sqrt, math.abs, math.huge, math.floor
 local STEPS, KEY = T.STEPS, Mesh.KEY
@@ -490,17 +490,8 @@ local function single(map, a, b, waterWalking, hazards, localMiss)
 	return cost
 end
 
--- tile's nodes as a spread's targets: the list, and the node of each list place.
-local function nodeTargets(map, tile)
-	local list, nodeAt = {}, {}
-	for n, p in pairs(W.tileNodes(map, tile) or {}) do
-		if p then
-			list[#list + 1] = { tile = tile, t = p.t, x = p.x, y = p.y, z = p.z }
-			nodeAt[#list] = n
-		end
-	end
-	return list, nodeAt
-end
+-- An end's spread to the gate-graph nodes of its tile and the walk lengths back from each node are shared with the
+-- baked place rows (Mesh.EndGates): Routing/MeshEnds.lua prices both, so a place costs what a batch's end search costs.
 
 ---Walk costs from `from` to every one of `targets` (each target's to `from` when reverse) in one sliced job:
 ---settle(i, cost, reason) as each is known, cost the running yards Mesh.FindCost gives or false with reason "offmesh"
@@ -577,21 +568,6 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 			end
 		end
 	end
-	-- Spread R's walk between its points `ends` and node k of `tile` measured, in steps, the off-mesh stretch to the
-	-- point not counted; `back` when R ran backwards, a walk from the node to the points.
-	local function spreadLength(R, k, points, tile, back)
-		local _, path, root = R.path(k)
-		local line = {}
-		if back then
-			W.addReversed(line, path, tile)
-			W.pin(line[#line], points[root])
-		else
-			W.addPath(line, path, tile)
-			W.pin(line[1], points[root])
-		end
-		local walked = W.finish(line)
-		return walked[2] and opts.measure(walked) * STEPS or 0
-	end
 	-- The entrances of square s a search of its tiles from seeds { graph, node, cost, length } reaches, backwards when
 	-- `back`: for each, e, the seed state its walk starts from, the cost and the length.
 	local function entrances(s, seeds, back)
@@ -622,20 +598,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 	-- its full endpoint spread remains local to this batch.
 	local sourceSeeds
 	local function endSpread(points, back)
-		local tile = points[1].tile
-		local graph = C.graph(tile.row, tile.col)
-		local list, nodeAt = nodeTargets(map, tile)
-		local outer = Phase.Enter("end search")
-		local R = C.endSpread({ [tile.key] = true }, points, list, { reverse = back })
-		Phase.Enter(outer)
-		local seeds, index = {}, {}
-		for k, n in pairs(nodeAt) do
-			index[n] = k
-			if graph and R.cost[k] then
-				seeds[#seeds + 1] = { graph, n, R.cost[k], 0 }
-			end
-		end
-		return R, seeds, index
+		return Ends.spread(map, C, points, back)
 	end
 	local function sourceSpread()
 		if not srcR then
@@ -674,7 +637,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		for e, root, c, r in entrances(Coarse.Square(tile.row, tile.col), seeds, back) do
 			local k = index[root % KEY]
 			if lengths[k] == nil then
-				lengths[k] = spreadLength(R, k, points, tile, back)
+				lengths[k] = Ends.length(opts, R, k, points, tile, back)
 			end
 			costs[e], walks[e] = c, lengths[k] + r
 		end
@@ -789,7 +752,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		for _, f in ipairs(far) do
 			local key = f.tile.key
 			local g = C.graph(f.tile.row, f.tile.col)
-			local flist, fNodeAt = nodeTargets(map, f.tile)
+			local flist, fNodeAt = Ends.targets(map, f.tile)
 			f.R = C.endSpread({ [key] = true }, f.ends, flist, { reverse = not reverse })
 			f.back, f.pops = C.pass({}, src[1].x, src[1].y, not reverse), 0
 			for k, n in pairs(fNodeAt) do
@@ -997,4 +960,18 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 	end
 	batch.resume()
 	return batch
+end
+
+---The gate-graph nodes of `place`'s own tile that an end spread reaches, each with its walk's cost and length in steps:
+---rows[node] = { cost, length }, the place to the node or, with `back`, the node to the place, priced as a batch's end
+---is under waterWalking and hazards. A node the spread does not reach has no entry. nil when `map` has no mesh or the
+---place stands off it. The bake records these rows in Data/PlaceGates.lua, and Routing/MeshEnds.lua prices them.
+---@param map number
+---@param place SPFPoint
+---@param waterWalking? boolean
+---@param hazards? SPFHazards
+---@param back? boolean
+---@return table<integer, number[]>?
+function Mesh.EndGates(map, place, waterWalking, hazards, back)
+	return Ends.EndGates(map, place, optsFor, waterWalking, hazards, back)
 end

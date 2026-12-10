@@ -122,6 +122,7 @@ function env.load()
 		"MeshCorridor",
 		"MeshWalk",
 		"MeshSight",
+		"MeshEnds",
 		"MeshPath",
 		"MeshCoarse",
 	}) do

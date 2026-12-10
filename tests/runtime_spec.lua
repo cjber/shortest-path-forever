@@ -95,6 +95,7 @@ for _, file in ipairs({
 	"MeshCorridor",
 	"MeshWalk",
 	"MeshSight",
+	"MeshEnds",
 	"MeshPath",
 	"MeshCoarse",
 	"Path",

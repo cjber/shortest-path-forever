@@ -2,3 +2,4 @@ Mesh/
 .claude/
 forever-core/
 Data/MeshCoarse.lua
+Data/PlaceGates.lua

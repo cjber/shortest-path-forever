@@ -28,6 +28,8 @@
 ---@field Walks table<number, table<string, (number|false)[]>>
 ---@field WalkPlaces table<number, table<string, number[]>>
 ---@field WalkZones table<number, table<string, number[]>>? each baked walk's zone shares (Data/WalkZones.lua)
+---@field PlaceGateData SPFPlaceGateData the baked place gate rows and the pack digest per map (Data/PlaceGates.lua)
+---@field PlaceGates SPFPlaceGates the reader of Data/PlaceGates.lua (Routing/PlaceGates.lua)
 ---@field SpawnHeights table<number, table<number, string>> spawns over or under another surface (Data/Heights.lua)
 ---@field TownAreas table<number, SPFTownArea> the client's town ground per flight master (Data/TownAreas.lua)
 ---@field ZoneCells table<number, {i0: number, j0: number, columns: string[]}>? the client's zone per 64-yard square (Data/ZoneCells.lua)
@@ -298,6 +300,10 @@
 ---@field maxX number
 ---@field minY number
 ---@field maxY number
+---@class SPFPlaceGateData
+---@field format integer the blob layout Routing/PlaceGates.lua reads
+---@field digest table<number, string> the walking pack's digest per baked map (Data/MeshIndex.lua's)
+---@field rows table<number, string> each baked map's compressed rows, read by Routing/PlaceGates.lua
 ---@class SPFAnchor
 ---@field epoch number
 ---@field seen number
