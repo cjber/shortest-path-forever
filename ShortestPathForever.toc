@@ -51,6 +51,7 @@ Data\Credits.lua
 Transport\Model.lua
 Routing\Savings.lua
 Routing\PlanBounds.lua
+Routing\LabelHeap.lua
 Routing\Planner.lua
 Routing\LegPoints.lua
 Routing\QuestDestination.lua

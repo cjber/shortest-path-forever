@@ -603,40 +603,13 @@ local function Solve(options, cache, check, weigh)
 		labels.key[1], labels.parent[1] = options.now + (lower[start] or math.huge), nil
 		local labelCount = 1
 		labels.count = 1
-		local states, heap = { [start] = { 1 } }, { 1 }
-		local function push(id)
-			local at = #heap + 1
-			while at > 1 do
-				local parent = math.floor(at / 2)
-				if labels.key[heap[parent]] <= labels.key[id] then
-					break
-				end
-				heap[at], at = heap[parent], parent
-			end
-			heap[at] = id
-		end
-		local function pop()
-			local first, last = heap[1], table.remove(heap)
-			if #heap > 0 then
-				local at = 1
-				while at * 2 <= #heap do
-					local child = at * 2
-					if child < #heap and labels.key[heap[child + 1]] < labels.key[heap[child]] then
-						child = child + 1
-					end
-					if labels.key[last] <= labels.key[heap[child]] then
-						break
-					end
-					heap[at], at = heap[child], child
-				end
-				heap[at] = last
-			end
-			return first
-		end
+		local states = { [start] = { 1 } }
+		local heap = ns.LabelHeap.New(labels)
+		heap:push(1)
 		local finishAt
-		while #heap > 0 do
+		while heap:size() > 0 do
 			check()
-			local current = pop()
+			local current = heap:pop()
 			if scoreCutoff and labels.key[current] >= scoreCutoff then
 				return nil
 			end
@@ -773,7 +746,7 @@ local function Solve(options, cache, check, weigh)
 							end
 							states[target] = peers
 							peers[#peers + 1] = id
-							push(id)
+							heap:push(id)
 						end
 					end
 				end

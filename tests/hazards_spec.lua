@@ -1,85 +1,27 @@
 -- Walks keep away from zones far above your level and from the other faction's towns (Journey/Hazards.lua): the
 -- profile's costs, the walking search going round them on the walking mesh, baked walks weighed the same way, and the
 -- lines a journey's walk shows.
-local strings = {}
-assert(loadfile("Locales/enUS.lua"))("ShortestPathForever", strings)
-local L = strings.L
-
 local function near(actual, expected, what)
 	assert(math.abs(actual - expected) < 1e-6, string.format("%s: %s, expected %s", what, actual, expected))
 end
 
--- The client a profile asks: your level and side, zone names, and a frame for PLAYER_LEVEL_UP.
-local level, faction, created = 10, "Alliance", {}
-local env = setmetatable({
-	UnitLevel = function()
-		return level
-	end,
-	UnitFactionGroup = function()
-		return faction
-	end,
-	C_Map = {
-		GetMapInfo = function(id)
-			return { name = "Zone " .. id }
-		end,
-	},
-	CreateFrame = function()
-		local frame = {}
-		frame.RegisterEvent = function() end
-		function frame:SetScript(_, fn)
-			self.OnEvent = fn
-		end
-		created[#created + 1] = frame
-		return frame
-	end,
-}, { __index = _G })
-
--- A strip of zones along x, 2000 yards deep: 100 (levels 1-10) west of x = 0, 200 (18-30) up to x = 1000, 300
--- (13-20) up to 2000 and a Horde capital beyond.
-local policy = 0
-local journey = false
-local ns = {
-	L = L,
-	db = { avoidHighZones = true },
-	charDB = {},
-	Init = function(fn)
-		fn()
-	end,
-	HasJourney = function()
-		return journey
-	end,
-	TravelPolicyChanged = function()
-		policy = policy + 1
-	end,
-	ZoneMap = function(map, x, y)
-		if map == 2 then
-			return 500
-		end
-		if map ~= 1 or math.abs(y) > 1000 then
-			return nil
-		end
-		return x < 0 and 100 or x < 1000 and 200 or x < 2000 and 300 or 400
-	end,
-}
-ns.Zones = {
-	[100] = { low = 1, high = 10, map = 1, minX = -1000, minY = -1000, maxX = 0, maxY = 1000 },
-	[200] = { low = 18, high = 30, map = 1, minX = 0, minY = -1000, maxX = 1000, maxY = 1000 },
-	[300] = { low = 13, high = 20, map = 1, minX = 1000, minY = -1000, maxX = 2000, maxY = 1000 },
-	[400] = { city = "Horde", map = 1, minX = 2000, minY = -1000, maxX = 3000, maxY = 1000 },
-}
--- 1 is a Horde town on its own; 2 shares its spot with 3, an Alliance flight master, like Booty Bay's two.
-ns.TaxiNodes = {
-	[1] = { map = 1, x = -500, y = 500, name = "Crossroads, The Barrens", faction = "Horde" },
-	[2] = { map = 1, x = -500, y = -500, name = "Booty Bay, Stranglethorn", faction = "Horde" },
-	[3] = { map = 1, x = -450, y = -500, name = "Booty Bay, Stranglethorn", faction = "Alliance" },
-	[4] = { map = 1, x = -800, y = 0, name = "Goldshire", faction = "Alliance" },
-}
-ns.Docks = { [1] = { map = 1, x = 5000, y = 5000, walk = { map = 1, x = 5010, y = 5000 } } }
-ns.TaxiName = function(id)
-	return ns.TaxiNodes[id].name
+-- The client and zone strip shared with tests/journey_bench.lua. The level and side are read live, as the client's
+-- answers change during the spec.
+local level, faction = 10, "Alliance"
+local fixture = assert(loadfile("tests/hazards_fixture.lua"))().New(function()
+	return level
+end, function()
+	return faction
+end)
+local L, env, ns = fixture.L, fixture.env, fixture.ns
+local Hazards, created = fixture.Hazards, fixture.created
+local policy, journey = 0, false
+ns.HasJourney = function()
+	return journey
 end
-setfenv(assert(loadfile("Journey/Hazards.lua")), env)("ShortestPathForever", ns)
-local Hazards = ns.Hazards
+ns.TravelPolicyChanged = function()
+	policy = policy + 1
+end
 
 do
 	local west, east = { map = 1, x = -900, y = 0 }, { map = 1, x = -100, y = 0 }
@@ -383,6 +325,7 @@ do
 	assert(loadfile("Transport/Model.lua"))("ShortestPathForever", planning)
 	assert(loadfile("Routing/Savings.lua"))("ShortestPathForever", planning)
 	assert(loadfile("Routing/PlanBounds.lua"))("ShortestPathForever", planning)
+	assert(loadfile("Routing/LabelHeap.lua"))("ShortestPathForever", planning)
 	assert(loadfile("Routing/Planner.lua"))("ShortestPathForever", planning)
 	assert(loadfile("Routing/LegPoints.lua"))("ShortestPathForever", planning)
 	local nodes = { [1] = { map = 1, x = 0, y = 0 }, [2] = { map = 1, x = 2000, y = 0 } }
@@ -437,6 +380,7 @@ do
 	assert(loadfile("Transport/Model.lua"))("ShortestPathForever", planning)
 	assert(loadfile("Routing/Savings.lua"))("ShortestPathForever", planning)
 	assert(loadfile("Routing/PlanBounds.lua"))("ShortestPathForever", planning)
+	assert(loadfile("Routing/LabelHeap.lua"))("ShortestPathForever", planning)
 	assert(loadfile("Routing/Planner.lua"))("ShortestPathForever", planning)
 	assert(loadfile("Routing/LegPoints.lua"))("ShortestPathForever", planning)
 	-- Start and goal are in safe zone 10. Mild zone 20 (+5) lies between the start and the north hub. Deadly zone

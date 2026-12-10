@@ -38,6 +38,7 @@ for _, file in ipairs({
 	"Data/Taxi.lua",
 	"Data/Portals.lua",
 	"Data/Teleports.lua",
+	"Routing/LabelHeap.lua",
 	"Routing/Planner.lua",
 }) do
 	assert(loadfile(file))("ShortestPathForever", ns)

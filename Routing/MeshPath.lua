@@ -523,6 +523,10 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		end
 		return from, target
 	end
+	-- Equal work leaves the batch's places in their own order, never the order the search learned of them.
+	local function ByIndex(a, b)
+		return a.i < b.i
+	end
 	local src, singles, far, nextSingle
 	local connectorGroups, groupFor = {}, {}
 	local C, st, srcR, srcIndex, want, starts
@@ -661,6 +665,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 			end
 		end
 		layer = kept
+		table.sort(layer, ByIndex)
 		if not layer[1] then
 			return
 		end
@@ -679,6 +684,14 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 					lwant[e][#lwant[e] + 1] = { f, c, f.entrances.walks[e] }
 				end
 			end
+		end
+		for _, list in pairs(lwant) do
+			table.sort(list, function(a, b)
+				if a[1].i ~= b[1].i then
+					return a[1].i < b[1].i
+				end
+				return a[2] < b[2]
+			end)
 		end
 		-- The one-target price still falls back to an exact walk when the coarse graph cannot connect its ends.
 		if #targets == 1 and not Coarse.Connected(d, lseeds, lwant) then
@@ -719,6 +732,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 		if layer[1] then
 			startLayer()
 		end
+		table.sort(far, ByIndex)
 		if not far[1] then
 			srcR, sourceSeeds, srcIndex = nil, nil, nil
 			return
@@ -751,6 +765,14 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 					f.back.seed(g, n, f.R.cost[k])
 				end
 			end
+		end
+		for _, list in pairs(want) do
+			table.sort(list, function(a, b)
+				if a[1].i ~= b[1].i then
+					return a[1].i < b[1].i
+				end
+				return a[2] < b[2]
+			end)
 		end
 	end
 	-- far target f's walk through the gate graph to its cheapest node, measured
@@ -853,7 +875,7 @@ function Mesh.FindMany(map, from, targets, waterWalking, reverse, hazards, settl
 				while backPops < pops do
 					local p
 					for _, f in ipairs(far) do
-						if f.back and (not p or f.pops < p.pops) then
+						if f.back and (not p or f.pops < p.pops or (f.pops == p.pops and f.i < p.i)) then
 							p = f
 						end
 					end

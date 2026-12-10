@@ -100,6 +100,7 @@ for _, file in ipairs({
 	"Transport/Timetable.lua",
 	"Routing/Savings.lua",
 	"Routing/PlanBounds.lua",
+	"Routing/LabelHeap.lua",
 	"Routing/Planner.lua",
 	"Routing/LegPoints.lua",
 	"Core/PlanContext.lua",

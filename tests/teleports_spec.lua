@@ -41,6 +41,7 @@ assert(not byItem[260821] and not byItem[260823], "both Mount Hyjal devices lack
 assert(loadfile("Transport/Model.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Savings.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/PlanBounds.lua"))("ShortestPathForever", ns)
+assert(loadfile("Routing/LabelHeap.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Planner.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/LegPoints.lua"))("ShortestPathForever", ns)
 local Plan = ns.Planner.Plan

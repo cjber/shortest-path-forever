@@ -424,8 +424,20 @@ function Path.FindMany(map, from, targets, callback, waterWalking, reverse, prog
 		job.order[i] = i
 		distance[i] = plane(from, target)
 	end
+	-- An equal distance is broken by where the target stands, then by its place in the batch: never by when a search
+	-- learned of it.
 	table.sort(job.order, function(a, b)
-		return distance[a] < distance[b] or distance[a] == distance[b] and a < b
+		if distance[a] ~= distance[b] then
+			return distance[a] < distance[b]
+		end
+		local ta, tb = targets[a], targets[b]
+		if ta.x ~= tb.x then
+			return ta.x < tb.x
+		end
+		if ta.y ~= tb.y then
+			return ta.y < tb.y
+		end
+		return a < b
 	end)
 	job.valid = true
 	job.radius = job.order[1] and distance[job.order[1]] or huge

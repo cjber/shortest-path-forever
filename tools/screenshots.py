@@ -77,7 +77,7 @@ package.path = "tests/?.lua;" .. package.path
 local env = require("mesh_env")
 local ns = env.load()
 local files = { "Locales/enUS", "Data/Routes", "Data/Transports", "Data/Portals", "Data/Taxi" }
-local runtime = { "Transport/Model", "Routing/Path", "Routing/Planner", "Routing/LegPoints" }
+local runtime = { "Transport/Model", "Routing/Path", "Routing/LabelHeap", "Routing/Planner", "Routing/LegPoints" }
 runtime[#runtime + 1] = "UI/FlightLines"
 for _, name in ipairs(runtime) do
 	files[#files + 1] = name

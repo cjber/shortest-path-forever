@@ -3,6 +3,7 @@ assert(loadfile("Locales/enUS.lua"))("ShortestPathForever", ns)
 assert(loadfile("Transport/Model.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Savings.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/PlanBounds.lua"))("ShortestPathForever", ns)
+assert(loadfile("Routing/LabelHeap.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Planner.lua"))("ShortestPathForever", ns)
 
 local start = { map = 1, x = 0, y = 0 }
