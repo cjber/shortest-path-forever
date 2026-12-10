@@ -13,11 +13,12 @@ against.
 
 `--latest` is the release gate. It reads `cjber/forever-core`'s latest published GitHub release (with `GH_TOKEN` or
 `GITHUB_TOKEN` when either is set) and fails closed when that release cannot be read, so an unknown latest release can
-never pass a stale pin. The consumer's package job compares the three copies offline; its PR CI runs
-`--latest-if-release-prep --base origin/$BASE` so a release-prep PR fails before tagging while normal PRs stay
-unaffected; its release workflow runs `--latest` directly before the packager uploads. A consumer whose `.pkgmeta`
-ships no ForeverCore external bundles no core, so the bundle comparison is skipped; `--latest` still checks its pin
-against the latest release.
+never pass a stale pin. Promoting a beta is the one exception: tagging `vX.Y.Z` on the commit that already carries
+`vX.Y.Z-beta.N` releases the bits the beta shipped, which passed this check then, so its pin stands. The consumer's
+package job compares the three copies offline; its PR CI runs `--latest-if-release-prep --base origin/$BASE` so a
+release-prep PR fails before tagging while normal PRs stay unaffected; its release workflow runs `--latest` directly
+before the packager uploads. A consumer whose `.pkgmeta` ships no ForeverCore external bundles no core, so the bundle
+comparison is skipped; `--latest` still checks its pin against the latest release.
 """
 
 import argparse
@@ -86,6 +87,9 @@ TOC_FIELD_LINE = re.compile(r"^##\s*(?P<name>[^:]+?)\s*:\s*(?P<value>.*?)\s*$")
 # Core's store project: its slug in a `.pkgmeta` relation, and its id in a store URL.
 CORE_SLUG = "forevercore"
 CORE_PROJECT_ID = "1796337"
+# The consumer's own release tag, and the beta tag that promotes to it: `v1.2.3` promotes `v1.2.3-beta.2`.
+RELEASE_TAG = re.compile(r"^v\d+\.\d+\.\d+$")
+BETA_TAG = re.compile(r"^(?P<release>v\d+\.\d+\.\d+)-beta\.\d+$")
 # The release the whole suite bundles: every consumer's zip must carry this one, newest, published ForeverCore.
 LATEST_RELEASE_URL = "https://api.github.com/repos/cjber/forever-core/releases/latest"
 
@@ -134,6 +138,48 @@ def compare_latest(pin, latest, *, pin_path=PIN_PATH):
         f"{pin_path}: pin {pin or '(empty)'}, core's latest release is {latest}; move it to {latest}"
         " so this addon ships the ForeverCore every other Forever addon has"
     ]
+
+
+def tags_at(root):
+    """Every tag pointing at `root`'s HEAD, or None when git cannot read them."""
+    result = subprocess.run(
+        ["git", "tag", "--points-at", "HEAD"], cwd=root, capture_output=True, text=True, check=False
+    )
+    if result.returncode != 0:
+        return None
+    return [line.strip() for line in result.stdout.splitlines() if line.strip()]
+
+
+def release_tag(root):
+    """The `vX.Y.Z` tag this run publishes, or "" when it publishes none.
+
+    A tag push exports its tag as `GITHUB_REF_NAME`. A manual release creates the tag before this gate runs, so a run
+    on a branch reads the single `vX.Y.Z` tag at HEAD. A beta tag is not a release tag: releasing `vX.Y.Z-beta.N` is a
+    new build, never a promotion.
+    """
+    given = os.environ.get("GITHUB_REF_NAME", "").strip()
+    if RELEASE_TAG.fullmatch(given):
+        return given
+    if not given or given.startswith("v"):
+        return ""
+    found = [name for name in tags_at(root) or () if RELEASE_TAG.fullmatch(name)]
+    return found[0] if len(found) == 1 else ""
+
+
+def promotes_beta(root, tag):
+    """Whether the `vX.Y.Z` release `tag` promotes this commit's own `vX.Y.Z-beta.N`, so its pin may stand.
+
+    The beta shipped these exact bits and passed this check when it shipped, so promoting the commit releases the core
+    the beta soaked with. A beta tag for another version never counts, and an unreadable tag list promotes nothing, so
+    every other release still needs core's latest release.
+    """
+    if not tag:
+        return False
+    for name in tags_at(root) or ():
+        beta = BETA_TAG.fullmatch(name)
+        if beta and beta["release"] == tag:
+            return True
+    return False
 
 
 def pkgmeta_field(text, name):
@@ -422,17 +468,21 @@ def root_toc_name(root, package):
     return toc_name_for(package, [path.name for path in Path(root).glob("*.toc")])
 
 
-def check(root, latest=None):
+def check(root, latest=None, *, tag=""):
     """Failures in a consumer checkout's ForeverCore pin and bundle, relative to `root`.
 
     With `latest`, the pin must name that release, whether or not the addon bundles core: a consumer without a
-    ForeverCore external still tests and builds against the core its pin names. Without it, only the pin's agreement
-    with the shipped external and the TOC field is checked, so the plain command needs no network.
+    ForeverCore external still tests and builds against the core its pin names. `tag` is the `vX.Y.Z` release this
+    run publishes, and promoting the commit's own beta releases bits that already passed this gate, so its pin
+    stands. Without `latest`, only the pin's agreement with the shipped external and the TOC field is checked, so the
+    plain command needs no network.
     """
     root = Path(root)
     pin_path = root / PIN_PATH
     pin = pin_path.read_text(encoding="utf-8", errors="replace").strip() if pin_path.is_file() else ""
-    failures = compare_latest(pin, latest) if latest is not None and pin_path.is_file() else []
+    failures = []
+    if latest is not None and pin_path.is_file() and not promotes_beta(root, tag):
+        failures = compare_latest(pin, latest)
     pkgmeta_path = policy_path(root)
     pkgmeta = pkgmeta_path.read_text(encoding="utf-8", errors="replace") if pkgmeta_path else ""
     policy_name = pkgmeta_path.name if pkgmeta_path else PKGMETA
@@ -486,8 +536,10 @@ def check_latest(root, fetch=None):
     """The release gate: `root`'s pin names core's latest published release, and its bundle agrees.
 
     A latest release that cannot be read is a failure with its reason, never a skipped check: passing a pin against an
-    unknown latest release is exactly how an addon shipped a core older than the one every player has. A checkout with
-    neither a pin nor a ForeverCore external does not use core at all, so it is left alone without a network read.
+    unknown latest release is exactly how an addon shipped a core older than the one every player has. Tagging `vX.Y.Z`
+    on the commit that carries its own `vX.Y.Z-beta.N` promotes the bits the beta shipped, so that pin stands. A
+    checkout with neither a pin nor a ForeverCore external does not use core at all, so it is left alone without a
+    network read.
     """
     root = Path(root)
     pkgmeta_path = policy_path(root)
@@ -502,7 +554,7 @@ def check_latest(root, fetch=None):
             f"{PIN_PATH}: could not read cjber/forever-core's latest published release ({error});"
             " refusing to pass the pin against an unknown release"
         ]
-    return check(root, latest)
+    return check(root, latest, tag=release_tag(root))
 
 
 def added_changelog_versions(root, base):
@@ -555,15 +607,21 @@ def main(root=None, latest=False, fetch=None, *, latest_if_release_prep=False, b
     """Check `root` (the current directory by default) and report every copy that disagrees."""
     root = Path.cwd() if root is None else Path(root)
     release_prep = False
+    promoted = False
     if latest_if_release_prep:
         failures, release_prep = _release_prep_check(root, base, fetch)
+    elif latest:
+        promoted = promotes_beta(root, release_tag(root))
+        failures = check_latest(root, fetch)
     else:
-        failures = check_latest(root, fetch) if latest else check(root)
+        failures = check(root)
     for failure in failures:
         print(failure, file=sys.stderr)
     if failures:
         return 1
-    if latest or release_prep:
+    if promoted:
+        print("ForeverCore pin: this commit promotes its beta, so the pin the beta shipped with stands")
+    elif latest or release_prep:
         print("ForeverCore pin: the pin names core's latest published release, and the bundle agrees")
     elif latest_if_release_prep:
         print("ForeverCore pin: no new CHANGELOG.md version heading against base; the bundle agrees offline")
