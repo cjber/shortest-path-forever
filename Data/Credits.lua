@@ -5,6 +5,7 @@ local _, ns = ...
 ns.Credits = {
 	players = {
 		{ name = "kabushiki", what = "Permanent cooking fires in Nearby services" },
+		{ name = "babyhuey", what = "Opt-in setting that takes the journey's next flight" },
 		{ name = "rml9ty", what = "Companion addons can register custom one-way portal routes" },
 		{ name = "n0kz", what = "Display-bar launcher with shift-click to resume the RestedXP guide" },
 		{ name = "Gieryic", what = "Walks with Follow roads on calculate in a fraction of the time" },
