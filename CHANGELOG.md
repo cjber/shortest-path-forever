@@ -10,6 +10,21 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.59.0] - 2026-12-11
+
+<!-- discord-image: docs/screenshots/docks.png -->
+
+### Changed
+
+- Routes show up sooner while the first one is being searched.
+- A walk later in the journey is drawn as a straight hint until you reach it, then measured.
+
+### Fixed
+
+- Thunder Bluff's lifts: each car now walks you to its own landing, so a journey boarding either car ends at that car's stop.
+- Walks inside a district are priced at their true shortest cost: the local search no longer steers by a straight-line guess that stairs and ladders beat, so some town walks that came out too long, or differed between the first plan and the proof, now match.
+- Addons that hook TomTom's `SetWaypoint` no longer error while TomTom is absent: the stand-in answers it.
+
 ## [1.58.1] - 2026-12-11
 
 ### Fixed
