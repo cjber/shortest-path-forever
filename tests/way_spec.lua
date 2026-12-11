@@ -178,6 +178,13 @@ login:OnEvent("PLAYER_LOGIN")
 equal(env.SLASH_SHORTESTPATHFOREVERWAY1, nil, "TomTom keeps its own /way")
 equal(env.SlashCmdList.SHORTESTPATHFOREVERWAY, nil, "no handler while TomTom is loaded")
 loaded.TomTom = false
+-- FojjiCore's Dungeon Journal registers /way in its own PLAYER_LOGIN handler, so it may not have yet: being loaded is
+-- enough for Shortest Path to leave /way to it.
+loaded.FojjiCore_DungeonJournal = true
+login:OnEvent("PLAYER_LOGIN")
+equal(env.SLASH_SHORTESTPATHFOREVERWAY1, nil, "FojjiCore keeps /way, though it has not registered it yet")
+equal(env.SlashCmdList.SHORTESTPATHFOREVERWAY, nil, "no handler while FojjiCore is loaded")
+loaded.FojjiCore_DungeonJournal = false
 -- A command is a SlashCmdList entry naming SLASH_ globals, as in the client; without the entry the global is not one.
 _G.SLASH_OTHERWAY1 = "/WAY"
 env.SlashCmdList.OTHERWAY = function() end
