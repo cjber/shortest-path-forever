@@ -16,6 +16,13 @@ local targetTitle
 -- The quests and action lines that label stands for, so a step that moved on at the same place updates the stop.
 ---@type string?
 local targetQuests
+-- The looping step this file follows while RestedXP's arrow frame is hidden, and the waypoints of it the player has
+-- been seen standing in. RestedXP's loop reset clears every reached waypoint's skip on each update, so its flags
+-- alone cannot hold the loop's order.
+---@type {loop: boolean?, elements: SPFRestedXPElement[]?}?
+local loopStep
+---@type table<SPFRestedXPElement, boolean>?
+local loopReached
 -- Set while this file restarts guidance: RestedXP calls back into the hooks from inside that restart.
 local navigating = false
 local resuming = false
@@ -195,6 +202,50 @@ function ns.RestedXPOwnsWaypoint()
 	return false
 end
 
+-- The waypoints RestedXP's own arrow can publish: an arrow waypoint, not hidden, not generated, and not under a
+-- completed or skipped parent or a completed text element.
+---@param element SPFRestedXPElement
+---@return boolean
+local function Eligible(element)
+	return element.arrow == true
+		and not element.hidden
+		and not (element.generated and element.generated ~= 0)
+		and not (element.parent and (element.parent.completed or element.parent.skip))
+		and not (element.text and element.completed)
+end
+
+-- RestedXP's hidden arrow never shows, so its UpdateGotoSteps loop reset runs on every update: it clears every
+-- reached loop waypoint's skip, the radius check re-skips only the waypoint the player stands in, and UpdateArrowData
+-- publishes the first unskipped waypoint again. Follow the step's own order here instead: a waypoint seen skipped is
+-- reached, so target the first eligible waypoint not reached, and restart at the first once every waypoint was
+-- reached, as RestedXP restarts a shown arrow's loop when it runs out of waypoints.
+---@param step SPFRestedXPStep
+---@return SPFRestedXPElement?
+local function LoopTarget(step)
+	if loopStep ~= step then
+		loopStep, loopReached = step, {}
+	end
+	local reached = loopReached or {}
+	loopReached = reached
+	local elements = type(step.elements) == "table" and step.elements or {}
+	local first
+	for _, candidate in ipairs(elements) do
+		if Eligible(candidate) then
+			first = first or candidate
+			if candidate.skip then
+				reached[candidate] = true
+			end
+		end
+	end
+	for _, candidate in ipairs(elements) do
+		if Eligible(candidate) and not reached[candidate] then
+			return candidate
+		end
+	end
+	loopReached = {}
+	return first
+end
+
 local function Sync()
 	if not hooked or not ns.db then
 		return
@@ -243,24 +294,37 @@ local function Sync()
 		return
 	end
 	local step = element.step
-	if
-		not step
-		or not step.active
-		or not element.arrow
-		or element.skip
-		or element.hidden
-		or (element.generated and element.generated ~= 0)
-		or (element.parent and (element.parent.completed or element.parent.skip))
-		or (element.text and element.completed)
-	then
-		-- RestedXP invalidates the element its arrow still holds before it publishes the next one: UpdateGotoSteps
-		-- marks a reached waypoint skipped and UpdateMap() only schedules the map rebuild, which replaces the arrow
-		-- data through UpdateArrowData when it completes. Cancelling on that stale element dropped the journey until
-		-- the publication, so keep it and let the rebuild's own update retarget it (#1520).
+	if not step or not step.active then
+		-- A finished step goes inactive before the rebuild publishes the next step, so hold the journey through
+		-- that pending rebuild exactly as a stale element does below (#1520).
+		loopStep, loopReached = nil, nil
 		if not hooked.updateMap then
 			Clear()
 		end
 		return
+	end
+	-- "Hide waypoint arrow" (RXP.settings.profile.disableArrow) leaves the arrow frame hidden while UpdateArrowData
+	-- still sets its element, the same condition RestedXP's loop reset runs under.
+	if step.loop and not frame:IsShown() then
+		element = LoopTarget(step)
+		if not element then
+			if not hooked.updateMap then
+				Clear()
+			end
+			return
+		end
+	else
+		loopStep, loopReached = nil, nil
+		if not Eligible(element) or element.skip then
+			-- RestedXP invalidates the element its arrow still holds before it publishes the next one: UpdateGotoSteps
+			-- marks a reached waypoint skipped and UpdateMap() only schedules the map rebuild, which replaces the arrow
+			-- data through UpdateArrowData when it completes. Cancelling on that stale element dropped the journey until
+			-- the publication, so keep it and let the rebuild's own update retarget it (#1520).
+			if not hooked.updateMap then
+				Clear()
+			end
+			return
+		end
 	end
 	local map, x, y = element.zone, element.x, element.y
 	if type(map) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then

@@ -151,6 +151,7 @@ Core\Zygor.lua
 Core\TomTom.lua
 Core\TomTomArrow.lua
 Core\Way.lua
+Core\FojjiCore.lua
 Core\RestedXP.lua
 Core\Guidelime.lua
 Core\OpenXP.lua

@@ -673,3 +673,8 @@ L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左键点击：打开设置" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+点击：继续 RestedXP 指南" -- mt
 L["Permanent cooking fires in Nearby services."] = "附近服务中新增永久烹饪火堆。" -- mt
+L["Follow FojjiCore's /way"] = "跟随 FojjiCore 的 /way"
+L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
+	"当 FojjiCore 处理 /way 时，它设置的每个 /way 点也会在此开始一段旅程。FojjiCore 保留自己的箭头和路径点列表。"
+L["FojjiCore waypoint"] = "FojjiCore 路径点"
+L["Set with FojjiCore's /way."] = "通过 FojjiCore 的 /way 设置。"

@@ -230,6 +230,9 @@ read_globals[#read_globals + 1] = "LibStub"
 
 read_globals[#read_globals + 1] = "OpenXP"
 
+-- Core/FojjiCore.lua: FojjiCore's addon table, which holds the /way module and its waypoint list (types/fojjicore.lua).
+read_globals[#read_globals + 1] = "FojjiCoreNS"
+
 read_globals[#read_globals + 1] = "AdventureGuideForever"
 read_globals[#read_globals + 1] = "Mountbound"
 -- Core/TomTom.lua: Polestar's TomTom stand-in and its settings.

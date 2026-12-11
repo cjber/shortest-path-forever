@@ -100,3 +100,8 @@ L["Permanent cooking fires in Nearby services."] = "Permanent cooking fires in N
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Left-click: open settings"
 L["Shift-click: resume the RestedXP guide"] = "Shift-click: resume the RestedXP guide"
+L["Follow FojjiCore's /way"] = "Follow FojjiCore's /way"
+L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
+	"While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."
+L["FojjiCore waypoint"] = "FojjiCore waypoint"
+L["Set with FojjiCore's /way."] = "Set with FojjiCore's /way."
