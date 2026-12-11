@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_sim",
-    "revision": "a0b2f4c91450cf5b1fa738d489560b574bf05ac1"
+    "revision": "6b4690467f43b64ca12fe79bb1e59e2c2190cefe"
   },
   "files": {
     "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -18,7 +18,7 @@
     "gen_undocumented_returns.py": "14f0b49c360fda3824162e0adab5910afbeb7d79ea6bce367a885b6b78ea97bb",
     "hookpolicy.lua": "1d051beaa72b2816fe99b01cc2e2582ba3bfecb5ed4149399fd38f187e3d2eb1",
     "instrument.lua": "2f317ea1024c2b76635fea2b5edf7168cb7baee9840367325db00bc9733a456e",
-    "layout.lua": "2310ddc299e8fab165249b2378ae4b7f451f008c97078ad7f2dcbccad57b9ae2",
+    "layout.lua": "b3572ada9391adce01f5aec7d843fc6f9ff3ce51a530b6d9944ec4e301971d39",
     "loader.lua": "bb92fe36de7acb3ba96744ab2fe713a42c3f37a36d03ef38f36b8157e9e2af34",
     "natives.lua": "bed663c22173fbba91df42b08e74f15a9ad5f9edc4567f641bb5a8f2fb2f861d",
     "restrictions.txt": "9a0fade77d3f15663ab66e0bc1c645be23b7278869a9c941a8292689e9ebae58",
@@ -43,7 +43,7 @@
     "undocumented_returns.lua": "b1d29cc3a0f2bf9cd4427c72d486885e128fc1ca28f00299cd0a501e851e0bf1",
     "veil.lua": "7e5deadc3d5714033d70e0a568096a1f08b196500f9692f3f185f11a8695aa36",
     "watch.lua": "a47223a177866d2b8bdef6042f00dd4f7f232944f44c6695adf8a903b3a45d96",
-    "widgets.lua": "d660f876a1755c066e3336e6db26065f5b5133eaa3b81f6a5ad9eead13463978",
+    "widgets.lua": "3758ff5e1f53c56b02bdf4f264409e64b07a32f00410f8c001f67320e90648cb",
     "world.lua": "924f5c558941ef2563e53f14319775a7791be8124e1811b2b929d0f74a19d6c7",
     "xml.lua": "2e914a32ccf48a66b12415b6f540d7df1767fd5abcc32a7425a2035232ff698d"
   }

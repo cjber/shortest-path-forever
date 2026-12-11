@@ -52,6 +52,70 @@ function M.build(sim)
 	end
 	sim.describeRect = describe
 
+	-- The region that stops frame from being placed: walk into an anchor target with no rect, and the first region
+	-- with no such target is the cause. A placed region is skipped: UIParent has no points but is placed.
+	local function unplacedCause(frame)
+		local pending, seen, i = { frame }, {}, 1
+		while i <= #pending do
+			local current = pending[i]
+			i = i + 1
+			if not seen[current] then
+				seen[current] = true
+				if not W.rect(current) then
+					local blocked
+					for index = 1, current:GetNumPoints() do
+						local _, target = current:GetPoint(index)
+						target = target or current:GetParent()
+						if target and not W.rect(target) then
+							blocked = target
+							break
+						end
+					end
+					if not blocked then
+						return current
+					end
+					pending[#pending + 1] = blocked
+				end
+			end
+		end
+	end
+
+	-- True when frame (a frame or its global name) is drawn: shown and placed.
+	function sim.drawn(_, frame)
+		frame = resolve(frame)
+		return frame ~= nil and W.isDrawn(frame)
+	end
+
+	-- Fails unless frame is drawn: a shown region with no anchor is visible but draws nothing.
+	function sim.expectDrawn(_, frame)
+		local f = resolve(frame)
+		if not f then
+			error(tostring(frame) .. " is not a region", 2)
+		end
+		if not W.isVisible(f) then
+			error(describe(frame) .. " is not drawn: hidden", 2)
+		end
+		if W.isDrawn(f) then
+			return
+		end
+		local cause = unplacedCause(f)
+		if cause then
+			local name = cause:GetDebugName()
+			if cause:GetNumPoints() == 0 then
+				error(
+					string.format(
+						"%s is not drawn: %s has no anchor point (SetPoint or SetAllPoints)",
+						describe(frame),
+						name
+					),
+					2
+				)
+			end
+			error(string.format("%s is not drawn: %s is anchored but has no size", describe(frame), name), 2)
+		end
+		error(describe(frame) .. " is not placed", 2)
+	end
+
 	-- Fails when a and b (frames or global names) overlap on screen.
 	function sim.expectNoOverlap(_, a, b)
 		local area = sim:overlap(a, b)
