@@ -1,53 +1,104 @@
 -- Real Journey + nav data, one pump per simulated 60 Hz frame. Optional args: a baseline source directory, then
--- "continent", "orgrimmar", "sched" or "stormwind" for cases kept out of the default set Speedpatrol times.
+-- "continent", "ingame", "orgrimmar", "sched" or "stormwind" for cases kept out of the default set Speedpatrol times.
+-- SPF_BENCH_RECORD=1 writes tests/fixtures/route_golden.lua for the set this run selects (run each mode to record
+-- them all); any other run against this tree checks its set against the golden, so a planner change that moves a route
+-- fails the bench. A baseline root is not this tree's planner and is not checked.
 local observer, root, mode = ...
 if type(observer) ~= "function" then
 	observer, root, mode = nil, arg[1] or ".", arg[2]
 end
-local cases = {
-	{ "Auberdine -> Tanaris", 26, 39, "Alliance" },
-	{ "Auberdine -> Eastern Plaguelands", 26, 67, "Alliance" },
-	{ "Crossroads -> Thunder Bluff", 25, 22, "Horde" },
-	{ "Ironforge -> Menethil", 6, 7, "Alliance" },
+-- A deliberate route change re-records the golden; nothing checks the file it writes.
+local record = os.getenv("SPF_BENCH_RECORD") == "1"
+-- The in-game cases project to the client: the game spends GAME_FRAME ms between pumps and the client's Lua runs
+-- CLIENT_LUA times slower than luajit -joff here (measured on Stormwind -> Lakeshire), so the slicers read a clock
+-- scaled by that and each slice does the work it does in the game. A frame costs GAME_FRAME plus its scaled work.
+local GAME_FRAME, CLIENT_LUA = 26, 5
+local trade = { map = 0, x = -8849, y = 647.9, z = 98 }
+local goldshire = { map = 0, x = -9459, y = 43 }
+-- Each set outside the default one is kept out of Speedpatrol's timing: a mode names it.
+local sets = {
+	{
+		name = "default",
+		cases = {
+			{ "Auberdine -> Tanaris", 26, 39, "Alliance" },
+			{ "Auberdine -> Eastern Plaguelands", 26, 67, "Alliance" },
+			{ "Crossroads -> Thunder Bluff", 25, 22, "Horde" },
+			{ "Ironforge -> Menethil", 6, 7, "Alliance" },
+		},
+	},
+	{
+		-- A goal search over most of Kalimdor: the Auberdine boat stays a contender until about 13.5k yards (#1074).
+		name = "continent",
+		probe = true,
+		cases = {
+			{
+				"Stormwind -> Feralas",
+				{ map = 0, x = -8849, y = 647.9, z = 98 },
+				{ map = 1, x = -4450, y = 1350, z = 0 },
+				"Alliance",
+			},
+		},
+	},
+	{
+		-- The in-game comparison's routes: map clicks from the Trade District, here at the world points they name.
+		name = "ingame",
+		ingame = true,
+		cases = {
+			{ "Stormwind -> Lakeshire", trade, { map = 0, x = -9226.6, y = -2267.2 }, "Alliance" },
+			{ "Stormwind -> Sentinel Hill", trade, { map = 0, x = -10496.5, y = 1057 }, "Alliance" },
+			{ "Stormwind -> Darkshire", trade, { map = 0, x = -10563, y = -1192 }, "Alliance" },
+		},
+	},
+	{
+		name = "sched",
+		cases = {
+			{ "Stormwind -> Sentinel Hill", trade, { map = 0, x = -10628.89, y = 1036.68, z = 34.06 }, "Alliance" },
+			{ "Goldshire -> Darkshore", goldshire, { map = 1, x = 6341.38, y = 557.68, z = 16.29 }, "Alliance" },
+			{ "Goldshire -> Darkshire", goldshire, { map = 0, x = -10515.46, y = -1261.65, z = 41.34 }, "Alliance" },
+		},
+	},
+	{
+		name = "orgrimmar",
+		batches = 4,
+		cases = {
+			{
+				"Orgrimmar -> Azshara 2600",
+				{ map = 1, x = 1630, y = -4420, z = 15 },
+				{ map = 1, x = 2600, y = -4300 },
+				"Horde",
+			},
+			{
+				"Orgrimmar -> Azshara 3900",
+				{ map = 1, x = 1630, y = -4420, z = 15 },
+				{ map = 1, x = 3900, y = -4200 },
+				"Horde",
+			},
+		},
+	},
+	{
+		name = "stormwind",
+		stormwind = true,
+		batches = 3,
+		cases = {
+			{
+				"SW Canals -> Dwarven District",
+				{ map = 0, x = -8692, y = 694.1, z = 95 },
+				{ map = 0, x = -8344.6, y = 681.9, z = 95 },
+				"Alliance",
+			},
+		},
+	},
 }
-if mode == "continent" then
-	-- A goal search over most of Kalimdor: the Auberdine boat stays a contender until about 13.5k yards (#1074).
-	cases = {
-		{
-			"Stormwind -> Feralas",
-			{ map = 0, x = -8849, y = 647.9, z = 98 },
-			{ map = 1, x = -4450, y = 1350, z = 0 },
-			"Alliance",
-		},
-	}
-elseif mode == "sched" then
-	local trade = { map = 0, x = -8849, y = 647.9, z = 98 }
-	local goldshire = { map = 0, x = -9459, y = 43 }
-	cases = {
-		{ "Stormwind -> Sentinel Hill", trade, { map = 0, x = -10628.89, y = 1036.68, z = 34.06 }, "Alliance" },
-		{ "Goldshire -> Darkshore", goldshire, { map = 1, x = 6341.38, y = 557.68, z = 16.29 }, "Alliance" },
-		{ "Goldshire -> Darkshire", goldshire, { map = 0, x = -10515.46, y = -1261.65, z = 41.34 }, "Alliance" },
-	}
-elseif mode == "orgrimmar" then
-	local from = { map = 1, x = 1630, y = -4420, z = 15 }
-	cases = {
-		{ "Orgrimmar -> Azshara 2600", from, { map = 1, x = 2600, y = -4300 }, "Horde" },
-		{ "Orgrimmar -> Azshara 3900", from, { map = 1, x = 3900, y = -4200 }, "Horde" },
-	}
+local selected
+for _, set in ipairs(sets) do
+	if set.name == (mode or "default") then
+		selected = selected or {}
+		selected[#selected + 1] = set
+	end
 end
-local stormwind = mode == "stormwind"
-if stormwind then
-	cases = {
-		{
-			"SW Canals -> Dwarven District",
-			{ map = 0, x = -8692, y = 694.1, z = 95 },
-			{ map = 0, x = -8344.6, y = 681.9, z = 95 },
-			"Alliance",
-		},
-	}
-end
+assert(selected, "unknown bench set: " .. tostring(mode))
 local eplEarly
-for _, case in ipairs(cases) do
+local function run(case, set, watch)
 	local driver = assert(loadfile("tests/journey_driver.lua"))(root)
 	local ns = driver.ns
 	for _, file in ipairs({
@@ -81,7 +132,7 @@ for _, case in ipairs(cases) do
 		assert(to.name:find(toName, 1, true), "wrong benchmark destination")
 	end
 	ns.faction, ns.db.debug = case[4], true
-	if stormwind then
+	if set.stormwind then
 		ns.teleports = {
 			{ map = 0, x = -8867.8, y = 673.4, z = 97.9, spell = 8690, item = 6948, bind = true, cast = 10000 },
 		}
@@ -108,7 +159,7 @@ for _, case in ipairs(cases) do
 		error(message)
 	end
 	local jobs, nextFrame, rounds, resets, plannerCPU = {}, nil, 0, 0, 0
-	local frames, worst = 0, 0
+	local frames, worst, worstMoving = 0, 0, 0
 	local firstDraw, firstShape, usable
 	local drawn = {}
 	local draw = ns.SetJourneyRoute
@@ -157,15 +208,38 @@ for _, case in ipairs(cases) do
 	ns.Path.after = function(fn)
 		nextFrame = fn
 	end
+	local offset, clientMS, clientAt = 0, 0, {}
+	-- A journey keeps the first route it shows unless another gains 30 s, so which of two near equal routes is shown
+	-- depends on the order the searches finish in, and that follows where each slice ends. The golden sets run on a
+	-- clock that ticks per read, so every host slices at the same places; the ingame set times real work on purpose.
+	if not set.ingame then
+		local ticks = 0
+		ns.Path.clock = function()
+			ticks = ticks + 0.002
+			return ticks
+		end
+	end
+	if set.ingame then
+		ns.Path.clock = function()
+			return offset + os.clock() * 1000 * CLIENT_LUA
+		end
+	end
 	driver.begin(from, to)
 	while nextFrame do
 		local fn = nextFrame
 		nextFrame = nil
 		frames = frames + 1
+		offset = offset + (set.ingame and GAME_FRAME or 0)
 		local started = os.clock()
 		fn()
-		driver.update(observer and 0 or 1 / 60)
-		worst = math.max(worst, (os.clock() - started) * 1000)
+		driver.update(watch and 0 or (set.ingame and GAME_FRAME or 1000 / 60) / 1000)
+		local spent = (os.clock() - started) * 1000
+		worst = math.max(worst, spent)
+		if usable then
+			worstMoving = math.max(worstMoving, spent)
+		end
+		clientMS = clientMS + GAME_FRAME + spent * CLIENT_LUA
+		clientAt[frames] = clientMS
 		assert(frames < 20000, "journey did not settle")
 	end
 	local cpu, many, probes, sketches = 0, 0, 0, 0
@@ -173,7 +247,7 @@ for _, case in ipairs(cases) do
 		cpu = cpu + job.cpu
 		if job.costOnly then
 			probes = probes + 1
-			if mode == "continent" then
+			if set.probe then
 				print(
 					string.format(
 						"  probe map %d (%.0f, %.0f) to (%.0f, %.0f): %.1f ms, %d expansions",
@@ -199,12 +273,12 @@ for _, case in ipairs(cases) do
 	local residentKB = collectgarbage("count")
 	local settling, round = ns.JourneyStatus()
 	assert(not settling)
-	assert(driver.shown(), "expected reachable journey")
+	assert(driver.shown(), "expected reachable journey: " .. case[1])
 	print(
 		string.format(
 			"%s: %d searches (%d many, %d probes, %d sketches), %d planner calls, %d settle rounds, %d frames, "
 				.. "%.1f ms search, %.1f ms planner, %d straight resets, first drawn frame %s, "
-				.. "first shaped walk frame %s, first followable frame %s, %.3f ms worst frame, "
+				.. "first shaped walk frame %s, first followable frame %s, %.3f ms worst frame, %.3f ms worst moving frame, "
 				.. "%d client zone lookups, %.1f ms map load, %.1f MB Lua heap after it",
 			case[1],
 			#jobs,
@@ -221,24 +295,197 @@ for _, case in ipairs(cases) do
 			tostring(firstShape),
 			tostring(usable),
 			worst,
+			worstMoving,
 			lookups,
 			loadMS,
 			residentKB / 1024
 		)
 	)
+	if set.ingame then
+		local by = { FindMany = 0, probe = 0, walk = 0, FindCoarse = 0 }
+		for _, job in ipairs(jobs) do
+			local kind = job.costOnly and "probe" or job.method == "Find" and "walk" or job.method
+			by[kind] = by[kind] + job.cpu
+		end
+		local function at(frame)
+			return frame and clientAt[frame] / 1000 or 0 / 0
+		end
+		print(
+			string.format(
+				"  client seconds: %.1f to first drawn, %.1f to first shaped walk, %.1f to first followable, %.1f to settle; "
+					.. "search ms by kind: many %.1f, probes %.1f, walks %.1f, coarse %.1f, planner %.1f",
+				at(firstDraw),
+				at(firstShape),
+				at(usable),
+				clientMS / 1000,
+				by.FindMany,
+				by.probe,
+				by.walk,
+				by.FindCoarse,
+				plannerCPU * CLIENT_LUA
+			)
+		)
+		if os.getenv("SPF_BENCH_STRICT") == "1" then
+			assert(usable, case[1] .. ": no followable frame")
+			local followable = at(usable)
+			assert(followable < 3.5, string.format("%s: followable at %.2f client s, over 3.5", case[1], followable))
+			assert(worstMoving < 3, string.format("%s: worst moving frame %.3f ms, over 3", case[1], worstMoving))
+		end
+	end
 	-- These clicks are on isolated ground. Moving the goal replaces both endpoint searches once.
-	local batches = mode == "orgrimmar" and 4 or stormwind and 3 or 2
-	assert(many == batches, "expected endpoint batches")
+	assert(many == (set.batches or 2), "expected endpoint batches")
 	assert(round == 1 and rounds >= 2, "one completed proof")
 	assert(resets == 0, "drawn walks cannot revert to straight lines")
 	-- Hazards.Profile asks for the zone of each of the journey's own ends (at most four); every walk reads the cells.
 	assert(lookups <= 4, lookups .. " zone lookups reach the client")
-	if observer then
-		observer(case[1], driver.shown(), ns.JourneyPlan())
+	local planned = ns.JourneyPlan()
+	if watch then
+		watch(case[1], driver.shown(), planned)
 	end
 	if case[3] == 67 then
 		eplEarly = usable ~= nil and usable <= 0.75 * frames
 	end
 	ns.ClearJourney()
+	return planned
+end
+
+-- A route signature: each leg's mode, ends and whole-millisecond cost. No times or geometry, so replaying the same
+-- plan writes the same golden; a planner change that picks another route changes a mode, an end or a cost.
+local function Millis(value)
+	return math.floor(value + 0.5)
+end
+local function Signature(plan)
+	local legs = {}
+	for _, leg in ipairs(plan and plan.legs or {}) do
+		assert(leg.arrive and leg.depart, "leg has no times: " .. tostring(leg.mode))
+		legs[#legs + 1] = {
+			mode = leg.mode,
+			from = { map = leg.from.map, x = leg.from.x, y = leg.from.y },
+			to = { map = leg.to.map, x = leg.to.x, y = leg.to.y },
+			cost = Millis(leg.arrive - leg.depart),
+		}
+	end
+	return legs
+end
+
+-- Points are compared and written to a thousandth of a yard, so the file round-trips to the same signature.
+local function Coord(value)
+	return string.format("%.3f", value)
+end
+local function SamePoint(a, b)
+	return a.map == b.map and Coord(a.x) == Coord(b.x) and Coord(a.y) == Coord(b.y)
+end
+local function Check(want, plan, label)
+	local got = Signature(plan)
+	if #want ~= #got then
+		error(string.format("%s: golden has %d legs, the plan %d", label, #want, #got), 2)
+	end
+	for index, expected in ipairs(want) do
+		local actual = got[index]
+		if expected.mode ~= actual.mode then
+			error(
+				string.format("%s: leg %d mode differs: golden %s, plan %s", label, index, expected.mode, actual.mode),
+				2
+			)
+		end
+		for _, side in ipairs({ "from", "to" }) do
+			if not SamePoint(expected[side], actual[side]) then
+				error(
+					string.format(
+						"%s: leg %d %s differs: golden map %d (%.3f, %.3f), plan map %d (%.3f, %.3f)",
+						label,
+						index,
+						side,
+						expected[side].map,
+						expected[side].x,
+						expected[side].y,
+						actual[side].map,
+						actual[side].x,
+						actual[side].y
+					),
+					2
+				)
+			end
+		end
+		if expected.cost ~= actual.cost then
+			error(
+				string.format(
+					"%s: leg %d cost differs: golden %d ms, plan %d ms",
+					label,
+					index,
+					expected.cost,
+					actual.cost
+				),
+				2
+			)
+		end
+	end
+end
+
+local function FormatPoint(point)
+	return string.format("{ map = %d, x = %.3f, y = %.3f }", point.map, point.x, point.y)
+end
+local function FormatLeg(leg)
+	return string.format(
+		"\t\t\t{\n\t\t\t\tmode = %q,\n\t\t\t\tfrom = %s,\n\t\t\t\tto = %s,\n\t\t\t\tcost = %d,\n\t\t\t},",
+		leg.mode,
+		FormatPoint(leg.from),
+		FormatPoint(leg.to),
+		leg.cost
+	)
+end
+
+if record then
+	-- The other sets stay: each mode records its own set, so a route change in one does not need every bench to run.
+	local existing = loadfile("tests/fixtures/route_golden.lua")
+	local goldens = existing and existing() or {}
+	for _, set in ipairs(selected) do
+		local started = os.clock()
+		goldens[set.name] = {}
+		for _, case in ipairs(set.cases) do
+			goldens[set.name][case[1]] = Signature(run(case, set, nil))
+		end
+		print(string.format("recorded %s in %.1f s", set.name, os.clock() - started))
+	end
+	local lines = {
+		"-- Generated by SPF_BENCH_RECORD=1 tests/journey_bench.lua: every bench set and case as the planned route's",
+		"-- legs, their ends and whole-millisecond costs. Re-record after a deliberate route change.",
+		"return {",
+	}
+	for _, set in ipairs(sets) do
+		local records = goldens[set.name]
+		if records then
+			lines[#lines + 1] = string.format('\t["%s"] = {', set.name)
+			for _, case in ipairs(set.cases) do
+				local legs = records[case[1]]
+				if legs then
+					lines[#lines + 1] = string.format('\t\t["%s"] = {', case[1])
+					for _, leg in ipairs(legs) do
+						lines[#lines + 1] = FormatLeg(leg)
+					end
+					lines[#lines + 1] = "\t\t},"
+				end
+			end
+			lines[#lines + 1] = "\t},"
+		end
+	end
+	lines[#lines + 1] = "}"
+	local file = assert(io.open("tests/fixtures/route_golden.lua", "w"))
+	file:write(table.concat(lines, "\n"), "\n")
+	file:close()
+	os.exit(0)
+end
+
+-- A baseline root is another source tree, so its routes are not this tree's golden.
+local golden = root == "." and assert(loadfile("tests/fixtures/route_golden.lua"))() or nil
+for _, set in ipairs(selected) do
+	for _, case in ipairs(set.cases) do
+		local planned = run(case, set, observer)
+		if golden then
+			local wanted = assert(golden[set.name], set.name .. ": no golden set")
+			wanted = assert(wanted[case[1]], set.name .. " / " .. case[1] .. ": no golden case")
+			Check(wanted, planned, set.name .. " / " .. case[1])
+		end
+	end
 end
 assert(eplEarly ~= false, "Eastern Plaguelands must be followable before the proof settles")

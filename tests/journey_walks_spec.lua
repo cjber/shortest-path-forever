@@ -95,8 +95,9 @@ do
 	assert(#leg.walkPoints == 0, "the cache does not resurrect the straight line")
 end
 
--- Every walk on ground the client is reading is searched with the plan, not only the next one on foot: a walk after
--- a flight or a lift used to stay a straight placeholder until the player arrived (Discord, kirbs.xyz, #1566).
+-- Only the walk Follow can draw now is searched with the plan. A later walk keeps a straight hint until its leg is
+-- reached, then the same deferral path searches it (and a walk on a map not read yet waits for arrival, which
+-- journey_arrival_spec covers).
 do
 	Walks.Clear()
 	Walks.Cancel()
@@ -111,12 +112,20 @@ do
 		},
 	}
 	Walks.Prepare(multi, nil, false, function() end)
-	assert(#jobs == before + 2, "both walks on loaded ground are searched")
-	assert(Walks.Pending() == 2, "two searches are running")
-	jobs[#jobs - 1].callback({ multi.legs[1].from, multi.legs[1].to, wet = 0 }, 100, jobs[#jobs - 1])
-	jobs[#jobs].callback({ multi.legs[3].from, multi.legs[3].to, wet = 0 }, 200, jobs[#jobs])
-	local after = multi.legs[3]
-	assert(after.measured and not after.walkPlaceholder, "the walk after the flight is drawn as walked")
-	assert(not after.walkDeferred, "it is no longer deferred")
+	assert(#jobs == before + 1, "only the leg being followed is searched at plan time")
+	assert(Walks.Pending() == 1, "one search is running")
+	local later = multi.legs[3]
+	assert(
+		later.walkDeferred and not later.measured and later.walkPlaceholder and #later.walkPoints == 2,
+		"the later walk keeps its straight hint"
+	)
+	jobs[#jobs].callback({ multi.legs[1].from, multi.legs[1].to, wet = 0 }, 100, jobs[#jobs])
+	assert(multi.legs[1].measured and Walks.Pending() == 0)
+	assert(Walks.NeedsPrepare(multi, 3), "the later walk is due when its leg is reached")
+	Walks.Prepare(multi, nil, false, function() end, 3)
+	assert(#jobs == before + 2, "reaching the later leg searches it")
+	assert(Walks.Pending() == 1)
+	jobs[#jobs].callback({ later.from, later.to, wet = 0 }, 200, jobs[#jobs])
+	assert(later.measured and not later.walkPlaceholder and not later.walkDeferred, "it is drawn as walked")
 	assert(Walks.Pending() == 0)
 end

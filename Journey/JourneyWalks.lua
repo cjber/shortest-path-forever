@@ -24,6 +24,9 @@ local Context = ns.PlanContext
 ---@type table<string, SPFMeasuredWalk>
 local walkCache = {}
 local walkOrder, walkPending, walkJobs = {}, {}, {}
+-- What each plan's last Prepare was asked to do, so a later walking leg can be prepared when Follow reaches it.
+-- Weak keys: an abandoned plan's entry goes with the plan.
+local prepareArgs = setmetatable({}, { __mode = "k" })
 local pathJobs, pathVersion = {}, 0
 local pendingWalks = 0
 -- What every walk here is searched to keep away from (Hazards.lua), and the walks on from bind points.
@@ -173,11 +176,10 @@ function Walks.NeedsPrepare(planned, index)
 	return leg ~= nil and leg.walkDeferred == true and leg.from.map == map
 end
 
--- Gives each of a plan's walking legs its path: the measured one, or the best drawing there is while a search for
--- it runs. Every walk on ground the client is already reading is searched, so the route on the map is walked rather
--- than a straight line across it. Only a walk whose map is not loaded yet, like the far side of a boat, is put off
--- until the player arrives and the map loads. drawn are the legs on show, whose paths stand in for the walks that
--- replace them. done runs after each search lands, once its legs are updated.
+-- Gives the plan's active walking leg its path: the measured one, or the best drawing there is while a search for it
+-- runs. Only the first walk at or after the leg being followed is searched, so a later walk is drawn as a straight
+-- hint until Follow reaches it (the same deferral a walk on a map not loaded yet uses). done runs after each search
+-- lands, once its legs are updated. drawn are the legs on show, whose paths stand in for the walks that replace them.
 ---@param planned SPFPlan?
 ---@param drawn SPFLeg[]?
 ---@param water boolean? whether walks may cross water
@@ -189,6 +191,7 @@ function Walks.Prepare(planned, drawn, water, done, index)
 	end
 	local resume = planned.prepared
 	planned.prepared = true
+	prepareArgs[planned] = { drawn = drawn, water = water, done = done }
 	local _, _, _, map = ns.JourneyPosition()
 	local active = ActiveWalk(planned, index)
 	for at, leg in ipairs(planned.legs) do
@@ -209,6 +212,12 @@ function Walks.Prepare(planned, drawn, water, done, index)
 						leg.yards = entry.cost
 					end
 				end
+			elseif at ~= active then
+				-- A later walking leg waits for Follow to reach it (NeedsPrepare): only the leg on show is searched
+				-- now, so the plan's first frame does not carry every walk on the route.
+				leg.walkDeferred = true
+				leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder =
+					ns.Planner.WalkPoints(leg.from, leg.to), false, true
 			elseif not leg.estimated and map and leg.from.map ~= map and not ns.Path.IsLoaded(leg.from.map) then
 				-- A walk on a map not read yet: exact costs already prove it, and its geometry waits for arrival.
 				leg.walkDeferred = true
@@ -232,6 +241,17 @@ function Walks.Prepare(planned, drawn, water, done, index)
 				leg.walkPoints, leg.walkError = {}, "nodata"
 			end
 		end
+	end
+end
+
+-- Follow reached a leg whose walk was put off at plan time: search it now, so it draws within a frame or two. The
+-- plan and its costs do not change; only that leg's geometry was deferred (Prepare).
+---@param planned SPFPlan
+---@param index integer? the leg being followed
+function Walks.PrepareActive(planned, index)
+	local saved = planned and prepareArgs[planned]
+	if saved and Walks.NeedsPrepare(planned, index) then
+		Walks.Prepare(planned, saved.drawn, saved.water, saved.done, index)
 	end
 end
 

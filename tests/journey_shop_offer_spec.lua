@@ -68,7 +68,7 @@ ryback.z = ns.SpawnHeight(0, ryback.x, ryback.y, 8)
 assert(ryback.z, "Ryback stands over another surface")
 
 -- The walk out of the shop is the slow search: hold it for HOLD frames while the rest settles.
-local HOLD = 300
+local HOLD = 60
 local held = {}
 local many = ns.Path.FindMany
 ns.Path.FindMany = function(map, from, targets, ...)
