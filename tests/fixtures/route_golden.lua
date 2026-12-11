@@ -83,6 +83,52 @@ return {
 			},
 		},
 	},
+	["continent"] = {
+		["Stormwind -> Feralas"] = {
+			{
+				mode = "walk",
+				from = { map = 0, x = -8849.000, y = 647.900 },
+				to = { map = 0, x = -8656.700, y = 1333.300 },
+				cost = 151901,
+			},
+			{
+				mode = "boat",
+				from = { map = 0, x = -8656.700, y = 1333.300 },
+				to = { map = 1, x = 6539.300, y = 935.300 },
+				cost = 59784,
+			},
+			{
+				mode = "walk",
+				from = { map = 1, x = 6539.300, y = 935.300 },
+				to = { map = 1, x = 6419.900, y = 823.900 },
+				cost = 31857,
+			},
+			{
+				mode = "boat",
+				from = { map = 1, x = 6419.900, y = 823.900 },
+				to = { map = 0, x = -3721.400, y = -577.100 },
+				cost = 79458,
+			},
+			{
+				mode = "walk",
+				from = { map = 0, x = -3721.400, y = -577.100 },
+				to = { map = 0, x = -3896.500, y = -593.000 },
+				cost = 113929,
+			},
+			{
+				mode = "boat",
+				from = { map = 0, x = -3896.500, y = -593.000 },
+				to = { map = 1, x = -4008.000, y = -4732.300 },
+				cost = 103642,
+			},
+			{
+				mode = "walk",
+				from = { map = 1, x = -4008.000, y = -4732.300 },
+				to = { map = 1, x = -4450.000, y = 1350.000 },
+				cost = 1642441,
+			},
+		},
+	},
 	["ingame"] = {
 		["Stormwind -> Lakeshire"] = {
 			{

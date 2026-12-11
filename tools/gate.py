@@ -89,6 +89,8 @@ STEPS = (
             "Data/RoadCells.lua",
             "Data/RoadEdges.lua",
             "tools/RoadTrails.lua",
+            "Routing/Path.lua",
+            "Routing/PathGrid.lua",
             "tools/check_trail_coverage.lua",
             "tools/trail_coverage_allow.lua",
         ),

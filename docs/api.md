@@ -377,8 +377,8 @@ end
 | `distance` | yards from the player to the stop under way, absent with no stop or when the player is on another continent |
 | `reach` | the player's *Arrival distance* setting in yards, the distance within which the last stop counts as reached |
 
-A route that has arrived is complete when its last stop's `"arrived"` call has `distance <= reach`, `legs` all
-measured walks, and none of `pending`, `settling`, `preview` or `failure`.
+A route that has arrived is complete when its last stop's `"arrived"` call has `distance <= reach`, every walking leg you followed
+measured in `legs`, and none of `pending`, `settling`, `preview` or `failure`.
 
 ## World map markers
 
@@ -441,7 +441,7 @@ TomTom is enabled or loads later; a TomTom switched off in the AddOns list leave
   one set. `TomTom:GetClosestWaypoint()` and `TomTom:SetClosestWaypoint()` return it, as the only one there is.
   `TomTom:GetDistanceToWaypoint(waypoint)` gives its yards from you, on your continent, or `nil`.
 - `TomTom:SetCrazyArrow(waypoint, arrival, title)` on a waypoint table that isn't the current one starts a journey
-  to it `TomTom:SetWaypoint(waypoint)` does the same, so an addon that hooks it works.
+  to it. `TomTom:SetWaypoint(waypoint)` does the same, so an addon that hooks it works.
 
 Every waypoint belongs to one owner, so a newer one replaces the journey rather than queueing. Turning the
 setting off removes the global and clears any journey it started.

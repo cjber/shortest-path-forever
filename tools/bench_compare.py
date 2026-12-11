@@ -27,13 +27,12 @@ CLIENT = re.compile(r"^\s+client seconds: .*?(?P<followable>[\d.]+) to first fol
 def run(root: str) -> dict[str, tuple[float, float]]:
     """One bench run's (followable, worst moving frame) per pair, with the bench run from this tree on `root`."""
     env = {k: v for k, v in os.environ.items() if k != "SPF_BENCH_STRICT"}
-    out = subprocess.run(
-        ["luajit", "-joff", "tests/journey_bench.lua", root, "ingame"],
-        check=True,
-        capture_output=True,
-        text=True,
-        env=env,
-    ).stdout
+    done = subprocess.run(
+        ["luajit", "-joff", "tests/journey_bench.lua", root, "ingame"], capture_output=True, text=True, env=env
+    )
+    if done.returncode:
+        sys.exit(f"the bench failed on {root}:\n{done.stdout}{done.stderr}")
+    out = done.stdout
     results, pair, moving = {}, None, 0.0
     for line in out.splitlines():
         if m := PAIR.match(line):

@@ -4,8 +4,8 @@ Terrain is compressed inside the main addon. The client parses the compressed st
 `C_EncodingUtil` to decode only the fields a search needs. A compressed block expands to at most 16 KB.
 No terrain helper addons or `LoadAddOn` calls are needed during a route search.
 
-Searches and plans share a frame budget: 2.5 ms once a route is followed, with periodic checkpoints. While no
-route exists yet the slice is 11 client ms (`Routing/PathJobs.lua`), so the first route is found in fewer frames.
+Searches and plans share a frame budget: 2.5 ms once a route is followed, with periodic checkpoints. While a
+journey's first search is running the slice is 12 client ms (`Routing/PathJobs.lua`), so the first route is found in fewer frames.
 On the in-game bench Stormwind to Lakeshire falls from 13.6 to 2.9 to 3.4 client seconds (a loaded, shared
 machine), with worst real frames of 2.6 to 3.4 ms. Values of 13 client ms and above do not shorten it further
 and cost 3.0 to 3.5 ms worst frames, and 11 and below leave Lakeshire over 3.5 client seconds. The budget is cooperative:
