@@ -684,6 +684,9 @@ local function Update(self, elapsed)
 	end
 	local index = progress.index
 	UpdateProgress()
+	-- The leg being followed may have moved on to a walk whose geometry was put off when the route was planned: search
+	-- it now, so it draws within a frame or two. A walk on a map that has only just loaded is reached here too.
+	Search.Walks.PrepareActive(result, progress.index)
 	if nextPoint then
 		ns.StartJourney(nextPoint, journeyPolicy)
 		return

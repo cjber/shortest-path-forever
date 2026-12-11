@@ -13,6 +13,25 @@ local Grid, Search = ns.PathGrid, ns.PathSearch
 local clock, Deadline, Expansions = Grid.clock, Grid.Deadline, Grid.Expansions
 local start, scratch, Spare = Search.start, Search.scratch, Search.Spare
 
+-- While no route is followed, every search is work the player is waiting on for the first route, so a frame slices at
+-- 12 client ms; once a route exists it slices at Path.budget (2.5 ms), inside the 3 ms frame rule (#1080). 12 is the
+-- lowest measured value on tests/journey_bench.lua ingame that brings Stormwind to Lakeshire under 3.5 client seconds;
+-- higher values cost 3.1 to 3.4 ms worst frames without shortening it further.
+local NO_ROUTE_BUDGET = 12
+-- Read by tests/journey_stops_restore_budget_spec.lua for a frame's budget before a route exists.
+Path.noRouteBudget = NO_ROUTE_BUDGET
+local ROUTE_BUDGET = Path.budget
+local function budget()
+	-- Specs replace Path.budget to steer slicing: a replacement is taken as written.
+	if Path.budget ~= ROUTE_BUDGET then
+		return Path.budget
+	end
+	if ns.JourneyPlan and not ns.JourneyPlan() then
+		return NO_ROUTE_BUDGET
+	end
+	return ROUTE_BUDGET
+end
+
 -- Callbacks and plans go first, then visible work, then cost searches. Each group rotates within the frame.
 local queue = {}
 local scheduled, pumped = false, false
@@ -95,7 +114,8 @@ pump = function()
 		return
 	end
 	local began = clock()
-	local finish = began + Path.budget
+	local limit = budget()
+	local finish = began + limit
 	repeat
 		local index = 1
 		local first = queue[1]
@@ -112,7 +132,7 @@ pump = function()
 			break
 		end
 		local t0 = clock()
-		Deadline(math.min(finish, t0 + (not job.front and #queue > 0 and Path.budget / 2 or Path.budget)))
+		Deadline(math.min(finish, t0 + (not job.front and #queue > 0 and limit / 2 or limit)))
 		Expansions(job.expansions or 0)
 		-- Plain jobs (callbacks, plans) have no walking search, so no search scratch to swap in.
 		local saved = not job.plain and scratch(job.scratch)

@@ -311,6 +311,12 @@ local function run(case, set, watch)
 				plannerCPU * CLIENT_LUA
 			)
 		)
+		if os.getenv("SPF_BENCH_STRICT") == "1" then
+			assert(usable, case[1] .. ": no followable frame")
+			local followable = at(usable)
+			assert(followable < 3.5, string.format("%s: followable at %.2f client s, over 3.5", case[1], followable))
+			assert(worst < 3, string.format("%s: worst frame %.3f ms, over 3", case[1], worst))
+		end
 	end
 	-- These clicks are on isolated ground. Moving the goal replaces both endpoint searches once.
 	assert(many == (set.batches or 2), "expected endpoint batches")
