@@ -184,8 +184,7 @@ local function directedBaseSteps(m, C, u, ux, uy, reverse, visit)
 end
 
 -- Grid search inside one cluster, entering water costing swim times its length. tree holds g/parent keyed by
--- node + 1. With goal set it is A*, otherwise Dijkstra that stops once every node in targets (a set of nodes) is
--- settled.
+-- node + 1. Dijkstra: it stops at the goal, or once every node in targets (a set of nodes) is settled.
 local function Tree()
 	return { g = {}, r = {}, par = {}, stamp = {}, closed = {}, gen = 0 }
 end

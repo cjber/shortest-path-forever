@@ -214,13 +214,10 @@ function Walks.Prepare(planned, drawn, water, done, index)
 				end
 			elseif at ~= active then
 				-- A later walking leg waits for Follow to reach it (NeedsPrepare): only the leg on show is searched
-				-- now, so the plan's first frame does not carry every walk on the route. One already measured keeps
-				-- the geometry it has.
-				if not leg.measured then
-					leg.walkDeferred = true
-					leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder =
-						ns.Planner.WalkPoints(leg.from, leg.to), false, true
-				end
+				-- now, so the plan's first frame does not carry every walk on the route.
+				leg.walkDeferred = true
+				leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder =
+					ns.Planner.WalkPoints(leg.from, leg.to), false, true
 			elseif not leg.estimated and map and leg.from.map ~= map and not ns.Path.IsLoaded(leg.from.map) then
 				-- A walk on a map not read yet: exact costs already prove it, and its geometry waits for arrival.
 				leg.walkDeferred = true
