@@ -78,6 +78,38 @@ jobs:
       - run: uv run --project tools --frozen --group dev shellcheck tools/baker/bake.sh tools/typecheck.sh tools/fetch_blizzard_ui.sh tests/ui.sh
       - run: uv run --project tools --frozen --group dev shfmt -d tools/baker/bake.sh tools/typecheck.sh tools/fetch_blizzard_ui.sh tests/ui.sh
 
+  # The ingame bench for this tree and for the base on this one runner, alternating runs, medians in the summary. It
+  # fails on the bar (a followable route under 3.5 client seconds, a worst moving frame under 3 ms) or on a slower
+  # route than the base measured here, never on a number fitted to one host (tools/bench_compare.py).
+  bench-ingame:
+    if: github.event_name == 'pull_request' && !github.event.pull_request.draft
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      FOREVER_CORE: forever-core
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Read the ForeverCore ref
+        id: forever-core-ref
+        run: echo "ref=$(cat tools/forever-core.txt)" >> "$GITHUB_OUTPUT"
+      - name: Check out ForeverCore
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: cjber/forever-core
+          ref: ${{ steps.forever-core-ref.outputs.ref }}
+          path: forever-core
+          persist-credentials: false
+      - uses: cjber/forever-core/.github/actions/toolchain@bf018c8b0703221fb9d65773c4fb0b3b4b98b5db # main
+        with:
+          tools: lua
+      - name: Export the base tree
+        run: mkdir "$RUNNER_TEMP/base" && git archive "$BASE_SHA" | tar -x -C "$RUNNER_TEMP/base"
+      - run: python3 tools/bench_compare.py --base "$RUNNER_TEMP/base" --runs 5
+
   bake-provenance:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft
     runs-on: ubuntu-24.04

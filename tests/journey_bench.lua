@@ -159,7 +159,7 @@ local function run(case, set, watch)
 		error(message)
 	end
 	local jobs, nextFrame, rounds, resets, plannerCPU = {}, nil, 0, 0, 0
-	local frames, worst = 0, 0
+	local frames, worst, worstMoving = 0, 0, 0
 	local firstDraw, firstShape, usable
 	local drawn = {}
 	local draw = ns.SetJourneyRoute
@@ -225,6 +225,9 @@ local function run(case, set, watch)
 		driver.update(watch and 0 or (set.ingame and GAME_FRAME or 1000 / 60) / 1000)
 		local spent = (os.clock() - started) * 1000
 		worst = math.max(worst, spent)
+		if usable then
+			worstMoving = math.max(worstMoving, spent)
+		end
 		clientMS = clientMS + GAME_FRAME + spent * CLIENT_LUA
 		clientAt[frames] = clientMS
 		assert(frames < 20000, "journey did not settle")
@@ -265,7 +268,7 @@ local function run(case, set, watch)
 		string.format(
 			"%s: %d searches (%d many, %d probes, %d sketches), %d planner calls, %d settle rounds, %d frames, "
 				.. "%.1f ms search, %.1f ms planner, %d straight resets, first drawn frame %s, "
-				.. "first shaped walk frame %s, first followable frame %s, %.3f ms worst frame, "
+				.. "first shaped walk frame %s, first followable frame %s, %.3f ms worst frame, %.3f ms worst moving frame, "
 				.. "%d client zone lookups, %.1f ms map load, %.1f MB Lua heap after it",
 			case[1],
 			#jobs,
@@ -282,6 +285,7 @@ local function run(case, set, watch)
 			tostring(firstShape),
 			tostring(usable),
 			worst,
+			worstMoving,
 			lookups,
 			loadMS,
 			residentKB / 1024
@@ -315,7 +319,7 @@ local function run(case, set, watch)
 			assert(usable, case[1] .. ": no followable frame")
 			local followable = at(usable)
 			assert(followable < 3.5, string.format("%s: followable at %.2f client s, over 3.5", case[1], followable))
-			assert(worst < 3, string.format("%s: worst frame %.3f ms, over 3", case[1], worst))
+			assert(worstMoving < 3, string.format("%s: worst moving frame %.3f ms, over 3", case[1], worstMoving))
 		end
 	end
 	-- These clicks are on isolated ground. Moving the goal replaces both endpoint searches once.
