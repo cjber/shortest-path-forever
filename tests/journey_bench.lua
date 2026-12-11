@@ -1,5 +1,5 @@
 -- Real Journey + nav data, one pump per simulated 60 Hz frame. Optional args: a baseline source directory, then
--- "continent", "orgrimmar", "sched" or "stormwind" for cases kept out of the default set Speedpatrol times.
+-- "continent", "ingame", "orgrimmar", "sched" or "stormwind" for cases kept out of the default set Speedpatrol times.
 local observer, root, mode = ...
 if type(observer) ~= "function" then
 	observer, root, mode = nil, arg[1] or ".", arg[2]
@@ -20,6 +20,14 @@ if mode == "continent" then
 			"Alliance",
 		},
 	}
+elseif mode == "ingame" then
+	-- The in-game comparison's routes: map clicks from the Trade District, here at the world points they name.
+	local trade = { map = 0, x = -8849, y = 647.9, z = 98 }
+	cases = {
+		{ "Stormwind -> Lakeshire", trade, { map = 0, x = -9226.6, y = -2267.2 }, "Alliance" },
+		{ "Stormwind -> Sentinel Hill", trade, { map = 0, x = -10496.5, y = 1057 }, "Alliance" },
+		{ "Stormwind -> Darkshire", trade, { map = 0, x = -10563, y = -1192 }, "Alliance" },
+	}
 elseif mode == "sched" then
 	local trade = { map = 0, x = -8849, y = 647.9, z = 98 }
 	local goldshire = { map = 0, x = -9459, y = 43 }
@@ -36,6 +44,11 @@ elseif mode == "orgrimmar" then
 	}
 end
 local stormwind = mode == "stormwind"
+-- The in-game cases project to the client: the rest of the game spends GAME_FRAME ms between pumps and the client's Lua
+-- runs CLIENT_LUA times slower than luajit -joff here (measured on the Stormwind -> Lakeshire plan), so the slicers read
+-- a clock scaled by that and each slice does the work it does in the game. A frame costs GAME_FRAME plus its scaled work.
+local ingame = mode == "ingame"
+local GAME_FRAME, CLIENT_LUA = 26, 5
 if stormwind then
 	cases = {
 		{
@@ -157,15 +170,25 @@ for _, case in ipairs(cases) do
 	ns.Path.after = function(fn)
 		nextFrame = fn
 	end
+	local offset, clientMS, clientAt = 0, 0, {}
+	if ingame then
+		ns.Path.clock = function()
+			return offset + os.clock() * 1000 * CLIENT_LUA
+		end
+	end
 	driver.begin(from, to)
 	while nextFrame do
 		local fn = nextFrame
 		nextFrame = nil
 		frames = frames + 1
+		offset = offset + (ingame and GAME_FRAME or 0)
 		local started = os.clock()
 		fn()
-		driver.update(observer and 0 or 1 / 60)
-		worst = math.max(worst, (os.clock() - started) * 1000)
+		driver.update(observer and 0 or (ingame and GAME_FRAME or 1000 / 60) / 1000)
+		local spent = (os.clock() - started) * 1000
+		worst = math.max(worst, spent)
+		clientMS = clientMS + GAME_FRAME + spent * CLIENT_LUA
+		clientAt[frames] = clientMS
 		assert(frames < 20000, "journey did not settle")
 	end
 	local cpu, many, probes, sketches = 0, 0, 0, 0
@@ -226,6 +249,31 @@ for _, case in ipairs(cases) do
 			residentKB / 1024
 		)
 	)
+	if ingame then
+		local by = { FindMany = 0, probe = 0, walk = 0, FindCoarse = 0 }
+		for _, job in ipairs(jobs) do
+			local kind = job.costOnly and "probe" or job.method == "Find" and "walk" or job.method
+			by[kind] = by[kind] + job.cpu
+		end
+		local function at(frame)
+			return frame and clientAt[frame] / 1000 or 0 / 0
+		end
+		print(
+			string.format(
+				"  client seconds: %.1f to first drawn, %.1f to first shaped walk, %.1f to first followable, %.1f to settle; "
+					.. "search ms by kind: many %.1f, probes %.1f, walks %.1f, coarse %.1f, planner %.1f",
+				at(firstDraw),
+				at(firstShape),
+				at(usable),
+				clientMS / 1000,
+				by.FindMany,
+				by.probe,
+				by.walk,
+				by.FindCoarse,
+				plannerCPU * CLIENT_LUA
+			)
+		)
+	end
 	-- These clicks are on isolated ground. Moving the goal replaces both endpoint searches once.
 	local batches = mode == "orgrimmar" and 4 or stormwind and 3 or 2
 	assert(many == batches, "expected endpoint batches")
