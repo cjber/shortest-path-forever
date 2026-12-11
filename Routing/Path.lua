@@ -267,7 +267,9 @@ local function gridSteps(st, k, reverse, val, z, at)
 	end
 end
 
--- One grid search loop; splitting moves its retained arrays to upvalues on the hot path. g is the preference
+-- One grid search loop; splitting moves its retained arrays to upvalues on the hot path. It orders by cost alone: a
+-- baked link can cost less than the distance it spans, so no distance to the goal bounds what is left (a goal-directed
+-- search priced a walk above the tree that reached the same node). g is the preference
 -- cost it orders by, weighted by the hazard profile where one is given, and r the real cost it reports. reverse
 -- follows the links that reach a node instead of the ones it leaves, so the tree's cost is a walk into the source and a
 -- one-way drop is never climbed.
@@ -290,11 +292,6 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 	tree.gen = tree.gen + 1
 	local gen = tree.gen
 	tree.k = k
-	local gx, gy = 0, 0
-	if goal then
-		local goalCell = goal < N and goal or at[goal + 1]
-		gx, gy = floor(goalCell / C), goalCell % C
-	end
 	hn = 0
 	g[source + 1], r[source + 1], par[source + 1], stamp[source + 1] = 0, 0, -1, gen
 	push(0, source)
@@ -349,19 +346,7 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 		local gv = gu + choice
 		if not previous or gv < previous then
 			g[i], r[i], par[i], stamp[i] = gv, ru + step, u, gen
-			local h = 0
-			if goal then
-				local cell = v < N and v or at[i]
-				local ax, ay = floor(cell / C) - gx, cell % C - gy
-				if ax < 0 then
-					ax = -ax
-				end
-				if ay < 0 then
-					ay = -ay
-				end
-				h = (ax > ay and ax + (SQRT2 - 1) * ay or ay + (SQRT2 - 1) * ax) * cs
-			end
-			push(gv + h, v)
+			push(gv, v)
 		end
 	end
 
