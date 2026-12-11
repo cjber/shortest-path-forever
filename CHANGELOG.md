@@ -10,11 +10,21 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
-## [1.57.2] - 2026-12-11
+## [1.58.0] - 2026-12-11
 
 <!-- forever-core-sync -->
 
 - Ships with the same shared code as your other Forever addons, so they keep working together.
+
+<!-- discord-image: docs/screenshots/tracker.png -->
+
+### Added
+
+- With FojjiCore installed, each /way point FojjiCore sets also starts a journey, and Settings > Guidance has a toggle for it. Thanks to stormyeyes (#1606).
+
+### Fixed
+
+- Following a RestedXP guide with RestedXP's "Hide waypoint arrow" option on keeps one destination on looping steps instead of flipping between waypoints. Thanks to reallysketch and pala1 (#1520).
 
 ## [1.57.1] - 2026-12-10
 
