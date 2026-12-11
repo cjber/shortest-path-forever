@@ -633,14 +633,13 @@ local function Solve(options, cache, check, weigh)
 		local labelCount = 1
 		labels.count = 1
 		local states, heap = { [start] = { 1 } }, { 1 }
-		local function Before(a, b)
-			return Planner.LabelBefore(labels, a, b)
-		end
 		local function push(id)
 			local at = #heap + 1
 			while at > 1 do
 				local parent = math.floor(at / 2)
-				if not Before(id, heap[parent]) then
+				local above = heap[parent]
+				local key, parentKey = labels.key[id], labels.key[above]
+				if key > parentKey or key == parentKey and not Planner.LabelBefore(labels, id, above) then
 					break
 				end
 				heap[at], at = heap[parent], parent
@@ -653,10 +652,15 @@ local function Solve(options, cache, check, weigh)
 				local at = 1
 				while at * 2 <= #heap do
 					local child = at * 2
-					if child < #heap and Before(heap[child + 1], heap[child]) then
-						child = child + 1
+					local left, right = heap[child], heap[child + 1]
+					if right then
+						local rightKey, leftKey = labels.key[right], labels.key[left]
+						if rightKey < leftKey or rightKey == leftKey and Planner.LabelBefore(labels, right, left) then
+							child, left = child + 1, right
+						end
 					end
-					if not Before(heap[child], last) then
+					local childKey, lastKey = labels.key[left], labels.key[last]
+					if childKey > lastKey or childKey == lastKey and not Planner.LabelBefore(labels, left, last) then
 						break
 					end
 					heap[at], at = heap[child], child
