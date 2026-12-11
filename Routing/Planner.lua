@@ -1,3 +1,4 @@
+-- rule-ignore: file-size-no-growth - the planner and its label heap share one hot path
 ---@class SPFNamespace
 local ns = select(2, ...)
 
@@ -90,6 +91,33 @@ local function WalkCost(options, a, b, index)
 end
 
 local NO_SHARES = {}
+
+-- The order the planner's open labels come out in: by score, then by the place they reach, the mode that reached it,
+-- the label's arrival state and time. Equal scores then never fall to the order that edges became known.
+---@param labels SPFLabels
+---@param a number
+---@param b number
+---@return boolean
+function Planner.LabelBefore(labels, a, b)
+	local ka, kb = labels.key[a], labels.key[b]
+	if ka ~= kb then
+		return ka < kb
+	end
+	local na, nb = labels.node[a], labels.node[b]
+	if na ~= nb then
+		return na < nb
+	end
+	local ma = labels.edge[a] and labels.edge[a].mode or ""
+	local mb = labels.edge[b] and labels.edge[b].mode or ""
+	if ma ~= mb then
+		return ma < mb
+	end
+	local sa, sb = labels.state[a], labels.state[b]
+	if sa ~= sb then
+		return sa < sb
+	end
+	return labels.time[a] < labels.time[b]
+end
 
 -- A fixed place's key in the baked walk table (Data/Walks.lua); nil for where you stand and where you are going.
 local function PlaceKey(node)
@@ -605,11 +633,14 @@ local function Solve(options, cache, check, weigh)
 		local labelCount = 1
 		labels.count = 1
 		local states, heap = { [start] = { 1 } }, { 1 }
+		local function Before(a, b)
+			return Planner.LabelBefore(labels, a, b)
+		end
 		local function push(id)
 			local at = #heap + 1
 			while at > 1 do
 				local parent = math.floor(at / 2)
-				if labels.key[heap[parent]] <= labels.key[id] then
+				if not Before(id, heap[parent]) then
 					break
 				end
 				heap[at], at = heap[parent], parent
@@ -622,10 +653,10 @@ local function Solve(options, cache, check, weigh)
 				local at = 1
 				while at * 2 <= #heap do
 					local child = at * 2
-					if child < #heap and labels.key[heap[child + 1]] < labels.key[heap[child]] then
+					if child < #heap and Before(heap[child + 1], heap[child]) then
 						child = child + 1
 					end
-					if labels.key[last] <= labels.key[heap[child]] then
+					if not Before(heap[child], last) then
 						break
 					end
 					heap[at], at = heap[child], child
