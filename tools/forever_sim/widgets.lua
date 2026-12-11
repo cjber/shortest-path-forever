@@ -620,6 +620,13 @@ function M.build(sim)
 	end
 	W.isVisible = isVisible
 
+	-- True when the client actually draws the region: shown, and placed. A shown region with no anchor point is
+	-- visible but draws nothing, and neither does anything anchored to it.
+	local function isDrawn(obj)
+		return isVisible(obj) and rect(obj) ~= nil
+	end
+	W.isDrawn = isDrawn
+
 	local function visibilityChanged(obj, visible)
 		local s = S[obj]
 		if not s then
