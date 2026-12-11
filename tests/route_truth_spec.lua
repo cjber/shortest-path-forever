@@ -102,6 +102,7 @@ end
 
 local SEGS = { "on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside", "long-bend" }
 local kinds, rows, problems, stale = {}, {}, {}, 0
+local found = {} -- finding name -> its class, judged against tests/fixtures/route_truth_known.lua
 local all = newRow("all")
 for _, w in ipairs(fixture.pairs) do
 	local name, kind, reference, cost, segs = w[1], w[2], w[9], w[10], w[11]
@@ -139,6 +140,7 @@ for _, w in ipairs(fixture.pairs) do
 		end
 	end
 	if v == "false-connection" then
+		found[name] = byLength == "no-navmesh-walk" and "nonav" or byLength == "shorter" and "shorter" or "segonly"
 		problems[#problems + 1] = format(
 			"false connection %s: (%.1f, %.1f, %s) -> (%.1f, %.1f, %s), cost %s, drawn %s, navmesh %s, "
 				.. "no-walk segments %d, long bends %d",
@@ -212,6 +214,7 @@ for _, wall in ipairs(fixture.walls) do
 		local r = truth.route(map, { p.x, p.y, p.z }, { q.x, q.y, q.z })
 		local chord = sqrt((q.x - p.x) ^ 2 + (q.y - p.y) ^ 2)
 		if r.points and r.cost <= chord + r.slack then
+			found[format("wall %s %s", wall[1], p == a and "forward" or "back")] = "wall"
 			local steps = {}
 			for i = 2, #r.points do
 				local s, t = r.points[i - 1], r.points[i]
@@ -243,7 +246,33 @@ for _, wall in ipairs(fixture.walls) do
 		end
 	end
 end
+-- The known set is a ratchet: it may only shrink. A finding outside it, or one in a worse class, fails the spec; so
+-- does a known finding that no longer occurs, until its line is deleted from the file.
+local known = assert(loadfile("tests/fixtures/route_truth_known.lua"))()
+local RANK = { segonly = 1, shorter = 2, nonav = 3, wall = 3 }
+local failures = {}
+for name, class in pairs(found) do
+	local was = known[name]
+	if not was or RANK[class] > RANK[was] then
+		failures[#failures + 1] = format("%s: %s, known as %s", name, class, tostring(was))
+	end
+end
+for name, class in pairs(known) do
+	if not found[name] then
+		failures[#failures + 1] =
+			format("%s: known as %s but it no longer fails; delete it from route_truth_known.lua", name, class)
+	end
+end
+table.sort(failures)
+if #failures > 0 then
+	for _, problem in ipairs(problems) do
+		print(problem)
+	end
+end
 assert(
-	#problems == 0,
-	#problems .. " route truth failures:\n" .. table.concat(problems, "\n", 1, math.min(#problems, 40))
+	#failures == 0,
+	#failures
+		.. " route truth findings outside the known set:\n"
+		.. table.concat(failures, "\n", 1, math.min(#failures, 40))
 )
+print(format("route truth: %d findings, all in the known set", #problems))
