@@ -132,6 +132,13 @@ local function run(case, set, watch)
 		assert(to.name:find(toName, 1, true), "wrong benchmark destination")
 	end
 	ns.faction, ns.db.debug = case[4], true
+	-- Lifts and boats run on a timetable, so the best route depends on the minute the search starts and ends. Frames
+	-- advance game time by how many slices the host's clock allows, so a slower machine would plan at another minute and
+	-- pick another lift. The golden is the route at the minute the click was made.
+	local clicked = ns.NowMs()
+	ns.NowMs = function()
+		return clicked
+	end
 	if set.stormwind then
 		ns.teleports = {
 			{ map = 0, x = -8867.8, y = 673.4, z = 97.9, spell = 8690, item = 6948, bind = true, cast = 10000 },
