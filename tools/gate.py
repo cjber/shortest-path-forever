@@ -81,6 +81,18 @@ STEPS = (
         "generated", ("python3", "tools/check_generated.py", "--offline"), ("Data/*", "Nav/*", "media/*", "Locales/*")
     ),
     Step("nav slopes", ("luajit", "tools/audit_slope.lua", "--check"), ("Nav/*", "Routing/PathGrid.lua")),
+    Step(
+        "trail coverage",
+        ("luajit", "tools/check_trail_coverage.lua"),
+        (
+            "Nav/*",
+            "Data/RoadCells.lua",
+            "Data/RoadEdges.lua",
+            "tools/RoadTrails.lua",
+            "tools/check_trail_coverage.lua",
+            "tools/trail_coverage_allow.lua",
+        ),
+    ),
     Step("nav", ("python3", "tools/check_nav.py"), ("Data/*", "Nav/*", "media/*", "Locales/*")),
     Step("repo rules", ("python3", "tools/repo_rules.py", "--base", "origin/main")),
 )
