@@ -57,7 +57,7 @@ With the gamepad interface on, you open and turn the world map; Shortest Path wo
 - In **Map marks**, scale each kind of icon, and choose whether journey stops hide the game's quest markers. Right-click a flight master icon to mark its path known or unknown.
 - In **Interface**, choose what shows, metres, sizes and a compass background. While moving the arrow or compass, Shift-drag or use the arrow keys for fine placement.
 - The shared Forever column sits left of the game's quest tracker. Drag a heading to move it; right-click a heading for **Lock the tracker** to stop dragging. **Resume guide** returns to RestedXP, Guidelime, OpenXP, Dugi Guides or Mountbound; your journey survives a reload.
-- `/way [zone] x y [title]` plans a journey, or `/path way` when another addon owns `/way`. **Follow TomTom's arrow** in Guidance follows TomTom, and **Use TomTom's arrow** points TomTom's arrow at the current step instead of ours. With the RestedXP TomTom bridge, the bridge keeps TomTom's arrow during RestedXP guides.
+- `/way [zone] x y [title]` plans a journey, or `/path way` when another addon owns `/way`; FojjiCore's `/way` points start journeys too. In Guidance, **Follow TomTom's arrow** follows TomTom, and **Use TomTom's arrow** points it at the current step. The RestedXP TomTom bridge keeps TomTom's arrow during RestedXP guides.
 
 For a bug report, paste `/path report`. It includes errors from earlier sessions, and `/forever debug` keeps a detailed log for the session. `/path issue` shows a filled-in GitHub issue link, selected for copying, for a bug or feature request.
 
