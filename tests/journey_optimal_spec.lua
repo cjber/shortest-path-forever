@@ -61,7 +61,7 @@ ns.JourneySearch.Start = function(point, route, state, listener)
 		return listener(planned, news)
 	end)
 end
-local seed = 23781
+local seed = 23782
 local function random(n)
 	seed = seed * 16807 % 2147483647
 	return seed % n + 1

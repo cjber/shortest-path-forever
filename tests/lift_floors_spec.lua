@@ -82,8 +82,30 @@ do
 	check(1009, 1010, 0, -9)
 	ns.Path.budget = budget
 end
-check(1005, 1006, -6, -6)
-check(1006, 1005, -6, 6)
+-- Thunder Bluff's two lifts each run two cars in separate shafts. Each car has its own Top and Bottom dock and its
+-- own route, so a journey from either car's landing rides that car (#1627).
+local cars = {
+	{ 1005, 1006 }, -- west lift, first car
+	{ 1027, 1028 }, -- west lift, second car
+	{ 1007, 1008 }, -- north lift, first car
+	{ 1029, 1030 }, -- north lift, second car
+}
+local seen = {}
+for _, car in ipairs(cars) do
+	local top, bottom = ns.Docks[car[1]], ns.Docks[car[2]]
+	assert(top.name == "Top" and bottom.name == "Bottom", car[1] .. ": a car has a Top and a Bottom dock")
+	assert(top.site == bottom.site, car[1] .. ": both docks name the same lift")
+	assert(not seen[car[1]] and not seen[car[2]], car[1] .. ": each car has its own docks")
+	seen[car[1]], seen[car[2]] = true, true
+end
+check(1005, 1006, 0, -6)
+check(1006, 1005, 0, 6)
+check(1027, 1028, 0, -6)
+check(1028, 1027, 0, 6)
+check(1007, 1008, 0, 6)
+check(1008, 1007, 0, -6)
+check(1029, 1030, 0, -6)
+check(1030, 1029, 0, 6)
 check(1009, 1010, 0, -9)
 check(1010, 1009, 3, 3)
 
@@ -119,7 +141,7 @@ local cases = {
 		"movement",
 		function()
 			local dock = ns.Docks[1005]
-			local x, y = dock.x - 6, dock.y - 6
+			local x, y = dock.x, dock.y - 6
 			local st = ns.PathGrid.State(dock.map)
 			local _, cell = ns.PathGrid.locate(st, x, y)
 			local _, nextCell = ns.PathGrid.locate(st, x + 0.1, y)
@@ -145,7 +167,7 @@ local cases = {
 	{
 		"Freewind Post",
 		function()
-			local x, y = -5397.845, -2491.02
+			local x, y = -5399.19, -2497.62
 			local start = settle(1, x, y)
 			assert(
 				start.z and not ns.Floor.Split(1, x, y),

@@ -80,6 +80,7 @@ STEPS = (
     Step(
         "generated", ("python3", "tools/check_generated.py", "--offline"), ("Data/*", "Nav/*", "media/*", "Locales/*")
     ),
+    Step("nav slopes", ("luajit", "tools/audit_slope.lua", "--check"), ("Nav/*", "Routing/PathGrid.lua")),
     Step("nav", ("python3", "tools/check_nav.py"), ("Data/*", "Nav/*", "media/*", "Locales/*")),
     Step("repo rules", ("python3", "tools/repo_rules.py", "--base", "origin/main")),
 )
