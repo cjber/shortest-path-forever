@@ -412,6 +412,7 @@
 ---@field dugi? boolean -- follow Dugi Guides' current guide step (Dugi.lua)
 ---@field mountbound? boolean -- follow Mountbound's current guide step (Core/API.lua)
 ---@field zygor? boolean -- follow Zygor's current guide step without a TomTom bridge (Zygor.lua)
+---@field fojjicore? boolean -- follow FojjiCore's /way points (FojjiCore.lua)
 ---@field tomtom? boolean -- answer third-party guides' TomTom waypoints with a journey while TomTom is absent
 ---@field tomtomFollow? boolean -- with TomTom installed, a journey follows the waypoint its arrow points to
 ---@field tomtomArrow? boolean -- with TomTom installed, point TomTom's arrow at each journey step

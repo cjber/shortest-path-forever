@@ -1,3 +1,11 @@
+---@class SPFRestedXPStep
+---@field arrowtext? string
+---@field title? string
+---@field active? boolean
+---@field index? integer
+---@field loop? boolean -- a RestedXP loop step
+---@field elements? SPFRestedXPElement[]
+
 ---@class SPFRestedXPElement
 ---@field skip? boolean
 ---@field arrow? boolean
@@ -16,13 +24,7 @@
 ---@field waypointSet? boolean whether a waypoint element's step set the player's user waypoint
 ---@field zx? number that waypoint's position, as RestedXP read it back from the client
 ---@field zy? number
----@field step? {
----	arrowtext: string?,
----	title: string?,
----	active: boolean?,
----	index: integer?,
----	elements: SPFRestedXPElement[]?,
----}
+---@field step? SPFRestedXPStep
 
 ---@class SPFRestedXPArrow: Frame
 ---@field texture Texture

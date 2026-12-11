@@ -219,7 +219,7 @@ end
 -- publishes the first unskipped waypoint again. Follow the step's own order here instead: a waypoint seen skipped is
 -- reached, so target the first eligible waypoint not reached, and restart at the first once every waypoint was
 -- reached, as RestedXP restarts a shown arrow's loop when it runs out of waypoints.
----@param step {loop: boolean?, elements: SPFRestedXPElement[]?}
+---@param step SPFRestedXPStep
 ---@return SPFRestedXPElement?
 local function LoopTarget(step)
 	if loopStep ~= step then
@@ -303,13 +303,10 @@ local function Sync()
 		end
 		return
 	end
-	-- RestedXP marks a loop step with a `loop` field its annotated step shape does not spell out yet.
-	---@type {loop: boolean?, elements: SPFRestedXPElement[]?}
-	local looping = step
 	-- "Hide waypoint arrow" (RXP.settings.profile.disableArrow) leaves the arrow frame hidden while UpdateArrowData
 	-- still sets its element, the same condition RestedXP's loop reset runs under.
-	if looping.loop and not frame:IsShown() then
-		element = LoopTarget(looping)
+	if step.loop and not frame:IsShown() then
+		element = LoopTarget(step)
 		if not element then
 			if not hooked.updateMap then
 				Clear()

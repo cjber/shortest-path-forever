@@ -18,7 +18,7 @@ local hooked = false
 local watcher = CreateFrame("Frame")
 
 -- The addon table FojjiCore publishes, and its Dungeon Journal module.
----@return table?
+---@return SPFFojjiCoreDJ?
 local function DJ()
 	local core = FojjiCoreNS
 	if type(core) ~= "table" then
@@ -29,7 +29,7 @@ local function DJ()
 end
 
 -- The /way module and its waypoint list, under the names FojjiCore publishes.
----@return table?, table?
+---@return SPFFojjiCoreWay?, SPFFojjiCoreWP?
 local function Modules()
 	local dj = DJ()
 	if not dj then
@@ -92,7 +92,7 @@ local function Follow(message, quiet)
 		return
 	end
 	local way, wp = Modules()
-	if not way or type(way.Parse) ~= "function" or type(wp.FindAt) ~= "function" then
+	if not way or not wp or type(way.Parse) ~= "function" or type(wp.FindAt) ~= "function" then
 		return
 	end
 	local map, x, y = way.Parse(message)
