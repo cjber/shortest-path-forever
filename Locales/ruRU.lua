@@ -730,3 +730,8 @@ L["Left-click: open settings"] = "Левый клик: открыть настр
 L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt
 L["Permanent cooking fires in Nearby services."] =
 	"Постоянные костры для готовки в «Услугах поблизости»." -- mt
+L["Follow FojjiCore's /way"] = "Следовать /way FojjiCore"
+L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
+	"Пока FojjiCore обрабатывает /way, каждая установленная им точка /way также начинает маршрут здесь. FojjiCore сохраняет свою стрелку и список точек."
+L["FojjiCore waypoint"] = "Точка FojjiCore"
+L["Set with FojjiCore's /way."] = "Установлено через /way FojjiCore."

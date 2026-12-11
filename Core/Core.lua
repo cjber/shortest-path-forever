@@ -133,6 +133,8 @@ local DEFAULTS = {
 	-- Zygor publishes no API either: its pointer's waypoint is read and its step changes are hooked, so following it
 	-- without a TomTom bridge is opt-in too. It never changes Zygor's tables or hides Zygor's arrow.
 	zygor = false,
+	-- FojjiCore's /way also starts a journey here; it keeps its own arrow and waypoint list.
+	fojjicore = true,
 	mountbound = true,
 	taxiRoute = true,
 	-- Opt-in: at a flight master, take the journey's next flight (Shift skips it). Transport/Taxi.lua.

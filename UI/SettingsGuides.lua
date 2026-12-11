@@ -103,6 +103,18 @@ function Guides.Register(rows, resumeButton)
 			ns.RefreshZygor()
 		end
 	)
+	if type(ns.FojjiCoreAvailable) == "function" and ns.FojjiCoreAvailable() then
+		Checkbox(
+			"fojjicore",
+			L["Follow FojjiCore's /way"],
+			-- luacheck: push ignore 631
+			L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."],
+			-- luacheck: pop
+			function()
+				ns.RefreshFojjiCore()
+			end
+		)
+	end
 	Checkbox(
 		"mountbound",
 		L["Follow Mountbound guides"],

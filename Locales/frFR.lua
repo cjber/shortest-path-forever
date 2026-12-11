@@ -693,3 +693,8 @@ L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Clic gauche : ouvrir les options" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Maj+clic : reprendre le guide RestedXP" -- mt
 L["Permanent cooking fires in Nearby services."] = "Feux de cuisine permanents dans Services à proximité." -- mt
+L["Follow FojjiCore's /way"] = "Suivre le /way de FojjiCore"
+L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
+	"Quand FojjiCore gère /way, chaque point /way qu'il définit démarre aussi un trajet ici. FojjiCore conserve sa propre flèche et sa liste de points."
+L["FojjiCore waypoint"] = "Point FojjiCore"
+L["Set with FojjiCore's /way."] = "Défini avec le /way de FojjiCore."
