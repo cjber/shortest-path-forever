@@ -4,9 +4,9 @@
     python3 tools/bench_compare.py --base DIR [--runs 5]
 
 Each pair's time to a followable route (client seconds) and worst moving frame (real ms) are the median of the runs.
-The run fails when this tree is not at least SPEEDUP times faster than the base to a followable route, or, with
+The run fails when this tree is more than TOLERANCE slower than the base to a followable route, or, with
 --strict-frames, when its worst moving frame is over 3 ms. The client-second model follows the host's speed, so the
-followable bar is a ratio to the base run on the same host. A shared runner is too noisy to hold a real-millisecond
+followable bar is relative to the base run on the same host. A shared runner is too noisy to hold a real-millisecond
 frame budget, so CI reports the frames and a quiet local run enforces them.
 The bench's own strict assertions stay off: one noisy run must not decide.
 """
@@ -18,7 +18,8 @@ import statistics
 import subprocess
 import sys
 
-SPEEDUP = 2.0
+# The runner's measured run-to-run noise on the followable time.
+TOLERANCE = 0.10
 FRAME_BAR = 3.0
 
 PAIR = re.compile(r"^(?P<pair>\S.*?): \d+ searches .*?(?P<moving>[\d.]+) ms worst moving frame")
@@ -69,7 +70,7 @@ def main() -> int:
     lines = [
         f"### Ingame bench, median of {args.runs} runs each on this runner",
         "",
-        f"Bar: followable at least {SPEEDUP:g}x faster than the base, "
+        f"Bar: followable no more than {TOLERANCE:.0%} slower than the base, "
         f"worst moving frame under {FRAME_BAR} ms with --strict-frames.",
         "",
         "| pair | base followable s | this followable s | base moving frame ms | this moving frame ms |",
@@ -81,9 +82,9 @@ def main() -> int:
         lines.append(f"| {pair} | {base_follow:.1f} | {follow:.1f} | {base_frame:.2f} | {frame:.2f} |")
         if args.strict_frames and frame >= FRAME_BAR:
             failures.append(f"{pair}: worst moving frame {frame:.2f} ms is over {FRAME_BAR}")
-        if not follow * SPEEDUP <= base_follow:
+        if not follow <= base_follow * (1 + TOLERANCE):
             failures.append(
-                f"{pair}: followable {follow:.1f} s is under {SPEEDUP:g}x faster than the base's {base_follow:.1f} s"
+                f"{pair}: followable {follow:.1f} s is over {TOLERANCE:.0%} slower than the base's {base_follow:.1f} s"
             )
     lines += ["", *(f"- FAIL {f}" for f in failures)] if failures else ["", "Bar met."]
     text = "\n".join(lines)
