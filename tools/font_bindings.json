@@ -79,8 +79,8 @@
     },
     {
       "source": "UI/SettingsGuides.lua",
-      "sha256": "1e6c1853f6b811ceaeec64115aa9e1849affce3095a3cbf43887487ad0a9ba7f",
-      "review": "Read Register and every call it makes. The rows are Checkbox and Dropdown helper calls and Resume guide buttons passed to the builder from UI/Settings.lua, all over Blizzard secure settings initializers that own their fonts; this producer creates no FontString and names no FontObject.",
+      "sha256": "32e41c56cebe085ae81b255ea83a4ff98c42d8ee4ed274acab9e0ffb3d25f603",
+      "review": "Read Register and every call it makes. The rows are Checkbox and Dropdown helper calls and Resume guide buttons passed to the builder from UI/Settings.lua, all over Blizzard secure settings initializers that own their fonts; this producer creates no FontString and names no FontObject. Reviewed #1606: Follow FojjiCore's /way is one more Checkbox helper call to the Blizzard secure checkbox initializer, shown only while FojjiCore's /way is loaded, adding no FontString or FontObject.",
       "bindings": []
     },
     {
