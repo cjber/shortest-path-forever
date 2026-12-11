@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.58.1] - 2026-12-11
+
+### Fixed
+
+- With FojjiCore installed, plain /way and /way clear now reach FojjiCore, and Settings > Guidance shows the "Follow FojjiCore's /way" toggle. Thanks to stormyeyes (#1610).
+
 ## [1.58.0] - 2026-12-11
 
 <!-- forever-core-sync -->
