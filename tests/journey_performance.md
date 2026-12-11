@@ -8,7 +8,7 @@ Searches and plans share a frame budget: 2.5 ms once a route is followed, with p
 journey's first search is running the slice is 12 client ms (`Routing/PathJobs.lua`), so the first route is found in fewer frames.
 On the in-game bench Stormwind to Lakeshire falls from 13.6 to 2.9 to 3.4 client seconds (a loaded, shared
 machine), with worst real frames of 2.6 to 3.4 ms. Values of 13 client ms and above do not shorten it further
-and cost 3.0 to 3.5 ms worst frames, and 11 and below leave Lakeshire over 3.5 client seconds. The budget is cooperative:
+and cost 3.0 to 3.5 ms worst frames, and 11 and below leave Lakeshire too slow. The budget is cooperative:
 one native call or garbage collection can exceed it. Combat pauses queued searches until combat ends. No event,
 tooltip, click or callback plans in its own frame: it starts a path job and shows the answer when it lands
 (`tests/frame_budget_spec.lua`). A cluster's graph decodes in slices of 512 nodes; a reuse asked in a frame

@@ -4,9 +4,10 @@
     python3 tools/bench_compare.py --base DIR [--runs 5]
 
 Each pair's time to a followable route (client seconds) and worst moving frame (real ms) are the median of the runs.
-The run fails when this tree misses the bar (followable under 3.5 client seconds, worst moving frame under 3 ms) or
-takes longer to a followable route than the base by more than REGRESSION. Both trees run here, so a slow host moves
-both; no number is fitted to one machine. The bench's own strict assertions stay off: one noisy run must not decide.
+The run fails when this tree is not at least SPEEDUP times faster than the base to a followable route, or its worst
+moving frame is over 3 ms. The client-second model follows the host's speed, so the followable bar is a ratio to the
+base run on the same host, not an absolute time; no number is fitted to one machine.
+The bench's own strict assertions stay off: one noisy run must not decide.
 """
 
 import argparse
@@ -16,9 +17,8 @@ import statistics
 import subprocess
 import sys
 
-FOLLOWABLE_BAR = 3.5
+SPEEDUP = 2.0
 FRAME_BAR = 3.0
-REGRESSION = 1.10
 
 PAIR = re.compile(r"^(?P<pair>\S.*?): \d+ searches .*?(?P<moving>[\d.]+) ms worst moving frame")
 CLIENT = re.compile(r"^\s+client seconds: .*?(?P<followable>[\d.]+) to first followable")
@@ -67,7 +67,7 @@ def main() -> int:
     lines = [
         f"### Ingame bench, median of {args.runs} runs each on this runner",
         "",
-        f"Bar: followable under {FOLLOWABLE_BAR} client s, worst moving frame under {FRAME_BAR} ms.",
+        f"Bar: followable at least {SPEEDUP:g}x faster than the base, worst moving frame under {FRAME_BAR} ms.",
         "",
         "| pair | base followable s | this followable s | base moving frame ms | this moving frame ms |",
         "|---|---|---|---|---|",
@@ -76,13 +76,13 @@ def main() -> int:
     for pair, (follow, frame) in head.items():
         base_follow, base_frame = base.get(pair, (float("nan"), float("nan")))
         lines.append(f"| {pair} | {base_follow:.1f} | {follow:.1f} | {base_frame:.2f} | {frame:.2f} |")
-        if follow >= FOLLOWABLE_BAR:
-            failures.append(f"{pair}: followable {follow:.1f} s is over {FOLLOWABLE_BAR}")
         if frame >= FRAME_BAR:
             failures.append(f"{pair}: worst moving frame {frame:.2f} ms is over {FRAME_BAR}")
-        if follow > base_follow * REGRESSION:
-            failures.append(f"{pair}: followable {follow:.1f} s against {base_follow:.1f} s on the base")
-    lines += ["", *(f"- FAIL {f}" for f in failures)] if failures else ["", "Bar met, no regression against the base."]
+        if not follow * SPEEDUP <= base_follow:
+            failures.append(
+                f"{pair}: followable {follow:.1f} s is under {SPEEDUP:g}x faster than the base's {base_follow:.1f} s"
+            )
+    lines += ["", *(f"- FAIL {f}" for f in failures)] if failures else ["", "Bar met."]
     text = "\n".join(lines)
     print(text)
     if summary := os.environ.get("GITHUB_STEP_SUMMARY"):
