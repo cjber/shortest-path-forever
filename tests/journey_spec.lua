@@ -1,5 +1,9 @@
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns, walking = driver.ns, driver.path
+-- The fake's straight lines are the plane lower bound the real search uses for an unmeasured walk.
+walking.bound = function(_, from, to)
+	return math.sqrt((from.x - to.x) ^ 2 + (from.y - to.y) ^ 2)
+end
 local here, target = { map = 1, x = 0, y = 0, z = 0 }, { map = 1, x = 1200, y = 0 }
 
 -- The reminder sits above the steps, names a future undiscovered master accurately, and leaves known plans alone.
@@ -193,6 +197,7 @@ local MESH = {
 	"Routing/MeshSight.lua",
 	"Routing/MeshEnds.lua",
 	"Routing/MeshPath.lua",
+	"Routing/MeshBatch.lua",
 	"Routing/MeshCoarse.lua",
 	"Routing/Path.lua",
 }
@@ -293,6 +298,27 @@ for _, destination in ipairs({ { map = 1, x = 6400, y = 100 }, { map = 0, x = -3
 	end
 	engine()
 	live.env.ShortestPathForeverMesh = ShortestPathForeverMesh
+	-- This world holds only the tiles around Auberdine and Menethil; places on it are the only ones the planner can
+	-- price, so the synthetic fixture lists only those.
+	local function onMesh(point)
+		if not addon.Mesh.Has(point.map) then
+			return false
+		end
+		addon.Mesh.Begin(point.map, { falls = true })
+		local placed = addon.MeshWalk.place(point.map, point)
+		addon.Mesh.Release()
+		return placed ~= nil
+	end
+	for id, point in pairs(addon.TaxiNodes) do
+		if not onMesh(point) then
+			addon.TaxiNodes[id] = nil
+		end
+	end
+	for id, point in pairs(addon.Docks) do
+		if not onMesh(point.walk or point) then
+			addon.Docks[id] = nil
+		end
+	end
 	local findMany = addon.Path.FindMany
 	addon.Path.FindMany = function(...)
 		searches = searches + 1
@@ -440,7 +466,7 @@ assert(x == -8876.2 and z == nil and map == 0, "the placeholder height reached t
 
 -- Updating a stop at the same coordinates keeps its measured walk and refreshes its objective text.
 local relabel = assert(loadfile("tests/journey_driver.lua"))()
-relabel.path.auto = true
+relabel.path.auto, relabel.path.bound = true, walking.bound
 relabel.begin({ map = 1, x = 0, y = 0, z = 0 }, { map = 1, x = 1200, y = 0, z = 0 })
 relabel.ns.StartJourney({ map = 1, x = 1200, y = 0, z = 0, label = "Collect 1/6" })
 relabel.path.settle()

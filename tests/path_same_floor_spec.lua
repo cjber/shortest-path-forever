@@ -131,9 +131,9 @@ do
 	local fixedStart = point(6, nil, 8)
 	fixedStart.kind = "start"
 	local batch = Batches.Create({ places = { unknownFloor }, goal = upper }, nil, fixedStart, false)
-	local planned = { pendingWalks = { { from = fixedStart, to = upper } } }
-	local probes = Batches.Probes(planned, batch)
-	assert(#probes == 1 and probes[1].index == 2, "the probe must settle the goal, not its bandless alias")
+	Batches.Add(batch, upper)
+	assert(#batch.targets == 2, "the goal is asked for, not its bandless alias")
+	assert(ns.JourneyEstimate.SamePlace(batch.targets[2], upper))
 	local equality = ns.JourneyEstimate.SamePlace
 	assert(not equality(upper, lower) and not equality(upper, unknownFloor))
 	assert(equality(upper, point(nil, { lo = upperBand.lo, hi = upperBand.hi })))

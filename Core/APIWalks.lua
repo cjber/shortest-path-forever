@@ -248,41 +248,29 @@ function ns.WalkPath(owner, from, to, callback, opts)
 end
 
 -- Refine the winning route's endpoint walks before trusting its time. A short straight-line distance between
--- floors can hide a long detour, so keep planning on the measured cost until no candidate walk needs proof.
+-- floors can hide a long detour, so the proof asks for each walk its labels reach and plans again once measured.
 ---@param job SPFPathJob
 ---@param from SPFPoint
 ---@param to SPFPoint
----@param measure fun(leg: SPFPendingWalk, options: SPFContextOptions): number|false|nil
+---@param measure fun(leg: {from: SPFPoint, to: SPFPoint}, options: SPFContextOptions): number|false|nil
 ---@return number?, SPFAPINoRoute?, SPFLeg[]?, boolean?
 local function EstimateRoute(job, from, to, measure)
 	local options, now = ns.EstimateOptions(from, to)
 	local walks = {}
-	options.walks, options.endpointBounds = walks, true
-	if from.map == to.map and ns.Path.HasData(from.map) then
-		walks[1] =
-			{ from = from, to = to, cost = ns.Path.LowerBound(from.map, from, to), estimated = true, apart = true }
-	end
+	options.walks, options.lazyWalks, options.session = walks, true, {}
 	while true do
-		local plan = ns.Planner.Plan(options, job)
-		if not plan then
+		local plan, needed = ns.Planner.Plan(options, job)
+		if needed then
+			local cost = measure({ from = needed.from, to = needed.to }, options)
+			if cost == nil then
+				return nil
+			end
+			walks[#walks + 1] = { from = needed.from, to = needed.to, cost = cost }
+		elseif plan then
+			return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs, options.waterWalking
+		else
 			return nil, "unreachable"
 		end
-		local pending
-		for index = #plan.pendingWalks, 1, -1 do
-			local walk = plan.pendingWalks[index]
-			if ns.Path.HasData(walk.from.map) then
-				pending = walk
-				break
-			end
-		end
-		if not pending then
-			return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs, options.waterWalking
-		end
-		local cost = measure(pending, options)
-		if cost == nil then
-			return nil
-		end
-		walks[#walks + 1] = { from = pending.from, to = pending.to, cost = cost }
 	end
 end
 

@@ -5,12 +5,11 @@ if ns.broken then
 	return
 end
 
--- The search for a journey's fastest way: one bounded FindMany from where you stand and one back from the goal,
--- short A* probes for the candidate's own walks, the plan they settle, that plan's walking geometry (JourneyWalks.lua)
--- and whether it replaces the route you are following. A first search draws its estimate until the proof publishes the
--- one route it commits.
+-- The search for a journey's fastest way: one lazy FindMany from where you stand and one back from the goal, the
+-- planner's lower-bound proof asking them for one walk at a time, the plan it proves, that plan's walking geometry
+-- (JourneyWalks.lua) and whether it replaces the route you are following. A first search draws its estimate until the
+-- proof publishes the one route it commits.
 -- Journey.lua starts, steps and cancels the search and follows what it publishes.
-local PROBE_BUDGET = 60 -- ms before switching from candidate costs to shared endpoint searches
 local REFRESH_EVERY = 60
 local Context, Estimate, Batches = ns.PlanContext, ns.JourneyEstimate, ns.JourneyBatches
 local Worthwhile, SamePlace = Estimate.Worthwhile, Estimate.SamePlace
@@ -69,7 +68,7 @@ local refreshedAt = 0
 ---@type SPFEndStore?
 local endStore
 local startCosts, goalCosts, pairProbes = {}, {}, {}
-local pendingCosts, settleRound = 0, 0
+local settleRound = 0
 local costError
 local costsWaiting
 -- The route was planned from a start whose floor was not known: it is planned again once the floor settles.
@@ -169,17 +168,6 @@ local function Unsure(point)
 	return ns.Floor.Split(point.map, point.x, point.y, point.band) ~= false
 end
 
--- Both directions only search fixed places on the endpoint's own landmass.
-function Search.EndpointTargets(point, places)
-	local list, mass = {}, Context.Landmass(point)
-	for _, place in ipairs(places) do
-		if place.map == point.map and Context.Landmass(place) == mass then
-			list[#list + 1] = place
-		end
-	end
-	return list, mass
-end
-
 -- Cancelled searches leave both batches paused with their settled costs.
 local function CancelPaths()
 	pathVersion = pathVersion + 1
@@ -191,9 +179,7 @@ local function CancelPaths()
 		if batch.job then
 			ns.Path.Pause(batch.job)
 		end
-		batch.probing = nil
 	end
-	pendingCosts = 0
 	probeJobs, replanning = {}, nil
 end
 
@@ -204,8 +190,6 @@ function Search.JobFailed()
 	end
 	local listener = publish
 	Search.Reset()
-	-- A thrown landing walk would stay pending for every later journey; the graph may be half-built.
-	Walks.ClearLandings()
 	plannerCache = {}
 	costError = "error"
 	ns.core.SafeCall("journey search failure", listener, nil, "route")
@@ -331,9 +315,6 @@ FinishSearch = function()
 	if not search then
 		return
 	end
-	if pendingCosts > 0 then
-		return
-	end
 	if Walks.Pending() > 0 then
 		return
 	end
@@ -431,12 +412,16 @@ local function Render(planned, forced)
 	FinishSearch()
 end
 
--- Feasible plans use known walks; the incumbent bounds the exact search while preserving journey preferences.
----@param feasible boolean?
----@param incumbent SPFPlan?
+-- An estimate prices endpoint walks at their lower bounds, as the rough route does. A feasible plan keeps only measured
+-- walks, so its arrival bounds the optimum and the exact proof can stop at it. The proof leaves the rest pending and
+-- asks this search's batches for the ones a label reaches, through the session's A* states.
+---@param feasible boolean? keep only measured walks, an arrival no exact plan can beat
+---@param estimate boolean? price walks at their lower bounds instead of proving them
 ---@param job SPFPathJob the path job planning, which pauses at the frame budget
----@return SPFPlan?
-local function Plan(feasible, incumbent, job)
+---@param session table? the A* states shared by the proof's resolution steps
+---@param incumbent SPFPlan? a proven arrival the proof must beat
+---@return SPFPlan?, table? needed the walk the proof waits for
+local function Plan(feasible, estimate, job, session, incumbent)
 	local here = Here()
 	if not (here and goal) then
 		return nil
@@ -456,23 +441,23 @@ local function Plan(feasible, incumbent, job)
 	lastRunSpeed = options.walkSpeed
 	ns.Path.Checkpoint()
 	local walks = MeasuredWalks(here)
-	for _, walk in ipairs(Walks.Landings(options.teleports, waterMode)) do
-		walks[#walks + 1] = walk
-	end
 	ns.Path.Checkpoint()
 	options.cache, options.walks, options.waterWalking, options.hazards = plannerCache, walks, waterMode, hazards
-	options.feasibleOnly = feasible
+	options.feasibleOnly = feasible or nil
+	options.endpointBounds = (feasible or estimate) or nil
+	options.lazyWalks = not (feasible or estimate) or nil
+	options.session = (feasible or estimate) and nil or session
+	options.incumbent = incumbent and (incumbent.charged or incumbent.arrive)
+	options.incumbentPlan = incumbent
 	options.flightAllowance = hazards and hazards.flightAllowance
-	-- A walk through the goal's high-level zone shows its real arrival but was chosen on its charged one (#1007).
-	options.incumbent, options.incumbentPlan = incumbent and (incumbent.charged or incumbent.arrive), incumbent
 	options.ride = Context.Ride(options)
 	options.unknownFlightNotice = true
-	local planned = ns.Planner.Plan(options, job)
+	local planned, needed = ns.Planner.Plan(options, job)
 	if planned then
 		planned.now, planned.preview, planned.waterMode = now, nil, waterMode
 		planned.hazards = hazards and hazards.key
 	end
-	return planned
+	return planned, needed
 end
 
 -- Reuse only the last two endpoint searches, from the same point and floor inputs.
@@ -521,18 +506,11 @@ local function RefreshCosts(forced, replace)
 	-- A replan can be the first search with a readable position. Reuse the goal only after checking its inputs.
 	goalBatch = Batches.Create(scope, goalBatch, goal, true)
 	startAt, refreshedAt = here, GetTime()
-	pendingCosts, costError = 2, nil
+	costError = nil
 	if search.initial then
 		publish(nil, "searching")
 	end
-	local slices, lastRevision, probeCPU = 0, -1, 0
-	local function active(batch, needed)
-		if needed then
-			ns.Path.Resume(batch.job)
-		else
-			ns.Path.Pause(batch.job)
-		end
-	end
+	local slices, lastRevision = 0, -1
 	local preview
 	local wantPreview = not followed
 	if wantPreview then
@@ -545,10 +523,27 @@ local function RefreshCosts(forced, replace)
 	local consider, request
 	-- The search's own path job and whether costs arrived since its consider began (request).
 	local considering, again, againFinal = nil, false, false
-	-- Asks again once a bind point's walks have gone far enough that it cannot beat the plan (LandingPending). One
-	-- function per search, so each consider moves its radius rather than adding a listener.
-	local function landed()
-		request(true)
+	-- The proof's next walk: an endpoint pair is priced by its batch, any other pair (a companion portal's, a bind
+	-- point's landing) once on its own. A settle asks for consider again.
+	local function resolve(edge)
+		local from, to = edge.from, edge.to
+		if from.kind == "start" and ns.Path.HasData(from.map) then
+			Batches.Add(startBatch, to)
+		elseif to.kind == "goal" and ns.Path.HasData(to.map) then
+			Batches.Add(goalBatch, from)
+		else
+			local key = PairKey(from, to)
+			local function answer(cost, _, finished)
+				probeJobs[finished] = nil
+				if version ~= pathVersion then
+					return
+				end
+				pairProbes[key] = { from = from, to = to, cost = cost or false }
+				request(true)
+			end
+			local probeJob = ns.Path.FindCost(from.map, from, to, answer, waterMode, hazards)
+			probeJobs[probeJob], probeJob.onError = true, Search.JobFailed
+		end
 	end
 	-- Bounded search callback; splitting adds calls and upvalues on every frontier update. It runs only in the
 	-- search's own path job (request), where each plan pauses at the frame budget; anything a pause let change is
@@ -559,12 +554,6 @@ local function RefreshCosts(forced, replace)
 		end
 		if not ns.JourneyPosition() then
 			costsWaiting = true
-			return
-		end
-		if
-			(not startBatch.done and not (startBatch.job and startBatch.job.valid))
-			or (not goalBatch.done and not (goalBatch.job and goalBatch.job.valid))
-		then
 			return
 		end
 		slices = slices + 1
@@ -586,160 +575,68 @@ local function RefreshCosts(forced, replace)
 		if goalError and goalError ~= "nodata" then
 			startCosts[#startCosts + 1] = { from = here, to = goal, cost = false }
 		end
-		-- What the settled walks alone give: the arrival every other route must beat, and the incumbent the proof plans
-		-- with.
+		-- The incumbent: what the measured walks alone give, so an arrival no exact plan can beat. It bounds the proof
+		-- while the batches measure the walks its labels reach.
 		local feasible = Plan(true, nil, job)
+		search.incumbentArrival = feasible and (feasible.charged or feasible.arrive)
 		if stale() then
 			return
 		end
-		-- Plans are compared on the arrival they were chosen by, charged for the goal's high-level zone where it is.
-		local bound = feasible and (feasible.charged or feasible.arrive)
-		local function best()
-			return Plan(false, feasible, job)
-		end
-		-- Reuse the bounded preview once for probes; commit only after planning with current exact costs.
-		local previewed = preview
-			and not startBatch.reason
-			and not goalBatch.reason
-			and not (bound and (preview.charged or preview.arrive) >= bound)
-		local planned = previewed and preview or best()
-		preview = nil
+		search.session = search.session or {}
+		local session = search.session
+		local planned, needed = Plan(nil, nil, job, session, feasible)
 		if stale() then
 			return
 		end
-		-- Publishing starts in a frame of its own when the plans spent this one's budget.
+		if needed then
+			-- The label that reached the front rests on this walk: ask for it and let its settle ask again.
+			search.waiting = true
+			print(
+				"DIAGNEED",
+				tostring(needed.from.kind),
+				tostring(needed.from.id),
+				needed.from.map,
+				needed.from.x,
+				needed.from.y,
+				"->",
+				tostring(needed.to.kind),
+				tostring(needed.to.id),
+				needed.to.map,
+				needed.to.x,
+				needed.to.y,
+				"lower",
+				tostring(needed.lower)
+			)
+			resolve(needed)
+			return
+		end
+		search.waiting, search.session = nil, nil
+		-- Publishing starts in a frame of its own when the plan spent this one's budget.
 		ns.Path.Checkpoint()
 		if stale() then
 			return
 		end
-		-- Cost probes let easy routes prove themselves before the batches measure every place. Bound their total work,
-		-- then let the batches settle harder alternatives. Finish an active probe: abandoning it near completion would
-		-- make the batch repeat its work.
-		-- A probe still searching is waited for, not queued again by a later plan that needs the same walk.
-		if probeCPU < PROBE_BUDGET then
-			local probes, waiting = Batches.Probes(planned, startBatch, goalBatch)
-			if #probes > 0 or waiting then
-				planned.preview, search.candidate = true, planned
-				active(startBatch, false)
-				active(goalBatch, false)
-				local left = #probes
-				for _, probe in ipairs(probes) do
-					local leg, batch = probe.leg, probe.batch
-					local function answer(cost, reason, finished)
-						probeJobs[finished] = nil
-						if version ~= pathVersion then
-							return
-						end
-						batch.probing[probe.index] = nil
-						if cost or reason == "unreachable" or reason == "offmesh" or reason == "outside" then
-							batch.probes = batch.probes or {}
-							batch.probes[probe.index] = cost or false
-						end
-						probeCPU = probeCPU + finished.cpu
-						left = left - 1
-						if left == 0 then
-							request(true)
-						end
-					end
-					local role = leg.from.kind == "start" and "start" or leg.from.kind == "goal" and "goal" or nil
-					local probeJob =
-						ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterMode, hazards, endStore, role)
-					probeJobs[probeJob], probeJob.onError = true, Search.JobFailed
-				end
-				return
-			end
-		end
-		if previewed then
-			planned = best()
-			if stale() then
-				return
-			end
-		end
-		-- Companion portals have no baked walks to fixed places; prove any fixed-to-custom walk before committing.
-		local customProbes = {}
-		for _, leg in ipairs(planned and planned.pendingWalks or {}) do
-			if
-				leg.from.kind ~= "start"
-				and leg.to.kind ~= "goal"
-				and (leg.from.custom or leg.to.custom)
-				and ns.Path.HasData(leg.from.map)
-			then
-				local pairKey = PairKey(leg.from, leg.to)
-				if pairProbes[pairKey] == nil then
-					customProbes[#customProbes + 1] = { key = pairKey, leg = leg }
-				end
-			end
-		end
-		if #customProbes > 0 then
-			planned.preview, search.candidate = true, planned
-			active(startBatch, false)
-			active(goalBatch, false)
-			local left = #customProbes
-			for _, probe in ipairs(customProbes) do
-				local leg = probe.leg
-				local function answer(cost, reason, finished)
-					probeJobs[finished] = nil
-					if version ~= pathVersion then
-						return
-					end
-					if cost or reason == "unreachable" or reason == "offmesh" or reason == "outside" then
-						pairProbes[probe.key] = { from = leg.from, to = leg.to, cost = cost or false }
-					end
-					left = left - 1
-					if left == 0 then
-						request(true)
-					end
-				end
-				local probeJob = ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterMode, hazards)
-				probeJobs[probeJob], probeJob.onError = true, Search.JobFailed
-			end
+		-- Costs that arrived at a checkpoint are planned with before the proof renders, or it would render twice.
+		if again then
+			againFinal = true
 			return
 		end
-		local needStart = planned and planned.needsStart and ns.Path.HasData(here.map)
-		local needGoal = planned and planned.needsGoal and ns.Path.HasData(goal.map)
-		-- Missing-map estimates remain the existing terminal fallback, never an endless search.
-		needStart = needStart and not startBatch.done
-		-- A goal batch with every target measuring is finishing: it runs to its end.
-		needGoal = (needGoal or goalBatch.job.radius == math.huge) and not goalBatch.done
-		active(startBatch, needStart)
-		active(goalBatch, needGoal)
-		-- A bind point's walks still being searched, for a teleport that could be faster: settle when they end.
-		local landing = not needStart
-			and not needGoal
-			and Walks.LandingPending(
-				teleports,
-				waterMode,
-				landed,
-				select(2, ns.UsableTeleports(ns.NowMs())),
-				planned and planned.arrive or math.huge,
-				lastRunSpeed
-			)
-		if not needStart and not needGoal and not landing then
-			ns.Path.Checkpoint()
-			if stale() then
-				return
-			end
-			-- Costs that arrived at a checkpoint are planned with before the proof renders, or it would render twice.
-			if again then
-				againFinal = true
-				return
-			end
-			-- A walk callback can run at the checkpoint. Keep the proof pending until Render owns its result.
-			pendingCosts, settleRound = 0, settleRound + 1
-			Render(planned, forced)
-		else
-			if planned and planned ~= followed then
-				planned.preview = true
-			end
-			search.candidate = planned
+		-- The proof's batches are idle now; pausing them releases the walking mesh before the route's own walk is drawn.
+		if startBatch.job then
+			ns.Path.Pause(startBatch.job)
 		end
+		if goalBatch.job then
+			ns.Path.Pause(goalBatch.job)
+		end
+		settleRound = settleRound + 1
+		Render(planned, forced)
 	end
 	-- The search's own path job: the preview a first search shows, then consider again for as long as new costs
 	-- arrived while it ran. Callbacks only ask for it, so none of them plans in its own frame.
 	local function work(job)
 		if wantPreview then
 			wantPreview = false
-			preview = Plan(nil, nil, job)
+			preview = Plan(nil, true, job)
 			if stale() then
 				return
 			end
@@ -779,19 +676,13 @@ local function RefreshCosts(forced, replace)
 				return
 			end
 			Batches.Settle(batch, costs, reason, job)
-			request(batch.done)
+			print("DIAGSETTLE", batch.reverse and "goal" or "start", job.revision, tostring(reason))
+			request(false)
 		end
 		local job = batch.job
 		if job then
 			job.callback, job.progress = update, update
-			-- Reused from the search this one replaces, which paused it (CancelPaths). One that finished meanwhile
-			-- lost its queued answer to the pause, so it is taken from the job; one never yet valid runs again, or
-			-- nothing would ever answer. A valid one waits for consider, which resumes it only if it is needed.
-			if job.done and not batch.done then
-				Batches.Settle(batch, job.costs, job.reason, job)
-			elseif not job.valid and not batch.done then
-				ns.Path.Resume(job)
-			end
+			Batches.Settle(batch, job.costs, job.reason, job)
 		else
 			batch.job = ns.Path.FindMany(
 				batch.point.map,
@@ -804,28 +695,22 @@ local function RefreshCosts(forced, replace)
 				hazards,
 				endStore,
 				batch.reverse and "goal" or "start",
-				batch.reverse and nil or "goal"
+				batch.reverse and nil or "goal",
+				not Walks.eager
 			)
 		end
 		batch.job.onError = Search.JobFailed
 	end
 	attach(startBatch)
 	attach(goalBatch)
-	Walks.LandingPending(teleports, waterMode, function()
-		request(true)
-	end)
-	-- Existing settled costs can prove a repeated journey without advancing either frontier.
-	if (startBatch.job.valid or startBatch.done) and (goalBatch.job.valid or goalBatch.done) then
-		request(true)
-	elseif wantPreview then
-		schedule()
-	end
+	-- The proof starts from lower bounds alone and asks for the walks its labels reach.
+	request(true)
 end
 
 -- The player has reached a walk drawn from what the plan knew: measure it now, in the same queue the first walk used,
 -- and redraw when it lands. A walk that costs more than the plan chose it on replans from where the player is.
 local function MeasureWalk()
-	if pendingCosts > 0 or Walks.Pending() > 0 or not (followed and progress) then
+	if (search and search.waiting) or Walks.Pending() > 0 or not (followed and progress) then
 		return
 	end
 	if search and search.replace then
@@ -1053,7 +938,7 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 		-- A new bind point, teleport, party mage or companion portal: measure the walks on from where it lands,
 		-- and replace the followed route when a companion portal it relies on is no longer offered.
 		RefreshCosts(false, MissingCustomPortal(options.portals))
-	elseif pendingCosts == 0 and Walks.Pending() == 0 and not (search and search.replace) then
+	elseif not (search and search.waiting) and Walks.Pending() == 0 and not (search and search.replace) then
 		local leg = followed and followed.legs[progress.index]
 		local off = here and leg and leg.mode == "walk" and leg.measured and not ns.OnWalk(leg.walkPoints, here)
 		local moved = here and startAt and not SamePlace(startAt, here)
@@ -1083,20 +968,13 @@ local function Replan(riding, flying, changedRide, changedSpeed)
 			-- Held until it renders, so a newer tick cancels it at any pause.
 			local this
 			this = ns.Path.Run(function(job)
-				local planned = Plan(nil, nil, job)
+				local planned, needed = Plan(nil, nil, job, {})
 				if version ~= pathVersion or not goal then
 					return
 				end
-				here = Here()
-				if
-					planned
-					and (
-						(planned.needsStart and here and ns.Path.HasData(here.map))
-						or (planned.needsGoal and ns.Path.HasData(goal.map))
-					)
-				then
+				if needed then
 					-- A timed replan can expose an alternative left bounded by the previous proof.
-					-- Resume its costs before letting it replace the route with settled geometry.
+					-- Measure its walks before letting it replace the route with settled geometry.
 					RefreshCosts(changedRide)
 				else
 					ns.Path.Checkpoint()
@@ -1174,5 +1052,6 @@ end
 -- loading: a first search is still running, with no route followed until its proof publishes one.
 ---@return number pending, number round, string? error, boolean loading
 function Search.Status()
-	return pendingCosts + Walks.Pending(), settleRound, costError, search ~= nil and search.initial
+	local pending = search and (search.waiting or search.initial) and 1 or 0
+	return pending + Walks.Pending(), settleRound, costError, search ~= nil and search.initial
 end

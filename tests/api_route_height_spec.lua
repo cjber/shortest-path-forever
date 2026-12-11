@@ -32,10 +32,31 @@ height(batch.targets[2], nil, "EstimateWalks destination without an explicit hei
 stop()
 
 local function runFlatPlan()
-	path.runAll()
-	for _, probe in ipairs(path.waiting(path.probes)) do
-		local x, y = probe.from.x - probe.to.x, probe.from.y - probe.to.y
-		path.finish(probe, math.sqrt(x * x + y * y))
+	for _ = 1, 100 do
+		local ran = false
+		path.runAll()
+		for _, pending in ipairs(path.waiting(path.batches)) do
+			for i, adding in pairs(pending.adding or {}) do
+				if adding then
+					pending.adding[i] = nil
+					local target = pending.targets[i]
+					pending.costs[i] = math.sqrt((pending.from.x - target.x) ^ 2 + (pending.from.y - target.y) ^ 2)
+					pending.revision = (pending.revision or 0) + 1
+					ran = true
+					if pending.progress and not pending.paused then
+						pending.progress(pending.costs, nil, pending)
+					end
+				end
+			end
+		end
+		for _, probe in ipairs(path.waiting(path.probes)) do
+			local x, y = probe.from.x - probe.to.x, probe.from.y - probe.to.y
+			ran = true
+			path.finish(probe, math.sqrt(x * x + y * y))
+		end
+		if not ran then
+			return
+		end
 	end
 end
 

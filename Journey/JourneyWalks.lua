@@ -12,7 +12,6 @@ local WALK_CACHE_LIMIT = 64
 ---@class SPFJourneyWalks
 local Walks = ns.JourneySearch.Walks
 local SamePlace = ns.JourneySearch.SamePlace
-local Context = ns.PlanContext
 local PointKey = ns.Planner.PointKey
 
 -- Nil walks lazily; the bench sets it to measure every walk before a plan publishes, so its route must be the one
@@ -31,10 +30,9 @@ local walkCache = {}
 local walkOrder, walkPending = {}, {}
 local pathJobs, pathVersion = {}, 0
 local pendingWalks = 0
--- What every walk here is searched to keep away from (Hazards.lua), and the walks on from bind points.
+-- What every walk here is searched to keep away from (Hazards.lua).
 ---@type SPFHazards?
 local hazards
-local landings
 -- A walk drawn rough in part (Planner.IsRough) is walked in full a stretch at a time, one refinement per walk in
 -- flight: the legs showing it by walk key, each with its plan, and the refinement's job.
 local roughLegs, refineJobs = {}, {}
@@ -159,6 +157,10 @@ local function FindWalk(planned, leg, key, water, done, replan)
 			ShowRough(planned, leg, key, points)
 			leg.walkPlaceholder = nil
 			leg.measured, leg.walkDrawn, leg.wet, leg.walkCost = true, true, points.wet, cost
+			-- A drawn walk replaces the cost of a leg the plan only estimated; a baked or measured walk keeps the plan's.
+			if leg.estimated then
+				leg.duration = cost / (ns.JourneySearch.Speed() or 7) * 1000
+			end
 			leg.hazardNotes = hazards and ns.Hazards.Notes(hazards, leg, points) or nil
 			if planned.preview then
 				leg.yards = cost
@@ -366,152 +368,9 @@ function Walks.Clear()
 	walkCache, walkOrder = {}, {}
 end
 
--- Walks from now on keep away from these hazards; walks and landings measured with others are forgotten.
+-- Walks from now on keep away from these hazards; walks measured with others are forgotten.
 ---@param profile SPFHazards?
 function Walks.SetHazards(profile)
 	hazards = profile
 	Walks.Clear()
-	Walks.ClearLandings()
-end
-
-function Walks.ClearLandings()
-	for _, entry in pairs(landings) do
-		if entry.job then
-			ns.Path.Cancel(entry.job)
-		end
-	end
-	landings = {}
-end
-
--- The bind point moves, so its walks on to the fixed places cannot be baked like a class teleport's: each is searched
--- once per bind point and water mode, alongside the journey's own endpoint searches.
-landings = {}
-
----@class SPFLanding
----@field targets SPFPlace[]
----@field costs? (number|false)[]
----@field waiting? fun()[]
----@field beyond? table<fun(), number>
----@field custom? SPFPortal[]
----@field job SPFPathJob
-
----@param place SPFTeleportPlace
----@param water boolean?
----@return SPFLanding?
-local function Landing(place, water)
-	if not (place.bind and ns.Path.HasData(place.map)) then
-		return nil
-	end
-	local key = string.format("%d:%.17g:%.17g:%s", place.map, place.x, place.y, tostring(water))
-	local custom = ns.PortalProviders and ns.PortalProviders.Snapshot() or nil
-	local entry = landings[key]
-	if entry and entry.custom ~= custom then
-		ns.Path.Cancel(entry.job)
-		landings[key] = nil
-		entry = nil
-	end
-	if not entry then
-		local mass, targets = Context.Landmass(place), {}
-		-- Without the teleports' own destinations: a landing walks on to docks, flight points and portals.
-		for _, target in ipairs((Context.Places())) do
-			if target.map == place.map and Context.Landmass(target) == mass then
-				targets[#targets + 1] = target
-			end
-		end
-		-- waiting: called when the search ends; beyond: called once its frontier passes their radius, or it ends.
-		entry = { targets = targets, waiting = {}, beyond = {}, custom = custom }
-		landings[key] = entry
-		local function wake(radius)
-			local due = {}
-			for callback, reach in pairs(entry.beyond or {}) do
-				if radius >= reach then
-					due[#due + 1] = callback
-				end
-			end
-			for _, callback in ipairs(due) do
-				entry.beyond[callback] = nil
-				callback()
-			end
-		end
-		entry.job = ns.Path.FindMany(
-			place.map,
-			place,
-			targets,
-			function(costs)
-				local waiting = entry.waiting or {}
-				entry.costs, entry.waiting = costs, nil
-				for _, callback in ipairs(waiting) do
-					callback()
-				end
-				wake(math.huge)
-				entry.beyond = nil
-			end,
-			water,
-			nil,
-			function(_, _, job)
-				wake(job.radius)
-			end,
-			hazards
-		)
-		entry.job.onError = ns.JourneySearch.JobFailed
-	end
-	return entry
-end
-
--- Whether a bind point's walks are still being searched for a teleport that could still beat a route arriving at
--- `before`. A walk the search has not settled is at least its frontier (job.radius) long, so a way on from the landing
--- arrives no sooner than the teleport is ready, cast and that walk at speed: past that the landing cannot win and the
--- journey need not wait for its walks to every flight point on the continent (#1154). callback, when given, runs once
--- the search ends, or with speed once its frontier passes the walk that would tie `before`.
----@param teleports SPFTeleportPlace[]?
----@param water boolean?
----@param callback? fun()
----@param ready? table<number, number>
----@param before? number
----@param speed? number yards a second a walk is timed at
----@return boolean
-function Walks.LandingPending(teleports, water, callback, ready, before, speed)
-	local pending = false
-	for index, place in ipairs(teleports or {}) do
-		local entry = Landing(place, water)
-		local reach = math.huge
-		if ready and speed then
-			reach = ready[index] and (before - ready[index] - (place.cast or 0)) * speed / 1000 or -math.huge
-		elseif ready then
-			reach = ready[index] and ready[index] < before and math.huge or -math.huge
-		end
-		if entry and entry.waiting and entry.job.radius < reach then
-			pending = true
-			if callback and reach < math.huge then
-				entry.beyond[callback] = reach
-			elseif callback then
-				entry.waiting[#entry.waiting + 1] = callback
-			end
-		end
-	end
-	return pending
-end
-
--- The measured walks on from each usable bind point. While its search runs, a walk it has settled is exact and one it
--- has not is at least the frontier's radius: LandingPending lets a plan go on once that bound rules the landing out,
--- and the plan still sees the near walks that let a hearth win.
----@param teleports SPFTeleportPlace[]?
----@param water boolean?
----@return SPFWalkCost[]
-function Walks.Landings(teleports, water)
-	local walks = {}
-	for _, place in ipairs(teleports or {}) do
-		local entry = Landing(place, water)
-		local costs = entry and (entry.costs or entry.job.costs)
-		local radius = entry and not entry.costs and entry.job.radius or 0
-		for i, target in ipairs(entry and entry.targets or {}) do
-			local cost = costs and costs[i]
-			if cost ~= nil then
-				walks[#walks + 1] = { from = place, to = target, cost = cost }
-			elseif radius > math.sqrt((target.x - place.x) ^ 2 + (target.y - place.y) ^ 2) then
-				walks[#walks + 1] = { from = place, to = target, cost = radius, estimated = true }
-			end
-		end
-	end
-	return walks
 end

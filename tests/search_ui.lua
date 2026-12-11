@@ -36,9 +36,10 @@ ns.Planner.Plan = function(o)
    {mode="walk", from=mid, to=o.to, yards=350, depart=o.now+50000, arrive=o.now+100000},
   }}
  end
- return {now=o.now, arrive=o.now+200000, needsStart=proving and not o.feasibleOnly,
+ return {now=o.now, arrive=o.now+200000,
   legs={{mode="walk", from=o.from, to=o.to,
-  yards=1400, depart=o.now, arrive=o.now+200000}}}
+  yards=1400, depart=o.now, arrive=o.now+200000}}},
+  (proving and not o.feasibleOnly) and {from=o.from, to=o.to, lower=0} or nil
 end
 assert(clickHandlers[1](map, "LeftButton"))
 local tracker, mini = ShortestPathForeverObjectiveTracker, ShortestPathForeverMinimapRoute

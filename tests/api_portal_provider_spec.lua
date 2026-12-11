@@ -346,8 +346,8 @@ do
 	unregisterB()
 end
 
--- An unbaked walk between a custom portal and another fixed place is emitted in pendingWalks so JourneySearch and
--- PlanRoute prove it instead of trusting an unverified straight-line gap.
+-- An unbaked walk between a custom portal and another fixed place is a pending edge, so JourneySearch and PlanRoute
+-- prove it instead of trusting an unverified straight-line gap.
 do
 	local MID_A = { map = 1, x = 0, y = -9000 }
 	local MID_B = { map = 1, x = 0, y = -11000 }
@@ -360,14 +360,21 @@ do
 	local from = assert(ns.APIInput.Point(1, 0.5, 0.5))
 	local to = assert(ns.APIInput.Point(1, 0.9, 0.5))
 	local options = ns.PlanContext.Options(from, to)
-	local plan = assert(ns.Planner.Plan(options))
+	options.lazyWalks, options.session = true, {}
 	local foundCustomPending = false
-	for _, pending in ipairs(plan.pendingWalks or {}) do
-		if pending.from.custom and pending.to.custom then
+	for _ = 1, 8 do
+		local plan, needed = ns.Planner.Plan(options)
+		if plan then
+			break
+		end
+		assert(needed, "the proof asks for the walk it cannot price")
+		if needed.from.custom or needed.to.custom then
 			foundCustomPending = true
 		end
+		options.walks = options.walks or {}
+		options.walks[#options.walks + 1] = { from = needed.from, to = needed.to, cost = 100 }
 	end
-	equal(foundCustomPending, true, "unbaked walk between custom portals is flagged in pendingWalks")
+	equal(foundCustomPending, true, "an unbaked walk at a custom portal is asked for, not estimated")
 	unregister()
 end
 

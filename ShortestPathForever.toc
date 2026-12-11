@@ -52,6 +52,7 @@ Transport\Model.lua
 Routing\Savings.lua
 Routing\PlanBounds.lua
 Routing\LabelHeap.lua
+Routing\PlannerWalks.lua
 Routing\Planner.lua
 Routing\LegPoints.lua
 Routing\QuestDestination.lua
@@ -114,6 +115,7 @@ Routing\MeshWalk.lua
 Routing\MeshSight.lua
 Routing\MeshEnds.lua
 Routing\MeshPath.lua
+Routing\MeshBatch.lua
 Routing\MeshCoarse.lua
 Routing\Path.lua
 Routing\MeshFloor.lua

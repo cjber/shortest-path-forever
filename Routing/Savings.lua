@@ -76,12 +76,6 @@ function Savings.PreferFlight(walk, allowance, search)
 	local flight = search(walk.arrive + allowance * 60000)
 	if flight then
 		flight.preferred = true
-		-- The competing walk still needs to settle before committing to the preference.
-		flight.needsStart = flight.needsStart or walk.needsStart
-		flight.needsGoal = flight.needsGoal or walk.needsGoal
-		for _, pending in ipairs(walk.pendingWalks) do
-			flight.pendingWalks[#flight.pendingWalks + 1] = pending
-		end
 	end
 	return flight
 end

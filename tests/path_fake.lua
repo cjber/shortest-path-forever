@@ -39,11 +39,42 @@ return function()
 		new.to, new.costOnly = to, true
 		return new
 	end
-	function Path.FindMany(map, from, targets, callback, water, reverse, progress, hazards)
+	function Path.FindMany(
+		map,
+		from,
+		targets,
+		callback,
+		water,
+		reverse,
+		progress,
+		hazards,
+		_store,
+		_role,
+		_targetRole,
+		lazy
+	)
 		local new = job(fake.batches, map, from, callback, water, hazards)
 		new.waterWalking = water
 		new.targets, new.reverse, new.progress = targets, reverse, progress
-		new.costs, new.radius, new.revision = {}, 0, 0
+		new.costs, new.radius, new.revision, new.lazy, new.adding = {}, 0, 0, lazy, {}
+		function new.add(target)
+			local index
+			for i, known in ipairs(new.targets) do
+				if known.map == target.map and known.x == target.x and known.y == target.y and known.z == target.z then
+					index = i
+					break
+				end
+			end
+			if not index then
+				index = #new.targets + 1
+				new.targets[index] = target
+			end
+			if new.costs[index] == nil and not new.adding[index] and not new.done then
+				new.adding[index] = true
+				new.revision = new.revision + 1
+			end
+			return index
+		end
 		return new
 	end
 	function Path.Pause(paused)
@@ -108,6 +139,7 @@ return function()
 		ended.done = true
 		if ended.targets then
 			ended.costs, ended.valid, ended.reason = found, detail == nil, detail
+			ended.revision = (ended.revision or 0) + 1
 		end
 		if ended.callback then
 			ended.callback(found, detail, ended)
@@ -138,12 +170,27 @@ return function()
 			local ran = #fake.runs > 0
 			fake.runAll()
 			for _, batch in ipairs(fake.auto and fake.waiting(fake.batches) or {}) do
-				local costs = {}
-				for i, target in ipairs(batch.targets) do
-					costs[i] = distance(batch.from, target)
+				if batch.lazy then
+					for i, adding in pairs(batch.adding) do
+						if adding then
+							batch.adding[i] = nil
+							local cost = distance(batch.from, batch.targets[i])
+							batch.costs[i] = cost and (fake.costScale or 1) * cost or cost
+							batch.revision = batch.revision + 1
+							ran = true
+							if batch.progress and not batch.paused then
+								batch.progress(batch.costs, nil, batch)
+							end
+						end
+					end
+				else
+					local costs = {}
+					for i, target in ipairs(batch.targets) do
+						costs[i] = distance(batch.from, target)
+					end
+					ran = true
+					fake.finish(batch, costs)
 				end
-				ran = true
-				fake.finish(batch, costs)
 			end
 			for _, probe in ipairs(fake.auto and fake.waiting(fake.probes) or {}) do
 				ran = true

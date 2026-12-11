@@ -191,7 +191,7 @@ local function Start(point)
 	run = {
 		point = point,
 		leg = leg,
-		plan = { arrive = 0, legs = { leg }, needsStart = false, needsGoal = false, pendingWalks = {} },
+		plan = { arrive = 0, legs = { leg } },
 		searchedAt = 0,
 	}
 	ns.SuspendJourney()

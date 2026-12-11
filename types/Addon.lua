@@ -567,6 +567,7 @@ ShortestPathForeverMesh = nil
 ---@field to SPFPlace
 ---@field depart number
 ---@field arrive number
+---@field duration number travel time alone, independent of the plan's clock
 ---@field wait number
 ---@field estimated? boolean
 ---@field portal? number
@@ -592,21 +593,10 @@ ShortestPathForeverMesh = nil
 ---@field color? ColorMixin -- drawn in this colour rather than its mode's
 ---@field hazardNotes? string[] -- the hostile towns and high zones a measured walk meets or goes round (Hazards.lua)
 ---@field reachedAt? number -- when you reached a lift's shaft, whose landings share a spot (JourneySteps.lua)
--- A guessed walk from where you stand or to the goal that a plan still has to prove, with the ends it was guessed
--- between (Planner.lua).
----@class SPFPendingWalk
----@field mode "walk"
----@field from SPFPlace
----@field to SPFPlace
----@field estimated true
-
 ---@class SPFPlan
 ---@field rough? true -- a first search's estimate, drawn before its proof and never followed
 ---@field arrive number
 ---@field legs SPFLeg[]
----@field needsStart boolean
----@field needsGoal boolean
----@field pendingWalks SPFPendingWalk[]
 ---@field now? number
 ---@field preview? boolean
 ---@field prepared? boolean
@@ -632,6 +622,8 @@ ShortestPathForeverMesh = nil
 ---@field flightAllowance? number extra minutes a journey may spend to fly instead of walking
 ---@field lowerBound? boolean the soonest any route could arrive, before the hearth, teleport and ride preferences
 ---@field endpointBounds? boolean use terrain lower bounds for unresolved start and goal walks
+---@field lazyWalks? boolean leave unmeasured walks pending for the caller to resolve (Routing/Planner.lua)
+---@field session? table the A* states kept between Solve calls while pending walks resolve
 ---@field hearthMinimumSavings? number
 ---@field teleportMinimumSavings? number
 ---@field otherFaction? boolean
@@ -682,8 +674,7 @@ ShortestPathForeverMesh = nil
 ---@field teleports table<number, number>
 ---@field counts number[]
 ---@field options SPFPlanOptions
----@field pairs number[]
----@field labels? SPFLabels
+---@field walkEdges { first: number, last: number, from: SPFPlace, to: SPFPlace, edge: SPFEdge }[]
 ---@class SPFEdge
 ---@field to number
 ---@field mode SPFMode
@@ -696,6 +687,10 @@ ShortestPathForeverMesh = nil
 ---@field aboard? boolean
 ---@field estimated? boolean
 ---@field yards? number
+---@field pending? { from: SPFPlace, to: SPFPlace, lower: number }
+---@field present? boolean
+---@field charge? number
+---@field transfer? boolean
 ---@field teleport? SPFTeleportPlace
 ---@field partyPortal? SPFPartyPortal
 ---@field ready? number
@@ -711,6 +706,7 @@ ShortestPathForeverMesh = nil
 ---@field wait number[]
 ---@field estimated boolean[]
 ---@field discarded boolean[]
+---@field pending (SPFEdge|nil)[]
 ---@field count? number
 
 ---@class SPFEndEntrances
@@ -748,6 +744,9 @@ ShortestPathForeverMesh = nil
 ---@field next? integer the first of order that may be unsettled
 ---@field current? SPFPathJob the walk a batch is measuring
 ---@field batch? { job: SPFPathJob, resume: fun(): SPFPathJob } a batch's search (Mesh.FindMany)
+---@field lazy? boolean a batch prices only targets job.add asks for (Routing/Path.lua)
+---@field add fun(target: SPFPoint): integer
+---@field adding table<integer, boolean> targets already asking for their walk
 ---@field offmesh? boolean a batch's own point is off the mesh
 ---@field offSide? "start"|"goal"|"both" the end of a cost walk off the mesh (Routing/MeshPath.lua)
 ---@field draw? boolean a walk or decode someone waits to see: it runs before cost walks not yet started (MeshQueue.lua)

@@ -13,7 +13,7 @@ local Path = {}
 ns.Path = Path
 
 local Mesh, T = ns.Mesh, ns.MeshTile
-local huge, sqrt, max = math.huge, math.sqrt, math.max
+local huge, sqrt = math.huge, math.sqrt
 
 -- Plain work runs under the frame allowance the walks also use (Mesh.Allowance, Routing/MeshQueue.lua): the two
 -- queues share it.
@@ -306,26 +306,35 @@ end
 
 -- Target `i` settled: its cost, or false. The answers go to progress while the batch runs; a paused batch keeps them
 -- on the job for whoever resumes it. job.radius moves on to what every target still unsettled costs at least: the
--- nearest of them in the plane, or the search's own bound once it gives one, as the planner's charges count.
-local function settled(job, i, cost, reason, bound)
+-- nearest of them in the plane. A lazy batch never completes: each request settles on its own and later ones follow.
+local function settled(job, i, cost, reason)
 	if job.cancelled or job.done then
 		return
 	end
 	if reason == "error" then
+		job.adding = {}
 		return finished(job, "error")
 	end
 	job.costs[i] = cost or false
+	job.adding[i] = nil
 	-- A walk off the mesh found no triangle on the map for either end, the batch's own point included.
 	if reason == "offmesh" then
 		job.offmesh = true
 	end
 	job.revision = job.revision + 1
+	if job.lazy then
+		job.radius = huge
+		if not job.paused and job.progress then
+			job.progress(job.costs, nil, job)
+		end
+		return
+	end
 	local order = job.order
 	while job.next <= #order and job.costs[order[job.next]] ~= nil do
 		job.next = job.next + 1
 	end
 	local n = order[job.next]
-	job.radius = n and max(plane(job.from, job.targets[n]), bound or 0) or huge
+	job.radius = n and plane(job.from, job.targets[n]) or huge
 	if not n then
 		finished(job, job.offmesh and "offmesh" or nil)
 	elseif not job.paused and job.progress then
@@ -351,9 +360,9 @@ local function search(job)
 		job.waterWalking,
 		job.reverse,
 		job.hazards,
-		function(k, cost, reason, bound)
+		function(k, cost, reason)
 			Path.after(function()
-				settled(job, index[k], cost, reason, bound)
+				settled(job, index[k], cost, reason)
 			end)
 		end,
 		function()
@@ -367,11 +376,68 @@ local function search(job)
 	batch.job.owner = job
 end
 
+local function SamePoint(a, b)
+	return a.map == b.map and a.x == b.x and a.y == b.y and a.z == b.z
+end
+
+-- A lazy batch's next request: the index of `target` (appended when the batch did not know it) and its walk's search.
+-- The cost arrives through progress like any other settle, and asking again for a settled or searching target only
+-- returns its index.
+---@param target SPFPoint
+---@return integer
+local function add(job, target)
+	local index
+	for i, known in ipairs(job.targets) do
+		if SamePoint(known, target) then
+			index = i
+			break
+		end
+	end
+	if not index then
+		index = #job.targets + 1
+		job.targets[index], job.order[index] = target, index
+	end
+	if job.costs[index] ~= nil or job.adding[index] or job.done or job.cancelled then
+		return index
+	end
+	job.adding[index] = true
+	job.revision = job.revision + 1
+	if not job.batch then
+		-- One mesh batch for every request: its source spread, gate search and long-range layer are shared by each
+		-- target, so a later request costs its own end and walk, never the batch's setup again.
+		job.batch = Mesh.FindMany(
+			job.map,
+			job.from,
+			job.targets,
+			job.waterWalking,
+			job.reverse,
+			job.hazards,
+			function(i, cost, reason)
+				Path.after(function()
+					settled(job, i, cost, reason)
+				end)
+			end,
+			function()
+				return job.paused or job.cancelled
+			end,
+			job.store,
+			job.role,
+			job.targetRole,
+			true
+		)
+	end
+	job.batch.add(job.targets[index])
+	job.current = job.batch.job
+	job.current.owner = job
+	return index
+end
+
 -- Walk costs from one point to many: callback(costs, reason, job) completes once and progress(costs, nil, job) runs
 -- as each target settles. costs[i] is nil until settled, then the running-yard cost or false when no walk joins them;
--- reverse measures each target's walk to `from`. job.radius is a bound on every unsettled walk, as the hazard
--- profile charges it (math.huge once all are settled). A map with no walking data completes with every
--- cost false and reason "nodata".
+-- reverse measures each target's walk to `from`. job.radius is the nearest unsettled target's distance in the plane,
+-- as every later target is at least that far; a lazy batch has no radius because its targets wait on request.
+-- A map with no walking data completes with every cost false and reason "nodata". A lazy batch prices only the
+-- targets job.add(target) asks for, one at a time, sharing this batch's end store and swimming mode.
 ---@param map number
 ---@param from SPFPoint
 ---@param targets SPFPoint[]
@@ -383,8 +449,22 @@ end
 ---@param store SPFEndStore?
 ---@param role string?
 ---@param targetRole string?
+---@param lazy? boolean price only targets job.add asks for
 ---@return SPFPathJob
-function Path.FindMany(map, from, targets, callback, waterWalking, reverse, progress, hazards, store, role, targetRole)
+function Path.FindMany(
+	map,
+	from,
+	targets,
+	callback,
+	waterWalking,
+	reverse,
+	progress,
+	hazards,
+	store,
+	role,
+	targetRole,
+	lazy
+)
 	local job = {
 		map = map,
 		from = from,
@@ -397,6 +477,8 @@ function Path.FindMany(map, from, targets, callback, waterWalking, reverse, prog
 		reverse = reverse,
 		callback = callback,
 		progress = progress,
+		lazy = lazy,
+		adding = {},
 		costs = {},
 		order = {},
 		next = 1,
@@ -404,6 +486,9 @@ function Path.FindMany(map, from, targets, callback, waterWalking, reverse, prog
 		revision = 0,
 		offmesh = false,
 	}
+	function job.add(point)
+		return add(job, point)
+	end
 	if not Mesh.Has(map) then
 		for i = 1, #targets do
 			job.costs[i] = false
@@ -441,6 +526,9 @@ function Path.FindMany(map, from, targets, callback, waterWalking, reverse, prog
 	end)
 	job.valid = true
 	job.radius = job.order[1] and distance[job.order[1]] or huge
+	if lazy then
+		return job
+	end
 	if job.order[1] then
 		search(job)
 	else
@@ -504,7 +592,11 @@ function Path.Resume(job)
 		return
 	end
 	job.paused = false
-	if job.targets then
+	if job.lazy then
+		if job.current and not job.current.done then
+			Mesh.Resume(job.current)
+		end
+	elseif job.targets then
 		-- a batch whose search stopped for the pause queues the rest; one that never started is queued again
 		if job.current.done then
 			job.current = job.batch.resume()

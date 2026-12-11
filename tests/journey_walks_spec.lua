@@ -37,6 +37,7 @@ local ns = {
 assert(loadfile("Journey/JourneyEstimate.lua"))("ShortestPathForever", ns)
 ns.JourneySearch.SamePlace = ns.JourneyEstimate.SamePlace
 assert(loadfile("Routing/LabelHeap.lua"))("ShortestPathForever", ns)
+assert(loadfile("Routing/PlannerWalks.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Planner.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/LegPoints.lua"))("ShortestPathForever", ns)
 assert(loadfile("Journey/JourneyWalks.lua"))("ShortestPathForever", ns)

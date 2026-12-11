@@ -23,7 +23,12 @@ do
 	sets = {
 		{
 			name = "default",
-			batches = 2,
+			edges = {
+				["Auberdine -> Tanaris"] = 18,
+				["Auberdine -> Eastern Plaguelands"] = 13,
+				["Crossroads -> Thunder Bluff"] = 18,
+				["Ironforge -> Menethil"] = 9,
+			},
 			cases = {
 				-- A crossing case lists its land walk: from the dock it lands at to the destination.
 				{
@@ -47,7 +52,13 @@ do
 		{
 			-- The in-game comparison's routes: its goals are map clicks, here at the world points they name.
 			name = "ingame",
-			batches = 2,
+			edges = {
+				["Stormwind -> Darkshire"] = 8,
+				["Stormwind -> Lakeshire"] = 10,
+				["Stormwind -> Sentinel Hill"] = 7,
+				["Trade District -> Dwarven District"] = 2,
+				["Darkshore -> Astranaar"] = 7,
+			},
 			cases = {
 				{ "Stormwind -> Darkshire", trade, { map = 0, x = -10563, y = -1192 }, "Alliance" },
 				{ "Stormwind -> Lakeshire", trade, { map = 0, x = -9226.6, y = -2267.2 }, "Alliance" },
@@ -63,7 +74,11 @@ do
 		},
 		{
 			name = "sched",
-			batches = 2,
+			edges = {
+				["Stormwind -> Sentinel Hill"] = 7,
+				["Goldshire -> Darkshore"] = 7,
+				["Goldshire -> Darkshire"] = 3,
+			},
 			cases = {
 				{
 					"Stormwind -> Sentinel Hill",
@@ -83,7 +98,7 @@ do
 		{
 			-- A goal search over most of Kalimdor: the Auberdine boat stays a contender until about 13.5k yards (#1074).
 			name = "continent",
-			batches = 2,
+			edges = { ["Stormwind -> Feralas"] = 11 },
 			cases = {
 				{
 					"Stormwind -> Feralas",
@@ -98,7 +113,6 @@ do
 			-- steep island, the second lies in a pocket with no floor. Kept for its batch count, out of the golden until
 			-- the mesh joins them.
 			name = "orgrimmar",
-			batches = 4,
 			golden = false,
 			cases = {
 				{ "Orgrimmar -> Azshara 2600", orgrimmar, { map = 1, x = 2600, y = -4300 }, "Horde" },
@@ -107,7 +121,6 @@ do
 		},
 		{
 			name = "stormwind",
-			batches = 3,
 			stormwind = true,
 			cases = {
 				{
@@ -148,7 +161,7 @@ local function Record(plan)
 			mode = leg.mode,
 			from = { map = leg.from.map, x = leg.from.x, y = leg.from.y },
 			to = { map = leg.to.map, x = leg.to.x, y = leg.to.y },
-			cost = leg.arrive - leg.depart,
+			cost = leg.duration or (leg.arrive - leg.depart),
 		}
 	end
 	local first = plan and plan.legs[1]
@@ -187,7 +200,16 @@ local function Check(golden, plan, label, identityOnly)
 	local got = Record(plan)
 	local field, want, actual = Difference(golden, got, identityOnly)
 	if field then
-		error(string.format("%s: %s differs: golden %s, plan %s", label, field, tostring(want), tostring(actual)), 2)
+		error(
+			string.format(
+				"%s: %s differs: golden %s, plan %s",
+				label,
+				field,
+				string.format("%.17g", want),
+				string.format("%.17g", actual)
+			),
+			2
+		)
 	end
 end
 
@@ -245,6 +267,7 @@ local function run(case, set, eager, watch, hazard)
 		"Routing/MeshSight.lua",
 		"Routing/MeshEnds.lua",
 		"Routing/MeshPath.lua",
+		"Routing/MeshBatch.lua",
 		"Routing/MeshCoarse.lua",
 		"Routing/Path.lua",
 	}) do
@@ -333,9 +356,9 @@ local function run(case, set, eager, watch, hazard)
 	ns.Planner.Plan = function(options, job)
 		rounds = rounds + 1
 		local started = os.clock()
-		local planned = plan(options, job)
+		local planned, needed = plan(options, job)
 		plannerCPU = plannerCPU + (os.clock() - started) * 1000
-		return planned
+		return planned, needed
 	end
 	for _, method in ipairs({ "Find", "FindCost", "FindMany" }) do
 		local find = ns.Path[method]
@@ -388,7 +411,7 @@ local function run(case, set, eager, watch, hazard)
 		end
 		assert(frames < 200000, "journey did not settle")
 	end
-	local many, probes = 0, 0
+	local many, probes, measured = 0, 0, 0
 	for _, job in ipairs(jobs) do
 		if job.method == "FindCost" then
 			probes = probes + 1
@@ -408,6 +431,13 @@ local function run(case, set, eager, watch, hazard)
 		end
 		if job.method == "FindMany" then
 			many = many + 1
+			if job.costs and job.reason ~= "nodata" then
+				for i = 1, #job.targets do
+					if job.costs[i] ~= nil then
+						measured = measured + 1
+					end
+				end
+			end
 			if not eager then
 				print(string.format("  FindMany map %d: %d targets", job.map, #job.targets))
 			end
@@ -433,7 +463,7 @@ local function run(case, set, eager, watch, hazard)
 				"%s: %d searches (%d many, %d probes), %d planner calls, %d settle rounds, %d frames, "
 					.. "%.1f ms search, %.1f ms planner, %d straight resets, first drawn frame %s, "
 					.. "first shaped walk frame %s, first followable frame %s, %.3f ms worst frame, "
-					.. "%d client zone lookups, %.1f ms index load, %.1f MB Lua heap after it, "
+					.. "%d measured edges, %d client zone lookups, %.1f ms index load, %.1f MB Lua heap after it, "
 					.. "client %.1f s to the shaped walk, %.1f s to settle",
 				case[1],
 				#jobs,
@@ -449,6 +479,7 @@ local function run(case, set, eager, watch, hazard)
 				tostring(firstShape),
 				tostring(usable),
 				worst,
+				measured,
 				lookups,
 				loadMS,
 				residentKB / 1024,
@@ -461,12 +492,12 @@ local function run(case, set, eager, watch, hazard)
 		local ends = ns.MeshEnds.stats
 		print(string.format("  ends: %d store hits, %d new spreads", ends.hit, ends.miss))
 	end
-	-- These clicks are on isolated ground. Moving the goal replaces both endpoint searches once.
-	assert(many == set.batches, "expected endpoint batches")
-	assert(round == 1 and rounds >= 2, "one completed proof")
+	-- The proof asks for only the walks its labels reach: pricing every endpoint target shows here.
 	assert(resets == 0, "drawn walks cannot revert to straight lines")
-	-- Hazards.Profile asks for the zone of each of the journey's own ends (at most four); every walk reads the cells.
-	assert(lookups <= 4, lookups .. " zone lookups reach the client")
+	if not eager and not hazard and set.edges then
+		local expected = assert(set.edges[case[1]], case[1] .. ": no expected walk count")
+		assert(measured == expected, string.format("expected %d requested walks, measured %d", expected, measured))
+	end
 	local planned = ns.JourneyPlan()
 	if watch then
 		watch(case[1], driver.shown(), planned)

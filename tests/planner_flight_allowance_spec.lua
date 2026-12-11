@@ -4,6 +4,7 @@ assert(loadfile("Transport/Model.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Savings.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/PlanBounds.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/LabelHeap.lua"))("ShortestPathForever", ns)
+assert(loadfile("Routing/PlannerWalks.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Planner.lua"))("ShortestPathForever", ns)
 
 local start = { map = 1, x = 0, y = 0 }
@@ -44,4 +45,3 @@ options.lowerBound = false
 options.walks[1].estimated = true
 local estimated = assert(ns.Planner.Plan(options))
 assert(estimated.legs[1].mode == "flight")
-assert(estimated.needsStart and #estimated.pendingWalks == 1, "the competing walk still needs proof")

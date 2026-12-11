@@ -5,6 +5,7 @@ for _, file in ipairs({
 	"Routing/Savings.lua",
 	"Routing/PlanBounds.lua",
 	"Routing/LabelHeap.lua",
+	"Routing/PlannerWalks.lua",
 	"Routing/Planner.lua",
 	"Routing/LegPoints.lua",
 	"Data/Routes.lua",

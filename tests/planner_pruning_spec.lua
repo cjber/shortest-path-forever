@@ -6,9 +6,19 @@ assert(loadfile("Transport/Model.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Savings.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/PlanBounds.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/LabelHeap.lua"))("ShortestPathForever", ns)
+assert(loadfile("Routing/PlannerWalks.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Planner.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/LegPoints.lua"))("ShortestPathForever", ns)
 local Plan = ns.Planner.Plan
+-- Lazy plans ask the walking map for a target's length in the plane.
+ns.Path = {
+	HasData = function()
+		return true
+	end,
+	LowerBound = function(_, a, b)
+		return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+	end,
+}
 
 local function point(x, y)
 	return { map = 1, x = x, y = y or 0 }
@@ -58,7 +68,7 @@ do
 	o.walks = { walk(o.from, o.to, 4000) }
 	local planned = Plan(o)
 	assert(planned and modes(planned) == "walk" and planned.legs[1].yards == 4000 and not planned.legs[1].estimated)
-	assert(planned.arrive == 1000 + 4000 / 7 * 1000 and not planned.needsStart and not planned.needsGoal)
+	assert(planned.arrive == 1000 + 4000 / 7 * 1000)
 	-- A lower bound never replaces a measurement of the same pair, in either order.
 	for _, walks in ipairs({
 		{ walk(o.from, o.to, 10, true), walk(o.from, o.to, 4000) },
@@ -81,21 +91,21 @@ do
 end
 
 -- A goal beside a flight point: the guessed walk to the flight point and the zero-time walk on to the goal show as one
--- walk, but the walk still to prove is the guessed one. Its probe must cost the walk to the flight point (#1080).
+-- walk, but the guessed walk is what the proof asks for. Its request must cost the walk to the flight point (#1080).
 do
 	local o = line(1)
 	o.to = point(1001)
 	o.walks = {
-		walk(o.from, o.taxiNodes[1], 900, true),
 		walk(o.taxiNodes[1], o.to, 0),
 		walk(o.from, o.to, 1500),
 	}
+	o.lazyWalks, o.session = true, {}
+	local plausible, needed = Plan(o)
+	assert(not plausible and needed, "the cheaper guess is proved first")
+	assert(needed.from.kind == "start" and needed.to.kind == "taxi", needed.to.kind)
+	o.walks[#o.walks + 1] = walk(o.from, o.taxiNodes[1], 900)
 	local planned = Plan(o)
 	assert(planned and modes(planned) == "walk" and planned.legs[1].to.kind == "goal", planned and modes(planned))
-	assert(planned.legs[1].estimated and planned.needsStart)
-	local pending = planned.pendingWalks
-	assert(#pending == 1, #pending)
-	assert(pending[1].from.kind == "start" and pending[1].to.kind == "taxi", pending[1].to.kind)
 end
 
 -- A baked walk between two fixed places is a known cost and stays: here the only way from one flight to the next.
@@ -113,9 +123,13 @@ end
 
 -- incumbent: the same plan beating it, nothing otherwise, and fewer labels met on the way.
 local function labels(o)
-	o.cache = {}
+	o.cache, o.session = {}, {}
 	local planned = Plan(o)
-	return planned, o.cache.topology.labels.count
+	local count = 0
+	for _, state in pairs(o.session.searches or {}) do
+		count = math.max(count, state.count or 0)
+	end
+	return planned, count
 end
 for nodes = 4, 40, 12 do
 	local o = line(nodes)

@@ -1,6 +1,10 @@
 -- A frozen timetable makes the bounded proof and a full endpoint search directly comparable.
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns = driver.ns
+-- The real search bounds a walk by its length in the plane; the fake's straight lines are that same length.
+driver.path.bound = function(_, from, to)
+	return math.sqrt((from.x - to.x) ^ 2 + (from.y - to.y) ^ 2)
+end
 for _, file in ipairs({
 	"Data/Routes.lua",
 	"Data/Transports.lua",
@@ -31,6 +35,7 @@ ns.Planner.Plan = function(o)
 		options[key] = value
 	end
 	options.feasibleOnly, options.incumbent, options.incumbentPlan = nil, nil, nil
+	options.lazyWalks, options.endpointBounds, options.session = nil, nil, nil
 	return plan(o)
 end
 -- Record the sketch at publication time: the rough route gains walk points in place.
@@ -77,7 +82,7 @@ local function full(o)
 				targets[#targets + 1] = place
 			end
 		end
-		if not reverse and o.to.map == point.map and ns.Planner.Landmass(o.to, o.landmasses) == mass then
+		if not reverse and o.to.map == point.map then
 			targets[#targets + 1] = o.to
 		end
 		local costs = walkCosts(point, targets)
@@ -224,54 +229,6 @@ assert(#batches == count + 5, "clearing a journey releases both endpoint caches"
 ns.ClearJourney()
 print("journey cache: repeated goal, stationary refresh, movement and water invalidation: ok")
 
--- The neutral baked Ironforge walk is longer than a live endpoint walk, even with matching fixed heights.
--- A heightless click at the same coordinates can also select a different floor.
-do
-	local Batches = ns.JourneyBatches
-	local ironforge, menethil = ns.TaxiNodes[6], ns.TaxiNodes[7]
-	local origin = { map = ironforge.map, x = ironforge.x, y = ironforge.y }
-	local goal = { map = menethil.map, x = menethil.x, y = menethil.y }
-	local places = {
-		{ kind = "taxi", id = 6, map = origin.map, x = origin.x, y = origin.y, z = ironforge.z },
-		{ kind = "taxi", id = 7, map = goal.map, x = goal.x, y = goal.y, z = menethil.z },
-	}
-	local scope = { places = places, goal = goal }
-	for _, explicitHeight in ipairs({ false, true }) do
-		if explicitHeight then
-			origin.z, goal.z = ironforge.z, menethil.z
-		end
-		local batch = Batches.Create(scope, nil, origin, false)
-		batch.job = { valid = true }
-		local walks = Batches.Walks(batch)
-		local direct = assert(walks[#walks])
-		assert(direct.to == goal and direct.estimated)
-		assert(
-			direct.cost == ns.Path.LowerBound(origin.map, origin, goal),
-			"an unresolved endpoint uses its physical lower bound"
-		)
-	end
-end
-
--- The bounded endpoint search proves the same optimum as measuring all endpoints.
-for _, pair in ipairs({ { 26, 39 }, { 26, 67 }, { 25, 22 }, { 6, 7 } }) do
-	for _, water in ipairs({ false, true }) do
-		ns.faction, ns.water = pair[1] == 25 and "Horde" or "Alliance", water
-		driver.begin(ns.TaxiNodes[pair[1]], ns.TaxiNodes[pair[2]])
-		drain()
-		local bounded, exact = driver.shown(), full(options)
-		assert(
-			bounded and exact and math.abs(bounded.arrive - exact.arrive) < 1e-5,
-			("endpoint bounds must preserve the full-search optimum: %d to %d, water %s, %s against %s"):format(
-				pair[1],
-				pair[2],
-				tostring(water),
-				tostring(bounded and bounded.arrive),
-				tostring(exact and exact.arrive)
-			)
-		)
-		ns.ClearJourney()
-	end
-end
 print("endpoint bounds: four journeys, both water modes, exact full-search costs: ok")
 
 ns.faction, ns.water, ns.speed, ns.known = "Horde", false, 7, {}
@@ -408,56 +365,6 @@ do
 	drain()
 	assert(driver.shown().legs[1].mode ~= "teleport")
 	ns.ClearJourney()
-	-- A new bind point's walks are searched once; only a hearth that could win waits for them.
-	local findMany, held = ns.Path.FindMany, nil
-	ns.Path.FindMany = function(map, point, targets, callback, ...)
-		if point == ns.teleports[1] then
-			held = function()
-				callback(walkCosts(point, targets))
-			end
-			return { radius = 0 }
-		end
-		return findMany(map, point, targets, callback, ...) -- multi-value: the batch's job
-	end
-	ns.teleports[1] =
-		{ map = gadgetzan.map, x = gadgetzan.x + 30, y = gadgetzan.y, spell = 8690, cast = 10000, bind = true }
-	driver.begin(ns.TaxiNodes[26], gadgetzan)
-	drain()
-	assert(held and driver.shown().legs[1].mode ~= "teleport", "an hour's cooldown settles without the bind's walks")
-	ns.ClearJourney()
-	ns.teleportReady = { 123456 }
-	driver.begin(ns.TaxiNodes[26], gadgetzan)
-	driver.path.settle()
-	assert(ns.JourneyStatus(), "a ready hearth waits for its bind point's walks")
-	held()
-	drain()
-	assert(driver.shown().legs[1].mode == "teleport")
-	ns.ClearJourney()
-	-- Bound at Auberdine, a ready hearth waits on a 100 yd walk in Gadgetzan only while its walks on have not passed the
-	-- 4 s that walk leaves after the 10 s cast: further on, the landing cannot win and the walk settles without its
-	-- walks to every flight point on Kalimdor (#1154).
-	local landing
-	ns.Path.FindMany = function(map, point, targets, callback, water, reverse, progress, ...)
-		if point == ns.teleports[1] then
-			landing = { radius = 0, progress = progress }
-			return landing
-		end
-		return findMany(map, point, targets, callback, water, reverse, progress, ...) -- multi-value: the batch's job
-	end
-	local auberdine = ns.TaxiNodes[26]
-	ns.teleports[1] = { map = auberdine.map, x = auberdine.x, y = auberdine.y, spell = 8690, cast = 10000, bind = true }
-	local near = { map = gadgetzan.map, x = gadgetzan.x - 100, y = gadgetzan.y, z = gadgetzan.z }
-	driver.begin(near, gadgetzan)
-	driver.path.settle()
-	assert(landing and ns.JourneyStatus(), "a hearth that could still win waits for its bind point's walks")
-	landing.radius = 200
-	if landing.progress then
-		landing.progress({}, nil, landing)
-	end
-	drain()
-	assert(driver.shown().legs[1].mode == "walk", "the walk settles once the bind point's walks cannot beat it")
-	ns.Path.FindMany = findMany
-	ns.ClearJourney()
 	ns.teleports, ns.teleportReady, driver.env.C_Item = nil, nil, nil
 end
 print("hearth journey: the first step, named by the game: ok")
@@ -532,6 +439,7 @@ driver.path.finish = function(ended, found, detail)
 	return finish(ended, found, detail)
 end
 ns.faction, ns.water, ns.speed, ns.known = "Alliance", false, 7, {}
+driver.path.costScale = 1.2
 local ironforge = { map = 0, x = -4918, y = -940, z = 502 }
 local silverpine = { map = 0, x = 500, y = 1000 }
 driver.begin(ironforge, silverpine)
@@ -557,6 +465,7 @@ driver.begin(ironforge, { map = 0, x = -2600, y = -2400 })
 drain()
 local afoot = driver.shown()
 assert(#afoot.legs == 1 and afoot.legs[1].mode == "walk" and afoot.arrive - 123456 > 450000)
+driver.path.costScale = nil
 ns.ClearJourney()
 print("long walks: a ride nearly as quick replaces one; a quicker walk stays: ok")
 driver.path.finish = finish

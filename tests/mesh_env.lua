@@ -124,6 +124,7 @@ function env.load()
 		"MeshSight",
 		"MeshEnds",
 		"MeshPath",
+		"MeshBatch",
 		"MeshCoarse",
 	}) do
 		assert(loadfile("Routing/" .. file .. ".lua"))("SPF", ns)

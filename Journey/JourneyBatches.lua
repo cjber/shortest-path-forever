@@ -6,8 +6,8 @@ if ns.broken then
 end
 
 -- The endpoint batches JourneySearch.lua runs: one FindMany from where you stand and one back from the goal, each
--- with the fixed places it measures to. What builds a batch, reads its costs as walks and answers a finished job lives
--- here; when to run them stays in the search.
+-- with the fixed places it may price. What builds a batch, reads its measured costs as walks and asks it for one more
+-- target lives here; when to ask stays in the search.
 ---@class SPFJourneyBatches
 local Batches = {}
 ns.JourneyBatches = Batches
@@ -89,68 +89,54 @@ function Batches.Create(scope, previous, point, reverse)
 	}
 end
 
--- The batch's settled costs as walks, a lower bound standing in for each target not yet measured.
+-- Asks the batch for `target`'s walk, appending the target when its point was not one of the fixed places. The cost
+-- arrives through the batch's progress callback, as every measure does.
+---@param batch SPFBatch
+---@param target SPFPoint
+function Batches.Add(batch, target)
+	local index
+	for i, known in ipairs(batch.targets) do
+		if SamePlace(known, target) then
+			index = i
+			break
+		end
+	end
+	if not index then
+		index = #batch.targets + 1
+		batch.targets[index] = target
+	end
+	print("DIAGADD", batch.reverse and "goal" or "start", index, target.kind, target.id, target.map, target.x, target.y)
+	if batch.job then
+		if batch.job.paused then
+			ns.Path.Resume(batch.job)
+		end
+		batch.job.add(batch.targets[index])
+	end
+	return index
+end
+
+-- The batch's measured costs as walks. A target not yet asked for has no walk: the planner holds it as a pending edge
+-- at its plane length until the search asks for it.
 function Batches.Walks(batch)
 	local list = {}
 	if not ns.Path.HasData(batch.point.map) then
 		return list
 	end
-	local radius = batch.job and batch.job.radius or 0
-	for i, target in ipairs(batch.reason ~= "nodata" and batch.targets or {}) do
-		local cost = batch.probes and batch.probes[i]
-		if cost == nil then
-			cost = batch.costs[i]
+	for i, target in ipairs(batch.targets) do
+		local cost = batch.costs[i]
+		if cost ~= nil then
+			list[#list + 1] = {
+				from = batch.reverse and target or batch.point,
+				to = batch.reverse and batch.point or target,
+				cost = cost,
+			}
 		end
-		local estimated = cost == nil
-		if estimated then
-			local lower = ns.Path.LowerBound(batch.point.map, batch.point, target)
-			-- Fixed-place prices can exceed the live search cost, even on the same floors.
-			cost = math.max(lower, radius)
-		end
-		list[#list + 1] = {
-			from = batch.reverse and target or batch.point,
-			to = batch.reverse and batch.point or target,
-			cost = cost,
-			estimated = estimated,
-			-- The batch settles the targets where its point stands first: an unmeasured one is a real walk away.
-			apart = estimated and batch.job and batch.job.valid or nil,
-		}
 	end
 	return list
 end
 
--- A finished batch's answer: its costs, why it found none, and false for each target it never reached.
+-- A batch's answer so far: its costs, why it found none, and the job they arrived on.
+---@param batch SPFBatch
 function Batches.Settle(batch, costs, reason, job)
 	batch.costs, batch.reason, batch.job = costs or {}, reason, job
-	if job.done then
-		batch.done = true
-		for i = 1, #batch.targets do
-			if batch.costs[i] == nil then
-				batch.costs[i] = false
-			end
-		end
-	end
-end
-
--- The walks a plan still needs, each one a probe to queue, and whether one is already being probed.
----@return table[] probes, boolean waiting
-function Batches.Probes(planned, startBatch, goalBatch)
-	local probes, waiting = {}, false
-	for _, leg in ipairs(planned and planned.pendingWalks or {}) do
-		local batch = leg.from.kind == "start" and startBatch or goalBatch
-		local target = batch.reverse and leg.from or leg.to
-		for i, point in ipairs(batch.targets) do
-			if SamePlace(point, target) and batch.costs[i] == nil and (not batch.probes or batch.probes[i] == nil) then
-				batch.probing = batch.probing or {}
-				if batch.probing[i] then
-					waiting = true
-				else
-					batch.probing[i] = true
-					probes[#probes + 1] = { batch = batch, index = i, leg = leg }
-				end
-				break
-			end
-		end
-	end
-	return probes, waiting
 end

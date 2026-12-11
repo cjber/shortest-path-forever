@@ -52,11 +52,6 @@ local function Keys(values)
 	return keys
 end
 
-local function Gap(a, b)
-	local dz = a.z and b.z and a.z - b.z or 0
-	return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2 + dz ^ 2)
-end
-
 -- An unresolved height can still identify a floor by its band. The same ordered endpoints index both prices and paths.
 ---@param point SPFPoint
 ---@return string
@@ -66,28 +61,6 @@ function Planner.PointKey(point)
 	return string.format("%d:%.17g:%.17g:%s%s", point.map, point.x, point.y, z, floor)
 end
 local PointKey = Planner.PointKey
-
--- Endpoint batches supply exact costs or lower bounds in running yards. Index once per plan: repeatedly
--- scanning every measurement for every edge made frequent bounded plans more expensive than their searches.
-local function WalkCost(options, a, b, index)
-	local from = index[a.pointKey]
-	local walk = from and from[b.pointKey]
-	if walk then
-		-- A feasible-only plan keeps just the walks that are known: a lower bound is no route to follow.
-		if options.feasibleOnly and walk.estimated then
-			return false, false
-		end
-		return walk.cost, walk.estimated or false, walk.apart
-	end
-	if options.feasibleOnly or (options.exactMaps and options.exactMaps[a.map]) then
-		return false, false
-	end
-	if options.endpointBounds and ((a.kind == "start") ~= (b.kind == "goal")) and ns.Path.HasData(a.map) then
-		-- A zero bound is not a proved transfer between walks.
-		return ns.Path.LowerBound(a.map, a, b), true, true
-	end
-	return Gap(a, b), true
-end
 
 local NO_SHARES = {}
 
@@ -428,6 +401,9 @@ local function Solve(options, cache, check, weigh)
 		for _, key in ipairs(CACHE_KEYS) do
 			saved[key] = options[key]
 		end
+		-- One walk edge per dynamic pair direction, kept across Solve calls: a lazy label holds its edge while the
+		-- exact cost is searched, and the next Solve refreshes the same edge in place.
+		local walkEdges = ns.PlannerWalks.NewEdges(nodes, pairs)
 		topology = {
 			flightSpeed = flightSpeed,
 			nodes = nodes,
@@ -438,7 +414,7 @@ local function Solve(options, cache, check, weigh)
 			teleports = teleports,
 			counts = counts,
 			options = saved,
-			pairs = pairs,
+			walkEdges = walkEdges,
 			speed = speed,
 		}
 		if cache then
@@ -459,6 +435,11 @@ local function Solve(options, cache, check, weigh)
 				pointKey = PointKey(point),
 			}
 			masses[i] = Planner.Landmass(point, options.landmasses or {})
+		end
+		-- Walk edges address the endpoints by their node tables: a reused graph whose endpoints moved must see the
+		-- plan's own start and goal, not the ones it was built with.
+		for _, item in ipairs(topology.walkEdges) do
+			item.from, item.to = nodes[item.first], nodes[item.last]
 		end
 	end
 	local undiscovered = false
@@ -513,48 +494,7 @@ local function Solve(options, cache, check, weigh)
 		end
 	end
 	-- Every walk into the goal pays the goal zone's charge (Hazards.Charge), so a ride wins only by shortening it (#1300).
-	local direct
-	-- The most any walk's charge adds to an arrival the search weighs: a real-time cutoff stays this far from the label
-	-- scores it is compared with.
-	local maxCharge = 0
-	for pair = 1, #topology.pairs, 2 do
-		check()
-		local from, to = topology.pairs[pair], topology.pairs[pair + 1]
-		local a, b = nodes[from], nodes[to]
-		if a.map == b.map and masses[from] == masses[to] and not (ride and from == start) then
-			for direction = 1, 2 do
-				local first, last = direction == 1 and from or to, direction == 1 and to or from
-				local origin, destination = nodes[first], nodes[last]
-				local yards, estimated, apart
-				if first ~= goal and last ~= start then
-					yards, estimated, apart = WalkCost(options, origin, destination, walkIndex)
-				end
-				if yards then
-					local extra = 0
-					if last == goal and options.hazards and options.hazards.goalZone then
-						extra = options.hazards.Charge(origin.map, origin.x, origin.y, destination.x, destination.y)
-					end
-					local edge = {
-						mode = "walk",
-						duration = (yards + extra) / speed * 1000,
-						yards = yards,
-						estimated = estimated,
-						-- Zero yards join two walks unless the walk's batch knows the ends are on different nodes: an
-						-- estimate of zero is then only a lower bound on a real walk.
-						transfer = yards == 0 and not apart or nil,
-					}
-					Edge(first, last, edge)
-					if extra > 0 then
-						edge.charge = extra / speed * 1000
-						maxCharge = math.max(maxCharge, edge.charge)
-						if first == start then
-							direct = edge
-						end
-					end
-				end
-			end
-		end
-	end
+	local direct, maxCharge = ns.PlannerWalks.Refresh(topology, edges, options, walkIndex, speed, ride, goal, check)
 	-- Keep arrivals on foot separate from transit and flight. Splitting a continuous walk at arbitrary places
 	-- invents fresh straight-line shortcuts around a measured detour (or a blocked walk), so it must be one search.
 	-- Zero-length transfers still connect co-located places and break a flight for boarding costs.
@@ -566,8 +506,23 @@ local function Solve(options, cache, check, weigh)
 	local FLOWN = count * 4
 	---@type table<number, SPFAnchor>?
 	local anchors = options.anchors
-	-- Ignoring arrival modes and revisits gives an admissible remaining-time bound (Routing/PlanBounds.lua).
-	local lower = ns.PlanBounds.Lower(topology, edges, goal, options, check)
+	-- A plan's A* states live in the caller's session, so resolving a pending walk resumes the same frontier instead
+	-- of re-searching. A session belongs to one walk set: another graph or another plan starts a new one.
+	local session = options.session
+	if not session then
+		session = {}
+	end
+	if session.topology ~= topology or not session.searches then
+		session.topology, session.searches, session.lower = topology, {}, nil
+	end
+	session.needed = nil
+	-- Ignoring arrival modes and revisits gives an admissible remaining-time bound (Routing/PlanBounds.lua). Pending
+	-- walks are present at their lower bounds, so this stays admissible as they resolve.
+	local lower = session.lower
+	if not lower then
+		lower = ns.PlanBounds.Lower(topology, edges, goal, options, check)
+		session.lower = lower
+	end
 	local function NewLabels()
 		return {
 			node = {},
@@ -581,183 +536,243 @@ local function Solve(options, cache, check, weigh)
 			wait = {},
 			estimated = {},
 			discarded = {},
+			pending = {},
+			travel = {},
 		}
 	end
-	local function Search(withoutHearth, withoutTeleports, cutoff, ridden, assumeKnown, ownLabels, requireFlight)
-		local labels
-		if ownLabels then
-			labels = NewLabels()
-		else
-			labels = topology.labels or NewLabels()
-			for i = 1, labels.count or 0 do
-				labels.discarded[i], labels.edge[i], labels.walking[i] = nil, nil, nil
-			end
-			topology.labels = labels
-		end
+	local function NewSearchState()
+		local labels = NewLabels()
 		labels.node[1], labels.state[1], labels.time[1] = start, start, options.now
 		labels.walking[1] = 0
+		labels.key[1], labels.parent[1] = options.now + (lower[start] or math.huge), nil
+		local states = { [start] = { 1 } }
+		local heap = ns.LabelHeap.New(labels)
+		heap:push(1)
+		return { labels = labels, states = states, heap = heap, count = 1, paused = {} }
+	end
+	local function Search(withoutHearth, withoutTeleports, cutoff, ridden, assumeKnown, requireFlight)
+		local key = string.format(
+			"%s:%s:%s:%s:%s:%s",
+			withoutHearth and 1 or 0,
+			withoutTeleports and 1 or 0,
+			cutoff and string.format("%.17g", cutoff) or "",
+			ridden and 1 or 0,
+			assumeKnown and 1 or 0,
+			requireFlight and 1 or 0
+		)
+		local state = session.searches[key]
+		if state and state.done then
+			return state.result
+		end
+		if not state then
+			state = NewSearchState()
+			session.searches[key] = state
+		end
+		local labels, states, heap = state.labels, state.states, state.heap
+		local labelCount = state.count
 		local walkingLimit = ridden and (cutoff - options.now) / 2
 		-- The cutoff is a real arrival; labels are scored with the goal-zone charge, so they are pruned by a score that
 		-- no route arriving before the cutoff can exceed.
 		local scoreCutoff = cutoff and cutoff + maxCharge
-		labels.key[1], labels.parent[1] = options.now + (lower[start] or math.huge), nil
-		local labelCount = 1
-		labels.count = 1
-		local states = { [start] = { 1 } }
-		local heap = ns.LabelHeap.New(labels)
-		heap:push(1)
+		-- One node's edges, relaxed into labels. A pending walk keeps its lower bound here; the label it makes is never
+		-- settled until the walk's exact cost arrives, so no route is proved on a guess.
+		local function relaxEdge(current, edge)
+			local node, earliest = labels.node[current], labels.time[current]
+			local arrival = labels.state[current]
+			local flown = arrival > FLOWN
+			arrival = flown and arrival - FLOWN or arrival
+			local flying = arrival > FLIGHT and arrival <= WALKED
+			local walked = arrival > WALKED
+			local learned = arrival > LEARNED
+			-- A flight may only leave, land at or connect through flight points the character knows. Walking to an
+			-- unknown flight master learns that one point in person, so only its departure may fly; every landing and
+			-- connecting point still has to be known. A gossip landing is the same in-person arrival.
+			local canLeaveNode = assumeKnown or not flying or not nodes[node].undiscovered
+			learned = learned or (labels.edge[current] ~= nil and labels.edge[current].gossip == true)
+			local usesFlight = requireFlight and (flown or edge.mode == "flight")
+			local canLeave = canLeaveNode and (not requireFlight or edge.to ~= goal or usesFlight)
+			if edge.mode == "flight" and not assumeKnown then
+				local departureKnown = not nodes[node].undiscovered or learned
+				if not departureKnown or (nodes[edge.to].undiscovered and not edge.gossip) then
+					canLeave = false
+				end
+			end
+			if withoutHearth and edge.teleport and edge.teleport.bind then
+				canLeave = false
+			end
+			if withoutTeleports and edge.teleport and not edge.partyPortal and not edge.teleport.bind then
+				canLeave = false
+			end
+			if walked and edge.mode == "walk" and not edge.transfer then
+				canLeave = false
+			end
+			if ridden and edge.to == goal and edge.mode == "walk" and not ns.PlanBounds.Rode(labels, current) then
+				canLeave = false
+			end
+			if canLeave and lower[edge.to] and not ns.PlanBounds.Revisits(labels, current, edge.to) then
+				local wait, estimated, duration = 0, edge.estimated or false, edge.duration
+				if edge.route and not edge.aboard then
+					local route = options.routes[edge.route]
+					---@type SPFAnchor?
+					local anchor = anchors and anchors[edge.route]
+					if anchor then
+						local _, _, departIn = Model.VisitAt(route, edge.stop, anchor, earliest)
+						wait = departIn
+						if anchor.stops then
+							duration = Model.RideTime(route, edge.stop, edge.alighting, anchor)
+						end
+					else
+						wait, estimated = route.period / 2, true
+					end
+				elseif edge.ready then
+					wait = math.max(0, edge.ready - earliest)
+				end
+				local depart = earliest + wait
+				local finish = depart + duration
+				local boarding = 0
+				if edge.mode == "flight" and not flying then
+					boarding = BOARDING
+					finish = finish + boarding
+				end
+				-- A gossip flight ends on the ground at its landing: flying on means talking to that flight master.
+				local target = edge.to + (edge.mode == "flight" and not edge.gossip and FLIGHT or 0)
+				if edge.mode == "walk" then
+					if nodes[edge.to].undiscovered and not assumeKnown then
+						-- Standing at this master is what unlocks its flights, so this arrival is the one
+						-- departure the route may use while unknown.
+						target = edge.to + LEARNED
+					elseif walked or not edge.transfer then
+						target = edge.to + WALKED
+					end
+				end
+				target = usesFlight and target + FLOWN or target
+				local peers = states[target] or {}
+				-- A label that cannot arrive before the cutoff leads nowhere, and dominates nothing that could: a peer
+				-- at the same node has the same remaining bound.
+				local dominated = scoreCutoff ~= nil and finish + lower[edge.to] >= scoreCutoff
+				local walking
+				if ridden and not dominated then
+					walking = labels.walking[current] + (edge.mode == "walk" and finish - earliest or 0)
+					-- A short flight that leaves most of the trip on foot is still a long walk (#86, #1102).
+					-- Reject those goals before they can dominate a qualifying arrival (#1104).
+					dominated = walking >= walkingLimit or (edge.to == goal and walking * 2 >= finish - options.now)
+				end
+				-- A ridden label dominates only by arriving at the same time with no more walking. An earlier arrival can
+				-- catch an earlier boat, and the later label's wait for the next one counts as riding, so arriving first
+				-- does not keep the walking share below half. At the goal there is no suffix: first and least walking wins.
+				local sameTime = ridden and edge.to ~= goal
+				if not dominated then
+					-- The first offer only needs a valid incumbent. The exact proof retains the visited-set
+					-- alternatives that this preliminary search can discard.
+					for _, peer in ipairs(peers) do
+						if
+							not labels.discarded[peer]
+							and labels.time[peer] <= finish
+							and (not ridden or labels.walking[peer] <= walking)
+							and (not sameTime or labels.time[peer] == finish)
+							and (options.lowerBound or not labels.pending[peer])
+							and (options.feasibleOnly or ns.PlanBounds.Subset(labels, peer, current, edge.to))
+						then
+							dominated = true
+							break
+						end
+					end
+				end
+				if not dominated then
+					labelCount = labelCount + 1
+					labels.count = labelCount
+					local id = labelCount
+					labels.node[id], labels.state[id], labels.time[id] = edge.to, target, finish
+					if ridden then
+						labels.walking[id] = walking
+					end
+					labels.key[id], labels.parent[id], labels.edge[id] = finish + lower[edge.to], current, edge
+					labels.depart[id], labels.wait[id], labels.estimated[id] = depart, wait, estimated
+					-- The leg's own travel time (its wait is shown apart), never a clock reading's difference.
+					labels.travel[id] = duration + boarding
+					labels.pending[id] = edge.pending and edge or nil
+					-- An optimistic label may not discard a real one: the exact walk could arrive later than the bound.
+					if not labels.pending[id] then
+						for _, peer in ipairs(peers) do
+							if
+								not labels.discarded[peer]
+								and finish <= labels.time[peer]
+								and (not ridden or walking <= labels.walking[peer])
+								and (not sameTime or finish == labels.time[peer])
+								and (options.feasibleOnly or ns.PlanBounds.Subset(labels, id, peer))
+							then
+								labels.discarded[peer] = true
+							end
+						end
+					end
+					states[target] = peers
+					peers[#peers + 1] = id
+					heap:push(id)
+				end
+			end
+		end
+		local function expand(current)
+			local node = labels.node[current]
+			for _, edge in ipairs(edges[node]) do
+				relaxEdge(current, edge)
+			end
+		end
+		-- The pending label that stopped the last Solve: its edge is exact now, or still waiting for the batch.
+		if state.paused then
+			local current = state.paused[1]
+			state.paused = nil
+			local edge = labels.pending[current]
+			if edge then
+				if edge.pending then
+					heap:push(current)
+				else
+					labels.discarded[current], labels.pending[current] = true, nil
+					if edge.present then
+						relaxEdge(labels.parent[current], edge)
+					end
+				end
+			end
+		end
+		local function finish(result)
+			state.done, state.result, state.count = true, result, labelCount
+			return result
+		end
 		local finishAt
 		while heap:size() > 0 do
 			check()
 			local current = heap:pop()
 			if scoreCutoff and labels.key[current] >= scoreCutoff then
-				return nil
+				return finish(nil)
 			end
 			if not labels.discarded[current] then
-				local node, earliest = labels.node[current], labels.time[current]
-				local state = labels.state[current]
-				local flown = state > FLOWN
-				state = flown and state - FLOWN or state
-				if node == goal then
-					finishAt = current
-					break
-				end
-				local flying = state > FLIGHT and state <= WALKED
-				local walked = state > WALKED
-				local learned = state > LEARNED
-				-- A flight may only leave, land at or connect through flight points the character knows. Walking to
-				-- an unknown flight master learns that one point in person, so only its departure may fly; every
-				-- landing and connecting point still has to be known. A gossip landing is the same in-person arrival.
-				local canLeaveNode = assumeKnown or not flying or not nodes[node].undiscovered
-				learned = learned or (labels.edge[current] ~= nil and labels.edge[current].gossip == true)
-				for _, edge in ipairs(edges[node]) do
-					local usesFlight = requireFlight and (flown or edge.mode == "flight")
-					local canLeave = canLeaveNode and (not requireFlight or edge.to ~= goal or usesFlight)
-					if edge.mode == "flight" and not assumeKnown then
-						local departureKnown = not nodes[node].undiscovered or learned
-						if not departureKnown or (nodes[edge.to].undiscovered and not edge.gossip) then
-							canLeave = false
-						end
+				local pending = labels.pending[current]
+				-- Only an exact walk can settle a label. A bound answer takes the lower bound as an earlier arrival.
+				if pending and not options.lowerBound then
+					if pending.pending then
+						session.needed = pending.pending
+						state.paused = { current }
+						state.count = labelCount
+						return nil
 					end
-					if withoutHearth and edge.teleport and edge.teleport.bind then
-						canLeave = false
+					-- Its walk resolved while the label waited: its time was a bound, so relax its parent again.
+					labels.discarded[current], labels.pending[current] = true, nil
+					relaxEdge(labels.parent[current], labels.edge[current])
+				else
+					if pending then
+						labels.pending[current] = nil
 					end
-					if withoutTeleports and edge.teleport and not edge.partyPortal and not edge.teleport.bind then
-						canLeave = false
+					if labels.node[current] == goal then
+						finishAt = current
+						break
 					end
-					if walked and edge.mode == "walk" and not edge.transfer then
-						canLeave = false
-					end
-					if
-						ridden
-						and edge.to == goal
-						and edge.mode == "walk"
-						and not ns.PlanBounds.Rode(labels, current)
-					then
-						canLeave = false
-					end
-					if canLeave and lower[edge.to] and not ns.PlanBounds.Revisits(labels, current, edge.to) then
-						local wait, estimated, duration = 0, edge.estimated or false, edge.duration
-						if edge.route and not edge.aboard then
-							local route = options.routes[edge.route]
-							---@type SPFAnchor?
-							local anchor = anchors and anchors[edge.route]
-							if anchor then
-								local _, _, departIn = Model.VisitAt(route, edge.stop, anchor, earliest)
-								wait = departIn
-								if anchor.stops then
-									duration = Model.RideTime(route, edge.stop, edge.alighting, anchor)
-								end
-							else
-								wait, estimated = route.period / 2, true
-							end
-						elseif edge.ready then
-							wait = math.max(0, edge.ready - earliest)
-						end
-						local depart = earliest + wait
-						local finish = depart + duration
-						if edge.mode == "flight" and not flying then
-							finish = finish + BOARDING
-						end
-						-- A gossip flight ends on the ground at its landing: flying on means talking to that flight master.
-						local target = edge.to + (edge.mode == "flight" and not edge.gossip and FLIGHT or 0)
-						if edge.mode == "walk" then
-							if nodes[edge.to].undiscovered and not assumeKnown then
-								-- Standing at this master is what unlocks its flights, so this arrival is the one
-								-- departure the route may use while unknown.
-								target = edge.to + LEARNED
-							elseif walked or not edge.transfer then
-								target = edge.to + WALKED
-							end
-						end
-						target = usesFlight and target + FLOWN or target
-						local peers = states[target] or {}
-						-- A label that cannot arrive before the cutoff leads nowhere, and dominates nothing that could: a peer
-						-- at the same node has the same remaining bound.
-						local dominated = scoreCutoff ~= nil and finish + lower[edge.to] >= scoreCutoff
-						local walking
-						if ridden and not dominated then
-							walking = labels.walking[current] + (edge.mode == "walk" and finish - earliest or 0)
-							-- A short flight that leaves most of the trip on foot is still a long walk (#86, #1102).
-							-- Reject those goals before they can dominate a qualifying arrival (#1104).
-							dominated = walking >= walkingLimit
-								or (edge.to == goal and walking * 2 >= finish - options.now)
-						end
-						-- A ridden label dominates only by arriving at the same time with no more walking. An earlier arrival can
-						-- catch an earlier boat, and the later label's wait for the next one counts as riding, so arriving first
-						-- does not keep the walking share below half. At the goal there is no suffix: first and least walking wins.
-						local sameTime = ridden and edge.to ~= goal
-						if not dominated then
-							-- The first offer only needs a valid incumbent. The exact proof retains the visited-set
-							-- alternatives that this preliminary search can discard.
-							for _, peer in ipairs(peers) do
-								if
-									not labels.discarded[peer]
-									and labels.time[peer] <= finish
-									and (not ridden or labels.walking[peer] <= walking)
-									and (not sameTime or labels.time[peer] == finish)
-									and (options.feasibleOnly or ns.PlanBounds.Subset(labels, peer, current, edge.to))
-								then
-									dominated = true
-									break
-								end
-							end
-						end
-						if not dominated then
-							labelCount = labelCount + 1
-							labels.count = labelCount
-							local id = labelCount
-							labels.node[id], labels.state[id], labels.time[id] = edge.to, target, finish
-							if ridden then
-								labels.walking[id] = walking
-							end
-							labels.key[id], labels.parent[id], labels.edge[id] = finish + lower[edge.to], current, edge
-							labels.depart[id], labels.wait[id], labels.estimated[id] = depart, wait, estimated
-							for _, peer in ipairs(peers) do
-								if
-									not labels.discarded[peer]
-									and finish <= labels.time[peer]
-									and (not ridden or walking <= labels.walking[peer])
-									and (not sameTime or finish == labels.time[peer])
-									and (options.feasibleOnly or ns.PlanBounds.Subset(labels, id, peer))
-								then
-									labels.discarded[peer] = true
-								end
-							end
-							states[target] = peers
-							peers[#peers + 1] = id
-							heap:push(id)
-						end
-					end
+					expand(current)
 				end
 			end
 		end
-		labels.count = labelCount
 		if not finishAt then
-			return nil
+			return finish(nil)
 		end
 		local reversed, legs, current = {}, {}, finishAt
-		local needsStart, needsGoal, pendingWalks = false, false, {}
 		while labels.parent[current] do
 			local edge = labels.edge[current]
 			local leg = {
@@ -766,6 +781,7 @@ local function Solve(options, cache, check, weigh)
 				to = nodes[labels.node[current]],
 				depart = labels.depart[current],
 				arrive = labels.time[current],
+				duration = labels.travel[current],
 				wait = labels.wait[current],
 				estimated = labels.estimated[current],
 				route = edge.route,
@@ -781,15 +797,6 @@ local function Solve(options, cache, check, weigh)
 				partyPortal = edge.partyPortal,
 				ready = edge.ready,
 			}
-			-- Zero-cost lower bounds may disappear from the displayed steps, but still need proof.
-			if leg.mode == "walk" and leg.estimated then
-				if leg.from.kind == "start" or leg.to.kind == "goal" or leg.from.custom or leg.to.custom then
-					-- Its own record, so the probe costs this estimated walk, not one merged below (#1080).
-					pendingWalks[#pendingWalks + 1] = { mode = "walk", from = leg.from, to = leg.to, estimated = true }
-				end
-				needsStart = needsStart or leg.from.kind == "start"
-				needsGoal = needsGoal or (leg.to.kind == "goal" and leg.from.kind ~= "start")
-			end
 			reversed[#reversed + 1] = leg
 			current = labels.parent[current]
 		end
@@ -799,6 +806,7 @@ local function Solve(options, cache, check, weigh)
 			local chained = leg.mode == "flight" and preceding.mode == "flight" and not (leg.gossip or preceding.gossip)
 			if chained and last then
 				last.to, last.arrive = leg.to, leg.arrive
+				last.duration = last.duration + leg.duration
 				last.hops[#last.hops + 1] = leg.hops[1]
 				-- Connecting hops stay in flight; only the initial departure pays boarding.
 				last.estimated = last.estimated or leg.estimated
@@ -806,6 +814,7 @@ local function Solve(options, cache, check, weigh)
 				-- A zero-time walk to a place the walk before already reaches (both snap to one walking-map node)
 				-- extends that walk, or it would end short of where the walk really ends.
 				last.to, last.arrive = leg.to, leg.arrive
+				last.duration = last.duration + leg.duration
 				last.yards = (last.yards or 0) + (leg.yards or 0)
 				last.estimated = last.estimated or leg.estimated
 				-- The old end's geometry does not reach the new one.
@@ -821,18 +830,12 @@ local function Solve(options, cache, check, weigh)
 			charged = arrive
 			arrive = labels.depart[finishAt] + final.yards / speed * 1000
 			legs[#legs].arrive = arrive
+			legs[#legs].duration = final.yards / speed * 1000
 		end
 		if cutoff and arrive >= cutoff then
-			return nil
+			return finish(nil)
 		end
-		return {
-			arrive = arrive,
-			charged = charged,
-			legs = legs,
-			needsStart = needsStart,
-			needsGoal = needsGoal,
-			pendingWalks = pendingWalks,
-		}
+		return finish({ arrive = arrive, charged = charged, legs = legs })
 	end
 	-- A walk with no flight at all may still be walking only because the flight point it would use has not been
 	-- discovered. Proving that needs a second search that treats every node as known: only a route it finds that
@@ -854,7 +857,7 @@ local function Solve(options, cache, check, weigh)
 			return nil
 		end
 		local faster = Search(withoutHearth, withoutTeleports, plan.arrive, false, true, true)
-		if not faster then
+		if session.needed or not faster then
 			return nil
 		end
 		local maps
@@ -873,6 +876,9 @@ local function Solve(options, cache, check, weigh)
 	-- options.incumbent, an arrival already in hand, ends the search for anything that cannot beat it: no route
 	-- then means the incumbent stands. Its plan still passes through hearth, teleport and long-walk preferences below.
 	local planned = Search(withoutHearth, withoutTeleports, options.incumbent)
+	if session.needed then
+		return nil, session.needed
+	end
 	-- The incumbent is a score, never below the arrival of what beats it, and what beats it must beat that score.
 	if planned and options.incumbent and (planned.charged or planned.arrive) >= options.incumbent then
 		planned = nil
@@ -881,7 +887,7 @@ local function Solve(options, cache, check, weigh)
 	-- options.lowerBound asks how soon any route could arrive. The preferences below trade arrival for a cooldown or a
 	-- ride, so a walk measured longer could unlock a faster route they dropped here: a bound skips them.
 	if options.lowerBound then
-		return planned
+		return planned, nil
 	end
 	local hearthMinimum = math.max(options.hearthMinimumSavings or 0, HEARTH_MINIMUM_SAVING) * 1000
 	local teleportMinimum = (options.teleportMinimumSavings or 0) * 1000
@@ -894,12 +900,18 @@ local function Solve(options, cache, check, weigh)
 	planned, withoutHearth, withoutTeleports = ns.Savings.Apply(planned, function(hearth, noTeleports, cutoff)
 		return Search(hearth, noTeleports, cutoff)
 	end, savings)
+	if session.needed then
+		return nil, session.needed
+	end
 	if next(taxis) and (options.flightAllowance or 0) > 0 then
 		local flight = ns.Savings.PreferFlight(planned, options.flightAllowance or 0, function(cutoff)
-			return Search(true, withoutTeleports or teleportMinimum > 0, cutoff, false, false, false, true)
+			return Search(true, withoutTeleports or teleportMinimum > 0, cutoff, false, false, true)
 		end)
+		if session.needed then
+			return nil, session.needed
+		end
 		if flight then
-			return flight
+			return flight, nil
 		end
 	end
 	-- A long way on foot is one line with nothing to follow through whatever lies between, so a ride nearly as quick
@@ -913,19 +925,28 @@ local function Solve(options, cache, check, weigh)
 	then
 		withoutTeleports = withoutTeleports or teleportMinimum > 0
 		local ridden = Search(true, withoutTeleports, options.now + (planned.arrive - options.now) * RIDE_MARGIN, true)
+		if session.needed then
+			return nil, session.needed
+		end
 		if ridden then
 			ridden.preferred = true
 			MarkUnknownFlight(ridden)
-			return ridden
+			if session.needed then
+				return nil, session.needed
+			end
+			return ridden, nil
 		end
 	end
 	if planned then
 		MarkUnknownFlight(planned)
+		if session.needed then
+			return nil, session.needed
+		end
 		local walked = direct and direct.yards / speed * 1000
 		local margin = walked and walked >= LONG_WALK and RIDE_MARGIN or 1
 		planned.rideNote = ns.Savings.RideNote(planned, walked and walked * margin, options.now, options.hazards)
 	end
-	return planned
+	return planned, nil
 end
 
 local CHECK_EVERY = 16
@@ -933,7 +954,7 @@ local function NoCheck() end
 
 ---@param options SPFPlanOptions
 ---@param job SPFPathJob? the path job this plan runs in ; nil runs it whole in the caller's frame
----@return SPFPlan?
+---@return SPFPlan?, table? pendingWalk when a pending edge must be measured before the plan can be proved
 local function Plan(options, job)
 	local cache = options.cache
 	local holder = cache and cache.busy
@@ -962,11 +983,11 @@ local function Plan(options, job)
 			cache.busy = job
 		end
 	end
-	local planned = Solve(options, cache, check, weigh)
+	local planned, needed = Solve(options, cache, check, weigh)
 	if cache and cache.busy == job then
 		cache.busy = nil
 	end
-	return planned
+	return planned, needed
 end
 
 Planner.Plan = Plan

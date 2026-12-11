@@ -202,11 +202,25 @@ local function Earliest(job, options)
 		-- The direct walk's zone charge can hide a quicker arrival that would win once a ride gets longer.
 		options.hazards = setmetatable({ goalZone = false }, { __index = hazards })
 	end
-	local bound = options.lowerBound
-	options.lowerBound = true
+	local bound, session = options.lowerBound, options.session
+	options.lowerBound, options.session = true, nil
 	local plan = ns.Planner.Plan(options, job)
-	options.lowerBound, options.hazards = bound, hazards
+	options.lowerBound, options.session, options.hazards = bound, session, hazards
 	return plan
+end
+
+-- The first walk in the plan that is only a lower bound and must be measured: a departure's cost is shared.
+local function Estimated(plan)
+	for index = 1, #plan.legs do
+		local leg = plan.legs[index]
+		if
+			leg.mode == "walk"
+			and leg.estimated
+			and (leg.from.kind == "start" or leg.to.kind == "goal" or leg.from.custom or leg.to.custom)
+		then
+			return leg
+		end
+	end
 end
 
 -- Replan on the winning candidate's measured legs. Another ride can become cheaper when a walk grows or is ruled
@@ -226,7 +240,6 @@ local function Plan(job, options, place, walk, bound, ceiling)
 		options.from, options.to = here, goal
 		local hazards = Profile(job, here, goal)
 		options.hazards = hazards
-		options.endpointBounds = true
 		local water = options.waterWalking
 		starts = CostCache(DepartureCache(here), hazards.key, hazards, water)
 		ends = CostCache(landings, place, hazards, water)
@@ -247,35 +260,30 @@ local function Plan(job, options, place, walk, bound, ceiling)
 	if bound then
 		return Earliest(job, options)
 	end
+	options.endpointBounds = true
 	local plan = ns.Planner.Plan(options, job)
-	if not (here and goal and plan) then
-		return plan
-	end
 	while plan do
 		-- Preferences can pick a slower route. Only the earliest possible arrival proves a loss.
-		if ceiling and plan.arrive > ceiling and #plan.pendingWalks > 0 then
+		local pending = Estimated(plan)
+		if ceiling and plan.arrive > ceiling and pending then
 			local earliest = Earliest(job, options)
 			if earliest and earliest.arrive > ceiling then
 				return earliest, true
 			end
 		end
-		local changed = false
-		-- The planner collects walks from goal to start. Price departures first since their costs are shared.
-		for i = #plan.pendingWalks, 1, -1 do
-			local leg = plan.pendingWalks[i]
-			local cache = leg.from.kind == "start" and starts or ends
-			local cost = EndpointCost(job, cache, leg.from, leg.to, options)
-			if cost ~= nil then
-				walks[#walks + 1] = { from = leg.from, to = leg.to, cost = cost }
-				changed = true
-				break -- Replan before starting another endpoint search.
-			end
-		end
-		if not changed then
+		if not pending then
 			return plan
 		end
+		-- The planner collects walks from goal to start. Price departures first since their costs are shared.
+		local cache = pending.from.kind == "start" and starts or ends
+		local cost = EndpointCost(job, cache, pending.from, pending.to, options)
+		if cost == nil then
+			return plan
+		end
+		walks[#walks + 1] = { from = pending.from, to = pending.to, cost = cost }
 		plan = ns.Planner.Plan(options, job)
 	end
+	return plan
 end
 
 ---@class SPFNearbyWalkBatch

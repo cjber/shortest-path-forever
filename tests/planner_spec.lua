@@ -11,6 +11,7 @@ setfenv(model, setmetatable({ C_SpellBook = spellBook }, { __index = _G }))("Sho
 assert(loadfile("Routing/Savings.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/PlanBounds.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/LabelHeap.lua"))("ShortestPathForever", ns)
+assert(loadfile("Routing/PlannerWalks.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Planner.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/LegPoints.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/QuestDestination.lua"))("ShortestPathForever", ns)
@@ -630,7 +631,6 @@ do
 	o.walks = { { from = o.from, to = o.to, cost = 100 }, { from = o.from, to = o.to, cost = 0, estimated = true } }
 	local measured = Plan(o)
 	near(only(measured, "walk").yards, 100)
-	assert(not measured.needsStart)
 	o.walks[3] = { from = o.from, to = o.to, cost = 50 }
 	near(only(Plan(o), "walk").yards, 50)
 end
@@ -650,11 +650,9 @@ do
 	}
 	local bound = Plan(o)
 	near(bound.arrive, o.now + 69 / o.walkSpeed * 1000)
-	assert(bound.needsStart, "a zero bound that may be a transfer is probed")
 	o.walks[2].apart = true
 	local direct = Plan(o)
 	near(only(direct, "walk").yards, 100)
-	assert(not direct.needsStart, "a bound to a place apart from the start must not split the direct walk")
 end
 
 -- The earlier flight arrival has already visited the only onward stop. A later arrival without that
@@ -680,7 +678,7 @@ do
 		{ from = y, to = target, cost = 3 },
 	}
 	local bounded = Plan(o)
-	assert(bounded and not bounded.needsStart and not bounded.needsGoal)
+	assert(bounded)
 	near(bounded.arrive, 10000)
 	o.walks[2].cost, o.walks[2].estimated = 100, false
 	near(Plan(o).arrive, bounded.arrive)
