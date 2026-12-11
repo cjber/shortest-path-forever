@@ -376,6 +376,9 @@ function shim.SetCrazyArrow(self, waypoint)
 	shim.AddWaypoint(self, waypoint[1], waypoint[2], waypoint[3], waypoint)
 end
 
+-- TomTom's own call for putting a waypoint table on its maps and arrow, which addons that mirror TomTom hook.
+shim.SetWaypoint = shim.SetCrazyArrow
+
 -- Yards from where you stand to the waypoint, when it is the shim's and on your continent.
 ---@param waypoint any
 ---@return number?

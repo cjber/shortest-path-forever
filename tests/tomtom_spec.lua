@@ -129,6 +129,7 @@ for _, name in ipairs({
 	"GetClosestWaypoint",
 	"SetClosestWaypoint",
 	"SetCrazyArrow",
+	"SetWaypoint",
 	"GetDistanceToWaypoint",
 	"AddWaypointToCurrentZone",
 }) do

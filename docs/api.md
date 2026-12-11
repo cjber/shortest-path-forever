@@ -441,7 +441,7 @@ TomTom is enabled or loads later; a TomTom switched off in the AddOns list leave
   one set. `TomTom:GetClosestWaypoint()` and `TomTom:SetClosestWaypoint()` return it, as the only one there is.
   `TomTom:GetDistanceToWaypoint(waypoint)` gives its yards from you, on your continent, or `nil`.
 - `TomTom:SetCrazyArrow(waypoint, arrival, title)` on a waypoint table that isn't the current one starts a journey
-  to it.
+  to it `TomTom:SetWaypoint(waypoint)` does the same, so an addon that hooks it works.
 
 Every waypoint belongs to one owner, so a newer one replaces the journey rather than queueing. Turning the
 setting off removes the global and clears any journey it started.
