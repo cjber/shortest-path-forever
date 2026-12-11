@@ -242,4 +242,13 @@ do
 	assert(c.API.CurrentStop("FojjiCore") == 1, "the point is followed after combat")
 end
 
+-- FojjiCore and its Dungeon Journal load before Shortest Path, so the Guides row sees them when settings build.
+do
+	local toc = assert(io.open("ShortestPathForever.toc")):read("*a")
+	local deps = toc:match("## OptionalDeps: ([^\n]*)")
+	for _, name in ipairs({ "FojjiCore", "FojjiCore_DungeonJournal" }) do
+		assert((", " .. deps .. ","):find(", " .. name .. ",", 1, true), name .. " is an OptionalDep")
+	end
+end
+
 print("fojjicore: ok")
