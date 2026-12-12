@@ -176,6 +176,47 @@ class RasterizeLayersTest(unittest.TestCase):
         layers = self.layers({0: sealed, 1: street}, {}, {})
         self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(11.0, 1)])
 
+    def test_reachable_ramp_keeps_an_anchor_below_the_departure_floor(self):
+        upper = dict(self.surface(0, 8, 20), walk_high=-math.inf)
+        ramp = self.surface(5, 7.5, 17.8)
+        ramp["plane"] = (*ramp["c"], -1, 0)
+        landing = self.surface(7.5, 9, 16.55)
+        polys = {0: upper, 1: ramp, 2: landing}
+        seam = ((7.5, 0), (7.5, 8))
+        layers = self.layers(polys, {1: {2}, 2: {1}}, {(1, 2): seam, (2, 1): seam[::-1]})[0]
+        # The first ramp sample is too near the upper floor. Its lower end leaves room for both pieces.
+        self.assertEqual(len(layers), 2)
+        lower, higher = sorted(layers)
+        self.assertEqual(higher[2][0], 0)
+        self.assertIn(lower[2][0], (1, 2))
+        self.assertGreaterEqual(higher[0] - lower[0], gen_nav.CLIMB)
+        for z, _, (pid, point) in layers:
+            self.assertTrue(gen_nav.point_in_convex(*point, polys[pid]["pts"]))
+            self.assertAlmostEqual(z, height(polys[pid], *point))
+
+    def test_reachable_partial_cell_without_centre_or_portal_gets_a_layer(self):
+        fragment = self.surface(5, 7, 10)
+        layers = self.layers({0: fragment}, {}, {}).get(0, [])
+        self.assertEqual(len(layers), 1)
+        z, _, (pid, point) = layers[0]
+        self.assertEqual((z, pid), (10, 0))
+        self.assertTrue(gen_nav.point_in_convex(*point, fragment["pts"]))
+
+    def test_partial_cell_without_other_evidence_requires_round_trip_reach(self):
+        for low, high in ((math.inf, -math.inf), (-math.inf, -math.inf), (math.inf, math.inf)):
+            with self.subTest(walk_low=low, walk_high=high):
+                fragment = dict(self.surface(5, 7, 10), walk_low=low, walk_high=high)
+                self.assertFalse(self.layers({0: fragment}, {}, {}).get(0))
+
+    def test_larger_reachable_component_wins_between_nearby_extra_layers(self):
+        roof = self.surface(0, 8, 150)
+        small = dict(self.surface(0, 8, 109.031), size=6)
+        street = dict(self.surface(5, 7, 106.182), size=126412)
+        # The roof holds the base. A small centre sample must let the larger off-centre street compete.
+        roof["size"] = street["size"]
+        layers = self.layers({0: roof, 1: small, 2: street}, {}, {})[0]
+        self.assertEqual([(z, pid) for z, _, (pid, _) in layers], [(150, 0), (106.182, 2)])
+
     def test_one_way_departure_above_another_floor_stays_a_layer(self):
         ridge = dict(self.surface(0.0, 8.0, 62.0), walk_high=-math.inf)
         lower = self.surface(0.0, 8.0, -56.0)

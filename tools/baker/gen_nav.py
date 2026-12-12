@@ -574,7 +574,7 @@ def rasterize_layers(polys, adj, portal, bounds):
     passage at the poly's height there, because their cells may have no centre inside the mesh.
     """
     ax0, ax1, ay0, ay1 = bounds
-    surf = defaultdict(list)  # cell -> [(component size, height, value, poly, point, late)]
+    surf = defaultdict(list)  # cell -> [(component size, height, value, poly, point, late, alternate)]
 
     def at(x, y):
         gx, gy = int((x - X0) // CS), int((y - Y0) // CS)
@@ -592,14 +592,16 @@ def rasterize_layers(polys, adj, portal, bounds):
         candidates = surf[i]
         ground = not (p["steep"] or p["water"])
         reached = accessible(p, z)
-        # A centre sample on sealed ground must not suppress a reachable part-cell sample.
-        if not any(
-            abs(h - z) < CLIMB
-            and (not ground or not polys[other]["steep"])
-            and (not reached or accessible(polys[other], h))
-            for _, h, _, other, _, _ in candidates
-        ):
-            candidates.append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates)))
+        alternate = False
+        for size, h, _, other, _, _, is_alternate in candidates:
+            if is_alternate or abs(h - z) >= CLIMB or (ground and polys[other]["steep"]):
+                continue
+            if not reached or (size >= p["size"] and accessible(polys[other], h)):
+                return
+            # This reachable sample can replace the nearby smaller or one-way surface at selection.
+            # Until it wins, it cannot suppress another anchor farther down the ramp.
+            alternate = True
+        candidates.append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates), alternate))
 
     for pid in sorted(polys):
         p = polys[pid]
@@ -609,7 +611,7 @@ def rasterize_layers(polys, adj, portal, bounds):
             for gy in range(max(ay0, int((min(ys) - Y0) // CS)), min(ay1 + 1, int((max(ys) - Y0) // CS) + 1)):
                 c = (X0 + (gx + 0.5) * CS, Y0 + (gy + 0.5) * CS)
                 if point_in_convex(c[0], c[1], p["pts"]):
-                    surf[gx * GH + gy].append((p["size"], height(p, *c), v, pid, c, False))
+                    surf[gx * GH + gy].append((p["size"], height(p, *c), v, pid, c, False, False))
     # Portals per cell: two polys joined by one inside a cell (+ MARGIN) are the same piece of surface there.
     edges = defaultdict(list)
     for (u, w), (e1, e2) in portal.items():
@@ -651,11 +653,10 @@ def rasterize_layers(polys, adj, portal, bounds):
         for gx in range(max(ax0, int((min(xs) - X0) // CS)), min(ax1 + 1, int((max(xs) - X0) // CS) + 1)):
             for gy in range(max(ay0, int((min(ys) - Y0) // CS)), min(ay1 + 1, int((max(ys) - Y0) // CS) + 1)):
                 i = gx * GH + gy
-                if i not in stood:
-                    continue
                 x0, y0 = X0 + gx * CS, Y0 + gy * CS
                 c = centroid(clip_convex(p["pts"], (x0, x0 + CS, y0, y0 + CS)))
-                if c is not None:
+                # A reachable clipped polygon supplies its own ground even if the grid removed the floor above it.
+                if c is not None and (i in stood or accessible(p, height(p, *c))):
                     sample(i, pid, c)
 
     def pieces(ss, i):
@@ -693,7 +694,7 @@ def rasterize_layers(polys, adj, portal, bounds):
         # If admission removed every original centre/first sample, the first surviving passage
         # owns the base, as it does when sampling a cell without a centre.
         base = max(first, key=rank.__getitem__, default=0)
-        size, z, _, pid, _, _ = ss[base]
+        size, z, _, pid, _, _, _ = ss[base]
         if polys[pid]["steep"]:
             # Ground within one layer can replace the selected steep base at the same component rank.
             ground = (
