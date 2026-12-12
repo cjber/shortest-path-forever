@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_tools",
-    "revision": "d4b45c9dcca1a67ac9bce9e9f4cc5e2542860eea"
+    "revision": "e8124490cc08727ac5b416aacd8593e84ca34f64"
   },
   "files": {
     "__init__.py": "845dbed90ad519817771603e96839d1ba970007d5a6d997a4a13fef416b8bcd1",
@@ -29,7 +29,7 @@
     "font_glyphs.json": "5e5b709f0b2087196dfef02c19145dffa60841d151011eca00d3d1af6e93fb65",
     "font_glyphs.py": "d86b096fb228598c0c611d6c4bc509304a7a30114fa9ead8446d1629874db395",
     "fsio.py": "a6af0c5ce14823f67f00553dde5c3c014be596e2e4e0b12aaa902349c173e41c",
-    "generated.py": "1544463bb79834d042f7e632536bc08f014a0ef53abab75a81cc14f4d8ad733c",
+    "generated.py": "ed0653ffb6845383d79696b7057509cd6b594c8aad3375f3dc3ba2a2383a9491",
     "identity.py": "6e5b9f43f017ab7e6289f19dcd4a6c1ee6aacb0acb8ff463b1ae4feaca005fe5",
     "interface_paths.txt": "14179c8c508b67347fe98dacbf6f62e0a8ebaacc6a4e9c9ca8c016f8a957233e",
     "latest_build.py": "31d483946a872f5a90f62e03f34dae8b4a78f3516f819f323714687985f6e483",

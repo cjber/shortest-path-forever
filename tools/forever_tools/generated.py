@@ -14,6 +14,7 @@ import os
 import shutil
 import stat
 import subprocess
+import sys
 import tempfile
 from collections.abc import Callable, Generator, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -121,6 +122,14 @@ def make_writable(function: Callable[[str], object], path: str, error: BaseExcep
     function(path)
 
 
+def remove_tree(folder: Path) -> None:
+    """`shutil.rmtree` that makes a read-only folder writable; Python 3.12 renamed the error callback's hook."""
+    if sys.version_info >= (3, 12):
+        shutil.rmtree(folder, onexc=lambda function, path, error: make_writable(function, path, error))
+    else:
+        shutil.rmtree(folder, onerror=lambda function, path, info: make_writable(function, path, info[1]))
+
+
 def sweep_scratch(temporary_root: Path, prefix: str) -> None:
     """Remove the `prefix` scratch folders under `temporary_root` that no running process owns.
 
@@ -142,7 +151,7 @@ def sweep_scratch(temporary_root: Path, prefix: str) -> None:
             except BlockingIOError:
                 continue
             else:
-                shutil.rmtree(folder, onerror=lambda function, path, info: make_writable(function, path, info[1]))
+                remove_tree(folder)
             finally:
                 os.close(descriptor)
 
