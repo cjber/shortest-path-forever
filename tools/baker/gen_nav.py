@@ -462,7 +462,7 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
             dense[g] = loc[i]
             border[key].append((g, lo, hi, z))
     for rc in sorted(landing):  # drops landing in a tile read before the ledge's
-        ends = landing[rc]
+        ends = landing.pop(rc)
         land_drops(rc, ends, read_tile(rc)[0], BASE[rc])
     for a, b, portal in match_borders(border):
         walk.add_border(dense[a], dense[b], portal)
@@ -488,8 +488,9 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
         for blocked in run_clusters(blocked_landings, arcs.items(), jobs, chunksize=1):
             BLOCKED_DROPS.update(blocked)
     down = defaultdict(set)
-    for tile_arcs in arcs.values():
-        for a, b, ledge, land in tile_arcs:
+    # Release the endpoint batches before the continent-wide height searches allocate their arrays.
+    for rc in tuple(arcs):
+        for a, b, ledge, land in arcs.pop(rc):
             if (ledge, land) not in BLOCKED_DROPS:
                 down[find(a)].add(find(b))
                 walk.add_drop(a, ledge[2], b, land[2])

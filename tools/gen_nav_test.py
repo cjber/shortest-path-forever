@@ -647,13 +647,15 @@ class ReachableTest(unittest.TestCase):
             patch.object(gen_nav, "ClusterSurfaces", Collision),
         ):
             for jobs in (1, 2):
-                loads = Path(directory) / "loads"
-                loads.write_text("")
-                self.assertEqual(self.components([remote], tiles=tiles, jobs=jobs), [1, 0, 1])
-                self.assertEqual(gen_nav.BLOCKED_DROPS, {blocked})
-                pid, row, col = map(int, loads.read_text().split())
-                self.assertEqual((row, col), (47, 30))
-                self.assertEqual(pid == os.getpid(), jobs == 1)
+                for seed, kept in ((remote, [1, 0, 1]), (local, [0, 1, 0])):
+                    loads = Path(directory) / "loads"
+                    loads.write_text("")
+                    self.assertEqual(self.components([seed], tiles=tiles, jobs=jobs), kept)
+                    self.assertEqual(gen_nav.WALK_HIGH[0], math.inf if seed == remote else -math.inf)
+                    self.assertEqual(gen_nav.BLOCKED_DROPS, {blocked})
+                    pid, row, col = map(int, loads.read_text().split())
+                    self.assertEqual((row, col), (47, 30))
+                    self.assertEqual(pid == os.getpid(), jobs == 1)
 
     def test_tiles_without_a_fixed_place_are_refused(self):
         with self.assertRaises(SystemExit):
