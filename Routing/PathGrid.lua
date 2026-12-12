@@ -640,15 +640,27 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 		)
 		at_drop = at_drop + 8
 	end
-	if fmt >= 4 and byte(s, at_drop) == 126 then -- packed clearance planes, including upper landings
-		local planes = { stride = last, masks = string.sub(s, at_drop + 1) }
+	local marker = fmt >= 4 and byte(s, at_drop)
+	if marker == 126 or marker == 94 then -- packed clearance planes indexed by target layer
+		local first, stop = at_drop + 1, #s
+		if marker == 94 then
+			first = first + 1
+			stop = first - 1 + byte(s, first - 1) * (2 * last + 1)
+		end
+		local planes = { stride = last, masks = string.sub(s, first, stop) }
+		if marker == 94 then
+			-- Reverse bits share a byte with the forward direction in the adjacent cell.
+			-- The base plane wraps at N and the following floor nodes stay in bake order.
+			planes.base = N
+			st.clearanceShifts = st.clearanceShifts or { [1] = C, [3] = 1, [7] = C + 1, [6] = C - 1 }
+			planes.shifts = st.clearanceShifts
+		end
 		for p = 1, #planes.masks, 2 * last + 1 do
 			planes[byte(planes.masks, p)] = p + 1
 		end
 		links.clearancePlanes = planes
-		return back
-	end
-	if fmt >= 4 and byte(s, at_drop) == 33 then -- packed floor clearance sentinel
+		at_drop = stop + 1
+	elseif marker == 33 then -- packed floor clearance sentinel
 		links.clearanceWet = string.sub(s, at_drop + 1, at_drop + last)
 		links.clearanceNarrow = string.sub(s, at_drop + last + 1, at_drop + 2 * last)
 		at_drop = at_drop + 2 * last + 1
@@ -2048,12 +2060,17 @@ local function dryBlocked(links, node, direction, layer, offCentre)
 	if links.clearancePlanes then
 		local planes = links.clearancePlanes
 		local offset = planes[layer]
-		if not offset then
-			return false
+		if offset then
+			if planes.shifts and node < planes.base then
+				local shift = planes.shifts[direction]
+				if shift then
+					node = (node - shift) % planes.base
+				end
+			end
+			local bit = directionBits[direction]
+			return floor(byte(planes.masks, offset + node) / bit) % 2 == 1
+				or (offCentre and floor(byte(planes.masks, offset + node + planes.stride) / bit) % 2 == 1)
 		end
-		local bit = directionBits[direction]
-		return floor(byte(planes.masks, offset + node) / bit) % 2 == 1
-			or (offCentre and floor(byte(planes.masks, offset + node + planes.stride) / bit) % 2 == 1)
 	end
 	if layer == 0 and links.clearanceWet then
 		local bit = directionBits[direction]

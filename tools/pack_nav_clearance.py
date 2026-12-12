@@ -7,6 +7,30 @@ SYMBOLS = bytes.maketrans(ALPHABET, bytes(range(64)))
 MOVES = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 MARKER = b"!"
 LAYER_PLANES = b"~"
+PAIRED_PLANES = b"^"
+# Each reverse direction takes its bit from the next cell along the matching forward edge.
+REVERSE_DIRECTIONS = (1, 3, 7, 6)
+MASK_BYTES = {d: bytes(i & (1 << d) for i in range(256)) for d in REVERSE_DIRECTIONS}
+FORWARD_MASK = 255 - sum(1 << d for d in REVERSE_DIRECTIONS)
+FORWARD_BYTES = bytes(i & FORWARD_MASK for i in range(256))
+
+
+def pair_directions(plane, cells, *, restore=False):
+    """Rotate each reverse bit within the base plane. The ring retains every boundary bit."""
+    size = cells * cells
+    base = bytes(plane[:size])
+    paired = int.from_bytes(base.translate(FORWARD_BYTES), "little")
+    for direction in REVERSE_DIRECTIONS:
+        dx, dy = MOVES[direction]
+        offset = dx * cells + dy
+        rotation = (offset if restore else -offset) % size
+        reverse = base.translate(MASK_BYTES[direction])
+        paired |= int.from_bytes(reverse[rotation:] + reverse[:rotation], "little")
+    return paired.to_bytes(size, "little") + plane[size:]
+
+
+def paired_layer(layer, wet, narrow, cells):
+    return bytes([layer]) + pair_directions(wet, cells) + pair_directions(narrow, cells)
 
 
 class Reader:
@@ -92,7 +116,10 @@ def pack_clearance(raw, cells):
         else:
             wet[node] |= 1 << direction
     prefix = raw[:offset]
-    yield prefix + MARKER + wet + narrow + write_records(upper)
+    tail = write_records(upper)
+    yield prefix + MARKER + wet + narrow + tail
+    base = paired_layer(0, wet, narrow, cells)
+    yield prefix + PAIRED_PLANES + bytes([1]) + base + tail
     if upper:
         # Keep wet/narrow masks contiguous so the reader can address them by layer and node.
         layers = {0: wet + narrow}
@@ -103,24 +130,34 @@ def pack_clearance(raw, cells):
             slot = node + (nodes if direction >= 8 else 0)
             plane[slot] |= 1 << (direction % 8)
         yield prefix + LAYER_PLANES + b"".join(bytes([layer]) + plane for layer, plane in sorted(layers.items()))
+        others = (paired_layer(layer, p[:nodes], p[nodes:], cells) for layer, p in sorted(layers.items()) if layer)
+        yield prefix + PAIRED_PLANES + bytes([len(layers)]) + base + b"".join(others)
 
 
 def restore_clearance(raw, cells):
-    # Search the ASCII baker prefix only. The masks themselves can contain either marker.
-    offset = min((pos for marker in (MARKER, LAYER_PLANES) if (pos := raw.find(marker)) >= 0), default=len(raw))
+    # Search the ASCII baker prefix only. The binary masks can contain any of the markers.
+    offset = min(
+        (pos for marker in (MARKER, LAYER_PLANES, PAIRED_PLANES) if (pos := raw.find(marker)) >= 0), default=len(raw)
+    )
     prefix, marker, suffix = raw[:offset], raw[offset : offset + 1], raw[offset + 1 :]
     if not marker:
         return raw
     nodes = cells * cells + Reader(prefix).take(3)
-    if marker == LAYER_PLANES:
+    if marker in (LAYER_PLANES, PAIRED_PLANES):
         stride = 1 + 2 * nodes
-        layers = ((suffix[pos], suffix[pos + 1 : pos + stride]) for pos in range(0, len(suffix), stride))
-        records = []
+        size = len(suffix)
+        if marker == PAIRED_PLANES:
+            size = suffix[0] * stride
+            suffix = suffix[1:]
+        layers = ((suffix[pos], suffix[pos + 1 : pos + stride]) for pos in range(0, size, stride))
+        records = list(Reader(suffix[size:]).restrictions())
     else:
         layers = ((0, suffix[: 2 * nodes]),)
         records = list(Reader(suffix[2 * nodes :]).restrictions())
     for layer, masks in layers:
         for flag, plane in ((0, masks[:nodes]), (8, masks[nodes:])):
+            if marker == PAIRED_PLANES:
+                plane = pair_directions(plane, cells, restore=True)
             for node, mask in enumerate(plane):
                 if mask:
                     records.extend((node, direction + flag, layer) for direction in range(8) if mask & (1 << direction))

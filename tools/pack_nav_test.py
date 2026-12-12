@@ -6,7 +6,7 @@ import zlib
 from pathlib import Path
 
 from tools.pack_nav import BLOCK_BYTES, read_map, read_packed, write_bundle
-from tools.pack_nav_clearance import pack_clearance, restore_clearance, write_records
+from tools.pack_nav_clearance import pack_clearance, pair_directions, restore_clearance, write_records
 
 
 class NavigationPackingTest(unittest.TestCase):
@@ -92,10 +92,21 @@ class NavigationPackingTest(unittest.TestCase):
     def test_layer_planes_restore_each_target_layers_wet_and_narrow_bits(self):
         prefix = b"A" * 12
         raw = prefix + write_records([(0, 1, 0), (1, 2, 1), (1, 11, 2), (3, 8, 1)])
-        sparse, planes = pack_clearance(raw, 2)
-        self.assertTrue(planes.startswith(prefix + b"~"))
-        self.assertEqual(restore_clearance(planes, 2), raw)
-        self.assertEqual(restore_clearance(sparse, 2), raw)
+        candidates = list(pack_clearance(raw, 2))
+        self.assertEqual({candidate[len(prefix) : len(prefix) + 1] for candidate in candidates}, {b"!", b"~", b"^"})
+        for candidate in candidates:
+            self.assertEqual(restore_clearance(candidate, 2), raw)
+
+    def test_reverse_directions_share_the_forward_edges_byte(self):
+        # All four return steps land on cell 4. The boundary bit wraps within the base cells.
+        plane = bytearray(11)
+        for node, direction in ((7, 1), (5, 3), (8, 7), (6, 6), (0, 7), (9, 3)):
+            plane[node] |= 1 << direction
+        packed = pair_directions(plane, 3)
+        self.assertEqual(packed[4], 2 + 8 + 128 + 64)
+        self.assertEqual(packed[5], 128)
+        self.assertEqual(packed[9:], plane[9:])
+        self.assertEqual(pair_directions(packed, 3, restore=True), plane)
 
     def test_replacing_one_map_preserves_other_maps(self):
         with tempfile.TemporaryDirectory() as temporary:

@@ -99,6 +99,18 @@ layerPlanes.floor = {
 		.. zeros,
 }
 maps[48] = layerPlanes
+local function pairedMap(id, mask)
+	-- This cell can walk to the base diagonally in either direction. Only its named step needs water.
+	local data = {}
+	for key, value in pairs(override) do
+		data[key] = value
+	end
+	data.grid = { "C" .. cell(1, 16) .. cell(1, 128) .. "ABBB" }
+	data.floor = { string.rep("A", 12) .. "^" .. string.char(1, 0, mask) .. string.rep("\000", 7) }
+	maps[id] = data
+end
+pairedMap(49, 128)
+pairedMap(50, 16)
 _G.ShortestPathForeverPathData = maps
 local ns = {}
 assert(loadfile("Routing/PathGrid.lua"))("ShortestPathForever", ns)
@@ -153,4 +165,12 @@ assert(Grid.grid(planes, 0))
 assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs) == 1 and nodes[1] == 4)
 assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs, true) == 0)
 assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, true, ks, nodes, costs) == 2)
+for _, id in ipairs({ 49, 50 }) do
+	local s = assert(Grid.State(id))
+	assert(Grid.grid(s, 0))
+	local forward = Grid.neighbours(s, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs)
+	local reverse = Grid.neighbours(s, 0, 3, 1, 1, -1, -1, false, ks, nodes, costs)
+	assert(forward == (id == 49 and 1 or 0))
+	assert(reverse == (id == 49 and 0 or 1))
+end
 print("nav_directed_spec: ok")
