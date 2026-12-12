@@ -51,4 +51,22 @@ assert(#missing == 0, "Trade District cells without the street: " .. table.conca
 -- The reported walk: from the street by the bank's east side to the flight master, straight up the roost ramp.
 local _, len = ns.Path.FindSync(0, { x = -8783, y = 593, z = 98 }, { x = -8832.77, y = 478.623, z = 109.616 })
 assert(len and len < 250, len)
+-- A player with no measured height starts from the street at both #1604 locations.
+local function stormwind(mx, my)
+	return { x = -7996 - my * 11.58, y = 1723 - mx * 17.38 }
+end
+local door = stormwind(50.35, 66.18)
+for _, start in ipairs({ stormwind(61.73, 70.89), stormwind(60.22, 74.52) }) do
+	local layers = surfaces(start.x, start.y)
+	assert(#layers > 0, "the street cell has a floor")
+	for _, height in ipairs(layers) do
+		assert(height >= 80, "street cell offers sealed ground at z " .. height)
+	end
+	local points = assert(ns.Path.FindSync(0, start, door), "no walk to the Stockade door")
+	assert(#points > 2, "the street walk has intermediate waypoints")
+	for i = 2, #points - 1 do
+		local height = assert(points[i].z, "the waypoint has a floor height")
+		assert(height >= 80, "the street walk enters sealed ground at z " .. height)
+	end
+end
 print("trade_district_floor_spec: ok")

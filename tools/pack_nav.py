@@ -143,10 +143,17 @@ def nav_map_id(path):
 
 
 def compress_blocks(raw):
-    return [
-        base64.b64encode(zlib.compress(raw[offset : offset + BLOCK_BYTES], 9)).decode("ascii")
-        for offset in range(0, max(len(raw), 1), BLOCK_BYTES)
-    ]
+    blocks = []
+    for offset in range(0, max(len(raw), 1), BLOCK_BYTES):
+        block = raw[offset : offset + BLOCK_BYTES]
+        best = zlib.compress(block, 9)
+        for strategy in (zlib.Z_FILTERED, zlib.Z_RLE):
+            encoder = zlib.compressobj(level=9, strategy=strategy)
+            candidate = encoder.compress(block) + encoder.flush()
+            if len(candidate) < len(best):
+                best = candidate
+        blocks.append(base64.b64encode(best).decode("ascii"))
+    return blocks
 
 
 def write_bundle(root, sources, limit=PART_BYTES, extra=None):

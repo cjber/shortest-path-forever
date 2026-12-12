@@ -165,16 +165,15 @@ do
 	assert(Floor.Height(0, UNDER_HALL.x + 20, UNDER_HALL.y) == nil, "and Height answers only near the last sample")
 end
 
--- Outdoors too (#737): Stormwind's streets stand over open ground the walking map reaches, and with no height a walk
--- from the street below the Keep starts down there. Walking in from the flight master, the travel tick follows the
--- streets.
+-- Outdoors too (#737): at this courtyard point the collision mesh has walkable floors at 106, 111 and 150 yards.
+-- The travel tick follows the player up from the flight master and starts the return walk on the upper floor.
 do
 	local SW_FM = { x = -8832.77, y = 478.62, z = 109.6 } -- Data/Taxi.lua node 2
-	local STREET = { x = -8485, y = 446 } -- the street below the Keep, z 96
-	local guessed = assert(Path.FindSync(0, STREET, SW_FM))
-	assert(guessed[2].z < 80, "with no height the walk starts under the city: " .. guessed[2].z)
+	local upper = { x = -9020, y = 870 } -- beside the idle spawn of NPC 5694, also exercised by band_spec.lua
+	local guessed = assert(Path.FindSync(0, upper, SW_FM))
+	assert(guessed[2].z < 120, "with no height the walk starts on a lower floor: " .. guessed[2].z)
 	Floor.Forget()
-	local line = assert(Path.FindSync(0, SW_FM, { x = STREET.x, y = STREET.y, z = 96 }))
+	local line = assert(Path.FindSync(0, SW_FM, { x = upper.x, y = upper.y, z = 150 }))
 	for i = 2, #line do
 		local a, b = line[i - 1], line[i]
 		local steps = math.max(1, math.ceil(math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) / 5))
@@ -185,15 +184,16 @@ do
 			tick()
 		end
 	end
-	local height = Floor.Height(0, STREET.x, STREET.y)
-	assert(height and height > 85, "the street is followed outdoors: " .. tostring(height))
-	local tracked = assert(Path.FindSync(0, { x = STREET.x, y = STREET.y, z = height }, SW_FM))
+	local height = Floor.Height(0, upper.x, upper.y)
+	assert(height and math.abs(height - 150) < 3, "the upper floor is followed outdoors: " .. tostring(height))
+	local tracked = assert(Path.FindSync(0, { x = upper.x, y = upper.y, z = height }, SW_FM))
+	assert(math.abs(tracked[2].z - height) < 3, "the walk leaves on the followed floor")
 	for _, p in ipairs(tracked) do
 		assert(not p.z or p.z > 85, "from the followed street the walk stays on the streets: " .. tostring(p.z))
 	end
 	journeyAt = nil
 	tick()
-	assert(Floor.Height(0, STREET.x, STREET.y) == nil, "with no position the floor is forgotten")
+	assert(Floor.Height(0, upper.x, upper.y) == nil, "with no position the floor is forgotten")
 end
 
 -- The Trade District (#1046): the walking map had a cell beside the street that held only the ground under the city,

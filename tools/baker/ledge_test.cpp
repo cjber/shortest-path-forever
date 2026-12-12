@@ -31,6 +31,7 @@ struct Field
     chf.width = width;
     chf.height = height;
     chf.walkableClimb = 4;
+    chf.walkableHeight = 3;
     chf.cs = 0.53333336f;
     chf.ch = 0.5f;
     chf.bmin[0] = chf.bmin[1] = chf.bmin[2] = 0;
@@ -60,9 +61,9 @@ struct Field
     areas.push_back(area);
   }
 
-  // a walkable floor and the 1.5 yards of clearance the player needs above it
+  // An exposed floor has no solid ceiling. Compaction caps its vertical clearance at 255 voxels.
   void surface(int x, int z, float height, unsigned char area = NAV_AREA_GROUND) {
-    add(x, z, height, height + 1.5f, area);
+    add(x, z, height, height + 255 * chf.ch, area);
   }
 
   // a floor whose free space rises to `ceiling`, the underside of the next solid up (a roof, or a liquid's voxels)
@@ -157,6 +158,24 @@ static void expect(char const *name, bool got, bool want) {
 }
 
 int main() {
+  // Build the compact spans from solid voxels as the producer does. A ceiling with no
+  // walkable area must still stop a fall, including one whose underside meets the launch height.
+  for (unsigned short roof : {0, 39, 40, 41, 43}) {
+    rcContext context;
+    rcHeightfield solid;
+    float const lo[3] = {0, 0, 0}, hi[3] = {2, 100, 1};
+    if (!rcCreateHeightfield(&context, solid, 2, 1, lo, hi, 1, 0.5f))
+      return 1;
+    rcAddSpan(&context, solid, 0, 0, 39, 40, NAV_AREA_GROUND, 0);
+    rcAddSpan(&context, solid, 1, 0, 19, 20, NAV_AREA_GROUND, 0);
+    if (roof)
+      rcAddSpan(&context, solid, 1, 0, roof, roof+1, RC_NULL_AREA, 0);
+    rcCompactHeightfield compact;
+    if (!rcBuildCompactHeightfield(&context, 3, 2, solid, compact))
+      return 1;
+    auto witnessed = CollectLedgeDrops(compact, lo, hi);
+    expect("landing tested against the original solid ceiling", !witnessed.empty(), roof == 0 || roof >= 43);
+  }
   auto clear = ledge(10, false);
   std::vector<LedgeDrop> drops = clear->drops();
   expect("a clear ledge yields a drop", !drops.empty(), true);
