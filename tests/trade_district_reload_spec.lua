@@ -3,7 +3,7 @@
 -- ground beneath it, and a walk from "player" used to start on the ground, straight through the Auction House. A
 -- settled floor saved at logout keeps the street across the reload; when even that cannot tell, the API refuses.
 local ns = { db = {}, charDB = {} }
-assert(loadfile("tools/load_nav.lua"))(0)
+_G.ShortestPathForeverPathData = { [0] = assert(loadfile("tests/stacked_street.lua"))() }
 ns.Init = function(fn)
 	fn()
 end
@@ -157,7 +157,7 @@ end
 local WALK7 = world(0.6037, 0.7069) -- 60.37, 70.69: Hunter's Mark only, the band holds both floors
 local WALK8 = world(0.6124, 0.7012) -- 61.24, 70.12: Linen Bandage answers, the band holds the street
 local GOAL = world(0.6136, 0.7306) -- 61.36, 73.06
--- Auctioneer Fitch's one idle spawn. His cell holds the street (96, 100) and the ground under the city (60).
+-- Auctioneer Fitch's one idle spawn.
 local FITCH = 8719
 local fitch = {}
 do
@@ -417,10 +417,9 @@ do
 	equal(ns.charDB.floor, nil, "an unknown floor clears the saved floor")
 end
 
--- A Trade District cell (899, 1023) holds the street at 99 over the ground at 60, and the street at 98 in the next
--- cell is a step away: the walking map joins the two streets, so the floor is not split with the ground banded out.
+-- The fixture's street and ramp landing share a cell and connect around the ramp.
 do
-	local at = { x = -8839.8, y = 680.6 }
+	local at = { x = WALK7.x + 4, y = WALK7.y }
 	Floor.Forget()
 	units.target = nil
 	sample(at)
