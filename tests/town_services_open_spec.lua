@@ -148,6 +148,17 @@ ns.SetTownServiceGroupShown(groups[2], true)
 ns.SetTownServiceGroupShown(groups[4], true)
 assert(shown("trade") == all, "and comes back when it is switched on")
 
+local function size()
+	return ns.Canvas.Pools(WorldMapFrame).ShortestPathForeverServicePinTemplate.active[1].startScale
+end
+local normal = size()
+ns.db.mapPinScale = 150
+ns.RefreshMap()
+assert(size() == normal * 1.5, "a new pin size reaches the pins at once")
+ns.db.mapPinScale = nil
+ns.RefreshMap()
+assert(size() == normal, "and so does the old one")
+
 setMapShown(false)
 setMapShown(true)
 assert(shown("trade") == all, "a map opened again shows them all")

@@ -145,8 +145,10 @@ env.SlashCmdList.SPFNEAR("class")
 assert(destination == starter, "a level 5 paladin goes to the nearest trainer, the starting-area one")
 
 -- The client can still report the old level during PLAYER_LEVEL_UP.
+local before = ns.NearbyServices.Index()
 Fire("PLAYER_LEVEL_UP", 9)
 unitLevel = 9
+assert(ns.NearbyServices.Index() ~= before, "the town services see a new index, so their trainer pins follow")
 local world = ns.NearbyServices.PlayerWorld()
 assert(
 	ns.NearbyServices.Sections(world)[1].rows[1].npc.id == city,

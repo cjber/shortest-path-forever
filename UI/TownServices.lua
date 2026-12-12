@@ -665,7 +665,7 @@ end
 ---@class SPFTownServicesLayer
 ---@field pins? table<string, SPFServicePin>
 ---@field mapID? number
----@field shown? string which services show, so hiding one repaints its pins even when the clusters stay put
+---@field shown? string which services show and at what size, so a change repaints pins whose clusters stay put
 ---@field points? SPFTownServicePoint[] the points the pins were drawn from
 ---@field view? string the zoom and canvas size the pins were drawn at
 local Services = {}
@@ -708,7 +708,8 @@ function Services:RefreshAllData()
 		rebuilt = true
 	end
 	local points = Points(mapID, level)
-	local shown = selection.key
+	-- A pin takes its size when it is acquired, so a new size draws them all again, as a filter does.
+	local shown = selection.key .. ";" .. (ns.db.mapPinScale or 100)
 	-- The same points at the same zoom make the same pins, so a map opened again where it was has nothing to redraw.
 	local canvas = map:GetCanvas()
 	local view = table.concat({
@@ -718,7 +719,7 @@ function Services:RefreshAllData()
 		canvas:GetWidth(),
 		canvas:GetHeight(),
 	}, ";")
-	if points == self.points and view == self.view then
+	if points == self.points and view == self.view and shown == self.shown then
 		return
 	end
 	local clusters = Clusters(map, points)
@@ -881,7 +882,7 @@ end
 ns.Init(function()
 	servicePins = Canvas.Pool(WorldMapFrame, TEMPLATE, ServicePin, { template = TEMPLATE })
 	Canvas.Watch(WorldMapFrame, function(_, what)
-		if what == "show" or what == "map" or what == "scale" then
+		if what == "show" or what == "map" or what == "scale" or what == "size" then
 			Services:RefreshAllData()
 		end
 	end)
