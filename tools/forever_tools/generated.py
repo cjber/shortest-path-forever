@@ -14,7 +14,6 @@ import os
 import shutil
 import stat
 import subprocess
-import sys
 import tempfile
 from collections.abc import Callable, Generator, Iterable, Mapping
 from concurrent.futures import ThreadPoolExecutor
@@ -114,20 +113,21 @@ def same_tree(left: Path, right: Path) -> bool:
 SWEEP_LOCK = ".sweep.lock"
 
 
-def make_writable(function: Callable[[str], object], path: str, error: BaseException) -> None:
-    """Let `rmtree` remove what a read-only folder holds: make it writable and retry; a vanished path is done."""
-    if isinstance(error, FileNotFoundError):
-        return
-    os.chmod(os.path.dirname(path), stat.S_IRWXU)
-    function(path)
+def open_folder(folder: Path) -> None:
+    """Make `folder` and every folder under it writable, so `shutil.rmtree` can empty a read-only tree."""
+    os.chmod(folder, stat.S_IRWXU)
+    for entry in os.scandir(folder):
+        if entry.is_dir(follow_symlinks=False):
+            open_folder(Path(entry.path))
 
 
 def remove_tree(folder: Path) -> None:
-    """`shutil.rmtree` that makes a read-only folder writable; Python 3.12 renamed the error callback's hook."""
-    if sys.version_info >= (3, 12):
-        shutil.rmtree(folder, onexc=lambda function, path, error: make_writable(function, path, error))
-    else:
-        shutil.rmtree(folder, onerror=lambda function, path, info: make_writable(function, path, info[1]))
+    """`shutil.rmtree` that also removes a read-only folder, without the error hook Python 3.12 renamed."""
+    try:
+        open_folder(folder)
+    except FileNotFoundError:
+        return
+    shutil.rmtree(folder)
 
 
 def sweep_scratch(temporary_root: Path, prefix: str) -> None:
