@@ -593,13 +593,15 @@ def rasterize_layers(polys, adj, portal, bounds):
         ground = not (p["steep"] or p["water"])
         reached = accessible(p, z)
         alternate = False
-        for size, h, _, other, _, _, is_alternate in candidates:
+        for _, h, _, other, _, _, is_alternate in candidates:
+            if pid == other and z == h:
+                return  # same polygon, height, piece and rank: keep its first anchor
             if is_alternate or abs(h - z) >= CLIMB or (ground and polys[other]["steep"]):
                 continue
-            if not reached or (size >= p["size"] and accessible(polys[other], h)):
+            if not reached:
                 return
-            # This reachable sample can replace the nearby smaller or one-way surface at selection.
-            # Until it wins, it cannot suppress another anchor farther down the ramp.
+            # Only a chosen layer can occupy this interval. A nearby candidate could itself lose
+            # to a third surface, leaving room for this reachable anchor.
             alternate = True
         candidates.append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates), alternate))
 
@@ -689,7 +691,9 @@ def rasterize_layers(polys, adj, portal, bounds):
         piece = pieces(ss, i)
         # Ground both ways beats a steep face within a step of it: the face is walked only downhill, so as the base
         # it shut in the ledge Lord Melenas stands on, two yards under a steep sliver of its rock (#1015).
-        rank = [(s[0], not polys[s[3]]["steep"], s[1]) for s in ss]
+        # Within a component rank, keep the original sampled height when it fits. The alternate
+        # anchors remain eligible if that sample loses. A clipped-only cell has no prior anchor.
+        rank = [(s[0], not polys[s[3]]["steep"], i not in stood or not s[6], s[1]) for s in ss]
         # Without a centre or passage, all the clipped candidates have the same claim to the base.
         first = [n for n, s in enumerate(ss) if i not in stood or not s[5]]
         # If admission removed every original centre/first sample, the first surviving passage

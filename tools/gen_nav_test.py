@@ -218,6 +218,17 @@ class RasterizeLayersTest(unittest.TestCase):
                 self.assertEqual([z for z, _, _ in layers], [10])
                 self.assertIs(polys[layers[0][2][0]], street)
 
+    def test_layer_spacing_is_checked_against_the_winners(self):
+        upper = dict(self.surface(0, 0.9, 12), size=100)
+        middle = dict(self.surface(1, 1.9, 10), size=10)
+        lower = self.surface(2, 2.9, 8)
+        for centres in ([], [dict(self.surface(0, 8, 30), size=100)]):
+            for clipped in ((upper, middle, lower), (middle, lower, upper)):
+                with self.subTest(centre=bool(centres), upper_first=clipped[0] is upper):
+                    polys = dict(enumerate([*centres, *clipped]))
+                    heights = sorted(z for z, _, _ in self.layers(polys, {}, {})[0])
+                    self.assertEqual(heights, [8, 12, 30] if centres else [8, 12])
+
     def test_larger_reachable_component_wins_between_nearby_extra_layers(self):
         roof = self.surface(0, 8, 150)
         small = dict(self.surface(0, 8, 109.031), size=6)
