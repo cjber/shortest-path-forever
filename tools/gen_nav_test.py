@@ -1,8 +1,11 @@
 import math
+import os
 import pickle
 import unittest
 from array import array
 from collections import defaultdict
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from unittest.mock import patch
 
 from tools.baker import gen_nav
@@ -528,7 +531,7 @@ class AssembleFloorsTest(unittest.TestCase):
 
 
 class ReachableTest(unittest.TestCase):
-    def components(self, spots, joins=(), drops=(), tiles=None, minimum=1, lift_stops=()):
+    def components(self, spots, joins=(), drops=(), tiles=None, minimum=1, lift_stops=(), jobs=1):
         # A street and, 40 yards under it, sealed ground with no way between them, as under Stormwind.
         def square(z):
             return [(-8800.0, 800.0, z), (-8790.0, 800.0, z), (-8790.0, 810.0, z), (-8800.0, 810.0, z)]
@@ -542,7 +545,7 @@ class ReachableTest(unittest.TestCase):
             patch.object(gen_nav, "MIN_COMPONENT", minimum),
             patch.object(gen_nav, "read_tile", lambda rc: (tiles[rc][0], [], [], tiles[rc][1])),
         ):
-            gen_nav.components(spots, joins, lift_stops)
+            gen_nav.components(spots, joins, lift_stops, jobs=jobs)
             return list(gen_nav.SIZE)
 
     def test_ground_no_fixed_place_stands_on_is_dropped(self):
@@ -614,6 +617,43 @@ class ReachableTest(unittest.TestCase):
         drop = ((-8792.0, 802.0, 100.0), (-8262.0, 802.0, 60.0))
         tiles = {(47, 30): (lower, []), (48, 30): (upper, [drop])}
         self.assertEqual(self.components([(-8792.0, 802.0, 101.0)], tiles=tiles), [1, 1])
+
+    def test_late_and_local_drops_share_one_landing_collision_load_in_a_worker(self):
+        def surface(number, x, z):
+            return number, [(x, 800, z), (x + 8, 800, z), (x, 808, z)], False, False
+
+        local, remote, target = (-8269, 801, 70), (-8799, 801, 70), (-8268, 801, 60)
+        blocked = local, target
+        open_drop = remote, (-8267, 801, 60)
+        tiles = {
+            (47, 30): ([surface(0, -8270, 60), surface(1, -8270, 70)], [blocked]),
+            (48, 30): ([surface(0, -8800, 70)], [open_drop]),
+        }
+
+        class Collision:
+            def __init__(self, directory, map_id, row, col, cells):
+                with (Path(directory) / "loads").open("a") as log:
+                    print(os.getpid(), row, col, file=log)
+
+            def terrain_at(self, x, y):
+                return 65 if x == target[0] else None
+
+            def structure_at(self, x, y):
+                return ()
+
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(gen_nav, "MAPS", directory),
+            patch.object(gen_nav, "ClusterSurfaces", Collision),
+        ):
+            for jobs in (1, 2):
+                loads = Path(directory) / "loads"
+                loads.write_text("")
+                self.assertEqual(self.components([remote], tiles=tiles, jobs=jobs), [1, 0, 1])
+                self.assertEqual(gen_nav.BLOCKED_DROPS, {blocked})
+                pid, row, col = map(int, loads.read_text().split())
+                self.assertEqual((row, col), (47, 30))
+                self.assertEqual(pid == os.getpid(), jobs == 1)
 
     def test_tiles_without_a_fixed_place_are_refused(self):
         with self.assertRaises(SystemExit):

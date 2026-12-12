@@ -341,7 +341,14 @@ def blocked_fall(collision, ledge, land):
     )
 
 
-def components(spots, joins=(), lift_stops=()):
+def blocked_landings(task):
+    """Check all resolved drops into one tile against a single index of its original collision."""
+    rc, arcs = task
+    source = ClusterSurfaces(MAPS, MAP, *rc, CELLS)
+    return {(ledge, land) for _, _, ledge, land in arcs if blocked_fall(source, ledge, land)}
+
+
+def components(spots, joins=(), lift_stops=(), *, jobs=1):
     """Pass 1: union-find over every walkable poly of the map; SIZE records each poly's component size, or 0 for a
     component not kept. A place stands on its nearest walkable poly in its own or a neighbouring tile, whatever that
     poly's component. joins are hops, (trigger, radius, landing): the polys a hop's two ends stand on are one
@@ -355,7 +362,7 @@ def components(spots, joins=(), lift_stops=()):
     spots = list(spots) + [h[0] for h in joins] + [h[2] for h in joins]
     lift_stops = set(lift_stops)
     approaches = {n: (math.inf, -1) for n, point in enumerate(spots) if point in lift_stops}
-    arcs = []  # one-way drops as (dense id of the ledge poly, dense id of the landing poly)
+    arcs = defaultdict(list)  # landing tile -> (ledge dense id, landing dense id, ledge point, landing point)
     landing = defaultdict(list)  # tile -> drops landing in it, as (ledge dense id, landing point)
     parent = array("i")
     border = defaultdict(list)
@@ -412,15 +419,10 @@ def components(spots, joins=(), lift_stops=()):
     def land_drops(rc, ends, polys, base):
         if not ends:
             return
-        collision = ClusterSurfaces(MAPS, MAP, *rc, CELLS) if MAPS else None
         for (a, ledge, land), b in zip(ends, nearest(polys, base, [e[2] for e in ends]), strict=True):
             if a < 0 or b < 0:
                 continue
-            if collision and blocked_fall(collision, ledge, land):
-                BLOCKED_DROPS.add((ledge, land))
-                continue
-            arcs.append((a, b))
-            walk.add_drop(a, ledge[2], b, land[2])
+            arcs[rc].append((a, b, ledge, land))
 
     for rc in sorted(TILES):
         polys, links, edges, drops = read_tile(rc)
@@ -482,13 +484,18 @@ def components(spots, joins=(), lift_stops=()):
     placed.update(find(x) for _, x in approaches.values() if x >= 0)
     seeds = [(node, spots[n][2]) for n, (_, node) in enumerate(stand) if node >= 0 and find(node) in placed]
     seeds.extend((node, spots[n][2]) for n, (_, node) in approaches.items() if node >= 0)
+    if MAPS and arcs:
+        for blocked in run_clusters(blocked_landings, arcs.items(), jobs, chunksize=1):
+            BLOCKED_DROPS.update(blocked)
+    down = defaultdict(set)
+    for tile_arcs in arcs.values():
+        for a, b, ledge, land in tile_arcs:
+            if (ledge, land) not in BLOCKED_DROPS:
+                down[find(a)].add(find(b))
+                walk.add_drop(a, ledge[2], b, land[2])
     WALK_HIGH = walk.height_limits(seeds)
     WALK_LOW = walk.height_limits(seeds, reverse=True)
     kept = set(placed)
-    down = defaultdict(set)
-    for a, b in arcs:
-        if a >= 0 and b >= 0:
-            down[find(a)].add(find(b))
     todo = list(kept)
     while todo:
         for r in down[todo.pop()] - kept:
@@ -1356,13 +1363,13 @@ def strong_components(order, out):
 _HPA = None  # (grid, cuts, nodes) for the forked graph workers, set by grid_hpa before each pool starts
 
 
-def run_clusters(work, keys, jobs):
-    """work(k) for each cluster key, in key order: in a forked pool that inherits _HPA when jobs > 1."""
+def run_clusters(work, keys, jobs, *, chunksize=4):
+    """work(k) for each cluster key, in key order: in a forked pool that inherits the map state when jobs > 1."""
     if jobs <= 1:
         yield from map(work, keys)
         return
     with multiprocessing.get_context("fork").Pool(jobs) as pool:
-        yield from pool.imap(work, keys, chunksize=4)
+        yield from pool.imap(work, keys, chunksize=chunksize)
 
 
 def cluster_regions(k):
@@ -2395,7 +2402,7 @@ def main():
     inputs = tile_hashes(TILES.values()) if args.metrics else {}
     code = tile_hashes(Path(__file__).parent.glob("*.py")) if args.metrics else {}
     HOPS[:] = hops(map_id)
-    components(places(map_id), HOPS, places(map_id, lifts=True))
+    components(places(map_id), HOPS, places(map_id, lifts=True), jobs=jobs)
     phases["components"] = time.perf_counter() - checkpoint
     checkpoint = time.perf_counter()
     grid, masks = bytearray(GW * GH), bytearray(GW * GH)
