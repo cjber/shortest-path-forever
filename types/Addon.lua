@@ -606,6 +606,7 @@ ShortestPathForeverPathData = nil
 ---@field measured? boolean
 ---@field walkCost? number -- the walk's running yards as searched, where water keeps its weight
 ---@field walkDeferred? boolean -- exact geometry waiting for arrival on its continent
+---@field walkStaged? boolean -- a later walk searched once the walk before it lands
 ---@field walkDrawn? boolean -- walkPoints came from a search, not a straight placeholder
 ---@field walkPlaceholder? boolean -- walkPoints is still a straight stand-in, not a measured walk
 ---@field color? ColorMixin -- drawn in this colour rather than its mode's
@@ -630,6 +631,7 @@ ShortestPathForeverPathData = nil
 ---@field now? number
 ---@field preview? boolean
 ---@field prepared? boolean
+---@field walksDropped? boolean -- the plan will not be followed, so its staged walks stop
 ---@field waterMode? boolean
 ---@field hazards? string -- the key of the hazards its walks were searched with (Hazards.lua)
 ---@field preferred? boolean a ride the planner chose over a slightly quicker long walk

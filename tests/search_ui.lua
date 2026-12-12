@@ -94,8 +94,13 @@ end
 local function ready()
  for _, batch in ipairs(batches()) do path.costs(batch, 1400) end
 end
+-- Lands every walk search, including the later walks each landing starts in turn (#1641).
 local function finish()
- for _, job in ipairs(jobs()) do path.finish(job, {job.from, job.to}, 1400) end
+ for _ = 1, 8 do
+  local waiting = jobs()
+  if #waiting == 0 then return end
+  for _, job in ipairs(waiting) do path.finish(job, {job.from, job.to}, 1400) end
+ end
 end
 local function begin()
  ns.ClearJourney()

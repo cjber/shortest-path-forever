@@ -433,6 +433,10 @@ end
 
 ---@param planned SPFPlan?
 local function Commit(planned)
+	-- The route it replaces is never followed again: its later walks stop staging (#1641).
+	if followed and followed ~= planned then
+		Walks.Drop(followed)
+	end
 	followed = planned
 	local timing = Search.timing
 	if timing then

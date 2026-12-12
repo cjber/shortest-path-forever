@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.59.1] - 2026-12-12
+
+### Fixed
+
+- Walks after a flight, boat or lift are drawn as walked paths again shortly after the route appears, instead of straight lines until you reach them. Each is worked out in turn after the walk you are on, so the first route comes just as fast.
+
 ## [1.59.0] - 2026-12-11
 
 <!-- discord-image: docs/screenshots/docks.png -->
