@@ -156,7 +156,6 @@ do
 	local ahead = three()
 	before = #jobs
 	Walks.Prepare(ahead, nil, false, function() end, 1)
-	first = jobs[#jobs]
 	Walks.PrepareActive(ahead, 3)
 	assert(#jobs == before + 2, "reaching a staged leg searches it now")
 	local reached = jobs[#jobs]
