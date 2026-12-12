@@ -138,6 +138,19 @@ class RasterizeLayersTest(unittest.TestCase):
                     for level in (14, 18):
                         self.assertLess(abs(packed - level), gen_nav.CLIMB)
 
+    def test_shared_slope_preserves_the_boundary_with_an_independent_floor(self):
+        # As in Orgrimmar cells 3507 and 740, the tip and ramp share a walk but sit
+        # above or below another layer. Shifting either outside height moves the
+        # midpoint at which a query selects the independent floor.
+        ramp = dict(self.surface(0, 7, 10), size=10, plane=(0, 4, 10, 1, 0.6))
+        tip = dict(self.surface(7, 8, 17.5, steep=True), size=10, plane=(7, 4, 17, 1.3, 0.6))
+        seam = ((7, 0), (7, 8))
+        for other in (0, 40):
+            with self.subTest(other=other):
+                polys = {0: ramp, 1: tip, 2: self.surface(0, 8, other)}
+                layers = self.layers(polys, {0: {1}, 1: {0}}, {(0, 1): seam, (1, 0): seam[::-1]})[0]
+                self.assertEqual(sorted(round(z) for z, _, _ in layers), sorted([other, 14, 18]))
+
     def test_floor_above_a_merged_tip_is_checked_against_the_final_anchor(self):
         ramp = dict(self.surface(0, 7, 10), size=10, plane=(0, 4, 10, 1, 0.6))
         tip = dict(self.surface(7, 8, 17.5, steep=True), size=10, plane=(7, 4, 17, 1.3, 0.6))

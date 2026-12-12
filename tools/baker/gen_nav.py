@@ -597,10 +597,18 @@ def shared_anchors(samples, pieces, chosen, walk):
             # Use a real sample on the same winning polygon. Preserve spacing to every remaining
             # layer as well as all native observations and decoded levels assigned to this winner.
             others = [j for j in kept if j != c] + chosen[index + 1 :]
+            other_heights = [encoded(j, ZQ if j == kept[0] else 1) for j in others]
+            step = 1 if pos else ZQ
+            bottom, top = sorted((encoded(c, step), encoded(n, 1)))
             for j in (c, *members[pieces[c]]):
                 if samples[j][3] != winner:
                     continue
-                packed = encoded(j, 1 if pos else ZQ)
+                packed = encoded(j, step)
+                # The nearest-floor boundary is halfway between adjacent decoded levels.
+                # Keep the outside endpoint facing each unrelated floor. A floor between
+                # the two levels needs both endpoints to keep its standing interval.
+                if not all((h < bottom and packed == bottom) or (h > top and packed == top) for h in other_heights):
+                    continue
                 if max(high - packed, packed - low) < CLIMB and all(
                     abs(samples[j][1] - samples[k][1]) >= CLIMB for k in others
                 ):
