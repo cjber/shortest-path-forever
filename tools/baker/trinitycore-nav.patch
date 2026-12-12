@@ -522,7 +522,8 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..0a3525ddb1ae1b95ba18da9a33af2aa4
 +        }
 +    }
 +    // SPF-HAZARD-END
-+
+ 
+-        OnTileDone();
 +    // SPF-DROP-BEGIN
 +    // A ledge the player can drop from but not climb: falling hurts past 14.57 yd (Player::HandleFall at the pinned
 +    // commit) and a step reaches 2 yd, so a landing in between is a place only a fall reaches. Recast never links the
@@ -558,8 +559,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..0a3525ddb1ae1b95ba18da9a33af2aa4
 +        {
 +            if (x < 0 || z < 0 || x >= chf.width || z >= chf.height)
 +                return true;
- 
--        OnTileDone();
++
 +            rcCompactCell const& cell = chf.cells[x + z * chf.width];
 +            for (int i = cell.index; i < cell.index + cell.count; ++i)
 +                if (chf.areas[i] != RC_NULL_AREA && std::fabs(SpanSurface(chf, chf.spans[i]) - surface) <= climb)
