@@ -112,7 +112,14 @@ def pack_clearance(raw, cells, encode_prefix=None):
         yield prefix
         return
     wet, narrow, upper = bytearray(nodes), bytearray(nodes), []
-    for node, direction, layer in reader.restrictions():
+    previous = None
+    for record in reader.restrictions():
+        # Mask planes encode a set. Keep the record stream if it carries order or multiplicity.
+        if previous is not None and record <= previous:
+            yield prefix + raw[offset:]
+            return
+        previous = record
+        node, direction, layer = record
         if layer:
             upper.append((node, direction, layer))
         elif direction >= 8:

@@ -107,6 +107,14 @@ def clearance_cells(source):
     return None
 
 
+def inflate_blocks(blocks):
+    return b"".join(zlib.decompress(base64.b64decode(block, validate=True)) for block in blocks)
+
+
+def unpack_floor(raw, cells):
+    return restore_clearance(restore_columns(raw), cells)
+
+
 def read_packed(path, map_id):
     source = path.read_text()
     binary_graph = indexed_graph(source)
@@ -121,11 +129,11 @@ def read_packed(path, map_id):
             if key in fields[field]:
                 raise ValueError(f"Duplicate navigation entry: {field}[{key}]")
             values = re.findall(r'"([A-Za-z0-9+/=]+)"', blocks)
-            raw = b"".join(zlib.decompress(base64.b64decode(value, validate=True)) for value in values)
+            raw = inflate_blocks(values)
             if field == "graph" and binary_graph:
                 raw = base64.b64encode(raw).rstrip(b"=")
             if field == "floor" and cells:
-                raw = restore_clearance(restore_columns(raw), cells)
+                raw = unpack_floor(raw, cells)
             fields[field][key] = raw.decode("ascii")
     counts = dict((field, int(count)) for field, count in re.findall(rf"({FIELD_PATTERN}) = (\d+)", source))
     if counts != {field: len(entries) for field, entries in fields.items() if field in counts}:
@@ -221,6 +229,8 @@ def write_bundle(root, sources, limit=PART_BYTES, extra=None):
                         map(compress_blocks, pack_clearance(raw, cells, pack_columns)),
                         key=lambda candidate: sum(len(block) + 4 for block in candidate),
                     )
+                    if unpack_floor(inflate_blocks(blocks), cells) != raw:
+                        raise ValueError(f"Map {map_id} cluster {key} changed during floor packing")
                 else:
                     blocks = compress_blocks(raw)
                 line = f"data.packed.{field}[{key}] = {{" + ", ".join(f'"{block}"' for block in blocks) + "}\n"

@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import zlib
 from pathlib import Path
+from unittest.mock import patch
 
 from tools.pack_nav import BLOCK_BYTES, read_map, read_packed, write_bundle
 from tools.pack_nav_clearance import pack_clearance, pair_directions, restore_clearance, write_records
@@ -89,6 +90,36 @@ class NavigationPackingTest(unittest.TestCase):
             packed = b"".join(zlib.decompress(base64.b64decode(block)) for block in re.findall(r'"([^"]+)"', row))
             self.assertEqual(packed[:13], b"A" * 12 + b"!")
             self.assertEqual(read_packed(bundled, 0)[1]["floor"], {2: floor})
+
+    def test_columnar_bundle_restores_headers_priced_link_and_every_clearance_layout(self):
+        floors = b"AAGDBgCAC" + b"ABgCAA" * 5
+        prefix = floors + b"AABAAQAAAAACBGAABAAEIIAAH"
+        raw = prefix + write_records([(0, 4, 1), (1, 0, 0), (1, 9, 2)])
+        for candidate in pack_clearance(raw, 2, pack_columns):
+            self.assertTrue(candidate.startswith(b":"))
+            self.assertEqual(restore_clearance(restore_columns(candidate), 2), raw)
+
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = self.source(root)
+            source = path.read_text().replace('"GGG"', f'"{raw.decode()}"')
+            path.write_text(source.replace("cells = 67,", "cells = 2,\n\tformat = 4,\n\tfloorFormat = 1,"))
+            with patch("tools.pack_nav.pack_columns", side_effect=lambda prefix, _: prefix + b"A"):
+                with self.assertRaisesRegex(ValueError, "Map 0 cluster 2 changed during floor packing"):
+                    write_bundle(root, [path])
+            self.assertTrue(path.is_file())
+            write_bundle(root, [path])
+            bundled = root / "Nav/Nav0.lua"
+            self.assertEqual(read_packed(bundled, 0)[1]["floor"][2].encode(), raw)
+            part = root / "Nav/Nav0_1.lua"
+            first = part.read_bytes()
+            write_bundle(root, [bundled])
+            self.assertEqual(part.read_bytes(), first)
+
+    def test_clearance_records_keep_noncanonical_order_and_repetitions(self):
+        prefix = b"A" * 12
+        raw = prefix + write_records([(0, 5, 0), (0, 1, 0), (0, 1, 0)])
+        self.assertEqual(list(pack_clearance(raw, 2, pack_columns)), [raw])
 
     def test_floor_columns_restore_long_deltas_heights_and_priced_links(self):
         # Two floors share cell 63. Their 12-bit heights cross zero in both the low and high bytes.

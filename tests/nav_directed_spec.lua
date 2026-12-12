@@ -124,6 +124,13 @@ layerPlanes.floor = {
 		.. zeros,
 }
 maps[48] = layerPlanes
+-- The same wet base plane with the upper landing as a sparse centre-line restriction.
+local pairedSparse = {}
+for key, value in pairs(override) do
+	pairedSparse[key] = value
+end
+pairedSparse.floor = { prefix .. "^" .. string.char(1, 0, 16) .. string.rep("\000", 9) .. "AMB" }
+maps[52] = pairedSparse
 local function pairedMap(id, mask)
 	-- This cell can walk to the base diagonally in either direction. Only its named step needs water.
 	local data = {}
@@ -185,11 +192,13 @@ assert(Grid.grid(packed, 0))
 assert(Grid.neighbours(packed, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs) == 1)
 assert(nodes[1] == 4, "the packed dry restriction only blocks its specified layer")
 assert(Grid.neighbours(packed, 0, 0, 0, 0, 1, 1, true, ks, nodes, costs) == 2)
-local planes = assert(Grid.State(48))
-assert(Grid.grid(planes, 0))
-assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs) == 1 and nodes[1] == 4)
-assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs, true) == 0)
-assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, true, ks, nodes, costs) == 2)
+for _, id in ipairs({ 48, 52 }) do
+	local planes = assert(Grid.State(id))
+	assert(Grid.grid(planes, 0))
+	assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs) == 1 and nodes[1] == 4)
+	assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs, true) == 0)
+	assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, true, ks, nodes, costs) == 2)
+end
 for _, id in ipairs({ 49, 50 }) do
 	local s = assert(Grid.State(id))
 	assert(Grid.grid(s, 0))
