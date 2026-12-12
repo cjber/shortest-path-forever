@@ -250,16 +250,15 @@ do
 	tick()
 end
 
--- A ledge on the Trade District's street: the cell north of it holds only the street below, which the walking map
--- reaches from the ledge by a drop. Walking, the ledge is held there; a fall seen at the edge, or a sample before the
--- landing, lands on the street below.
-local LEDGE = { x = -8847.8, y = 831.8, z = 106 }
-local BELOW = { x = LEDGE.x, y = LEDGE.y + 7.96 } -- z 98
+-- A Stormwind ledge with a clear landing column. The native drop starts at (-8832.40, 948.67, 104.68) and lands
+-- at (-8832.40, 950.27, 95.68). Follow the two walking-map nodes that carry it, with a sample before landing.
+local LEDGE = { x = -8831.84, y = 951.24, z = 105 }
+local BELOW = { x = -8839.80, y = LEDGE.y, z = 96 }
 local function offLedge(fall, combat)
 	Floor.Forget()
 	walk(SW_FM, LEDGE, function() end)
 	inCombat, falling = combat or false, fall
-	Floor.Sample(0, LEDGE.x, LEDGE.y + 3)
+	Floor.Sample(0, LEDGE.x - 3, LEDGE.y)
 	inCombat, falling = false, false
 	Floor.Sample(0, BELOW.x, BELOW.y)
 	drain()
@@ -268,9 +267,9 @@ local function offLedge(fall, combat)
 end
 do
 	local height = offLedge(false)
-	assert(height and height > 103, "walking, the ledge is held past its edge: " .. tostring(height))
+	assert(height == LEDGE.z, "walking, the ledge is held past its edge: " .. tostring(height))
 	height = offLedge(true)
-	assert(height and height < 101, "a fall seen a sample before the landing lands below: " .. tostring(height))
+	assert(height == BELOW.z, "a fall seen a sample before the landing lands below: " .. tostring(height))
 end
 
 -- Knocked off a canal's bank into the water, you swim: the floor is the water's, not the street's above it.
@@ -395,7 +394,7 @@ end
 -- Knocked off the ledge in combat, the fall still counts where you land once it ends.
 do
 	local height = offLedge(true, true)
-	assert(height and height < 101, "a fall in combat lands below: " .. tostring(height))
+	assert(height == BELOW.z, "a fall in combat lands below: " .. tostring(height))
 end
 
 -- A finished decode wakes the travel clock, so a player standing still is weighed without moving again.
