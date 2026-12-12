@@ -562,6 +562,52 @@ def load_window(tiles):
     return polys, adj, portal
 
 
+def shared_anchors(samples, pieces, chosen, walk):
+    """Choose a single encodable anchor for pieces that share a local walk and standing heights."""
+    members = defaultdict(list)
+    for n, group in enumerate(pieces):
+        members[group].append(n)
+
+    def encoded(n, step):
+        # Raster heights pass through the float32 base and floor arrays before quantization.
+        return round(array("f", [samples[n][1]])[0] / step) * step
+
+    kept = []
+    limits = {}
+    for n in chosen:
+        group = pieces[n]
+        zs = [samples[j][1] for j in members[group]]
+        zs.append(encoded(n, ZQ if n == chosen[0] else 1))
+        limits[group] = min(zs), max(zs)
+        for pos, c in enumerate(kept):
+            lo, hi = limits[pieces[c]]
+            low, high = min(lo, limits[group][0]), max(hi, limits[group][1])
+            if not samples[n][5] or high - low >= 2 * CLIMB:
+                continue
+            winner = samples[c][3]
+            if not walk.represents(winner, samples[n][3], samples[n][1], CLIMB):
+                continue
+            # Use a real sample on the same winning polygon. Preserve spacing to every remaining
+            # layer as well as all native observations and decoded levels assigned to this winner.
+            others = [j for j in (*kept, *chosen) if pieces[j] not in (group, pieces[c])]
+            for j in (c, *members[pieces[c]]):
+                if samples[j][3] != winner:
+                    continue
+                packed = encoded(j, 1 if pos else ZQ)
+                if max(high - packed, packed - low) < CLIMB and all(
+                    abs(samples[j][1] - samples[k][1]) >= CLIMB for k in others
+                ):
+                    kept[pos] = j
+                    limits[pieces[c]] = low, high
+                    break
+            else:
+                continue
+            break
+        else:
+            kept.append(n)
+    return kept
+
+
 def rasterize_layers(polys, adj, portal, bounds):
     """One layer per piece of surface a cell stands on.
 
@@ -709,7 +755,6 @@ def rasterize_layers(polys, adj, portal, bounds):
             )
             base = max(ground, key=rank.__getitem__, default=base)
         chosen, taken = [base], {piece[base]}
-        cell_walk = None
         # Lake and sea beds never reach here: the TrinityCore patch bakes ground the water reaches as area 7, which
         # walkable() refuses. Ground further down, behind solid ground, is a tunnel or a cellar and stays: the
         # Apothecarium ramp runs a hundred yards under the water of the ruins above it (#1015).
@@ -719,17 +764,13 @@ def rasterize_layers(polys, adj, portal, bounds):
             z, pid = ss[n][1], ss[n][3]
             if any(abs(z - ss[c][1]) < CLIMB for c in chosen):
                 continue
-            # A passage or clipped tip can sample a slope far from the winning anchor while still
-            # standing at a height covered by its piece. Only a selected piece can represent it.
-            if ss[n][5] and edges.get(i):
-                if cell_walk is None:
-                    gx, gy = divmod(i, GH)
-                    x, y = X0 + gx * CS, Y0 + gy * CS
-                    cell_walk = CellWalk(polys, portal, edges[i], (x, x + CS, y, y + CS), MARGIN)
-                if any(cell_walk.represents(ss[c][3], pid, z, CLIMB) for c in chosen):
-                    continue
             chosen.append(n)
             taken.add(piece[n])
+        if len(chosen) > 1 and edges.get(i) and any(ss[c][5] for c in chosen[1:]):
+            gx, gy = divmod(i, GH)
+            x, y = X0 + gx * CS, Y0 + gy * CS
+            walk = CellWalk(polys, portal, edges[i], (x, x + CS, y, y + CS), MARGIN)
+            chosen = shared_anchors(ss, piece, chosen, walk)
         chosen[1:] = sorted(chosen[1:], key=lambda n: ss[n][1])
         layers[i] = [(ss[n][1], ss[n][2], (ss[n][3], ss[n][4])) for n in chosen]
         # Every layer's height comes from its anchor, so endpoint snapping and terrain matching use the same surface.
