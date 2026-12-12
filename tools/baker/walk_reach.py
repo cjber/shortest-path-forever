@@ -20,7 +20,8 @@ class WalkReach:
         self.entry_high = array("d")
         self.drop = bytearray()
 
-    def _root(self, node):
+    def ordinary_group(self, node):
+        """The reciprocal walking group containing this polygon. A steep face stands alone."""
         parent = self.parent
         while parent[node] >= 0:
             above = parent[node]
@@ -30,7 +31,7 @@ class WalkReach:
         return node
 
     def _union(self, a, b):
-        a, b = self._root(a), self._root(b)
+        a, b = self.ordinary_group(a), self.ordinary_group(b)
         if a == b:
             return
         if self.parent[a] > self.parent[b]:
@@ -97,7 +98,7 @@ class WalkReach:
 
         # Build adjacency after all cross-tile unions. Only packed arrays survive between tiles or searches.
         count = len(self.parent)
-        roots = array("i", (self._root(i) for i in range(count)))
+        roots = array("i", (self.ordinary_group(i) for i in range(count)))
         head = array("i", [-1]) * count
         next_edge = array("i")
         for edge, node in enumerate(source):

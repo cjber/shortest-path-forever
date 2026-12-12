@@ -112,7 +112,7 @@ HOPS = []  # ((x, y, z) trigger, radius, (x, y, z) landing): Data/Portals.lua ns
 SIZE = array("i")  # dense poly id -> poly count of its navmesh component, 0 where the component is not kept
 WALK_LOW, WALK_HIGH = array("d"), array("d")  # dense id -> heights with a return walk / reachable from a place
 BLOCKED_DROPS = set()
-POCKET = {}  # dense poly id -> its component's root, for a kept component that only a drop reaches
+POCKET = {}  # dense poly id -> group whose exit must be checked on the assembled grid
 # Nodes are cells (the base surface, ids below GW * GH) and floors (GW * GH + floor index), filled by assemble_floors().
 FLOOR_CELL, FLOOR_VAL, FLOOR_Z, FLOOR_LAYER = array("i"), bytearray(), array("f"), bytearray()  # layer: 1 = lowest
 BASE_Z = array("f")  # cell -> height of its base surface
@@ -498,7 +498,15 @@ def components(spots, joins=(), lift_stops=()):
     # Whether a pocket can be left is the grid's question, asked once it is rasterized (trapped()): the navmesh's own
     # links miss the seams the grid steps across, so a city ledge reads as sealed when the walk leaves it.
     POCKET.clear()
-    POCKET.update((x, r) for x, r in enumerate(map(find, range(len(parent)))) if r in kept and r not in placed)
+    for node, root in enumerate(map(find, range(len(parent)))):
+        if root not in kept:
+            continue
+        if root not in placed:
+            POCKET[node] = root
+        elif WALK_HIGH[node] > -math.inf and WALK_LOW[node] == math.inf:
+            # A one-way portal inside a placed component can lead to a landing just as a drop can.
+            # Only its reciprocal group awaits the grid exit check.
+            POCKET[node] = walk.ordinary_group(node)
     big = sorted((size[r] for r in kept), reverse=True)
     print(
         f"tiles {len(TILES)}, polys {len(parent)}, components {len(size)}, reached {len(reached)}, kept {len(big)} "
@@ -521,7 +529,7 @@ def load_window(tiles):
             nv = len(pts)
             c = tuple(sum(p[a] for p in pts) / nv for a in range(3))
             polys[gid(rc, i)] = dict(
-                pocket=POCKET.get(base + n),  # the pocket's root, for ground only a drop reaches
+                pocket=POCKET.get(base + n),
                 walk_low=WALK_LOW[base + n],
                 walk_high=WALK_HIGH[base + n],
                 c=c,
@@ -564,8 +572,11 @@ def rasterize_layers(polys, adj, portal, bounds):
         gx, gy = int((x - X0) // CS), int((y - Y0) // CS)
         return gx * GH + gy if ax0 <= gx <= ax1 and ay0 <= gy <= ay1 else -1
 
+    def can_leave(poly, z):
+        return poly["walk_low"] - 0.01 <= z
+
     def accessible(poly, z):
-        return poly["walk_low"] - 0.01 <= z <= poly["walk_high"] + 0.01
+        return can_leave(poly, z) and z <= poly["walk_high"] + 0.01
 
     def sample(i, pid, point):
         p = polys[pid]
@@ -663,14 +674,17 @@ def rasterize_layers(polys, adj, portal, bounds):
     for i, ss in surf.items():
         reached = [s for s in ss if accessible(polys[s[3]], s[1])]
         if reached:
-            # Keep drop-only landings until trapped() tests their exits on the assembled grid.
-            ss = [s for s in ss if accessible(polys[s[3]], s[1]) or polys[s[3]].get("pocket") is not None]
+            # A player already on a ridge can walk off even when erosion has cut the entrance
+            # from the map's fixed places. For a landing with no raw exit, trapped() checks the grid.
+            ss = [s for s in ss if can_leave(polys[s[3]], s[1]) or polys[s[3]].get("pocket") is not None]
         piece = pieces(ss, i)
         # Ground both ways beats a steep face within a step of it: the face is walked only downhill, so as the base
         # it shut in the ledge Lord Melenas stands on, two yards under a steep sliver of its rock (#1015).
         rank = [(s[0], not polys[s[3]]["steep"], s[1]) for s in ss]
         first = [n for n, s in enumerate(ss) if not s[5]]
-        base = max(first or range(len(ss)), key=rank.__getitem__)
+        # If admission removed every original centre/first sample, the first surviving passage
+        # owns the base, as it does when sampling a cell without a centre.
+        base = max(first, key=rank.__getitem__, default=0)
         size, z, _, pid, _, _ = ss[base]
         if polys[pid]["steep"]:
             # Ground within one layer can replace the selected steep base at the same component rank.
@@ -1124,7 +1138,7 @@ def rasterize_tile(rc):
     vals = bytes(surfaces[0][1] if surfaces else 0 for surfaces in cells)
     zs = [surfaces[0][0] if surfaces else None for surfaces in cells]
     terrain = sample_cluster(MAPS, MAP, rr, cc, CELLS, ZQ) if MAPS else None
-    # The surfaces of ground only a drop reaches, as (cell, height, component root), for trapped().
+    # Surfaces whose grid exits are pending, as (cell, height, group), for trapped().
     pockets = [
         (i, z, polys[pa]["pocket"])
         for gx in range(tx0, tx1 + 1)
@@ -1263,10 +1277,8 @@ def moves(g, grid, cuts, u, box, swim=SWIM):
 
 
 def trapped(grid, cuts, pocket):
-    """The pockets of ground no walk leaves: of the components only a drop reaches (pocket maps each of their nodes to
-    its component), those none of whose nodes steps out of the pockets, by the moves the runtime decodes. Asked of
-    the grid, not the navmesh: its links miss the seams the grid steps across, and a ledge in a city that drops onto
-    a roof is left by a step off the roof's edge (#1211). A pocket another pocket drops into is left through it."""
+    """Return the groups with no exit through the runtime grid. A one-way portal or drop can land on a roof
+    whose only exit is a grid step across a navmesh seam (#1211). An exit can pass through another pocket."""
     g = lambda gx, gy: grid[gx * GH + gy]  # noqa: E731
     box = (0, GW - 1, 0, GH - 1)
     into, out = defaultdict(list), []
@@ -2433,8 +2445,7 @@ def main():
         print(f"pockets: {len(set(pocket.values()))} on the grid, {len(gone)} that no walk leaves", flush=True)
         if not gone:
             break
-        # A pocket no walk leaves is ground only a fall reaches, a trap for the route: drop it like a speck, and
-        # rasterize again every tile whose window held it.
+        # Remove groups with no exit and rebuild every tile whose window held them.
         touched = set()
         for x, root in list(POCKET.items()):
             if root in gone:

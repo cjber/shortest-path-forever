@@ -173,6 +173,19 @@ class RasterizeLayersTest(unittest.TestCase):
         layers = self.layers({0: sealed, 1: street}, {}, {})
         self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(11.0, 1)])
 
+    def test_one_way_departure_above_another_floor_stays_a_layer(self):
+        ridge = dict(self.surface(0.0, 8.0, 62.0), walk_high=-math.inf)
+        lower = self.surface(0.0, 8.0, -56.0)
+        layers = self.layers({0: ridge, 1: lower}, {}, {})
+        self.assertEqual(sorted(z for z, _, _ in layers[0]), [-56.0, 62.0])
+
+    def test_first_surviving_passage_supplies_the_base_after_admission(self):
+        sealed = dict(self.surface(0.0, 8.0, 0.0), walk_low=math.inf)
+        first = self.surface(5.0, 6.0, 10.0)
+        other = self.surface(6.0, 7.0, 20.0)
+        layers = self.layers({0: sealed, 1: first, 2: other}, {}, {})
+        self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(10.0, 1), (20.0, 2)])
+
     def test_drop_pocket_below_street_survives_until_grid_exit_check(self):
         pocket = dict(self.surface(0.0, 8.0, 10.0), walk_low=math.inf, pocket=42)
         layers = self.layers({0: pocket, 1: self.surface(0.0, 8.0, 30.0)}, {}, {})
@@ -591,7 +604,8 @@ class ReachableTest(unittest.TestCase):
             ):
                 gen_nav.components(spots)
                 self.assertEqual(list(gen_nav.SIZE), want)
-                self.assertEqual(list(gen_nav.POCKET), [2] if drops else [])
+                # The one-way street portal reaches poly 1. Its grid exit needs the same check as the pit.
+                self.assertEqual(gen_nav.POCKET, {1: 1, 2: 2} if drops else {1: 1})
 
     def test_a_drop_landing_in_a_tile_read_before_its_ledge_counts(self):
         # The ledge's tile (48, 30) sorts after the landing's tile (47, 30), which is read first.
