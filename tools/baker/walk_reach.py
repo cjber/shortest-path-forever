@@ -85,12 +85,11 @@ class WalkReach:
         self.entry_high.append(landing_z if self.steep[landing_id] else math.inf)
         self.drop.append(1)
 
-    def membership(self, seeds, reverse=False, include_drops=False):
-        """Return one byte per polygon reachable from the seeds, or able to reach them in reverse mode.
+    def height_limits(self, seeds, reverse=False):
+        """Highest reachable Z per polygon, or lowest Z with a return walk in reverse.
 
-        A (dense ID, z) seed places the player at that height on a steep face. An ID alone seeds the whole face.
-        In reverse, negate heights and exchange the exit minimum and entrance maximum: an uphill return search
-        then uses the same comparisons as the downhill walk. Enable drops to traverse off-mesh connections too.
+        Reverse search negates heights and exchanges portal ends so the same ceiling
+        propagation applies. An ordinary polygon can be traversed at any height.
         """
         source, target = (self.target, self.source) if reverse else (self.source, self.target)
         low, high = (self.entry_high, self.exit_low) if reverse else (self.exit_low, self.entry_high)
@@ -104,8 +103,7 @@ class WalkReach:
         for edge, node in enumerate(source):
             root = roots[node]
             next_edge.append(head[root])
-            if include_drops or not self.drop[edge]:
-                head[root] = edge
+            head[root] = edge
 
         best = array("d", [-math.inf]) * count
         queued = bytearray(count)
@@ -118,9 +116,8 @@ class WalkReach:
                     todo.append(node)
                     queued[node] = 1
 
-        for seed in seeds:
-            node, top = (seed, math.inf) if isinstance(seed, int) else (seed[0], sign * seed[1])
-            arrive(roots[node], top if self.steep[node] else math.inf)
+        for node, z in seeds:
+            arrive(roots[node], sign * z if self.steep[node] else math.inf)
         while todo:
             node = todo.popleft()
             queued[node] = 0
@@ -135,4 +132,4 @@ class WalkReach:
                         top = min(ceiling, top)
                     arrive(dest, top)
                 edge = next_edge[edge]
-        return bytearray(best[root] > -math.inf for root in roots)
+        return array("d", (sign * best[root] for root in roots))

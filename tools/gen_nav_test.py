@@ -119,6 +119,9 @@ class RasterizeLayersTest(unittest.TestCase):
             patch.object(gen_nav, "GW", gen_nav.CELLS),
             patch.object(gen_nav, "GH", gen_nav.CELLS),
         ):
+            for poly in polys.values():
+                poly.setdefault("walk_low", -math.inf)
+                poly.setdefault("walk_high", math.inf)
             return gen_nav.rasterize_layers(polys, adj, portal, (0, 0, 0, 0))
 
     def portal(self, a, b):
@@ -162,6 +165,17 @@ class RasterizeLayersTest(unittest.TestCase):
         layers = self.layers(polys, {}, {})
         self.assertEqual(sorted(z for z, _, _ in layers[0]), [10.0, 30.0])
         self.assertEqual(layers[0][0][0], 10.0)  # the centre's surface stays the base
+
+    def test_off_centre_reachable_street_replaces_nearby_sealed_sample(self):
+        sealed = dict(self.surface(0.0, 8.0, 10.0), walk_low=math.inf)
+        street = self.surface(5.0, 8.0, 11.0)
+        layers = self.layers({0: sealed, 1: street}, {}, {})
+        self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(11.0, 1)])
+
+    def test_drop_pocket_below_street_survives_until_grid_exit_check(self):
+        pocket = dict(self.surface(0.0, 8.0, 10.0), walk_low=math.inf, pocket=42)
+        layers = self.layers({0: pocket, 1: self.surface(0.0, 8.0, 30.0)}, {}, {})
+        self.assertEqual(sorted(z for z, _, _ in layers[0]), [10.0, 30.0])
 
     def test_a_tunnel_under_water_stays_a_floor(self):
         # The ruins' water lies far above the Apothecarium ramp with solid ground between: the patch leaves the ramp

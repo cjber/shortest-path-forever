@@ -110,7 +110,7 @@ ORD = {}  # (rr, cc) -> canonical tile ordinal (rows outer, cols inner)
 BASE = {}  # (rr, cc) -> first dense poly id of the tile
 HOPS = []  # ((x, y, z) trigger, radius, (x, y, z) landing): Data/Portals.lua ns.Hops on this map
 SIZE = array("i")  # dense poly id -> poly count of its navmesh component, 0 where the component is not kept
-ACCESS = bytearray()
+WALK_LOW, WALK_HIGH = array("d"), array("d")  # dense id -> heights with a return walk / reachable from a place
 BLOCKED_DROPS = set()
 POCKET = {}  # dense poly id -> its component's root, for a kept component that only a drop reaches
 # Nodes are cells (the base surface, ids below GW * GH) and floors (GW * GH + floor index), filled by assemble_floors().
@@ -349,7 +349,7 @@ def components(spots, joins=(), lift_stops=()):
     its ledge to the poly nearest its landing, in the landing's tile, so ground entered only by dropping in, such as
     the Caverns of Time floor, is kept with the ground above it (#1211). A supported lift stop also keeps its assigned
     dry landing even when the landing is a small component."""
-    global SIZE, ACCESS
+    global SIZE, WALK_LOW, WALK_HIGH
     walk = WalkReach()
     BLOCKED_DROPS.clear()
     spots = list(spots) + [h[0] for h in joins] + [h[2] for h in joins]
@@ -482,9 +482,8 @@ def components(spots, joins=(), lift_stops=()):
     placed.update(find(x) for _, x in approaches.values() if x >= 0)
     seeds = [(node, spots[n][2]) for n, (_, node) in enumerate(stand) if node >= 0 and find(node) in placed]
     seeds.extend((node, spots[n][2]) for n, (_, node) in approaches.items() if node >= 0)
-    inward = walk.membership(seeds, include_drops=True)
-    outward = walk.membership(seeds, reverse=True, include_drops=True)
-    ACCESS = bytearray(a and b for a, b in zip(inward, outward, strict=True))
+    WALK_HIGH = walk.height_limits(seeds)
+    WALK_LOW = walk.height_limits(seeds, reverse=True)
     kept = set(placed)
     down = defaultdict(set)
     for a, b in arcs:
@@ -523,7 +522,8 @@ def load_window(tiles):
             c = tuple(sum(p[a] for p in pts) / nv for a in range(3))
             polys[gid(rc, i)] = dict(
                 pocket=POCKET.get(base + n),  # the pocket's root, for ground only a drop reaches
-                accessible=bool(ACCESS[base + n]),
+                walk_low=WALK_LOW[base + n],
+                walk_high=WALK_HIGH[base + n],
                 c=c,
                 water=water,
                 steep=steep,
@@ -564,14 +564,21 @@ def rasterize_layers(polys, adj, portal, bounds):
         gx, gy = int((x - X0) // CS), int((y - Y0) // CS)
         return gx * GH + gy if ax0 <= gx <= ax1 and ay0 <= gy <= ay1 else -1
 
+    def accessible(poly, z):
+        return poly["walk_low"] - 0.01 <= z <= poly["walk_high"] + 0.01
+
     def sample(i, pid, point):
         p = polys[pid]
         z = height(p, *point)
         candidates = surf[i]
         ground = not (p["steep"] or p["water"])
-        # Keep ordinary ground beside a steep sample so the layer selection can rank both.
+        reached = accessible(p, z)
+        # A centre sample on sealed ground must not suppress a reachable part-cell sample.
         if not any(
-            abs(h - z) < CLIMB and (not ground or not polys[other]["steep"]) for _, h, _, other, _, _ in candidates
+            abs(h - z) < CLIMB
+            and (not ground or not polys[other]["steep"])
+            and (not reached or accessible(polys[other], h))
+            for _, h, _, other, _, _ in candidates
         ):
             candidates.append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates)))
 
@@ -654,9 +661,10 @@ def rasterize_layers(polys, adj, portal, bounds):
 
     layers = {}  # cell -> [(height, value, (poly, point))], base first, then floors by height
     for i, ss in surf.items():
-        reached = [s for s in ss if polys[s[3]].get("accessible", True)]
+        reached = [s for s in ss if accessible(polys[s[3]], s[1])]
         if reached:
-            ss = reached
+            # Keep drop-only landings until trapped() tests their exits on the assembled grid.
+            ss = [s for s in ss if accessible(polys[s[3]], s[1]) or polys[s[3]].get("pocket") is not None]
         piece = pieces(ss, i)
         # Ground both ways beats a steep face within a step of it: the face is walked only downhill, so as the base
         # it shut in the ledge Lord Melenas stands on, two yards under a steep sliver of its rock (#1015).
