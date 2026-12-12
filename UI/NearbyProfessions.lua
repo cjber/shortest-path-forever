@@ -17,9 +17,12 @@ end
 --
 -- The rule lives here rather than in UI/Nearby.lua because the world map's layer reads the same one.
 
+---@alias SPFSkills table<integer, boolean> the learned professions' skill lines, as a set
+---@alias SPFJudgedPlace SPFNearbyPlace|SPFTownService
+
 ---@class SPFNearbyProfessionsAPI
----@field Learned fun(): table<integer, boolean> the professions this character has learned
----@field Shown fun(group: SPFNearbyGroup?, place: SPFNearbyPlace|SPFTownService?, items?: integer[]): boolean
+---@field Learned fun(): SPFSkills the professions this character has learned
+---@field Shown fun(group: SPFNearbyGroup?, place: SPFJudgedPlace?, items?: integer[], learned?: SPFSkills): boolean
 local Professions = {}
 ns.NearbyProfessions = Professions
 
@@ -59,14 +62,15 @@ end
 -- a vendor only when the goods it sells in the group supply a learned profession. Every other service shows, and the
 -- option off shows everything.
 ---@param group SPFNearbyGroup?
----@param place SPFNearbyPlace|SPFTownService?
+---@param place SPFJudgedPlace?
 ---@param items? integer[] the goods the place sells in the group, which a vendor is judged by
+---@param learned? SPFSkills Learned()'s answer, for a caller judging many places at once
 ---@return boolean
-function Professions.Shown(group, place, items)
+function Professions.Shown(group, place, items, learned)
 	if not (ns.db and ns.db.onlyMyProfessions) then
 		return true
 	end
-	local learned = Professions.Learned()
+	learned = learned or Professions.Learned()
 	if group and group.skill then
 		return learned[group.skill] == true
 	end

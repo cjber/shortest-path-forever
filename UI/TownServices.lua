@@ -25,118 +25,7 @@ local IMPORTANT =
 -- A town's service icon: the most useful thing the NPC offers, by section and then by the list's own order.
 local RANK = { services = 1, trainers = 2, vendors = 3 }
 
--- Legacy grouped preferences remain the default for each service until its own choice is saved.
--- Entrances and flight points have their own map controls, outside the town service layer.
----@class SPFTownServiceFilter
----@field option string the saved setting, true while the service shows
----@field label string
----@field groups? table<string, boolean> the group keys it hides
----@field profession? boolean every profession trainer group
-
----@type SPFTownServiceFilter[]
-local FILTERS = {
-	{ option = "townServiceInnkeeper", label = L["Innkeeper"], groups = { innkeeper = true } },
-	{ option = "townServiceStable", label = L["Stable master"], groups = { stable = true } },
-	{ option = "townServiceRepair", label = L["Repair"], groups = { repair = true } },
-	{ option = "townServiceBank", label = L["Bank"], groups = { bank = true } },
-	{ option = "townServiceMailbox", label = L["Mailbox"], groups = { mailbox = true } },
-	{ option = "townServiceCooking", label = L["Cooking fire"], groups = { cooking = true } },
-	{ option = "townServiceTransmog", label = L["Transmogrifier"], groups = { transmog = true } },
-	{ option = "townServiceAuction", label = L["Auction house"], groups = { auction = true } },
-	{ option = "townServiceBattlemaster", label = L["Battlemaster"], groups = { battlemaster = true } },
-	{ option = "townServiceWeapon", label = L["Weapon master"], groups = { weapon = true } },
-	{ option = "townServiceClass", label = L["Class trainer"], groups = { class = true, portal = true } },
-	{ option = "townServiceProfessions", label = L["Profession trainers"], profession = true },
-	{ option = "townServiceFood", label = L["Food and drink"], groups = { food = true, drink = true } },
-	{ option = "townServiceAmmunition", label = L["Ammunition"], groups = { arrows = true, bullets = true } },
-	{ option = "townServiceBags", label = L["Bags and trade supplies"], groups = { bags = true, trade = true } },
-	{ option = "townServiceReagents", label = L["Reagents"], groups = { reagents = true } },
-	{ option = "townServiceBooks", label = L["Books and recipes"], groups = { books = true } },
-	{ option = "townServiceGear", label = L["Weapons and armour"], groups = { gear = true } },
-}
-
--- The filter a group belongs to, by its key; a profession trainer group uses the shared Profession trainers switch.
-local FILTER_OF_KEY, PROFESSION_FILTER = {}, nil
-for _, filter in ipairs(FILTERS) do
-	if filter.profession then
-		PROFESSION_FILTER = filter
-	end
-	for key in pairs(filter.groups or {}) do
-		FILTER_OF_KEY[key] = filter
-	end
-end
-
----@param group SPFNearbyGroup
----@return SPFTownServiceFilter?
-local function FilterOf(group)
-	if group.key:sub(1, 11) == "profession:" then
-		return PROFESSION_FILTER
-	end
-	return FILTER_OF_KEY[group.key]
-end
-
--- The old broad switches are the fallback for saves made before per-kind choices.
----@param group SPFNearbyGroup
----@return boolean
-function ns.TownServiceFilterable(group)
-	return group.section ~= "entrances" and group.key ~= "flight" and FilterOf(group) ~= nil
-end
-
----@param group SPFNearbyGroup
----@return boolean
-local function GroupShown(group)
-	local kinds = ns.db.townServiceKinds
-	if kinds and kinds[group.key] ~= nil then
-		return kinds[group.key]
-	end
-	local filter = FilterOf(group)
-	return not filter or ns.db[filter.option] ~= false
-end
-ns.TownServiceGroupShown = GroupShown
-
--- Whether the group's places are on the map: its own choice, under a town services layer that is on.
----@param group SPFNearbyGroup
----@return boolean
-function ns.TownServiceOnMap(group)
-	return (ns.db.townServices or "off") ~= "off" and GroupShown(group)
-end
-
----@param group SPFNearbyGroup
----@param shown boolean
-function ns.SetTownServiceGroupShown(group, shown)
-	if not ns.TownServiceFilterable(group) then
-		return
-	end
-	local kinds = {}
-	local off = (ns.db.townServices or "off") == "off"
-	if shown and off then
-		-- Every service was off the map with the layer: it comes on showing only the one asked for, in every town,
-		-- since a Nearby services row can name a vendor in any town.
-		for _, other in ipairs(ns.NearbyServices.Groups()) do
-			if ns.TownServiceFilterable(other) then
-				kinds[other.key] = false
-			end
-		end
-	else
-		for key, value in pairs(ns.db.townServiceKinds or {}) do
-			kinds[key] = value
-		end
-	end
-	kinds[group.key] = shown
-	ns.db.townServiceKinds = kinds
-	if shown and off then
-		ns.SetOption("townServices", "all")
-	end
-	ns.RefreshTownServices()
-end
-
----@type SPFTownServiceChoice[]
-ns.TownServiceChoices = {
-	{ key = "capitals", label = L["Capitals only"] },
-	{ key = "important", label = L["Capitals and important services"] },
-	{ key = "all", label = L["All towns"] },
-	{ key = "off", label = OFF },
-}
+local GroupShown = ns.TownServiceGroupShown
 
 ---@class SPFTownService
 ---@field id integer the NPC or static place id
@@ -153,6 +42,7 @@ ns.TownServiceChoices = {
 
 ---@class SPFTownServicePoint
 ---@field entry SPFTownService
+---@field primary SPFNearbyGroup the service the entry's pin stands for
 ---@field id string the entry's key
 ---@field x number
 ---@field y number
@@ -171,15 +61,22 @@ local projections = {}
 local capitalNames = {}
 local zoneNames = {}
 
--- The capital whose own map region holds a world point. The regions come from Data/Zones.lua, the same data a
--- capital portal and a dock at the capital's gates use, so no city is typed in here.
+-- The capitals' own map regions, from Data/Zones.lua, the same data a capital portal and a dock at the capital's gates
+-- use, so no city is typed in here.
+local cities = {}
+for uiMap, zone in pairs(ns.Zones or {}) do
+	if zone.city then
+		cities[uiMap] = zone
+	end
+end
+
+-- The capital whose own map region holds a world point.
 ---@param world SPFPoint
 ---@return integer?
 local function Capital(world)
-	for uiMap, zone in pairs(ns.Zones or {}) do
+	for uiMap, zone in pairs(cities) do
 		if
-			zone.city
-			and zone.map == world.map
+			zone.map == world.map
 			and world.x >= zone.minX
 			and world.x <= zone.maxX
 			and world.y >= zone.minY
@@ -269,14 +166,15 @@ end
 
 -- The NPC's own mark: the most useful service it offers that still shows, so hiding one leaves the next best icon.
 ---@param entry SPFTownService
+---@param learned? SPFSkills the learned professions, for a caller judging many entries at once
 ---@return SPFNearbyGroup?
-local function Primary(entry)
+local function Primary(entry, learned)
 	local best
 	for _, group in ipairs(entry.groups) do
 		if
 			Drawn(group)
 			and GroupShown(group)
-			and ns.NearbyProfessions.Shown(group, entry, GroupItems(group, entry))
+			and ns.NearbyProfessions.Shown(group, entry, GroupItems(group, entry), learned)
 			and (not best or (RANK[group.section] or 0) < (RANK[best.section] or 0))
 		then
 			best = group
@@ -353,8 +251,9 @@ end
 
 ---@param entry SPFTownService
 ---@param level string
+---@param learned SPFSkills
 ---@return boolean
-local function Shown(entry, level)
+local function Shown(entry, level, learned)
 	if level == "all" then
 		return true
 	elseif level == "capitals" then
@@ -367,7 +266,7 @@ local function Shown(entry, level)
 			if
 				(group.section == "trainers" or IMPORTANT[group.key])
 				and GroupShown(group)
-				and ns.NearbyProfessions.Shown(group, entry, GroupItems(group, entry))
+				and ns.NearbyProfessions.Shown(group, entry, GroupItems(group, entry), learned)
 			then
 				return true
 			end
@@ -396,18 +295,70 @@ local function Position(entry, mapID)
 	return x, y
 end
 
+---@class SPFTownServiceChosen
+---@field entry SPFTownService
+---@field primary SPFNearbyGroup
+
+-- The entries the settings show, each with its primary service, and the points they make on each map. Both depend only
+-- on the index, the town level, each group's switch and the learned professions, so they are kept while those stay the
+-- same: opening the map or zooming judges no NPC again.
+---@type { key?: string, entries: table, chosen: SPFTownServiceChosen[], points: table<integer, SPFTownServicePoint[]> }
+local selection = { entries = entries, chosen = {}, points = {} }
+
+-- Everything but the index that decides which entries show.
+---@param level string
+---@param learned SPFSkills
+---@return string
+local function SelectionKey(level, learned)
+	local parts = { level }
+	for _, group in ipairs(ns.NearbyServices.Groups()) do
+		parts[#parts + 1] = group.key .. (GroupShown(group) and "=1" or "=0")
+	end
+	if ns.db.onlyMyProfessions then
+		local skills = {}
+		for skill in pairs(learned) do
+			skills[#skills + 1] = skill
+		end
+		table.sort(skills)
+		parts[#parts + 1] = "only:" .. table.concat(skills, ",")
+	end
+	return table.concat(parts, ";")
+end
+
+---@param level string
+local function Select(level)
+	local learned = ns.db.onlyMyProfessions and ns.NearbyProfessions.Learned() or {}
+	local key = SelectionKey(level, learned)
+	if selection.entries == entries and selection.key == key then
+		return selection
+	end
+	local chosen = {}
+	for _, entry in ipairs(entries) do
+		local primary = Shown(entry, level, learned) and Primary(entry, learned)
+		if primary then
+			chosen[#chosen + 1] = { entry = entry, primary = primary }
+		end
+	end
+	selection = { key = key, entries = entries, chosen = chosen, points = {} }
+	return selection
+end
+
 ---@param mapID integer
 ---@param level string
 ---@return SPFTownServicePoint[]
 local function Points(mapID, level)
-	local points = {}
-	for _, entry in ipairs(entries) do
-		if Shown(entry, level) and Primary(entry) then
-			local x, y = Position(entry, mapID)
+	local selected = Select(level)
+	local points = selected.points[mapID]
+	if not points then
+		points = {}
+		for _, choice in ipairs(selected.chosen) do
+			local x, y = Position(choice.entry, mapID)
 			if x and y then
-				points[#points + 1] = { entry = entry, id = entry.key, x = x, y = y }
+				points[#points + 1] =
+					{ entry = choice.entry, primary = choice.primary, id = choice.entry.key, x = x, y = y }
 			end
 		end
+		selected.points[mapID] = points
 	end
 	return points
 end
@@ -464,11 +415,10 @@ local function Clusters(map, points)
 	local scale = map:GetGlobalPinScale()
 	local byService, services = {}, {}
 	for _, point in ipairs(points) do
-		local primary = Primary(point.entry) --[[@as SPFNearbyGroup]]
-		local same = byService[primary.key]
+		local same = byService[point.primary.key]
 		if not same then
 			same = { points = {} }
-			byService[primary.key] = same
+			byService[point.primary.key] = same
 			services[#services + 1] = same
 		end
 		same.points[#same.points + 1] = point
@@ -524,8 +474,7 @@ end
 local function Representative(cluster)
 	local best, bestRank
 	for _, point in ipairs(cluster.services) do
-		local primary = Primary(point.entry)
-		local rank = primary and RANK[primary.section] or 0
+		local rank = RANK[point.primary.section] or 0
 		if not best or rank < bestRank then
 			best, bestRank = point, rank
 		end
@@ -537,10 +486,9 @@ end
 ---@param cluster SPFTownServiceCluster
 ---@return SPFNearbyGroup?
 local function SharedService(cluster)
-	local shared = Primary(cluster.services[1].entry)
+	local shared = cluster.services[1].primary
 	for i = 2, #cluster.services do
-		local primary = Primary(cluster.services[i].entry)
-		if not shared or not primary or primary.key ~= shared.key then
+		if cluster.services[i].primary.key ~= shared.key then
 			return nil
 		end
 	end
@@ -585,8 +533,7 @@ end
 ---@param cluster SPFTownServiceCluster
 local function AddTooltip(cluster)
 	if #cluster.services == 1 then
-		local entry = cluster.services[1].entry
-		local primary = Primary(entry) --[[@as SPFNearbyGroup]]
+		local entry, primary = cluster.services[1].entry, cluster.services[1].primary
 		GameTooltip_SetTitle(GameTooltip, primary.label)
 		GameTooltip_AddColoredLine(GameTooltip, EntryLine(entry), HIGHLIGHT_FONT_COLOR)
 		for _, group in ipairs(entry.groups) do
@@ -691,9 +638,8 @@ function ServicePin:OnMouseClickAction(button)
 	if button ~= "LeftButton" or not ns.db.journey then
 		return
 	end
-	local entry = Representative(self.cluster).entry
-	local primary = Primary(entry) --[[@as SPFNearbyGroup]]
-	ns.NearbyServices.Navigate(primary.key, entry --[[@as SPFNearbyPlace]])
+	local point = Representative(self.cluster)
+	ns.NearbyServices.Navigate(point.primary.key, point.entry --[[@as SPFNearbyPlace]])
 end
 
 function ServicePin:OnReleased()
@@ -720,13 +666,15 @@ end
 ---@field pins? table<string, SPFServicePin>
 ---@field mapID? number
 ---@field shown? string which services show, so hiding one repaints its pins even when the clusters stay put
+---@field points? SPFTownServicePoint[] the points the pins were drawn from
+---@field view? string the zoom and canvas size the pins were drawn at
 local Services = {}
 
 function Services:RemoveAllData()
 	if servicePins then
 		servicePins:ReleaseAll()
 	end
-	self.pins = {}
+	self.pins, self.points, self.view = {}, nil, nil
 end
 
 function Services:RefreshAllData()
@@ -759,12 +707,21 @@ function Services:RefreshAllData()
 		Build()
 		rebuilt = true
 	end
-	local flags = {}
-	for _, group in ipairs(nearby.Groups()) do
-		flags[#flags + 1] = group.key .. (GroupShown(group) and "=1;" or "=0;")
+	local points = Points(mapID, level)
+	local shown = selection.key
+	-- The same points at the same zoom make the same pins, so a map opened again where it was has nothing to redraw.
+	local canvas = map:GetCanvas()
+	local view = table.concat({
+		map:GetCanvasScale(),
+		map:GetCanvasZoomPercent() or 0,
+		map:GetGlobalPinScale(),
+		canvas:GetWidth(),
+		canvas:GetHeight(),
+	}, ";")
+	if points == self.points and view == self.view then
+		return
 	end
-	local shown = table.concat(flags)
-	local clusters = Clusters(map, Points(mapID, level))
+	local clusters = Clusters(map, points)
 	local wanted = {}
 	for _, cluster in ipairs(clusters) do
 		wanted[cluster.key] = cluster
@@ -780,6 +737,7 @@ function Services:RefreshAllData()
 		end
 	end
 	self.mapID, self.shown = mapID, shown
+	self.points, self.view = points, view
 	if same then
 		-- The pin set is unchanged, but the clusters were worked out again for this zoom. Adopt them, so a pin stands
 		-- on the place this zoom gives it: full zoom spreads NPCs sharing a doorway one pin apart, and every step out
@@ -808,6 +766,7 @@ function Services:RefreshAllData()
 		end
 	end
 	self:RemoveAllData()
+	self.points, self.view = points, view
 	local pinOf = {}
 	for _, cluster in ipairs(clusters) do
 		local pin = pins:Acquire(cluster) --[[@as SPFServicePin]]
@@ -847,11 +806,10 @@ function ns.TownServiceMinimapEntries()
 	if nearby.Index() ~= sourceIndex then
 		Build()
 	end
-	for _, entry in ipairs(entries) do
-		if Shown(entry, level) and Primary(entry) then
-			list[#list + 1] =
-				{ map = entry.world.map, x = entry.world.x, y = entry.world.y, kind = "service", service = entry }
-		end
+	for _, choice in ipairs(Select(level).chosen) do
+		local entry = choice.entry
+		list[#list + 1] =
+			{ map = entry.world.map, x = entry.world.x, y = entry.world.y, kind = "service", service = entry }
 	end
 	return list
 end
@@ -867,7 +825,15 @@ end
 ---@param entry SPFTownService
 function ns.AddTownServiceTooltip(entry)
 	AddTooltip({
-		services = { { entry = entry, id = entry.key, x = entry.x, y = entry.y } },
+		services = {
+			{
+				entry = entry,
+				primary = Primary(entry) --[[@as SPFNearbyGroup]],
+				id = entry.key,
+				x = entry.x,
+				y = entry.y,
+			},
+		},
 		x = entry.x,
 		y = entry.y,
 		key = entry.key,
