@@ -20,6 +20,13 @@ end
 ns.NowMs = function()
 	return 123456
 end
+-- Which of two near equal routes is shown follows where each search slice ends (#1630), so the slices end by a clock
+-- that ticks per read: the same places on every host, however loaded.
+local ticks = 0
+ns.Path.clock = function()
+	ticks = ticks + 0.002
+	return ticks
+end
 local nextFrame, options
 ns.Path.after = function(fn)
 	nextFrame = fn
