@@ -53,10 +53,11 @@ from baker.geometry import (
 )  # noqa: E402
 from baker.inputs import arguments, generator_digest, source_label  # noqa: E402
 from baker.measure import record, tile_hashes  # noqa: E402
-from baker.overhead import ClusterSurfaces  # noqa: E402
+from baker.overhead import RECAST_CELL_HEIGHT, ClusterSurfaces  # noqa: E402
 from baker.terrain import encode_sparse as encode_terrain  # noqa: E402
 from baker.terrain import sample_cluster  # noqa: E402
 from baker.tiles import PLAYER_STEP, load_tile, subtile_links  # noqa: E402
+from baker.walk_reach import WalkReach  # noqa: E402
 from forever_tools.fsio import atomic_write  # noqa: E402
 
 MM = os.environ.get("NAV_MM", "mm")
@@ -109,6 +110,8 @@ ORD = {}  # (rr, cc) -> canonical tile ordinal (rows outer, cols inner)
 BASE = {}  # (rr, cc) -> first dense poly id of the tile
 HOPS = []  # ((x, y, z) trigger, radius, (x, y, z) landing): Data/Portals.lua ns.Hops on this map
 SIZE = array("i")  # dense poly id -> poly count of its navmesh component, 0 where the component is not kept
+ACCESS = bytearray()
+BLOCKED_DROPS = set()
 POCKET = {}  # dense poly id -> its component's root, for a kept component that only a drop reaches
 # Nodes are cells (the base surface, ids below GW * GH) and floors (GW * GH + floor index), filled by assemble_floors().
 FLOOR_CELL, FLOOR_VAL, FLOOR_Z, FLOOR_LAYER = array("i"), bytearray(), array("f"), bytearray()  # layer: 1 = lowest
@@ -328,6 +331,16 @@ def gid(rc, i):
     return ORD[rc] << 16 | i
 
 
+def blocked_fall(collision, ledge, land):
+    """A compact heightfield drop descends at its landing XY. Test that column in the original collision."""
+    x, y, z = land
+    low, high = z + RECAST_CELL_HEIGHT, ledge[2]
+    terrain = collision.terrain_at(x, y)
+    return (terrain is not None and low < terrain <= high) or any(
+        low < h <= high for h, _ in collision.structure_at(x, y)
+    )
+
+
 def components(spots, joins=(), lift_stops=()):
     """Pass 1: union-find over every walkable poly of the map; SIZE records each poly's component size, or 0 for a
     component not kept. A place stands on its nearest walkable poly in its own or a neighbouring tile, whatever that
@@ -336,7 +349,9 @@ def components(spots, joins=(), lift_stops=()):
     its ledge to the poly nearest its landing, in the landing's tile, so ground entered only by dropping in, such as
     the Caverns of Time floor, is kept with the ground above it (#1211). A supported lift stop also keeps its assigned
     dry landing even when the landing is a small component."""
-    global SIZE
+    global SIZE, ACCESS
+    walk = WalkReach()
+    BLOCKED_DROPS.clear()
     spots = list(spots) + [h[0] for h in joins] + [h[2] for h in joins]
     lift_stops = set(lift_stops)
     approaches = {n: (math.inf, -1) for n, point in enumerate(spots) if point in lift_stops}
@@ -394,15 +409,29 @@ def components(spots, joins=(), lift_stops=()):
     def tile_of(point):
         return int(32 - point[0] / T), int(32 - point[1] / T)
 
+    def land_drops(rc, ends, polys, base):
+        if not ends:
+            return
+        collision = ClusterSurfaces(MAPS, MAP, *rc, CELLS) if MAPS else None
+        for (a, ledge, land), b in zip(ends, nearest(polys, base, [e[2] for e in ends]), strict=True):
+            if a < 0 or b < 0:
+                continue
+            if collision and blocked_fall(collision, ledge, land):
+                BLOCKED_DROPS.add((ledge, land))
+                continue
+            arcs.append((a, b))
+            walk.add_drop(a, ledge[2], b, land[2])
+
     for rc in sorted(TILES):
         polys, links, edges, drops = read_tile(rc)
         BASE[rc] = base = len(parent)
         loc = {i: base + n for n, (i, _, _, _) in enumerate(polys)}
+        walk.add_tile(polys, links, loc, edges)
         drops = [(ledge, land) for ledge, land in drops if tile_of(land) in TILES]
-        for (_, land), a in zip(drops, nearest(polys, base, [ledge for ledge, _ in drops]), strict=True):
-            landing[tile_of(land)].append((a, land))
+        for (ledge, land), a in zip(drops, nearest(polys, base, [ledge for ledge, _ in drops]), strict=True):
+            landing[tile_of(land)].append((a, ledge, land))
         ends = landing.pop(rc, [])
-        arcs += zip([a for a, _ in ends], nearest(polys, base, [land for _, land in ends]), strict=True)
+        land_drops(rc, ends, polys, base)
         parent.extend(range(base, base + len(polys)))
         for i, j, _, _ in links:
             parent[find(loc[i])] = find(loc[j])
@@ -432,8 +461,9 @@ def components(spots, joins=(), lift_stops=()):
             border[key].append((g, lo, hi, z))
     for rc in sorted(landing):  # drops landing in a tile read before the ledge's
         ends = landing[rc]
-        arcs += zip([a for a, _ in ends], nearest(read_tile(rc)[0], BASE[rc], [land for _, land in ends]), strict=True)
-    for a, b, _ in match_borders(border):
+        land_drops(rc, ends, read_tile(rc)[0], BASE[rc])
+    for a, b, portal in match_borders(border):
+        walk.add_border(dense[a], dense[b], portal)
         parent[find(dense[a])] = find(dense[b])
     ends = len(spots) - 2 * len(joins)
     for n in range(len(joins)):
@@ -450,6 +480,11 @@ def components(spots, joins=(), lift_stops=()):
     # landing is small, and a drop reaches only its landing, so a roof that drops to the ground is not kept by it.
     placed = {r for r in reached if size[r] >= MIN_COMPONENT}
     placed.update(find(x) for _, x in approaches.values() if x >= 0)
+    seeds = [(node, spots[n][2]) for n, (_, node) in enumerate(stand) if node >= 0 and find(node) in placed]
+    seeds.extend((node, spots[n][2]) for n, (_, node) in approaches.items() if node >= 0)
+    inward = walk.membership(seeds, include_drops=True)
+    outward = walk.membership(seeds, reverse=True, include_drops=True)
+    ACCESS = bytearray(a and b for a, b in zip(inward, outward, strict=True))
     kept = set(placed)
     down = defaultdict(set)
     for a, b in arcs:
@@ -488,6 +523,7 @@ def load_window(tiles):
             c = tuple(sum(p[a] for p in pts) / nv for a in range(3))
             polys[gid(rc, i)] = dict(
                 pocket=POCKET.get(base + n),  # the pocket's root, for ground only a drop reaches
+                accessible=bool(ACCESS[base + n]),
                 c=c,
                 water=water,
                 steep=steep,
@@ -618,11 +654,15 @@ def rasterize_layers(polys, adj, portal, bounds):
 
     layers = {}  # cell -> [(height, value, (poly, point))], base first, then floors by height
     for i, ss in surf.items():
+        reached = [s for s in ss if polys[s[3]].get("accessible", True)]
+        if reached:
+            ss = reached
         piece = pieces(ss, i)
         # Ground both ways beats a steep face within a step of it: the face is walked only downhill, so as the base
         # it shut in the ledge Lord Melenas stands on, two yards under a steep sliver of its rock (#1015).
         rank = [(s[0], not polys[s[3]]["steep"], s[1]) for s in ss]
-        base = max((n for n, s in enumerate(ss) if not s[5]), key=rank.__getitem__)
+        first = [n for n, s in enumerate(ss) if not s[5]]
+        base = max(first or range(len(ss)), key=rank.__getitem__)
         size, z, _, pid, _, _ = ss[base]
         if polys[pid]["steep"]:
             # Ground within one layer can replace the selected steep base at the same component rank.
@@ -1044,6 +1084,8 @@ def rasterize_tile(rc):
         return pick_surface(layers, polys, around(x, y), x, y, z)
 
     for (x0, y0, z0), (x1, y1, z1) in read_tile(rc)[3]:
+        if ((x0, y0, z0), (x1, y1, z1)) in BLOCKED_DROPS:
+            continue
         ledge, landing = surface_at(x0, y0, z0), surface_at(x1, y1, z1)
         if ledge is None or landing is None:
             continue
