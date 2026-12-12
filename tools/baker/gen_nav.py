@@ -50,6 +50,7 @@ from baker.geometry import (
     point_in_convex,
     poly_distance,
     poly_distance2,
+    portal_at_level,
 )  # noqa: E402
 from baker.inputs import arguments, generator_digest, source_label  # noqa: E402
 from baker.measure import record, tile_hashes  # noqa: E402
@@ -57,7 +58,7 @@ from baker.overhead import RECAST_CELL_HEIGHT, ClusterSurfaces  # noqa: E402
 from baker.terrain import encode_sparse as encode_terrain  # noqa: E402
 from baker.terrain import sample_cluster  # noqa: E402
 from baker.tiles import PLAYER_STEP, load_tile, subtile_links  # noqa: E402
-from baker.walk_reach import CellWalk, WalkReach  # noqa: E402
+from baker.walk_reach import WalkReach  # noqa: E402
 from forever_tools.fsio import atomic_write  # noqa: E402
 
 MM = os.environ.get("NAV_MM", "mm")
@@ -569,7 +570,7 @@ def append_spaced(samples, pieces, ranked, chosen, taken):
             taken.add(pieces[n])
 
 
-def shared_anchors(samples, pieces, chosen, walk):
+def shared_anchors(samples, pieces, chosen, polys, portals, box):
     """Choose a single encodable anchor for pieces that share a local walk and standing heights."""
     members = defaultdict(list)
     for n, group in enumerate(pieces):
@@ -592,7 +593,18 @@ def shared_anchors(samples, pieces, chosen, walk):
             if not samples[n][5] or high - low >= 2 * CLIMB:
                 continue
             winner = samples[c][3]
-            if not walk.represents(winner, samples[n][3], samples[n][1], CLIMB):
+            candidate = samples[n][3]
+            a, b = polys[winner], polys[candidate]
+            if a["steep"] or a["water"] != b["water"]:
+                continue
+            edge = portals.get((winner, candidate))
+            reverse = portals.get((candidate, winner))
+            if edge is None or reverse not in (edge, edge[::-1]):
+                continue
+            # The same point on a reciprocal portal proves a walk from ordinary ground
+            # onto the tip and back along its contour, entirely inside this cell.
+            ends = clip_segment(*edge, box=box)
+            if ends is None or not portal_at_level((a, b), ends, samples[n][1]):
                 continue
             # Use a real sample on the same winning polygon. Preserve spacing to every remaining
             # layer as well as all native observations and decoded levels assigned to this winner.
@@ -678,7 +690,7 @@ def rasterize_layers(polys, adj, portal, bounds):
     # Portals per cell: two polys joined by one inside a cell (+ MARGIN) are the same piece of surface there.
     edges = defaultdict(list)
     for (u, w), (e1, e2) in portal.items():
-        if w < u and (w, u) in portal:
+        if w < u:
             continue
         gx0 = max(ax0, int((min(e1[0], e2[0]) - MARGIN - X0) // CS))
         gx1 = min(ax1, int((max(e1[0], e2[0]) + MARGIN - X0) // CS))
@@ -733,7 +745,7 @@ def rasterize_layers(polys, adj, portal, bounds):
             return x
 
         for u, w in edges.get(i, ()):
-            if w < u or polys[u]["steep"] != polys[w]["steep"]:
+            if polys[u]["steep"] != polys[w]["steep"]:
                 continue  # steep ground is walked down, never the same surface as the ground it leads to
             parent.setdefault(u, u)
             parent.setdefault(w, w)
@@ -778,8 +790,7 @@ def rasterize_layers(polys, adj, portal, bounds):
         if len(chosen) > 1 and edges.get(i) and any(ss[c][5] for c in chosen[1:]):
             gx, gy = divmod(i, GH)
             x, y = X0 + gx * CS, Y0 + gy * CS
-            walk = CellWalk(polys, portal, edges[i], (x, x + CS, y, y + CS), MARGIN)
-            shared = shared_anchors(ss, piece, chosen, walk)
+            shared = shared_anchors(ss, piece, chosen, polys, portal, (x, x + CS, y, y + CS))
             if len(shared) < len(chosen):
                 # A discarded anchor cannot reserve its old height. Its own piece is already
                 # represented, but another piece that it displaced can now fit.

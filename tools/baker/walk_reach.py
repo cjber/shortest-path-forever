@@ -4,7 +4,7 @@ import math
 from array import array
 from collections import deque
 
-from .geometry import centroid, clip_convex, clip_segment, height, plane
+from .geometry import height, plane
 
 
 class WalkReach:
@@ -46,17 +46,6 @@ class WalkReach:
         self.entry_high.append(max(height(slopes[b], *p) for p in ends) if self.steep[b] else math.inf)
         self.drop.append(0)
 
-    def _add_links(self, links, loc, slopes):
-        # Only reciprocal ordinary portals can be traversed at every height in both directions.
-        pairs = {(i, j) for i, j, _, _ in links}
-        for i, j, p, q in links:
-            a, b = loc[i], loc[j]
-            if not self.steep[a] and not self.steep[b] and (j, i) in pairs:
-                if a < b:
-                    self._union(a, b)
-            else:
-                self._portal(a, b, (p, q), slopes)
-
     def add_tile(self, polys, links, loc, edges):
         """Append one read_tile result. loc maps raw IDs to consecutive map-wide polygon IDs in polys order."""
         self.parent.extend(array("i", [-1]) * len(polys))
@@ -67,7 +56,15 @@ class WalkReach:
                 center = tuple(sum(v[k] for v in pts) / len(pts) for k in range(3))
                 zs = [p[2] for p in pts]
                 slopes[loc[i]] = {"plane": plane(pts, center), "zs": (min(zs), max(zs))}
-        self._add_links(links, loc, slopes)
+        # read_tile can supply a one-way edge. Only reciprocal ordinary arcs describe an undirected component.
+        pairs = {(i, j) for i, j, _, _ in links}
+        for i, j, p, q in links:
+            a, b = loc[i], loc[j]
+            if not self.steep[a] and not self.steep[b] and (j, i) in pairs:
+                if a < b:
+                    self._union(a, b)
+            else:
+                self._portal(a, b, (p, q), slopes)
         for _, i, *_ in edges:
             node = loc[i]
             if self.steep[node]:
@@ -137,57 +134,3 @@ class WalkReach:
                     arrive(dest, top)
                 edge = next_edge[edge]
         return array("d", (sign * best[root] for root in roots))
-
-
-class CellWalk(WalkReach):
-    """Standing heights on an emitted ordinary surface and the local walks to and from it."""
-
-    def __init__(self, polys, portals, pairs, box, margin):
-        super().__init__()
-        x0, x1, y0, y1 = box
-        bounds = (x0 - margin, x1 + margin, y0 - margin, y1 + margin)
-        links = []
-        self.loc = {}
-        self.polys = []
-        for pair in pairs:
-            for edge in (pair, pair[::-1]):
-                if edge not in portals:
-                    continue
-                ends = clip_segment(*portals[edge], box=bounds)
-                if ends is None:
-                    continue
-                links.append((*edge, *ends))
-                for pid in edge:
-                    if pid not in self.loc:
-                        self.loc[pid] = len(self.polys)
-                        self.polys.append(polys[pid])
-        self.parent.extend(array("i", [-1]) * len(self.polys))
-        self.steep.extend(p["steep"] for p in self.polys)
-        self._add_links(links, self.loc, self.polys)
-        self.box = box
-        self.surfaces = {}
-
-    def represents(self, winner, candidate, z, spacing):
-        """Can the player stand at this level on the winner's piece and walk both ways to the candidate?"""
-        if winner not in self.loc or candidate not in self.loc:
-            return False
-        a, b = self.loc[winner], self.loc[candidate]
-        water = self.polys[a]["water"]
-        if self.steep[a] or water != self.polys[b]["water"]:
-            return False
-        group = self.ordinary_group(a)
-        key = group, water
-        if key not in self.surfaces:
-            spans = []
-            for node, poly in enumerate(self.polys):
-                if poly["water"] != water or self.ordinary_group(node) != group:
-                    continue
-                footprint = clip_convex(poly["pts"], self.box)
-                if centroid(footprint) is not None:
-                    heights = [height(poly, *point) for point in footprint]
-                    spans.append((min(heights), max(heights)))
-            # Ordinary ground can reach every height on its polygon, independent of the seed height.
-            seeds = [(a, 0)]
-            self.surfaces[key] = spans, self.height_limits(seeds, reverse=True), self.height_limits(seeds)
-        spans, low, high = self.surfaces[key]
-        return low[b] - 0.01 <= z <= high[b] + 0.01 and any(lo - spacing < z < hi + spacing for lo, hi in spans)

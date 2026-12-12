@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from tools.baker import gen_nav
-from tools.baker.geometry import height, plane
+from tools.baker.geometry import height, plane, portal_at_level
 
 
 class RasterizeLayersTest(unittest.TestCase):
@@ -137,6 +137,25 @@ class RasterizeLayersTest(unittest.TestCase):
                     packed = round(layers[0][0] / gen_nav.ZQ) * gen_nav.ZQ
                     for level in (14, 18):
                         self.assertLess(abs(packed - level), gen_nav.CLIMB)
+
+    def test_common_portal_height_requires_the_same_point_on_both_faces(self):
+        seam = ((0, 0), (0, 8))
+        rising = {"plane": (0, 0, 0, 0, 1)}
+        shifted = {"plane": (0, 0, 2, 0, 1)}
+        self.assertFalse(portal_at_level((rising, shifted), seam, 4))
+        # Beyond y=2 the second face is clamped at its highest vertex. Both meet at y=4.
+        self.assertTrue(portal_at_level((rising, dict(shifted, zs=(2, 4))), seam, 4))
+
+    def test_connected_polygon_elsewhere_cannot_supply_the_winning_anchors_contact(self):
+        # Thunder Bluff has an ordinary piece that descends to the tip elsewhere in
+        # the cell. A round trip through that piece cannot put the anchor on the tip.
+        ramp = dict(self.surface(0, 6.5, 10), plane=(0, 4, 10, 1, 0.6))
+        middle = dict(self.surface(6.5, 7, 16.75), plane=(0, 4, 10, 1, 0.6))
+        tip = dict(self.surface(7, 8, 17.5, steep=True), plane=(7, 4, 17, 1.3, 0.6))
+        portals = {(0, 1): ((6.5, 0), (6.5, 8)), (1, 2): ((7, 0), (7, 8))}
+        portals.update({(j, i): ends[::-1] for (i, j), ends in list(portals.items())})
+        layers = self.layers({0: ramp, 1: middle, 2: tip}, {0: {1}, 1: {0, 2}, 2: {1}}, portals)[0]
+        self.assertEqual([pid for _, _, (pid, _) in layers], [0, 2])
 
     def test_shared_slope_preserves_the_boundary_with_an_independent_floor(self):
         # As in Orgrimmar cells 3507 and 740, the tip and ramp share a walk but sit

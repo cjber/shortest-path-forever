@@ -62,6 +62,27 @@ def clip_segment(a, b, box):
     return ((a[0] + t0 * dx, a[1] + t0 * dy), (a[0] + t1 * dx, a[1] + t1 * dy))
 
 
+def portal_at_level(polys, ends, z):
+    """Whether both clamped polygon planes reach z at the same point on a clipped portal."""
+    t0, t1 = 0.0, 1.0
+    for poly in polys:
+        # The same 0.01 yd used by the native downhill walk at a portal.
+        low, high = z - 0.01, z + 0.01
+        zmin, zmax = poly.get("zs", (-math.inf, math.inf))
+        if zmin > high or zmax < low:
+            return False
+        # On a clamped plateau the underlying plane can extend beyond the band.
+        low = -math.inf if zmin >= low else low
+        high = math.inf if zmax <= high else high
+        unbounded = {"plane": poly["plane"]}
+        h0, h1 = (height(unbounded, *point) for point in ends)
+        span = clip_segment((0, h0), (1, h1), (t0, t1, low, high))
+        if span is None:
+            return False
+        t0, t1 = span[0][0], span[1][0]
+    return True
+
+
 def clip_convex(pts, box):
     """The part of convex outline pts inside the box (x0, x1, y0, y1), as an outline (Sutherland-Hodgman)."""
     x0, x1, y0, y1 = box
