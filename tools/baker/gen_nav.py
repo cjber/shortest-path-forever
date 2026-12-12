@@ -562,6 +562,13 @@ def load_window(tiles):
     return polys, adj, portal
 
 
+def append_spaced(samples, pieces, ranked, chosen, taken):
+    for n in ranked:
+        if pieces[n] not in taken and all(abs(samples[n][1] - samples[c][1]) >= CLIMB for c in chosen):
+            chosen.append(n)
+            taken.add(pieces[n])
+
+
 def shared_anchors(samples, pieces, chosen, walk):
     """Choose a single encodable anchor for pieces that share a local walk and standing heights."""
     members = defaultdict(list)
@@ -574,7 +581,7 @@ def shared_anchors(samples, pieces, chosen, walk):
 
     kept = []
     limits = {}
-    for n in chosen:
+    for index, n in enumerate(chosen):
         group = pieces[n]
         zs = [samples[j][1] for j in members[group]]
         zs.append(encoded(n, ZQ if n == chosen[0] else 1))
@@ -589,7 +596,7 @@ def shared_anchors(samples, pieces, chosen, walk):
                 continue
             # Use a real sample on the same winning polygon. Preserve spacing to every remaining
             # layer as well as all native observations and decoded levels assigned to this winner.
-            others = [j for j in (*kept, *chosen) if pieces[j] not in (group, pieces[c])]
+            others = [j for j in kept if j != c] + chosen[index + 1 :]
             for j in (c, *members[pieces[c]]):
                 if samples[j][3] != winner:
                     continue
@@ -758,19 +765,18 @@ def rasterize_layers(polys, adj, portal, bounds):
         # Lake and sea beds never reach here: the TrinityCore patch bakes ground the water reaches as area 7, which
         # walkable() refuses. Ground further down, behind solid ground, is a tunnel or a cellar and stays: the
         # Apothecarium ramp runs a hundred yards under the water of the ruins above it (#1015).
-        for n in sorted(range(len(ss)), key=rank.__getitem__, reverse=True):
-            if piece[n] in taken:
-                continue
-            z, pid = ss[n][1], ss[n][3]
-            if any(abs(z - ss[c][1]) < CLIMB for c in chosen):
-                continue
-            chosen.append(n)
-            taken.add(piece[n])
+        ranked = sorted(range(len(ss)), key=rank.__getitem__, reverse=True)
+        append_spaced(ss, piece, ranked, chosen, taken)
         if len(chosen) > 1 and edges.get(i) and any(ss[c][5] for c in chosen[1:]):
             gx, gy = divmod(i, GH)
             x, y = X0 + gx * CS, Y0 + gy * CS
             walk = CellWalk(polys, portal, edges[i], (x, x + CS, y, y + CS), MARGIN)
-            chosen = shared_anchors(ss, piece, chosen, walk)
+            shared = shared_anchors(ss, piece, chosen, walk)
+            if len(shared) < len(chosen):
+                # A discarded anchor cannot reserve its old height. Its own piece is already
+                # represented, but another piece that it displaced can now fit.
+                chosen = shared
+                append_spaced(ss, piece, ranked, chosen, taken)
         chosen[1:] = sorted(chosen[1:], key=lambda n: ss[n][1])
         layers[i] = [(ss[n][1], ss[n][2], (ss[n][3], ss[n][4])) for n in chosen]
         # Every layer's height comes from its anchor, so endpoint snapping and terrain matching use the same surface.

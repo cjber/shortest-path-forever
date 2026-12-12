@@ -138,6 +138,14 @@ class RasterizeLayersTest(unittest.TestCase):
                     for level in (14, 18):
                         self.assertLess(abs(packed - level), gen_nav.CLIMB)
 
+    def test_floor_above_a_merged_tip_is_checked_against_the_final_anchor(self):
+        ramp = dict(self.surface(0, 7, 10), size=10, plane=(0, 4, 10, 1, 0.6))
+        tip = dict(self.surface(7, 8, 17.5, steep=True), size=10, plane=(7, 4, 17, 1.3, 0.6))
+        deck = self.surface(0, 8, 20)
+        seam = ((7, 0), (7, 8))
+        layers = self.layers({0: ramp, 1: tip, 2: deck}, {0: {1}, 1: {0}}, {(0, 1): seam, (1, 0): seam[::-1]})[0]
+        self.assertEqual([pid for _, _, (pid, _) in layers], [0, 2])
+
     def test_stormwind_ramp_and_steep_tip_need_two_packed_heights(self):
         # Stormwind tile (48, 31), cell 1800. Coordinates are relative to the cell corner.
         # The ordinary ramp reaches the steep tip and back. Its centre packs at 88, while
