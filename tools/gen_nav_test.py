@@ -218,6 +218,23 @@ class RasterizeLayersTest(unittest.TestCase):
                 self.assertEqual([z for z, _, _ in layers], [10])
                 self.assertIs(polys[layers[0][2][0]], street)
 
+    def test_partial_slope_at_a_height_covered_by_the_winning_piece(self):
+        # The centre sits below the seam. The slope's clipped tip is a different anchor at a
+        # height already present on the centre's ramp. Only a local round trip represents it.
+        ramp = self.surface(0, 7, 10)
+        ramp["plane"] = (0, 4, 10, 1, 0.6)
+        tip = self.surface(7, 8, 17.5, steep=True)
+        tip["plane"] = (7, 4, 17, 1.3, 0.6)
+        seam = ((7, 0), (7, 8))
+        for back in (False, True):
+            with self.subTest(reciprocal=back):
+                portals = {(0, 1): seam}
+                if back:
+                    portals[1, 0] = seam[::-1]
+                adj = {0: {1}, 1: {0} if back else set()}
+                layers = self.layers({0: ramp, 1: tip}, adj, portals)[0]
+                self.assertEqual([pid for _, _, (pid, _) in layers], [0] if back else [0, 1])
+
     def test_layer_spacing_is_checked_against_the_winners(self):
         upper = dict(self.surface(0, 0.9, 12), size=100)
         middle = dict(self.surface(1, 1.9, 10), size=10)

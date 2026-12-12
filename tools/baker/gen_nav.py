@@ -57,7 +57,7 @@ from baker.overhead import RECAST_CELL_HEIGHT, ClusterSurfaces  # noqa: E402
 from baker.terrain import encode_sparse as encode_terrain  # noqa: E402
 from baker.terrain import sample_cluster  # noqa: E402
 from baker.tiles import PLAYER_STEP, load_tile, subtile_links  # noqa: E402
-from baker.walk_reach import WalkReach  # noqa: E402
+from baker.walk_reach import CellWalk, WalkReach  # noqa: E402
 from forever_tools.fsio import atomic_write  # noqa: E402
 
 MM = os.environ.get("NAV_MM", "mm")
@@ -617,7 +617,7 @@ def rasterize_layers(polys, adj, portal, bounds):
     # Portals per cell: two polys joined by one inside a cell (+ MARGIN) are the same piece of surface there.
     edges = defaultdict(list)
     for (u, w), (e1, e2) in portal.items():
-        if w < u:
+        if w < u and (w, u) in portal:
             continue
         gx0 = max(ax0, int((min(e1[0], e2[0]) - MARGIN - X0) // CS))
         gx1 = min(ax1, int((max(e1[0], e2[0]) + MARGIN - X0) // CS))
@@ -672,7 +672,7 @@ def rasterize_layers(polys, adj, portal, bounds):
             return x
 
         for u, w in edges.get(i, ()):
-            if polys[u]["steep"] != polys[w]["steep"]:
+            if w < u or polys[u]["steep"] != polys[w]["steep"]:
                 continue  # steep ground is walked down, never the same surface as the ground it leads to
             parent.setdefault(u, u)
             parent.setdefault(w, w)
@@ -709,15 +709,27 @@ def rasterize_layers(polys, adj, portal, bounds):
             )
             base = max(ground, key=rank.__getitem__, default=base)
         chosen, taken = [base], {piece[base]}
+        cell_walk = None
         # Lake and sea beds never reach here: the TrinityCore patch bakes ground the water reaches as area 7, which
         # walkable() refuses. Ground further down, behind solid ground, is a tunnel or a cellar and stays: the
         # Apothecarium ramp runs a hundred yards under the water of the ruins above it (#1015).
         for n in sorted(range(len(ss)), key=rank.__getitem__, reverse=True):
             if piece[n] in taken:
                 continue
-            if all(abs(ss[n][1] - ss[c][1]) >= CLIMB for c in chosen):
-                chosen.append(n)
-                taken.add(piece[n])
+            z, pid = ss[n][1], ss[n][3]
+            if any(abs(z - ss[c][1]) < CLIMB for c in chosen):
+                continue
+            # A passage or clipped tip can sample a slope far from the winning anchor while still
+            # standing at a height covered by its piece. Only a selected piece can represent it.
+            if ss[n][5] and edges.get(i):
+                if cell_walk is None:
+                    gx, gy = divmod(i, GH)
+                    x, y = X0 + gx * CS, Y0 + gy * CS
+                    cell_walk = CellWalk(polys, portal, edges[i], (x, x + CS, y, y + CS), MARGIN)
+                if any(cell_walk.represents(ss[c][3], pid, z, CLIMB) for c in chosen):
+                    continue
+            chosen.append(n)
+            taken.add(piece[n])
         chosen[1:] = sorted(chosen[1:], key=lambda n: ss[n][1])
         layers[i] = [(ss[n][1], ss[n][2], (ss[n][3], ss[n][4])) for n in chosen]
         # Every layer's height comes from its anchor, so endpoint snapping and terrain matching use the same surface.
