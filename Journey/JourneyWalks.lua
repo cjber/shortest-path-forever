@@ -188,6 +188,7 @@ end
 -- walk on a map not read yet keeps a straight hint until arrival, since exact costs already prove it. Returns true
 -- when a search started. drawn are the legs on show, whose paths stand in for the walks that replace them.
 local function PrepareLeg(planned, leg, drawn, water, done, map)
+	local staged = leg.walkStaged
 	leg.walkDeferred, leg.walkStaged = nil, nil
 	local key = WalkKey(leg.from, leg.to)
 	local entry = walkCache[key]
@@ -205,7 +206,8 @@ local function PrepareLeg(planned, leg, drawn, water, done, map)
 			end
 		end
 	elseif not leg.estimated and map and leg.from.map ~= map and not ns.Path.IsLoaded(leg.from.map) then
-		leg.walkDeferred = true
+		-- A staged walk stays staged, so a later stage searches it once its map has been read.
+		leg.walkDeferred, leg.walkStaged = true, staged
 		leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder = ns.Planner.WalkPoints(leg.from, leg.to), false, true
 	elseif leg.from.map == leg.to.map and ns.Path.HasData(leg.from.map) then
 		-- A replacement may itself still be pending while drawing an older result; preserve that too.
@@ -233,12 +235,14 @@ end
 -- left on a later leg reads as the pathing breaking (#1566). Walks on maps not read yet stay put off until arrival.
 local function StageNext(planned)
 	local saved = prepareArgs[planned]
-	if not saved or planned.walksDropped then
+	-- A plan replaced, dropped or cleared since its walks were put off stages nothing more.
+	if not saved or planned.walksDropped or saved.version ~= pathVersion then
 		return
 	end
 	local _, _, _, map = ns.JourneyPosition()
-	for _, leg in ipairs(planned.legs) do
-		if leg.mode == "walk" and leg.walkStaged then
+	for at, leg in ipairs(planned.legs) do
+		-- A walk behind the leg being followed is never walked again.
+		if leg.mode == "walk" and leg.walkStaged and at >= (saved.index or 1) then
 			local function landed()
 				saved.done()
 				StageNext(planned)
@@ -265,7 +269,7 @@ function Walks.Prepare(planned, drawn, water, done, index)
 	end
 	local resume = planned.prepared
 	planned.prepared = true
-	prepareArgs[planned] = { drawn = drawn, water = water, done = done }
+	prepareArgs[planned] = { drawn = drawn, water = water, done = done, index = index, version = pathVersion }
 	local _, _, _, map = ns.JourneyPosition()
 	local active = ActiveWalk(planned, index)
 	local searching = false
@@ -297,6 +301,9 @@ end
 ---@param index integer? the leg being followed
 function Walks.PrepareActive(planned, index)
 	local saved = planned and prepareArgs[planned]
+	if saved then
+		saved.index = index
+	end
 	if saved and Walks.NeedsPrepare(planned, index) then
 		Walks.Prepare(planned, saved.drawn, saved.water, saved.done, index)
 	end

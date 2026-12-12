@@ -129,3 +129,37 @@ do
 	assert(later.measured and not later.walkPlaceholder and not later.walkDeferred, "it is drawn as walked")
 	assert(Walks.Pending() == 0)
 end
+
+-- Staging stops for a cleared plan and never searches a walk behind the leg being followed (#1641).
+do
+	Walks.Clear()
+	Walks.Cancel()
+	map = 1
+	loaded[1] = true
+	local function three()
+		return {
+			legs = {
+				{ mode = "walk", from = { map = 1, x = 11, y = 1 }, to = { map = 1, x = 12, y = 1 }, yards = 10 },
+				{ mode = "walk", from = { map = 1, x = 12, y = 1 }, to = { map = 1, x = 13, y = 1 }, yards = 10 },
+				{ mode = "walk", from = { map = 1, x = 13, y = 1 }, to = { map = 1, x = 14, y = 1 }, yards = 10 },
+			},
+		}
+	end
+	local cleared = three()
+	local before = #jobs
+	Walks.Prepare(cleared, nil, false, function() end, 1)
+	local first = jobs[#jobs]
+	Walks.Cancel()
+	first.callback({ first.from, first.to }, 10, first)
+	assert(#jobs == before + 1, "a cleared plan stages nothing")
+	Walks.Clear()
+	local ahead = three()
+	before = #jobs
+	Walks.Prepare(ahead, nil, false, function() end, 1)
+	first = jobs[#jobs]
+	Walks.PrepareActive(ahead, 3)
+	assert(#jobs == before + 2, "reaching a staged leg searches it now")
+	local reached = jobs[#jobs]
+	reached.callback({ reached.from, reached.to }, 10, reached)
+	assert(#jobs == before + 2, "the walk behind the followed leg is not searched")
+end
