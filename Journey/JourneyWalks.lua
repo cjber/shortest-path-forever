@@ -103,10 +103,10 @@ local function FindWalk(planned, leg, key, water, done)
 		end
 	end
 	if walkPending[key] then
-		walkPending[key][#walkPending[key] + 1] = { plan = planned, apply = apply }
+		walkPending[key][#walkPending[key] + 1] = { plan = planned, apply = apply, done = done }
 		return
 	end
-	local waiting = { { plan = planned, apply = apply } }
+	local waiting = { { plan = planned, apply = apply, done = done } }
 	walkPending[key] = waiting
 	pendingWalks = pendingWalks + 1
 	local job = ns.Path.Find(leg.from.map, leg.from, leg.to, function(points, cost, finished)
@@ -129,7 +129,14 @@ local function FindWalk(planned, leg, key, water, done)
 		if ns.db.debug and ns.Planner.WalkContradicts(leg, points and cost) then
 			ns.Print(string.format("walking cost mismatch: planned %.1f, found %s", leg.yards, tostring(cost)))
 		end
-		done()
+		-- Every plan waiting on this walk hears it land, so each one's staged walks carry on (Prepare).
+		local told = {}
+		for _, entry in ipairs(waiting) do
+			if not told[entry.done] then
+				told[entry.done] = true
+				entry.done()
+			end
+		end
 	end, water, hazards)
 	pathJobs[job], walkJobs[key], job.onError = true, job, ns.JourneySearch.JobFailed
 end
@@ -137,6 +144,7 @@ end
 -- A plan that will not be followed: the searches only it waited for stop.
 ---@param planned SPFPlan
 function Walks.Drop(planned)
+	planned.walksDropped = true
 	for key, waiting in pairs(walkPending) do
 		for at = #waiting, 1, -1 do
 			if waiting[at].plan == planned then
@@ -176,10 +184,76 @@ function Walks.NeedsPrepare(planned, index)
 	return leg ~= nil and leg.walkDeferred == true and leg.from.map == map
 end
 
--- Gives the plan's active walking leg its path: the measured one, or the best drawing there is while a search for it
--- runs. Only the first walk at or after the leg being followed is searched, so a later walk is drawn as a straight
--- hint until Follow reaches it (the same deferral a walk on a map not loaded yet uses). done runs after each search
--- lands, once its legs are updated. drawn are the legs on show, whose paths stand in for the walks that replace them.
+-- Gives one walking leg its path: the cached walk, or a search for it with the best drawing there is meanwhile. A
+-- walk on a map not read yet keeps a straight hint until arrival, since exact costs already prove it. Returns true
+-- when a search started. drawn are the legs on show, whose paths stand in for the walks that replace them.
+local function PrepareLeg(planned, leg, drawn, water, done, map)
+	leg.walkDeferred, leg.walkStaged = nil, nil
+	local key = WalkKey(leg.from, leg.to)
+	local entry = walkCache[key]
+	leg.measured, leg.walkError, leg.walkCost = false, nil, leg.yards
+	if entry then
+		leg.walkPoints, leg.measured = entry.points or {}, entry.reason == nil
+		leg.walkDrawn = entry.points ~= nil
+		leg.walkPlaceholder = entry.reason ~= nil and entry.points == nil or nil
+		leg.wet, leg.walkError = entry.points and entry.points.wet, entry.reason
+		leg.hazardNotes = entry.notes
+		if entry.cost then
+			leg.walkCost = entry.cost
+			if planned.preview then
+				leg.yards = entry.cost
+			end
+		end
+	elseif not leg.estimated and map and leg.from.map ~= map and not ns.Path.IsLoaded(leg.from.map) then
+		leg.walkDeferred = true
+		leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder = ns.Planner.WalkPoints(leg.from, leg.to), false, true
+	elseif leg.from.map == leg.to.map and ns.Path.HasData(leg.from.map) then
+		-- A replacement may itself still be pending while drawing an older result; preserve that too.
+		for _, previous in ipairs(drawn or {}) do
+			if
+				previous.mode == "walk"
+				and SamePlace(previous.to, leg.to)
+				and previous.walkDrawn
+				and not previous.walkPlaceholder
+			then
+				leg.walkPoints = previous.walkPoints
+				break
+			end
+		end
+		FindWalk(planned, leg, key, water, done)
+		return true
+	else
+		leg.walkPoints, leg.walkError = {}, "nodata"
+	end
+	return false
+end
+
+-- Measures the plan's later walks one at a time, in route order, once the walk on show has landed: the route draws
+-- walked end to end soon after it is followable, without the later walks slowing the first (#1641). A straight hint
+-- left on a later leg reads as the pathing breaking (#1566). Walks on maps not read yet stay put off until arrival.
+local function StageNext(planned)
+	local saved = prepareArgs[planned]
+	if not saved or planned.walksDropped then
+		return
+	end
+	local _, _, _, map = ns.JourneyPosition()
+	for _, leg in ipairs(planned.legs) do
+		if leg.mode == "walk" and leg.walkStaged then
+			local function landed()
+				saved.done()
+				StageNext(planned)
+			end
+			if PrepareLeg(planned, leg, saved.drawn, saved.water, landed, map) then
+				return
+			end
+		end
+	end
+end
+
+-- Gives the plan's walking legs their paths in stages. The first walk at or after the leg being followed is
+-- searched now; each later walk is searched in turn once the one before it lands (StageNext). done runs after each
+-- search lands, once its legs are updated. drawn are the legs on show, whose paths stand in for the walks that
+-- replace them.
 ---@param planned SPFPlan?
 ---@param drawn SPFLeg[]?
 ---@param water boolean? whether walks may cross water
@@ -194,53 +268,26 @@ function Walks.Prepare(planned, drawn, water, done, index)
 	prepareArgs[planned] = { drawn = drawn, water = water, done = done }
 	local _, _, _, map = ns.JourneyPosition()
 	local active = ActiveWalk(planned, index)
+	local searching = false
 	for at, leg in ipairs(planned.legs) do
 		if leg.mode == "walk" and (not resume or at == active and leg.walkDeferred and leg.from.map == map) then
-			leg.walkDeferred = nil
-			local key = WalkKey(leg.from, leg.to)
-			local entry = walkCache[key]
-			leg.measured, leg.walkError, leg.walkCost = false, nil, leg.yards
-			if entry then
-				leg.walkPoints, leg.measured = entry.points or {}, entry.reason == nil
-				leg.walkDrawn = entry.points ~= nil
-				leg.walkPlaceholder = entry.reason ~= nil and entry.points == nil or nil
-				leg.wet, leg.walkError = entry.points and entry.points.wet, entry.reason
-				leg.hazardNotes = entry.notes
-				if entry.cost then
-					leg.walkCost = entry.cost
-					if planned.preview then
-						leg.yards = entry.cost
-					end
-				end
-			elseif at ~= active then
-				-- A later walking leg waits for Follow to reach it (NeedsPrepare): only the leg on show is searched
-				-- now, so the plan's first frame does not carry every walk on the route.
-				leg.walkDeferred = true
-				leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder =
-					ns.Planner.WalkPoints(leg.from, leg.to), false, true
-			elseif not leg.estimated and map and leg.from.map ~= map and not ns.Path.IsLoaded(leg.from.map) then
-				-- A walk on a map not read yet: exact costs already prove it, and its geometry waits for arrival.
-				leg.walkDeferred = true
-				leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder =
-					ns.Planner.WalkPoints(leg.from, leg.to), false, true
-			elseif leg.from.map == leg.to.map and ns.Path.HasData(leg.from.map) then
-				-- A replacement may itself still be pending while drawing an older result; preserve that too.
-				for _, previous in ipairs(drawn or {}) do
-					if
-						previous.mode == "walk"
-						and SamePlace(previous.to, leg.to)
-						and previous.walkDrawn
-						and not previous.walkPlaceholder
-					then
-						leg.walkPoints = previous.walkPoints
-						break
-					end
-				end
-				FindWalk(planned, leg, key, water, done)
+			if at == active or walkCache[WalkKey(leg.from, leg.to)] then
+				searching = PrepareLeg(planned, leg, drawn, water, function()
+					done()
+					StageNext(planned)
+				end, map) or searching
 			else
-				leg.walkPoints, leg.walkError = {}, "nodata"
+				-- Put off until the walk on show lands (StageNext), so the plan's first frame carries one walk. A walk
+				-- behind the leg being followed is never walked again, so it is not staged.
+				leg.walkDeferred, leg.walkStaged = true, active ~= nil and at > active or nil
+				leg.measured, leg.walkError, leg.walkCost = false, nil, leg.yards
+				leg.walkPoints, leg.walkDrawn, leg.walkPlaceholder =
+					ns.Planner.WalkPoints(leg.from, leg.to), false, true
 			end
 		end
+	end
+	if not searching then
+		StageNext(planned)
 	end
 end
 

@@ -131,10 +131,11 @@ exhaust()
 finish(start)
 finish(back)
 geometry()
-assert(
-	heard() == "route" and via() == "B" and not route.provisional and Search.Status() == 0,
-	"the optimum is the route"
-)
+assert(heard() == "route" and via() == "B" and not route.provisional, "the optimum is the route")
+-- The later walk is measured as the next stage, after the walk on show (#1641).
+assert(Search.Status() == 1 and #walking.waiting(walking.finds) == 1, "the later walk is searched next")
+geometry()
+assert(Search.Status() == 0, "every walk is measured")
 Search.Reset()
 
 -- With the first walk settled and shared by every route the bounds still allow, the player follows it while the goal
@@ -237,10 +238,10 @@ geometry()
 heard()
 local settled = route
 local last = settled.legs[#settled.legs]
-assert(
-	last.mode == "walk" and last.walkDeferred and not last.measured and last.walkPlaceholder and #last.walkPoints == 2,
-	"the walk from C waits as a straight hint until its leg is reached"
-)
+-- Measured in stages (#1641): the walk from C is searched once the walk on show lands, not when its leg is reached.
+assert(last.mode == "walk" and not last.measured and #walking.waiting(walking.finds) == 1, "the walk from C is next")
+geometry()
+assert(last.measured and not last.walkPlaceholder and #last.walkPoints >= 2, "the walk from C is drawn as walked")
 local finds = #walking.finds
 progress.index, progress.departed = #settled.legs, false
 -- The journey resumes where the player now stands, at the exit of the passage.
@@ -251,11 +252,8 @@ Search.Start(goal, settled, progress, listen)
 finish(walking.batches[made + 1])
 geometry()
 assert(route == settled and progress.index == #settled.legs, "progress is kept")
-assert(#walking.finds > finds, "reaching C searches the deferred walk")
-assert(
-	last.measured and not last.walkDeferred and #last.walkPoints >= 2,
-	"the walk from C is drawn when its leg is reached"
-)
+assert(#walking.finds == finds, "reaching C reuses the measured walk")
+assert(last.measured and not last.walkDeferred and #last.walkPoints >= 2, "the walk from C stays drawn")
 assert(Search.Status() == 0)
 Search.Reset()
 -- A route listener can end the journey immediately, including a route starting at a passage.

@@ -95,9 +95,9 @@ do
 	assert(#leg.walkPoints == 0, "the cache does not resurrect the straight line")
 end
 
--- Only the walk Follow can draw now is searched with the plan. A later walk keeps a straight hint until its leg is
--- reached, then the same deferral path searches it (and a walk on a map not read yet waits for arrival, which
--- journey_arrival_spec covers).
+-- Walks are measured in stages (#1641): only the walk Follow can draw now is searched with the plan, and each later
+-- walk on ground the client reads is searched once the one before it lands, never left a straight hint until its leg
+-- is reached (#1566). A walk on a map not read yet waits for arrival, which journey_arrival_spec covers.
 do
 	Walks.Clear()
 	Walks.Cancel()
@@ -120,11 +120,11 @@ do
 		"the later walk keeps its straight hint"
 	)
 	jobs[#jobs].callback({ multi.legs[1].from, multi.legs[1].to, wet = 0 }, 100, jobs[#jobs])
-	assert(multi.legs[1].measured and Walks.Pending() == 0)
-	assert(Walks.NeedsPrepare(multi, 3), "the later walk is due when its leg is reached")
-	Walks.Prepare(multi, nil, false, function() end, 3)
-	assert(#jobs == before + 2, "reaching the later leg searches it")
+	assert(multi.legs[1].measured, "the first walk is drawn")
+	assert(#jobs == before + 2, "the later walk is searched as soon as the first lands")
 	assert(Walks.Pending() == 1)
+	Walks.Prepare(multi, nil, false, function() end, 3)
+	assert(#jobs == before + 2, "reaching the later leg does not search it again")
 	jobs[#jobs].callback({ later.from, later.to, wet = 0 }, 200, jobs[#jobs])
 	assert(later.measured and not later.walkPlaceholder and not later.walkDeferred, "it is drawn as walked")
 	assert(Walks.Pending() == 0)
