@@ -10,9 +10,11 @@ from pathlib import Path
 try:
     from tools.forever_tools.fsio import atomic_write, publish
     from tools.pack_nav_clearance import pack_clearance, restore_clearance
+    from tools.pack_nav_columns import pack_columns, restore_columns
 except ModuleNotFoundError:
     from forever_tools.fsio import atomic_write, publish
     from pack_nav_clearance import pack_clearance, restore_clearance
+    from pack_nav_columns import pack_columns, restore_columns
 
 ENTRY = re.compile(r'\t\t\[(\d+)\] = \{\n((?:\t\t\t"[A-Za-z0-9+/]*",\n)+)\t\t\},')
 SECTION = re.compile(r"^\t(\w+) = \{\n(.*?)^\t\},\n", re.MULTILINE | re.DOTALL)
@@ -123,7 +125,7 @@ def read_packed(path, map_id):
             if field == "graph" and binary_graph:
                 raw = base64.b64encode(raw).rstrip(b"=")
             if field == "floor" and cells:
-                raw = restore_clearance(raw, cells)
+                raw = restore_clearance(restore_columns(raw), cells)
             fields[field][key] = raw.decode("ascii")
     counts = dict((field, int(count)) for field, count in re.findall(rf"({FIELD_PATTERN}) = (\d+)", source))
     if counts != {field: len(entries) for field, entries in fields.items() if field in counts}:
@@ -216,7 +218,7 @@ def write_bundle(root, sources, limit=PART_BYTES, extra=None):
                     raw = base64.b64decode(raw + b"=" * (-len(raw) % 4), validate=True)
                 if field == "floor" and cells:
                     blocks = min(
-                        map(compress_blocks, pack_clearance(raw, cells)),
+                        map(compress_blocks, pack_clearance(raw, cells, pack_columns)),
                         key=lambda candidate: sum(len(block) + 4 for block in candidate),
                     )
                 else:

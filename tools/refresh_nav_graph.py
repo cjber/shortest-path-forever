@@ -268,6 +268,8 @@ def refresh_digest(root=nav.ROOT):
         COMPATIBILITY,
         Path(__file__),
         Path(__file__).with_name("pack_nav.py"),
+        Path(__file__).with_name("pack_nav_clearance.py"),
+        Path(__file__).with_name("pack_nav_columns.py"),
         root / "Data" / "RoadCells.lua",
     ]
     for path in sorted(paths):

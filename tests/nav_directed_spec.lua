@@ -62,6 +62,31 @@ hybrid.floor = {
 		.. "AEBBAA",
 }
 maps[45] = hybrid
+local columnar = {}
+for key, value in pairs(hybrid) do
+	columnar[key] = value
+end
+-- Six floors at cell 3 and height 2. Only the first has an ordinary step and a priced drop.
+local function plane(first, rest)
+	return string.char(first) .. string.rep(string.char(rest), 5)
+end
+columnar.floor = {
+	":AAG"
+		.. plane(1, 1)
+		.. plane(2, 0)
+		.. plane(8, 0)
+		.. plane(2, 0)
+		.. "DAAAAA"
+		.. "AAB"
+		.. string.char(16)
+		.. "A"
+		.. "AAA"
+		.. "AACBG"
+		.. "|AAB"
+		.. string.char(4, 0, 0, 136, 0, 7, 0)
+		.. "AEBBAA",
+}
+maps[51] = columnar
 local override = {}
 for key, value in pairs(hybrid) do
 	override[key] = value
@@ -115,7 +140,7 @@ _G.ShortestPathForeverPathData = maps
 local ns = {}
 assert(loadfile("Routing/PathGrid.lua"))("ShortestPathForever", ns)
 local Grid = ns.PathGrid
-for _, map in ipairs({ 44, 45 }) do
+for _, map in ipairs({ 44, 45, 51 }) do
 	local st = assert(Grid.State(map))
 	assert(st.steep == nil)
 	local ks, nodes, costs = {}, {}, {}

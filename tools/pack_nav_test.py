@@ -7,6 +7,7 @@ from pathlib import Path
 
 from tools.pack_nav import BLOCK_BYTES, read_map, read_packed, write_bundle
 from tools.pack_nav_clearance import pack_clearance, pair_directions, restore_clearance, write_records
+from tools.pack_nav_columns import pack_columns, restore_columns
 
 
 class NavigationPackingTest(unittest.TestCase):
@@ -88,6 +89,19 @@ class NavigationPackingTest(unittest.TestCase):
             packed = b"".join(zlib.decompress(base64.b64decode(block)) for block in re.findall(r'"([^"]+)"', row))
             self.assertEqual(packed[:13], b"A" * 12 + b"!")
             self.assertEqual(read_packed(bundled, 0)[1]["floor"], {2: floor})
+
+    def test_floor_columns_restore_long_deltas_heights_and_priced_links(self):
+        # Two floors share cell 63. Their 12-bit heights cross zero in both the low and high bytes.
+        floors = b"AAC" + b"/AAA" + b"B//AA" + b"A" + b"CAAAA"
+        bases = b"AAB" + b"/AAB" + b"AB"
+        landings = b"AAE" + b"BACD" + b"AACBG"
+        # Include both signed offset extremes, layer 63, and the priced-walk bit in the 12-bit cost.
+        drops = b"AAC" + b"AAAAP///" + b"//APAAAB"
+        prefix = floors + bases + landings + drops
+        tail = b"!" + bytes(range(128))
+        packed = pack_columns(prefix, len(floors + bases + landings))
+        self.assertTrue(packed.startswith(b":"))
+        self.assertEqual(restore_columns(packed + tail), prefix + tail)
 
     def test_layer_planes_restore_each_target_layers_wet_and_narrow_bits(self):
         prefix = b"A" * 12

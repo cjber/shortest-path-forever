@@ -80,9 +80,10 @@ def clearance_offset(reader, cells):
                     if not implicit and reader.take() == 0:
                         landings = reader.take(2)
                         reader.pos += landings
+    drops_at = reader.pos
     drops = reader.take(3)
     reader.pos += drops * 8
-    return reader.pos, cells * cells + len(floors)
+    return drops_at, reader.pos, cells * cells + len(floors)
 
 
 def write_records(records):
@@ -100,12 +101,15 @@ def write_records(records):
     return output.translate(bytes.maketrans(bytes(range(64)), ALPHABET))
 
 
-def pack_clearance(raw, cells):
+def pack_clearance(raw, cells, encode_prefix=None):
     """Yield equivalent packed layouts for the zlib producer to compare."""
     reader = Reader(raw)
-    offset, nodes = clearance_offset(reader, cells)
+    drops_at, offset, nodes = clearance_offset(reader, cells)
+    prefix = raw[:offset]
+    if encode_prefix:
+        prefix = encode_prefix(prefix, drops_at)
     if offset == len(raw):
-        yield raw
+        yield prefix
         return
     wet, narrow, upper = bytearray(nodes), bytearray(nodes), []
     for node, direction, layer in reader.restrictions():
@@ -115,7 +119,6 @@ def pack_clearance(raw, cells):
             narrow[node] |= 1 << (direction - 8)
         else:
             wet[node] |= 1 << direction
-    prefix = raw[:offset]
     tail = write_records(upper)
     yield prefix + MARKER + wet + narrow + tail
     base = paired_layer(0, wet, narrow, cells)

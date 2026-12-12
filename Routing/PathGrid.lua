@@ -426,6 +426,7 @@ end
 local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 	local C, N = st.C, st.C * st.C
 	local back, fmt = {}, st.fmt
+	local columns = byte(s, 1) == 58 -- packed format 4 floor prefix
 	local function add(into, node, entry)
 		local list = into[node + 1]
 		if list then
@@ -462,6 +463,10 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 		local count = num(s, pos, 3)
 		local base, node = {}, 0
 		pos = pos + 3
+		local baseMasks = pos
+		if columns then
+			pos = pos + count
+		end
 		for i = 1, count do
 			if i % 64 == 0 then
 				slice()
@@ -472,8 +477,13 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 				delta, pos = 63 + num(s, pos, 3), pos + 3
 			end
 			node = node + delta
-			base[i], masks[node + 1] = node, num(s, pos, 2)
-			pos = pos + 2
+			base[i] = node
+			if columns then
+				masks[node + 1] = byte(s, baseMasks + i - 1)
+			else
+				masks[node + 1] = num(s, pos, 2)
+				pos = pos + 2
+			end
 		end
 		local implicit = st.D.floorFormat == 1
 		local override, overrideEnd, ordinal, nextOverride = pos + 3, pos, 0, 0
@@ -619,26 +629,34 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 			end
 		end
 	end
+	if columns then
+		at_step = at_step + 1 -- end of the landing sets
+	end
 	local drops, at_drop = num(s, at_step, 3), at_step + 3
+	local dropNode = 0
 	for i = 1, drops do
 		if i % 64 == 0 then
 			slice()
 		end
-		local node = num(s, at_drop, 3)
-		-- A record's cost is whole yards, plus WALK_MARK when the bake priced a dry walk and not a fall.
-		local cost = num(s, at_drop + 6, 2)
-		link(
-			node,
-			B64[byte(s, at_drop + 3)] - 8,
-			B64[byte(s, at_drop + 4)] - 8,
-			B64[byte(s, at_drop + 5)],
-			cost % WALK_MARK,
-			false,
-			nil,
-			nil,
-			cost >= WALK_MARK
-		)
-		at_drop = at_drop + 8
+		local dx, dy, layer, cost
+		if columns then
+			local p = at_drop + i - 1
+			dropNode = (dropNode + byte(s, p) + 256 * byte(s, p + drops) + 65536 * byte(s, p + 2 * drops)) % 262144
+			local xy = byte(s, p + 3 * drops)
+			dx, dy = floor(xy / 16) - 8, xy % 16 - 8
+			layer = byte(s, p + 4 * drops)
+			cost = byte(s, p + 5 * drops) + 256 * byte(s, p + 6 * drops)
+		else
+			dropNode = num(s, at_drop, 3)
+			dx, dy = B64[byte(s, at_drop + 3)] - 8, B64[byte(s, at_drop + 4)] - 8
+			layer, cost = B64[byte(s, at_drop + 5)], num(s, at_drop + 6, 2)
+			at_drop = at_drop + 8
+		end
+		-- WALK_MARK distinguishes a priced dry walk from a fall, both measured in whole yards.
+		link(dropNode, dx, dy, layer, cost % WALK_MARK, false, nil, nil, cost >= WALK_MARK)
+	end
+	if columns then
+		at_drop = at_drop + 7 * drops
 	end
 	local marker = fmt >= 4 and byte(s, at_drop)
 	if marker == 126 or marker == 94 then -- packed clearance planes indexed by target layer
@@ -710,7 +728,13 @@ local function decodeFloors(st, k, val, z, chunks)
 		-- Format 3: a floor node per record, its cell a delta from the node before it, then value, stored height,
 		-- step mask, and one landing layer per set direction.
 		local masks, lpos, lc = {}, {}, 0
-		for _ = 1, num(s, 1, 3) do
+		local columns = byte(s, 1) == 58
+		local count = num(s, columns and 2 or 1, 3)
+		local lastZ = 0
+		if columns then
+			pos = 5 + count * 4 -- kind, low and high height deltas, and outgoing mask
+		end
+		for i = 1, count do
 			if node % 64 == 0 then
 				slice()
 			end
@@ -721,13 +745,21 @@ local function decodeFloors(st, k, val, z, chunks)
 			else
 				lc, pos = lc + 63 + num(s, pos, 3), pos + 3
 			end
-			val[node + 1], z[node + 1], at[node + 1] = B64[byte(s, pos)], num(s, pos + 1, 2) - 2048, lc
+			local mask
+			if columns then
+				local p = 4 + i
+				lastZ = (lastZ + byte(s, p + count) + 256 * byte(s, p + 2 * count)) % 4096
+				val[node + 1], z[node + 1] = byte(s, p), lastZ - 2048
+				mask = byte(s, p + 3 * count)
+			else
+				val[node + 1], z[node + 1] = B64[byte(s, pos)], num(s, pos + 1, 2) - 2048
+				mask = num(s, pos + 3, 2)
+				pos = pos + 5
+			end
+			at[node + 1], masks[node + 1] = lc, mask
 			if at[-(lc + 1)] == nil then
 				at[-(lc + 1)] = node
 			end
-			local mask = num(s, pos + 3, 2)
-			masks[node + 1] = mask
-			pos = pos + 5
 			if st.fmt == 3 then
 				lpos[node + 1] = pos
 				pos = pos + landingCount(mask)

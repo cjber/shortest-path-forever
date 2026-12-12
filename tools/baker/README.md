@@ -181,10 +181,20 @@ python3 tools/baker/terrain_field.py --root . --maps-dir /path/to/extract/maps -
 This rewrites only the `terrain` field, leaving graph, grid, height and floor byte-identical. `tools/baker/terrain.py`
 reads the pinned extractor's format (flat, float, uint16 and uint8 heights, and holes).
 
-The packer compacts the format 4 clearance tail without changing the raw bake. After the floor and drop
+For packed format 4 floor data, a leading `:` introduces columns. Each floor has a kind, two bytes of
+height delta from the preceding floor (modulo 4096), and a direction mask. The original cell deltas
+follow these columns. Base link records likewise group their masks before their cell deltas. Overrides
+and explicit landing sets retain their bake order up to `|`. Priced links then store their node deltas,
+packed x and y offsets, layers and costs in columns. The grid reader indexes these columns directly.
+
+The packer also compacts the format 4 clearance tail. After the floor and drop
 records, `!` introduces two byte planes for layer-zero landings, one for blocked directions and one for
 centre-line-only directions. Each byte is one source node's mask. The remaining records keep their
-original encoding. Unpacking for a graph refresh restores all clearance records in bake order.
+original encoding. A `~` tail has a pair of planes for each represented layer. A `^` tail starts with
+the number of layer planes, followed by their masks and any sparse upper-layer records. Its base-cell
+masks group the two directions of each edge in one byte. Reverse bits rotate within the cluster, which
+preserves one-way and boundary steps. The packer compares the compressed layouts per cluster. Unpacking
+for a graph refresh restores every floor, link and clearance record in bake order.
 
 Format 4 stores cover at each walkable layer's anchor. The baker records the ADT surface and the nearest
 overhead collision surface from WMO or doodad geometry in the extraction's sibling `vmaps/` directory.
