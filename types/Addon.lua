@@ -49,7 +49,7 @@
 ---@field NearbyRank SPFNearbyRankAPI the travel-time ranking and the walks it is built on (UI/NearbyRank.lua)
 ---@field NearbyIndex SPFNearbyIndexAPI the sliced QuestieDB index producer (UI/NearbyIndex.lua)
 ---@field NearbyGroups SPFNearbyGroups the vendor and service groups the list and the map share (UI/NearbyGroups.lua)
----@field TownServiceChoices SPFTownServiceChoice[] the town services' four levels (UI/TownServices.lua)
+---@field TownServiceChoices SPFTownServiceChoice[] the town services' four levels (UI/TownServiceFilters.lua)
 ---@field RefreshTownServices fun() redraws the town services on the world map (UI/TownServices.lua)
 ---@field RefreshNearbyTab fun() shows or hides the Nearby services tab as the setting says (UI/ServicesPanel.lua)
 ---@field ServiceOnMap fun(group: SPFNearbyGroup): boolean? whether a service's pins show on the map (UI/ServicesPanel.lua)

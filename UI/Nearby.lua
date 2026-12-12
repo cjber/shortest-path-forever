@@ -937,6 +937,12 @@ local function RefreshClass(level)
 	if state ~= "ready" then
 		return
 	end
+	-- A new table, since the town services (UI/TownServices.lua) build again only for an index they have not seen.
+	local refreshed = {}
+	for key, places in pairs(index) do
+		refreshed[key] = places
+	end
+	index = refreshed
 	FilterClass(level)
 	local group = groupByKey.class
 	if group then

@@ -9,6 +9,7 @@ ns.Canvas = { PinMixin = {} }
 env.CreateFromMixins = function() return {} end
 ns.SetOption = function(key, value) ns.db[key] = value end
 setfenv(assert(loadfile("UI/NearbyProfessions.lua")), env)("ShortestPathForever", ns)
+setfenv(assert(loadfile("UI/TownServiceFilters.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("UI/TownServices.lua")), env)("ShortestPathForever", ns)
 env._G = env]],
 	1
