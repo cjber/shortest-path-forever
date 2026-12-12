@@ -14,6 +14,7 @@ from tools.ceiling_encoding_test import CeilingEncodingTest as CeilingEncodingTe
 from tools.gen_nav_graph_test import ClusterCrossingTest as ClusterCrossingTest
 from tools.gen_nav_graph_test import GraphLegalityTest as GraphLegalityTest
 from tools.overhead_test import OverheadTest as OverheadTest
+from tools.walk_reach_test import WalkingReachTest as WalkingReachTest
 
 
 class WalkableTest(unittest.TestCase):
