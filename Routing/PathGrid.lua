@@ -323,6 +323,14 @@ end
 for d = 0, 15 do
 	directionBits[d] = 2 ^ d
 end
+-- Walk only the set bits, in the bake's direction (or landing layer) order.
+local firstBit, remainingBits = {}, {}
+for d = 0, 7 do
+	local bit = directionBits[d]
+	for mask = bit, 255, 2 * bit do
+		firstBit[mask], remainingBits[mask] = d, mask - bit
+	end
+end
 local stepLinks = linkSets[-1]
 
 local function addLink(links, node, d, layer)
@@ -478,9 +486,7 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 			end
 			node = node + delta
 			base[i] = node
-			if columns then
-				masks[node + 1] = byte(s, baseMasks + i - 1)
-			else
+			if not columns then
 				masks[node + 1] = num(s, pos, 2)
 				pos = pos + 2
 			end
@@ -515,67 +521,63 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 					p = p + 1
 				end
 			else
-				local layer = 0
 				while layers > 0 do
-					if layers % 2 == 1 then
-						link(from, dx, dy, layer, 0, false)
-					end
-					layer, layers = layer + 1, floor(layers / 2)
+					link(from, dx, dy, firstBit[layers], 0, false)
+					layers = remainingBits[layers]
 				end
 			end
 			return p
 		end
-		local function directedMask(from)
-			local bits = masks[from + 1]
+		local function directedMask(from, bits)
 			if bits == 0 then
 				return
 			end
 			local cell = from < N and from or at[from + 1]
 			local x, y = floor(cell / C), cell % C
-			for d = 0, 7 do
-				if bits % 2 == 1 then
-					local dx, dy = DX[d], DY[d]
-					local layer, landing
-					if implicit then
-						local tx, ty = x + dx, y + dy
-						if tx >= 0 and ty >= 0 and tx < C and ty < C then
-							local target = tx * C + ty
-							local first = at[-(target + 1)]
-							if from < N then
-								if first and at[first + 2] ~= target then
-									layer, landing = 1, first
-								end
-							elseif not first then
-								layer, landing = 0, val[target + 1] ~= 0 and target
+			while bits > 0 do
+				local d = firstBit[bits]
+				local dx, dy = DX[d], DY[d]
+				local layer, landing
+				if implicit then
+					local tx, ty = x + dx, y + dy
+					if tx >= 0 and ty >= 0 and tx < C and ty < C then
+						local target = tx * C + ty
+						local first = at[-(target + 1)]
+						if from < N then
+							if first and at[first + 2] ~= target then
+								layer, landing = 1, first
 							end
-						end
-					end
-					if layer == nil then
-						pos = readLanding(from, dx, dy, pos)
-					else
-						ordinal = ordinal + 1
-						if ordinal == nextOverride then
-							override = readLanding(from, dx, dy, override)
-							advanceOverride()
-						else
-							link(from, dx, dy, layer, 0, false, nil, landing)
+						elseif not first then
+							layer, landing = 0, val[target + 1] ~= 0 and target
 						end
 					end
 				end
-				bits = floor(bits / 2)
+				if layer == nil then
+					pos = readLanding(from, dx, dy, pos)
+				else
+					ordinal = ordinal + 1
+					if ordinal == nextOverride then
+						override = readLanding(from, dx, dy, override)
+						advanceOverride()
+					else
+						link(from, dx, dy, layer, 0, false, nil, landing)
+					end
+				end
+				bits = remainingBits[bits]
 			end
 		end
+		local floorMasks = 5 + 3 * (last - N)
 		for from = N, last - 1 do
 			if from % 64 == 0 then
 				slice()
 			end
-			directedMask(from)
+			directedMask(from, columns and byte(s, floorMasks + from - N) or masks[from + 1])
 		end
 		for i = 1, count do
 			if i % 64 == 0 then
 				slice()
 			end
-			directedMask(base[i])
+			directedMask(base[i], columns and byte(s, baseMasks + i - 1) or masks[base[i] + 1])
 		end
 		at_step = pos
 	else
@@ -750,13 +752,13 @@ local function decodeFloors(st, k, val, z, chunks)
 				local p = 4 + i
 				lastZ = (lastZ + byte(s, p + count) + 256 * byte(s, p + 2 * count)) % 4096
 				val[node + 1], z[node + 1] = byte(s, p), lastZ - 2048
-				mask = byte(s, p + 3 * count)
 			else
 				val[node + 1], z[node + 1] = B64[byte(s, pos)], num(s, pos + 1, 2) - 2048
 				mask = num(s, pos + 3, 2)
+				masks[node + 1] = mask
 				pos = pos + 5
 			end
-			at[node + 1], masks[node + 1] = lc, mask
+			at[node + 1] = lc
 			if at[-(lc + 1)] == nil then
 				at[-(lc + 1)] = node
 			end
