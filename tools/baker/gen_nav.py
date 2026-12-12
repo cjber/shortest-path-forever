@@ -690,7 +690,8 @@ def rasterize_layers(polys, adj, portal, bounds):
         # Ground both ways beats a steep face within a step of it: the face is walked only downhill, so as the base
         # it shut in the ledge Lord Melenas stands on, two yards under a steep sliver of its rock (#1015).
         rank = [(s[0], not polys[s[3]]["steep"], s[1]) for s in ss]
-        first = [n for n, s in enumerate(ss) if not s[5]]
+        # Without a centre or passage, all the clipped candidates have the same claim to the base.
+        first = [n for n, s in enumerate(ss) if i not in stood or not s[5]]
         # If admission removed every original centre/first sample, the first surviving passage
         # owns the base, as it does when sampling a cell without a centre.
         base = max(first, key=rank.__getitem__, default=0)

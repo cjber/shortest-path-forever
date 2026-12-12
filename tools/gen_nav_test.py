@@ -208,6 +208,16 @@ class RasterizeLayersTest(unittest.TestCase):
                 fragment = dict(self.surface(5, 7, 10), walk_low=low, walk_high=high)
                 self.assertFalse(self.layers({0: fragment}, {}, {}).get(0))
 
+    def test_clipped_only_base_uses_component_rank_in_both_polygon_orders(self):
+        fragment = self.surface(0, 1, 11)
+        street = dict(self.surface(5, 7, 10), size=100)
+        for ordered in ((fragment, street), (street, fragment)):
+            with self.subTest(street_first=ordered[0] is street):
+                polys = dict(enumerate(ordered))
+                layers = self.layers(polys, {}, {})[0]
+                self.assertEqual([z for z, _, _ in layers], [10])
+                self.assertIs(polys[layers[0][2][0]], street)
+
     def test_larger_reachable_component_wins_between_nearby_extra_layers(self):
         roof = self.surface(0, 8, 150)
         small = dict(self.surface(0, 8, 109.031), size=6)
