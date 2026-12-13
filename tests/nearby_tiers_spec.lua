@@ -105,7 +105,6 @@ local function load(questie)
 			end,
 		},
 	}
-	ns.WorldPoint = ns.WorldPosition
 	setfenv(assert(loadfile("Locales/enUS.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("Data/Services.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/MenuModifier.lua")), env)("ShortestPathForever", ns)
@@ -117,6 +116,7 @@ local function load(questie)
 	setfenv(assert(loadfile("UI/NearbyRank.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/NearbyIndex.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/Nearby.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyChoice.lua")), env)("ShortestPathForever", ns)
 	for _, fn in ipairs(starts) do
 		fn()
 	end

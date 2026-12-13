@@ -163,6 +163,7 @@ local function load(classID)
 	setfenv(assert(loadfile("UI/NearbyRank.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/NearbyIndex.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/Nearby.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyChoice.lua")), env)("ShortestPathForever", ns)
 	for _, fn in ipairs(initializers) do
 		fn()
 	end

@@ -118,7 +118,6 @@ local ns = {
 		end,
 	},
 }
-ns.WorldPoint = ns.WorldPosition
 for _, file in ipairs({
 	"Locales/enUS.lua",
 	"UI/NearbyGroups.lua",
@@ -128,6 +127,7 @@ for _, file in ipairs({
 	"UI/NearbyRank.lua",
 	"UI/NearbyIndex.lua",
 	"UI/Nearby.lua",
+	"UI/NearbyChoice.lua",
 }) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end

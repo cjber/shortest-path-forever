@@ -186,6 +186,7 @@ for _, file in ipairs({
 	"UI/NearbyRank.lua",
 	"UI/NearbyIndex.lua",
 	"UI/Nearby.lua",
+	"UI/NearbyChoice.lua",
 }) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end

@@ -210,7 +210,6 @@ local ns = {
 	PortalTrainers = {},
 	Battlemasters = {},
 }
-ns.WorldPoint = ns.WorldPosition
 setfenv(assert(loadfile("Data/Services.lua")), env)("ShortestPathForever", ns)
 local shippedTrainers = ns.ProfessionTrainers
 
@@ -252,6 +251,7 @@ for _, file in ipairs({
 	"UI/NearbyRank.lua",
 	"UI/NearbyIndex.lua",
 	"UI/Nearby.lua",
+	"UI/NearbyChoice.lua",
 }) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end

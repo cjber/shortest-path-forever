@@ -88,6 +88,10 @@ local collapsed = {}
 -- still shows its straight-line nearest.
 ---@type table<string, number>
 local estimates = {}
+-- A foreign row whose every candidate the planner could not reach: it shows the unreachable message, never its
+-- first candidate's name.
+---@type table<string, boolean>
+local noWay = {}
 ---@type table<string, SPFNearbyPlace>
 local chosen = {}
 -- The path job ranking the rows (Queue), and the walking measure it ranks on, while they run.
@@ -120,7 +124,9 @@ local Refresh, Queue
 ---@field id string the row's own id in the section (SPFNearbyRow.id), which its estimate is kept by
 ---@field key string the group's key, which the journey goes by
 ---@field group SPFNearbyGroup
----@field place SPFNearbyPlace
+---@field place SPFNearbyPlace?
+---@field foreign? boolean every eligible provider stands on another continent
+---@field unreachable? boolean a foreign row with no way to any candidate
 ---@field seconds number?
 ---@field query string
 ---@field itemID integer? the goods the row names first (NearbyServices.Goods), which its icon shows
@@ -167,19 +173,20 @@ end
 ns.ServiceOnMap, ns.SetServiceOnMap = OnMap, SetOnMap
 
 ---@param row SPFServicesRow
-local function PaintRow(row)
-	local group, place = row.group, row.place
+local function PaintFilter(row)
 	if row.Filter then
-		local shown = OnMap(group)
+		local shown = OnMap(row.group)
 		local filterable = shown ~= nil
 		row.Filter:SetShown(filterable)
 		row.Filter:SetChecked(shown == true)
 		row.Icon:ClearAllPoints()
 		row.Icon:SetPoint("LEFT", filterable and 34 or 8, 0)
 	end
-	local goods = ns.NearbyServices.Goods(group.key, place, row.query)
-	row.itemID = goods and goods[1]
-	local icon = group.icon
+end
+
+---@param row SPFServicesRow
+local function PaintIcon(row)
+	local group, icon = row.group, row.group.icon
 	if row.itemID then
 		Art.Icon(row.Icon, ItemIcon(row.itemID), ICON)
 	elseif group.iconFile then
@@ -191,9 +198,30 @@ local function PaintRow(row)
 	elseif icon then
 		Art.Fit(row.Icon, icon, ICON, ICON)
 	end
+end
+
+---@param row SPFServicesRow
+local function PaintRow(row)
+	local group, place = row.group, row.place
+	PaintFilter(row)
+	local goods = ns.NearbyServices.Goods(group.key, place, row.query)
+	row.itemID = goods and goods[1]
+	PaintIcon(row)
 	row.Label:SetText(group.label)
 	row.Detail:SetText(ns.NearbyServices.Detail(group.key, place, row.query))
 	row.Time:SetText(row.seconds and ns.FormatCountdown(row.seconds * 1000) or "")
+end
+
+-- A row whose providers all stand across the sea: before the planner has priced them there is no answer to name, so
+-- the row shows its group and the pending state, and once it has failed it says there is no way.
+---@param row SPFServicesRow
+local function PaintAway(row)
+	PaintFilter(row)
+	row.itemID = nil
+	PaintIcon(row)
+	row.Label:SetText(row.group.label)
+	row.Detail:SetText(row.unreachable and L["No way there from here."] or L["Finding the fastest way…"])
+	row.Time:SetText("")
 end
 
 -- A better trip's row: its goods in their quality's colour and the zone they are sold in; who sells them is in its
@@ -218,9 +246,29 @@ end
 local function Paint(row)
 	if row.Badge then
 		PaintBetterRow(row --[[@as SPFServicesBetterRow]])
+	elseif row.foreign and not row.place then
+		PaintAway(row)
 	else
 		PaintRow(row)
 	end
+end
+
+-- A click on a row or its icon: a foreign row without an answer plans through the ranking again, and says there is
+-- no way once the planner has failed for all its candidates; every other row goes to the NPC it names.
+---@param row SPFServicesRow
+local function Go(row)
+	if row.foreign and not row.place then
+		if row.unreachable then
+			ns.Notice(L["No way there from here."])
+			return
+		end
+		local world = ns.NearbyServices.PlayerWorld()
+		if world then
+			ns.NearbyChoice.Travel(row.key, world, row.query)
+		end
+		return
+	end
+	ns.NearbyServices.Navigate(row.key, row.place)
 end
 
 -- Over a row's icon, the goods the row names show their own tooltip, as a merchant's or a quest reward's do; the row
@@ -248,7 +296,7 @@ local function AddItemButton(row, size)
 	row.Item:SetScript("OnClick", function()
 		local link = row.itemID and select(2, C_Item.GetItemInfo(row.itemID)) -- multi-value: the link is second
 		if not (link and HandleModifiedItemClick(link)) then
-			ns.NearbyServices.Navigate(row.key, row.place)
+			Go(row)
 		end
 	end)
 end
@@ -290,9 +338,7 @@ local function CreateRow(parent)
 	row.Detail:SetPoint("RIGHT", row.Time, "LEFT", -6, 0)
 	row.Detail:SetJustifyH("LEFT")
 	row.Detail:SetWordWrap(false)
-	row:SetScript("OnClick", function(self)
-		ns.NearbyServices.Navigate(self.key, self.place)
-	end)
+	row:SetScript("OnClick", Go)
 	-- A group with a one-line explanation shows it over its row; an NPC service needs none.
 	row:SetScript("OnEnter", function(self)
 		local tip = self.group and self.group.tip
@@ -409,7 +455,7 @@ local function BuildTopBar(parentFrame)
 			return
 		end
 		query = text
-		estimates, chosen = {}, {}
+		estimates, chosen, noWay = {}, {}, {}
 		Refresh()
 		if scroll then
 			scroll:SetVerticalScroll(0)
@@ -489,7 +535,12 @@ local function UpdateRow(key)
 	if not row or not row:IsShown() then
 		return
 	end
-	row.place = chosen[key] or row.place
+	if row.foreign then
+		row.place = chosen[key]
+		row.unreachable = noWay[key]
+	else
+		row.place = chosen[key] or row.place
+	end
 	row.seconds = estimates[key]
 	Paint(row)
 end
@@ -545,12 +596,22 @@ local function RankRows(queue, walks, pending, map, x, y, callback)
 				until not more
 				item.decided = rank.exact or remaining == 0
 				if item.decided or estimates[item.key] == nil then
-					if place then
-						chosen[item.key] = place
+					if item.foreign then
+						-- The first abroad is no answer, and a pass still searching for one is no refusal either: only
+						-- a decided pass names an NPC or says there is no way.
+						if item.decided then
+							chosen[item.key], estimates[item.key] = rank.best, rank.seconds
+							noWay[item.key] = rank.best == nil or nil
+							UpdateRow(item.key)
+						end
+					else
+						if place then
+							chosen[item.key] = place
+						end
+						-- No time clears the one a row had from where you stood before.
+						estimates[item.key] = seconds
+						UpdateRow(item.key)
 					end
-					-- No time clears the one a row had from where you stood before.
-					estimates[item.key] = seconds
-					UpdateRow(item.key)
 				end
 				if not item.decided then
 					open = open + 1
@@ -576,7 +637,7 @@ function Queue(moved)
 	local world = ns.NearbyServices.PlayerWorld()
 	local map, x, y = ns.NearbyServices.PlayerUi()
 	if map and rankedMap ~= map then
-		estimates, chosen = {}, {}
+		estimates, chosen, noWay = {}, {}, {}
 		rankedMap = map
 		Refresh()
 	end
@@ -590,7 +651,7 @@ function Queue(moved)
 			for _, entry in ipairs(section.rows) do
 				local candidates = ns.NearbyServices.Shortlist(entry.group.key, world, SHORTLIST, query, entry.tier)
 				if #candidates > 0 then
-					queue[#queue + 1] = { key = entry.id, candidates = candidates }
+					queue[#queue + 1] = { key = entry.id, candidates = candidates, foreign = entry.foreign }
 				end
 			end
 		end
@@ -668,7 +729,8 @@ function Queue(moved)
 	if this then
 		ranking = ns.Path.Run(function(job)
 			for _, item in ipairs(queue) do
-				if moved or estimates[item.key] == nil then
+				-- A foreign row's answer is the ranking's: no shortcut names its first candidate.
+				if not item.foreign and (moved or estimates[item.key] == nil) then
 					local place = item.candidates[1]
 					for _, candidate in ipairs(item.candidates) do
 						if candidate == chosen[item.key] then
@@ -746,7 +808,12 @@ function Refresh()
 				row.id = entry.id
 				row.key = entry.group.key
 				row.group = entry.group
-				row.place = chosen[entry.id] or entry.npc
+				row.foreign = entry.foreign
+				row.unreachable = noWay[entry.id]
+				row.place = chosen[entry.id]
+				if not entry.foreign then
+					row.place = row.place or entry.npc
+				end
 				row.seconds = estimates[entry.id]
 				row.query = query
 				rowsByKey[entry.id] = row
@@ -832,7 +899,7 @@ end
 -- Keep the visible times during a subzone change while ranking from the new spot.
 local function Requeue(clear)
 	if clear then
-		estimates, chosen = {}, {}
+		estimates, chosen, noWay = {}, {}, {}
 	end
 	Refresh()
 	Queue()
