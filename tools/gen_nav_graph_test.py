@@ -132,6 +132,29 @@ class GraphLegalityTest(unittest.TestCase):
                 self.assertIn((west[i], east[i]), edges)
                 self.assertIn((east[i], west[i]), edges)
 
+    def test_mixed_border_chunk_keeps_its_straight_approach(self):
+        c = gen_nav.CELLS
+        west = [(c - 1) * c + y for y in range(10, 18)]
+        east = [c * c + y for y in range(10, 18)]
+        with (
+            self.world(dict.fromkeys(west + east, (1, 0)), nx=2) as (grid, _),
+            patch.object(gen_nav, "ENTRANCE_RUN", 3),
+            patch.object(gen_nav, "WET_STEPS", defaultdict(set)),
+        ):
+            cuts = bytearray(len(grid))
+            for side in (west, east):
+                for lower, upper in zip(side, side[1:], strict=False):
+                    cuts[lower] |= 1 << gen_nav.DIRS[0, 1]
+                    cuts[upper] |= 1 << gen_nav.DIRS[0, -1]
+            for u in west:
+                cuts[u] |= 1 << gen_nav.DIRS[1, 0]
+            gen_nav.WET_STEPS[0].add((west[4], east[4]))
+            _, edges = gen_nav.grid_entrances(grid, cuts)
+            # Both adjacent dry runs cross other chunks. Their local approach
+            # in the middle chunk still needs its own straight crossing.
+            for i in (4, 5):
+                self.assertIn((west[i], east[i]), edges)
+
     def test_indexed_graph_cannot_exceed_cluster_id_stride(self):
         row = (0, 0, 0, 0, 0)
         self.assertTrue(gen_nav.encode_graph(4, [row] * 4096, [[]] * 4096))

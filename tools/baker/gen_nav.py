@@ -1694,11 +1694,13 @@ def grid_entrances(grid, cuts, jobs=1):
                     # A chunk can cut the only connection between the arms of a run.
                     # Its remaining crossings then lead into distinct local openings.
                     for aperture in runs(chunk) if len(run) > ENTRANCE_RUN else (chunk,):
-                        # Keep the middle crossing of the opening. Distinct straight openings
-                        # below supply additional crossings without displacing this one.
-                        _, _, u, v = choose(aperture)
-                        represented.add((u, v))
-                        store(u, v, costs[u, v])
+                        # Retain the midpoint of the opening and of the part a straight dry
+                        # approach can reach. They may lie on different crossings.
+                        clear = [c for c in aperture if (c[2], c[3]) in dry]
+                        for part in (aperture, clear) if 0 < len(clear) < len(aperture) else (aperture,):
+                            _, _, u, v = choose(part)
+                            represented.add((u, v))
+                            store(u, v, costs[u, v])
             # An off-centre crossing can join two distinct straight openings into one run. Each opening
             # must keep a representative that a dry route can reach directly from its own side.
             for run in runs([c for c in crossings if (c[2], c[3]) in dry]):
