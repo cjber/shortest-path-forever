@@ -121,7 +121,7 @@ local function load(classID)
 		Init = function(fn)
 			initializers[#initializers + 1] = fn
 		end,
-		WorldPoint = function(_, x, y)
+		WorldPosition = function(_, x, y)
 			return { map = 1, x = x * 1000, y = y * 1000 }
 		end,
 		Path = {

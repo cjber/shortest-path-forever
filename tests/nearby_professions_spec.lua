@@ -185,7 +185,7 @@ local ns = {
 	Init = function(fn)
 		initializers[#initializers + 1] = fn
 	end,
-	WorldPoint = function(_, x, y)
+	WorldPosition = function(_, x, y)
 		return { map = 1, x = x * 1000, y = y * 1000 }
 	end,
 	Path = {
@@ -210,6 +210,7 @@ local ns = {
 	PortalTrainers = {},
 	Battlemasters = {},
 }
+ns.WorldPoint = ns.WorldPosition
 setfenv(assert(loadfile("Data/Services.lua")), env)("ShortestPathForever", ns)
 local shippedTrainers = ns.ProfessionTrainers
 

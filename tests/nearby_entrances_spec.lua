@@ -132,7 +132,7 @@ local function load()
 		Init = function(fn)
 			initializers[#initializers + 1] = fn
 		end,
-		WorldPoint = function(_, x, y)
+		WorldPosition = function(_, x, y)
 			return { map = 1, x = x * 1000, y = y * 1000 }
 		end,
 		Entrances = ENTRANCES,
@@ -174,6 +174,7 @@ local function load()
 			end,
 		},
 	}
+	ns.WorldPoint = ns.WorldPosition
 	setfenv(assert(loadfile("Locales/enUS.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("Data/Services.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/MenuModifier.lua")), env)("ShortestPathForever", ns)

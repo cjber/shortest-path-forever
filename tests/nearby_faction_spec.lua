@@ -140,7 +140,7 @@ local ns = {
 	-- The fixture's towns are The Sepulcher and Orgrimmar (Horde) and Sentinel Hill (Alliance), all on Eastern
 	-- Kingdoms. QuestieDB spawns arrive on Elwynn's map 100 at 0-1: low x is The Sepulcher, middle x Orgrimmar,
 	-- high x Sentinel Hill.
-	WorldPoint = function(_, x)
+	WorldPosition = function(_, x)
 		if x < 0.3 then
 			return { map = 0, x = 478.86, y = 1536.59 }
 		elseif x < 0.6 then

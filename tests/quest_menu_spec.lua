@@ -93,7 +93,12 @@ local env = setmetatable({
 		return { x = x, y = y }
 	end,
 }, { __index = _G })
-for _, file in ipairs({ "UI/MenuModifier.lua", "Journey/CompanionPins.lua", "Journey/JourneyInput.lua" }) do
+for _, file in ipairs({
+	"UI/MenuModifier.lua",
+	"Journey/CompanionPins.lua",
+	"Journey/MapPoint.lua",
+	"Journey/JourneyInput.lua",
+}) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end
 assert(ns.ModifyMenu, "the shared menu entries module is loaded before the quest menus")

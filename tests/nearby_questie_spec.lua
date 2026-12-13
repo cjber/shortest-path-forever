@@ -207,9 +207,10 @@ local function Load(options)
 	ns.OpenWorldMap = function()
 		return true
 	end
-	ns.WorldPoint = function(_, x, y)
+	ns.WorldPosition = function(_, x, y)
 		return { map = 1, x = x * 1000, y = y * 1000 }
 	end
+	ns.WorldPoint = ns.WorldPosition
 	ns.Path = {
 		Busy = function()
 			return options.busy and options.busy() or false

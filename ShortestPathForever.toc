@@ -116,6 +116,7 @@ Journey\JourneyBearing.lua
 Journey\Journey.lua
 Journey\AvoidTransport.lua
 Journey\CompanionPins.lua
+Journey\MapPoint.lua
 Journey\JourneyInput.lua
 Journey\Follow.lua
 Journey\Corpse.lua

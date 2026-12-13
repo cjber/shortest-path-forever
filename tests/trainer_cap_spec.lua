@@ -68,7 +68,7 @@ local ns = {
 		fn()
 	end,
 	ModifyMenu = function() end,
-	WorldPoint = function(map, x, y)
+	WorldPosition = function(map, x, y)
 		return { map = map, x = x, y = y }
 	end,
 	core = {
@@ -91,6 +91,7 @@ local ns = {
 		end,
 	},
 }
+ns.WorldPoint = ns.WorldPosition
 for _, file in ipairs({
 	"Locales/enUS.lua",
 	"UI/NearbyGroups.lua",

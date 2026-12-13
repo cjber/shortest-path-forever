@@ -301,7 +301,7 @@ local ns = {
 	Init = function(fn)
 		initializers[#initializers + 1] = fn
 	end,
-	WorldPoint = function(map, x, y)
+	WorldPosition = function(map, x, y)
 		assert(map == 100)
 		return { map = 1, x = x * 1000, y = y * 1000 }
 	end,
@@ -311,6 +311,7 @@ local ns = {
 		end,
 	},
 }
+ns.WorldPoint = ns.WorldPosition
 -- Core.lua's map opener and gamepad check: the game opens the map and menus under the gamepad interface (#158).
 local gamepad, printed = false, {}
 ns.GamepadUI = function()
@@ -664,7 +665,7 @@ local function fresh(questie, away, L, mailboxes)
 		Init = function(fn)
 			starts[#starts + 1] = fn
 		end,
-		WorldPoint = function(_, x, y)
+		WorldPosition = function(_, x, y)
 			return { map = elsewhere and 2 or 1, x = x * 1000, y = y * 1000 }
 		end,
 		-- Static places are continent yards; the zone map under one answers map 100 and a 0-1 position.
@@ -680,6 +681,7 @@ local function fresh(questie, away, L, mailboxes)
 		Notice = ns.Notice,
 		ModifyMenu = ns.ModifyMenu,
 	}, { __index = ns })
+	copy.WorldPoint = copy.WorldPosition
 	setfenv(assert(loadfile("UI/NearbyGroups.lua")), env)("ShortestPathForever", copy)
 	setfenv(assert(loadfile("UI/NearbyQuestie.lua")), env)("ShortestPathForever", copy)
 	setfenv(assert(loadfile("UI/NearbyIndex.lua")), env)("ShortestPathForever", copy)
