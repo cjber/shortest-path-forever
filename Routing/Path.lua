@@ -1743,7 +1743,7 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 				local custom, customReal
 				local entry = detailed and detailed.enter(u)
 				if entry then
-					-- The seed costs include every local walk in the batch's search direction.
+					-- The endpoint search settled every reachable entrance, including when it stopped at the last one.
 					if dist[u] ~= seed[u] then
 						step(entry, 0, 0)
 					end

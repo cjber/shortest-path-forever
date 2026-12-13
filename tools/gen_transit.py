@@ -768,19 +768,23 @@ def assignment(name, value):
 
 def add_lift_boarding(docks, routes):
     # The shaft centre belongs to the timetable. Terrain generation locates the static lip where a walk ends.
-    lips = {}
+    lift_stops = {stop["dock"] for route in routes.values() if route["kind"] == "lift" for stop in route["stops"]}
+    origins = {}
+    for key in lift_stops:
+        dock = docks[key]
+        origin = (dock["map"], *(float(lua(dock[k])) for k in ("x", "y", "z")))
+        origins.setdefault(origin, []).append(key)
+
     with (ROOT / "tools/lift_boarding.csv").open() as stream:
         for row in csv.DictReader(stream):
             map_id = int(row["map"])
             origin = (map_id, *(float(row[k]) for k in ("x", "y", "z")))
-            lips[origin] = location(map_id, (float(row[k]) for k in ("lip_x", "lip_y", "lip_z")))
-    for route in routes.values():
-        if route["kind"] == "lift":
-            for stop in route["stops"]:
-                dock = docks[stop["dock"]]
-                origin = (dock["map"], *(float(lua(dock[k])) for k in ("x", "y", "z")))
-                if origin in lips:
-                    dock["walk"] = lips[origin]
+            matches = origins.pop(origin, [])
+            if len(matches) != 1:
+                raise ValueError(
+                    f"Lift boarding row {origin} requires exactly one unused lift dock, found {len(matches)}"
+                )
+            docks[matches[0]]["walk"] = location(map_id, (float(row[k]) for k in ("lip_x", "lip_y", "lip_z")))
 
 
 def transport_output(docks, routes):
