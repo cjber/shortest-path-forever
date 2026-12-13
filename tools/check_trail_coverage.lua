@@ -1,7 +1,7 @@
--- Capital trail coverage: how much of Polestar's (Fitz and Leffe) player-recorded street trails the shipped walking
--- maps fail to carry, measured two ways per capital disc.
+-- Polestar (Fitz and Leffe) matches players' recorded XY trails to its walking grid. Each exported level is the
+-- matched node's height. These checks compare the shipped walking maps with those levels in each capital.
 --
---   1. SAMPLES: each trail record's Nav cell must hold a node within 3 yd of the recorded height (the bake's own
+--   1. SAMPLES: each trail record's Nav cell must hold a node within 3 yd of the matched height (the bake's own
 --      same-layer limit, Grid.surface plus gap < 3). A failure is off map (no node in the cell) or a height gap.
 --   2. PAIRS: every 8-adjacent pair of trail records whose heights differ by 3 yd or less must be walkable between
 --      its two cell centres at those heights. Path.FindSync snaps the ends (6 cells, 10 yd), so this asks what the
