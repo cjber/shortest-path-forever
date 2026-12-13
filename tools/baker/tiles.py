@@ -4,12 +4,42 @@ import struct
 from collections import defaultdict
 from pathlib import Path
 
+from .geometry import clip_segment
+
 # TileBuilder builds 25 Recast subtiles per 1600/3-yard ADT edge.
 SUBTILES_PER_ADT = 25
 SUBTILE_WIDTH = (1600 / 3) / SUBTILES_PER_ADT
 PLAYER_STEP = 2.0
 # Account for float32 rounding of the ADT origin and voxel offset across the full 64-tile map.
 SEAM_ROUNDING = 2**-22 * (SUBTILE_WIDTH * SUBTILES_PER_ADT * 32)
+
+
+def border_links(border, tile_of_poly, *, min_width=0.05):
+    """Pair edges of neighbouring ADTs and return the part of their overlap within one player step."""
+    for (axis, at), edges in border.items():
+        across = 0 if axis == "x" else 1
+        along = 1 - across
+        edges.sort(key=lambda edge: (edge[1], edge[0]))
+        for i, (a, start, stop, z0, z1) in enumerate(edges):
+            origin = tile_of_poly(a)
+            for j in range(i + 1, len(edges)):
+                b, left, right, w0, w1 = edges[j]
+                if left >= stop:
+                    break
+                lo, hi = left, min(stop, right)
+                dest = tile_of_poly(b)
+                if hi - lo <= min_width or origin[along] != dest[along] or abs(origin[across] - dest[across]) != 1:
+                    continue
+                # Heights vary linearly on each Detour edge. Their difference can cross both limits
+                # inside the shared interval even when neither end is within a step.
+                slope = (z1 - z0) / (stop - start)
+                other_slope = (w1 - w0) / (right - left)
+                low_gap = z0 + (lo - start) * slope - w0
+                high_gap = low_gap + (hi - lo) * (slope - other_slope)
+                span = clip_segment((lo, low_gap), (hi, high_gap), (lo, hi, -PLAYER_STEP, PLAYER_STEP))
+                if span is not None and span[1][0] > span[0][0]:
+                    lo, hi = span[0][0], span[1][0]
+                    yield a, b, ((lo, at), (hi, at)) if axis == "y" else ((at, lo), (at, hi))
 
 
 def subtile_links(edges):

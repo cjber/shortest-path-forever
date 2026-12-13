@@ -71,7 +71,7 @@ class WalkReach:
                 self.border_slopes[node] = slopes[node]
 
     def add_border(self, a, b, ends):
-        """Add the two directions of match_borders' clipped overlap, using the plane on each side."""
+        """Add the two directions of the walkable border overlap, using the plane on each side."""
         if not self.steep[a] and not self.steep[b]:
             self._union(a, b)
         else:

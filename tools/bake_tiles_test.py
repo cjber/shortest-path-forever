@@ -3,10 +3,43 @@ import tempfile
 import unittest
 from pathlib import Path
 
-from tools.baker.tiles import SUBTILE_WIDTH, load_tile, subtile_links
+from tools.baker.tiles import SUBTILE_WIDTH, border_links, load_tile, subtile_links
 
 
 class BakeTileTest(unittest.TestCase):
+    def test_adt_border_stays_on_the_same_reachable_surface(self):
+        # The Orgrimmar WMO above the terrain at (1372.8, -4266.67) continues across this tile border.
+        for axis in ("x", "y"):
+            with self.subTest(axis=axis):
+                edges = [(0, 1372.0, 1373.6, 35.76, 35.76), (1, 1372.0, 1373.6, 32.51, 32.51)]
+                tiles = [(29, 39), (30, 39) if axis == "x" else (29, 40)]
+                self.assertEqual(list(border_links({(axis, -4266.67): edges}, tiles.__getitem__)), [])
+
+    def test_adt_border_clips_a_sloped_crossing_to_the_shared_step_interval(self):
+        edges = [(0, 0, 20, 5, 5), (1, 10, 20, 0, 10)]
+        self.assertEqual(list(border_links({("x", 100): edges}, lambda i: (i, 0))), [(0, 1, ((100, 13), (100, 17)))])
+
+    def test_adt_border_interpolates_on_the_overlapping_part_of_a_long_edge(self):
+        edges = [(0, 0, 20, 0, 20), (1, 10, 15, 9, 14)]
+        self.assertEqual(list(border_links({("y", 100): edges}, lambda i: (0, i))), [(0, 1, ((10, 100), (15, 100)))])
+
+    def test_border_width_applies_to_the_native_overlap_before_height_clipping(self):
+        tiles = [(29, 39), (29, 40)]
+        border = {("y", 0): [(0, 0, 1, 2, 2), (1, 0, 1, 0.04, -0.96)]}
+        ((_, _, (start, end)),) = border_links(border, tiles.__getitem__)
+        self.assertEqual(start, (0, 0))
+        self.assertAlmostEqual(end[0], 0.04)
+        narrow = {("y", 0): [(0, 0, 0.01, 2, 2), (1, 0, 1, 2, 2)]}
+        self.assertEqual(list(border_links(narrow, tiles.__getitem__)), [])
+        self.assertEqual(len(list(border_links(narrow, tiles.__getitem__, min_width=0))), 1)
+
+    def test_corner_roundoff_cannot_connect_tiles_on_the_same_side_or_across_a_corner(self):
+        border = {("y", 0): [(0, 0, 1, 0, 0), (1, 0.999, 2, 0, 0)]}
+        for other in ((29, 39), (30, 39), (30, 40), (29, 41)):
+            tiles = [(29, 39), other]
+            with self.subTest(other=other):
+                self.assertEqual(list(border_links(border, tiles.__getitem__, min_width=0)), [])
+
     def test_overlapping_subtile_edges_form_a_portal(self):
         x = 2069.333251953125  # The Tirisfal ramp's subtile seam in the raw 71037 tile.
         shared = (x, 273.333251953125, 81.12545776367188)

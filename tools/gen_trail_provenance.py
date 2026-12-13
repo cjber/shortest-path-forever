@@ -18,7 +18,7 @@ from baker import gen_nav as nav
 from baker.geometry import height, nearest_point2, plane, point_in_convex
 from baker.inputs import complete
 from baker.overhead import ClusterSurfaces
-from baker.tiles import PLAYER_STEP, load_tile
+from baker.tiles import PLAYER_STEP, border_links, load_tile
 from baker.walk_reach import WalkReach
 from forever_tools.fsio import atomic_write
 
@@ -69,33 +69,14 @@ def buckets(x0, x1, y0, y1):
     )
 
 
-def seam(a, b, axis):
-    """Clip the shared edge to positions where the two actual Detour edge heights meet within a step."""
-    (p, q), (s, t) = [sorted(edge, key=lambda v: v[axis]) for edge in (a, b)]
-    lo, hi = max(p[axis], s[axis]), min(q[axis], t[axis])
-    if hi <= lo:
-        return None
-
-    def at(p, q, x):
-        f = (x - p[axis]) / (q[axis] - p[axis])
-        return tuple(v + f * (w - v) for v, w in zip(p, q, strict=True))
-
-    d, e = (at(p, q, x)[2] - at(s, t, x)[2] for x in (lo, hi))
-    if min(d, e) > PLAYER_STEP or max(d, e) < -PLAYER_STEP:
-        return None
-    if d != e:
-        bounds = sorted(lo + (hi - lo) * (z - d) / (e - d) for z in (-PLAYER_STEP, PLAYER_STEP))
-        lo, hi = max(lo, bounds[0]), min(hi, bounds[1])
-    return (at(p, q, lo)[:2], at(p, q, hi)[:2]) if lo < hi else None
-
-
 class CityMesh:
     def __init__(self, rc_set):
         self.walk = WalkReach()
         self.bins = defaultdict(list)
         self.drops = []
         self.rim = []
-        borders = defaultdict(list)
+        self.borders = defaultdict(list)
+        self.tile_of = []
         for rc in sorted(rc_set):
             if rc not in nav.TILES:
                 continue
@@ -104,25 +85,24 @@ class CityMesh:
             offset = len(self.walk.parent)
             loc = {i: offset + n for n, (i, *_) in enumerate(polys)}
             self.walk.add_tile(polys, links, loc, edges)
+            self.tile_of.extend([rc] * len(polys))
+            for key, i, *edge in edges:
+                self.borders[key].append((loc[i], *edge))
+                across = list(rc)
+                axis = 1 if key[0] == "y" else 0
+                boundary = round(key[1] / nav.T)
+                across[axis] = 32 - boundary if rc[axis] == 31 - boundary else 31 - boundary
+                if tuple(across) not in rc_set:
+                    self.rim.append((loc[i], math.inf))
             for i, pts, _, _ in polys:
                 xy = [p[:2] for p in pts]
                 xs, ys, zs = zip(*pts, strict=True)
                 center = tuple(sum(c) / len(pts) for c in (xs, ys, zs))
                 shape = {"plane": plane(pts, center), "zs": (min(zs), max(zs))}
-                _, neighbors, flags, area, _ = raw[i]
+                _, _, flags, area, _ = raw[i]
                 surf = Surface(i, loc[i], xy, shape, flags, area)
                 for key in buckets(min(xs), max(xs), min(ys), max(ys)):
                     self.bins[key].append(surf)
-                for edge, nb in enumerate(neighbors):
-                    if nb & 0x8000:
-                        p, q = pts[edge], pts[(edge + 1) % len(pts)]
-                        axis = 0 if nb & 255 in (0, 4) else 1
-                        boundary = round(p[1 - axis] / nav.T)
-                        across = list(rc)
-                        across[1 - axis] = (32 - boundary) if rc[1 - axis] == 31 - boundary else (31 - boundary)
-                        if tuple(across) not in rc_set:
-                            self.rim.append((loc[i], max(zs)))
-                        borders[axis, boundary].append((rc, loc[i], p, q))
             for pos, radius, _, _ in drops:
                 self.drops.append(((pos[2], pos[0], pos[1]), (pos[5], pos[3], pos[4]), radius))
         # An off-mesh landing can cross the window edge without a walking portal.
@@ -133,18 +113,8 @@ class CityMesh:
                 land = pos[5], pos[3], pos[4]
                 if tile(*land[:2]) in rc_set:
                     self.rim.extend((s.node, land[2]) for s in self.attachments(land, radius))
-        for (axis, _), edges in borders.items():
-            ordered = sorted(edges, key=lambda e: min(e[2][axis], e[3][axis]))
-            for n, (rc, u, p, q) in enumerate(ordered):
-                for m in range(n + 1, len(ordered)):
-                    other, v, s, t = ordered[m]
-                    if min(s[axis], t[axis]) >= max(p[axis], q[axis]):
-                        break
-                    if rc == other:
-                        continue
-                    portal = seam((p, q), (s, t), axis)
-                    if portal:
-                        self.walk.add_border(u, v, portal)
+        for u, v, portal in border_links(self.borders, self.tile_of.__getitem__):
+            self.walk.add_border(u, v, portal)
 
     def at(self, x, y):
         key = next(buckets(x, x, y, y))
@@ -183,6 +153,9 @@ class CityMesh:
         self.back = self.walk.height_limits([(main, point[2])], reverse=True)
         # For exclusion, admit *every* possible endpoint inside the native radius and step,
         # even an ambiguous or obstructed drop. This cannot certify a one-way arrival as sealed.
+        # For exclusion even a positive sliver of a border is a possible entry.
+        for u, v, portal in border_links(self.borders, self.tile_of.__getitem__, min_width=0):
+            self.walk.add_border(u, v, portal)
         for ledge, land, radius in self.drops:
             for a, b in product(self.attachments(ledge, radius), self.attachments(land, radius)):
                 self.walk.add_drop(a.node, ledge[2], b.node, land[2])
@@ -200,7 +173,11 @@ class CityMesh:
         if low.area != nav.AREA_GROUND or self.possible[low.node] + 0.01 >= z or self.back[low.node] <= z + 0.01:
             return "other"
         adt = collision.terrain_at(row.x, row.y)
-        if adt is None or abs(adt - z) > PLAYER_STEP:
+        supports = [(v, "model") for v, up in collision.structure_at(row.x, row.y) if up]
+        if adt is not None:
+            supports.append((adt, "ADT"))
+        low_face = min(supports, key=lambda face: abs(face[0] - z), default=None)
+        if low_face is None or abs(low_face[0] - z) > PLAYER_STEP:
             return "other"
         street = [
             (s, h)
@@ -213,15 +190,14 @@ class CityMesh:
         if len(street) != 1:
             return "other"
         upper, h = street[0]
-        faces = [v for v, up in collision.structure_at(row.x, row.y) if up and abs(v - h) <= PLAYER_STEP]
-        if not faces:
+        face = min(supports, key=lambda surface: abs(surface[0] - h))
+        if abs(face[0] - h) > PLAYER_STEP or face[0] <= low_face[0] + PLAYER_STEP:
             return "other"
-        face = min(faces, key=lambda v: abs(v - h))
         r, c = tile(row.x, row.y)
         anchor = ",".join(map(str, self.anchor))
         return (
-            f"sealed\t{h:.17g}\t{r},{c}\t{low.raw},{low.flags},{z:.6f}\t{adt:.6f}"
-            f"\t{upper.raw},{upper.flags}\t{face:.6f}\t{anchor}"
+            f"sealed\t{h:.17g}\t{r},{c}\t{low.raw},{low.flags},{z:.6f}\t{low_face[1]},{low_face[0]:.6f}"
+            f"\t{upper.raw},{upper.flags}\t{face[1]},{face[0]:.6f}\t{anchor}"
         )
 
 
@@ -235,7 +211,7 @@ def generate(out):
     lines = [
         f"# Generated by tools/gen_trail_provenance.py from RoadTrails.lua sha256 {digest}",
         "# map\tcluster(0-based)\tencoded record\tstatus\tstreet z\ttile"
-        "\tlower poly,flags,z\tADT z\tstreet poly,flags\tmodel z\tmain tile,poly",
+        "\tlower poly,flags,z\tlower source,z\tstreet poly,flags\tstreet source,z\tmain tile,poly",
     ]
     for map_id in (0, 1):
         mm = out / f"trinity{map_id}" / "mmaps"
