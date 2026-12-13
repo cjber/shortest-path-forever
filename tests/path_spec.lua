@@ -430,15 +430,11 @@ for i = 2, #pts - 1 do
 end
 -- The 50 to 61.6 degree band (#639) keeps the slide into the bed under it as a down-only step, so a point at the
 -- bed's height starts on the bed until walks begin from the player's measured floor (#737). Ground a drop reaches is
--- kept with its way out, so the walk follows the bed west and leaves it only by the gate, never climbing back into
--- the streets; a street point still walks out by the gate.
+-- kept with its way out. tests/path_bed_spec.lua judges the climbs of the walk west out of the bed; a street point
+-- still walks out by the gate.
 local BED = { x = TRADE_STREET.x, y = TRADE_STREET.y, z = 74 }
 local street = Path.FindSync(0, TRADE_STREET, GOLDSHIRE)
 assert(passes(street, -8520, 960) > 100 and passes(Path.FindSync(0, BED, GOLDSHIRE), -8520, 960) > 100, "goes round")
-pts = Path.FindSync(0, BED, { x = -9068, y = 417 })
-for i = 2, #pts - 1 do
-	assert(pts[i].z < 85 or pts[i].x < -9050, "climbs out of the bed into the streets")
-end
 -- A zeppelin dock stands at its transport's height: Grom'gol's tower platform, not the beach below it.
 assert(loadfile("Data/Routes.lua"))("ShortestPathForever", ns)
 local tower = ns.Docks[11]

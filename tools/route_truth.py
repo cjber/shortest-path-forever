@@ -102,8 +102,9 @@ class Truth:
                     best = (k, d)
         return best
 
-    def ray(self, start, p, q):
-        """Detour's raycast from poly start at p toward q: the poly q's (x, y) is reached in, else None."""
+    def ray(self, start, p, q, trace=None):
+        """Detour's raycast from poly start at p toward q: the poly q's (x, y) is reached in, else None. trace collects
+        each portal crossed, as (x, y, height left, height entered)."""
         g, d = self.g, (q[0] - p[0], q[1] - p[1])
         cur, prev, z, seen = start, None, g.height(start, *p[:2]), set()
         while cur not in seen:
@@ -140,6 +141,8 @@ class Truth:
                 return None
             prev, cur = cur, nxt[0]
             entry = g.height(cur, *e)
+            if trace is not None:
+                trace.append((*e, g.height(prev, *e), entry))
             # Adjacent steep faces share a downhill ceiling until the ray reaches ordinary ground.
             z = min(z, entry) if poly["steep"] and g.polys[cur]["steep"] else entry
         return None
