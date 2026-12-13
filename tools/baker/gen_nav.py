@@ -489,6 +489,9 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
     if MAPS and arcs:
         for blocked in run_clusters(blocked_landings, arcs.items(), jobs, chunksize=1):
             BLOCKED_DROPS.update(blocked)
+    # An ordinary downhill walk can end in a basin with no exit (#1664). It remains a
+    # valid destination even if the return journey is impossible.
+    walked = bytearray(h > -math.inf for h in walk.height_limits(seeds))
     down = defaultdict(set)
     # Release the endpoint batches before the continent-wide height searches allocate their arrays.
     for rc in tuple(arcs):
@@ -513,9 +516,9 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
             continue
         if root not in placed:
             POCKET[node] = root
-        elif WALK_HIGH[node] > -math.inf and WALK_LOW[node] == math.inf:
-            # A one-way portal inside a placed component can lead to a landing just as a drop can.
-            # Only its reciprocal group awaits the grid exit check.
+        elif not walked[node] and WALK_HIGH[node] > -math.inf and WALK_LOW[node] == math.inf:
+            # A landing reached only through drops can belong to a placed weak component.
+            # Its reciprocal walking group still needs the grid exit check.
             POCKET[node] = walk.ordinary_group(node)
     big = sorted((size[r] for r in kept), reverse=True)
     print(

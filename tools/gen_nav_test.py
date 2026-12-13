@@ -494,8 +494,11 @@ class ReachableTest(unittest.TestCase):
             ):
                 gen_nav.components(spots)
                 self.assertEqual(list(gen_nav.SIZE), want)
-                # The one-way street portal reaches poly 1. Its grid exit needs the same check as the pit.
-                self.assertEqual(gen_nav.POCKET, {1: 1, 2: 2} if drops else {1: 1})
+                # The one-way street portal is a real walk to poly 1 (#1664).
+                # The drop-only pit still awaits its grid exit check.
+                self.assertEqual(gen_nav.WALK_HIGH[1], math.inf)
+                self.assertEqual(gen_nav.WALK_LOW[1], math.inf)
+                self.assertEqual(gen_nav.POCKET, {2: 2} if drops else {})
 
     def test_a_drop_landing_in_a_tile_read_before_its_ledge_counts(self):
         # The ledge's tile (48, 30) sorts after the landing's tile (47, 30), which is read first.
