@@ -130,6 +130,7 @@ local function load(classID)
 			end,
 		},
 		db = {},
+		PlayerPicked = function() end,
 		core = {
 			SafeCall = function(_, fn, ...)
 				return true, fn(...)

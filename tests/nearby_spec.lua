@@ -316,6 +316,7 @@ local gamepad, printed = false, {}
 ns.GamepadUI = function()
 	return gamepad
 end
+ns.PlayerPicked = function() end
 ns.Notice = function(text)
 	printed[#printed + 1] = text
 end
