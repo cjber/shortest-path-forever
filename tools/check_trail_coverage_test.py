@@ -10,9 +10,9 @@ from types import SimpleNamespace
 from unittest.mock import Mock
 
 if __package__:
-    from .gen_trail_provenance import CityMesh, Record, classify_record, require_continent
+    from .gen_trail_provenance import CityMesh, Record, classify_record, inside_window, require_continent
 else:
-    from gen_trail_provenance import CityMesh, Record, classify_record, require_continent
+    from gen_trail_provenance import CityMesh, Record, classify_record, inside_window, require_continent
 
 ROOT = Path(__file__).resolve().parent.parent
 
@@ -110,6 +110,10 @@ class ProvenanceTest(unittest.TestCase):
     def test_a_drop_exit_keeps_its_height(self):
         self.mesh.possible_back[0] = -math.inf
         self.assertEqual(self.result(), "other")
+
+    def test_attachment_centre_inside_but_disc_leaves_window(self):
+        self.assertFalse(inside_window((-0.25, -15, 75), 0.5, {(32, 32)}))
+        self.assertTrue(inside_window((-1, -15, 75), 0.5, {(32, 32)}))
 
     def test_a_complete_crop_can_hide_an_entrance(self):
         for bounds in ({"rows": [47, 50], "cols": None}, {"rows": None, "cols": [29, 33]}):

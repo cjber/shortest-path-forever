@@ -51,6 +51,11 @@ def tile(x, y):
     return math.floor(32 - x / nav.T), math.floor(32 - y / nav.T)
 
 
+def inside_window(point, radius, window):
+    # The box enclosing the native attachment disc must fit. At a corner either adjacent tile can supply a floor.
+    return all(tile(point[0] + dx, point[1] + dy) in window for dx, dy in product((-radius, radius), repeat=2))
+
+
 @dataclass
 class Record:
     cluster: int
@@ -84,6 +89,7 @@ class CityMesh:
         self.bins = defaultdict(list)
         self.drops = []
         self.rim = []
+        self.window = rc_set
         self.borders = defaultdict(list)
         self.tile_of = []
         for rc in sorted(rc_set):
@@ -112,18 +118,17 @@ class CityMesh:
                 surf = Surface(i, loc[i], xy, shape, flags, area)
                 for key in buckets(min(xs), max(xs), min(ys), max(ys)):
                     self.bins[key].append(surf)
-            for pos, radius, _, _ in drops:
-                self.drops.append(((pos[2], pos[0], pos[1]), (pos[5], pos[3], pos[4]), radius))
-        # An off-mesh landing can cross the window edge without a walking portal.
-        # The native generator emits it in the launch tile and bounds the span by its tile border.
+            self.add_drops(drops)
+        # Detour stores a drop in the launch tile. A neighbour can still have an endpoint in our window.
         neighbors = {(r + dr, c + dc) for r, c in rc_set for dr, dc in nav.DIRS} - rc_set
         for rc in sorted(neighbors & nav.TILES.keys()):
-            for pos, radius, _, _ in load_tile(nav.TILES[rc])[2]:
-                land = pos[5], pos[3], pos[4]
-                if tile(*land[:2]) in rc_set:
-                    self.rim.extend((s.node, land[2]) for s in self.attachments(land, radius))
+            self.add_drops(load_tile(nav.TILES[rc])[2])
         for u, v, portal in border_links(self.borders, self.tile_of.__getitem__):
             self.walk.add_border(u, v, portal)
+
+    def add_drops(self, drops):
+        for pos, radius, _, _ in drops:
+            self.drops.append(((pos[2], pos[0], pos[1]), (pos[5], pos[3], pos[4]), radius))
 
     def at(self, x, y):
         key = next(buckets(x, x, y, y))
@@ -169,13 +174,21 @@ class CityMesh:
         # For exclusion even a positive sliver of a border is a possible entry.
         for u, v, portal in border_links(self.borders, self.tile_of.__getitem__, min_width=0):
             self.walk.add_border(u, v, portal)
+        entrances = list(self.rim)
+        exits = [(n, -math.inf) for n, _ in self.rim]
         for ledge, land, radius in self.drops:
-            for a, b in product(self.attachments(ledge, radius), self.attachments(land, radius)):
+            launches = list(self.attachments(ledge, radius))
+            landings = list(self.attachments(land, radius))
+            if landings and not inside_window(ledge, radius, self.window):
+                entrances.extend((s.node, land[2]) for s in landings)
+            if launches and not inside_window(land, radius, self.window):
+                exits.extend((s.node, ledge[2]) for s in launches)
+            for a, b in product(launches, landings):
                 self.walk.add_drop(a.node, ledge[2], b.node, land[2])
         fixed.append((main, point[2]))
-        self.possible = self.walk.height_limits(self.rim + fixed)
+        self.possible = self.walk.height_limits(entrances + fixed)
         # Also protect floors with an exit via another drop or beyond this window.
-        self.possible_back = self.walk.height_limits([(n, -math.inf) for n, _ in self.rim] + fixed, reverse=True)
+        self.possible_back = self.walk.height_limits(exits + fixed, reverse=True)
 
     def classify(self, row, collision, capital=True):
         hits = self.at(row.x, row.y)
