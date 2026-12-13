@@ -39,6 +39,7 @@ for _, f in ipairs({
 	"UI/NearbyRank.lua",
 	"UI/NearbyIndex.lua",
 	"UI/Nearby.lua",
+	"UI/NearbyChoice.lua",
 }) do
 	driver.load(f)
 end

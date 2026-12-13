@@ -95,7 +95,7 @@ local ns = {
 		fn()
 	end,
 	ModifyMenu = function() end,
-	WorldPoint = function(map, x, y)
+	WorldPosition = function(map, x, y)
 		return { map = map, x = x, y = y }
 	end,
 	core = {
@@ -127,6 +127,7 @@ for _, file in ipairs({
 	"UI/NearbyRank.lua",
 	"UI/NearbyIndex.lua",
 	"UI/Nearby.lua",
+	"UI/NearbyChoice.lua",
 }) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end

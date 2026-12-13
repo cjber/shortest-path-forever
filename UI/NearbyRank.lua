@@ -555,7 +555,9 @@ local function Choose(candidates, map, x, y, callback)
 			repeat
 				local _, _, more = rank:Step()
 			until not more
-			return rank.best or candidates[1], rank.exact or not pending
+			-- nil when no candidate has a time: the caller falls back to the shortlist's first only where it stands
+			-- beside one, and says there is no way where the group is abroad.
+			return rank.best, rank.exact or not pending
 		end, function(place, decided)
 			if ranking ~= this or done then
 				return
@@ -584,7 +586,7 @@ end
 ---@alias SPFWalks table<SPFNearbyPlace, number|false> each place's measured walk; false where none was found
 ---@alias SPFWalksPending table<SPFNearbyPlace, number> each place still searched, with a lower bound on its walk
 ---@alias SPFWalksSettled fun(walks: SPFWalks, pending: SPFWalksPending?)
----@alias SPFChosen fun(place: SPFNearbyPlace)
+---@alias SPFChosen fun(place: SPFNearbyPlace?) the cheapest, or nil when no estimate found a way
 ---@alias SPFChoose fun(candidates: SPFNearbyPlace[], map: integer, x: number, y: number, callback: SPFChosen): fun()
 ---@alias SPFMeasureWalks
 ---| fun(list: SPFNearbyPlace[], cb: SPFWalksSettled, m: integer, x: number, y: number, kept?: SPFPathJob): SPFPathJob?

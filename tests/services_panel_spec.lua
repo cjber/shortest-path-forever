@@ -638,3 +638,104 @@ for outcome, message in pairs({
 	assert(calls == 2 and reads == 1, "reopening does not retry " .. outcome)
 end
 print("services_panel: direct tab demand, ordering and unavailable status: ok")
+
+-- A group whose providers all stand on another continent: before the planner has priced any of them the row names
+-- the group and its pending state, never the first candidate's name; a click then plans, and once the planner has
+-- failed for every candidate the row says there is no way and starts nothing.
+ns.NearbyServices.State = function()
+	return "ready"
+end
+ns.NearbyServices.Request = function() end
+ns.registered.spec.shown(true)
+local farPlace = { id = 9, name = "Far alchemist", title = "Alchemy Trainer", map = 200, x = 0.5, y = 0.5 }
+local farGroup = { section = "trainers", key = "profession:171", label = "Alchemy", icon = "Profession" }
+local services = ns.NearbyServices
+local rankAnswer
+local travelled, noticed
+ns.Notice = function(text)
+	noticed = text
+end
+ns.NearbyChoice = {
+	Travel = function(key, world, query)
+		travelled = { key = key, world = world, query = query }
+	end,
+}
+services.Sections = function()
+	return {
+		{
+			section = "trainers",
+			label = "Trainers",
+			count = 1,
+			collapsed = false,
+			rows = { { id = "profession:171", group = farGroup, npc = farPlace, foreign = true } },
+		},
+	}
+end
+services.Shortlist = function()
+	return { farPlace }
+end
+services.MeasureWalks = function(_, callback)
+	callback({})
+end
+services.Rank = function()
+	return {
+		best = rankAnswer and farPlace,
+		seconds = rankAnswer,
+		exact = rankAnswer ~= nil,
+		Step = function()
+			return rankAnswer and farPlace, rankAnswer, false
+		end,
+	}
+end
+services.Navigate = function(key, place)
+	navigated = { key = key, place = place }
+end
+local function farRow()
+	for _, f in ipairs(created) do
+		if f.key == "profession:171" and f.Item then
+			return f
+		end
+	end
+end
+search:SetText("alchemy")
+local row = assert(farRow(), "the far group's row is built")
+assert(row.Label.text == "Alchemy" and row.Detail.text == "Finding the fastest way…", "the row waits on the planner")
+assert(row.place == nil and row.Time.text == "", "and names no NPC or time before the planner answers")
+row.scripts.OnClick(row)
+assert(travelled and travelled.key == "profession:171", "a click while waiting plans through the ranking")
+assert(not navigated, "and starts no journey to the first candidate")
+-- A pass still waiting on its walks is not a refusal, even with no estimate yet.
+services.MeasureWalks = function(_, callback)
+	callback({}, { [farPlace] = 5 })
+end
+rankAnswer = nil
+search:SetText("alche")
+pump()
+row = assert(farRow())
+assert(row.Detail.text == "Finding the fastest way…" and not row.unreachable, "an undecided pass keeps waiting")
+travelled = nil
+row.scripts.OnClick(row)
+assert(travelled, "and a click still plans through the ranking")
+services.MeasureWalks = function(_, callback)
+	callback({})
+end
+search:SetText("alchemy")
+pump()
+assert(row.Detail.text == "No way there from here.", "no way to any candidate says so on the row")
+assert(row.unreachable and row.place == nil, "and names no NPC")
+travelled, navigated, noticed = nil, nil, nil
+row.scripts.OnClick(row)
+assert(
+	noticed == "No way there from here." and not navigated and not travelled,
+	"a click then says so and does nothing"
+)
+rankAnswer = 60
+search:SetText("alchem")
+pump()
+row = assert(farRow())
+assert(row.place == farPlace and row.Time.text == "1:00", "a found way names the planner's NPC and time")
+assert(row.Detail.text == "Far alchemist", "with that NPC's name")
+navigated = nil
+row.scripts.OnClick(row)
+assert(navigated and navigated.key == "profession:171" and navigated.place == farPlace, "and a click goes there")
+print("services_panel: a row abroad waits, says when there is no way, then names the planner's choice: ok")

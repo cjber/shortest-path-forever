@@ -363,6 +363,7 @@ load("Journey/CompanionPins.lua")
 ns.RestedXPStepQuest = function()
 	return false
 end
+load("Journey/MapPoint.lua")
 load("Journey/JourneyInput.lua")
 load("Journey/Follow.lua")
 
