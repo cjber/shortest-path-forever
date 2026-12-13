@@ -44,6 +44,7 @@ from baker.geometry import (
     centroid,
     clip_convex,
     clip_segment,
+    downhill_portal,
     height,
     nearest_point2,
     plane,
@@ -1057,8 +1058,10 @@ def rasterize_tile(rc):
                 ends = inside(*portal[(u, v)])
                 if ends is None:
                     continue
-                if polys[u]["steep"] and min(height(polys[u], *e) for e in ends) > ceiling + 0.01:
-                    continue
+                if polys[u]["steep"]:
+                    ends = downhill_portal(polys[u], ends, ceiling)
+                    if ends is None:
+                        continue
                 top = math.inf
                 if polys[v]["steep"]:
                     top = max(height(polys[v], *e) for e in ends)

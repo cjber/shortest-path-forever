@@ -3,7 +3,7 @@ import unittest
 from unittest.mock import patch
 
 from tools.baker import gen_nav
-from tools.baker.geometry import height, plane, portal_at_level
+from tools.baker.geometry import downhill_portal, height, plane, portal_at_level
 
 
 class RasterizeLayersTest(unittest.TestCase):
@@ -137,6 +137,18 @@ class RasterizeLayersTest(unittest.TestCase):
                     packed = round(layers[0][0] / gen_nav.ZQ) * gen_nav.ZQ
                     for level in (14, 18):
                         self.assertLess(abs(packed - level), gen_nav.CLIMB)
+
+    def test_steep_portal_arrival_uses_the_reachable_part_of_the_seam(self):
+        # The unreachable high end of the Dustwallow portal in #1663 let the walk
+        # reach another steep face high enough to leave through an uphill exit.
+        seam = ((0, 0), (0, 8))
+        source = {"plane": (0, 0, 6, 0, 2), "zs": (8, 16)}
+        target = {"plane": (0, 0, 5, 0, 1)}
+        for ends in (seam, seam[::-1]):
+            reachable = downhill_portal(source, ends, 12)
+            self.assertAlmostEqual(max(height(target, *p) for p in reachable), 8.005)
+            self.assertEqual(downhill_portal(source, ends, 16), ends)
+            self.assertIsNone(downhill_portal(source, ends, 7))
 
     def test_common_portal_height_requires_the_same_point_on_both_faces(self):
         seam = ((0, 0), (0, 8))

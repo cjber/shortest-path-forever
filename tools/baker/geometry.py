@@ -62,6 +62,24 @@ def clip_segment(a, b, box):
     return ((a[0] + t0 * dx, a[1] + t0 * dy), (a[0] + t1 * dx, a[1] + t1 * dy))
 
 
+def downhill_portal(poly, ends, ceiling):
+    """The portion of a portal a walker can exit below its arrival height on a steep face."""
+    limit = ceiling + 0.01
+    p, q = ends
+    hp, hq = (height(poly, *xy) for xy in ends)
+    if max(hp, hq) <= limit:
+        return ends
+    if min(hp, hq) > limit:
+        return None
+    # The intersection lies between the polygon's height bounds. Interpolate the
+    # unclamped plane: either endpoint can lie on a clamped plateau.
+    cx, cy, cz, gx, gy = poly["plane"]
+    dz = gx * (q[0] - p[0]) + gy * (q[1] - p[1])
+    f = (limit - (cz + gx * (p[0] - cx) + gy * (p[1] - cy))) / dz
+    at = (p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1]))
+    return (p, at) if hp <= limit else (at, q)
+
+
 def portal_at_level(polys, ends, z):
     """Whether both clamped polygon planes reach z at the same point on a clipped portal."""
     t0, t1 = 0.0, 1.0
