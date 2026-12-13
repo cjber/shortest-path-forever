@@ -1,5 +1,5 @@
 -- Polestar (Fitz and Leffe) matches players' recorded XY trails to its walking grid. Each exported level is the
--- matched node's height. These checks compare the shipped walking maps with those levels in each capital.
+-- matched node's height. For sealed levels the native provenance supplies the two-way street at the same XY.
 --
 --   1. SAMPLES: each trail record's Nav cell must hold a node within 3 yd of the matched height (the bake's own
 --      same-layer limit, Grid.surface plus gap < 3). A failure is off map (no node in the cell) or a height gap.
@@ -16,28 +16,8 @@
 -- Usage: luajit tools/check_trail_coverage.lua [city ...]   (default: every city below)
 --        SPF_TRAIL_ALLOW_STRICT=1   treat every allowance as zero, to prove the check can fail
 
-local ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-local DIGITS = {}
-for i = 1, #ALPHABET do
-	DIGITS[ALPHABET:byte(i)] = i - 1
-end
-
--- Quarter-yard heights, weighted record counts, 4.17 yd cells from the denormalised Polestar rev.
-local function num(s, i)
-	local a, b, c = s:byte(i, i + 2)
-	return DIGITS[a] * 4096 + DIGITS[b] * 64 + DIGITS[c]
-end
-
--- City discs around the capital hub in the Nav frame (see the analysis behind issue #1628). Darnassus' hub is hand
--- set; the radii come from hub-distance histograms of the trails.
-local CITIES = {
-	{ name = "Stormwind", map = 0, x = -8832, y = 490, r = 450 },
-	{ name = "Ironforge", map = 0, x = -4821, y = -1155, r = 350 },
-	{ name = "Undercity", map = 0, x = 1568, y = 268, r = 450 },
-	{ name = "Orgrimmar", map = 1, x = 1677, y = -4316, r = 650 },
-	{ name = "Thunder Bluff", map = 1, x = -1197, y = 30, r = 450 },
-	{ name = "Darnassus", map = 1, x = 9947, y = 2482, r = 450 },
-}
+local Trail = assert(loadfile("tools/trail_records.lua"))()
+local CITIES, sortedKeys = Trail.cities, Trail.sortedKeys
 
 -- FindSync pairs per city. The whole check stays within the four minutes the gate allows on one core; each city
 -- prints the stride its sample used.
@@ -54,53 +34,24 @@ local source = handle:read("*a")
 handle:close()
 source = source .. "\nns.TrailCheck = { State = State, grid = grid, surface = surface }\n"
 
-local ns = {}
+local ns, byMap = {}, {}
+local baseline = os.getenv("SPF_TRAIL_BASELINE")
+local crop = os.getenv("SPF_TRAIL_CROP")
+local cropMap = tonumber(os.getenv("SPF_TRAIL_MAP"))
+assert(not crop or cropMap == 0 or cropMap == 1, "SPF_TRAIL_CROP requires SPF_TRAIL_MAP")
 for _, map in ipairs({ 0, 1 }) do
-	assert(loadfile("tools/load_nav.lua"))(map)
+	assert(loadfile("tools/load_nav.lua"))(map, baseline)
+	byMap[map] = Trail.records(map, ShortestPathForeverPathData[map])
+end
+if crop then
+	assert(loadfile("tools/load_nav.lua"))(cropMap, crop)
 end
 assert(loadstring(source, "@Routing/PathGrid.lua"))("ShortestPathForever", ns)
 assert(loadfile("Routing/Path.lua"))("ShortestPathForever", ns)
 local Grid, Path = ns.TrailCheck, ns.Path
 local floor, sqrt, format = math.floor, math.sqrt, string.format
 
-local trails = assert(loadfile("tools/RoadTrails.lua"))()
-
--- Sorted keys, so every run reads the trails and checks the same pairs in the same order.
-local function sortedKeys(t)
-	local keys = {}
-	for key in pairs(t) do
-		keys[#keys + 1] = key
-	end
-	table.sort(keys)
-	return keys
-end
-
--- Every trail record as { k, cell, h, x, y }, in stored order (cell then level), per map.
-local function recordsOf(map)
-	local st = Grid.State(map)
-	local C, ny = st.C, st.ny
-	local records = {}
-	for _, cluster in ipairs(sortedKeys(trails[map])) do
-		local trail = trails[map][cluster]
-		local k = cluster - 1
-		local kx, ky = floor(k / ny) * C, (k % ny) * C
-		for i = 1, #trail, 6 do
-			local cell, level = num(trail, i), num(trail, i + 3)
-			local h = (floor(level / 4) - 32768) / 4
-			records[#records + 1] = {
-				k = k,
-				cell = cell,
-				h = h,
-				x = st.x0 + (kx + floor(cell / C) + 0.5) * st.cs,
-				y = st.y0 + (ky + cell % C + 0.5) * st.cs,
-			}
-		end
-	end
-	return records
-end
-
-local byMap = { [0] = recordsOf(0), [1] = recordsOf(1) }
-
+local corrections = assert(loadfile("tools/trail_provenance.lua"))(os.getenv("SPF_TRAIL_PROVENANCE"))
 local wanted = {}
 for i = 1, #arg do
 	wanted[arg[i]:lower()] = true
@@ -175,6 +126,8 @@ for _, city in ipairs(selected) do
 	local records, index = {}, {}
 	for _, r in ipairs(byMap[city.map]) do
 		if distance(r.x, r.y, city.x, city.y) <= city.r then
+			local overrides = corrections[city.map][r.k]
+			r.h = (overrides and overrides[r.key]) or r.h
 			records[#records + 1] = r
 			local list = index[r.k]
 			if not list then
@@ -190,8 +143,15 @@ for _, city in ipairs(selected) do
 	local failures, offMap, gapFail = {}, 0, 0
 	for _, r in ipairs(records) do
 		local node, gap
-		if Grid.grid(st, r.k) then
-			node, gap = Grid.surface(st, r.k, r.cell, -1, r.h)
+		local k = r.k
+		if crop and city.map == cropMap then
+			local gx, gy = floor((r.x - st.x0) / st.cs), floor((r.y - st.y0) / st.cs)
+			assert(gx >= 0 and gx < st.GX and gy >= 0 and gy < st.GY, "crop misses trail record")
+			assert(gx % C * C + gy % C == r.cell, "crop changes the trail cell")
+			k = floor(gx / C) * st.ny + floor(gy / C)
+		end
+		if Grid.grid(st, k) then
+			node, gap = Grid.surface(st, k, r.cell, -1, r.h)
 		end
 		if not node then
 			offMap = offMap + 1
