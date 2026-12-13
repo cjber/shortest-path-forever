@@ -776,7 +776,9 @@ class Reference:
                 # u is cheaper or the earlier entry to v forbids that uphill chord.
                 if cur.previous is not None and cur.drop is None and v == cur.previous.poly and w >= weight(v):
                     earlier = cur.previous.previous
-                    if (earlier.poly if earlier else None, v) not in slopes:
+                    # Adjacent steep faces keep the entry ceiling (gen_nav.linked). Only an
+                    # ordinary bank can restore height before re-entering the original face.
+                    if self.polys[u]["steep"] or (earlier.poly if earlier else None, v) not in slopes:
                         continue
                 # A straight chord in a convex face travelled at the minimum weight
                 # is at least as cheap as leaving it and returning. Skip such loops

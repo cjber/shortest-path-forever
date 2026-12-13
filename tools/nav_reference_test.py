@@ -102,6 +102,10 @@ class WalkTest(unittest.TestCase):
             self.assertIsNotNone(walk)
             self.assertEqual(walk.polys, ["slope", "bank", "slope", "goal"])
             self.assertAlmostEqual(walk.length, 14.04, places=2)
+        # Two steep faces sharing this same edge both descend south. Neither
+        # supplies the new ceiling that made the bank excursion possible.
+        ref.polys["bank"]["steep"] = True
+        self.assertIsNone(ref.walk(start, goal))
 
     def test_reachability_indexes_the_attached_face_at_each_drop_end(self):
         # Native off-mesh record heights may differ from the face below the same XY.
