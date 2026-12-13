@@ -127,7 +127,11 @@ for _, city in ipairs(selected) do
 	for _, r in ipairs(byMap[city.map]) do
 		if distance(r.x, r.y, city.x, city.y) <= city.r then
 			local overrides = corrections[city.map][r.k]
-			r.h = (overrides and overrides[r.key]) or r.h
+			local street = overrides and overrides[r.key]
+			if street then
+				assert(street.x == r.x and street.y == r.y, "trail coordinate frame differs from native evidence")
+				r.h = street.h
+			end
 			records[#records + 1] = r
 			local list = index[r.k]
 			if not list then

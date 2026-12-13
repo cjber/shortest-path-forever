@@ -226,14 +226,15 @@ use the separately pinned CMaNGOS sources documented in `AGENTS.md`.
 
 Run `python3 tools/gen_trail_provenance.py "$OUT"` from the repository root with complete map 0 and 1 extracts.
 The generated `tools/trail_provenance.tsv` keys each Polestar record by map, original cluster and six encoded symbols.
-Its header identifies the native recipes and trail input. Records outside the six capital discs have no capital
-reference and receive `other`.
+Its header identifies the native recipes and trail input. Records outside the six capital discs can prove ordinary access from a local fixed place.
+They keep their matched level.
 
-A sealed row identifies the isolated polygon at the recorded XY, its original collision support, the street above it,
+A sealed row identifies the isolated polygon at the recorded XY, its original collision support, the two-way street at the same XY,
 and the capital component's fixed-place polygon. The street requires an ordinary walk from that component and back.
 The exclusion search grants potential access from the window boundary, nearby fixed places, hop endpoints and every
 possible drop attachment within the native radius and player step. One-way arrivals, ambiguous streets and missing
-supports keep their original levels. Only the coverage check consumes the replacements.
+supports keep their original levels. Each contributing 4.17 yd Polestar cell must independently prove both surfaces
+and agree with the replacement within the existing same-layer limit. The row includes each original cell and its evidence. Only the coverage check consumes the replacements.
 
 To compare a crop with shipped geometry, set `SPF_TRAIL_BASELINE` to the full shipped addon root, `SPF_TRAIL_CROP` to
 the crop addon root and `SPF_TRAIL_MAP` to the crop map ID. Run `luajit tools/check_trail_coverage.lua Stormwind`

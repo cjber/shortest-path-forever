@@ -9,7 +9,8 @@ for line in io.lines(path) do
 			local entries = corrections[tonumber(map)]
 			local k = tonumber(cluster)
 			entries[k] = entries[k] or {}
-			entries[k][key] = assert(tonumber(evidence:match("^(%S+)")), "sealed record needs a street height")
+			local h, x, y = evidence:match("^(%S+)%s+(%S+)%s+(%S+)%s")
+			entries[k][key] = { h = assert(tonumber(h)), x = assert(tonumber(x)), y = assert(tonumber(y)) }
 		end
 	end
 end

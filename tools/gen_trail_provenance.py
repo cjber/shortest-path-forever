@@ -1,7 +1,7 @@
 """Classify Polestar levels at coverage cell centres using native polygons and original collision.
 
-Run from the repository root with the complete bake OUT as the argument. Only capital windows
-are loaded. Their exposed borders and incoming drops are possible entrances when testing for a sealed layer.
+Run from the repository root with the complete bake OUT as the argument. Exposed window borders
+and incoming drops are possible entrances when testing for a sealed layer.
 """
 
 import argparse
@@ -14,7 +14,13 @@ from dataclasses import dataclass
 from itertools import product
 from pathlib import Path
 
-from baker import gen_nav as nav
+if __package__:
+    from . import gen_roads
+    from .baker import gen_nav as nav
+else:
+    import gen_roads
+    from baker import gen_nav as nav
+
 from baker.geometry import height, nearest_point2, plane, point_in_convex
 from baker.inputs import complete
 from baker.overhead import ClusterSurfaces
@@ -25,6 +31,9 @@ from forever_tools.fsio import atomic_write
 TABLE = Path("tools/trail_provenance.tsv")
 RECORDS = """
 local trail = assert(loadfile("tools/trail_records.lua"))()
+for _, c in ipairs(trail.cities) do
+    print(("disc\t%s\t%d\t%d\t%d"):format(c.name, c.x, c.y, c.r))
+end
 for map = 0, 1 do
     assert(loadfile("tools/load_nav.lua"))(map, nil, nil, true)
     for _, r in ipairs(trail.records(map, ShortestPathForeverPathData[map])) do
@@ -132,19 +141,23 @@ class CityMesh:
                 if math.hypot(x - px, y - py) <= radius and abs(height(s.shape, px, py) - z) <= PLAYER_STEP:
                     yield s
 
-    def reach(self, records, places):
+    def reach(self, places, disc):
         # The main component is the largest reciprocal ordinary group containing a known city place.
         fixed = []
         city_seeds = []
-        core_tiles = {tile(r.x, r.y) for r in records}
         for point in places:
             for s in self.attachments(point, nav.CS):
                 fixed.append((s.node, point[2]))
-            if tile(*point[:2]) in core_tiles:
+            if disc is None or math.dist(point[:2], disc[:2]) <= disc[2]:
                 for s, h in self.at(*point[:2]):
                     if s.area == nav.AREA_GROUND and abs(h - point[2]) <= PLAYER_STEP:
                         root = self.walk.ordinary_group(s.node)
                         city_seeds.append((self.walk.parent[root], point, s.raw, s.node))
+        if disc is None:
+            # Non-capital trails can prove ordinary access from a local fixed place. There is no
+            # associated capital component to certify a replacement street.
+            self.out = self.walk.height_limits([(node, pt[2]) for _, pt, _, node in city_seeds])
+            return
         if not city_seeds:
             raise ValueError("no native ordinary city component anchored at a fixed place")
         _, point, raw, main = min(city_seeds)
@@ -159,23 +172,32 @@ class CityMesh:
         for ledge, land, radius in self.drops:
             for a, b in product(self.attachments(ledge, radius), self.attachments(land, radius)):
                 self.walk.add_drop(a.node, ledge[2], b.node, land[2])
-        self.possible = self.walk.height_limits(self.rim + fixed + [(main, point[2])])
+        fixed.append((main, point[2]))
+        self.possible = self.walk.height_limits(self.rim + fixed)
+        # Also protect floors with an exit via another drop or beyond this window.
+        self.possible_back = self.walk.height_limits([(n, -math.inf) for n, _ in self.rim] + fixed, reverse=True)
 
-    def classify(self, row, collision):
+    def classify(self, row, collision, capital=True):
         hits = self.at(row.x, row.y)
         near = [(s, h) for s, h in hits if abs(row.z - h) < nav.CLIMB]
-        if any(h <= self.out[s.node] + 0.01 for s, h in near):
-            return "reachable"
-        # A missing, one-way, wet, steep or ambiguous lower surface supplies insufficient evidence.
-        if len(near) != 1:
-            return "other"
-        low, z = near[0]
-        if low.area != nav.AREA_GROUND or self.possible[low.node] + 0.01 >= z or self.back[low.node] <= z + 0.01:
-            return "other"
         adt = collision.terrain_at(row.x, row.y)
         supports = [(v, "model") for v, up in collision.structure_at(row.x, row.y) if up]
         if adt is not None:
             supports.append((adt, "ADT"))
+        for s, h in near:
+            solid = any(abs(v - h) <= PLAYER_STEP for v, _ in supports)
+            if h <= self.out[s.node] + 0.01 and (solid or s.area in (nav.AREA_WATER, nav.AREA_OCEAN)):
+                return "reachable"
+        # A missing, one-way, wet, steep or ambiguous lower surface supplies insufficient evidence.
+        if not capital or len(near) != 1:
+            return "other"
+        low, z = near[0]
+        if (
+            low.area != nav.AREA_GROUND
+            or self.possible[low.node] + 0.01 >= z
+            or self.possible_back[low.node] <= z + 0.01
+        ):
+            return "other"
         low_face = min(supports, key=lambda face: abs(face[0] - z), default=None)
         if low_face is None or abs(low_face[0] - z) > PLAYER_STEP:
             return "other"
@@ -183,7 +205,7 @@ class CityMesh:
             (s, h)
             for s, h in hits
             if s.area == nav.AREA_GROUND
-            and h > z + nav.CLIMB
+            and abs(h - z) >= nav.CLIMB
             and self.back[s.node] <= h + 0.01
             and h <= self.out[s.node] + 0.01
         ]
@@ -191,31 +213,84 @@ class CityMesh:
             return "other"
         upper, h = street[0]
         face = min(supports, key=lambda surface: abs(surface[0] - h))
-        if abs(face[0] - h) > PLAYER_STEP or face[0] <= low_face[0] + PLAYER_STEP:
+        if abs(face[0] - h) > PLAYER_STEP or abs(face[0] - low_face[0]) <= PLAYER_STEP:
             return "other"
         r, c = tile(row.x, row.y)
         anchor = ",".join(map(str, self.anchor))
         return (
-            f"sealed\t{h:.17g}\t{r},{c}\t{low.raw},{low.flags},{z:.6f}\t{low_face[1]},{low_face[0]:.6f}"
+            f"sealed\t{h:.17g}\t{row.x:.17g}\t{row.y:.17g}\t{r},{c}\t{low.raw},{low.flags},{z:.6f}"
+            f"\t{low_face[1]},{low_face[0]:.6f}"
             f"\t{upper.raw},{upper.flags}\t{face[1]},{face[0]:.6f}\t{anchor}"
         )
+
+
+def original_cells(tiles):
+    groups = defaultdict(list)
+    for rc, entries in tiles.items():
+        for entry in entries:
+            key = gen_roads.encode_trails([entry], nav.CELLS)
+            groups[rc, key].append(entry[0])
+    return groups
+
+
+def classify_record(mesh, row, collision, capital, cells):
+    result = mesh.classify(row, collision, capital)
+    if not cells:
+        raise ValueError(f"missing Polestar input for {row.cluster} {row.key}")
+    if result == "other":
+        return result
+    # RoadTrails can merge distinct Polestar centres into one key. A single substitution must
+    # also describe every contributor under the coverage check's existing same-layer rule.
+    street = None if result == "reachable" else float(result.split("\t", 2)[1])
+    r, c = tile(row.x, row.y)
+    evidence = []
+    for cell in cells:
+        i, j = divmod(cell, gen_roads.TRAIL_CELLS)
+        x = (32 - r - (i + 0.5) / gen_roads.TRAIL_CELLS) * nav.T
+        y = (32 - c - (j + 0.5) / gen_roads.TRAIL_CELLS) * nav.T
+        sub = mesh.classify(Record(row.cluster, row.key, x, y, row.z), collision, capital).split("\t")
+        if street is None:
+            if sub[0] != "reachable":
+                return "other"
+            continue
+        if sub[0] != "sealed" or abs(float(sub[1]) - street) >= nav.CLIMB:
+            return "other"
+        evidence.append("|".join([str(cell), *sub[1:]]))
+    return "\t".join([result, *evidence])
+
+
+def require_continent(manifest):
+    # A crop's own inventory can be complete even when missing tiles would hide the only path into a city.
+    if manifest["rows"] is not None or manifest["cols"] is not None:
+        raise ValueError("capital provenance requires an uncropped continent extraction")
 
 
 def generate(out):
     stdout = subprocess.check_output(["luajit", "-e", RECORDS], text=True)
     cities = defaultdict(list)
+    discs = {}
     for line in stdout.splitlines():
+        if line.startswith("disc\t"):
+            _, name, *coords = line.split("\t")
+            discs[name] = tuple(map(float, coords))
+            continue
         city, map_id, cluster, key, x, y, z = line.split("\t")
         cities[int(map_id), city].append(Record(int(cluster), key, float(x), float(y), float(z)))
     digest = hashlib.sha256(Path("tools/RoadTrails.lua").read_bytes()).hexdigest()
     lines = [
         f"# Generated by tools/gen_trail_provenance.py from RoadTrails.lua sha256 {digest}",
-        "# map\tcluster(0-based)\tencoded record\tstatus\tstreet z\ttile"
-        "\tlower poly,flags,z\tlower source,z\tstreet poly,flags\tstreet source,z\tmain tile,poly",
+        "# rule-ignore: file-size-no-growth - one generated evidence row per pinned trail identity",
+        f"# Original Polestar Trails.lua sha256 {gen_roads.POLESTAR_SHA256}",
+        "# map\tcluster(0-based)\tencoded record\tstatus\tstreet z\tx\ty\ttile"
+        "\tlower poly,flags,z\tlower source,z\tstreet poly,flags\tstreet source,z\tmain tile,poly"
+        "\toriginal cell|same evidence (per contributor)",
     ]
+    polestar = gen_roads.polestar(False)
     for map_id in (0, 1):
+        original = original_cells(polestar[map_id])
         mm = out / f"trinity{map_id}" / "mmaps"
         manifest = complete(mm, map_id)
+        require_continent(manifest)
         metrics = json.loads((out / f"trinity{map_id}.metrics.json").read_text())
         maps = Path(metrics["scratch"]) / "maps"
         if metrics["build"] != manifest["build"] or metrics["map"] != map_id or not (maps.parent / "vmaps").is_dir():
@@ -231,15 +306,19 @@ def generate(out):
             groups = defaultdict(list)
             for row in records:
                 groups[tile(row.x, row.y)].append(row)
-            if city != "other":
-                # Use the surrounding tiles to follow paths leaving and re-entering the capital.
-                window = {(r + dr, c + dc) for r, c in groups for dr, dc in product((-1, 0, 1), repeat=2)}
-                mesh = CityMesh(window)
-                mesh.reach(records, places)
+            capital = city != "other"
+            # Include neighbouring tiles to follow paths leaving and re-entering a capital.
+            window = (
+                {(r + dr, c + dc) for r, c in groups for dr, dc in product((-1, 0, 1), repeat=2)}
+                if capital
+                else set(groups)
+            )
+            mesh = CityMesh(window)
+            mesh.reach(places, discs.get(city))
             for rc, local in sorted(groups.items()):
-                collision = ClusterSurfaces(maps, map_id, *rc, nav.CELLS) if city != "other" else None
+                collision = ClusterSurfaces(maps, map_id, *rc, nav.CELLS)
                 for row in local:
-                    result = mesh.classify(row, collision) if city != "other" else "other"
+                    result = classify_record(mesh, row, collision, capital, original[rc, row.key])
                     lines.append(f"{map_id}\t{row.cluster}\t{row.key}\t{result}")
                     counts[result.split("\t")[0]] += 1
             print(city, counts, flush=True)
