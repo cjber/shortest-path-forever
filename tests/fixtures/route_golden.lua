@@ -31,7 +31,7 @@ return {
 				mode = "walk",
 				from = { map = 1, x = -4008.000, y = -4732.300 },
 				to = { map = 1, x = -7223.970, y = -3734.590 },
-				cost = 811069,
+				cost = 839069,
 			},
 		},
 		["Auberdine -> Eastern Plaguelands"] = {
@@ -51,7 +51,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -1086.600, y = -553.200 },
 				to = { map = 0, x = 2271.090, y = -5340.800 },
-				cost = 1489666,
+				cost = 1488380,
 			},
 		},
 		["Crossroads -> Thunder Bluff"] = {
@@ -79,7 +79,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -4821.780, y = -1155.440 },
 				to = { map = 0, x = -3792.260, y = -783.290 },
-				cost = 296979,
+				cost = 297022,
 			},
 		},
 	},
