@@ -538,6 +538,60 @@ class ContiguousSteepTest(unittest.TestCase):
         self.assertIsNone(whole.walk(start, goal, ("slope", "slope")))
         self.assertIsNone(split.walk(start, goal, ("lo", "hi")))
 
+    def test_ordinary_bank_restores_height_after_a_contiguous_steep_run(self):
+        def slope(x, y):
+            return y
+
+        graph = self.index(
+            mesh(
+                {
+                    "lo": (square(0, 10, 0, 6, slope), True),
+                    "hi": (square(0, 10, 6, 10, slope), True),
+                    "side": (square(10, 15, 0, 10, lambda x, y: 6.5 - 2 * (x - 10)), True),
+                    "bank": (square(-2, 0, 0, 10, slope), False),
+                },
+                {
+                    ("lo", "hi"): ((0, 6), (10, 6)),
+                    ("lo", "side"): ((10, 0), (10, 6)),
+                    ("hi", "side"): ((10, 6), (10, 10)),
+                    ("lo", "bank"): ((0, 0), (0, 6)),
+                    ("hi", "bank"): ((0, 6), (0, 10)),
+                },
+            )
+        )
+        walk = graph.walk((9, 5, 5), (9, 6.4, 6.4), ("lo", "hi"))
+        self.assertEqual(walk.polys, ["lo", "bank", "hi"])
+        self.assertAlmostEqual(walk.length, 2 * math.hypot(9, 0.01) + 1.38)
+
+    def test_optimize_both_ends_of_a_steep_run_under_one_ceiling(self):
+        # The second steep face is one player step above the first. Symmetry
+        # places the binding entry and exit equally far from the y=5 centre.
+        def ground(x, y):
+            return y
+
+        def raised(x, y):
+            return y + 1.8
+
+        graph = self.index(
+            mesh(
+                {
+                    "flat": (square(-3, 0, 0, 12, ground), False),
+                    "a": (square(0, 3, 0, 12, ground), True),
+                    "b": (square(3, 6, 0, 12, raised), True),
+                    "end": (square(6, 10, 0, 12, raised), False),
+                },
+                {("flat", "a"): ((0, 0), (0, 12)), ("a", "b"): ((3, 0), (3, 12)), ("b", "end"): ((6, 0), (6, 12))},
+            )
+        )
+        walk = graph.walk((-2, 3, 3), (8, 7, 8.8), ("flat", "end"))
+        self.assertEqual(walk.polys, ["flat", "a", "b", "end"])
+        entry = next(p for p in walk.points if p[0] == 0)
+        exit = next(p for p in walk.points if p[0] == 6)
+        self.assertLessEqual(exit[2], entry[2] + 0.01)
+        self.assertAlmostEqual(entry[1], 5.895)
+        self.assertAlmostEqual(exit[1], 4.105)
+        self.assertAlmostEqual(walk.length, 2 * math.hypot(2, 2.895) + math.hypot(6, 1.79))
+
 
 if __name__ == "__main__":
     unittest.main()

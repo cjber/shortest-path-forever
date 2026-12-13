@@ -120,24 +120,37 @@ class Interface:
         self.before_at = {}
         self.fractions = []
         self.samples = {}
+        self.required = -math.inf
+        self.coupled = isinstance(before, Interface) and (
+            before.coupled or (before.face is not None and face is not None)
+        )
 
     def sample(self, dest):
-        cached = self.samples.get(dest)
+        return self.conditioned(dest, -math.inf)[:4]
+
+    def conditioned(self, dest, suffix):
+        """Return the ordinary arrival sample and its marginal cost per yard of required
+        downstream height. All contiguous steep faces must support that same ceiling."""
+        key = dest if suffix == -math.inf else (dest, suffix)
+        cached = self.samples.get(key)
         if cached is not None:
             return cached
         p, q, w = self.p, self.q, self.weight
         lo, hi, active = 0.0, 1.0, None
+        required = -math.inf
         if self.face is not None:
+            local = height(self.face, *dest)
+            required = max(suffix, local)
             gx, gy = self.face["plane"][3:]
             cap = gx * self.dx + gy * self.dy
-            allowed = height_interval(p, q, lo, hi, self.face, height(self.face, *dest), True)
+            allowed = height_interval(p, q, lo, hi, self.face, required, True)
             if allowed is None:
-                return math.inf, (0, 0), p, (0, 0, 0)
+                return math.inf, (0, 0), p, (0, 0, 0), 0
             lo, hi = allowed
             active = lo if lo > 0 else hi if hi < 1 else None
 
         def allowed_entry(xy):
-            return self.face is None or height(self.face, *xy) + 0.01 >= height(self.face, *dest)
+            return self.face is None or height(self.face, *xy) + 0.01 >= required
 
         def allowed_exit(xy):
             return self.exit_limit is None or height(self.exit_limit[0], *xy) <= self.exit_limit[1]
@@ -147,10 +160,10 @@ class Interface:
             if math.isfinite(straight[0]):
                 hit = intersection(straight[2], dest, lerp(p, q, lo), lerp(p, q, hi))
                 if hit is not None and allowed_entry(hit) and allowed_exit(hit):
-                    sample = straight[0], straight[1], hit, straight[3]
+                    sample = straight[0], straight[1], hit, straight[3], 0
                     if len(self.samples) >= 32:
                         self.samples.clear()
-                    self.samples[dest] = sample
+                    self.samples[key] = sample
                     return sample
 
         def rounded_crossing(f, lo, hi, fits):
@@ -179,12 +192,18 @@ class Interface:
                     bad = mid
             return good
 
+        carry = self.face is not None and isinstance(self.before, Interface) and self.before.face is not None
+        if carry and self.required != required:
+            self.before_at.clear()
+            self.fractions.clear()
+            self.required = required
+
         def at(f):
             xy = lerp(p, q, f)
             if self.exit_limit is not None and not allowed_exit(xy):
                 f = rounded_crossing(f, domain_lo, domain_hi, allowed_exit)
                 if f is None:
-                    return 0, 0, 0, 0, (math.inf, (0, 0), xy, (0, 0, 0))
+                    return 0, 0, 0, 0, (math.inf, (0, 0), xy, (0, 0, 0)), 0
                 xy = lerp(p, q, f)
             before = self.before_at.get(f)
             if before is None:
@@ -197,10 +216,11 @@ class Interface:
                         self.fractions = sorted(self.before_at)
                     else:
                         self.before_at.clear()
-                self.before_at[f] = before = self.before.sample(xy)
+                before = self.before.conditioned(xy, required) if carry else (*self.before.sample(xy), 0)
+                self.before_at[f] = before
                 if not isinstance(self.before, PointSource):
                     insort(self.fractions, f)
-            cost, (sx, sy), _, (bxx, bxy, byy) = before
+            cost, (sx, sy), _, (bxx, bxy, byy), marginal = before
             dx, dy = dest[0] - xy[0], dest[1] - xy[1]
             length = math.hypot(dx, dy)
             if length:
@@ -218,7 +238,7 @@ class Interface:
             slope = (sx - gx) * self.dx + (sy - gy) * self.dy
             hx, hy = -(xx * self.dx + xy2 * self.dy), -(xy2 * self.dx + yy * self.dy)
             second = self.dx * (bxx * self.dx + bxy * self.dy - hx) + self.dy * (bxy * self.dx + byy * self.dy - hy)
-            return slope, second, hx, hy, (cost + w * length, (gx, gy), xy, (xx, xy2, yy))
+            return slope, second, hx, hy, (cost + w * length, (gx, gy), xy, (xx, xy2, yy)), marginal
 
         domain_lo, domain_hi = lo, hi
         known = None
@@ -265,6 +285,7 @@ class Interface:
                 else:
                     low = result
                     left, right = lo, hi
+                    previous_width = math.inf
                     f = left - low[0] * (right - left) / (high[0] - low[0])
                     while True:
                         result = at(f)
@@ -275,7 +296,13 @@ class Interface:
                             left, low = f, result
                         else:
                             right, high = f, result
+                        width = right - left
                         nxt = f - slope / second if second > 0 else math.inf
+                        # A coupled run can have missing second derivatives at a switch
+                        # of binding face. Bisect unless the last Newton step halved the bracket.
+                        if self.coupled and width > previous_width / 2:
+                            nxt = math.inf
+                        previous_width = width
                         if not left < nxt < right:
                             nxt = (left + right) / 2
                         if lerp(p, q, nxt) == lerp(p, q, f):
@@ -285,33 +312,40 @@ class Interface:
             # Test the displayed world coordinates on both sides of the portal.
             f = rounded_crossing(f, domain_lo, domain_hi, lambda xy: allowed_entry(xy) and allowed_exit(xy))
             if f is None:
-                return math.inf, (0, 0), p, (0, 0, 0)
+                return math.inf, (0, 0), p, (0, 0, 0), 0
             result = at(f)
-        slope, second, hx, hy, sample = result
+        slope, second, hx, hy, sample, marginal = result
         cost, (x, y), anchor, (xx, xy2, yy) = sample
         # At a portal endpoint the crossing can also be pinned by the end of the
         # segment. Only the derivative pointing into the excluded part prices the
         # height constraint. A clamped destination plateau has zero height gradient.
-        zs = self.face.get("zs") if self.face is not None else None
-        if (
-            active is not None
-            and f == active
-            and slope * cap > 0
-            and (not zs or zs[0] < height(self.face, *dest) < zs[1])
-        ):
-            ax, ay = gx / cap, gy / cap
-            x, y = x + slope * ax, y + slope * ay
-            xx += 2 * hx * ax + second * ax * ax
-            xy2 += hx * ay + hy * ax + second * ax * ay
-            yy += 2 * hy * ay + second * ay * ay
+        local_limit = self.face is not None and local >= suffix
+        zs = self.face.get("zs") if local_limit else None
+        local_gradient = local_limit and (not zs or zs[0] < local < zs[1])
+        inherited = marginal
+        if active is not None and f == active and slope * cap > 0:
+            marginal += slope / cap
+            if local_gradient:
+                ax, ay = gx / cap, gy / cap
+                xx += 2 * hx * ax + second * ax * ax
+                xy2 += hx * ay + hy * ax + second * ax * ay
+                yy += 2 * hy * ay + second * ay * ay
         elif domain_lo < f < domain_hi and second > 0:
             xx -= hx * hx / second
             xy2 -= hx * hy / second
             yy -= hy * hy / second
-        sample = cost, (x, y), anchor, (xx, xy2, yy)
+        if local_gradient:
+            x, y = x + marginal * gx, y + marginal * gy
+        if local_limit:
+            marginal = 0
+        if inherited and local_gradient:
+            # The downstream ceiling can switch its binding face. The outer scalar
+            # solve remains bracketed by the exact convex directional derivative.
+            xx = xy2 = yy = 0
+        sample = cost, (x, y), anchor, (xx, xy2, yy), marginal
         if len(self.samples) >= 32:
             self.samples.clear()
-        self.samples[dest] = sample
+        self.samples[key] = sample
         return sample
 
 
@@ -329,6 +363,7 @@ class Window:
     interface: bool = False
     endpoint_costs: tuple | None = None
     radial: tuple | None = None
+    ceiling: float = math.inf
 
     def radial_coordinates(self):
         """Location of this point source parallel and perpendicular to its fixed portal."""
@@ -343,8 +378,8 @@ class Window:
                 self.radial = (0, math.dist(p, self.source.point), 0)
         return self.radial
 
-    def crossing(self, q):
-        last = self.source.point if isinstance(self.source, PointSource) else self.source.sample(q)[2]
+    def crossing(self, q, suffix=-math.inf):
+        last = self.source.point if isinstance(self.source, PointSource) else self.source.conditioned(q, suffix)[2]
         if self.gate is None or self.interface:
             return last
         p, r = self.gate
@@ -383,11 +418,14 @@ class Window:
 
 def dominates(old, new, weight):
     """Compare distance functions on a shared interval at both ends and the only possible interior extremum."""
-    if old.lo > new.lo or old.hi < new.hi:
+    if old.lo > new.lo or old.hi < new.hi or old.ceiling < new.ceiling:
         return False
     p, q = new.gate
     if old.source is new.source:
         return True
+    if old.ceiling < math.inf and old.previous.ceiling < math.inf:
+        # A cheaper arrival may have crossed an earlier steep portal too low for the suffix.
+        return False
     if not isinstance(old.source, PointSource) or not isinstance(new.source, PointSource):
         # A chord bounds a convex cost above. A supporting tangent bounds it below. Either
         # endpoint may certify the whole interval, including when two different shores feed it.
@@ -688,6 +726,8 @@ class Reference:
             return gen_nav.SWIM if swimming and self.polys[k]["water"] else 1.0
 
         start = Window(s, PointSource(tuple(a[:2]), 0, weight(s)), None, 0, 1, None, None)
+        if (None, s) in slopes:
+            start.ceiling = self.height(s, *a[:2])
         seq = count()
         heap, entries, fixed = [(math.dist(a[:2], goal), next(seq), start)], {}, {}
         best, end = incumbent[3] if incumbent else math.inf, None
@@ -695,6 +735,12 @@ class Reference:
         def put(child):
             if required is not None and self._parts[child.poly] not in required:
                 return
+            if (child.previous.poly, child.poly) in slopes:
+                if child.gate is None:
+                    child.ceiling = self.height(child.poly, *child.source.point)
+                else:
+                    highest = max(self.height(child.poly, *lerp(*child.gate, t)) for t in (child.lo, child.hi))
+                    child.ceiling = min(highest, child.previous.ceiling)
             w = weight(child.poly)
             if child.gate is None:
                 key = child.poly, child.source.point
@@ -713,8 +759,11 @@ class Reference:
                     # arrival are independent lower bounds. Convex endpoint tangents bound the latter.
                     left, right = ends
                     dx, dy = right[0] - left[0], right[1] - left[1]
-                    ca, ga, _, _ = child.source.sample(left)
-                    cb, gb, _, _ = child.source.sample(right)
+                    # Arriving on a steep face can step up before descending. The prefix
+                    # up to the gate is the lower bound independent of that face's exit.
+                    prefix = child.source.before if child.interface and child.source.face is not None else child.source
+                    ca, ga, _, _ = prefix.sample(left)
+                    cb, gb, _, _ = prefix.sample(right)
                     child.endpoint_costs = ((ca, ga), (cb, gb))
                     slope_a, slope_b = ga[0] * dx + ga[1] * dy, gb[0] * dx + gb[1] * dy
                     low = max(ca + min(0, slope_a), cb - max(0, slope_b))
@@ -733,9 +782,10 @@ class Reference:
 
         def can_reach(window, point):
             poly = window.poly
-            return (window.previous.poly if window.previous else None, poly) not in slopes or self.height(
-                poly, *point
-            ) <= self.height(poly, *window.crossing(point)) + 0.01
+            if (window.previous.poly if window.previous else None, poly) not in slopes:
+                return True
+            exit_z = self.height(poly, *point)
+            return exit_z <= min(window.ceiling, self.height(poly, *window.crossing(point))) + 0.01
 
         while heap:
             bound, _, cur = heapq.heappop(heap)
@@ -772,11 +822,13 @@ class Reference:
                 # A straight chord in a convex face travelled at the minimum weight
                 # is at least as cheap as leaving it and returning. Skip such loops
                 # before solving the more expensive shore and slope arrival functions.
-                if isinstance(cur.source, Interface) and weight(v) == 1 and not self.polys[v]["steep"]:
-                    prev = cur.previous
+                if isinstance(cur.source, Interface) and weight(v) == 1:
+                    prev = cur
                     while prev is not None and prev.poly != v:
+                        if self.polys[v]["steep"] and (prev.drop is not None or not self.polys[prev.poly]["steep"]):
+                            break  # A bank or landing may restore the earlier face's ceiling.
                         prev = prev.previous
-                    if prev is not None:
+                    if prev is not None and prev.poly == v:
                         continue
                 gate = self._clipped[u, v] if required is not None else self._crossings(u, v)
                 if gate is None:
@@ -786,10 +838,7 @@ class Reference:
                 for lo, hi, turn in cur.project(p, q):
                     source = cur.source if turn is None else PointSource(turn, cur.source.sample(turn)[0], w)
                     if steep:
-                        if cur.gate is None:
-                            zmax = self.height(u, *source.point)
-                        else:
-                            zmax = max(self.height(u, *lerp(*cur.gate, f)) for f in (cur.lo, cur.hi))
+                        zmax = cur.ceiling
                         allowed = height_interval(p, q, lo, hi, self.polys[u], zmax + 0.01, False)
                         if allowed is None:
                             continue
@@ -818,37 +867,56 @@ class Reference:
         # Trace the chosen ray back through each portal. Every piece belongs to a named surface,
         # including horizontal-mode walks that cross a shore in the middle of a straight leg.
         steps, here, cur = [], tuple(b), end
+        suffix = -math.inf
         while cur.previous is not None:
             prev = cur.previous
             if cur.drop is not None:
                 ledge, landing = cur.drop
-                steps.append((cur.poly, landing, here, False))
-                steps.append((prev.poly, ledge, landing, True))
+                steps.append((cur, landing, here, False))
+                steps.append((prev, ledge, landing, True))
                 here = ledge
+                suffix = -math.inf
             else:
-                xy = cur.crossing(here[:2])
+                xy = cur.crossing(here[:2], suffix)
+                if (prev.poly, cur.poly) in slopes:
+                    suffix = max(suffix, self.height(cur.poly, *here[:2]))
+                else:
+                    suffix = -math.inf
                 point = (*xy, self.height(cur.poly, *xy))
-                steps.append((cur.poly, point, here, False))
+                steps.append((cur, point, here, False))
                 here = (*xy, self.height(prev.poly, *xy))
             cur = prev
-        steps.append((s, tuple(a), here, False))
+        steps.append((cur, tuple(a), here, False))
         steps.reverse()
         polys, points = [s], [tuple(a)]
         length, cost = 0.0, 0.0
         rises = set()
         wet = False
-        for k, first, last, drop in steps:
+        run = []
+        ceiling = math.inf
+        for window, first, last, drop in steps:
+            k = window.poly
             if k != polys[-1]:
                 polys.append(k)
             span = math.dist(first[:2], last[:2])
             length += span
             if not drop:
                 wet = wet or (self.polys[k]["water"] and span > 0)
-                if self.polys[k]["steep"] and self.height(k, *last[:2]) > self.height(k, *first[:2]) + 0.01:
-                    entry = (polys[-2] if len(polys) > 1 else None, k)
-                    if entry in slopes:
-                        raise ArithmeticError(f"Native corridor ascends a constrained steep face at {entry!r}")
-                    rises.add(entry)
+            if drop or not self.polys[k]["steep"]:
+                run.clear()
+                ceiling = math.inf
+            else:
+                edge = (window.previous.poly if window.previous else None, k)
+                run.append(edge)
+                entry_z = self.height(k, *first[:2])
+                ceiling = min(ceiling, entry_z)
+                exit_z = self.height(k, *last[:2])
+                if exit_z > ceiling + 0.01:
+                    missing = set(run).difference(slopes)
+                    if missing:
+                        rises.update(missing)
+                    else:
+                        raise ArithmeticError(f"Native corridor ascends a constrained steep run at {edge!r}")
             cost += (
                 gen_nav.drop_cost(span, first[2] - last[2])
                 if drop
