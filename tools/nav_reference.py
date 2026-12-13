@@ -19,14 +19,12 @@ import math
 import os
 import sys
 from dataclasses import dataclass
-from operator import itemgetter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_nav  # noqa: E402
 from baker.geometry import height, plane, point_in_convex, poly_distance  # noqa: E402
-from baker.tiles import border_links  # noqa: E402
 
 
 def tri2(a, b, c):
@@ -93,10 +91,20 @@ class Reference:
             a, b = self.nearest(start), self.nearest(end)
             if a and b and a != b:
                 self.drops.setdefault(a, []).append((b, start, end))
-        for u, w, ends in border_links(border, itemgetter(0)):
-            self.adj.setdefault(u, set()).add(w)
-            self.adj.setdefault(w, set()).add(u)
-            self.portal[(u, w)] = self.portal[(w, u)] = ends
+        for key, es in border.items():
+            es.sort(key=lambda t: t[1])
+            for a in range(len(es)):
+                for b in range(a + 1, len(es)):
+                    if es[b][1] >= es[a][2] - 0.01:
+                        break
+                    u, w = es[a][0], es[b][0]
+                    lo, hi = max(es[a][1], es[b][1]), min(es[a][2], es[b][2])
+                    if u[0] != w[0] and hi - lo > 0.05 and abs(es[a][3] - es[b][3]) < 4:
+                        axis, at = key
+                        ends = ((lo, at), (hi, at)) if axis == "y" else ((at, lo), (at, hi))
+                        self.adj.setdefault(u, set()).add(w)
+                        self.adj.setdefault(w, set()).add(u)
+                        self.portal[(u, w)] = self.portal[(w, u)] = ends
 
     def _tile(self, rc, border):
         tp, links, edges, drops = gen_nav.read_tile(rc)
@@ -116,8 +124,8 @@ class Reference:
         for i, j, p1, p2 in links:
             self.adj.setdefault((rc, i), set()).add((rc, j))
             self.portal[((rc, i), (rc, j))] = (p1, p2)
-        for key, i, *edge in edges:
-            border.setdefault(key, []).append(((rc, i), *edge))
+        for key, i, lo, hi, z in edges:
+            border.setdefault(key, []).append(((rc, i), lo, hi, z))
         return drops
 
     def height(self, key, x, y):

@@ -35,7 +35,6 @@ import sys
 import time
 from array import array
 from collections import Counter, defaultdict
-from operator import itemgetter
 from pathlib import Path
 from textwrap import wrap
 from typing import cast
@@ -59,7 +58,7 @@ from baker.measure import record, tile_hashes  # noqa: E402
 from baker.overhead import RECAST_CELL_HEIGHT, ClusterSurfaces  # noqa: E402
 from baker.terrain import encode_sparse as encode_terrain  # noqa: E402
 from baker.terrain import sample_cluster  # noqa: E402
-from baker.tiles import PLAYER_STEP, border_links, load_tile, subtile_links  # noqa: E402
+from baker.tiles import PLAYER_STEP, load_tile, subtile_links  # noqa: E402
 from baker.walk_reach import WalkReach  # noqa: E402
 from forever_tools.fsio import atomic_write  # noqa: E402
 
@@ -300,14 +299,34 @@ def read_tile(rc):
                 continue
             if nb & 0x8000:  # tile-border edge; detour side 0/4 is an x (= world Y) border
                 side = nb & 0xFF
-                along = 0 if side in (0, 4) else 1
-                key = ("y" if along == 0 else "x", round(p1[1 - along] / T) * T)
-                left, right = sorted((p1, p2), key=lambda point: point[along])
-                border.append((key, i, left[along], right[along], left[2], right[2]))
+                if side in (0, 4):
+                    key, lo, hi = ("y", round(p1[1], 1)), *sorted((p1[0], p2[0]))
+                else:
+                    key, lo, hi = ("x", round(p1[0], 1)), *sorted((p1[1], p2[1]))
+                border.append((key, i, lo, hi, (p1[2] + p2[2]) / 2))
             elif ok[nb - 1]:
                 links.append((i, nb - 1, p1[:2], p2[:2]))
     links.extend(subtile_links(open_edges))
     return polys, links, border, drops
+
+
+def match_borders(border):
+    """Cross-tile links from border edges keyed by line: [(a, b, ends)] for overlapping edges of different tiles."""
+    out = []
+    for key, es in border.items():
+        es.sort(key=lambda t: (t[1], t[0]))
+        for i in range(len(es)):
+            for j in range(i + 1, len(es)):
+                if es[j][1] >= es[i][2] - 0.01:
+                    break
+                a, b = es[i][0], es[j][0]
+                if a >> 16 == b >> 16:
+                    continue
+                lo, hi = max(es[i][1], es[j][1]), min(es[i][2], es[j][2])
+                if hi - lo > 0.05 and abs(es[i][3] - es[j][3]) < 4:
+                    axis, at = key
+                    out.append((a, b, ((lo, at), (hi, at)) if axis == "y" else ((at, lo), (at, hi))))
+    return out
 
 
 def gid(rc, i):
@@ -349,7 +368,7 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
     landing = defaultdict(list)  # tile -> drops landing in it, as (ledge dense id, landing point)
     parent = array("i")
     border = defaultdict(list)
-    dense = {}  # (tile, local polygon) -> dense id, only while matching borders
+    dense = {}  # gid -> dense id, only while matching borders
     near = defaultdict(list)  # tile -> the places in it or a neighbouring tile
     for n, (x, y, _) in enumerate(spots):
         rr, cc = int(32 - x / T), int(32 - y / T)
@@ -440,14 +459,14 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
                 center = tuple(sum(p[axis] for p in pts) / len(pts) for axis in range(3))
                 if abs(height({"plane": plane(pts, center)}, px, py) - z) <= PLAYER_STEP:
                     approaches[n] = (d, loc[i])
-        for key, i, *edge in edges:
-            node = (rc, i)
-            dense[node] = loc[i]
-            border[key].append((node, *edge))
+        for key, i, lo, hi, z in edges:
+            g = gid(rc, i)
+            dense[g] = loc[i]
+            border[key].append((g, lo, hi, z))
     for rc in sorted(landing):  # drops landing in a tile read before the ledge's
         ends = landing.pop(rc)
         land_drops(rc, ends, read_tile(rc)[0], BASE[rc])
-    for a, b, portal in border_links(border, itemgetter(0)):
+    for a, b, portal in match_borders(border):
         walk.add_border(dense[a], dense[b], portal)
         parent[find(dense[a])] = find(dense[b])
     ends = len(spots) - 2 * len(joins)
@@ -538,11 +557,10 @@ def load_window(tiles):
             if i in kept and j in kept:
                 adj[gid(rc, i)].add(gid(rc, j))
                 portal[(gid(rc, i), gid(rc, j))] = (p1, p2)
-        for key, i, *edge in edges:
+        for key, i, lo, hi, z in edges:
             if i in kept:
-                border[key].append(((rc, i), *edge))
-    for u, v, ends in border_links(border, itemgetter(0)):
-        a, b = gid(*u), gid(*v)
+                border[key].append((gid(rc, i), lo, hi, z))
+    for a, b, ends in match_borders(border):
         adj[a].add(b)
         adj[b].add(a)
         portal[(a, b)] = portal[(b, a)] = ends

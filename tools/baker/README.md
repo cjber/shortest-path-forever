@@ -115,8 +115,7 @@ none of the map's fixed places with a height (flight masters, docks and lift end
 read from `Data/` by `places.lua`), such as the sealed terrain under Stormwind, and small components such as
 rooftops. A dry boarding lip within a walking cell and a step of a lift stop is kept regardless of component size.
 Inside each ADT, overlapping open edges at Recast's subtile seams become portals when both ends are within a
-player step. Between ADTs, each portal spans only the part of the shared edge where the two surface heights are
-within one player step. A crop holding no fixed place is refused, and a crop has different global pruning from a continent;
+player step. A crop holding no fixed place is refused, and a crop has different global pruning from a continent;
 compare identical bounds when measuring.
 
 The bake uses the player's own collision limits, not a server creature's:
@@ -221,25 +220,6 @@ luajit tools/bake_walk_zones.lua > Data/WalkZones.lua
 
 TrinityCore replaces terrain extraction only. Route timings, lifts, portals and teleport destinations still
 use the separately pinned CMaNGOS sources documented in `AGENTS.md`.
-
-## Capital trail coverage
-
-Run `python3 tools/gen_trail_provenance.py "$OUT"` from the repository root with complete map 0 and 1 extracts.
-The generated `tools/trail_provenance.tsv` keys each Polestar record by map, original cluster and six encoded symbols.
-Its header identifies the native recipes and trail input. Records outside the six capital discs can prove ordinary access from a local fixed place.
-They keep their matched level.
-
-A sealed row identifies the isolated polygon at the recorded XY, its original collision support, the two-way street at the same XY,
-and the capital component's fixed-place polygon. The street requires an ordinary walk from that component and back.
-The exclusion search grants potential access from the window boundary, nearby fixed places, hop endpoints and every
-possible drop attachment within the native radius and player step. One-way arrivals, ambiguous streets and missing
-supports keep their original levels. Each contributing 4.17 yd Polestar cell must independently prove both surfaces
-and agree with the replacement within the existing same-layer limit. The row includes each original cell and its evidence. Only the coverage check consumes the replacements.
-
-To compare a crop with shipped geometry, set `SPF_TRAIL_BASELINE` to the full shipped addon root, `SPF_TRAIL_CROP` to
-the crop addon root and `SPF_TRAIL_MAP` to the crop map ID. Run `luajit tools/check_trail_coverage.lua Stormwind`
-or the corresponding capital. Both use the original trail identities and cell centres. For an independent native
-extract, generate with `--output FILE` and set `SPF_TRAIL_PROVENANCE` to that file.
 
 ## Licences
 
