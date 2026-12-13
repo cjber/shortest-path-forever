@@ -1743,7 +1743,10 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 				local custom, customReal
 				local entry = detailed and detailed.enter(u)
 				if entry then
-					step(entry, 0, 0)
+					-- The seed costs include every local walk in the batch's search direction.
+					if dist[u] ~= seed[u] then
+						step(entry, 0, 0)
+					end
 				elseif customRoads then
 					for e = 1, #adj, 3 do
 						local v = adj[e]
