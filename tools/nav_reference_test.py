@@ -1,7 +1,9 @@
 import math
 import unittest
+from types import SimpleNamespace
 
 from tools.baker.geometry import plane
+from tools.gen_caves_cities import Graph
 from tools.nav_reference import Reference, funnel
 from tools.route_truth import Truth
 
@@ -133,6 +135,16 @@ class WalkTest(unittest.TestCase):
         self.assertNotEqual(labels["island"], labels["floor"])
         self.assertIsNotNone(ref.walk((5, 5, 10), (25, 5, 0)))
         self.assertIsNone(ref.walk((25, 5, 0), (5, 5, 10)))
+
+    def test_creature_interaction_uses_the_nearest_reachable_floor_at_fixture_coordinates(self):
+        ref = mesh(
+            {"floor": (square(0, 10, 0, 10), False), "ledge": (square(0, 30, 0, 10, lambda x, y: 3.0), False)}, {}
+        )
+        ref.drops["ledge"] = [("floor", (10, 5, 3), (9, 5, 0))]
+        graph = Graph(SimpleNamespace(load=lambda *_: ref), 0, [])
+        # The closest floor to the first NPC cannot climb to the other. Both can be talked to from the ledge.
+        self.assertEqual(graph.length((5.04, 5, 0), (24.96, 5, 3)), (20.0, 3.0))
+        self.assertIsNone(graph.length((5, 5, -3), (25, 5, 3)))
 
     def test_ends_off_the_mesh_have_no_walk(self):
         self.assertIsNone(self.ref.walk((5, -40, 0), (15, 9, 9)))

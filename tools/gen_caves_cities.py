@@ -162,29 +162,32 @@ class Graph:
         self.part = self.g.weak_components()
 
     def reach(self, p):
-        """{part: (distance, point)}: the nearest point of each part a player can talk to a creature at p from."""
+        """The nearest interaction point on each polygon within talking distance."""
         x, y, _ = p
-        out, cells = {}, math.ceil(INTERACTION / 8)
-        for di in range(-cells, cells + 1):
-            for dj in range(-cells, cells + 1):
-                for key in self.index.get((math.floor(x / 8) + di, math.floor(y / 8) + dj), ()):
-                    d, q = closest(self.g, key, p)
-                    part = self.part[key]
-                    if d <= INTERACTION and d < out.get(part, (math.inf,))[0]:
-                        out[part] = (d, q)
-        return out
+        cells = math.ceil(INTERACTION / 8)
+        keys = {
+            key
+            for di in range(-cells, cells + 1)
+            for dj in range(-cells, cells + 1)
+            for key in self.index.get((math.floor(x / 8) + di, math.floor(y / 8) + dj), ())
+        }
+        return {key: hit for key in keys if (hit := closest(self.g, key, p))[0] <= INTERACTION}
 
     def length(self, a, b):
-        """(reference length, reach): the shortest walk between the points the two creatures are talked to from, on
-        the part of the navmesh nearest both, and how far those points lie from the creatures; None when no part has
-        both within reach."""
-        ra, rb = self.reach(a), self.reach(b)
-        shared = [(ra[k][0] + rb[k][0], k) for k in ra if k in rb]
-        if not shared:
-            return None
-        part = min(shared)[1]
-        w = self.g.walk(ra[part][1], rb[part][1])
-        return w and (round(w.length, 1), round(ra[part][0] + rb[part][0], 1))
+        """Walk between the nearest reachable interaction points. A one-way drop can make a closer pair unusable."""
+        # The fixture writes positions to a tenth of a yard. Measure the coordinates the planner will receive.
+        ra, rb = (self.reach(tuple(round(v, 1) for v in point)) for point in (a, b))
+        pairs = sorted(
+            (da + db, ka, kb)
+            for ka, (da, _) in ra.items()
+            for kb, (db, _) in rb.items()
+            if self.part[ka] == self.part[kb]
+        )
+        for reach, ka, kb in pairs:
+            walk = self.g.walk(ra[ka][1], rb[kb][1], (ka, kb))
+            if walk is not None:
+                return round(walk.length, 1), round(reach, 1)
+        return None
 
 
 def tiles(x0, y0, x1, y1, pad=1):
@@ -291,7 +294,7 @@ def cave_walks(ref, spawns, mmaps, terrain):
                 reach = graph.reach(s[5:8])
                 if not reach:
                     continue  # the spawn stands on nothing: the coverage check reports it
-                key = g.locate(min(reach.values())[1])
+                key = min(reach, key=lambda k: (reach[k], k))
                 if key in mouth and dist[key] > 0 and (mouth[key] not in caves or dist[key] > caves[mouth[key]][0]):
                     a = centre(mouth[key])
                     walks_ab = (graph.length(a, s[5:8]), graph.length(s[5:8], a))
