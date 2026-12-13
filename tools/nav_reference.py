@@ -27,7 +27,15 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_nav  # noqa: E402
-from baker.geometry import height, nearest_point2, plane, point_in_convex, poly_distance  # noqa: E402
+from baker.geometry import (  # noqa: E402
+    height,
+    height_interval,
+    lerp,
+    nearest_point2,
+    plane,
+    point_in_convex,
+    poly_distance,
+)
 
 
 def tri2(a, b, c):
@@ -69,10 +77,6 @@ def crossing(a, b, p, q, w1=1.0, w2=1.0):
     return p if x <= 0 else q if x >= length else (p[0] + x * dx, p[1] + x * dy)
 
 
-def lerp(p, q, t):
-    return p if t == 0 else q if t == 1 else (p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]))
-
-
 def intersection(a, b, p, q):
     ux, uy = b[0] - a[0], b[1] - a[1]
     vx, vy = q[0] - p[0], q[1] - p[1]
@@ -82,46 +86,6 @@ def intersection(a, b, p, q):
     x, y = p[0] - a[0], p[1] - a[1]
     t, f = (x * vy - y * vx) / det, (x * uy - y * ux) / det
     return lerp(p, q, f) if 0 <= t <= 1 and 0 <= f <= 1 else None
-
-
-def height_interval(p, q, lo, hi, face, threshold, above):
-    """The representable parameters in a monotone portal height half-space. Keep the
-    last feasible endpoint even when its exact intersection rounds onto the other side."""
-
-    def fits(t):
-        z = height(face, *lerp(p, q, t))
-        return z + 0.01 >= threshold if above else z <= threshold
-
-    a, b = fits(lo), fits(hi)
-    if a and b:
-        return lo, hi
-    if not a and not b:
-        return None
-    good, bad = (lo, hi) if a else (hi, lo)
-    cx, cy, cz, gx, gy = face["plane"]
-    rise = (q[0] - p[0]) * gx + (q[1] - p[1]) * gy
-    boundary = threshold - 0.01 if above else threshold
-    cut = max(lo, min(hi, (boundary - cz - (p[0] - cx) * gx - (p[1] - cy) * gy) / rise))
-    if fits(cut):
-        return (lo, cut) if a else (cut, hi)
-    bad = cut
-    # The exact threshold can lie between adjacent world-coordinate floats.
-    for i in (0, 1):
-        delta = q[i] - p[i]
-        if delta:
-            x = lerp(p, q, cut)[i]
-            nearer = (math.nextafter(x, lerp(p, q, good)[i]) - p[i]) / delta
-            if min(cut, good) < nearer < max(cut, good) and fits(nearer):
-                return (lo, nearer) if a else (nearer, hi)
-    while True:
-        mid = (good + bad) / 2
-        if mid == good or mid == bad:
-            break
-        if fits(mid):
-            good = mid
-        else:
-            bad = mid
-    return (lo, good) if a else (good, hi)
 
 
 @dataclass(slots=True)
@@ -149,8 +113,9 @@ class Interface:
     """Continuous travel through a shore or a steep face. An arrival's cost along the segment
     is convex. Its tangential derivative determines the cheapest crossing to each destination."""
 
-    def __init__(self, before, p, q, weight, face):
+    def __init__(self, before, p, q, weight, face, exit_limit=None):
         self.before, self.p, self.q, self.weight, self.face = before, p, q, weight, face
+        self.exit_limit = exit_limit
         self.dx, self.dy = q[0] - p[0], q[1] - p[1]
         self.before_at = {}
         self.fractions = []
@@ -171,21 +136,56 @@ class Interface:
             lo, hi = allowed
             active = lo if lo > 0 else hi if hi < 1 else None
 
+        def allowed_entry(xy):
+            return self.face is None or height(self.face, *xy) + 0.01 >= height(self.face, *dest)
+
+        def allowed_exit(xy):
+            return self.exit_limit is None or height(self.exit_limit[0], *xy) <= self.exit_limit[1]
+
         if not isinstance(self.before, PointSource) and self.before.weight == w and self.before.face is None:
             straight = self.before.sample(dest)
             if math.isfinite(straight[0]):
                 hit = intersection(straight[2], dest, lerp(p, q, lo), lerp(p, q, hi))
-                if hit is not None and (
-                    self.face is None or height(self.face, *hit) + 0.01 >= height(self.face, *dest)
-                ):
+                if hit is not None and allowed_entry(hit) and allowed_exit(hit):
                     sample = straight[0], straight[1], hit, straight[3]
                     if len(self.samples) >= 32:
                         self.samples.clear()
                     self.samples[dest] = sample
                     return sample
 
+        def rounded_crossing(f, lo, hi, fits):
+            xy = lerp(p, q, f)
+            ends = [t for t in (lo, hi) if fits(lerp(p, q, t))]
+            if not ends:
+                return None
+            good = min(ends, key=lambda t: abs(t - f))
+            # Try the immediately adjacent world coordinates first. This keeps the
+            # crossing local even when rounded heights alternate on a level portal.
+            for axis, delta in enumerate((self.dx, self.dy)):
+                if delta:
+                    for direction in (-math.inf, math.inf):
+                        x = math.nextafter(xy[axis], direction)
+                        near = (x - p[axis]) / delta
+                        if lo <= near <= hi and abs(near - f) < abs(good - f) and fits(lerp(p, q, near)):
+                            good = near
+            bad = f
+            while True:
+                mid = (bad + good) / 2
+                if mid == good or mid == bad:
+                    break
+                if fits(lerp(p, q, mid)):
+                    good = mid
+                else:
+                    bad = mid
+            return good
+
         def at(f):
             xy = lerp(p, q, f)
+            if self.exit_limit is not None and not allowed_exit(xy):
+                f = rounded_crossing(f, domain_lo, domain_hi, allowed_exit)
+                if f is None:
+                    return 0, 0, 0, 0, (math.inf, (0, 0), xy, (0, 0, 0))
+                xy = lerp(p, q, f)
             before = self.before_at.get(f)
             if before is None:
                 if len(self.before_at) >= 128:
@@ -281,33 +281,11 @@ class Interface:
                         if lerp(p, q, nxt) == lerp(p, q, f):
                             break
                         f = nxt
-        if self.face is not None and height(self.face, *result[4][2]) + 0.01 < height(self.face, *dest):
-            # On an exactly level edge, independently rounded world coordinates can put an
-            # interior crossing below both ends. Trace back to a representably feasible crossing.
-            good = min((domain_lo, domain_hi), key=lambda t: abs(t - f))
-            # Try the immediately adjacent world coordinates first. This keeps the
-            # crossing local even when rounded heights alternate on a level portal.
-            for axis, delta in enumerate((self.dx, self.dy)):
-                if delta:
-                    for direction in (-math.inf, math.inf):
-                        x = math.nextafter(result[4][2][axis], direction)
-                        near = (x - p[axis]) / delta
-                        if (
-                            domain_lo <= near <= domain_hi
-                            and abs(near - f) < abs(good - f)
-                            and height(self.face, *lerp(p, q, near)) + 0.01 >= height(self.face, *dest)
-                        ):
-                            good = near
-            bad = f
-            while True:
-                mid = (bad + good) / 2
-                if mid == good or mid == bad:
-                    break
-                if height(self.face, *lerp(p, q, mid)) + 0.01 >= height(self.face, *dest):
-                    good = mid
-                else:
-                    bad = mid
-            f = good
+        if self.face is not None and not allowed_entry(result[4][2]):
+            # Test the displayed world coordinates on both sides of the portal.
+            f = rounded_crossing(f, domain_lo, domain_hi, lambda xy: allowed_entry(xy) and allowed_exit(xy))
+            if f is None:
+                return math.inf, (0, 0), p, (0, 0, 0)
             result = at(f)
         slope, second, hx, hy, sample = result
         cost, (x, y), anchor, (xx, xy2, yy) = sample
@@ -817,7 +795,14 @@ class Reference:
                     special = w != vweight or steep or (u, v) in slopes
                     if special:
                         left, right = lerp(p, q, lo), lerp(p, q, hi)
-                        source = Interface(source, left, right, vweight, self.polys[v] if (u, v) in slopes else None)
+                        source = Interface(
+                            source,
+                            left,
+                            right,
+                            vweight,
+                            self.polys[v] if (u, v) in slopes else None,
+                            (self.polys[u], zmax + 0.01) if steep else None,
+                        )
                     put(Window(v, source, gate, lo, hi, cur, None, special))
             for v, ledge, landing in self.drops.get(u, ()):
                 if (corridor is None or (u, v) in corridor) and can_reach(cur, ledge[:2]):

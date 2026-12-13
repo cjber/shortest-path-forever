@@ -62,22 +62,57 @@ def clip_segment(a, b, box):
     return ((a[0] + t0 * dx, a[1] + t0 * dy), (a[0] + t1 * dx, a[1] + t1 * dy))
 
 
-def downhill_portal(poly, ends, ceiling):
-    """The portion of a portal a walker can exit below its arrival height on a steep face."""
-    limit = ceiling + 0.01
-    p, q = ends
-    hp, hq = (height(poly, *xy) for xy in ends)
-    if max(hp, hq) <= limit:
-        return ends
-    if min(hp, hq) > limit:
+def lerp(p, q, t):
+    return p if t == 0 else q if t == 1 else (p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]))
+
+
+def height_interval(p, q, lo, hi, face, threshold, above):
+    """The representable parameters in a monotone portal height half-space. Keep the
+    last feasible endpoint even when its exact intersection rounds onto the other side."""
+
+    def fits(t):
+        z = height(face, *lerp(p, q, t))
+        return z + 0.01 >= threshold if above else z <= threshold
+
+    a, b = fits(lo), fits(hi)
+    if a and b:
+        return lo, hi
+    if not a and not b:
         return None
-    # The intersection lies between the polygon's height bounds. Interpolate the
-    # unclamped plane: either endpoint can lie on a clamped plateau.
-    cx, cy, cz, gx, gy = poly["plane"]
-    dz = gx * (q[0] - p[0]) + gy * (q[1] - p[1])
-    f = (limit - (cz + gx * (p[0] - cx) + gy * (p[1] - cy))) / dz
-    at = (p[0] + f * (q[0] - p[0]), p[1] + f * (q[1] - p[1]))
-    return (p, at) if hp <= limit else (at, q)
+    good, bad = (lo, hi) if a else (hi, lo)
+    cx, cy, cz, gx, gy = face["plane"]
+    rise = (q[0] - p[0]) * gx + (q[1] - p[1]) * gy
+    boundary = threshold - 0.01 if above else threshold
+    # On a level portal independently rounded XY can put its ends on opposite sides.
+    # In that case the two represented endpoints still bracket the feasibility change.
+    cut = max(lo, min(hi, (boundary - cz - (p[0] - cx) * gx - (p[1] - cy) * gy) / rise)) if rise else bad
+    if fits(cut):
+        return (lo, cut) if a else (cut, hi)
+    bad = cut
+    # The exact threshold can lie between adjacent world-coordinate floats.
+    for i in (0, 1):
+        delta = q[i] - p[i]
+        if delta:
+            x = lerp(p, q, cut)[i]
+            nearer = (math.nextafter(x, lerp(p, q, good)[i]) - p[i]) / delta
+            if min(cut, good) < nearer < max(cut, good) and fits(nearer):
+                return (lo, nearer) if a else (nearer, hi)
+    while True:
+        mid = (good + bad) / 2
+        if mid == good or mid == bad:
+            break
+        if fits(mid):
+            good = mid
+        else:
+            bad = mid
+    return (lo, good) if a else (good, hi)
+
+
+def downhill_portal(poly, ends, ceiling):
+    """The representable portion a walker can exit below its steep-face arrival height."""
+    p, q = ends
+    interval = height_interval(p, q, 0, 1, poly, ceiling + 0.01, False)
+    return tuple(lerp(p, q, t) for t in interval) if interval is not None else None
 
 
 def portal_at_level(polys, ends, z):

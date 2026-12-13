@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 from tools import nav_reference
 from tools.baker import gen_nav
-from tools.baker.geometry import plane
+from tools.baker.geometry import downhill_portal, plane
 from tools.gen_caves_cities import Graph
 from tools.nav_reference import Reference
 from tools.route_truth import Truth
@@ -74,6 +74,35 @@ class WalkTest(unittest.TestCase):
             walk = ref.walk(start, goal, ("start", "goal"), running=running)
             self.assertEqual(walk.polys, baseline.polys)
             self.assertAlmostEqual(walk.cost, baseline.cost)
+
+    def test_rounded_exit_from_steep_face_keeps_entry_ceiling(self):
+        face = {
+            "plane": (
+                -11733.1552734375,
+                -172.35564168294272,
+                43.90746561686198,
+                1.4065934065934067,
+                -0.9375143053330282,
+            )
+        }
+        p, q = (-11733.134294569318, -172.50194124149095), (-11733.3330078125, -172.80007934570312)
+        start = (-11733.196049125145, -172.58392777824784)
+        goal = (-11733.18620398859, -172.59048970034345)
+        ceiling = nav_reference.height(face, *start) + 0.01
+        gate = nav_reference.Interface(nav_reference.PointSource(start, 0, 1), p, q, 1, None, (face, ceiling))
+        price, _, exit_xy, _ = gate.sample(goal)
+        self.assertLessEqual(nav_reference.height(face, *exit_xy), ceiling)
+        self.assertAlmostEqual(price, math.dist(start, goal), places=12)
+
+    def test_zero_analytic_rise_with_distinct_represented_heights(self):
+        face = {"plane": (0.3, 0.7, 10.0, 1.3, -1.3)}
+        p = (10000.14, 10000.14)
+        q = (p[0] + 0.3, p[1] + 0.3)
+        limit = min(nav_reference.height(face, *xy) for xy in (p, q))
+        for ends in ((p, q), (q, p)):
+            clip = downhill_portal(face, ends, limit - 0.01)
+            self.assertIsNotNone(clip)
+            self.assertTrue(all(nav_reference.height(face, *xy) <= limit for xy in clip))
 
     def test_level_portal_has_feasible_rounded_steep_entry(self):
         # steep-41: separately rounded XY on an exactly level native edge.
