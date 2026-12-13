@@ -5,7 +5,8 @@ import struct
 from functools import lru_cache
 from pathlib import Path
 
-from .terrain import TILE, Terrain
+from .geometry import clip_convex, clip_segment
+from .terrain import RESOLUTION, TILE, Terrain
 
 VMAP_MAGIC = b"VMAP_4.E"
 MOD_HAS_BOUND = 1
@@ -126,10 +127,33 @@ def model_triangles(vmaps, map_id, row, col):
         raise ValueError(f"Trailing data in VMAP tile: {path}")
 
 
+def crosses_standing_column(triangle, start, end, z):
+    """Intersect a model triangle with the player's upright clearance swept from an anchor to its cell centre."""
+    ax, ay = start
+    dx, dy = end[0] - ax, end[1] - ay
+    span = dx * dx + dy * dy
+    if not span:
+        return False
+    # Coordinates along and across the sweep. In its vertical plane the player sweeps a rectangle.
+    points = [(((x - ax) * dx + (y - ay) * dy) / span, h, (x - ax) * dy - (y - ay) * dx) for x, y, h in triangle]
+    clearance = (0, 1, z + RECAST_CELL_HEIGHT, z + 3 * RECAST_CELL_HEIGHT)
+    if all(side == 0 for _, _, side in points):
+        return bool(clip_convex([p[:2] for p in points], clearance))
+    cuts = []
+    for i, (t, h, side) in enumerate(points):
+        u, k, other = points[i - 1]
+        if side == 0:
+            cuts.append((t, h))
+        elif side * other < 0:
+            f = side / (side - other)
+            cuts.append((t + f * (u - t), h + f * (k - h)))
+    return bool(cuts) and clip_segment(cuts[0], cuts[-1], clearance) is not None
+
+
 class ClusterSurfaces:
     """Index source collision triangles by cell, then sample at a baked layer's anchor."""
 
-    def __init__(self, maps_dir, map_id, row, col, cells):
+    def __init__(self, maps_dir, map_id, row, col, cells, *, keep_walls=False):
         maps_dir = Path(maps_dir)
         self.terrain = Terrain(maps_dir, map_id).tile(row, col)
         self.east = (32 - row) * TILE
@@ -141,7 +165,7 @@ class ClusterSurfaces:
         for triangle in model_triangles(maps_dir.parent / "vmaps", map_id, row, col):
             (ax, ay, az), (bx, by, bz), (cx, cy, cz) = triangle
             denominator = (bx - ax) * (cy - ay) - (by - ay) * (cx - ax)
-            if denominator == 0:
+            if denominator == 0 and not keep_walls:
                 continue  # A vertical triangle has no single height at an XY point.
             x0, y0 = self.cell(min(ax, bx, cx), min(ay, by, cy))
             x1, y1 = self.cell(max(ax, bx, cx), max(ay, by, cy))
@@ -165,11 +189,59 @@ class ClusterSurfaces:
     def structure_at(self, x, y):
         """Projected triangle intersections at the anchor, with their orientation."""
         for ax, ay, az, bx, by, bz, cx, cy, cz, denominator in self.bins.get(self.cell(x, y), ()):
+            if denominator == 0:
+                continue
             dx, dy = x - ax, y - ay
             u = (dx * cy - dy * cx) / denominator
             v = (bx * dy - by * dx) / denominator
             if u >= 0 and v >= 0 and u + v <= 1:
                 yield az + u * bz + v * cz, denominator > 0
+
+    def blocks_anchor(self, anchor, centre, z):
+        """Both points lie in one raster cell. Check the model faces indexed in that cell, including vertical walls."""
+        for ax, ay, az, bx, by, bz, cx, cy, cz, _ in self.bins.get(self.cell(*centre), ()):
+            if (
+                max(az, az + bz, az + cz) < z + RECAST_CELL_HEIGHT
+                or min(az, az + bz, az + cz) > z + 3 * RECAST_CELL_HEIGHT
+            ):
+                continue
+            triangle = ((ax, ay, az), (ax + bx, ay + by, az + bz), (ax + cx, ay + cy, az + cz))
+            if crosses_standing_column(triangle, anchor, centre, z):
+                return True
+        return False
+
+    def buries_floor(self, anchor, centre, z):
+        """Whether solid ADT rises through a standing level along the anchor's path to the centre."""
+        level = z + RECAST_CELL_HEIGHT
+        start, end = self.terrain_at(*anchor), self.terrain_at(*centre)
+        if self.terrain is None or (start is not None and start > level):
+            return False  # An underground floor can run beneath intact terrain.
+        if not self.terrain.holes and end is not None and end > level:
+            return True  # A continuous heightfield must cross the standing level between these endpoints.
+        # A ridge may rise and fall between clear endpoints. An entrance through a hole, however,
+        # can put a real cave below terrain without crossing a solid face.
+        size = TILE / RESOLUTION
+        xy = [((self.east - x) / size, (self.north - y) / size) for x, y in (anchor, centre)]
+        (x0, y0), (x1, y1) = xy
+        cuts = {0.0, 1.0}
+        # Grid lines and the two diagonals divide each ADT square into four affine triangles.
+        for a, b in ((x0, x1), (y0, y1), (x0 + y0, x1 + y1), (x0 - y0, x1 - y1)):
+            for line in range(math.floor(min(a, b)) + 1, math.ceil(max(a, b))):
+                cuts.add((line - a) / (b - a))
+        bounds = sorted(cuts)
+
+        def along(t):
+            return self.terrain.height((x0 + (x1 - x0) * t) / RESOLUTION, (y0 + (y1 - y0) * t) / RESOLUTION)
+
+        for lo, hi in zip(bounds, bounds[1:], strict=False):
+            # Interior samples stay on the correct side of a hole boundary. On this triangle they
+            # give the exact two limiting heights of the clipped segment by linear extrapolation.
+            first, second = along((2 * lo + hi) / 3), along((lo + 2 * hi) / 3)
+            if first is not None and second is not None:
+                ends = (2 * first - second, 2 * second - first)
+                if ends[0] <= level < ends[1]:
+                    return True
+        return False
 
     def above(self, x, y, floor_z, water=False):
         """Return the extracted height and kind of cover at a walkable layer's anchor."""

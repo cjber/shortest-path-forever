@@ -60,6 +60,27 @@ class OverheadTest(unittest.TestCase):
         sampler.terrain.height = lambda u, v: int(u * 128) % 128 + int(v * 128) % 128
         self.assertEqual(sampler.terrain_at(sampler.x0, sampler.y0), 254)
 
+    def test_terrain_separates_outdoor_flank_but_preserves_cave_and_hole(self):
+        sampler = self.build(0)
+        a, b = (-1.0, -1.0), (-9.0, -1.0)
+        sampler.terrain.height = lambda u, v: u * 1600 / 3
+        self.assertTrue(sampler.buries_floor(a, b, 3))
+        self.assertFalse(sampler.buries_floor(a, b, -2))  # both ends beneath intact terrain
+        self.assertFalse(sampler.buries_floor(b, a, 3))  # emerging on the lower side
+        sampler.terrain.holes = b"\1"
+        self.assertTrue(sampler.buries_floor(a, b, 5))
+        sampler.terrain.height = lambda u, v: None if 4 < u * 1600 / 3 < 8.4 else u * 1600 / 3
+        self.assertFalse(sampler.buries_floor(a, b, 5))
+
+    def test_a_ridge_can_block_the_sweep_between_two_clear_ends(self):
+        sampler = self.build(0)
+        side = 1600 / 3 / 128
+        sampler.terrain.height = lambda u, v: 6 - abs(u * 128 - 1) * 6
+        self.assertTrue(sampler.buries_floor((-side / 4, -1), (-side * 1.75, -1), 3))
+        sampler.terrain.holes = b"\1"
+        sampler.terrain.height = lambda u, v: None if u * 128 < 1 else 6 - (u * 128 - 1) * 6
+        self.assertFalse(sampler.buries_floor((-side / 4, -1), (-side * 1.75, -1), 3))
+
     def test_building_interior(self):
         sampler = self.build(0, 7)
         self.assertEqual(list(sampler.above(-2, -2, 0)), [(7, "structure")])

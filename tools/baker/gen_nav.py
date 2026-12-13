@@ -35,6 +35,7 @@ import sys
 import time
 from array import array
 from collections import Counter, defaultdict
+from functools import lru_cache
 from pathlib import Path
 from textwrap import wrap
 from typing import cast
@@ -636,7 +637,7 @@ def shared_anchors(samples, pieces, chosen, polys, portals, box):
     return kept
 
 
-def rasterize_layers(polys, adj, portal, bounds):
+def rasterize_layers(polys, adj, portal, bounds, blocked_anchor=None):
     """One layer per piece of surface a cell stands on.
 
     A cell's candidate surfaces that the navmesh joins inside the cell (+ MARGIN) are one piece of surface, so only
@@ -660,10 +661,10 @@ def rasterize_layers(polys, adj, portal, bounds):
     def accessible(poly, z):
         return can_leave(poly, z) and z <= poly["walk_high"] + 0.01
 
-    def sample(i, pid, point):
+    def sample(i, pid, point, *, clipped_only=False):
         p = polys[pid]
         z = height(p, *point)
-        candidates = surf[i]
+        candidates = surf.get(i, ())
         ground = not (p["steep"] or p["water"])
         reached = accessible(p, z)
         alternate = False
@@ -677,7 +678,14 @@ def rasterize_layers(polys, adj, portal, bounds):
             # Only a chosen layer can occupy this interval. A nearby candidate could itself lose
             # to a third surface, leaving room for this reachable anchor.
             alternate = True
-        candidates.append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates), alternate))
+        # Clipped-only ground and a newly admitted alternate both stand at the encoded cell centre.
+        # Reject an obstructed representation before it can displace another anchor, even on a shared floor.
+        if (alternate or clipped_only) and not p["water"] and blocked_anchor is not None:
+            gx, gy = divmod(i, GH)
+            centre = X0 + (gx + 0.5) * CS, Y0 + (gy + 0.5) * CS
+            if blocked_anchor(point, centre, z):
+                return
+        surf[i].append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates), alternate))
 
     for pid in sorted(polys):
         p = polys[pid]
@@ -733,7 +741,7 @@ def rasterize_layers(polys, adj, portal, bounds):
                 c = centroid(clip_convex(p["pts"], (x0, x0 + CS, y0, y0 + CS)))
                 # A reachable clipped polygon supplies its own ground even if the grid removed the floor above it.
                 if c is not None and (i in stood or accessible(p, height(p, *c))):
-                    sample(i, pid, c)
+                    sample(i, pid, c, clipped_only=i not in stood)
 
     def pieces(ss, i):
         """The piece of surface each of the cell's candidates stands on, as a group number."""
@@ -1009,7 +1017,17 @@ def rasterize_tile(rc):
     tx0, tx1, ty0, ty1 = cluster_box(k)
     ax0, ax1 = max(0, tx0 - LAYER_MARGIN), min(GW - 1, tx1 + LAYER_MARGIN)
     ay0, ay1 = max(0, ty0 - LAYER_MARGIN), min(GH - 1, ty1 + LAYER_MARGIN)
-    layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1))
+
+    @lru_cache(maxsize=2)
+    def collision(row, col):
+        return ClusterSurfaces(MAPS, MAP, row, col, CELLS, keep_walls=True)
+
+    def blocked_anchor(anchor, centre, z):
+        row, col = (math.floor(32 - v / T) for v in centre)
+        source = collision(row, col)
+        return source.blocks_anchor(anchor, centre, z) or source.buries_floor(anchor, centre, z)
+
+    layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1), blocked_anchor if MAPS else None)
 
     def linked(i, la, j, lb):
         """Is there a navmesh path from cell i's surface la to cell j's surface lb inside the two cells (+ MARGIN)?
@@ -1244,7 +1262,7 @@ def rasterize_tile(rc):
     ]
     ceilings = ""
     if MAPS:
-        source = ClusterSurfaces(MAPS, MAP, rr, cc, CELLS)
+        source = collision(rr, cc)
         overhead = {}
         for local, cell_surfaces in enumerate(cells):
             for layer, (z, value, (_, (x, y))) in enumerate(cell_surfaces or ()):

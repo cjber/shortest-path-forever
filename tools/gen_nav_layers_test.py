@@ -4,6 +4,7 @@ from unittest.mock import patch
 
 from tools.baker import gen_nav
 from tools.baker.geometry import downhill_portal, height, plane, portal_at_level
+from tools.baker.overhead import crosses_standing_column
 
 
 class RasterizeLayersTest(unittest.TestCase):
@@ -15,7 +16,7 @@ class RasterizeLayersTest(unittest.TestCase):
         return {"pts": [(p[0], p[1]) for p in pts], "plane": plane(pts, c), "c": c, "steep": steep,
                 "water": False, "size": 1}  # fmt: skip
 
-    def layers(self, polys, adj, portal):
+    def layers(self, polys, adj, portal, blocked_anchor=None):
         with (
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
@@ -25,7 +26,7 @@ class RasterizeLayersTest(unittest.TestCase):
             for poly in polys.values():
                 poly.setdefault("walk_low", -math.inf)
                 poly.setdefault("walk_high", math.inf)
-            return gen_nav.rasterize_layers(polys, adj, portal, (0, 0, 0, 0))
+            return gen_nav.rasterize_layers(polys, adj, portal, (0, 0, 0, 0), blocked_anchor)
 
     def portal(self, a, b):
         return {(a, b): ((4.0, 0.0), (4.0, 8.0)), (b, a): ((4.0, 8.0), (4.0, 0.0))}
@@ -106,6 +107,22 @@ class RasterizeLayersTest(unittest.TestCase):
             with self.subTest(walk_low=low, walk_high=high):
                 fragment = dict(self.surface(5, 7, 10), walk_low=low, walk_high=high)
                 self.assertFalse(self.layers({0: fragment}, {}, {}).get(0))
+
+    def test_clipped_ground_across_a_model_wall_cannot_supply_the_cell_centre(self):
+        wall = ((2, 0, 8), (2, 8, 8), (2, 4, 16))
+
+        def blocked(anchor, centre, z):
+            return crosses_standing_column(wall, anchor, centre, z)
+
+        behind = dict(self.surface(0, 1, 10), size=100)
+        near = self.surface(5, 7, 10)
+        self.assertFalse(self.layers({0: behind}, {}, {}, blocked).get(0))
+        for surfaces in ((behind, near), (near, behind)):
+            polys = dict(enumerate(surfaces))
+            (layer,) = self.layers(polys, {}, {}, blocked)[0]
+            self.assertIs(polys[layer[2][0]], near)
+        # The same geometry below a balcony cannot block its anchor.
+        self.assertTrue(self.layers({0: self.surface(0, 1, 20)}, {}, {}, blocked)[0])
 
     def test_clipped_only_base_uses_component_rank_in_both_polygon_orders(self):
         fragment = self.surface(0, 1, 11)
@@ -223,6 +240,15 @@ class RasterizeLayersTest(unittest.TestCase):
                     polys = dict(enumerate([*centres, *clipped]))
                     heights = sorted(z for z, _, _ in self.layers(polys, {}, {})[0])
                     self.assertEqual(heights, [8, 12, 30] if centres else [8, 12])
+
+    def test_alternate_floor_cannot_stand_below_terrain_at_the_cell_centre(self):
+        upper = dict(self.surface(0, 0.9, 12), size=100)
+        middle = dict(self.surface(1, 1.9, 10), size=10)
+        lower = self.surface(2, 2.9, 8)
+        roof = dict(self.surface(0, 8, 30), size=100)
+        polys = dict(enumerate((roof, middle, upper, lower)))
+        levels = self.layers(polys, {}, {}, blocked_anchor=lambda anchor, centre, z: z == 8)[0]
+        self.assertEqual(sorted(z for z, _, _ in levels), [12, 30])
 
     def test_larger_reachable_component_wins_between_nearby_extra_layers(self):
         roof = self.surface(0, 8, 150)
