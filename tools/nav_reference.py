@@ -3,8 +3,9 @@
 A walk is Detour's own recipe: A* over the walkable polys between portal midpoints, then funnel string-pulling of the
 corridor (dtNavMeshQuery::findPath and findStraightPath). Polys gen_nav.walkable refuses are left out; steep ground
 (50 to 61.6 degrees) is left by a portal no higher than where the walk entered it, as gen_nav's linked() does, so it
-is walked down only; the local bake's one-way ledge drops are followed in their own direction. Lengths are
-horizontal yards, as the planner charges no slope; the 3D length is reported too.
+is walked down only; the local bake's one-way ledge drops are followed in their own direction.
+A walk reports horizontal and 3D yards. A running-yard search prices swimming and fall time
+in both its corridor choice and its returned cost.
 
     python3 tools/nav_reference.py MAP x1 y1 z1 x2 y2 z2 [...]   # one line per pair of points
     NAV_MM=<extract>/trinity<MAP>/mmaps, the tiles the map was baked from (their source.json names the build)
@@ -70,6 +71,7 @@ def funnel(start, goal, portals):
 class Walk:
     length: float  # horizontal yards
     length3d: float
+    cost: float | None  # running yards when requested
     points: list  # the straight path, (x, y, z)
     polys: list  # the corridor, (tile, poly index)
 
@@ -108,13 +110,14 @@ class Reference:
 
     def _tile(self, rc, border):
         tp, links, edges, drops = gen_nav.read_tile(rc)
-        for i, pts, _, s in tp:
+        for i, pts, water, s in tp:
             c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
             self.polys[(rc, i)] = {
                 "pts": pts,
                 "xy": [p[:2] for p in pts],
                 "plane": plane(pts, c),
                 "steep": s,
+                "water": water,
                 "zs": (min(q[2] for q in pts), max(q[2] for q in pts)),
             }
             xs, ys = [p[0] for p in pts], [p[1] for p in pts]
@@ -185,7 +188,7 @@ class Reference:
         best = min(((poly_distance(point, self.polys[k]["pts"]), k) for k in sorted(near)), default=None)
         return best[1] if best and best[0] <= 24 else None
 
-    def walk(self, a, b, polys=None):
+    def walk(self, a, b, polys=None, *, running=False):
         """The reference walk from point a to point b, (x, y, z) each, or None when the navmesh has none. polys names
         the two ends' polys where the caller has already chosen them."""
         s, t = polys or (self.locate(a), self.locate(b))
@@ -214,17 +217,20 @@ class Reference:
                 break
             steps = [(w, None) for w in self.adj.get(u, ()) if w in self.polys]
             steps += [(w, (start, stop)) for w, start, stop in self.drops.get(u, ())]
+            weight = gen_nav.SWIM if running and self.polys[u]["water"] else 1.0
             for w, drop in steps:
                 if drop:
                     m = drop[1][:2]
-                    nd = d + math.dist(at[su], drop[0][:2]) + math.dist(drop[0][:2], m)
+                    span = math.dist(drop[0][:2], m)
+                    price = gen_nav.drop_cost(span, drop[0][2] - drop[1][2]) if running else span
+                    nd = d + math.dist(at[su], drop[0][:2]) * weight + price
                     z = drop[1][2]
                 else:
                     p1, p2 = self.portal[(u, w)]
                     m = ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
                     if self.polys[u]["steep"] and self.height(u, *m) > entry[su] + 0.01:
                         continue  # steep ground is left only below where the walk came onto it
-                    nd = d + math.dist(at[su], m)
+                    nd = d + math.dist(at[su], m) * weight
                     z = self.height(w, *m)
                 sw = state(w, z)
                 if nd < dist.get(sw, math.inf):
@@ -239,20 +245,35 @@ class Reference:
             corridor.append((su, None))
         corridor.reverse()
         corridor = [(su[0], drop) for su, drop in corridor]
-        # A drop has no portal: pull the string to its ledge, then on from its landing.
-        points, portals, start, landings = [], [], (a[0], a[1]), {}
+        # Pull within one medium at a time. Retain the actual crossing at a shore so the two
+        # pieces are charged for the distances on their respective sides.
+        points, portals, start, landings = [], [], a[:2], {}
+        cost = 0.0
+
+        def finish_section(end, water):
+            section = funnel(start, end, portals)
+            points.extend(section[1:] if points and points[-1] == start and len(points) not in landings else section)
+            length = sum(math.dist(p, q) for p, q in zip(section, section[1:], strict=False))
+            return length * (gen_nav.SWIM if water else 1.0)
+
         for (u, _), (w, drop) in zip(corridor, corridor[1:], strict=False):
             if drop:
-                points += funnel(start, drop[0][:2], portals)
-                landings[len(points)] = drop[1][2]  # the next funnel's first point
-                portals, start = [], drop[1][:2]
+                ledge, landing = drop
+                cost += finish_section(ledge[:2], self.polys[u]["water"])
+                cost += gen_nav.drop_cost(math.dist(ledge[:2], landing[:2]), ledge[2] - landing[2])
+                landings[len(points)] = landing[2]
+                portals, start = [], landing[:2]
                 continue
             p1, p2 = self.portal[(u, w)]
             m = ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
-            c = self.polys[u]["plane"][:2]
-            portals.append((p1[:2], p2[:2]) if tri2(c, m, p1) < 0 else (p2[:2], p1[:2]))
-        points += funnel(start, goal, portals)
-        flat = sum(math.dist(p, q) for p, q in zip(points, points[1:], strict=False) if p != q)
+            if running and self.polys[u]["water"] != self.polys[w]["water"]:
+                cost += finish_section(m, self.polys[u]["water"])
+                portals, start = [], m
+            else:
+                c = self.polys[u]["plane"][:2]
+                portals.append((p1[:2], p2[:2]) if tri2(c, m, p1) < 0 else (p2[:2], p1[:2]))
+        cost += finish_section(goal, self.polys[t]["water"])
+        flat = sum(math.dist(p, q) for p, q in zip(points, points[1:], strict=False))
         # Each corner is looked up from the previous one's height: a corner sits on a poly edge, and on a long walk
         # the start's height can be far beyond the nearest-poly fallback. A drop's landing is looked up from its own
         # height, which can be far below the ledge's.
@@ -264,6 +285,7 @@ class Reference:
         return Walk(
             flat,
             sum(math.dist(p, q) for p, q in zip(lifted, lifted[1:], strict=False)),
+            cost if running else None,
             lifted,
             [u for u, _ in corridor],
         )

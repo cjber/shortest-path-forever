@@ -6,8 +6,9 @@ and are not spawned only by a game event: each must stand on the walking map. Ci
 bounds to and from each of the capital's hubs: its flight masters, bankers, auctioneers, innkeepers and the lift
 landings Data/Transports.lua lists inside it. Cave walks go into and out of every cave an underground spawn lies
 in (cave_walks), and CASES adds walks #1011 measured. Each walk carries its reference: the shortest walk on the raw
-navmesh the walking map is baked from (tools/nav_reference.py), in horizontal yards. Areas load a few tiles at a time,
-so a run stays under 1 GB.
+navmesh the walking map is baked from (tools/nav_reference.py), in running yards,
+including time spent falling and the walking map's
+swimming cost. Areas load a few tiles at a time, so a run stays under 1 GB.
 
     python3 tools/gen_caves_cities.py --mmaps '<bake>/trinity{map}/mmaps' --terrain '<bake>/extract{map}-*/maps'
 """
@@ -184,9 +185,9 @@ class Graph:
             if self.part[ka] == self.part[kb]
         )
         for reach, ka, kb in pairs:
-            walk = self.g.walk(ra[ka][1], rb[kb][1], (ka, kb))
+            walk = self.g.walk(ra[ka][1], rb[kb][1], (ka, kb), running=True)
             if walk is not None:
-                return round(walk.length, 1), round(reach, 1)
+                return round(walk.cost, 1), round(reach, 1)
         return None
 
 

@@ -2,6 +2,7 @@ import math
 import unittest
 from types import SimpleNamespace
 
+from tools.baker import gen_nav
 from tools.baker.geometry import plane
 from tools.gen_caves_cities import Graph
 from tools.nav_reference import Reference, funnel
@@ -29,7 +30,13 @@ def mesh(polys, portals):
     ref.polys, ref.adj, ref.portal, ref.drops, ref.cells = {}, {}, {}, {}, {}
     for key, (pts, steep) in polys.items():
         c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
-        ref.polys[key] = {"pts": pts, "xy": [p[:2] for p in pts], "plane": plane(pts, c), "steep": steep}
+        ref.polys[key] = {
+            "pts": pts,
+            "xy": [p[:2] for p in pts],
+            "plane": plane(pts, c),
+            "steep": steep,
+            "water": False,
+        }
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         for bx in range(int(min(xs) // 8), int(max(xs) // 8) + 1):
             for by in range(int(min(ys) // 8), int(max(ys) // 8) + 1):
@@ -119,6 +126,32 @@ class WalkTest(unittest.TestCase):
         walk = ref.walk((5, 5, 100), (25, 5, 0))
         self.assertEqual(walk.polys, ["top", "bottom"])
         self.assertEqual([p[2] for p in walk.points], [100, 100, 0, 0])
+
+    def test_fall_row_uses_running_yards_and_keeps_its_horizontal_length(self):
+        high = square(0, 10, 0, 10, lambda x, y: 10.0)
+        ref = mesh({"high": (high, False), "low": (square(12, 30, 0, 10), False)}, {})
+        ref.drops["high"] = [("low", (10, 5, 10), (12, 5, 0))]
+        a, b = (5, 5, 10), (25, 5, 0)
+        walk = ref.walk(a, b, running=True)
+        self.assertAlmostEqual(walk.length, 20)
+        expected = 18 + gen_nav.drop_cost(2, 10)
+        self.assertAlmostEqual(walk.cost, expected)
+        graph = Graph(SimpleNamespace(load=lambda *_: ref), 0, [])
+        self.assertEqual(graph.length(a, b), (round(expected, 1), 0.0))
+
+    def test_water_row_charges_only_the_submerged_distance(self):
+        ref = mesh(
+            {"land": (square(0, 10, 0, 10), False), "water": (square(10, 30, 0, 10), False)},
+            {("land", "water"): ((10, 0), (10, 10))},
+        )
+        ref.polys["water"]["water"] = True
+        a, b = (2, 5, 0), (24, 5, 0)
+        graph = Graph(SimpleNamespace(load=lambda *_: ref), 0, [])
+        expected = 8 + 14 * gen_nav.SWIM
+        for start, end in ((a, b), (b, a)):
+            self.assertAlmostEqual(ref.walk(start, end, running=True).length, 22)
+            self.assertEqual(graph.length(start, end), (expected, 0.0))
+        self.assertEqual(graph.length((2, 5, 0), (8, 5, 0)), (6.0, 0.0))
 
     def test_a_drop_joins_weak_components_even_when_the_landing_is_visited_first(self):
         ref = mesh(
