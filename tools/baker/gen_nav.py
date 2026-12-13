@@ -1662,9 +1662,9 @@ def grid_entrances(grid, cuts, jobs=1):
         nodes[cluster_of_cell(u)].add(u)
         nodes[cluster_of_cell(v)].add(v)
 
-    def choose(chunk, dry):
+    def choose(chunk):
         mid = chunk[len(chunk) // 2][0]
-        return min(chunk, key=lambda record: ((record[2], record[3]) not in dry, record[1], abs(record[0] - mid)))
+        return min(chunk, key=lambda record: (record[1], abs(record[0] - mid)))
 
     def entrances(groups):
         """Each run's entrances, with the edge the crossing walks."""
@@ -1694,14 +1694,16 @@ def grid_entrances(grid, cuts, jobs=1):
                     # A chunk can cut the only connection between the arms of a run.
                     # Its remaining crossings then lead into distinct local openings.
                     for aperture in runs(chunk) if len(run) > ENTRANCE_RUN else (chunk,):
-                        _, _, u, v = choose(aperture, dry)
+                        # Keep the middle crossing of the opening. Distinct straight openings
+                        # below supply additional crossings without displacing this one.
+                        _, _, u, v = choose(aperture)
                         represented.add((u, v))
                         store(u, v, costs[u, v])
             # An off-centre crossing can join two distinct straight openings into one run. Each opening
             # must keep a representative that a dry route can reach directly from its own side.
             for run in runs([c for c in crossings if (c[2], c[3]) in dry]):
                 if not any((u, v) in edges for _, _, u, v in run):
-                    _, _, u, v = choose(run, dry)
+                    _, _, u, v = choose(run)
                     represented.add((u, v))
                     store(u, v, costs[u, v])
             # Different floors at the same pair of cells can have distinct openings, one with

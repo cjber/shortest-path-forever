@@ -126,6 +126,8 @@ class GraphLegalityTest(unittest.TestCase):
             # The return direction has one continuous run spanning all three rows. It
             # can use each chosen forward doorway directly, each with its own cost.
             _, edges = gen_nav.grid_entrances(grid, cuts)
+            # The off-centre middle crossing remains available on its original route.
+            self.assertIn((west[1], east[1]), edges)
             for i in (0, 2):
                 self.assertIn((west[i], east[i]), edges)
                 self.assertIn((east[i], west[i]), edges)
