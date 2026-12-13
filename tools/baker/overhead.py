@@ -202,7 +202,8 @@ class ClusterSurfaces:
 
     def blocks_anchor(self, anchor, centre, z, centre_z):
         """Both points lie in one raster cell. Check the model faces indexed in that cell, including vertical walls."""
-        for ax, ay, az, bx, by, bz, cx, cy, cz, _ in self.bins.get(self.cell(*centre), ()):
+        cell = self.cell((anchor[0] + centre[0]) / 2, (anchor[1] + centre[1]) / 2)
+        for ax, ay, az, bx, by, bz, cx, cy, cz, _ in self.bins.get(cell, ()):
             if (
                 max(az, az + bz, az + cz) < min(z, centre_z) + RECAST_CELL_HEIGHT
                 or min(az, az + bz, az + cz) > max(z, centre_z) + 3 * RECAST_CELL_HEIGHT

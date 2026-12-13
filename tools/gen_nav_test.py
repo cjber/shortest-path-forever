@@ -6,11 +6,13 @@ from array import array
 from collections import defaultdict
 from pathlib import Path
 from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from tools.baker import gen_nav
 from tools.baker.gen_nav import decode_road_runs, drop_cost, pick_floor, pick_surface, walkable
 from tools.baker.geometry import centroid, clip_convex, height, plane
+from tools.baker.overhead import crosses_standing_column
 from tools.ceiling_encoding_test import CeilingEncodingTest as CeilingEncodingTest
 
 # Include graph and overhead cases in the existing gen_nav_test unittest entry point.
@@ -42,6 +44,37 @@ class DropCostTest(unittest.TestCase):
         self.assertAlmostEqual(drop_cost(0.0, 14.57), 7.0 * (2 * 14.57 / 19.2911) ** 0.5)
         self.assertAlmostEqual(drop_cost(2.0, 4.0), 2.0 + 7.0 * (8.0 / 19.2911) ** 0.5)
         self.assertGreater(drop_cost(0.0, 14.57), drop_cost(0.0, 10.0))
+
+    def test_fall_uses_the_packed_landing_column_and_outward_sweep(self):
+        shelf_x = 20
+        wall = ((6, 0, 20), (6, 8, 20), (6, 4, 22))
+        source = SimpleNamespace(
+            structure_at=lambda x, y: [(14, True)] if x == shelf_x else [],
+            terrain_at=lambda x, y: None,
+            blocks_anchor=lambda a, b, z, t: crosses_standing_column(wall, a, b, z, t),
+            buries_floor=lambda a, b, z, t: False,
+        )
+        with (
+            patch.object(gen_nav, "X0", 0),
+            patch.object(gen_nav, "Y0", 0),
+            patch.object(gen_nav, "CS", 8),
+            patch.object(gen_nav, "GH", 1),
+        ):
+
+            def clear(i, za, j, zb):
+                return gen_nav.clear_packed_fall(i, za, j, zb, lambda x, y: source)
+
+            # The real drop is clear. Its projected centre drops straight through a shelf, as in Undercity.
+            self.assertFalse(gen_nav.blocked_fall(source, (17, 4, 20), (18, 4, 10)))
+            self.assertFalse(clear(2, 20, 2, 10))
+            # Two different cells can put the packed landing on the same shelf, as in Orgrimmar.
+            self.assertFalse(clear(1, 20, 2, 10))
+            self.assertTrue(clear(2, 20, 1, 10))
+            # The crossing takes place at ledge height before the descent, including inside the departure cell.
+            self.assertFalse(clear(0, 20, 1, 10))
+            self.assertTrue(clear(0, 24, 1, 14))
+            self.assertFalse(clear(1, 25, 1, 10))
+            self.assertFalse(clear(1, 10, 1, 10))
 
 
 def flat(z):

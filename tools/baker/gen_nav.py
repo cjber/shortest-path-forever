@@ -344,6 +344,37 @@ def blocked_fall(collision, ledge, land):
     )
 
 
+def packed_height(z, step):
+    # Raster heights pass through the float32 base and floor arrays before quantization.
+    return round(array("f", [z])[0] / step) * step
+
+
+def clear_packed_fall(i, za, j, zb, collision):
+    """Check the represented fall at its stored levels: move out at ledge height, then descend at the landing."""
+    if not 0 < za - zb <= FALL_LIMIT:
+        return False
+    ix, iy = divmod(i, GH)
+    jx, jy = divmod(j, GH)
+    a = X0 + (ix + 0.5) * CS, Y0 + (iy + 0.5) * CS
+    b = X0 + (jx + 0.5) * CS, Y0 + (jy + 0.5) * CS
+    if blocked_fall(collision(*b), (*a, za), (*b, zb)):
+        return False
+    # Split the outward sweep at every crossed cell boundary. Each interval has one original-collision bin,
+    # including when the two packed nodes stand in different source tiles.
+    cuts = {0.0, 1.0}
+    for cells in (abs(jx - ix), abs(jy - iy)):
+        cuts.update((n + 0.5) / cells for n in range(cells))
+    p = a
+    for t in sorted(cuts)[1:]:
+        q = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+        if p != q:
+            source = collision((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+            if source.blocks_anchor(p, q, za, za) or source.buries_floor(p, q, za, za):
+                return False
+        p = q
+    return True
+
+
 def blocked_landings(task):
     """Check all resolved drops into one tile against a single index of its original collision."""
     rc, arcs = task
@@ -578,16 +609,12 @@ def shared_anchors(samples, pieces, chosen, polys, portals, box):
     for n, group in enumerate(pieces):
         members[group].append(n)
 
-    def encoded(n, step):
-        # Raster heights pass through the float32 base and floor arrays before quantization.
-        return round(array("f", [samples[n][1]])[0] / step) * step
-
     kept = []
     limits = {}
     for index, n in enumerate(chosen):
         group = pieces[n]
         zs = [samples[j][1] for j in members[group]]
-        zs.append(encoded(n, ZQ if n == chosen[0] else 1))
+        zs.append(packed_height(samples[n][1], ZQ if n == chosen[0] else 1))
         limits[group] = min(zs), max(zs)
         for pos, c in enumerate(kept):
             lo, hi = limits[pieces[c]]
@@ -611,13 +638,13 @@ def shared_anchors(samples, pieces, chosen, polys, portals, box):
             # Use a real sample on the same winning polygon. Preserve spacing to every remaining
             # layer as well as all native observations and decoded levels assigned to this winner.
             others = [j for j in kept if j != c] + chosen[index + 1 :]
-            other_heights = [encoded(j, ZQ if j == kept[0] else 1) for j in others]
+            other_heights = [packed_height(samples[j][1], ZQ if j == kept[0] else 1) for j in others]
             step = 1 if pos else ZQ
-            bottom, top = sorted((encoded(c, step), encoded(n, 1)))
+            bottom, top = sorted((packed_height(samples[c][1], step), packed_height(samples[n][1], 1)))
             for j in (c, *members[pieces[c]]):
                 if samples[j][3] != winner:
                     continue
-                packed = encoded(j, step)
+                packed = packed_height(samples[j][1], step)
                 # The nearest-floor boundary is halfway between adjacent decoded levels.
                 # Keep the outside endpoint facing each unrelated floor. A floor between
                 # the two levels needs both endpoints to keep its standing interval.
@@ -1024,9 +1051,12 @@ def rasterize_tile(rc):
     def neighbour_collision(row, col):
         return ClusterSurfaces(MAPS, MAP, row, col, CELLS, keep_walls=True)
 
+    def collision_at(x, y):
+        row, col = math.floor(32 - x / T), math.floor(32 - y / T)
+        return owned_collision if (row, col) == rc else neighbour_collision(row, col)
+
     def blocked_anchor(anchor, centre, z, centre_z):
-        row, col = (math.floor(32 - v / T) for v in centre)
-        sample = owned_collision if (row, col) == rc else neighbour_collision(row, col)
+        sample = collision_at(*centre)
         return sample.blocks_anchor(anchor, centre, z, centre_z) or sample.buries_floor(anchor, centre, z, centre_z)
 
     layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1), blocked_anchor if MAPS else None)
@@ -1232,8 +1262,13 @@ def rasterize_tile(rc):
         fall = z0 - z1
         if not 0 < fall <= FALL_LIMIT:
             continue
+        za, zb = layers[i][la][0], layers[j][lb][0]
+        if MAPS and not clear_packed_fall(
+            i, packed_height(za, 1 if la else ZQ), j, packed_height(zb, 1 if lb else ZQ), collision_at
+        ):
+            continue
         cost = drop_cost(math.hypot(x1 - x0, y1 - y0), fall)
-        links.append((i, layers[i][la][0], j, layers[j][lb][0], cost))
+        links.append((i, za, j, zb, cost))
     # Hops: a teleport trigger's floor links one way to its landing's. The teleport is near instant, so the link
     # costs its horizontal span, the least the A* heuristic may charge for it. The tile owning the trigger's cell
     # writes it.
