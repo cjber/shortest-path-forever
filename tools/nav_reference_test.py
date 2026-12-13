@@ -1,8 +1,9 @@
 import math
 import unittest
+from unittest.mock import patch
 
 from tools.baker.geometry import plane
-from tools.nav_reference import Reference, funnel
+from tools.nav_reference import Reference, funnel, gen_nav
 from tools.route_truth import Truth
 
 
@@ -99,13 +100,35 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(self.ref.locate((5, -20, 0)), "s")  # 10 yd off the mesh
         self.assertIsNone(self.ref.locate((5, -40, 0)))  # 30 yd off the mesh
 
-    def test_a_drop_end_is_the_nearest_poly_not_the_floor_under_it(self):
-        # A ledge point half a yard off its poly's outline, twenty yards above a floor whose outline holds it.
-        ref = mesh(
-            {"floor": (square(0, 10, 0, 10, lambda x, y: -20.0), False), "ledge": (square(0, 4.5, 0, 10), False)}, {}
-        )
-        self.assertEqual(ref.locate((5, 5, 0)), "floor")
-        self.assertEqual(ref.nearest((5, 5, 0)), "ledge")
+    def test_drop_attachment_uses_owning_tiles_radius_and_climb(self):
+        # The ledge lies on the seam. Its own tile ends short of the endpoint and the adjacent tile overlaps it.
+        owner, neighbor = (32, 31), (31, 31)
+        start, end = (0.0, 5.0, 8.0), (1.0, 5.0, 0.0)
+        radius = 0.5
+        tiles = {
+            owner: (
+                [
+                    (0, square(-5, -0.25, 0, 10, lambda x, y: 8), False, False),
+                    (1, square(-1, 1.1, 0, 10), False, False),
+                ],
+                [],
+                [],
+                [(start, end, radius), (start, (1, 5, -4), radius), (start, (4, 5, 0), radius)],
+            ),
+            neighbor: (
+                [(0, square(0, 1, 0, 10, lambda x, y: 8), False, False), (1, square(1.25, 2, 0, 10), False, False)],
+                [],
+                [],
+                [],
+            ),
+        }
+        with (
+            patch.object(gen_nav, "configure"),
+            patch.object(gen_nav, "TILES", tiles, create=True),
+            patch.object(gen_nav, "read_tile", side_effect=tiles.__getitem__),
+        ):
+            ref = Reference(0)
+        self.assertEqual(ref.drops, {(owner, 0): [((neighbor, 1), start, end)]})
 
     def test_a_long_drop_lands_at_its_own_height(self):
         # A ledge 100 yd above the floor it drops to: the landing is looked up from its own height, not the ledge's,

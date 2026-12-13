@@ -25,7 +25,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_nav  # noqa: E402
-from baker.geometry import height, plane, point_in_convex, poly_distance  # noqa: E402
+from baker.geometry import drop_distance, height, plane, point_in_convex, poly_distance  # noqa: E402
 from baker.tiles import border_links  # noqa: E402
 
 
@@ -88,9 +88,10 @@ class Reference:
         border, drops = {}, []
         for rc in sorted(tiles or gen_nav.TILES):
             if rc in gen_nav.TILES:
-                drops += self._tile(rc, border)
-        for start, end in drops:
-            a, b = self.nearest(start), self.nearest(end)
+                drops.extend((rc, start, end, radius) for start, end, radius in self._tile(rc, border))
+        for owner, start, end, radius in drops:
+            a = self._drop_endpoint(start, radius, owner)
+            b = self._drop_endpoint(end, radius, gen_nav.tile_of(end))
             if a and b and a != b:
                 self.drops.setdefault(a, []).append((b, start, end))
         for u, w, ends in border_links(border, itemgetter(0)):
@@ -145,19 +146,21 @@ class Reference:
             return None
         return best[1]
 
-    def nearest(self, point):
-        """The poly nearest a point in 3D within 24 yd, as gen_nav ties a drop's ledge and landing. A drop's ledge lies
-        on the edge of its poly, often just off the simplified outline, so locate()'s preference for a containing
-        poly put the Apothecarium's ledge on the floor twenty yards under it, a way out the navmesh has not (#1015)."""
+    def _drop_endpoint(self, point, radius, tile):
+        """Nearest attachable surface in the connection's tile, using Detour's endpoint radius and climb."""
         x, y, _ = point
-        near = {
-            k
-            for dx in range(-3, 4)
-            for dy in range(-3, 4)
-            for k in self.cells.get((int(x // 8) + dx, int(y // 8) + dy), ())
+        candidates = {
+            key
+            for bx in range(math.floor((x - radius) / 8), math.floor((x + radius) / 8) + 1)
+            for by in range(math.floor((y - radius) / 8), math.floor((y + radius) / 8) + 1)
+            for key in self.cells.get((bx, by), ())
+            if key[0] == tile
         }
-        best = min(((poly_distance(point, self.polys[k]["pts"]), k) for k in sorted(near)), default=None)
-        return best[1] if best and best[0] <= 24 else None
+        distance, key = min(
+            ((drop_distance(point, self.polys[key]["pts"], radius), key) for key in candidates),
+            default=(math.inf, None),
+        )
+        return key if math.isfinite(distance) else None
 
     def walk(self, a, b, polys=None):
         """The reference walk from point a to point b, (x, y, z) each, or None when the navmesh has none. polys names

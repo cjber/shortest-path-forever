@@ -57,14 +57,14 @@ class PickSurfaceTest(unittest.TestCase):
         # cell centre missed its narrow bridge. The old nearest-anchor pick found no layer at all.
         polys = {0: flat(10.0), 1: flat(20.0)}
         layers = {0: [(10.0, 1, (0, (0.0, 0.0)))], 1: [(20.0, 1, (1, (0.0, 0.0)))]}
-        got = pick_surface(layers, polys, [(0, 0, 0), (1, 1, 0)], 0.5, 0.5, 20.2)
+        got = pick_surface(layers, polys, [(0, 0, 0), (1, 1, 0)], 0.5, 0.5, 20.2, 0.53)
         self.assertEqual(got, (1, 0))
 
     def test_surfaces_are_picked_by_the_poly_at_the_point_not_the_cell_anchor(self):
         polys = {0: flat(10.0), 1: flat(20.0)}
         layers = {0: [(10.0, 1, (0, (0.0, 0.0))), (20.0, 1, (1, (0.0, 0.0)))]}
-        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 20.2), (0, 1))
-        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 9.8), (0, 0))
+        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 20.2, 0.53), (0, 1))
+        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 9.8, 0.53), (0, 0))
 
 
 def square(x0, y0, side, z):
@@ -84,7 +84,7 @@ class PickFloorTest(unittest.TestCase):
         # tower room 115 yards up is no floor of it.
         polys = {0: flat(29.6), 1: flat(148.6)}
         layers = {0: [(29.6, 1, (0, (0.0, 0.0))), (148.6, 1, (1, (0.0, 0.0)))]}
-        self.assertIsNone(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 33.5))
+        self.assertIsNone(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 33.5, 0.53))
         self.assertEqual(pick_floor(layers, polys, one_cell, 0.5, 0.5, 33.5, 7.0), (0, 0))
         self.assertEqual(pick_floor(layers, polys, one_cell, 0.5, 0.5, 151.6, 7.0), (0, 1))
         self.assertIsNone(pick_floor(layers, polys, one_cell, 0.5, 0.5, 40.0, 7.0))
@@ -465,9 +465,19 @@ class ReachableTest(unittest.TestCase):
         self.assertEqual(self.components([(-8795.0, 805.0, 101.0)], [hop]), [2, 2])
 
     def test_a_drop_keeps_the_ground_it_lands_on_and_never_its_ledge(self):
-        drop = ((-8795.0, 805.0, 100.0), (-8795.0, 805.0, 60.0))
+        drop = ((-8795.0, 805.0, 100.0), (-8795.0, 805.0, 60.0), 0.53)
         self.assertEqual(self.components([(-8795.0, 805.0, 101.0)], drops=[drop]), [1, 1])
         self.assertEqual(self.components([(-8795.0, 805.0, 58.0)], drops=[drop]), [0, 1])
+
+    def test_a_drop_needs_a_surface_at_both_ends_within_its_radius_and_a_step(self):
+        ledge, land = (-8795.0, 805.0, 100.0), (-8795.0, 805.0, 60.0)
+        for start, end in (
+            ((-8789.0, 805.0, 100.0), land),
+            ((-8795.0, 805.0, 106.0), land),
+            (ledge, (-8795.0, 805.0, 63.0)),
+        ):
+            with self.subTest(start=start, end=end):
+                self.assertEqual(self.components([ledge], drops=[(start, end, 0.53)]), [1, 0])
 
     def test_a_drop_keeps_a_speck_only_a_place_would_lose(self):
         # Under a minimum of 2 polys the one-poly pit is a speck: no place keeps it, a drop from kept ground does, and
@@ -477,7 +487,7 @@ class ReachableTest(unittest.TestCase):
             return (n, [(-8800.0, 800.0, z), corner, (-8790.0, 810.0, z)], False, False)
 
         polys = [half(0, 100.0, True), half(1, 100.0, False), half(2, 60.0, True)]
-        drop = ((-8792.0, 802.0, 100.0), (-8792.0, 802.0, 60.0))
+        drop = ((-8792.0, 802.0, 100.0), (-8792.0, 802.0, 60.0), 0.53)
         street, pit = (-8795.0, 803.0, 101.0), (-8792.0, 802.0, 61.0)
         for drops, spots, want in (
             ([], [street], [2, 2, 0]),
@@ -504,7 +514,7 @@ class ReachableTest(unittest.TestCase):
         # The ledge's tile (48, 30) sorts after the landing's tile (47, 30), which is read first.
         lower = [(0, [(-8270.0, 800.0, 60.0), (-8260.0, 800.0, 60.0), (-8260.0, 810.0, 60.0)], False, False)]
         upper = [(0, [(-8800.0, 800.0, 100.0), (-8790.0, 800.0, 100.0), (-8790.0, 810.0, 100.0)], False, False)]
-        drop = ((-8792.0, 802.0, 100.0), (-8262.0, 802.0, 60.0))
+        drop = ((-8792.0, 802.0, 100.0), (-8262.0, 802.0, 60.0), 0.53)
         tiles = {(47, 30): (lower, []), (48, 30): (upper, [drop])}
         self.assertEqual(self.components([(-8792.0, 802.0, 101.0)], tiles=tiles), [1, 1])
 
@@ -516,8 +526,8 @@ class ReachableTest(unittest.TestCase):
         blocked = local, target
         open_drop = remote, (-8267, 801, 60)
         tiles = {
-            (47, 30): ([surface(0, -8270, 60), surface(1, -8270, 70)], [blocked]),
-            (48, 30): ([surface(0, -8800, 70)], [open_drop]),
+            (47, 30): ([surface(0, -8270, 60), surface(1, -8270, 70)], [(*blocked, 0.53)]),
+            (48, 30): ([surface(0, -8800, 70)], [(*open_drop, 0.53)]),
         }
 
         class Collision:

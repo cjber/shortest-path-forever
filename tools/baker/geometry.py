@@ -168,6 +168,21 @@ def poly_distance2(px, py, pts):
     return math.hypot(px - qx, py - qy)
 
 
+def drop_distance(point, pts, radius):
+    """Distance to the drop's attachment on this surface, within its Detour radius and the player's step."""
+    from .tiles import PLAYER_STEP
+
+    x, y, z = point
+    xy = [p[:2] for p in pts]
+    px, py = nearest_point2(x, y, xy)
+    gap = math.hypot(px - x, py - y)
+    if gap > radius:
+        return math.inf
+    center = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
+    dz = abs(z - height({"plane": plane(pts, center), "zs": (min(p[2] for p in pts), max(p[2] for p in pts))}, px, py))
+    return math.hypot(gap, dz) if dz <= PLAYER_STEP else math.inf
+
+
 def poly_distance(point, pts):
     """Distance from a point to a convex polygon in 3D: to its plane inside its outline, else to its nearest edge."""
     x, y, z = point
