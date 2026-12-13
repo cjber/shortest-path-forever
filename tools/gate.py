@@ -146,7 +146,7 @@ def main() -> int:
             print(
                 f"-- {step.name}: LuaLS left to CI under --changed; run {' '.join(step.argv)} for all of it", flush=True
             )
-        print(f"== {step.name}: {' '.join(step.argv)}", flush=True)
+        print(f"== {step.name}: {' '.join(argv)}", flush=True)
         started = time.monotonic()
         code = subprocess.run(argv, cwd=ROOT, env=env, stdin=subprocess.DEVNULL).returncode
         print(
