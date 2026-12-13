@@ -364,6 +364,7 @@ class Window:
     endpoint_costs: tuple | None = None
     radial: tuple | None = None
     ceiling: float = math.inf
+    bank_shore: tuple | None = None
 
     def radial_coordinates(self):
         """Location of this point source parallel and perpendicular to its fixed portal."""
@@ -414,6 +415,39 @@ class Window:
                     # An open portal has no corner in its interior. A visibility ray clipped there
                     # continues from its original root; only an actual portal end can turn the string.
                     yield lo, hi, hit
+
+
+def bank_landings(dry, bank, gate):
+    """Native points where a swimmer can reset the ceiling between uphill dry pieces."""
+    # The height difference is affine between clamps. At a clamp breakpoint
+    # or a materialized landing, both faces must be within the player step.
+    p, q = gate
+    fractions = {0.0, 1.0}
+    for poly in (dry, bank):
+        cx, cy, cz, gx, gy = poly["plane"]
+        z0, z1 = (cz + gx * (x - cx) + gy * (y - cy) for x, y in gate)
+        if z0 != z1:
+            fractions.update((z - z0) / (z1 - z0) for z in poly.get("zs", ()) if min(z0, z1) < z < max(z0, z1))
+
+    def within_step(xy):
+        return abs(height(dry, *xy) - height(bank, *xy)) <= gen_nav.PLAYER_STEP
+
+    if not all(within_step(lerp(p, q, t)) for t in fractions):
+        return None
+    cuts = [p]
+    stack = [(0.0, 1.0, p, q)]
+    while stack:
+        lo, hi, left, right = stack.pop()
+        low, high = sorted((height(dry, *left), height(dry, *right)))
+        if high <= low + 0.01:
+            cuts.append(right)
+            continue
+        mid = (lo + hi) / 2
+        point = lerp(p, q, mid)
+        if mid == lo or mid == hi or not within_step(point):
+            return None
+        stack.extend(((mid, hi, point, right), (lo, mid, left, point)))
+    return tuple(cuts)
 
 
 def dominates(old, new, weight):
@@ -485,6 +519,7 @@ class Reference:
         self.source = {k: source.get(k) for k in ("map", "build", "recipe", "product")}
         self.polys, self.adj, self.portal, self.drops = {}, {}, {}, {}
         self.cells = {}  # 8 yd bucket -> the polys over it, so a point is located without a scan of the map
+        self._bank_landings = {}
         border, drops = {}, []
         for rc in sorted(tiles or gen_nav.TILES):
             if rc in gen_nav.TILES:
@@ -707,6 +742,56 @@ class Reference:
             slopes.update(rises)
             swimming = swimming or (wet and running)
 
+    def _bank_shore(self, cur, v):
+        """Certify representable bank landings on a shared side that can be travelled dry."""
+        u = cur.poly
+        if cur.previous is None or cur.previous.poly != v or cur.drop is not None or not cur.interface:
+            return None
+        a, b = self.polys[u], self.polys[v]
+        if not (
+            (a["water"] and not a["steep"] and b["steep"] and not b["water"])
+            or (b["water"] and not b["steep"] and a["steep"] and not a["water"])
+        ):
+            return None
+        gate = self._clipped[u, v] if hasattr(self, "_clipped") else self._crossings(u, v)
+        if gate is None or (gate != cur.gate and gate != cur.gate[::-1]):
+            return None
+        # A directed cross-tile portal can lie on a different native line than its reverse.
+        forward, reverse = self.portal[u, v], self.portal[v, u]
+        if forward != reverse and forward != reverse[::-1]:
+            return None
+        cache = self._bank_landings
+        if (u, v) not in cache:
+            dry, bank = (u, v) if a["steep"] else (v, u)
+            cache[u, v] = cache[v, u] = bank_landings(self.polys[dry], self.polys[bank], gate)
+        return cache[u, v]
+
+    def _bank_steps(self, window, first, last):
+        u, v = window.poly, window.previous.poly
+        dry, bank = (u, v) if self.polys[u]["steep"] else (v, u)
+
+        def leg(poly, source, begin, end):
+            return poly, source, (*begin, self.height(poly, *begin)), (*end, self.height(poly, *end)), False
+
+        begin, end = first[:2], last[:2]
+        if u == bank:
+            yield leg(bank, dry, begin, begin)
+        if self.height(dry, *end) > self.height(dry, *begin) + 0.01:
+            landings = window.bank_shore
+            p, q = landings[0], landings[-1]
+            axis = 0 if abs(q[0] - p[0]) >= abs(q[1] - p[1]) else 1
+            sign = 1 if end[axis] >= begin[axis] else -1
+            if sign * (q[axis] - p[axis]) < 0:
+                landings = reversed(landings)
+            for point in landings:
+                if sign * begin[axis] < sign * point[axis] < sign * end[axis]:
+                    yield leg(dry, bank, begin, point)
+                    yield leg(bank, dry, point, point)
+                    begin = point
+        yield leg(dry, bank, begin, end)
+        if u == bank:
+            yield leg(bank, dry, end, end)
+
     def _search(self, a, b, s, t, slopes, swimming, running, corridor=None, incumbent=None):
         goal = tuple(b[:2])
         required = self._goal_heights(t, goal) if hasattr(self, "_parts") else None
@@ -802,6 +887,19 @@ class Reference:
             for v in self.adj.get(u, ()):
                 if (corridor is not None and (u, v) not in corridor) or v not in self.polys:
                     continue
+                if w != weight(v) and (landings := self._bank_shore(cur, v)) is not None:
+                    # Along a common shore the dry chord attains the minimum weight. A wet
+                    # landing resets the ceiling whenever a dry uphill piece would exceed it.
+                    # Further consecutive excursions can be combined by triangle inequality.
+                    if cur.previous.bank_shore is not None and cur.previous.previous.bank_shore is not None:
+                        continue
+                    gate = self._clipped[u, v] if required is not None else self._crossings(u, v)
+                    entry = cur.source
+                    coast = Interface(entry.before, entry.p, entry.q, min(w, weight(v)), None, entry.exit_limit)
+                    bank = Window(u, coast, cur.gate, cur.lo, cur.hi, cur.previous, None, True, bank_shore=landings)
+                    face = self.polys[v] if (u, v) in slopes else None
+                    put(Window(v, Interface(coast, *gate, weight(v), face), gate, 0, 1, bank, None, True))
+                    continue
                 # A chord in v dominates going out and back across this portal unless
                 # u is cheaper or the earlier entry to v forbids that uphill chord.
                 if cur.previous is not None and cur.drop is None and v == cur.previous.poly and w >= weight(v):
@@ -863,8 +961,8 @@ class Reference:
             prev = cur.previous
             if cur.drop is not None:
                 ledge, landing = cur.drop
-                steps.append((cur, landing, here, False))
-                steps.append((prev, ledge, landing, True))
+                steps.append((cur.poly, prev.poly, landing, here, False))
+                steps.append((prev.poly, None, ledge, landing, True))
                 here = ledge
                 suffix = -math.inf
             else:
@@ -874,10 +972,13 @@ class Reference:
                 else:
                     suffix = -math.inf
                 point = (*xy, self.height(cur.poly, *xy))
-                steps.append((cur, point, here, False))
+                if cur.bank_shore is not None:
+                    steps.extend(reversed(list(self._bank_steps(cur, point, here))))
+                else:
+                    steps.append((cur.poly, prev.poly, point, here, False))
                 here = (*xy, self.height(prev.poly, *xy))
             cur = prev
-        steps.append((cur, tuple(a), here, False))
+        steps.append((cur.poly, None, tuple(a), here, False))
         steps.reverse()
         polys, points = [s], [tuple(a)]
         length, cost = 0.0, 0.0
@@ -885,8 +986,7 @@ class Reference:
         wet = False
         run = []
         ceiling = math.inf
-        for window, first, last, drop in steps:
-            k = window.poly
+        for k, previous, first, last, drop in steps:
             if k != polys[-1]:
                 polys.append(k)
             span = math.dist(first[:2], last[:2])
@@ -897,7 +997,7 @@ class Reference:
                 run.clear()
                 ceiling = math.inf
             else:
-                edge = (window.previous.poly if window.previous else None, k)
+                edge = (previous, k)
                 run.append(edge)
                 entry_z = self.height(k, *first[:2])
                 ceiling = min(ceiling, entry_z)

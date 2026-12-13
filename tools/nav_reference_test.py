@@ -15,6 +15,7 @@ from tools.route_truth import Truth
 def mesh(polys, portals):
     """A Reference over hand-made polys: name -> (corners (x, y, z), steep); portals: (a, b) -> two ends, both ways."""
     ref = Reference.__new__(Reference)
+    ref._bank_landings = {}
     ref.polys, ref.adj, ref.portal, ref.drops, ref.cells = {}, {}, {}, {}, {}
     for key, (pts, steep) in polys.items():
         c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
@@ -500,6 +501,55 @@ class DorasTest(unittest.TestCase):
 
     def test_doras_to_soran(self):
         self.check_bank((1622.9, -4369.1, 11.8), 143.9692)
+
+
+class BankShoreTest(unittest.TestCase):
+    def test_materialized_uphill_and_downhill_shore_costs(self):
+        for rise in (0.015, 0.516):
+            with self.subTest(rise=rise):
+
+                def shore(x, y, rise=rise):
+                    return rise * x / 10
+
+                def slope(x, y):
+                    return shore(x, y) + 2 * y
+
+                graph = mesh(
+                    {"bank": (square(0, 10, -2, 0, shore), False), "dry": (square(0, 10, 0, 2, slope), True)},
+                    {("bank", "dry"): ((0, 0), (10, 0))},
+                )
+                graph.polys["bank"]["water"] = True
+                a, b = (0, -0.25, 0), (10, -0.25, rise)
+                for start, goal in ((a, b), (b, a)):
+                    walk = graph.walk(start, goal, ("bank", "bank"), running=True)
+                    # Two symmetric swims refract into the dry line at sin(theta) = 1 / SWIM.
+                    expected = 10 + 0.5 * math.sqrt(gen_nav.SWIM**2 - 1)
+                    self.assertAlmostEqual(walk.cost, expected)
+                    xs = list(dict.fromkeys(p[0] for p in walk.points[1:-1]))
+                    self.assertTrue(all(p[1] == 0 for p in walk.points[1:-1]))
+                    self.assertTrue(
+                        all(
+                            graph.height("dry", y, 0) <= graph.height("dry", x, 0) + 0.01
+                            for x, y in zip(xs, xs[1:], strict=False)
+                        )
+                    )
+                    self.assertEqual(walk.polys.count("dry"), len(xs) - 1)
+                    self.assertEqual(walk.polys.count("bank"), len(xs))
+                    swims = math.dist(start[:2], walk.points[1][:2]) + math.dist(walk.points[-2][:2], goal[:2])
+                    self.assertAlmostEqual(
+                        walk.cost, gen_nav.SWIM * swims + sum(abs(y - x) for x, y in zip(xs, xs[1:], strict=False))
+                    )
+
+    def test_both_ends_on_dry_ground_can_reset_at_the_bank(self):
+        graph = mesh(
+            {"wet": (square(0, 10, -1, 0), False), "dry": (square(0, 10, 0, 1, lambda x, y: 0.05 * x + 2 * y), True)},
+            {("wet", "dry"): ((0, 0), (10, 0))},
+        )
+        graph.polys["wet"]["water"] = True
+        walk = graph.walk((0, 0, 0), (10, 0, 0.5), ("dry", "dry"), running=True)
+        self.assertAlmostEqual(walk.cost, 10)
+        self.assertEqual((walk.polys[0], walk.polys[-1]), ("dry", "dry"))
+        self.assertGreater(walk.polys.count("wet"), 1)
 
 
 class StranglethornSeamTest(unittest.TestCase):
