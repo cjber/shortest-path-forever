@@ -501,5 +501,43 @@ class DorasTest(unittest.TestCase):
         self.check_bank((1622.9, -4369.1, 11.8), 143.9692)
 
 
+class ContiguousSteepTest(unittest.TestCase):
+    def index(self, graph):
+        graph._clipped = {edge: graph._crossings(*edge) for edge in graph.portal}
+        graph._index_reachability()
+        return graph
+
+    def test_steep_seam_preserves_the_required_ceiling(self):
+        graph = self.index(
+            mesh(
+                {k: (square(x, x + 5, 0, 10, lambda x, y: y), True) for k, x in (("u", -5), ("v", 0))},
+                {("u", "v"): ((0, 0), (0, 10))},
+            )
+        )
+        self.assertEqual(graph._goal_heights("v", (2, 9)), {"u": 8.99, "v": 8.99})
+
+    def test_split_hillside_cannot_restore_a_steep_run_ceiling(self):
+        def z(x, y):
+            return y
+
+        side = (square(10, 15, 0, 10, lambda x, y: 6.5 - 2 * (x - 10)), True)
+        start, goal = (5, 5, 5), (5, 6.4, 6.4)
+        whole = self.index(
+            mesh({"slope": (square(0, 10, 0, 10, z), True), "side": side}, {("slope", "side"): ((10, 0), (10, 10))})
+        )
+        split = self.index(
+            mesh(
+                {"lo": (square(0, 10, 0, 6, z), True), "hi": (square(0, 10, 6, 10, z), True), "side": side},
+                {
+                    ("lo", "hi"): ((0, 6), (10, 6)),
+                    ("lo", "side"): ((10, 0), (10, 6)),
+                    ("hi", "side"): ((10, 6), (10, 10)),
+                },
+            )
+        )
+        self.assertIsNone(whole.walk(start, goal, ("slope", "slope")))
+        self.assertIsNone(split.walk(start, goal, ("lo", "hi")))
+
+
 if __name__ == "__main__":
     unittest.main()

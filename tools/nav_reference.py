@@ -613,14 +613,14 @@ class Reference:
             if a == b or gate is None:
                 continue
             heights = tuple((self.height(u, *point), self.height(v, *point)) for point in gate)
-            reverse.setdefault(b, []).append((a, *heights))
+            reverse.setdefault(b, []).append((a, *heights, True))
         for u, arcs in self.drops.items():
             for v, ledge, land in arcs:
                 a, b = self._parts[u], self._parts[v]
                 if a != b:
                     # Reachability follows the attached faces. Only the fall charge uses record Z.
                     pair = self.height(u, *ledge[:2]), self.height(v, *land[:2])
-                    reverse.setdefault(b, []).append((a, pair, pair))
+                    reverse.setdefault(b, []).append((a, pair, pair, False))
         self._reverse = reverse
         self._goal = self._required = None
 
@@ -637,16 +637,18 @@ class Reference:
                 limit, _, v = heapq.heappop(frontier)
                 if limit != required[v]:
                     continue
-                for u, (uz, vz), (uy, vy) in self._reverse.get(v, ()):
+                for u, (uz, vz), (uy, vy), portal in self._reverse.get(v, ()):
                     if max(vz, vy) < limit or required.get(u) == -math.inf:
                         continue
                     need = -math.inf
                     if self.polys[u]["steep"]:
-                        if min(vz, vy) < limit:
-                            cut = uz + (uy - uz) * ((limit - vz) / (vy - vz))
-                            need = min(cut, uz if vz >= limit else uy) - 0.01
-                        else:
-                            need = min(uz, uy) - 0.01
+                        # Clamped face heights need not interpolate linearly between portal ends.
+                        # The low end bounds every crossing; the forward search checks its exact position.
+                        need = min(uz, uy) - 0.01
+                        if portal and self.polys[v]["steep"]:
+                            # A run of steep ground shares one ceiling, including across a native seam.
+                            # A fall starts a new run at the attached landing.
+                            need = max(need, limit)
                     if need < required.get(u, math.inf):
                         required[u] = need
                         heapq.heappush(frontier, (need, next(seq), u))
