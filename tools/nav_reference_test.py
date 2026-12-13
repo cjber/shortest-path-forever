@@ -42,6 +42,27 @@ def square(x0, x1, y0, y1, z=lambda x, y: 0.0):
 class WalkTest(unittest.TestCase):
     """Reference.walk over a hand-made navmesh."""
 
+    def test_level_portal_has_feasible_rounded_steep_entry(self):
+        # steep-41: separately rounded XY on an exactly level native edge.
+        face = {
+            "plane": (
+                -11733.1552734375,
+                -172.35564168294272,
+                43.90746561686198,
+                -1.4065934065934067,
+                0.9375143053330282,
+            )
+        }
+        p = (-11733.134294569318, -172.50194124149095)
+        q = (-11733.3330078125, -172.80007934570312)
+        goal = (-11733.3, -172.7398897879452)
+        start = (-11732.972563403498, -172.26995545712097)
+        gate = nav_reference.Interface(nav_reference.PointSource(start, 0, 1), p, q, 1, face)
+        price, _, entry, _ = gate.sample(goal)
+        self.assertLessEqual(nav_reference.height(face, *goal), nav_reference.height(face, *entry) + 0.01)
+        self.assertEqual(price, math.dist(start, entry) + math.dist(entry, goal))
+        self.assertAlmostEqual(price, math.dist(start, goal), places=12)
+
     def setUp(self):
         # A steep face rises one yard per yard north, 0 at its south edge and 10 at its north edge. The goal is off
         # its east edge at height 9, so it is reached only by coming onto the face from above, round the west.

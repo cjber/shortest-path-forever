@@ -175,7 +175,9 @@ class Interface:
             straight = self.before.sample(dest)
             if math.isfinite(straight[0]):
                 hit = intersection(straight[2], dest, lerp(p, q, lo), lerp(p, q, hi))
-                if hit is not None:
+                if hit is not None and (
+                    self.face is None or height(self.face, *hit) + 0.01 >= height(self.face, *dest)
+                ):
                     sample = straight[0], straight[1], hit, straight[3]
                     if len(self.samples) >= 32:
                         self.samples.clear()
@@ -279,6 +281,34 @@ class Interface:
                         if lerp(p, q, nxt) == lerp(p, q, f):
                             break
                         f = nxt
+        if self.face is not None and height(self.face, *result[4][2]) + 0.01 < height(self.face, *dest):
+            # On an exactly level edge, independently rounded world coordinates can put an
+            # interior crossing below both ends. Trace back to a representably feasible crossing.
+            good = min((domain_lo, domain_hi), key=lambda t: abs(t - f))
+            # Try the immediately adjacent world coordinates first. This keeps the
+            # crossing local even when rounded heights alternate on a level portal.
+            for axis, delta in enumerate((self.dx, self.dy)):
+                if delta:
+                    for direction in (-math.inf, math.inf):
+                        x = math.nextafter(result[4][2][axis], direction)
+                        near = (x - p[axis]) / delta
+                        if (
+                            domain_lo <= near <= domain_hi
+                            and abs(near - f) < abs(good - f)
+                            and height(self.face, *lerp(p, q, near)) + 0.01 >= height(self.face, *dest)
+                        ):
+                            good = near
+            bad = f
+            while True:
+                mid = (bad + good) / 2
+                if mid == good or mid == bad:
+                    break
+                if height(self.face, *lerp(p, q, mid)) + 0.01 >= height(self.face, *dest):
+                    good = mid
+                else:
+                    bad = mid
+            f = good
+            result = at(f)
         slope, second, hx, hy, sample = result
         cost, (x, y), anchor, (xx, xy2, yy) = sample
         if active is not None and f == active:
