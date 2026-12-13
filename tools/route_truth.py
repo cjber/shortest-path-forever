@@ -129,7 +129,10 @@ class Truth:
             nxt = [
                 w
                 for w in g.adj.get(cur, ())
-                if w in g.polys and w != prev and seg_dist(e, *g.portal[(cur, w)]) <= 0.01  # nav_reference's seam
+                if w in g.polys
+                and w != prev
+                and seg_dist(e, *g.portal[(cur, w)]) <= 0.01
+                and abs(g.height(cur, *e) - g.height(w, *e)) <= gen_nav.PLAYER_STEP
             ]
             nxt.sort(key=lambda w: not point_in_convex(*ahead, g.polys[w]["xy"]))
             if not nxt:

@@ -103,6 +103,16 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(truth.segment(low, high, False)[0], "no-walk")
         self.assertIsNotNone(self.ref.walk(high, low))
 
+    def test_ray_rejects_a_seam_above_player_step(self):
+        ref = mesh(
+            {"low": (square(0, 10, 0, 10), False), "ramp": (square(10, 20, 0, 10, lambda x, y: y), False)},
+            {("low", "ramp"): ((10, 0), (10, 10))},
+        )
+        truth = Truth.__new__(Truth)
+        truth.g = ref
+        self.assertEqual(truth.ray("low", (5, 2, 0), (15, 2, 2)), "ramp")
+        self.assertIsNone(truth.ray("low", (5, 3, 0), (15, 3, 3)))
+
     def test_a_point_far_off_the_mesh_has_no_poly(self):
         self.assertEqual(self.ref.locate((5, -5, 0)), "s")
         self.assertEqual(self.ref.locate((5, -20, 0)), "s")  # 10 yd off the mesh
