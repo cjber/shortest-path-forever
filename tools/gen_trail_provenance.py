@@ -201,18 +201,18 @@ class CityMesh:
             solid = any(abs(v - h) <= PLAYER_STEP for v, _ in supports)
             if h <= self.out[s.node] + 0.01 and (solid or s.area in (nav.AREA_WATER, nav.AREA_OCEAN)):
                 return "reachable"
-        # A missing, one-way, wet, steep or ambiguous lower surface supplies insufficient evidence.
+        # A missing, one-way, wet, steep or ambiguous matched surface supplies insufficient evidence.
         if not capital or len(near) != 1:
             return "other"
-        low, z = near[0]
+        matched, z = near[0]
         if (
-            low.area != nav.AREA_GROUND
-            or self.possible[low.node] + 0.01 >= z
-            or self.possible_back[low.node] <= z + 0.01
+            matched.area != nav.AREA_GROUND
+            or self.possible[matched.node] + 0.01 >= z
+            or self.possible_back[matched.node] <= z + 0.01
         ):
             return "other"
-        low_face = min(supports, key=lambda face: abs(face[0] - z), default=None)
-        if low_face is None or abs(low_face[0] - z) > PLAYER_STEP:
+        matched_face = min(supports, key=lambda face: abs(face[0] - z), default=None)
+        if matched_face is None or abs(matched_face[0] - z) > PLAYER_STEP:
             return "other"
         street = [
             (s, h)
@@ -224,16 +224,16 @@ class CityMesh:
         ]
         if len(street) != 1:
             return "other"
-        upper, h = street[0]
+        street_poly, h = street[0]
         face = min(supports, key=lambda surface: abs(surface[0] - h))
-        if abs(face[0] - h) > PLAYER_STEP or abs(face[0] - low_face[0]) <= PLAYER_STEP:
+        if abs(face[0] - h) > PLAYER_STEP or abs(face[0] - matched_face[0]) <= PLAYER_STEP:
             return "other"
         r, c = tile(row.x, row.y)
         anchor = ",".join(map(str, self.anchor))
         return (
-            f"sealed\t{h:.17g}\t{row.x:.17g}\t{row.y:.17g}\t{r},{c}\t{low.raw},{low.flags},{z:.6f}"
-            f"\t{low_face[1]},{low_face[0]:.6f}"
-            f"\t{upper.raw},{upper.flags}\t{face[1]},{face[0]:.6f}\t{anchor}"
+            f"sealed\t{h:.17g}\t{row.x:.17g}\t{row.y:.17g}\t{r},{c}\t{matched.raw},{matched.flags},{z:.6f}"
+            f"\t{matched_face[1]},{matched_face[0]:.6f}"
+            f"\t{street_poly.raw},{street_poly.flags}\t{face[1]},{face[0]:.6f}\t{anchor}"
         )
 
 
@@ -295,7 +295,7 @@ def generate(out):
         "# rule-ignore: file-size-no-growth - one generated evidence row per pinned trail identity",
         f"# Original Polestar Trails.lua sha256 {gen_roads.POLESTAR_SHA256}",
         "# map\tcluster(0-based)\tencoded record\tstatus\tstreet z\tx\ty\ttile"
-        "\tlower poly,flags,z\tlower source,z\tstreet poly,flags\tstreet source,z\tmain tile,poly"
+        "\trecorded poly,flags,z\trecorded source,z\tstreet poly,flags\tstreet source,z\tmain tile,poly"
         "\toriginal cell|same evidence (per contributor)",
     ]
     polestar = gen_roads.polestar(False)
