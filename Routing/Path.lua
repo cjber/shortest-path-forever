@@ -790,6 +790,25 @@ local function connectPoint(st, swim, k, node, point, roadsOn, hz, inbound)
 	end
 	return ends, merged, mergedReal, via, {}, {}, {}
 end
+
+-- The walk from a to b inside their cluster, and the node it starts on. It leaves the surface the point stands on when
+-- that one reaches the goal, and only otherwise the one it was moved to for an entrance (#1687). It ends on the surface
+-- the goal stands on, never on where the goal was moved. The last result says the point was moved and need not have
+-- been: its entrances are then no way to this goal, since no walk joins the point to them.
+local function localWalk(st, k, swim, a, b, tree, roads, hz)
+	local first, last, offset, realOffset = a.own, b.own, a.ownOffset, a.ownRealOffset
+	if not search(st, k, swim, first, tree, last, nil, nil, roads, hz) then
+		first, offset, realOffset = a.node, a.offset, a.realOffset
+		if first == a.own or not search(st, k, swim, first, tree, last, nil, nil, roads, hz) then
+			return nil
+		end
+	end
+	return first,
+		tree.g[last + 1] + offset + b.ownOffset,
+		tree.r[last + 1] + realOffset + b.ownRealOffset,
+		first ~= a.node
+end
+
 -- A point's position in global cells, and the node it stands on in its own cell: within ZTOL of its height, or the
 -- base surface when it has none.
 local function own(st, point)
@@ -928,14 +947,15 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 			local roadSet = roadsOn and Grid.roads(st, sk)
 			for _, a in ipairs(starts) do
 				for _, b in ipairs(goals) do
-					if search(st, sk, swim, a.node, S, b.own, nil, nil, roadSet, hz) then
-						local gv, rv = S.g[b.own + 1], S.r[b.own + 1]
-						if not (coLocated and a.node == b.own) then
-							gv, rv = gv + a.offset + b.ownOffset, rv + a.realOffset + b.ownRealOffset
-						end
-						if not direct or gv < direct then
-							direct, directReal, directFrom, directTo = gv, rv, a.node, b.own
-						end
+					local first, gv, rv, stayed = localWalk(st, sk, swim, a, b, S, roadSet, hz)
+					if first and coLocated and first == b.own then
+						gv, rv = 0, 0
+					end
+					if first and (not direct or gv < direct) then
+						direct, directReal, directFrom, directTo = gv, rv, first, b.own
+					end
+					if stayed then
+						source = {}
 					end
 				end
 			end
@@ -1658,29 +1678,25 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 			if goals then
 				for _, a in ipairs(k == sk and starts or {}) do
 					for _, b in ipairs(goals) do
-						-- Both trees search outward from their endpoint; a reverse batch walks to the source. A local
-						-- walk ends on the surface the point stands on, never on where the outbound rescue moved it.
+						-- Both trees search outward from their endpoint; a reverse batch walks to the source.
 						local start, goal = a, b
 						if reverse then
 							start, goal = b, a
 						end
-						local first, last, tree = start.node, goal.own, start.tree
-						local cost, realCost
-						if first == last then
-							cost, realCost = 0, 0
-						elseif tree and reached(tree, last) then
-							cost, realCost = tree.g[last + 1], tree.r[last + 1]
-						elseif
-							search(st, k, swim, first, trees.R, last, nil, nil, roadsOn and Grid.roads(st, k), hz)
-						then
-							cost, realCost = trees.R.g[last + 1], trees.R.r[last + 1]
+						local last, tree = goal.own, start.tree
+						local cost, realCost, stayed, _
+						if start.node == start.own and tree and reached(tree, last) then
+							cost = tree.g[last + 1] + start.offset + goal.ownOffset
+							realCost = tree.r[last + 1] + start.realOffset + goal.ownRealOffset
+						else
+							_, cost, realCost, stayed =
+								localWalk(st, k, swim, start, goal, trees.R, roadsOn and Grid.roads(st, k), hz)
 						end
-						if cost then
-							cost, realCost =
-								cost + start.offset + goal.ownOffset, realCost + start.realOffset + goal.ownRealOffset
-							if not direct[i] or cost < direct[i] then
-								direct[i], directReal[i] = cost, realCost
-							end
+						if cost and (not direct[i] or cost < direct[i]) then
+							direct[i], directReal[i] = cost, realCost
+						end
+						if stayed then
+							ends[i] = nil
 						end
 					end
 				end
