@@ -139,7 +139,9 @@ class Truth:
             if not nxt:
                 return None
             prev, cur = cur, nxt[0]
-            z = g.height(cur, *e)
+            entry = g.height(cur, *e)
+            # Adjacent steep faces share a downhill ceiling until the ray reaches ordinary ground.
+            z = min(z, entry) if poly["steep"] and g.polys[cur]["steep"] else entry
         return None
 
     def segment(self, p, q, jump):
