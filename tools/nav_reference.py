@@ -19,6 +19,7 @@ import json
 import math
 import os
 import sys
+from bisect import bisect_left, bisect_right, insort
 from dataclasses import dataclass
 from itertools import count
 from pathlib import Path
@@ -152,6 +153,7 @@ class Interface:
         self.before, self.p, self.q, self.weight, self.face = before, p, q, weight, face
         self.dx, self.dy = q[0] - p[0], q[1] - p[1]
         self.before_at = {}
+        self.fractions = []
         self.samples = {}
 
     def sample(self, dest):
@@ -185,8 +187,17 @@ class Interface:
             before = self.before_at.get(f)
             if before is None:
                 if len(self.before_at) >= 128:
-                    self.before_at.clear()
+                    if self.fractions:
+                        # Retain both ends and alternating interior samples so a bounded cache
+                        # still brackets roots across the whole portal.
+                        for old in self.fractions[1:-1:2]:
+                            del self.before_at[old]
+                        self.fractions = sorted(self.before_at)
+                    else:
+                        self.before_at.clear()
                 self.before_at[f] = before = self.before.sample(xy)
+                if not isinstance(self.before, PointSource):
+                    insort(self.fractions, f)
             cost, (sx, sy), _, (bxx, bxy, byy) = before
             dx, dy = dest[0] - xy[0], dest[1] - xy[1]
             length = math.hypot(dx, dy)
@@ -207,7 +218,30 @@ class Interface:
             second = self.dx * (bxx * self.dx + bxy * self.dy - hx) + self.dy * (bxy * self.dx + byy * self.dy - hy)
             return slope, second, hx, hy, (cost + w * length, (gx, gy), xy, (xx, xy2, yy))
 
-        if isinstance(self.before, PointSource) and lo < hi:
+        domain_lo, domain_hi = lo, hi
+        known = None
+        if self.fractions:
+            # For a new destination the prefix cost and gradient at each cached
+            # crossing are unchanged. Their monotone directional derivatives bracket
+            # the new minimizer before any recursive function evaluation.
+            first = bisect_left(self.fractions, lo)
+            stop = bisect_right(self.fractions, hi)
+            while first < stop:
+                i = (first + stop) // 2
+                knot = self.fractions[i]
+                trial = at(knot)
+                if trial[0] < 0:
+                    lo = knot
+                    first = i + 1
+                elif trial[0] > 0:
+                    hi = knot
+                    stop = i
+                else:
+                    known = knot, trial
+                    break
+        if known is not None:
+            f, result = known
+        elif isinstance(self.before, PointSource) and lo < hi:
             left, right = lerp(p, q, lo), lerp(p, q, hi)
             point = crossing(self.before.point, dest, left, right, self.before.weight, w)
             size = self.dx * self.dx + self.dy * self.dy
@@ -253,7 +287,7 @@ class Interface:
             xx += 2 * hx * ax + second * ax * ax
             xy2 += hx * ay + hy * ax + second * ax * ay
             yy += 2 * hy * ay + second * ay * ay
-        elif lo < f < hi and second > 0:
+        elif domain_lo < f < domain_hi and second > 0:
             xx -= hx * hx / second
             xy2 -= hx * hy / second
             yy -= hy * hy / second
@@ -277,9 +311,23 @@ class Window:
     drop: tuple | None
     interface: bool = False
     endpoint_costs: tuple | None = None
+    radial: tuple | None = None
+
+    def radial_coordinates(self):
+        """Location of this point source parallel and perpendicular to its fixed portal."""
+        if self.radial is None:
+            p, q = self.gate
+            dx, dy = q[0] - p[0], q[1] - p[1]
+            extent = math.hypot(dx, dy)
+            if extent:
+                x, y = self.source.point[0] - p[0], self.source.point[1] - p[1]
+                self.radial = ((x * dx + y * dy) / extent, abs(x * dy - y * dx) / extent, extent)
+            else:
+                self.radial = (0, math.dist(p, self.source.point), 0)
+        return self.radial
 
     def crossing(self, q):
-        last = self.source.sample(q)[2]
+        last = self.source.point if isinstance(self.source, PointSource) else self.source.sample(q)[2]
         if self.gate is None or self.interface:
             return last
         p, r = self.gate
@@ -299,7 +347,7 @@ class Window:
         ends = lerp(a, b, self.lo), lerp(a, b, self.hi)
         cuts = [0.0, 1.0]
         for v in ends:
-            last = self.source.sample(v)[2]
+            last = self.source.point if isinstance(self.source, PointSource) else self.source.sample(v)[2]
             s, t = tri2(last, v, p), tri2(last, v, q)
             if s * t < 0:
                 cuts.append(s / (s - t))
@@ -344,19 +392,8 @@ def dominates(old, new, weight):
         return (ox <= nx and oy <= nx + gx[0] * dx + gx[1] * dy) or (oy <= ny and ox <= ny - gy[0] * dx - gy[1] * dy)
     if old.source.point == new.source.point:
         return old.source.paid <= new.source.paid
-    dx, dy = q[0] - p[0], q[1] - p[1]
-    extent = math.hypot(dx, dy)
-    if extent == 0:
-        return old.source.paid + weight * math.dist(p, old.source.point) <= new.source.paid + weight * math.dist(
-            p, new.source.point
-        )
-
-    def coordinates(root):
-        x, y = root[0] - p[0], root[1] - p[1]
-        return (x * dx + y * dy) / extent, abs(x * dy - y * dx) / extent
-
-    xo, ho = coordinates(old.source.point)
-    xn, hn = coordinates(new.source.point)
+    xo, ho, extent = old.radial_coordinates()
+    xn, hn, _ = new.radial_coordinates()
     xs = [extent * new.lo, extent * new.hi]
     if ho != hn:
         critical = (ho * xn - hn * xo) / (ho - hn)
@@ -576,10 +613,12 @@ class Reference:
         level = self.height(target, *point) - 0.01 if self.polys[target]["steep"] else -math.inf
         if self._goal != (part, level):
             required = {part: level}
-            stack = [part]
-            while stack:
-                v = stack.pop()
-                limit = required[v]
+            seq = count()
+            frontier = [(level, next(seq), part)]
+            while frontier:
+                limit, _, v = heapq.heappop(frontier)
+                if limit != required[v]:
+                    continue
                 for u, (uz, vz), (uy, vy) in self._reverse.get(v, ()):
                     if max(vz, vy) < limit or required.get(u) == -math.inf:
                         continue
@@ -592,7 +631,7 @@ class Reference:
                             need = min(uz, uy) - 0.01
                     if need < required.get(u, math.inf):
                         required[u] = need
-                        stack.append(u)
+                        heapq.heappush(frontier, (need, next(seq), u))
             self._goal, self._required = (part, level), required
         return self._required
 

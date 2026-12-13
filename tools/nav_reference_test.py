@@ -296,6 +296,21 @@ class CorridorTest(unittest.TestCase):
         self.assertEqual(walk.polys, ["west", "water", "east"])
         self.assertAlmostEqual(walk.cost, 10 * (math.hypot(1, dry_slope) + gen_nav.SWIM * math.hypot(1, wet_slope)))
 
+    def test_reused_shore_crossings_follow_the_same_refraction_law(self):
+        swim = gen_nav.SWIM
+        start = nav_reference.PointSource((0, 0), 0, 1)
+        wet = nav_reference.Interface(start, (5, -200), (5, 200), swim, None)
+        dry = nav_reference.Interface(wet, (15, -200), (15, 200), 1, None)
+        for i in range(-48, 49):
+            tangent = i / 49
+            dry_slope = tangent / math.sqrt(1 - tangent * tangent)
+            wet_slope = tangent / math.sqrt(swim * swim - tangent * tangent)
+            target = (20, 10 * (dry_slope + wet_slope))
+            cost, gradient, crossing, _ = dry.sample(target)
+            self.assertAlmostEqual(cost, 10 * (math.hypot(1, dry_slope) + swim * math.hypot(1, wet_slope)))
+            self.assertAlmostEqual(gradient[1], tangent)
+            self.assertAlmostEqual(crossing[1], 5 * dry_slope + 10 * wet_slope)
+
     def test_a_steep_destination_uses_its_actual_entry_height(self):
         def slope(x, y):
             return 2 * x
