@@ -31,6 +31,29 @@ class WalkableTest(unittest.TestCase):
         self.assertFalse(walkable(triangle, 0x80, 11, 0))
         self.assertFalse(walkable(triangle, 0x40 | 0x80, 11, 0))
 
+    def test_matched_tile_edges_retain_both_native_side_coordinates(self):
+        # External tile sides can differ by one float32 unit. Their matching bin is coarser than either side.
+        raw_a, raw_b = -11199.9990234375, -11200.0
+        for axis in ("x", "y"):
+            with self.subTest(axis=axis):
+                border = defaultdict(list)
+                for tile, at, lo, hi in ((0, raw_a, -1, 4), (1, raw_b, 0, 5)):
+                    points = ((at, lo), (at, hi), (at + 1, lo))
+                    verts = tuple(v for x, y in points for v in ((y, 0, x) if axis == "x" else (x, 0, y)))
+                    side = 2 if axis == "x" else 0
+                    polygon = ([0, 1, 2], [0x8000 | side, 0, 0], 0, 11, 0)
+                    with (
+                        patch.object(gen_nav, "TILES", {tile: tile}),
+                        patch.object(gen_nav, "load_tile", return_value=(verts, [polygon], [])),
+                    ):
+                        [(key, i, left, right, height, native)] = gen_nav.read_tile(tile)[2]
+                    self.assertEqual(key, (axis, -11200.0))
+                    border[key].append(((tile, i), left, right, height, native))
+                [(a, b, departure, arrival)] = gen_nav.match_borders(border)
+                self.assertEqual((a, b), ((0, 0), (1, 0)))
+                sides = [((at, 0), (at, 4)) if axis == "x" else ((0, at), (4, at)) for at in (raw_a, raw_b)]
+                self.assertEqual([departure, arrival], sides)
+
     def test_steep_ground_is_walkable_downhill(self):
         # ground the navmesh marks steep: its steps decide which way it may be crossed
         triangle = [(0.0, 0.0, 0.0), (1.0, 0.0, 0.0), (0.0, 1.0, 0.0)]

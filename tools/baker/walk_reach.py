@@ -39,11 +39,11 @@ class WalkReach:
         self.parent[a] += self.parent[b]
         self.parent[b] = a
 
-    def _portal(self, a, b, ends, slopes):
+    def _portal(self, a, b, departure, arrival, slopes):
         self.source.append(a)
         self.target.append(b)
-        self.exit_low.append(min(height(slopes[a], *p) for p in ends) if self.steep[a] else -math.inf)
-        self.entry_high.append(max(height(slopes[b], *p) for p in ends) if self.steep[b] else math.inf)
+        self.exit_low.append(min(height(slopes[a], *p) for p in departure) if self.steep[a] else -math.inf)
+        self.entry_high.append(max(height(slopes[b], *p) for p in arrival) if self.steep[b] else math.inf)
         self.drop.append(0)
 
     def add_tile(self, polys, links, loc, edges):
@@ -64,19 +64,20 @@ class WalkReach:
                 if a < b:
                     self._union(a, b)
             else:
-                self._portal(a, b, (p, q), slopes)
+                ends = p, q
+                self._portal(a, b, ends, ends, slopes)
         for _, i, *_ in edges:
             node = loc[i]
             if self.steep[node]:
                 self.border_slopes[node] = slopes[node]
 
-    def add_border(self, a, b, ends):
+    def add_border(self, a, b, side_a, side_b):
         """Add the two directions of match_borders' clipped overlap, using the plane on each side."""
         if not self.steep[a] and not self.steep[b]:
             self._union(a, b)
         else:
-            self._portal(a, b, ends, self.border_slopes)
-            self._portal(b, a, ends, self.border_slopes)
+            self._portal(a, b, side_a, side_b, self.border_slopes)
+            self._portal(b, a, side_b, side_a, self.border_slopes)
 
     def add_drop(self, ledge_id, ledge_z, landing_id, landing_z):
         """Add a one-way connection with exact departure and arrival heights, including a teleport."""

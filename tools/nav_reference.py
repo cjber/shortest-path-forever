@@ -506,20 +506,11 @@ class Reference:
                 if gen_nav.blocked_fall(collision, ledge, landing):
                     continue
             self.drops.setdefault(a, []).append((b, ledge, landing))
-        for key, es in border.items():
-            es.sort(key=lambda t: t[1])
-            for a in range(len(es)):
-                for b in range(a + 1, len(es)):
-                    if es[b][1] >= es[a][2] - 0.01:
-                        break
-                    u, w = es[a][0], es[b][0]
-                    lo, hi = max(es[a][1], es[b][1]), min(es[a][2], es[b][2])
-                    if u[0] != w[0] and hi - lo > 0.05 and abs(es[a][3] - es[b][3]) < 4:
-                        axis, at = key
-                        ends = ((lo, at), (hi, at)) if axis == "y" else ((at, lo), (at, hi))
-                        self.adj.setdefault(u, set()).add(w)
-                        self.adj.setdefault(w, set()).add(u)
-                        self.portal[(u, w)] = self.portal[(w, u)] = ends
+        for u, w, outgoing, incoming in gen_nav.match_borders(border):
+            self.adj.setdefault(u, set()).add(w)
+            self.adj.setdefault(w, set()).add(u)
+            self.portal[u, w] = outgoing
+            self.portal[w, u] = incoming
 
         # Search and reverse reachability use exactly the same clipped native portals.
         self._clipped = {(u, v): self._crossings(u, v) for u, v in self.portal}
@@ -544,8 +535,8 @@ class Reference:
         for i, j, p1, p2 in links:
             self.adj.setdefault((rc, i), set()).add((rc, j))
             self.portal[((rc, i), (rc, j))] = (p1, p2)
-        for key, i, lo, hi, z in edges:
-            border.setdefault(key, []).append(((rc, i), lo, hi, z))
+        for key, i, lo, hi, z, at in edges:
+            border.setdefault(key, []).append(((rc, i), lo, hi, z, at))
         # read_tile exposes the endpoints used by the baker. Detour also records an individual
         # horizontal attachment radius for each connection.
         _, _, records = gen_nav.load_tile(gen_nav.TILES[rc])

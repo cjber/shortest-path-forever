@@ -32,6 +32,14 @@ class WalkingReachTest(unittest.TestCase):
         self.assertEqual(list(graph.height_limits([(1, 4)])), [-inf, 4, inf])
         self.assertEqual(list(graph.height_limits([(1, 4)], reverse=True)), [-inf, 4, inf])
 
+    def test_cross_tile_steep_heights_use_the_native_side_of_each_polygon(self):
+        graph = WalkReach()
+        for node in range(2):
+            graph.add_tile([poly(0, True)], [], {0: node}, [(None, 0)])
+        graph.add_border(0, 1, ((6, 0), (6, 1)), ((6.001, 0), (6.001, 1)))
+        self.assertEqual(list(graph.exit_low), [6, 6.001])
+        self.assertEqual(list(graph.entry_high), [6.001, 6])
+
     def test_cross_tile_clipped_overlap_and_one_way_ordinary_portal(self):
         graph = WalkReach()
         graph.add_tile([poly(5), poly(9, True)], [portal(5, 9, 4)], {5: 0, 9: 1}, [(0, 9, 0, 0, 0)])
@@ -41,7 +49,7 @@ class WalkingReachTest(unittest.TestCase):
             {4: 2, 7: 3, 2: 4},
             [(0, 4, 0, 0, 0)],
         )
-        graph.add_border(1, 2, ((6, 0), (7, 1)))
+        graph.add_border(1, 2, ((6, 0), (7, 1)), ((6.001, 0), (7.001, 1)))
         self.assertEqual(list(graph.height_limits([(0, 0)])), [inf, 4, -inf, -inf, -inf])
         self.assertEqual(list(graph.height_limits([(2, 0)])), [-inf, 7, inf, inf, inf])
         self.assertEqual(list(graph.height_limits([(3, 0)])), [-inf, -inf, -inf, inf, inf])

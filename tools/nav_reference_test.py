@@ -1,6 +1,7 @@
 import math
 import os
 import unittest
+from pathlib import Path
 from types import SimpleNamespace
 
 from tools import nav_reference
@@ -499,6 +500,25 @@ class DorasTest(unittest.TestCase):
 
     def test_doras_to_soran(self):
         self.check_bank((1622.9, -4369.1, 11.8), 143.9692)
+
+
+class StranglethornSeamTest(unittest.TestCase):
+    @unittest.skipUnless(
+        os.environ.get("NAV_MAPS") and (Path(os.environ.get("NAV_MM", "")) / "0000_54_34.mmtile").is_file(),
+        "set NAV_MM and NAV_MAPS for the Stranglethorn crop",
+    )
+    def test_seam_x_51_crosses_the_native_side(self):
+        graph = Reference(0, [(54, 34), (53, 34)])
+        if graph.source.get("build") != "1.60.1.71346":
+            self.skipTest("the seam-x-51 control uses the 71346 extraction")
+        start, across, goal = ((54, 34), 13028), ((53, 34), 509), ((53, 34), 504)
+        p = (-11737.313432835821, -1158.208955223881, 180)
+        q = (-11729.353233830845, -1166.169154228856, 180)
+        for u, v in ((start, across), (across, start)):
+            self.assertEqual([xy[0] for xy in graph.portal[u, v]], [-11733.3330078125] * 2)
+        truth = Truth.__new__(Truth)
+        truth.g = graph
+        self.assertEqual(truth.ray(start, p, q), goal)
 
 
 class ContiguousSteepTest(unittest.TestCase):

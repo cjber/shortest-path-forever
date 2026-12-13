@@ -300,11 +300,11 @@ def read_tile(rc):
                 continue
             if nb & 0x8000:  # tile-border edge; detour side 0/4 is an x (= world Y) border
                 side = nb & 0xFF
-                if side in (0, 4):
-                    key, lo, hi = ("y", round(p1[1], 1)), *sorted((p1[0], p2[0]))
-                else:
-                    key, lo, hi = ("x", round(p1[0], 1)), *sorted((p1[1], p2[1]))
-                border.append((key, i, lo, hi, (p1[2] + p2[2]) / 2))
+                axis = 1 if side in (0, 4) else 0
+                at = p1[axis]
+                key = ("y" if axis else "x", round(at, 1))
+                lo, hi = sorted((p1[1 - axis], p2[1 - axis]))
+                border.append((key, i, lo, hi, (p1[2] + p2[2]) / 2, at))
             elif ok[nb - 1]:
                 links.append((i, nb - 1, p1[:2], p2[:2]))
     links.extend(subtile_links(open_edges))
@@ -312,21 +312,24 @@ def read_tile(rc):
 
 
 def match_borders(border):
-    """Cross-tile links from border edges keyed by line: [(a, b, ends)] for overlapping edges of different tiles."""
+    """Match overlapping edges by their rounded grouping key. Return each side on its own native line."""
     out = []
-    for key, es in border.items():
+    for (axis, _), es in border.items():
         es.sort(key=lambda t: (t[1], t[0]))
         for i in range(len(es)):
             for j in range(i + 1, len(es)):
                 if es[j][1] >= es[i][2] - 0.01:
                     break
                 a, b = es[i][0], es[j][0]
-                if a >> 16 == b >> 16:
+                if a[0] == b[0]:
                     continue
                 lo, hi = max(es[i][1], es[j][1]), min(es[i][2], es[j][2])
                 if hi - lo > 0.05 and abs(es[i][3] - es[j][3]) < 4:
-                    axis, at = key
-                    out.append((a, b, ((lo, at), (hi, at)) if axis == "y" else ((at, lo), (at, hi))))
+                    line_a, line_b = es[i][4], es[j][4]
+                    if axis == "y":
+                        out.append((a, b, ((lo, line_a), (hi, line_a)), ((lo, line_b), (hi, line_b))))
+                    else:
+                        out.append((a, b, ((line_a, lo), (line_a, hi)), ((line_b, lo), (line_b, hi))))
     return out
 
 
@@ -400,7 +403,7 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
     landing = defaultdict(list)  # tile -> drops landing in it, as (ledge dense id, landing point)
     parent = array("i")
     border = defaultdict(list)
-    dense = {}  # gid -> dense id, only while matching borders
+    dense = {}  # (tile, local polygon) -> dense id, only while matching borders
     near = defaultdict(list)  # tile -> the places in it or a neighbouring tile
     for n, (x, y, _) in enumerate(spots):
         rr, cc = int(32 - x / T), int(32 - y / T)
@@ -491,15 +494,14 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
                 center = tuple(sum(p[axis] for p in pts) / len(pts) for axis in range(3))
                 if abs(height({"plane": plane(pts, center)}, px, py) - z) <= PLAYER_STEP:
                     approaches[n] = (d, loc[i])
-        for key, i, lo, hi, z in edges:
-            g = gid(rc, i)
-            dense[g] = loc[i]
-            border[key].append((g, lo, hi, z))
+        for key, i, lo, hi, z, at in edges:
+            dense[rc, i] = loc[i]
+            border[key].append(((rc, i), lo, hi, z, at))
     for rc in sorted(landing):  # drops landing in a tile read before the ledge's
         ends = landing.pop(rc)
         land_drops(rc, ends, read_tile(rc)[0], BASE[rc])
-    for a, b, portal in match_borders(border):
-        walk.add_border(dense[a], dense[b], portal)
+    for a, b, side_a, side_b in match_borders(border):
+        walk.add_border(dense[a], dense[b], side_a, side_b)
         parent[find(dense[a])] = find(dense[b])
     ends = len(spots) - 2 * len(joins)
     for n in range(len(joins)):
@@ -586,13 +588,14 @@ def load_window(tiles):
             if i in kept and j in kept:
                 adj[gid(rc, i)].add(gid(rc, j))
                 portal[(gid(rc, i), gid(rc, j))] = (p1, p2)
-        for key, i, lo, hi, z in edges:
+        for key, i, lo, hi, z, at in edges:
             if i in kept:
-                border[key].append((gid(rc, i), lo, hi, z))
-    for a, b, ends in match_borders(border):
-        adj[a].add(b)
-        adj[b].add(a)
-        portal[(a, b)] = portal[(b, a)] = ends
+                border[key].append(((rc, i), lo, hi, z, at))
+    for a, b, side_a, side_b in match_borders(border):
+        u, v = gid(*a), gid(*b)
+        adj[u].add(v)
+        adj[v].add(u)
+        portal[u, v], portal[v, u] = side_a, side_b
     return polys, adj, portal
 
 
