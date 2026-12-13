@@ -127,15 +127,18 @@ def model_triangles(vmaps, map_id, row, col):
         raise ValueError(f"Trailing data in VMAP tile: {path}")
 
 
-def crosses_standing_column(triangle, start, end, z):
+def crosses_standing_column(triangle, start, end, z, centre_z):
     """Intersect a model triangle with the player's upright clearance swept from an anchor to its cell centre."""
     ax, ay = start
     dx, dy = end[0] - ax, end[1] - ay
     span = dx * dx + dy * dy
     if not span:
         return False
-    # Coordinates along and across the sweep. In its vertical plane the player sweeps a rectangle.
-    points = [(((x - ax) * dx + (y - ay) * dy) / span, h, (x - ax) * dy - (y - ay) * dx) for x, y, h in triangle]
+    # Measure height relative to the floor as it rises or falls along the sweep.
+    points = []
+    for x, y, h in triangle:
+        t = ((x - ax) * dx + (y - ay) * dy) / span
+        points.append((t, h - t * (centre_z - z), (x - ax) * dy - (y - ay) * dx))
     clearance = (0, 1, z + RECAST_CELL_HEIGHT, z + 3 * RECAST_CELL_HEIGHT)
     if all(side == 0 for _, _, side in points):
         return bool(clip_convex([p[:2] for p in points], clearance))
@@ -197,26 +200,26 @@ class ClusterSurfaces:
             if u >= 0 and v >= 0 and u + v <= 1:
                 yield az + u * bz + v * cz, denominator > 0
 
-    def blocks_anchor(self, anchor, centre, z):
+    def blocks_anchor(self, anchor, centre, z, centre_z):
         """Both points lie in one raster cell. Check the model faces indexed in that cell, including vertical walls."""
         for ax, ay, az, bx, by, bz, cx, cy, cz, _ in self.bins.get(self.cell(*centre), ()):
             if (
-                max(az, az + bz, az + cz) < z + RECAST_CELL_HEIGHT
-                or min(az, az + bz, az + cz) > z + 3 * RECAST_CELL_HEIGHT
+                max(az, az + bz, az + cz) < min(z, centre_z) + RECAST_CELL_HEIGHT
+                or min(az, az + bz, az + cz) > max(z, centre_z) + 3 * RECAST_CELL_HEIGHT
             ):
                 continue
             triangle = ((ax, ay, az), (ax + bx, ay + by, az + bz), (ax + cx, ay + cy, az + cz))
-            if crosses_standing_column(triangle, anchor, centre, z):
+            if crosses_standing_column(triangle, anchor, centre, z, centre_z):
                 return True
         return False
 
-    def buries_floor(self, anchor, centre, z):
+    def buries_floor(self, anchor, centre, z, centre_z):
         """Whether solid ADT rises through a standing level along the anchor's path to the centre."""
         level = z + RECAST_CELL_HEIGHT
         start, end = self.terrain_at(*anchor), self.terrain_at(*centre)
         if self.terrain is None or (start is not None and start > level):
             return False  # An underground floor can run beneath intact terrain.
-        if not self.terrain.holes and end is not None and end > level:
+        if not self.terrain.holes and end is not None and end > centre_z + RECAST_CELL_HEIGHT:
             return True  # A continuous heightfield must cross the standing level between these endpoints.
         # A ridge may rise and fall between clear endpoints. An entrance through a hole, however,
         # can put a real cave below terrain without crossing a solid face.
@@ -239,7 +242,7 @@ class ClusterSurfaces:
             first, second = along((2 * lo + hi) / 3), along((lo + 2 * hi) / 3)
             if first is not None and second is not None:
                 ends = (2 * first - second, 2 * second - first)
-                if ends[0] <= level < ends[1]:
+                if ends[0] <= level + lo * (centre_z - z) and ends[1] > level + hi * (centre_z - z):
                     return True
         return False
 

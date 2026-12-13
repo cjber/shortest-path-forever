@@ -111,12 +111,14 @@ class RasterizeLayersTest(unittest.TestCase):
     def test_clipped_ground_across_a_model_wall_cannot_supply_the_cell_centre(self):
         wall = ((2, 0, 8), (2, 8, 8), (2, 4, 16))
 
-        def blocked(anchor, centre, z):
-            return crosses_standing_column(wall, anchor, centre, z)
+        def blocked(anchor, centre, z, centre_z):
+            return crosses_standing_column(wall, anchor, centre, z, centre_z)
 
         behind = dict(self.surface(0, 1, 10), size=100)
         near = self.surface(5, 7, 10)
         self.assertFalse(self.layers({0: behind}, {}, {}, blocked).get(0))
+        balcony = self.surface(0, 8, 30)
+        self.assertEqual([v[0] for v in self.layers({0: behind, 1: balcony}, {}, {}, blocked)[0]], [30])
         for surfaces in ((behind, near), (near, behind)):
             polys = dict(enumerate(surfaces))
             (layer,) = self.layers(polys, {}, {}, blocked)[0]
@@ -247,7 +249,7 @@ class RasterizeLayersTest(unittest.TestCase):
         lower = self.surface(2, 2.9, 8)
         roof = dict(self.surface(0, 8, 30), size=100)
         polys = dict(enumerate((roof, middle, upper, lower)))
-        levels = self.layers(polys, {}, {}, blocked_anchor=lambda anchor, centre, z: z == 8)[0]
+        levels = self.layers(polys, {}, {}, blocked_anchor=lambda anchor, centre, z, centre_z: z == 8)[0]
         self.assertEqual(sorted(z for z, _, _ in levels), [12, 30])
 
     def test_larger_reachable_component_wins_between_nearby_extra_layers(self):
