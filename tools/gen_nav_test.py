@@ -267,6 +267,20 @@ class SteepStepTest(unittest.TestCase):
         _, _, unrestricted, _ = self.tile(polys, adj, {(0, 1): wide, (1, 0): wide}, layers)
         self.assertEqual(unrestricted, [])
 
+    def test_a_step_does_not_reach_a_floor_above_the_one_it_walks(self):
+        # Stormwind's dry bed at 59.68 runs on under a floor at 62.18. The bake stepped up the 2.5 yards between them,
+        # because the bed held the floor's point within a layer's 3 yards, and the bed reached the gate (#1651).
+        c, cs = gen_nav.CELLS, gen_nav.CS
+        i, j = 10 * c + 10, 11 * c + 10
+        ax, bx = 10 * cs, 11 * cs
+        a, b = (ax + cs / 2, ax + cs / 2), (bx + cs / 2, ax + cs / 2)
+        seam = ((bx, ax), (bx, bx))
+        for rise, steps in ((2.5, 0), (2.0, 1)):
+            polys = {n: self.face(x, x + cs, z, z, False, y=ax) for n, x, z in ((0, ax, 0), (1, bx, 0), (2, bx, rise))}
+            layers = {i: [(0, 1, (0, a))], j: [(rise, 1, (2, b))]}
+            _, _, _, own = self.tile(polys, {0: {1}, 1: {0}}, {(0, 1): seam, (1, 0): seam}, layers)
+            self.assertEqual(own[i].bit_count(), steps, rise)
+
     def test_a_diagonal_step_does_not_take_a_walk_round_through_the_cells_beside_it(self):
         # Two surfaces facing each other across a corner are joined only by polys deep in a third cell: that walk is
         # the two orthogonal steps' own, and taken as the diagonal's it priced a detour as one cell step (#1108).
@@ -476,6 +490,12 @@ class AssembleFloorsTest(unittest.TestCase):
 
 
 class ReachableTest(unittest.TestCase):
+    def setUp(self):
+        # The ground here is invented, so a configured client's own collision must not judge its drops.
+        maps = patch.object(gen_nav, "MAPS", "")
+        maps.start()
+        self.addCleanup(maps.stop)
+
     def components(self, spots, joins=(), drops=(), tiles=None, minimum=1, lift_stops=(), jobs=1):
         # A street and, 40 yards under it, sealed ground with no way between them, as under Stormwind.
         def square(z):

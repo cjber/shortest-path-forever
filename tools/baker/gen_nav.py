@@ -1158,7 +1158,9 @@ def rasterize_tile(rc):
                     top = max(height(polys[v], *e) for e in ends)
                     if polys[u]["steep"]:
                         top = min(top, ceiling)
-                if v == pb or (point_in_convex(b[0], b[1], polys[v]["pts"]) and abs(height(polys[v], *b) - hb) < CLIMB):
+                if v == pb or (
+                    point_in_convex(b[0], b[1], polys[v]["pts"]) and abs(height(polys[v], *b) - hb) <= PLAYER_STEP
+                ):
                     if not polys[v]["steep"] or height(polys[v], *b) <= top + 0.01:
                         return True
                 if best.get(v, -math.inf) >= top:
