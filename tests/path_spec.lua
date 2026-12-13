@@ -423,22 +423,23 @@ assert(swam > 20, ("the drawn walk crosses the water it swam: %.1f yards"):forma
 -- surface at its spot walks cheapest. A Trade District street over the canal walks out by the Valley of Heroes gate,
 -- not from the canal bed round the city (the reported loop through Cathedral Square and Old Town).
 local TRADE_STREET = { x = -8876.2, y = 610.9 }
-pts, len = Path.FindSync(0, TRADE_STREET, { x = -9068, y = 417 })
+local GATE = { x = -9068, y = 417 }
+pts, len = Path.FindSync(0, TRADE_STREET, GATE)
 assert(pts and len < 350, len)
 for i = 2, #pts - 1 do
 	assert(pts[i].z > 85, "walks the canal bed")
 end
--- The 50 to 61.6 degree band (#639) keeps the slide into the bed under it as a down-only step, so a point at the
--- bed's height starts on the bed until walks begin from the player's measured floor (#737). Ground a drop reaches is
--- kept with its way out, so the walk follows the bed west and leaves it only by the gate, never climbing back into
--- the streets; a street point still walks out by the gate.
+-- The dry bed's apparent exit rises 3.482 to 7.658 yd across the original collision seam. The player steps 2 yd.
+-- https://github.com/cjber/shortest-path-forever/issues/1634#issuecomment-7663834800
+-- https://github.com/cjber/shortest-path-forever/pull/1643#issuecomment-7664295917
 local BED = { x = TRADE_STREET.x, y = TRADE_STREET.y, z = 74 }
-local street = Path.FindSync(0, TRADE_STREET, GOLDSHIRE)
-assert(passes(street, -8520, 960) > 100 and passes(Path.FindSync(0, BED, GOLDSHIRE), -8520, 960) > 100, "goes round")
-pts = Path.FindSync(0, BED, { x = -9068, y = 417 })
-for i = 2, #pts - 1 do
-	assert(pts[i].z < 85 or pts[i].x < -9050, "climbs out of the bed into the streets")
-end
+local STREET_FLOOR = { x = TRADE_STREET.x, y = TRADE_STREET.y, z = 96 }
+pts, len = Path.FindSync(0, STREET_FLOOR, GATE)
+assert(pts and len < 350, "the measured street reaches the gate")
+local street = assert(Path.FindSync(0, STREET_FLOOR, GOLDSHIRE), "the measured street reaches Goldshire")
+assert(passes(street, -8520, 960) > 100, "the street walk to Goldshire avoids the loop round the city")
+assert(Path.FindSync(0, BED, GATE) == nil, "the dry bed has no exit to the gate")
+assert(Path.FindSync(0, BED, GOLDSHIRE) == nil, "the dry bed has no exit to Goldshire")
 -- A zeppelin dock stands at its transport's height: Grom'gol's tower platform, not the beach below it.
 assert(loadfile("Data/Routes.lua"))("ShortestPathForever", ns)
 local tower = ns.Docks[11]
