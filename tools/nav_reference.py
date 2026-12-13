@@ -695,6 +695,10 @@ class Reference:
                 total = cur.price(goal)
                 if total < best:
                     best, end = total, cur
+                if w == 1 and not self.polys[u]["steep"]:
+                    # Within a convex goal polygon, this cheapest straight suffix dominates
+                    # every detour from any point of the incoming portal.
+                    continue
             for v in self.adj.get(u, ()):
                 if (corridor is not None and (u, v) not in corridor) or v not in self.polys:
                     continue
@@ -708,6 +712,15 @@ class Reference:
                     and not (self.polys[v]["steep"] and not self.polys[u]["steep"] and (u, v) in slopes)
                 ):
                     continue
+                # A straight chord in a convex face travelled at the minimum weight
+                # is at least as cheap as leaving it and returning. Skip such loops
+                # before solving the more expensive shore and slope arrival functions.
+                if isinstance(cur.source, Interface) and weight(v) == 1 and not self.polys[v]["steep"]:
+                    prev = cur.previous
+                    while prev is not None and prev.poly != v:
+                        prev = prev.previous
+                    if prev is not None:
+                        continue
                 gate = self._clipped[u, v] if required is not None else self._crossings(u, v)
                 if gate is None:
                     continue

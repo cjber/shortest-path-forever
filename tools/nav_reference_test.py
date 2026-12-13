@@ -283,6 +283,19 @@ class CorridorTest(unittest.TestCase):
         self.assertEqual(walk.polys, ["river", "bank", "river"])
         self.assertAlmostEqual(walk.cost, 2 * swim * math.hypot(1, offset) + 80 - 2 * offset)
 
+    def test_a_wide_dry_goal_bank_finishes_the_shortest_river_crossing(self):
+        graph = mesh(
+            {n: (square(x, x + 10, -200, 200), False) for x, n in ((0, "west"), (10, "water"), (20, "east"))},
+            {("west", "water"): ((10, -200), (10, 200)), ("water", "east"): ((20, -200), (20, 200))},
+        )
+        graph.polys["water"]["water"] = True
+        tangent = -0.9
+        dry_slope = tangent / math.sqrt(1 - tangent * tangent)
+        wet_slope = tangent / math.sqrt(gen_nav.SWIM**2 - tangent * tangent)
+        walk = graph.walk((5, 0, 0), (25, 10 * (dry_slope + wet_slope), 0), running=True)
+        self.assertEqual(walk.polys, ["west", "water", "east"])
+        self.assertAlmostEqual(walk.cost, 10 * (math.hypot(1, dry_slope) + gen_nav.SWIM * math.hypot(1, wet_slope)))
+
     def test_a_steep_destination_uses_its_actual_entry_height(self):
         def slope(x, y):
             return 2 * x
