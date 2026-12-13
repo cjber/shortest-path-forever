@@ -428,6 +428,16 @@ function M.build(sim)
 				return not (sim.hardwareInput and fromRead and not Taint.addonSite())
 			end,
 		},
+		-- A tainted bag click is refused out of combat (cjber/skillup-forever#1201). Addon code can still sell with it
+		-- while a merchant is open, with no hardware event: Tweaks Forever's junk seller does.
+		["C_Container.UseContainerItem"] = {
+			class = "always",
+			issue = "cjber/skillup-forever#1201",
+			applies = function()
+				local merchant = G.MerchantFrame
+				return not (merchant and merchant:IsShown())
+			end,
+		},
 	}
 	-- Every class of a restriction, the observed override first, then the pin, then the pre-class combat-only rule for
 	-- an untagged name. A function can carry several classes, and any one that applies refuses the call.

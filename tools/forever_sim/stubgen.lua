@@ -358,8 +358,7 @@ function M.build(sim)
 	local function stub(qualified, fdoc)
 		local nargs = #(fdoc.Arguments or {})
 		local protected = fdoc.IsProtectedFunction or protectedNames[qualified]
-		local override = (sim.restrictionOverrides or {})[qualified]
-		local restricted = fdoc.HasRestrictions or override
+		local restricted = fdoc.HasRestrictions
 		local secretArgs = fdoc.SecretArguments
 		local returns = fdoc.Returns or {}
 		local f = function(...)
@@ -397,12 +396,14 @@ function M.build(sim)
 					end
 				end
 			end
+			-- Read per call so a scenario can add an override after Sim.new.
+			local override = (sim.restrictionOverrides or {})[qualified]
 			-- HasRestrictions alone is a combat-time restriction; a documented function this client refuses at all
 			-- times is in protectedNames instead.
 			if
 				tainted
 				and (not override or not override.applies or override.applies())
-				and (protected or (restricted and restrictedNow(qualified)))
+				and (protected or ((restricted or override) and restrictedNow(qualified)))
 			then
 				sim.forbidden(qualified)
 				-- What the client still does after refusing the call, where that was recorded live.

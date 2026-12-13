@@ -10,9 +10,9 @@ list is never compared with the TOC. Run the packager without uploading (`releas
 - a file a TOC or its XML loads (`Script`, `Include`), an `Interface\\AddOns\\<packaged folder>\\...` path a TOC
   tag, XML attribute or whole Lua string names, or a `\\media\\...` tail a Lua file appends to a run-time root (an
   embedded ForeverCore's `ns.root`), that is not in the package;
-- a development file or folder that shipped at an addon folder's top level (`tests`, `tools`, `types`, `docs`,
-  `ruff.toml`, `stylua.toml` and any dot file such as `.luacheckrc`), or a required file that did not (a licence
-  file in every packaged folder, and `THIRD_PARTY.md` in the main addon);
+- a development file or folder that shipped at an addon folder's top level (`AGENTS.md`, `CLAUDE.md`, `tests`,
+  `tools`, `types`, `docs`, `ruff.toml`, `stylua.toml` and any dot file such as `.luacheckrc`), or a required file
+  that did not (a licence file in every packaged folder, and `THIRD_PARTY.md` in the main addon);
 - credits that do not ship with it (WFA-10, WFA-31): the main addon's `README.md` needs a `## Credits` section and
   its `THIRD_PARTY.md` a `## Players` (or the older `## Ideas and contributors`) section, each with some text under
   the heading;
@@ -44,7 +44,7 @@ from .lua import LONG_OPEN, LuaSyntaxError, read_source, tokenize
 __all__ = ["Policy", "check", "has_section", "licence_file", "main", "run_specs"]
 
 # Besides these, every top-level name starting with a dot (`.agents`, `.luacheckrc`, `.luarc.json`) is development.
-FORBIDDEN = ("AGENTS.md", "docs", "ruff.toml", "stylua.toml", "tests", "tools", "types")
+FORBIDDEN = ("AGENTS.md", "CLAUDE.md", "docs", "ruff.toml", "stylua.toml", "tests", "tools", "types")
 # What the client accepts for a texture, font or sound path given without its extension.
 EXTENSIONS = ("", ".tga", ".blp", ".png", ".jpg", ".ttf", ".otf", ".ogg", ".mp3")
 # A string.format spec in a file name (media\Numbers\%d): the path names every file it can fill in.

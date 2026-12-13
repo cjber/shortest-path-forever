@@ -6,6 +6,7 @@ manual-changelog:
 
 ignore:
   - AGENTS.md
+  - CLAUDE.md
   - forever-core
   - docs
   - tools
