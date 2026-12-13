@@ -631,7 +631,8 @@ class Reference:
             for v, ledge, land in arcs:
                 a, b = self._parts[u], self._parts[v]
                 if a != b:
-                    pair = ledge[2], land[2]
+                    # Reachability follows the attached faces. Only the fall charge uses record Z.
+                    pair = self.height(u, *ledge[:2]), self.height(v, *land[:2])
                     reverse.setdefault(b, []).append((a, pair, pair))
         self._reverse = reverse
         self._goal = self._required = None
@@ -771,16 +772,12 @@ class Reference:
             for v in self.adj.get(u, ()):
                 if (corridor is not None and (u, v) not in corridor) or v not in self.polys:
                     continue
-                # A cheaper bank, or level ground beside a directed slope, can be used
-                # between two points on the very same portal.
-                if (
-                    cur.previous is not None
-                    and cur.drop is None
-                    and v == cur.previous.poly
-                    and w >= weight(v)
-                    and not (self.polys[v]["steep"] and not self.polys[u]["steep"] and (u, v) in slopes)
-                ):
-                    continue
+                # A chord in v dominates going out and back across this portal unless
+                # u is cheaper or the earlier entry to v forbids that uphill chord.
+                if cur.previous is not None and cur.drop is None and v == cur.previous.poly and w >= weight(v):
+                    earlier = cur.previous.previous
+                    if (earlier.poly if earlier else None, v) not in slopes:
+                        continue
                 # A straight chord in a convex face travelled at the minimum weight
                 # is at least as cheap as leaving it and returning. Skip such loops
                 # before solving the more expensive shore and slope arrival functions.

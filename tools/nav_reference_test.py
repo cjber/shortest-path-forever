@@ -90,6 +90,42 @@ class WalkTest(unittest.TestCase):
         self.assertIsNotNone(walk)
         self.assertEqual(walk.polys, ["s", "w", "h", "steep", "t"])
 
+    def test_bank_allows_reentry_higher_on_the_same_steep_face(self):
+        a, b, c = (0, 0, 4), (10, -5, 1), (3, 7, 8)
+        ref = mesh(
+            {"slope": ([a, b, c], True), "bank": ([b, (12, 5, 3), c], False), "goal": ([a, c, (-11, 7, 6)], False)},
+            {("slope", "bank"): (b[:2], c[:2]), ("slope", "goal"): (a[:2], c[:2])},
+        )
+        start, goal = (7, -1, ref.height("slope", 7, -1)), (-3, 5, ref.height("goal", -3, 5))
+        for running in (False, True):
+            walk = ref.walk(start, goal, running=running)
+            self.assertIsNotNone(walk)
+            self.assertEqual(walk.polys, ["slope", "bank", "slope", "goal"])
+            self.assertAlmostEqual(walk.length, 14.04, places=2)
+
+    def test_reachability_indexes_the_attached_face_at_each_drop_end(self):
+        # Native off-mesh record heights may differ from the face below the same XY.
+        # Each half tests a steep entry whose eligibility changes between those heights.
+        cases = [
+            (lambda x, y: 10 + 2 * y, True, lambda x, y: 2, False, 10.4, 2, 0.1, -10),
+            (lambda x, y: 20, False, lambda x, y: 15 + y + 2, True, 20, 14.6, 8, -2.2),
+        ]
+        for upper, steep_upper, lower, steep_lower, ledge_z, land_z, start_y, goal_y in cases:
+            with self.subTest(steep_upper=steep_upper):
+                ref = mesh(
+                    {
+                        "upper": (square(0, 10, 0, 10, upper), steep_upper),
+                        "lower": (square(0, 10, -20, -2, lower), steep_lower),
+                    },
+                    {},
+                )
+                ref.drops["upper"] = [("lower", (5, 0, ledge_z), (5, -2, land_z))]
+                ref._clipped = {}
+                ref._index_reachability()
+                walk = ref.walk((5, start_y, upper(5, start_y)), (5, goal_y, lower(5, goal_y)), running=True)
+                self.assertIsNotNone(walk)
+                self.assertAlmostEqual(walk.cost, start_y + gen_nav.drop_cost(2, ledge_z - land_z) + abs(goal_y + 2))
+
     def test_steep_ground_is_left_only_below_its_entry(self):
         self.ref.adj["s"].discard("w")  # only the low entry is left
         self.assertIsNone(self.ref.walk((5, -5, 0), (15, 9, 9)))
