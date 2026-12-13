@@ -12,19 +12,59 @@ local _, ns = ...
 -- guardedFaction: curated landing guard witnesses in gen_transit.LIFT_GUARDS, not physical ownership.
 
 -- stylua: ignore
-ns.Docks[1001] = { map = 1, x = -4665.43, y = -1827.67, z = 85.405, site = "Great Lift", name = "Top" }
+ns.Docks[1001] = {
+	map = 1,
+	x = -4665.43,
+	y = -1827.67,
+	z = 85.405,
+	site = "Great Lift",
+	name = "Top",
+	walk = { map = 1, x = -4660.601, y = -1828.274, z = 85.705 },
+}
 
 -- stylua: ignore
-ns.Docks[1002] = { map = 1, x = -4665.43, y = -1827.67, z = -43.895, site = "Great Lift", name = "Bottom" }
+ns.Docks[1002] = {
+	map = 1,
+	x = -4665.43,
+	y = -1827.67,
+	z = -43.895,
+	site = "Great Lift",
+	name = "Bottom",
+	walk = { map = 1, x = -4667.004, y = -1823.172, z = -43.696 },
+}
 
 -- stylua: ignore
-ns.Docks[1003] = { map = 1, x = -5399.19, y = -2504.62, z = 89.021, site = "Freewind Post", name = "Top" }
+ns.Docks[1003] = {
+	map = 1,
+	x = -5399.19,
+	y = -2504.62,
+	z = 89.021,
+	site = "Freewind Post",
+	name = "Top",
+	walk = { map = 1, x = -5402.572, y = -2501.238, z = 89.33 },
+}
 
 -- stylua: ignore
-ns.Docks[1004] = { map = 1, x = -5399.19, y = -2504.62, z = -40.279, site = "Freewind Post", name = "Bottom" }
+ns.Docks[1004] = {
+	map = 1,
+	x = -5399.19,
+	y = -2504.62,
+	z = -40.279,
+	site = "Freewind Post",
+	name = "Bottom",
+	walk = { map = 1, x = -5400.195, y = -2509.244, z = -40.236 },
+}
 
 -- stylua: ignore
-ns.Docks[1005] = { map = 1, x = -1286.24, y = 189.72, z = 130.08, site = "Thunder Bluff, west lift", name = "Top" }
+ns.Docks[1005] = {
+	map = 1,
+	x = -1286.24,
+	y = 189.72,
+	z = 130.08,
+	site = "Thunder Bluff, west lift",
+	name = "Top",
+	walk = { map = 1, x = -1284.774, y = 185.111, z = 130.373 },
+}
 
 -- stylua: ignore
 ns.Docks[1006] = {
@@ -34,6 +74,7 @@ ns.Docks[1006] = {
 	z = 68.836,
 	site = "Thunder Bluff, west lift",
 	name = "Bottom",
+	walk = { map = 1, x = -1290.828, y = 189.094, z = 67.365 },
 }
 
 -- stylua: ignore
@@ -44,6 +85,7 @@ ns.Docks[1007] = {
 	z = 140.499,
 	site = "Thunder Bluff, north lift",
 	name = "Top",
+	walk = { map = 1, x = -1032.66, y = -26.324, z = 141.367 },
 }
 
 -- stylua: ignore
@@ -54,6 +96,7 @@ ns.Docks[1008] = {
 	z = 69.023,
 	site = "Thunder Bluff, north lift",
 	name = "Bottom",
+	walk = { map = 1, x = -1029.92, y = -31.883, z = 67.88 },
 }
 
 -- stylua: ignore
@@ -75,7 +118,15 @@ ns.Docks[1013] = { map = 0, x = 1544.24, y = 240.773, z = 55.718, site = "Underc
 ns.Docks[1014] = { map = 0, x = 1544.24, y = 240.773, z = -40.783, site = "Undercity, south lift", name = "Bottom" }
 
 -- stylua: ignore
-ns.Docks[1015] = { map = 0, x = -5164.24, y = 650.354, z = 349.52, site = "Gnomeregan lift", name = "Top" }
+ns.Docks[1015] = {
+	map = 0,
+	x = -5164.24,
+	y = 650.354,
+	z = 349.52,
+	site = "Gnomeregan lift",
+	name = "Top",
+	walk = { map = 0, x = -5163.769, y = 655.305, z = 348.815 },
+}
 
 -- stylua: ignore
 ns.Docks[1016] = { map = 0, x = -5164.24, y = 650.354, z = 249.438, site = "Gnomeregan lift", name = "Bottom" }
@@ -98,6 +149,7 @@ ns.Docks[1018] = {
 	z = 213.183,
 	site = "Searing Gorge, west scaffold lift",
 	name = "Level 3",
+	walk = { map = 0, x = -6905.827, y = -1211.718, z = 214.06 },
 }
 
 -- stylua: ignore
@@ -108,6 +160,7 @@ ns.Docks[1019] = {
 	z = 193.455,
 	site = "Searing Gorge, west scaffold lift",
 	name = "Level 2",
+	walk = { map = 0, x = -6903.584, y = -1201.668, z = 194.265 },
 }
 
 -- stylua: ignore
@@ -128,6 +181,7 @@ ns.Docks[1021] = {
 	z = 239.404,
 	site = "Searing Gorge, east scaffold lift",
 	name = "Top",
+	walk = { map = 0, x = -6895.353, y = -1338.282, z = 241.104 },
 }
 
 -- stylua: ignore
@@ -138,22 +192,63 @@ ns.Docks[1022] = {
 	z = 212.445,
 	site = "Searing Gorge, east scaffold lift",
 	name = "Bottom",
+	walk = { map = 0, x = -6901.566, y = -1334.056, z = 213.231 },
 }
 
 -- stylua: ignore
-ns.Docks[1023] = { map = 1, x = -4670.77, y = -1849.61, z = 85.409, site = "Great Lift", name = "Top" }
+ns.Docks[1023] = {
+	map = 1,
+	x = -4670.77,
+	y = -1849.61,
+	z = 85.409,
+	site = "Great Lift",
+	name = "Top",
+	walk = { map = 1, x = -4666.229, y = -1851.261, z = 85.705 },
+}
 
 -- stylua: ignore
-ns.Docks[1024] = { map = 1, x = -4670.77, y = -1849.61, z = -44.144, site = "Great Lift", name = "Bottom" }
+ns.Docks[1024] = {
+	map = 1,
+	x = -4670.77,
+	y = -1849.61,
+	z = -44.144,
+	site = "Great Lift",
+	name = "Bottom",
+	walk = { map = 1, x = -4670.124, y = -1845.735, z = -45.309 },
+}
 
 -- stylua: ignore
-ns.Docks[1025] = { map = 1, x = -5382.5, y = -2489.42, z = 89.025, site = "Freewind Post", name = "Top" }
+ns.Docks[1025] = {
+	map = 1,
+	x = -5382.5,
+	y = -2489.42,
+	z = 89.025,
+	site = "Freewind Post",
+	name = "Top",
+	walk = { map = 1, x = -5385.217, y = -2485.345, z = 89.33 },
+}
 
 -- stylua: ignore
-ns.Docks[1026] = { map = 1, x = -5382.5, y = -2489.42, z = -40.528, site = "Freewind Post", name = "Bottom" }
+ns.Docks[1026] = {
+	map = 1,
+	x = -5382.5,
+	y = -2489.42,
+	z = -40.528,
+	site = "Freewind Post",
+	name = "Bottom",
+	walk = { map = 1, x = -5385.206, y = -2492.127, z = -41.795 },
+}
 
 -- stylua: ignore
-ns.Docks[1027] = { map = 1, x = -1308.38, y = 185.29, z = 130.084, site = "Thunder Bluff, west lift", name = "Top" }
+ns.Docks[1027] = {
+	map = 1,
+	x = -1308.38,
+	y = 185.29,
+	z = 130.084,
+	site = "Thunder Bluff, west lift",
+	name = "Top",
+	walk = { map = 1, x = -1308.176, y = 180.404, z = 130.373 },
+}
 
 -- stylua: ignore
 ns.Docks[1028] = {
@@ -163,6 +258,7 @@ ns.Docks[1028] = {
 	z = 68.586,
 	site = "Thunder Bluff, west lift",
 	name = "Bottom",
+	walk = { map = 1, x = -1304.533, y = 185.867, z = 67.563 },
 }
 
 -- stylua: ignore
@@ -173,6 +269,7 @@ ns.Docks[1029] = {
 	z = 140.495,
 	site = "Thunder Bluff, north lift",
 	name = "Top",
+	walk = { map = 1, x = -1042.055, y = -47.78, z = 141.353 },
 }
 
 -- stylua: ignore
@@ -183,6 +280,7 @@ ns.Docks[1030] = {
 	z = 69.273,
 	site = "Thunder Bluff, north lift",
 	name = "Bottom",
+	walk = { map = 1, x = -1035.189, y = -45.072, z = 68.314 },
 }
 
 -- stylua: ignore

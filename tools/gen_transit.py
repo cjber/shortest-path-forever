@@ -766,6 +766,23 @@ def assignment(name, value):
     return ["-- stylua: ignore", name + " = " + render(value), ""]
 
 
+def add_lift_boarding(docks, routes):
+    # The shaft centre belongs to the timetable. Terrain generation locates the static lip where a walk ends.
+    lips = {}
+    with (ROOT / "tools/lift_boarding.csv").open() as stream:
+        for row in csv.DictReader(stream):
+            map_id = int(row["map"])
+            origin = (map_id, *(float(row[k]) for k in ("x", "y", "z")))
+            lips[origin] = location(map_id, (float(row[k]) for k in ("lip_x", "lip_y", "lip_z")))
+    for route in routes.values():
+        if route["kind"] == "lift":
+            for stop in route["stops"]:
+                dock = docks[stop["dock"]]
+                origin = (dock["map"], *(float(lua(dock[k])) for k in ("x", "y", "z")))
+                if origin in lips:
+                    dock["walk"] = lips[origin]
+
+
 def transport_output(docks, routes):
     lines = header("TransportAnimation + classic-db gameobject spawns; milliseconds, world yards.")
     lines += [
@@ -829,6 +846,7 @@ def main():
     passages = portals(triggers, teleports)
     walks = hops(triggers, teleports)
     doors = entrances(triggers, instance_triggers | forever_doors(triggers), instance_maps, tables["UiMapAssignment"])
+    add_lift_boarding(docks, routes)
     transport_lines = transport_output(docks, routes)
     covered = sum(not p.get("estimated") for p in paths)
     taxi_lines = header("TaxiNodes/TaxiPath/TaxiPathNode; InFlight classic directed durations (seconds).")

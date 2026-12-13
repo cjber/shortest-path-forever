@@ -106,6 +106,10 @@ check(1007, 1008, 0, 6)
 check(1008, 1007, 0, -6)
 check(1029, 1030, 0, -6)
 check(1030, 1029, 0, 6)
+for _, stops in ipairs({ { 1029, 1030 }, { 1030, 1029 } }) do
+	local stop = ns.Docks[stops[1]]
+	check(stops[1], stops[2], stop.walk.x - stop.x, stop.walk.y - stop.y)
+end
 check(1009, 1010, 0, -9)
 check(1010, 1009, 3, 3)
 

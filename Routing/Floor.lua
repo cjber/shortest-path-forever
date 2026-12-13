@@ -55,7 +55,7 @@ local here
 -- from a surface under you to a landing if you start there. A ride drops the height (Transport/Observer.lua).
 ---@class SPFFloorLanding
 ---@field map number
----@field lift SPFDock[]|number
+---@field lift number[]|number
 ---@field k number?
 ---@field cell number?
 ---@field z number?
@@ -209,44 +209,6 @@ local function Decode(map, missing)
 	end)
 end
 
--- Cars on the same lift can share landings. Cache the route-connected group under each dock.
-local liftStops = {}
-local function LiftStops(dock)
-	if liftStops[dock] ~= nil then
-		return liftStops[dock] or nil
-	end
-	local docks = { [dock] = true }
-	local changed = true
-	while changed do
-		changed = false
-		for _, route in pairs(ns.Routes or {}) do
-			if route.kind == "lift" then
-				for _, stop in ipairs(route.stops) do
-					if docks[stop.dock] then
-						for _, other in ipairs(route.stops) do
-							if not docks[other.dock] then
-								docks[other.dock], changed = true, true
-							end
-						end
-						break
-					end
-				end
-			end
-		end
-	end
-	local ends = {}
-	for id in pairs(docks) do
-		local spot = ns.Docks and ns.Docks[id]
-		if spot and spot.z then
-			ends[#ends + 1] = spot
-		end
-	end
-	for id in pairs(docks) do
-		liftStops[id] = #ends >= 2 and ends or false
-	end
-	return liftStops[dock] or nil
-end
-
 -- An isolated surface cannot walk onto another node. Keep border nodes and explicit links for the path search.
 local function CanLeave(st, s)
 	local C, x, y = st.C, s.gx, s.gy
@@ -267,7 +229,7 @@ local function CanLeave(st, s)
 end
 
 local function AtLift(map, x, y, dock)
-	local ends = LiftStops(dock)
+	local ends = ns.Model.LiftStops(dock)
 	local lift = ends or dock
 	local previous = landing
 	if previous and (previous.map ~= map or previous.lift ~= lift) then
@@ -318,7 +280,8 @@ local function AtLift(map, x, y, dock)
 		x, y = st.x0 + (gx + 0.5) * st.cs, st.y0 + (gy + 0.5) * st.cs
 	end
 	local stopNodes = {}
-	for _, stop in ipairs(ends) do
+	for _, id in ipairs(ends) do
+		local stop = ns.Docks[id]
 		local point = stop.walk or stop
 		local sk, sc = Grid.locate(st, point.x, point.y)
 		if sk == k then
@@ -377,7 +340,8 @@ local function AtLift(map, x, y, dock)
 			ns.WakeTravel()
 		end
 	end
-	for _, stop in ipairs(ends) do
+	for _, id in ipairs(ends) do
+		local stop = ns.Docks[id]
 		jobs[#jobs + 1] = Path.FindMany(map, stop.walk or stop, candidates, Resolve, nil, true, Resolve)
 	end
 end

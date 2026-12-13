@@ -203,13 +203,19 @@ are quantized to one eighth of a yard. For a decoded cell, `PathGrid.ceiling` re
 and source when terrain covers the layer, with a third return value for the structure height when present.
 When only a structure covers the layer, it returns the structure height and source.
 
-Boat and zeppelin walking endpoints are generated from nearby dry boarding surfaces in the bundled map. Transport coordinates remain the boat or airship position for timetable calculations.
+Boat and zeppelin walking endpoints are generated from nearby dry boarding surfaces in the bundled map.
+Their transport coordinates supply the timetable. Lift walking endpoints use the nearest dry, nonsteep native polygon
+within one walking cell horizontally and one player step vertically of the car. The car position seeds the terrain
+bake and supplies the timetable. The native lip supplies the floor probe and walking costs.
 
 After intentionally replacing shipped terrain, regenerate boarding endpoints and fixed-place walking costs from the repository root:
 
 ```sh
+python3 tools/bake_lift_boarding.py "$OUT"
+python3 tools/gen_transit.py --offline
 python3 tools/gen_routes.py --offline
 luajit tools/bake_walks.lua > Data/Walks.lua
+luajit tools/bake_walk_zones.lua > Data/WalkZones.lua
 ```
 
 TrinityCore replaces terrain extraction only. Route timings, lifts, portals and teleport destinations still

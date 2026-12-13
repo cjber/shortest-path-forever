@@ -39,23 +39,23 @@ local function Add(point)
 		out[#out + 1] = ("[%.17g,%.17g,%.17g]"):format(point.x, point.y, point.z)
 	end
 end
-if arg[2] == "lifts" then
-	local liftDocks = {}
-	for _, route in pairs(ns.Routes) do
-		if route.kind == "lift" then
-			for _, stop in ipairs(route.stops) do
-				liftDocks[stop.dock] = true
-			end
+-- Seed a lift by its car. The native baker finds its boarding lip from that origin.
+local liftDocks = {}
+for _, route in pairs(ns.Routes) do
+	if route.kind == "lift" then
+		for _, stop in ipairs(route.stops) do
+			liftDocks[stop.dock] = true
 		end
 	end
-	for id in pairs(liftDocks) do
-		local dock = ns.Docks[id]
+end
+for id, dock in pairs(ns.Docks) do
+	if liftDocks[id] then
+		Add(dock)
+	elseif arg[2] ~= "lifts" then
 		Add(dock.walk or dock)
 	end
-else
-	for _, dock in pairs(ns.Docks) do
-		Add(dock.walk or dock)
-	end
+end
+if arg[2] ~= "lifts" then
 	for _, node in pairs(ns.TaxiNodes) do
 		Add(node)
 	end

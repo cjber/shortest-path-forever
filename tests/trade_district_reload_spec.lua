@@ -125,6 +125,7 @@ end
 ns.PlanContext = {}
 
 for _, file in ipairs({
+	"Transport/Model.lua",
 	"Routing/PathGrid.lua",
 	"Routing/Path.lua",
 	"Routing/PathJobs.lua",

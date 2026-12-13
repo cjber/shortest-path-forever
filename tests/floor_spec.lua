@@ -35,7 +35,13 @@ ns.NearestDockSpot = function()
 		return nearDock, 5
 	end
 end
-for _, file in ipairs({ "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua", "Routing/Floor.lua" }) do
+for _, file in ipairs({
+	"Transport/Model.lua",
+	"Routing/PathGrid.lua",
+	"Routing/Path.lua",
+	"Routing/PathJobs.lua",
+	"Routing/Floor.lua",
+}) do
 	assert(loadfile(file))("ShortestPathForever", ns)
 end
 local Path, Grid, Floor = ns.Path, ns.PathGrid, ns.Floor
