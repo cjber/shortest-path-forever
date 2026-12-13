@@ -3,6 +3,7 @@ import os
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest.mock import patch
 
 from tools import nav_reference
 from tools.baker import gen_nav
@@ -241,6 +242,36 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(ref.nearest((5, 5, 0), 0.5, tile), ledge)
         self.assertIsNone(ref.nearest((5, 5, 0), 0.49, tile))
         self.assertIsNone(ref.nearest((5, 5, 3), 0.5, tile))
+
+    def test_drop_attachment_uses_owning_tiles_radius_and_climb(self):
+        # The ledge lies on the seam. Its own tile ends short of the endpoint and the adjacent tile overlaps it.
+        owner, neighbor = (32, 31), (31, 31)
+        start, end = (0.0, 5.0, 8.0), (1.0, 5.0, 0.0)
+        radius = 0.5
+        tiles = {
+            owner: (
+                [
+                    (0, square(-5, -0.25, 0, 10, lambda x, y: 8), False, False),
+                    (1, square(-1, 1.1, 0, 10), False, False),
+                ],
+                [],
+                [],
+                [(start, end, radius), (start, (1, 5, -4), radius), (start, (4, 5, 0), radius)],
+            ),
+            neighbor: (
+                [(0, square(0, 1, 0, 10, lambda x, y: 8), False, False), (1, square(1.25, 2, 0, 10), False, False)],
+                [],
+                [],
+                [],
+            ),
+        }
+        with (
+            patch.object(nav_reference.gen_nav, "configure"),
+            patch.object(nav_reference.gen_nav, "TILES", tiles, create=True),
+            patch.object(nav_reference.gen_nav, "read_tile", side_effect=tiles.__getitem__),
+        ):
+            ref = Reference(0)
+        self.assertEqual(ref.drops, {(owner, 0): [((neighbor, 1), start, end)]})
 
     def test_a_long_drop_lands_at_its_own_height(self):
         # A ledge 100 yd above the floor it drops to: the landing is looked up from its own height, not the ledge's,
