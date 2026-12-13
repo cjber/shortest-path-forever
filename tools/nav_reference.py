@@ -27,10 +27,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_nav  # noqa: E402
 from baker.geometry import (  # noqa: E402
-    drop_distance,
     height,
     height_interval,
     lerp,
+    nearest_point2,
     plane,
     point_in_convex,
     poly_distance,
@@ -101,7 +101,8 @@ class Reference:
         for rc in sorted(tiles or gen_nav.TILES):
             if rc in gen_nav.TILES:
                 for ledge, landing, radius in self._tile(rc, border):
-                    drops.append((gen_nav.tile_of(landing), rc, ledge, landing, radius))
+                    tile = tuple(int(32 - coordinate / gen_nav.T) for coordinate in landing[:2])
+                    drops.append((tile, rc, ledge, landing, radius))
         collision_tile, collision = None, None
         for tile, owner, ledge, landing, radius in sorted(drops):
             if not 0 < ledge[2] - landing[2] <= gen_nav.FALL_LIMIT:
@@ -148,7 +149,10 @@ class Reference:
             self.portal[((rc, i), (rc, j))] = (p1, p2)
         for key, i, lo, hi, z, at in edges:
             border.setdefault(key, []).append(((rc, i), lo, hi, z, at))
-        return drops
+        # read_tile exposes the endpoints used by the baker. Detour also records an individual
+        # horizontal attachment radius for each connection.
+        _, _, records = gen_nav.load_tile(gen_nav.TILES[rc])
+        return [(ledge, land, raw[1]) for (ledge, land), raw in zip(drops, records, strict=True)]
 
     def weak_components(self):
         """Group polygons joined by any portal or drop. Direction is enforced when searching for a walk."""
@@ -195,7 +199,7 @@ class Reference:
 
     def nearest(self, point, radius, tile):
         """Resolve an off-mesh endpoint in its native tile, within the record's radius and a player step."""
-        x, y, _ = point
+        x, y, z = point
         candidates = {
             k
             for bx in range(math.floor((x - radius) / 8), math.floor((x + radius) / 8) + 1)
@@ -203,9 +207,16 @@ class Reference:
             for k in self.cells.get((bx, by), ())
             if k[0] == tile
         }
-        near = ((drop_distance(point, self.polys[k]["pts"], radius), k) for k in candidates)
-        distance, k = min(near, default=(math.inf, None))
-        return k if math.isfinite(distance) else None
+        best = None
+        for k in candidates:
+            xy = nearest_point2(x, y, self.polys[k]["xy"])
+            gap = math.dist((x, y), xy)
+            dz = abs(self.height(k, *xy) - z)
+            if gap <= radius and dz <= gen_nav.PLAYER_STEP:
+                hit = math.hypot(gap, dz), k
+                if best is None or hit < best:
+                    best = hit
+        return best and best[1]
 
     def _crossings(self, u, w):
         """Clip the shared portal to where the two native surfaces are within a player step."""

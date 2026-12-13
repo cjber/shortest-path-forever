@@ -46,7 +46,6 @@ from baker.geometry import (
     clip_convex,
     clip_segment,
     downhill_portal,
-    drop_distance,
     height,
     nearest_point2,
     plane,
@@ -284,12 +283,12 @@ def walkable(pts, flags, area, typ):
 
 def read_tile(rc):
     """One tile's walkable polys as (local index, pts (X, Y, Z), water, steep), its intra-tile links, border edges
-    and the one-way drops the local bake emitted as off-mesh connections, as (start XYZ, end XYZ, attachment radius)."""
+    and the one-way drops the local bake emitted as off-mesh connections, as ((start X, Y, Z), (end X, Y, Z))."""
     verts, tile_polys, connections = load_tile(TILES[rc])
     pts_of = [[(verts[v * 3 + 2], verts[v * 3], verts[v * 3 + 1]) for v in pv] for pv, *_ in tile_polys]  # (X, Y, Z)
     ok = [bool(walkable(pts_of[i], flags, area, typ)) for i, (_, _, flags, area, typ) in enumerate(tile_polys)]
     # Detour holds (west, up, north); a connection's ends are in the same frame as the vertices
-    drops = [((pos[2], pos[0], pos[1]), (pos[5], pos[3], pos[4]), radius) for pos, radius, _, _ in connections]
+    drops = [((pos[2], pos[0], pos[1]), (pos[5], pos[3], pos[4])) for pos, _, _, _ in connections]
     polys, links, border, open_edges = [], [], [], []
     for i, (_pv, pn, _flags, area, _typ) in enumerate(tile_polys):
         if not ok[i]:
@@ -339,10 +338,6 @@ def match_borders(border):
 
 def gid(rc, i):
     return ORD[rc] << 16 | i
-
-
-def tile_of(point):
-    return int(32 - point[0] / T), int(32 - point[1] / T)
 
 
 def blocked_fall(collision, ledge, land):
@@ -443,7 +438,7 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
 
     def nearest(polys, base, points):
         """The dense id of the poly of a tile nearest each point, or -1 for a tile with none. Polys are bucketed by
-        their horizontal bounds and searched only inside each connection's attachment radius."""
+        their horizontal bounds and searched ring by ring outward, as a continent has tens of thousands of drops."""
         if not points or not polys:
             return [-1] * len(points)
         buckets = defaultdict(list)
@@ -453,27 +448,33 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
                 for by in range(int(min(ys) // DROP_BUCKET), int(max(ys) // DROP_BUCKET) + 1):
                     buckets[(bx, by)].append(n)
         found = []
-        for point, radius in points:
-            x, y, _ = point
-            best = (math.inf, -1)
-            seen = set()
-            for bx in range(math.floor((x - radius) / DROP_BUCKET), math.floor((x + radius) / DROP_BUCKET) + 1):
-                for by in range(math.floor((y - radius) / DROP_BUCKET), math.floor((y + radius) / DROP_BUCKET) + 1):
-                    for n in buckets.get((bx, by), ()):
-                        if n not in seen:
-                            seen.add(n)
-                            distance = drop_distance(point, polys[n][1], radius)
-                            if distance < best[0]:
-                                best = (distance, base + n)
+        for point in points:
+            cx, cy = int(point[0] // DROP_BUCKET), int(point[1] // DROP_BUCKET)
+            best, seen, ring = (math.inf, -1), set(), 0
+            # a poly first met in ring k is at least (k - 1) buckets away horizontally
+            while (ring - 1) * DROP_BUCKET <= best[0]:
+                for bx in range(cx - ring, cx + ring + 1):
+                    for by in range(cy - ring, cy + ring + 1):
+                        if max(abs(bx - cx), abs(by - cy)) != ring:
+                            continue
+                        for n in buckets.get((bx, by), ()):
+                            if n not in seen:
+                                seen.add(n)
+                                d = poly_distance(point, polys[n][1])
+                                if d < best[0]:
+                                    best = (d, base + n)
+                ring += 1
             found.append(best[1])
         return found
+
+    def tile_of(point):
+        return int(32 - point[0] / T), int(32 - point[1] / T)
 
     def land_drops(rc, ends, polys, base):
         if not ends:
             return
-        for (a, ledge, land, _), b in zip(ends, nearest(polys, base, [(e[2], e[3]) for e in ends]), strict=True):
+        for (a, ledge, land), b in zip(ends, nearest(polys, base, [e[2] for e in ends]), strict=True):
             if a < 0 or b < 0:
-                BLOCKED_DROPS.add((ledge, land))
                 continue
             arcs[rc].append((a, b, ledge, land))
 
@@ -482,9 +483,9 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
         BASE[rc] = base = len(parent)
         loc = {i: base + n for n, (i, _, _, _) in enumerate(polys)}
         walk.add_tile(polys, links, loc, edges)
-        drops = [d for d in drops if tile_of(d[1]) in TILES]
-        for (ledge, land, radius), a in zip(drops, nearest(polys, base, [(d[0], d[2]) for d in drops]), strict=True):
-            landing[tile_of(land)].append((a, ledge, land, radius))
+        drops = [(ledge, land) for ledge, land in drops if tile_of(land) in TILES]
+        for (ledge, land), a in zip(drops, nearest(polys, base, [ledge for ledge, _ in drops]), strict=True):
+            landing[tile_of(land)].append((a, ledge, land))
         ends = landing.pop(rc, [])
         land_drops(rc, ends, polys, base)
         parent.extend(range(base, base + len(polys)))
@@ -860,7 +861,7 @@ def rasterize_layers(polys, adj, portal, bounds, walled_anchor=None):
     return layers
 
 
-def pick_surface(layers, polys, candidates, x, y, z, radius):
+def pick_surface(layers, polys, candidates, x, y, z):
     """The (cell, layer) of the poly an endpoint lies on, chosen by the poly's own height at the point rather than
     the nearest cell anchor within CLIMB. candidates is (cell, dx, dy), the endpoint's own cell first."""
     best, rank = None, None
@@ -869,12 +870,11 @@ def pick_surface(layers, polys, candidates, x, y, z, radius):
             poly = polys[pid]
             # the heightfield samples points the simplified navmesh outline may just miss, so a poly within a step
             # outside the endpoint counts as the same surface
-            px, py = nearest_point2(x, y, poly["pts"])
-            dist = math.hypot(px - x, py - y)
-            if dist > radius:
+            dist = poly_distance2(x, y, poly["pts"])
+            if dist > MARGIN:
                 continue
-            gap = abs(height(poly, px, py) - z)
-            if gap > PLAYER_STEP:
+            gap = abs(height(poly, x, y) - z)
+            if gap > CLIMB:
                 continue
             r = (gap, dist, 0 if (dx == 0 and dy == 0) else 1, abs(dx) + abs(dy), dx, dy)
             if rank is None or r < rank:
@@ -1283,17 +1283,17 @@ def rasterize_tile(rc):
     # Ledge drops: the local bake's one-way off-mesh connections, from a ledge to a landing below it, as the surface
     # nodes the local bake's endpoints stand on. The fall costs free fall's time in running yards on top of the
     # horizontal step.
-    def surface_at(x, y, z, radius):
+    def surface_at(x, y, z):
         """The grid surface (cell, layer) of the navmesh poly an endpoint lies on: the poly that contains the point
         (or is within a step of its simplified outline) and whose own height there is the drop's, not the nearest
         cell anchor. The poly may be rasterized in a neighbouring cell (a narrow ledge, or a landing just across a
         cell boundary), so look one cell out."""
-        return pick_surface(layers, polys, around(x, y), x, y, z, radius)
+        return pick_surface(layers, polys, around(x, y), x, y, z)
 
-    for (x0, y0, z0), (x1, y1, z1), radius in read_tile(rc)[3]:
+    for (x0, y0, z0), (x1, y1, z1) in read_tile(rc)[3]:
         if ((x0, y0, z0), (x1, y1, z1)) in BLOCKED_DROPS:
             continue
-        ledge, landing = surface_at(x0, y0, z0, radius), surface_at(x1, y1, z1, radius)
+        ledge, landing = surface_at(x0, y0, z0), surface_at(x1, y1, z1)
         if ledge is None or landing is None:
             continue
         (i, la), (j, lb) = ledge, landing
