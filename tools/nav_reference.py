@@ -180,8 +180,10 @@ class Reference:
         def state(poly, z):
             return (poly, round(z, 2)) if self.polys[poly]["steep"] else (poly, None)
 
-        s0 = state(s, a[2])
-        dist, prev, at, entry = {s0: 0.0}, {}, {s0: (a[0], a[1])}, {s0: a[2]}
+        start_z = self.height(s, *a[:2])
+        goal_z = self.height(t, *goal)
+        s0 = state(s, start_z)
+        dist, prev, at, entry = {s0: 0.0}, {}, {s0: (a[0], a[1])}, {s0: start_z}
         heap = [(math.dist(at[s0], goal), 0.0, s0)]
         end = None
         while heap:
@@ -189,7 +191,7 @@ class Reference:
             if d > dist[su]:
                 continue
             u = su[0]
-            if u == t:
+            if u == t and (not self.polys[u]["steep"] or goal_z <= entry[su] + 0.01):
                 end = su
                 break
             steps = [(w, None) for w in self.adj.get(u, ()) if w in self.polys]

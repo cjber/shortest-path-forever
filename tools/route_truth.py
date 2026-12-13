@@ -113,13 +113,13 @@ class Truth:
     def ray(self, start, p, q):
         """Detour's raycast from poly start at p toward q: the poly q's (x, y) is reached in, else None."""
         g, d = self.g, (q[0] - p[0], q[1] - p[1])
-        cur, prev, z, seen = start, None, p[2], set()
+        cur, prev, z, seen = start, None, g.height(start, *p[:2]), set()
         while cur not in seen:
             seen.add(cur)
             poly = g.polys[cur]
             xy = poly["xy"]
             if point_in_convex(q[0], q[1], xy):
-                return cur
+                return cur if not poly["steep"] or g.height(cur, *q[:2]) <= z + 0.01 else None
             n = len(xy)
             area = sum(xy[i][0] * xy[(i + 1) % n][1] - xy[(i + 1) % n][0] * xy[i][1] for i in range(n))
             t_exit = math.inf
@@ -154,7 +154,7 @@ class Truth:
             return "outside", math.inf, False
         (kp, dp), (kq, dq) = self.on(p), self.on(q)
         off = dp > ZTOL or dq > ZTOL
-        if not (jump or off) and (kp == kq or self.ray(kp, p, q) == kq):
+        if not (jump or off) and self.ray(kp, p, q) == kq:
             return "on-mesh", math.dist(p[:2], q[:2]), False
         # An end off the navmesh is located as nav_reference does, on the nearest poly.
         walk = self.g.walk(p, q) if off else self.g.walk(p, q, (kp, kq))

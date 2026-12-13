@@ -3,6 +3,7 @@ import unittest
 
 from tools.baker.geometry import plane
 from tools.nav_reference import Reference, funnel
+from tools.route_truth import Truth
 
 
 class FunnelTest(unittest.TestCase):
@@ -75,6 +76,23 @@ class WalkTest(unittest.TestCase):
     def test_steep_ground_is_left_only_below_its_entry(self):
         self.ref.adj["s"].discard("w")  # only the low entry is left
         self.assertIsNone(self.ref.walk((5, -5, 0), (15, 9, 9)))
+
+    def test_goal_on_steep_face_requires_a_high_enough_entry(self):
+        truth = Truth.__new__(Truth)
+        truth.g, truth.crop = self.ref, (-20, 30, -20, 30)
+        # Packed heights can coincide even when the actual surface rises.
+        low, high = (5, 2, 5), (5, 8, 5)
+        self.assertIsNone(truth.ray("steep", low, high))
+        self.assertIsNone(truth.ray("s", (5, -5, 0), high))
+        self.assertEqual(truth.segment(high, low, False)[0], "on-mesh")
+        self.assertEqual(truth.segment(low, high, False)[0], "bend")
+        self.assertEqual(self.ref.walk(low, high).polys, ["steep", "s", "w", "h", "steep"])
+        self.ref.adj["s"].remove("w")
+        self.assertIsNone(self.ref.walk(low, high))
+        self.assertIsNone(self.ref.walk(low, (5, 4, 5)))
+        self.assertIsNone(truth.ray("steep", low, (5, 4, 5)))
+        self.assertEqual(truth.segment(low, high, False)[0], "no-walk")
+        self.assertIsNotNone(self.ref.walk(high, low))
 
     def test_a_point_far_off_the_mesh_has_no_poly(self):
         self.assertEqual(self.ref.locate((5, -5, 0)), "s")
