@@ -46,12 +46,15 @@
 ---@field NearbyRoles SPFNearbyRolesAPI the class, portal and battlemaster groups (UI/NearbyRoles.lua)
 ---@field NearbyProfessions SPFNearbyProfessionsAPI the "Only my professions" shop rule (UI/NearbyProfessions.lua)
 ---@field NearbyServices SPFNearbyServices
+---@field NearbyChoice SPFNearbyChoiceAPI
 ---@field NearbyRank SPFNearbyRankAPI the travel-time ranking and the walks it is built on (UI/NearbyRank.lua)
 ---@field NearbyIndex SPFNearbyIndexAPI the sliced QuestieDB index producer (UI/NearbyIndex.lua)
 ---@field NearbyGroups SPFNearbyGroups the vendor and service groups the list and the map share (UI/NearbyGroups.lua)
 ---@field TownServiceChoices SPFTownServiceChoice[] the town services' four levels (UI/TownServiceFilters.lua)
 ---@field RefreshTownServices fun() redraws the town services on the world map (UI/TownServices.lua)
 ---@field RefreshNearbyTab fun() shows or hides the Nearby services tab as the setting says (UI/ServicesPanel.lua)
+---@field ServicesChanged? fun() clears and ranks Nearby services again when the panel is visible (UI/ServicesPanel.lua)
+---@field ServicesRow SPFServicesRowAPI row builders and painting for the Nearby services panel (UI/ServicesRow.lua)
 ---@field ServiceOnMap fun(group: SPFNearbyGroup): boolean? whether a service's pins show on the map (UI/ServicesPanel.lua)
 ---@field SetServiceOnMap fun(group: SPFNearbyGroup, shown: boolean) switches a service's pins on the map (UI/ServicesPanel.lua)
 ---@field RefreshMapButton fun() shows or hides the Nearby services map button as the setting says (UI/MapButton.lua)
@@ -78,6 +81,7 @@
 ---@field ForgetKeptJourney fun()
 ---@field EstimateContextRevision fun(): integer
 ---@field WorldPoint fun(uiMapID: integer, x: number, y: number): SPFPoint?
+---@field WorldPosition fun(uiMapID: integer, x: number, y: number): SPFPoint?
 ---@field FarmingCursor SPFFarmingCursorFactory
 ---@field JourneyRoutePolicy fun(): SPFRoutePolicy
 ---@field APIStops SPFAPIStops the public API journey state and stop observers (Core/APIStops.lua)

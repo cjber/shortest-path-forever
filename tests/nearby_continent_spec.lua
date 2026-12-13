@@ -37,13 +37,28 @@ local NPCS = {
 	[7201] = { "Far bookseller", { [10] = { { 8, 8 } } }, "A", flags.VENDOR, "Book Vendor" },
 	-- A repairer on a map only a teleport reaches: the planner decides whether any journey gets there.
 	[7301] = { "Teleport repairer", { [12] = { { 5, 5 } } }, "A", flags.REPAIR, "Blacksmith" },
+	-- Tiered bullet vendors abroad only: 7401 sells level 60 bullets (unusable at 40), 7402 sells level 30 bullets.
+	[7401] = { "High-level bullet vendor", { [10] = { { 1, 1 } } }, "A", flags.VENDOR, "Ammunition" },
+	[7402] = { "Usable bullet vendor", { [10] = { { 2, 2 } } }, "A", flags.VENDOR, "Ammunition" },
+	-- Food vendors: local tier 5 (7501), distant local profession-gated tier 25 (7502), foreign tier 25 (7503).
+	[7501] = { "Local bread vendor", { [11] = { { 1, 1 } } }, "A", flags.VENDOR, "Baker" },
+	[7502] = { "Hidden local feast vendor", { [11] = { { 90, 90 } } }, "A", flags.VENDOR, "Chef" },
+	[7503] = { "Foreign feast vendor", { [10] = { { 5, 5 } } }, "A", flags.VENDOR, "Chef" },
 }
 local npcIDs = {}
 for id in pairs(NPCS) do
 	npcIDs[#npcIDs + 1] = id
 end
 table.sort(npcIDs)
-local items = { [2555] = { { 7201 }, 9, 0, "Recipe: Swiftness Potion" } }
+local items = {
+	[2555] = { { 7201 }, 9, 0, "Recipe: Swiftness Potion", 0 },
+	[9401] = { { 7401 }, 6, 3, "Thorium Shells", 60 },
+	[9402] = { { 7402 }, 6, 3, "Solid Shot", 30 },
+	[9501] = { { 7501 }, 0, 0, "Tough Hunk of Bread", 5 },
+	[9502] = { { 7502 }, 0, 0, "Tailor Feast", 25 },
+	[9503] = { { 7503 }, 0, 0, "Foreign Feast", 25 },
+}
+local itemIDs = { 2555, 9401, 9402, 9501, 9502, 9503 }
 local lib = {
 	Enum = { npcFlags = flags, byExpansion = { Classic = { npcFlags = flags } } },
 	Support = {
@@ -70,7 +85,7 @@ local lib = {
 	},
 	Item = {
 		GetAllIds = function()
-			return { 2555 }
+			return itemIDs
 		end,
 		GetAll = function(id, fields)
 			assert(#fields == 5)
@@ -184,7 +199,18 @@ local env = setmetatable({
 env._G = env
 local ForeverCore = dofile("tests/forever_core.lua")
 local coreNs = ForeverCore.load(env, "ForeverCore", { "Locales/enUS.lua", "Core/Text.lua" })
-env.ForeverCore = { Text = coreNs.Text }
+local foldedForeign = 0
+local realFold = coreNs.Text.Fold
+env.ForeverCore = {
+	Text = {
+		Fold = function(text)
+			if text == "Ironforge shaman trainer" then
+				foldedForeign = foldedForeign + 1
+			end
+			return realFold(text)
+		end,
+	},
+}
 
 local ns = {
 	Init = function(fn)
@@ -203,9 +229,11 @@ local ns = {
 	},
 	-- Spawn maps are continents: 0 the other one, 1 the player's, 3 a teleport-only one. 1439 is the player's own.
 	WorldPosition = function(uiMap, x, y)
-		return { map = uiMap == 1439 and 1 or uiMap, x = x * 1000, y = y * 1000 }
+		return { map = uiMap == 1439 and 1 or uiMap, x = x * 3000, y = y * 3000 }
 	end,
 	ClassTrainers = { [7101] = 7, [7102] = 7, [7103] = 7 },
+	Food = { 9501, 9502, 9503 },
+	ItemProfessions = { [9502] = { 197 } },
 	ProfessionTrainers = {
 		[7001] = 171,
 		[7002] = 171,
@@ -353,7 +381,7 @@ assert(#navigated == 1 and navigated[1].npc == 7201, "then it is the journey")
 -- When the ranking finds no way to any candidate, say so on screen and start nothing.
 navigated, notices = {}, {}
 ns.NearbyRank.Choose = function(_, _, _, _, callback)
-	callback(nil)
+	callback(nil, "unreachable")
 	return function() end
 end
 env.SlashCmdList.SPFNEAR("profession:171")
@@ -371,3 +399,137 @@ env.SlashCmdList.SPFNEAR("class")
 assert(navigated[1] and navigated[1].npc == 7102, "a local group falls back to its nearest")
 
 print("nearby_continent: every eligible provider abroad is ranked, and only the planner chooses: ok")
+
+-- A transient estimate answer (loading, combat, a refused origin) is no refusal: the row waits and the command
+-- starts nothing and says nothing.
+local function chooseWith(reason)
+	ns.NearbyRank.Choose = function(candidates, _, _, _, callback)
+		ranked = { candidates = candidates }
+		callback(nil, reason)
+		return function() end
+	end
+end
+navigated, notices = {}, {}
+chooseWith("loading")
+env.SlashCmdList.SPFNEAR("profession:171")
+assert(#notices == 0 and #navigated == 0, "a transient answer is no refusal")
+chooseWith("unreachable")
+env.SlashCmdList.SPFNEAR("profession:171")
+assert(#notices == 1 and notices[1] == "No way there from here.", "only every unreachable candidate says no way")
+
+-- The panel is told to rank again when the choice ends without a journey.
+local idled
+chooseWith("unreachable")
+navigated, notices = {}, {}
+ns.NearbyChoice.Travel("profession:171", here1, nil, nil, function()
+	idled = true
+end)
+assert(idled, "a choice that starts no journey asks the panel to rank again")
+
+-- A newer pick from another row cancels the choice still running.
+local requests = 0
+ns.PlayerPicked = function()
+	requests = requests + 1
+end
+ns.PlayerRequests = function()
+	return requests
+end
+local pendingChoice
+ns.NearbyRank.Choose = function(_, _, _, _, callback)
+	pendingChoice = callback
+	return function() end
+end
+navigated = {}
+env.SlashCmdList.SPFNEAR("profession:171")
+local newer = ns.NearbyServices.Shortlist("class", here1, 1)[1]
+ns.NearbyServices.Navigate("class", newer)
+assert(#navigated == 1, "the newer pick starts its journey")
+pendingChoice(ranked.candidates[1])
+assert(#navigated == 1 and navigated[1].npc == newer.npc, "the older choice does not overwrite it")
+
+-- With no estimate to make and every candidate abroad, nothing is started.
+local realEstimateIn = ns.EstimateIn
+ns.EstimateIn = nil
+navigated, notices = {}, {}
+env.SlashCmdList.SPFNEAR("profession:171")
+assert(#navigated == 0, "no estimate abroad starts no journey")
+ns.EstimateIn = realEstimateIn
+
+-- NPC 7301 on a teleport-only map (map 3): shortlisted abroad so the planner decides reachability.
+local repairers = ns.NearbyServices.Shortlist("repair", here1, 5)
+assert(ids(repairers) == "7301", "teleport-only map repairer is shortlisted abroad: " .. ids(repairers))
+navigated, notices, ranked = {}, {}, nil
+ns.NearbyRank.Choose = function(candidates, _, _, _, callback)
+	ranked = { candidates = candidates }
+	callback(candidates[1])
+	return function() end
+end
+env.SlashCmdList.SPFNEAR("repair")
+assert(ranked and ids(ranked.candidates) == "7301", "repair slash command ranks 7301")
+assert(#navigated == 1 and navigated[1].npc == 7301, "reachable 7301 starts a journey")
+navigated, notices = {}, {}
+chooseWith("unreachable")
+env.SlashCmdList.SPFNEAR("repair")
+assert(#notices == 1 and notices[1] == "No way there from here." and #navigated == 0, "unreachable 7301 says no way")
+
+-- A tiered group abroad offers only vendors with a usable tier for the player's level (level 40).
+local bullets = ns.NearbyServices.Shortlist("bullets", here1, 5)
+assert(ids(bullets) == "7402", "tiered foreign group skips vendor with only level 60 bullets: " .. ids(bullets))
+
+-- Better rows stay on this continent and apply the same profession eligibility as Shortlist.
+ns.db.onlyMyProfessions = true
+local foodSections = ns.NearbyServices.Sections(here1, "")
+local vendors = assert(sectionOf(foodSections, "vendors"))
+local betterFood
+for _, r in ipairs(vendors.rows) do
+	if r.id == "better:food" then
+		betterFood = r
+	end
+end
+assert(not betterFood, "hidden local vendor's tier never produces a better row pointing abroad")
+ns.db.onlyMyProfessions = false
+
+-- Shortlist matches this continent first and does not fold foreign places when this continent hits.
+foldedForeign = 0
+local localMatch = ns.NearbyServices.Shortlist("class", here1, 5, "Darnassus")
+assert(ids(localMatch) == "7101", "local search finds local trainer")
+assert(foldedForeign == 0, "local search does not fold foreign places: " .. foldedForeign)
+local foreignMatch = ns.NearbyServices.Shortlist("class", here1, 5, "Ironforge")
+assert(ids(foreignMatch) == "7103", "foreign search finds foreign trainer when local gives nothing")
+assert(foldedForeign > 0, "foreign search folds foreign places when local gives nothing")
+
+-- /spfnear calls Shortlist once (inside Travel), and Travel gives the notice for an empty list.
+local shortlistCalls, foreignCalls = 0, 0
+local realShortlist = ns.NearbyServices.Shortlist
+local realForeign = ns.NearbyChoice.Foreign
+ns.NearbyServices.Shortlist = function(...)
+	shortlistCalls = shortlistCalls + 1
+	return realShortlist(...)
+end
+ns.NearbyChoice.Foreign = function(...)
+	foreignCalls = foreignCalls + 1
+	return realForeign(...)
+end
+navigated, notices = {}, {}
+chooseWith("unreachable")
+env.SlashCmdList.SPFNEAR("profession:171")
+assert(shortlistCalls == 1, "/spfnear calls Travel's Shortlist once, got " .. shortlistCalls)
+assert(foreignCalls == 1, "/spfnear shortlists only once (not before Travel), got " .. foreignCalls)
+shortlistCalls, navigated, notices = 0, {}, {}
+local emptyIdled = false
+ns.NearbyChoice.Travel("entrance:33", here1, nil, nil, function()
+	emptyIdled = true
+end)
+assert(shortlistCalls == 1, "Travel calls Shortlist once for empty group")
+assert(#notices == 1 and notices[1] == "No way there from here.", "empty Travel says no way")
+assert(emptyIdled, "empty Travel calls whenIdle")
+ns.NearbyServices.Shortlist = realShortlist
+
+-- Sections uses FirstForeign rather than sorting every foreign place through Choice.Foreign.
+foreignCalls = 0
+local sec = ns.NearbyServices.Sections(here1, "")
+local tr = assert(sectionOf(sec, "trainers"))
+local alch = assert(rowOf(tr, "Alchemy"))
+assert(alch.foreign and alch.npc.id == 7001, "Sections still picks the first foreign alchemist")
+assert(foreignCalls == 0, "Sections never sorts all foreign places via Choice.Foreign: " .. foreignCalls)
+ns.NearbyChoice.Foreign = realForeign

@@ -73,7 +73,7 @@ local function drain()
 end
 
 local function candidateAt(x)
-	return { map = 1, x = 0.5, y = 0.5 - x / 50000 }
+	return { map = 1, x = 0.5, y = 0.5 - x / 50000, world = { map = 1, x = x, y = 0 } }
 end
 
 local function rankCandidate(candidate, walks, callback)

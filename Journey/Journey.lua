@@ -89,6 +89,9 @@ function ns.TravelPolicyChanged()
 	if ns.ItineraryChanged then
 		ns.ItineraryChanged(true)
 	end
+	if ns.ServicesChanged then
+		ns.ServicesChanged()
+	end
 	ns.WakeTravel()
 end
 

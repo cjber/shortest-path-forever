@@ -248,4 +248,151 @@ assert(#notices == 1 and notices[1] == "No way there from here.", "no route abro
 assert(#routed == 0, "and starts no journey")
 avoid({})
 
+-- NearbyRank.Groups checks place.world.map == here.map before calling Spawn(place) (so foreign places never
+-- invoke WorldPoint / decode a foreign cluster). Use a fresh place not already cached in NearbyRank's spawns table.
+do
+	local wpCalls = 0
+	local realWP = ns.WorldPoint
+	ns.WorldPoint = function(...)
+		wpCalls = wpCalls + 1
+		return realWP(...)
+	end
+	local freshForeign = {
+		id = 9999,
+		map = 1458,
+		x = 0.5,
+		y = 0.5,
+		name = "Undercity Vendor",
+		world = { map = 0, x = 1600, y = 240 },
+	}
+	local done
+	ns.NearbyRank.MeasureWalks({ freshForeign }, function()
+		done = true
+	end, 1439, 0.5, 0.5)
+	settle()
+	ns.WorldPoint = realWP
+	assert(done, "MeasureWalks finished for foreign place")
+	assert(wpCalls == 0, "Groups never calls Spawn/WorldPoint for places on another continent: " .. wpCalls)
+end
+
+-- NearbyRank's second pass skips candidates whose first pass already returned "unreachable", keeping the reason.
+do
+	local c1 = { id = 1, map = 0, x = 0.1, y = 0.1, name = "A", world = { map = 0, x = 1, y = 1 } }
+	local c2 = { id = 2, map = 0, x = 0.2, y = 0.2, name = "B", world = { map = 0, x = 2, y = 2 } }
+	local c3 = { id = 3, map = 0, x = 0.3, y = 0.3, name = "C", world = { map = 0, x = 3, y = 3 } }
+	local calls = 0
+	local rank = ns.NearbyRank.New({ c1, c2, c3 }, function()
+		calls = calls + 1
+		return nil, "unreachable"
+	end, 1439, 0.5, 0.5)
+	local more
+	repeat
+		local _, _, again = rank:Step()
+		more = again
+	until not more
+	assert(calls == 3, "second pass skips first-pass unreachable candidates (expected 3 calls, got " .. calls .. ")")
+	assert(rank.reason == "unreachable", "all-unreachable reason is preserved: " .. tostring(rank.reason))
+
+	-- Mixed unreachable + transient loading: unreachable is skipped on pass 2, loading still runs pass 2 and keeps
+	-- reason nil (transient, not a refusal).
+	calls = 0
+	local mixed = ns.NearbyRank.New({ c1, c2 }, function(_, _, _, _, _, _, _, _, place)
+		calls = calls + 1
+		if place == c1 then
+			return nil, "unreachable"
+		end
+		return nil, "loading"
+	end, 1439, 0.5, 0.5)
+	repeat
+		local _, _, again = mixed:Step()
+		more = again
+	until not more
+	assert(calls == 3, "mixed pass skips unreachable on pass 2 and re-checks loading (got " .. calls .. ")")
+	assert(mixed.reason == nil, "mixed unreachable + loading is not a refusal")
+end
+
+-- real ns.TravelPolicyChanged clears and re-ranks a visible ServicesPanel after transports are allowed again.
+do
+	local frame, region, frames = assert(loadfile("tests/services_panel_frames.lua"))()
+	local origCreateFrame = env.CreateFrame
+	local origQuestMap = env.QuestMapFrame
+	local origEventUtil = env.EventUtil
+	local origZone, origSubZone = env.GetZoneText, env.GetSubZoneText
+	local origNormal = env.NORMAL_FONT_COLOR
+	local origCore = env.ForeverCore
+	local origNewTicker = env.C_Timer.NewTicker
+	local tab
+	env.CreateFrame = frame
+	env.QuestMapFrame = frame("Frame")
+	env.QuestMapFrame.ContentsAnchor = frame("Frame")
+	env.EventUtil = {
+		ContinueOnAddOnLoaded = function(_, fn)
+			fn()
+		end,
+	}
+	env.GetZoneText = function()
+		return "Darkshore"
+	end
+	env.GetSubZoneText = function()
+		return "Auberdine"
+	end
+	env.NORMAL_FONT_COLOR = { r = 1, g = 0.82, b = 0 }
+	env.C_Timer.NewTicker = function()
+		return { Cancel = function() end }
+	end
+	env.ForeverCore = setmetatable({
+		QuestLogTabs = {
+			Register = function(_, spec)
+				tab = spec
+				return { Icon = region() }
+			end,
+			SetTabShown = function() end,
+		},
+	}, { __index = origCore })
+	ns.FormatCountdown = function(ms)
+		local s = math.ceil(ms / 1000)
+		return ("%d:%02d"):format(math.floor(s / 60), s % 60)
+	end
+	ns.TownServiceFilterable = function()
+		return false
+	end
+	ns.Art = {
+		Fit = function() end,
+		Icon = function() end,
+		RowArt = function() end,
+		Band = function() end,
+		CoverFrame = function() end,
+		GroupArt = function() end,
+	}
+	driver.load("UI/ServicesRow.lua")
+	driver.load("UI/ServicesPanel.lua")
+	assert(tab, "ServicesPanel registered its tab")
+
+	avoid(avoided)
+	tab.shown(true)
+	settle()
+	local function alchRow()
+		for _, f in ipairs(frames) do
+			if f.key == "profession:171" and f.Item and f:IsShown() then
+				return f
+			end
+		end
+	end
+	local row = assert(alchRow(), "Alchemy row shown")
+	assert(row.unreachable and row.Detail:GetText() == "No way there from here.", "avoided sea routes leave no way")
+
+	-- Clear avoided transports through the real ns.TravelPolicyChanged(): panel clears and re-ranks to 7007.
+	ns.charDB.avoided = {}
+	ns.TravelPolicyChanged()
+	assert(not row.unreachable and row.place == nil, "TravelPolicyChanged clears the stale no-way answer")
+	settle()
+	row = assert(alchRow())
+	assert(row.place and row.place.id == 7007, "TravelPolicyChanged re-ranks to Thelsamar's alchemist (7007)")
+
+	tab.shown(false)
+	env.CreateFrame, env.QuestMapFrame, env.EventUtil = origCreateFrame, origQuestMap, origEventUtil
+	env.GetZoneText, env.GetSubZoneText, env.NORMAL_FONT_COLOR = origZone, origSubZone, origNormal
+	env.ForeverCore, env.C_Timer.NewTicker = origCore, origNewTicker
+end
+
 print("nearby_continent_rank: the estimate chooses among every provider abroad: ok")

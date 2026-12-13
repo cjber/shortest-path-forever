@@ -33,17 +33,18 @@ end
 env.UnitIsUnit = function()
 	return false
 end
-ns.FollowPoint = function()
-	return member and { map = member.map, x = member.x, y = member.y }
-end
 -- The position read inside the throttle is what used to make every frame build a point table: count it.
 local reads = 0
-local readPoint = ns.FollowPoint
-ns.FollowPoint = function(unit)
+env.C_Map.GetBestMapForUnit = function()
 	reads = reads + 1
-	return readPoint(unit)
+	return member and member.map
 end
-ns.FollowTick = ns.FollowTick
+env.C_Map.GetPlayerMapPosition = function()
+	if not member then
+		return nil
+	end
+	return env.CreateVector2D(0.5 - member.y / 50000, 0.5 - member.x / 50000)
+end
 
 local printed = {}
 ns.Notice = function(message)

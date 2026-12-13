@@ -89,6 +89,7 @@ env.TweaksForever = {
 }
 local ns = {
 	db = {},
+	PlayerPicked = function() end,
 	ClassTrainers = { [starter] = 2, [city] = 2, [unknown] = 2 },
 	ClassTrainerCaps = { [starter] = 8, [city] = 60, [unknown] = 60 },
 	Init = function(fn)

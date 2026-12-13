@@ -431,7 +431,7 @@ local function GoalIsWaypoint(waypoint)
 	if not (goal and position) then
 		return false
 	end
-	local point = ns.WorldPoint(waypoint.uiMapID, position.x, position.y)
+	local point = ns.WorldPosition(waypoint.uiMapID, position.x, position.y)
 	return point ~= nil and goal.map == point.map and goal.x == point.x and goal.y == point.y
 end
 
