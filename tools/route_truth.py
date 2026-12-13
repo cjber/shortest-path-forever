@@ -82,17 +82,8 @@ class Truth:
         self.crop = tile_bounds(self.rows, self.cols)
         self.inner = tile_bounds((self.rows[0] + 1, self.rows[1] - 1), (self.cols[0] + 1, self.cols[1] - 1))
         # Pieces of navmesh joined by portals or drops either way, to say when a pair's end stands apart from the rest.
-        self.piece, sizes = {}, {}
-        for k in sorted(self.g.polys):
-            if k in self.piece:
-                continue
-            stack, self.piece[k] = [k], k
-            while stack:
-                u = stack.pop()
-                for w in [*self.g.adj.get(u, ()), *(w for w, _, _ in self.g.drops.get(u, ()))]:
-                    if w in self.g.polys and w not in self.piece:
-                        self.piece[w] = k
-                        stack.append(w)
+        self.piece = self.g.weak_components()
+        sizes = {}
         for root in self.piece.values():
             sizes[root] = sizes.get(root, 0) + 1
         self.sizes = sizes

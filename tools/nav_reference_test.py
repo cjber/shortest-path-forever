@@ -118,6 +118,22 @@ class WalkTest(unittest.TestCase):
         self.assertEqual(walk.polys, ["top", "bottom"])
         self.assertEqual([p[2] for p in walk.points], [100, 100, 0, 0])
 
+    def test_a_drop_joins_weak_components_even_when_the_landing_is_visited_first(self):
+        ref = mesh(
+            {
+                "floor": (square(10, 30, 0, 10), False),
+                "ledge": (square(0, 10, 0, 10, lambda x, y: 10.0), False),
+                "island": (square(40, 50, 0, 10), False),
+            },
+            {},
+        )
+        ref.drops["ledge"] = [("floor", (10, 5, 10), (12, 5, 0))]
+        labels = ref.weak_components()
+        self.assertEqual(labels["ledge"], labels["floor"])
+        self.assertNotEqual(labels["island"], labels["floor"])
+        self.assertIsNotNone(ref.walk((5, 5, 10), (25, 5, 0)))
+        self.assertIsNone(ref.walk((25, 5, 0), (5, 5, 10)))
+
     def test_ends_off_the_mesh_have_no_walk(self):
         self.assertIsNone(self.ref.walk((5, -40, 0), (15, 9, 9)))
         self.assertIsNone(self.ref.walk((100000, 100000, 0), (100100, 100100, 0)))

@@ -128,6 +128,24 @@ class Reference:
             border.setdefault(key, []).append(((rc, i), lo, hi, z))
         return drops
 
+    def weak_components(self):
+        """Group polygons joined by any portal or drop. Direction is enforced when searching for a walk."""
+        parents = {key: key for key in self.polys}
+
+        def root(key):
+            while parents[key] != key:
+                parents[key] = parents[parents[key]]
+                key = parents[key]
+            return key
+
+        for key in self.polys:
+            for other in (*self.adj.get(key, ()), *(landing for landing, _, _ in self.drops.get(key, ()))):
+                if other in parents:
+                    first, second = root(key), root(other)
+                    if first != second:
+                        parents[max(first, second)] = min(first, second)
+        return {key: root(key) for key in self.polys}
+
     def height(self, key, x, y):
         return height(self.polys[key], x, y)
 

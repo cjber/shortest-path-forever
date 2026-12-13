@@ -159,17 +159,7 @@ class Graph:
         self.g.locate = locate
         # Weakly connected parts (a drop joins its ledge and landing): a walk between two parts has no reference,
         # known without searching the whole area.
-        self.part = {}
-        for start in polys:
-            if start in self.part:
-                continue
-            self.part[start], todo = start, [start]
-            while todo:
-                u = todo.pop()
-                for w in (*self.g.adj.get(u, ()), *(d[0] for d in self.g.drops.get(u, ()))):
-                    if w in polys and w not in self.part:
-                        self.part[w] = start
-                        todo.append(w)
+        self.part = self.g.weak_components()
 
     def reach(self, p):
         """{part: (distance, point)}: the nearest point of each part a player can talk to a creature at p from."""
