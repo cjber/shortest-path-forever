@@ -1018,7 +1018,7 @@ def rasterize_tile(rc):
     ax0, ax1 = max(0, tx0 - LAYER_MARGIN), min(GW - 1, tx1 + LAYER_MARGIN)
     ay0, ay1 = max(0, ty0 - LAYER_MARGIN), min(GH - 1, ty1 + LAYER_MARGIN)
 
-    source = ClusterSurfaces(MAPS, MAP, rr, cc, CELLS, keep_walls=True) if MAPS else None
+    owned_collision = ClusterSurfaces(MAPS, MAP, rr, cc, CELLS, keep_walls=True) if MAPS else None
 
     @lru_cache(maxsize=1)
     def neighbour_collision(row, col):
@@ -1026,7 +1026,7 @@ def rasterize_tile(rc):
 
     def blocked_anchor(anchor, centre, z, centre_z):
         row, col = (math.floor(32 - v / T) for v in centre)
-        sample = source if (row, col) == rc else neighbour_collision(row, col)
+        sample = owned_collision if (row, col) == rc else neighbour_collision(row, col)
         return sample.blocks_anchor(anchor, centre, z, centre_z) or sample.buries_floor(anchor, centre, z, centre_z)
 
     layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1), blocked_anchor if MAPS else None)
@@ -1263,11 +1263,11 @@ def rasterize_tile(rc):
         if polys[pa].get("pocket") is not None
     ]
     ceilings = ""
-    if source is not None:
+    if owned_collision is not None:
         overhead = {}
         for local, cell_surfaces in enumerate(cells):
             for layer, (z, value, (_, (x, y))) in enumerate(cell_surfaces or ()):
-                records = tuple(source.above(x, y, z, water=value == 2))
+                records = tuple(owned_collision.above(x, y, z, water=value == 2))
                 if records:
                     overhead[local, layer] = records
         ceilings = encode_ceilings(overhead)
