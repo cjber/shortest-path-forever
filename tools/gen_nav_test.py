@@ -605,6 +605,32 @@ class RoadsTest(unittest.TestCase):
         self.assertEqual(decode_road_runs("AKAADB"), dict.fromkeys((10, 11, 12), 1 / 63))
 
 
+class LayerEntranceTest(unittest.TestCase):
+    def test_a_border_opening_preserves_the_straight_crossing_to_another_floor(self):
+        c = gen_nav.CELLS
+        u, v = (c - 1) * c + 10, c * c + 10
+        side = v + 1
+        with (
+            GraphLegalityTest.world(self, {u: (1, -60), v: (1, -62), side: (1, -60)}, nx=2) as (grid, _),
+            patch.object(gen_nav, "WET_STEPS", defaultdict(set)),
+            patch.object(gen_nav, "NARROW_STEPS", defaultdict(set)),
+        ):
+            cuts = bytearray(len(grid))
+            cuts[u] = (1 << gen_nav.DIRS[1, 0]) | (1 << gen_nav.DIRS[1, 1])
+            cuts[v] = 1 << gen_nav.DIRS[0, 1]
+            cuts[side] = 1 << gen_nav.DIRS[0, -1]
+            gen_nav.WET_STEPS[0].add((u, v))
+            self.assertEqual(set(gen_nav.grid_entrances(grid, cuts)[1]), {(u, v)})
+            # Both floors connect to the same neighbouring cell, so the cluster groups them in one border run.
+            # Only the upper landing has a straight dry segment from the source. Both crossings are one way.
+            gen_nav.assemble_floors(
+                [(v, [(1, -56)])],
+                [(u, 0, v, 1, gen_nav.NARROW_STEP), (v, 1, side, 0, None), (side, 0, v, 1, None)],
+                directed=True,
+            )
+            self.assertEqual(set(gen_nav.grid_entrances(grid, cuts)[1]), {(u, v), (u, len(grid))})
+
+
 class RoadEntranceTest(unittest.TestCase):
     def test_a_road_crossing_gets_an_entrance_between_grid_ones(self):
         # One border, 67 crossings: the grid's runs put entrances near 9, 29, 49 and 63, but the road crosses at 10.

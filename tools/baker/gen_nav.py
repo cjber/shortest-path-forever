@@ -1651,12 +1651,16 @@ def grid_entrances(grid, cuts, jobs=1):
                 if cost is None:
                     steps.add(pair)
             crossings = sorted(pairs.values())
+            obscured_exits, obscured_entries = set(), set()
             for run in runs(crossings):
                 for i in range(0, len(run), ENTRANCE_RUN):
                     chunk = run[i : i + ENTRANCE_RUN]
                     mid = chunk[len(chunk) // 2][0]
                     # prefer orthogonal, then the crossing nearest the chunk's middle
                     _, _, u, v = min(chunk, key=lambda c: (c[1], abs(c[0] - mid)))
+                    if (u, v) in WET_STEPS.get(cluster_of_cell(u), ()):
+                        obscured_exits.add((u, cell_of(v)))
+                        obscured_entries.add((cell_of(u), v))
                     edges[u, v] = costs[u, v]
                     nodes[cluster_of_cell(u)].add(u)
                     nodes[cluster_of_cell(v)].add(v)
@@ -1664,7 +1668,16 @@ def grid_entrances(grid, cuts, jobs=1):
             # at each road-to-road crossing too, so a road-following walk does not leave the road to reach one
             # (#892). Roads come from Data/RoadCells.lua; without them nothing is added.
             for _, _, u, v in crossings:
-                if (u, v) in steps and (u, v) not in edges and u in ROAD_CELLS and v in ROAD_CELLS:
+                if (u, v) not in steps or (u, v) in edges:
+                    continue
+                # A border representative can reach another floor through an off-centre opening. Preserve a
+                # straight dry crossing at those same coordinates when it shares one endpoint with that opening.
+                clear_sibling = (
+                    ((u, cell_of(v)) in obscured_exits or (cell_of(u), v) in obscured_entries)
+                    and value_of(grid, u) == value_of(grid, v) == 1
+                    and (u, v) not in WET_STEPS.get(cluster_of_cell(u), ())
+                )
+                if clear_sibling or (u in ROAD_CELLS and v in ROAD_CELLS):
                     edges[u, v] = costs[u, v]
                     nodes[cluster_of_cell(u)].add(u)
                     nodes[cluster_of_cell(v)].add(v)
