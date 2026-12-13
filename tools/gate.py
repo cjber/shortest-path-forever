@@ -92,7 +92,7 @@ STEPS = (
             "Routing/Path.lua",
             "Routing/PathGrid.lua",
             "tools/check_trail_coverage.lua",
-            "tools/trail_coverage_allow.lua",
+            "tools/trail_*",
         ),
     ),
     Step("nav", ("python3", "tools/check_nav.py"), ("Data/*", "Nav/*", "media/*", "Locales/*")),

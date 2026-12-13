@@ -228,6 +228,24 @@ luajit tools/bake_walk_zones.lua > Data/WalkZones.lua
 TrinityCore replaces terrain extraction only. Route timings, lifts, portals and teleport destinations still
 use the separately pinned CMaNGOS sources documented in `AGENTS.md`.
 
+## Capital trail coverage
+
+`tools/check_trail_coverage.lua` compares the maps with Polestar's recorded trails in the six capitals. A record's XY
+comes from players; its height is Polestar's own grid node, so sealed ground in that grid can carry a street walk.
+`python3 tools/gen_trail_provenance.py "$OUT"`, run from the repository root with complete map 0 and 1 extracts, lists
+such records in `tools/trail_provenance.tsv` and the check drops them. Each capital's header line counts every verdict.
+
+A record is dropped only when all of these hold:
+
+- At every Polestar centre behind it, the surfaces within 3 yards of its height are enclosed in the navmesh: no way in
+  and no way out, with the window's edge, every fixed place and every drop end in its radius admitted as one.
+- Walks of up to one grid cell over original terrain and models open no way in or out either, followed through every
+  other piece of ground the navmesh leaves closed. A walk obeys the player limits above: it climbs slopes to 50
+  degrees and steps to 2 yards, and only goes down ground from 50 to 61.6 degrees.
+- The capital's own two-way street lies at a centre recorded in the same Nav cell, so the player has somewhere to be.
+
+Any other record stays counted. Run it again when the extract or `tools/RoadTrails.lua` changes.
+
 ## Licences
 
 | Component | Licence | Use |
