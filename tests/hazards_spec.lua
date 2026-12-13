@@ -743,6 +743,18 @@ do
 		modes[#modes + 1] = leg.mode
 	end
 	assert(table.concat(modes, ",") == "flight", table.concat(modes, ","))
+	-- Close transport stops share the detailed search's connector exemption even inside a charged zone.
+	nodes[2] = { map = 1, x = 175, y = 0 }
+	local transfer = plan({
+		key = "short transfer",
+		ConnectorWalk = function(a, b)
+			return a.map == b.map and math.abs(a.x - b.x) == 175
+		end,
+		Segment = function()
+			error("the planner charged hazards on a short transport connection")
+		end,
+	})
+	assert(#transfer.legs == 1 and transfer.legs[1].yards == 2100, "use the baked transfer cost")
 	print("hazards: baked walks: ok")
 end
 

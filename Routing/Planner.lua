@@ -155,7 +155,8 @@ local function BakedCost(options, a, b, pair, weigh)
 	local yards = pair[mode + (ka > kb and pair[3] ~= nil and 2 or 0)]
 	local reverse = pair[mode + (ka < kb and pair[3] ~= nil and 2 or 0)]
 	local hazards = options.hazards
-	if hazards and (yards or reverse) then
+	-- Path searches a short dock or flight-master connection at its ordinary walking cost.
+	if hazards and (yards or reverse) and not (hazards.ConnectorWalk and hazards.ConnectorWalk(a, b)) then
 		weigh() -- a walk with no baked zone shares samples the zone map along its way
 		-- A map's baked shares cover every baked walk on it; one it leaves out crosses nothing charged.
 		local shares = options.bakedZones and options.bakedZones[a.map]
