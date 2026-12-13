@@ -738,7 +738,7 @@ end
 local function connector(st, swim, k, node, point, roadsOn, hz)
 	local cell = cellOf(st, k, node)
 	local x, y = spot(st, k, node)
-	local real = sqrt((point.x - st.x0 - x * st.cs) ^ 2 + (point.y - st.y0 - y * st.cs) ^ 2)
+	local real = sqrt((point.x - (st.x0 + x * st.cs)) ^ 2 + (point.y - (st.y0 + y * st.cs)) ^ 2)
 		* ((st.val[k] or grid(st, k))[node + 1] == 2 and swim or 1)
 	local choice = real
 	if roadsOn then

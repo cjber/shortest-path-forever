@@ -28,11 +28,25 @@ for y = 11, 30 do
 end
 st.road[0] = road
 
-local P =
-	{ x = {}, y = {}, z = {}, w = {}, t = {}, k = {}, n = {}, r = {}, roads = true, roadFactor = 1.5, swim = st.swim }
+local P = {
+	x = {},
+	y = {},
+	sx = {},
+	sy = {},
+	z = {},
+	w = {},
+	t = {},
+	k = {},
+	n = {},
+	r = {},
+	roads = true,
+	roadFactor = 1.5,
+	swim = st.swim,
+}
 local function add(x, y)
 	local i = #P.x + 1
 	P.x[i], P.y[i], P.k[i], P.n[i], P.w[i] = x, y, 0, x * C + y, 0
+	P.sx[i], P.sy[i] = x + 0.5, y + 0.5
 	P.z[i] = 20
 	P.t[i] = (P.t[i - 1] or 0) + (i > 1 and CS or 0)
 	P.r[i] = (P.r[i - 1] or 0) + (road[x * C + y] and 0 or 1)
