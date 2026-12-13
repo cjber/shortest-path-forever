@@ -619,7 +619,7 @@ class LayerEntranceTest(unittest.TestCase):
             cuts[u] = (1 << gen_nav.DIRS[1, 0]) | (1 << gen_nav.DIRS[1, 1])
             cuts[v] = 1 << gen_nav.DIRS[0, 1]
             cuts[side] = 1 << gen_nav.DIRS[0, -1]
-            gen_nav.WET_STEPS[0].add((u, v))
+            gen_nav.WET_STEPS[0].update(((u, v), (u, side)))
             self.assertEqual(set(gen_nav.grid_entrances(grid, cuts)[1]), {(u, v)})
             # Both floors connect to the same neighbouring cell, so the cluster groups them in one border run.
             # Only the upper landing has a straight dry segment from the source. Both crossings are one way.

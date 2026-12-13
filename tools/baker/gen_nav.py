@@ -1564,9 +1564,10 @@ def grid_entrances(grid, cuts, jobs=1):
     leave, or out of a part the route cannot reach, is of no use to it, so one entrance per such group guarantees a
     route wherever the grid has one. Each border run keeps an entrance every ENTRANCE_RUN crossings: a run is
     crossings a step apart on both sides, so separate doorways, and a bridge over the street it crosses, keep separate
-    entrances even when both clusters join them elsewhere. Intra-cluster edges come
-    from Dijkstra under each of WEIGHTS, dropped when a two-hop path is within PRUNE under every weight. An edge
-    carries a cost per weight."""
+    entrances even when both clusters join them elsewhere. A run split into chunks keeps an entrance for each
+    connected opening left in a chunk. Straight dry openings keep an entrance in every direction the grid admits.
+    Intra-cluster edges come from Dijkstra under each of WEIGHTS. An edge carries a cost per weight and is
+    dropped when a two-hop path is within PRUNE under every weight."""
     global _HPA
     g = lambda gx, gy: grid[gx * GH + gy]  # noqa: E731
     region = array("i", [-1]) * (GW * GH + len(FLOOR_CELL))
@@ -1638,8 +1639,18 @@ def grid_entrances(grid, cuts, jobs=1):
             out[find(i)].append(crossing)
         return out.values()
 
+    def store(u, v, cost):
+        edges[u, v] = cost
+        nodes[cluster_of_cell(u)].add(u)
+        nodes[cluster_of_cell(v)].add(v)
+
+    def choose(chunk, dry):
+        mid = chunk[len(chunk) // 2][0]
+        return min(chunk, key=lambda record: ((record[2], record[3]) not in dry, record[1], abs(record[0] - mid)))
+
     def entrances(groups):
         """Each run's entrances, with the edge the crossing walks."""
+        straight = {}
         for crossings in groups.values():
             # A pair may have a grid step and a drop. Keep one entrance candidate and its cheapest cost per mode.
             costs, pairs, steps = {}, {}, set()
@@ -1651,36 +1662,54 @@ def grid_entrances(grid, cuts, jobs=1):
                 if cost is None:
                     steps.add(pair)
             crossings = sorted(pairs.values())
-            obscured_exits, obscured_entries = set(), set()
+            dry = {
+                (u, v)
+                for u, v in steps
+                if value_of(grid, u) == value_of(grid, v) == 1 and (u, v) not in WET_STEPS.get(cluster_of_cell(u), ())
+            }
+            straight.update((pair, costs[pair]) for pair in dry)
+
+            represented = set()
             for run in runs(crossings):
                 for i in range(0, len(run), ENTRANCE_RUN):
                     chunk = run[i : i + ENTRANCE_RUN]
-                    mid = chunk[len(chunk) // 2][0]
-                    # prefer orthogonal, then the crossing nearest the chunk's middle
-                    _, _, u, v = min(chunk, key=lambda c: (c[1], abs(c[0] - mid)))
-                    if (u, v) in WET_STEPS.get(cluster_of_cell(u), ()):
-                        obscured_exits.add((u, cell_of(v)))
-                        obscured_entries.add((cell_of(u), v))
-                    edges[u, v] = costs[u, v]
-                    nodes[cluster_of_cell(u)].add(u)
-                    nodes[cluster_of_cell(v)].add(v)
+                    # A chunk can cut the only connection between the arms of a run.
+                    # Its remaining crossings then lead into distinct local openings.
+                    for aperture in runs(chunk) if len(run) > ENTRANCE_RUN else (chunk,):
+                        _, _, u, v = choose(aperture, dry)
+                        represented.add((u, v))
+                        store(u, v, costs[u, v])
+            # An off-centre crossing can join two distinct straight openings into one run. Each opening
+            # must keep a representative that a dry route can reach directly from its own side.
+            for run in runs([c for c in crossings if (c[2], c[3]) in dry]):
+                if not any((u, v) in edges for _, _, u, v in run):
+                    _, _, u, v = choose(run, dry)
+                    represented.add((u, v))
+                    store(u, v, costs[u, v])
+            # Different floors at the same pair of cells can have distinct openings, one with
+            # straight clearance and one off-centre. Keep both when they share an endpoint.
+            exits, entries = set(), set()
+            obscured = {(u, v) for u, v in steps if (u, v) in WET_STEPS.get(cluster_of_cell(u), ())}
+            for u, v in represented & (dry | obscured):
+                exits.add((u, cell_of(v), (u, v) in dry))
+                entries.add((cell_of(u), v, (u, v) in dry))
             # A road crosses a border at a few points, often midway between the grid's entrances. Place an entrance
             # at each road-to-road crossing too, so a road-following walk does not leave the road to reach one
             # (#892). Roads come from Data/RoadCells.lua; without them nothing is added.
             for _, _, u, v in crossings:
                 if (u, v) not in steps or (u, v) in edges:
                     continue
-                # A border representative can reach another floor through an off-centre opening. Preserve a
-                # straight dry crossing at those same coordinates when it shares one endpoint with that opening.
-                clear_sibling = (
-                    ((u, cell_of(v)) in obscured_exits or (cell_of(u), v) in obscured_entries)
-                    and value_of(grid, u) == value_of(grid, v) == 1
-                    and (u, v) not in WET_STEPS.get(cluster_of_cell(u), ())
+                other_clearance = (u, v) in obscured
+                sibling = ((u, v) in dry or other_clearance) and (
+                    (u, cell_of(v), other_clearance) in exits or (cell_of(u), v, other_clearance) in entries
                 )
-                if clear_sibling or (u in ROAD_CELLS and v in ROAD_CELLS):
-                    edges[u, v] = costs[u, v]
-                    nodes[cluster_of_cell(u)].add(u)
-                    nodes[cluster_of_cell(v)].add(v)
+                if sibling or (u in ROAD_CELLS and v in ROAD_CELLS):
+                    store(u, v, costs[u, v])
+        # Both endpoint nodes are already in the graph. If this directed grid admits the reverse
+        # straight crossing, enter its own cost so it need not detour to another representative.
+        for (u, v), cost in straight.items():
+            if (v, u) in edges:
+                edges.setdefault((u, v), cost)
 
     for k in range(NX * NY):
         # beside() only asks about cells of the clusters next to k, so its cache need not outlive them: kept for the
