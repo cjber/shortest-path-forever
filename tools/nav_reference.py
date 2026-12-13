@@ -1,14 +1,14 @@
 """Reference walks on the raw navmesh a walking map is baked from, to check the planner's costs against.
 
-A walk is Detour's own recipe: A* over the walkable polys between portal midpoints, then funnel string-pulling of the
-corridor (dtNavMeshQuery::findPath and findStraightPath). Polys gen_nav.walkable refuses are left out; steep ground
+Search compares the taut lengths through continuous intervals on native portals and follows directed drops.
+Polys gen_nav.walkable refuses are left out. Steep ground
 (50 to 61.6 degrees) is left by a portal no higher than where the walk entered it, as gen_nav's linked() does, so it
-is walked down only; the local bake's one-way ledge drops are followed in their own direction.
-A walk reports horizontal and 3D yards. A running-yard search prices swimming and fall time
-in both its corridor choice and its returned cost.
+is walked down only; the local bake's one-way ledge drops are followed in their own direction. Lengths are
+reported in horizontal, three-dimensional and running yards.
 
     python3 tools/nav_reference.py MAP x1 y1 z1 x2 y2 z2 [...]   # one line per pair of points
     NAV_MM=<extract>/trinity<MAP>/mmaps, the tiles the map was baked from (their source.json names the build)
+    NAV_MAPS=<extract>/maps, beside vmaps/<MAP>/<MAP>.vmtree for fall-column checks
 
 From Python, one load answers many walks: graph = load(map_id, tiles); path(graph, a, b) -> Walk or None;
 locate(graph, x, y, z) -> poly; graph.adj[poly] -> neighbouring polys, graph.drops[poly] -> one-way drops.
@@ -20,58 +20,359 @@ import math
 import os
 import sys
 from dataclasses import dataclass
+from itertools import count
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent / "baker"))
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_nav  # noqa: E402
-from baker.geometry import height, plane, point_in_convex, poly_distance  # noqa: E402
+from baker.geometry import height, nearest_point2, plane, point_in_convex, poly_distance  # noqa: E402
 
 
 def tri2(a, b, c):
     return (c[0] - a[0]) * (b[1] - a[1]) - (b[0] - a[0]) * (c[1] - a[1])
 
 
-def funnel(start, goal, portals):
-    """Simple stupid funnel over portals given as (left, right) seen walking from start to goal."""
-    portals = [(start, start), *portals, (goal, goal)]
-    path = [start]
-    apex, left, right = start, start, start
-    ai = li = ri = 0
-    i = 1
-    while i < len(portals):
-        pl, pr = portals[i]
-        if tri2(apex, right, pr) <= 0:
-            if apex == right or tri2(apex, left, pr) > 0:
-                right, ri = pr, i
+def crossing(a, b, p, q, w1=1.0, w2=1.0):
+    """Minimize w1 * |a-x| + w2 * |x-b| for x on portal pq. The derivative is monotone."""
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    length = math.hypot(dx, dy)
+    if length == 0:
+        return p
+    dx, dy = dx / length, dy / length
+
+    def offsets(v):
+        x, y = v[0] - p[0], v[1] - p[1]
+        return x * dx + y * dy, abs(x * dy - y * dx)
+
+    x1, h1 = offsets(a)
+    x2, h2 = offsets(b)
+    if w1 == w2:
+        if h1 + h2:
+            x = (x1 * h2 + x2 * h1) / (h1 + h2)
+        else:
+            x = x1
+    else:
+        lo, hi = min(x1, x2), max(x1, x2)
+        while lo < hi:
+            x = (lo + hi) / 2
+            if x == lo or x == hi:
+                break
+            d1, d2 = math.hypot(x - x1, h1), math.hypot(x - x2, h2)
+            slope = w1 * ((x - x1) / d1 if d1 else 0) + w2 * ((x - x2) / d2 if d2 else 0)
+            if slope > 0:
+                hi = x
             else:
-                path.append(left)
-                apex, ai = left, li
-                left = right = apex
-                li = ri = ai
-                i = ai + 1
-                continue
-        if tri2(apex, left, pl) >= 0:
-            if apex == left or tri2(apex, right, pl) < 0:
-                left, li = pl, i
+                lo = x
+        x = lo
+    return p if x <= 0 else q if x >= length else (p[0] + x * dx, p[1] + x * dy)
+
+
+def lerp(p, q, t):
+    return p if t == 0 else q if t == 1 else (p[0] + t * (q[0] - p[0]), p[1] + t * (q[1] - p[1]))
+
+
+def intersection(a, b, p, q):
+    ux, uy = b[0] - a[0], b[1] - a[1]
+    vx, vy = q[0] - p[0], q[1] - p[1]
+    det = ux * vy - uy * vx
+    if det == 0:
+        return None
+    x, y = p[0] - a[0], p[1] - a[1]
+    t, f = (x * vy - y * vx) / det, (x * uy - y * ux) / det
+    return lerp(p, q, f) if 0 <= t <= 1 and 0 <= f <= 1 else None
+
+
+def height_interval(p, q, lo, hi, face, threshold, above):
+    """The representable parameters in a monotone portal height half-space. Keep the
+    last feasible endpoint even when its exact intersection rounds onto the other side."""
+
+    def fits(t):
+        z = height(face, *lerp(p, q, t))
+        return z + 0.01 >= threshold if above else z <= threshold
+
+    a, b = fits(lo), fits(hi)
+    if a and b:
+        return lo, hi
+    if not a and not b:
+        return None
+    good, bad = (lo, hi) if a else (hi, lo)
+    cx, cy, cz, gx, gy = face["plane"]
+    rise = (q[0] - p[0]) * gx + (q[1] - p[1]) * gy
+    boundary = threshold - 0.01 if above else threshold
+    cut = max(lo, min(hi, (boundary - cz - (p[0] - cx) * gx - (p[1] - cy) * gy) / rise))
+    if fits(cut):
+        return (lo, cut) if a else (cut, hi)
+    bad = cut
+    # The exact threshold can lie between adjacent world-coordinate floats.
+    for i in (0, 1):
+        delta = q[i] - p[i]
+        if delta:
+            x = lerp(p, q, cut)[i]
+            nearer = (math.nextafter(x, lerp(p, q, good)[i]) - p[i]) / delta
+            if min(cut, good) < nearer < max(cut, good) and fits(nearer):
+                return (lo, nearer) if a else (nearer, hi)
+    while True:
+        mid = (good + bad) / 2
+        if mid == good or mid == bad:
+            break
+        if fits(mid):
+            good = mid
+        else:
+            bad = mid
+    return (lo, good) if a else (good, hi)
+
+
+@dataclass(slots=True)
+class PointSource:
+    point: tuple
+    paid: float
+    weight: float
+
+    def sample(self, q):
+        dx, dy = q[0] - self.point[0], q[1] - self.point[1]
+        length = math.hypot(dx, dy)
+        dx, dy = (dx / length, dy / length) if length else (0, 0)
+        h = self.weight / length if length else 0
+        if not math.isfinite(h):
+            h = 0
+        return (
+            self.paid + self.weight * length,
+            (self.weight * dx, self.weight * dy),
+            self.point,
+            (h * dy * dy, -h * dx * dy, h * dx * dx),
+        )
+
+
+class Interface:
+    """Continuous travel through a shore or a steep face. An arrival's cost along the segment
+    is convex. Its tangential derivative determines the cheapest crossing to each destination."""
+
+    def __init__(self, before, p, q, weight, face):
+        self.before, self.p, self.q, self.weight, self.face = before, p, q, weight, face
+        self.dx, self.dy = q[0] - p[0], q[1] - p[1]
+        self.before_at = {}
+        self.samples = {}
+
+    def sample(self, dest):
+        cached = self.samples.get(dest)
+        if cached is not None:
+            return cached
+        p, q, w = self.p, self.q, self.weight
+        lo, hi, active = 0.0, 1.0, None
+        if self.face is not None:
+            gx, gy = self.face["plane"][3:]
+            cap = gx * self.dx + gy * self.dy
+            allowed = height_interval(p, q, lo, hi, self.face, height(self.face, *dest), True)
+            if allowed is None:
+                return math.inf, (0, 0), p, (0, 0, 0)
+            lo, hi = allowed
+            active = lo if lo > 0 else hi if hi < 1 else None
+
+        if not isinstance(self.before, PointSource) and self.before.weight == w and self.before.face is None:
+            straight = self.before.sample(dest)
+            if math.isfinite(straight[0]):
+                hit = intersection(straight[2], dest, lerp(p, q, lo), lerp(p, q, hi))
+                if hit is not None:
+                    sample = straight[0], straight[1], hit, straight[3]
+                    if len(self.samples) >= 32:
+                        self.samples.clear()
+                    self.samples[dest] = sample
+                    return sample
+
+        def at(f):
+            xy = lerp(p, q, f)
+            before = self.before_at.get(f)
+            if before is None:
+                if len(self.before_at) >= 128:
+                    self.before_at.clear()
+                self.before_at[f] = before = self.before.sample(xy)
+            cost, (sx, sy), _, (bxx, bxy, byy) = before
+            dx, dy = dest[0] - xy[0], dest[1] - xy[1]
+            length = math.hypot(dx, dy)
+            if length:
+                dx, dy = dx / length, dy / length
+                gx, gy = w * dx, w * dy
+                k = w / length
+                if not math.isfinite(k):
+                    k = 0
+                xx, xy2, yy = k * dy * dy, -k * dx * dy, k * dx * dx
             else:
-                path.append(right)
-                apex, ai = right, ri
-                left = right = apex
-                li = ri = ai
-                i = ai + 1
-                continue
-        i += 1
-    if path[-1] != goal:
-        path.append(goal)
-    return path
+                norm = math.hypot(self.dx, self.dy)
+                along = max(-w, min(w, (sx * self.dx + sy * self.dy) / norm)) if norm else 0
+                gx, gy = (along * self.dx / norm, along * self.dy / norm) if norm else (0, 0)
+                xx = xy2 = yy = 0
+            slope = (sx - gx) * self.dx + (sy - gy) * self.dy
+            hx, hy = -(xx * self.dx + xy2 * self.dy), -(xy2 * self.dx + yy * self.dy)
+            second = self.dx * (bxx * self.dx + bxy * self.dy - hx) + self.dy * (bxy * self.dx + byy * self.dy - hy)
+            return slope, second, hx, hy, (cost + w * length, (gx, gy), xy, (xx, xy2, yy))
+
+        if isinstance(self.before, PointSource) and lo < hi:
+            left, right = lerp(p, q, lo), lerp(p, q, hi)
+            point = crossing(self.before.point, dest, left, right, self.before.weight, w)
+            size = self.dx * self.dx + self.dy * self.dy
+            if point == left or not size:
+                f = lo
+            elif point == right:
+                f = hi
+            else:
+                f = max(lo, min(hi, ((point[0] - p[0]) * self.dx + (point[1] - p[1]) * self.dy) / size))
+            result = at(f)
+        else:
+            f = lo
+            result = at(lo)
+            if result[0] < 0 and lo < hi:
+                f = hi
+                high = at(hi)
+                if high[0] <= 0:
+                    result = high
+                else:
+                    low = result
+                    left, right = lo, hi
+                    f = left - low[0] * (right - left) / (high[0] - low[0])
+                    while True:
+                        result = at(f)
+                        slope, second = result[:2]
+                        if slope == 0:
+                            break
+                        if slope < 0:
+                            left, low = f, result
+                        else:
+                            right, high = f, result
+                        nxt = f - slope / second if second > 0 else math.inf
+                        if not left < nxt < right:
+                            nxt = (left + right) / 2
+                        if lerp(p, q, nxt) == lerp(p, q, f):
+                            break
+                        f = nxt
+        slope, second, hx, hy, sample = result
+        cost, (x, y), anchor, (xx, xy2, yy) = sample
+        if active is not None and f == active:
+            ax, ay = gx / cap, gy / cap
+            x, y = x + slope * ax, y + slope * ay
+            xx += 2 * hx * ax + second * ax * ax
+            xy2 += hx * ay + hy * ax + second * ax * ay
+            yy += 2 * hy * ay + second * ay * ay
+        elif lo < f < hi and second > 0:
+            xx -= hx * hx / second
+            xy2 -= hx * hy / second
+            yy -= hy * hy / second
+        sample = cost, (x, y), anchor, (xx, xy2, yy)
+        if len(self.samples) >= 32:
+            self.samples.clear()
+        self.samples[dest] = sample
+        return sample
+
+
+@dataclass(slots=True)
+class Window:
+    """A convex arrival function on the visible part of one directed portal."""
+
+    poly: object
+    source: object
+    gate: tuple | None
+    lo: float
+    hi: float
+    previous: object
+    drop: tuple | None
+    interface: bool = False
+    endpoint_costs: tuple | None = None
+
+    def crossing(self, q):
+        last = self.source.sample(q)[2]
+        if self.gate is None or self.interface:
+            return last
+        p, r = self.gate
+        return crossing(last, q, lerp(p, r, self.lo), lerp(p, r, self.hi))
+
+    def price(self, q):
+        if self.gate is None or self.interface:
+            return self.source.sample(q)[0]
+        xy = self.crossing(q)
+        return self.source.sample(xy)[0] + self.source.weight * math.dist(xy, q)
+
+    def project(self, p, q):
+        if self.gate is None or self.interface:
+            yield 0.0, 1.0, None
+            return
+        a, b = self.gate
+        ends = lerp(a, b, self.lo), lerp(a, b, self.hi)
+        cuts = [0.0, 1.0]
+        for v in ends:
+            last = self.source.sample(v)[2]
+            s, t = tri2(last, v, p), tri2(last, v, q)
+            if s * t < 0:
+                cuts.append(s / (s - t))
+        cuts.sort()
+        for lo, hi in zip(cuts, cuts[1:], strict=False):
+            if lo < hi:
+                at = lerp(p, q, (lo + hi) / 2)
+                hit = self.crossing(at)
+                if hit not in ends:
+                    yield lo, hi, None
+                elif hit == a or hit == b:
+                    # An open portal has no corner in its interior. A visibility ray clipped there
+                    # continues from its original root; only an actual portal end can turn the string.
+                    yield lo, hi, hit
+
+
+def dominates(old, new, weight):
+    """Compare distance functions on a shared interval at both ends and the only possible interior extremum."""
+    if old.lo > new.lo or old.hi < new.hi:
+        return False
+    p, q = new.gate
+    if old.source is new.source:
+        return True
+    if not isinstance(old.source, PointSource) or not isinstance(new.source, PointSource):
+        # A chord bounds a convex cost above. A supporting tangent bounds it below. Either
+        # endpoint may certify the whole interval, including when two different shores feed it.
+        left, right = lerp(p, q, new.lo), lerp(p, q, new.hi)
+        width = old.hi - old.lo
+        if old.endpoint_costs is not None:
+            ((ox, _), (oy, _)) = old.endpoint_costs
+        else:
+            ox = old.source.sample(lerp(p, q, old.lo))[0]
+            oy = old.source.sample(lerp(p, q, old.hi))[0]
+        span = oy - ox
+        ox, oy = (ox + span * (new.lo - old.lo) / width, ox + span * (new.hi - old.lo) / width) if width else (ox, oy)
+        if new.endpoint_costs is None:
+            nx, gx, *_ = new.source.sample(left)
+            ny, gy, *_ = new.source.sample(right)
+        else:
+            (nx, gx), (ny, gy) = new.endpoint_costs
+        dx, dy = right[0] - left[0], right[1] - left[1]
+        return (ox <= nx and oy <= nx + gx[0] * dx + gx[1] * dy) or (oy <= ny and ox <= ny - gy[0] * dx - gy[1] * dy)
+    if old.source.point == new.source.point:
+        return old.source.paid <= new.source.paid
+    dx, dy = q[0] - p[0], q[1] - p[1]
+    extent = math.hypot(dx, dy)
+    if extent == 0:
+        return old.source.paid + weight * math.dist(p, old.source.point) <= new.source.paid + weight * math.dist(
+            p, new.source.point
+        )
+
+    def coordinates(root):
+        x, y = root[0] - p[0], root[1] - p[1]
+        return (x * dx + y * dy) / extent, abs(x * dy - y * dx) / extent
+
+    xo, ho = coordinates(old.source.point)
+    xn, hn = coordinates(new.source.point)
+    xs = [extent * new.lo, extent * new.hi]
+    if ho != hn:
+        critical = (ho * xn - hn * xo) / (ho - hn)
+        if xs[0] < critical < xs[1]:
+            xs.append(critical)
+    return all(
+        old.source.paid + weight * math.hypot(x - xo, ho) <= new.source.paid + weight * math.hypot(x - xn, hn)
+        for x in xs
+    )
 
 
 @dataclass
 class Walk:
     length: float  # horizontal yards
     length3d: float
-    cost: float | None  # running yards when requested
+    cost: float  # running yards including swimming and falls
     points: list  # the straight path, (x, y, z)
     polys: list  # the corridor, (tile, poly index)
 
@@ -82,17 +383,37 @@ class Reference:
         gen_nav.configure(map_id)
         manifest = Path(gen_nav.MM) / "source.json"
         source = json.loads(manifest.read_text()) if manifest.is_file() else {}
+        maps = os.environ.get("NAV_MAPS")
+        if source.get("provenance") and (
+            not maps
+            or not Path(maps).is_dir()
+            or not (Path(maps).parent / "vmaps" / f"{map_id:04}" / f"{map_id:04}.vmtree").is_file()
+        ):
+            raise ValueError("A native reference requires NAV_MAPS and its map-specific sibling VMAP extraction")
         self.source = {k: source.get(k) for k in ("map", "build", "recipe", "product")}
         self.polys, self.adj, self.portal, self.drops = {}, {}, {}, {}
         self.cells = {}  # 8 yd bucket -> the polys over it, so a point is located without a scan of the map
         border, drops = {}, []
         for rc in sorted(tiles or gen_nav.TILES):
             if rc in gen_nav.TILES:
-                drops += self._tile(rc, border)
-        for start, end in drops:
-            a, b = self.nearest(start), self.nearest(end)
-            if a and b and a != b:
-                self.drops.setdefault(a, []).append((b, start, end))
+                for ledge, landing, radius in self._tile(rc, border):
+                    tile = tuple(int(32 - coordinate / gen_nav.T) for coordinate in landing[:2])
+                    drops.append((tile, rc, ledge, landing, radius))
+        collision_tile, collision = None, None
+        for tile, owner, ledge, landing, radius in sorted(drops):
+            if not 0 < ledge[2] - landing[2] <= gen_nav.FALL_LIMIT:
+                continue
+            a = self.nearest(ledge, radius, owner)
+            b = self.nearest(landing, radius, tile)
+            if a is None or b is None or a == b:
+                continue
+            if maps:
+                if tile != collision_tile:
+                    collision_tile = tile
+                    collision = gen_nav.ClusterSurfaces(maps, map_id, *tile, gen_nav.CELLS)
+                if gen_nav.blocked_fall(collision, ledge, landing):
+                    continue
+            self.drops.setdefault(a, []).append((b, ledge, landing))
         for key, es in border.items():
             es.sort(key=lambda t: t[1])
             for a in range(len(es)):
@@ -107,6 +428,10 @@ class Reference:
                         self.adj.setdefault(u, set()).add(w)
                         self.adj.setdefault(w, set()).add(u)
                         self.portal[(u, w)] = self.portal[(w, u)] = ends
+
+        # Search and reverse reachability use exactly the same clipped native portals.
+        self._clipped = {(u, v): self._crossings(u, v) for u, v in self.portal}
+        self._index_reachability()
 
     def _tile(self, rc, border):
         tp, links, edges, drops = gen_nav.read_tile(rc)
@@ -129,7 +454,10 @@ class Reference:
             self.portal[((rc, i), (rc, j))] = (p1, p2)
         for key, i, lo, hi, z in edges:
             border.setdefault(key, []).append(((rc, i), lo, hi, z))
-        return drops
+        # read_tile exposes the endpoints used by the baker. Detour also records an individual
+        # horizontal attachment radius for each connection.
+        _, _, records = gen_nav.load_tile(gen_nav.TILES[rc])
+        return [(ledge, land, raw[1]) for (ledge, land), raw in zip(drops, records, strict=True)]
 
     def weak_components(self):
         """Group polygons joined by any portal or drop. Direction is enforced when searching for a walk."""
@@ -174,120 +502,290 @@ class Reference:
             return None
         return best[1]
 
-    def nearest(self, point):
-        """The poly nearest a point in 3D within 24 yd, as gen_nav ties a drop's ledge and landing. A drop's ledge lies
-        on the edge of its poly, often just off the simplified outline, so locate()'s preference for a containing
-        poly put the Apothecarium's ledge on the floor twenty yards under it, a way out the navmesh has not (#1015)."""
-        x, y, _ = point
-        near = {
+    def nearest(self, point, radius, tile):
+        """Resolve an off-mesh endpoint in its native tile, within the record's radius and a player step."""
+        x, y, z = point
+        candidates = {
             k
-            for dx in range(-3, 4)
-            for dy in range(-3, 4)
-            for k in self.cells.get((int(x // 8) + dx, int(y // 8) + dy), ())
+            for bx in range(math.floor((x - radius) / 8), math.floor((x + radius) / 8) + 1)
+            for by in range(math.floor((y - radius) / 8), math.floor((y + radius) / 8) + 1)
+            for k in self.cells.get((bx, by), ())
+            if k[0] == tile
         }
-        best = min(((poly_distance(point, self.polys[k]["pts"]), k) for k in sorted(near)), default=None)
-        return best[1] if best and best[0] <= 24 else None
+        best = None
+        for k in candidates:
+            xy = nearest_point2(x, y, self.polys[k]["xy"])
+            gap = math.dist((x, y), xy)
+            dz = abs(self.height(k, *xy) - z)
+            if gap <= radius and dz <= gen_nav.PLAYER_STEP:
+                hit = math.hypot(gap, dz), k
+                if best is None or hit < best:
+                    best = hit
+        return best and best[1]
+
+    def _crossings(self, u, w):
+        """Clip the shared portal to where the two native surfaces are within a player step."""
+        p, q = (v[:2] for v in self.portal[u, w])
+        dp, dq = (self.height(u, *v) - self.height(w, *v) for v in (p, q))
+        step = gen_nav.PLAYER_STEP
+        if min(dp, dq) > step or max(dp, dq) < -step:
+            return None
+        if abs(dp) > step or abs(dq) > step:
+            ends = sorted(((step - dp) / (dq - dp), (-step - dp) / (dq - dp)))
+            p, q = (
+                tuple(x + f * (y - x) for x, y in zip(p, q, strict=True)) for f in (max(0, ends[0]), min(1, ends[1]))
+            )
+        return p, q
+
+    def _index_reachability(self):
+        """Contract reciprocal nonsteep portals. Directional drops and steep polygons remain directed."""
+        roots = {k: k for k in self.polys}
+
+        def root(k):
+            while roots[k] != k:
+                roots[k] = roots[roots[k]]
+                k = roots[k]
+            return k
+
+        for (u, v), gate in self._clipped.items():
+            if gate is not None and self._clipped.get((v, u)) is not None:
+                if not self.polys[u]["steep"] and not self.polys[v]["steep"]:
+                    a, b = root(u), root(v)
+                    roots[max(a, b)] = min(a, b)
+        self._parts = {k: root(k) for k in roots}
+        reverse = {}
+        for (u, v), gate in self._clipped.items():
+            a, b = self._parts[u], self._parts[v]
+            if a == b or gate is None:
+                continue
+            heights = tuple((self.height(u, *point), self.height(v, *point)) for point in gate)
+            reverse.setdefault(b, []).append((a, *heights))
+        for u, arcs in self.drops.items():
+            for v, ledge, land in arcs:
+                a, b = self._parts[u], self._parts[v]
+                if a != b:
+                    pair = ledge[2], land[2]
+                    reverse.setdefault(b, []).append((a, pair, pair))
+        self._reverse = reverse
+        self._goal = self._required = None
+
+    def _goal_heights(self, target, point):
+        """Minimum entry height from which a steep polygon can reach the target. A convex face can
+        descend directly to any lower exit. On an ordinary connected component every entry can reach it."""
+        part = self._parts[target]
+        level = self.height(target, *point) - 0.01 if self.polys[target]["steep"] else -math.inf
+        if self._goal != (part, level):
+            required = {part: level}
+            stack = [part]
+            while stack:
+                v = stack.pop()
+                limit = required[v]
+                for u, (uz, vz), (uy, vy) in self._reverse.get(v, ()):
+                    if max(vz, vy) < limit or required.get(u) == -math.inf:
+                        continue
+                    need = -math.inf
+                    if self.polys[u]["steep"]:
+                        if min(vz, vy) < limit:
+                            cut = uz + (uy - uz) * ((limit - vz) / (vy - vz))
+                            need = min(cut, uz if vz >= limit else uy) - 0.01
+                        else:
+                            need = min(uz, uy) - 0.01
+                    if need < required.get(u, math.inf):
+                        required[u] = need
+                        stack.append(u)
+            self._goal, self._required = (part, level), required
+        return self._required
 
     def walk(self, a, b, polys=None, *, running=False):
-        """The reference walk from point a to point b, (x, y, z) each, or None when the navmesh has none. polys names
-        the two ends' polys where the caller has already chosen them."""
+        """Generate only constraints that affect the optimum. Ignoring a steep rise or a swim premium
+        gives a lower bound. A cheapest relaxed walk obeying every actual constraint certifies the result."""
         s, t = polys or (self.locate(a), self.locate(b))
         if s is None or t is None:
             return None
-        goal = (b[0], b[1])
+        slopes = set()
+        swimming = False
+        corridor = None
+        while True:
+            incumbent = None
+            if corridor:
+                incumbent = self._search(a, b, s, t, slopes, swimming, running, corridor)
+                if incumbent[0] is None:
+                    incumbent = None
+            walk, rises, wet, _ = self._search(a, b, s, t, slopes, swimming, running, incumbent=incumbent)
+            if walk:
+                corridor = set(zip(walk.polys, walk.polys[1:], strict=False))
+            if walk is None or (not rises and (swimming or not running or not wet)):
+                return walk
+            slopes.update(rises)
+            swimming = swimming or (wet and running)
 
-        # Whether steep ground can be left by a portal depends on the height the walk came onto it at, so a steep
-        # poly is a separate search state per entry height; other polys are one state each.
-        def state(poly, z):
-            return (poly, round(z, 2)) if self.polys[poly]["steep"] else (poly, None)
+    def _search(self, a, b, s, t, slopes, swimming, running, corridor=None, incumbent=None):
+        goal = tuple(b[:2])
+        required = self._goal_heights(t, goal) if hasattr(self, "_parts") else None
+        if required is not None and self.height(s, *a[:2]) < required.get(self._parts[s], math.inf):
+            return None, set(), False, math.inf
 
-        start_z = self.height(s, *a[:2])
-        goal_z = self.height(t, *goal)
-        s0 = state(s, start_z)
-        dist, prev, at, entry = {s0: 0.0}, {}, {s0: (a[0], a[1])}, {s0: start_z}
-        heap = [(math.dist(at[s0], goal), 0.0, s0)]
-        end = None
-        while heap:
-            _, d, su = heapq.heappop(heap)
-            if d > dist[su]:
-                continue
-            u = su[0]
-            if u == t and (not self.polys[u]["steep"] or goal_z <= entry[su] + 0.01):
-                end = su
-                break
-            steps = [(w, None) for w in self.adj.get(u, ()) if w in self.polys]
-            steps += [(w, (start, stop)) for w, start, stop in self.drops.get(u, ())]
-            weight = gen_nav.SWIM if running and self.polys[u]["water"] else 1.0
-            for w, drop in steps:
-                if drop:
-                    m = drop[1][:2]
-                    span = math.dist(drop[0][:2], m)
-                    price = gen_nav.drop_cost(span, drop[0][2] - drop[1][2]) if running else span
-                    nd = d + math.dist(at[su], drop[0][:2]) * weight + price
-                    z = drop[1][2]
-                else:
-                    p1, p2 = self.portal[(u, w)]
-                    m = ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
-                    if self.polys[u]["steep"] and self.height(u, *m) > entry[su] + 0.01:
-                        continue  # steep ground is left only below where the walk came onto it
-                    nd = d + math.dist(at[su], m) * weight
-                    z = self.height(w, *m)
-                sw = state(w, z)
-                if nd < dist.get(sw, math.inf):
-                    dist[sw], prev[sw], at[sw], entry[sw] = nd, (su, drop), m, z
-                    heapq.heappush(heap, (nd + math.dist(m, goal), nd, sw))
-        if end is None:
-            return None
-        corridor = [(end, None)]
-        while corridor[-1][0] != s0:
-            su, drop = prev[corridor[-1][0]]
-            corridor[-1] = (corridor[-1][0], drop)
-            corridor.append((su, None))
-        corridor.reverse()
-        corridor = [(su[0], drop) for su, drop in corridor]
-        # Pull within one medium at a time. Retain the actual crossing at a shore so the two
-        # pieces are charged for the distances on their respective sides.
-        points, portals, start, landings = [], [], a[:2], {}
-        cost = 0.0
+        def weight(k):
+            return gen_nav.SWIM if swimming and self.polys[k]["water"] else 1.0
 
-        def finish_section(end, water):
-            section = funnel(start, end, portals)
-            points.extend(section[1:] if points and points[-1] == start and len(points) not in landings else section)
-            length = sum(math.dist(p, q) for p, q in zip(section, section[1:], strict=False))
-            return length * (gen_nav.SWIM if water else 1.0)
+        start = Window(s, PointSource(tuple(a[:2]), 0, weight(s)), None, 0, 1, None, None)
+        seq = count()
+        heap, entries, fixed = [(math.dist(a[:2], goal), next(seq), start)], {}, {}
+        best, end = incumbent[3] if incumbent else math.inf, None
 
-        for (u, _), (w, drop) in zip(corridor, corridor[1:], strict=False):
-            if drop:
-                ledge, landing = drop
-                cost += finish_section(ledge[:2], self.polys[u]["water"])
-                cost += gen_nav.drop_cost(math.dist(ledge[:2], landing[:2]), ledge[2] - landing[2])
-                landings[len(points)] = landing[2]
-                portals, start = [], landing[:2]
-                continue
-            p1, p2 = self.portal[(u, w)]
-            m = ((p1[0] + p2[0]) / 2, (p1[1] + p2[1]) / 2)
-            if running and self.polys[u]["water"] != self.polys[w]["water"]:
-                cost += finish_section(m, self.polys[u]["water"])
-                portals, start = [], m
+        def put(child):
+            if required is not None and self._parts[child.poly] not in required:
+                return
+            w = weight(child.poly)
+            if child.gate is None:
+                key = child.poly, child.source.point
+                if child.source.paid >= fixed.get(key, math.inf):
+                    return
+                fixed[key] = child.source.paid
+                bound = child.source.paid + math.dist(child.source.point, goal)
             else:
-                c = self.polys[u]["plane"][:2]
-                portals.append((p1[:2], p2[:2]) if tri2(c, m, p1) < 0 else (p2[:2], p1[:2]))
-        cost += finish_section(goal, self.polys[t]["water"])
-        flat = sum(math.dist(p, q) for p, q in zip(points, points[1:], strict=False))
-        # Each corner is looked up from the previous one's height: a corner sits on a poly edge, and on a long walk
-        # the start's height can be far beyond the nearest-poly fallback. A drop's landing is looked up from its own
-        # height, which can be far below the ledge's.
-        lifted = [tuple(a)]
-        for i, (x, y) in enumerate(points[1:], 1):
-            z = landings.get(i, lifted[-1][2])
-            lifted.append((x, y, self.height(self.locate((x, y, z)), x, y)))
-        lifted[-1] = tuple(b)
-        return Walk(
-            flat,
-            sum(math.dist(p, q) for p, q in zip(lifted, lifted[1:], strict=False)),
-            cost if running else None,
-            lifted,
-            [u for u, _ in corridor],
+                p, q = child.gate
+                ends = lerp(p, q, child.lo), lerp(p, q, child.hi)
+                if isinstance(child.source, PointSource):
+                    xy = crossing(child.source.point, goal, *ends, w, 1.0)
+                    bound = child.source.paid + w * math.dist(child.source.point, xy) + math.dist(xy, goal)
+                else:
+                    # The actual closest point on the segment to the destination and the minimum
+                    # arrival are independent lower bounds. Convex endpoint tangents bound the latter.
+                    left, right = ends
+                    dx, dy = right[0] - left[0], right[1] - left[1]
+                    ca, ga, _, _ = child.source.sample(left)
+                    cb, gb, _, _ = child.source.sample(right)
+                    child.endpoint_costs = ((ca, ga), (cb, gb))
+                    slope_a, slope_b = ga[0] * dx + ga[1] * dy, gb[0] * dx + gb[1] * dy
+                    low = max(ca + min(0, slope_a), cb - max(0, slope_b))
+                    along = dx * dx + dy * dy
+                    f = max(0, min(1, ((goal[0] - left[0]) * dx + (goal[1] - left[1]) * dy) / along)) if along else 0
+                    bound = low + math.dist(lerp(left, right, f), goal)
+                if bound >= best:
+                    return
+                key = child.previous.poly, child.poly
+                competitors = entries.setdefault(key, [])
+                if any(dominates(old, child, w) for old in competitors):
+                    return
+                entries[key] = [old for old in competitors if not dominates(child, old, w)] + [child]
+            if bound < best:
+                heapq.heappush(heap, (bound, next(seq), child))
+
+        def can_reach(window, point):
+            poly = window.poly
+            return (window.previous.poly if window.previous else None, poly) not in slopes or self.height(
+                poly, *point
+            ) <= self.height(poly, *window.crossing(point)) + 0.01
+
+        while heap:
+            bound, _, cur = heapq.heappop(heap)
+            if bound >= best:
+                break
+            u = cur.poly
+            if cur.gate is None:
+                if cur.source.paid > fixed.get((u, cur.source.point), math.inf):
+                    continue
+            elif not any(c is cur for c in entries[cur.previous.poly, u]):
+                continue
+            w = weight(u)
+            steep = (cur.previous.poly if cur.previous else None, u) in slopes
+
+            if u == t and can_reach(cur, goal):
+                total = cur.price(goal)
+                if total < best:
+                    best, end = total, cur
+            for v in self.adj.get(u, ()):
+                if (corridor is not None and (u, v) not in corridor) or v not in self.polys:
+                    continue
+                # A cheaper bank, or level ground beside a directed slope, can be used
+                # between two points on the very same portal.
+                if (
+                    cur.previous is not None
+                    and cur.drop is None
+                    and v == cur.previous.poly
+                    and w >= weight(v)
+                    and not (self.polys[v]["steep"] and not self.polys[u]["steep"] and (u, v) in slopes)
+                ):
+                    continue
+                gate = self._clipped[u, v] if required is not None else self._crossings(u, v)
+                if gate is None:
+                    continue
+                p, q = gate
+                vweight = weight(v)
+                for lo, hi, turn in cur.project(p, q):
+                    source = cur.source if turn is None else PointSource(turn, cur.source.sample(turn)[0], w)
+                    if steep:
+                        if cur.gate is None:
+                            zmax = self.height(u, *source.point)
+                        else:
+                            zmax = max(self.height(u, *lerp(*cur.gate, f)) for f in (cur.lo, cur.hi))
+                        allowed = height_interval(p, q, lo, hi, self.polys[u], zmax + 0.01, False)
+                        if allowed is None:
+                            continue
+                        lo, hi = allowed
+                    special = w != vweight or steep or (u, v) in slopes
+                    if special:
+                        left, right = lerp(p, q, lo), lerp(p, q, hi)
+                        source = Interface(source, left, right, vweight, self.polys[v] if (u, v) in slopes else None)
+                    put(Window(v, source, gate, lo, hi, cur, None, special))
+            for v, ledge, landing in self.drops.get(u, ()):
+                if (corridor is None or (u, v) in corridor) and can_reach(cur, ledge[:2]):
+                    span = math.dist(ledge[:2], landing[:2])
+                    price = gen_nav.drop_cost(span, ledge[2] - landing[2]) if running else span
+                    paid = cur.price(ledge[:2]) + price
+                    put(Window(v, PointSource(landing[:2], paid, weight(v)), None, 0, 1, cur, (ledge, landing)))
+        if end is None:
+            return incumbent or (None, set(), False, math.inf)
+
+        # Trace the chosen ray back through each portal. Every piece belongs to a named surface,
+        # including horizontal-mode walks that cross a shore in the middle of a straight leg.
+        steps, here, cur = [], tuple(b), end
+        while cur.previous is not None:
+            prev = cur.previous
+            if cur.drop is not None:
+                ledge, landing = cur.drop
+                steps.append((cur.poly, landing, here, False))
+                steps.append((prev.poly, ledge, landing, True))
+                here = ledge
+            else:
+                xy = cur.crossing(here[:2])
+                point = (*xy, self.height(cur.poly, *xy))
+                steps.append((cur.poly, point, here, False))
+                here = (*xy, self.height(prev.poly, *xy))
+            cur = prev
+        steps.append((s, tuple(a), here, False))
+        steps.reverse()
+        polys, points = [s], [tuple(a)]
+        length, cost = 0.0, 0.0
+        rises = set()
+        wet = False
+        for k, first, last, drop in steps:
+            if k != polys[-1]:
+                polys.append(k)
+            span = math.dist(first[:2], last[:2])
+            length += span
+            if not drop:
+                wet = wet or (self.polys[k]["water"] and span > 0)
+                if self.polys[k]["steep"] and self.height(k, *last[:2]) > self.height(k, *first[:2]) + 0.01:
+                    entry = (polys[-2] if len(polys) > 1 else None, k)
+                    if entry in slopes:
+                        raise ArithmeticError(f"Native corridor ascends a constrained steep face at {entry!r}")
+                    rises.add(entry)
+            cost += (
+                gen_nav.drop_cost(span, first[2] - last[2])
+                if drop
+                else span * (gen_nav.SWIM if self.polys[k]["water"] else 1.0)
+            )
+            if first != points[-1]:
+                points.append(first)
+            if last != points[-1]:
+                points.append(last)
+        return (
+            Walk(length, sum(math.dist(p, q) for p, q in zip(points, points[1:], strict=False)), cost, points, polys),
+            rises,
+            wet,
+            best,
         )
 
 

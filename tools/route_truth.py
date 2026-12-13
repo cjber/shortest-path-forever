@@ -2,15 +2,16 @@
 (tools/route_truth.lua, Path.FindSync) and check each against the raw navmesh the map was baked from
 (tools/nav_reference.py). Writes tests/fixtures/route_truth.lua, which tests/route_truth_spec.lua reads.
 
-    NAV_MM=<bake>/trinity0/mmaps python3 tools/route_truth.py [--count 300] [--seed 1] [--report FILE]
+    NAV_MM=<bake>/trinity0/mmaps NAV_MAPS=<extract>/maps python3 tools/route_truth.py [--report FILE]
 
 NAV_MM holds a crop's raw tiles; its source.json names the build, recipe and crop, and the recipe must be the shipped
-map's. Pairs are the in-game walls the fixture names, the issue routes, and --count pairs sampled on the raw navmesh in
+map's. NAV_MAPS supplies the matching original terrain and adjacent vmaps for validating falls.
+Pairs are the in-game walls the fixture names, the issue routes, and --count pairs sampled on the raw navmesh in
 the crop's inner tiles: tile seams, steep ground, cliffs, long and medium walks. Per pair:
 
 - reference: the navmesh's walk (horizontal yards), false when it has none, and none at all for a pair whose route
-  leaves the crop or whose end height is unknown. nav_reference steers its search by portal midpoints, so its walk can
-  be longer than the shortest: where the route's own segment walks join into a shorter walk, that one stands.
+  leaves the crop or whose end height is unknown. Where the route's own segment walks join into a shorter
+  native walk, that witness supplies the reference.
 - every drawn segment: its ends must stand on a navmesh poly within the router's own ZTOL (Routing/PathGrid.lua), and
   the straight line between them must stay on the navmesh (Detour's raycast: poly to poly through shared edges, steep
   ground left no higher than it was entered). A line that leaves it is "bend" when the navmesh still joins its ends,
@@ -399,8 +400,7 @@ def main():
                         causes.add("no-walk one way, no steep end (a drop climbed)")
             elif cls == "bend" and (worst is None or extra > worst[0]):
                 worst = (extra, p, q)
-        # nav_reference's search steers by portal midpoints, so its walk can be longer than the navmesh's shortest:
-        # the route's own segment walks, when they join into one, are a walk too, and the shorter of the two stands.
+        # The segment witnesses can supply a shorter continuous native walk between the same endpoints.
         chain = truth.chained(a, b, pts, walks) if reference is not None and pts else None
         chained = chain is not None and (reference is False or chain < reference)
         if chained:

@@ -1,27 +1,14 @@
 import math
+import os
 import unittest
 from types import SimpleNamespace
 
+from tools import nav_reference
 from tools.baker import gen_nav
 from tools.baker.geometry import plane
 from tools.gen_caves_cities import Graph
-from tools.nav_reference import Reference, funnel
+from tools.nav_reference import Reference
 from tools.route_truth import Truth
-
-
-class FunnelTest(unittest.TestCase):
-    """String-pulling through a corridor's portals, given as (left, right) seen from the walk."""
-
-    def test_a_straight_corridor_is_one_segment(self):
-        portals = [((x, 1.0), (x, -1.0)) for x in (2.0, 4.0, 6.0)]
-        self.assertEqual(funnel((0.0, 0.0), (8.0, 0.0), portals), [(0.0, 0.0), (8.0, 0.0)])
-
-    def test_a_corner_bends_the_walk_at_its_inner_vertex(self):
-        # East along y = 0 to x = 10, then north: the portals narrow to the inner corner (9, 1).
-        portals = [((5.0, 1.0), (5.0, -1.0)), ((9.0, 1.0), (11.0, -1.0)), ((9.0, 5.0), (11.0, 5.0))]
-        path = funnel((0.0, 0.0), (10.0, 10.0), portals)
-        self.assertEqual(path, [(0.0, 0.0), (9.0, 1.0), (10.0, 10.0)])
-        self.assertAlmostEqual(sum(math.dist(p, q) for p, q in zip(path, path[1:], strict=False)), 9.055 + 9.055, 2)
 
 
 def mesh(polys, portals):
@@ -61,7 +48,7 @@ class WalkTest(unittest.TestCase):
         self.ref = mesh(
             {
                 "s": (square(0, 10, -10, 0), False),
-                "w": (square(-10, 0, -10, 20, lambda x, y: 10.0), False),
+                "w": (square(-10, 0, -10, 20, lambda x, y: (y + 10) / 3), False),
                 "h": (square(0, 10, 10, 20, lambda x, y: 10.0), False),
                 "steep": (square(0, 10, 0, 10, lambda x, y: y), True),
                 "t": (square(10, 20, 8, 10, lambda x, y: 9.0), False),
@@ -120,11 +107,15 @@ class WalkTest(unittest.TestCase):
 
     def test_a_drop_end_is_the_nearest_poly_not_the_floor_under_it(self):
         # A ledge point half a yard off its poly's outline, twenty yards above a floor whose outline holds it.
+        tile = (28, 40)
+        floor, ledge = (tile, 0), (tile, 1)
         ref = mesh(
-            {"floor": (square(0, 10, 0, 10, lambda x, y: -20.0), False), "ledge": (square(0, 4.5, 0, 10), False)}, {}
+            {floor: (square(0, 10, 0, 10, lambda x, y: -20.0), False), ledge: (square(0, 4.5, 0, 10), False)}, {}
         )
-        self.assertEqual(ref.locate((5, 5, 0)), "floor")
-        self.assertEqual(ref.nearest((5, 5, 0)), "ledge")
+        self.assertEqual(ref.locate((5, 5, 0)), floor)
+        self.assertEqual(ref.nearest((5, 5, 0), 0.5, tile), ledge)
+        self.assertIsNone(ref.nearest((5, 5, 0), 0.49, tile))
+        self.assertIsNone(ref.nearest((5, 5, 3), 0.5, tile))
 
     def test_a_long_drop_lands_at_its_own_height(self):
         # A ledge 100 yd above the floor it drops to: the landing is looked up from its own height, not the ledge's,
@@ -163,6 +154,29 @@ class WalkTest(unittest.TestCase):
             self.assertEqual(graph.length(start, end), (expected, 0.0))
         self.assertEqual(graph.length((2, 5, 0), (8, 5, 0)), (6.0, 0.0))
 
+    def test_running_yards_choose_the_dry_bank_around_a_pond(self):
+        ref = mesh(
+            {
+                "start": (square(-5, 0, -2, 4), False),
+                "pond": (square(0, 10, -2, 2), False),
+                "bank": (square(0, 10, 2, 4), False),
+                "goal": (square(10, 15, -2, 4), False),
+            },
+            {
+                ("start", "pond"): ((0, -2), (0, 2)),
+                ("start", "bank"): ((0, 2), (0, 4)),
+                ("pond", "bank"): ((0, 2), (10, 2)),
+                ("pond", "goal"): ((10, -2), (10, 2)),
+                ("bank", "goal"): ((10, 2), (10, 4)),
+            },
+        )
+        ref.polys["pond"]["water"] = True
+        a, b = (-4, 0, 0), (14, 0, 0)
+        self.assertAlmostEqual(ref.walk(a, b).length, 18)
+        bank = ref.walk(a, b, running=True)
+        self.assertAlmostEqual(bank.cost, 2 * math.hypot(4, 2) + 10)
+        self.assertAlmostEqual(bank.length, bank.cost)
+
     def test_a_drop_joins_weak_components_even_when_the_landing_is_visited_first(self):
         ref = mesh(
             {
@@ -192,6 +206,148 @@ class WalkTest(unittest.TestCase):
     def test_ends_off_the_mesh_have_no_walk(self):
         self.assertIsNone(self.ref.walk((5, -40, 0), (15, 9, 9)))
         self.assertIsNone(self.ref.walk((100000, 100000, 0), (100100, 100100, 0)))
+
+
+class CorridorTest(unittest.TestCase):
+    def test_an_open_corridor_wins_at_its_inner_edge(self):
+        # The upper doors extend to y=100. Visiting their midpoints makes the lower detour look shorter.
+        graph = mesh(
+            {
+                "start": (square(0, 2, 0, 100), False),
+                "lower": (square(2, 8, 0, 8), False),
+                "upper": (square(2, 8, 10, 100), False),
+                "goal": (square(8, 10, 0, 100), False),
+            },
+            {
+                ("start", "lower"): ((2, 0), (2, 8)),
+                ("lower", "goal"): ((8, 0), (8, 8)),
+                ("start", "upper"): ((2, 10), (2, 100)),
+                ("upper", "goal"): ((8, 10), (8, 100)),
+            },
+        )
+        for running in (False, True):
+            walk = graph.walk((1, 11, 0), (9, 11, 0), running=running)
+            self.assertEqual(walk.polys, ["start", "upper", "goal"])
+            self.assertEqual(walk.length, 8)
+            self.assertEqual(walk.cost, 8)
+
+    def test_a_corner_bends_the_walk_at_its_inner_vertex(self):
+        graph = mesh(
+            {
+                "west": (square(0, 9, -1, 1), False),
+                "corner": (square(9, 11, -1, 1), False),
+                "north": (square(9, 11, 1, 10), False),
+            },
+            {
+                ("west", "corner"): ((9, -1), (9, 1)),
+                ("corner", "north"): ((9, 1), (11, 1)),
+            },
+        )
+        walk = graph.walk((0, 0, 0), (10, 10, 0))
+        self.assertAlmostEqual(walk.length, 2 * math.hypot(9, 1))
+        self.assertIn((9, 1, 0), walk.points)
+
+    def test_a_river_refracts_the_walk_at_both_shores(self):
+        graph = mesh(
+            {
+                "west": (square(0, 10, 0, 100), False),
+                "river": (square(10, 20, 0, 100), False),
+                "east": (square(20, 60, 0, 100), False),
+            },
+            {("west", "river"): ((10, 0), (10, 100)), ("river", "east"): ((20, 0), (20, 100))},
+        )
+        graph.polys["river"]["water"] = True
+        # Choose the direction on land. Equal tangential running cost at both shores gives
+        # the optimal direction in water, independent of any search implementation.
+        tangent = 0.6
+        swim = gen_nav.SWIM
+        run_slope = tangent / math.sqrt(1 - tangent * tangent)
+        swim_slope = tangent / math.sqrt(swim * swim - tangent * tangent)
+        west = 10 + 5 * run_slope
+        east = west + 10 * swim_slope
+        destination = (50, east + 30 * run_slope, 0)
+        walk = graph.walk((5, 10, 0), destination, running=True)
+        self.assertAlmostEqual(walk.points[1][1], west)
+        self.assertAlmostEqual(walk.points[2][1], east)
+        self.assertAlmostEqual(walk.cost, 35 * math.hypot(1, run_slope) + 10 * swim * math.hypot(1, swim_slope))
+
+    def test_a_dry_bank_can_be_used_between_points_on_the_same_shore(self):
+        graph = mesh(
+            {"bank": (square(0, 10, 0, 100), False), "river": (square(10, 20, 0, 100), False)},
+            {("bank", "river"): ((10, 0), (10, 100))},
+        )
+        graph.polys["river"]["water"] = True
+        walk = graph.walk((11, 10, 0), (11, 90, 0), running=True)
+        swim = gen_nav.SWIM
+        offset = 1 / math.sqrt(swim * swim - 1)
+        self.assertEqual(walk.polys, ["river", "bank", "river"])
+        self.assertAlmostEqual(walk.cost, 2 * swim * math.hypot(1, offset) + 80 - 2 * offset)
+
+    def test_a_steep_destination_uses_its_actual_entry_height(self):
+        def slope(x, y):
+            return 2 * x
+
+        graph = mesh(
+            {"approach": (square(0, 20, -10, 0, slope), False), "steep": (square(0, 20, 0, 10, slope), True)},
+            {("approach", "steep"): ((0, 0), (20, 0))},
+        )
+        walk = graph.walk((2, -5, 4), (8, 9, 16))
+        entry = (16 - 0.01) / 2
+        self.assertAlmostEqual(walk.points[1][0], entry)
+        self.assertAlmostEqual(walk.length, math.hypot(entry - 2, 5) + math.hypot(8 - entry, 9))
+
+    def test_a_constrained_crossing_can_bend_at_an_interior_contour(self):
+        def slope(x, y):
+            return 2 * x
+
+        graph = mesh(
+            {
+                name: (square(0, width, y, y + 1, slope), name == "steep")
+                for name, width, y in (("entry", 1, -1), ("steep", 10, 0), ("bank", 10, 1), ("goal", 10, 2))
+            },
+            {
+                ("entry", "steep"): ((0, 0), (1, 0)),
+                ("steep", "bank"): ((0, 1), (10, 1)),
+                ("bank", "goal"): ((0, 2), (10, 2)),
+            },
+        )
+        walk = graph.walk((0.5, -0.5, 1), (9, 2.5, 18))
+        x = 1 + 0.01 / 2
+        self.assertAlmostEqual(walk.length, math.hypot(0.5, 0.5) + math.hypot(x - 1, 1) + math.hypot(9 - x, 1.5))
+
+
+@unittest.skipUnless(os.environ.get("NAV_MM") and os.environ.get("NAV_MAPS"), "set NAV_MM and NAV_MAPS for Kalimdor")
+class DorasTest(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        cls.graph = Graph(nav_reference, 1, [(28, 40)])
+        if cls.graph.g.source.get("build") != "1.60.1.71346":
+            raise unittest.SkipTest("the Doras controls use the 71346 extraction")
+
+    def check_bank(self, banker, witnessed_horizontal):
+        # Use the checked-in NPC interaction points at the closest reachable native endpoints.
+        start, goal = self.graph.reach((1676.2, -4313.4, 61.7)), self.graph.reach(banker)
+        _, u, v = min(
+            (da + db, u, v)
+            for u, (da, _) in start.items()
+            for v, (db, _) in goal.items()
+            if self.graph.part[u] == self.graph.part[v]
+        )
+        # The three source-validated drops of both witnesses fall 6.5, 8 and 13 yd.
+        premium = sum(gen_nav.drop_cost(0, fall) for fall in (6.5, 8, 13))
+        for running in (False, True):
+            walk = self.graph.g.walk(start[u][1], goal[v][1], (u, v), running=running)
+            if running:
+                self.assertLessEqual(walk.cost, witnessed_horizontal + premium)
+            else:
+                self.assertLessEqual(walk.length, witnessed_horizontal)
+            self.assertGreater(walk.cost, walk.length)
+
+    def test_doras_to_koma(self):
+        self.check_bank((1632.4, -4382, 11.8), 148.814)
+
+    def test_doras_to_soran(self):
+        self.check_bank((1622.9, -4369.1, 11.8), 143.9692)
 
 
 if __name__ == "__main__":
