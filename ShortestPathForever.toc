@@ -84,6 +84,7 @@ UI\CompanionMaps.lua
 UI\Canvas.lua
 UI\MapReport.lua
 UI\Map.lua
+UI\TownServiceFilters.lua
 UI\TownServices.lua
 UI\MapButton.lua
 UI\FlightPins.lua
