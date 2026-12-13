@@ -38,11 +38,14 @@ function Input.Point(map, x, y, z)
 	then
 		return nil
 	end
-	local point = ns.WorldPoint(map, x, y)
-	if point and z ~= nil then
-		point.z = z
+	if z ~= nil then
+		local point = ns.WorldPosition(map, x, y)
+		if point then
+			point.z = z
+		end
+		return point
 	end
-	return point
+	return ns.WorldPoint(map, x, y)
 end
 
 -- A world point as this API names places: the uiMapID C_Map projects it onto and 0-1 fractions there. It is the

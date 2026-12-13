@@ -288,4 +288,194 @@ do
 	assert(Path.decodes == 0, "assembling an Undercity spawn decoded clusters: " .. tostring(Path.decodes))
 end
 
+-- Callers that only need 2D map projection use WorldPosition and never call WorldPoint or decode Undercity clusters;
+-- callers that need a floor (APIInput without z, and a Follow replan that actually starts a journey) still get it.
+do
+	local worldPointCalls = 0
+	local realWorldPoint = ns.WorldPoint
+	ns.WorldPoint = function(...)
+		worldPointCalls = worldPointCalls + 1
+		return realWorldPoint(...)
+	end
+	local function resetCounters()
+		Path.ClearCaches()
+		Path.decodes = 0
+		worldPointCalls = 0
+	end
+
+	local warMx, warMy = worldToMap(cityBox, 1686.5, 287.5)
+	local magicMx, magicMy = worldToMap(cityBox, 1720.5, 103.0)
+
+	-- Core/APIInput.lua Input.Point: explicit z skips floor lookup; nil z resolves the Undercity floor.
+	driver.load("Core/APIInput.lua")
+	resetCounters()
+	local explicit = assert(ns.APIInput.Point(1458, warMx, warMy, -59), "APIInput.Point accepts explicit z")
+	assert(explicit.map == 0 and explicit.z == -59, "explicit z is kept")
+	assert(
+		Path.decodes == 0 and worldPointCalls == 0,
+		("APIInput.Point with z decoded %d clusters, called WorldPoint %d times"):format(Path.decodes, worldPointCalls)
+	)
+	resetCounters()
+	local resolved = assert(ns.APIInput.Point(1458, warMx, warMy), "APIInput.Point resolves floor when z is nil")
+	assert(
+		resolved.z and resolved.z < -53.1,
+		"APIInput.Point without z resolves War Quarter floor: " .. tostring(resolved.z)
+	)
+	assert(worldPointCalls == 1, "APIInput.Point without z called WorldPoint once")
+
+	-- Journey/StopOrder.lua Place validation: skips floor lookup and cluster decode.
+	driver.load("Journey/StopOrder.lua")
+	resetCounters()
+	local orderJob = ns.StopOrder.Begin(
+		{ { map = 1458, x = warMx, y = warMy } },
+		{ map = 1458, x = magicMx, y = magicMy }
+	)
+	assert(orderJob and orderJob.status ~= "invalid", "StopOrder accepts Undercity stop")
+	assert(
+		Path.decodes == 0 and worldPointCalls == 0,
+		("StopOrder decoded %d clusters, called WorldPoint %d times"):format(Path.decodes, worldPointCalls)
+	)
+
+	-- UI/JourneyStops.lua Copy validation: skips floor lookup and cluster decode.
+	driver.load("UI/JourneyStops.lua")
+	resetCounters()
+	local editor = ns.JourneyStopsEditor.new()
+	assert(editor:Add({ map = 1458, x = warMx, y = warMy }), "JourneyStops editor accepts Undercity stop")
+	assert(
+		Path.decodes == 0 and worldPointCalls == 0,
+		("JourneyStops Copy decoded %d clusters, called WorldPoint %d times"):format(Path.decodes, worldPointCalls)
+	)
+
+	-- Journey/JourneyInput.lua GoalIsWaypoint: comparing the active goal against a user waypoint skips floor lookup.
+	local realGoal = ns.JourneyGoal
+	local origUserWaypoint = driver.env.C_Map.GetUserWaypoint
+	ns.JourneyGoal = function()
+		return { map = 0, x = 1686.5, y = 287.5, z = -59 }
+	end
+	driver.env.C_Map.GetUserWaypoint = function()
+		return { uiMapID = 1458, position = vector(warMx, warMy) }
+	end
+	resetCounters()
+	ns.FocusedTrackingChanged("USER_WAYPOINT_UPDATED", false, true, false)
+	assert(
+		Path.decodes == 0 and worldPointCalls == 0,
+		("GoalIsWaypoint decoded %d clusters, called WorldPoint %d times"):format(Path.decodes, worldPointCalls)
+	)
+	ns.JourneyGoal = realGoal
+	driver.env.C_Map.GetUserWaypoint = origUserWaypoint
+
+	-- Core/TomTom.lua GetClosestWaypoint and GetDistanceToWaypoint: skip floor lookup and cluster decode.
+	ns.db.tomtom = true
+	driver.load("UI/Looks.lua")
+	driver.load("Core/APIStops.lua")
+	driver.load("Core/API.lua")
+	driver.load("Journey/Itinerary.lua")
+	driver.load("Core/TomTom.lua")
+	local tomtom = assert(driver.env.TomTom, "TomTom shim installed")
+	driver.move({ map = 0, x = 1720.5, y = 103.0, z = -61 })
+	local wp = assert(tomtom:AddWaypoint(1458, warMx, warMy, { title = "War Quarter" }), "TomTom waypoint added")
+	resetCounters()
+	assert(tomtom:GetClosestWaypoint() == wp, "TomTom GetClosestWaypoint finds the Undercity waypoint")
+	local dist = tomtom:GetDistanceToWaypoint(wp)
+	assert(dist and dist > 150 and dist < 220, "TomTom GetDistanceToWaypoint computes 2D distance: " .. tostring(dist))
+	assert(
+		Path.decodes == 0 and worldPointCalls == 0,
+		("TomTom queries decoded %d clusters, called WorldPoint %d times"):format(Path.decodes, worldPointCalls)
+	)
+	tomtom:RemoveWaypoint(wp)
+
+	-- Journey/Follow.lua: FollowTick compares on 2D coordinates without calling WorldPoint or decoding clusters,
+	-- and resolves the Undercity floor only when a replan actually starts a journey.
+	local memberMx, memberMy = magicMx, magicMy
+	local origUnitExists, origUnitIsUnit = driver.env.UnitExists, driver.env.UnitIsUnit
+	local origBestMap, origPlayerPos = driver.env.C_Map.GetBestMapForUnit, driver.env.C_Map.GetPlayerMapPosition
+	local origAfter, origBusy = Path.after, Path.Busy
+	local origStartJourney = ns.StartJourney
+	local followBusy, followFrames, started = false, {}, {}
+	driver.env.UnitExists = function()
+		return true
+	end
+	driver.env.UnitIsUnit = function()
+		return false
+	end
+	driver.env.C_Map.GetBestMapForUnit = function()
+		return 1458
+	end
+	driver.env.C_Map.GetPlayerMapPosition = function()
+		return vector(memberMx, memberMy)
+	end
+	Path.Busy = function()
+		return followBusy
+	end
+	Path.after = function(fn)
+		followFrames[#followFrames + 1] = fn
+	end
+	ns.StartJourney = function(point)
+		started[#started + 1] = point
+	end
+
+	driver.move({ map = 0, x = 1568.62, y = 267.97, z = -43.1 })
+	assert(ns.StartFollowing("party1", 1), "follow started in Undercity")
+	assert(started[1] and started[1].z and started[1].z < -53.1, "initial follow resolves Magic Quarter floor")
+
+	-- Standing still: FollowTick compares 2D distance without WorldPoint or cluster decode.
+	resetCounters()
+	ns.FollowTick(1)
+	assert(
+		Path.decodes == 0 and worldPointCalls == 0,
+		("FollowTick standing still decoded %d clusters, called WorldPoint %d times"):format(
+			Path.decodes,
+			worldPointCalls
+		)
+	)
+
+	-- Caught up: FollowTick compares 2D distance without WorldPoint or cluster decode.
+	driver.move({ map = 0, x = 1720.5, y = 103.0, z = -61 })
+	resetCounters()
+	ns.FollowTick(1)
+	assert(
+		Path.decodes == 0 and worldPointCalls == 0,
+		("FollowTick caught up decoded %d clusters, called WorldPoint %d times"):format(Path.decodes, worldPointCalls)
+	)
+
+	-- Member moves to War Quarter while Path.Busy is true: tick queues replan without resolving floor yet.
+	driver.move({ map = 0, x = 1568.62, y = 267.97, z = -43.1 })
+	memberMx, memberMy = warMx, warMy
+	followBusy = true
+	resetCounters()
+	ns.FollowTick(1)
+	local due = followFrames
+	followFrames = {}
+	for _, fn in ipairs(due) do
+		fn()
+	end
+	assert(#started == 1, "busy search deferred the follow replan")
+	assert(
+		Path.decodes == 0 and worldPointCalls == 0,
+		("FollowTick while busy decoded %d clusters, called WorldPoint %d times"):format(Path.decodes, worldPointCalls)
+	)
+
+	-- Quiet frame: replan runs and resolves the War Quarter floor.
+	followBusy = false
+	ns.FollowTick(1)
+	due = followFrames
+	followFrames = {}
+	for _, fn in ipairs(due) do
+		fn()
+	end
+	assert(#started == 2, "quiet frame ran the follow replan")
+	assert(worldPointCalls == 1, "follow replan resolved floor once via WorldPoint: " .. tostring(worldPointCalls))
+	assert(
+		started[2].z and started[2].z < -53.1,
+		"follow replan into Undercity War Quarter got its floor: " .. tostring(started[2].z)
+	)
+
+	ns.StopFollowing()
+	ns.StartJourney = origStartJourney
+	Path.after, Path.Busy = origAfter, origBusy
+	driver.env.C_Map.GetBestMapForUnit, driver.env.C_Map.GetPlayerMapPosition = origBestMap, origPlayerPos
+	driver.env.UnitExists, driver.env.UnitIsUnit = origUnitExists, origUnitIsUnit
+	ns.WorldPoint = realWorldPoint
+end
+
 print("undercity_click_spec: ok")

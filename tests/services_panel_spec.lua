@@ -49,6 +49,10 @@ local ns = {
 		return 10
 	end,
 	Init = function() end,
+	NearbyChoice = {
+		SHORTLIST = 5,
+		Travel = function() end,
+	},
 	db = { nearbyTab = true, townServices = "off" },
 	L = setmetatable({}, {
 		__index = function(_, key)
@@ -133,6 +137,7 @@ ns.Art = {
 	Band = function() end,
 	CoverFrame = function() end,
 }
+local onReady
 local catalogueState, demandCalls, catalogueReads = "idle", 0, 0
 local sectionReads = 0
 ns.NearbyServices = {
@@ -180,6 +185,10 @@ ns.NearbyServices = {
 	MeasureWalks = function(_, callback)
 		callback({})
 	end,
+	Pause = function() end,
+	Holds = function()
+		return false
+	end,
 	Cancel = function(job)
 		ns.Path.Cancel(job)
 	end,
@@ -209,7 +218,9 @@ ns.NearbyServices = {
 	Navigate = function(key, place)
 		navigated = { key = key, place = place }
 	end,
-	OnReady = function() end,
+	OnReady = function(fn)
+		onReady = fn
+	end,
 }
 ns.core = { SafeCall = function() end }
 local QuestLogTabs = {
@@ -306,7 +317,10 @@ local env = setmetatable({
 }, { __index = _G })
 env._G = env
 env.ForeverCore = { QuestLogTabs = QuestLogTabs }
+setfenv(assert(loadfile("UI/ServicesRow.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("UI/ServicesPanel.lua")), env)("ShortestPathForever", ns)
+-- ServicesChanged before Blizzard_WorldMap loads must be a safe no-op.
+ns.ServicesChanged()
 assert(loaded, "the panel waits for Blizzard_WorldMap")
 loaded()
 panel = ns.registered and ns.registered.spec.panel
@@ -650,12 +664,15 @@ ns.registered.spec.shown(true)
 local farPlace = { id = 9, name = "Far alchemist", title = "Alchemy Trainer", map = 200, x = 0.5, y = 0.5 }
 local farGroup = { section = "trainers", key = "profession:171", label = "Alchemy", icon = "Profession" }
 local services = ns.NearbyServices
-local rankAnswer
+local origSections, origShortlist, origMeasureWalks, origRank =
+	services.Sections, services.Shortlist, services.MeasureWalks, services.Rank
+local rankAnswer, rankReason
 local travelled, noticed
 ns.Notice = function(text)
 	noticed = text
 end
 ns.NearbyChoice = {
+	SHORTLIST = 5,
 	Travel = function(key, world, query)
 		travelled = { key = key, world = world, query = query }
 	end,
@@ -681,6 +698,7 @@ services.Rank = function()
 	return {
 		best = rankAnswer and farPlace,
 		seconds = rankAnswer,
+		reason = rankReason,
 		exact = rankAnswer ~= nil,
 		Step = function()
 			return rankAnswer and farPlace, rankAnswer, false
@@ -719,6 +737,7 @@ assert(travelled, "and a click still plans through the ranking")
 services.MeasureWalks = function(_, callback)
 	callback({})
 end
+rankAnswer, rankReason = nil, "unreachable"
 search:SetText("alchemy")
 pump()
 assert(row.Detail.text == "No way there from here.", "no way to any candidate says so on the row")
@@ -739,3 +758,89 @@ navigated = nil
 row.scripts.OnClick(row)
 assert(navigated and navigated.key == "profession:171" and navigated.place == farPlace, "and a click goes there")
 print("services_panel: a row abroad waits, says when there is no way, then names the planner's choice: ok")
+
+-- A transient answer (loading or combat) leaves a foreign row undecided; the refresh tick ranks it again once
+-- nothing is running even though the finished walk measure still Holds.
+local origHolds = services.Holds
+services.Holds = function()
+	return true
+end
+services.MeasureWalks = function(_, callback)
+	return ns.Path.Run(function()
+		callback({})
+	end)
+end
+rankAnswer, rankReason = nil, nil
+search:SetText("alchemist")
+pump()
+row = assert(farRow())
+assert(row.Detail.text == "Finding the fastest way…" and not row.unreachable, "transient answer stays pending")
+rankAnswer = 45
+for _ = 1, 10 do
+	tickers[#tickers].callback()
+end
+pump()
+row = assert(farRow())
+assert(
+	row.place == farPlace and row.Time.text == "0:45",
+	"refresh tick re-ranks an undecided foreign row once nothing is running"
+)
+services.Holds = origHolds
+
+-- ServicesChanged clears and ranks again when the panel is visible (policy changes, rebuilt index, profession filter).
+rankAnswer, rankReason = nil, "unreachable"
+search:SetText("alchemists")
+pump()
+row = assert(farRow())
+assert(row.Detail.text == "No way there from here.", "the row is settled with no way")
+ns.ServicesChanged()
+row = assert(farRow())
+assert(
+	row.Detail.text == "Finding the fastest way…" and not row.unreachable,
+	"ServicesChanged clears the answer and ranks again"
+)
+
+-- A rebuilt index (a level-up outgrowing a trainer) clears the chosen NPC.
+rankAnswer, rankReason = 60, nil
+search:SetText("alchemis")
+pump()
+assert(assert(farRow()).place == farPlace, "the row has its NPC")
+assert(onReady, "the panel registered for index rebuilds")
+onReady()
+row = assert(farRow())
+assert(row.place == nil and row.Detail.text == "Finding the fastest way…", "a rebuilt index clears the row")
+pump()
+
+-- Turning on "Only my professions" in SettingsMapMarks clears and ranks again; RefreshServiceFilters (map checkboxes)
+-- only refreshes and keeps the chosen NPC.
+rankAnswer, rankReason = 60, nil
+search:SetText("alchemi")
+pump()
+assert(assert(farRow()).place == farPlace, "the row has its NPC")
+ns.RefreshMap = function() end
+setfenv(assert(loadfile("UI/SettingsMapMarks.lua")), env)("ShortestPathForever", ns)
+local onlyProfCallback
+ns.SettingsMapMarks.Register({
+	Page = function() end,
+	Section = function() end,
+	Scale = function() end,
+	Dropdown = function() end,
+	Checkbox = function(key, _, _, onChanged)
+		if key == "onlyMyProfessions" then
+			onlyProfCallback = onChanged
+		end
+	end,
+})
+assert(onlyProfCallback, "SettingsMapMarks registers onlyMyProfessions")
+ns.db.onlyMyProfessions = true
+ns.RefreshServiceFilters()
+assert(assert(farRow()).place == farPlace, "RefreshServiceFilters keeps the chosen NPC")
+onlyProfCallback()
+row = assert(farRow())
+assert(row.place == nil and row.Detail.text == "Finding the fastest way…", "the profession setting clears the row")
+pump()
+ns.RefreshServiceFilters()
+assert(assert(farRow()).place == farPlace, "the map checkboxes keep the answer")
+services.Sections, services.Shortlist, services.MeasureWalks, services.Rank =
+	origSections, origShortlist, origMeasureWalks, origRank
+ns.db.onlyMyProfessions = false
