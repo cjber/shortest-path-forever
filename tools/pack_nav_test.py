@@ -116,6 +116,28 @@ class NavigationPackingTest(unittest.TestCase):
             write_bundle(root, [bundled])
             self.assertEqual(part.read_bytes(), first)
 
+    def test_standing_offsets_survive_every_floor_layout(self):
+        floors = b"AAGDBgCAC" + b"ABgCAA" * 5
+        prefix = floors + b"AABAAQAAAAACBGAABAAEIIAAH"
+        stands = b"@AAC" + b"CB" + b"A/" + b"gB"
+        records = write_records([(0, 4, 1), (1, 0, 0), (1, 9, 2)])
+        for raw in (prefix + stands, prefix + stands + records):
+            candidates = list(pack_clearance(raw, 2, pack_columns))
+            self.assertTrue(candidates)
+            for candidate in candidates:
+                self.assertIn(stands, candidate)
+                self.assertEqual(restore_clearance(restore_columns(candidate), 2), raw)
+
+    def test_a_bundle_keeps_a_cluster_with_standing_offsets(self):
+        floor = "A" * 12 + "@AABDA/"
+        with tempfile.TemporaryDirectory() as temporary:
+            root = Path(temporary)
+            path = self.source(root)
+            source = path.read_text().replace('"GGG"', f'"{floor}"')
+            path.write_text(source.replace("cells = 67,", "cells = 2,\n\tformat = 4,\n\tfloorFormat = 1,"))
+            write_bundle(root, [path])
+            self.assertEqual(read_packed(root / "Nav/Nav0.lua", 0)[1]["floor"], {2: floor})
+
     def test_clearance_records_keep_noncanonical_order_and_repetitions(self):
         prefix = b"A" * 12
         raw = prefix + write_records([(0, 5, 0), (0, 1, 0), (0, 1, 0)])

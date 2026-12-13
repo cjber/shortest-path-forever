@@ -71,6 +71,7 @@ class StoredGridTest(unittest.TestCase):
             "TERRAIN": {},
             "WET_STEPS": defaultdict(set),
             "NARROW_STEPS": defaultdict(set),
+            "STANDS": defaultdict(dict),
             "ROAD_CELLS": {},
         }
         with ExitStack() as stack:
@@ -104,6 +105,7 @@ class StoredGridTest(unittest.TestCase):
                 nav.FLOOR_VAL = bytearray(1 if v == 3 else v for v in nav.FLOOR_VAL)
                 nav.LINKS[12][nav.FLOORS_AT[16][-1]] = None
                 nav.NARROW_STEPS[0].add((8, nav.FLOORS_AT[9][0]))
+                nav.STANDS[0].update({8: (0, 63), nav.FLOORS_AT[9][0]: (32, 5)})
                 nav.WET_STEPS[0].update({(12, 16), (12, nav.FLOORS_AT[16][-1])})
             fields = {
                 name: {key + 1: text for key, text in entries.items()}

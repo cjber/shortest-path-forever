@@ -17,6 +17,7 @@ from baker import gen_nav as nav
 from baker.inputs import generator_bytes, generator_digest, generator_files
 from forever_tools.fsio import atomic_write
 from pack_nav import FIELDS, SECTION, indexed_graph, read_map, read_packed
+from pack_nav_clearance import Reader
 
 COMPATIBILITY = Path(__file__).with_name("baker") / "graph_compatibility.json"
 
@@ -33,23 +34,6 @@ def collision_compatible(original, current):
         and compatibility["generator"] == current
         and original in compatibility["collision_generators"]
     )
-
-
-class Reader:
-    def __init__(self, text):
-        self.values = [nav.B64.index(c) for c in text]
-        self.pos = 0
-
-    def take(self, width=1):
-        value = 0
-        for _ in range(width):
-            value = value * 64 + self.values[self.pos]
-            self.pos += 1
-        return value
-
-    def delta(self):
-        value = self.take()
-        return value if value < 63 else 63 + self.take(3)
 
 
 def decode(source, fields, map_id):
@@ -128,7 +112,7 @@ def decode(source, fields, map_id):
         if not 0 <= k < nav.NX * nav.NY:
             raise ValueError(f"Navigation cluster outside map: {key}")
         values = []
-        reader = Reader(text)
+        reader = Reader(text.encode())
         palette = [reader.take(2) for _ in range(reader.take())] if fmt == 4 else []
         while reader.pos < len(reader.values):
             value = reader.take()
@@ -138,7 +122,7 @@ def decode(source, fields, map_id):
                 values.append((reader.take(2) if value == 47 else palette[value]) if fmt == 4 else value)
         assert len(values) == c * c
         heights, last, repeat, delta = {}, 0, 0, 0
-        reader = Reader(fields["height"][key])
+        reader = Reader(fields["height"][key].encode())
         for local, value in enumerate(values):
             node = global_cell(k, local)
             if isinstance(cuts, bytearray):
@@ -170,7 +154,7 @@ def decode(source, fields, map_id):
         assert reader.pos == len(reader.values)
         if key not in fields["floor"]:
             continue
-        reader = Reader(fields["floor"][key])
+        reader = Reader(fields["floor"][key].encode())
         local, masks = 0, []
         for _ in range(reader.take(3)):
             local += reader.delta()
@@ -221,6 +205,7 @@ def decode(source, fields, map_id):
             pending.append((global_node(k, local), dx, dy, layer, cost, False, False))
         local = 0
         if fmt == 4:
+            reader.skip_stands()
             while reader.pos < len(reader.values):
                 local += reader.delta()
                 direction = reader.take()
@@ -287,7 +272,7 @@ def graph_nodes(fields, degree_width=1, base_degree_width=0, *, indexed=False):
             raw = base64.b64decode(text + "=" * (-len(text) % 4), validate=True)
             count, (pos, layers, *_) = nav.graph_directory(raw)
         else:
-            reader = Reader(text)
+            reader = Reader(text.encode())
             count = reader.take(2)
         for _ in range(count):
             if indexed:

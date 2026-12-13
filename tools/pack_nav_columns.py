@@ -71,7 +71,7 @@ def pack_columns(prefix, drops_at):
         rows.append(reader.take())
         rows.extend(reader.take(2).to_bytes(2, "little"))
     packed.extend(columns(rows, 7))
-    return bytes(packed)
+    return bytes(packed) + prefix[reader.pos :]
 
 
 def restore_columns(packed):

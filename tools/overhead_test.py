@@ -72,6 +72,14 @@ class OverheadTest(unittest.TestCase):
         sampler.terrain.height = lambda u, v: None if 4 < u * 1600 / 3 < 8.4 else u * 1600 / 3
         self.assertFalse(sampler.buries_floor(a, b, 5, 5))
 
+    def test_a_mesh_stands_on_the_floor_inside_its_clearance_but_not_on_a_higher_one(self):
+        sampler = self.build(5, 8)
+        point = (-1, -1)
+        self.assertEqual(sampler.standing_level(*point, 3.9), 5)
+        self.assertEqual(sampler.standing_level(*point, 3.4), 3.4)  # the floor is another storey
+        self.assertEqual(sampler.standing_level(*point, 5.25), 5.25)
+        self.assertEqual(sampler.standing_level(*point, -0.5), 0)  # bare terrain
+
     def test_walkable_slope_does_not_block_its_own_clearance(self):
         sampler = self.build(0)
         sampler.terrain.height = lambda u, v: u * 1600 / 3 * 0.25

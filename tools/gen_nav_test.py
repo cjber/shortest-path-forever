@@ -10,7 +10,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from tools.baker import gen_nav
-from tools.baker.gen_nav import decode_road_runs, drop_cost, pick_floor, pick_surface, walkable
+from tools.baker.gen_nav import cell_centre, decode_road_runs, drop_cost, pick_floor, pick_surface, walkable
 from tools.baker.geometry import centroid, clip_convex, height, plane
 from tools.baker.overhead import crosses_standing_column
 from tools.ceiling_encoding_test import CeilingEncodingTest as CeilingEncodingTest
@@ -85,7 +85,7 @@ class DropCostTest(unittest.TestCase):
         ):
 
             def clear(i, za, j, zb):
-                return gen_nav.clear_packed_fall(i, za, j, zb, lambda x, y: source)
+                return gen_nav.clear_packed_fall(cell_centre(i), za, cell_centre(j), zb, lambda x, y: source)
 
             # The real drop is clear. Its projected centre drops straight through a shelf, as in Undercity.
             self.assertFalse(gen_nav.blocked_fall(source, (17, 4, 20), (18, 4, 10)))
@@ -98,6 +98,8 @@ class DropCostTest(unittest.TestCase):
             self.assertTrue(clear(0, 24, 1, 14))
             self.assertFalse(clear(1, 25, 1, 10))
             self.assertFalse(clear(1, 10, 1, 10))
+            # A landing stored beside the shelf falls past it.
+            self.assertTrue(gen_nav.clear_packed_fall((17, 4), 20, (18, 4), 10, lambda x, y: source))
 
 
 def flat(z):
@@ -185,7 +187,7 @@ class DiagonalTest(unittest.TestCase):
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
             patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
-            _, vals, _, _, links, own, _, _, _ = gen_nav.rasterize_tile((0, 0))
+            _, vals, _, _, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         self.assertEqual(vals[i], 1)
         self.assertEqual(links, [(i, 0, j, 0, gen_nav.NARROW_STEP), (j, 0, i, 0, gen_nav.NARROW_STEP)])
         self.assertEqual((own[i], own[j]), (16, 128))
@@ -238,7 +240,7 @@ class SteepStepTest(unittest.TestCase):
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
             patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
-            _, vals, _, floors, links, own, _, _, _ = gen_nav.rasterize_tile((0, 0))
+            _, vals, _, floors, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         return vals, floors, links, own
 
     def face(self, x0, x1, z0, z1, steep, y=0):
@@ -809,7 +811,7 @@ class LinkedPortalBoxTest(unittest.TestCase):
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
             patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
-            _, _, _, _, links, own, _, _, _ = gen_nav.rasterize_tile((0, 0))
+            _, _, _, _, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         self.assertEqual(links, [(j, 0, i, 0, gen_nav.WET_STEP)])
         self.assertEqual((own[i], own[j]), (0, 2), "only the downhill direction remains walkable")
 
@@ -838,7 +840,7 @@ class LinkedPortalBoxTest(unittest.TestCase):
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
             patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
-            _, _, _, _, links, own, _, _, _ = gen_nav.rasterize_tile((0, 0))
+            _, _, _, _, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         self.assertEqual(links, [], "no step is written across the doorway")
         self.assertEqual((own[i], own[j]), (0, 0), "the facing cells cannot cross between them")
 

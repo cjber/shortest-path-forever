@@ -660,6 +660,32 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 	if columns then
 		at_drop = at_drop + 7 * drops
 	end
+	if fmt >= 4 and byte(s, at_drop) == 64 then -- nodes that stand off their cell's centre
+		local count, node = num(s, at_drop + 1, 3), 0
+		local nodes, stands = {}, {}
+		at_drop = at_drop + 4
+		for i = 1, count do
+			if i % 64 == 0 then
+				slice()
+			end
+			local delta = B64[byte(s, at_drop)]
+			at_drop = at_drop + 1
+			if delta == 63 then
+				delta, at_drop = 63 + num(s, at_drop, 3), at_drop + 3
+			end
+			node = node + delta
+			nodes[i] = node
+		end
+		for i = 1, count do
+			if i % 64 == 0 then
+				slice()
+			end
+			local p = at_drop + i - 1
+			stands[nodes[i]] = 64 * B64[byte(s, p)] + B64[byte(s, p + count)]
+		end
+		links.stands = stands
+		at_drop = at_drop + 2 * count
+	end
 	local marker = fmt >= 4 and byte(s, at_drop)
 	if marker == 126 or marker == 94 then -- packed clearance planes indexed by target layer
 		local first, stop = at_drop + 1, #s
@@ -991,7 +1017,7 @@ local function gridSize(val, at, links, back)
 			bytes = bytes + 64 + #link
 		else
 			bytes = bytes + 128 + #link * 32
-			if node == "clearance" then
+			if node == "clearance" or node == "stands" then
 				for _ in pairs(link) do
 					bytes = bytes + 64
 				end
@@ -1110,6 +1136,27 @@ local function cellOf(st, k, node)
 	end
 	grid(st, k)
 	return st.at[k][node + 1]
+end
+
+-- Where in its cell a node stands, in fractions of the cell: its centre, or the point the bake stored for a floor
+-- that original collision separates from the centre.
+local function standOf(st, k, node)
+	if not st.links[k] then
+		grid(st, k)
+	end
+	local stands = st.links[k].stands
+	local stand = stands and stands[node]
+	if not stand then
+		return 0.5, 0.5, false
+	end
+	return (floor(stand / 64) + 0.5) / 64, (stand % 64 + 0.5) / 64, true
+end
+
+-- A node's standing position in global cells, and whether it is off its cell's centre.
+local function spot(st, k, node)
+	local C, cell = st.C, cellOf(st, k, node)
+	local ox, oy, off = standOf(st, k, node)
+	return floor(k / st.ny) * C + floor(cell / C) + ox, k % st.ny * C + cell % C + oy, off
 end
 
 local graphKB, graphClock = 0, 0
@@ -1825,14 +1872,39 @@ local function locate(st, x, y)
 end
 
 -- The walkable node of local cell lc a point at height h stands on (the base surface when h is unknown), and the
--- height gap to it.
-local function standing(st, k, lc, h)
+-- height gap to it. With the point's own position, a cell whose surfaces a wall parts gives the one on the point's
+-- side: the least distance plus twice the height gap.
+local function standing(st, k, lc, h, x, y)
 	local val = grid(st, k)
 	if not val then
 		return nil
 	end
 	if h == nil then
 		return val[lc + 1] ~= 0 and lc or nil, 0
+	end
+	local stands = x and st.links[k].stands
+	if stands then
+		local at, z = st.at[k], st.z[k]
+		local best, bestGap, bestCost
+		local walled = false
+		local px, py = (x - st.x0) / st.cs, (y - st.y0) / st.cs
+		local node = val[lc + 1] ~= 0 and lc or at[-(lc + 1)]
+		while node do
+			local sx, sy, off = spot(st, k, node)
+			walled = walled or off
+			local gap = abs(z[node + 1] - h)
+			local cost = sqrt((sx - px) ^ 2 + (sy - py) ^ 2) * st.cs + 2 * gap
+			if not bestCost or cost < bestCost then
+				best, bestGap, bestCost = node, gap, cost
+			end
+			node = node == lc and at[-(lc + 1)] or node + 1
+			if node and at[node + 1] ~= lc then
+				node = nil
+			end
+		end
+		if walled then
+			return best, bestGap
+		end
 	end
 	return surface(st, k, lc, -1, h)
 end
@@ -1950,7 +2022,6 @@ end
 local function snap(st, k, lc, x, y, h)
 	local C, cs = st.C, st.cs
 	local lx, ly = floor(lc / C), lc % C
-	local cx, cy = st.x0 + (floor(k / st.ny) * C + lx + 0.5) * cs, st.y0 + ((k % st.ny) * C + ly + 0.5) * cs
 	local best, bestCost, any, anyCost
 	for r = 0, SNAP do
 		if best and (r - 1) * cs > bestCost then
@@ -1960,9 +2031,13 @@ local function snap(st, k, lc, x, y, h)
 			for dy = -r, r do
 				local nx, ny = lx + dx, ly + dy
 				if (dx == r or dx == -r or dy == r or dy == -r) and nx >= 0 and ny >= 0 and nx < C and ny < C then
-					local n, gap = standing(st, k, nx * C + ny, h)
+					local n, gap = standing(st, k, nx * C + ny, h, x, y)
 					if n then
-						local d = r == 0 and 0 or sqrt((cx + dx * cs - x) ^ 2 + (cy + dy * cs - y) ^ 2)
+						local d = 0
+						if r > 0 then
+							local sx, sy = spot(st, k, n)
+							d = sqrt((st.x0 + sx * cs - x) ^ 2 + (st.y0 + sy * cs - y) ^ 2)
+						end
 						local cost = d + 2 * gap
 						if gap <= ZTOL and (not bestCost or cost < bestCost) then
 							best, bestCost = n, cost
@@ -2290,6 +2365,8 @@ end
 ---@class SPFPathPoints
 ---@field x number[] -- global cell x of each entry
 ---@field y number[] -- global cell y of each entry
+---@field sx number[] -- where in global cells each entry stands: its cell's centre, or the stored standing point
+---@field sy number[]
 ---@field z number[] -- surface height captured during refinement
 ---@field depth number[]? -- positive terrain cover for each entry on a map that records ceilings
 ---@field w number[] -- water entries up to each entry
@@ -2316,6 +2393,13 @@ end
 local function pace(swim, spent, yards, water, budget, ratio)
 	local time = spent + (water and yards * swim or yards) * (ratio or 1)
 	return (not budget or time <= budget) and time or nil
+end
+
+-- The centre lines through a cell do not reach a floor that stands off its centre: only a step to its own standing
+-- point does.
+local function parted(st, k, node)
+	local _, _, off = standOf(st, k, node)
+	return off
 end
 
 -- Line of sight between two path entries, walking every cell the segment between their cell centres crosses and
@@ -2370,6 +2454,7 @@ local function sight(st, P, a, b, water, road, limit, budget, roadFactor)
 					not (road and roadNode(st, nk, nn) == 0)
 					and not (factor and factor(nk, nn) > limit)
 					and (not P.depth or (terrainDepth(st, nk, nn) ~= nil) == underground)
+					and not parted(st, nk, nn)
 				then
 					local spent = fs[i]
 					if budget then
@@ -2431,7 +2516,7 @@ local function dryCell(st, x, y)
 	local C = st.C
 	local k, node = floor(x / C) * st.ny + floor(y / C), (x % C) * C + y % C
 	local val = st.val[k]
-	if val and val[node + 1] == 1 and not st.at[k][-node - 1] then
+	if val and val[node + 1] == 1 and not st.at[k][-node - 1] and not parted(st, k, node) then
 		return k, node
 	end
 end
@@ -2531,6 +2616,7 @@ local function toward(st, P, k, node, fx, fy, tx, ty, water, limit, budget, real
 							(not costs or costs[j] == 0)
 							and (not factor or factor(nk, nn) <= limit)
 							and (not keepCover or (terrainDepth(st, nk, nn) ~= nil) == underground)
+							and ((x + mx == ex and y + my == ey) or not parted(st, nk, nn))
 						then
 							local ratio = roadFactor and (1 + (roadFactor - 1) * (1 - roadNode(st, lk, ln))) or 1
 							local wet = grid(st, lk)[ln + 1] == 2
@@ -2674,7 +2760,7 @@ end
 ---@return boolean goalVia -- the same at the goal
 ---@return number[] links -- links[i]: how many of the walk's first i entries are reached by a link alone
 local function smooth(st, P, ends)
-	local PX, PY, PW, PR, PT = P.x, P.y, P.w, P.r, P.t
+	local PX, PY, SX, SY, PW, PR, PT = P.x, P.y, P.sx, P.sy, P.w, P.r, P.t
 	local factor = P.factor
 	local n = #PX
 	-- A step the walk can only take by a link (a fall off a ledge, or a teleport) changes height with no ground between:
@@ -2702,10 +2788,17 @@ local function smooth(st, P, ends)
 		local crosses = depth and ((depth[i] == nil) ~= (depth[i - 1] == nil))
 		boundary[i] = boundary[i - 1] + (crosses and 1 or 0)
 	end
+	-- An entry off its cell's centre is joined to its neighbours by the walk's own steps, so it and they are kept.
+	local function off(i)
+		return SX[i] ~= PX[i] + 0.5 or SY[i] ~= PY[i] + 0.5
+	end
 	local keep = { 1 }
 	for i = 2, n - 1 do
 		if
-			PX[i + 1] - PX[i] ~= PX[i] - PX[i - 1]
+			off(i - 1)
+			or off(i)
+			or off(i + 1)
+			or PX[i + 1] - PX[i] ~= PX[i] - PX[i - 1]
 			or PY[i + 1] - PY[i] ~= PY[i] - PY[i - 1]
 			or PW[i + 1] ~= PW[i]
 			or (PR and PR[i + 1] - PR[i] ~= PR[i] - PR[i - 1])
@@ -2731,7 +2824,7 @@ local function smooth(st, P, ends)
 	end
 	for i = 1, m do
 		local j = #X + 1
-		X[j], Y[j], at[j] = PX[keep[i]] + 0.5, PY[keep[i]] + 0.5, keep[i]
+		X[j], Y[j], at[j] = SX[keep[i]], SY[keep[i]], keep[i]
 	end
 	local N = #X
 	if goal then
@@ -2753,6 +2846,8 @@ local function smooth(st, P, ends)
 			return start(q)
 		elseif not at[b] then
 			return goal(p)
+		elseif off(p) or off(q) then
+			return false
 		end
 		if
 			P.distance
@@ -2821,8 +2916,8 @@ local function smooth(st, P, ends)
 		local dx, dy = PX[last] - PX[first], PY[last] - PY[first]
 		local steps = last - first
 		-- Only restore grades along the chord actually drawn, including its real endpoints.
-		local ax, ay = PX[first] + 0.5, PY[first] + 0.5
-		local bx, by = PX[last] + 0.5, PY[last] + 0.5
+		local ax, ay = SX[first], SY[first]
+		local bx, by = SX[last], SY[last]
 		if first == 1 and not startVia then
 			ax, ay = E.sx, E.sy
 		end
@@ -2833,7 +2928,7 @@ local function smooth(st, P, ends)
 			local x, y = dx / steps, dy / steps
 			local straight = true
 			for j = first + 1, last - 1 do
-				local cx, cy = PX[j] + 0.5, PY[j] + 0.5
+				local cx, cy = SX[j], SY[j]
 				if
 					PX[j] ~= PX[first] + x * (j - first)
 					or PY[j] ~= PY[first] + y * (j - first)
@@ -3099,6 +3194,7 @@ ns.PathGrid = {
 	surface = surface,
 	grid = grid,
 	cellOf = cellOf,
+	spot = spot,
 	nodesOf = nodesOf,
 	metadata = metadata,
 	adjacent = adjacent,

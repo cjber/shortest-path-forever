@@ -277,7 +277,8 @@ local function AtLift(map, x, y, dock)
 		local snapped = Grid.cellOf(st, k, node)
 		gx, gy = bx + floor(snapped / C), by + snapped % C
 		surfaces = Surfaces(st, gx, gy)
-		x, y = st.x0 + (gx + 0.5) * st.cs, st.y0 + (gy + 0.5) * st.cs
+		local sx, sy = Grid.spot(st, k, node)
+		x, y = st.x0 + sx * st.cs, st.y0 + sy * st.cs
 	end
 	local stopNodes = {}
 	for _, id in ipairs(ends) do

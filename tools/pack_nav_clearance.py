@@ -8,6 +8,7 @@ MOVES = ((1, 0), (-1, 0), (0, 1), (0, -1), (1, 1), (1, -1), (-1, 1), (-1, -1))
 MARKER = b"!"
 LAYER_PLANES = b"~"
 PAIRED_PLANES = b"^"
+STANDS = b"@"
 # Each reverse direction takes its bit from the next cell along the matching forward edge.
 REVERSE_DIRECTIONS = (1, 3, 7, 6)
 MASK_BYTES = {d: bytes(i & (1 << d) for i in range(256)) for d in REVERSE_DIRECTIONS}
@@ -49,6 +50,16 @@ class Reader:
         value = self.take()
         return value if value < 63 else 63 + self.take(3)
 
+    def skip_stands(self):
+        """Pass the optional section of nodes that stand off their cell's centre."""
+        if self.values[self.pos : self.pos + 1] != STANDS:
+            return
+        self.pos += 1
+        count = self.take(3)
+        for _ in range(count):
+            self.delta()
+        self.pos += 2 * count
+
     def restrictions(self):
         node = 0
         while self.pos < len(self.values):
@@ -83,6 +94,7 @@ def clearance_offset(reader, cells):
     drops_at = reader.pos
     drops = reader.take(3)
     reader.pos += drops * 8
+    reader.skip_stands()
     return drops_at, reader.pos, cells * cells + len(floors)
 
 

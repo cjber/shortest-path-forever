@@ -200,6 +200,14 @@ class ClusterSurfaces:
             if u >= 0 and v >= 0 and u + v <= 1:
                 yield az + u * bz + v * cz, denominator > 0
 
+    def standing_level(self, x, y, z):
+        """The level a navmesh surface of height z really stands at. Recast keeps three voxels clear above a walkable
+        span, so an upward source face inside them is that span's own floor, which the mesh runs a little below."""
+        floors = [height for height, upward in self.structure_at(x, y) if upward]
+        floors.append(self.terrain_at(x, y))
+        own = [height for height in floors if height is not None and z < height <= z + 3 * RECAST_CELL_HEIGHT]
+        return min(own, default=z)
+
     def blocks_anchor(self, anchor, centre, z, centre_z):
         """Both points lie in one raster cell. Check the model faces indexed in that cell, including vertical walls."""
         cell = self.cell((anchor[0] + centre[0]) / 2, (anchor[1] + centre[1]) / 2)
