@@ -311,7 +311,16 @@ class Interface:
             result = at(f)
         slope, second, hx, hy, sample = result
         cost, (x, y), anchor, (xx, xy2, yy) = sample
-        if active is not None and f == active:
+        # At a portal endpoint the crossing can also be pinned by the end of the
+        # segment. Only the derivative pointing into the excluded part prices the
+        # height constraint. A clamped destination plateau has zero height gradient.
+        zs = self.face.get("zs") if self.face is not None else None
+        if (
+            active is not None
+            and f == active
+            and slope * cap > 0
+            and (not zs or zs[0] < height(self.face, *dest) < zs[1])
+        ):
             ax, ay = gx / cap, gy / cap
             x, y = x + slope * ax, y + slope * ay
             xx += 2 * hx * ax + second * ax * ax

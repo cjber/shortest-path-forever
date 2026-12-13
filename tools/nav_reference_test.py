@@ -42,6 +42,39 @@ def square(x0, x1, y0, y1, z=lambda x, y: 0.0):
 class WalkTest(unittest.TestCase):
     """Reference.walk over a hand-made navmesh."""
 
+    def test_adding_a_steep_entry_keeps_the_cheapest_corridor(self):
+        def slope(x, y):
+            return 2 * (y - x)
+
+        ref = mesh(
+            {
+                "start": (square(-10, 0, 0, 25, slope), False),
+                "ledge": ([(x, y, slope(x, y)) for x, y in ((0, 18.5), (0, 20), (5, 20), (5, 15))], False),
+                "steep": (square(0, 5, 0, 20, slope), True),
+                "goal": (square(0, 8, 20, 25, lambda x, y: 36), False),
+                "bank": (square(5, 6, 10, 20, lambda x, y: 2 * y - 10), False),
+                "path": (square(6, 8, 10, 20, lambda x, y: 10 + 2.6 * (y - 10)), False),
+            },
+            {
+                ("start", "steep"): ((0, 0), (0, 10)),
+                ("start", "ledge"): ((0, 18.5), (0, 20)),
+                ("steep", "goal"): ((1.5, 20), (2, 20)),
+                ("steep", "bank"): ((5, 10), (5, 20)),
+                ("bank", "path"): ((6, 10), (6, 10.5)),
+                ("path", "goal"): ((6, 20), (8, 20)),
+            },
+        )
+        start, goal = (-5, 15, 40), (1.5, 22, 36)
+        z = slope(5, 15.005)
+        for running in (False, True):
+            ref.drops.clear()
+            baseline = ref.walk(start, goal, ("start", "goal"), running=running)
+            self.assertEqual(baseline.polys, ["start", "steep", "bank", "path", "goal"])
+            ref.drops["ledge"] = [("steep", (5, 15.005, z + 0.01), (5, 15.005, z))]
+            walk = ref.walk(start, goal, ("start", "goal"), running=running)
+            self.assertEqual(walk.polys, baseline.polys)
+            self.assertAlmostEqual(walk.cost, baseline.cost)
+
     def test_level_portal_has_feasible_rounded_steep_entry(self):
         # steep-41: separately rounded XY on an exactly level native edge.
         face = {
