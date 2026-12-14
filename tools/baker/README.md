@@ -166,8 +166,8 @@ and drawn waypoints, and no pulled segment passes through such a node. Step cost
 A fall is stored only where the drop between its two standing points is clear of original collision. When the nodes'
 usual places put a ledge or floor in the way of a fall that is clear at its real ledge and landing, the generator
 moves the landing, then the ledge, to the nearest clear point beside the real one. That point lies in the node's cell
-on the navmesh polygon the real end joins, within a 2-yard step of it, with no collision on the way to the surface's
-anchor. Steep ground is walked downhill only: from a landing to the anchor, and from the anchor to a ledge. A real end
+on a navmesh polygon the real end joins, within a 2-yard step of it, and the cell's own walk joins it to the surface's
+anchor with no collision between them. Steep ground is walked downhill only: from a landing to the anchor, and from the anchor to a ledge. A real end
 across the cell border uses the polygon's nearest point inside the cell. A node with a fall that is already clear keeps its place, and a fall no standing point clears is
 dropped. The 14.57 yard limit applies to the real heights: a stored level is one height for its
 whole cell, so on a slope the two levels can be further apart than the real ledge and landing.

@@ -224,9 +224,10 @@ class DiagonalTest(unittest.TestCase):
 
 
 class FallStandTest(unittest.TestCase):
-    def tile(self, drops, cover=1.5, slope=0.0):
+    def tile(self, drops, cover=1.5, slope=0.0, seam=None):
         """One cell's ground at 10 under a shelf at 20 that covers its centre, and a ledge at 14 in the next cell.
-        The shelf's collision reaches `cover` yards each way. The ground is steep when it has a `slope` along x."""
+        The shelf's collision reaches `cover` yards each way. The ground is steep when it has a `slope` along x, and is
+        two polygons when a `seam` cuts it that far past the centre."""
         c, cs = gen_nav.CELLS, gen_nav.CS
         i, j = 10 * c + 10, 9 * c + 10
         x, y = (10.5 * cs, 10.5 * cs)
@@ -243,6 +244,13 @@ class FallStandTest(unittest.TestCase):
             1: square(x - 1.5, y - 1.5, 3, 20.0) | {"water": False},
             2: square(9 * cs, 10 * cs, cs, 14.0) | {"water": False},
         }
+        adj, portal = {}, {}
+        if seam:
+            ground, cut = polys[0], x + seam
+            edge = (cut, 10 * cs), (cut, 12 * cs)
+            polys[0] = ground | {"pts": clip_convex(ground["pts"], (0, cut, 0, 99 * cs))}
+            polys[3] = ground | {"pts": clip_convex(ground["pts"], (cut, 99 * cs, 0, 99 * cs))}
+            adj, portal = {0: {3}, 3: {0}}, {(0, 3): edge, (3, 0): edge}
         if slope:
             pts = [(px, py, 10.0 + slope * (px - x)) for px, py in polys[0]["pts"]]
             polys[0] |= {"plane": plane(pts, (x, y, 10.0)), "steep": True}
@@ -263,7 +271,7 @@ class FallStandTest(unittest.TestCase):
             patch.object(gen_nav, "GH", c),
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
-            patch.object(gen_nav, "load_window", lambda window: (polys, {}, {})),
+            patch.object(gen_nav, "load_window", lambda window: (polys, adj, portal)),
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
             patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], drops(x, y))),
         ):
@@ -288,6 +296,11 @@ class FallStandTest(unittest.TestCase):
         falls, stands, i, _ = self.tile(lambda x, y: [((x - 1.4, y, 20.0), (10 * gen_nav.CS - 0.3, y, 10.0))])
         self.assertEqual(falls, [(i, 20.0, i, 10.0)])
         self.assertEqual([sx for sx, _ in stands.values()], [0])
+
+    def test_a_landing_on_the_next_polygon_of_its_floor_moves_the_node_there(self):
+        falls, stands, i, _ = self.tile(lambda x, y: [((x + 1.4, y, 20.0), (x + 2.5, y, 10.0))], cover=2.1, seam=2.0)
+        self.assertEqual(falls, [(i, 20.0, i, 10.0)])
+        self.assertEqual(list(stands), [(i, 0)])
 
     def test_a_landing_more_than_a_step_off_its_floor_does_not_move_the_node(self):
         for off, count in ((1.9, 1), (2.1, 0)):

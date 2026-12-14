@@ -36,7 +36,7 @@ import time
 from array import array
 from collections import Counter, defaultdict
 from functools import cache, lru_cache
-from itertools import chain
+from itertools import chain, pairwise
 from pathlib import Path
 from textwrap import wrap
 from typing import cast
@@ -1181,27 +1181,31 @@ def rasterize_tile(rc):
         return clear_packed_fall(a, za, b, zb, collision_at)
 
     def fall_points(node, end, landing):
-        """The offsets where a fall's node can stand: the places in its cell nearest the fall's real end, on the polygon
-        that end joins, with no collision between them and the surface's anchor. The walk between the real end and the
-        anchor passes through the place, and crosses steep ground downhill only: from a landing, or to a ledge."""
+        """The offsets where a fall's node can stand: the places in its cell nearest the fall's real end, on a polygon
+        that end joins, which the cell's walk and no collision connect to the surface's anchor. Steep ground is
+        crossed downhill only, from a landing to the anchor or from the anchor to a ledge."""
         i, la = node
         _, value, (pid, anchor) = layers[i][la]
-        poly, (gx, gy) = polys[pid], divmod(i, GH)
-        part = clip_convex(poly["pts"], (X0 + gx * CS, X0 + (gx + 1) * CS, Y0 + gy * CS, Y0 + (gy + 1) * CS))
-        real = nearest_point2(*end[:2], poly["pts"])
-        if value == 2 or not part or abs(height(poly, *real) - end[2]) > PLAYER_STEP:
+        if value == 2:
             return []
-        points = []
-        for offset, point in nearest_offsets(i, nearest_point2(*end[:2], part)):
-            first, place, last = (
-                height(poly, *p) for p in ((real, point, anchor) if landing else (anchor, point, real))
-            )
-            if (
-                point_in_convex(*point, poly["pts"])
-                and (not poly["steep"] or first + 0.01 >= place >= last - 0.01)
-                and not separated(poly, anchor, point)
-            ):
-                points.append((math.dist(end[:2], point), offset, point))
+        gx, gy = divmod(i, GH)
+        cell = X0 + gx * CS, X0 + (gx + 1) * CS, Y0 + gy * CS, Y0 + (gy + 1) * CS
+        points = set()
+        for p, poly in polys.items():
+            if poly_distance2(*end[:2], poly["pts"]) > MARGIN:
+                continue
+            real = nearest_point2(*end[:2], poly["pts"])
+            part = clip_convex(poly["pts"], cell)
+            if not part or abs(height(poly, *real) - end[2]) > PLAYER_STEP:
+                continue
+            for offset, point in nearest_offsets(i, nearest_point2(*end[:2], part)):
+                if not point_in_convex(*point, poly["pts"]) or separated(polys[pid], anchor, point):
+                    continue
+                walk = [(p, real), (p, point), (pid, anchor)]
+                if not landing:
+                    walk.reverse()
+                if all(linked(i, a, i, b) for a, b in pairwise(walk)):
+                    points.add((math.dist(end[:2], point), offset, point))
         return [(point, offset) for _, offset, point in sorted(points)]
 
     @cache
