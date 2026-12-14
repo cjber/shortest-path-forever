@@ -162,6 +162,11 @@ to it, measured from the source floor inside the three voxels Recast keeps clear
 walled off yields its place to an equal one that stands clear. `PathGrid.spot` gives the point to snapping, connectors
 and drawn waypoints, and no pulled segment passes through such a node. Step costs stay those of the cell grid.
 
+A cell's floors are at least 3 yards apart, so a street that runs closer than that to another floor of its cell, such
+as a lane under a kerb, usually has none. Once no pocket is left without an exit, the generator finds the parts of
+the assembled grid that no walk joins both ways, and gives such a street a floor where it walks from one part to
+another. It rasterizes those tiles again and repeats until no street joins anything more.
+
 The generator emits raw base64 cluster fields. `pack_nav.py --root <addon root> NavN.lua...` compresses them
 with zlib into blocks that expand to at most 16 KiB and bundles them under `Nav/`, each Lua file at most
 512 KiB, with a `Nav.xml` that lists every file. Maps already in the bundle and not named on the command line

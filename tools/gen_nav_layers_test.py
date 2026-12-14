@@ -1,5 +1,6 @@
 import math
 import unittest
+from collections import defaultdict
 from unittest.mock import patch
 
 from tools.baker import gen_nav
@@ -16,7 +17,7 @@ class RasterizeLayersTest(unittest.TestCase):
         return {"pts": [(p[0], p[1]) for p in pts], "plane": plane(pts, c), "c": c, "steep": steep,
                 "water": False, "size": 1}  # fmt: skip
 
-    def layers(self, polys, adj, portal, walled_anchor=None):
+    def layers(self, polys, adj, portal, walled_anchor=None, crowded=None):
         with (
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
@@ -26,7 +27,7 @@ class RasterizeLayersTest(unittest.TestCase):
             for poly in polys.values():
                 poly.setdefault("walk_low", -math.inf)
                 poly.setdefault("walk_high", math.inf)
-            return gen_nav.rasterize_layers(polys, adj, portal, (0, 0, 0, 0), walled_anchor)
+            return gen_nav.rasterize_layers(polys, adj, portal, (0, 0, 0, 0), walled_anchor, crowded)
 
     def portal(self, a, b):
         return {(a, b): ((4.0, 0.0), (4.0, 8.0)), (b, a): ((4.0, 8.0), (4.0, 0.0))}
@@ -82,6 +83,17 @@ class RasterizeLayersTest(unittest.TestCase):
         street = self.surface(5, 8, 95)
         layers = self.layers({0: ledge, 1: street}, {}, {})
         self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(95, 1)])
+
+    def test_a_street_under_a_kerb_is_a_floor_where_it_joins_the_grid(self):
+        # Undercity (1349.2,250.8): a lane at 62 beside a kerb at 64, both ground a player enters.
+        polys = {0: self.surface(0, 6, 64), 1: self.surface(6, 8, 62)}
+        crowded = defaultdict(list)
+        self.assertEqual([z for z, _, _ in self.layers(polys, {}, {}, crowded=crowded)[0]], [64])
+        self.assertEqual([pid for pid, _ in crowded[0]], [1])
+        crowded.clear()
+        with patch.object(gen_nav, "JOINING", {(0, 1)}):
+            self.assertEqual([z for z, _, _ in self.layers(polys, {}, {}, crowded=crowded)[0]], [64, 62])
+        self.assertFalse(crowded)
 
     def test_reachable_ramp_keeps_an_anchor_below_the_departure_floor(self):
         upper = dict(self.surface(0, 8, 20), walk_high=-math.inf)

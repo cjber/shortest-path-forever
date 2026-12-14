@@ -117,6 +117,7 @@ SIZE = array("i")  # dense poly id -> poly count of its navmesh component, 0 whe
 WALK_LOW, WALK_HIGH = array("d"), array("d")  # dense id -> heights with a return walk / reachable from a place
 BLOCKED_DROPS = set()
 POCKET = {}  # dense poly id -> group whose exit must be checked on the assembled grid
+JOINING = set()  # (cell, poly) of the streets held although they run within CLIMB of another floor: join_parts()
 # Nodes are cells (the base surface, ids below GW * GH) and floors (GW * GH + floor index), filled by assemble_floors().
 FLOOR_CELL, FLOOR_VAL, FLOOR_Z, FLOOR_LAYER = array("i"), bytearray(), array("f"), bytearray()  # layer: 1 = lowest
 BASE_Z = array("f")  # cell -> height of its base surface
@@ -646,6 +647,20 @@ def replace_ledges(samples, pieces, ranked, chosen, taken, entered, ledges):
             taken.add(pieces[n])
 
 
+def crowded_streets(samples, pieces, ranked, chosen, taken):
+    """The streets a player can enter that have no layer because another floor of the cell runs within CLIMB: the best
+    sample of each, at a packed height of its own."""
+    levels = {packed_height(samples[c][1], ZQ if c == chosen[0] else 1) for c in chosen}
+    streets, seen = [], set(taken)
+    for n in ranked:
+        level = packed_height(samples[n][1], 1)
+        if pieces[n] not in seen and level not in levels:
+            seen.add(pieces[n])
+            levels.add(level)
+            streets.append(n)
+    return streets
+
+
 def shared_anchors(samples, pieces, chosen, polys, portals, box):
     """Choose a single encodable anchor for pieces that share a local walk and standing heights."""
     members = defaultdict(list)
@@ -707,7 +722,7 @@ def shared_anchors(samples, pieces, chosen, polys, portals, box):
     return kept
 
 
-def rasterize_layers(polys, adj, portal, bounds, walled_anchor=None):
+def rasterize_layers(polys, adj, portal, bounds, walled_anchor=None, crowded=None):
     """One layer per piece of surface a cell stands on.
 
     A cell's candidate surfaces that the navmesh joins inside the cell (+ MARGIN) are one piece of surface, so only
@@ -717,6 +732,8 @@ def rasterize_layers(polys, adj, portal, bounds, walled_anchor=None):
     Prefer the largest component, then ground over steep ground, then the highest surface, so roofs cannot displace
     the city below; keep the other pieces at least CLIMB apart as floors. Narrow passages anchor on a point of the
     passage at the poly's height there, because their cells may have no centre inside the mesh.
+
+    A street that another floor crowds out is a floor too where JOINING names it; the rest go to crowded, by cell.
     """
     ax0, ax1, ay0, ay1 = bounds
     surf = defaultdict(list)  # cell -> [(component size, height, value, poly, point, late, alternate, walled)]
@@ -874,6 +891,11 @@ def rasterize_layers(polys, adj, portal, bounds, walled_anchor=None):
                 # represented, but another piece that it displaced can now fit.
                 chosen = shared
                 append_spaced(ss, piece, ranked, chosen, taken)
+        for n in crowded_streets(ss, piece, [n for n in ranked if n in entered], chosen, taken):
+            if (i, ss[n][3]) in JOINING:
+                chosen.append(n)
+            elif crowded is not None:
+                crowded[i].append((ss[n][3], ss[n][4]))
         chosen[1:] = sorted(chosen[1:], key=lambda n: ss[n][1])
         layers[i] = [(ss[n][1], ss[n][2], (ss[n][3], ss[n][4])) for n in chosen]
         # Every layer's height comes from its anchor, so endpoint snapping and terrain matching use the same surface.
@@ -1108,7 +1130,8 @@ def rasterize_tile(rc):
     def walled_anchor(i, poly, anchor):
         return separated(poly, anchor, cell_centre(i))
 
-    layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1), walled_anchor if MAPS else None)
+    crowded = defaultdict(list)  # cell -> [(poly, point)]
+    layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1), walled_anchor if MAPS else None, crowded)
 
     @cache
     def standing(i, la):
@@ -1125,14 +1148,14 @@ def rasterize_tile(rc):
         _, offset, point = min(clear or points, key=lambda p: (not point_in_convex(*p[2], poly["pts"]), p))
         return point, offset
 
-    def linked(i, la, j, lb):
-        """Is there a navmesh path from cell i's surface la to cell j's surface lb inside the two cells (+ MARGIN)?
+    def linked(i, start, j, end):
+        """Is there a navmesh path from a (poly, point) of cell i to one of cell j inside the two cells (+ MARGIN)?
 
         Steep ground is crossed downhill only, so the search carries a ceiling: the highest the walk can be inside the
         poly it reached. Ordinary ground lifts it; on steep ground the walk leaves through a portal no higher than the
         ceiling, and leaves it at most as high as that portal's top. Without it a path could climb a steep face between
         two ordinary surfaces, such as the slope that joins the terrain under Stormwind to its streets."""
-        (pa, a), (pb, b) = layers[i][la][2], layers[j][lb][2]
+        (pa, a), (pb, b) = start, end
         steep = polys[pa]["steep"] or polys[pb]["steep"]
         if pa == pb and (not steep or height(polys[pb], *b) <= height(polys[pa], *a) + 0.01):
             return True
@@ -1270,7 +1293,7 @@ def rasterize_tile(rc):
                 for la in range(len(surfaces)):
                     for lb in range(len(layers.get(j, ()))):
                         land = surfaces[la][1] == 1 and layers[j][lb][1] == 1
-                        if not linked(i, la, j, lb):
+                        if not linked(i, surfaces[la][2], j, layers[j][lb][2]):
                             walked = walk_round(i, la, j, lb) if la or lb else None
                             if walked is not None:
                                 links.append((i, layers[i][la][0], j, layers[j][lb][0], Walk(walked)))
@@ -1385,7 +1408,23 @@ def rasterize_tile(rc):
         for offset in (standing(i, la)[1],)
         if offset is not None
     ]
-    return rc, vals, zs, floors, links, masks, terrain, pockets, stands, ceilings
+    # Each crowded street with what it walks to and from in the cells around it: (cell, layer), or (cell, None, poly)
+    # for another crowded street.
+    streets = []
+    for gx in range(tx0, tx1 + 1):
+        for gy in range(ty0, ty1 + 1):
+            i = gx * GH + gy
+            for street in crowded.get(i, ()):
+                beside = []
+                for dx, dy, _ in MOVES:
+                    if not (ax0 <= gx + dx <= ax1 and ay0 <= gy + dy <= ay1):
+                        continue
+                    j = (gx + dx) * GH + gy + dy
+                    ends = [((j, lb), end) for lb, (_, value, end) in enumerate(layers.get(j, ())) if value == 1]
+                    ends += [((j, None, end[0]), end) for end in crowded.get(j, ())]
+                    beside += [to for to, end in ends if linked(i, street, j, end) and linked(j, end, i, street)]
+                streets.append(((i, None, street[0]), beside))
+    return rc, vals, zs, floors, links, masks, terrain, pockets, stands, ceilings, streets
 
 
 def step_ok(grid, cuts, ux, uy, vx, vy):
@@ -1523,6 +1562,67 @@ def trapped(grid, cuts, pocket):
                 left.add(u)
                 out.append(u)
     return set(pocket.values()) - {pocket[u] for u in left}
+
+
+def cluster_parts(k):
+    """Cluster k's strongly connected parts as (node, label) pairs, and the steps from a part out of the cluster."""
+    assert _HPA is not None
+    grid, cuts, _ = _HPA
+    g = lambda gx, gy: grid[gx * GH + gy]  # noqa: E731
+    gx0, gx1, gy0, gy1 = cluster_box(k)
+    cells = [gx * GH + gy for gx in range(gx0, gx1 + 1) for gy in range(gy0, gy1 + 1)]
+    inside, outside = {}, []
+    for u in cells + FLOORS_OF[k]:
+        if not value_of(grid, u):
+            continue
+        inside[u] = []
+        for v, _ in moves(g, grid, cuts, u, (0, GW - 1, 0, GH - 1)):
+            if cluster_of_cell(v) == k:
+                inside[u].append(v)
+            else:
+                outside.append((u, v))
+    label = strong_components(inside, inside)
+    return list(label.items()), {(label[u], v) for u, v in outside}
+
+
+def join_parts(grid, cuts, streets, jobs):
+    """The crowded streets that join ground the grid cannot walk between both ways, as (cell, poly).
+
+    A lane three yards wide between kerbs two yards above it is the only walk round Undercity's outer wall (#1634).
+    Holding every crowded street would cost more floors than the maps have room for, and the others only run beside
+    a floor the grid already walks.
+    """
+    global _HPA
+    streets = dict(streets)
+    _HPA = (grid, cuts, None)
+    part, steps = {}, defaultdict(set)
+    crossings = []
+    for labels, outside in run_clusters(cluster_parts, range(NX * NY), jobs):
+        part.update(labels)
+        crossings += outside
+    _HPA = None
+    for a, v in crossings:
+        steps[a].add(part[v])
+    whole = strong_components(sorted(set(part.values())), steps)
+    joining, seen = set(), set()
+    for start in streets:
+        if start in seen:
+            continue
+        seen.add(start)
+        run, parts, stack = [], set(), [start]
+        while stack:
+            street = stack.pop()
+            run.append((street[0], street[2]))
+            for to in streets[street]:
+                if len(to) == 2:
+                    cell, layer = to
+                    parts.add(whole[part[FLOORS_AT[cell][layer - 1] if layer else cell]])
+                elif to in streets and to not in seen:
+                    seen.add(to)
+                    stack.append(to)
+        if len(parts) > 1:
+            joining.update(run)
+    return joining
 
 
 def reset_floors():
@@ -2671,6 +2771,7 @@ def main():
     configure(map_id, args.rows, args.cols)
     TERRAIN.clear()
     CEILINGS.clear()
+    JOINING.clear()
     print(
         f"map {map_id}: {len(TILES)} tiles, rows {ROWS.start}-{ROWS.stop - 1}, cols {COLS.start}-{COLS.stop - 1}, "
         f"grid {GW}x{GH}",
@@ -2685,12 +2786,12 @@ def main():
     grid, masks = bytearray(GW * GH), bytearray(GW * GH)
     BASE_Z.frombytes(bytes(4 * GW * GH))
     order = sorted(TILES, key=ORD.__getitem__)
-    tiles = {}  # rc -> (floors, links, pocket surfaces, standing offsets), as rasterize_tile returned them
+    tiles = {}  # rc -> (floors, links, pocket surfaces, standing offsets, crowded streets), from rasterize_tile
     tile_of = sorted((base, rc) for rc, base in BASE.items())
 
     def raster(todo):
         with multiprocessing.get_context("fork").Pool(jobs) as pool:  # workers inherit the pass-1 globals
-            for n, (rc, vals, zs, tf, tl, tile_masks, terrain, pockets, stands, ceilings) in enumerate(
+            for n, (rc, vals, zs, tf, tl, tile_masks, terrain, pockets, stands, ceilings, streets) in enumerate(
                 pool.imap(rasterize_tile, todo, chunksize=2)
             ):
                 kx, ky = divmod(cluster_of_tile(*rc), NY)
@@ -2706,7 +2807,7 @@ def main():
                 CEILINGS[cluster_of_tile(*rc)] = ceilings
                 links = RawLinks()
                 links.extend(tl)
-                tiles[rc] = (tf, links, pockets, stands)
+                tiles[rc] = (tf, links, pockets, stands, streets)
                 if (n + 1) % 100 == 0:
                     print(f"  rasterized {n + 1}/{len(todo)} tiles", flush=True)
 
@@ -2730,15 +2831,22 @@ def main():
                     pocket[node] = root
         gone = trapped(grid, masks, pocket)
         print(f"pockets: {len(set(pocket.values()))} on the grid, {len(gone)} that no walk leaves", flush=True)
-        if not gone:
-            break
-        # Remove groups with no exit and rebuild every tile whose window held them.
         touched = set()
-        for x, root in list(POCKET.items()):
-            if root in gone:
-                SIZE[x] = 0
-                del POCKET[x]
-                touched.add(tile_of[bisect.bisect_right(tile_of, (x, (math.inf, math.inf))) - 1][1])
+        if gone:
+            # Remove groups with no exit and rebuild every tile whose window held them.
+            for x, root in list(POCKET.items()):
+                if root in gone:
+                    SIZE[x] = 0
+                    del POCKET[x]
+                    touched.add(tile_of[bisect.bisect_right(tile_of, (x, (math.inf, math.inf))) - 1][1])
+        else:
+            joining = join_parts(grid, masks, (x for t in tiles.values() for x in t[4]), jobs)
+            print(f"crowded streets: {len(joining)} more join ground the grid cannot", flush=True)
+            if not joining:
+                break
+            JOINING.update(joining)
+            owner = {cluster_of_tile(*rc): rc for rc in TILES}
+            touched.update(owner[cluster_of_cell(cell)] for cell, _ in joining)
         redo = sorted(
             {(r + dr, c + dc) for r, c in touched for dr in (-1, 0, 1) for dc in (-1, 0, 1)} & TILES.keys(),
             key=ORD.__getitem__,

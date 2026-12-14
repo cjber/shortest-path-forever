@@ -651,6 +651,30 @@ class TrappedTest(unittest.TestCase):
         self.assertEqual(self.trapped([0, 10, 11], {10: 7, 11: 7}, [(0, 10, 5.0)]), {7})
 
 
+class JoinPartsTest(unittest.TestCase):
+    """A street another floor crowds out is held where it is the only walk between two parts of the grid."""
+
+    def joining(self, ground, streets, links=()):
+        heights = dict.fromkeys(ground, (1, 0.0))
+        with GraphLegalityTest.world(self, heights, links=links) as (grid, _):
+            return gen_nav.join_parts(grid, set(), streets, 1)
+
+    def test_a_run_of_crowded_streets_between_two_parts_is_held(self):
+        # Undercity's lane: cells 0 and 10 hold ground at either end, and cells 4 and 5 only the kerb above it.
+        a, b = (4, None, 70), (5, None, 71)
+        streets = [(a, [(0, 0), b]), (b, [a, (10, 0)])]
+        self.assertEqual(self.joining([0, 10], streets), {(4, 70), (5, 71)})
+
+    def test_a_crowded_street_beside_ground_the_grid_walks_stays_out(self):
+        self.assertEqual(self.joining([0, 1, 10], [((4, None, 70), [(0, 0), (1, 0)])]), set())
+        self.assertEqual(self.joining([0, 10], [((4, None, 70), [(0, 0)])]), set())
+
+    def test_a_drop_one_way_does_not_join_two_parts(self):
+        streets = [((4, None, 70), [(0, 0), (10, 0)])]
+        self.assertEqual(self.joining([0, 10], streets, [(0, 10, 5.0)]), {(4, 70)})
+        self.assertEqual(self.joining([0, 10], streets, [(0, 10, 5.0), (10, 0, 5.0)]), set())
+
+
 class EmitDeltaTest(unittest.TestCase):
     """A sorted cell or node delta, as a format 3 cluster's floor list and record list write it."""
 
