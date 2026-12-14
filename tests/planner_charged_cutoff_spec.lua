@@ -97,4 +97,16 @@ do
 	assert(plan.legs[#plan.legs].mode == "walk" and #plan.legs == 1, "the undiscovered flight is not taken")
 	assert(plan.unknownFlight, "a flight that saves real time is hinted though the charge scores it near the walk")
 end
+-- 4. The flight allowance compares real time on foot: 560 s after the landing (660 charged) is less than the 600 s
+-- direct walk, though its charged score is more.
+do
+	local landing = point(280)
+	local options = Ride(100)
+	options.flightAllowance = 5
+	options.taxiNodes[2] = landing
+	options.walks[3] = { from = landing, to = point(4200), cost = 3920 }
+	options.walks[4] = { from = landing, to = landing, cost = 0 }
+	local plan = assert(ns.Planner.Plan(options))
+	assert(plan.preferred and plan.legs[1].mode == "flight", "the charge does not count as walking")
+end
 print("planner_charged_cutoff_spec: thresholds are real time")
