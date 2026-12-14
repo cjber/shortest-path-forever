@@ -783,7 +783,8 @@ function M.build(sim)
 	---------------------------------------------------------------------------
 	-- Root frames and CreateFrame
 	---------------------------------------------------------------------------
-	sim.screenWidth, sim.screenHeight = 1366, 768
+	local opts = sim.opts or {}
+	sim.screenWidth, sim.screenHeight = opts.screenWidth or 1366, opts.screenHeight or 768
 	function sim.createRoots()
 		local W = sim.widgets
 		local root = W.new("Frame", "UIParent", nil, { source = "C" })
