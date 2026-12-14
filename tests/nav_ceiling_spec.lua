@@ -75,8 +75,8 @@ for _, cave in ipairs({
 	)
 end
 
-local lower, lowerKind = cover(-8894, 611, 76)
-local upper, upperKind = cover(-8894, 611, 96)
+local lower, lowerKind = cover(-8894, 611, 96)
+local upper, upperKind = cover(-8894, 611, 103)
 assert(
 	lower and upper and lowerKind == "structure" and upperKind == "structure" and lower < upper,
 	"stacked floors have distinct cover"

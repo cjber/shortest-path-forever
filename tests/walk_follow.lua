@@ -145,7 +145,9 @@ function F.new(ns)
 	end
 
 	-- The cells segment a -> b crosses (fractional cell coordinates) in sight()'s order, from the set cur at (cx, cy).
-	local function segment(st, cur, cx, cy, ax, ay, bx, by, jump)
+	-- step: both ends are exact nodes, so neighbouring cells are one move of the search. Its line may clip a corner
+	-- cell when a node stands off its cell's centre.
+	local function segment(st, cur, cx, cy, ax, ay, bx, by, jump, step)
 		local tx, ty = floor(bx), floor(by)
 		-- The router marks the ledge of a fall or teleport. Its landing may be several cells away.
 		-- Require that directed link from a reachable launch node, then resume walking on its landing.
@@ -165,6 +167,13 @@ function F.new(ns)
 				return nil, tx, ty, { kind = "missing-jump" }
 			end
 			return found, tx, ty
+		end
+		if step and abs(tx - cx) == 1 and abs(ty - cy) == 1 then
+			local found = move(st, cur, cx, cy, tx - cx, ty - cy)
+			if #found > 0 then
+				return found, tx, ty
+			end
+			return nil, tx, ty, { kind = "level-break", from = heights(cur), to = heights(surfaces(st, tx, ty)) }
 		end
 		local dx, dy = bx - ax, by - ay
 		local sx, sy = dx > 0 and 1 or -1, dy > 0 and 1 or -1
@@ -254,7 +263,7 @@ function F.new(ns)
 			if floor(ax) ~= cx or floor(ay) ~= cy then
 				ax, ay = cx + 0.5, cy + 0.5
 			end
-			local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, P[i][1], P[i][2], points[i - 1].jump)
+			local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, P[i][1], P[i][2], points[i - 1].jump, i > 2)
 			if not nxt then
 				return at(f, ex, ey, i)
 			end
