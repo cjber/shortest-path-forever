@@ -1,14 +1,13 @@
 """Generate tests/fixtures/caves_cities.lua: the caves and cities suite's places and reference walks (#1015).
 
 Spawns are classic-db's stationary creatures on the two continents that live on the ground (InhabitType's ground bit)
-and are not spawned only by a game event: each must stand on the walking map. City walks join every service
-(trainer, banker, auctioneer, innkeeper, flight master, battlemaster, stable master) in each capital Data/Zones.lua
-bounds to and from each of the capital's hubs: its flight masters, bankers, auctioneers, innkeepers and the lift
-landings Data/Transports.lua lists inside it. Cave walks go into and out of every cave an underground spawn lies
-in (cave_walks), and CASES adds walks #1011 measured. Each walk carries its reference: the shortest walk on the raw
-navmesh the walking map is baked from (tools/nav_reference.py), in running yards,
-including time spent falling and the walking map's
-swimming cost. Areas load a few tiles at a time, so a run stays under 1 GB.
+and are not spawned only by a game event: each a player can select must stand on the walking map. City walks join
+every service (trainer, banker, auctioneer, innkeeper, flight master, battlemaster, stable master) in each capital
+Data/Zones.lua bounds to and from each of the capital's hubs: its flight masters, bankers, auctioneers, innkeepers and
+the lift landings Data/Transports.lua lists inside it. Cave walks go into and out of every cave an underground spawn
+lies in (cave_walks), and CASES adds walks #1011 measured. Each walk carries its reference: the shortest walk on the
+raw navmesh the walking map is baked from (tools/nav_reference.py), in running yards, including time spent falling and
+the walking map's swimming cost. Areas load a few tiles at a time, so a run stays under 1 GB.
 
     python3 tools/gen_caves_cities.py --mmaps '<bake>/trinity{map}/mmaps' --terrain '<bake>/extract{map}-*/maps'
 """
@@ -37,6 +36,7 @@ OUTPUT = ROOT / "tests" / "fixtures" / "caves_cities.lua"
 MAPS = (0, 1)
 TUPLES = re.compile(r"\(((?:'(?:\\.|[^'\\])*'|[^()'])*)\)")
 INHABIT_GROUND = 1  # creature_template.InhabitType bit (cmangos InhabitTypeValues)
+UNINTERACTIBLE = 0x02000000  # creature_template.UnitFlags bit (cmangos UnitFlags): a script's trigger or a prop
 # creature_template.NpcFlags bits (cmangos NPCFlags) that make a creature a city service, and the hubs among them.
 SERVICES = {8: "flight", 16: "trainer", 128: "inn", 256: "bank", 2048: "battlemaster", 4096: "auction", 8192: "stable"}
 HUBS = {"flight", "bank", "auction", "inn", "lift"}
@@ -49,13 +49,14 @@ def rows(line):
 
 
 def creatures(path):
-    """(entry, name, subname, npc flags, map, x, y, z) of each ground creature that stands still and is always there."""
+    """(entry, name, subname, npc flags, map, x, y, z, selectable) of each ground creature that stands still and is
+    always there."""
     templates, spawns, event = {}, [], set()
     with gzip.open(path, "rt", encoding="utf-8") as stream:
         for line in stream:
             if line.startswith("INSERT INTO `creature_template` VALUES "):
                 for r in rows(line):
-                    templates[int(r[0])] = (r[1], "" if r[2] == "NULL" else r[2], int(r[13]), int(r[16]))
+                    templates[int(r[0])] = (r[1], "" if r[2] == "NULL" else r[2], int(r[13]), int(r[16]), int(r[17]))
             elif line.startswith("INSERT INTO `creature` VALUES "):
                 for r in rows(line):
                     if int(r[2]) in MAPS and r[11] == "0":
@@ -68,7 +69,7 @@ def creatures(path):
     for guid, entry, m, x, y, z in spawns:
         t = templates.get(entry)
         if t and guid not in event and t[2] & INHABIT_GROUND:
-            out.append((entry, t[0], t[1], t[3], m, x, y, z))
+            out.append((entry, t[0], t[1], t[3], m, x, y, z, not t[4] & UNINTERACTIBLE))
     return out
 
 
@@ -202,7 +203,7 @@ def city_walks(ref, spawns, mmaps, terrain):
     landings = lifts()
     for zone, (_, m, x0, y0, x1, y1) in sorted(capitals().items()):
         places, seen = [], set()
-        for entry, who, sub, flags, sm, x, y, z in spawns:
+        for entry, who, sub, flags, sm, x, y, z, _ in spawns:
             kind = next((v for k, v in SERVICES.items() if flags & k), None)
             if kind and sm == m and x0 <= x <= x1 and y0 <= y <= y1 and entry not in seen:
                 seen.add(entry)
@@ -371,7 +372,7 @@ def main():
         "\tspawns = {",
     ]
     for m in MAPS:
-        pts = sorted({(round(x, 1), round(y, 1), round(z, 1)) for _, _, _, _, sm, x, y, z in spawns if sm == m})
+        pts = sorted({tuple(round(v, 1) for v in s[5:8]) for s in spawns if s[4] == m and s[8]})
         out.append(f"\t\t[{m}] = {{")
         out += ["\t\t\t" + ", ".join(lua(c) for p in pts[i : i + 6] for c in p) + "," for i in range(0, len(pts), 6)]
         out.append("\t\t},")
