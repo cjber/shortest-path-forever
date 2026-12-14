@@ -224,10 +224,11 @@ class DiagonalTest(unittest.TestCase):
 
 
 class FallStandTest(unittest.TestCase):
-    def tile(self, drops, cover=1.5, slope=0.0, seam=None, water=False):
+    def tile(self, drops, cover=1.5, slope=0.0, seam=None, water=False, ground_water=False):
         """One cell's ground at 10 under a shelf at 20 that covers its centre, and a ledge at 14 in the next cell.
         The shelf's collision reaches `cover` yards each way. The ground is steep when it has a `slope` along x, and is
-        two polygons when a `seam` cuts it that far past the centre, the second one `water` if asked."""
+        two polygons when a `seam` cuts it that far past the centre, the second one `water` if
+        asked; `ground_water` floods the first."""
         c, cs = gen_nav.CELLS, gen_nav.CS
         i, j = 10 * c + 10, 9 * c + 10
         x, y = (10.5 * cs, 10.5 * cs)
@@ -240,7 +241,7 @@ class FallStandTest(unittest.TestCase):
             above=lambda px, py, z, water: (),
         )
         polys = {
-            0: square(9 * cs, 10 * cs, 2 * cs, 10.0) | {"water": False},
+            0: square(9 * cs, 10 * cs, 2 * cs, 10.0) | {"water": ground_water},
             1: square(x - 1.5, y - 1.5, 3, 20.0) | {"water": False},
             2: square(9 * cs, 10 * cs, cs, 14.0) | {"water": False},
         }
@@ -255,7 +256,7 @@ class FallStandTest(unittest.TestCase):
             pts = [(px, py, 10.0 + slope * (px - x)) for px, py in polys[0]["pts"]]
             polys[0] |= {"plane": plane(pts, (x, y, 10.0)), "steep": True}
         layers = {
-            i: [(10.0, 1, (0, (x, y))), (20.0, 1, (1, (x, y)))],
+            i: [(10.0, 2 if ground_water else 1, (0, (x, y))), (20.0, 1, (1, (x, y)))],
             j: [(14.0, 1, (2, (9.5 * cs, y)))],
         }
         with (
@@ -298,12 +299,17 @@ class FallStandTest(unittest.TestCase):
         self.assertEqual([sx for sx, _ in stands.values()], [0])
 
     def test_a_landing_on_the_next_polygon_of_its_floor_moves_the_node_there(self):
-        for water, count in ((False, 1), (True, 0)):
+        for ground, water in ((False, False), (False, True), (True, False), (True, True)):
             falls, stands, i, _ = self.tile(
-                lambda x, y: [((x + 1.4, y, 20.0), (x + 2.5, y, 10.0))], cover=2.1, seam=2.0, water=water
+                lambda x, y: [((x + 1.4, y, 20.0), (x + 2.5, y, 10.0))],
+                cover=2.1,
+                seam=2.0,
+                water=water,
+                ground_water=ground,
             )
-            self.assertEqual(falls, [(i, 20.0, i, 10.0)] * count, water)
-            self.assertEqual(list(stands), [(i, 0)] * count, water)
+            count = int(ground == water)  # Dry ground and water are not one floor.
+            self.assertEqual(falls, [(i, 20.0, i, 10.0)] * count, (ground, water))
+            self.assertEqual(list(stands), [(i, 0)] * count, (ground, water))
 
     def test_a_landing_more_than_a_step_off_its_floor_does_not_move_the_node(self):
         for off, count in ((1.9, 1), (2.1, 0)):
