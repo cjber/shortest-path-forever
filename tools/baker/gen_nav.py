@@ -1181,8 +1181,8 @@ def rasterize_tile(rc):
         return clear_packed_fall(a, za, b, zb, collision_at)
 
     def fall_points(node, end, landing):
-        """The offsets where a fall's node can stand: the places in its cell nearest the fall's real end, on a polygon
-        that end joins, which the cell's walk and no collision connect to the surface's anchor. Steep ground is
+        """The offsets where a fall's node can stand: the places in its cell nearest the fall's real end, on a dry
+        polygon that end joins, which the cell's walk and no collision connect to the surface's anchor. Steep ground is
         crossed downhill only, from a landing to the anchor or from the anchor to a ledge."""
         i, la = node
         _, value, (pid, anchor) = layers[i][la]
@@ -1192,7 +1192,7 @@ def rasterize_tile(rc):
         cell = X0 + gx * CS, X0 + (gx + 1) * CS, Y0 + gy * CS, Y0 + (gy + 1) * CS
         points = set()
         for p, poly in polys.items():
-            if poly_distance2(*end[:2], poly["pts"]) > MARGIN:
+            if poly["water"] or poly_distance2(*end[:2], poly["pts"]) > MARGIN:
                 continue
             real = nearest_point2(*end[:2], poly["pts"])
             part = clip_convex(poly["pts"], cell)
