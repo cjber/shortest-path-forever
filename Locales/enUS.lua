@@ -96,7 +96,8 @@ L["Journeys can start with an engineering teleporter in your bags, cooldown coun
 L["Equip %s, then use it when ready"] = "Equip %s, then use it when ready"
 L["A RestedXP route no longer drops while the guide moves to its next waypoint."] =
 	"A RestedXP route no longer drops while the guide moves to its next waypoint."
-L["Permanent cooking fires in Nearby services."] = "Permanent cooking fires in Nearby services."
+L["The flight detour allowance no longer walks you further to catch a flight."] =
+	"The flight detour allowance no longer walks you further to catch a flight."
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Left-click: open settings"
 L["Shift-click: resume the RestedXP guide"] = "Shift-click: resume the RestedXP guide"

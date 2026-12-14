@@ -672,7 +672,8 @@ L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左键点击：打开设置" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+点击：继续 RestedXP 指南" -- mt
-L["Permanent cooking fires in Nearby services."] = "附近服务中新增永久烹饪火堆。" -- mt
+L["The flight detour allowance no longer walks you further to catch a flight."] =
+	"飞行绕路时间不再让你为了搭乘飞行而走更远的路。" -- mt
 L["Follow FojjiCore's /way"] = "跟随 FojjiCore 的 /way"
 L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
 	"当 FojjiCore 处理 /way 时，它设置的每个 /way 点也会在此开始一段旅程。FojjiCore 保留自己的箭头和路径点列表。"
