@@ -10,6 +10,18 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.59.4] - 2026-12-14
+
+### Fixed
+
+- **The flight detour allowance no longer walks you further to catch a flight.** A flight is preferred only when the journey walks less than the direct walk, so a short journey beside a flight master stays a walk instead of flying out and back (#1698).
+
+## [1.59.3] - 2026-12-13
+
+<!-- forever-core-sync -->
+
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
 ## [1.59.2] - 2026-12-12
 
 ### Fixed
