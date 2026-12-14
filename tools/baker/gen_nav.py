@@ -382,7 +382,8 @@ def nearest_offsets(i, point):
 
 def clear_packed_fall(a, za, b, zb, collision):
     """Check the represented fall at its stored levels: move out at ledge height, then descend at the landing.
-    FALL_LIMIT holds for the real heights, as rounding the two levels can add up to 2 yards."""
+    FALL_LIMIT holds for the real heights: a stored level is one height for its whole cell, so on a slope the two
+    levels can be further apart than the real ledge and landing."""
     if za <= zb:
         return False
     if blocked_fall(collision(*b), (*a, za), (*b, zb)):
