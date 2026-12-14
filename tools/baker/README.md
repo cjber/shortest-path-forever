@@ -163,7 +163,7 @@ walled off yields its place to an equal one that stands clear. Ground that reach
 lies inside a hillside stores no point and makes no floor. `PathGrid.spot` gives the point to snapping, connectors
 and drawn waypoints, and no pulled segment passes through such a node. Step costs stay those of the cell grid.
 
-A cell's floors are at least 3 yards apart, so a street that runs closer than that to another floor of its cell, such
+A cell's floors are first chosen at least 3 yards apart, so a street that runs closer than that to another floor of its cell, such
 as a lane under a kerb, usually has none. Once no pocket is left without an exit, the generator finds the parts of
 the assembled grid that no walk joins both ways, and gives such a street a floor where it walks from one part to
 another. It rasterizes those tiles again and repeats until no street joins anything more.
@@ -244,9 +244,10 @@ never read. The ground at each record comes from the original navmesh instead:
 a player can reach from the city and come back from, on foot, swimming, or by the city's own lifts and teleports.
 
 - A record passes when, in every Polestar cell behind it, the maps hold a floor within 3 yards of some street, at any
-  height, in the Nav cell the street lies in. Water needs a floor the maps swim.
+  height, in the Nav cell the street lies in. Water needs a floor the maps swim, and ground one they walk.
 - It fails as a gap when no floor holds a street there, and as bare when the cell has no street.
-- Adjacent records' streets within 3 yards of each other's height must have a route between them.
+- Adjacent records' streets within 3 yards of each other's height, each in its record's own Nav cell, must have a
+  route between them.
 
 `tools/trail_coverage_allow.lua` holds each capital's count; a bake may only lower it. Generate the table again when
 the extract or `tools/RoadTrails.lua` changes.

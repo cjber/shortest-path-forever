@@ -5,8 +5,8 @@
 -- with them.
 --
 --   1. SAMPLES: for each Polestar cell behind a trail record, some street in it must have a map floor in the same Nav
---      cell within 3 yd of its height (the bake's own same-layer limit), and water a swum one. A failure is a gap (a
---      street no floor holds) or bare (no street in the cell).
+--      cell within 3 yd of its height (the bake's own same-layer limit): a swum one for water, a dry one for ground. A
+--      failure is a gap (a street no floor holds) or bare (no street in the cell).
 --   2. PAIRS: for every two 8-adjacent Nav cells with trail records, streets whose heights differ by 3 yd or less must
 --      be walkable between the cell centres at those heights. Path.FindSync snaps the ends (6 cells, 10 yd), so this
 --      asks what the runtime router can do, not what the bake stored node to node.
@@ -98,7 +98,7 @@ local function streetGap(st, r, street)
 	local node, upper = lc, at[-(lc + 1)]
 	while node do
 		local value = val[node + 1]
-		if value == SWIM or value ~= 0 and not street.water then
+		if value ~= 0 and (value == SWIM) == street.water then
 			best = math.min(best, math.max(0, street.low - z[node + 1], z[node + 1] - street.high))
 		end
 		node = upper
