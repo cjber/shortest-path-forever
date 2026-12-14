@@ -36,6 +36,7 @@ import time
 from array import array
 from collections import Counter, defaultdict
 from functools import cache, lru_cache
+from itertools import chain
 from pathlib import Path
 from textwrap import wrap
 from typing import cast
@@ -202,12 +203,11 @@ def cluster_of_tile(rr, cc):
     return ((31 - rr) - CX0) * NY + ((31 - cc) - CY0)
 
 
-def places(map_id, lifts=False):
-    """The map's fixed places with a height, or only its lift stops, as (x, y, z)."""
-    command = ["luajit", "tools/baker/places.lua", str(map_id)]
-    if lifts:
-        command.append("lifts")
-    run = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True)
+def places(map_id):
+    """The map's fixed places with a height, as (x, y, z)."""
+    run = subprocess.run(
+        ["luajit", "tools/baker/places.lua", str(map_id)], cwd=ROOT, check=True, capture_output=True, text=True
+    )
     return [tuple(p) for p in json.loads(run.stdout)]
 
 
@@ -218,6 +218,14 @@ def hops(map_id):
         ["luajit", "tools/baker/places.lua", str(map_id), "hops"], cwd=ROOT, check=True, capture_output=True, text=True
     )
     return [(tuple(h[:3]), h[3], tuple(h[4:])) for h in json.loads(run.stdout)]
+
+
+def lifts(map_id):
+    """The stops of each of the map's lifts, as lists of (x, y, z)."""
+    run = subprocess.run(
+        ["luajit", "tools/baker/places.lua", str(map_id), "lifts"], cwd=ROOT, check=True, capture_output=True, text=True
+    )
+    return [[tuple(stop) for stop in stops] for stops in json.loads(run.stdout)]
 
 
 def decode_road_runs(s):
@@ -2656,7 +2664,7 @@ def main():
     inputs = tile_hashes(TILES.values()) if args.metrics else {}
     code = tile_hashes(Path(__file__).parent.glob("*.py")) if args.metrics else {}
     HOPS[:] = hops(map_id)
-    components(places(map_id), HOPS, places(map_id, lifts=True), jobs=jobs)
+    components(places(map_id), HOPS, chain.from_iterable(lifts(map_id)), jobs=jobs)
     phases["components"] = time.perf_counter() - checkpoint
     checkpoint = time.perf_counter()
     grid, masks = bytearray(GW * GH), bytearray(GW * GH)

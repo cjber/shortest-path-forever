@@ -234,11 +234,11 @@ use the separately pinned CMaNGOS sources documented in `AGENTS.md`.
 comes from players, so it says where a capital has ground to walk on; its height is Polestar's own grid node's and is
 never read. The ground at each record comes from the original navmesh instead:
 `python3 tools/gen_trail_streets.py "$OUT"`, run from the repository root with complete map 0 and 1 extracts, lists in
-`tools/trail_streets.tsv` the streets inside every 4.17 yard Polestar cell behind a record. A street is dry ground a
-player can stand on, with a walk from the city and a walk back.
+`tools/trail_streets.tsv` the streets inside every 4.17 yard Polestar cell behind a record. A street is ground or water
+a player can reach from the city and come back from, on foot, swimming, or by the city's own lifts and teleports.
 
 - A record passes when, in every Polestar cell behind it, the maps hold a floor within 3 yards of some street, at any
-  height, in the Nav cell the street lies in.
+  height, in the Nav cell the street lies in. Water needs a floor the maps swim.
 - It fails as a gap when no floor holds a street there, and as bare when the cell has no street.
 - Adjacent records' streets within 3 yards of each other's height must have a route between them.
 

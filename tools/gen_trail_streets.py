@@ -11,7 +11,7 @@ import math
 import subprocess
 from collections import defaultdict
 from dataclasses import dataclass
-from itertools import product
+from itertools import permutations, product
 from pathlib import Path
 
 if __package__:
@@ -21,7 +21,7 @@ else:
     import gen_roads
     from baker import gen_nav as nav
 
-from baker.geometry import centroid, clip_convex, height, plane, point_in_convex
+from baker.geometry import centroid, clip_convex, height, nearest_point2, plane, point_in_convex
 from baker.inputs import complete
 from baker.tiles import PLAYER_STEP
 from baker.walk_reach import WalkReach
@@ -66,7 +66,12 @@ class Surface:
     node: int
     outline: list
     shape: dict
-    ground: bool
+    water: bool
+    steep: bool
+
+    @property
+    def ground(self):
+        return not (self.water or self.steep)
 
 
 def buckets(x0, x1, y0, y1):
@@ -78,7 +83,7 @@ def buckets(x0, x1, y0, y1):
 
 
 class CityMesh:
-    """The navmesh of a window of tiles, as the ground a player can stand on and the walks between."""
+    """The navmesh of a window of tiles, as the ground and water a player can be on and the ways between."""
 
     def __init__(self, window):
         self.walk = WalkReach()
@@ -94,16 +99,41 @@ class CityMesh:
             for i, pts, water, steep in polys:
                 xs, ys, zs = zip(*pts, strict=True)
                 shape = {"plane": plane(pts, tuple(sum(c) / len(pts) for c in (xs, ys, zs))), "zs": (min(zs), max(zs))}
-                surface = Surface(loc[i], [p[:2] for p in pts], shape, not (water or steep))
+                surface = Surface(loc[i], [p[:2] for p in pts], shape, water, steep)
                 self.surfaces.append(surface)
                 for key in buckets(min(xs), max(xs), min(ys), max(ys)):
                     self.bins[key].append(surface)
         for (_, u), (_, v), side_u, side_v in nav.match_borders(borders):
             self.walk.add_border(u, v, side_u, side_v)
 
+    def stand(self, point):
+        """The ground a player can step onto from a lift's car or a teleport's end, nearest first: all within a walking
+        cell and a step of its height, as gen_nav.components() looks for a lift's lip."""
+        x, y, z = point
+        near = {}
+        for key in buckets(x - nav.CS, x + nav.CS, y - nav.CS, y + nav.CS):
+            for s in self.bins.get(key, ()):
+                if s.ground:
+                    at = nearest_point2(x, y, s.outline)
+                    rise = abs(height(s.shape, *at) - z)
+                    if math.dist((x, y), at) <= nav.CS and rise <= PLAYER_STEP:
+                        near[s.node] = math.hypot(math.dist((x, y), at), rise)
+        return sorted(near, key=near.get)
+
+    def add_transport(self, lifts, hops):
+        """Join what the city's own transport joins: the ground at each of a lift's stops with the ground at the
+        others, and a hop's trigger to its landing."""
+        for stops in lifts:
+            for a, b in permutations([self.stand(stop) for stop in stops], 2):
+                for u, v in product(a, b):
+                    self.walk.add_drop(u, 0, v, 0)
+        for trigger, _, landing in hops:
+            for u, v in zip(self.stand(trigger)[:1], self.stand(landing)[:1], strict=False):
+                self.walk.add_drop(u, 0, v, 0)
+
     def reach(self, places, disc):
-        """Settle which ground has a walk from the city and a walk back. The city is the largest ordinary group that
-        holds one of its fixed places."""
+        """Settle which ground and water can be reached from the city and left for it. The city is the largest
+        ordinary group that holds one of its fixed places."""
         seeds = []
         for x, y, z in places:
             if math.dist((x, y), disc[:2]) <= disc[2]:
@@ -116,12 +146,12 @@ class CityMesh:
         out = self.walk.height_limits([(main, z)])
         back = self.walk.height_limits([(main, z)], reverse=True)
         self.streets = {
-            s.node for s in self.surfaces if s.ground and out[s.node] == math.inf and back[s.node] == -math.inf
+            s.node for s in self.surfaces if not s.steep and out[s.node] == math.inf and back[s.node] == -math.inf
         }
 
     def floors(self, x, y):
-        """The height ranges of the streets inside the Polestar cell centred here, as {Nav cell: [(low, high), ...]},
-        overlaps joined. The maps hold floors by Nav cell, so a street counts in the one it lies in."""
+        """The streets inside the Polestar cell centred here, as {Nav cell: [(water, low, high), ...]} with overlapping
+        heights joined. The maps hold floors by Nav cell, so a street counts in the one it lies in."""
         west, east, south, north = x - SIDE / 2, x + SIDE / 2, y - SIDE / 2, y + SIDE / 2
         near = {s.node: s for key in buckets(west, east, south, north) for s in self.bins.get(key, ())}
         found = {}
@@ -139,13 +169,13 @@ class CityMesh:
                 piece = clip_convex(near[node].outline, box)
                 if centroid(piece) is not None:
                     zs = [height(near[node].shape, *p) for p in piece]
-                    ranges.append((min(zs), max(zs)))
+                    ranges.append((near[node].water, min(zs), max(zs)))
             joined = []
-            for low, high in sorted(ranges):
-                if joined and low <= joined[-1][1]:
-                    joined[-1] = joined[-1][0], max(joined[-1][1], high)
+            for water, low, high in sorted(ranges):
+                if joined and water == joined[-1][0] and low <= joined[-1][2]:
+                    joined[-1] = water, joined[-1][1], max(joined[-1][2], high)
                 else:
-                    joined.append((low, high))
+                    joined.append((water, low, high))
             if joined:
                 found[cx, cy] = joined
         return found
@@ -163,10 +193,11 @@ def original_centres(rc, entries):
 
 def encode(own, found):
     """A centre's streets, as a digit for their Nav cell (4 the record's own, 3 (dx + 1) + dy + 1 for its neighbours)
-    and their height ranges."""
+    and their height ranges, water marked w."""
     return (
         ";".join(
-            f"{3 * (cx - own[0] + 1) + cy - own[1] + 1}=" + ",".join(f"{low:.2f}:{high:.2f}" for low, high in ranges)
+            f"{3 * (cx - own[0] + 1) + cy - own[1] + 1}="
+            + ",".join(f"{'w' * water}{low:.2f}:{high:.2f}" for water, low, high in ranges)
             for (cx, cy), ranges in sorted(found.items())
         )
         or "-"
@@ -186,6 +217,7 @@ def report(map_id, trails, name, disc, records):
         groups[tile(row.x, row.y)].append(row)
     # Include neighbouring tiles to follow paths leaving and re-entering a capital.
     mesh = CityMesh({(r + dr, c + dc) for r, c in groups for dr, dc in product((-1, 0, 1), repeat=2)})
+    mesh.add_transport(nav.lifts(map_id), nav.hops(map_id))
     mesh.reach(nav.places(map_id), disc)
     rows, bare = [], 0
     for rc, local in sorted(groups.items()):

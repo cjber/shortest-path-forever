@@ -7,6 +7,7 @@ import argparse
 import csv
 import io
 import math
+from itertools import chain
 from pathlib import Path
 
 from baker import gen_nav
@@ -49,7 +50,7 @@ def boardings(bake):
         gen_nav.MM = str(directory)
         gen_nav.configure(map_id)
         cache = {}
-        for stop in sorted(gen_nav.places(map_id, lifts=True)):
+        for stop in sorted(set(chain.from_iterable(gen_nav.lifts(map_id)))):
             x, y, _ = stop
             # The same one-cell boarding reach as components(). Only tiles in that box can supply the lip.
             tiles = (

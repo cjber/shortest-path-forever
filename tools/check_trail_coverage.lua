@@ -1,11 +1,12 @@
 -- Polestar (Fitz and Leffe) records where players walked, so its trails say where each capital has ground players use.
 -- A record's height is Polestar's own grid node's and is never read. The ground itself comes from the original navmesh:
--- tools/trail_streets.tsv (tools/gen_trail_streets.py) lists the streets, ground with a walk from the city and a walk
--- back, inside every recorded 4.17 yd Polestar cell. These checks compare the shipped walking maps with them.
+-- tools/trail_streets.tsv (tools/gen_trail_streets.py) lists the streets, ground and water a player can reach from the
+-- city and come back from, inside every recorded 4.17 yd Polestar cell. These checks compare the shipped walking maps
+-- with them.
 --
 --   1. SAMPLES: for each Polestar cell behind a trail record, some street in it must have a map floor in the same Nav
---      cell within 3 yd of its height (the bake's own same-layer limit). A failure is a gap (a street no floor holds)
---      or bare (no street in the cell).
+--      cell within 3 yd of its height (the bake's own same-layer limit), and water a swum one. A failure is a gap (a
+--      street no floor holds) or bare (no street in the cell).
 --   2. PAIRS: for every two 8-adjacent Nav cells with trail records, streets whose heights differ by 3 yd or less must
 --      be walkable between the cell centres at those heights. Path.FindSync snaps the ends (6 cells, 10 yd), so this
 --      asks what the runtime router can do, not what the bake stored node to node.
@@ -27,6 +28,8 @@ local CITIES, sortedKeys = Trail.cities, Trail.sortedKeys
 local PAIRS_CAP = 4000
 -- What counts as the bake's same layer (CLIMB in tools/baker/gen_nav.py).
 local GAP = 3
+-- A map node that is swum.
+local SWIM = 2
 -- A failing-site bin, as in the analysis: nearby failures are one broken place, not many.
 local BIN = 24
 local WORST = 10
@@ -35,7 +38,7 @@ local WORST = 10
 local handle = assert(io.open("Routing/PathGrid.lua"))
 local source = handle:read("*a")
 handle:close()
-source = source .. "\nns.TrailCheck = { State = State, grid = grid, surface = surface }\n"
+source = source .. "\nns.TrailCheck = { State = State, grid = grid }\n"
 
 local ns = {}
 for _, map in ipairs({ 0, 1 }) do
@@ -46,8 +49,8 @@ assert(loadfile("Routing/Path.lua"))("ShortestPathForever", ns)
 local Grid, Path = ns.TrailCheck, ns.Path
 local floor, sqrt, format = math.floor, math.sqrt, string.format
 
--- Each record's streets per Polestar cell behind it, as { { dx, dy, low, high }, ... } with the Nav cell they lie in
--- relative to the record's, by "map:cluster:record".
+-- Each record's streets per Polestar cell behind it, as { { dx, dy, low, high, water }, ... } with the Nav
+-- cell they lie in relative to the record's, by "map:cluster:record".
 local streets = {}
 for line in io.lines("tools/trail_streets.tsv") do
 	local map, cluster, key, columns = line:match("^(%d)\t(%d+)\t(%S+)\t(.+)")
@@ -56,9 +59,14 @@ for line in io.lines("tools/trail_streets.tsv") do
 		for column in columns:gmatch("%S+") do
 			local centre = {}
 			for digit, ranges in column:gmatch("(%d)=([^;]+)") do
-				for low, high in ranges:gmatch("([%d.-]+):([%d.-]+)") do
-					centre[#centre + 1] =
-						{ dx = floor(digit / 3) - 1, dy = digit % 3 - 1, low = tonumber(low), high = tonumber(high) }
+				for water, low, high in ranges:gmatch("(w?)([%d.-]+):([%d.-]+)") do
+					centre[#centre + 1] = {
+						dx = floor(digit / 3) - 1,
+						dy = digit % 3 - 1,
+						low = tonumber(low),
+						high = tonumber(high),
+						water = water == "w",
+					}
 				end
 			end
 			centres[#centres + 1] = centre
@@ -82,17 +90,27 @@ local function distance(a, b, x, y)
 	return sqrt(dx * dx + dy * dy)
 end
 
--- How far the nearest map floor is from a street's heights, or nil when its Nav cell has none.
+-- How far the nearest map floor is from a street's heights, or huge when its Nav cell has none.
 local function streetGap(st, r, street)
 	local gx = floor(r.k / st.ny) * st.C + floor(r.cell / st.C) + street.dx
 	local gy = (r.k % st.ny) * st.C + r.cell % st.C + street.dy
 	local k = floor(gx / st.C) * st.ny + floor(gy / st.C)
-	if not Grid.grid(st, k) then
-		return nil
+	local val = Grid.grid(st, k)
+	local best = math.huge
+	if not val then
+		return best
 	end
-	local middle, half = (street.low + street.high) / 2, (street.high - street.low) / 2
-	local _, gap = Grid.surface(st, k, gx % st.C * st.C + gy % st.C, -1, middle)
-	return gap and math.max(0, gap - half)
+	local z, at, lc = st.z[k], st.at[k], gx % st.C * st.C + gy % st.C
+	local node, upper = lc, at[-(lc + 1)]
+	while node do
+		local value = val[node + 1]
+		if value == SWIM or value ~= 0 and not street.water then
+			best = math.min(best, math.max(0, street.low - z[node + 1], z[node + 1] - street.high))
+		end
+		node = upper
+		upper = upper and at[upper + 2] == lc and upper + 1 or nil
+	end
+	return best
 end
 
 -- Add the streets in a record's own Nav cell to the cell's, each height once, for its pairs.
@@ -187,7 +205,7 @@ for _, city in ipairs(selected) do
 		for _, centre in ipairs(r.streets) do
 			local best, street
 			for _, candidate in ipairs(centre) do
-				local gap = streetGap(st, r, candidate) or math.huge
+				local gap = streetGap(st, r, candidate)
 				if not best or gap < best then
 					best, street = gap, candidate
 				end

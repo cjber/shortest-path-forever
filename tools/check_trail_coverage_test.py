@@ -52,10 +52,10 @@ class StreetTest(unittest.TestCase):
         for node, z in enumerate((95, 59.5)):
             shape = {"plane": (0, 0, z, 0.5, 0), "zs": (z - 4, z + 4)}
             for key in buckets(-8, 8, -8, 8):
-                self.mesh.bins[key].append(Surface(node, square, shape, True))
+                self.mesh.bins[key].append(Surface(node, square, shape, False, False))
 
     def test_only_streets_count_at_any_height(self):
-        self.assertEqual(self.mesh.floors(4, 4), {(0, 0): [(95 + (4 - SIDE / 2) / 2, 95 + (4 + SIDE / 2) / 2)]})
+        self.assertEqual(self.mesh.floors(4, 4), {(0, 0): [(False, 95 + (4 - SIDE / 2) / 2, 95 + (4 + SIDE / 2) / 2)]})
         self.mesh.streets = set()
         self.assertEqual(self.mesh.floors(4, 4), {})
 
@@ -85,12 +85,35 @@ class StreetTest(unittest.TestCase):
             walk.add_drop(u, 0, v, 0)
         square = [(0, 0), (4, 0), (4, 4), (0, 4)]
         self.mesh.walk = walk
-        self.mesh.surfaces = [Surface(n, square, {"plane": (0, 0, 0, 0, 0)}, True) for n in range(5)]
+        self.mesh.surfaces = [Surface(n, square, {"plane": (0, 0, 0, 0, 0)}, False, False) for n in range(5)]
         self.mesh.bins = {(0, 0): self.mesh.surfaces[:1]}
         self.mesh.reach([(1, 1, 0)], (0, 0, 10))
         self.assertEqual(self.mesh.streets, {0, 1})
         with self.assertRaisesRegex(ValueError, "anchored"):
             self.mesh.reach([(1, 1, 0)], (90, 0, 10))
+
+    def test_water_is_a_street_marked_apart_from_ground(self):
+        for surfaces in self.mesh.bins.values():
+            surfaces[1].water = True
+        self.mesh.streets = {0, 1}
+        self.assertEqual(encode((0, 0), self.mesh.floors(4, 4)), "4=95.96:98.04,w60.46:62.54")
+
+    def test_transport_is_a_way_in_and_out(self):
+        # 0 is the city; a lift joins it to 1, and a hop leads on to 2 with no way back.
+        walk = WalkReach()
+        walk.parent.extend([-1] * 3)
+        walk.steep.extend([0] * 3)
+        self.mesh.walk, self.mesh.surfaces, self.mesh.bins = walk, [], defaultdict(list)
+        for node, (x, z) in enumerate(((0, 0), (0, 60), (100, 60))):
+            square = [(x, 0), (x + 4, 0), (x + 4, 4), (x, 4)]
+            self.mesh.surfaces.append(Surface(node, square, {"plane": (0, 0, z, 0, 0)}, False, False))
+            for key in buckets(x, x + 4, 0, 4):
+                self.mesh.bins[key].append(self.mesh.surfaces[-1])
+        # The car stops beside the landings, up to a step below them.
+        self.mesh.add_transport([[(-5, 1, -1), (-5, 1, 59)]], [((1, 1, 60), 7, (101, 1, 60))])
+        self.mesh.reach([(1, 1, 0)], (0, 0, 10))
+        self.assertEqual(self.mesh.streets, {0, 1})
+        self.assertEqual(self.mesh.stand((-5, 1, 30)), [])
 
     def test_a_complete_crop_can_hide_the_way_into_a_city(self):
         for bounds in ({"rows": [47, 50], "cols": None}, {"rows": None, "cols": [29, 33]}):
