@@ -17,7 +17,7 @@ class RasterizeLayersTest(unittest.TestCase):
         return {"pts": [(p[0], p[1]) for p in pts], "plane": plane(pts, c), "c": c, "steep": steep,
                 "water": False, "size": 1}  # fmt: skip
 
-    def layers(self, polys, adj, portal, walled_anchor=None, crowded=None):
+    def layers(self, polys, adj, portal, separation=None, crowded=None):
         with (
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
@@ -27,7 +27,7 @@ class RasterizeLayersTest(unittest.TestCase):
             for poly in polys.values():
                 poly.setdefault("walk_low", -math.inf)
                 poly.setdefault("walk_high", math.inf)
-            return gen_nav.rasterize_layers(polys, adj, portal, (0, 0, 0, 0), walled_anchor, crowded)
+            return gen_nav.rasterize_layers(polys, adj, portal, (0, 0, 0, 0), separation, crowded)
 
     def portal(self, a, b):
         return {(a, b): ((4.0, 0.0), (4.0, 8.0)), (b, a): ((4.0, 8.0), (4.0, 0.0))}
@@ -132,7 +132,8 @@ class RasterizeLayersTest(unittest.TestCase):
 
         def walled(i, poly, anchor):
             centre = gen_nav.cell_centre(i)
-            return crosses_standing_column(wall, anchor, centre, height(poly, *anchor), height(poly, *centre))
+            crossed = crosses_standing_column(wall, anchor, centre, height(poly, *anchor), height(poly, *centre))
+            return "wall" if crossed else None
 
         behind = self.surface(0, 1, 10)
         near = self.surface(5, 7, 10)
@@ -144,6 +145,15 @@ class RasterizeLayersTest(unittest.TestCase):
         self.assertEqual([v[0] for v in self.layers({0: behind}, {}, {}, walled)[0]], [10])
         balcony = self.surface(0, 8, 30)
         self.assertEqual([v[0] for v in self.layers({0: behind, 1: balcony}, {}, {}, walled)[0]], [30, 10])
+
+    def test_clipped_ground_under_a_hillside_centre_is_no_floor(self):
+        def buried(i, poly, anchor):
+            return "terrain" if anchor != gen_nav.cell_centre(i) else None
+
+        valley = self.surface(0, 1, 10)
+        self.assertNotIn(0, self.layers({0: valley}, {}, {}, buried))
+        # Ground that spans the centre is sampled there, where nothing buries it.
+        self.assertEqual([v[0] for v in self.layers({0: self.surface(0, 8, 10)}, {}, {}, buried)[0]], [10])
 
     def test_clipped_only_base_uses_component_rank_in_both_polygon_orders(self):
         fragment = self.surface(0, 1, 11)

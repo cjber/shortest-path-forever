@@ -155,11 +155,12 @@ dry endpoints. Drops store [node, x, y, layer, cost in whole yards]. An offset o
 land on another layer of the same cell. The tile graph stores directed edges and their costs. The runtime
 continues to decode formats 1 through 3.
 
-A node stands at its cell's centre. Where original collision separates the centre from the surface's own anchor, the
+A node stands at its cell's centre. Where a model's wall separates the centre from the surface's own anchor, the
 floor field stores the node's standing point instead, after the drops: `@`, a count, the node deltas, then an x and
 a y for each in 64ths of a cell. The generator picks the nearest such point to the anchor that collision leaves joined
 to it, measured from the source floor inside the three voxels Recast keeps clear, and a surface whose anchor is
-walled off yields its place to an equal one that stands clear. `PathGrid.spot` gives the point to snapping, connectors
+walled off yields its place to an equal one that stands clear. Ground that reaches only part of a cell whose centre
+lies inside a hillside stores no point and makes no floor. `PathGrid.spot` gives the point to snapping, connectors
 and drawn waypoints, and no pulled segment passes through such a node. Step costs stay those of the cell grid.
 
 A cell's floors are at least 3 yards apart, so a street that runs closer than that to another floor of its cell, such

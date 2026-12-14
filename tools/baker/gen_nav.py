@@ -722,7 +722,7 @@ def shared_anchors(samples, pieces, chosen, polys, portals, box):
     return kept
 
 
-def rasterize_layers(polys, adj, portal, bounds, walled_anchor=None, crowded=None):
+def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
     """One layer per piece of surface a cell stands on.
 
     A cell's candidate surfaces that the navmesh joins inside the cell (+ MARGIN) are one piece of surface, so only
@@ -748,7 +748,7 @@ def rasterize_layers(polys, adj, portal, bounds, walled_anchor=None, crowded=Non
     def accessible(poly, z):
         return can_leave(poly, z) and z <= poly["walk_high"] + 0.01
 
-    def sample(i, pid, point):
+    def sample(i, pid, point, clipped=False):
         p = polys[pid]
         z = height(p, *point)
         candidates = surf.get(i, ())
@@ -767,7 +767,10 @@ def rasterize_layers(polys, adj, portal, bounds, walled_anchor=None, crowded=Non
             # Only a chosen layer can occupy this interval. A nearby candidate could itself lose
             # to a third surface, leaving room for this reachable anchor.
             alternate = True
-        walled = not p["water"] and walled_anchor is not None and walled_anchor(i, p, point)
+        cover = None if p["water"] or separation is None else separation(i, p, point)
+        if cover == "terrain" and (alternate or clipped):
+            return  # the centre lies inside a hillside, so this height is no floor there
+        walled = cover == "wall"
         if duplicate and walled:
             return
         surf[i].append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates), alternate, walled))
@@ -826,7 +829,7 @@ def rasterize_layers(polys, adj, portal, bounds, walled_anchor=None, crowded=Non
                 c = centroid(clip_convex(p["pts"], (x0, x0 + CS, y0, y0 + CS)))
                 # A reachable clipped polygon supplies its own ground even if the grid removed the floor above it.
                 if c is not None and (i in stood or accessible(p, height(p, *c))):
-                    sample(i, pid, c)
+                    sample(i, pid, c, clipped=True)
 
     def pieces(ss, i):
         """The piece of surface each of the cell's candidates stands on, as a group number."""
@@ -1120,27 +1123,30 @@ def rasterize_tile(rc):
         return owned_collision if (row, col) == rc else neighbour_collision(row, col)
 
     def separated(poly, anchor, point):
-        """Does original collision stand between a surface's anchor and another point of its cell?"""
+        """What original collision stands between a surface's anchor and another point of its cell: a model's
+        "wall", "terrain" the point lies under, or None."""
         z = height(poly, *anchor)
         end = z if poly["steep"] else height(poly, *point)
         sample = collision_at(*point)
         z, end = sample.standing_level(*anchor, z), sample.standing_level(*point, end)
-        return sample.blocks_anchor(anchor, point, z, end) or sample.buries_floor(anchor, point, z, end)
+        if sample.blocks_anchor(anchor, point, z, end):
+            return "wall"
+        return "terrain" if sample.buries_floor(anchor, point, z, end) else None
 
-    def walled_anchor(i, poly, anchor):
+    def separation(i, poly, anchor):
         return separated(poly, anchor, cell_centre(i))
 
     crowded = defaultdict(list)  # cell -> [(poly, point)]
-    layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1), walled_anchor if MAPS else None, crowded)
+    layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1), separation if MAPS else None, crowded)
 
     @cache
     def standing(i, la):
         """Where the packed node of a surface stands, with its stored offset: the cell centre (no offset) unless
-        original collision separates the centre from the surface's anchor, then the nearest offset to the anchor
+        a model's wall separates the centre from the surface's anchor, then the nearest offset to the anchor
         that collision leaves joined to it."""
         _, value, (pid, anchor) = layers[i][la]
         poly, centre = polys[pid], cell_centre(i)
-        if not MAPS or value == 2 or anchor == centre or not walled_anchor(i, poly, anchor):
+        if not MAPS or value == 2 or anchor == centre or separation(i, poly, anchor) != "wall":
             return centre, None
         points = sorted((math.dist(anchor, point), offset, point) for offset, point in nearest_offsets(i, anchor))
         clear = [p for p in points if not separated(poly, anchor, p[2])]
