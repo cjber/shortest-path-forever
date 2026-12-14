@@ -13,6 +13,7 @@ local M = {}
 
 local Clock = require("clock")
 local getinfo = debug.getinfo
+local getmetatable_ = debug.getmetatable
 
 M.current = nil -- the addon tainting the running code, or nil when secure
 M.origin = nil -- how the current taint was picked up: { addon, kind, write = {file,line}, read = {file,line}, ... }
@@ -27,6 +28,10 @@ M.onHook = nil -- a successful object-form hooksecurefunc, for the separate WFA-
 -- nothing is written into the table itself: next, # and pairs see exactly what they did without the sim.
 M.slots = setmetatable({}, { __mode = "k" })
 M.owners = setmetatable({}, { __mode = "k" }) -- table -> "blizzard" or "addon", from its first field write
+-- (table) -> the one-node state noteNode keeps: EMPTY, or the single string key the node holds. A table enters it
+-- from an empty constructor; the rest of the rule is in noteNode.
+M.nodes = setmetatable({}, { __mode = "k" })
+local EMPTY = {}
 local tableCreators = setmetatable({}, { __mode = "k" }) -- table -> addon name, false for client, nil if untracked
 M.parents = setmetatable({}, { __mode = "k" }) -- table -> { parent table, key } it was first stored under
 M.globalObjects = setmetatable({}, { __mode = "k" }) -- table-valued global -> its global name
@@ -72,6 +77,7 @@ function M.reset()
 	M.globalTaint, M.globalInfo = {}, {}
 	M.addonFolders, M.secureFolders = {}, {}
 	M.slots, M.owners = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
+	M.nodes = setmetatable({}, { __mode = "k" })
 	tableCreators = setmetatable({}, { __mode = "k" })
 	M.parents, M.globalObjects = setmetatable({}, { __mode = "k" }), setmetatable({}, { __mode = "k" })
 	M.hits = {}
@@ -197,6 +203,10 @@ end
 
 -- Records (or clears) the taint of one (table, key) slot.
 function M.writeSlot(t, k, info)
+	-- A nil or NaN key is not a table key; a write through __newindex can still be valid, so leave it to Lua.
+	if k == nil or k ~= k then
+		return
+	end
 	local map = M.slots[t]
 	if info then
 		if not map then
@@ -244,7 +254,15 @@ end
 -- Records where a table value is stored, so a report can name it without walking the globals. The first name
 -- wins, unless a later store gives the table a shorter path (the walk preferred the shortest one).
 local function recordParent(t, k, v)
-	if type(v) ~= "table" or (type(k) ~= "string" and type(k) ~= "number") then
+	if type(v) ~= "table" then
+		return
+	end
+	-- A table stored as another table's __newindex is filled by that table's writes, which pass no field helper, so
+	-- its one-node state is no longer certain.
+	if k == "__newindex" then
+		M.nodes[v] = nil
+	end
+	if type(k) ~= "string" and type(k) ~= "number" then
 		return
 	end
 	if M.globalObjects[v] then
@@ -335,6 +353,34 @@ function M.readSlotAt(t, k, info, file, line)
 	M.set(info.addon, { addon = info.addon, kind = "field", write = info, read = read, key = k, table = t })
 end
 
+-- A table node's taint outlives the field it held (cjber/forever-core#1224): `t.A = nil` keeps A insecure, and
+-- the next string key reuses A's one node, so `t.B = 1` then makes A secure. A larger table reuses by string hash,
+-- and native code can fill one without a field helper, so a write that finds another live key, or a nil write to a
+-- key that does not hold the node, stops tracking and keeps the taint; `node` is M.nodes[t].
+-- Not seen: native code that fills and empties the table between two instrumented writes.
+local function noteNode(t, k, v, node)
+	local mt = getmetatable_(t)
+	if type(k) ~= "string" or (mt and rawget(mt, "__newindex") ~= nil) or (v == nil and node ~= k) then
+		M.nodes[t] = nil
+		return
+	end
+	-- The one node is only certain while no other live key may have taken one: one next, two when the first is k.
+	local live = next(t)
+	if live == k then
+		live = next(t, live)
+	end
+	if live ~= nil then
+		M.nodes[t] = nil
+		return
+	end
+	if node ~= k then
+		if node ~= EMPTY then
+			M.writeSlot(t, node, nil)
+		end
+		M.nodes[t] = k
+	end
+end
+
 -- t.k / t[k] as an expression.
 function M.fieldGet(t, k)
 	local map = M.slots[t]
@@ -350,6 +396,10 @@ end
 -- t.k = v / t[k] = v / rawset.
 function M.fieldSet(t, k, v)
 	recordParent(t, k, v)
+	local node = M.nodes[t]
+	if node then
+		noteNode(t, k, v, node)
+	end
 	M.writeSlot(t, k, M.writer())
 	t[k] = v
 end
@@ -393,8 +443,9 @@ function M.tableCreator(t)
 end
 
 -- A table constructor `{ ... }` writes every field it names. The table's own fields are fresh, so each (table, key)
--- slot carries the taint of the execution that built it, exactly as `t.k = v` does.
-function M.constructor(t, creator)
+-- slot carries the taint of the execution that built it, exactly as `t.k = v` does. `empty` is true only for `{}`:
+-- a literal with fields, even nil ones, may reserve hash nodes the one-node rule cannot see, so it is not tracked.
+function M.constructor(t, empty, creator)
 	if creator ~= nil then
 		M.markTableCreation(t, creator)
 	end
@@ -405,6 +456,9 @@ function M.constructor(t, creator)
 			wrote, info = true, M.writer()
 		end
 		M.writeSlot(t, k, info)
+	end
+	if empty then
+		M.nodes[t] = EMPTY
 	end
 	return t
 end
@@ -585,6 +639,10 @@ function M.install(G, env)
 			env[k] = v
 			return t
 		end
+		local node = M.nodes[t]
+		if node then
+			noteNode(t, k, v, node)
+		end
 		recordParent(t, k, v)
 		M.writeSlot(t, k, M.writer())
 		return rawset_(t, k, v)
@@ -643,22 +701,26 @@ function M.install(G, env)
 			else
 				result = insert_(t, first)
 			end
+			M.nodes[t] = nil
 			M.writeSlot(t, position, M.writer())
 			return result
 		end
 		G.table.remove = function(t, position)
 			local result = remove_(t, position)
+			M.nodes[t] = nil
 			M.writeSlot(t, position or #t + 1, M.writer())
 			return result
 		end
 		G.table.sort = function(t, comparator)
 			local result = sort_(t, comparator)
+			M.nodes[t] = nil
 			markRange(t)
 			return result
 		end
 		local wipe_ = G.table.wipe
 		if wipe_ then
 			G.table.wipe = function(t)
+				M.nodes[t] = nil
 				local map = M.slots[t]
 				if map then
 					for k in next, map do
@@ -672,6 +734,7 @@ function M.install(G, env)
 	if G.wipe and G.table and G.wipe ~= G.table.wipe then
 		local wipe_ = G.wipe
 		G.wipe = function(t)
+			M.nodes[t] = nil
 			local map = M.slots[t]
 			if map then
 				for k in next, map do
@@ -679,6 +742,16 @@ function M.install(G, env)
 				end
 			end
 			return wipe_(t)
+		end
+	end
+	-- setfenv(f, t) hands f bare global writes into t, where no field helper sees them.
+	local setfenv_ = G.setfenv
+	if setfenv_ then
+		G.setfenv = function(f, t)
+			if type(t) == "table" then
+				M.nodes[t] = nil
+			end
+			return setfenv_(f, t)
 		end
 	end
 
@@ -757,10 +830,12 @@ function M.install(G, env)
 			M.set(after, M.origin)
 			return unpack(result, 1, table.maxn(result))
 		end
-		-- The client writes the hook itself, so the field keeps its old (secure) taint.
+		-- The client writes the hook itself, so the field keeps its old (secure) taint. A raw write fills the table
+		-- outside any field helper.
 		if t == env then
 			G[name] = hooked
 		else
+			M.nodes[t] = nil
 			rawset_(t, name, hooked)
 		end
 		-- A separate policy ledger, not taint: the object form's method slot stays secure, so only this hook's own
@@ -770,6 +845,33 @@ function M.install(G, env)
 		end
 	end
 	M.installHelpers(G)
+end
+
+-- Wraps the table library's mutators that natives.lua and stubgen.lua install or replace after M.install runs, so
+-- the one-node rule cannot follow a table whose entries moved or went away.
+function M.wrapTableMutators(library)
+	local function wrap(name, destination)
+		local fn = library[name]
+		if type(fn) ~= "function" then
+			return
+		end
+		-- `destination` is the argument holding the mutated table when it is not the first; move writes its
+		-- fifth argument, or its first when the fifth is absent.
+		library[name] = function(first, ...)
+			local target = first
+			if destination > 1 then
+				target = select(destination - 1, ...) or first
+			end
+			if type(target) == "table" then
+				M.nodes[target] = nil
+			end
+			return fn(first, ...)
+		end
+	end
+	wrap("removemulti", 1)
+	wrap("removeunordered", 1)
+	wrap("removevalue", 1)
+	wrap("move", 5)
 end
 
 -- The field helpers the instrumented chunks call.

@@ -2,7 +2,8 @@
 --
 -- Every table field read (`t.k`, `t[k]`, a method call, and the walks `next`/`pairs` reach) becomes
 -- `__fsi_get(t, k)`, and every field write (`t.k = v`, `t[k] = v`, `rawset`, a named method definition, a table
--- constructor's fields) becomes `__fsi_set(t, k, v)` or `__fsi_ctor({...}, creator)`.
+-- constructor's fields) becomes `__fsi_set(t, k, v)` or `__fsi_ctor({...}, empty, creator)`, where `empty` is true
+-- only for a literal `{}` and the creator is passed only when the loader tracks table creation.
 -- The helpers in taint.lua record the writer's execution taint per (table, key) slot and taint a secure reader
 -- of a tainted slot, which is the client's rule.
 --
@@ -819,7 +820,11 @@ function Emitter:expression(expr)
 				self:expression(field.value)
 			end
 		end
-		self:raw("}" .. self.constructorOwner .. ")")
+		-- Only `{}` has no field at all: a literal with fields, even nil ones, may reserve hash nodes the taint
+		-- tracker cannot see. The creator follows when it is emitted.
+		self:raw(#expr.fields == 0 and "},true" or "},false")
+		self:raw(self.constructorOwner)
+		self:raw(")")
 	elseif tag == "BinOp" then
 		self:expression(expr.left)
 		self:at(expr.opTok and expr.opTok.line)

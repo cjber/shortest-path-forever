@@ -191,6 +191,8 @@ function Sim.new(opts)
 	require("client").build(sim)
 	require("natives").build(sim)
 	require("stubgen").build(sim)
+	-- natives and stubgen install or replace these table mutators after taint's install wrapped G.table.
+	Taint.wrapTableMutators(sim.G.table)
 	sim.locale = opts.locale or "enUS"
 	require("clientdata").build(sim)
 	require("widgets").build(sim)
@@ -275,6 +277,11 @@ function Sim.new(opts)
 	if editMode and tracker then
 		local onEvent = editMode:GetScript("OnEvent")
 		editMode:SetScript("OnEvent", function(frame, event, ...)
+			-- EditModeManagerFrameMixin:UpdateRightActionBarPositions reads MultiBarRight from the unbooted action bars.
+			if event == "DISPLAY_SIZE_CHANGED" and not sim.G.MultiBarRight then
+				sim.G.EditModeMagnetismManager:UpdateTopLevelParentPoints()
+				return
+			end
 			if event ~= "EDIT_MODE_LAYOUTS_UPDATED" then
 				return onEvent(frame, event, ...)
 			end
