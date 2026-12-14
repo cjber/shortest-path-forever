@@ -381,8 +381,9 @@ def nearest_offsets(i, point):
 
 
 def clear_packed_fall(a, za, b, zb, collision):
-    """Check the represented fall at its stored levels: move out at ledge height, then descend at the landing."""
-    if not 0 < za - zb <= FALL_LIMIT:
+    """Check the represented fall at its stored levels: move out at ledge height, then descend at the landing.
+    FALL_LIMIT holds for the real heights, as rounding the two levels can add up to 2 yards."""
+    if za <= zb:
         return False
     if blocked_fall(collision(*b), (*a, za), (*b, zb)):
         return False
@@ -1139,9 +1140,110 @@ def rasterize_tile(rc):
     crowded = defaultdict(list)  # cell -> [(poly, point)]
     layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1), separation if MAPS else None, crowded)
 
+    def around(x, y):
+        gx, gy = int((x - X0) // CS), int((y - Y0) // CS)
+        return [
+            ((gx + dx) * GH + gy + dy, dx, dy)
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+            if ax0 <= gx + dx <= ax1 and ay0 <= gy + dy <= ay1
+        ]
+
+    def surface_at(x, y, z):
+        """The grid surface (cell, layer) of the navmesh poly an endpoint lies on: the poly that contains the point
+        (or is within a step of its simplified outline) and whose own height there is the drop's, not the nearest
+        cell anchor. The poly may be rasterized in a neighbouring cell (a narrow ledge, or a landing just across a
+        cell boundary), so look one cell out."""
+        return pick_surface(layers, polys, around(x, y), x, y, z)
+
+    # Ledge drops: the local bake's one-way off-mesh connections, from a ledge to a landing below it, as the surface
+    # nodes the local bake's endpoints stand on. A fall can move either node's standing point, and a node's falls can
+    # start in a neighbouring tile, so every tile of the window is read.
+    falls, falls_at = [], defaultdict(list)
+    for tile in window:
+        for ledge, landing in read_tile(tile)[3]:
+            if (ledge, landing) in BLOCKED_DROPS or not 0 < ledge[2] - landing[2] <= FALL_LIMIT:
+                continue
+            source, target = surface_at(*ledge), surface_at(*landing)
+            if source is None or target is None or source == target:
+                continue
+            fall = source, target, ledge, landing
+            falls_at[source].append(fall)
+            falls_at[target].append(fall)
+            if tile == rc:
+                falls.append(fall)
+
+    def clear_fall(source, a, target, b):
+        (i, la), (j, lb) = source, target
+        za = packed_height(layers[i][la][0], 1 if la else ZQ)
+        zb = packed_height(layers[j][lb][0], 1 if lb else ZQ)
+        return clear_packed_fall(a, za, b, zb, collision_at)
+
+    def fall_points(node, end):
+        """The offsets around a fall's real end where its node can stand: on the mesh the surface's anchor walks to
+        inside the cell, with no collision between them."""
+        i, la = node
+        _, value, (pid, anchor) = layers[i][la]
+        if value == 2:
+            return []
+        ground = [(pid, polys[pid])]
+        ground += [(p, q) for p, q in polys.items() if p != pid and poly_distance2(*end[:2], q["pts"]) <= MARGIN]
+        points = []
+        for offset, point in nearest_offsets(i, end):
+            under = next(
+                (
+                    p
+                    for p, q in ground
+                    if point_in_convex(*point, q["pts"]) and abs(height(q, *point) - end[2]) <= CLIMB
+                ),
+                None,
+            )
+            if (
+                under is not None
+                and not separated(polys[pid], anchor, point)
+                and linked(i, (pid, anchor), i, (under, point))
+            ):
+                points.append((math.dist(end[:2], point), offset, point))
+        return [(point, offset) for _, offset, point in sorted(points)]
+
+    @cache
+    def placed(fall):
+        """Where the two nodes of a fall stand so that the fall they represent is as clear as the real one: as they
+        are, else with the landing beside the real landing, else the ledge, else both. None when nothing is clear."""
+        source, target, ledge, landing = fall
+        a, b = resting(*source), resting(*target)
+        if clear_fall(source, a[0], target, b[0]):
+            return a, b
+        targets = fall_points(target, landing)
+        for sources in ([a], None):
+            if sources is None:
+                sources, targets = fall_points(source, ledge), [b, *targets]
+            for start in sources:
+                for end in targets:
+                    if clear_fall(source, start[0], target, end[0]):
+                        return start, end
+        return None
+
     @cache
     def standing(i, la):
-        """Where the packed node of a surface stands, with its stored offset: the cell centre (no offset) unless
+        """Where the packed node of a surface stands, with its stored offset: its resting point, unless the node's
+        only clear falls need it elsewhere."""
+        rest, moved = resting(i, la), None
+        if not MAPS:
+            return rest
+        for fall in sorted(falls_at.get((i, la), ())):
+            points = placed(fall)
+            if points is None:
+                continue
+            point = points[0 if fall[0] == (i, la) else 1]
+            if point == rest:
+                return rest
+            moved = moved or point
+        return moved or rest
+
+    @cache
+    def resting(i, la):
+        """Where a surface's node stands for walking, with its stored offset: the cell centre (no offset) unless
         a model's wall separates the centre from the surface's anchor, then the nearest offset to the anchor
         that collision leaves joined to it."""
         _, value, (pid, anchor) = layers[i][la]
@@ -1325,48 +1427,12 @@ def rasterize_tile(rc):
                         if not (la or lb):
                             masks[local] |= 1 << d
 
-    def around(x, y):
-        gx, gy = int((x - X0) // CS), int((y - Y0) // CS)
-        return [
-            ((gx + dx) * GH + gy + dy, dx, dy)
-            for dx in (-1, 0, 1)
-            for dy in (-1, 0, 1)
-            if ax0 <= gx + dx <= ax1 and ay0 <= gy + dy <= ay1
-        ]
-
-    # Ledge drops: the local bake's one-way off-mesh connections, from a ledge to a landing below it, as the surface
-    # nodes the local bake's endpoints stand on. The fall costs free fall's time in running yards on top of the
-    # horizontal step.
-    def surface_at(x, y, z):
-        """The grid surface (cell, layer) of the navmesh poly an endpoint lies on: the poly that contains the point
-        (or is within a step of its simplified outline) and whose own height there is the drop's, not the nearest
-        cell anchor. The poly may be rasterized in a neighbouring cell (a narrow ledge, or a landing just across a
-        cell boundary), so look one cell out."""
-        return pick_surface(layers, polys, around(x, y), x, y, z)
-
-    for (x0, y0, z0), (x1, y1, z1) in read_tile(rc)[3]:
-        if ((x0, y0, z0), (x1, y1, z1)) in BLOCKED_DROPS:
+    # The fall costs free fall's time in running yards on top of the horizontal step.
+    for (i, la), (j, lb), ledge, landing in falls:
+        if MAPS and not clear_fall((i, la), standing(i, la)[0], (j, lb), standing(j, lb)[0]):
             continue
-        ledge, landing = surface_at(x0, y0, z0), surface_at(x1, y1, z1)
-        if ledge is None or landing is None:
-            continue
-        (i, la), (j, lb) = ledge, landing
-        if i == j and la == lb:
-            continue
-        fall = z0 - z1
-        if not 0 < fall <= FALL_LIMIT:
-            continue
-        za, zb = layers[i][la][0], layers[j][lb][0]
-        if MAPS and not clear_packed_fall(
-            standing(i, la)[0],
-            packed_height(za, 1 if la else ZQ),
-            standing(j, lb)[0],
-            packed_height(zb, 1 if lb else ZQ),
-            collision_at,
-        ):
-            continue
-        cost = drop_cost(math.hypot(x1 - x0, y1 - y0), fall)
-        links.append((i, za, j, zb, cost))
+        cost = drop_cost(math.dist(ledge[:2], landing[:2]), ledge[2] - landing[2])
+        links.append((i, layers[i][la][0], j, layers[j][lb][0], cost))
     # Hops: a teleport trigger's floor links one way to its landing's. The teleport is near instant, so the link
     # costs its horizontal span, the least the A* heuristic may charge for it. The tile owning the trigger's cell
     # writes it.

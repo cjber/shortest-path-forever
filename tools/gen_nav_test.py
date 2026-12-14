@@ -96,7 +96,8 @@ class DropCostTest(unittest.TestCase):
             # The crossing takes place at ledge height before the descent, including inside the departure cell.
             self.assertFalse(clear(0, 20, 1, 10))
             self.assertTrue(clear(0, 24, 1, 14))
-            self.assertFalse(clear(1, 25, 1, 10))
+            # The 14.57 yard limit is the real fall's: two rounded levels can stand a little farther apart.
+            self.assertTrue(clear(1, 25, 1, 10))
             self.assertFalse(clear(1, 10, 1, 10))
             # A landing stored beside the shelf falls past it.
             self.assertTrue(gen_nav.clear_packed_fall((17, 4), 20, (18, 4), 10, lambda x, y: source))
@@ -220,6 +221,79 @@ class DiagonalTest(unittest.TestCase):
                     masks[gen_nav.cluster_of_tile(*rc)] = gen_nav.rasterize_tile(rc)[5]
             self.assertEqual(masks[ix // c * ny + iy // c][ix % c * c + iy % c], 32)
             self.assertEqual(masks[jx // c * ny + jy // c][jx % c * c + jy % c], 64)
+
+
+class FallStandTest(unittest.TestCase):
+    def tile(self, drops, cover=1.5):
+        """One cell's ground at 10 under a shelf at 20 that covers its centre, and a ledge at 14 in the next cell.
+        The shelf's collision reaches `cover` yards each way."""
+        c, cs = gen_nav.CELLS, gen_nav.CS
+        i, j = 10 * c + 10, 9 * c + 10
+        x, y = (10.5 * cs, 10.5 * cs)
+        source = SimpleNamespace(
+            structure_at=lambda px, py: [(20, True)] if abs(px - x) <= cover else [],
+            terrain_at=lambda px, py: None,
+            standing_level=lambda px, py, z: z,
+            blocks_anchor=lambda a, b, z, t: False,
+            buries_floor=lambda a, b, z, t: False,
+            above=lambda px, py, z, water: (),
+        )
+        polys = {
+            0: square(9 * cs, 10 * cs, 2 * cs, 10.0) | {"water": False},
+            1: square(x - 1.5, y - 1.5, 3, 20.0) | {"water": False},
+            2: square(9 * cs, 10 * cs, cs, 14.0) | {"water": False},
+        }
+        layers = {
+            i: [(10.0, 1, (0, (x, y))), (20.0, 1, (1, (x, y)))],
+            j: [(14.0, 1, (2, (9.5 * cs, y)))],
+        }
+        with (
+            patch.object(gen_nav, "TILES", {(0, 0): "tile"}),
+            patch.object(gen_nav, "MAPS", "maps"),
+            patch.object(gen_nav, "ClusterSurfaces", lambda *a, **k: source),
+            patch.object(gen_nav, "sample_cluster", return_value=None),
+            patch.object(gen_nav, "NX", 1),
+            patch.object(gen_nav, "NY", 1),
+            patch.object(gen_nav, "CX0", 31),
+            patch.object(gen_nav, "CY0", 31),
+            patch.object(gen_nav, "GW", c),
+            patch.object(gen_nav, "GH", c),
+            patch.object(gen_nav, "X0", 0.0),
+            patch.object(gen_nav, "Y0", 0.0),
+            patch.object(gen_nav, "load_window", lambda window: (polys, {}, {})),
+            patch.object(gen_nav, "rasterize_layers", return_value=layers),
+            patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], drops(x, y))),
+        ):
+            result = gen_nav.rasterize_tile((0, 0))
+        falls = [link[:4] for link in result[4] if isinstance(link[1], float)]
+        return falls, {(cell, la): offset for cell, la, offset in result[8]}, i, j
+
+    def test_a_landing_under_its_ledge_stands_where_the_fall_is_clear(self):
+        falls, stands, i, _ = self.tile(lambda x, y: [((x + 1.4, y, 20.0), (x + 2.5, y, 10.0))])
+        self.assertEqual(falls, [(i, 20.0, i, 10.0)])
+        self.assertEqual(list(stands), [(i, 0)])
+        step = gen_nav.CS / gen_nav.STAND_STEPS
+        (sx, sy) = stands[i, 0]
+        self.assertLess(math.dist(((sx + 0.5) * step, (sy + 0.5) * step), (gen_nav.CS / 2 + 2.5, gen_nav.CS / 2)), step)
+
+    def test_a_fall_no_standing_point_clears_is_refused(self):
+        falls, stands, *_ = self.tile(lambda x, y: [((x + 1.4, y, 20.0), (x + 2.5, y, 10.0))], cover=gen_nav.CS)
+        self.assertEqual(falls, [])
+        self.assertEqual(stands, {})
+
+    def test_a_fall_past_the_limit_is_refused(self):
+        def drops(x, y):
+            return [((x + 1.4, y, 10.0 + gen_nav.FALL_LIMIT + 0.1), (x + 2.5, y, 10.0))]
+
+        self.assertEqual(self.tile(drops)[0], [])
+
+    def test_a_node_with_a_clear_fall_keeps_its_place(self):
+        def drops(x, y):
+            return [((x + 1.4, y, 20.0), (x + 2.5, y, 10.0)), ((9.9 * gen_nav.CS, y, 14.0), (x - 3, y, 10.0))]
+
+        falls, stands, i, j = self.tile(drops)
+        self.assertEqual(falls, [(j, 14.0, i, 10.0)])
+        self.assertEqual(stands, {})
 
 
 class SteepStepTest(unittest.TestCase):

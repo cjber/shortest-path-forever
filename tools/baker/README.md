@@ -163,6 +163,12 @@ walled off yields its place to an equal one that stands clear. Ground that reach
 lies inside a hillside stores no point and makes no floor. `PathGrid.spot` gives the point to snapping, connectors
 and drawn waypoints, and no pulled segment passes through such a node. Step costs stay those of the cell grid.
 
+A fall is stored only where the drop between its two standing points is clear of original collision. When the nodes'
+usual places put a ledge or floor in the way of a fall that is clear at its real ledge and landing, the generator
+moves the landing, then the ledge, to the nearest clear point beside the real one that the node's surface walks to
+inside its cell. A node with a fall that is already clear keeps its place, and a fall no standing point clears is
+dropped. The 14.57 yard limit applies to the real heights: rounding the two stored levels can add up to 2 yards.
+
 A cell's floors are first chosen at least 3 yards apart, so a street that runs closer than that to another floor of its cell, such
 as a lane under a kerb, usually has none. Once no pocket is left without an exit, the generator finds the parts of
 the assembled grid that no walk joins both ways, and gives such a street a floor where it walks from one part to
