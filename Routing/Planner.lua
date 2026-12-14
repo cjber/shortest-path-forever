@@ -612,7 +612,7 @@ local function Solve(options, cache, check, weigh)
 			discarded = {},
 		}
 	end
-	local function Search(withoutHearth, withoutTeleports, cutoff, ridden, assumeKnown, ownLabels, requireFlight)
+	local function Search(withoutHearth, withoutTeleports, cutoff, ridden, assumeKnown, ownLabels, maxWalking)
 		local labels
 		if ownLabels then
 			labels = NewLabels()
@@ -625,7 +625,9 @@ local function Solve(options, cache, check, weigh)
 		end
 		labels.node[1], labels.state[1], labels.time[1] = start, start, options.now
 		labels.walking[1] = 0
-		local walkingLimit = ridden and (cutoff - options.now) / 2
+		-- maxWalking (ms) asks for a route that flies and walks less than that (Savings.PreferFlight).
+		local trackWalking = ridden or maxWalking
+		local walkingLimit = maxWalking or (ridden and (cutoff - options.now) / 2)
 		-- The cutoff is a real arrival; labels are scored with the goal-zone charge, so they are pruned by a score that
 		-- no route arriving before the cutoff can exceed.
 		local scoreCutoff = cutoff and cutoff + maxCharge
@@ -694,8 +696,8 @@ local function Solve(options, cache, check, weigh)
 				local canLeaveNode = assumeKnown or not flying or not nodes[node].undiscovered
 				learned = learned or (labels.edge[current] ~= nil and labels.edge[current].gossip == true)
 				for _, edge in ipairs(edges[node]) do
-					local usesFlight = requireFlight and (flown or edge.mode == "flight")
-					local canLeave = canLeaveNode and (not requireFlight or edge.to ~= goal or usesFlight)
+					local usesFlight = maxWalking and (flown or edge.mode == "flight")
+					local canLeave = canLeaveNode and (not maxWalking or edge.to ~= goal or usesFlight)
 					if edge.mode == "flight" and not assumeKnown then
 						local departureKnown = not nodes[node].undiscovered or learned
 						if not departureKnown or (nodes[edge.to].undiscovered and not edge.gossip) then
@@ -759,12 +761,16 @@ local function Solve(options, cache, check, weigh)
 						-- at the same node has the same remaining bound.
 						local dominated = scoreCutoff ~= nil and finish + lower[edge.to] >= scoreCutoff
 						local walking
-						if ridden and not dominated then
-							walking = labels.walking[current] + (edge.mode == "walk" and finish - earliest or 0)
+						if trackWalking and not dominated then
+							walking = labels.walking[current]
+							if edge.mode == "walk" then
+								-- A flight allowance compares real time on foot, without the goal-zone charge.
+								walking = walking + finish - earliest - (maxWalking and edge.charge or 0)
+							end
 							-- A short flight that leaves most of the trip on foot is still a long walk (#86, #1102).
 							-- Reject those goals before they can dominate a qualifying arrival (#1104).
 							dominated = walking >= walkingLimit
-								or (edge.to == goal and walking * 2 >= finish - options.now)
+								or (ridden and edge.to == goal and walking * 2 >= finish - options.now)
 						end
 						-- A ridden label dominates only by arriving at the same time with no more walking. An earlier arrival can
 						-- catch an earlier boat, and the later label's wait for the next one counts as riding, so arriving first
@@ -777,7 +783,7 @@ local function Solve(options, cache, check, weigh)
 								if
 									not labels.discarded[peer]
 									and labels.time[peer] <= finish
-									and (not ridden or labels.walking[peer] <= walking)
+									and (not trackWalking or labels.walking[peer] <= walking)
 									and (not sameTime or labels.time[peer] == finish)
 									and (options.feasibleOnly or ns.PlanBounds.Subset(labels, peer, current, edge.to))
 								then
@@ -791,7 +797,7 @@ local function Solve(options, cache, check, weigh)
 							labels.count = labelCount
 							local id = labelCount
 							labels.node[id], labels.state[id], labels.time[id] = edge.to, target, finish
-							if ridden then
+							if trackWalking then
 								labels.walking[id] = walking
 							end
 							labels.key[id], labels.parent[id], labels.edge[id] = finish + lower[edge.to], current, edge
@@ -800,7 +806,7 @@ local function Solve(options, cache, check, weigh)
 								if
 									not labels.discarded[peer]
 									and finish <= labels.time[peer]
-									and (not ridden or walking <= labels.walking[peer])
+									and (not trackWalking or walking <= labels.walking[peer])
 									and (not sameTime or finish == labels.time[peer])
 									and (options.feasibleOnly or ns.PlanBounds.Subset(labels, id, peer))
 								then
@@ -958,8 +964,8 @@ local function Solve(options, cache, check, weigh)
 		return Search(hearth, noTeleports, cutoff)
 	end, savings)
 	if next(taxis) and (options.flightAllowance or 0) > 0 then
-		local flight = ns.Savings.PreferFlight(planned, options.flightAllowance or 0, function(cutoff)
-			return Search(true, withoutTeleports or teleportMinimum > 0, cutoff, false, false, false, true)
+		local flight = ns.Savings.PreferFlight(planned, options.flightAllowance or 0, function(cutoff, maxWalking)
+			return Search(true, withoutTeleports or teleportMinimum > 0, cutoff, false, false, false, maxWalking)
 		end)
 		if flight then
 			return flight

@@ -64,16 +64,17 @@ function Savings.Apply(planned, search, options)
 	return planned, withoutHearth, withoutTeleports
 end
 
--- Spend the allowance once on the whole itinerary. The bounded search keeps the real time for connections and ETA.
+-- Spend the allowance once on the whole itinerary, on a flight that walks less than the direct walk it replaces. The
+-- bounded search keeps the real time for connections and ETA.
 ---@param walk SPFPlan?
 ---@param allowance number extra minutes
----@param search fun(cutoff: number): SPFPlan?
+---@param search fun(cutoff: number, maxWalking: number): SPFPlan?
 ---@return SPFPlan?
 function Savings.PreferFlight(walk, allowance, search)
 	if not walk or #walk.legs ~= 1 or walk.legs[1].mode ~= "walk" then
 		return nil
 	end
-	local flight = search(walk.arrive + allowance * 60000)
+	local flight = search(walk.arrive + allowance * 60000, walk.arrive - walk.legs[1].depart)
 	if flight then
 		flight.preferred = true
 		-- The competing walk still needs to settle before committing to the preference.
