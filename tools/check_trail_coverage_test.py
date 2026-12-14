@@ -1,4 +1,4 @@
-"""The trail coverage check must pass on the shipped maps and fail when its allowance is tightened."""
+"""The trail coverage check fails when its allowance is tightened, and its street table lists the right ground."""
 
 import hashlib
 import os
@@ -33,13 +33,10 @@ class CheckTrailCoverageTest(unittest.TestCase):
         table = (ROOT / "tools/trail_streets.tsv").read_text()
         self.assertIn(hashlib.sha256((ROOT / "tools/RoadTrails.lua").read_bytes()).hexdigest(), table)
 
-    def test_shipped_nav_is_within_the_allowance(self):
-        self.assertEqual(check("Darnassus").returncode, 0)
-
     def test_a_zero_allowance_fails(self):
-        result = check("Darnassus", SPF_TRAIL_ALLOW_STRICT="1")
+        result = check("Ironforge", SPF_TRAIL_ALLOW_STRICT="1")
         self.assertEqual(result.returncode, 1)
-        self.assertRegex(result.stderr, r"Darnassus: \d+ failing samples \(allowance 0\)")
+        self.assertRegex(result.stderr, r"Ironforge: \d+ failing samples \(allowance 0\)")
 
 
 class StreetTest(unittest.TestCase):

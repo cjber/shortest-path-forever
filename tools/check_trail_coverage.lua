@@ -11,9 +11,6 @@
 --      be walkable between the cell centres at those heights. Path.FindSync snaps the ends (6 cells, 10 yd), so this
 --      asks what the runtime router can do, not what the bake stored node to node.
 --
--- FindSync is the expensive half. Every city checks at most PAIRS_CAP pairs, taken at a fixed stride over a
--- deterministic order (clusters sorted, records in their stored order), and prints the stride it used.
---
 -- A city passes while it is within tools/trail_coverage_allow.lua. The allowance holds the counts measured when the
 -- check landed, so it passes on the current Nav; the baker work tightens it toward the real residual.
 --
@@ -23,9 +20,6 @@
 local Trail = assert(loadfile("tools/trail_records.lua"))()
 local CITIES, sortedKeys = Trail.cities, Trail.sortedKeys
 
--- FindSync pairs per city. The whole check stays within the four minutes the gate allows on one core; each city
--- prints the stride its sample used.
-local PAIRS_CAP = 4000
 -- What counts as the bake's same layer (CLIMB in tools/baker/gen_nav.py).
 local GAP = 3
 -- A map node that is swum.
@@ -180,7 +174,7 @@ end
 assert(#selected > 0, "no city matched: " .. table.concat(arg, " "))
 
 local results, allSites, allMisses = {}, {}, {}
-local allChecked = 0
+local allPairs = 0
 local over = false
 for _, city in ipairs(selected) do
 	local st = Grid.State(city.map)
@@ -248,12 +242,9 @@ for _, city in ipairs(selected) do
 		end
 	end
 
-	local stride = math.max(1, math.ceil(#pairList / PAIRS_CAP))
-	local checked, misses = 0, {}
-	for i = 1, #pairList, stride do
-		local pair = pairList[i]
+	local misses = {}
+	for _, pair in ipairs(pairList) do
 		local a, b = pair.a, pair.b
-		checked = checked + 1
 		if not Path.FindSync(city.map, { x = a.x, y = a.y, z = pair.ah }, { x = b.x, y = b.y, z = pair.bh }) then
 			misses[#misses + 1] = {
 				city = city,
@@ -272,8 +263,6 @@ for _, city in ipairs(selected) do
 		bare = bare,
 		failing = #failures,
 		pairs = #pairList,
-		checked = checked,
-		stride = stride,
 		misses = #misses,
 	}
 	for _, site in ipairs(sampleSites(city, failures)) do
@@ -282,15 +271,15 @@ for _, city in ipairs(selected) do
 	for _, miss in ipairs(misses) do
 		allMisses[#allMisses + 1] = miss
 	end
-	allChecked = allChecked + checked
+	allPairs = allPairs + #pairList
 end
 
-print("city             map   samples      gap     bare  failing   share    pairs  checked  stride  unrouted")
+print("city             map   samples      gap     bare  failing   share    pairs  unrouted")
 for _, r in ipairs(results) do
 	local share = r.samples > 0 and 100 * r.failing / r.samples or 0
 	print(
 		format(
-			"%-16s %3d %9d %8d %8d %8d %7.1f%% %8d %8d %7d %9d",
+			"%-16s %3d %9d %8d %8d %8d %7.1f%% %8d %9d",
 			r.city.name,
 			r.city.map,
 			r.samples,
@@ -299,8 +288,6 @@ for _, r in ipairs(results) do
 			r.failing,
 			share,
 			r.pairs,
-			r.checked,
-			r.stride,
 			r.misses
 		)
 	)
@@ -351,13 +338,7 @@ for i = 1, math.min(WORST, #worstMisses) do
 		)
 	)
 end
-print(
-	format(
-		"  %d of %d checked pairs have no route; checked is a deterministic 1-in-stride sample of the adjacent pairs",
-		#allMisses,
-		allChecked
-	)
-)
+print(format("  %d of %d adjacent pairs have no route", #allMisses, allPairs))
 
 print("")
 for _, r in ipairs(results) do

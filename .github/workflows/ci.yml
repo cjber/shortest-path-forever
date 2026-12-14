@@ -58,7 +58,10 @@ jobs:
       - run: python3 tools/check_api_docs.py
       - run: python3 -m tools.forever_tools.specs
       - run: luajit tools/audit_slope.lua --check
-      - run: luajit tools/check_trail_coverage.lua
+      - name: Trail coverage, the cities side by side
+        run: |
+          printf '%s\n' Stormwind Ironforge Undercity Orgrimmar 'Thunder Bluff' Darnassus |
+            xargs -P 4 -I{} luajit tools/check_trail_coverage.lua {}
       # The native client simulator: real Blizzard UI under LuaJIT with the full TOC, failing on errors and
       # gamepad-interface taint. Its UI source and client data are fetched at a pinned build and cached.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
