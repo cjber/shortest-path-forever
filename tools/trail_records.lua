@@ -7,7 +7,7 @@ for i = 1, #ALPHABET do
 	DIGITS[ALPHABET:byte(i)] = i - 1
 end
 
--- Quarter-yard heights, weighted record counts, 4.17 yd cells from the denormalised Polestar rev.
+-- A record is its Nav cell then its Polestar height and weight, three digits each; the height is never read.
 local function num(s, i)
 	local a, b, c = s:byte(i, i + 2)
 	return DIGITS[a] * 4096 + DIGITS[b] * 64 + DIGITS[c]
@@ -36,7 +36,7 @@ local function sortedKeys(t)
 	return keys
 end
 
--- Every trail record as { k, cell, h, x, y }, in stored order (cell then level), per map.
+-- Every trail record as { k, key, cell, x, y }, in stored order (cell then level), per map.
 local function recordsOf(map, layout)
 	local C, ny = layout.cells, layout.ny
 	local x0, y0, cs = layout.cx0 * TILE, layout.cy0 * TILE, TILE / C
@@ -46,13 +46,11 @@ local function recordsOf(map, layout)
 		local k = cluster - 1
 		local kx, ky = floor(k / ny) * C, (k % ny) * C
 		for i = 1, #trail, 6 do
-			local cell, level = num(trail, i), num(trail, i + 3)
-			local h = (floor(level / 4) - 32768) / 4
+			local cell = num(trail, i)
 			records[#records + 1] = {
 				k = k,
 				key = trail:sub(i, i + 5),
 				cell = cell,
-				h = h,
 				x = x0 + (kx + floor(cell / C) + 0.5) * cs,
 				y = y0 + (ky + cell % C + 0.5) * cs,
 			}
