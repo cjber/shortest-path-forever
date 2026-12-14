@@ -631,6 +631,21 @@ def append_spaced(samples, pieces, ranked, chosen, taken):
             taken.add(pieces[n])
 
 
+def replace_ledges(samples, pieces, ranked, chosen, taken, entered, ledges):
+    """Let ground a player can enter take the place of a ledge only left by a drop, where no anchor fits beside it.
+
+    As the cell's floor the ledge takes every arrival within CLIMB, and nothing walks up to it from the street.
+    """
+    for n in ranked:
+        if n not in entered or any(c in entered and pieces[c] == pieces[n] for c in chosen):
+            continue
+        near = [c for c in chosen if abs(samples[c][1] - samples[n][1]) < CLIMB]
+        if near and all(c in ledges and samples[c][0] <= samples[n][0] for c in near):
+            chosen[chosen.index(near[0])] = n
+            chosen[:] = [c for c in chosen if c not in near]
+            taken.add(pieces[n])
+
+
 def shared_anchors(samples, pieces, chosen, polys, portals, box):
     """Choose a single encodable anchor for pieces that share a local walk and standing heights."""
     members = defaultdict(list)
@@ -835,21 +850,21 @@ def rasterize_layers(polys, adj, portal, bounds, walled_anchor=None):
         # If admission removed every original centre/first sample, the first surviving passage
         # owns the base, as it does when sampling a cell without a centre.
         base = max(first, key=rank.__getitem__, default=0)
+        ground = [n for n, s in enumerate(ss) if s[2] == 1 and not polys[s[3]]["steep"]]
         size, z, _, pid, *_ = ss[base]
         if polys[pid]["steep"]:
             # Ground within one layer can replace the selected steep base at the same component rank.
-            ground = (
-                n
-                for n, s in enumerate(ss)
-                if s[0] == size and s[2] == 1 and not polys[s[3]]["steep"] and abs(s[1] - z) < CLIMB
-            )
-            base = max(ground, key=rank.__getitem__, default=base)
+            near = (n for n in ground if ss[n][0] == size and abs(ss[n][1] - z) < CLIMB)
+            base = max(near, key=rank.__getitem__, default=base)
         chosen, taken = [base], {piece[base]}
         # Lake and sea beds never reach here: the TrinityCore patch bakes ground the water reaches as area 7, which
         # walkable() refuses. Ground further down, behind solid ground, is a tunnel or a cellar and stays: the
         # Apothecarium ramp runs a hundred yards under the water of the ruins above it (#1015).
         ranked = sorted(range(len(ss)), key=rank.__getitem__, reverse=True)
         append_spaced(ss, piece, ranked, chosen, taken)
+        entered = {n for n in ground if accessible(polys[ss[n][3]], ss[n][1])}
+        ledges = set(ground) - entered
+        replace_ledges(ss, piece, ranked, chosen, taken, entered, ledges)
         if len(chosen) > 1 and edges.get(i) and any(ss[c][5] for c in chosen[1:]):
             gx, gy = divmod(i, GH)
             x, y = X0 + gx * CS, Y0 + gy * CS

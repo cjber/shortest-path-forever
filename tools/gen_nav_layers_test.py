@@ -76,6 +76,13 @@ class RasterizeLayersTest(unittest.TestCase):
         layers = self.layers({0: sealed, 1: street}, {}, {})
         self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(11.0, 1)])
 
+    def test_reachable_street_beats_a_higher_ledge_within_a_step(self):
+        # Stormwind (-8951.2,553.2): a ledge at 97 that nothing walks up to, over a street at 95 in the same component.
+        ledge = dict(self.surface(0, 8, 97), walk_high=-math.inf)
+        street = self.surface(5, 8, 95)
+        layers = self.layers({0: ledge, 1: street}, {}, {})
+        self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(95, 1)])
+
     def test_reachable_ramp_keeps_an_anchor_below_the_departure_floor(self):
         upper = dict(self.surface(0, 8, 20), walk_high=-math.inf)
         ramp = self.surface(5, 7.5, 17.8)
