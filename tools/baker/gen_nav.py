@@ -1180,29 +1180,26 @@ def rasterize_tile(rc):
         zb = packed_height(layers[j][lb][0], 1 if lb else ZQ)
         return clear_packed_fall(a, za, b, zb, collision_at)
 
-    def fall_points(node, end):
-        """The offsets around a fall's real end where its node can stand: on the mesh the surface's anchor walks to
-        inside the cell, with no collision between them."""
+    def fall_points(node, end, landing):
+        """The offsets where a fall's node can stand: the places in its cell nearest the fall's real end, on the polygon
+        that end joins, with no collision between them and the surface's anchor. The walk between the real end and the
+        anchor passes through the place, and crosses steep ground downhill only: from a landing, or to a ledge."""
         i, la = node
         _, value, (pid, anchor) = layers[i][la]
-        if value == 2:
+        poly, (gx, gy) = polys[pid], divmod(i, GH)
+        part = clip_convex(poly["pts"], (X0 + gx * CS, X0 + (gx + 1) * CS, Y0 + gy * CS, Y0 + (gy + 1) * CS))
+        real = nearest_point2(*end[:2], poly["pts"])
+        if value == 2 or not part or abs(height(poly, *real) - end[2]) > PLAYER_STEP:
             return []
-        ground = [(pid, polys[pid])]
-        ground += [(p, q) for p, q in polys.items() if p != pid and poly_distance2(*end[:2], q["pts"]) <= MARGIN]
         points = []
-        for offset, point in nearest_offsets(i, end):
-            under = next(
-                (
-                    p
-                    for p, q in ground
-                    if point_in_convex(*point, q["pts"]) and abs(height(q, *point) - end[2]) <= CLIMB
-                ),
-                None,
+        for offset, point in nearest_offsets(i, nearest_point2(*end[:2], part)):
+            first, place, last = (
+                height(poly, *p) for p in ((real, point, anchor) if landing else (anchor, point, real))
             )
             if (
-                under is not None
-                and not separated(polys[pid], anchor, point)
-                and linked(i, (pid, anchor), i, (under, point))
+                point_in_convex(*point, poly["pts"])
+                and (not poly["steep"] or first + 0.01 >= place >= last - 0.01)
+                and not separated(poly, anchor, point)
             ):
                 points.append((math.dist(end[:2], point), offset, point))
         return [(point, offset) for _, offset, point in sorted(points)]
@@ -1215,10 +1212,10 @@ def rasterize_tile(rc):
         a, b = resting(*source), resting(*target)
         if clear_fall(source, a[0], target, b[0]):
             return a, b
-        targets = fall_points(target, landing)
+        targets = fall_points(target, landing, landing=True)
         for sources in ([a], None):
             if sources is None:
-                sources, targets = fall_points(source, ledge), [b, *targets]
+                sources, targets = fall_points(source, ledge, landing=False), [b, *targets]
             for start in sources:
                 for end in targets:
                     if clear_fall(source, start[0], target, end[0]):

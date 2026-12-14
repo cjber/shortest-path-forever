@@ -224,9 +224,9 @@ class DiagonalTest(unittest.TestCase):
 
 
 class FallStandTest(unittest.TestCase):
-    def tile(self, drops, cover=1.5):
+    def tile(self, drops, cover=1.5, slope=0.0):
         """One cell's ground at 10 under a shelf at 20 that covers its centre, and a ledge at 14 in the next cell.
-        The shelf's collision reaches `cover` yards each way."""
+        The shelf's collision reaches `cover` yards each way. The ground is steep when it has a `slope` along x."""
         c, cs = gen_nav.CELLS, gen_nav.CS
         i, j = 10 * c + 10, 9 * c + 10
         x, y = (10.5 * cs, 10.5 * cs)
@@ -243,6 +243,9 @@ class FallStandTest(unittest.TestCase):
             1: square(x - 1.5, y - 1.5, 3, 20.0) | {"water": False},
             2: square(9 * cs, 10 * cs, cs, 14.0) | {"water": False},
         }
+        if slope:
+            pts = [(px, py, 10.0 + slope * (px - x)) for px, py in polys[0]["pts"]]
+            polys[0] |= {"plane": plane(pts, (x, y, 10.0)), "steep": True}
         layers = {
             i: [(10.0, 1, (0, (x, y))), (20.0, 1, (1, (x, y)))],
             j: [(14.0, 1, (2, (9.5 * cs, y)))],
@@ -280,6 +283,23 @@ class FallStandTest(unittest.TestCase):
         falls, stands, *_ = self.tile(lambda x, y: [((x + 1.4, y, 20.0), (x + 2.5, y, 10.0))], cover=gen_nav.CS)
         self.assertEqual(falls, [])
         self.assertEqual(stands, {})
+
+    def test_a_landing_across_the_border_stands_at_its_floors_nearest_place(self):
+        falls, stands, i, _ = self.tile(lambda x, y: [((x - 1.4, y, 20.0), (10 * gen_nav.CS - 0.3, y, 10.0))])
+        self.assertEqual(falls, [(i, 20.0, i, 10.0)])
+        self.assertEqual([sx for sx, _ in stands.values()], [0])
+
+    def test_a_landing_more_than_a_step_off_its_floor_does_not_move_the_node(self):
+        for off, count in ((1.9, 1), (2.1, 0)):
+            falls, *_ = self.tile(lambda x, y, z=10.0 + off: [((x + 1.4, y, 20.0), (x + 2.5, y, z))])
+            self.assertEqual(len(falls), count, off)
+
+    def test_a_steep_landing_moves_the_node_only_where_the_walk_to_it_is_downhill(self):
+        for slope, count in ((0.1, 1), (-0.1, 0)):
+            falls, *_ = self.tile(
+                lambda x, y, z=10.0 + 2.5 * slope: [((x + 1.4, y, 20.0), (x + 2.5, y, z))], slope=slope
+            )
+            self.assertEqual(len(falls), count, slope)
 
     def test_a_fall_past_the_limit_is_refused(self):
         def drops(x, y):
