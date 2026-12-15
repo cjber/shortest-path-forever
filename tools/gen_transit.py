@@ -134,11 +134,13 @@ PORTAL_NAMES = {
 # The Alliance-only Skyborne portal from Dalaran is absent from the classic-db AreaTrigger table.
 # Forever's travel guide documents it as one-way: the Stormwind return portal was removed (#684).
 # https://wow-travelcraft.com/guide.html
+# Only High Order Skyborne may take it: ChrRaces 95 (Windshaper Skyborne, the Horde side, shares its file name).
 SKYBORNE_PORTALS = [
     {
         "name": "Portal to Stormwind",
         "kind": "portal",
         "faction": "Alliance",
+        "raceID": 95,
         "from": {"map": 571, "x": 5807.06, "y": 506.244, "z": 657.576},
         "to": {"map": 0, "x": -8842.09, "y": 626.358, "z": 94.087},
         "seconds": 5,
@@ -881,7 +883,8 @@ def main():
         "-- Hops within one walking place (Stormwind's Wizard's Sanctum 702/704) are ns.Hops below, not portals.",
         "-- Also excludes the unused vault 107/109 (map 35), the Leap of Faith fall 943, and PvP barracks",
         "-- 2527-2534, which have no AreaTrigger in this build.",
-        "-- Skyborne Dalaran -> Stormwind: manually mapped Alliance-only portal; the return portal was removed.",
+        "-- Skyborne Dalaran -> Stormwind: manually mapped High Order Skyborne portal (ChrRaces 95); the return",
+        "-- portal was removed.",
         "-- https://wow-travelcraft.com/guide.html (Alliance portal; Horde Skyborne has no Dalaran portal).",
         "",
         "-- stylua: ignore",
@@ -892,7 +895,7 @@ def main():
             f"\t-- Source: AreaTrigger {trigger} -> classic-db areatrigger_teleport {trigger}.",
             "\t" + render(portal, 1) + ",",
         ]
-    portal_lines += ["\t-- Forever Skyborne portal thresholds; the documented route is Alliance-only."]
+    portal_lines += ["\t-- Forever Skyborne portal thresholds; only High Order Skyborne may take it."]
     portal_lines += ["\t" + render(portal, 1) + "," for portal in SKYBORNE_PORTALS]
     portal_lines += ["}", ""]
     portal_lines += [

@@ -225,6 +225,7 @@ function Context.Options(from, to, policy)
 	return {
 		routePolicy = walking and "walking" or nil,
 		class = select(2, UnitClass("player")),
+		raceID = (select(3, UnitRace("player"))),
 		from = from,
 		to = to,
 		now = now,
@@ -301,6 +302,7 @@ function Context.Places(teleports, partyPortals, policy)
 		partyPortals = walking and empty or partyPortals,
 		faction = faction,
 		class = select(2, UnitClass("player")),
+		raceID = (select(3, UnitRace("player"))),
 	}),
 		faction
 end

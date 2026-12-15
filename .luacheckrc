@@ -244,6 +244,7 @@ read_globals[#read_globals + 1] = "date"
 read_globals[#read_globals + 1] = "strtrim"
 read_globals[#read_globals + 1] = "GetLocale"
 read_globals[#read_globals + 1] = "UnitClass"
+read_globals[#read_globals + 1] = "UnitRace"
 read_globals[#read_globals + 1] = "UnitLevel"
 -- Nearby.lua: your professions' trainers come first.
 read_globals[#read_globals + 1] = "GetProfessions"

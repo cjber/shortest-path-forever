@@ -238,6 +238,7 @@
 ---@field from SPFPoint
 ---@field to SPFPoint
 ---@field faction? string
+---@field raceID? number the only race that may take it (UnitRace's third value, ChrRaces ID)
 ---@field requires? string
 ---@field seconds number
 ---@field custom? boolean a companion addon's route, read again on each plan (Core/PortalProviders.lua)
@@ -678,6 +679,7 @@ ShortestPathForeverPathData = nil
 ---@class SPFPlaceOptions
 ---@field faction? string
 ---@field class? string your class (UnitClass's file name): class flight masters serve only theirs
+---@field raceID? number your race (UnitRace's third value): a race's own portal serves only it
 ---@field docks? table<number, SPFDock>
 ---@field routes? table<number, SPFRoute>
 ---@field taxiNodes? table<number, SPFTaxiNode>

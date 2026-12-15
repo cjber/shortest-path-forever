@@ -88,6 +88,9 @@ local env = setmetatable({
 	UnitClass = function()
 		return "Hunter", "HUNTER"
 	end,
+	UnitRace = function()
+		return "Human", "Human", 1
+	end,
 	GetRealmName = function()
 		return "Test"
 	end,
@@ -161,6 +164,7 @@ local expected = {
 	walkSpeed = 7,
 	faction = "Alliance",
 	class = "HUNTER",
+	raceID = 1,
 	otherFaction = true,
 	taxiKnown = known,
 	docks = ns.Docks,

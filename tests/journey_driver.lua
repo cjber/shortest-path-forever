@@ -142,6 +142,9 @@ local env = setmetatable({
 	UnitClass = function()
 		return ns.className or "Hunter", ns.class or "HUNTER"
 	end,
+	UnitRace = function()
+		return "Human", "Human", ns.raceID or 1
+	end,
 	UnitLevel = function()
 		return ns.level or 60
 	end,

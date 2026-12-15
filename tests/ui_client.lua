@@ -1186,6 +1186,9 @@ end
 _G.UnitClass = _G.UnitClass or function()
 	return "Hunter", "HUNTER"
 end
+_G.UnitRace = _G.UnitRace or function()
+	return "Human", "Human", 1
+end
 _G.UnitLevel = function()
 	return 60
 end

@@ -652,7 +652,9 @@ end
 
 -- Portals are faction-locked, unlike boats; the tram's entrances already show as tram pins.
 function ns.PortalShown(portal)
-	return portal.kind == "portal" and (not portal.faction or portal.faction == UnitFactionGroup("player"))
+	return portal.kind == "portal"
+		and (not portal.faction or portal.faction == UnitFactionGroup("player"))
+		and (not portal.raceID or portal.raceID == select(3, UnitRace("player")))
 end
 
 ---@class SPFPortalLayer

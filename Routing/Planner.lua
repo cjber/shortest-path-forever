@@ -41,7 +41,9 @@ function Planner.Landmass(node, landmasses)
 end
 
 local function Eligible(node, options)
-	return (not node.faction or node.faction == options.faction) and (not node.class or node.class == options.class)
+	return (not node.faction or node.faction == options.faction)
+		and (not node.class or node.class == options.class)
+		and (not node.raceID or node.raceID == options.raceID)
 end
 
 local function Keys(values)
