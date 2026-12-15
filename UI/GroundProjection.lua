@@ -45,8 +45,8 @@ function Projection.Calibrate(cam, x, y, z, screenX, screenY)
 	end
 	local along = math.sqrt(horizontal2)
 	local viewAngle = math.atan2(up, forward)
-	-- A camera looking down at the ground has pitch between level and straight down. If the marker fits two
-	-- such views (in front of the player and behind), or only an upward view, it cannot place the ground.
+	-- An upright camera can tilt either side of level. Opposite horizontal directions can give the same
+	-- marker position. Use the solution only when exactly one keeps the camera upright.
 	local pitch = viewAngle - math.atan2(z, along)
 	local other = viewAngle - math.atan2(z, -along)
 	other = (other + math.pi) % (2 * math.pi) - math.pi
@@ -57,9 +57,6 @@ function Projection.Calibrate(cam, x, y, z, screenX, screenY)
 	end
 	if second then
 		pitch, along = other, -along
-	end
-	if pitch < 0 then
-		return false
 	end
 	local yaw = math.atan2(y, x) + math.atan2(right, along)
 	cam.cosYaw, cam.sinYaw = math.cos(yaw), math.sin(yaw)
