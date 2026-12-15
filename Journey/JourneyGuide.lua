@@ -551,6 +551,9 @@ end
 local function YieldGuide()
 	-- A quest/map-pin click belongs to the player. Keep the route arrow, but never retake tracking.
 	guide.yielded = true
+	if ns.GroundTrailPathChanged then
+		ns.GroundTrailPathChanged(nil)
+	end
 	if guide.waypoint then
 		ClearGuideWaypoint()
 	end

@@ -3,8 +3,11 @@
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns, env = driver.ns, driver.env
 local width, height, zoom, yaw, pitch = 1280, 720, 12, 0.28, 0.46
-local focal = height * math.sqrt(16 ^ 2 + 9 ^ 2) / 18
+local fov = 90
+local playerX, playerY, playerZ = 0, 0, 0
 local function screen(x, y, z)
+	local focal = height * math.sqrt(16 ^ 2 + 9 ^ 2) / (18 * math.tan(math.rad(fov / 2)))
+	x, y, z = x - playerX, y - playerY, z - playerZ
 	local f = { math.cos(yaw) * math.cos(pitch), math.sin(yaw) * math.cos(pitch), -math.sin(pitch) }
 	local r = { math.sin(yaw), -math.cos(yaw), 0 }
 	local u = { math.cos(yaw) * math.sin(pitch), math.sin(yaw) * math.sin(pitch), math.cos(pitch) }
@@ -25,19 +28,8 @@ local pin = point(100, -3, 2)
 local leg = { mode = "walk", walkDrawn = true, walkPoints = walk }
 local current = { legs = { leg } }
 local guided, owned, valid, clamped, occluded, locked, matched = true, true, true, false, false, false, true
-local refresh, frame, first, subscriptions = nil, nil, true, 0
+local frame, first = nil, true
 local textures = {}
-env.ShortestPathForever = {
-	API = {
-		Subscribe = function(fn)
-			subscriptions = subscriptions + 1
-			refresh = fn
-			return function()
-				refresh = nil
-			end
-		end,
-	},
-}
 ns.JourneyPlan = function()
 	return current, 1
 end
@@ -45,13 +37,7 @@ ns.IsJourneyGuided = function()
 	return guided
 end
 ns.JourneyPosition = function()
-	return 0, 0, nil, 1
-end
-ns.GuideState = function()
-	return walk[2], walk, 2
-end
-ns.NativeMarkerAtPoint = function(p)
-	return matched and p == pin
+	return playerX, playerY, nil, 1
 end
 ns.JourneyGuide = {
 	Paused = function()
@@ -66,30 +52,45 @@ ns.JourneyGuide = {
 }
 ns.Floor = {
 	Height = function(_, x, y)
-		return x == 0 and y == 0 and 0 or nil
+		return x == playerX and y == playerY and playerZ or nil
 	end,
 }
+local cell = { val = { [0] = { 1 } }, at = { [0] = {} }, z = { [0] = { pin.z } } }
 ns.PathGrid = {
 	State = function()
-		return nil
+		return cell
+	end,
+	locate = function()
+		return 0, 0
 	end,
 }
-env.IsOutdoors = function()
-	return true
+env.C_Texture = {
+	GetAtlasInfo = function(name)
+		assert(name == "evergreen-weeklyrewards-reward-unlocked-fx-sparkle01")
+		return { width = 65, height = 67 }
+	end,
+}
+local mounted, outdoors, markerShown = false, true, true
+env.GetCVarBool = function(key)
+	return key == "showInGameNavigation" and markerShown
 end
-env.IsMounted, env.IsSwimming, env.IsFalling =
-	function()
-		return false
-	end, function()
-		return false
-	end, function()
-		return false
-	end
+env.IsOutdoors = function()
+	return outdoors
+end
+env.IsMounted = function()
+	return mounted
+end
+env.IsSwimming = function()
+	return false
+end
+env.IsFalling = function()
+	return false
+end
 env.InCombatLockdown = function()
 	return locked
 end
 env.GetCVar = function(key)
-	return key == "cameraFov" and "90" or "0"
+	return key == "cameraFov" and tostring(fov) or "0"
 end
 env.GetCameraZoom = function()
 	return zoom
@@ -138,6 +139,12 @@ env.CreateFrame = function(...)
 	local texture = frame.CreateTexture
 	function frame:CreateTexture(...)
 		local t = texture(self, ...)
+		t.SetSize = function(drawn, w, h)
+			drawn.w, drawn.h = w, h
+		end
+		t.GetSize = function(drawn)
+			return drawn.w, drawn.h
+		end
 		t.Show = function(drawn)
 			drawn.visible = true
 		end
@@ -152,10 +159,23 @@ env.CreateFrame = function(...)
 	end
 	return frame
 end
+local createTrail = env.CreateFrame
+env.CreateFrame = create
+-- Load the actual arrow's progress. Both bends and the returning end lie inside its 25-yard handoff.
+ns.db.arrow = false
+driver.load("UI/CastButton.lua")
+driver.load("UI/Arrow.lua")
+env.CreateFrame = createTrail
 driver.load("UI/Art.lua")
 driver.load("UI/GroundProjection.lua")
 driver.load("UI/GroundTrail.lua")
-assert(not frame and not refresh, "off by default, no frame or subscription")
+ns.NativeMarkerAtPoint = function(p)
+	return matched and p == pin
+end
+ns.PointGuideArrow(walk)
+local _, actualWalk, actualIndex = ns.GuideState()
+assert(actualWalk == walk and actualIndex == 4, "arrow has advanced through the crossing")
+assert(not frame, "off by default, no frame")
 ns.db.groundTrail = true
 ns.RefreshGroundTrail()
 local function paint()
@@ -181,6 +201,30 @@ assert(visible() == 9)
 where(1, 3, 0, 0)
 where(4, 12, 0, 0)
 where(5, 12, 3, 0.5)
+-- A later return passes directly under the player while the active outbound segment is still nearby.
+playerX, playerY = 1, 1.5
+paint()
+where(1, 4, 0, 0)
+playerX, playerY, playerZ = 12, 6, 1
+paint()
+where(1, 12, 9, 1.5)
+-- A replacement at this position starts a new cursor before the old segment.
+local replacement = { point(12, 6, 1), point(45, 6, 1) }
+leg.walkPoints = replacement
+ns.PointGuideArrow(replacement)
+paint()
+where(1, 15, 6, 1)
+leg.walkPoints = walk
+playerX, playerY, playerZ = 0, 0, 0
+ns.PointGuideArrow(walk)
+width, fov = 1680, 74
+frame:SetSize(width, height)
+frame:OnEvent("CVAR_UPDATE", "cameraFov")
+paint()
+where(1, 3, 0, 0)
+width, fov = 1280, 90
+frame:SetSize(width, height)
+frame:OnEvent("CVAR_UPDATE", "cameraFov")
 yaw, pitch, zoom = -0.41, 0.61, 16
 paint()
 where(1, 3, 0, 0)
@@ -189,6 +233,11 @@ walk[2].jump = 1
 paint()
 assert(visible() == 4, "no line across a jump")
 walk[2].jump = nil
+-- The native marker only has x and y: an explicit route z cannot select between a bridge and the path below.
+cell.at[0][-1] = 1
+paint()
+assert(visible() == 0)
+cell.at[0][-1] = nil
 for _, state in ipairs({ "foreign", "intermediate", "clamped", "invalid", "occluded", "near" }) do
 	owned, matched, clamped, valid, occluded =
 		state ~= "foreign", state ~= "intermediate", state == "clamped", state ~= "invalid", state == "occluded"
@@ -205,19 +254,36 @@ locked = false
 frame:OnEvent("PLAYER_REGEN_ENABLED")
 paint()
 assert(visible() == 9)
+mounted = true
+frame:OnEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+assert(rawget(frame, "OnUpdate") == nil and visible() == 0, "mounting stops the painter")
+mounted, outdoors = false, false
+frame:OnEvent("ZONE_CHANGED_INDOORS")
+assert(rawget(frame, "OnUpdate") == nil, "no sampling indoors")
+outdoors = true
+frame:OnEvent("ZONE_CHANGED")
+paint()
+assert(visible() == 9)
+markerShown = false
+frame:OnEvent("CVAR_UPDATE", "showInGameNavigation")
+assert(rawget(frame, "OnUpdate") == nil and visible() == 0)
+markerShown = true
+frame:OnEvent("CVAR_UPDATE", "showInGameNavigation")
+paint()
+assert(visible() == 9)
 leg.walkPlaceholder = true
-refresh()
+ns.PointGuideArrow(walk)
 assert(rawget(frame, "OnUpdate") == nil and visible() == 0, "unmeasured straight placeholder is hidden")
 leg.walkPlaceholder = nil
 leg.mode = "boat"
-refresh()
+ns.PointGuideArrow(walk)
 assert(rawget(frame, "OnUpdate") == nil)
 leg.mode = "walk"
 guided = false
-refresh()
+ns.PointGuideArrow(nil)
 assert(rawget(frame, "OnUpdate") == nil, "stopping guidance stops camera sampling")
 guided = true
-refresh()
+ns.PointGuideArrow(walk)
 paint()
 ns.db.groundTrail = false
 ns.RefreshGroundTrail()
@@ -225,4 +291,4 @@ assert(visible() == 0 and rawget(frame, "OnUpdate") == nil and not frame:IsEvent
 ns.db.groundTrail = true
 ns.RefreshGroundTrail()
 paint()
-assert(visible() == 9 and subscriptions == 1 and #textures == 9, "toggle reuses every frame and texture")
+assert(visible() == 9 and #textures == 9, "toggle reuses every frame and texture")

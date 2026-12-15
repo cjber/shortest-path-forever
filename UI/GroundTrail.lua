@@ -5,8 +5,10 @@ if ns.broken then
 end
 
 local STEP, COUNT = 3, 9 -- yards between lights, at most 27 yards of the current walk
-local DOT = "Interface\\AddOns\\ShortestPathForever\\media\\Dot"
-local frame, subscribed
+-- The individual additive sparkle in Blizzard_WeeklyRewards.xml (65 by 67 on the Forever build).
+local SPARKLE = "evergreen-weeklyrewards-reward-unlocked-fx-sparkle01"
+local sparkleWidth, sparkleHeight
+local frame, guidePath, focalScale
 ---@type Texture[]
 local dots = {}
 local shown, elapsed = 0, 0
@@ -26,19 +28,58 @@ local function CurrentWalk()
 	end
 	local plan, i = ns.JourneyPlan()
 	local leg = plan and plan.legs[i]
-	return leg and leg.mode == "walk" and leg.walkDrawn and not leg.walkPlaceholder and leg.walkPoints or nil
+	return leg
+			and leg.mode == "walk"
+			and leg.walkDrawn
+			and not leg.walkPlaceholder
+			and leg.walkPoints == guidePath
+			and guidePath
+		or nil
 end
 
 -- Only a single surface can supply a missing height. Reading an already decoded cell never schedules a search.
-local function Height(st, point)
-	if point.z then
-		return point.z
+local function SingleSurface(st, point)
+	if not st then
+		return nil
 	end
-	if st then
-		local k, cell = ns.PathGrid.locate(st, point.x, point.y)
-		if k and cell and st.val[k] and st.val[k][cell + 1] ~= 0 and not st.at[k][-(cell + 1)] then
-			return st.z[k][cell + 1]
+	local k, cell = ns.PathGrid.locate(st, point.x, point.y)
+	if not (k and cell and st.val[k]) then
+		return nil
+	end
+	local base = st.val[k][cell + 1] ~= 0 and cell
+	local floors = st.at[k]
+	local upper = floors[-(cell + 1)]
+	if upper and (base or floors[upper + 2] == cell) then
+		return nil
+	end
+	local node = base or upper
+	return node and st.z[k][node + 1] or nil
+end
+
+-- Seed from the journey's height-aware segment match once per new walk. After joining, only the next adjacent
+-- segment can take over: the arrow's 25-yard advance can skip several real corners, and a later crossing may
+-- be closer to the player than the path they are following.
+local trackedWalk, segment
+local window, feet = {}, {}
+local function OnSegment(walk, limit, x, y, z, map)
+	feet.x, feet.y, feet.z, feet.map = x, y, z, map
+	limit = math.max(2, limit)
+	if trackedWalk ~= walk then
+		trackedWalk = walk
+		local nearest = ns.OnWalk(walk, feet)
+		segment = nearest and nearest <= limit and nearest or 2
+	end
+	while segment <= #walk do
+		window[1], window[2] = walk[segment - 1], walk[segment]
+		window[3] = segment < limit and walk[segment + 1] or nil
+		local found, along = ns.OnWalk(window, feet)
+		if not found then
+			return nil
 		end
+		if not window[3] or (found == 2 and along < 1) then
+			return segment, along
+		end
+		segment = segment + 1
 	end
 	return nil
 end
@@ -51,29 +92,11 @@ local function Calibrate(x, y, pivot, pin, st)
 	if C_Navigation.GetTargetState() ~= Enum.NavigationState.InRange or not ns.NativeMarkerAtPoint(pin) then
 		return false
 	end
-	local z, zoom = Height(st, pin), GetCameraZoom()
+	-- A native UiMapPoint carries only x and y. Even a route with a known bridge height cannot tell which
+	-- level the game projects there if the decoded cell has more than one.
+	local z, zoom = SingleSurface(st, pin), GetCameraZoom()
 	local px, py = marker:GetCenter()
-	local fov = tonumber(GetCVar("cameraFov"))
-	-- The ordinary orbit camera points at its pivot. ActionCam can shift it sideways or offset the aim itself.
-	if
-		(tonumber(GetCVar("test_cameraOverShoulder")) or 0) ~= 0
-		or (tonumber(GetCVar("test_cameraDynamicPitch")) or 0) ~= 0
-	then
-		return false
-	end
-	if
-		not (
-			z
-			and canaccessvalue(px)
-			and canaccessvalue(py)
-			and px
-			and py
-			and fov
-			and fov > 0
-			and fov < 180
-			and zoom > 0
-		)
-	then
+	if not (z and canaccessvalue(px) and canaccessvalue(py) and px and py and zoom > 0) then
 		return false
 	end
 	-- cameraFov is measured across the diagonal of the game's 16:9 reference view. WorldFrame can be inset
@@ -81,7 +104,7 @@ local function Calibrate(x, y, pivot, pin, st)
 	local scale = marker:GetEffectiveScale() / frame:GetEffectiveScale()
 	px, py = px * scale - frame:GetLeft(), py * scale - frame:GetBottom()
 	camera.width, camera.height, camera.zoom = frame:GetWidth(), frame:GetHeight(), zoom
-	camera.focal = camera.height * math.sqrt(16 ^ 2 + 9 ^ 2) / (18 * math.tan(math.rad(fov) / 2))
+	camera.focal = camera.height * focalScale
 	return ns.GroundProjection.Calibrate(camera, pin.x - x, pin.y - y, z - pivot, px, py)
 end
 
@@ -95,14 +118,18 @@ local function Dot(i, x, y, z)
 	end
 	local dot = dots[i]
 	if not dot then
+		if not ns.Art.Info(SPARKLE) then
+			return false
+		end
 		dot = frame:CreateTexture(nil, "ARTWORK")
-		ns.Art.Icon(dot, DOT, 8)
+		ns.Art.Fit(dot, SPARKLE, 1, 1)
+		sparkleWidth, sparkleHeight = dot:GetSize()
 		dot:SetVertexColor(NORMAL_FONT_COLOR:GetRGB())
 		dot:SetBlendMode("ADD")
 		dots[i] = dot
 	end
 	local size = math.min(14, math.max(3, 0.16 * camera.focal / depth))
-	dot:SetSize(size, size)
+	dot:SetSize(size * sparkleWidth, size * sparkleHeight)
 	dot:ClearAllPoints()
 	dot:SetPoint("CENTER", frame, "BOTTOMLEFT", px, py)
 	dot:Show()
@@ -112,7 +139,7 @@ end
 local function Paint()
 	local walk = CurrentWalk()
 	local pin = walk and ns.JourneyGuide.TrailWaypoint()
-	if not pin or not IsOutdoors() or IsSwimming() or IsFalling() or IsMounted() then
+	if not pin or IsSwimming() or IsFalling() then
 		return 0
 	end
 	local _, source, index = ns.GuideState()
@@ -128,10 +155,10 @@ local function Paint()
 	-- The standing third-person camera turns about the torso. The native marker calibrates its actual yaw and
 	-- pitch. The 1.8 yard standing pivot approximates that height across player models.
 	local pivot = floor + 1.8
-	if not Calibrate(x, y, pivot, pin, st) then
+	local first, along = OnSegment(walk, index, x, y, floor, map)
+	if not first or not Calibrate(x, y, pivot, pin, st) then
 		return 0
 	end
-	local first = math.max(2, index)
 	local used, distance, samples = 0, STEP, 0
 	for i = first, #walk do
 		local a, b = walk[i - 1], walk[i]
@@ -141,10 +168,9 @@ local function Paint()
 		local dx, dy = b.x - a.x, b.y - a.y
 		local length = math.sqrt(dx * dx + dy * dy)
 		if length > 0 then
-			-- Start on the active segment read from Guide, even where a later loop passes closer to the player.
-			local start = i == first and math.max(0, math.min(length, ((x - a.x) * dx + (y - a.y) * dy) / length)) or 0
-			local za, zb =
-				Height(st, a) or ns.Floor.Height(map, a.x, a.y), Height(st, b) or ns.Floor.Height(map, b.x, b.y)
+			local start = i == first and along * length or 0
+			local za = a.z or SingleSurface(st, a) or ns.Floor.Height(map, a.x, a.y)
+			local zb = b.z or SingleSurface(st, b) or ns.Floor.Height(map, b.x, b.y)
 			if not (za and zb) then
 				break
 			end
@@ -168,38 +194,68 @@ end
 
 local function Update(_, dt)
 	elapsed = elapsed + dt
-	if elapsed >= 1 / 30 then
+	-- A missing camera measurement only needs a retry. A visible trail follows changes of view smoothly.
+	if elapsed >= (shown > 0 and 1 / 30 or 0.2) then
 		elapsed = 0
 		HideFrom(Paint())
 	end
 end
 
-function ns.RefreshGroundTrail()
-	-- Each API subscription owns a client frame. Subscribe once on first use, keeping repeat toggles allocation-free.
-	if ns.db.groundTrail and not subscribed then
-		subscribed = true
-		ShortestPathForever.API.Subscribe(function()
-			if ns.db.groundTrail then
-				ns.RefreshGroundTrail()
-			end
-		end)
+local function CameraSettings()
+	-- ActionCam moves the pivot sideways or offsets the aim. The ordinary orbit model does not describe it.
+	local fov = tonumber(GetCVar("cameraFov"))
+	focalScale = nil
+	if
+		GetCVarBool("showInGameNavigation")
+		and fov
+		and fov > 0
+		and fov < 180
+		and (tonumber(GetCVar("test_cameraOverShoulder")) or 0) == 0
+		and (tonumber(GetCVar("test_cameraDynamicPitch")) or 0) == 0
+	then
+		focalScale = math.sqrt(16 ^ 2 + 9 ^ 2) / (18 * math.tan(math.rad(fov) / 2))
 	end
+end
+
+local function Changed(_, event, name)
+	if
+		event == "CVAR_UPDATE"
+		and name ~= "showInGameNavigation"
+		and name ~= "cameraFov"
+		and name ~= "test_cameraOverShoulder"
+		and name ~= "test_cameraDynamicPitch"
+	then
+		return
+	end
+	ns.RefreshGroundTrail()
+end
+
+function ns.RefreshGroundTrail()
 	local active = CurrentWalk()
+	if not active then
+		trackedWalk = nil
+	end
 	if active and not frame then
 		frame = CreateFrame("Frame", nil, UIParent)
 		frame:SetAllPoints(WorldFrame)
 		frame:SetFrameStrata("BACKGROUND")
 		frame:EnableMouse(false)
-		frame:SetScript("OnEvent", ns.RefreshGroundTrail)
+		frame:SetScript("OnEvent", Changed)
 	end
 	if frame then
 		if active then
 			frame:RegisterEvent("PLAYER_REGEN_DISABLED")
 			frame:RegisterEvent("PLAYER_REGEN_ENABLED")
+			frame:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
+			frame:RegisterEvent("ZONE_CHANGED")
+			frame:RegisterEvent("ZONE_CHANGED_INDOORS")
+			frame:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+			frame:RegisterEvent("CVAR_UPDATE")
+			CameraSettings()
 		else
 			frame:UnregisterAllEvents()
 		end
-		if active and not InCombatLockdown() then
+		if active and focalScale and IsOutdoors() and not IsMounted() and not InCombatLockdown() then
 			frame:Show()
 			frame:SetScript("OnUpdate", Update)
 			elapsed = 1
@@ -208,6 +264,14 @@ function ns.RefreshGroundTrail()
 			HideFrom(0)
 			frame:Hide()
 		end
+	end
+end
+
+-- The arrow owns the source walking points. Its start, replacement and stop already arrive here in order.
+function ns.GroundTrailPathChanged(points)
+	guidePath = points
+	if ns.db and ns.db.groundTrail then
+		ns.RefreshGroundTrail()
 	end
 end
 
