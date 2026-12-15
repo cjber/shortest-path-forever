@@ -10,5 +10,8 @@ local points = assert(ns.Path.FindSync(0, from, goal))
 local follow = assert(loadfile("tests/walk_follow.lua"))().new(ns)
 local failure = follow.check(0, points, from.z, goal.z)
 assert(not failure, failure and ("the drawn approach crosses a " .. failure.kind))
-assert(#points >= 2 and points[#points].x ~= from.x, "the route still leads toward the destination")
+local function distanceToGoal(point)
+	return (point.x - goal.x) ^ 2 + (point.y - goal.y) ^ 2
+end
+assert(#points >= 2 and distanceToGoal(points[#points]) < distanceToGoal(from), "the approach must make progress")
 print("riverglades_approach_spec: ok")

@@ -916,24 +916,21 @@ local function PassedBend(x, y, height)
 	then
 		return SameFloor(height, target.z)
 	end
-	local sight = ns.PathGrid and ns.PathGrid.Sight
-	if
-		height == target.z
-		and height == after.z
-		and sight
-		and not target.jump
-		and not after.depth
-		and not target.depth
-	then
-		if sight(target.map, x, y, height, after) then
-			return true
-		end
-	end
-	if not sight and before.z == target.z and after.z == target.z then
-		return SameFloor(height, target.z)
-	end
 	local outgoing, z = ProjectLeg(target, after, x, y)
-	return outgoing <= 1 and outgoing < ProjectLeg(before, target, x, y) and SameFloor(height, z)
+	local onNext = outgoing < ProjectLeg(before, target, x, y) and SameFloor(height, z)
+	if onNext and outgoing <= 1 then
+		return true
+	end
+	local level = before.z == target.z and target.z == after.z
+	local sight = ns.PathGrid and ns.PathGrid.Sight
+	if not sight then
+		return level and SameFloor(height, target.z)
+	end
+	return (level or onNext)
+		and not target.jump
+		and not target.depth
+		and not after.depth
+		and sight(target.map, x, y, height, after)
 end
 
 -- Advance the bend under way from where the player stands. This is the guide's one progress step: the arrow, the
@@ -975,22 +972,19 @@ function ns.RefreshGuideStops()
 	index = 1
 	local x, y, _, map = ns.JourneyPosition()
 	local height = x and y and map and PlayerHeight(map, x, y) or nil
-	local nearest, fallback, fallbackAt
-	-- Guide may be restarted halfway along a walk: it resumes at the nearest bend on the player's floor.
+	local nearest
+	-- Include height in the distance so a nearby stacked return leg cannot steal the guide.
 	for i = 2, #(path or {}) do
 		local a, b = path[i - 1], path[i]
 		if x and y and map == a.map and map == b.map then
 			local off, z = ProjectLeg(a, b, x, y)
-			if not fallback or off < fallback then
-				fallback, fallbackAt = off, i
+			if height and z then
+				off = off + (height - z) ^ 2
 			end
-			if SameFloor(height, z) and (not nearest or off < nearest) then
+			if not nearest or off < nearest then
 				index, nearest = i, off
 			end
 		end
-	end
-	if not nearest and fallbackAt then
-		index = fallbackAt
 	end
 	target = path and path[index]
 	if path ~= previousPath or target ~= previousTarget then

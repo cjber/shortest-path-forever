@@ -2597,12 +2597,12 @@ local sightPoints = {}
 ---@param map number
 ---@param x number
 ---@param y number
----@param height number
+---@param height number?
 ---@param point SPFPoint
 ---@return boolean
 local function clearSight(map, x, y, height, point)
 	local st = states[map]
-	if not st or point.map ~= map or point.z ~= height then
+	if not st or point.map ~= map or point.z == nil then
 		return false
 	end
 	local fx, fy = (x - st.x0) / st.cs, (y - st.y0) / st.cs
@@ -2613,7 +2613,9 @@ local function clearSight(map, x, y, height, point)
 	end
 	local k, node = dryCell(st, ax, ay)
 	local tk, tn = dryCell(st, bx, by)
-	if not (k and node and tk and tn and st.z[k][node + 1] == height and st.z[tk][tn + 1] == height) then
+	if
+		not (k and node and tk and tn and (not height or st.z[k][node + 1] == height) and st.z[tk][tn + 1] == point.z)
+	then
 		return false
 	end
 	local reached, surfaceNode = toward(st, sightPoints, k, node, fx, fy, tx, ty, false, nil, nil, true, tk, tn, true)
