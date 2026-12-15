@@ -691,3 +691,9 @@ L["While FojjiCore handles /way, each /way point it sets also starts a journey h
 	"Solange FojjiCore /way übernimmt, startet jeder dort gesetzte /way-Punkt auch hier eine Reise. FojjiCore behält seinen eigenen Pfeil und seine Wegpunktliste."
 L["FojjiCore waypoint"] = "FojjiCore-Wegpunkt"
 L["Set with FojjiCore's /way."] = "Mit FojjiCores /way gesetzt."
+L["Show ground trail"] = "Lichtspur am Boden anzeigen"
+L["Show lights along your walking route outdoors while the waypoint is in view."] =
+	"Zeigt im Freien Lichter entlang deines Fußwegs, solange der Wegpunkt sichtbar ist."
+L["/path trail - switch the ground trail on or off"] = "/path trail - Lichtspur am Boden ein- oder ausschalten"
+L["Ground trail on"] = "Lichtspur am Boden eingeschaltet"
+L["Ground trail off"] = "Lichtspur am Boden ausgeschaltet"

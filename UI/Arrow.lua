@@ -134,7 +134,7 @@ end
 -- The client can draw a quest marker even when Guide owns no waypoint. Compare its actual navigation target
 -- with the active bend, since a shared journey destination does not mean the marker can lead the next turn.
 ---@param point SPFPoint
-local function NativeMarkerAt(point)
+function ns.NativeMarkerAtPoint(point)
 	local nextWaypoint = C_Navigation.GetNextWaypointForMap
 	local uiMap = nextWaypoint and C_Map.GetBestMapForUnit("player")
 	if not (uiMap and canaccessvalue(uiMap)) then
@@ -158,15 +158,16 @@ local function NativeMarkerAt(point)
 	local worldX, worldY = world:GetXY()
 	-- Map projections can round the same location differently. Allow the same one yard as Guide's waypoint
 	-- read-back, comparing locations in world space rather than distances from the player.
-	if
-		not (canaccessvalue(worldX) and canaccessvalue(worldY))
-		or map ~= point.map
-		or (worldX - point.x) ^ 2 + (worldY - point.y) ^ 2 > 1
-	then
-		return false
-	end
+	return canaccessvalue(worldX)
+		and canaccessvalue(worldY)
+		and map == point.map
+		and (worldX - point.x) ^ 2 + (worldY - point.y) ^ 2 <= 1
+end
+
+local function NativeMarkerAt(point)
 	-- Waypoint UI's step-end handover intentionally keeps both its marker and the route arrow (#1124).
-	return not (C_SuperTrack.IsSuperTrackingUserWaypoint() and ns.WaypointUIPinOwned())
+	return ns.NativeMarkerAtPoint(point)
+		and not (C_SuperTrack.IsSuperTrackingUserWaypoint() and ns.WaypointUIPinOwned())
 end
 
 -- Direct bearing uses the destination on this map. Across maps, use the active leg's endpoint.

@@ -735,3 +735,10 @@ L["While FojjiCore handles /way, each /way point it sets also starts a journey h
 	"Пока FojjiCore обрабатывает /way, каждая установленная им точка /way также начинает маршрут здесь. FojjiCore сохраняет свою стрелку и список точек."
 L["FojjiCore waypoint"] = "Точка FojjiCore"
 L["Set with FojjiCore's /way."] = "Установлено через /way FojjiCore."
+L["Show ground trail"] = "Показывать световую дорожку на земле"
+L["Show lights along your walking route outdoors while the waypoint is in view."] =
+	"Под открытым небом огоньки отмечают путь пешком, пока путевая точка в поле зрения."
+L["/path trail - switch the ground trail on or off"] =
+	"/path trail - включить или выключить световую дорожку"
+L["Ground trail on"] = "Световая дорожка включена"
+L["Ground trail off"] = "Световая дорожка выключена"

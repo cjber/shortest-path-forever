@@ -822,6 +822,12 @@ ns.Init(function()
 	)
 	Section(L["General"])
 	Checkbox(
+		"groundTrail",
+		L["Show ground trail"],
+		L["Show lights along your walking route outdoors while the waypoint is in view."],
+		ns.RefreshGroundTrail
+	)
+	Checkbox(
 		"metres",
 		L["Distances in metres"],
 		L["Label distances in metres, as the game's metric-language clients do. The numbers stay the game's own."],
@@ -908,8 +914,18 @@ ns.Init(function()
 		elseif message == "help" then
 			ns.Print(L["/path clear - end the current journey"])
 			ns.Print(L["/path farm - choose recorded gathering locations"])
+			ns.Print(L["/path trail - switch the ground trail on or off"])
 			ns.Print(L["/path report - show a report to copy into a bug report"])
 			ns.Print(L["/path issue - report a bug or request a feature with a ready-made GitHub issue link"])
+			return
+		elseif message == "trail" then
+			local value = ns.db.groundTrail ~= true
+			ns.SetOption("groundTrail", value)
+			if value then
+				ns.Print(L["Ground trail on"])
+			else
+				ns.Print(L["Ground trail off"])
+			end
 			return
 		elseif message == "clear" then
 			ns.PlayerClear()

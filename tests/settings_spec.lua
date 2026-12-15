@@ -70,7 +70,7 @@ local env = setmetatable({
 				end,
 			}
 		end,
-		RegisterAddOnSetting = function(category, variable, key, _, varType, name, default)
+		RegisterAddOnSetting = function(category, variable, key, variableTbl, varType, name, default)
 			local setting = {
 				category = category,
 				variable = variable,
@@ -84,6 +84,7 @@ local env = setmetatable({
 			end
 			function setting:SetValue(value)
 				self.value = value
+				variableTbl[key] = value
 				if self.onChanged then
 					self.onChanged(nil, value)
 				end
@@ -199,6 +200,7 @@ local arrowVisibilityChanged, travelWoken = 0, 0
 local tomtomFollowRefreshed, ways = 0, {}
 local routeColour = nil
 local routeLinesRefreshed = 0
+local groundTrailRefreshed = 0
 local journeyPreviewRefreshed = 0
 local journeyMapIconsRefreshed = 0
 local questPinsRefreshed = 0
@@ -296,6 +298,7 @@ local ns = {
 		arrivalSound = false,
 		focusedQuest = false,
 		mapPinRoutes = true,
+		groundTrail = false,
 		journeyKey = "shift",
 		routeColor = "gold",
 		routeStyle = "dotted",
@@ -382,6 +385,9 @@ local ns = {
 	end,
 	RefreshRouteLines = function()
 		routeLinesRefreshed = routeLinesRefreshed + 1
+	end,
+	RefreshGroundTrail = function()
+		groundTrailRefreshed = groundTrailRefreshed + 1
 	end,
 	RefreshJourneyPreview = function()
 		journeyPreviewRefreshed = journeyPreviewRefreshed + 1
@@ -523,6 +529,7 @@ local groups = {
 		"compassMove",
 		"compassScale",
 		"compassBackground",
+		"groundTrail",
 		"metres",
 		"stats",
 		"whatsNew",
@@ -827,6 +834,7 @@ assert(Row("castPrompt").setting.default == true, "the cast prompt shows by defa
 Row("castPrompt").setting.onChanged()
 assert(arrowVisibilityChanged == 2 and travelWoken == 1, "the cast prompt switch redraws the cast without replanning")
 assert(Row("npcArrows").tooltip:find("Friendly nameplates", 1, true), "the tooltip says friendly nameplates must be on")
+assert(Row("groundTrail").setting.default == false, "the ground trail starts off")
 -- Party mage portals are opt-in, and every capital starts ticked for the mage to open.
 assert(Row("partyMagePortals").setting.default == false, "party mage portals are off by default")
 for _, key in ipairs({
@@ -982,5 +990,8 @@ return {
 	ways = ways,
 	getPolicyChanged = function()
 		return policyChanged
+	end,
+	getGroundTrailRefreshed = function()
+		return groundTrailRefreshed
 	end,
 }
