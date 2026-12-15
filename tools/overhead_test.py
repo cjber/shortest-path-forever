@@ -90,6 +90,25 @@ class OverheadTest(unittest.TestCase):
         rail = ((-3, -2, 0.75), (-3, 0, 0.75), (-3, -1, 2.75))
         self.assertTrue(crosses_standing_column(rail, a, b, 0.25, 1.25))
 
+    def test_a_riser_no_taller_than_a_step_is_climbed_but_a_taller_face_is_a_wall(self):
+        # Undercity's canal curb: a floor rises 1.9 yards to a ledge in one riser the native mesh climbs (#1634).
+        sampler = self.build(0)
+        a, b = (-1, -1), (-5, -1)
+
+        def riser(top):
+            (ax, ay, az), (bx, by, bz), (cx, cy, cz) = (-3, -3, 0), (-3, 1, 0), (-3, -1, top)
+            face = (ax, ay, az, bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az, 0)
+            sampler.bins = {sampler.cell(-3, -1): [face]}
+
+        riser(1.9)
+        self.assertFalse(sampler.blocks_anchor(a, b, 0, 1.9))
+        riser(2.1)
+        self.assertTrue(sampler.blocks_anchor(a, b, 0, 2.1))
+        riser(2.5)  # higher than the upper floor plus a voxel: a wall, not the step's riser
+        self.assertTrue(sampler.blocks_anchor(a, b, 0, 1.9))
+        riser(1.9)  # a step-high face between two level floors is a wall
+        self.assertTrue(sampler.blocks_anchor(a, b, 0, 0))
+
     def test_a_ridge_can_block_the_sweep_between_two_clear_ends(self):
         sampler = self.build(0)
         side = 1600 / 3 / 128

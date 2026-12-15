@@ -7,6 +7,7 @@ from pathlib import Path
 
 from .geometry import clip_convex, clip_segment
 from .terrain import RESOLUTION, TILE, Terrain
+from .tiles import PLAYER_STEP
 
 VMAP_MAGIC = b"VMAP_4.E"
 MOD_HAS_BOUND = 1
@@ -209,12 +210,18 @@ class ClusterSurfaces:
         return min(own, default=z)
 
     def blocks_anchor(self, anchor, centre, z, centre_z):
-        """Both points lie in one raster cell. Check the model faces indexed in that cell, including vertical walls."""
+        """Both points lie in one raster cell. Check the model faces indexed in that cell, including vertical walls.
+        Between two levels a step apart, a face that rises no higher than the upper one is the step's riser (a kerb
+        the native mesh climbs), not a wall: the clearance swept along a straight floor would cut its top edge."""
         cell = self.cell((anchor[0] + centre[0]) / 2, (anchor[1] + centre[1]) / 2)
+        low, high = min(z, centre_z), max(z, centre_z)
+        step = high - low <= PLAYER_STEP
         for ax, ay, az, bx, by, bz, cx, cy, cz, _ in self.bins.get(cell, ()):
+            top = max(az, az + bz, az + cz)
             if (
-                max(az, az + bz, az + cz) < min(z, centre_z) + RECAST_CELL_HEIGHT
-                or min(az, az + bz, az + cz) > max(z, centre_z) + 3 * RECAST_CELL_HEIGHT
+                top < low + RECAST_CELL_HEIGHT
+                or (step and top <= high + RECAST_CELL_HEIGHT)
+                or min(az, az + bz, az + cz) > high + 3 * RECAST_CELL_HEIGHT
             ):
                 continue
             triangle = ((ax, ay, az), (ax + bx, ay + by, az + bz), (ax + cx, ay + cy, az + cz))
