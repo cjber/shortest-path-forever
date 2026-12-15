@@ -172,16 +172,16 @@ end
 ---@field force? boolean
 local Flights = {}
 ---@type {x: number, y: number, width: number, height: number, info: table, suppressed?: boolean, pin: SPFCanvasPin?}[]
-local stitchedPins = {}
+local widePins = {}
 
 function Flights.RemoveAllData()
 	flightPins:ReleaseAll()
-	stitchedPins = {}
+	widePins = {}
 end
 
 -- The world points and taxi metadata stay valid as the view moves on the same host map.
 -- Keep pins that are still in view so a pan does not interrupt their mouse interaction.
-function Flights:UpdateStitchedPins(map, companions)
+function Flights:UpdateWidePins(map, companions)
 	local suppressionChanged = self.companions ~= companions
 	self.companions = companions
 	local left, right, top, bottom = ns.Canvas.ViewRect(map)
@@ -191,7 +191,7 @@ function Flights:UpdateStitchedPins(map, companions)
 	local scale = Lerp(startScale, endScale, view.zoom) * view.pinScale / view.scale
 	local halfX = view.width > 0 and scale / (2 * view.width) or 0
 	local halfY = view.height > 0 and scale / (2 * view.height) or 0
-	for _, entry in ipairs(stitchedPins) do
+	for _, entry in ipairs(widePins) do
 		if suppressionChanged then
 			entry.suppressed = ns.CompanionMaps.Suppresses("flight", entry.x, entry.y, "taxi", entry.info.nodeID)
 		end
@@ -225,7 +225,7 @@ function Flights:RefreshAllData()
 		self.signature = nil
 		return
 	end
-	local stitched = ns.OpenMapAddon.Stitched()
+	local wide = ns.OpenMapAddon.Wide()
 	local companions = ns.CompanionMaps.Scan(map)
 	local faction = UnitFactionGroup("player")
 	local signature = mapID
@@ -238,16 +238,16 @@ function Flights:RefreshAllData()
 		.. ":"
 		.. tostring(ns.db.flightPinScale)
 		.. ":"
-		.. tostring(stitched)
-	if stitched then
+		.. tostring(wide)
+	if wide then
 		local view = flightPins.view
 		signature = signature .. ":" .. view.width .. ":" .. view.height .. ":" .. view.pinScale
 	else
 		signature = signature .. ":" .. companions
 	end
 	if self.signature == signature and not self.force then
-		if stitched then
-			self:UpdateStitchedPins(map, companions)
+		if wide then
+			self:UpdateWidePins(map, companions)
 		end
 		return
 	end
@@ -276,7 +276,7 @@ function Flights:RefreshAllData()
 	for id, node in pairs(ns.TaxiNodes) do
 		local location = ns.Locate(node)
 		local x, y
-		if stitched then
+		if wide then
 			-- The visible rectangle can extend beyond the host map and include another continent.
 			x, y = ns.OpenMapAddon.Canvas(node)
 		end
@@ -304,17 +304,17 @@ function Flights:RefreshAllData()
 				info.textureKit = native.textureKit ~= "" and native.textureKit or nil
 			end
 			if ShouldShowTaxiNode(faction, info) then
-				if stitched then
+				if wide then
 					local _, width, height = FlightArt(info)
-					stitchedPins[#stitchedPins + 1] = { x = x, y = y, width = width, height = height, info = info }
+					widePins[#widePins + 1] = { x = x, y = y, width = width, height = height, info = info }
 				elseif not ns.CompanionMaps.Suppresses("flight", x, y, "taxi", id) then
 					flightPins:Acquire(info)
 				end
 			end
 		end
 	end
-	if stitched then
-		self:UpdateStitchedPins(map, companions)
+	if wide then
+		self:UpdateWidePins(map, companions)
 	end
 end
 

@@ -11,18 +11,23 @@ end
 -- (ArtTopLevel), whether the map on screen is stitched (IsStitched), and where the cursor is on that map.
 -- UI/Canvas.lua watches the canvas while the map is shown, including when stitching starts or stops.
 --
+-- Version 7 adds the controller view: with the gamepad interface up OpenMap draws its stitched world on a canvas of
+-- its own over Blizzard's see-through map (PadView.lua). GetPadMap gives that canvas, the stitched world's map ID,
+-- its centre u, v and zoom, and WorldFromMap gives the u, v of a point on any uiMap there. On it this addon draws on
+-- OpenMap's canvas, which pans and scales with the view, rather than on the hidden map underneath.
+--
 -- Every call is a read: nothing here writes to OpenMap, to its settings or to Blizzard's map. An OpenMap that is
 -- absent, older than version 2, or of another major version leaves every caller on its own map fractions, exactly
 -- as before, and the same applies whenever OpenMap is loaded but not stitching (dungeons and battlegrounds, or the
--- player turned stitching off).
+-- player turned stitching off), including its controller view where it is older than version 7.
 
 local OpenMap = {}
 ns.OpenMapAddon = OpenMap
 -- OpenMap also submits Shift-clicks directly as "OpenMap". Only its TomTom handoff has a pin of its own.
 OpenMap.PinOwner = "OpenMap:Pin"
 
--- The API version CanvasFromWorldPos and ArtTopLevel arrived in.
-local CANVAS_VERSION = 2
+-- The API version CanvasFromWorldPos and ArtTopLevel arrived in, and the one GetPadMap and WorldFromMap did.
+local CANVAS_VERSION, PAD_VERSION = 2, 7
 
 -- OpenMapAPI when it is loaded and new enough for the stitched canvas; nil otherwise.
 ---@return OpenMapAPI?
@@ -39,6 +44,73 @@ end
 function OpenMap.Stitched()
 	local api = OpenMap.API()
 	return api ~= nil and api.IsStitched ~= nil and api.IsStitched() == true
+end
+
+-- OpenMap's controller view, while it is the map on screen: the canvas it draws the stitched world on, that
+-- world's map ID, and its centre u, v and zoom. nil when the view isn't up, or an older OpenMap answers.
+---@return Frame? canvas, number? mapID, number? u, number? v, number? zoom
+function OpenMap.PadMap()
+	local api = OpenMap.API()
+	if not (api and api.GetPadMap and (api.version or 0) >= PAD_VERSION) then
+		return nil
+	end
+	if api.Showing and api.Showing() ~= "pad" then
+		return nil
+	end
+	local ok, canvas, mapID, u, v, zoom = pcall(api.GetPadMap)
+	if
+		ok
+		and type(canvas) == "table"
+		and type(canvas.GetWidth) == "function"
+		and type(u) == "number"
+		and type(v) == "number"
+	then
+		return canvas, mapID, u, v, zoom
+	end
+end
+
+---@return boolean
+function OpenMap.PadActive()
+	return OpenMap.PadMap() ~= nil
+end
+
+-- Whether the map as drawn runs past the host map's rectangle: OpenMap's stitched map or its controller view.
+---@return boolean
+function OpenMap.Wide()
+	return OpenMap.Stitched() or OpenMap.PadActive()
+end
+
+-- What of the controller view is on screen, in its canvas fractions (the stitched world's u, v): the view's frame
+-- around the canvas's centre, as the map's scroll frame gives its own view.
+---@return number? left, number? right, number? top, number? bottom
+function OpenMap.PadRect()
+	local canvas, _, u, v = OpenMap.PadMap()
+	if not canvas then
+		return nil
+	end
+	local view = canvas:GetParent()
+	local width, height = canvas:GetWidth(), canvas:GetHeight()
+	local scale = canvas:GetScale()
+	local viewWidth = view and view:GetWidth()
+	local viewHeight = view and view:GetHeight()
+	if
+		not (
+			width
+			and height
+			and scale
+			and viewWidth
+			and viewHeight
+			and width > 0
+			and height > 0
+			and scale > 0
+			and viewWidth > 0
+			and viewHeight > 0
+		)
+	then
+		return nil
+	end
+	local halfX, halfY = viewWidth / 2 / (width * scale), viewHeight / 2 / (height * scale)
+	return u - halfX, u + halfX, v - halfY, v + halfY
 end
 
 function OpenMap.ShowsFollowedPin()
@@ -118,17 +190,39 @@ function OpenMap.TopLevel()
 	return api.ArtTopLevel()
 end
 
--- Places a journey's world point (continent and yards) on the stitched canvas. Fractions outside 0..1
--- reach into neighbouring zones. Returns nil when OpenMap is not stitching or cannot place the point.
+-- Places a journey's world point (continent and yards) on the canvas OpenMap draws now: the controller view's
+-- stitched world, or the stitched map's canvas past the host map. Returns nil when OpenMap draws neither, or
+-- cannot place the point.
 ---@param point SPFPoint
 ---@return number?, number?
 function OpenMap.Canvas(point)
-	local api = OpenMap.API()
-	if not (api and api.IsStitched and api.IsStitched()) or type(point) ~= "table" then
+	if type(point) ~= "table" then
 		return nil
 	end
 	local map, x, y = point.map, point.x, point.y
 	if type(map) ~= "number" or type(x) ~= "number" or type(y) ~= "number" then
+		return nil
+	end
+	local pad = OpenMap.PadMap()
+	if pad then
+		-- The controller view's own canvas is the whole stitched world: a map point goes through WorldFromMap.
+		local api = OpenMap.API()
+		if not (api and api.WorldFromMap) then
+			return nil
+		end
+		local projected, uiMap, position = pcall(C_Map.GetMapPosFromWorldPos, map, CreateVector2D(x, y))
+		if not (projected and uiMap and position) then
+			return nil
+		end
+		local px, py = position:GetXY()
+		local placed, u, v = pcall(api.WorldFromMap, uiMap, px, py)
+		if placed and type(u) == "number" and type(v) == "number" then
+			return u, v
+		end
+		return nil
+	end
+	local api = OpenMap.API()
+	if not (api and api.IsStitched and api.IsStitched()) then
 		return nil
 	end
 	-- The API is another addon's code: a failure there leaves this addon on its own map fractions.

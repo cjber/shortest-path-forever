@@ -289,6 +289,7 @@ end
 ---@field pins? table<string, SPFDockPin> by the key of the cluster's docks
 ---@field pinOf? table<number, SPFDockPin> by dock id
 ---@field mapID? number
+---@field pad? boolean
 ---@field ping? SPFPingPin
 ---@field pingMap? number
 Docks = {}
@@ -385,8 +386,16 @@ function ns.DockShown(dockID)
 	return false
 end
 
--- A world point's position on this map, in map fractions, or nil when it is off the map.
+-- A world point's position on this map, in map fractions, or nil when it is off the map. OpenMap's controller
+-- view is the whole stitched world: the point lands on its canvas rather than the map underneath.
 local function MapPosition(point, mapID)
+	if ns.OpenMapAddon.PadActive() then
+		local x, y = ns.OpenMapAddon.Canvas(point)
+		if x and y then
+			return Clamp(x, EDGE, 1 - EDGE), Clamp(y, EDGE, 1 - EDGE)
+		end
+		return nil
+	end
 	local uiMap, position = C_Map.GetMapPosFromWorldPos(point.map, CreateVector2D(point.x, point.y), mapID)
 	if uiMap ~= mapID or not position then
 		return nil
@@ -473,7 +482,7 @@ DockPin.OnMouseClickAction = OpenEnds
 -- Needles, so it belongs on both. A dock at a capital's gates shows on its zone, and on the capital only where
 -- its point projects inside the capital's bounds.
 local function MapDocks(mapID)
-	local ids, docks = {}, {}
+	local ids, docks, pad = {}, {}, ns.OpenMapAddon.PadActive()
 	for dockID in pairs(ns.Docks) do
 		ids[#ids + 1] = dockID
 	end
@@ -482,7 +491,7 @@ local function MapDocks(mapID)
 		local location = ns.DockLocation(dockID)
 		if
 			location
-			and (ns.Docks[dockID].site or IsDockMap(location, mapID) or location.capitalUiMap == mapID)
+			and (pad or ns.Docks[dockID].site or IsDockMap(location, mapID) or location.capitalUiMap == mapID)
 			and ns.DockShown(dockID)
 		then
 			local x, y = MapPosition(ns.DockPoint(dockID), mapID)
@@ -525,7 +534,7 @@ function Docks:RefreshAllData()
 		return
 	end
 	ns.JourneyGuide.RefreshWaypointPins()
-	local map = WorldMapFrame
+	local map, pad = WorldMapFrame, ns.OpenMapAddon.PadActive()
 	local mapID = map:GetMapID()
 	-- A map never opened has no zoom levels yet; opening it redraws every layer anyway.
 	if not (mapID and map:IsVisible()) then
@@ -540,14 +549,14 @@ function Docks:RefreshAllData()
 	-- Rebuild only when the set of pins changed (a new map, a zoom that merged or split docks, a filter), so a
 	-- hovered pin keeps its tooltip through repeated canvas refreshes.
 	local previousMapID = self.mapID
-	local same = self.pins ~= nil and mapID == self.mapID
+	local same = self.pins ~= nil and mapID == self.mapID and pad == self.pad
 	for key, pin in pairs(self.pins or {}) do
 		same = same and pin.cluster ~= nil and wanted[key] ~= nil
 	end
 	for key in pairs(wanted) do
 		same = same and self.pins[key] ~= nil
 	end
-	self.mapID = mapID
+	self.mapID, self.pad = mapID, pad
 	if same then
 		for _, pin in pairs(self.pins) do
 			if GameTooltip:IsOwned(pin) and GameTooltip:IsShown() then
@@ -665,9 +674,12 @@ function Portals:RefreshAllData()
 		self:RemoveAllData()
 		return
 	end
+	local pad = ns.OpenMapAddon.PadActive()
 	local signature = ns.CompanionMaps.Scan(WorldMapFrame)
 		.. ":"
 		.. mapID
+		.. ":"
+		.. tostring(pad)
 		.. ":"
 		.. tostring(ns.db.portals)
 		.. ":"
@@ -681,7 +693,7 @@ function Portals:RefreshAllData()
 	self.signature = signature
 	for portalID, portal in ipairs(ns.Portals) do
 		local location = ns.PortalShown(portal) and ns.Locate(portal.from)
-		if location and IsDockMap(location, mapID) then
+		if location and (pad or IsDockMap(location, mapID)) then
 			local x, y = MapPosition(portal.from, mapID)
 			if x and y and not ns.CompanionMaps.Suppresses("portal", x, y, "portal", portalID * 2 - 1) then
 				portalPins:Acquire(portal, x, y)
@@ -785,7 +797,7 @@ ns.Init(function()
 			-- Docks merge or split as the zoom changes.
 			Docks:RefreshAllData()
 		end
-		if ns.OpenMapAddon.Stitched() and (what == "scale" or what == "size" or what == "moved") then
+		if ns.OpenMapAddon.Wide() and (what == "scale" or what == "size" or what == "moved") then
 			ns.RefreshFlightPins()
 		end
 		-- A ping marks a place on the map it was set for: turning to another map or closing it leaves it.

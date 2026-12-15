@@ -57,6 +57,9 @@ ns.Canvas = Canvas
 
 -- How close the gamepad's map cursor comes to a pin to hover it, as the map's own pins (MIN_PIN_DISTANCE_SQUARED).
 local CURSOR_REACH = 12
+-- OpenMap's controller view builds its stitched art in its own canvas up to 80 frame levels over it (PadView.lua's
+-- ART_RANGE). A pin there has to stand above that art, and the API gives no art level for this view.
+local PAD_ART_LEVEL = 82
 
 ---@class SPFCanvasView
 ---@field map SPFMapCanvas
@@ -75,6 +78,7 @@ local CURSOR_REACH = 12
 ---@field marksShown boolean whether the addon's drawings show by the marks switch
 ---@field pinScale number
 ---@field stitched boolean
+---@field pad boolean OpenMap's controller canvas, which the frames are moved under while it is the map shown
 ---@field settling? boolean a size, zoom or drag was told and more of the same may follow this frame
 ---@field pendingSize? boolean
 ---@field pendingScale? boolean
@@ -108,6 +112,11 @@ local clicks
 ---@param index? number
 ---@return number
 function View:Level(levelType, index)
+	if self.pad then
+		-- The controller view's canvas holds OpenMap's art, built beside our frames: a pin stands over it by level.
+		local base = self.canvas.GetFrameLevel and self.canvas:GetFrameLevel() or 0
+		return base + PAD_ART_LEVEL + (index or 1)
+	end
 	local map = self.map
 	local levels = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
 	-- A pin without a type is a point of interest: the map's explored-area art lies above the canvas.
@@ -124,10 +133,25 @@ function View:Level(levelType, index)
 end
 
 -- What the map shows now; every call a read. A map never opened has no zoom levels, so its scale is read only while
--- it is visible.
+-- it is visible. The controller view's canvas is the whole stitched world, sized and scaled by OpenMap.
 ---@param view SPFCanvasView
-local function Read(view)
+---@param padCanvas? Frame
+---@param padMapID? number
+local function Read(view, padCanvas, padMapID)
 	local map, canvas = view.map, view.canvas
+	if padCanvas then
+		local scale = padCanvas:GetScale()
+		if not scale or scale <= 0 then
+			scale = 1
+		end
+		return padMapID or map:GetMapID(),
+			padCanvas:GetWidth() or 0,
+			padCanvas:GetHeight() or 0,
+			scale,
+			1, -- the controller world is the whole map: a stop's pin wears its zoomed-in size
+			map:GetGlobalPinScale() or 1,
+			false
+	end
 	local scale = map:GetCanvasScale()
 	if not scale or scale <= 0 then
 		scale = 1
@@ -146,6 +170,10 @@ end
 ---@param map SPFMapCanvas
 ---@return number?, number?, number?, number?
 function Canvas.ViewRect(map)
+	local padLeft, padRight, padTop, padBottom = ns.OpenMapAddon.PadRect()
+	if padLeft then
+		return padLeft, padRight, padTop, padBottom
+	end
 	-- Read the laid-out frames directly. Blizzard's GetViewRect fills a cache on the scroll frame.
 	local scroll = map.ScrollContainer
 	local canvas = scroll:GetScrollChild()
@@ -288,13 +316,31 @@ end
 
 local Hide, ShowFrozen
 
+-- The frame the view draws on: OpenMap's controller canvas while it shows the map, else the map's own canvas.
+---@param view SPFCanvasView
+---@param canvas Frame
+local function DrawOn(view, canvas)
+	if view.canvas == canvas then
+		return
+	end
+	view.canvas = canvas
+	view.host:SetParent(canvas)
+	view.host:SetAllPoints(canvas)
+	ResetPending(view)
+end
+
 ---@param view SPFCanvasView
 local function Update(view)
 	if not view.map:IsVisible() then
 		Hide(view)
 		return
 	end
-	local mapID, width, height, scale, zoom, pinScale, stitched = Read(view)
+	local padCanvas, padMapID = ns.OpenMapAddon.PadMap()
+	local canvas = padCanvas or view.map:GetCanvas()
+	local padChanged = (padCanvas ~= nil) ~= view.pad or canvas ~= view.canvas
+	view.pad = padCanvas ~= nil
+	DrawOn(view, canvas)
+	local mapID, width, height, scale, zoom, pinScale, stitched = Read(view, padCanvas, padMapID)
 	local first, changedMap = not view.shown, mapID ~= view.mapID
 	local stitchedChanged = stitched ~= view.stitched
 	local sized = width ~= view.width or height ~= view.height
@@ -318,10 +364,10 @@ local function Update(view)
 		clicks:RegisterEvent("GLOBAL_MOUSE_UP")
 		ResetPending(view)
 		Fire(view, "show", sized, scaled)
-	elseif changedMap or stitchedChanged or companionsChanged then
-		-- The pins over OpenMap's stitched art are lifted over it (or put back under Blizzard's own), then the layers
-		-- redraw: the stitched view places a point by the world, not by the map underneath.
-		if stitchedChanged then
+	elseif changedMap or stitchedChanged or padChanged or companionsChanged then
+		-- The pins over OpenMap's stitched art, or its controller canvas, are lifted over it (or put back under
+		-- Blizzard's own), then the layers redraw: that view places a point by the world, not by the map underneath.
+		if stitchedChanged or padChanged then
 			for _, pool in pairs(view.pools) do
 				for pin in pool:EnumerateActive() do
 					pin:ApplyFrameLevel()
@@ -434,6 +480,7 @@ function Canvas.Watch(map, listener)
 			shown = false,
 			marksShown = true,
 			stitched = false,
+			pad = false,
 			settling = false,
 			width = 0,
 			height = 0,

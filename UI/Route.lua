@@ -171,7 +171,7 @@ end
 ---@param y number?
 ---@return boolean
 local function OnMap(x, y)
-	return x ~= nil and (ns.OpenMapAddon.Stitched() or (x >= 0 and x <= 1 and y >= 0 and y <= 1))
+	return x ~= nil and (ns.OpenMapAddon.Wide() or (x >= 0 and x <= 1 and y >= 0 and y <= 1))
 end
 -- The journey's own placements, for the specs: the map's fractions, or the stitched canvas's.
 ns.JourneyMapPosition = MapPosition
@@ -357,9 +357,10 @@ function RoutePin:Draw()
 	local journey = self.paths == worldPaths
 	mapView.mapID = map:GetMapID() --[[@as number]]
 	mapView.width, mapView.height, mapView.scale = self:GetWidth(), self:GetHeight(), self:GetEffectiveScale()
-	mapView.zoom = map:GetCanvasScale() --[[@as number]]
+	-- The canvas the view draws on: Blizzard's map, OpenMap's stitched canvas or its controller canvas.
+	mapView.zoom = self.view.pad and self.view.scale or map:GetCanvasScale() --[[@as number]]
 	mapView.small = info and info.mapType <= Enum.UIMapType.Continent
-	mapView.stitched = ns.OpenMapAddon.Stitched()
+	mapView.stitched = ns.OpenMapAddon.Wide()
 	mapView.marks = journey and (not self.view.frozen or self.view.layer:IsShown()) and provider.stopMarks or nil
 	-- The journey's own paths come first; Itinerary.lua's later hops recede, unless NavigateRoute asked for full strength.
 	mapView.current = journey and not (goal and (goal.stop or goal).unfaded) and #paths or math.huge
