@@ -931,7 +931,7 @@ local function PassedBend(x, y, height)
 	end
 	local level = before.z == target.z and target.z == after.z
 	local sight = ns.PathGrid and ns.PathGrid.Sight
-	if not sight then
+	if not sight or not ns.Path.HasData(target.map) then
 		return level and SameFloor(height, target.z)
 	end
 	return (level or onNext)

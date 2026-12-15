@@ -154,11 +154,18 @@ assert(ns.GuideState() == slope[3], "a clear graded walk advances a rounded uphi
 map = map + 1
 ns.Floor.Height = function() end
 for _, side in ipairs({ 11.4, 12.6 }) do
-	local missed = { point(9, 10), point(12, 10), point(12, 17) }
+	local missed = { point(9, 10), point(12, 10), point(12, 17, 28) }
 	driver.move(missed[1])
 	ns.PointGuideArrow(missed)
 	assert(ns.GuideState() == missed[2], "an unobserved corner must still be taken on approach")
 	driver.move(point(side, 15))
 	assert(ns.GuideState() == missed[3], "either side of the outgoing leg can recover without a terrain decode")
 end
+-- Routes supplied on unsupported maps have no terrain to check. Preserve level-turn arrival there.
+local unmapped = { point(8, 10), point(20, 10), point(20, 22) }
+driver.move(unmapped[1])
+ns.PointGuideArrow(unmapped)
+assert(ns.GuideState() == unmapped[2], "the guide starts at the level turn")
+driver.move(point(20.4, 12))
+assert(ns.GuideState() == unmapped[3], "a rounded level turn on an unmapped route advances")
 print("arrow_sight_spec: ok")
