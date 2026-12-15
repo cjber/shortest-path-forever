@@ -264,16 +264,53 @@ ns.RefreshOpenXP()
 driver.path.settle()
 assert(tick ~= nil and API.CurrentStop("OpenXP") == 1, "journeys on follow again")
 
--- A missing or unloaded OpenXP leaves nothing behind.
+-- A missing or unloaded OpenXP leaves nothing behind: the journey clears and the ticker stops.
 env.OpenXP = nil
 tick()
 assert(not API.CurrentStop("OpenXP"), "a guide with no API clears its journey")
+assert(tick == nil, "an OpenXP that goes away stops its ticker")
 ns.RefreshOpenXP()
 assert(tick == nil, "no OpenXP means no ticker")
 -- An OpenXP without the published API is not a guide to follow.
 env.OpenXP = {}
 ns.RefreshOpenXP()
-assert(tick == nil, "an OpenXP without an API is left alone")
+assert(tick == nil and not API.CurrentStop("OpenXP"), "an OpenXP without an API is left alone")
+
+-- OpenXP 2.1.1 publishes no OpenXP global at all: its files share a private namespace, and its only globals are
+-- SavedVariables, named frames and slash commands. None of those carries its current step, so SPF leaves 2.1.1
+-- alone: no journey, no arrow hold, no ticker, and nothing read or written in its tables and frames.
+local openxpSaved, openxpFrame = { settings = { arrowShown = true } }, { shown = true }
+local openxpSlash = function() end
+env.OpenXPDB = openxpSaved
+env.OpenXPCharDB = { currentGuide = "Test/Guide", guides = { ["Test/Guide"] = { step = 4 } } }
+env.OpenXPArrow = openxpFrame
+env.SLASH_OPENXP1 = "/oxp"
+env.SlashCmdList.OPENXP = openxpSlash
+env.OpenXP = nil
+hidden, hiddenCalls = false, {}
+ns.db.openxp = true
+watcher:OnEvent("ADDON_LOADED", "OpenXP")
+assert(tick == nil, "OpenXP 2.1.1's frames, saved variables and slash command are not an API")
+assert(not API.CurrentStop("OpenXP"), "OpenXP 2.1.1 starts no journey")
+assert(not hidden and #hiddenCalls == 0, "OpenXP 2.1.1's arrow is never touched")
+assert(env.OpenXP == nil, "no OpenXP global is invented")
+assert(
+	openxpSaved.settings.arrowShown == true and openxpFrame.shown == true and env.SlashCmdList.OPENXP == openxpSlash,
+	"OpenXP 2.1.1's tables, frames and slash command are untouched"
+)
+assert(not ns.ResumeOpenXP(), "resume reports that OpenXP 2.1.1 has no followable step")
+ns.RefreshOpenXP()
+assert(tick == nil and not API.CurrentStop("OpenXP"), "refreshing leaves OpenXP 2.1.1 unfollowed")
+
+-- Neither OpenXP nor an API is present: still nothing followed and nothing claimed.
+env.OpenXPDB, env.OpenXPCharDB, env.OpenXPArrow, env.SLASH_OPENXP1, env.SlashCmdList.OPENXP = nil, nil, nil, nil, nil
+env.OpenXP = nil
+hidden, hiddenCalls = false, {}
+watcher:OnEvent("ADDON_LOADED", "OpenXP")
+ns.RefreshOpenXP()
+assert(tick == nil and not API.CurrentStop("OpenXP"), "neither OpenXP nor an API starts nothing")
+assert(not hidden and #hiddenCalls == 0, "neither OpenXP nor an API touches an arrow")
+
 hidden = false
 env.OpenXP = {
 	API = {
