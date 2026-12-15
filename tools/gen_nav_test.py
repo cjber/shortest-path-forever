@@ -357,6 +357,11 @@ class ReachableTest(unittest.TestCase):
         self.assertEqual(self.components([(-8795.0, 805.0, 101.0)], drops=[drop]), [1, 1])
         self.assertEqual(self.components([(-8795.0, 805.0, 58.0)], drops=[drop]), [0, 1])
 
+    def test_a_drop_whose_ledge_stands_on_no_poly_joins_nothing(self):
+        # A wall top 5 yards over the street: the street is the ledge's nearest poly, but no way into the landing.
+        drop = ((-8795.0, 805.0, 105.0), (-8795.0, 805.0, 60.0))
+        self.assertEqual(self.components([(-8795.0, 805.0, 101.0)], drops=[drop]), [1, 0])
+
     def test_a_drop_keeps_a_speck_only_a_place_would_lose(self):
         # Under a minimum of 2 polys the one-poly pit is a speck: no place keeps it, a drop from kept ground does, and
         # whether the walk leaves it is then the grid's question, even with a place on it.

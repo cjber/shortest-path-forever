@@ -433,10 +433,10 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
     """Pass 1: union-find over every walkable poly of the map; SIZE records each poly's component size, or 0 for a
     component not kept. A place stands on its nearest walkable poly in its own or a neighbouring tile, whatever that
     poly's component. joins are hops, (trigger, radius, landing): the polys a hop's two ends stand on are one
-    component, as the hop's link joins them. A drop (the local bake's off-mesh connection) leads from the poly nearest
-    its ledge to the poly nearest its landing, in the landing's tile, so ground entered only by dropping in, such as
-    the Caverns of Time floor, is kept with the ground above it (#1211). A supported lift stop also keeps its assigned
-    dry landing even when the landing is a small component."""
+    component, as the hop's link joins them. A drop (the local bake's off-mesh connection) leads from the poly its
+    ledge stands on to the poly nearest its landing, in the landing's tile, so ground entered only by dropping in,
+    such as the Caverns of Time floor, is kept with the ground above it (#1211). A supported lift stop also keeps its
+    assigned dry landing even when the landing is a small component."""
     global SIZE, WALK_LOW, WALK_HIGH
     walk = WalkReach()
     BLOCKED_DROPS.clear()
@@ -463,9 +463,12 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
             x = parent[x]
         return x
 
-    def nearest(polys, base, points):
+    def nearest(polys, base, points, standing=False):
         """The dense id of the poly of a tile nearest each point, or -1 for a tile with none. Polys are bucketed by
-        their horizontal bounds and searched ring by ring outward, as a continent has tens of thousands of drops."""
+        their horizontal bounds and searched ring by ring outward, as a continent has tens of thousands of drops.
+        standing keeps only a poly the point stands on, as pick_surface matches a drop's end on the grid: within
+        MARGIN of its outline and CLIMB of its height there. A wall top's ledge stands on no poly, and the street
+        nearest it in 3D is no way into the drop's landing (Undercity's canal pocket)."""
         if not points or not polys:
             return [-1] * len(points)
         buckets = defaultdict(list)
@@ -479,7 +482,8 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
             cx, cy = int(point[0] // DROP_BUCKET), int(point[1] // DROP_BUCKET)
             best, seen, ring = (math.inf, -1), set(), 0
             # a poly first met in ring k is at least (k - 1) buckets away horizontally
-            while (ring - 1) * DROP_BUCKET <= best[0]:
+            reach = MARGIN if standing else math.inf
+            while (ring - 1) * DROP_BUCKET <= min(best[0], reach):
                 for bx in range(cx - ring, cx + ring + 1):
                     for by in range(cy - ring, cy + ring + 1):
                         if max(abs(bx - cx), abs(by - cy)) != ring:
@@ -487,8 +491,9 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
                         for n in buckets.get((bx, by), ()):
                             if n not in seen:
                                 seen.add(n)
-                                d = poly_distance(point, polys[n][1])
-                                if d < best[0]:
+                                pts = polys[n][1]
+                                d = poly_distance(point, pts)
+                                if d < best[0] and (not standing or stands_on(point, pts)):
                                     best = (d, base + n)
                 ring += 1
             found.append(best[1])
@@ -511,7 +516,8 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
         loc = {i: base + n for n, (i, _, _, _) in enumerate(polys)}
         walk.add_tile(polys, links, loc, edges)
         drops = [(ledge, land) for ledge, land in drops if tile_of(land) in TILES]
-        for (ledge, land), a in zip(drops, nearest(polys, base, [ledge for ledge, _ in drops]), strict=True):
+        ledges = nearest(polys, base, [ledge for ledge, _ in drops], standing=True)
+        for (ledge, land), a in zip(drops, ledges, strict=True):
             landing[tile_of(land)].append((a, ledge, land))
         ends = landing.pop(rc, [])
         land_drops(rc, ends, polys, base)
@@ -925,6 +931,17 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
                 raise ValueError(f"cell {i}: layer height {z:.2f} is not poly {pid}'s height at its anchor {point}")
 
     return layers
+
+
+def stands_on(point, pts):
+    """Whether a point lies on a navmesh poly: within MARGIN of its outline and CLIMB of its height there."""
+    x, y, z = point
+    flat = [p[:2] for p in pts]
+    if poly_distance2(x, y, flat) > MARGIN:
+        return False
+    qx, qy = nearest_point2(x, y, flat)
+    center = tuple(sum(p[axis] for p in pts) / len(pts) for axis in range(3))
+    return abs(height({"plane": plane(pts, center)}, qx, qy) - z) <= CLIMB
 
 
 def pick_surface(layers, polys, candidates, x, y, z, ends, joined):
