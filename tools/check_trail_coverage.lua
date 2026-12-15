@@ -185,9 +185,9 @@ for _, city in ipairs(selected) do
 			r.streets =
 				assert(streets[city.map .. ":" .. r.k .. ":" .. r.key], "no streets row: run gen_trail_streets.py")
 			records[#records + 1] = r
-			index[r.k] = index[r.k] or {}
-			index[r.k][r.cell] = index[r.k][r.cell] or { x = r.x, y = r.y, heights = {} }
-			addStreets(index[r.k][r.cell].heights, r.streets)
+			local at = (floor(r.k / st.ny) * C + floor(r.cell / C)) * st.GY + (r.k % st.ny) * C + r.cell % C
+			index[at] = index[at] or { x = r.x, y = r.y, heights = {} }
+			addStreets(index[at].heights, r.streets)
 		end
 	end
 
@@ -218,25 +218,14 @@ for _, city in ipairs(selected) do
 		end
 	end
 
-	-- PAIRS: east, south, south-east and south-west cover every 8-adjacent cell pair once.
+	-- PAIRS: every 8-adjacent pair of record cells, across cluster edges too.
 	local pairList = {}
-	for _, cluster in ipairs(sortedKeys(index)) do
-		local cells = index[cluster]
-		for _, cell in ipairs(sortedKeys(cells)) do
-			local cx, cy = floor(cell / C), cell % C
-			for _, d in ipairs({ { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 } }) do
-				local nx, ny = cx + d[1], cy + d[2]
-				if nx < C and ny >= 0 and ny < C then
-					local other = cells[nx * C + ny]
-					if other then
-						for _, ah in ipairs(sortedKeys(cells[cell].heights)) do
-							for _, bh in ipairs(sortedKeys(other.heights)) do
-								if math.abs(ah - bh) <= GAP then
-									pairList[#pairList + 1] = { a = cells[cell], b = other, ah = ah, bh = bh }
-								end
-							end
-						end
-					end
+	for _, pair in ipairs(Trail.adjacentPairs(index, st.GX, st.GY)) do
+		local a, b = pair[1], pair[2]
+		for _, ah in ipairs(sortedKeys(a.heights)) do
+			for _, bh in ipairs(sortedKeys(b.heights)) do
+				if math.abs(ah - bh) <= GAP then
+					pairList[#pairList + 1] = { a = a, b = b, ah = ah, bh = bh }
 				end
 			end
 		end

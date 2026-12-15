@@ -38,6 +38,18 @@ class CheckTrailCoverageTest(unittest.TestCase):
         self.assertEqual(result.returncode, 1)
         self.assertRegex(result.stderr, r"Ironforge: \d+ failing samples \(allowance 0\)")
 
+    def test_cells_either_side_of_a_cluster_edge_are_a_pair(self):
+        # Cell 66 is the last of cluster column 0 and cell 67 the first of column 1 (67 cells a side); 69 has no
+        # neighbour. Each pair is listed once.
+        lua = """
+        local Trail = assert(loadfile("tools/trail_records.lua"))()
+        local GY = 134
+        local cells = { [66 * GY + 10] = "a", [67 * GY + 10] = "b", [67 * GY + 9] = "c", [69 * GY + 10] = "d" }
+        for _, p in ipairs(Trail.adjacentPairs(cells, 134, GY)) do io.write(p[1], p[2], " ") end
+        """
+        result = subprocess.run(["luajit", "-e", lua], cwd=ROOT, capture_output=True, text=True, check=True)
+        self.assertEqual(sorted(result.stdout.split()), ["ab", "ac", "cb"])
+
 
 class StreetTest(unittest.TestCase):
     """A street at z 95 over the first Nav cells each side of the origin, with other ground under it."""

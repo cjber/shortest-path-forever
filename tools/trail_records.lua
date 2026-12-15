@@ -59,4 +59,21 @@ local function recordsOf(map, layout)
 	return records
 end
 
-return { cities = CITIES, records = recordsOf, sortedKeys = sortedKeys }
+-- Every 8-adjacent pair of cells in a { [gx * GY + gy] = cell } index of grid cells, each pair once (east, south,
+-- south-east and south-west of the first), across cluster edges as within a cluster.
+local function adjacentPairs(cells, GX, GY)
+	local found = {}
+	for _, at in ipairs(sortedKeys(cells)) do
+		local gx, gy = floor(at / GY), at % GY
+		for _, d in ipairs({ { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 } }) do
+			local nx, ny = gx + d[1], gy + d[2]
+			local other = nx < GX and ny >= 0 and ny < GY and cells[nx * GY + ny]
+			if other then
+				found[#found + 1] = { cells[at], other }
+			end
+		end
+	end
+	return found
+end
+
+return { cities = CITIES, records = recordsOf, sortedKeys = sortedKeys, adjacentPairs = adjacentPairs }
