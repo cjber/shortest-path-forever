@@ -85,8 +85,11 @@ local function OnSegment(walk, limit, x, y, z, map)
 end
 
 local function Calibrate(x, y, pivot, pin, st)
-	local marker = C_Navigation.GetFrame()
-	if not (marker and C_Navigation.HasValidScreenPosition()) or C_Navigation.WasClampedToScreen() then
+	local marker = C_Navigation.GetFrame() --[[@as Frame?]]
+	if
+		not (marker and marker.GetEffectiveScale and C_Navigation.HasValidScreenPosition())
+		or C_Navigation.WasClampedToScreen()
+	then
 		return false
 	end
 	if C_Navigation.GetTargetState() ~= Enum.NavigationState.InRange or not ns.NativeMarkerAtPoint(pin) then
@@ -139,12 +142,12 @@ end
 local function Paint()
 	local walk = CurrentWalk()
 	local pin = walk and ns.JourneyGuide.TrailWaypoint()
-	if not pin or IsSwimming() or IsFalling() then
+	if not walk or not pin or IsSwimming() or IsFalling() then
 		return 0
 	end
 	local _, source, index = ns.GuideState()
 	local x, y, _, map = ns.JourneyPosition()
-	if not (x and y and map == pin.map and source == walk and index) then
+	if not (map and x and y and map == pin.map and source == walk and index) then
 		return 0
 	end
 	local st = ns.PathGrid.State(map)
