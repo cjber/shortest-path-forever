@@ -57,9 +57,6 @@ ns.Canvas = Canvas
 
 -- How close the gamepad's map cursor comes to a pin to hover it, as the map's own pins (MIN_PIN_DISTANCE_SQUARED).
 local CURSOR_REACH = 12
--- OpenMap's controller view builds its stitched art in its own canvas up to 80 frame levels over it (PadView.lua's
--- ART_RANGE). A pin there has to stand above that art, and the API gives no art level for this view.
-local PAD_ART_LEVEL = 82
 
 ---@class SPFCanvasView
 ---@field map SPFMapCanvas
@@ -113,9 +110,7 @@ local clicks
 ---@return number
 function View:Level(levelType, index)
 	if self.pad then
-		-- The controller view's canvas holds OpenMap's art, built beside our frames: a pin stands over it by level.
-		local base = self.canvas.GetFrameLevel and self.canvas:GetFrameLevel() or 0
-		return base + PAD_ART_LEVEL + (index or 1)
+		return ns.OpenMapAddon.PadLevel(self.canvas, index)
 	end
 	local map = self.map
 	local levels = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
@@ -133,25 +128,10 @@ function View:Level(levelType, index)
 end
 
 -- What the map shows now; every call a read. A map never opened has no zoom levels, so its scale is read only while
--- it is visible. The controller view's canvas is the whole stitched world, sized and scaled by OpenMap.
+-- it is visible.
 ---@param view SPFCanvasView
----@param padCanvas? Frame
----@param padMapID? number
-local function Read(view, padCanvas, padMapID)
+local function Read(view)
 	local map, canvas = view.map, view.canvas
-	if padCanvas then
-		local scale = padCanvas:GetScale()
-		if not scale or scale <= 0 then
-			scale = 1
-		end
-		return padMapID or map:GetMapID(),
-			padCanvas:GetWidth() or 0,
-			padCanvas:GetHeight() or 0,
-			scale,
-			1, -- the controller world is the whole map: a stop's pin wears its zoomed-in size
-			map:GetGlobalPinScale() or 1,
-			false
-	end
 	local scale = map:GetCanvasScale()
 	if not scale or scale <= 0 then
 		scale = 1
@@ -214,8 +194,6 @@ local function ApplyPins(view, sized, scaled)
 	end
 end
 
-local Fire
-
 -- A pending change told only once the view settles: OpenMap's smooth zoom moves it on every frame for a moment, and a
 -- full refresh of every layer on each of those frames made the zoom sluggish (#1716). The first change is told at
 -- once, so one wheel step or a single resize still draws now; repeats that follow it are gathered into one.
@@ -225,29 +203,32 @@ local function ResetPending(view)
 end
 
 ---@param view SPFCanvasView
-local function TellPending(view)
-	local sized, scaled, moved = view.pendingSize, view.pendingScale, view.pendingMoved
-	ResetPending(view)
+---@param what string
+---@param sized? boolean the canvas size changed since the last frame
+---@param scaled? boolean the zoom or pin scale changed since the last frame
+local function Fire(view, what, sized, scaled)
+	if what ~= "hide" then
+		ApplyPins(view, sized, scaled)
+	end
+	Notify(view, what)
+end
+
+-- Tells the layers of a size, zoom or drag. A size or zoom redraws with the new view already, so a drag beside one
+-- is not told again.
+---@param view SPFCanvasView
+---@param sized? boolean
+---@param scaled? boolean
+---@param moved? boolean
+local function Tell(view, sized, scaled, moved)
 	if sized then
 		Fire(view, "size", true, false)
 	end
 	if scaled then
 		Fire(view, "scale", false, true)
 	end
-	if moved then
+	if moved and not (sized or scaled) then
 		Fire(view, "moved")
 	end
-end
-
----@param view SPFCanvasView
----@param what string
----@param sized? boolean the canvas size changed since the last frame
----@param scaled? boolean the zoom or pin scale changed since the last frame
-Fire = function(view, what, sized, scaled)
-	if what ~= "hide" then
-		ApplyPins(view, sized, scaled)
-	end
-	Notify(view, what)
 end
 
 ---@param pin SPFCanvasPin?
@@ -340,7 +321,12 @@ local function Update(view)
 	local padChanged = (padCanvas ~= nil) ~= view.pad or canvas ~= view.canvas
 	view.pad = padCanvas ~= nil
 	DrawOn(view, canvas)
-	local mapID, width, height, scale, zoom, pinScale, stitched = Read(view, padCanvas, padMapID)
+	local mapID, width, height, scale, zoom, pinScale, stitched
+	if padCanvas then
+		mapID, width, height, scale, zoom, pinScale, stitched = ns.OpenMapAddon.PadView(view.map, padCanvas, padMapID)
+	else
+		mapID, width, height, scale, zoom, pinScale, stitched = Read(view)
+	end
 	local first, changedMap = not view.shown, mapID ~= view.mapID
 	local stitchedChanged = stitched ~= view.stitched
 	local sized = width ~= view.width or height ~= view.height
@@ -384,19 +370,13 @@ local function Update(view)
 			view.pendingScale = view.pendingScale or scaled
 			view.pendingMoved = (view.pendingMoved or moved) and not (sized or scaled)
 		else
-			if sized then
-				Fire(view, "size", true, false)
-			end
-			if scaled then
-				Fire(view, "scale", false, true)
-			end
-			if moved and not (sized or scaled) then
-				Fire(view, "moved")
-			end
+			Tell(view, sized, scaled, moved)
 			view.settling = true
 		end
 	elseif view.settling then
-		TellPending(view)
+		local pendingSize, pendingScale, pendingMoved = view.pendingSize, view.pendingScale, view.pendingMoved
+		ResetPending(view)
+		Tell(view, pendingSize, pendingScale, pendingMoved)
 	end
 	-- The map cursor hovers a pin within reach, and lets go of one it hovered; a pin the mouse is on stays hovered.
 	if view.gamepad and (not hovered or hoveredByCursor) then

@@ -190,6 +190,39 @@ function OpenMap.TopLevel()
 	return api.ArtTopLevel()
 end
 
+-- OpenMap's controller view builds its stitched art in its own canvas up to 80 frame levels over it (PadView.lua's
+-- ART_RANGE). A pin there has to stand above that art, and the API gives no art level for this view.
+local PAD_ART_LEVEL = 82
+
+-- The frame level a pin takes on the controller view's canvas, over OpenMap's art built beside our frames.
+---@param canvas Frame
+---@param index? number
+---@return number
+function OpenMap.PadLevel(canvas, index)
+	local base = canvas.GetFrameLevel and canvas:GetFrameLevel() or 0
+	return base + PAD_ART_LEVEL + (index or 1)
+end
+
+-- What the controller view shows, as Canvas reads a map: its canvas is the whole stitched world, sized and scaled
+-- by OpenMap, so a stop's pin wears its zoomed-in size.
+---@param map SPFMapCanvas
+---@param canvas Frame
+---@param mapID? number
+---@return number mapID, number width, number height, number scale, number zoom, number pinScale, boolean stitched
+function OpenMap.PadView(map, canvas, mapID)
+	local scale = canvas:GetScale()
+	if not scale or scale <= 0 then
+		scale = 1
+	end
+	return mapID or map:GetMapID(),
+		canvas:GetWidth() or 0,
+		canvas:GetHeight() or 0,
+		scale,
+		1,
+		map:GetGlobalPinScale() or 1,
+		false
+end
+
 -- Places a journey's world point (continent and yards) on the canvas OpenMap draws now: the controller view's
 -- stitched world, or the stitched map's canvas past the host map. Returns nil when OpenMap draws neither, or
 -- cannot place the point.
