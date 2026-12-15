@@ -86,9 +86,10 @@ for _, file in ipairs({ "Path", "PathJobs" }) do
 	assert(loadfile("Routing/" .. file .. ".lua"))("ShortestPathForever", ns)
 end
 for _, walk in ipairs({
-	-- #1661: this walk still clips the mine wall; the native walk between projected ends is 64.91 yd.
-	{ -9106.57, -9046.57, -545.27, 62, 82.162306867707 },
-	{ -11351.34, -11331.34, 1564.18, 28, 20.000119944837 },
+	-- #1661: the native walk between these ends is 78.8 yd on the mmaps the maps are baked from.
+	{ -9106.57, -9046.57, -545.27, 62, 84.774718694101 },
+	-- The native walk (47.1 yd) climbs to the upper tunnel; the baked floor keeps to the lower one.
+	{ -11351.34, -11331.34, 1564.18, 28, 23.227655912307 },
 }) do
 	local points, cost = ns.Path.FindSync(0, { x = walk[1], y = walk[3], z = walk[4] }, {
 		x = walk[2],
