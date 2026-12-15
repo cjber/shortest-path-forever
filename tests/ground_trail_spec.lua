@@ -226,6 +226,9 @@ local function where(i, x, y, z)
 end
 paint()
 assert(visible() == 9)
+for _, dot in ipairs(textures) do
+	assert(dot.h >= 10 and dot.h <= 24, "the sparkle core stays legible as depth changes")
+end
 where(1, 3, 0, 0)
 where(4, 12, 0, 0)
 where(5, 12, 3, 0.5)

@@ -215,7 +215,8 @@ local function Dot(i, x, y, z)
 		dot:SetBlendMode("ADD")
 		dots[i] = dot
 	end
-	local size = math.min(14, math.max(3, 0.16 * camera.focal / depth))
+	-- Most of the sparkle atlas is a soft halo. Keep the core legible against the street at full camera zoom.
+	local size = math.min(24, math.max(10, 0.6 * camera.focal / depth))
 	dot:SetSize(size * sparkleWidth, size * sparkleHeight)
 	dot:ClearAllPoints()
 	dot:SetPoint("CENTER", frame, "BOTTOMLEFT", px, py)
