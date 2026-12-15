@@ -70,7 +70,7 @@ env.C_Texture = {
 		return { width = 65, height = 67 }
 	end,
 }
-local mounted, outdoors, markerShown = false, true, true
+local mounted, outdoors, markerShown = false, true, nil
 env.GetCVarBool = function(key)
 	return key == "showInGameNavigation" and markerShown
 end
@@ -90,6 +90,12 @@ env.InCombatLockdown = function()
 	return locked
 end
 env.GetCVar = function(key)
+	if key == "showInGameNavigation" then
+		if markerShown == nil then
+			return nil
+		end
+		return markerShown and "1" or "0"
+	end
 	return key == "cameraFov" and tostring(fov) or "0"
 end
 env.GetCameraZoom = function()

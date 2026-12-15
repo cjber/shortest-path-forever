@@ -209,7 +209,8 @@ local function CameraSettings()
 	local fov = tonumber(GetCVar("cameraFov"))
 	focalScale = nil
 	if
-		GetCVarBool("showInGameNavigation")
+		-- Forever can expose the native navigation frame without offering this CVar.
+		GetCVar("showInGameNavigation") ~= "0"
 		and fov
 		and fov > 0
 		and fov < 180
