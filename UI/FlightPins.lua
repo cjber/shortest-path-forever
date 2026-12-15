@@ -61,6 +61,10 @@ function FlightPin:OnAcquired(info)
 	self:SetSize(width, height)
 	ns.Art.Fit(self.Texture, atlas, width, height)
 	ns.Art.Fit(self.HighlightTexture, atlas, width, height)
+	-- An undiscovered point wears its side's boot in grey, so colour reads as known (#1725): the client's own
+	-- taxinode_undiscovered is a bright green boot that players took for the discovered state.
+	self.Texture:SetDesaturated(info.isUndiscovered)
+	self.HighlightTexture:SetDesaturated(info.isUndiscovered)
 	self:SetScalingLimits(1, FlightScaleLimits())
 	self:SetPosition(info.position:GetXY())
 	self:UpdateSuperTracked()
@@ -296,10 +300,11 @@ function Flights:RefreshAllData()
 				position = CreateVector2D(x, y),
 				isUndiscovered = unknown,
 				faction = Enum.FlightPathFaction[node.faction or "Neutral"],
-				-- Native fallback atlases from UiTextureAtlasMember, build 1.60.1.69913.
-				atlasName = unknown and "taxinode_undiscovered" or "taxinode_" .. (node.faction or "Neutral"):lower(),
+				-- Native atlases from UiTextureAtlasMember, build 1.60.1.69913; an undiscovered point keeps its side's and
+				-- is greyed when drawn.
+				atlasName = "taxinode_" .. (node.faction or "Neutral"):lower(),
 			}
-			if native and native.isUndiscovered == unknown and native.atlasName ~= "" then
+			if native and not unknown and not native.isUndiscovered and native.atlasName ~= "" then
 				info.atlasName = native.atlasName
 				info.textureKit = native.textureKit ~= "" and native.textureKit or nil
 			end

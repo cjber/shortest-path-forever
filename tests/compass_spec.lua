@@ -12,7 +12,6 @@ local atlasSizes = {
 	taxinode_alliance = { width = 21, height = 21 },
 	taxinode_horde = { width = 21, height = 21 },
 	taxinode_neutral = { width = 21, height = 21 },
-	taxinode_undiscovered = { width = 21, height = 21 },
 }
 local function noop() end
 local methods = {
@@ -76,6 +75,9 @@ end
 function methods.GetRect() end
 function methods:IsMouseEnabled()
 	return self.mouse
+end
+function methods:SetDesaturated(value)
+	self.desaturated = value
 end
 function methods:SetAtlas(atlas)
 	assert(atlasSizes[atlas], "unverified atlas: " .. atlas)
@@ -492,12 +494,18 @@ ns.RefreshCompass()
 assert(strip.Stop.atlas == "taxinode_alliance")
 stop.undiscovered = true
 step()
-assert(strip.Stop.atlas == "taxinode_undiscovered", "in-place discovery changes must refresh art")
+assert(
+	strip.Stop.atlas == "taxinode_alliance" and strip.Stop.desaturated,
+	"an undiscovered point is its side's boot in grey, refreshed in place"
+)
 -- The node's own side outranks the player's, and one rule draws it on the compass and the tracker alike.
 stop.undiscovered = nil
 ns.TaxiNodes[26].faction = "Neutral"
 ns.RefreshCompass()
-assert(strip.Stop.atlas == "taxinode_neutral", "a neutral flight point keeps the neutral mark")
+assert(
+	strip.Stop.atlas == "taxinode_neutral" and not strip.Stop.desaturated,
+	"a neutral flight point keeps the neutral mark, in colour once discovered"
+)
 assert(strip.Stop.atlas == ns.Art.ModeAtlas("flight", "Neutral"), "the compass and the tracker agree on a flight point")
 assert(ns.Art.ModeAtlas("flight") == "taxinode_horde", "a node with no side falls back to the player's")
 ns.TaxiNodes[26].faction = "Alliance"

@@ -19,6 +19,15 @@ local flightPin = ns.Canvas.Pools(WorldMapFrame).ShortestPathForeverFlightPinTem
  faction = Enum.FlightPathFaction.Alliance, atlasName = "taxinode_alliance",
 })
 assert(flightPin.startScale == 0.5 and flightPin.endScale == 0.6, "flight icons use the selected scale")
+assert(flightPin.Texture.atlas == "taxinode_alliance" and not flightPin.Texture.desaturated,
+ "a known point is in colour")
+local undiscovered = ns.Canvas.Pools(WorldMapFrame).ShortestPathForeverFlightPinTemplate:Acquire({
+ nodeID = 2, name = "Southshore", position = CreateVector2D(0.4, 0.4), isUndiscovered = true,
+ faction = Enum.FlightPathFaction.Alliance, atlasName = "taxinode_alliance",
+})
+assert(undiscovered.Texture.atlas == "taxinode_alliance" and undiscovered.Texture.desaturated,
+ "an undiscovered point is its side's boot in grey, never the green that reads as known (#1725)")
+ns.Canvas.Pools(WorldMapFrame).ShortestPathForeverFlightPinTemplate:Release(undiscovered)
 ns.db.journeyKey = "alt"
 flightPin:OnMouseEnter()
 assert(table.concat(tip, "\n"):find("Alt-click to plan a journey here", 1, true),

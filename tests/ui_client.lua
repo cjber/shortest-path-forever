@@ -248,6 +248,9 @@ local function stubframe()
 		function texture:SetVertexColor(...)
 			self.color = { ... }
 		end
+		function texture:SetDesaturated(v)
+			self.desaturated = v
+		end
 		function texture:SetShown(v)
 			self.hidden = not v
 		end
