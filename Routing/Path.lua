@@ -1615,7 +1615,8 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 	end
 	hk, hv, hn = heldKeys, heldValues, heldSize
 	if job then
-		job.snapped = true
+		-- A batch that snapped may be what a caller waits on before it plans (JourneySearch's unsnapped batches).
+		job.snapped, job.revision = true, job.revision + 1
 	end
 	-- Resolve a short dock/flight-master connector on its own. FindMany shares one frontier among its targets, so a
 	-- single target cannot remove hazard weights from the rest of that frontier.

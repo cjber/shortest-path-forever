@@ -802,6 +802,14 @@ local function RefreshCosts(forced, replace)
 		end
 		return list
 	end
+	local function reachedAny(batch)
+		for _, cost in pairs(batch.costs) do
+			if cost then
+				return true
+			end
+		end
+		return false
+	end
 	local function active(batch, needed)
 		if needed then
 			ns.Path.Resume(batch.job)
@@ -983,15 +991,11 @@ local function RefreshCosts(forced, replace)
 				planned.preview, search.candidate = true, planned
 				active(startBatch, false)
 				local only = #probes == 1 and probes[1]
-				local direct = only and only.batch == startBatch and SamePlace(only.leg.to, goal) and not goalBatch.done
-				if direct then
-					for _, cost in pairs(goalBatch.costs) do
-						if cost then
-							direct = false
-							break
-						end
-					end
-				end
+				local direct = only
+					and only.batch == startBatch
+					and SamePlace(only.leg.to, goal)
+					and not goalBatch.done
+					and not reachedAny(goalBatch)
 				-- A reverse frontier may prove the direct walk impossible before its forward probe does.
 				active(goalBatch, direct)
 				local left = #probes
@@ -1230,8 +1234,14 @@ local function RefreshCosts(forced, replace)
 				return
 			end
 			settle(batch, costs, reason, job)
-			if batch == goalBatch and ruleOutDirect and ns.Path.WalksInto(job, startBatch.point) == false then
-				ruleOutDirect()
+			if batch == goalBatch and ruleOutDirect then
+				if ns.Path.WalksInto(job, startBatch.point) == false then
+					ruleOutDirect()
+				elseif reachedAny(goalBatch) then
+					-- Only a reverse batch that reached no target proves where the goal is walked from (WalksInto), so
+					-- one that has reached a target leaves the direct walk to its probe.
+					active(goalBatch, false)
+				end
 			end
 			if Ground() then
 				return
