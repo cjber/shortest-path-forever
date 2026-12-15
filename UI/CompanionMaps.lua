@@ -33,15 +33,29 @@ local function Signature()
 	return key
 end
 
--- Reuse scan storage as well as the final key. GetChildren returns multiple values, so
--- walking those values directly avoids a fresh child array at every level of a stitched map.
+-- Reuse scan storage as well as the final key. GetChildren returns multiple values, so walk those values in one tail
+-- call per child: indexing the varargs with select in a loop walked the whole list again for every child, and an
+-- OpenMap canvas holds hundreds of them (WFA-13, #1716).
 local scan = { used = 0 }
 local entries, keys = {}, {}
 local Visit
-local function Children(recursive, ...)
-	for index = 1, select("#", ...) do
-		Visit(select(index, ...), recursive)
+local function Children(recursive, child, ...)
+	if child == nil then
+		return
 	end
+	Visit(child, recursive)
+	return Children(recursive, ...)
+end
+
+-- A button or a producer's own leaf pin has no companions below it: only containers are walked into, rather than
+-- every child of every level of a stitched canvas.
+---@param child Frame
+---@return boolean
+local function Container(child)
+	if child.u or child.GetMap or child.pinTemplate then
+		return false
+	end
+	return not (type(child.IsObjectType) == "function" and child:IsObjectType("Button"))
 end
 
 Visit = function(child, recursive)
@@ -81,20 +95,27 @@ Visit = function(child, recursive)
 			end
 			pins[scan.used] = entry
 		end
-	elseif recursive then
+	elseif recursive and Container(child) then
 		Children(true, child:GetChildren())
 	end
 end
 
+-- How often the canvas is read while its view moves, and while it rests: pins an addon puts on its canvas change
+-- when that addon does, not only when the map moves, so an idle map is still read, just less often (#1716).
+local MOVING_SCAN, IDLE_SCAN = 0.25, 1
+local lastScan = 0
+
 -- Read visible pins, rather than private settings: coverage, faction and zoom rules belong to their producer.
 ---@param map SPFMapCanvas
+---@param moving? boolean the map's view moved, was sized or zoomed since the last frame
 ---@return string
-function Maps.Scan(map)
+function Maps.Scan(map, moving)
 	local now = GetTime()
-	if now < nextScan then
+	if now < nextScan and not (moving and now - lastScan >= MOVING_SCAN) then
 		return Signature()
 	end
-	nextScan = now + 0.25
+	lastScan = now
+	nextScan = now + (moving and MOVING_SCAN or IDLE_SCAN)
 	scan.lea = C_AddOns.IsAddOnLoaded("Leatrix_Maps")
 	scan.open = C_AddOns.IsAddOnLoaded("OpenMap") and ns.OpenMapAddon.Stitched()
 	if not scan.lea and not scan.open and not openWaypoint and #pins == 0 then
