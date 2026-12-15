@@ -130,6 +130,7 @@ struct Field
     view.cells = cells.data();
     view.spans = spans.data();
     view.areas = areas.data();
+    view.spanCount = (int)spans.size();
     float const min[3] = { chf.bmin[0], chf.bmin[1], chf.bmin[2] };
     float const max[3] = { tileMaxX, chf.bmax[1], tileMaxZ };
     std::vector<LedgeDrop> found = CollectLedgeDrops(solid, view, min, max);
@@ -222,6 +223,27 @@ int main() {
            std::fabs(drops[0].to[1] - 10) < 0.01f, true);
     expect("the drop falls downhill", drops[0].to[1] < drops[0].from[1], true);
   }
+
+  // a roof over a floor, each above its own landing: the roof's drop must not hide the floor's ledge beneath it
+  Field stacked(16, 6);
+  for (int z = 0; z < 6; ++z) {
+    for (int x = 0; x < 6; ++x) {
+      stacked.floor(x, z, 8, 18.5f);
+      stacked.surface(x, z, 20);
+    }
+    for (int x = 8; x < 16; ++x) {
+      stacked.floor(x, z, 0, 11.5f);
+      stacked.surface(x, z, 12);
+    }
+  }
+  stacked.linkAll();
+  bool roofDrop = false, floorDrop = false;
+  for (LedgeDrop const &drop : stacked.drops()) {
+    roofDrop = roofDrop || std::fabs(drop.from[1] - 20) < 0.01f;
+    floorDrop = floorDrop || std::fabs(drop.from[1] - 8) < 0.01f;
+  }
+  expect("a roof's ledge drops", roofDrop, true);
+  expect("the floor's ledge under it drops too", floorDrop, true);
 
   expect("a wall between ledge and landing yields none", ledge(10, true)->drops().empty(),
          true);

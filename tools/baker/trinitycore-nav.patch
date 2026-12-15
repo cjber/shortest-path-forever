@@ -181,7 +181,7 @@ index a16d1669425eec2d87ebf283079d1acbefa96bc1..9ce24c7113ecbb34cf92f26d07f9ac62
 +
              /// Get the vector coordinate for a specific position
 diff --git a/src/common/mmaps_common/Generator/TileBuilder.cpp b/src/common/mmaps_common/Generator/TileBuilder.cpp
-index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc6438347b5c 100644
+index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b78f9e5ae5 100644
 --- a/src/common/mmaps_common/Generator/TileBuilder.cpp
 +++ b/src/common/mmaps_common/Generator/TileBuilder.cpp
 @@ -25,2 +25,8 @@
@@ -339,7 +339,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
 +            }
 +        }
  
-@@ -138,7 +233,370 @@ namespace MMAP
+@@ -138,7 +233,371 @@ namespace MMAP
          TileResult tileResult = buildMoveMapTile(mapID, tileX, tileY, meshData, bmin, bmax, navMesh->getParams());
 -        if (tileResult.data)
 -            saveMoveMapTileToFile(mapID, tileX, tileY, navMesh, tileResult);
@@ -639,30 +639,29 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
 +        }
 +
 +        // Every walkable surface with no walkable surface within a step in some direction is a ledge edge. Look
-+        // outwards from it for a landing below, keeping one connection per ledge run: a column within one cell of a used
-+        // one is skipped.
++        // outwards from it for a landing below, keeping one connection per ledge run: a surface within a step of a used
++        // ledge's surface, in a column within NAV_DROP_SPACING of it, is skipped. Spacing goes by surface, not column, so
++        // a roof's drop never hides the ledge of a floor beneath it.
 +        static std::vector<LedgeDrop> CollectLedgeDrops(rcHeightfield const& solid, rcCompactHeightfield const& chf, float const (&tileMin)[3], float const (&tileMax)[3])
 +        {
 +            static int const DIRS[4][2] = { { 1, 0 }, { -1, 0 }, { 0, 1 }, { 0, -1 } };
 +            float const climb = float(chf.walkableClimb) * chf.ch;
 +            std::vector<LedgeDrop> drops;
-+            std::vector<char> used(chf.width * chf.height, 0);
++            std::vector<char> used(chf.spanCount, 0);
 +            for (int z = 0; z < chf.height; ++z)
 +                for (int x = 0; x < chf.width; ++x)
 +                {
-+                    if (used[x + z * chf.width])
-+                        continue;
-+
 +                    rcCompactCell const& cell = chf.cells[x + z * chf.width];
 +                    for (int i = cell.index; i < cell.index + cell.count; ++i)
 +                    {
 +                        // drops start on ordinary ground: steep ground already walks down on its own, water is swum
-+                        if (chf.areas[i] != NAV_AREA_GROUND)
++                        if (chf.areas[i] != NAV_AREA_GROUND || used[i])
 +                            continue;
 +
 +                        int const feet = chf.spans[i].y;
 +                        float const surface = SpanSurface(chf, chf.spans[i]);
-+                        for (int d = 0; d < 4; ++d)
++                        bool emitted = false;
++                        for (int d = 0; d < 4 && !emitted; ++d)
 +                        {
 +                            int const dx = DIRS[d][0], dz = DIRS[d][1];
 +                            if (SupportedAt(chf, x + dx, z + dz, surface, climb))
@@ -694,17 +693,19 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
 +                                int const spread = int(NAV_DROP_SPACING / chf.cs + 0.5f);
 +                                for (int uz = z - spread; uz <= z + spread; ++uz)
 +                                    for (int ux = x - spread; ux <= x + spread; ++ux)
-+                                        if (ux >= 0 && uz >= 0 && ux < chf.width && uz < chf.height)
-+                                            used[ux + uz * chf.width] = 1;
++                                    {
++                                        if (ux < 0 || uz < 0 || ux >= chf.width || uz >= chf.height)
++                                            continue;
++
++                                        rcCompactCell const& column = chf.cells[ux + uz * chf.width];
++                                        for (int j = column.index; j < int(column.index + column.count); ++j)
++                                            if (std::fabs(SpanSurface(chf, chf.spans[j]) - surface) <= climb)
++                                                used[j] = 1;
++                                    }
++                                emitted = true;
 +                                break;
 +                            }
-+
-+                            if (used[x + z * chf.width])
-+                                break;
 +                        }
-+
-+                        if (used[x + z * chf.width])
-+                            break;
 +                    }
 +                }
 +
@@ -713,35 +714,35 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
      }
 +    // SPF-DROP-END
  
-@@ -193,3 +651,5 @@ namespace MMAP
+@@ -193,3 +652,5 @@ namespace MMAP
              {
 -                Tile& tile = tiles[x + y * TILES_PER_MAP];
 +                // Only the two completed meshes are needed by the merge. The local
 +                // owner also frees partial intermediates when a Recast stage fails.
 +                Tile tile;
  
-@@ -211,2 +671,3 @@ namespace MMAP
+@@ -211,2 +672,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building heightfield!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -240,2 +701,3 @@ namespace MMAP
+@@ -240,2 +702,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed compacting heightfield!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -243,2 +705,4 @@ namespace MMAP
+@@ -243,2 +706,4 @@ namespace MMAP
  
 +                MarkGroundUnderLiquid(*tile.chf);
 +
                  // build polymesh intermediates
-@@ -247,2 +711,3 @@ namespace MMAP
+@@ -247,2 +712,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed eroding area!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -253,2 +718,3 @@ namespace MMAP
+@@ -253,2 +719,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed filtering area!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -256,2 +722,16 @@ namespace MMAP
+@@ -256,2 +723,16 @@ namespace MMAP
  
 +                // one-way drops off ledges, appended to this tile's own connections
 +                for (LedgeDrop const& drop : CollectLedgeDrops(*tile.solid, *tile.chf, bmin, bmax))
@@ -758,33 +759,33 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
 +                tile.solid = nullptr;
 +
                  if (!rcBuildDistanceField(&m_rcContext, *tile.chf))
-@@ -259,2 +739,3 @@ namespace MMAP
+@@ -259,2 +740,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building distance field!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -265,2 +746,3 @@ namespace MMAP
+@@ -265,2 +747,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building regions!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -272,2 +754,3 @@ namespace MMAP
+@@ -272,2 +755,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building contours!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -280,2 +763,3 @@ namespace MMAP
+@@ -280,2 +764,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building polymesh!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -283,2 +767,5 @@ namespace MMAP
+@@ -283,2 +768,5 @@ namespace MMAP
  
 +                rcFreeContourSet(tile.cset);
 +                tile.cset = nullptr;
 +
                  tile.dmesh = rcAllocPolyMeshDetail();
-@@ -287,2 +774,3 @@ namespace MMAP
+@@ -287,2 +775,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building polymesh detail!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -290,14 +778,9 @@ namespace MMAP
+@@ -290,14 +779,9 @@ namespace MMAP
  
 -                // free those up
 -                // we may want to keep them in the future for debug
@@ -806,7 +807,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
 +                pmmerge[nmerge] = completed.pmesh;
 +                dmmerge[nmerge] = completed.dmesh;
                  nmerge++;
-@@ -310,5 +793,14 @@ namespace MMAP
+@@ -310,5 +794,14 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} alloc iv.polyMesh FAILED!", tileString);
 +            tileResult.failed = true;
 +            return tileResult;
@@ -822,7 +823,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
          }
 -        rcMergePolyMeshes(&m_rcContext, pmmerge.get(), nmerge, *iv.polyMesh);
  
-@@ -318,5 +810,11 @@ namespace MMAP
+@@ -318,5 +811,11 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} alloc m_dmesh FAILED!", tileString);
 +            tileResult.failed = true;
 +            return tileResult;
@@ -835,19 +836,19 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
          }
 -        rcMergePolyMeshDetails(&m_rcContext, dmmerge.get(), nmerge, *iv.polyMeshDetail);
  
-@@ -333,3 +831,5 @@ namespace MMAP
+@@ -333,3 +832,5 @@ namespace MMAP
              {
 -                if (area >= NAV_AREA_MIN_VALUE)
 +                if (area == NAV_AREA_UNDER_LIQUID)
 +                    iv.polyMesh->flags[i] = NAV_UNDER_LIQUID;
 +                else if (area >= NAV_AREA_MIN_VALUE)
                      iv.polyMesh->flags[i] = 1 << (NAV_AREA_MAX_VALUE - area);
-@@ -340,2 +840,4 @@ namespace MMAP
+@@ -340,2 +841,4 @@ namespace MMAP
  
 +        MarkGroundUnderHazard(*iv.polyMesh, lVerts, lTris, lTriFlags, lTriCount);
 +
          // setup mesh parameters
-@@ -362,5 +864,5 @@ namespace MMAP
+@@ -362,5 +865,5 @@ namespace MMAP
  
 -        params.walkableHeight = BASE_UNIT_DIM * config.walkableHeight;    // agent height
 +        params.walkableHeight = config.ch * config.walkableHeight;        // agent height, in vertical cells
@@ -855,43 +856,43 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
 -        params.walkableClimb = BASE_UNIT_DIM * config.walkableClimb;      // keep less that walkableHeight (aka agent height)!
 +        params.walkableClimb = config.ch * config.walkableClimb;          // keep less that walkableHeight (aka agent height)!
          params.tileX = (((bmin[0] + bmax[0]) / 2) - navMeshParams->orig[0]) / GRID_SIZE;
-@@ -399,2 +901,3 @@ namespace MMAP
+@@ -399,2 +902,3 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} Invalid verts-per-polygon value!", tileString);
 +            tileResult.failed = true;
              return tileResult;
-@@ -405,2 +908,3 @@ namespace MMAP
+@@ -405,2 +909,3 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} Too many vertices!", tileString);
 +            tileResult.failed = true;
              return tileResult;
-@@ -429,2 +933,3 @@ namespace MMAP
+@@ -429,2 +934,3 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} No detail mesh to build tile!", tileString);
 +            tileResult.failed = true;
              return tileResult;
-@@ -436,2 +941,3 @@ namespace MMAP
+@@ -436,2 +942,3 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} Failed building navmesh tile!", tileString);
 +            tileResult.failed = true;
              return tileResult;
-@@ -443,3 +949,3 @@ namespace MMAP
+@@ -443,3 +950,3 @@ namespace MMAP
  
 -    void TileBuilder::saveMoveMapTileToFile(uint32 mapID, uint32 tileX, uint32 tileY, dtNavMesh* navMesh,
 +    bool TileBuilder::saveMoveMapTileToFile(uint32 mapID, uint32 tileX, uint32 tileY, dtNavMesh* navMesh,
          TileResult const& tileResult, std::string_view fileNameSuffix)
-@@ -461,3 +967,3 @@ namespace MMAP
+@@ -461,3 +968,3 @@ namespace MMAP
                  TC_LOG_ERROR("maps.mmapgen", "[Map {:04}] [{:02},{:02}]: Failed adding tile to navmesh!", mapID, tileX, tileY);
 -                return;
 +                return false;
              }
-@@ -469,3 +975,3 @@ namespace MMAP
+@@ -469,3 +976,3 @@ namespace MMAP
          std::string fileName = Trinity::StringFormat("{}/mmaps/{:04}_{:02}_{:02}{}.mmtile", m_outputDirectory.generic_string(), mapID, tileX, tileY, fileNameSuffix);
 -        auto file = Trinity::make_unique_ptr_with_deleter<&::fclose>(fopen(fileName.c_str(), "wb"));
 +        FILE* file = fopen(fileName.c_str(), "wb");
          if (!file)
-@@ -473,3 +979,3 @@ namespace MMAP
+@@ -473,3 +980,3 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "[Map {:04}] [{:02},{:02}]: {}: Failed to open {} for writing!", mapID, tileX, tileY, strerror(errno), fileName);
 -            return;
 +            return false;
          }
-@@ -482,6 +988,15 @@ namespace MMAP
+@@ -482,6 +989,15 @@ namespace MMAP
          header.size = uint32(tileResult.size);
 -        fwrite(&header, sizeof(MmapTileHeader), 1, file.get());
 +        bool written = fwrite(&header, sizeof(MmapTileHeader), 1, file) == 1;
@@ -909,12 +910,12 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
 +
 +        return written;
      }
-@@ -508,3 +1023,3 @@ namespace MMAP
+@@ -508,3 +1024,3 @@ namespace MMAP
      /**************************************************************************/
 -    bool TileBuilder::shouldSkipTile(uint32 /*mapID*/, uint32 /*tileX*/, uint32 /*tileY*/) const
 +    bool TileBuilder::shouldSkipTile(uint32 mapID, uint32 tileX, uint32 tileY) const
      {
-@@ -513,3 +1028,45 @@ namespace MMAP
+@@ -513,3 +1029,45 @@ namespace MMAP
  
 -        return true;
 +        // only a tile recorded as proven is skipped; anything else, including a bare mmtile, is rebuilt
@@ -961,7 +962,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
 +
 +        return false;
      }
-@@ -525,7 +1082,8 @@ namespace MMAP
+@@ -525,7 +1083,8 @@ namespace MMAP
          config.cs = tileConfig.BASE_UNIT_DIM;
 -        config.ch = tileConfig.BASE_UNIT_DIM;
 -        // Keeping these 2 slope angles the same reduces a lot the number of polys.
@@ -975,7 +976,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
 +        config.walkableSlopeAngle = m_maxWalkableAngle.value_or(NAV_PLAYER_STEEP_SLOPE);
 +        config.walkableSlopeAngleNotSteep = m_maxWalkableAngleNotSteep.value_or(NAV_PLAYER_SLOPE);
          config.tileSize = tileConfig.VERTEX_PER_TILE;
-@@ -534,6 +1092,6 @@ namespace MMAP
+@@ -534,6 +1093,6 @@ namespace MMAP
          config.maxEdgeLen = tileConfig.VERTEX_PER_TILE + 1;        // anything bigger than tileSize
 -        config.walkableHeight = m_bigBaseUnit ? 3 : 6;
 -        // a value >= 3|6 allows npcs to walk over some fences
@@ -986,7 +987,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..1adaaad02535d3955b5a9fdf8972dc64
 +        config.walkableHeight = 3;
 +        config.walkableClimb = int(NAV_PLAYER_STEP / tileConfig.CELL_HEIGHT);
          config.minRegionArea = rcSqr(60);
-@@ -555,2 +1113,3 @@ namespace MMAP
+@@ -555,2 +1114,3 @@ namespace MMAP
                  config.ch *= 2;
 +                config.walkableClimb /= 2; // keep the player's 2.0 yard step in the doubled vertical cell
                  break;
