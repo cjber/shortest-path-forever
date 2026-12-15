@@ -10,6 +10,13 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.59.6] - 2026-12-15
+
+### Fixed
+
+- Uphill walking directions keep the turn around a ridge when a shortcut would cross the hillside or leave too little room to steer. Thanks to VolomonBeddarm and ubrider for the reports.
+- Walking directions stop at the reachable approach when the last stretch to a map pin crosses blocked ground. Thanks to adamjford for the Riverglades route.
+
 ## [1.59.5] - 2026-12-15
 
 <!-- forever-core-sync -->
