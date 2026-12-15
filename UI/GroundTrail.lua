@@ -143,16 +143,29 @@ end
 local function Calibrate(x, y, pivot, pin, z)
 	local marker = C_Navigation.GetFrame() --[[@as Frame?]]
 	if
-		not (marker and marker.GetEffectiveScale and C_Navigation.HasValidScreenPosition())
+		not (marker and marker:IsShown() and marker.GetEffectiveScale and C_Navigation.HasValidScreenPosition())
 		or C_Navigation.WasClampedToScreen()
 	then
 		return false
 	end
-	if C_Navigation.GetTargetState() ~= Enum.NavigationState.InRange or not ns.NativeMarkerAtPoint(pin) then
+	local state = C_Navigation.GetTargetState()
+	if state == Enum.NavigationState.Occluded or state == Enum.NavigationState.Disabled then
 		return false
 	end
-	-- A native UiMapPoint carries only x and y. Even a route with a known bridge height cannot tell which
-	-- level the game projects there if the decoded cell has more than one.
+	-- Forever can show the owned pin without reporting an intermediate waypoint or an InRange state.
+	local uiMap = C_Map.GetBestMapForUnit("player")
+	if uiMap and canaccessvalue(uiMap) and C_Navigation.GetNextWaypointForMap then
+		local nx, ny = C_Navigation.GetNextWaypointForMap(uiMap)
+		if not (canaccessvalue(nx) and canaccessvalue(ny)) then
+			return false
+		end
+		if nx or ny then
+			local point = nx and ny and ns.WorldPoint(uiMap, nx, ny)
+			if not point or point.map ~= pin.map or (point.x - pin.x) ^ 2 + (point.y - pin.y) ^ 2 > 1 then
+				return false
+			end
+		end
+	end
 	local zoom = GetCameraZoom()
 	local px, py = marker:GetCenter()
 	if not (z and canaccessvalue(px) and canaccessvalue(py) and px and py and zoom > 0) then
@@ -213,14 +226,30 @@ local function Paint()
 	local st = ns.PathGrid.State(map)
 	local pinZ = PinHeight(st, pin)
 	local floor = ns.Floor.Height(map, x, y) or SurfaceAt(st, x, y)
+	local first, along = OnSegment(walk, index, x, y, floor, map)
+	if not first then
+		return 0
+	end
+	local startPoint, bend = walk[first - 1], walk[first]
+	local startZ, bendZ =
+		startPoint.z or SurfaceAt(st, startPoint.x, startPoint.y), bend.z or SurfaceAt(st, bend.x, bend.y)
+	if not floor and startZ and bendZ and not startPoint.jump then
+		floor = startZ + along * (bendZ - startZ)
+	end
+	-- A measured endpoint can identify the pin's level where several surfaces share its map position.
+	if not pinZ then
+		local last = walk[#walk]
+		if last.map == pin.map and last.x == pin.x and last.y == pin.y then
+			pinZ = last.z
+		elseif bend.map == pin.map and bend.x == pin.x and bend.y == pin.y then
+			pinZ = bend.z
+		end
+	end
 	if not floor then
 		return 0
 	end
-	-- The standing third-person camera turns about the torso. The native marker calibrates its actual yaw and
-	-- pitch. The 1.8 yard standing pivot approximates that height across player models.
 	local pivot = floor + 1.8
-	local first, along = OnSegment(walk, index, x, y, floor, map)
-	if not first or not Calibrate(x, y, pivot, pin, pinZ) then
+	if not Calibrate(x, y, pivot, pin, pinZ) then
 		return 0
 	end
 	local used, distance, samples = 0, STEP, 0

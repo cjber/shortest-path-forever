@@ -122,6 +122,9 @@ env.NORMAL_FONT_COLOR = {
 }
 env.WorldFrame = {}
 local marker = {
+	IsShown = function()
+		return true
+	end,
 	GetEffectiveScale = function()
 		return 2
 	end,
@@ -131,7 +134,7 @@ local marker = {
 		return (x + 30) / 2, (y + 20) / 2
 	end,
 }
-env.Enum.NavigationState = { InRange = 0, Occluded = 1 }
+env.Enum.NavigationState = { Invalid = 0, InRange = 2, Occluded = 1, Disabled = 3 }
 env.C_Navigation = {
 	GetFrame = function()
 		return marker
@@ -143,7 +146,7 @@ env.C_Navigation = {
 		return clamped
 	end,
 	GetTargetState = function()
-		return occluded and env.Enum.NavigationState.Occluded or env.Enum.NavigationState.InRange
+		return occluded and env.Enum.NavigationState.Occluded or env.Enum.NavigationState.Invalid
 	end,
 }
 local create = env.CreateFrame
@@ -189,8 +192,13 @@ env.CreateFrame = createTrail
 driver.load("UI/Art.lua")
 driver.load("UI/GroundProjection.lua")
 driver.load("UI/GroundTrail.lua")
-ns.NativeMarkerAtPoint = function(p)
-	return matched and p == pin
+env.C_Navigation.GetNextWaypointForMap = function()
+	if not matched then
+		return 0.1, 0.2
+	end
+end
+ns.WorldPoint = function()
+	return point(-100, 0, 0)
 end
 ns.PointGuideArrow(walk)
 local _, actualWalk, actualIndex = ns.GuideState()
@@ -249,6 +257,11 @@ yaw, pitch, zoom = -0.41, 0.61, 16
 paint()
 where(1, 3, 0, 0)
 where(5, 12, 3, 0.5)
+local priorPitch = pitch
+pitch = -0.15
+paint()
+where(1, 3, 0, 0)
+pitch = priorPitch
 walk[2].jump = 1
 paint()
 assert(visible() == 4, "no line across a jump")
@@ -259,6 +272,18 @@ pin.x = 101
 cell.at[0][-1] = 1
 paint()
 assert(visible() == 0)
+-- A camera pin with no explicit height at a measured walk endpoint takes that endpoint's height.
+local endpoint = point(pin.x, pin.y, 2)
+local endpointWalk = { walk[1], walk[2], endpoint }
+leg.walkPoints = endpointWalk
+ns.PointGuideArrow(endpointWalk)
+paint()
+assert(visible() > 0)
+endpoint.z = nil
+paint()
+assert(visible() == 0)
+leg.walkPoints = walk
+ns.PointGuideArrow(walk)
 cell.at[0][-1] = nil
 pin.x = 100
 paint()
@@ -274,7 +299,7 @@ assert(
 )
 cell.at[1][-1] = 1
 paint()
-assert(visible() == 0, "an unresolved stacked floor underfoot cannot select the player height")
+assert(visible() == 9, "measured segment supplies the underfoot height on stacked ground")
 cell.at[1][-1] = nil
 pin.x, clamped = 101, true
 paint()
