@@ -280,8 +280,29 @@ ns.PointGuideArrow(endpointWalk)
 paint()
 assert(visible() > 0)
 endpoint.z = nil
+local locate = ns.PathGrid.locate
+local endCell = 1615
+ns.PathGrid.locate = function(_, x)
+	return 0, x < 10 and 1622 or x >= 100 and endCell or 1615
+end
+observedFloor = false
+local start = point(-4, 0)
+local measuredStart = point(2, 0, 0)
+local measuredEnd = point(98, -3, 2)
+endpointWalk = { start, measuredStart, walk[2], measuredEnd, endpoint }
+leg.walkPoints = endpointWalk
+ns.PointGuideArrow(endpointWalk)
 paint()
-assert(visible() == 0)
+assert(visible() > 0, "both missing endpoint heights inherit the adjacent measured surface in their own cell")
+endCell = 1616
+paint()
+assert(visible() == 0, "a measured height on another cell cannot resolve the pin")
+endCell = 1615
+measuredEnd.jump = 1
+paint()
+assert(visible() == 0, "a jump cannot carry the departure height onto its landing")
+observedFloor = true
+ns.PathGrid.locate = locate
 leg.walkPoints = walk
 ns.PointGuideArrow(walk)
 cell.at[0][-1] = nil

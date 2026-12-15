@@ -60,6 +60,21 @@ local function SurfaceAt(st, x, y)
 	return nil
 end
 
+-- Each baked surface has one height per cell. The unsnapped first or last point can lack z even though
+-- its neighboring route node identifies the surface in that same cell, including stacked city streets.
+local function SegmentHeights(st, a, b)
+	local za, zb = a.z, b.z
+	if st and a.map == b.map and not a.jump and (za == nil) ~= (zb == nil) then
+		local ak, ac = ns.PathGrid.locate(st, a.x, a.y)
+		local bk, bc = ns.PathGrid.locate(st, b.x, b.y)
+		if ak and ac and ak == bk and ac == bc then
+			return za or zb, zb or za
+		end
+	end
+	return za or SurfaceAt(st, a.x, a.y) or ns.Floor.Height(a.map, a.x, a.y),
+		zb or SurfaceAt(st, b.x, b.y) or ns.Floor.Height(b.map, b.x, b.y)
+end
+
 ---@class SPFTrailPinSample
 ---@field map number
 ---@field x number
@@ -231,8 +246,7 @@ local function Paint()
 		return 0
 	end
 	local startPoint, bend = walk[first - 1], walk[first]
-	local startZ, bendZ =
-		startPoint.z or SurfaceAt(st, startPoint.x, startPoint.y), bend.z or SurfaceAt(st, bend.x, bend.y)
+	local startZ, bendZ = SegmentHeights(st, startPoint, bend)
 	if not floor and startZ and bendZ and not startPoint.jump then
 		floor = startZ + along * (bendZ - startZ)
 	end
@@ -240,14 +254,16 @@ local function Paint()
 	if not pinZ then
 		local last = walk[#walk]
 		if last.map == pin.map and last.x == pin.x and last.y == pin.y then
-			pinZ = last.z
+			local _, endZ = SegmentHeights(st, walk[#walk - 1], last)
+			pinZ = endZ
 		elseif bend.map == pin.map and bend.x == pin.x and bend.y == pin.y then
-			pinZ = bend.z
+			pinZ = bendZ
 		end
 	end
 	if not floor then
 		return 0
 	end
+	-- The standing camera turns about the torso, approximately 1.8 yards above the feet.
 	local pivot = floor + 1.8
 	if not Calibrate(x, y, pivot, pin, pinZ) then
 		return 0
@@ -262,8 +278,7 @@ local function Paint()
 		local length = math.sqrt(dx * dx + dy * dy)
 		if length > 0 then
 			local start = i == first and along * length or 0
-			local za = a.z or SurfaceAt(st, a.x, a.y) or ns.Floor.Height(map, a.x, a.y)
-			local zb = b.z or SurfaceAt(st, b.x, b.y) or ns.Floor.Height(map, b.x, b.y)
+			local za, zb = SegmentHeights(st, a, b)
 			if not (za and zb) then
 				break
 			end
