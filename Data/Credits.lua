@@ -181,6 +181,7 @@ ns.Credits = {
 		{ name = "user_10oietw0rdrgk4le", what = "Hovering the minimap map pin no longer errors" },
 		{ name = "ubrider", what = "Hovering the minimap map pin no longer errors" },
 		{ name = "ubrider", what = "Manual destinations keep priority over RestedXP updates" },
+		{ name = "adamjford", what = "Walking guidance to the reachable approach in Riverglades" },
 		{ name = "ubrider", what = "Steering room on uphill walking routes" },
 		{ name = "Drusangus", what = "An arrow pointing straight to the destination" },
 		{ name = "Drusangus", what = "Native navigation for direct destination guidance" },

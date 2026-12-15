@@ -22,8 +22,10 @@ local RADIUS = 36
 -- The arrow turns around the next step's marker at its native 64 pixels, 32 units, inside the arrow's 36-unit orbit;
 -- an arrived stop's goal pin is the pin's own square 36.
 local ICON_SIZE, STEP_SIZE = 36, 32
--- A bend this close counts as passed, and the arrow turns to the next one.
+-- A bend this close on the same floor counts as passed, and the arrow turns to the next one.
 local PASSED = 25
+-- Heights this close are one floor (Floor.lua's SAME); stacked switchback bends are further apart.
+local SAME_FLOOR = 3
 -- A smoothed walk may have many bends. Keep guidance work independent of its length, even while moving.
 local AIM_AHEAD = 4
 -- The stock place, under the top of the screen; the cast prompt stands there too.
@@ -118,6 +120,32 @@ end
 -- Counter-clockwise from north, like GetPlayerFacing: UnitPosition's first value grows north, its second west.
 local function Bearing(x, y, point)
 	return math.atan2(point.y - y, point.x - x)
+end
+
+-- The player's settled floor height, or nil while unknown, missing or on an old map without Floor data.
+local function PlayerHeight(map, x, y)
+	local floor = ns.Floor
+	return floor and floor.Height and floor.Height(map, x, y) or nil
+end
+
+-- A bend on another floor is not passed by horizontal proximity. Unknown heights keep the old horizontal progress.
+local function SameFloor(height, z)
+	return height == nil or z == nil or math.abs(height - z) <= SAME_FLOOR
+end
+
+local function SegmentHeight(a, b, t)
+	if a.z and b.z then
+		return a.z + t * (b.z - a.z)
+	end
+	return a.z or b.z
+end
+
+-- Distance to the closest point on this leg, and its interpolated floor height.
+local function ProjectLeg(a, b, x, y)
+	local dx, dy = b.x - a.x, b.y - a.y
+	local length = dx * dx + dy * dy
+	local t = length > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) or 0
+	return (a.x + t * dx - x) ^ 2 + (a.y + t * dy - y) ^ 2, SegmentHeight(a, b, t)
 end
 
 -- The shorter way round from a to b, between -pi and pi.
@@ -875,6 +903,39 @@ function ns.ArrivalPinChanged()
 	end
 end
 
+-- Off the bend itself, advance a measured turn only when its shortcut is visible or the player has
+-- joined its outgoing leg. Comparing both legs keeps a nearby switchback from being passed at its foot.
+local function PassedBend(x, y, height)
+	local before, after = path[index - 1], path[index + 1]
+	local distance = (target.x - x) ^ 2 + (target.y - y) ^ 2
+	if distance > PASSED ^ 2 then
+		return false
+	end
+	if
+		distance <= 1 or not (before and before.map == target.map and after.map == target.map and target.z and after.z)
+	then
+		return SameFloor(height, target.z)
+	end
+	local sight = ns.PathGrid and ns.PathGrid.Sight
+	if
+		height == target.z
+		and height == after.z
+		and sight
+		and not target.jump
+		and not after.depth
+		and not target.depth
+	then
+		if sight(target.map, x, y, height, after) then
+			return true
+		end
+	end
+	if not sight and before.z == target.z and after.z == target.z then
+		return SameFloor(height, target.z)
+	end
+	local outgoing, z = ProjectLeg(target, after, x, y)
+	return outgoing <= 1 and outgoing < ProjectLeg(before, target, x, y) and SameFloor(height, z)
+end
+
 -- Advance the bend under way from where the player stands. This is the guide's one progress step: the arrow, the
 -- compass and the public API all read it, so it must not live in a renderer. It runs only from an existing tick or a
 -- read, never from a timer of its own.
@@ -888,10 +949,11 @@ function ns.AdvanceGuide()
 		return false
 	end
 	local advanced = false
+	local height = PlayerHeight(map, x, y)
 	while
 		index < #path
 		and map == target.map
-		and (target.x - x) ^ 2 + (target.y - y) ^ 2 <= PASSED ^ 2
+		and PassedBend(x, y, height)
 		and not BeforeCave(path[index - 1], target, x, y, map)
 	do
 		index = index + 1
@@ -912,19 +974,23 @@ function ns.RefreshGuideStops()
 	BuildSuffix()
 	index = 1
 	local x, y, _, map = ns.JourneyPosition()
-	local nearest
-	-- Guide may be restarted halfway along a walk: it resumes at the nearest bend.
+	local height = x and y and map and PlayerHeight(map, x, y) or nil
+	local nearest, fallback, fallbackAt
+	-- Guide may be restarted halfway along a walk: it resumes at the nearest bend on the player's floor.
 	for i = 2, #(path or {}) do
 		local a, b = path[i - 1], path[i]
-		local dx, dy = b.x - a.x, b.y - a.y
-		local length = dx * dx + dy * dy
-		if x and map == a.map and map == b.map then
-			local t = length > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) or 0
-			local off = (a.x + t * dx - x) ^ 2 + (a.y + t * dy - y) ^ 2
-			if not nearest or off < nearest then
+		if x and y and map == a.map and map == b.map then
+			local off, z = ProjectLeg(a, b, x, y)
+			if not fallback or off < fallback then
+				fallback, fallbackAt = off, i
+			end
+			if SameFloor(height, z) and (not nearest or off < nearest) then
 				index, nearest = i, off
 			end
 		end
+	end
+	if not nearest and fallbackAt then
+		index = fallbackAt
 	end
 	target = path and path[index]
 	if path ~= previousPath or target ~= previousTarget then

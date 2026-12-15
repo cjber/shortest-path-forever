@@ -287,6 +287,8 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 	local offroad = hz and hz.roadFactor or OFFROAD
 	-- No road record means unpainted ground; it does not switch the preference off.
 	local roadsOn = hz and hz.roads and offroad ~= 1
+	local links = st.links[k]
+	local room = st.fmt >= 4 and (links.clearance or links.clearanceWet or links.clearancePlanes)
 	local roadExtra = offroad - 1
 	tree.gen = tree.gen + 1
 	local gen = tree.gen
@@ -346,6 +348,18 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 		if not previous or gv < previous then
 			g[i], r[i], par[i], stamp[i] = gv, ru + step, u, gen
 			push(gv, v)
+		elseif room and gv == previous and ru + step == r[i] then
+			-- The same prefix and the same arrival labels leave only the two steps around this corner to compare.
+			local old, common = par[i], par[ui]
+			if old ~= u and common >= 0 and par[old + 1] == common then
+				local from, to = common, v
+				if reverse then
+					from, to = to, from
+				end
+				if Grid.widerAscent(C, links, val, z, from, old, u, to) then
+					par[i] = u
+				end
+			end
 		end
 	end
 
@@ -1226,11 +1240,11 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	local startOK, startTime = clearEnd(st, P, 1, from, true, P.w[1] > 0, limitOver(P, 1, 1), nil, true)
 	local goalOK, goalTime =
 		clearEnd(st, P, n, to, false, P.w[n] - (P.w[n - 1] or 0) > 0, limitOver(P, n, n), nil, true)
-	local snappedGoal = false
-	-- With a known goal floor, a failed directed connector must end on the reachable approach.
-	if job.snapGoal or (st.fmt >= 4 and to.z ~= nil and not goalOK) then
+	-- A failed directed approach stops at the last reachable surface, even when a map click has no height.
+	local snappedGoal = st.fmt >= 4 and not goalOK
+	if job.snapGoal and not snappedGoal then
 		local _, _, _, goalNode = own(st, to)
-		snappedGoal = (goalNode ~= nil and not goalOK) or (job.snapGoal == true and goalNode == nil)
+		snappedGoal = not goalOK or goalNode == nil
 	end
 	-- P.t is the refined walk's real running-yard prefix, independent of reported/cached search cost.
 	local chordBudget = startOK and goalOK and startTime + P.t[n] - P.t[1] + goalTime

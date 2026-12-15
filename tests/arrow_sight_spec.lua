@@ -96,6 +96,14 @@ install(true)
 points = walk()
 aimAt(points[1], points, points[2], "a wall blocks both later bends")
 
+-- Inside the normal arrival radius the corner still separates the player from the next leg.
+local closeTurn = { point(10, 10), point(12, 10), point(12, 12) }
+driver.move(closeTurn[1])
+ns.PointGuideArrow(closeTurn)
+assert(ns.GuideState() == closeTurn[2], "the arrow advances through a wall before the turn")
+driver.move(point(12, 10.4))
+assert(ns.GuideState() == closeTurn[3], "a player already on the outgoing leg can continue")
+
 install(nil, { { 15, 12, 40, 1, 0 } })
 points = walk()
 aimAt(points[1], points, points[3], "an intervening stacked floor rules out the farther aim")
@@ -114,4 +122,12 @@ assert(ns.PathGrid.grid(state, 1))
 frame.angle = nil
 frame:OnUpdate(0.1)
 assert(ns.GuideTargets() == points[3] and frame.angle > 0, "the next tick can use the decoded cluster")
+-- A restarted guide can be horizontally nearer the upper return leg of a switchback.
+local hillside = { point(10, 10), point(10, 20), point(11, 20, 30), point(11, 10, 30) }
+driver.move(point(10.65, 15))
+ns.PointGuideArrow(hillside)
+assert(ns.GuideState() == hillside[2], "restart must choose the leg on the player's floor")
+ns.Floor.Height = function() end
+ns.RefreshGuideStops()
+assert(ns.GuideState() == hillside[4], "restart without a known floor uses the nearest leg")
 print("arrow_sight_spec: ok")

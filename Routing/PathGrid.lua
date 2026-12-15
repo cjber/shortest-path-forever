@@ -2064,6 +2064,36 @@ local function dryBlocked(links, node, direction, layer, offCentre)
 		)
 end
 
+-- Compare two equal-cost, two-step walks. Ordinary dry base steps have directed clearance records.
+-- A scripted link, a floor or a step whose dry centreline is unverified keeps its original search order.
+local function narrowRise(C, links, val, z, a, b)
+	if a >= C * C or b >= C * C or links[a + 1] or val[a + 1] ~= 1 or val[b + 1] ~= 1 then
+		return nil
+	end
+	local dy = b % C - a % C
+	local dx = (b - a - dy) / C
+	local d = DIRECTION[(dx + 1) * 3 + dy + 1]
+	if not d or dryBlocked(links, a, d, 0, false) then
+		return nil
+	end
+	local rise = z[b + 1] - z[a + 1]
+	return rise > 0 and dryBlocked(links, a, d, 0, true) and rise or 0
+end
+
+local function widerAscent(C, links, val, z, from, old, via, to)
+	if z[from + 1] >= z[old + 1] and z[old + 1] >= z[to + 1] then
+		return false
+	end
+	local first = narrowRise(C, links, val, z, from, old)
+	local last = narrowRise(C, links, val, z, old, to)
+	if not first or not last or first + last == 0 then
+		return false
+	end
+	local left = narrowRise(C, links, val, z, from, via)
+	local right = narrowRise(C, links, val, z, via, to)
+	return left and right and left + right < first + last
+end
+
 -- Every node one step (dx, dy) on from node of cluster k at global cell (gx, gy) lands on, as search() expands it:
 -- the base surface's own step, then each of the node's floor links with that offset. They go into outK and outN from
 -- index 1, and the count is returned. One step can land on several surfaces (a stair beside the drop off its side),
@@ -3072,6 +3102,7 @@ ns.PathGrid = {
 	toward = toward,
 	bare = bare,
 	neighbours = neighbours,
+	widerAscent = widerAscent,
 	Hold = Hold,
 	Running = Running,
 	Release = Release,

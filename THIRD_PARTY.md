@@ -230,6 +230,7 @@ Credit for the reports and requests behind the addon.
 | user\_10oietw0rdrgk4le | Hovering the minimap map pin no longer errors | CurseForge; #824 |
 | ubrider | Hovering the minimap map pin no longer errors | CurseForge; #824 |
 | ubrider | Manual destinations keep priority over RestedXP updates | CurseForge; #905 |
+| adamjford | Walking guidance to the reachable approach in Riverglades | #1491; #1732 |
 | ubrider | Steering room on uphill walking routes | CurseForge thread 8777833; #1283, #1732 |
 | Drusangus | An arrow pointing straight to the destination | CurseForge; #904 |
 | Drusangus | Native navigation for direct destination guidance | CurseForge thread 8721920; #940 |
