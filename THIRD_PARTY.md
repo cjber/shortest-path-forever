@@ -108,6 +108,7 @@ Credit for the reports and requests behind the addon.
 | user\_g496wu46adiwjuc5 | Hearthstone map button respects Use Hearthstone | CurseForge thread 8732965; #951 |
 | emmiehbun | Walking routes over Westfall ridges | CurseForge thread 8733369; #950 |
 | VolomonBeddarm | Walking routes up impassable Barrens terrain | CurseForge thread 8724226; #897 |
+| VolomonBeddarm | Uphill guidance around Barrens ridges | CurseForge thread 8724226; #1732 |
 | zhega | Nearby services can show only learned professions | CurseForge thread 8727763, #914 |
 | [catubba](https://github.com/catubba) | Journey legs name where they start and end; journey and guidance places carry height | GitHub; #782, #959 |
 | Hatemost | Resume the RestedXP guide from a macro | CurseForge thread 8697686; #786 |
@@ -229,6 +230,7 @@ Credit for the reports and requests behind the addon.
 | user\_10oietw0rdrgk4le | Hovering the minimap map pin no longer errors | CurseForge; #824 |
 | ubrider | Hovering the minimap map pin no longer errors | CurseForge; #824 |
 | ubrider | Manual destinations keep priority over RestedXP updates | CurseForge; #905 |
+| ubrider | Steering room on uphill walking routes | CurseForge thread 8777833; #1283, #1732 |
 | Drusangus | An arrow pointing straight to the destination | CurseForge; #904 |
 | Drusangus | Native navigation for direct destination guidance | CurseForge thread 8721920; #940 |
 | cwebbx | Journeys start from a focused quest or map pin | CurseForge; #687 |
