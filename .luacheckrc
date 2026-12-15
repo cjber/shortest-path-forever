@@ -113,6 +113,8 @@ read_globals = {
 	"UnitIsUnit",
 	"UnitName",
 	"UnitOnTaxi",
+	"IsFlying",
+	"UnitInVehicle",
 	"UnitPosition",
 	"UnitIsDeadOrGhost",
 	"UnitIsGhost",

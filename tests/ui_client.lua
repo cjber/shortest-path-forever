@@ -637,6 +637,12 @@ end
 _G.UnitOnTaxi = function()
 	return onTaxi
 end
+_G.IsFlying = function()
+	return false
+end
+_G.UnitInVehicle = function()
+	return false
+end
 -- Floor.lua: outdoors and dry unless a UI check says otherwise.
 _G.IsIndoors = function()
 	return false

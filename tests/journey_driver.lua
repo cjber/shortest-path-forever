@@ -133,6 +133,8 @@ local env = setmetatable({
 	end,
 	C_Navigation = { GetFrame = noop },
 	UnitOnTaxi = noop,
+	IsFlying = noop,
+	UnitInVehicle = noop,
 	InCombatLockdown = noop,
 	UnitFactionGroup = function()
 		return ns.faction or "Alliance"

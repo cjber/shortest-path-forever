@@ -26,6 +26,21 @@ local function move(d, x)
 end
 
 local cases = {
+	["flying over a stop without a walking route"] = function()
+		for _, held in ipairs({ false, true }) do
+			local d, ns, _, goal, drawn = setup("unreachable", held)
+			local flying = true
+			d.env.UnitOnTaxi = function()
+				return flying
+			end
+			move(d, goal.x)
+			d.update(0.2)
+			assert(drawn() == goal and not ns.JourneyGuide.Paused(), "the bearing survives a flyover")
+			flying = false
+			d.update(0.2)
+			assert(not drawn() and ns.HasJourney() == held, "after landing the stop arrives or holds")
+		end
+	end,
 	["ordinary failures"] = function()
 		for _, reason in ipairs({ "offmesh", "outside", "unreachable", "error" }) do
 			local _, ns, _, goal, drawn = setup(reason)
@@ -146,8 +161,8 @@ local failures = {}
 for name, run in pairs(cases) do
 	local ok, message = pcall(run)
 	if not ok then
-		failures[#failures + 1] = name .. ": " .. message
+		failures[#failures + 1] = name .. ": " .. tostring(message)
 	end
 end
 assert(#failures == 0, table.concat(failures, "\n"))
-print("journey_bearing_spec: seven fallback, retry and lifecycle cases passed")
+print("journey_bearing_spec: fallback, retry and lifecycle cases passed")
