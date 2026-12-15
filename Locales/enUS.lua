@@ -11,6 +11,8 @@ local L = setmetatable({}, {
 ns.L = L
 
 L["/path clear - end the current journey"] = "/path clear - end the current journey"
+L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
+	"/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"
 L["stop guiding"] = "stop guiding"
 L["guide this journey"] = "guide this journey"
 L["show it on the map"] = "show it on the map"

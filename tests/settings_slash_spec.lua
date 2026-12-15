@@ -53,4 +53,45 @@ end
 env.SlashCmdList.SHORTESTPATHFOREVER("help")
 assert(table.concat(help, "\n"):find("/path clear - end the current journey", 1, true), "help lists /path clear")
 
+local guides = {
+	mountbound = "Mountbound",
+	restedxp = "RestedXP guide",
+	guidelime = "Guidelime",
+	openxp = "OpenXP guide",
+	dugi = "Dugi Guides",
+}
+local calls, hasStep = {}, true
+for _, name in ipairs({ "Mountbound", "RestedXP", "Guidelime", "OpenXP", "Dugi" }) do
+	ns["Resume" .. name] = function()
+		calls[#calls + 1] = name:lower()
+		return hasStep
+	end
+end
+local first = #h.registered + 1
+setfenv(assert(loadfile("UI/Settings.lua")), env)("ShortestPathForever", ns)
+local actions = {}
+for index = first, #h.registered do
+	local row = h.registered[index].initializer
+	if row.kind == "button" and row.description == "Resume guide" then
+		actions[row.name] = row.callback
+	end
+end
+for word, label in pairs(guides) do
+	assert(actions[label], label .. " has a Resume guide button")()
+	env.SlashCmdList.SHORTESTPATHFOREVER("resume " .. word)
+	assert(#calls == 2 and calls[1] == word and calls[2] == word, "the macro resumes the same guide as " .. label)
+	calls = {}
+end
+env.SlashCmdList.SHORTESTPATHFOREVER("resume unknown")
+assert(#calls == 0 and help[#help]:find("/path resume", 1, true), "unknown guides print usage")
+
+hasStep = false
+env.SlashCmdList.SHORTESTPATHFOREVER("resume OpenXP")
+assert(help[#help] == "That guide has no step to follow.", "a guide with no step explains the result")
+env.SlashCmdList.SHORTESTPATHFOREVER("resume")
+assert(help[#help]:find("/path resume", 1, true), "a bare resume lists its guide names")
+help = {}
+env.SlashCmdList.SHORTESTPATHFOREVER("help")
+assert(table.concat(help, "\n"):find("/path resume <guide>", 1, true), "help includes the macro syntax")
+
 print("settings slash commands: ok")
