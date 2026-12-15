@@ -76,9 +76,9 @@
       }
     },
     "luals": {
-      "version": "3.19.2",
+      "version": "3.19.4",
       "url": "https://github.com/LuaLS/lua-language-server/releases/download/{version}/lua-language-server-{version}-linux-x64.tar.gz",
-      "sha256": "93ad326b10f6c00911dd8c450fa098332dbd8f9f45d1052f5636a2d54479b947",
+      "sha256": "a43117ea088ff99c5b312e57c2d491d5fe4d31c9014550778d95aee1e356a558",
       "upstream": {
         "kind": "github-release",
         "repo": "LuaLS/lua-language-server",
@@ -86,9 +86,9 @@
       }
     },
     "stylua": {
-      "version": "2.6.0",
+      "version": "2.7.0",
       "url": "https://github.com/JohnnyMorganz/StyLua/releases/download/v{version}/stylua-linux-x86_64.zip",
-      "sha256": "a485f72bbfa22e4642e77a84b5edc2611a5cab7477b34e2e709dd8f78e919895",
+      "sha256": "0614b17b21f02f8ac6f39723c5a2f1920c3421ecefa4e5a79e0e7a871d821849",
       "upstream": {
         "kind": "github-release",
         "repo": "JohnnyMorganz/StyLua",
