@@ -137,7 +137,7 @@ local function FindWalk(planned, leg, key, water, done)
 				entry.done()
 			end
 		end
-	end, water, hazards)
+	end, water, hazards, leg.to.z == nil and "blocked" or nil)
 	pathJobs[job], walkJobs[key], job.onError = true, job, ns.JourneySearch.JobFailed
 end
 

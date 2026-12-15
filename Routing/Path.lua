@@ -1240,11 +1240,13 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	local startOK, startTime = clearEnd(st, P, 1, from, true, P.w[1] > 0, limitOver(P, 1, 1), nil, true)
 	local goalOK, goalTime =
 		clearEnd(st, P, n, to, false, P.w[n] - (P.w[n - 1] or 0) > 0, limitOver(P, n, n), nil, true)
-	-- A failed directed approach stops at the last reachable surface, even when a map click has no height.
-	local snappedGoal = st.fmt >= 4 and not goalOK
-	if job.snapGoal and not snappedGoal then
+	local snappedGoal = false
+	if job.snapGoal == "blocked" and st.fmt >= 4 and not goalOK then
+		-- A drawn map pin may cross a disconnected surface on the way into its unmeasured goal cell.
+		snappedGoal = true
+	elseif job.snapGoal == true or (st.fmt >= 4 and to.z ~= nil and not goalOK) then
 		local _, _, _, goalNode = own(st, to)
-		snappedGoal = not goalOK or goalNode == nil
+		snappedGoal = (goalNode ~= nil and not goalOK) or (job.snapGoal == true and goalNode == nil)
 	end
 	-- P.t is the refined walk's real running-yard prefix, independent of reported/cached search cost.
 	local chordBudget = startOK and goalOK and startTime + P.t[n] - P.t[1] + goalTime

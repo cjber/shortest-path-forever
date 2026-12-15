@@ -150,4 +150,15 @@ assert(ns.GuideState() == slope[2], "guidance keeps the uphill turn on approach"
 player = point(12.6, 12, 24)
 driver.move(player)
 assert(ns.GuideState() == slope[3], "a clear graded walk advances a rounded uphill corner")
+-- On an unread grid with no settled height the guide can recover after the bend falls outside its arrival radius.
+map = map + 1
+ns.Floor.Height = function() end
+for _, side in ipairs({ 11.4, 12.6 }) do
+	local missed = { point(9, 10), point(12, 10), point(12, 17) }
+	driver.move(missed[1])
+	ns.PointGuideArrow(missed)
+	assert(ns.GuideState() == missed[2], "an unobserved corner must still be taken on approach")
+	driver.move(point(side, 15))
+	assert(ns.GuideState() == missed[3], "either side of the outgoing leg can recover without a terrain decode")
+end
 print("arrow_sight_spec: ok")

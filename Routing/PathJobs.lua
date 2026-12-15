@@ -237,7 +237,7 @@ end
 ---@param callback fun(points: SPFWalkPoints?, cost: number|string, job: SPFPathJob)
 ---@param waterWalking? boolean
 ---@param hazards? SPFHazards
----@param snapGoal? boolean End at the final walking node when the requested goal cannot be reached directly.
+---@param snapGoal? boolean|"blocked" True ends off-mesh goals on the grid. "blocked" keeps a clear off-mesh approach.
 ---@return SPFPathJob
 function Path.Find(map, from, to, callback, waterWalking, hazards, snapGoal)
 	return enqueue({

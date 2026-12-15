@@ -140,7 +140,7 @@ SearchWalk = function(hop)
 			SearchWalk(following)
 		end
 		Schedule()
-	end, (ns.JourneyWaterWalking()))
+	end, ns.JourneyWaterWalking(), nil, walk.leg.to.z == nil and "blocked" or nil)
 end
 
 Step = function()

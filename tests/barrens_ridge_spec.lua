@@ -22,10 +22,18 @@ for _, file in ipairs({ "UI/Art.lua", "UI/Mover.lua", "UI/TurnAround.lua", "UI/C
 	driver.load(file)
 end
 driver.move(from)
+ns.db.guideStops = true
+local height = from.z
+ns.Floor = ns.Floor or {}
+ns.Floor.Height = function()
+	return height
+end
 ns.PointGuideArrow(points)
 local target = ns.GuideTargets()
 assert(target and (target.x - to.x) ^ 2 + (target.y - to.y) ^ 2 > 1, "the guide points straight up the ridge")
+assert(target == ns.GuideState(), "the default compass follows the same measured turn as the arrow")
 for _, point in ipairs(points) do
+	height = point.z
 	driver.move(point)
 	ns.AdvanceGuide()
 end

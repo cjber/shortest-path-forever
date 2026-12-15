@@ -908,18 +908,26 @@ end
 local function PassedBend(x, y, height)
 	local before, after = path[index - 1], path[index + 1]
 	local distance = (target.x - x) ^ 2 + (target.y - y) ^ 2
-	if distance > PASSED ^ 2 then
-		return false
-	end
 	if
 		distance <= 1 or not (before and before.map == target.map and after.map == target.map and target.z and after.z)
 	then
-		return SameFloor(height, target.z)
+		return distance <= PASSED ^ 2 and SameFloor(height, target.z)
 	end
 	local outgoing, z = ProjectLeg(target, after, x, y)
 	local onNext = outgoing < ProjectLeg(before, target, x, y) and SameFloor(height, z)
-	if onNext and outgoing <= 1 then
-		return true
+	if onNext then
+		if outgoing <= 1 then
+			return true
+		end
+		-- A missed turn may already be behind the player, even beyond its arrival radius.
+		-- Being closer to the next waypoint than to the bend puts the player in the far half of the outgoing leg.
+		local remaining = (after.x - x) ^ 2 + (after.y - y) ^ 2
+		if remaining < distance and outgoing <= math.min(PASSED, ns.db.offPathTolerance or PASSED) ^ 2 then
+			return true
+		end
+	end
+	if distance > PASSED ^ 2 then
+		return false
 	end
 	local level = before.z == target.z and target.z == after.z
 	local sight = ns.PathGrid and ns.PathGrid.Sight
@@ -1149,7 +1157,7 @@ function ns.SetArrowScale(value)
 	end
 end
 
--- The compass shares the arrow's clear aim when it has one. Otherwise it follows the map's choice of markers.
+-- On measured walks the compass shares the arrow's turn, including when terrain blocks its look-ahead.
 function ns.GuideTargets()
 	if bearingOnly then
 		return nil
@@ -1159,8 +1167,8 @@ function ns.GuideTargets()
 		if ns.db.arrowDirect ~= true then
 			local x, y, _, map = ns.JourneyPosition()
 			local aim, last = SightAim(x, y, map)
-			if aim then
-				return aim, not ns.db.guideStops and path[last + 1] or nil, stepEnd, destination
+			if aim or target.z then
+				return aim or target, not ns.db.guideStops and path[(last or index) + 1] or nil, stepEnd, destination
 			end
 		end
 		if ns.db.guideStops then
