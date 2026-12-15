@@ -38,11 +38,7 @@ local function CurrentWalk()
 end
 
 -- Only a single surface can supply a missing height. Reading an already decoded cell never schedules a search.
-local function SingleSurface(st, point)
-	if not st then
-		return nil
-	end
-	local k, cell = ns.PathGrid.locate(st, point.x, point.y)
+local function SingleSurface(st, k, cell)
 	if not (k and cell and st.val[k]) then
 		return nil
 	end
@@ -54,6 +50,66 @@ local function SingleSurface(st, point)
 	end
 	local node = base or upper
 	return node and st.z[k][node + 1] or nil
+end
+
+local function SurfaceAt(st, x, y)
+	if st then
+		local k, cell = ns.PathGrid.locate(st, x, y)
+		return SingleSurface(st, k, cell)
+	end
+	return nil
+end
+
+---@class SPFTrailPinSample
+---@field map number
+---@field x number
+---@field y number
+---@field height? number
+---@field job? SPFPathJob
+---@type SPFTrailPinSample?
+local pinSample
+
+local function ForgetPin()
+	local sample = pinSample
+	pinSample = nil
+	if sample and sample.job then
+		ns.Path.Cancel(sample.job)
+	end
+end
+
+-- The walking search evicts distant clusters once idle. Keep just this native pin's measured height across
+-- eviction. A new pin outside the resident cells queues one budgeted decode without claiming Floor's tile pins.
+local function PinHeight(st, pin)
+	if pinSample and pinSample.map == pin.map and pinSample.x == pin.x and pinSample.y == pin.y then
+		return pinSample.height
+	end
+	ForgetPin()
+	if not st then
+		return nil
+	end
+	---@type SPFTrailPinSample
+	local sample = { map = pin.map, x = pin.x, y = pin.y }
+	pinSample = sample
+	local k, cell = ns.PathGrid.locate(st, pin.x, pin.y)
+	if k and cell then
+		if ns.PathGrid.Ready(st, k) then
+			sample.height = SingleSurface(st, k, cell)
+		else
+			sample.job = ns.Path.Decode(pin.map, { k }, function(_, reason)
+				if pinSample ~= sample then
+					return
+				end
+				sample.job = nil
+				local owned = CurrentWalk() and ns.JourneyGuide.TrailWaypoint()
+				if not owned or owned.map ~= sample.map or owned.x ~= sample.x or owned.y ~= sample.y then
+					pinSample = nil
+				elseif not reason then
+					sample.height = SingleSurface(st, k, cell)
+				end
+			end)
+		end
+	end
+	return sample.height
 end
 
 -- Seed from the journey's height-aware segment match once per new walk. After joining, only the next adjacent
@@ -84,7 +140,7 @@ local function OnSegment(walk, limit, x, y, z, map)
 	return nil
 end
 
-local function Calibrate(x, y, pivot, pin, st)
+local function Calibrate(x, y, pivot, pin, z)
 	local marker = C_Navigation.GetFrame() --[[@as Frame?]]
 	if
 		not (marker and marker.GetEffectiveScale and C_Navigation.HasValidScreenPosition())
@@ -97,7 +153,7 @@ local function Calibrate(x, y, pivot, pin, st)
 	end
 	-- A native UiMapPoint carries only x and y. Even a route with a known bridge height cannot tell which
 	-- level the game projects there if the decoded cell has more than one.
-	local z, zoom = SingleSurface(st, pin), GetCameraZoom()
+	local zoom = GetCameraZoom()
 	local px, py = marker:GetCenter()
 	if not (z and canaccessvalue(px) and canaccessvalue(py) and px and py and zoom > 0) then
 		return false
@@ -142,7 +198,11 @@ end
 local function Paint()
 	local walk = CurrentWalk()
 	local pin = walk and ns.JourneyGuide.TrailWaypoint()
-	if not walk or not pin or IsSwimming() or IsFalling() then
+	if not walk or not pin then
+		ForgetPin()
+		return 0
+	end
+	if IsSwimming() or IsFalling() then
 		return 0
 	end
 	local _, source, index = ns.GuideState()
@@ -151,7 +211,8 @@ local function Paint()
 		return 0
 	end
 	local st = ns.PathGrid.State(map)
-	local floor = ns.Floor.Height(map, x, y)
+	local pinZ = PinHeight(st, pin)
+	local floor = ns.Floor.Height(map, x, y) or SurfaceAt(st, x, y)
 	if not floor then
 		return 0
 	end
@@ -159,7 +220,7 @@ local function Paint()
 	-- pitch. The 1.8 yard standing pivot approximates that height across player models.
 	local pivot = floor + 1.8
 	local first, along = OnSegment(walk, index, x, y, floor, map)
-	if not first or not Calibrate(x, y, pivot, pin, st) then
+	if not first or not Calibrate(x, y, pivot, pin, pinZ) then
 		return 0
 	end
 	local used, distance, samples = 0, STEP, 0
@@ -172,8 +233,8 @@ local function Paint()
 		local length = math.sqrt(dx * dx + dy * dy)
 		if length > 0 then
 			local start = i == first and along * length or 0
-			local za = a.z or SingleSurface(st, a) or ns.Floor.Height(map, a.x, a.y)
-			local zb = b.z or SingleSurface(st, b) or ns.Floor.Height(map, b.x, b.y)
+			local za = a.z or SurfaceAt(st, a.x, a.y) or ns.Floor.Height(map, a.x, a.y)
+			local zb = b.z or SurfaceAt(st, b.x, b.y) or ns.Floor.Height(map, b.x, b.y)
 			if not (za and zb) then
 				break
 			end
@@ -265,6 +326,7 @@ function ns.RefreshGroundTrail()
 			elapsed = 1
 		else
 			frame:SetScript("OnUpdate", nil)
+			ForgetPin()
 			HideFrom(0)
 			frame:Hide()
 		end

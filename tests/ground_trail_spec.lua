@@ -50,20 +50,34 @@ ns.JourneyGuide = {
 		return owned and pin or nil
 	end,
 }
+local observedFloor = true
 ns.Floor = {
 	Height = function(_, x, y)
-		return x == playerX and y == playerY and playerZ or nil
+		return observedFloor and x == playerX and y == playerY and playerZ or nil
 	end,
 }
-local cell = { val = { [0] = { 1 } }, at = { [0] = {} }, z = { [0] = { pin.z } } }
+local cell = { val = { [0] = { 1 }, { 1 } }, at = { [0] = {}, {} }, z = { [0] = { pin.z }, { 0 } } }
+local decodeRequests = {}
 ns.PathGrid = {
 	State = function()
 		return cell
 	end,
-	locate = function()
-		return 0, 0
+	locate = function(_, x, y)
+		return x == playerX and y == playerY and 1 or 0, 0
+	end,
+	Ready = function(st, k)
+		return st.val[k] ~= nil
 	end,
 }
+ns.Path.Decode = function(map, clusters, done)
+	assert(map == 1 and #clusters == 1 and clusters[1] == 0)
+	local job = { done = done }
+	decodeRequests[#decodeRequests + 1] = job
+	return job
+end
+ns.Path.Cancel = function(job)
+	job.cancelled = true
+end
 env.C_Texture = {
 	GetAtlasInfo = function(name)
 		assert(name == "evergreen-weeklyrewards-reward-unlocked-fx-sparkle01")
@@ -239,11 +253,53 @@ walk[2].jump = 1
 paint()
 assert(visible() == 4, "no line across a jump")
 walk[2].jump = nil
+yaw, pitch, zoom = 0.28, 0.46, 12
 -- The native marker only has x and y: an explicit route z cannot select between a bridge and the path below.
+pin.x = 101
 cell.at[0][-1] = 1
 paint()
 assert(visible() == 0)
 cell.at[0][-1] = nil
+pin.x = 100
+paint()
+assert(visible() == 9)
+-- The idle sweep drops the distant destination cell, while the player's cell stays available. The anchor
+-- remains calibrated without a fresh decode. A new destination queues only one decode even while clamped.
+cell.val[0] = nil
+observedFloor = false
+paint()
+assert(
+	visible() == 9 and #decodeRequests == 0,
+	"cached pin survives eviction and unique ground supplies the local height"
+)
+cell.at[1][-1] = 1
+paint()
+assert(visible() == 0, "an unresolved stacked floor underfoot cannot select the player height")
+cell.at[1][-1] = nil
+pin.x, clamped = 101, true
+paint()
+paint()
+assert(#decodeRequests == 1)
+pin.x = 102
+paint()
+assert(#decodeRequests == 2 and decodeRequests[1].cancelled)
+cell.val[0] = { 1 }
+decodeRequests[1].done(nil, nil)
+clamped = false
+paint()
+assert(visible() == 0, "a cancelled request cannot supply the replacement pin")
+decodeRequests[2].done(nil, nil)
+cell.val[0] = nil
+paint()
+assert(visible() == 9 and #decodeRequests == 2, "decoded height survives a second eviction")
+pin.x = 103
+paint()
+ns.db.groundTrail = false
+ns.RefreshGroundTrail()
+assert(decodeRequests[3].cancelled)
+decodeRequests[3].done(nil, nil)
+cell.val[0], observedFloor, pin.x, ns.db.groundTrail = { 1 }, true, 100, true
+ns.RefreshGroundTrail()
 for _, state in ipairs({ "foreign", "intermediate", "clamped", "invalid", "occluded", "near" }) do
 	owned, matched, clamped, valid, occluded =
 		state ~= "foreign", state ~= "intermediate", state == "clamped", state ~= "invalid", state == "occluded"
