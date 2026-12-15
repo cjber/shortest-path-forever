@@ -63,6 +63,7 @@ class GraphLegalityTest(unittest.TestCase):
             patch.object(gen_nav, "FLOOR_Z", array("f")),
             patch.object(gen_nav, "FLOORS_OF", defaultdict(list)),
             patch.object(gen_nav, "FLOORS_AT", {}),
+            patch.object(gen_nav, "RASTER_AT", {}),
             patch.object(gen_nav, "LINKS", line),
             patch.object(gen_nav, "LINKED_OF", defaultdict(list)),
         ):
@@ -167,6 +168,19 @@ class GraphLegalityTest(unittest.TestCase):
         with self.world({0: (1, 0)}):
             with self.assertRaisesRegex(ValueError, "layer 63"):
                 gen_nav.assemble_floors([(0, [(1, 0)] * 63)], [], directed=True)
+
+    def test_a_sealed_pocket_is_a_floor_by_height_that_nothing_links_or_lands_on(self):
+        # A pruned pocket a drop lands in stays as a marker between the cell's floors. The tiles' links still name
+        # their rasterized layers, so the marker shifts no link, and no drop resolves onto it by height.
+        with self.world({0: (1, 0.0), 1: (1, 0.0)}):
+            gen_nav.assemble_floors(
+                [(0, [(1, 10.0), (1, 30.0)])], [(1, 0, 0, 2, None)], directed=True, sealed={0: [(1, 20.0)]}
+            )
+            at = gen_nav.FLOORS_AT[0]
+            self.assertEqual([gen_nav.FLOOR_Z[n - gen_nav.GW * gen_nav.GH] for n in at], [10.0, 20.0, 30.0])
+            self.assertEqual(list(gen_nav.LINKS[1]), [at[2]], "layer 2 is still the second rasterized floor")
+            self.assertNotIn(at[1], gen_nav.LINKS)
+            self.assertIsNone(gen_nav.surface_node(0, 20.0))
 
     def steps(self, heights, cell, cuts=(), links=None):
         c = gen_nav.CELLS

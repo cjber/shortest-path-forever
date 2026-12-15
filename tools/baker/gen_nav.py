@@ -142,6 +142,10 @@ STANDS = defaultdict(dict)  # cluster -> {node: (x, y) offset in its cell}, for 
 FLOORS_OF = defaultdict(list)  # cluster -> its floor nodes, by (cell, height)
 LINKED_OF = defaultdict(list)  # cluster -> its nodes with LINKS, sorted
 FLOORS_AT = {}  # cell -> its floor nodes, lowest first
+RASTER_AT = {}  # cell -> its rasterized floor nodes, lowest first: the layers the tiles' links and stands name
+# A pocket no walk leaves is cut from the walk, but a drop, fall or portal still lands a player in it: (value, height)
+# floors by cell mark where it stood, with no step or link out, so an endpoint there snaps to it and is unreachable.
+SEALED = defaultdict(list)
 TERRAIN = {}  # cluster -> its terrain field (tools/baker/terrain.py)
 CEILINGS = {}  # cluster -> encoded overhead surfaces
 KINDS = defaultdict(int)  # how the encoded links came out: step bits, one-way records, drops
@@ -1578,6 +1582,10 @@ def value_of(grid, n):
     return grid[n] if n < GW * GH else FLOOR_VAL[n - GW * GH]
 
 
+def z_of(n):
+    return BASE_Z[n] if n < GW * GH else FLOOR_Z[n - GW * GH]
+
+
 def steep_ok(grid, ux, uy, vx, vy):
     """Steep ground (value 3) is walked downhill only, compared on the stored heights the file holds: the runtime's
     own rule, so the graph and the grid it emits cannot disagree about a step."""
@@ -1722,7 +1730,7 @@ def join_parts(grid, cuts, streets, jobs):
             for to in streets[street]:
                 if len(to) == 2:
                     cell, layer = to
-                    parts.add(whole[part[FLOORS_AT[cell][layer - 1] if layer else cell]])
+                    parts.add(whole[part[RASTER_AT[cell][layer - 1] if layer else cell]])
                 elif to in streets and to not in seen:
                     seen.add(to)
                     stack.append(to)
@@ -1735,7 +1743,7 @@ def reset_floors():
     """Empty what assemble_floors fills, so the grid can be assembled again after a tile is rasterized afresh."""
     for a in (FLOOR_CELL, FLOOR_VAL, FLOOR_Z, FLOOR_LAYER):
         del a[:]
-    for d in (LINKS, FREE, WALKS, FLOORS_OF, LINKED_OF, FLOORS_AT, WET_STEPS, NARROW_STEPS, STANDS):
+    for d in (LINKS, FREE, WALKS, FLOORS_OF, LINKED_OF, FLOORS_AT, RASTER_AT, WET_STEPS, NARROW_STEPS, STANDS):
         d.clear()
 
 
@@ -2439,7 +2447,7 @@ def cheaper(old, new):
 def surface_node(c, z):
     """The base or floor node on cell c nearest height z, within CLIMB: a link endpoint's surface."""
     best, gap = c, abs(BASE_Z[c] - z)
-    for n in FLOORS_AT.get(c, ()):
+    for n in RASTER_AT.get(c, ()):
         if abs(FLOOR_Z[n - GW * GH] - z) < gap:
             best, gap = n, abs(FLOOR_Z[n - GW * GH] - z)
     return best if gap < CLIMB else None
@@ -2493,26 +2501,39 @@ class RawLinks:
             yield self.i[n], self.za[n], self.j[n], self.zb[n], cost
 
 
-def assemble_floors(floors, links, *, directed=False):
-    """Build floor nodes and resolve step layers and drop heights to node IDs."""
+def add_floor(c, v, z):
+    node = GW * GH + len(FLOOR_CELL)
+    FLOORS_AT[c].append(node)
+    FLOOR_LAYER.append(len(FLOORS_AT[c]))
+    FLOOR_CELL.append(c)
+    FLOOR_VAL.append(v)
+    FLOOR_Z.append(z)
+    return node
+
+
+def assemble_floors(floors, links, *, directed=False, sealed=None):
+    """Build floor nodes and resolve step layers and drop heights to node IDs. Sealed markers take their place by
+    height among a cell's floors; links and stands name only the rasterized ones."""
     nb = GW * GH
-    at = FLOORS_AT
-    for c, fs in sorted(floors):
-        if directed and len(fs) > 62:
+    cells = dict(floors)
+    for c in sealed or ():
+        cells.setdefault(c, [])
+    for c, fs in sorted(cells.items()):
+        marks = sorted((sealed or {}).get(c, ()), key=lambda m: m[1])
+        if directed and len(fs) + len(marks) > 62:
             raise ValueError(f"Cell {c} has layer 63, which exceeds the runtime link layer limit")
-        at[c] = []
-        for v, z in fs:
-            at[c].append(nb + len(FLOOR_CELL))
-            FLOOR_LAYER.append(len(at[c]))
-            FLOOR_CELL.append(c)
-            FLOOR_VAL.append(v)
-            FLOOR_Z.append(z)
-        FLOORS_OF[cluster_of_cell(c)] += at[c]
+        FLOORS_AT[c], RASTER_AT[c] = [], []
+        for v, z in [*fs, (None, math.inf)]:
+            while marks and marks[0][1] < z:
+                add_floor(c, *marks.pop(0))
+            if v is not None:
+                RASTER_AT[c].append(add_floor(c, v, z))
+        FLOORS_OF[cluster_of_cell(c)] += FLOORS_AT[c]
 
     for i, za, j, zb, cost in links:
         if directed and cost in (None, WET_STEP, NARROW_STEP):
-            a = FLOORS_AT[i][int(za) - 1] if za else i
-            b = FLOORS_AT[j][int(zb) - 1] if zb else j
+            a = RASTER_AT[i][int(za) - 1] if za else i
+            b = RASTER_AT[j][int(zb) - 1] if zb else j
         else:
             a, b = surface_node(i, za), surface_node(j, zb)
         if a is None or b is None:
@@ -2537,7 +2558,7 @@ def assemble_floors(floors, links, *, directed=False):
     for n in sorted(LINKS):
         LINKED_OF[cluster_of_cell(n)].append(n)
     print(
-        f"floors {len(FLOOR_CELL)} on {len(at)} cells, linked nodes {len(LINKS)}, "
+        f"floors {len(FLOOR_CELL)} on {len(FLOORS_AT)} cells, linked nodes {len(LINKS)}, "
         f"links {sum(map(len, LINKS.values()))}",
         flush=True,
     )
@@ -2920,11 +2941,14 @@ def main():
     def assemble():
         reset_floors()
         assemble_floors(
-            [f for t in tiles.values() for f in t[0]], (x for t in tiles.values() for x in t[1]), directed=True
+            [f for t in tiles.values() for f in t[0]],
+            (x for t in tiles.values() for x in t[1]),
+            directed=True,
+            sealed=SEALED,
         )
         for t in tiles.values():
             for i, la, offset in t[3]:
-                STANDS[cluster_of_cell(i)][FLOORS_AT[i][la - 1] if la else i] = offset
+                STANDS[cluster_of_cell(i)][RASTER_AT[i][la - 1] if la else i] = offset
 
     raster(order)
     while True:
@@ -2939,7 +2963,11 @@ def main():
         print(f"pockets: {len(set(pocket.values()))} on the grid, {len(gone)} that no walk leaves", flush=True)
         touched = set()
         if gone:
-            # Remove groups with no exit and rebuild every tile whose window held them.
+            # Remove groups with no exit and rebuild every tile whose window held them. Every kept pocket is one a
+            # drop, fall or portal lands in, so each surface it stood on stays as a sealed marker.
+            for node, root in pocket.items():
+                if root in gone:
+                    SEALED[cell_of(node)].append((value_of(grid, node), z_of(node)))
             for x, root in list(POCKET.items()):
                 if root in gone:
                     SIZE[x] = 0
