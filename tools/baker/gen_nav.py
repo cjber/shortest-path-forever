@@ -380,12 +380,24 @@ def nearest_offsets(i, point):
             yield (sx, sy), (x + (sx + 0.5) * step, y + (sy + 0.5) * step)
 
 
+def floor_at(collision, x, y, z):
+    """The original collision floor a stored level stands for at a point: the upward face or terrain nearest it
+    within CLIMB, the height two surfaces at one point share a layer within; the level itself where none is."""
+    floors = [h for h, upward in collision.structure_at(x, y) if upward]
+    floors.append(collision.terrain_at(x, y))
+    return min((h for h in floors if h is not None and abs(h - z) <= CLIMB), key=lambda h: abs(h - z), default=z)
+
+
 def clear_packed_fall(a, za, b, zb, collision):
     """Check the represented fall at its stored levels: move out at ledge height, then descend at the landing.
     FALL_LIMIT holds for the real heights: a stored level is one height for its whole cell, so on a slope the two
-    levels can be further apart than the real ledge and landing."""
+    levels can be further apart than the real ledge and landing. A level is one rounded height for its cell, so at
+    a fall's point it can lie under or over the floor it stands for; each end is tested from that floor, or the test
+    runs through the ledge's own slab (Undercity's canal ledges, stored a yard under their floor) or the landing's
+    own ground (a Darnassus slope 1.7 yards over the level)."""
     if za <= zb:
         return False
+    za, zb = floor_at(collision(*a), *a, za), floor_at(collision(*b), *b, zb)
     if blocked_fall(collision(*b), (*a, za), (*b, zb)):
         return False
     # Split the outward sweep at every crossed cell boundary. Each interval has one original-collision bin,
@@ -911,24 +923,29 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
     return layers
 
 
-def pick_surface(layers, polys, candidates, x, y, z):
+def pick_surface(layers, polys, candidates, x, y, z, ends, joined):
     """The (cell, layer) of the poly an endpoint lies on, chosen by the poly's own height at the point rather than
-    the nearest cell anchor within CLIMB. candidates is (cell, dx, dy), the endpoint's own cell first."""
+    the nearest cell anchor within CLIMB. candidates is (cell, dx, dy), the endpoint's own cell first. A layer is one
+    piece of surface anchored on one of its polys, so the endpoint's poly matches a layer when it is the anchor or
+    when joined(cell, pid, anchor) says the navmesh joins it to the anchor inside the cell. ends are the poly ids the
+    endpoint may lie on."""
+    near = []
+    for pid in ends:
+        poly = polys[pid]
+        # the heightfield samples points the simplified navmesh outline may just miss, so a poly within a step
+        # outside the endpoint counts as the same surface
+        dist = poly_distance2(x, y, poly["pts"])
+        gap = abs(height(poly, x, y) - z)
+        if dist <= MARGIN and gap <= CLIMB:
+            near.append((gap, dist, pid))
     best, rank = None, None
     for cell, dx, dy in candidates:
-        for la, (_h, _v, (pid, _p)) in enumerate(layers.get(cell, ())):
-            poly = polys[pid]
-            # the heightfield samples points the simplified navmesh outline may just miss, so a poly within a step
-            # outside the endpoint counts as the same surface
-            dist = poly_distance2(x, y, poly["pts"])
-            if dist > MARGIN:
-                continue
-            gap = abs(height(poly, x, y) - z)
-            if gap > CLIMB:
-                continue
-            r = (gap, dist, 0 if (dx == 0 and dy == 0) else 1, abs(dx) + abs(dy), dx, dy)
-            if rank is None or r < rank:
-                best, rank = (cell, la), r
+        for la, (_h, _v, anchor) in enumerate(layers.get(cell, ())):
+            for gap, dist, pid in near:
+                if pid == anchor[0] or joined(cell, pid, anchor):
+                    r = (gap, dist, 0 if (dx == 0 and dy == 0) else 1, abs(dx) + abs(dy), dx, dy)
+                    if rank is None or r < rank:
+                        best, rank = (cell, la), r
     return best
 
 
@@ -1150,30 +1167,6 @@ def rasterize_tile(rc):
             if ax0 <= gx + dx <= ax1 and ay0 <= gy + dy <= ay1
         ]
 
-    def surface_at(x, y, z):
-        """The grid surface (cell, layer) of the navmesh poly an endpoint lies on: the poly that contains the point
-        (or is within a step of its simplified outline) and whose own height there is the drop's, not the nearest
-        cell anchor. The poly may be rasterized in a neighbouring cell (a narrow ledge, or a landing just across a
-        cell boundary), so look one cell out."""
-        return pick_surface(layers, polys, around(x, y), x, y, z)
-
-    # Ledge drops: the local bake's one-way off-mesh connections, from a ledge to a landing below it, as the surface
-    # nodes the local bake's endpoints stand on. A fall can move either node's standing point, and a node's falls can
-    # start in a neighbouring tile, so every tile of the window is read.
-    falls, falls_at = [], defaultdict(list)
-    for tile in window:
-        for ledge, landing in read_tile(tile)[3]:
-            if (ledge, landing) in BLOCKED_DROPS or not 0 < ledge[2] - landing[2] <= FALL_LIMIT:
-                continue
-            source, target = surface_at(*ledge), surface_at(*landing)
-            if source is None or target is None or source == target:
-                continue
-            fall = source, target, ledge, landing
-            falls_at[source].append(fall)
-            falls_at[target].append(fall)
-            if tile == rc:
-                falls.append(fall)
-
     def clear_fall(source, a, target, b):
         (i, la), (j, lb) = source, target
         za = packed_height(layers[i][la][0], 1 if la else ZQ)
@@ -1323,6 +1316,46 @@ def rasterize_tile(rc):
                 best[v] = top
                 stack.append(v)
         return False
+
+    by_cell = defaultdict(list)  # cell -> the polys whose bounds reach it
+    for pid, poly in polys.items():
+        xs, ys = [q[0] for q in poly["pts"]], [q[1] for q in poly["pts"]]
+        for gx in range(int((min(xs) - X0) // CS), int((max(xs) - X0) // CS) + 1):
+            for gy in range(int((min(ys) - Y0) // CS), int((max(ys) - Y0) // CS) + 1):
+                by_cell[gx * GH + gy].append(pid)
+
+    def surface_at(end, landing):
+        """The grid surface (cell, layer) of the navmesh poly a drop's end lies on: the poly that contains the point
+        (or is within a step of its simplified outline) and whose own height there is the drop's, not the nearest
+        cell anchor. The poly may be rasterized in a neighbouring cell (a narrow ledge, or a landing just across a
+        cell boundary), so look one cell out. The poly is the layer's when the cell's walk joins it to the layer's
+        anchor, from the landing to the anchor or from the anchor to the ledge, as fall_points walks."""
+        x, y, _ = end
+        cells = around(x, y)
+        ends = {pid for cell, _, _ in cells for pid in by_cell.get(cell, ())}
+
+        def joined(cell, pid, anchor):
+            point = pid, nearest_point2(x, y, polys[pid]["pts"])
+            return linked(cell, point, cell, anchor) if landing else linked(cell, anchor, cell, point)
+
+        return pick_surface(layers, polys, cells, *end, ends=ends, joined=joined)
+
+    # Ledge drops: the local bake's one-way off-mesh connections, from a ledge to a landing below it, as the surface
+    # nodes the local bake's endpoints stand on. A fall can move either node's standing point, and a node's falls can
+    # start in a neighbouring tile, so every tile of the window is read.
+    falls, falls_at = [], defaultdict(list)
+    for tile in window:
+        for ledge, landing in read_tile(tile)[3]:
+            if (ledge, landing) in BLOCKED_DROPS or not 0 < ledge[2] - landing[2] <= FALL_LIMIT:
+                continue
+            source, target = surface_at(ledge, landing=False), surface_at(landing, landing=True)
+            if source is None or target is None or source == target:
+                continue
+            fall = source, target, ledge, landing
+            falls_at[source].append(fall)
+            falls_at[target].append(fall)
+            if tile == rc:
+                falls.append(fall)
 
     def walk_round(i, la, j, lb):
         """The dry walk between two surfaces that the two cells themselves do not hold, as its length in yards, or

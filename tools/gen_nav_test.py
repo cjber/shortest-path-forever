@@ -102,6 +102,28 @@ class DropCostTest(unittest.TestCase):
             # A landing stored beside the shelf falls past it.
             self.assertTrue(gen_nav.clear_packed_fall((17, 4), 20, (18, 4), 10, lambda x, y: source))
 
+    def test_each_end_of_a_fall_is_tested_from_the_floor_its_level_stands_for(self):
+        # Undercity's canal ledge is a model floor at -55.0 stored at -56: the sweep at the stored level crosses the
+        # ledge's own slab. A Darnassus landing on a slope is stored at 1321 under ground at 1322.7: the descent at
+        # the stored level crosses the landing's own ground.
+        slab = ((0, -1, -55), (4, -1, -55), (4, 9, -55))
+        ledge = SimpleNamespace(
+            structure_at=lambda x, y: [(-55, True)] if x < 4 else [],
+            terrain_at=lambda x, y: None,
+            blocks_anchor=lambda a, b, z, t: crosses_standing_column(slab, a, b, z, t),
+            buries_floor=lambda a, b, z, t: False,
+        )
+        self.assertTrue(ledge.blocks_anchor((3, 4), (5, 4), -56, -56))
+        self.assertTrue(gen_nav.clear_packed_fall((3, 4), -56, (5, 4), -62, lambda x, y: ledge))
+        slope = SimpleNamespace(
+            structure_at=lambda x, y: [(1337.5, True)] if x < 4 else [],
+            terrain_at=lambda x, y: 1322.7,
+            blocks_anchor=lambda a, b, z, t: False,
+            buries_floor=lambda a, b, z, t: False,
+        )
+        self.assertTrue(gen_nav.blocked_fall(slope, (3, 4, 1338), (5, 4, 1321)))
+        self.assertTrue(gen_nav.clear_packed_fall((3, 4), 1338, (5, 4), 1321, lambda x, y: slope))
+
 
 def flat(z):
     """A square covering the fixture's points at height z, with the plane gen_nav's layer matching uses."""
@@ -116,14 +138,22 @@ class PickSurfaceTest(unittest.TestCase):
         # cell centre missed its narrow bridge. The old nearest-anchor pick found no layer at all.
         polys = {0: flat(10.0), 1: flat(20.0)}
         layers = {0: [(10.0, 1, (0, (0.0, 0.0)))], 1: [(20.0, 1, (1, (0.0, 0.0)))]}
-        got = pick_surface(layers, polys, [(0, 0, 0), (1, 1, 0)], 0.5, 0.5, 20.2)
+        got = pick_surface(layers, polys, [(0, 0, 0), (1, 1, 0)], 0.5, 0.5, 20.2, polys, apart)
         self.assertEqual(got, (1, 0))
 
     def test_surfaces_are_picked_by_the_poly_at_the_point_not_the_cell_anchor(self):
         polys = {0: flat(10.0), 1: flat(20.0)}
         layers = {0: [(10.0, 1, (0, (0.0, 0.0))), (20.0, 1, (1, (0.0, 0.0)))]}
-        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 20.2), (0, 1))
-        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 9.8), (0, 0))
+        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 20.2, polys, apart), (0, 1))
+        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 9.8, polys, apart), (0, 0))
+
+    def test_an_endpoint_on_a_poly_its_cell_joins_to_the_anchor_finds_that_layer(self):
+        # Undercity's canal floor under a ledge drop is one layer anchored on a neighbouring poly of the same floor.
+        polys = {0: flat(10.0), 1: flat(10.0), 2: flat(20.0)}
+        layers = {0: [(10.0, 1, (0, (0.0, 0.0))), (20.0, 1, (2, (0.0, 0.0)))]}
+        self.assertIsNone(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 10.2, ends=[1], joined=apart))
+        joined = lambda cell, pid, anchor: anchor[0] == 0  # noqa: E731
+        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 10.2, ends=[1], joined=joined), (0, 0))
 
 
 def square(x0, y0, side, z):
@@ -131,6 +161,10 @@ def square(x0, y0, side, z):
     pts = [(x0, y0, z), (x0 + side, y0, z), (x0 + side, y0 + side, z), (x0, y0 + side, z)]
     c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
     return {"pts": [(p[0], p[1]) for p in pts], "plane": plane(pts, c), "steep": False}
+
+
+def apart(_cell, _pid, _anchor):
+    return False
 
 
 def one_cell(_x, _y):
@@ -143,7 +177,7 @@ class PickFloorTest(unittest.TestCase):
         # tower room 115 yards up is no floor of it.
         polys = {0: flat(29.6), 1: flat(148.6)}
         layers = {0: [(29.6, 1, (0, (0.0, 0.0))), (148.6, 1, (1, (0.0, 0.0)))]}
-        self.assertIsNone(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 33.5))
+        self.assertIsNone(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 33.5, polys, apart))
         self.assertEqual(pick_floor(layers, polys, one_cell, 0.5, 0.5, 33.5, 7.0), (0, 0))
         self.assertEqual(pick_floor(layers, polys, one_cell, 0.5, 0.5, 151.6, 7.0), (0, 1))
         self.assertIsNone(pick_floor(layers, polys, one_cell, 0.5, 0.5, 40.0, 7.0))
