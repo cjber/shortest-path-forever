@@ -383,10 +383,11 @@ assert(not Path.ReuseMany(batch, moved), "moving within the cell invalidates its
 assert(Path.ReuseMany(batch, moved, true), "the sliced query can still match a surface for a baked bound")
 
 -- The strait's dock is a dry floor step that bends round the cells beside a diagonal. It is priced by the dry walk
--- itself (about 28 yards), not as one 11-yard diagonal, so the dry route costs about 132 and the router may take
--- the short swim (8 wet yards, 117) instead; either way the trip stays under the dry route's cost.
+-- itself (about 28 yards), not as one 11-yard diagonal, so the dry route costs about 132. The router instead drops
+-- off the dock's end into the water beside it and swims the two water cells to the far shore (about 16 wet yards,
+-- 111); it stays well under the dry route's cost.
 local dryStrait, dryCost = Path.FindSync(0, { x = -14961.19, y = 274.63 }, { x = -14897.51, y = 274.63 })
-assert(dryStrait and dryStrait.wet < 8.5 and dryCost < 132, "the strait trip is no worse than its dry route")
+assert(dryStrait and dryStrait.wet < 16.5 and dryCost < 112, "the strait trip is no worse than its dry route")
 local StraitGrid, straitState = ns.PathGrid, ns.PathGrid.State(0)
 local floorK, floorCell = StraitGrid.locate(straitState, -14969.154228856, 282.58706467662)
 local floorValues = StraitGrid.grid(straitState, floorK)
