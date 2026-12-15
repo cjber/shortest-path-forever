@@ -1499,15 +1499,16 @@ def rasterize_tile(rc):
         for z, _, (pa, _) in layers.get(i, ())
         if polys[pa].get("pocket") is not None
     ]
-    ceilings = ""
+    # Overhead surfaces by (cell, rasterized layer); assemble() encodes them under each floor's final layer.
+    overhead = {}
     if owned_collision is not None:
-        overhead = {}
-        for local, cell_surfaces in enumerate(cells):
+        for i, cell_surfaces in zip(
+            (gx * GH + gy for gx in range(tx0, tx1 + 1) for gy in range(ty0, ty1 + 1)), cells, strict=True
+        ):
             for layer, (z, value, (_, (x, y))) in enumerate(cell_surfaces or ()):
                 records = tuple(owned_collision.above(x, y, z, water=value == 2))
                 if records:
-                    overhead[local, layer] = records
-        ceilings = encode_ceilings(overhead)
+                    overhead[i, layer] = records
     # Surfaces that stand off their cell's centre, as (cell, layer, offset).
     stands = [
         (i, la, offset)
@@ -1534,7 +1535,7 @@ def rasterize_tile(rc):
                     ends += [((j, None, end[0]), end) for end in crowded.get(j, ())]
                     beside += [to for to, end in ends if linked(i, street, j, end) and linked(j, end, i, street)]
                 streets.append(((i, None, street[0]), beside))
-    return rc, vals, zs, floors, links, masks, terrain, pockets, stands, ceilings, streets
+    return rc, vals, zs, floors, links, masks, terrain, pockets, stands, overhead, streets
 
 
 def step_ok(grid, cuts, ux, uy, vx, vy):
@@ -1755,6 +1756,21 @@ def cluster_box(k):
 def cluster_of_cell(c):
     gx, gy = divmod(cell_of(c), GH)
     return (gx // CELLS) * NY + gy // CELLS
+
+
+def local_cell(c):
+    """A grid cell's index inside its cluster, as the runtime numbers it."""
+    gx, gy = divmod(c, GH)
+    return (gx % CELLS) * CELLS + gy % CELLS
+
+
+def final_ceilings(overhead):
+    """Overhead records keyed by (local cell, the runtime's layer): a cell's sealed markers count among its floors,
+    so a floor's layer is its place among all of them, not among the rasterized ones a tile saw."""
+    return {
+        (local_cell(i), FLOOR_LAYER[RASTER_AT[i][la - 1] - GW * GH] if la else 0): records
+        for (i, la), records in overhead.items()
+    }
 
 
 def strong_components(order, out):
@@ -2913,12 +2929,12 @@ def main():
     grid, masks = bytearray(GW * GH), bytearray(GW * GH)
     BASE_Z.frombytes(bytes(4 * GW * GH))
     order = sorted(TILES, key=ORD.__getitem__)
-    tiles = {}  # rc -> (floors, links, pocket surfaces, standing offsets, crowded streets), from rasterize_tile
+    tiles = {}  # rc -> (floors, links, pocket surfaces, stands, crowded streets, overhead), from rasterize_tile
     tile_of = sorted((base, rc) for rc, base in BASE.items())
 
     def raster(todo):
         with multiprocessing.get_context("fork").Pool(jobs) as pool:  # workers inherit the pass-1 globals
-            for n, (rc, vals, zs, tf, tl, tile_masks, terrain, pockets, stands, ceilings, streets) in enumerate(
+            for n, (rc, vals, zs, tf, tl, tile_masks, terrain, pockets, stands, overhead, streets) in enumerate(
                 pool.imap(rasterize_tile, todo, chunksize=2)
             ):
                 kx, ky = divmod(cluster_of_tile(*rc), NY)
@@ -2931,10 +2947,9 @@ def main():
                         BASE_Z[row + j] = 0.0 if z is None else z
                 if terrain is not None:
                     TERRAIN[cluster_of_tile(*rc)] = terrain
-                CEILINGS[cluster_of_tile(*rc)] = ceilings
                 links = RawLinks()
                 links.extend(tl)
-                tiles[rc] = (tf, links, pockets, stands, streets)
+                tiles[rc] = (tf, links, pockets, stands, streets, overhead)
                 if (n + 1) % 100 == 0:
                     print(f"  rasterized {n + 1}/{len(todo)} tiles", flush=True)
 
@@ -2949,6 +2964,9 @@ def main():
         for t in tiles.values():
             for i, la, offset in t[3]:
                 STANDS[cluster_of_cell(i)][RASTER_AT[i][la - 1] if la else i] = offset
+        CEILINGS.clear()
+        for rc, t in tiles.items():
+            CEILINGS[cluster_of_tile(*rc)] = encode_ceilings(final_ceilings(t[5]))
 
     raster(order)
     while True:

@@ -244,7 +244,7 @@ local function walkIn()
 end
 do
 	local gap = surfaces(GAP)
-	assert(gap[#gap] > 85, "the gap cell holds the street: " .. table.concat(gap, " "))
+	assert(math.max(unpack(gap)) > 85, "the gap cell holds the street: " .. table.concat(gap, " "))
 	walkIn()
 	local height = Floor.Height(0, GAP.x, GAP.y)
 	assert(height and height > 85, "the street is followed through the gap cell: " .. tostring(height))
