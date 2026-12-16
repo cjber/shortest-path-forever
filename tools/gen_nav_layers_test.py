@@ -88,8 +88,11 @@ class RasterizeLayersTest(unittest.TestCase):
         street = self.surface(0, 8, 94)
         pocket = dict(self.surface(0, 8, 72), water=True, walk_high=-math.inf)
         canal = dict(self.surface(5, 8, 72), water=True)
-        layers = self.layers({0: street, 1: pocket, 2: canal}, {}, {})
-        self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(94, 0), (72, 2)])
+        for water in (True, False):
+            with self.subTest(exit_only_water=water):
+                pocket["water"] = water
+                layers = self.layers({0: street, 1: pocket, 2: canal}, {}, {})
+                self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(94, 0), (72, 2)])
 
     def test_a_street_under_a_kerb_is_a_floor_where_it_joins_the_grid(self):
         # Undercity (1349.2,250.8): a lane at 62 beside a kerb at 64, both ground a player enters.

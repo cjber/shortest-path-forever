@@ -906,13 +906,12 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
         # Apothecarium ramp runs a hundred yards under the water of the ruins above it (#1015).
         ranked = sorted(range(len(ss)), key=rank.__getitem__, reverse=True)
         append_spaced(ss, piece, ranked, chosen, taken)
-        entered = {n for n in ground if accessible(polys[ss[n][3]], ss[n][1])}
-        replace_ledges(ss, piece, ranked, chosen, taken, entered, set(ground) - entered)
-        # At canal height an exit-only pocket can hide the water a swimmer can enter.
-        water = {n for n, s in enumerate(ss) if s[2] == 2}
-        if water:
-            swimmable = {n for n in water if accessible(polys[ss[n][3]], ss[n][1])}
-            replace_ledges(ss, piece, ranked, chosen, taken, swimmable, water - swimmable)
+        # A bank and the water beside it share the same height slot. Either can be
+        # the enterable surface displaced by an exit-only ledge or canal pocket.
+        level = set(ground)
+        level.update(n for n, s in enumerate(ss) if s[2] == 2)
+        entered = {n for n in level if accessible(polys[ss[n][3]], ss[n][1])}
+        replace_ledges(ss, piece, ranked, chosen, taken, entered, level - entered)
         if len(chosen) > 1 and edges.get(i) and any(ss[c][5] for c in chosen[1:]):
             gx, gy = divmod(i, GH)
             x, y = X0 + gx * CS, Y0 + gy * CS
@@ -922,7 +921,7 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
                 # represented, but another piece that it displaced can now fit.
                 chosen = shared
                 append_spaced(ss, piece, ranked, chosen, taken)
-        for n in crowded_streets(ss, piece, [n for n in ranked if n in entered], chosen, taken):
+        for n in crowded_streets(ss, piece, [n for n in ranked if n in entered and ss[n][2] == 1], chosen, taken):
             if (i, ss[n][3]) in JOINING:
                 chosen.append(n)
             elif crowded is not None:
