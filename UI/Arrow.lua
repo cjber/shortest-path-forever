@@ -1008,6 +1008,9 @@ function ns.PointGuideArrow(points, placeBend, stop, goal, bearing)
 			return
 		end
 	end
+	if ns.GroundTrailPathChanged then
+		ns.GroundTrailPathChanged(not bearingOnly and points or nil)
+	end
 	if not points or not ArrowShown() then
 		native, shared, unseen = nil, nil, false
 		if frame then

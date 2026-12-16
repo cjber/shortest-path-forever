@@ -52,5 +52,25 @@ ns.Print = function(line)
 end
 env.SlashCmdList.SHORTESTPATHFOREVER("help")
 assert(table.concat(help, "\n"):find("/path clear - end the current journey", 1, true), "help lists /path clear")
+assert(
+	table.concat(help, "\n"):find("/path trail - switch the ground trail on or off", 1, true),
+	"help lists /path trail"
+)
+
+-- /path trail switches the ground trail on and off, keeping the settings row and the trail in step.
+local trailLines = {}
+ns.Print = function(line)
+	trailLines[#trailLines + 1] = line
+end
+ns.db.groundTrail = false
+local beforeTrail = h.getGroundTrailRefreshed()
+env.SlashCmdList.SHORTESTPATHFOREVER("trail")
+assert(ns.db.groundTrail == true, "/path trail turns the ground trail on")
+assert(trailLines[#trailLines] == "Ground trail on", "/path trail says it is on")
+assert(h.getGroundTrailRefreshed() == beforeTrail + 1, "/path trail refreshes the trail on")
+env.SlashCmdList.SHORTESTPATHFOREVER("trail")
+assert(ns.db.groundTrail == false, "/path trail turns the ground trail off")
+assert(trailLines[#trailLines] == "Ground trail off", "/path trail says it is off")
+assert(h.getGroundTrailRefreshed() == beforeTrail + 2, "/path trail refreshes the trail off")
 
 print("settings slash commands: ok")

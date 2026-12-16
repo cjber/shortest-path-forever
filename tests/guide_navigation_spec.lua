@@ -5,6 +5,7 @@
 -- still yields, because the waypoint is no longer the one being tracked.
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns, env = driver.ns, driver.env
+env.Enum.SuperTrackingType = { UserWaypoint = "waypoint" }
 
 driver.move({ map = 1, x = 0, y = 0, z = 0 })
 local placeBend
@@ -18,6 +19,9 @@ assert(placeBend({ map = 1, x = 1200, y = 0 }), "the guide writes and tracks its
 local waypoint = driver.waypoint()
 assert(waypoint, "the guide holds a waypoint")
 assert(ns.JourneyPinTracked(), "the guide's waypoint is tracked")
+assert(ns.JourneyGuide.TrailWaypoint().x == 1200, "the trail reads the world point under the native pin")
+assert(placeBend({ map = 1, x = 1200, y = 0, z = 42 }), "the same pin may gain a measured floor")
+assert(ns.JourneyGuide.TrailWaypoint().z == 42, "the trail reads its updated height")
 
 -- Adventure Guide focuses the quest whose area the player walked into, then keeps the waypoint it found tracked.
 -- SUPER_TRACKING_CHANGED arrives after both writes, as the client dispatches events at the frame boundary.
@@ -35,6 +39,7 @@ driver.setTrackingType("quest")
 driver.update(0)
 assert(driver.waypoint(), "a transient quest priority keeps the guide's waypoint")
 assert(ns.JourneyPinTracked(), "and the guide still owns navigation")
+assert(not ns.JourneyGuide.TrailWaypoint(), "the trail skips a marker temporarily showing a quest")
 
 -- The player clicking a quest is a different thing: nothing restores the waypoint, so the guide yields and clears
 -- its waypoint while the route arrow keeps leading.
@@ -42,6 +47,7 @@ env.C_SuperTrack.SetSuperTrackedQuestID(999)
 driver.update(0)
 assert(driver.waypoint() == nil, "the player's quest selection ends the guide's waypoint")
 assert(not ns.JourneyPinTracked(), "and the guide has yielded")
+assert(not ns.JourneyGuide.TrailWaypoint(), "the trail cannot read the player's quest marker")
 
 -- The native waypoint marks the step destination while the screen arrow leads the walk.
 ns.ClearJourney()

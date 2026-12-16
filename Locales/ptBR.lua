@@ -691,3 +691,8 @@ L["While FojjiCore handles /way, each /way point it sets also starts a journey h
 	"Enquanto o FojjiCore cuida do /way, cada ponto /way definido por ele também inicia uma jornada aqui. O FojjiCore mantém sua própria seta e lista de pontos."
 L["FojjiCore waypoint"] = "Ponto do FojjiCore"
 L["Set with FojjiCore's /way."] = "Definido com o /way do FojjiCore."
+L["Show ground trail"] = "Mostrar trilha de luz no chão"
+L["Show lights along your outdoor walking route."] = "Mostra luzes ao longo do seu trajeto a pé ao ar livre."
+L["/path trail - switch the ground trail on or off"] = "/path trail - ativar ou desativar a trilha de luz"
+L["Ground trail on"] = "Trilha de luz ativada"
+L["Ground trail off"] = "Trilha de luz desativada"
