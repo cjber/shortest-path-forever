@@ -44,6 +44,222 @@ def square(x0, x1, y0, y1, z=lambda x, y: 0.0):
 class WalkTest(unittest.TestCase):
     """Reference.walk over a hand-made navmesh."""
 
+    def test_clamp_gap_and_hidden_opening(self):
+        # Two ramps rise at different positions along the seam. Their separation
+        # reaches four yards in the middle and vanishes at either end.
+        ref = mesh(
+            {"a": (square(-1, 0, 0, 8), False), "b": (square(0, 1, 0, 8), False)},
+            {("a", "b"): ((0, 0), (0, 8))},
+        )
+        ref.polys["a"].update(plane=(0, 0, 0, 0, 1), zs=(0, 4))
+        for offset, limits, bands in [
+            (-4, (0, 4), [(0, 2), (6, 8)]),
+            (-1, (3, 7), [(1, 7)]),
+            (0, (6, 10), [(4, 6)]),
+            (2, (6, 10), [(4, 4)]),
+            (0, (0, 4), [(0, 8)]),
+        ]:
+            ref.polys["b"].update(plane=(0, 0, offset, 0, 1), zs=limits)
+            ref._clipped = {edge: ref._crossings(*edge) for edge in ref.portal}
+            ref._index_reachability()
+            for u, v in ref.portal:
+                with self.subTest(offset=offset, limits=limits, direction=(u, v)):
+                    gates = ref._clipped[u, v]
+                    self.assertEqual(sorted(tuple(sorted((p[1], q[1]))) for p, q in gates), bands)
+                    for y in (0, 4, 8):
+                        x = -1 if u == "a" else 1
+                        start = (x, y, ref.height(u, x, y))
+                        end = (-x, y, ref.height(v, -x, y))
+                        walk = ref.walk(start, end, (u, v))
+                        shift = min(max(lo - y, y - hi, 0) for lo, hi in bands)
+                        self.assertAlmostEqual(walk.length, 2 * math.hypot(1, shift))
+
+    def test_point_gate_before_another_portal(self):
+        ref = mesh(
+            {name: (square(x, x + 1, 0, 8), False) for x, name in enumerate(("a", "b", "c"))},
+            {("a", "b"): ((1, 0), (1, 8)), ("b", "c"): ((2, 0), (2, 8))},
+        )
+        ref.polys["a"].update(plane=(0, 0, 0, 0, 1), zs=(0, 4))
+        for name in ("b", "c"):
+            ref.polys[name].update(plane=(0, 0, 2, 0, 1), zs=(6, 10))
+        start, goal = (0, 1, 1), (3, 2, 6)
+        for a, b, faces in ((start, goal, ("a", "c")), (goal, start, ("c", "a"))):
+            walk = ref.walk(a, b, faces)
+            self.assertIsNotNone(walk)
+            self.assertAlmostEqual(walk.length, math.hypot(1, 3) + math.hypot(2, 2))
+
+    def test_singleton_on_visibility_boundary(self):
+        ref = mesh(
+            {name: (square(i, i + 1, 0, 8), False) for i, name in enumerate("abcd")},
+            {("a", "b"): ((1, 0), (1, 2)), ("b", "c"): ((2, 0), (2, 6)), ("c", "d"): ((3, 6), (3, 6))},
+        )
+        # From the origin, the ray through (1, 2) divides the next gate at
+        # (2, 4). Both arrival windows meet there on the way to the point gate.
+        start, goal = (0, 0, 0), (4, 8, 0)
+        walk = ref.walk(start, goal, ("a", "d"))
+        self.assertIsNotNone(walk)
+        self.assertAlmostEqual(walk.length, math.dist(start, goal))
+
+    def test_run_down_dry_shore_between_disjoint_openings(self):
+        ref = mesh(
+            {"bank": (square(-1, 0, 0, 8), False), "dry": (square(0, 1, 0, 8), True)},
+            {("bank", "dry"): ((0, 0), (0, 8))},
+        )
+        ref.polys["bank"].update(water=True, plane=(0, 0, -4, 0, 1), zs=(0, 4))
+        ref.polys["dry"].update(plane=(0, 0, 0, 0, 1), zs=(0, 4))
+        walk = ref.walk((-0.1, 5.9, 1.9), (-0.1, 0, 0), ("bank", "bank"), running=True)
+        self.assertEqual(walk.polys, ["bank", "dry", "bank"])
+        crossings = [y for x, y, _ in walk.points if x == 0]
+        self.assertEqual(max(crossings), 6)
+        self.assertLessEqual(min(crossings), 2)
+        offset = 0.1 / math.sqrt(gen_nav.SWIM**2 - 1)
+        self.assertAlmostEqual(walk.cost, gen_nav.SWIM * (math.hypot(0.1, 0.1) + math.hypot(0.1, offset)) + 6 - offset)
+
+    def test_split_shore_landings_stay_on_the_return_gate(self):
+        ref = mesh(
+            {"bank": (square(-1, 0, 0, 8), False), "dry": (square(0, 1, 0, 8), True)},
+            {("bank", "dry"): ((0, 0), (0, 8))},
+        )
+        ref.polys["bank"].update(water=True, plane=(0, 0, -4, 0, 1), zs=(0, 4))
+        ref.polys["dry"].update(plane=(0, 0, 0, 0, 1), zs=(0, 4))
+        for u, v in ref.portal:
+            gates = ref._crossings(u, v)
+            self.assertEqual(len(gates), 2)
+            for gate, other in (gates, gates[::-1]):
+                cur = SimpleNamespace(poly=u, previous=SimpleNamespace(poly=v), drop=None, interface=True, gate=gate)
+                landings = ref._bank_shore(cur, v, gate)
+                self.assertEqual(set((landings[0], landings[-1])), set(gate))
+                self.assertIsNone(ref._bank_shore(cur, v, other))
+
+    def test_wetlands_native_portal_witnesses(self):
+        # Raw portal coordinates, fitted face planes and native vertex extrema from #1727.
+        cases = [
+            (
+                (41, 37),
+                1015,
+                752,
+                ((-5269.33349609375, -2901.333251953125), (-5269.33349609375, -2922.66650390625)),
+                (
+                    (
+                        (
+                            -5257.65341796875,
+                            -2911.253173828125,
+                            341.181787109375,
+                            -0.14652896171327146,
+                            -0.2917331316986096,
+                        ),
+                        (337.581787109375, 348.081787109375),
+                    ),
+                    (
+                        (
+                            -5280.0001953125,
+                            -2910.8798828125,
+                            342.381787109375,
+                            -0.004386767736914465,
+                            -0.5330903884948266,
+                        ),
+                        (337.081787109375, 348.081787109375),
+                    ),
+                ),
+                (-5269.33349609375, -2921.331978562952),
+                False,
+                None,
+            ),
+            (
+                (39, 36),
+                22,
+                28,
+                ((-4256.533203125, -2606.13330078125), (-4266.66650390625, -2616.2666015625)),
+                (
+                    (
+                        (
+                            -4257.86650390625,
+                            -2611.6798828125,
+                            79.86678466796874,
+                            -0.08299510954039614,
+                            0.37397751139270674,
+                        ),
+                        (76.26678466796875, 81.76678466796875),
+                    ),
+                    (
+                        (
+                            -4261.9332275390625,
+                            -2609.9332275390625,
+                            82.14178466796875,
+                            -1.1619092567682028,
+                            0.977047877013206,
+                        ),
+                        (79.76678466796875, 84.76678466796875),
+                    ),
+                ),
+                (-4265.432387702487, -2615.0324853587367),
+                True,
+                None,
+            ),
+            (
+                (39, 36),
+                560,
+                593,
+                ((-4224.0, -2432.0), (-4236.2666015625, -2432.0)),
+                (
+                    (
+                        (
+                            -4230.533284505208,
+                            -2435.333251953125,
+                            239.26678466796875,
+                            -0.36567176224393366,
+                            -0.4589526519653083,
+                        ),
+                        (233.76678466796875, 241.76678466796875),
+                    ),
+                    (
+                        (
+                            -4230.9332275390625,
+                            -2430.5333251953125,
+                            238.01678466796875,
+                            -0.750022888882107,
+                            -0.23861006998289197,
+                        ),
+                        (233.76678466796875, 241.76678466796875),
+                    ),
+                ),
+                (-4236.175389531417, -2432.0),
+                True,
+                2,
+            ),
+        ]
+        for tile, a, b, edge, faces, witness, legal, count in cases:
+            ref = mesh({k: (square(0, 1, 0, 1), False) for k in (a, b)}, {(a, b): edge})
+            for key, (coefficients, limits) in zip((a, b), faces, strict=True):
+                ref.polys[key].update(plane=coefficients, zs=limits)
+            axis = max(range(2), key=lambda i: abs(edge[0][i] - edge[1][i]))
+            for u, v in ref.portal:
+                with self.subTest(tile=tile, direction=(u, v)):
+                    gates = ref._crossings(u, v)
+                    if count is not None:
+                        self.assertEqual(len(gates), count)
+                    spans = [sorted((p[axis], q[axis])) for p, q in gates]
+                    self.assertEqual(any(lo <= witness[axis] <= hi for lo, hi in spans), legal)
+                    for gate in gates:
+                        for xy in gate:
+                            self.assertLessEqual(abs(ref.height(u, *xy) - ref.height(v, *xy)), gen_nav.PLAYER_STEP)
+
+                    # Approach the witness across the side along its normal. Verify the
+                    # traceback's actual crossing, including a bend to the step boundary.
+                    p, q = edge
+                    length = math.dist(p, q)
+                    nx, ny = (q[1] - p[1]) / length, (p[0] - q[0]) / length
+                    x, y = witness
+                    first, last = (x - nx, y - ny), (x + nx, y + ny)
+                    walk = ref.walk((*first, ref.height(u, *first)), (*last, ref.height(v, *last)), (u, v))
+                    incoming, outgoing = walk.points[1:-1]
+                    self.assertEqual(incoming[:2], outgoing[:2])
+                    self.assertLessEqual(abs(incoming[2] - outgoing[2]), gen_nav.PLAYER_STEP)
+                    if legal:
+                        self.assertAlmostEqual(walk.length, math.dist(first, last))
+                    else:
+                        self.assertGreater(walk.length, math.dist(first, last))
+
     def test_adding_a_steep_entry_keeps_the_cheapest_corridor(self):
         def slope(x, y):
             return 2 * (y - x)
@@ -576,6 +792,21 @@ class ContiguousSteepTest(unittest.TestCase):
         graph._clipped = {edge: graph._crossings(*edge) for edge in graph.portal}
         graph._index_reachability()
         return graph
+
+    def test_only_upper_opening_supports_contiguous_steep_goal(self):
+        graph = mesh(
+            {"u": (square(-1, 0, 0, 8), True), "v": (square(0, 1, 0, 8), True)},
+            {("u", "v"): ((0, 0), (0, 8))},
+        )
+        graph.polys["u"].update(plane=(0, 0, 0, 0, 1), zs=(0, 4))
+        graph.polys["v"].update(plane=(0, 0, -4, 0, 1), zs=(0, 4))
+        self.index(graph)
+        goal = (1, 7, 3)
+        # Every crossing of the upper opening leaves u at height 4. The lower
+        # opening reaches v at zero, too low to descend to this goal.
+        self.assertEqual(graph._goal_heights("v", goal[:2])["u"], 4 - 0.01)
+        self.assertIsNone(graph.walk((-1, 3.5, 3.5), goal, ("u", "v")))
+        self.assertIsNotNone(graph.walk((-1, 4, 4), goal, ("u", "v")))
 
     def test_steep_seam_preserves_the_required_ceiling(self):
         graph = self.index(
