@@ -682,5 +682,4 @@ L["Show lights along your outdoor walking route."] = "在戶外用光點標示�
 L["/path trail - switch the ground trail on or off"] = "/path trail - 開啟或關閉地面光跡"
 L["Ground trail on"] = "地面光跡已開啟"
 L["Ground trail off"] = "地面光跡已關閉"
-L["Follow the current walk with a trail of lights on the ground ahead."] =
-	"跟隨目前步行路線，在前方地面點亮一串光點。" -- mt
+L["Uphill routes keep the turn around a ridge."] = "上坡路線會保留繞過山脊的轉彎。" -- mt
