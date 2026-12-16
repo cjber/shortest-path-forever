@@ -65,6 +65,7 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| user\_rmtjyfflh16r0jco | Flight detours only buy a flight that saves walking | CurseForge thread 100106670, #1698 |
 | [icouldonlygetthisname](https://github.com/icouldonlygetthisname) | Follow Zygor only while the guide window is open | GitHub, #1598 |
 | [icouldonlygetthisname](https://github.com/icouldonlygetthisname) | Follow Zygor to the step's goal, not its route hop | GitHub, #1599 |
 | [kabushiki](https://github.com/kabushiki) | Permanent cooking fires in Nearby services | GitHub, #1542 |
