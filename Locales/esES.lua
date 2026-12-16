@@ -697,3 +697,5 @@ L["Show lights along your outdoor walking route."] = "Muestra luces a lo largo d
 L["/path trail - switch the ground trail on or off"] = "/path trail - activar o desactivar el rastro de luces"
 L["Ground trail on"] = "Rastro de luces activado"
 L["Ground trail off"] = "Rastro de luces desactivado"
+L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
+	"/path resume <guía> - reanuda restedxp, guidelime, openxp, dugi o mountbound" -- mt

@@ -711,3 +711,5 @@ L["Show lights along your outdoor walking route."] =
 L["/path trail - switch the ground trail on or off"] = "/path trail - 지면의 빛길 켜기 또는 끄기"
 L["Ground trail on"] = "지면의 빛길 켜짐"
 L["Ground trail off"] = "지면의 빛길 꺼짐"
+L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
+	"/path resume <가이드> - restedxp, guidelime, openxp, dugi 또는 mountbound 가이드를 이어서 진행합니다" -- mt

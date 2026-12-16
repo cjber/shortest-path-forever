@@ -684,3 +684,5 @@ L["Show lights along your outdoor walking route."] = "在戶外用光點標示�
 L["/path trail - switch the ground trail on or off"] = "/path trail - 開啟或關閉地面光跡"
 L["Ground trail on"] = "地面光跡已開啟"
 L["Ground trail off"] = "地面光跡已關閉"
+L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
+	"/path resume <指南> - 繼續使用 restedxp、guidelime、openxp、dugi 或 mountbound 指南" -- mt
