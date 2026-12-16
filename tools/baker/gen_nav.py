@@ -907,8 +907,12 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
         ranked = sorted(range(len(ss)), key=rank.__getitem__, reverse=True)
         append_spaced(ss, piece, ranked, chosen, taken)
         entered = {n for n in ground if accessible(polys[ss[n][3]], ss[n][1])}
-        ledges = set(ground) - entered
-        replace_ledges(ss, piece, ranked, chosen, taken, entered, ledges)
+        replace_ledges(ss, piece, ranked, chosen, taken, entered, set(ground) - entered)
+        # At canal height an exit-only pocket can hide the water a swimmer can enter.
+        water = {n for n, s in enumerate(ss) if s[2] == 2}
+        if water:
+            swimmable = {n for n in water if accessible(polys[ss[n][3]], ss[n][1])}
+            replace_ledges(ss, piece, ranked, chosen, taken, swimmable, water - swimmable)
         if len(chosen) > 1 and edges.get(i) and any(ss[c][5] for c in chosen[1:]):
             gx, gy = divmod(i, GH)
             x, y = X0 + gx * CS, Y0 + gy * CS

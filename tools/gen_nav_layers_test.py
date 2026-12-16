@@ -84,6 +84,13 @@ class RasterizeLayersTest(unittest.TestCase):
         layers = self.layers({0: ledge, 1: street}, {}, {})
         self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(95, 1)])
 
+    def test_canal_layer_anchors_on_water_a_swimmer_can_enter(self):
+        street = self.surface(0, 8, 94)
+        pocket = dict(self.surface(0, 8, 72), water=True, walk_high=-math.inf)
+        canal = dict(self.surface(5, 8, 72), water=True)
+        layers = self.layers({0: street, 1: pocket, 2: canal}, {}, {})
+        self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(94, 0), (72, 2)])
+
     def test_a_street_under_a_kerb_is_a_floor_where_it_joins_the_grid(self):
         # Undercity (1349.2,250.8): a lane at 62 beside a kerb at 64, both ground a player enters.
         polys = {0: self.surface(0, 6, 64), 1: self.surface(6, 8, 62)}
