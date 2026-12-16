@@ -12,7 +12,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 ## [1.60.0] - 2026-12-16
 
-<!-- discord-image: docs/screenshots/minimap.png -->
+<!-- discord-image: docs/evidence/ground-trail.png -->
 
 ### Added
 
