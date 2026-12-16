@@ -728,8 +728,6 @@ L["Equip %s, then use it when ready"] =
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Левый клик: открыть настройки" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продолжить руководство RestedXP" -- mt
-L["The flight detour allowance no longer walks you further to catch a flight."] =
-	"Допустимый крюк на перелёте больше не заставляет идти пешком дальше ради полёта." -- mt
 L["Follow FojjiCore's /way"] = "Следовать /way FojjiCore"
 L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
 	"Пока FojjiCore обрабатывает /way, каждая установленная им точка /way также начинает маршрут здесь. FojjiCore сохраняет свою стрелку и список точек."
@@ -742,3 +740,5 @@ L["/path trail - switch the ground trail on or off"] =
 	"/path trail - включить или выключить световую дорожку"
 L["Ground trail on"] = "Световая дорожка включена"
 L["Ground trail off"] = "Световая дорожка выключена"
+L["Follow the current walk with a trail of lights on the ground ahead."] =
+	"Следуйте по текущему пути со световой дорожкой на земле впереди." -- mt
