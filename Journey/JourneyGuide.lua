@@ -137,6 +137,23 @@ local function MarkerIsOurs()
 	return SameWaypoint(C_Map.GetUserWaypoint(), guide.expectedWaypoint)
 end
 
+-- The world point under the native marker, while the journey still owns it. The ground trail
+-- reads the marker as a camera reference and must stand down when another navigation takes over.
+---@return SPFPoint?
+function Guide.TrailWaypoint()
+	if
+		guide
+		and not guide.paused
+		and not guide.yielded
+		and C_SuperTrack.GetHighestPrioritySuperTrackingType() == Enum.SuperTrackingType.UserWaypoint
+		and MarkerIsOurs()
+		and not ns.WaypointUIPinOwned()
+	then
+		return guide.waypointTarget
+	end
+	return nil
+end
+
 -- Our own frame, parented to the marker, holds a pin texture: it inherits the marker's alpha fading and follows its
 -- icon, and Blizzard's UpdateIcon never touches it. Built once for the one marker the client keeps.
 local markerPin, markerPinParent
@@ -534,6 +551,9 @@ end
 local function YieldGuide()
 	-- A quest/map-pin click belongs to the player. Keep the route arrow, but never retake tracking.
 	guide.yielded = true
+	if ns.GroundTrailPathChanged then
+		ns.GroundTrailPathChanged(nil)
+	end
 	if guide.waypoint then
 		ClearGuideWaypoint()
 	end
@@ -595,7 +615,7 @@ local function GuideWaypoint(point, fading)
 	local navigation = WaypointUINavigation()
 	local changed = not SamePoint(point, guide.waypointTarget) or uiMap ~= guide.uiMap or fading ~= guide.fading
 	if changed or (guide.waypoint and navigation and navigation ~= guide.waypointNavigation) then
-		guide.waypointTarget, guide.uiMap = { map = point.map, x = point.x, y = point.y }, uiMap
+		guide.waypointTarget, guide.uiMap = { map = point.map, x = point.x, y = point.y, z = point.z }, uiMap
 		guide.fading, guide.waypointNavigation = fading, navigation
 		local waypoint
 		if not followsArrow then
@@ -666,6 +686,9 @@ local function GuideWaypoint(point, fading)
 		if ns.RefreshJourneyPin then
 			ns.RefreshJourneyPin()
 		end
+	elseif guide.waypointTarget then
+		-- A replan can refine the floor without moving the two-dimensional native map pin.
+		guide.waypointTarget.z = point.z
 	end
 	return MarkerLeads()
 end

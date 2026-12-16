@@ -46,7 +46,7 @@ with you.
   The current stop lights up like a tracked quest.
 - **Choose your guidance.** Keep the route on both maps while hiding the Journey tracker or direction arrow. *Show the journey tracker* is in Guidance and the arrow switch is in Interface. The arrow eases round to each new bearing; move and scale it in Interface, and choose whether its label shows the distance, the time left or both, and whether the stop's objectives show under it. Click the current step to complete it manually; skipping a Hearthstone leaves it out for that journey.
   ![Route and native waypoint on the minimap](docs/screenshots/minimap.png)
-  Breadcrumbs show the walking route; the waypoint leads to the next step. A goal off the minimap waits on its rim.
+  Breadcrumbs show the walking route. For lights on the ground ahead, turn on the optional ground trail with `/path trail`. A goal off the minimap waits on its rim.
 - **Set how close counts as arrived.** *Arrival distance* in Guidance sets how close counts as reaching your destination, from 5 to 50 yards. A map pin you set as that destination is cleared when you get there instead of left behind.
 - **See flights and departures.** Flight maps highlight your next flight, and a flight master's world map tooltip lists its flights and their times. Dock tooltips show destinations and departure times; nearby services count down in the tracker. Your rides improve the estimates for all characters on your account. Shortest Path can also use recent boat and zeppelin timings from Voyager Forever or NauticusClassicResurrected.
   ![A smooth flight line leaving Stormwind](docs/screenshots/flight.png)
@@ -160,7 +160,7 @@ The addon is free and stays GPL-3.0. If it saves you time, you can [sponsor me o
 
 ## Credits
 
-Travel data comes from [wago.tools](https://wago.tools), [CMaNGOS](https://github.com/cmangos/classic-db) (GPL-3.0) and [InFlight](https://github.com/LudiusMaximus/InFlight) (MIT). Thanks to Fitz for [Polestar](https://github.com/fitzforge/polestar), which inspired some features and supplies player-recorded capital trails used with permission (GPL-3.0-or-later).
+Travel data comes from [wago.tools](https://wago.tools), [CMaNGOS](https://github.com/cmangos/classic-db) (GPL-3.0) and [InFlight](https://github.com/LudiusMaximus/InFlight) (MIT). Thanks to Fitz for [Polestar](https://github.com/fitzforge/polestar), which inspired the ground trail and supplies player-recorded capital trails used with permission (GPL-3.0-or-later).
 
 <!-- forever-credits:start -->
 

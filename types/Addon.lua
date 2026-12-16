@@ -95,6 +95,8 @@
 ---@field HearthSaving fun(ready?: fun()): number? ms the Hearthstone saves on the journey, nil when it cannot be told (UI/HearthPin.lua)
 ---@field HearthPinTooltip fun(name: string, saving: number?): string, string[] (UI/HearthPin.lua)
 ---@field RefreshHearthPin fun() redraws the Hearthstone's button on the world map (UI/HearthPin.lua)
+---@field GroundTrailPathChanged fun(points: SPFWalkPoints?)
+---@field RefreshGroundTrail fun() shows or hides the ground trail as the setting says (UI/GroundTrail.lua)
 
 ---@class SPFDefaults: table<string, boolean|number|string>
 ---@field townServices string
@@ -114,6 +116,7 @@
 ---@field arrowLabel string
 ---@field compassScale number
 ---@field compassBackground number
+---@field groundTrail boolean
 ---@field townServiceKinds table<string, boolean>
 
 ---@class SPFVendorGroup
@@ -461,6 +464,7 @@
 ---@field arrowX? number the arrow's centre from the screen's bottom left in screen pixels, once dragged
 ---@field arrowY? number
 ---@field compassBackground? number percent opacity of the dark band behind the compass, 0 for none
+---@field groundTrail? boolean lights on the ground along the walking route ahead (UI/GroundTrail.lua)
 ---@field compassX? number the compass's centre from the screen's bottom left, once dragged
 ---@field compassY? number
 ---@field corpse? boolean

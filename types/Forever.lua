@@ -9,6 +9,10 @@
 ---@return function
 function GenerateClosure(callback, ...) end
 
+-- The game viewport used as the anchor in Blizzard_QuestNavigation/SuperTrackedFrame.lua.
+---@type Frame
+WorldFrame = nil
+
 ---@type string
 UNKNOWN = nil
 ---@type number

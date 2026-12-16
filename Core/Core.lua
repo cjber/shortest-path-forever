@@ -187,6 +187,8 @@ local DEFAULTS = {
 	compassScale = 100,
 	arrowScale = 100,
 	compassBackground = 0,
+	-- Off by default: lights on the ground along the walking route ahead (UI/GroundTrail.lua).
+	groundTrail = false,
 	corpse = true,
 	avoidHighZones = true,
 	followRoads = true,

@@ -679,3 +679,8 @@ L["While FojjiCore handles /way, each /way point it sets also starts a journey h
 	"當 FojjiCore 處理 /way 時，它設定的每個 /way 點也會在此開始一趟旅程。FojjiCore 保留自己的箭頭和路徑點清單。"
 L["FojjiCore waypoint"] = "FojjiCore 路徑點"
 L["Set with FojjiCore's /way."] = "透過 FojjiCore 的 /way 設定。"
+L["Show ground trail"] = "顯示地面光跡"
+L["Show lights along your outdoor walking route."] = "在戶外用光點標示步行路線。"
+L["/path trail - switch the ground trail on or off"] = "/path trail - 開啟或關閉地面光跡"
+L["Ground trail on"] = "地面光跡已開啟"
+L["Ground trail off"] = "地面光跡已關閉"
