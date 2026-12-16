@@ -50,6 +50,18 @@ def bake(case, output):
 
 
 class StackedPocketTest(unittest.TestCase):
+    def test_window_tracks_hidden_geometry_portals_and_hops(self):
+        def poly(root, x):
+            return {"pocket": root, "pts": [(x, 0), (x + 1, 0), (x, 1)], "c": (x, 0, 0)}
+
+        polys = {1: poly(None, 0), 2: poly(2, 0), 3: poly(3, 500), 4: poly(4, 500)}
+        # The distant root 3 has a one-way connection from another component. Root 4 has none.
+        adj, portals = {1: {3}}, {(1, 3): ((0, 0), (0, 1))}
+        with patch.multiple(gen_nav, X0=0, Y0=0):
+            bounds = (0, 1, 0, 1)
+            self.assertEqual(gen_nav.pruning_dependencies(polys, adj, portals, bounds, False), {2, 3})
+            self.assertEqual(gen_nav.pruning_dependencies(polys, adj, portals, bounds, True), {2, 3, 4})
+
     def test_packed_heights_markers_and_drops_after_pruning(self):
         # The height and floor streams include the sealed markers and directed drops. The
         # ten-yard ledge survives exactly when it can drop onto the newly visible ground.

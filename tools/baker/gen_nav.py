@@ -1147,6 +1147,42 @@ def dry_corridor(polys, adj, portals, pa, a, pb, b):
     return pb in reached
 
 
+def pruning_dependencies(polys, adj, portal, bounds, has_hop):
+    """Pocket removals that can change this window. A hop's sphere search reads the entire window."""
+    dependencies = set()
+    ax0, ax1, ay0, ay1 = bounds
+    # A drop endpoint may lie one cell beyond the raster layers and match a polygon within MARGIN.
+    x0, x1 = X0 + (ax0 - 1) * CS - MARGIN, X0 + (ax1 + 2) * CS + MARGIN
+    y0, y1 = Y0 + (ay0 - 1) * CS - MARGIN, Y0 + (ay1 + 2) * CS + MARGIN
+    for pid, poly in polys.items():
+        root = poly.get("pocket")
+        if root is None or root in dependencies:
+            continue
+        if has_hop:
+            dependencies.add(root)
+            continue
+        # Keep all roots joined to another component: deleting a portal can change the other side's
+        # samples or walk. Inside an isolated root, samples stay in the bounds of its polys and portals.
+        points = list(poly["pts"])
+        for other in adj.get(pid, ()):
+            if polys[other].get("pocket") != root:
+                dependencies.add(root)
+                break
+            points.extend(portal[pid, other])
+            points.append(polys[other]["c"][:2])
+        else:
+            xs, ys = zip(*points, strict=True)
+            if min(xs) <= x1 and max(xs) >= x0 and min(ys) <= y1 and max(ys) >= y0:
+                dependencies.add(root)
+    # One-way adjacency can enter a pocket without appearing in its outgoing neighbours.
+    for u, neighbours in adj.items():
+        for v in neighbours:
+            root = polys[v].get("pocket")
+            if root is not None and root != polys[u].get("pocket"):
+                dependencies.add(root)
+    return dependencies
+
+
 def rasterize_tile(rc):
     """Rasterize surfaces, outgoing step masks and floor links for one tile.
 
@@ -1500,9 +1536,11 @@ def rasterize_tile(rc):
     # Hops: a teleport trigger's floor links one way to its landing's. The teleport is near instant, so the link
     # costs its horizontal span, the least the A* heuristic may charge for it. The tile owning the trigger's cell
     # writes it.
+    has_hop = False
     for (x0, y0, z0), radius, (x1, y1, z1) in HOPS:
         if not (tx0 <= int((x0 - X0) // CS) <= tx1 and ty0 <= int((y0 - Y0) // CS) <= ty1):
             continue
+        has_hop = True
         source = pick_floor(layers, polys, around, x0, y0, z0, radius)
         landing = pick_floor(layers, polys, around, x1, y1, z1, CLIMB)
         if source is None or landing is None:
@@ -1561,7 +1599,8 @@ def rasterize_tile(rc):
                     ends += [((j, None, end[0]), end) for end in crowded.get(j, ())]
                     beside += [to for to, end in ends if linked(i, street, j, end) and linked(j, end, i, street)]
                 streets.append(((i, None, street[0]), beside))
-    return rc, vals, zs, floors, links, masks, terrain, pockets, stands, overhead, streets
+    dependencies = pruning_dependencies(polys, adj, portal, (ax0, ax1, ay0, ay1), has_hop)
+    return rc, vals, zs, floors, links, masks, terrain, pockets, stands, overhead, streets, dependencies
 
 
 def step_ok(grid, cuts, ux, uy, vx, vy):
@@ -2958,11 +2997,14 @@ def main():
     tiles = {}  # rc -> (floors, links, pocket surfaces, stands, crowded streets, overhead), from rasterize_tile
     tile_of = sorted((base, rc) for rc, base in BASE.items())
 
+    dependencies = {}
+
     def raster(todo):
         with multiprocessing.get_context("fork").Pool(jobs) as pool:  # workers inherit the pass-1 globals
-            for n, (rc, vals, zs, tf, tl, tile_masks, terrain, pockets, stands, overhead, streets) in enumerate(
+            for n, (rc, vals, zs, tf, tl, tile_masks, terrain, pockets, stands, overhead, streets, roots) in enumerate(
                 pool.imap(rasterize_tile, todo, chunksize=2)
             ):
+                dependencies[rc] = roots
                 kx, ky = divmod(cluster_of_tile(*rc), NY)
                 for i in range(CELLS):
                     row = (kx * CELLS + i) * GH + ky * CELLS
@@ -3029,6 +3071,8 @@ def main():
             {(r + dr, c + dc) for r, c in touched for dr in (-1, 0, 1) for dc in (-1, 0, 1)} & TILES.keys(),
             key=ORD.__getitem__,
         )
+        if gone:
+            redo = [rc for rc in redo if not dependencies[rc].isdisjoint(gone)]
         print(f"  rasterizing {len(redo)} tiles again", flush=True)
         del pocket
         reset_floors()  # the workers fork from this process: none of them needs the assembled grid
