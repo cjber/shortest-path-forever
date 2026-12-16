@@ -937,15 +937,21 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
     return layers
 
 
+def endpoint_fit(poly, x, y, z):
+    """The vertical and horizontal gaps to the surface under the nearest point of its outline or interior."""
+    qx, qy = nearest_point2(x, y, poly["pts"])
+    return abs(height(poly, qx, qy) - z), math.hypot(qx - x, qy - y)
+
+
 def stands_on(point, pts):
     """Whether a point lies on a navmesh poly: within MARGIN of its outline and CLIMB of its height there."""
     x, y, z = point
     flat = [p[:2] for p in pts]
     if poly_distance2(x, y, flat) > MARGIN:
         return False
-    qx, qy = nearest_point2(x, y, flat)
     center = tuple(sum(p[axis] for p in pts) / len(pts) for axis in range(3))
-    return abs(height({"plane": plane(pts, center)}, qx, qy) - z) <= CLIMB
+    gap, _ = endpoint_fit({"pts": flat, "plane": plane(pts, center)}, x, y, z)
+    return gap <= CLIMB
 
 
 def pick_surface(layers, polys, candidates, x, y, z, ends, joined):
@@ -959,8 +965,7 @@ def pick_surface(layers, polys, candidates, x, y, z, ends, joined):
         poly = polys[pid]
         # the heightfield samples points the simplified navmesh outline may just miss, so a poly within a step
         # outside the endpoint counts as the same surface
-        dist = poly_distance2(x, y, poly["pts"])
-        gap = abs(height(poly, x, y) - z)
+        gap, dist = endpoint_fit(poly, x, y, z)
         if dist <= MARGIN and gap <= CLIMB:
             near.append((gap, dist, pid))
     best, rank = None, None

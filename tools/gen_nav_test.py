@@ -362,6 +362,27 @@ class ReachableTest(unittest.TestCase):
         drop = ((-8795.0, 805.0, 105.0), (-8795.0, 805.0, 60.0))
         self.assertEqual(self.components([(-8795.0, 805.0, 101.0)], drops=[drop]), [1, 0])
 
+    def test_drop_passes_measure_height_at_the_same_point_on_a_sloped_edge(self):
+        # At the middle of a sloping edge, extrapolation gives 105, within the vertex range.
+        ramp = [(-8799, 800, 96), (-8795, 800, 100), (-8795, 808, 108), (-8799, 808, 104)]
+        pit = [(x, y, 60) for x, y, _ in ramp]
+        polys = [(0, ramp, False, False), (1, pit, False, False)]
+        for z, matched in [(107, True), (108, False), (101, True)]:
+            with self.subTest(z=z):
+                ledge = (-8794, 804, z)
+                landing = (-8797, 804, 60)
+                tiles = {(48, 30): (polys, [(ledge, landing)])}
+                self.assertEqual(self.components([ramp[0]], tiles=tiles), [1, int(matched)])
+                surface = pick_surface(
+                    {0: [(104, 1, (0, (-8795, 804)))]},
+                    {0: {"pts": [p[:2] for p in ramp], "plane": plane(ramp, (-8797, 804, 102)), "zs": (96, 108)}},
+                    [(0, 0, 0)],
+                    *ledge,
+                    [0],
+                    lambda *_: False,
+                )
+                self.assertEqual(surface, (0, 0) if matched else None)
+
     def test_a_drop_keeps_a_speck_only_a_place_would_lose(self):
         # Under a minimum of 2 polys the one-poly pit is a speck: no place keeps it, a drop from kept ground does, and
         # whether the walk leaves it is then the grid's question, even with a place on it.
