@@ -198,3 +198,37 @@ line are in [Locales/README.md](../Locales/README.md).
 
 Outside the Chinese clients the game shows yards as metres, so distances do too. *Distances in metres* in Interface
 labels them in metres with the game's own numbers, as those clients do.
+
+## Feature detail
+
+**Nearby services.** Vendors are listed by what they sell, with your own class trainer, profession trainers, battlemasters, portal trainers for mages, inns, banks, auction houses, flight masters, stables and repairs. Dungeon and raid rows are ordered by travel time and a dungeon row ends when you go in. Arrows, shot, food and drink are the best for your level, and a row under them offers better ones farther away. Arrows mark the NPC's nameplate when you get there. Pick a level under *Town services* in the map's filter menu and zone and city maps show the same services, each kind in its own icon, with a market stall where kinds share a spot; the minimap shows ticked kinds too. Right-click the map button for a quick checkbox menu of every service kind.
+
+**Plan a journey.** *Key to plan a journey* in Guidance chooses Shift or Alt. A spot inside a dungeon or raid leads to its entrance. Walks round zones whose lowest level is 5 or more above yours, more firmly the higher the zone, and say so in the tracker when they can't. Your own journey starts again after a `/reload` or a relog, until it ends or you clear it. Hover the destination's pin on the world map for the same steps and, with the other faction's routes hidden, whether their boats would be at least two minutes faster.
+
+**Follow your guide.** *Resume guide* returns to a guide after another journey, unless Adventure Guide's RestedXP display leads instead. Shift-click Shortest Path's launcher on a display bar such as Titan Panel to resume a RestedXP guide. Guidelime's and OpenXP's own arrows step aside while Shortest Path draws one. With Dugi Guides installed, *Follow Dugi guides* in Guidance follows its current step. *Follow Mountbound guides* (on by default) lets a Mountbound with the companion bridge send its step. With TomTom absent, other guides' TomTom waypoints start journeys here; with TomTom installed, *Follow TomTom's arrow* follows its arrow and *Use TomTom's arrow* points it at each step. FojjiCore's `/way` points start journeys too (*Follow FojjiCore's /way*). `/way` is written as for TomTom, and `/path way` always works.
+
+![A guide route through Thelsamar](screenshots/stops.png)
+
+The current stop lights up like a tracked quest.
+
+**Guidance.** The arrow eases round to each new bearing. Click the current step to complete it manually; skipping a Hearthstone leaves it out for that journey. *Arrival distance* runs from 5 to 50 yards, and a map pin you set as the destination is cleared when you get there.
+
+**Prompts and compass.**
+
+![The current Hearthstone action](screenshots/cast_prompt.png)
+
+The prompt clears as the journey continues.
+
+![The compass dimmed with the next turn behind](screenshots/compass_behind.png)
+
+The compass and the arrow dim when the next turn is behind you.
+
+![The gold goal pin with a quest's objectives, and the compass tinted green](screenshots/arrival.png)
+
+In a quest's area the arrow becomes the gold goal pin with the quest's objectives under it, and the compass turns green. Move and resize the strip separately from the tracker; Shift-drag, or rest the pointer on it and use the arrow keys, to place it to the pixel.
+
+## More limits
+
+- The game gives no player height, so standing still at a lift's landing right after a ride, the tracker can name the landing you rode from until you step off it.
+- The game says whether you can mount only where you stand, so a walk through a cave or other indoor stretch is timed at your mounted speed.
+- `/path debug` keeps a trace of your ride matching, for a ride that was not recorded.
