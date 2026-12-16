@@ -2,7 +2,7 @@
 -- samples or more unrouted pairs than its row. Lower a number when a bake fixes sites, and never raise one. The
 -- producers are tracked in #1634.
 return {
-	Stormwind = { samples = 92, pairs = 0 },
+	Stormwind = { samples = 90, pairs = 0 },
 	Ironforge = { samples = 2, pairs = 0 },
 	Undercity = { samples = 55, pairs = 0 },
 	Orgrimmar = { samples = 30, pairs = 0 },
