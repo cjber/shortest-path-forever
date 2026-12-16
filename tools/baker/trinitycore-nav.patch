@@ -14,7 +14,7 @@ index 2ffffae8b06b8ce6b9bf1a204460a6be6ec513ba..db2b04453fc67b16f2eff727e4c21cfe
 +				s->area = cur->area;
  
 diff --git a/src/common/mmaps_common/Generator/TerrainBuilder.cpp b/src/common/mmaps_common/Generator/TerrainBuilder.cpp
-index 449a5cb7557f33af0252f3160592981e89b6d43a..61e419e0f8629834bd427a5904a97d4043171024 100644
+index 449a5cb7557f33af0252f3160592981e89b6d43a..5840d19f4e65f74a03c30ee3fe5b1b1f860e41bc 100644
 --- a/src/common/mmaps_common/Generator/TerrainBuilder.cpp
 +++ b/src/common/mmaps_common/Generator/TerrainBuilder.cpp
 @@ -27,3 +27,6 @@
@@ -113,7 +113,13 @@ index 449a5cb7557f33af0252f3160592981e89b6d43a..61e419e0f8629834bd427a5904a97d40
              return false;
 +        }
  
-@@ -753,35 +779,19 @@ namespace MMAP
+@@ -696,2 +722,5 @@ namespace MMAP
+ 
++                if (liquidSquares)
++                    meshData.wmoLiquids.push_back({ int(meshData.liquidType.size()), int(liquidSquares * 2),
++                        it->GetBound(), position, rotation, scale });
+                 meshData.liquidType.resize(meshData.liquidType.size() + liquidSquares * 2, type);
+@@ -753,35 +782,19 @@ namespace MMAP
      {
 -        std::unordered_map<int, int> vertMap;
 -        vertMap.reserve(tris.size());
@@ -162,17 +168,44 @@ index 449a5cb7557f33af0252f3160592981e89b6d43a..61e419e0f8629834bd427a5904a97d40
 -        }
      }
 diff --git a/src/common/mmaps_common/Generator/TerrainBuilder.h b/src/common/mmaps_common/Generator/TerrainBuilder.h
-index a16d1669425eec2d87ebf283079d1acbefa96bc1..9ce24c7113ecbb34cf92f26d07f9ac62d7c0fd90 100644
+index a16d1669425eec2d87ebf283079d1acbefa96bc1..8e2f08adf624edc96e833b9e1781cc8bf0801ffa 100644
 --- a/src/common/mmaps_common/Generator/TerrainBuilder.h
 +++ b/src/common/mmaps_common/Generator/TerrainBuilder.h
-@@ -94,2 +94,6 @@ namespace MMAP
+@@ -22,2 +22,3 @@
+ #include "WorldModel.h"
++#include <G3D/Matrix3.h>
+ #include <G3D/Vector3.h>
+@@ -64,2 +65,18 @@ namespace MMAP
+ 
++    // Each range belongs to one placed group, even when split groups share a WMO ID.
++    struct WmoLiquidRange
++    {
++        int firstTriangle, triangleCount;
++        G3D::AABox bounds;
++        G3D::Vector3 position;
++        G3D::Matrix3 inverseRotation;
++        float scale;
++
++        bool containsFloor(float recastX, float height, float recastZ) const
++        {
++            G3D::Vector3 point(-recastZ, -recastX, height);
++            return bounds.contains(inverseRotation * (point - position) / scale);
++        }
++    };
++
+     struct MeshData
+@@ -72,2 +89,3 @@ namespace MMAP
+         std::vector<uint8> liquidType;
++        std::vector<WmoLiquidRange> wmoLiquids;
+ 
+@@ -94,2 +112,6 @@ namespace MMAP
  
 +            /// Set when a source file that must exist could not be read; the tile cannot then be called empty.
 +            void clearFailure() { m_failed = false; }
 +            bool failed() const { return m_failed; }
 +
              // vert and triangle methods
-@@ -112,2 +116,7 @@ namespace MMAP
+@@ -112,2 +134,7 @@ namespace MMAP
  
 +            bool m_failed = false;
 +
@@ -181,7 +214,7 @@ index a16d1669425eec2d87ebf283079d1acbefa96bc1..9ce24c7113ecbb34cf92f26d07f9ac62
 +
              /// Get the vector coordinate for a specific position
 diff --git a/src/common/mmaps_common/Generator/TileBuilder.cpp b/src/common/mmaps_common/Generator/TileBuilder.cpp
-index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b78f9e5ae5 100644
+index 31ec90a83da290e58acdff60d1efae02363dcb52..4b8c104948d0eb09e5fc53eeb2b14cf2cfee8e75 100644
 --- a/src/common/mmaps_common/Generator/TileBuilder.cpp
 +++ b/src/common/mmaps_common/Generator/TileBuilder.cpp
 @@ -25,2 +25,8 @@
@@ -316,13 +349,13 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 -            OnTileDone();
 -            return;
 -        }
-+            return finish("empty", false);
- 
+-
 -        // gather all mesh data for final data check, and bounds calculation
 -        std::vector<float> allVerts(meshData.liquidVerts.size() + meshData.solidVerts.size());
 -        std::ranges::copy(meshData.liquidVerts, allVerts.begin());
 -        std::ranges::copy(meshData.solidVerts, allVerts.begin() + std::ssize(meshData.liquidVerts));
--
++            return finish("empty", false);
+ 
 -        // get bounds of current tile
 +        // Horizontal tile bounds are fixed. Read the elevation bounds from the two
 +        // vertex arrays without keeping a duplicate of both through rasterization.
@@ -339,7 +372,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +            }
 +        }
  
-@@ -138,7 +233,371 @@ namespace MMAP
+@@ -138,8 +233,439 @@ namespace MMAP
          TileResult tileResult = buildMoveMapTile(mapID, tileX, tileY, meshData, bmin, bmax, navMesh->getParams());
 -        if (tileResult.data)
 -            saveMoveMapTileToFile(mapID, tileX, tileY, navMesh, tileResult);
@@ -354,7 +387,8 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +
 +        finish(Trinity::StringFormat("ok bytes={}", tileResult.size), false);
 +    }
-+
+ 
+-        OnTileDone();
 +
 +    // SPF-HAZARD-BEGIN
 +    struct HazardPoint { float x, y, z; };
@@ -366,8 +400,8 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +    static float HazardCross(float ax, float az, float bx, float bz, float px, float pz)
 +    {
 +        return (bx - ax) * (pz - az) - (bz - az) * (px - ax);
-+    }
-+
+     }
+ 
 +    // Does any part of the ground triangle g lying under the hazard triangle h sit lower than it by more than minDrop?
 +    static bool GroundTriangleUnderHazard(HazardPoint const (&g)[3], HazardPoint const (&h)[3], float minDrop)
 +    {
@@ -589,7 +623,8 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +        // and stays ground. A free space taller than a span can record (0xff voxels) is open to whatever lies above.
 +        // Giving beds an area of their own splits them from the ground around them. Runs before erosion, which would
 +        // clear liquid spans beside walls and leave the beds under them unmarked.
-+        static void MarkGroundUnderLiquid(rcCompactHeightfield& chf)
++        template <class Visit>
++        static void VisitGroundUnderLiquid(rcCompactHeightfield const& chf, Visit visit)
 +        {
 +            for (int c = 0; c < chf.width * chf.height; ++c)
 +            {
@@ -604,7 +639,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +
 +                    rcCompactSpan const& span = chf.spans[i];
 +                    if (span.h == 0xff || chf.spans[i + 1].y <= span.y + span.h + chf.walkableClimb)
-+                        chf.areas[i] = NAV_AREA_UNDER_LIQUID;
++                        visit(c, i);
 +                }
 +            }
 +        }
@@ -622,8 +657,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +            {
 +                if (chf.areas[i] == RC_NULL_AREA || chf.areas[i] == NAV_AREA_UNDER_LIQUID)
 +                    continue;
- 
--        OnTileDone();
++
 +                float const floor = SpanSurface(chf, chf.spans[i]);
 +                // Compaction preserves the underside of the next solid even when filtering or erosion
 +                // removes its walkable area. A landing below that solid cannot be reached from this height.
@@ -711,38 +745,107 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +
 +            return drops;
 +        }
-     }
++    }
++
++    // Rasterize each source separately only where a model liquid and a possible bed coexist. Recast's combined
++    // field still determines the water surface and intervening ceilings. The contributing source determines
++    // whether the floor belongs to its water column. ADT liquids precede the WMO ranges and have no group bound.
++    static bool MarkGroundUnderLiquid(rcContext& context, rcCompactHeightfield& chf, rcHeightfield const& solid, MeshData const& data)
++    {
++        if (data.wmoLiquids.empty())
++        {
++            VisitGroundUnderLiquid(chf, [&](int, int i) { chf.areas[i] = NAV_AREA_UNDER_LIQUID; });
++            return true;
++        }
++
++        struct Bed
++        {
++            int column, index;
++            unsigned int waterBottom, waterTop;
++        };
++        std::vector<Bed> beds;
++        VisitGroundUnderLiquid(chf, [&](int c, int i)
++        {
++            // Compaction copies the original raw span's top. Its bottom is needed when several surfaces
++            // merged into that span, and the compact floor's eight-bit ceiling can saturate over deep water.
++            for (rcSpan const* span = solid.spans[c]; span; span = span->next)
++                if (span->smax == chf.spans[i + 1].y)
++                {
++                    beds.push_back({ c, i, span->smin, span->smax });
++                    break;
++                }
++        });
++        if (beds.empty())
++            return true;
++
++        auto markSource = [&](int first, int count, WmoLiquidRange const* group)
++        {
++            rcHeightfield sheet;
++            if (!rcCreateHeightfield(&context, sheet, chf.width, chf.height, chf.bmin, chf.bmax, chf.cs, chf.ch) ||
++                !rcRasterizeTriangles(&context, data.liquidVerts.data(), int(data.liquidVerts.size() / 3),
++                    data.liquidTris.data() + 3 * first, data.liquidType.data() + first, count, sheet, chf.walkableClimb))
++                return false;
++
++            for (Bed const& bed : beds)
++            {
++                for (rcSpan const* span = sheet.spans[bed.column]; span; span = span->next)
++                {
++                    if (span->area == RC_NULL_AREA || span->smax <= bed.waterBottom || span->smax > bed.waterTop)
++                        continue;
++
++                    float x = chf.bmin[0] + (bed.column % chf.width + 0.5f) * chf.cs;
++                    float z = chf.bmin[2] + (bed.column / chf.width + 0.5f) * chf.cs;
++                    if (!group || group->containsFloor(x, SpanSurface(chf, chf.spans[bed.index]), z))
++                        chf.areas[bed.index] = NAV_AREA_UNDER_LIQUID;
++                    break;
++                }
++            }
++            return true;
++        };
++
++        int adtCount = data.wmoLiquids.front().firstTriangle;
++        if (adtCount && !markSource(0, adtCount, nullptr))
++            return false;
++        for (WmoLiquidRange const& group : data.wmoLiquids)
++            if (!markSource(group.firstTriangle, group.triangleCount, &group))
++                return false;
++        return true;
++    }
++
 +    // SPF-DROP-END
- 
-@@ -193,3 +652,5 @@ namespace MMAP
++
+     /**************************************************************************/
+@@ -193,3 +719,5 @@ namespace MMAP
              {
 -                Tile& tile = tiles[x + y * TILES_PER_MAP];
 +                // Only the two completed meshes are needed by the merge. The local
 +                // owner also frees partial intermediates when a Recast stage fails.
 +                Tile tile;
  
-@@ -211,2 +672,3 @@ namespace MMAP
+@@ -211,2 +739,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building heightfield!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -240,2 +702,3 @@ namespace MMAP
+@@ -240,2 +769,10 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed compacting heightfield!", tileString);
 +                    tileResult.failed = true;
-                     continue;
-@@ -243,2 +706,4 @@ namespace MMAP
- 
-+                MarkGroundUnderLiquid(*tile.chf);
++                    continue;
++                }
 +
-                 // build polymesh intermediates
-@@ -247,2 +712,3 @@ namespace MMAP
++                if (!MarkGroundUnderLiquid(m_rcContext, *tile.chf, *tile.solid, meshData))
++                {
++                    TC_LOG_ERROR("maps.mmapgen", "{} Failed rasterizing liquid sources!", tileString);
++                    tileResult.failed = true;
+                     continue;
+@@ -247,2 +784,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed eroding area!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -253,2 +719,3 @@ namespace MMAP
+@@ -253,2 +791,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed filtering area!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -256,2 +723,16 @@ namespace MMAP
+@@ -256,2 +795,16 @@ namespace MMAP
  
 +                // one-way drops off ledges, appended to this tile's own connections
 +                for (LedgeDrop const& drop : CollectLedgeDrops(*tile.solid, *tile.chf, bmin, bmax))
@@ -759,33 +862,33 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +                tile.solid = nullptr;
 +
                  if (!rcBuildDistanceField(&m_rcContext, *tile.chf))
-@@ -259,2 +740,3 @@ namespace MMAP
+@@ -259,2 +812,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building distance field!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -265,2 +747,3 @@ namespace MMAP
+@@ -265,2 +819,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building regions!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -272,2 +755,3 @@ namespace MMAP
+@@ -272,2 +827,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building contours!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -280,2 +764,3 @@ namespace MMAP
+@@ -280,2 +836,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building polymesh!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -283,2 +768,5 @@ namespace MMAP
+@@ -283,2 +840,5 @@ namespace MMAP
  
 +                rcFreeContourSet(tile.cset);
 +                tile.cset = nullptr;
 +
                  tile.dmesh = rcAllocPolyMeshDetail();
-@@ -287,2 +775,3 @@ namespace MMAP
+@@ -287,2 +847,3 @@ namespace MMAP
                      TC_LOG_ERROR("maps.mmapgen", "{} Failed building polymesh detail!", tileString);
 +                    tileResult.failed = true;
                      continue;
-@@ -290,14 +779,9 @@ namespace MMAP
+@@ -290,14 +851,9 @@ namespace MMAP
  
 -                // free those up
 -                // we may want to keep them in the future for debug
@@ -807,7 +910,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +                pmmerge[nmerge] = completed.pmesh;
 +                dmmerge[nmerge] = completed.dmesh;
                  nmerge++;
-@@ -310,5 +794,14 @@ namespace MMAP
+@@ -310,5 +866,14 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} alloc iv.polyMesh FAILED!", tileString);
 +            tileResult.failed = true;
 +            return tileResult;
@@ -823,7 +926,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
          }
 -        rcMergePolyMeshes(&m_rcContext, pmmerge.get(), nmerge, *iv.polyMesh);
  
-@@ -318,5 +811,11 @@ namespace MMAP
+@@ -318,5 +883,11 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} alloc m_dmesh FAILED!", tileString);
 +            tileResult.failed = true;
 +            return tileResult;
@@ -836,19 +939,19 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
          }
 -        rcMergePolyMeshDetails(&m_rcContext, dmmerge.get(), nmerge, *iv.polyMeshDetail);
  
-@@ -333,3 +832,5 @@ namespace MMAP
+@@ -333,3 +904,5 @@ namespace MMAP
              {
 -                if (area >= NAV_AREA_MIN_VALUE)
 +                if (area == NAV_AREA_UNDER_LIQUID)
 +                    iv.polyMesh->flags[i] = NAV_UNDER_LIQUID;
 +                else if (area >= NAV_AREA_MIN_VALUE)
                      iv.polyMesh->flags[i] = 1 << (NAV_AREA_MAX_VALUE - area);
-@@ -340,2 +841,4 @@ namespace MMAP
+@@ -340,2 +913,4 @@ namespace MMAP
  
 +        MarkGroundUnderHazard(*iv.polyMesh, lVerts, lTris, lTriFlags, lTriCount);
 +
          // setup mesh parameters
-@@ -362,5 +865,5 @@ namespace MMAP
+@@ -362,5 +937,5 @@ namespace MMAP
  
 -        params.walkableHeight = BASE_UNIT_DIM * config.walkableHeight;    // agent height
 +        params.walkableHeight = config.ch * config.walkableHeight;        // agent height, in vertical cells
@@ -856,43 +959,43 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 -        params.walkableClimb = BASE_UNIT_DIM * config.walkableClimb;      // keep less that walkableHeight (aka agent height)!
 +        params.walkableClimb = config.ch * config.walkableClimb;          // keep less that walkableHeight (aka agent height)!
          params.tileX = (((bmin[0] + bmax[0]) / 2) - navMeshParams->orig[0]) / GRID_SIZE;
-@@ -399,2 +902,3 @@ namespace MMAP
+@@ -399,2 +974,3 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} Invalid verts-per-polygon value!", tileString);
 +            tileResult.failed = true;
              return tileResult;
-@@ -405,2 +909,3 @@ namespace MMAP
+@@ -405,2 +981,3 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} Too many vertices!", tileString);
 +            tileResult.failed = true;
              return tileResult;
-@@ -429,2 +934,3 @@ namespace MMAP
+@@ -429,2 +1006,3 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} No detail mesh to build tile!", tileString);
 +            tileResult.failed = true;
              return tileResult;
-@@ -436,2 +942,3 @@ namespace MMAP
+@@ -436,2 +1014,3 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "{} Failed building navmesh tile!", tileString);
 +            tileResult.failed = true;
              return tileResult;
-@@ -443,3 +950,3 @@ namespace MMAP
+@@ -443,3 +1022,3 @@ namespace MMAP
  
 -    void TileBuilder::saveMoveMapTileToFile(uint32 mapID, uint32 tileX, uint32 tileY, dtNavMesh* navMesh,
 +    bool TileBuilder::saveMoveMapTileToFile(uint32 mapID, uint32 tileX, uint32 tileY, dtNavMesh* navMesh,
          TileResult const& tileResult, std::string_view fileNameSuffix)
-@@ -461,3 +968,3 @@ namespace MMAP
+@@ -461,3 +1040,3 @@ namespace MMAP
                  TC_LOG_ERROR("maps.mmapgen", "[Map {:04}] [{:02},{:02}]: Failed adding tile to navmesh!", mapID, tileX, tileY);
 -                return;
 +                return false;
              }
-@@ -469,3 +976,3 @@ namespace MMAP
+@@ -469,3 +1048,3 @@ namespace MMAP
          std::string fileName = Trinity::StringFormat("{}/mmaps/{:04}_{:02}_{:02}{}.mmtile", m_outputDirectory.generic_string(), mapID, tileX, tileY, fileNameSuffix);
 -        auto file = Trinity::make_unique_ptr_with_deleter<&::fclose>(fopen(fileName.c_str(), "wb"));
 +        FILE* file = fopen(fileName.c_str(), "wb");
          if (!file)
-@@ -473,3 +980,3 @@ namespace MMAP
+@@ -473,3 +1052,3 @@ namespace MMAP
              TC_LOG_ERROR("maps.mmapgen", "[Map {:04}] [{:02},{:02}]: {}: Failed to open {} for writing!", mapID, tileX, tileY, strerror(errno), fileName);
 -            return;
 +            return false;
          }
-@@ -482,6 +989,15 @@ namespace MMAP
+@@ -482,6 +1061,15 @@ namespace MMAP
          header.size = uint32(tileResult.size);
 -        fwrite(&header, sizeof(MmapTileHeader), 1, file.get());
 +        bool written = fwrite(&header, sizeof(MmapTileHeader), 1, file) == 1;
@@ -910,12 +1013,12 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +
 +        return written;
      }
-@@ -508,3 +1024,3 @@ namespace MMAP
+@@ -508,3 +1096,3 @@ namespace MMAP
      /**************************************************************************/
 -    bool TileBuilder::shouldSkipTile(uint32 /*mapID*/, uint32 /*tileX*/, uint32 /*tileY*/) const
 +    bool TileBuilder::shouldSkipTile(uint32 mapID, uint32 tileX, uint32 tileY) const
      {
-@@ -513,3 +1029,45 @@ namespace MMAP
+@@ -513,3 +1101,45 @@ namespace MMAP
  
 -        return true;
 +        // only a tile recorded as proven is skipped; anything else, including a bare mmtile, is rebuilt
@@ -962,7 +1065,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +
 +        return false;
      }
-@@ -525,7 +1083,8 @@ namespace MMAP
+@@ -525,7 +1155,8 @@ namespace MMAP
          config.cs = tileConfig.BASE_UNIT_DIM;
 -        config.ch = tileConfig.BASE_UNIT_DIM;
 -        // Keeping these 2 slope angles the same reduces a lot the number of polys.
@@ -976,7 +1079,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +        config.walkableSlopeAngle = m_maxWalkableAngle.value_or(NAV_PLAYER_STEEP_SLOPE);
 +        config.walkableSlopeAngleNotSteep = m_maxWalkableAngleNotSteep.value_or(NAV_PLAYER_SLOPE);
          config.tileSize = tileConfig.VERTEX_PER_TILE;
-@@ -534,6 +1093,6 @@ namespace MMAP
+@@ -534,6 +1165,6 @@ namespace MMAP
          config.maxEdgeLen = tileConfig.VERTEX_PER_TILE + 1;        // anything bigger than tileSize
 -        config.walkableHeight = m_bigBaseUnit ? 3 : 6;
 -        // a value >= 3|6 allows npcs to walk over some fences
@@ -987,7 +1090,7 @@ index 31ec90a83da290e58acdff60d1efae02363dcb52..bd7fd83d48e0db96a1bd0c49aac280b7
 +        config.walkableHeight = 3;
 +        config.walkableClimb = int(NAV_PLAYER_STEP / tileConfig.CELL_HEIGHT);
          config.minRegionArea = rcSqr(60);
-@@ -555,2 +1114,3 @@ namespace MMAP
+@@ -555,2 +1186,3 @@ namespace MMAP
                  config.ch *= 2;
 +                config.walkableClimb /= 2; // keep the player's 2.0 yard step in the doubled vertical cell
                  break;

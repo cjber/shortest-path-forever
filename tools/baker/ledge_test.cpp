@@ -1,4 +1,5 @@
 // Exercises the patched ledge-drop helper (TileBuilder.cpp SPF-DROP block) on solid and compact heightfields.
+#include "TerrainBuilder.h"
 #include <Recast.h>
 #include <algorithm>
 #include <cfloat>
@@ -9,8 +10,8 @@
 #include <deque>
 #include <memory>
 #include <vector>
-using uint8 = uint8_t;
-enum { NAV_AREA_GROUND = 11, NAV_AREA_GROUND_STEEP = 10, NAV_AREA_WATER = 9, NAV_AREA_MAGMA_SLIME = 8, NAV_AREA_UNDER_LIQUID = 7 };
+using MMAP::MeshData;
+using MMAP::WmoLiquidRange;
 namespace {
 #include "drops.inc"
 }
@@ -111,13 +112,14 @@ struct Field
       }
   }
 
-  void markBeds() {
+  void markBeds(MeshData const& mesh = {}) {
     rcCompactHeightfield view{};
     view = chf;
     view.cells = cells.data();
     view.spans = spans.data();
     view.areas = areas.data();
-    MarkGroundUnderLiquid(view);
+    if (!MarkGroundUnderLiquid(context, view, solid, mesh))
+      ++fails;
     view.cells = nullptr;
     view.spans = nullptr;
     view.areas = nullptr;
@@ -301,6 +303,39 @@ int main() {
   expect("the water surface stays water", canal.areas[1] == NAV_AREA_WATER, true);
   expect("ground above the water stays ground", canal.areas[2] == NAV_AREA_GROUND, true);
   expect("steep ground under water is a bed", canal.areas[3] == NAV_AREA_UNDER_LIQUID, true);
+
+  // Identical sheet heights need their own source extents. The first quad is ADT water. The WMO's local
+  // X axis runs along Recast X after the quarter turn, and its lower Z bound excludes the deep terrain.
+  Field sources(5, 1);
+  sources.floor(0, 0, 5, 14.5f);
+  sources.surface(0, 0, 15, NAV_AREA_WATER);
+  for (int x = 1; x < 5; ++x) {
+    sources.floor(x, 0, x == 2 ? 5 : 10, 14.5f);
+    sources.surface(x, 0, 15, NAV_AREA_WATER);
+  }
+  MeshData mesh;
+  auto quad = [&](int first, int end) {
+    float a = first * sources.chf.cs, b = end * sources.chf.cs, width = sources.chf.cs;
+    int base = int(mesh.liquidVerts.size() / 3);
+    // 14.75 is in the voxel whose surface is 15, as in an actual rasterized tile.
+    mesh.liquidVerts.insert(mesh.liquidVerts.end(), {a,14.75f,0, b,14.75f,0, b,14.75f,width, a,14.75f,width});
+    mesh.liquidTris.insert(mesh.liquidTris.end(), {base,base+1,base+2, base,base+2,base+3});
+    mesh.liquidType.insert(mesh.liquidType.end(), 2, NAV_AREA_WATER);
+  };
+  quad(0, 1);
+  quad(1, 4);
+  quad(4, 5);
+  auto rotation = G3D::Matrix3::fromAxisAngle(G3D::Vector3(0,0,1), 1.57079633f);
+  G3D::Vector3 origin(0,0,0);
+  mesh.wmoLiquids.push_back({2, 2, G3D::AABox({0,-1,8}, {1.5f,0,20}), origin, rotation, 1});
+  // This group's bounds also contain floor 2, but its active triangles cover only floor 4.
+  mesh.wmoLiquids.push_back({4, 2, G3D::AABox({0,-1,0}, {3,0,20}), origin, rotation, 1});
+  sources.markBeds(mesh);
+  expect("ADT bed in a mixed tile", sources.areas[0] == NAV_AREA_UNDER_LIQUID, true);
+  expect("bed inside the placed liquid group", sources.areas[2] == NAV_AREA_UNDER_LIQUID, true);
+  expect("floor below its owner stays dry despite overlapping group bounds", sources.areas[4] == NAV_AREA_GROUND, true);
+  expect("floor outside the group's rotated XY bounds stays dry", sources.areas[6] == NAV_AREA_GROUND, true);
+  expect("second group's bed stays submerged", sources.areas[8] == NAV_AREA_UNDER_LIQUID, true);
 
   // Undercity (heights raised 100 yards, the field starts at 0): a city floor under a roof, the ruins' ground on the roof, and the ruins' water above both
   Field city(3, 1);
