@@ -20,8 +20,6 @@ Need a vendor, a trainer or an inn? The **Nearby services** tab on the world map
 - Walking maps are built ahead of time, so patched terrain can route wrongly until an update.
 - The game names your bind point but not where it is, so the Hearthstone counts once you bind or hearth with the addon on.
 - A departure shows "no sighting yet" until you have ridden that route or a supported companion addon has recent boat or zeppelin timings.
-- The game gives no player height, so standing still at a lift's landing right after a ride, the tracker can name the landing you rode from until you step off it.
-- The game says whether you can mount only where you stand, so a walk through a cave or other indoor stretch is timed at your mounted speed.
 - The game cannot show another player's spells, so you list a party mage's portals yourself in the settings (Party mage portals).
 
 ![Eight-second demo of a route settling, the countdown and the compass](docs/screenshots/demo.gif)
@@ -31,37 +29,24 @@ with you.
 
 ## Features
 
-- **Find nearby services.** A tab in the world map's quest log lists vendors by what they sell, your own class trainer, profession trainers, battlemasters, portal trainers for mages, inns, banks, auction houses, flight masters, stables and repairs, and every dungeon and raid door on your continent. Each row shows the nearest one and how long it takes to get there, and the dungeon and raid rows are ordered by that time. Arrows, shot, food and drink are the best for your level, and a row under them offers better ones farther away. Search for a group, an NPC, an item or an instance, then click a row to start the journey; a dungeon row takes you to the door and ends when you go in. Arrows mark that NPC's nameplate when you get there. Pick a level under *Town services* in the map's filter menu and zone and city maps show the same services where they stand, each kind in its own map icon, with a market stall where kinds share a spot; click one to go there, or hide any one kind from that menu. The minimap shows ticked kinds too. Requires installed QuestieDB; class trainers also use Tweaks Forever.
+- **Find nearby services.** A tab in the world map's quest log lists the nearest vendor, trainer, battlemaster, inn, bank, auction house, flight master, stable and repair, with the travel time to each, and every dungeon and raid door on your continent. Search for an NPC, an item or an instance, then click a row to start the journey. Needs QuestieDB; class trainers also use Tweaks Forever.
   ![The Nearby services tab in the world map's quest log](docs/screenshots/services.png)
-  The tracking menus, `/spfnear` and the map's top-right Nearby services button open the same panel; right-click the map button for a quick checkbox menu of every service kind.
-
-- **Keep a private travel journal.** `/path stats` reports this character's approximate walking distance, completed journeys and transport use.
-
-- **Plan a journey.** Click the world map or minimap with your journey key held, or choose *Plan journey* on a quest. *Key to plan a journey* in Guidance chooses Shift or Alt so a key another addon wants can be left to it. Routes combine walking, flights, boats, zeppelins, lifts, the tram, portals and teleports, and replan as you move. A spot inside a dungeon or raid leads to its entrance. Walks go round zones whose lowest level is 5 or more above yours, more firmly the higher the zone, and round the other faction's towns, and say so in the tracker when they can't. Your own journey starts again after a `/reload` or a relog, until it ends or you clear it.
+  `/spfnear` and the map's top-right Nearby services button open the same panel.
+- **Plan a journey.** Click the world map or minimap with your journey key held (Shift by default), choose *Plan journey* on a quest, or type `/way [zone] x y`. Routes combine walking, flights, boats, zeppelins, lifts, the tram, portals and teleports, and replan as you move. Walks go round zones far above your level and the other faction's towns.
   ![Journey steps from Auberdine to Silithus](docs/screenshots/tracker.png)
-  The tracker shows each step, with time and distance remaining. Hover the destination's pin on the world map for the same steps, and, with the other faction's routes hidden, whether their boats would be at least two minutes faster.
-- **Follow your guide.** Journeys follow RestedXP's, Guidelime's or OpenXP's current step by default, without TomTom or a bridge addon; *Resume guide* returns to it after another journey, unless Adventure Guide's RestedXP display leads instead. Shift-click Shortest Path's launcher on a display bar such as Titan Panel to resume a RestedXP guide; its tooltip names your destination. Guidelime's and OpenXP's own arrows step aside while Shortest Path draws one. With Dugi Guides installed, *Follow Dugi guides* in Guidance follows its current step too, leaving Dugi's own arrow in place. *Follow Mountbound guides* (on by default) lets a Mountbound with the companion bridge send its step the same way. With TomTom absent, other guides' TomTom waypoints start journeys here.
-- **Type a waypoint.** `/way [zone] x y [title]` plans a journey there, written as for TomTom, while TomTom and other addons leave `/way` free; `/path way` always works. With FojjiCore handling `/way`, each point it sets also starts a journey, and FojjiCore keeps its own arrow (*Follow FojjiCore's /way* in Guidance). With TomTom installed, *Follow TomTom's arrow* in Guidance follows its arrow, and *Use TomTom's arrow* points TomTom's arrow at each step instead of ours. With the RestedXP TomTom bridge, the bridge keeps TomTom's arrow during RestedXP guides and ours shows the route.
-  ![A guide route through Thelsamar](docs/screenshots/stops.png)
-  The current stop lights up like a tracked quest.
-- **Choose your guidance.** Keep the route on both maps while hiding the Journey tracker or direction arrow. *Show the journey tracker* is in Guidance and the arrow switch is in Interface. The arrow eases round to each new bearing; move and scale it in Interface, and choose whether its label shows the distance, the time left or both, and whether the stop's objectives show under it. Click the current step to complete it manually; skipping a Hearthstone leaves it out for that journey.
+  The tracker shows each step, with time and distance remaining.
+- **Follow your guide.** Journeys follow RestedXP's, Guidelime's or OpenXP's current step by default, without TomTom or a bridge addon. Dugi Guides, Mountbound, TomTom and FojjiCore can send destinations too.
+- **Choose your guidance.** Keep the route on both maps while hiding the tracker section or the direction arrow. Move and scale the arrow, choose whether its label shows distance, time or both, and set how close counts as arrived.
   ![Route and native waypoint on the minimap](docs/screenshots/minimap.png)
-  Breadcrumbs show the walking route. For lights on the ground ahead, turn on the optional ground trail with `/path trail`. A goal off the minimap waits on its rim.
-- **Set how close counts as arrived.** *Arrival distance* in Guidance sets how close counts as reaching your destination, from 5 to 50 yards. A map pin you set as that destination is cleared when you get there instead of left behind.
-- **See flights and departures.** Flight maps highlight your next flight, and a flight master's world map tooltip lists its flights and their times. Dock tooltips show destinations and departure times; nearby services count down in the tracker. Your rides improve the estimates for all characters on your account. Shortest Path can also use recent boat and zeppelin timings from Voyager Forever or NauticusClassicResurrected.
+  Breadcrumbs show the walking route; `/path trail` adds optional lights on the ground ahead.
+- **See flights and departures.** Flight maps highlight your next flight, flight masters list their flights and times, and dock tooltips show destinations and departures. Your rides improve the estimates for every character on your account.
   ![A smooth flight line leaving Stormwind](docs/screenshots/flight.png)
   Flight lines follow the route between flight points.
-
-- **Travel prompts and alerts.** Hearthstone and teleport steps show the item or spell to use. A banner, transport sound and taskbar flash warn before your boat arrives. *Play a sound when you reach the goal* in Alerts plays the map's ping on arrival.
-  ![The current Hearthstone action](docs/screenshots/cast_prompt.png)
-  The prompt clears as the journey continues.
-- **Compass and corpse routes.** The compass marks turns, stops and your destination, and can show the time left under it. As a ghost, a red route leads to your body; your journey resumes when you are alive.
+- **Travel prompts and alerts.** Hearthstone and teleport steps show the item or spell to use. A banner, transport sound and taskbar flash warn before your boat arrives.
+- **Compass and corpse routes.** The compass marks turns, stops and your destination. As a ghost, a red route leads to your body, and your journey resumes when you are alive.
   ![The compass with turns and destination](docs/screenshots/compass.png)
   When the next turn is behind you, the compass and the arrow dim until you turn back.
-  ![The compass dimmed with the next turn behind](docs/screenshots/compass_behind.png)
-  In a quest's area the arrow becomes the same gold pin that marks your destination, with the quest's objectives under it, and the compass turns quietly green.
-  ![The gold goal pin with a quest's objectives, and the compass tinted green](docs/screenshots/arrival.png)
-  The strip can be moved and resized separately from the tracker. While moving it or the arrow, Shift-drag, or rest the pointer on it and use the arrow keys, to place it to the pixel.
+- **A private travel journal.** `/path stats` reports this character's approximate walking distance, completed journeys and transport use.
 
 More detail: [features](docs/features.md) and [API](docs/api.md).
 
@@ -73,13 +58,13 @@ the WoW: Forever client's `Interface/AddOns/` folder (`_forever_` on the live cl
 
 ## Usage
 
-Alt-click a Questie icon on the world map to choose its spot as the destination. Shift-click works on empty map space and Shortest Path icons, and Alt-click elsewhere is left to other addons, such as OpenMap's marker delete. Choose Alt as *Key to plan a journey* in Guidance, and that one key works everywhere, Questie icons included. With the gamepad interface on, Shortest Path never opens or turns the world map, or opens a menu, itself; it asks you to.
+Alt-click a Questie icon on the world map to choose its spot as the destination. Shift-click works on empty map space and Shortest Path icons. Choose Alt as *Key to plan a journey* in Guidance and that one key works everywhere. With the gamepad interface on, Shortest Path never opens the world map or a menu itself; it asks you to.
 
-Placing the game's map pin starts a journey; **Route to your map pin** in **Guidance** turns that off, and Shift- or Alt-click still plans. While you edit your Journey stops list, a placed pin joins the list instead, and the list stays through a `/reload` or relog. Turn on **Route to the focused quest** to start journeys from a super-tracked quest or flight point too.
+Placing the game's map pin starts a journey; **Route to your map pin** in **Guidance** turns that off.
 
-The settings have five pages. **Guidance** holds journey behaviour: the tracker (*Show the journey tracker*, *Show boat, lift and tram departures in the tracker*), *Key to plan a journey*, *Show the journey key hint in tooltips*, *Route to your map pin*, *Route to the focused quest*, *Arrival distance*, the guide addons, and route choices such as *Use Hearthstone* and *Use class teleports*. **Map marks** includes *Show Shortest Path marks*, also in the world map filter, to hide the addon's pins and route lines on the world map. The page holds the icons on the world map and minimap (including *Town service icons*, *Show the Nearby services tab* and *Show the Nearby services map button*), their sizes from 25% to 200%, the route lines, *Keep original map icons when routing*, and the other faction's boats and zeppelins (off by default). **Party mage portals** lists the capitals a mage in your group can open. **Alerts** covers the boat warning and the arrival sound. **Interface** shows or hides the arrow and compass, sizes them, and labels distances in metres. [docs/features.md](docs/features.md) has the detail.
+The settings have five pages: **Guidance** (the tracker, your journey key, guide addons and route choices), **Map marks** (icons, sizes and route lines), **Party mage portals**, **Alerts** and **Interface** (the arrow and compass). [docs/features.md](docs/features.md) has the detail.
 
-Right-click a flight master icon to mark its flight path as known if a flight map missed it. Open a flight master's map once after installing to sync the flight points you know.
+Right-click a flight master icon to mark its flight path as known if a flight map missed it.
 
 | Command | What it does |
 |---|---|
@@ -90,10 +75,7 @@ Right-click a flight master icon to mark its flight path as known if a flight ma
 | `/forever debug` | Keep a detailed log for this session, and show it to copy with `/forever debug show` |
 | `/path issue` | Show a filled-in GitHub issue link, selected for copying, to report a bug or request a feature |
 | `/path perf` | Print this addon's CPU and memory use |
-| `/path debug` | Keep a trace of your ride matching, for a ride that was not recorded |
 | `/spfnear` | Open the Nearby services tab; add a service such as `repair`, `trainer` or `flight` to route to the nearest one |
-
-The world map's filter menu and the minimap's tracking menu hide each kind of mark. Searches and tracker updates wait until combat ends.
 
 ## Move the tracker
 
@@ -110,9 +92,7 @@ to journey changes. [docs/api.md](docs/api.md) has the calls and what they retur
 
 With *Follow RestedXP guides* on (the default), Shortest Path plans each step and RestedXP keeps its own arrow. Leave RestedXP's TomTom option off.
 
-Your journey key plans a journey on the world map even with TomTom installed. TomTom keeps its modified right-click waypoint gesture.
-
-With OpenMap on, the route and its stops draw across its stitched world map and carry on into the zones either side, over OpenMap's own art.
+With OpenMap on, the route draws across its stitched world map. Your journey key plans a journey even with TomTom installed.
 
 <!-- forever-family:start -->
 
@@ -137,27 +117,15 @@ For help, ideas and each day's release notes, join [cjber's Workshop on Discord]
 
 <!-- forever-family:end -->
 
-Installed together, the others send Shortest Path their destinations: an Adventure Guide journey or quest-menu suggestion, a RestedXP, Guidelime, OpenXP, Dugi Guides or Mountbound step, a trainer or vendor in a SkillUp route, a Legacy dungeon or raid pin, or a dungeon or raid entrance Tweaks adds to the map.
+Installed together, Adventure Guide, SkillUp, Legacy and Tweaks send Shortest Path their destinations, and their tracker sections share one column beside the game's quest tracker.
 
-Journey steps share one tracker column with the Adventure Guide, SkillUp and Legacy sections, beside the game's quest tracker.
+## Reporting problems
 
-## Ways to help
-
-No code needed:
-
-- **A wrong route:** type `/path report` while the journey is on screen and paste it into a [Wrong route issue](https://github.com/cjber/shortest-path-forever/issues/new?template=wrong_route.yml).
-- **An error:** open a [bug report](https://github.com/cjber/shortest-path-forever/issues/new?template=bug_report.yml) with the error's text, and paste `/path report` under its steps.
-- **A translation:** Translated into German, French, Spanish, Brazilian Portuguese, Russian, Korean and Chinese (machine translated; corrections welcome). Paste a fix into a [translation issue](https://github.com/cjber/shortest-path-forever/issues/new?template=translation.yml).
+Type `/path report` while the journey is on screen and paste it into a [wrong route issue](https://github.com/cjber/shortest-path-forever/issues/new?template=wrong_route.yml) or a [bug report](https://github.com/cjber/shortest-path-forever/issues/new?template=bug_report.yml). The addon is machine translated into German, French, Spanish, Brazilian Portuguese, Russian, Korean and Chinese; send corrections through the [translation form](https://github.com/cjber/shortest-path-forever/issues/new?template=translation.yml).
 
 ## Development
 
-Run `tools/typecheck.sh` for LuaLS and static checks, and `luajit tests/<name>_spec.lua` for a focused check. CI runs the full suite. [tests/README.md](tests/README.md) describes the test layers; [performance notes](tests/search_performance.md) and [type declarations](types/README.md) describe the rest. Releases follow [.agents/skills/release/SKILL.md](.agents/skills/release/SKILL.md).
-
-[Contributing](https://github.com/cjber/.github/blob/main/CONTRIBUTING.md), [AGENTS.md](AGENTS.md) and [security reports](https://github.com/cjber/.github/blob/main/SECURITY.md).
-
-## Support
-
-The addon is free and stays GPL-3.0. If it saves you time, you can [sponsor me on GitHub](https://github.com/sponsors/cjber), which takes no fees, or [buy me a coffee on Ko-fi](https://ko-fi.com/cjber); nothing is locked behind it and there is no paid version.
+Run `tools/typecheck.sh` for LuaLS and static checks, and `luajit tests/<name>_spec.lua` for a focused check; CI runs the full suite. [tests/README.md](tests/README.md) describes the test layers. Releases follow [.agents/skills/release/SKILL.md](.agents/skills/release/SKILL.md). [Contributing](https://github.com/cjber/.github/blob/main/CONTRIBUTING.md), [AGENTS.md](AGENTS.md) and [security reports](https://github.com/cjber/.github/blob/main/SECURITY.md).
 
 ## Credits
 
