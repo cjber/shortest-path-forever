@@ -709,5 +709,5 @@ L["Show lights along your outdoor walking route."] =
 L["/path trail - switch the ground trail on or off"] = "/path trail - 지면의 빛길 켜기 또는 끄기"
 L["Ground trail on"] = "지면의 빛길 켜짐"
 L["Ground trail off"] = "지면의 빛길 꺼짐"
-L["Follow the current walk with a trail of lights on the ground ahead."] =
-	"현재 걷는 길을 따라 앞쪽 지면에 빛길이 이어집니다." -- mt
+L["Uphill routes keep the turn around a ridge."] =
+	"오르막 경로는 능선을 돌아가는 방향을 유지합니다." -- mt

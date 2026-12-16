@@ -740,5 +740,5 @@ L["/path trail - switch the ground trail on or off"] =
 	"/path trail - включить или выключить световую дорожку"
 L["Ground trail on"] = "Световая дорожка включена"
 L["Ground trail off"] = "Световая дорожка выключена"
-L["Follow the current walk with a trail of lights on the ground ahead."] =
-	"Следуйте по текущему пути со световой дорожкой на земле впереди." -- mt
+L["Uphill routes keep the turn around a ridge."] =
+	"Маршруты в гору сохраняют поворот вокруг гребня." -- mt

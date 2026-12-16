@@ -695,5 +695,4 @@ L["Show lights along your outdoor walking route."] = "Muestra luces a lo largo d
 L["/path trail - switch the ground trail on or off"] = "/path trail - activar o desactivar el rastro de luces"
 L["Ground trail on"] = "Rastro de luces activado"
 L["Ground trail off"] = "Rastro de luces desactivado"
-L["Follow the current walk with a trail of lights on the ground ahead."] =
-	"Sigue el trayecto actual con un rastro de luces en el suelo delante de ti." -- mt
+L["Uphill routes keep the turn around a ridge."] = "Las rutas cuesta arriba mantienen el giro alrededor de una cresta." -- mt
