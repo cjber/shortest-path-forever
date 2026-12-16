@@ -22,6 +22,7 @@ from tools.gen_nav_falls_test import flat, square
 from tools.gen_nav_graph_test import ClusterCrossingTest as ClusterCrossingTest
 from tools.gen_nav_graph_test import GraphLegalityTest as GraphLegalityTest
 from tools.gen_nav_layers_test import RasterizeLayersTest as RasterizeLayersTest
+from tools.gen_nav_pruning_test import StackedPocketTest as StackedPocketTest
 from tools.overhead_test import OverheadTest as OverheadTest
 from tools.walk_reach_test import WalkingReachTest as WalkingReachTest
 
