@@ -1260,35 +1260,11 @@ def rasterize_tile(rc):
         return None
 
     @cache
-    def ordinary_stand(i, la):
-        """Keep the walking stand when each incident fall can still use its old landing and departure.
-        A straight segment on one flat dry polygon is a directed ordinary walk to the ledge; folds,
-        water, steep surfaces and arrivals that need a moved landing retain their existing stand."""
-        rest = resting(i, la)
-        _, value, (pid, _) = layers[i][la]
-        poly = polys[pid]
-        for fall in falls_at.get((i, la), ()):
-            points = placed(fall)
-            if not points:
-                continue
-            arriving = fall[1] == (i, la)
-            point = points[int(arriving)]
-            if point == rest:
-                continue
-            if arriving or value != 1 or poly["steep"] or point[1] is None:
-                return False
-            if not all(point_in_convex(*xy, poly["pts"]) for xy in (rest[0], point[0])):
-                return False
-            if separated(poly, rest[0], point[0]):
-                return False
-        return True
-
-    @cache
-    def standing(i, la):
+    def fall_stand(i, la):
         """Where the packed node of a surface stands, with its stored offset: its resting point, unless the node's
         only clear falls need it elsewhere."""
         rest, moved = resting(i, la), None
-        if not MAPS or ordinary_stand(i, la):
+        if not MAPS:
             return rest
         for fall in sorted(falls_at.get((i, la), ())):
             points = placed(fall)
@@ -1299,6 +1275,20 @@ def rasterize_tile(rc):
                 return rest
             moved = moved or point
         return moved or rest
+
+    @cache
+    def standing(i, la):
+        """Keep the walking stand when its directed approaches to the old ledge are proved.
+        Never move a landing: its exit need not be reachable from the resting centre."""
+        old = fall_stand(i, la)
+        rest = resting(i, la)
+        if old == rest or old[1] is None or any(fall[1] == (i, la) for fall in falls_at[i, la]):
+            return old
+        _, value, (pid, _) = layers[i][la]
+        poly = polys[pid]
+        if value != 1 or poly["steep"] or not all(point_in_convex(*xy, poly["pts"]) for xy in (rest[0], old[0])):
+            return old
+        return old if separated(poly, rest[0], old[0]) else rest
 
     @cache
     def resting(i, la):
@@ -1530,17 +1520,14 @@ def rasterize_tile(rc):
     for (i, la), (j, lb), ledge, landing in falls:
         cost = drop_cost(math.dist(ledge[:2], landing[:2]), ledge[2] - landing[2])
         if MAPS:
-            origin = standing(i, la)[0]
-            end = standing(j, lb)[0]
-            if not clear_fall((i, la), origin, (j, lb), end):
-                points = placed(((i, la), (j, lb), ledge, landing))
-                if not ordinary_stand(i, la) or not points or points[0][1] is None:
-                    continue
-                departure, offset = points[0]
-                if not clear_fall((i, la), departure, (j, lb), end):
-                    continue
+            departure, offset = fall_stand(i, la)
+            end = fall_stand(j, lb)[0]
+            if not clear_fall((i, la), departure, (j, lb), end):
+                continue
+            start = standing(i, la)[0]
+            if start != departure:
                 cost = Fall(
-                    math.dist(origin, departure) + drop_cost(math.dist(departure, end), ledge[2] - landing[2]), offset
+                    math.dist(start, departure) + drop_cost(math.dist(departure, end), ledge[2] - landing[2]), offset
                 )
         links.append((i, layers[i][la][0], j, layers[j][lb][0], cost))
     # Hops: a teleport trigger's floor links one way to its landing's. The teleport is near instant, so the link
