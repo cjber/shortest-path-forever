@@ -192,7 +192,7 @@ env.CreateFrame = function(...)
 end
 local createTrail = env.CreateFrame
 env.CreateFrame = create
--- Load the actual arrow's progress. Both bends and the returning end lie inside its 25-yard handoff.
+-- Load the actual arrow's progress on a route that crosses back over its start.
 ns.db.arrow = false
 driver.load("UI/CastButton.lua")
 driver.load("UI/Arrow.lua")
@@ -209,8 +209,15 @@ ns.WorldPoint = function()
 	return point(-100, 0, 0)
 end
 ns.PointGuideArrow(walk)
-local _, actualWalk, actualIndex = ns.GuideState()
-assert(actualWalk == walk and actualIndex == 4, "arrow has advanced through the crossing")
+local target, actualWalk, actualIndex = ns.GuideState()
+assert(actualWalk == walk and actualIndex == 2 and target == walk[2], "keep the outbound bend at the crossing")
+-- Walk both bends, then return to the crossing. The trail starts from the player even with the arrow ahead.
+for i = 2, 3 do
+	local bend = walk[i]
+	playerX, playerY, playerZ = bend.x, bend.y, bend.z
+	assert(ns.GuideState() == walk[i + 1], "reaching the bend advances the arrow")
+end
+playerX, playerY, playerZ = 0, 0, 0
 assert(not frame, "off by default, no frame")
 ns.db.groundTrail = true
 ns.RefreshGroundTrail()

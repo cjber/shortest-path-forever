@@ -122,6 +122,36 @@ assert(#G.smooth(turn, pathPoints) == 2, "wide dry steps permit smoothing on sha
 turn.links[0].clearance = { [land * 64] = 2 ^ 8 }
 assert(#G.smooth(turn, pathPoints) == 3, "a narrow step requires a chord on the certified line")
 
+-- A level approach turns onto a broad ramp. The diagonal between its ends only supports its centreline.
+local ridge = install({
+	[10] = { [10] = { z = 20 } },
+	[11] = { [10] = { z = 20 }, [11] = { z = 24 } },
+})
+ridge.fmt = 4
+local crest = water + 1
+ridge.moves[0][land + 1], ridge.moves[0][water + 1], ridge.moves[0][crest + 1] = 17, 6, 136
+ridge.links[0].clearance = { [land * 64] = 2 ^ 12, [crest * 64] = 2 ^ 15 }
+local function steering(nodes, heights)
+	local path = { x = {}, y = {}, z = heights, n = nodes, k = {}, w = {}, t = {} }
+	for i, node in ipairs(nodes) do
+		path.x[i], path.y[i] = math.floor(node / C), node % C
+		path.k[i], path.w[i], path.t[i] = 0, 0, (i - 1) * CS
+	end
+	return G.smooth(ridge, path)
+end
+assert(#steering({ land, water, crest }, { 20, 20, 24 }) == 3, "uphill guidance keeps the broad approach")
+assert(#steering({ crest, water, land }, { 24, 20, 20 }) == 2, "the same centreline can be used downhill")
+assert(#steering({ land, crest }, { 20, 24 }) == 2, "a sole narrow climb stays usable")
+local budget = 2 * CS
+local function diagonal(a, b, from, to, measured)
+	return G.toward(ridge, {}, 0, a, from, from, to, to, false, nil, budget, measured, 0, b)
+end
+assert(not diagonal(land, crest, 10.6, 11.4), "the endpoint chord also keeps the broad uphill approach")
+assert(diagonal(crest, land, 11.4, 10.6), "the reverse endpoint shortcut stays open")
+assert(diagonal(land, crest, 10.6, 11.4, true), "the required uphill connector remains measurable")
+ridge.links[0].clearance = nil
+assert(#steering({ land, water, crest }, { 20, 20, 24 }) == 2, "a broad uphill diagonal stays direct")
+
 -- Bare continuation is dry and off-road, including its final interval, while the road cell it leaves is charged as
 -- road. A closed cell with any surface is blocked.
 local bare, bareMap = install({ [10] = { [10] = { z = 20 } } })

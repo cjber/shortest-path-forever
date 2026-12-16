@@ -41,8 +41,14 @@ scenario(
 		end
 		assert(path, "the walking route arrived")
 		local entrance
+		local falling = false
+		sim.impl.IsFalling = function()
+			return falling
+		end
 		for i = 1, #path - 1 do
 			local point = path[i]
+			-- The floor tracker needs the client's fall signal to follow a drop between stacked surfaces.
+			falling = point.jump ~= nil and path[i + 1].z < point.z
 			sim:input(function()
 				player.worldY, player.worldX = point.x, point.y
 			end)
