@@ -286,11 +286,13 @@ class AssembleFloorsTest(unittest.TestCase):
             (7, 0.1 + 0.2, 4_000_000, -1e-300, None),
             (0, 10.0, 3, 20.5, free),
             (5, 1.25, 6, 2.5, 3.0000000000000004),
+            (2, -56.0, 3, -62.0, pickle.loads(pickle.dumps(gen_nav.Fall(11.0, (4, 52))))),
         ]
         raw = gen_nav.RawLinks()
         raw.extend(sent[:1])
         raw.extend(sent[1:])
-        self.assertEqual(len(raw), 3)
+        self.assertEqual(len(raw), 4)
+        self.assertEqual(list(raw)[-1][-1].origin, (4, 52))
         self.assertEqual(list(raw), sent)
         for got, want in zip(raw, sent, strict=True):
             self.assertEqual([type(v) for v in got], [type(v) for v in want])

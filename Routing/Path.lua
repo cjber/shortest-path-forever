@@ -1383,6 +1383,35 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 		local length = sqrt((points[i].x - points[i - 1].x) ^ 2 + (points[i].y - points[i - 1].y) ^ 2)
 		wetYards = wetYards + length * wet
 	end
+	if st.hasFallOrigins and links[n] > 0 then
+		-- A fall can require a walk across its source cell to a particular lip. The path through
+		-- the standing point remains walkable, and only the lip-to-landing segment is a jump.
+		for i = #points - 1, 1, -1 do
+			if points[i].jump then
+				local p, q = drawn[i], drawn[i + 1]
+				local k, tk = P.k[p], P.k[q]
+				grid(st, k)
+				local origins = st.links[k].origins
+				if origins then
+					grid(st, tk)
+					local landing = P.n[q]
+					local layer = landing < st.C * st.C and 0 or landing - st.at[tk][-(cellOf(st, tk, landing) + 1)] + 1
+					local dx, dy = P.x[q] - P.x[p] + 8, P.y[q] - P.y[p] + 8
+					local offset = origins[((P.n[p] * 16 + dx) * 16 + dy) * 64 + layer]
+					if offset then
+						local x = x0 + (P.x[p] + (floor(offset / 64) + 0.5) / 64) * cs
+						local y = y0 + (P.y[p] + (offset % 64 + 0.5) / 64) * cs
+						points[i].jump = nil
+						table.insert(
+							points,
+							i + 1,
+							{ map = map, x = x, y = y, z = P.z[p], depth = points[i].depth, jump = 1 }
+						)
+					end
+				end
+			end
+		end
+	end
 	points.wet = wetYards
 	-- Smoothing only changes drawing: planning and FindMany use the same hazard-selected graph route and real cost.
 	return points, cost

@@ -128,6 +128,18 @@ FREE = set()
 WALKS = set()  # (u, v) of costed links that are a dry walk, not a fall or a teleport: two-way, never a jump
 
 
+ORIGINS = {}  # (source, target) -> directed departure offset in 64ths of its cell
+
+
+class Fall(float):
+    """Fall cost including the proved walk from the resting point to its departure."""
+
+    def __new__(cls, cost, origin=None):
+        instance = super().__new__(cls, cost)
+        instance.origin = origin
+        return instance
+
+
 class Walk(float):
     """A link's cost that prices a dry walk round a corner. A float subclass, so it pickles from the workers."""
 
@@ -1248,11 +1260,35 @@ def rasterize_tile(rc):
         return None
 
     @cache
+    def ordinary_stand(i, la):
+        """Keep the walking stand when each incident fall can still use its old landing and departure.
+        A straight segment on one flat dry polygon is a directed ordinary walk to the ledge; folds,
+        water, steep surfaces and arrivals that need a moved landing retain their existing stand."""
+        rest = resting(i, la)
+        _, value, (pid, _) = layers[i][la]
+        poly = polys[pid]
+        for fall in falls_at.get((i, la), ()):
+            points = placed(fall)
+            if not points:
+                continue
+            arriving = fall[1] == (i, la)
+            point = points[int(arriving)]
+            if point == rest:
+                continue
+            if arriving or value != 1 or poly["steep"] or point[1] is None:
+                return False
+            if not all(point_in_convex(*xy, poly["pts"]) for xy in (rest[0], point[0])):
+                return False
+            if separated(poly, rest[0], point[0]):
+                return False
+        return True
+
+    @cache
     def standing(i, la):
         """Where the packed node of a surface stands, with its stored offset: its resting point, unless the node's
         only clear falls need it elsewhere."""
         rest, moved = resting(i, la), None
-        if not MAPS:
+        if not MAPS or ordinary_stand(i, la):
             return rest
         for fall in sorted(falls_at.get((i, la), ())):
             points = placed(fall)
@@ -1492,9 +1528,20 @@ def rasterize_tile(rc):
 
     # The fall costs free fall's time in running yards on top of the horizontal step.
     for (i, la), (j, lb), ledge, landing in falls:
-        if MAPS and not clear_fall((i, la), standing(i, la)[0], (j, lb), standing(j, lb)[0]):
-            continue
         cost = drop_cost(math.dist(ledge[:2], landing[:2]), ledge[2] - landing[2])
+        if MAPS:
+            origin = standing(i, la)[0]
+            end = standing(j, lb)[0]
+            if not clear_fall((i, la), origin, (j, lb), end):
+                points = placed(((i, la), (j, lb), ledge, landing))
+                if not ordinary_stand(i, la) or not points or points[0][1] is None:
+                    continue
+                departure, offset = points[0]
+                if not clear_fall((i, la), departure, (j, lb), end):
+                    continue
+                cost = Fall(
+                    math.dist(origin, departure) + drop_cost(math.dist(departure, end), ledge[2] - landing[2]), offset
+                )
         links.append((i, layers[i][la][0], j, layers[j][lb][0], cost))
     # Hops: a teleport trigger's floor links one way to its landing's. The teleport is near instant, so the link
     # costs its horizontal span, the least the A* heuristic may charge for it. The tile owning the trigger's cell
@@ -1769,7 +1816,7 @@ def reset_floors():
     """Empty what assemble_floors fills, so the grid can be assembled again after a tile is rasterized afresh."""
     for a in (FLOOR_CELL, FLOOR_VAL, FLOOR_Z, FLOOR_LAYER):
         del a[:]
-    for d in (LINKS, FREE, WALKS, FLOORS_OF, LINKED_OF, FLOORS_AT, RASTER_AT, WET_STEPS, NARROW_STEPS, STANDS):
+    for d in (LINKS, FREE, WALKS, ORIGINS, FLOORS_OF, LINKED_OF, FLOORS_AT, RASTER_AT, WET_STEPS, NARROW_STEPS, STANDS):
         d.clear()
 
 
@@ -2506,6 +2553,7 @@ class RawLinks:
         self.i, self.j = array("i"), array("i")
         self.za, self.zb, self.cost = array("d"), array("d"), array("d")
         self.kind = bytearray()
+        self.origins = {}
 
     def extend(self, links):
         for i, za, j, zb, cost in links:
@@ -2529,6 +2577,8 @@ class RawLinks:
                 self.kind.append(self.WALK)
                 self.cost.append(cost)
             else:
+                if isinstance(cost, Fall):
+                    self.origins[len(self.kind)] = cost.origin
                 self.kind.append(self.COST)
                 self.cost.append(cost)
 
@@ -2539,6 +2589,8 @@ class RawLinks:
         sentinels = (None, FREE_STEP, None, WET_STEP, NARROW_STEP, None)
         for n, kind in enumerate(self.kind):
             cost = self.cost[n] if kind == self.COST else Walk(self.cost[n]) if kind == self.WALK else sentinels[kind]
+            if n in self.origins:
+                cost = Fall(cost, self.origins[n])
             yield self.i[n], self.za[n], self.j[n], self.zb[n], cost
 
 
@@ -2590,7 +2642,11 @@ def assemble_floors(floors, links, *, directed=False, sealed=None):
             cost = None
         current = LINKS[a]
         if b not in current or cheaper(current[b], cost):
-            current[b] = float(cost) if isinstance(cost, Walk) else cost
+            if isinstance(cost, Fall):
+                ORIGINS[a, b] = cost.origin
+            else:
+                ORIGINS.pop((a, b), None)
+            current[b] = float(cost) if isinstance(cost, (Walk, Fall)) else cost
             # the link kept is the one marked: a drop that is cheaper than a walk between the same cells stays a drop
             if isinstance(cost, Walk):
                 WALKS.add((a, b))
@@ -2835,6 +2891,8 @@ def encode_directed_floors(k, lnode):
     delta - 63(3). Drops follow as count(3), then [node(3), dx+8(1), dy+8(1), layer(1), cost(2)].
     Nodes that stand off their cell's centre follow as "@", count(3), their deltas, then an x(1) and a y(1)
     for each, in 64ths of a cell, naming the middle of that 64th. The section is left out when there are none.
+    A directed departure exception follows as "|", count(3), then [node(3), dx+8, dy+8, layer, x, y],
+    each coordinate a symbol. The landing remains its existing node.
     An optional final stream of [node delta, direction(1), layer(1)] marks steps without a straight dry
     segment. A direction plus 8 marks steps with only centre-line clearance. The step stays in its mask.
     """
@@ -2906,6 +2964,19 @@ def encode_directed_floors(k, lnode):
             emit_delta(out, n - node)
             node = n
         out.extend(enc(offset[axis], 1) for axis in (0, 1) for _, offset in stands)
+    origins = []
+    for u in LINKED_OF[k]:
+        for v in LINKS[u]:
+            offset = ORIGINS.get((u, v))
+            if offset is not None:
+                ux, uy = divmod(cell_of(u), GH)
+                vx, vy = divmod(cell_of(v), GH)
+                layer = FLOOR_LAYER[v - GW * GH] if v >= GW * GH else 0
+                origins.append((lnode(u), vx - ux + 8, vy - uy + 8, layer, *offset))
+    if origins:
+        out.append("|" + enc(len(origins), 3))
+        for n, dx, dy, layer, x, y in sorted(origins):
+            out.append(enc(n, 3) + enc(dx, 1) + enc(dy, 1) + enc(layer, 1) + enc(x, 1) + enc(y, 1))
     restrictions = []
     for pairs, flag in ((WET_STEPS, 0), (NARROW_STEPS, 8)):
         for u, v in pairs.get(k, ()):

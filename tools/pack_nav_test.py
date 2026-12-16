@@ -121,7 +121,8 @@ class NavigationPackingTest(unittest.TestCase):
         prefix = floors + b"AABAAQAAAAACBGAABAAEIIAAH"
         stands = b"@AAC" + b"CB" + b"A/" + b"gB"
         records = write_records([(0, 4, 1), (1, 0, 0), (1, 9, 2)])
-        for raw in (prefix + stands, prefix + stands + records):
+        origin = b"|AABAAEIIBEU"
+        for raw in (prefix + stands, prefix + stands + records, prefix + stands + origin + records):
             candidates = list(pack_clearance(raw, 2, pack_columns))
             self.assertTrue(candidates)
             for candidate in candidates:

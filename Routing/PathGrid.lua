@@ -686,6 +686,21 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 		links.stands = stands
 		at_drop = at_drop + 2 * count
 	end
+	-- Only directed drops with a separate walking approach have an origin record.
+	if fmt >= 4 and byte(s, at_drop) == 124 then
+		local count = num(s, at_drop + 1, 3)
+		at_drop = at_drop + 4
+		local origins = {}
+		for _ = 1, count do
+			local source = num(s, at_drop, 3)
+			local dx, dy = B64[byte(s, at_drop + 3)], B64[byte(s, at_drop + 4)]
+			local layer = B64[byte(s, at_drop + 5)]
+			origins[((source * 16 + dx) * 16 + dy) * 64 + layer] = num(s, at_drop + 6, 2)
+			at_drop = at_drop + 8
+		end
+		links.origins = origins
+		st.hasFallOrigins = true
+	end
 	local marker = fmt >= 4 and byte(s, at_drop)
 	if marker == 126 or marker == 94 then -- packed clearance planes indexed by target layer
 		local first, stop = at_drop + 1, #s
@@ -1017,7 +1032,7 @@ local function gridSize(val, at, links, back)
 			bytes = bytes + 64 + #link
 		else
 			bytes = bytes + 128 + #link * 32
-			if node == "clearance" or node == "stands" then
+			if node == "clearance" or node == "stands" or node == "origins" then
 				for _ in pairs(link) do
 					bytes = bytes + 64
 				end

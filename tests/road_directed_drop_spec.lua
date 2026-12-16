@@ -107,3 +107,37 @@ for _, inbound in ipairs({ false, true }) do
 	assert(tree.closed[lastIndex] == tree.gen, "the endpoint settled the last entrance")
 	assert(tree.closed[lastIndex + 1] ~= tree.gen, "the endpoint stopped before the reachable side passage")
 end
+
+-- The two Undercity departures lie on different sides of their walking centres.
+-- Each offset belongs to the directed drop only; a through walk stays on the ordinary strip.
+for index, offset in ipairs({ { 4, 52 }, { 22, 61 } }) do
+	local map = 50 + index
+	local copy = {}
+	for k, v in pairs(data) do
+		copy[k] = v
+	end
+	local source = (76 - 67) * C + 24
+	copy.floor = {
+		[2] = data.floor[2] .. "|AAB" .. enc(source, 3) .. enc(11, 1) .. enc(7, 1) .. "A" .. enc(offset[1], 1) .. enc(
+			offset[2],
+			1
+		),
+	}
+	fixture.install(map, copy)
+	local route, yards = Path.FindSync(map, a, b, false, hz)
+	assert(math.abs(yards - expected) < 1e-8)
+	local jumps = 0
+	for i, pt in ipairs(route) do
+		if pt.jump then
+			jumps = jumps + 1
+			assert(math.abs(pt.x - (76 + (offset[1] + 0.5) / 64) * cs) < 1e-7)
+			assert(math.abs(pt.y - (24 + (offset[2] + 0.5) / 64) * cs) < 1e-7)
+			assert(not route[i - 1].jump and math.abs(route[i - 1].y - 24.5 * cs) < 1e-7)
+		end
+	end
+	assert(jumps == 1)
+	local ordinary = assert(Path.FindSync(map, point(66), point(75), false, hz))
+	for _, pt in ipairs(ordinary) do
+		assert(not pt.jump)
+	end
+end

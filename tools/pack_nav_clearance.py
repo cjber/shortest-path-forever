@@ -95,6 +95,10 @@ def clearance_offset(reader, cells):
     drops = reader.take(3)
     reader.pos += drops * 8
     reader.skip_stands()
+    if reader.values[reader.pos : reader.pos + 1] == b"|":
+        reader.pos += 1
+        count = reader.take(3)
+        reader.pos += 8 * count
     return drops_at, reader.pos, cells * cells + len(floors)
 
 
