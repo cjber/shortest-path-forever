@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_sim",
-    "revision": "bb9a26e907599226803d99b5682c35a933bba22b"
+    "revision": "ea88ed059a166cd31b80b1b4433fb3d92c248823"
   },
   "files": {
     "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -36,7 +36,7 @@
     "stubs/TomTom/TomTom.toc": "45589ad54bd4e945ba7be394fcb3c7fb5e205b700135719a93cf773b3c21f843",
     "sync.py": "e4ae90eccb6678113b99aa83ad13088c14a595b31eef030717443115be9aa653",
     "taint.lua": "e2c84477eb744b24ba0fd2e4f951f756666afa89ef6f9b4a11a42147a965a92c",
-    "templates.lua": "63dcb8f2b90d32eb391563c5e27a7c6d3b7fc377e5833dfa5363bcd54dc2cdb6",
+    "templates.lua": "9cd0f2d087e88a8273eea1556d7a13b8052fb638ae8f0fda9c32b354db27a15c",
     "toc.lua": "0a12a89a407e9e43a9fa399cbcd80f2ca3729e07c890d2f5f108abb6b48ebc04",
     "tooltip.lua": "40c470b960fdfb372dd057f9ae46977d57ef993d964b49aa8afa82daef33aa99",
     "transform.lua": "72089fcc73027a9a1b421c84e5444625a336dcbdda42755d0d6d579dc51bbe7e",
