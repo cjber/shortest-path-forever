@@ -40,6 +40,27 @@ class RasterizeLayersTest(unittest.TestCase):
         self.assertEqual(len(layers[0]), 1)
         self.assertEqual(layers[0][0][0], 10.0)
 
+    def test_ordinary_one_way_portal_keeps_each_side_in_both_id_orders(self):
+        seam = ((7, 0), (7, 8))
+        ramp = dict(self.surface(0, 7, 10), plane=(0, 4, 10, 1, 0.6))
+        tip = dict(self.surface(7, 8, 17), plane=(7, 4, 17, 1, 0.6))
+        for reciprocal in (False, True):
+            results = []
+            for a, b in ((0, 1), (1, 0)):
+                with self.subTest(reciprocal=reciprocal, ramp_id=a):
+                    polys = {a: ramp, b: tip}
+                    adj, portals = {a: {b}}, {(a, b): seam}
+                    if reciprocal:
+                        adj[b], portals[b, a] = {a}, seam[::-1]
+                    layers = self.layers(polys, adj, portals)[0]
+                    results.append([(z, point) for z, _, (_, point) in layers])
+                    self.assertEqual([pid for _, _, (pid, _) in layers], [a] if reciprocal else [a, b])
+                    if not reciprocal:
+                        (_, _, (_, start)), (_, _, (_, end)) = layers
+                        self.assertTrue(gen_nav.dry_segment(polys, adj, portals, a, start, b, end))
+                        self.assertFalse(gen_nav.dry_segment(polys, adj, portals, b, end, a, start))
+            self.assertEqual(results[0], results[1])
+
     def test_a_surface_the_cell_does_not_reach_stays_a_floor(self):
         # A bridge deck directly over the road: the two are not joined inside the cell, so both stay layers.
         polys = {0: self.surface(0.0, 8.0, 10.0), 1: self.surface(0.0, 8.0, 30.0)}
@@ -306,6 +327,26 @@ class RasterizeLayersTest(unittest.TestCase):
         lower = self.surface(0.0, 8.0, -56.0)
         layers = self.layers({0: ridge, 1: lower}, {}, {})
         self.assertEqual(sorted(z for z, _, _ in layers[0]), [-56.0, 62.0])
+
+    def test_discarded_centre_cannot_hide_a_ridge_with_a_walk_out(self):
+        ground = self.surface(0, 8, -56)
+        sealed = dict(self.surface(0, 8, 10), walk_low=math.inf, walk_high=-math.inf)
+        ridge = dict(self.surface(5, 7, 11), walk_high=-math.inf)
+        for with_sealed in (False, True):
+            polys = {0: ground, 2: ridge}
+            if with_sealed:
+                polys[1] = sealed
+            self.assertEqual([(z, pid) for z, _, (pid, _) in self.layers(polys, {}, {})[0]], [(-56, 0), (11, 2)])
+        # Without a round-trip witness the sealed centre stays and still occupies its height.
+        self.assertEqual([z for z, _, _ in self.layers({1: sealed, 2: ridge}, {}, {})[0]], [10])
+        # Off-centre round-trip ground can stand on its own, but cannot support an unrelated clipped departure.
+        clipped_ground = self.surface(5, 7, -56)
+        for extra in ({}, {1: sealed}):
+            polys = {0: clipped_ground, 2: ridge, **extra}
+            self.assertEqual([z for z, _, _ in self.layers(polys, {}, {})[0]], [-56])
+        # A ridge with no walk out has no claim on the slot discarded with the sealed surface.
+        ridge["walk_low"] = math.inf
+        self.assertEqual([z for z, _, _ in self.layers({0: ground, 1: sealed, 2: ridge}, {}, {})[0]], [-56])
 
     def test_first_surviving_passage_supplies_the_base_after_admission(self):
         sealed = dict(self.surface(0.0, 8.0, 0.0), walk_low=math.inf)

@@ -760,7 +760,7 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
     A street that another floor crowds out is a floor too where JOINING names it; the rest go to crowded, by cell.
     """
     ax0, ax1, ay0, ay1 = bounds
-    surf = defaultdict(list)  # cell -> [(component size, height, value, poly, point, late, alternate, walled)]
+    probes = defaultdict(list)  # cell -> (polygon, point, source), centres before passages before clipped polygons
 
     def at(x, y):
         gx, gy = int((x - X0) // CS), int((y - Y0) // CS)
@@ -772,12 +772,12 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
     def accessible(poly, z):
         return can_leave(poly, z) and z <= poly["walk_high"] + 0.01
 
-    def sample(i, pid, point, clipped=False):
+    def admitted(poly, z):
+        return can_leave(poly, z) or poly.get("pocket") is not None
+
+    def sample(candidates, i, pid, point, z, reached, clipped):
         p = polys[pid]
-        z = height(p, *point)
-        candidates = surf.get(i, ())
         ground = not (p["steep"] or p["water"])
-        reached = accessible(p, z)
         alternate = duplicate = False
         for _, h, _, other, _, _, is_alternate, is_walled in candidates:
             if pid == other and z == h:
@@ -797,21 +797,20 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
         walled = cover == "wall"
         if duplicate and walled:
             return
-        surf[i].append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates), alternate, walled))
+        candidates.append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates), alternate, walled))
 
     for pid in sorted(polys):
         p = polys[pid]
-        v = 2 if p["water"] else 1
         xs, ys = [q[0] for q in p["pts"]], [q[1] for q in p["pts"]]
         for gx in range(max(ax0, int((min(xs) - X0) // CS)), min(ax1 + 1, int((max(xs) - X0) // CS) + 1)):
             for gy in range(max(ay0, int((min(ys) - Y0) // CS)), min(ay1 + 1, int((max(ys) - Y0) // CS) + 1)):
                 c = (X0 + (gx + 0.5) * CS, Y0 + (gy + 0.5) * CS)
                 if point_in_convex(c[0], c[1], p["pts"]):
-                    surf[gx * GH + gy].append((p["size"], height(p, *c), v, pid, c, False, False, False))
-    # Portals per cell: two polys joined by one inside a cell (+ MARGIN) are the same piece of surface there.
+                    probes[gx * GH + gy].append((pid, c, "centre"))
+    # Collapsing both sides onto one anchor requires the portal in both directions.
     edges = defaultdict(list)
     for (u, w), (e1, e2) in portal.items():
-        if w < u:
+        if w <= u or (w, u) not in portal:
             continue
         gx0 = max(ax0, int((min(e1[0], e2[0]) - MARGIN - X0) // CS))
         gx1 = min(ax1, int((max(e1[0], e2[0]) + MARGIN - X0) // CS))
@@ -827,8 +826,8 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
     # only (#1011). The first passage through an empty cell supplies its base candidate.
     for u in sorted(adj):
         for w in sorted(adj[u]):
-            if w <= u:
-                continue
+            if w < u and u in adj.get(w, ()):
+                continue  # sample a reciprocal passage once, and a one-way passage in its native direction
             pu, pw = polys[u], polys[w]
             e1, e2 = portal[(u, w)]
             mid = ((e1[0] + e2[0]) / 2, (e1[1] + e2[1]) / 2)
@@ -838,11 +837,10 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
                     q = (a[0] + (b[0] - a[0]) * t / steps, a[1] + (b[1] - a[1]) * t / steps)
                     i = at(*q)
                     if i >= 0:
-                        sample(i, pid, q)
+                        probes[i].append((pid, q, "passage"))
     # A poly covering part of a cell but not its centre is still ground the player stands on in that cell: a stall or
     # a lamp post on a street's cell centre must not leave the cell only the ground under the city (#1046). It anchors
     # on the centroid of its part inside the cell. It can replace a nearby steep layer or add a floor.
-    stood = {i for i, ss in surf.items() if ss}
     for pid in sorted(polys):
         p = polys[pid]
         xs, ys = [q[0] for q in p["pts"]], [q[1] for q in p["pts"]]
@@ -851,9 +849,29 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
                 i = gx * GH + gy
                 x0, y0 = X0 + gx * CS, Y0 + gy * CS
                 c = centroid(clip_convex(p["pts"], (x0, x0 + CS, y0, y0 + CS)))
-                # A reachable clipped polygon supplies its own ground even if the grid removed the floor above it.
-                if c is not None and (i in stood or accessible(p, height(p, *c))):
-                    sample(i, pid, c, clipped=True)
+                if c is not None:
+                    probes[i].append((pid, c, "clipped"))
+
+    def cell_samples(i, observations, *, keep_sealed):
+        ss = []
+        stood = False
+        for pid, point, source in observations:
+            p = polys[pid]
+            z = height(p, *point)
+            if not keep_sealed and not admitted(p, z):
+                continue
+            if source == "centre":
+                ss.append((p["size"], z, 2 if p["water"] else 1, pid, point, False, False, False))
+                stood = True
+            else:
+                reached = accessible(p, z)
+                clipped = source == "clipped"
+                if clipped and not (stood or reached):
+                    continue
+                sample(ss, i, pid, point, z, reached, clipped)
+                if not clipped and ss:
+                    stood = True
+        return ss, stood
 
     def pieces(ss, i):
         """The piece of surface each of the cell's candidates stands on, as a group number."""
@@ -876,21 +894,23 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
         return [find(parent.setdefault(s[3], s[3])) for s in ss]
 
     layers = {}  # cell -> [(height, value, (poly, point))], base first, then floors by height
-    for i, ss in surf.items():
-        reached = [s for s in ss if accessible(polys[s[3]], s[1])]
-        if reached:
-            # A player already on a ridge can walk off even when erosion has cut the entrance
-            # from the map's fixed places. For a landing with no raw exit, trapped() checks the grid.
-            ss = [s for s in ss if can_leave(polys[s[3]], s[1]) or polys[s[3]].get("pocket") is not None]
+    for i, observations in probes.items():
+        ss, stood = cell_samples(i, observations, keep_sealed=True)
+        if any(not admitted(polys[s[3]], s[1]) for s in ss) and any(accessible(polys[s[3]], s[1]) for s in ss):
+            # Only a surviving centre or passage can support a clipped departure. Replay the original
+            # observations so discarded surfaces can neither suppress a neighbour nor supply that support.
+            ss, _ = cell_samples(i, observations, keep_sealed=False)
+        if not ss:
+            continue
         piece = pieces(ss, i)
         # Ground both ways beats a steep face within a step of it: the face is walked only downhill, so as the base
         # it shut in the ledge Lord Melenas stands on, two yards under a steep sliver of its rock (#1015).
         # Within a component rank, keep the original sampled height when it fits. The alternate
         # anchors remain eligible if that sample loses. A clipped-only cell has no prior anchor.
         # An anchor that original collision walls off from the cell centre yields to one that stands clear.
-        rank = [(s[0], not polys[s[3]]["steep"], not s[7], i not in stood or not s[6], s[1]) for s in ss]
+        rank = [(s[0], not polys[s[3]]["steep"], not s[7], not stood or not s[6], s[1]) for s in ss]
         # Without a centre or passage, all the clipped candidates have the same claim to the base.
-        first = [n for n, s in enumerate(ss) if i not in stood or not s[5]]
+        first = [n for n, s in enumerate(ss) if not stood or not s[5]]
         # If admission removed every original centre/first sample, the first surviving passage
         # owns the base, as it does when sampling a cell without a centre.
         base = max(first, key=rank.__getitem__, default=0)
