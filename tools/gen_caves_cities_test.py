@@ -1,12 +1,49 @@
-"""Generator fixture walk labels stay unique and lift landings follow numeric dock IDs."""
+"""Checks for native interaction points and generated fixture labels."""
 
+import math
 import sys
 import unittest
 from pathlib import Path
+from types import SimpleNamespace
 from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import gen_caves_cities as GEN
+from baker.geometry import height, plane
+
+
+class InteractionSurfaceTest(unittest.TestCase):
+    def check_contact(self, heights, query, expected):
+        xy = [(0, 0), (10, 0), (10, 10), (0, 10)]
+        pts = [(*point, z) for point, z in zip(xy, heights, strict=True)]
+        center = tuple(sum(axis) / len(pts) for axis in zip(*pts, strict=True))
+        face = {"pts": pts, "xy": xy, "plane": plane(pts, center), "zs": (min(heights), max(heights))}
+        graph = object.__new__(GEN.Graph)
+        graph.g = SimpleNamespace(polys={0: face}, height=lambda key, x, y: height(face, x, y))
+        graph.index = {(0, 0): [0], (0, 1): [0], (1, 0): [0], (1, 1): [0]}
+        distance, point = graph.reach(query)[0]
+        self.assertAlmostEqual(distance, math.dist(query, expected))
+        for actual, wanted in zip(point, expected, strict=True):
+            self.assertAlmostEqual(actual, wanted)
+
+    def test_slope_interior_and_edge(self):
+        self.check_contact([0, 10, 10, 0], (5, 5, 11), (8, 5, 8))
+        self.check_contact([0, 10, 10, 0], (5, -2, 9), (7, 0, 7))
+
+    def test_flat_interaction_boundary(self):
+        self.check_contact([3] * 4, (5, 5, 8), (5, 5, 3))
+
+    def test_warped_edge_plateaus_and_seams(self):
+        # The fitted plane is (x + y - 5) / 2, reflected for the upper plateau.
+        for sign in (-1, 1):
+            heights = [0, 0, 10 * sign, 0]
+            for query, expected in [
+                ((1, 1, -2 * sign), (1, 1, 0)),
+                ((3, 3, -3 * sign), (2.5, 2.5, 0)),
+                ((7, -2, sign), (7, 0, sign)),
+            ]:
+                with self.subTest(query=query, heights=heights):
+                    self.check_contact(heights, query, expected)
 
 
 class LiftLandingTest(unittest.TestCase):

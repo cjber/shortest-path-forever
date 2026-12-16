@@ -24,6 +24,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from itertools import pairwise
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -116,25 +117,49 @@ def lifts():
     return landings
 
 
-def closest(graph, key, p):
-    """(distance, point): a poly's nearest point to p in 3D."""
-    from baker.geometry import point_in_convex
+def closest(graph, key, p: tuple[float, float, float]) -> tuple[float, tuple[float, float, float]]:
+    """Nearest contact on the convex outline's Newell plane, including its height-clamped plateaus."""
+    from baker.geometry import height, lerp
 
     poly = graph.polys[key]
+    xy = poly["xy"]
+    edges = list(pairwise([*xy, xy[0]]))
+    plane = {"plane": poly["plane"]}
+    gx, gy = poly["plane"][3:]
+    levels = poly.get("zs", ())
     x, y, z = p
-    if point_in_convex(x, y, poly["xy"]):
-        h = graph.height(key, x, y)
-        return abs(z - h), (x, y, h)
-    best = (math.inf, None)
-    pts = poly["pts"]
-    for i in range(len(pts)):
-        a, b = pts[i], pts[(i + 1) % len(pts)]
-        d = [b[k] - a[k] for k in range(3)]
-        n = sum(v * v for v in d)
-        t = 0.0 if n == 0 else max(0.0, min(1.0, sum((p[k] - a[k]) * d[k] for k in range(3)) / n))
-        q = tuple(a[k] + t * d[k] for k in range(3))
-        best = min(best, (math.dist(p, q), q))
-    return best
+    raw = height(plane, x, y)
+    slope2 = gx * gx + gy * gy
+
+    # Interior minima are normal projections onto a face or onto a horizontal clamp seam.
+    # Lift each candidate XY onto the actual surface, including when a projection overshoots a seam.
+    shifts = [0.0]
+    if slope2:
+        shifts.append((z - raw) / (1 + slope2))
+        shifts.extend((level - raw) / slope2 for level in levels)
+    candidates = []
+    for shift in shifts:
+        px, py = x + gx * shift, y + gy * shift
+        crosses = [(bx - ax) * (py - ay) - (by - ay) * (px - ax) for (ax, ay), (bx, by) in edges]
+        # Either winding. A collapsed outline has only boundary candidates.
+        if any(crosses) and (min(crosses) >= 0 or max(crosses) <= 0):
+            candidates.append((px, py))
+
+    # Each outer edge is straight in 3D between successive crossings of the clamp levels.
+    for a, b in edges:
+        za, zb = height(plane, *a), height(plane, *b)
+        cuts = sorted((level - za) / (zb - za) for level in levels if min(za, zb) < level < max(za, zb))
+        corners = [a, *(lerp(a, b, t) for t in cuts), b]
+        for left, right in pairwise(corners):
+            h = graph.height(key, *left)
+            dx, dy, dz = right[0] - left[0], right[1] - left[1], graph.height(key, *right) - h
+            norm2 = dx * dx + dy * dy + dz * dz
+            dot = (x - left[0]) * dx + (y - left[1]) * dy + (z - h) * dz
+            t = max(0.0, min(1.0, dot / norm2)) if norm2 else 0.0
+            candidates.append(lerp(left, right, t))
+
+    points = ((px, py, graph.height(key, px, py)) for px, py in candidates)
+    return min((math.dist(p, q), q) for q in points)
 
 
 class Graph:
