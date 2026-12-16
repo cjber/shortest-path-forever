@@ -157,34 +157,31 @@ end
 
 local function Calibrate(x, y, pivot, pin, z)
 	local marker = C_Navigation.GetFrame() --[[@as Frame?]]
-	if
-		not (marker and marker:IsShown() and marker.GetEffectiveScale and C_Navigation.HasValidScreenPosition())
-		or C_Navigation.WasClampedToScreen()
-	then
-		return false
+	if not (marker and marker:IsShown() and marker.GetEffectiveScale and C_Navigation.HasValidScreenPosition()) then
+		return nil
 	end
 	local state = C_Navigation.GetTargetState()
 	if state == Enum.NavigationState.Occluded or state == Enum.NavigationState.Disabled then
-		return false
+		return nil
 	end
 	-- Forever can show the owned pin without reporting an intermediate waypoint or an InRange state.
 	local uiMap = C_Map.GetBestMapForUnit("player")
 	if uiMap and canaccessvalue(uiMap) and C_Navigation.GetNextWaypointForMap then
 		local nx, ny = C_Navigation.GetNextWaypointForMap(uiMap)
 		if not (canaccessvalue(nx) and canaccessvalue(ny)) then
-			return false
+			return nil
 		end
 		if nx or ny then
 			local point = nx and ny and ns.WorldPoint(uiMap, nx, ny)
 			if not point or point.map ~= pin.map or (point.x - pin.x) ^ 2 + (point.y - pin.y) ^ 2 > 1 then
-				return false
+				return nil
 			end
 		end
 	end
 	local zoom = GetCameraZoom()
 	local px, py = marker:GetCenter()
 	if not (z and canaccessvalue(px) and canaccessvalue(py) and px and py and zoom > 0) then
-		return false
+		return nil
 	end
 	-- cameraFov is measured across the diagonal of the game's 16:9 reference view. WorldFrame can be inset
 	-- and its UI scale can differ from the native marker's. Transform both into our overlay's local units.
@@ -192,11 +189,32 @@ local function Calibrate(x, y, pivot, pin, z)
 	px, py = px * scale - frame:GetLeft(), py * scale - frame:GetBottom()
 	camera.width, camera.height, camera.zoom = frame:GetWidth(), frame:GetHeight(), zoom
 	camera.focal = camera.height * focalScale
-	return ns.GroundProjection.Calibrate(camera, pin.x - x, pin.y - y, z - pivot, px, py)
+	local dx, dy = pin.x - x, pin.y - y
+	local clamped = C_Navigation.WasClampedToScreen()
+	if clamped then
+		-- Compare normalized distances to choose the edge on any viewport aspect. A forward waypoint above
+		-- the view bounds the downward tilt; side and bottom clamps give no such ground reference.
+		local facing = GetPlayerFacing()
+		if not canaccessvalue(facing) or not facing or dx * math.cos(facing) + dy * math.sin(facing) <= 0 then
+			return nil
+		end
+		if 2 * py / camera.height - 1 <= math.abs(2 * px / camera.width - 1) then
+			return nil
+		end
+		py = camera.height
+	end
+	if not ns.GroundProjection.Calibrate(camera, dx, dy, z - pivot, px, py) then
+		return nil
+	end
+	if clamped then
+		-- This is the least tilt that puts the pin over the edge. Restrict its approximation to the feet.
+		return camera.sinPitch > 0 and 4 or nil
+	end
+	return COUNT
 end
 
-local function Dot(i, x, y, z)
-	if x * x + y * y > (COUNT * STEP) ^ 2 then
+local function Dot(i, x, y, z, limit)
+	if x * x + y * y > (limit * STEP) ^ 2 then
 		return false
 	end
 	local px, py, depth = ns.GroundProjection.Point(camera, x, y, z)
@@ -266,7 +284,8 @@ local function Paint()
 	end
 	-- The standing camera turns about the torso, approximately 1.8 yards above the feet.
 	local pivot = floor + 1.8
-	if not Calibrate(x, y, pivot, pin, pinZ) then
+	local limit = Calibrate(x, y, pivot, pin, pinZ)
+	if not limit then
 		return 0
 	end
 	local used, distance, samples = 0, STEP, 0
@@ -286,11 +305,11 @@ local function Paint()
 			distance = distance + start
 			while distance <= length do
 				local t = distance / length
-				if Dot(used + 1, a.x - x + t * dx, a.y - y + t * dy, za - pivot + t * (zb - za)) then
+				if Dot(used + 1, a.x - x + t * dx, a.y - y + t * dy, za - pivot + t * (zb - za), limit) then
 					used = used + 1
 				end
 				samples = samples + 1
-				if samples == COUNT then
+				if samples == limit then
 					return used
 				end
 				distance = distance + STEP

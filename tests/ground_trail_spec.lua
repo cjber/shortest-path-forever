@@ -121,6 +121,10 @@ env.NORMAL_FONT_COLOR = {
 	end,
 }
 env.WorldFrame = {}
+local edgeX, edgeY, facing = 0, 0, 0
+env.GetPlayerFacing = function()
+	return facing
+end
 local marker = {
 	IsShown = function()
 		return true
@@ -130,6 +134,9 @@ local marker = {
 	end,
 	GetCenter = function()
 		local x, y = screen(pin.x, pin.y, pin.z)
+		if clamped then
+			x, y = edgeX, edgeY
+		end
 		-- Frame:GetCenter is in the native marker's UI scale. The overlay viewport is inset 30,20.
 		return (x + 30) / 2, (y + 20) / 2
 	end,
@@ -259,6 +266,29 @@ frame:OnEvent("CVAR_UPDATE", "cameraFov")
 yaw, pitch, zoom = -0.41, 0.61, 16
 paint()
 where(1, 3, 0, 0)
+where(5, 12, 3, 0.5)
+-- Measured 1834x768 viewport: a native center at (919,795) in 0.96 scale sits just below the top.
+local savedX, savedY = pin.x, pin.y
+width, height = 1834, 768
+frame:SetSize(width, height)
+clamped, edgeX, edgeY = true, 919 * 0.96, 795 * 0.96
+for _, sample in ipairs({ { 25, 10 }, { 47, 26 } }) do
+	pin.x, pin.y, zoom = sample[1], 0, sample[2]
+	paint()
+	assert(visible() == 4, "upper clamp shows just the four near lights")
+end
+facing = math.pi
+paint()
+assert(visible() == 0, "upper pin behind the player")
+facing, edgeX, edgeY = 0, width, height / 2
+paint()
+assert(visible() == 0, "side clamp")
+edgeX, edgeY = width / 2, 0
+paint()
+assert(visible() == 0, "bottom clamp")
+width, height, pin.x, pin.y, zoom, clamped = 1280, 720, savedX, savedY, 16, false
+frame:SetSize(width, height)
+paint()
 where(5, 12, 3, 0.5)
 local priorPitch = pitch
 pitch = -0.15
