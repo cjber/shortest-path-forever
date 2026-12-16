@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_tools",
-    "revision": "f847dd999964f3c7a46bfddb9a8b51e47445221f"
+    "revision": "ea88ed059a166cd31b80b1b4433fb3d92c248823"
   },
   "files": {
     "__init__.py": "845dbed90ad519817771603e96839d1ba970007d5a6d997a4a13fef416b8bcd1",
@@ -32,7 +32,7 @@
     "generated.py": "7d0fa7d65e04ae97394f4f9ca98bc4c2125ff26c6e5b1d903ee3371952c12160",
     "identity.py": "6e5b9f43f017ab7e6289f19dcd4a6c1ee6aacb0acb8ff463b1ae4feaca005fe5",
     "interface_paths.txt": "14179c8c508b67347fe98dacbf6f62e0a8ebaacc6a4e9c9ca8c016f8a957233e",
-    "latest_build.py": "31d483946a872f5a90f62e03f34dae8b4a78f3516f819f323714687985f6e483",
+    "latest_build.py": "9fba15159abb7a875f402c159ad22237792b9f677c2dced46ad9eda64b903120",
     "legacy_chrome.py": "4a43f70dc24f46f682d7e91dcc46acb9062774e20747771d5459314016dcc00b",
     "legacy_chrome.txt": "2883fb217ec2329ed06b2c4965ffe1d66fd64e47e88be51c30383bec8852ddbd",
     "locales.py": "600b5a53c9bb838e48bd5cebf5f074b801d338a171e31483323f7835bbdbf33c",
