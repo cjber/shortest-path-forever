@@ -824,7 +824,7 @@ ns.Init(function()
 	Checkbox(
 		"groundTrail",
 		L["Show ground trail"],
-		L["Show lights along your walking route outdoors while the waypoint is in view."],
+		L["Show lights along your outdoor walking route."],
 		ns.RefreshGroundTrail
 	)
 	Checkbox(

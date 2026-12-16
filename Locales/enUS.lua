@@ -107,8 +107,7 @@ L["While FojjiCore handles /way, each /way point it sets also starts a journey h
 L["FojjiCore waypoint"] = "FojjiCore waypoint"
 L["Set with FojjiCore's /way."] = "Set with FojjiCore's /way."
 L["Show ground trail"] = "Show ground trail"
-L["Show lights along your walking route outdoors while the waypoint is in view."] =
-	"Show lights along your walking route outdoors while the waypoint is in view."
+L["Show lights along your outdoor walking route."] = "Show lights along your outdoor walking route."
 L["/path trail - switch the ground trail on or off"] = "/path trail - switch the ground trail on or off"
 L["Ground trail on"] = "Ground trail on"
 L["Ground trail off"] = "Ground trail off"

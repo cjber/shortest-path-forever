@@ -706,8 +706,8 @@ L["While FojjiCore handles /way, each /way point it sets also starts a journey h
 L["FojjiCore waypoint"] = "FojjiCore 경유지"
 L["Set with FojjiCore's /way."] = "FojjiCore의 /way로 설정됨."
 L["Show ground trail"] = "지면에 빛길 표시"
-L["Show lights along your walking route outdoors while the waypoint is in view."] =
-	"야외에서 경유지가 보일 때 걸어갈 경로를 따라 지면에 빛을 표시합니다."
+L["Show lights along your outdoor walking route."] =
+	"야외에서 걸어갈 경로를 따라 지면에 빛을 표시합니다."
 L["/path trail - switch the ground trail on or off"] = "/path trail - 지면의 빛길 켜기 또는 끄기"
 L["Ground trail on"] = "지면의 빛길 켜짐"
 L["Ground trail off"] = "지면의 빛길 꺼짐"
