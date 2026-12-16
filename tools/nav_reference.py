@@ -147,8 +147,8 @@ class Reference:
         for i, j, p1, p2 in links:
             self.adj.setdefault((rc, i), set()).add((rc, j))
             self.portal[((rc, i), (rc, j))] = (p1, p2)
-        for key, i, lo, hi, z, at in edges:
-            border.setdefault(key, []).append(((rc, i), lo, hi, z, at))
+        for key, i, lo, hi, z0, z1, at in edges:
+            border.setdefault(key, []).append(((rc, i), lo, hi, z0, z1, at))
         # read_tile exposes the endpoints used by the baker. Detour also records an individual
         # horizontal attachment radius for each connection.
         _, _, records = gen_nav.load_tile(gen_nav.TILES[rc])

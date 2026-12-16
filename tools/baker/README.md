@@ -115,7 +115,8 @@ none of the map's fixed places with a height (flight masters, docks and lift end
 read from `Data/` by `places.lua`), such as the sealed terrain under Stormwind, and small components such as
 rooftops. A dry boarding lip within a walking cell and a step of a lift stop is kept regardless of component size.
 Inside each ADT, overlapping open edges at Recast's subtile seams become portals when both ends are within a
-player step. A crop holding no fixed place is refused, and a crop has different global pruning from a continent;
+player step. Across adjacent ADTs, native edges must overlap by more than 0.05 yd. The baker and reference keep
+only the positive-width interval where the two edge heights differ by at most one player step. A crop holding no fixed place is refused, and a crop has different global pruning from a continent;
 compare identical bounds when measuring.
 
 The bake uses the player's own collision limits, not a server creature's:

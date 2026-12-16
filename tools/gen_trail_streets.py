@@ -94,8 +94,8 @@ class CityMesh:
             polys, links, edges, _ = nav.read_tile(rc)
             loc = {i: len(self.surfaces) + n for n, (i, *_) in enumerate(polys)}
             self.walk.add_tile(polys, links, loc, edges)
-            for key, i, lo, hi, z, at in edges:
-                borders[key].append(((rc, loc[i]), lo, hi, z, at))
+            for key, i, lo, hi, z0, z1, at in edges:
+                borders[key].append(((rc, loc[i]), lo, hi, z0, z1, at))
             for i, pts, water, steep in polys:
                 xs, ys, zs = zip(*pts, strict=True)
                 shape = {"plane": plane(pts, tuple(sum(c) / len(pts) for c in (xs, ys, zs))), "zs": (min(zs), max(zs))}

@@ -40,22 +40,83 @@ class WalkableTest(unittest.TestCase):
         for axis in ("x", "y"):
             with self.subTest(axis=axis):
                 border = defaultdict(list)
-                for tile, at, lo, hi in ((0, raw_a, -1, 4), (1, raw_b, 0, 5)):
-                    points = ((at, lo), (at, hi), (at + 1, lo))
-                    verts = tuple(v for x, y in points for v in ((y, 0, x) if axis == "x" else (x, 0, y)))
+                tiles = ((0, 0), (1, 0) if axis == "x" else (0, 1))
+                for tile, at, lo, hi in ((tiles[0], raw_a, -1, 4), (tiles[1], raw_b, 0, 5)):
+                    points = ((at, hi), (at, lo), (at + 1, lo))
+                    verts = tuple(v for x, y in points for v in ((y, y, x) if axis == "x" else (x, y, y)))
                     side = 2 if axis == "x" else 0
                     polygon = ([0, 1, 2], [0x8000 | side, 0, 0], 0, 11, 0)
                     with (
                         patch.object(gen_nav, "TILES", {tile: tile}),
                         patch.object(gen_nav, "load_tile", return_value=(verts, [polygon], [])),
                     ):
-                        [(key, i, left, right, height, native)] = gen_nav.read_tile(tile)[2]
+                        [(key, i, *edge)] = gen_nav.read_tile(tile)[2]
                     self.assertEqual(key, (axis, -11200.0))
-                    border[key].append(((tile, i), left, right, height, native))
+                    self.assertEqual(edge, [lo, hi, lo, hi, at])
+                    border[key].append(((tile, i), *edge))
                 [(a, b, departure, arrival)] = gen_nav.match_borders(border)
-                self.assertEqual((a, b), ((0, 0), (1, 0)))
+                self.assertEqual((a, b), ((tiles[0], 0), (tiles[1], 0)))
                 sides = [((at, 0), (at, 4)) if axis == "x" else ((0, at), (4, at)) for at in (raw_a, raw_b)]
                 self.assertEqual([departure, arrival], sides)
+
+    def test_border_rejects_sealed_city_ground(self):
+        # Native edge endpoints in ascending world X, from the 1.60.1.71346 Detour tiles.
+        cities = {
+            "Orgrimmar": [
+                (((29, 39), 3473), 1372.0, 1373.5999755859375, 35.5089111328125, 36.0089111328125, -4266.66650390625),
+                (((29, 40), 3889), 1372.0, 1374.933349609375, 32.5089111328125, 32.5089111328125, -4266.6669921875),
+            ],
+            "Stormwind": [
+                (
+                    ((48, 30), 14417),
+                    -8595.4658203125,
+                    -8583.19921875,
+                    35.68177032470703,
+                    31.18177032470703,
+                    1066.66650390625,
+                ),
+                (
+                    ((48, 29), 4207),
+                    -8591.19921875,
+                    -8575.9990234375,
+                    37.730255126953125,
+                    40.230255126953125,
+                    1066.666748046875,
+                ),
+            ],
+        }
+        for city, edges in cities.items():
+            with self.subTest(city=city):
+                self.assertEqual(gen_nav.match_borders({("y", round(edges[0][-1], 1)): edges}), [])
+
+    def test_border_only_joins_tiles_across_the_shared_side(self):
+        for tile in ((0, 0), (0, 1), (1, 1), (2, 0)):
+            with self.subTest(tile=tile):
+                edges = [(((0, 0), 1), 0, 1, 0, 0, 100), ((tile, 2), 0, 1, 0, 0, 100)]
+                self.assertEqual(gen_nav.match_borders({("x", 100): edges}), [])
+
+    def test_border_interpolates_both_slopes_over_the_common_interval(self):
+        a, b = ((0, 0), 1), ((1, 0), 2)
+        # z = x/2 on the first edge and z = 2x - 15 on the second (along the border).
+        edges = [(a, 0, 20, 0, 10, 0), (b, 8, 16, 1, 17, 0.001)]
+        [(u, v, first, second)] = gen_nav.match_borders({("x", 0): edges})
+        self.assertEqual((u, v), (a, b))
+        for side, at in ((first, 0), (second, 0.001)):
+            self.assertEqual((side[0][0], side[1][0]), (at, at))
+            self.assertAlmostEqual(side[0][1], 26 / 3)
+            self.assertAlmostEqual(side[1][1], 34 / 3)
+
+    def test_border_width_before_and_after_step_clipping(self):
+        a, b = ((0, 0), 1), ((1, 0), 2)
+
+        def matches(width, z0, z1):
+            edges = [(a, 0, 1, 0, 0, 0), (b, 0, width, z0, z1, 0)]
+            return gen_nav.match_borders({("x", 0): edges})
+
+        self.assertEqual(matches(0.05, 2, 2), [])
+        self.assertEqual(matches(1, 2, 3), [])
+        self.assertEqual(matches(1, 2, 2)[0][2], ((0, 0), (0, 1)))
+        self.assertAlmostEqual(matches(1, 1.99, 2.99)[0][2][1][1], 0.01)
 
     def test_steep_ground_is_walkable_downhill(self):
         # ground the navmesh marks steep: its steps decide which way it may be crossed
