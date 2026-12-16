@@ -698,8 +698,6 @@ L["Equip %s, then use it when ready"] = "%s 장착 후 사용 가능해지면 �
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "왼쪽 클릭: 설정 열기" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift 클릭: RestedXP 가이드 계속하기" -- mt
-L["The flight detour allowance no longer walks you further to catch a flight."] =
-	"비행 우회 허용 시간 때문에 비행을 타려고 더 멀리 걷는 일이 없어졌습니다." -- mt
 L["Follow FojjiCore's /way"] = "FojjiCore의 /way 따르기"
 L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
 	"FojjiCore가 /way를 처리하는 동안, 설정한 /way 지점마다 여기에서도 여정이 시작됩니다. FojjiCore는 자체 화살표와 경유지 목록을 유지합니다."
@@ -711,3 +709,5 @@ L["Show lights along your outdoor walking route."] =
 L["/path trail - switch the ground trail on or off"] = "/path trail - 지면의 빛길 켜기 또는 끄기"
 L["Ground trail on"] = "지면의 빛길 켜짐"
 L["Ground trail off"] = "지면의 빛길 꺼짐"
+L["Follow the current walk with a trail of lights on the ground ahead."] =
+	"현재 걷는 길을 따라 앞쪽 지면에 빛길이 이어집니다." -- mt

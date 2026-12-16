@@ -85,6 +85,7 @@ Right-click a flight master icon to mark its flight path as known if a flight ma
 |---|---|
 | `/path` | Open the settings (also in Settings → AddOns, the addon compartment and a display bar's launcher) |
 | `/path clear` | End the current journey |
+| `/path trail` | Switch the ground trail on or off |
 | `/path report` | Show a report to paste into a bug report: versions, your journey, your ride, errors from earlier sessions, recent log lines |
 | `/forever debug` | Keep a detailed log for this session, and show it to copy with `/forever debug show` |
 | `/path issue` | Show a filled-in GitHub issue link, selected for copying, to report a bug or request a feature |

@@ -10,6 +10,14 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.60.0] - 2026-12-16
+
+<!-- discord-image: docs/screenshots/minimap.png -->
+
+### Added
+
+- **Follow the current walk with a trail of lights on the ground ahead.** The trail starts off. Use `/path trail` to switch it on or off (#1734).
+
 ## [1.59.5] - 2026-12-15
 
 <!-- forever-core-sync -->

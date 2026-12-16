@@ -672,8 +672,6 @@ L["Equip %s, then use it when ready"] = "装备%s，冷却结束后使用"
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "左键点击：打开设置" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+点击：继续 RestedXP 指南" -- mt
-L["The flight detour allowance no longer walks you further to catch a flight."] =
-	"飞行绕路时间不再让你为了搭乘飞行而走更远的路。" -- mt
 L["Follow FojjiCore's /way"] = "跟随 FojjiCore 的 /way"
 L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
 	"当 FojjiCore 处理 /way 时，它设置的每个 /way 点也会在此开始一段旅程。FojjiCore 保留自己的箭头和路径点列表。"
@@ -684,3 +682,5 @@ L["Show lights along your outdoor walking route."] = "在户外用光点标出�
 L["/path trail - switch the ground trail on or off"] = "/path trail - 开启或关闭地面光迹"
 L["Ground trail on"] = "地面光迹已开启"
 L["Ground trail off"] = "地面光迹已关闭"
+L["Follow the current walk with a trail of lights on the ground ahead."] =
+	"跟随当前步行路线，在前方地面点亮一串光点。" -- mt
