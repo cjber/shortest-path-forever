@@ -16,7 +16,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 ### Added
 
-- **Follow the current walk with a trail of lights on the ground ahead.** The trail starts off. Use `/path trail` to switch it on or off (#1734).
+- **Follow the current walk with a trail of lights on the ground ahead.** The trail starts off. Use `/path trail` to switch it on or off (#1734). Thanks to kolick123 for the idea (#1578).
 
 ## [1.59.5] - 2026-12-15
 
