@@ -29,7 +29,7 @@ local leg = { mode = "walk", walkDrawn = true, walkPoints = walk }
 local current = { legs = { leg } }
 local guided, owned, valid, clamped, occluded, locked, matched = true, true, true, false, false, false, true
 local frame, first = nil, true
-local textures = {}
+local textures, cores = {}, {}
 ns.JourneyPlan = function()
 	return current, 1
 end
@@ -167,8 +167,8 @@ env.CreateFrame = function(...)
 	end
 	frame:SetSize(width, height)
 	local texture = frame.CreateTexture
-	function frame:CreateTexture(...)
-		local t = texture(self, ...)
+	function frame:CreateTexture(name, layer)
+		local t = texture(self, name, layer)
 		t.SetSize = function(drawn, w, h)
 			drawn.w, drawn.h = w, h
 		end
@@ -181,10 +181,11 @@ env.CreateFrame = function(...)
 		t.Hide = function(drawn)
 			drawn.visible = false
 		end
-		t.SetPoint = function(drawn, _, _, _, x, y)
-			drawn.x, drawn.y = x, y
+		t.SetPoint = function(drawn, _, parent, _, x, y)
+			drawn.parent, drawn.x, drawn.y = parent, x, y
 		end
-		textures[#textures + 1] = t
+		local pool = layer == "OVERLAY" and cores or textures
+		pool[#pool + 1] = t
 		return t
 	end
 	return frame
@@ -218,8 +219,13 @@ local function paint()
 end
 local function visible()
 	local n = 0
-	for _, t in ipairs(textures) do
+	assert(#textures == #cores and #cores <= 9)
+	for i, t in ipairs(textures) do
+		local core = cores[i]
+		assert(core.visible == t.visible and core.parent == t and core.x == 0 and core.y == 0)
 		if t.visible then
+			near(core.w, math.max(5, math.max(t.w, t.h) / 3))
+			assert(core.h == core.w)
 			n = n + 1
 		end
 	end
@@ -234,7 +240,7 @@ end
 paint()
 assert(visible() == 9)
 for _, dot in ipairs(textures) do
-	assert(dot.h >= 10 and dot.h <= 24, "the sparkle core stays legible as depth changes")
+	assert(dot.h >= 10 and dot.h <= 24, "the sparkle halo stays legible as depth changes")
 end
 where(1, 3, 0, 0)
 where(4, 12, 0, 0)

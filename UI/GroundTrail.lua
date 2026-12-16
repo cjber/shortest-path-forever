@@ -7,9 +7,10 @@ end
 local STEP, COUNT = 3, 9 -- yards between lights, at most 27 yards of the current walk
 -- The individual additive sparkle in Blizzard_WeeklyRewards.xml (65 by 67 on the Forever build).
 local SPARKLE = "evergreen-weeklyrewards-reward-unlocked-fx-sparkle01"
+local CORE = "Interface\\AddOns\\ShortestPathForever\\media\\Dot"
 local sparkleWidth, sparkleHeight
 local frame, guidePath, focalScale
----@type Texture[]
+---@type { halo: Texture, core: Texture }[]
 local dots = {}
 local shown, elapsed = 0, 0
 ---@type SPFTrailCamera
@@ -17,7 +18,8 @@ local camera = { width = 0, height = 0, zoom = 0, focal = 0, cosYaw = 0, sinYaw 
 
 local function HideFrom(count)
 	for i = count + 1, shown do
-		dots[i]:Hide()
+		dots[i].halo:Hide()
+		dots[i].core:Hide()
 	end
 	shown = count
 end
@@ -226,19 +228,27 @@ local function Dot(i, x, y, z, limit)
 		if not ns.Art.Info(SPARKLE) then
 			return false
 		end
-		dot = frame:CreateTexture(nil, "ARTWORK")
-		ns.Art.Fit(dot, SPARKLE, 1, 1)
-		sparkleWidth, sparkleHeight = dot:GetSize()
-		dot:SetVertexColor(NORMAL_FONT_COLOR:GetRGB())
-		dot:SetBlendMode("ADD")
+		local halo = frame:CreateTexture(nil, "ARTWORK")
+		ns.Art.Fit(halo, SPARKLE, 1, 1)
+		sparkleWidth, sparkleHeight = halo:GetSize()
+		halo:SetVertexColor(NORMAL_FONT_COLOR:GetRGB())
+		halo:SetBlendMode("ADD")
+		local core = frame:CreateTexture(nil, "OVERLAY")
+		ns.Art.Icon(core, CORE, 5)
+		core:SetVertexColor(NORMAL_FONT_COLOR:GetRGB())
+		core:SetBlendMode("BLEND")
+		core:SetPoint("CENTER", halo, "CENTER", 0, 0)
+		dot = { halo = halo, core = core }
 		dots[i] = dot
 	end
-	-- Most of the sparkle atlas is a soft halo. Keep the core legible against the street at full camera zoom.
 	local size = math.min(24, math.max(10, 0.6 * camera.focal / depth))
-	dot:SetSize(size * sparkleWidth, size * sparkleHeight)
-	dot:ClearAllPoints()
-	dot:SetPoint("CENTER", frame, "BOTTOMLEFT", px, py)
-	dot:Show()
+	local diameter = math.max(5, size / 3)
+	dot.halo:SetSize(size * sparkleWidth, size * sparkleHeight)
+	dot.core:SetSize(diameter, diameter)
+	dot.halo:ClearAllPoints()
+	dot.halo:SetPoint("CENTER", frame, "BOTTOMLEFT", px, py)
+	dot.halo:Show()
+	dot.core:Show()
 	return true
 end
 
