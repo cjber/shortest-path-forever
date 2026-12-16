@@ -149,9 +149,70 @@ def bounds(faces, region, level, zmin, zmax):
                 supports.append((lo, cover))
     remaining = [region]
     for lo, cover in supports:
-        if lo >= bottom - PLAYER_STEP:
+        if lo >= bottom - Fraction(PLAYER_STEP):
             remaining = [piece for p in remaining for piece in subtract(p, cover)]
     return bottom, roof, remaining
+
+
+def through_portals(start, end, corridor, polys, portals):
+    """The line crosses these directed gates in order. Convexity covers each intervening leg."""
+    a, b = tuple(map(Fraction, start)), tuple(map(Fraction, end))
+    assert point_in_convex(*a, polys[corridor[0]])
+    assert point_in_convex(*b, polys[corridor[-1]])
+    previous = 0
+    for i, j in zip(corridor, corridor[1:], strict=False):
+        p, q = (tuple(map(Fraction, xy)) for xy in portals[i, j])
+        s, t = cross(p, q, a), cross(p, q, b)
+        assert s != t and cross(a, b, p) * cross(a, b, q) <= 0
+        at = s / (s - t)
+        assert previous <= at <= 1
+        previous = at
+
+
+def street_fan(ordinary, portals):
+    # Cut the entire start square on native polygon boundaries. As seen from the fixed anchor,
+    # each portal spans an angular interval. If the extreme rays cross it, so do all rays
+    # between them. The directed corridor's successive gates have disjoint interiors.
+    start = hull(
+        (Fraction(STREET[0]) + dx, Fraction(STREET[1]) + dy)
+        for dx in (Fraction(-1, 4), Fraction(1, 4))
+        for dy in (Fraction(-1, 4), Fraction(1, 4))
+    )
+    corridor = [6812, 6814, 7484, 7485]
+    remaining = [start]
+    for index, poly_id in enumerate(corridor):
+        outline = hull(tuple(map(Fraction, p)) for p in ordinary[poly_id])
+        piece = start
+        for a, b in edges(outline):
+            piece = clip(piece, a, b)
+        for point in piece:
+            through_portals(point, APPROACH, corridor[index:], ordinary, portals)
+        remaining = [part for p in remaining for part in subtract(p, outline)]
+    assert not remaining
+
+
+def chord_hits(faces, a, b):
+    """Intersect the open 3D chord with interiors of model triangles (one hit suffices)."""
+    # Use the dominant horizontal axis, including a north/south or east/west chord.
+    axis = int(abs(b[1] - a[1]) > abs(b[0] - a[0]))
+
+    def along(v):
+        return (v[axis] - a[axis]) / (b[axis] - a[axis])
+
+    for tri in faces:
+        cuts = []
+        for p, q in edges(tri):
+            s, t = cross(a, b, p), cross(a, b, q)
+            if s * t < 0:
+                cuts.append(tuple(x + (y - x) * s / (s - t) for x, y in zip(p, q, strict=True)))
+        if len(cuts) != 2:
+            continue
+        p, q = cuts
+        s, t = (v[2] - a[2] - (b[2] - a[2]) * along(v) for v in cuts)
+        if s * t < 0:
+            hit = tuple(x + (y - x) * s / (s - t) for x, y in zip(p, q, strict=True))
+            if 0 < along(hit) < 1:
+                yield hit
 
 
 def standing_contact(faces, point):
@@ -185,9 +246,9 @@ def standing_contact(faces, point):
 def main():
     maps = Path(os.environ["NAV_MAPS"])
     gen_nav.MM = os.environ["NAV_MM"]
-    gen_nav.configure(0)
+    gen_nav.configure(0, rows=(47, 49), cols=(30, 32))
     polys, links, _, _ = gen_nav.read_tile((48, 30))
-    ordinary = {i for i, _, water, steep in polys if not water and not steep}
+    ordinary = {i: [p[:2] for p in pts] for i, pts, water, steep in polys if not water and not steep}
     portals = {(i, j): (a, b) for i, j, a, b in links if i in ordinary and j in ordinary}
     corridor = [7492, 7519, 7523, 7524, 7522, 7521]
     gates = [portals[i, j] for i, j in zip(corridor, corridor[1:], strict=False)]
@@ -196,22 +257,51 @@ def main():
     payload = struct.pack("<4f", *bends[0], *bends[1])
     x, y, u, v = struct.unpack("<4f", payload)
     assert ((x, y), (u, v)) == bends
+    street_fan(ordinary, portals)
+    through_portals(DIAGONAL, (x, y), corridor[:4], ordinary, portals)
+    through_portals((x, y), (u, v), corridor[3:5], ordinary, portals)
+    through_portals((u, v), EXIT, corridor[4:], ordinary, portals)
+    # The two native tangent lines meet inside the cell with the start's X and the target's Y.
+    # Test the decoded bend itself: it crosses the same portals inside ordinary polygon 7524.
+    gx = math.floor((DIAGONAL[0] - gen_nav.X0) / gen_nav.CS)
+    gy = math.floor((EXIT[1] - gen_nav.Y0) / gen_nav.CS)
+    sx, sy = divmod(2826, 64)  # The two 6-bit offset symbols, 44 and 10.
+    bend = (gen_nav.X0 + (gx + (sx + 0.5) / 64) * gen_nav.CS, gen_nav.Y0 + (gy + (sy + 0.5) / 64) * gen_nav.CS)
+    through_portals(DIAGONAL, bend, corridor[:4], ordinary, portals)
+    through_portals(bend, EXIT, corridor[3:], ordinary, portals)
     city = source(maps, (48, 30), (-8814, -8798, 798, 818), 90, 112)
     for a, b, slack in (
         (STREET, APPROACH, Fraction(1, 4)),
         (DIAGONAL, (x, y), 0),
         ((x, y), (u, v), 0),
         ((u, v), EXIT, 0),
+        (DIAGONAL, bend, 0),
+        (bend, EXIT, 0),
     ):
         result = bounds(city, footprint(a, b, slack), 101, 90, 112)
         assert result, (a, b)
         floor, ceiling, uncovered = result
         assert not uncovered and ceiling - floor >= HEIGHT, (a, b, uncovered)
         print("supported footprint", a, b, "headroom >=", round(float(ceiling - floor), 6))
-    for a, b in ((APPROACH, DIAGONAL), (DIAGONAL, EXIT)):
+    # The upstream approach runs over a bevel. Its native taut bend fails the same
+    # ordinary-support rule that the diagonal passes, even though it has headroom.
+    approach_gate = portals[7484, 6814]
+    first_bend = max(approach_gate, key=lambda p: p[1])
+    result = bounds(city, footprint(APPROACH, first_bend), 101.5, 90, 112)
+    assert result
+    floor, ceiling, uncovered = result
+    assert ceiling - floor >= HEIGHT and uncovered
+    missing_area = (
+        sum(cross(piece[0], p, q) for piece in uncovered for p, q in zip(piece[1:], piece[2:], strict=False)) / 2
+    )
+    print("approach ordinary support shortfall (square yd)", round(float(missing_area), 6))
+    for a, b, end_level in ((APPROACH, DIAGONAL, 101.5), (DIAGONAL, EXIT, 99.5)):
+        assert next(chord_hits(city, (*a, 101.5), (*b, end_level)), None)
         assert bounds(city, footprint(a, b), 101, 90, 112) is None
 
     auction = source(maps, (48, 30), (-8821, -8805, 652, 662), 89, 112)
+    for start, target in ((WALL, (-8818.84328358209, 660.1368159203979)), (NORTH, AUCTION_ANCHOR)):
+        assert next(chord_hits(auction, (*start, 98.5), (*target, 98.5)), None)
     for p in (WALL, NORTH, AUCTION_ANCHOR):
         floor, distance = standing_contact(auction, p)
         assert distance < RADIUS
@@ -220,30 +310,10 @@ def main():
     # The known Jasperlode hit lies on the interior of this chord, independent of footprint width.
     a, b = (-9086.567164, -561.194030, 62), (-9078.606965, -553.233831, 60)
     mine = source(maps, (49, 33), (-9088, -9077, -563, -551), 55, 70)
-    hits = []
-    for tri in mine:
-        for p, q in edges(tri):
-            s, t = cross(a, b, p), cross(a, b, q)
-            if s * t >= 0:
-                continue
-            f = s / (s - t)
-            cut = tuple(x + (y - x) * f for x, y in zip(p, q, strict=True))
-            hits.append(cut)
-        if len(hits) == 2:
-
-            def delta(p):
-                return p[2] - (a[2] + 1.5 + (b[2] - a[2]) * (p[0] - a[0]) / (b[0] - a[0]))
-
-            p, q = hits
-            s, t = delta(p), delta(q)
-            if s * t < 0:
-                hit = [x + (y - x) * s / (s - t) for x, y in zip(p, q, strict=True)]
-                if math.dist(hit, (-9079.794, -554.420, 61.798)) < 0.002:
-                    print("Jasperlode", hit)
-                    break
-        hits.clear()
-    else:
-        raise AssertionError("missing Jasperlode positive control")
+    hits = chord_hits(mine, (*a[:2], a[2] + 1.5), (*b[:2], b[2] + 1.5))
+    hit = next((p for p in hits if math.dist(p, (-9079.794, -554.420, 61.798)) < 0.002), None)
+    assert hit, "missing Jasperlode positive control"
+    print("Jasperlode", hit)
 
 
 if __name__ == "__main__":
