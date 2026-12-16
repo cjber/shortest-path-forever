@@ -924,16 +924,25 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
         # Lake and sea beds never reach here: the TrinityCore patch bakes ground the water reaches as area 7, which
         # walkable() refuses. Ground further down, behind solid ground, is a tunnel or a cellar and stays: the
         # Apothecarium ramp runs a hundred yards under the water of the ruins above it (#1015).
-        # At the packed XY a reachable dry centre represents its own slope. Treat its
-        # off-centre samples as alternates, leaving independent pieces at their own rank.
-        centre = cell_centre(i)
-        centred = {piece[n] for n in ground if ss[n][4] == centre and accessible(polys[ss[n][3]], ss[n][1])}
-        for n in ground:
-            if piece[n] in centred and ss[n][4] != centre:
-                size, ordinary, clear, _, z = rank[n]
-                rank[n] = (size, ordinary, clear, False, z)
         ranked = sorted(range(len(ss)), key=rank.__getitem__, reverse=True)
-        append_spaced(ss, piece, ranked, chosen, taken)
+        # Try a reachable centre at its own height rank. Higher samples of the same
+        # slope wait just behind it, in their original order in case it cannot fit.
+        centre = cell_centre(i)
+        centres = {}
+        for n in first:
+            _, z, value, pid, point, *_ = ss[n]
+            if piece[n] not in taken and point == centre and value == 1 and not polys[pid]["steep"]:
+                if accessible(polys[pid], z) and abs(ss[base][1] - z) >= CLIMB:
+                    centres[piece[n]] = max(rank[n], centres.get(piece[n], rank[n]))
+        floor_order = ranked
+        if centres:
+            deferred = {
+                n: centres[piece[n]]
+                for n in ground
+                if piece[n] in centres and ss[n][4] != centre and rank[n] > centres[piece[n]]
+            }
+            floor_order = sorted(ranked, key=lambda n: (deferred.get(n, rank[n]), n not in deferred), reverse=True)
+        append_spaced(ss, piece, floor_order, chosen, taken)
         # A bank and the water beside it share the same height slot. Either can be
         # the enterable surface displaced by an exit-only ledge or canal pocket.
         level = set(ground)
@@ -948,7 +957,7 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
                 # A discarded anchor cannot reserve its old height. Its own piece is already
                 # represented, but another piece that it displaced can now fit.
                 chosen = shared
-                append_spaced(ss, piece, ranked, chosen, taken)
+                append_spaced(ss, piece, floor_order, chosen, taken)
         for n in crowded_streets(ss, piece, [n for n in ranked if n in entered and ss[n][2] == 1], chosen, taken):
             if (i, ss[n][3]) in JOINING:
                 chosen.append(n)

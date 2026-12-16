@@ -56,6 +56,16 @@ class RasterizeLayersTest(unittest.TestCase):
                 self.assertEqual(layers[1], (height(ramp, *centre), 1, (1, centre)))
                 self.assertEqual([pid for _, _, (pid, _) in layers], [0, 1, 3] if landing else [0, 1])
 
+    def test_crowded_centre_keeps_the_original_passage_anchor(self):
+        # The base already occupies the ramp's centre height. The first distinct
+        # passage at 17 fits, before the alternate at 17.5 on the same slope.
+        ramp = dict(self.surface(0, 7, 10), plane=(0, 4, 10, 1, 0.6))
+        tip = dict(self.surface(7, 8, 17), plane=(7, 4, 17, 1, 0.6))
+        seam = ((7, 0), (7, 8))
+        polys = {0: self.surface(0, 8, 14), 1: ramp, 2: tip}
+        layers = self.layers(polys, {1: {2}, 2: {1}}, {(1, 2): seam, (2, 1): seam[::-1]})[0]
+        self.assertEqual(layers[1], (17, 1, (1, (7, 4))))
+
     def test_ordinary_one_way_portal_keeps_each_side_in_both_id_orders(self):
         seam = ((7, 0), (7, 8))
         ramp = dict(self.surface(0, 7, 10), plane=(0, 4, 10, 1, 0.6))
