@@ -4,7 +4,9 @@ Spawns are classic-db's stationary creatures on the two continents that live on 
 and are not spawned only by a game event: each a player can select must stand on the walking map. City walks join
 every service (trainer, banker, auctioneer, innkeeper, flight master, battlemaster, stable master) in each capital
 Data/Zones.lua bounds to and from each of the capital's hubs: its flight masters, bankers, auctioneers, innkeepers and
-the lift landings Data/Transports.lua lists inside it. Cave walks go into and out of every cave an underground spawn
+the lift landings Data/Transports.lua lists inside it. Each car centre remains a diagnostic endpoint, and lifts with
+a distinct static boarding point also exercise the position used by the planner.
+Cave walks go into and out of every cave an underground spawn
 lies in (cave_walks), and CASES adds walks #1011 measured. Each walk carries its reference: the shortest walk on the
 raw navmesh the walking map is baked from (tools/nav_reference.py), in running yards, including time spent falling and
 the walking map's swimming cost. Areas load a few tiles at a time, so a run stays under 1 GB.
@@ -100,7 +102,7 @@ def capitals():
 
 
 def lifts():
-    """(map, x, y, z, label) of every lift landing Data/Transports.lua lists."""
+    """The car centre, label and optional static boarding point of every lift landing."""
     docks = lua_json(
         JSON + 'local ns = { Docks = {}, Routes = {} } assert(loadfile("Data/Transports.lua"))("x", ns) '
         "local o = {} for id, d in pairs(ns.Docks) do if d.site then o[id] = d end end print(enc(o))"
@@ -112,7 +114,14 @@ def lifts():
         dock, label = docks[dock_id], labels[dock_id]
         if counts[label] > 1:
             label = f"{label} (dock {dock_id})"
-        landings.append((dock["map"], dock["x"], dock["y"], dock["z"], label))
+        centre = (dock["x"], dock["y"], dock["z"])
+        walk = dock.get("walk")
+        boarding = None
+        if walk:
+            point = (walk["x"], walk["y"], walk["z"])
+            if any(round(a, 1) != round(b, 1) for a, b in zip(centre, point, strict=True)):
+                boarding = point
+        landings.append((dock["map"], *centre, label, boarding))
     return landings
 
 
@@ -217,9 +226,13 @@ def city_walks(ref, spawns, mmaps, terrain):
             if kind and sm == m and x0 <= x <= x1 and y0 <= y <= y1 and entry not in seen:
                 seen.add(entry)
                 places.append((kind, f"{who} <{sub}>" if sub else who, x, y, z))
-        for lm, x, y, z, label in landings:
+        boarding = {}
+        for lm, x, y, z, label, lip in landings:
             if lm == m and x0 <= x <= x1 and y0 <= y <= y1:
-                places.append(("lift", label, x, y, z))
+                place = ("lift", label, x, y, z)
+                places.append(place)
+                if lip is not None:
+                    boarding[place] = ("lift", f"{label} boarding point", *lip)
         os.environ["NAV_MM"] = mmaps.format(map=m)
         os.environ["NAV_MAPS"] = terrain[m]
         graph = None  # one capital's graph in memory at a time
@@ -228,9 +241,13 @@ def city_walks(ref, spawns, mmaps, terrain):
         for a in places:
             for b in places:
                 if a is not b and (a[0] in HUBS or b[0] in HUBS):
-                    walks.append(
-                        (f"{zone} {a[1]} -> {b[1]}", m, a[2:], b[2:], graph.length(a[2:], b[2:]) or (None, None))
-                    )
+                    pairs = [(a, b)]
+                    if a in boarding or b in boarding:
+                        pairs.append((boarding.get(a, a), boarding.get(b, b)))
+                    for start, end in pairs:
+                        name = f"{zone} {start[1]} -> {end[1]}"
+                        length = graph.length(start[2:], end[2:]) or (None, None)
+                        walks.append((name, m, start[2:], end[2:], length))
         hubs = sum(p[0] in HUBS for p in places)
         print(f"{zone}: {len(places)} places, {hubs} hubs", file=sys.stderr)
     return walks
