@@ -7,6 +7,9 @@ repository is inferred from its Git origin:
     python3 tools/check_core_shared.py             every file this repo vendors must match core main
     python3 tools/check_core_shared.py --base REF  only the vendored files that REF...HEAD changes
 
+A new cjber addon can run the copy core syncs into it before core's map lists the repository: an unmapped repo is
+accepted, and the full check compares the vendored paths present in its checkout.
+
 A consumer whose addon lives below its repo root, beside a non-addon project, keeps every vendored file under the
 folder CONSUMER_ROOT names for it. Kiln Forever's CI therefore runs this script from the repository root with
 `python3 addon/KilnForever/tools/check_core_shared.py`, and it still finds `addon/KilnForever/<core path>`.
@@ -122,6 +125,7 @@ SOURCES["Core/ForeverRequire.lua"] = "tools/consumer/ForeverRequire.lua"
 
 # Every repository this map governs, prefixed consumers included.
 KNOWN_CONSUMERS = frozenset(repo for consumers in VENDORED.values() for repo in consumers)
+CORE_REPO = "forever-core"
 
 
 # The drift workflow's checks are enforced by vendoring the workflow itself.
@@ -149,11 +153,13 @@ def gate_commands(text):
             yield tokens[1]
 
 
-def check_gate_invocations(repo, text, touched=None):
+def check_gate_invocations(repo, text, touched=None, paths=None):
     """Check the consumer-owned gate when it or its required script changes."""
+    if paths is None:
+        paths = paths_for(repo)
     failures = []
     for script, gate in REQUIRED_GATE_CHECKS.items():
-        if repo not in VENDORED[script]:
+        if script not in paths:
             continue
         if touched is not None and not {consumer_path(repo, gate), consumer_path(repo, script)} & touched:
             continue
@@ -177,6 +183,21 @@ def paths_for(repo):
     return [path for path, consumers in VENDORED.items() if repo in consumers]
 
 
+def consumer_paths(root, repo):
+    """The vendored paths this checkout carries: the map's list, or the copies present for an unmapped repo."""
+    if repo in KNOWN_CONSUMERS:
+        return paths_for(repo)
+    return [path for path in VENDORED if (root / consumer_path(repo, path)).is_file()]
+
+
+def repo_name(value):
+    """Return a normalized owner-free GitHub repository name, or None for a malformed or core repo."""
+    if not value or "/" in value or any(character.isspace() for character in value):
+        return None
+    repo = value.lower()
+    return None if repo == CORE_REPO else repo
+
+
 def repo_from_git():
     """Return the GitHub repo name, independent of the checkout directory or worktree name."""
     result = subprocess.run(["git", "remote", "get-url", "origin"], capture_output=True, text=True, check=False)
@@ -194,8 +215,9 @@ def repo_from_git():
     if name.lower().endswith(".git"):
         name = name[:-4]
     owner, separator, repo = name.partition("/")
-    repo = repo.lower()
-    return repo if separator and owner.lower() == "cjber" and repo in KNOWN_CONSUMERS else None
+    if not separator or owner.lower() != "cjber":
+        return None
+    return repo_name(repo)
 
 
 def changed_since(base):
@@ -274,22 +296,30 @@ def main(argv=None, fetch=core_main):
     arguments = parser.parse_args(argv)
 
     root = Path.cwd()
-    if arguments.repo and arguments.repo not in KNOWN_CONSUMERS:
-        raise SystemExit(f"Unknown consumer repo: {arguments.repo}")
-    repo = arguments.repo or repo_from_git()
-    if repo is None:
-        raise SystemExit("Cannot identify a known cjber consumer from git remote; pass --repo explicitly.")
-    paths = paths_for(repo)
+    if arguments.repo is not None:
+        repo = repo_name(arguments.repo)
+        if repo is None:
+            raise SystemExit(f"Unknown consumer repo: {arguments.repo}")
+    else:
+        repo = repo_from_git()
+        if repo is None:
+            raise SystemExit("Cannot identify a known cjber consumer from git remote; pass --repo explicitly.")
+    available = consumer_paths(root, repo)
+    if not arguments.base and repo not in KNOWN_CONSUMERS and not available:
+        raise SystemExit(f"No vendored files found for consumer repo: {repo}")
+    paths = available
     touched = None
     if arguments.base:
         touched = changed_since(arguments.base)
-        paths = [path for path in paths if consumer_path(repo, path) in touched]
+        # An unmapped consumer has no required-path list, so any touched vendored path is checked, including deletions.
+        candidates = available if repo in KNOWN_CONSUMERS else VENDORED
+        paths = [path for path in candidates if consumer_path(repo, path) in touched]
         if not paths and consumer_path(repo, "tools/typecheck.sh") not in touched:
             print(f"No vendored file changed since {arguments.base}.")
             return 0
     failures = compare(root, repo, paths, fetch)
     gate = root / consumer_path(repo, "tools/typecheck.sh")
-    failures += check_gate_invocations(repo, gate.read_text() if gate.is_file() else "", touched)
+    failures += check_gate_invocations(repo, gate.read_text() if gate.is_file() else "", touched, available)
     if failures:
         print("Vendored files differ from forever-core main:\n  " + "\n  ".join(failures))
         print("Change the file in cjber/forever-core, then copy it here with its tools/sync_consumers.py.")

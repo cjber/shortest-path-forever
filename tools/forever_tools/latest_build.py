@@ -4,27 +4,25 @@ import json
 import urllib.request
 
 BUILDS_URL = "https://wago.tools/api/builds"
-# Wago publishes Forever under its own product key now (`wowf`); the builds before its creation sit in
-# `wow_classic_beta`, which also carries other Classic betas. Read both and keep the Forever versions (1.6x).
-PRODUCTS = ("wowf", "wow_classic_beta")
-PREFIX = "1.6"
+# Wago publishes the live Forever client under its own `wowf` product; `wow_classic_beta` also carries Classic betas.
+LIVE_PRODUCT = "wowf"
 
 
 def version_key(version: str) -> tuple[int, ...]:
     return tuple(int(part) for part in version.split("."))
 
 
+def select(builds: dict) -> str:
+    """The highest live Forever build in a wago.tools build catalogue."""
+    live = builds.get(LIVE_PRODUCT)
+    if not live:
+        raise SystemExit("no live Forever build listed on wago.tools")
+    return max((build["version"] for build in live), key=version_key)
+
+
 def latest(user_agent: str) -> str:
-    """The highest Forever build across every product wago.tools lists it under."""
+    """The highest live Forever build listed under wago.tools' wowf product."""
     request = urllib.request.Request(BUILDS_URL, headers={"User-Agent": user_agent})
     with urllib.request.urlopen(request, timeout=60) as response:
         builds = json.load(response)
-    forever: list[str] = [
-        build["version"]
-        for product in PRODUCTS
-        for build in builds.get(product, [])
-        if build["version"].startswith(PREFIX)
-    ]
-    if not forever:
-        raise SystemExit("no Forever build listed on wago.tools")
-    return max(forever, key=version_key)
+    return select(builds)

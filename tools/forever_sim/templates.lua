@@ -452,6 +452,21 @@ function M.build(sim)
 		BarTexture = "SetStatusBarTexture",
 	}
 
+	-- A template's scripts carry their own file's taint, including none for a Blizzard template; they never inherit
+	-- the taint of the addon creating the frame. The rest of the build context is shared with that creator.
+	local function templateContext(ctx, t)
+		return {
+			file = t.file,
+			chunk = t.chunk,
+			taint = t.taint,
+			intrinsic = T.intrinsics[t.node.attr.name or ""] == t,
+			creator = ctx.creator,
+			anchors = ctx.anchors,
+			loads = ctx.loads,
+			post = ctx.post,
+		}
+	end
+
 	-- Applies one XML node (a template or the element itself) to obj.
 	local function applyNode(obj, node, ctx, parent)
 		local s = S[obj]
@@ -789,13 +804,7 @@ function M.build(sim)
 			end
 		end
 		for _, t in ipairs(templates) do
-			local tctx = setmetatable({
-				file = t.file,
-				chunk = t.chunk,
-				taint = t.taint,
-				intrinsic = T.intrinsics[t.node.attr.name or ""] == t,
-			}, { __index = ctx })
-			applyNode(obj, t.node, tctx, parent)
+			applyNode(obj, t.node, templateContext(ctx, t), parent)
 		end
 		applyNode(obj, node, ctx, parent)
 		if (s.scripts and s.scripts.OnLoad) or (s.intrinsic and s.intrinsic.OnLoad) then
@@ -862,13 +871,7 @@ function M.build(sim)
 				list[#list + 1] = t
 			end
 			for _, tt in ipairs(list) do
-				local tctx = setmetatable({
-					file = tt.file,
-					chunk = tt.chunk,
-					taint = tt.taint,
-					intrinsic = T.intrinsics[tt.node.attr.name or ""] == tt,
-				}, { __index = ctx })
-				applyNode(obj, tt.node, tctx, parent)
+				applyNode(obj, tt.node, templateContext(ctx, tt), parent)
 				local pk = tt.node.attr.parentKey
 				if pk and parent then
 					rawset(parent, pk, obj)

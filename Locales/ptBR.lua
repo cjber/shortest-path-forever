@@ -684,8 +684,6 @@ L["Equip %s, then use it when ready"] = "Equipe %s e use quando estiver pronto"
 L["Shortest Path"] = "Shortest Path"
 L["Left-click: open settings"] = "Clique com o botão esquerdo: abrir as configurações" -- mt
 L["Shift-click: resume the RestedXP guide"] = "Shift+clique: retomar o guia do RestedXP" -- mt
-L["The flight detour allowance no longer walks you further to catch a flight."] =
-	"A tolerância de desvio por voo não faz mais você andar mais para pegar um voo." -- mt
 L["Follow FojjiCore's /way"] = "Seguir o /way do FojjiCore"
 L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
 	"Enquanto o FojjiCore cuida do /way, cada ponto /way definido por ele também inicia uma jornada aqui. O FojjiCore mantém sua própria seta e lista de pontos."
@@ -698,3 +696,5 @@ L["Ground trail on"] = "Trilha de luz ativada"
 L["Ground trail off"] = "Trilha de luz desativada"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <guia> - retoma restedxp, guidelime, openxp, dugi ou mountbound" -- mt
+L["Follow the current walk with a trail of lights on the ground ahead."] =
+	"Siga o caminho atual com uma trilha de luz no chão à sua frente." -- mt
