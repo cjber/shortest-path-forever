@@ -4,7 +4,6 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
-		{ name = "user_rmtjyfflh16r0jco", what = "Flight detours only buy a flight that saves walking" },
 		{ name = "icouldonlygetthisname", what = "Follow Zygor only while the guide window is open" },
 		{ name = "icouldonlygetthisname", what = "Follow Zygor to the step's goal, not its route hop" },
 		{ name = "kabushiki", what = "Permanent cooking fires in Nearby services" },
