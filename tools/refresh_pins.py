@@ -8,45 +8,18 @@ head, and only when the two files read from it differ from the pinned ones, so a
 changes nothing. Under GitHub Actions the step outputs `changed` and `summary` say what moved.
 """
 
-import json
 import os
 import re
 import subprocess
-import urllib.request
 from pathlib import Path
 
 import gen_routes
 import gen_transit
+from forever_tools import latest_build
 
 TOOLS = Path(__file__).resolve().parent
 INFLIGHT = "https://github.com/LudiusMaximus/InFlight"
-# Wago publishes Forever under its own product key now (`wowf`); older builds sit in `wow_classic_beta`.
-PRODUCTS = ("wowf", "wow_classic_beta")
-PREFIX = "1.6"
 INFLIGHT_FILES = ("Defaults.lua", "LICENSE")
-
-
-def version_key(version):
-    return tuple(int(part) for part in version.split("."))
-
-
-def latest_build(builds):
-    """The newest Forever build across every wago.tools product that lists it; Forever's versions are 1.6x."""
-    forever = [
-        build["version"]
-        for product in PRODUCTS
-        for build in builds.get(product, [])
-        if build["version"].startswith(PREFIX)
-    ]
-    if not forever:
-        raise SystemExit("no Forever build listed on wago.tools")
-    return max(forever, key=version_key)
-
-
-def fetch_builds():
-    request = urllib.request.Request("https://wago.tools/api/builds", headers={"User-Agent": "ShortestPathForever/1.0"})
-    with urllib.request.urlopen(request, timeout=60) as response:
-        return json.load(response)
 
 
 def inflight_file(revision, name):
@@ -73,8 +46,8 @@ def pin(text, name, value):
 
 
 def main():
-    build = latest_build(fetch_builds())
-    if version_key(build) < version_key(gen_routes.BUILD):
+    build = latest_build.latest("ShortestPathForever/1.0")
+    if latest_build.version_key(build) < latest_build.version_key(gen_routes.BUILD):
         build = gen_routes.BUILD
     pins = (
         ("gen_routes.py", "BUILD", gen_routes.BUILD, build),
