@@ -924,6 +924,14 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
         # Lake and sea beds never reach here: the TrinityCore patch bakes ground the water reaches as area 7, which
         # walkable() refuses. Ground further down, behind solid ground, is a tunnel or a cellar and stays: the
         # Apothecarium ramp runs a hundred yards under the water of the ruins above it (#1015).
+        # At the packed XY a reachable dry centre represents its own slope. Treat its
+        # off-centre samples as alternates, leaving independent pieces at their own rank.
+        centre = cell_centre(i)
+        centred = {piece[n] for n in ground if ss[n][4] == centre and accessible(polys[ss[n][3]], ss[n][1])}
+        for n in ground:
+            if piece[n] in centred and ss[n][4] != centre:
+                size, ordinary, clear, _, z = rank[n]
+                rank[n] = (size, ordinary, clear, False, z)
         ranked = sorted(range(len(ss)), key=rank.__getitem__, reverse=True)
         append_spaced(ss, piece, ranked, chosen, taken)
         # A bank and the water beside it share the same height slot. Either can be

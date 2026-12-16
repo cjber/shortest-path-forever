@@ -40,6 +40,22 @@ class RasterizeLayersTest(unittest.TestCase):
         self.assertEqual(len(layers[0]), 1)
         self.assertEqual(layers[0][0][0], 10.0)
 
+    def test_supplemental_slope_uses_its_centre_beside_an_independent_upper_floor(self):
+        # A continuous ramp rises from the centre onto a second polygon. A separate
+        # landing off to the side stands within one step of the high end of the ramp.
+        ramp = dict(self.surface(0, 7, 10), plane=(0, 4, 10, 1, 0.6))
+        tip = dict(self.surface(7, 8, 17), plane=(7, 4, 17, 1, 0.6))
+        seam = ((7, 0), (7, 8))
+        polys = {0: self.surface(0, 8, 50), 1: ramp, 2: tip}
+        for landing in (False, True):
+            if landing:
+                polys[3] = self.surface(5, 7, 17.25)
+            with self.subTest(landing=landing):
+                layers = self.layers(polys, {1: {2}, 2: {1}}, {(1, 2): seam, (2, 1): seam[::-1]})[0]
+                centre = (gen_nav.CS / 2, gen_nav.CS / 2)
+                self.assertEqual(layers[1], (height(ramp, *centre), 1, (1, centre)))
+                self.assertEqual([pid for _, _, (pid, _) in layers], [0, 1, 3] if landing else [0, 1])
+
     def test_ordinary_one_way_portal_keeps_each_side_in_both_id_orders(self):
         seam = ((7, 0), (7, 8))
         ramp = dict(self.surface(0, 7, 10), plane=(0, 4, 10, 1, 0.6))
