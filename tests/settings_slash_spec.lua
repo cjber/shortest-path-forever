@@ -46,12 +46,28 @@ end
 env.SlashCmdList.SHORTESTPATHFOREVER("clear")
 assert(cleared == 1, "/path clear uses the player's journey clear")
 
-local help = {}
+local lines = {}
 ns.Print = function(line)
-	help[#help + 1] = line
+	lines[#lines + 1] = line
 end
 env.SlashCmdList.SHORTESTPATHFOREVER("help")
-assert(table.concat(help, "\n"):find("/path clear - end the current journey", 1, true), "help lists /path clear")
+assert(table.concat(lines, "\n"):find("/path clear - end the current journey", 1, true), "help lists /path clear")
+assert(
+	table.concat(lines, "\n"):find("/path trail - switch the ground trail on or off", 1, true),
+	"help lists /path trail"
+)
+
+-- /path trail switches the ground trail on and off, keeping the settings row and the trail in step.
+ns.db.groundTrail = false
+local beforeTrail = h.getGroundTrailRefreshed()
+env.SlashCmdList.SHORTESTPATHFOREVER("trail")
+assert(ns.db.groundTrail == true, "/path trail turns the ground trail on")
+assert(lines[#lines] == "Ground trail on", "/path trail says it is on")
+assert(h.getGroundTrailRefreshed() == beforeTrail + 1, "/path trail refreshes the trail on")
+env.SlashCmdList.SHORTESTPATHFOREVER("trail")
+assert(ns.db.groundTrail == false, "/path trail turns the ground trail off")
+assert(lines[#lines] == "Ground trail off", "/path trail says it is off")
+assert(h.getGroundTrailRefreshed() == beforeTrail + 2, "/path trail refreshes the trail off")
 
 local guides = {
 	mountbound = "Mountbound",
@@ -83,15 +99,15 @@ for word, label in pairs(guides) do
 	calls = {}
 end
 env.SlashCmdList.SHORTESTPATHFOREVER("resume unknown")
-assert(#calls == 0 and help[#help]:find("/path resume", 1, true), "unknown guides print usage")
+assert(#calls == 0 and lines[#lines]:find("/path resume", 1, true), "unknown guides print usage")
 
 hasStep = false
 env.SlashCmdList.SHORTESTPATHFOREVER("resume OpenXP")
-assert(help[#help] == "That guide has no step to follow.", "a guide with no step explains the result")
+assert(lines[#lines] == "That guide has no step to follow.", "a guide with no step explains the result")
 env.SlashCmdList.SHORTESTPATHFOREVER("resume")
-assert(help[#help]:find("/path resume", 1, true), "a bare resume lists its guide names")
-help = {}
+assert(lines[#lines]:find("/path resume", 1, true), "a bare resume lists its guide names")
+lines = {}
 env.SlashCmdList.SHORTESTPATHFOREVER("help")
-assert(table.concat(help, "\n"):find("/path resume <guide>", 1, true), "help includes the macro syntax")
+assert(table.concat(lines, "\n"):find("/path resume <guide>", 1, true), "help includes the macro syntax")
 
 print("settings slash commands: ok")

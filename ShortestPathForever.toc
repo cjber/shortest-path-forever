@@ -98,6 +98,8 @@ UI\Mover.lua
 UI\TurnAround.lua
 UI\CastButton.lua
 UI\Arrow.lua
+UI\GroundProjection.lua
+UI\GroundTrail.lua
 UI\Compass.lua
 Nav\Nav.xml
 Routing\PathCeiling.lua
