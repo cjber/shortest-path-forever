@@ -1,34 +1,45 @@
 {
-  "input_digest": "c58acffa320cd364739eceb7ec357b870d5250278c8457c41256a8f94386bd0b",
-  "runtime_sha256": "c58acffa320cd364739eceb7ec357b870d5250278c8457c41256a8f94386bd0b",
-  "candidate": "a7fd2a762d196cfcd70148829e1a11ba7dbbdb73308ed31ad3bfecde71793776",
-  "client_build": "1.60.1.70959 (Interface 16001)",
+  "input_digest": "ca605ae74f65754a78d508cfb201adfeccb0fbfc6d7aa010a23ffb3adf160ba1",
+  "runtime_sha256": "ca605ae74f65754a78d508cfb201adfeccb0fbfc6d7aa010a23ffb3adf160ba1",
+  "candidate": "c0e78faf4347e0df88040df53ff11387dbd527bb8a5aa28717ce2ebaecb7235b",
+  "client_build": "1.60.1.71427 (Interface 16001)",
   "tested_artifact": "source-tree",
-  "source_commit": "446255e0866a2af8f57d707914fddeea0d1dc52a",
+  "source_commit": "570cb4bef72e6f823d3204a5a949c3e2878cf2c7",
   "flows": [
     {
-      "name": "settings",
+      "name": "Trail off",
       "steps": [
-        "/path settings"
+        "sha256:e7d9e0b4e3dadd963b449216c9c489e20206b21c86cdc21b37949d57aa86d706 trail-off.lua"
       ],
       "result": "pass"
     },
     {
-      "name": "journey",
+      "name": "Trail on",
       "steps": [
-        "/path"
+        "sha256:e3dd270a0002c4e7b574135df1d3a1ed9f764aa56bb5bdf8e84df8a36aa6b1d0 trail-on.lua"
+      ],
+      "result": "pass"
+    },
+    {
+      "name": "Orbit and cancel",
+      "steps": [
+        "sha256:ea8a36902dda75af9ed3eae7c69afc9776ea63002beebf2eb7519700fe2c6e12 trail-cancel.lua"
       ],
       "result": "pass"
     }
   ],
   "images": [
     {
-      "url": "https://gist.githubusercontent.com/cjber/712e50762c69d887bc4d53bc1cb162a8/raw/e4d841c8d64a6f7dab9d5e7b84c1548367a0a276/1-settings.png",
-      "sha256": "96d2f974537988bb0f1b48bc28c25f168dac8cb9ac868eac218ec2c0f085907a"
+      "url": "https://gist.githubusercontent.com/cjber/a4a312abb820aef3330bbdfd7f38cd6f/raw/1d696d68835d6f3020c03850c3d476ab66f472eb/1-trail-off.png",
+      "sha256": "f5be154490378f4667e133d512db0aa70ad7e96e365aa742a56adf2b17e6f6a0"
     },
     {
-      "url": "https://gist.githubusercontent.com/cjber/712e50762c69d887bc4d53bc1cb162a8/raw/e4d841c8d64a6f7dab9d5e7b84c1548367a0a276/2-journey.png",
-      "sha256": "854cda2024161784f5e83d71d2cbe261fc4d1114cd6e47489b1a8bcb4a73ccb8"
+      "url": "https://gist.githubusercontent.com/cjber/a4a312abb820aef3330bbdfd7f38cd6f/raw/1d696d68835d6f3020c03850c3d476ab66f472eb/2-trail-on.png",
+      "sha256": "06677364933ce3cee9110fa141ae27990632dc079c5efa1aa02bb85c2be2af89"
+    },
+    {
+      "url": "https://gist.githubusercontent.com/cjber/a4a312abb820aef3330bbdfd7f38cd6f/raw/1d696d68835d6f3020c03850c3d476ab66f472eb/3-orbit-and-cancel.png",
+      "sha256": "dc49acc67929948e03c30e6f5a7e420bffad67a59413adf20e5d610f3c6db2d0"
     }
   ]
 }
