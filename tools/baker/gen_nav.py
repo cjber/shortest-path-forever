@@ -610,10 +610,11 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
 
 
 def load_window(tiles):
-    """Kept polys of some tiles keyed by gid, with their adjacency and portals (world coordinates)."""
+    """Kept polys keyed by gid, their adjacency and portals, and the original drop endpoints per tile."""
     polys, adj, portal, border = {}, defaultdict(set), {}, defaultdict(list)
+    drops = {}
     for rc in sorted(tiles, key=ORD.__getitem__):
-        tp, links, edges, _ = read_tile(rc)
+        tp, links, edges, drops[rc] = read_tile(rc)
         base = BASE[rc]
         kept = set()
         for n, (i, pts, water, steep) in enumerate(tp):
@@ -646,7 +647,7 @@ def load_window(tiles):
         adj[u].add(v)
         adj[v].add(u)
         portal[u, v], portal[v, u] = side_a, side_b
-    return polys, adj, portal
+    return polys, adj, portal, drops
 
 
 def append_spaced(samples, pieces, ranked, chosen, taken):
@@ -1154,7 +1155,7 @@ def rasterize_tile(rc):
     """
     rr, cc = rc
     window = [(rr + dr, cc + dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1) if (rr + dr, cc + dc) in TILES]
-    polys, adj, portal = load_window(window)
+    polys, adj, portal, drops = load_window(window)
     k = cluster_of_tile(rr, cc)
     tx0, tx1, ty0, ty1 = cluster_box(k)
     ax0, ax1 = max(0, tx0 - LAYER_MARGIN), min(GW - 1, tx1 + LAYER_MARGIN)
@@ -1373,8 +1374,8 @@ def rasterize_tile(rc):
     # nodes the local bake's endpoints stand on. A fall can move either node's standing point, and a node's falls can
     # start in a neighbouring tile, so every tile of the window is read.
     falls, falls_at = [], defaultdict(list)
-    for tile in window:
-        for ledge, landing in read_tile(tile)[3]:
+    for tile, endpoints in drops.items():
+        for ledge, landing in endpoints:
             if (ledge, landing) in BLOCKED_DROPS or not 0 < ledge[2] - landing[2] <= FALL_LIMIT:
                 continue
             source, target = surface_at(ledge, landing=False), surface_at(landing, landing=True)

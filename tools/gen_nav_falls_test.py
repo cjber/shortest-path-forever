@@ -70,9 +70,8 @@ class FallStandTest(unittest.TestCase):
             patch.object(gen_nav, "GH", c),
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
-            patch.object(gen_nav, "load_window", lambda window: (polys, adj, portal)),
+            patch.object(gen_nav, "load_window", lambda window: (polys, adj, portal, {(0, 0): drops(x, y)})),
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
-            patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], drops(x, y))),
         ):
             result = gen_nav.rasterize_tile((0, 0))
         falls = [link[:4] for link in result[4] if isinstance(link[1], float)]
@@ -150,9 +149,8 @@ class SteepStepTest(unittest.TestCase):
             patch.object(gen_nav, "GH", c),
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
-            patch.object(gen_nav, "load_window", lambda window: (polys, adj, portal)),
+            patch.object(gen_nav, "load_window", lambda window: (polys, adj, portal, {})),
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
-            patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
             _, vals, _, floors, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         return vals, floors, links, own

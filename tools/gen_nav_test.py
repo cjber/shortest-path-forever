@@ -208,9 +208,8 @@ class DiagonalTest(unittest.TestCase):
             patch.object(gen_nav, "GH", c),
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
-            patch.object(gen_nav, "load_window", lambda window: (polys, {}, {})),
+            patch.object(gen_nav, "load_window", lambda window: (polys, {}, {}, {})),
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
-            patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
             _, vals, _, _, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         self.assertEqual(vals[i], 1)
@@ -237,9 +236,8 @@ class DiagonalTest(unittest.TestCase):
                 patch.object(gen_nav, "GH", gh),
                 patch.object(gen_nav, "X0", 0.0),
                 patch.object(gen_nav, "Y0", 0.0),
-                patch.object(gen_nav, "load_window", lambda window: (polys, {}, {})),
+                patch.object(gen_nav, "load_window", lambda window: (polys, {}, {}, {})),
                 patch.object(gen_nav, "rasterize_layers", return_value=layers),
-                patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
             ):
                 for rc in tiles:
                     masks[gen_nav.cluster_of_tile(*rc)] = gen_nav.rasterize_tile(rc)[5]
@@ -688,9 +686,8 @@ class LinkedPortalBoxTest(unittest.TestCase):
             patch.object(gen_nav, "GH", c),
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
-            patch.object(gen_nav, "load_window", lambda window: (polys, {0: {1}, 1: {0, 2}, 2: {1}}, portal)),
+            patch.object(gen_nav, "load_window", lambda window: (polys, {0: {1}, 1: {0, 2}, 2: {1}}, portal, {})),
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
-            patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
             _, _, _, _, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         self.assertEqual(links, [(j, 0, i, 0, gen_nav.WET_STEP)])
@@ -717,9 +714,8 @@ class LinkedPortalBoxTest(unittest.TestCase):
             patch.object(gen_nav, "GH", c),
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
-            patch.object(gen_nav, "load_window", lambda window: (polys, {0: {1}, 1: {0}}, portal)),
+            patch.object(gen_nav, "load_window", lambda window: (polys, {0: {1}, 1: {0}}, portal, {})),
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
-            patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
             _, _, _, _, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         self.assertEqual(links, [], "no step is written across the doorway")
