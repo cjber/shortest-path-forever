@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Move the generators' pins to the newest upstream data, without regenerating (stdlib and git only).
 
-    python3 tools/refresh_pins.py    # then run the generators, as tools/check_generated.py does
+    python3 tools/refresh_pins.py    # then python3 tools/regenerate.py
 
 BUILD follows the newest WoW: Forever client build on wago.tools. INFLIGHT_REV follows the InFlight addon's
 head, and only when the two files read from it differ from the pinned ones, so an unrelated upstream commit
