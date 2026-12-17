@@ -208,7 +208,7 @@ end
 ---@param map SPFMapCanvas
 ---@param canvas Frame
 ---@param mapID? number
----@return number mapID, number width, number height, number scale, number zoom, number pinScale, boolean stitched
+---@return number? mapID, number width, number height, number scale, number zoom, number pinScale, boolean stitched
 function OpenMap.PadView(map, canvas, mapID)
 	local scale = canvas:GetScale()
 	if not scale or scale <= 0 then

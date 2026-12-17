@@ -49,7 +49,8 @@ end
 
 -- A button or a producer's own leaf pin has no companions below it: only containers are walked into, rather than
 -- every child of every level of a stitched canvas.
----@param child Frame
+-- A child is any producer's frame, so its own fields (OpenMap's u, a pin's pinTemplate) are read off a plain table.
+---@param child table
 ---@return boolean
 local function Container(child)
 	if child.u or child.GetMap or child.pinTemplate then

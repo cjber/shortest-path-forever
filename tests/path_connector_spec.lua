@@ -134,9 +134,10 @@ local crest = water + 1
 ridge.moves[0][land + 1], ridge.moves[0][water + 1], ridge.moves[0][crest + 1] = 17, 6, 136
 ridge.links[0].clearance = { [land * 64] = 2 ^ 12, [crest * 64] = 2 ^ 15 }
 local function steering(nodes, heights)
-	local path = { x = {}, y = {}, z = heights, n = nodes, k = {}, w = {}, t = {} }
+	local path = { x = {}, y = {}, sx = {}, sy = {}, z = heights, n = nodes, k = {}, w = {}, t = {} }
 	for i, node in ipairs(nodes) do
 		path.x[i], path.y[i] = math.floor(node / C), node % C
+		path.sx[i], path.sy[i] = path.x[i] + 0.5, path.y[i] + 0.5
 		path.k[i], path.w[i], path.t[i] = 0, 0, (i - 1) * CS
 	end
 	return G.smooth(ridge, path)
