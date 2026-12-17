@@ -79,7 +79,7 @@ Right-click a flight master icon to mark its flight path as known if a flight ma
 
 ## Move the tracker
 
-The Forever column sits to the left of the game's quest tracker and follows it when you move that tracker in Edit Mode. Drag a section's heading to put the column anywhere; it stays there after `/reload`. Right-click a heading for **Lock the tracker**, which stops dragging. The column hides while nothing is tracked.
+The Forever column sits under the game's quest tracker by default and follows it when you move that tracker in Edit Mode. Drag a section's heading to put the column anywhere; it stays there after `/reload`. Right-click a heading for **Lock the tracker**, which stops dragging. The column hides while nothing is tracked.
 
 ![The Forever column dragged away from the quest tracker](docs/screenshots/detached.png)
 
