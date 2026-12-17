@@ -14,11 +14,7 @@ from wowmock import (  # ty: ignore[import-not-found]
 )
 
 
-def countdown(seconds):
-    return f"{max(0, seconds) // 60}:{max(0, seconds) % 60:02d}"
-
-
-def tracker_canvas(ui, dock_title, seconds=0):
+def tracker_canvas(ui, dock_title):
     # Reference 21 is a captured itinerary, not a new optimality claim for these timings.
     # UI/Tracker.lua's ICON_SIZE: each mode's mark is 12 units high, at the atlas's native shape, and stands in the
     # dash column, so the text and its wrapped lines hang after it. The place wears the header gold and the time the
@@ -35,7 +31,7 @@ def tracker_canvas(ui, dock_title, seconds=0):
         return (f"{verb} {colored(place, gold)}   {colored(detail, DISABLED)}", f"{mark(atlas)} ")
 
     rows = [
-        row("poi-traveldirections-arrow", "Walk to", dock_title(10), countdown(120 - seconds)),
+        row("poi-traveldirections-arrow", "Walk to", dock_title(10), "2:00"),
         row("flightmasterferry", "Boat to", "Wetlands", "leaves in 2:28 · 1:20"),
         row("poi-traveldirections-arrow", "Walk to", dock_title(5), "1:31"),
         row("flightmasterferry", "Boat to", "Dustwallow Marsh", "leaves in about 2:45 · 1:44"),
@@ -45,7 +41,7 @@ def tracker_canvas(ui, dock_title, seconds=0):
     # addon's own square pin while the tracker measures and draws.
     pin = "Interface\\AddOns\\ShortestPathForever\\media\\Pin"
     module = TrackerModule(
-        f"Journey  {countdown(2687 - seconds)} · 9.2k yd",
+        "Journey  44:47 · 9.2k yd",
         [TrackerBlock(f"|T{pin}:12:12|t Journey to " + colored("Silithus", gold), rows)],
     )
     texture = ui.texture

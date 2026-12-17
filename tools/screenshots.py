@@ -19,7 +19,6 @@ import subprocess
 import sys
 from functools import lru_cache
 from pathlib import Path
-from typing import cast
 
 from PIL import Image, ImageDraw
 
@@ -64,7 +63,7 @@ OUT = ROOT / "docs/screenshots"
 # A chosen offline character state, not a recorded or predicted live timetable.
 START = {"map": 1, "x": 6341.38, "y": 557.68, "z": 16.29}
 GOAL = {"map": 0, "x": -3263.0, "y": -1353.0}
-DARKSHORE_GOAL = {"map": 1, "x": 4990.0, "y": 170.0}
+DARKSHORE_GOAL = {"map": 1, "x": 4246.0, "y": 160.0}
 BOAT_COLOR = (0, 0.75, 1)
 
 
@@ -74,6 +73,8 @@ def data():
     program = r"""
 local ns = {}
 local files = { "Locales/enUS", "Data/Routes", "Data/Transports", "Data/Portals", "Data/Taxi" }
+files[#files + 1] = "Data/RoadCells"
+files[#files + 1] = "Data/RoadEdges"
 local runtime = { "Transport/Model", "Routing/PathGrid", "Routing/Path", "Routing/Planner", "Routing/LegPoints" }
 runtime[#runtime + 1] = "UI/FlightLines"
 for _, name in ipairs(runtime) do
@@ -84,14 +85,19 @@ for _, name in ipairs(files) do
 end
 assert(loadfile("tools/load_nav.lua"))(0)
 assert(loadfile("tools/load_nav.lua"))(1)
+-- Journey/Hazards.lua's profile for the default settings: "Follow roads" at a 50% detour, no zone or town charged.
+local function plain() return 1 end
+local function never() return false end
+local hazards = { key = "roads", roads = true, roadFactor = 1.5 }
+hazards.Point, hazards.Chord, hazards.Near, hazards.Charged = plain, plain, never, never
 local function walk(map, a, b)
-	local points, why = ns.Path.FindSync(map, a, b)
+	local points, why = ns.Path.FindSync(map, a, b, false, hazards)
 	assert(points, tostring(why))
 	return points
 end
 local start = { map = 1, x = 6341.38, y = 557.68, z = 16.29 }
 local goal = { map = 0, x = -3263, y = -1353 }
-local darkshore = { map = 1, x = 4990, y = 170 }
+local darkshore = { map = 1, x = 4246, y = 160 }
 local thelsamar = { map = 0, x = -5640, y = -2760 }
 local stops = { ns.TaxiNodes[8], { map = 0, x = -5250, y = -2990 }, { map = 0, x = -5060, y = -3120 } }
 local routeID, boarding, alighting = 295
@@ -318,7 +324,7 @@ def map_landmarks(canvas, map_id, rect):
             icon(canvas, "TaxiNode_Continent_Neutral", *p, size=20)
 
 
-def route_curve(route, a, b, control, color, alpha, fade=False):
+def route_curve(route, a, b, control, color, fade=False):
     mw, mh = route.width, route.height
     previous = (a[0] * mw, a[1] * mh)
     for step in range(1, 13):
@@ -327,11 +333,11 @@ def route_curve(route, a, b, control, color, alpha, fade=False):
             ((1 - t) ** 2 * a[i] + 2 * (1 - t) * t * control[i] + t * t * b[i]) * size
             for i, size in enumerate((mw, mh))
         )
-        segment(route, previous, p, color, alpha=alpha * (1 - (step - 0.5) / 12 if fade else 1))
+        segment(route, previous, p, color, alpha=1 - (step - 0.5) / 12 if fade else 1)
         previous = p
 
 
-def route_crossing(route, a, b, color, alpha, previous=None):
+def route_crossing(route, a, b, color, previous=None):
     dx, dy = b[0] - a[0], b[1] - a[1]
     control = ((a[0] + b[0]) / 2 - dy * 0.25, (a[1] + b[1]) / 2 + dx * 0.25)
     if previous:
@@ -345,7 +351,7 @@ def route_crossing(route, a, b, color, alpha, previous=None):
         control = ((a[0] + b[0]) / 2 + dy * side * 0.6, (a[1] + b[1]) / 2 - dx * side * 0.6)
     if abs((control[0] - a[0]) * dy - (control[1] - a[1]) * dx) < (dx * dx + dy * dy) * 0.1:
         control = ((a[0] + b[0]) / 2 - dy * 0.25, (a[1] + b[1]) / 2 + dx * 0.25)
-    route_curve(route, a, b, control, color, alpha)
+    route_curve(route, a, b, control, color)
 
 
 def map_dock_pins(canvas, map_id, rect, hover):
@@ -373,7 +379,7 @@ def map_dock_pins(canvas, map_id, rect, hover):
     return hover_point
 
 
-def map_canvas(ui, map_id=947, alpha=1, hover=False):
+def map_canvas(ui, map_id=947, hover=False):
     base, rects = map_base(ui, map_id)
     canvas = ui.canvas(base.width, base.height)
     canvas.image = base.image.copy()
@@ -389,7 +395,7 @@ def map_canvas(ui, map_id=947, alpha=1, hover=False):
             if a["map"] == b["map"] and not a.get("jump"):
                 pa, pb = point(a), point(b)
                 if pa and pb:
-                    segment(route, pa, pb, color, dashed, alpha)
+                    segment(route, pa, pb, color, dashed)
             elif not dashed:
                 pa, pb = projection(ui, a, map_id), projection(ui, b, map_id)
                 before = points[index - 1] if index else points[-2]
@@ -400,7 +406,6 @@ def map_canvas(ui, map_id=947, alpha=1, hover=False):
                         pa,
                         pb,
                         color,
-                        alpha,
                         projection(ui, before, map_id) if before["map"] == a["map"] else None,
                     )
                     continue
@@ -423,7 +428,7 @@ def map_canvas(ui, map_id=947, alpha=1, hover=False):
                     if distance > 0:
                         end = (p[0] + ex * distance, p[1] + ey * distance)
                         control = (p[0] + dx * distance * 0.55, p[1] + dy * distance * 0.55)
-                        route_curve(route, p, end, control, color, alpha, fade=True)
+                        route_curve(route, p, end, control, color, fade=True)
 
     if not hover:
         for name in (
@@ -436,7 +441,7 @@ def map_canvas(ui, map_id=947, alpha=1, hover=False):
     for boat_data in boats if map_id != 1439 else []:
         boat = ordered(boat_data)
         if map_id == 947 and boat[0]["map"] != boat[-1]["map"]:
-            route_crossing(route, projection(ui, boat[0], map_id), projection(ui, boat[-1], map_id), BOAT_COLOR, alpha)
+            route_crossing(route, projection(ui, boat[0], map_id), projection(ui, boat[-1], map_id), BOAT_COLOR)
         else:
             path(boat, BOAT_COLOR, False)
     flush_strokes(route, small=map_id in (947, 1414))  # Azeroth and Kalimdor: world and continent maps
@@ -457,6 +462,14 @@ def map_canvas(ui, map_id=947, alpha=1, hover=False):
 def render_map(ui, map_id):
     canvas, _ = map_canvas(ui, map_id)
     return scene(ui, [(canvas, 0, 0)])
+
+
+def render_darkshore(ui):
+    """The store page's first image: the walk down Darkshore's road, cropped to the route."""
+    full, _ = map_canvas(ui, 1439)
+    canvas = ui.canvas(278, 275)
+    canvas.paste(full, -126, -262)
+    return scene(ui, [(canvas, 0, 0)], margin=4)
 
 
 def render_docks(ui):
@@ -562,7 +575,7 @@ def render_tracker(ui):
 LETTER_FONT = Font(FRIZQT, 14, NORMAL, (1, -1))
 
 
-def compass_canvas(ui, facing=math.pi - 0.2, distance=780, overhang=0, arrived=False):
+def compass_canvas(ui, facing=math.pi - 0.2, overhang=0, arrived=False):
     # Compass.lua's ribbon: no panel and no border. Its ticks and their letters fade out towards the ends, so
     # the compass dissolves into the world, and its turns are ForeverCore's own gold numbered markers.
     # The client draws a texture past its frame, so `overhang` keeps room beside the ribbon for a marker clamped
@@ -617,7 +630,7 @@ def compass_canvas(ui, facing=math.pi - 0.2, distance=780, overhang=0, arrived=F
     canvas.text(
         x - 40,
         45 + 20 / 2 + 2,
-        f"{distance} yd",
+        "780 yd",
         FONTS["GameFontHighlightSmall"],
         (*NORMAL, 0.4 if behind else 1),
         justify="CENTER",
@@ -687,50 +700,6 @@ def render_minimap(ui):
     return scene(ui, [(canvas, 0, 0)])
 
 
-def render_demo():
-    # Strokes.lua fixes stroke widths in physical pixels; render at the GIF's final size.
-    ui = Art(scale=1)
-    frames = []
-    for index in range(80):
-        t = index / 10
-        canvas = backdrop(ui, 760, 555)
-        if t < 3:
-            alpha = 0.575 + 0.225 * math.cos(t * 2 * math.pi / 1.2) if t < 2.4 else 1
-            map_frame, _ = map_canvas(ui, 1414, alpha=alpha)
-            fit = min(734 / map_frame.width, 555 / map_frame.height)
-            width, height = map_frame.width * fit, map_frame.height * fit
-            canvas.draw(map_frame.image, (760 - width) / 2, 0, width, height)
-        else:
-            seconds = int(t - 3)
-            tracker = journey_tracker(ui, dock_title, seconds)
-            canvas.paste(tracker, 242, 165)
-            # Compass.lua's exponential easing, fed a deterministic slow player turn.
-            target = math.pi - 0.2 + 0.3 * math.sin((t - 3) * math.pi / 2.5)
-            if index == 30:
-                facing = target
-            facing += (target - facing) * (1 - math.exp(-18 / 10))
-            canvas.paste(compass_canvas(ui, facing, 780 - 7 * seconds), 200, 75)
-        frames.append(canvas.image.convert("RGB").resize((760, 555), Image.Resampling.LANCZOS))
-    # One shared palette avoids colour shimmer and makes repeated encodes byte-identical.
-    palette_source = Image.new("RGB", (760, 555 * 2))
-    palette_source.paste(frames[0], (0, 0))
-    # Give the small tracker/compass as much palette weight as the parchment, preserving text colours.
-    palette_source.paste(frames[40].crop((200, 75, 580, 390)).resize((760, 555)), (0, 555))
-    palette = palette_source.quantize(colors=240, method=Image.Quantize.MEDIANCUT)
-    reserved = [(255, 255, 255), (204, 204, 204), (191, 156, 0), (255, 210, 0), (0, 191, 255), (10, 10, 10)]
-    palette.putpalette(
-        cast(list[int], palette.getpalette())[:720]
-        + [channel for color in reserved + [(0, 0, 0)] * 10 for channel in color]
-    )
-    indexed = [frame.quantize(palette=palette, dither=Image.Dither.NONE) for frame in frames]
-    buffer = io.BytesIO()
-    indexed[0].save(
-        buffer, format="GIF", save_all=True, append_images=indexed[1:], duration=100, loop=0, optimize=True, disposal=1
-    )
-    assert len(buffer.getvalue()) <= 3_000_000, "demo exceeds 3 MB"
-    return buffer.getvalue()
-
-
 def render_flight(ui):
     base, rects = map_base(ui, 1429)
     # Copy the cached frame: another scene with the same map must not inherit this route.
@@ -751,7 +720,7 @@ def render_flight(ui):
 SCENES = {
     "flight": render_flight,
     "kalimdor": lambda ui: render_map(ui, 1414),
-    "darkshore": lambda ui: render_map(ui, 1439),
+    "darkshore": render_darkshore,
     "docks": render_docks,
     "stops": render_stops,
     "floors": render_floors,
@@ -779,11 +748,9 @@ SCENES = {
 
 
 def encode(ui, name):
-    if name == "demo":
-        return render_demo(), ".gif"
     buffer = io.BytesIO()
     SCENES[name](ui).image.save(buffer, format="PNG", optimize=True)
-    return buffer.getvalue(), ".png"
+    return buffer.getvalue()
 
 
 def comparison_sheet(name, pairs):
@@ -928,24 +895,11 @@ def compare_references(refs, tooltip_ref=None):
                 )
             ],
         )
-    if (OUT / "demo.gif").exists():
-        with Image.open(OUT / "demo.gif") as demo:
-            samples = []
-            for index in (0, 6, 26, 34, 48, 70):
-                demo.seek(index)
-                samples.append(demo.convert("RGB"))
-            comparison_sheet(
-                "demo",
-                [
-                    (f"Frame {a}", samples[i], f"Frame {b}", samples[i + 1])
-                    for i, (a, b) in zip((0, 2, 4), ((0, 6), (26, 34), (48, 70)), strict=True)
-                ],
-            )
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--scenes", nargs="+", choices=(*SCENES, "demo"), default=[*SCENES, "demo"])
+    parser.add_argument("--scenes", nargs="+", choices=SCENES, default=SCENES)
     parser.add_argument("--stops-previews", action="store_true", help="render illustrative journey editor states twice")
     parser.add_argument("--farming-previews", action="store_true", help="render labelled farming proposals twice")
     parser.add_argument("--verify", action="store_true", help="render twice and require identical bytes")
@@ -967,10 +921,10 @@ def main():
     failed = []
     for name in args.scenes:
         try:
-            content, suffix = encode(ui, name)
+            content = encode(ui, name)
             if args.verify:
-                assert content == encode(Art(scale=2), name)[0], f"{name}: nondeterministic bytes"
-            path = OUT / (name + suffix)
+                assert content == encode(Art(scale=2), name), f"{name}: nondeterministic bytes"
+            path = OUT / (name + ".png")
             path.write_bytes(content)
             print(
                 f"{path.relative_to(ROOT)}  {len(content):,} bytes  sha256:{hashlib.sha256(content).hexdigest()}",
