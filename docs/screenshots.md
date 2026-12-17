@@ -23,7 +23,7 @@ pixels never enter product media.
 | --- | --- |
 | `flight.png` | A smooth flight line leaving Stormwind on the Elwynn Forest map |
 | `kalimdor.png` | Auberdine → Menethil → Theramore → Cenarion Hold, Silithus |
-| `darkshore.png` | A measured walk south from Auberdine to the Grove of the Ancients |
+| `darkshore.png` | The first image on the store page: a walk along the road from Auberdine to the south of Darkshore, cropped to the route |
 | `docks.png` | Auberdine's clustered piers; arrivals/departures and hover highlighting |
 | `stops.png` | A four-stop API route through Thelsamar (three places): the current stop at full strength and the later ones as faded as their lines, each on ForeverCore's gold numbered marker with its action badge |
 | `floors.png` | Westfall at Sentinel Hill: the current guide stop, Scout Riell at the top of the tower, wears the map's up arrow at its upper right, and its tooltip says "Above ground level" |
@@ -42,7 +42,6 @@ pixels never enter product media.
 | `town_services.png` | Stormwind City zoomed out: services of the same kind share that kind's tracking icon, and only different kinds of service that truly overlap share the addon's own market stall, with the group's services and the click journey hint in the tooltip |
 | `town_services_zoom.png` | The same city zoomed into the Trade District at full zoom: one pin per NPC, each wearing its own tracking icon (the repairer's anvil, the auctioneer's coins, the baker's bread and milk), with close pins spread so none is hidden |
 | `town_services_cooking.png` | The same city with a permanent cooking fire hovered: its pin wears the addon's own campfire, and the tooltip names the service and the station |
-| `demo.gif` | Eight-second montage: route pulse/settle, tracker countdown and gliding compass; under 0.5 MB |
 
 `tools/screenshots_services.py` draws the services scenes,
 `tools/screenshots_town.py` the three town services scenes, on `tools/screenshots_maps.py`'s shared map frame;
@@ -50,19 +49,17 @@ pixels never enter product media.
 `tools/screenshots_arrival.py` the arrival pin and its tinted compass.
 `tools/screenshots_floors.py` draws the stop above the ground at Sentinel Hill.
 
-The static images render at two pixels per UI unit; the GIF renders at its final
-760×555 size to retain the route's physical pixel widths. A shared palette reserves
-text and route colours. Duplicate GIF frames combine their durations; total playback
-remains 8,000 ms. The animation uses fixed time steps, never the wall clock.
+The images render at two pixels per UI unit.
 
 ## Source and corrections
 
-- `Path.FindSync` loads the bundled Nav0/Nav1 maps through LuaJIT. `Planner.LegPoints`
+- `Path.FindSync` loads the bundled Nav0/Nav1 maps through LuaJIT, with the addon's default
+  *Follow roads* preference. `Planner.LegPoints`
   supplies boat geometry: route 295, docks 10 → 9, and route 292, docks 5 → 6.
   The final Silithus destination is Alliance taxi node 73 from `Data/Taxi.lua`.
   Timings in the tracker reproduce capture 21, not a new optimality measurement.
 - `UI/Strokes.lua` and `UI/Route.lua` supply 2-pixel cores in 4-pixel outlines, 4-pixel walk dots in 6-pixel rims 9 apart, colours,
-  overview curves, fading continent-edge curves and the 1.2-second settling pulse.
+  overview curves and fading continent-edge curves.
   Outlines render below all cores. The destination uses the addon's own pin at 0.8 scale.
 - `UI/StopPin.lua` gives every numbered stop up to 25 ForeverCore's gold numbered marker at 24 units, the current
   stop at full strength and later stops at the 0.4 alpha they share with the lines leading to them, and keeps above 25
@@ -89,7 +86,7 @@ remains 8,000 ms. The animation uses fixed time steps, never the wall clock.
   apply Camelot's metal-corner offsets. The compass (`UI/Compass.lua`) draws no panel.
 - `UI/Tracker.lua`, `Journey/JourneyGuide.lua`, `UI/Arrow.lua` and `UI/Compass.lua`
   supply the text, Guide's 25-yard bend threshold, marker proportions, stock fonts,
-  the ribbon's fade ramp and its gold active state, and heading easing.
+  the ribbon's fade ramp and its gold active state.
   Blizzard's ObjectiveTracker templates, WorldMap frame, WaypointLocationDataProvider,
   Minimap XML, Camelot Skin/Diel and Backdrop sources supply the surrounding widgets.
 - `arrival.png` reproduces `UI/Arrow.lua`'s `ShowArrival`: the addon's own gold goal pin,
@@ -114,13 +111,13 @@ remains 8,000 ms. The animation uses fixed time steps, never the wall clock.
 
 All supplied captures (11–16 and 18–21; no 17 supplied) were inspected. Enlarged
 comparison sheets cover world map (14), Kalimdor (11), Darkshore (13), minimap (18/19),
-tracker (21), compass (20), dock pins and sampled animation frames.
+tracker (21), compass (20) and dock pins.
 
 The current source differs from these older captures: thinner physical route strokes,
 curved overview crossings, a 360×60 compass ribbon with no panel whose ticks and gold
 letters fade out at each end, and Journey totals in the section header. Selected starts,
 facing, goals and schedules differ; the compass's 780-yard bearings are a separate
-scene fixture. The animation is a montage, not one continuously recorded journey.
+scene fixture.
 
 Remaining approximations: Pillow font baselines/rasterization differ by a few pixels;
 engine pin nudging and native minimap marker sizing are approximated. The minimap
