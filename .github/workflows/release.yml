@@ -51,12 +51,12 @@ jobs:
             echo "::error::Manual releases run from main."
             exit 1
           fi
-          if ! printf '%s' "$VERSION" | grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$'; then
+          if ! grep -Eq '^[0-9]+\.[0-9]+\.[0-9]+$' <<< "$VERSION"; then
             echo "::error::The version must look like 1.2.3."
             exit 1
           fi
           commit=${COMMIT:-$GITHUB_SHA}
-          if ! printf '%s' "$commit" | grep -Eq '^[0-9a-f]{40}$'; then
+          if ! grep -Eq '^[0-9a-f]{40}$' <<< "$commit"; then
             echo "::error::The commit must be a full 40-character SHA."
             exit 1
           fi
