@@ -35,10 +35,10 @@ These images are generated previews of the Shortest Path UI.
 
 ## Features
 
-- **Plan the trip.** Combine walking, known flights, boats, zeppelins, lifts, the tram, portals and teleports. Walks go around walls, hills and water, and replan as you move. A spot inside a dungeon or raid leads to its entrance.
-- **Find anything nearby.** The Nearby services tab (and the world map's quick button) lists vendors by what they sell, your class trainer, profession trainers, battlemasters, portal trainers for mages, inns, banks, auction houses, flight masters, stables, repairs, permanent cooking fires, and dungeon and raid doors on your continent with travel times. Search and click a row to go there; arrows mark that NPC's nameplate on arrival. Right-click the map button, or use *Town services* in the map filter, to toggle each service kind on zone and city maps; click a pin to travel there. Uses installed QuestieDB.
-- **Follow your guide.** RestedXP, Guidelime and OpenXP journeys are on by default, with no TomTom or bridge addon; without TomTom, other guides' waypoints work. Turn on *Follow Dugi guides* in Guidance to follow Dugi too; *Follow Mountbound guides* does the same for Mountbound. RestedXP and Dugi keep their own arrows; Guidelime's and OpenXP's arrows step aside while ours draws. Adventure Guide takes over when its RestedXP display is on.
-- **Choose what you see.** Hide Journey steps, the arrow, or all map marks (*Show Shortest Path marks*). With OpenMap on, the route crosses the stitched map into neighbouring zones. Move and scale the arrow, choose its label (distance, time or both), and add time left under the compass. The optional ground trail (`/path trail`) lights the walk ahead.
+- **Plan the trip.** Combine walking, known flights, boats, zeppelins, lifts, the tram, portals and teleports. Walks go around walls, hills and water, and replan as you move. A dungeon or raid spot leads to its entrance.
+- **Find anything nearby.** The Nearby services tab (and the world map's quick button) lists vendors by what they sell, your class trainer, profession trainers, battlemasters, portal trainers for mages, inns, banks, auction houses, flight masters, stables, repairs, permanent cooking fires, and dungeon and raid doors on your continent with travel times. Search and click a row to go there; arrows mark that NPC's nameplate on arrival. Town service pins are off until you pick a level under *Town services* in the map filter. Right-click the map button to toggle kinds; repairs, cooking fires and some vendors start off. Click a pin to travel. Uses installed QuestieDB.
+- **Follow your guide.** RestedXP, Guidelime, OpenXP and Mountbound journeys are on by default, with no TomTom or bridge addon; without TomTom, other guides' waypoints work. Turn on *Follow Dugi guides* or *Follow Zygor guides* in Guidance to follow those too. RestedXP and Dugi keep their own arrows; Guidelime's and OpenXP's arrows step aside while ours draws. Adventure Guide takes over when its RestedXP display is on.
+- **Choose what you see.** Hide Journey steps, the arrow or all map marks (*Show Shortest Path marks*). With OpenMap on, the route crosses into neighbouring zones. Move and scale the arrow, choose its label (distance, time or both) and add time left under the compass. `/path trail` lights the walk ahead.
 - **Complete a step.** Click the current journey step and choose *Complete this step*, or *Skip this stop* on a farming tour. Skipping a Hearthstone leaves it out for that journey; other steps return if you still need them.
 - **See departures.** Dock and flight master tooltips show destinations and times.
 - **Travel prompts.** Hearthstone and teleport steps show what to cast. A sound and taskbar flash warn before a boat arrives; an optional ping marks arrival. A red route leads ghosts to their bodies.
@@ -47,7 +47,7 @@ With the gamepad interface on, you open and turn the world map; Shortest Path wo
 
 ## Usage
 
-- `/path` opens settings under **Options → AddOns → Shortest Path Forever**, as do the addon compartment and the display-bar launcher, whose Shift-click resumes RestedXP. `/spfnear` opens the Nearby services tab.
+- `/path` opens settings under **Options → AddOns → Shortest Path Forever**, as do the addon compartment and the button on a display bar, whose Shift-click resumes RestedXP. `/spfnear` opens the Nearby services tab.
 - Alt-click the world map to choose a destination over a Questie icon. Shift-click the map, minimap or a Shortest Path icon; for quests, choose **Plan journey** in the right-click menu. **Key to plan a journey** in **Guidance**: Shift or Alt.
 - Placing the game's map pin starts a journey; **Route to your map pin** in **Guidance** turns that off, and Shift- or Alt-click still plans. **Route to the focused quest** starts journeys from a super-tracked quest or flight point too.
 - In **Map marks**, scale each kind of icon, and choose whether journey stops hide the game's quest markers. Right-click a flight master icon to mark its path known or unknown.
@@ -55,7 +55,7 @@ With the gamepad interface on, you open and turn the world map; Shortest Path wo
 - The shared Forever column sits left of the game's quest tracker. Drag a heading to move it; right-click a heading for **Lock the tracker** to stop dragging. **Resume guide** returns to RestedXP, Guidelime, OpenXP, Dugi Guides or Mountbound; your journey survives a reload.
 - `/way [zone] x y [title]` plans a journey, or `/path way` when another addon owns `/way`; FojjiCore's `/way` points start journeys too. In Guidance, **Follow TomTom's arrow** follows TomTom, and **Use TomTom's arrow** points it at the current step. The RestedXP TomTom bridge keeps TomTom's arrow during RestedXP guides.
 
-For a bug report, paste `/path report`. It includes errors from earlier sessions, and `/forever debug` keeps a detailed log for the session. `/path issue` shows a filled-in GitHub issue link, selected for copying, for a bug or feature request.
+For a bug report, paste `/path report`. It includes errors from earlier sessions, and `/fcore debug` keeps a detailed log for the session. `/path issue` shows a filled-in GitHub issue link, selected for copying, for a bug or feature request.
 
 Translated into German, French, Spanish, Brazilian Portuguese, Russian, Korean and Chinese (machine translated; corrections welcome through the [translation form](https://github.com/cjber/shortest-path-forever/issues/new?template=translation.yml)).
 
