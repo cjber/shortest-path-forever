@@ -323,10 +323,18 @@ function Sim.new(opts)
 	sim.loader.bootstrap()
 	sim.createChat()
 	sim.bootSeconds = os.clock() - sim.started
+	-- The Blizzard addons a scenario loads before login, past the boot above: the client loads them on every boot,
+	-- so Sim:reload loads them again.
+	sim.bootBlizzard = {}
 	return sim
 end
 
+-- Loads a Blizzard addon by name. One loaded before login stands for an addon the client always loads, so
+-- Sim:reload loads it again; one loaded after login is loaded on demand, which a reload resets.
 function Sim:loadBlizzard(name)
+	if self.bootBlizzard and not self.loggedIn then
+		self.bootBlizzard[#self.bootBlizzard + 1] = name
+	end
 	return self.loader.blizzard(name)
 end
 

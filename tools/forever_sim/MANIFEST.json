@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_sim",
-    "revision": "ea88ed059a166cd31b80b1b4433fb3d92c248823"
+    "revision": "1e50149032351534fcfceb36453a3079442f25d3"
   },
   "files": {
     "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -23,8 +23,8 @@
     "natives.lua": "bed663c22173fbba91df42b08e74f15a9ad5f9edc4567f641bb5a8f2fb2f861d",
     "restrictions.txt": "9a0fade77d3f15663ab66e0bc1c645be23b7278869a9c941a8292689e9ebae58",
     "run.lua": "58cbf7c236542b5ddac3a4d4121d457f7c76f87b9d2e0f27d8aa6711ccd89aba",
-    "scenario.lua": "d5c9234221f3bbc68cecf1dbb779439cba907fa674a21008008df255ab6c1d7b",
-    "sim.lua": "355387a73cf661f3638fbec09c298eb09c783326f2da85fc7c08ec44071abdf9",
+    "scenario.lua": "654afedb6143aedeff43a1e0940a4703da6fe749779e5f0d0dd236586008ea8a",
+    "sim.lua": "7b1e5f7eb06095f5219143a5f2efef1e0847727ff8878f9a60ce2b58b662715e",
     "stubgen.lua": "ff82e619af5c08966b4af6026fc2560a2535b5c05bbb0282d388e04147294c76",
     "stubs/Auctionator/Auctionator.lua": "86341db427d1a11728402a7afda87b0dc56f395e50087d015576fdb1db5fa72d",
     "stubs/Auctionator/Auctionator.toc": "4982689c03d9e4c5932ec5e0af619d6f1f4fcdcce701d323cf191e4fdb0d5b7f",

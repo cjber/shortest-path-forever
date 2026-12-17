@@ -78,7 +78,7 @@ def _raw(repo: str, path: str) -> str:
 
 
 def buttons(repo: str) -> str:
-    """The button row under the sponsor sentence on every page: Discord, GitHub Sponsors, Ko-fi."""
+    """The button row under the sponsor sentence at the foot of every page: Discord, GitHub Sponsors, Ko-fi."""
     return " ".join(
         f"[![{alt}]({_raw(repo, 'docs/' + image)})]({target})"
         for alt, image, target in (
@@ -137,7 +137,7 @@ def check(root: Path) -> list[str]:
     if not (headings[:1] == ["Features"] and headings[-1:] == ["Usage"] and len(headings) in (2, 3)):
         problems.append(f"{FILE}: headings are {headings}; want Features, at most one more, then Usage")
 
-    sponsor = where(lambda b: b == SPONSOR, "the sponsor sentence")
+    where(lambda b: b == SPONSOR, "the sponsor sentence")
     features = where(lambda b: b == "## Features", "`## Features`")
     usage = where(lambda b: b == "## Usage", "`## Usage`")
     images_line = where(CAPTION_LINE.fullmatch, "the images line (generated previews or game-client captures)")
@@ -185,19 +185,18 @@ def check(root: Path) -> list[str]:
                 f"{FILE}: the addon ships translations, so `## Usage` needs the translation line linking {form}"
             )
 
-    if sponsor is not None and blocks[sponsor + 1 : sponsor + 2] != [buttons(repo)]:
-        problems.append(f"{FILE}: the button row must follow the sponsor sentence, exactly:\n{buttons(repo)}")
-    tail = [source_line(repo), AI_LINE]
-    if blocks[-2:] != tail:
-        problems.append(f"{FILE}: the page must end with these two lines, exactly:\n" + "\n".join(tail))
+    # CurseForge's moderation policy puts donation links at the bottom of the page, after the description.
+    tail = [SPONSOR, buttons(repo), source_line(repo), AI_LINE]
+    if blocks[-len(tail) :] != tail:
+        problems.append(f"{FILE}: the page must end with these lines, exactly:\n" + "\n\n".join(tail))
     for image_name in ("discord-button.png", "github-sponsors-button.png", "kofi-button.png"):
         if not (root / "docs" / image_name).is_file():
             problems.append(f"docs/{image_name}: missing; run forever-core's tools/sync_consumers.py")
 
-    order = [sponsor, shots[0][0] if shots else None, images_line, features, usage, family]
+    order = [shots[0][0] if shots else None, images_line, features, usage, family]
     known = [i for i in order if i is not None]
     if known != sorted(known):
-        want = "pitch, sponsor, screenshots, images line, Features, Usage, family"
+        want = "pitch, screenshots, images line, Features, Usage, family"
         problems.append(f"{FILE}: parts out of order; want {want}")
 
     count = words(text)

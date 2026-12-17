@@ -1,0 +1,37 @@
+name: Store drift
+
+# Compares the live store pages with the store copy on main and keeps one store-drift issue current.
+# The issue, not a red run, carries the drift: CurseForge pages are fixed by hand, so a failing job would only block
+# unrelated merges. The job fails when a store or the repository cannot be read.
+
+on:
+  push:
+    branches: [main]
+  schedule:
+    - cron: "41 6 * * *"
+  workflow_dispatch:
+
+permissions: {}
+
+concurrency:
+  group: store-drift
+  cancel-in-progress: false
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: cjber/forever-core/.github/actions/store-drift@6f2b001b3764859c8d7731d5419bbc0532288bf4 # main
+        with:
+          curseforge-api-key: ${{ secrets.CURSEFORGE_CORE_API_KEY }}
+          modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
+          github-token: ${{ github.token }}
+          curseforge-project-id: ${{ vars.CURSEFORGE_PROJECT_ID }}
+          modrinth-project-id: ${{ vars.MODRINTH_PROJECT_ID }}

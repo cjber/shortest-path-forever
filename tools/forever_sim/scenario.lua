@@ -812,8 +812,8 @@ function M.install(Sim)
 		error("no slash command named " .. cmd, 2)
 	end
 
-	-- What /reload does: a fresh client with the same options, the same addons and stubs in the same order, then
-	-- a login carrying what this one would have saved.
+	-- What /reload does: a fresh client with the same options, the Blizzard addons loaded before login, and the same
+	-- addons and stubs in the same order, then a login carrying what this one would have saved.
 	function Sim:reload()
 		local saved = self:savedState()
 		local opts = {}
@@ -822,6 +822,9 @@ function M.install(Sim)
 		end
 		opts.screenWidth, opts.screenHeight = self.screenWidth, self.screenHeight
 		local sim = Sim.new(opts)
+		for _, name in ipairs(self.bootBlizzard) do
+			sim:loadBlizzard(name)
+		end
 		for _, entry in ipairs(self.registered) do
 			if entry.kind == "stub" then
 				sim:stub(entry.name, entry.options)

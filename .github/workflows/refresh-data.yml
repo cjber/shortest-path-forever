@@ -57,18 +57,7 @@ jobs:
           tools: lua stylua
       - name: Regenerate
         if: steps.pins.outputs.changed == 'true'
-        run: |
-          python3 tools/gen_routes.py
-          python3 tools/gen_transit.py
-          python3 tools/gen_towns.py
-          python3 tools/gen_services.py
-          python3 tools/gen_targets.py
-          python3 tools/gen_speeds.py
-          luajit tools/bake_walks.lua > "$RUNNER_TEMP/Walks.lua"
-          mv "$RUNNER_TEMP/Walks.lua" Data/Walks.lua
-          python3 tools/pack_nav.py
-          python3 tools/phrases.py > "$RUNNER_TEMP/phrases.txt"
-          mv "$RUNNER_TEMP/phrases.txt" Locales/phrases.txt
+        run: python3 tools/regenerate.py
       - if: steps.pins.outputs.changed == 'true'
         run: python3 tools/check_generated.py --offline
       - name: Lua checks, route specs and the hearth plan
@@ -161,7 +150,7 @@ jobs:
           if [[ -z "$number" ]]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --assignee "$GITHUB_REPOSITORY_OWNER" \
               --body "$body"
-          elif ! gh issue view "$number" --repo "$GITHUB_REPOSITORY" --json body --jq .body | grep -qF "$BUILD"; then
+          elif ! grep -qF "$BUILD" <<< "$(gh issue view "$number" --repo "$GITHUB_REPOSITORY" --json body --jq .body)"; then
             gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
           fi
 
