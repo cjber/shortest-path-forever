@@ -150,7 +150,7 @@ jobs:
           if [[ -z "$number" ]]; then
             gh issue create --repo "$GITHUB_REPOSITORY" --title "$title" --assignee "$GITHUB_REPOSITORY_OWNER" \
               --body "$body"
-          elif ! gh issue view "$number" --repo "$GITHUB_REPOSITORY" --json body --jq .body | grep -qF "$BUILD"; then
+          elif ! grep -qF "$BUILD" <<< "$(gh issue view "$number" --repo "$GITHUB_REPOSITORY" --json body --jq .body)"; then
             gh issue edit "$number" --repo "$GITHUB_REPOSITORY" --body "$body"
           fi
 
