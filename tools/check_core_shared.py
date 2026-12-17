@@ -50,7 +50,7 @@ SUITE_CONSUMERS = (
     "gathering-guide-forever",
     "ledger-forever",
     "tradewind-forever",
-    "chat-forever",
+    "natter-forever",
     "hud-forever",
 )
 # The dead-code gate also goes to Macro Assist, which has no settings page, and not to Commissions, which has none.
@@ -65,7 +65,7 @@ DEADCODE_CONSUMERS = (
     "gathering-guide-forever",
     "ledger-forever",
     "tradewind-forever",
-    "chat-forever",
+    "natter-forever",
     "hud-forever",
 )
 # Kiln Forever runs the checker from its own CI, so it takes the checker but not the reusable workflow.
