@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: Shortest Path Forever
-## Notes: The fastest way anywhere: walking paths, flight points, boats, zeppelins, lifts, the tram and portals, with live departure times.
+## Notes: Plans the quickest route to anywhere you pick, by foot, flight, boat, zeppelin, lift, tram or portal, and guides you along it.
 ## Author: cjber
 ## Version: @project-version@
 ## Category: Map
