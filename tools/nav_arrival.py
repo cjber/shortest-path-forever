@@ -9,6 +9,7 @@ from baker.geometry import height, height_interval, lerp
 # A crossing is settled once its cost is proved within this many yards of the portal's minimum and the next step moves
 # it no farther. Searching on to the last bit multiplies over every nested portal.
 CERTIFIED = 1e-9
+FLAT = 1e-13  # yards a minimum can still fall over the whole bracket when its slope is only rounding
 
 
 def tri2(a, b, c):
@@ -94,12 +95,40 @@ class Interface:
         self.fractions = []
         self.samples = {}
         self.required = -math.inf
+        self.free = None
         self.coupled = isinstance(before, Interface) and (
             before.coupled or (before.face is not None and face is not None)
         )
 
     def sample(self, dest):
         return self.conditioned(dest, -math.inf)[:4]
+
+    def carries(self):
+        """Whether the face before this one shares its ceiling."""
+        return self.face is not None and isinstance(self.before, Interface) and self.before.face is not None
+
+    def unlimited(self):
+        """This run of steep faces without its ceiling."""
+        if self.free is None:
+            before = self.before.unlimited() if self.carries() else self.before
+            self.free = Interface(before, self.p, self.q, self.weight, None, self.exit_limit)
+        return self.free
+
+    def under_ceiling(self, dest, suffix):
+        """The unlimited run's sample when its own crossings keep the ceiling, which makes it the limited optimum too;
+        else None. It ignores the required height, so it stays cached as the destination's height changes."""
+        sample = self.unlimited().sample(dest)
+        if math.isfinite(sample[0]):
+            run, to, required = self, dest, suffix
+            while True:
+                required = max(required, height(run.face, *to))
+                to = run.unlimited().sample(to)[2]
+                if height(run.face, *to) + 0.01 < required:
+                    return None
+                if not run.carries():
+                    break
+                run = run.before
+        return *sample, 0
 
     def conditioned(self, dest, suffix):
         """Return the ordinary arrival sample and its marginal cost per yard of required
@@ -108,6 +137,11 @@ class Interface:
         cached = self.samples.get(key)
         if cached is not None:
             return cached
+        if self.face is not None and (sample := self.under_ceiling(dest, suffix)) is not None:
+            if len(self.samples) >= 32:
+                self.samples.clear()
+            self.samples[key] = sample
+            return sample
         p, q, w = self.p, self.q, self.weight
         lo, hi, active = 0.0, 1.0, None
         required = -math.inf
@@ -165,7 +199,7 @@ class Interface:
                     bad = mid
             return good
 
-        carry = self.face is not None and isinstance(self.before, Interface) and self.before.face is not None
+        carry = self.carries()
         if carry and self.required != required:
             self.before_at.clear()
             self.fractions.clear()
@@ -214,28 +248,27 @@ class Interface:
             return slope, second, hx, hy, (cost + w * length, (gx, gy), xy, (xx, xy2, yy)), marginal
 
         domain_lo, domain_hi = lo, hi
-        known = None
-        if self.fractions:
-            # For a new destination the prefix cost and gradient at each cached
-            # crossing are unchanged. Their monotone directional derivatives bracket
-            # the new minimizer before any recursive function evaluation.
-            first = bisect_left(self.fractions, lo)
-            stop = bisect_right(self.fractions, hi)
-            while first < stop:
-                i = (first + stop) // 2
-                knot = self.fractions[i]
-                trial = at(knot)
-                if trial[0] < 0:
-                    lo = knot
-                    first = i + 1
-                elif trial[0] > 0:
-                    hi = knot
-                    stop = i
-                else:
-                    known = knot, trial
-                    break
-        if known is not None:
-            f, result = known
+        low = high = result = None  # at() on the left and right of the minimum
+        # For a new destination the prefix cost and gradient at each cached
+        # crossing are unchanged. Their monotone directional derivatives bracket
+        # the new minimizer before any recursive function evaluation.
+        first = bisect_left(self.fractions, lo)
+        stop = bisect_right(self.fractions, hi)
+        while first < stop:
+            i = (first + stop) // 2
+            f = self.fractions[i]
+            trial = at(f)
+            if trial[0] < 0:
+                lo, low = f, trial
+                first = i + 1
+            elif trial[0] > 0:
+                hi, high = f, trial
+                stop = i
+            else:
+                result = trial
+                break
+        if result is not None:
+            pass
         elif isinstance(self.before, PointSource) and lo < hi:
             left, right = lerp(p, q, lo), lerp(p, q, hi)
             point = crossing(self.before.point, dest, left, right, self.before.weight, w)
@@ -248,48 +281,63 @@ class Interface:
                 f = max(lo, min(hi, ((point[0] - p[0]) * self.dx + (point[1] - p[1]) * self.dy) / size))
             result = at(f)
         else:
-            f = lo
-            result = at(lo)
-            if result[0] < 0 and lo < hi:
-                f = hi
-                high = at(hi)
-                if high[0] <= 0:
-                    result = high
+            extent = math.hypot(self.dx, self.dy)
+            previous_width = math.inf
+            turn = 0
+            if low and high:
+                f = lo - low[0] * (hi - lo) / (high[0] - low[0])
+            else:
+                # The run crosses near where it would without its ceiling, or exactly at the end that ceiling sets.
+                near = self.unlimited().sample(dest)[2] if self.face is not None else lerp(p, q, (lo + hi) / 2)
+                f = ((near[0] - p[0]) * self.dx + (near[1] - p[1]) * self.dy) / extent**2 if extent else lo
+                f = max(lo, min(hi, f))
+                if low and f == lo:
+                    f = hi
+                elif high and f == hi:
+                    f = lo
+            while True:
+                result = at(f)
+                slope, second = result[:2]
+                if slope == 0 or (slope > 0 and f <= domain_lo) or (slope < 0 and f >= domain_hi):
+                    break
+                if slope < 0:
+                    lo, low = f, result
                 else:
-                    low = result
-                    left, right = lo, hi
-                    previous_width = math.inf
-                    cut = False
-                    f = left - low[0] * (right - left) / (high[0] - low[0])
-                    while True:
-                        result = at(f)
-                        slope, second = result[:2]
-                        if slope == 0:
-                            break
-                        if slope < 0:
-                            left, low = f, result
-                        else:
-                            right, high = f, result
-                        width = right - left
-                        # The tangents at both ends of the bracket bound the convex cost from below where they meet.
-                        rise = high[4][0] - low[4][0]
-                        meet = (high[0] * width - rise) / (high[0] - low[0])
-                        nxt = f - slope / second if second > 0 else math.inf
-                        step = min(abs(nxt - f), abs(left + meet - f)) * math.hypot(self.dx, self.dy)
-                        if max(step, min(0, rise) - low[0] * meet) <= CERTIFIED:
-                            break
-                        # A coupled run can have missing second derivatives at a switch
-                        # of binding face. Unless the last step halved the bracket, alternate the
-                        # tangents' meeting point, which lands on a kink, with the midpoint.
-                        if self.coupled and width > previous_width / 2:
-                            cut = not cut
-                            nxt = left + meet if cut else math.inf
-                        previous_width = width
-                        if not left < nxt < right:
-                            nxt = (left + right) / 2
-                        if lerp(p, q, nxt) == lerp(p, q, f):
-                            break
-                        f = nxt
+                    hi, high = f, result
+                width = hi - lo
+                newton = nxt = f - slope / second if second > 0 else math.inf
+                if low and high:
+                    # The tangents at both ends of the bracket bound the convex cost from below where they meet.
+                    rise = high[4][0] - low[4][0]
+                    meet = lo + (high[0] * width - rise) / (high[0] - low[0])
+                    gap = min(0, rise) - low[0] * (meet - lo)
+                    step = min(abs(newton - f), abs(meet - f), width) * extent
+                    # Tangents that miss the bracket show a step in the cost: a face's floor height covers a stretch of
+                    # its portal, and that whole stretch closes once the destination rises above the floor.
+                    stepped = not lo <= meet <= hi
+                    # A step off the bracket marks a kink, and a coupled run can have missing second derivatives at a
+                    # switch of binding face. There, take in turn the tangents' meeting point, which lands on a kink,
+                    # the slopes' secant and the midpoint.
+                    if stepped:
+                        nxt = math.inf
+                    elif not lo < newton < hi or (self.coupled and width > previous_width / 2):
+                        nxt = (meet, lo - low[0] * width / (high[0] - low[0]), math.inf)[turn % 3]
+                        turn += 1
+                    previous_width = width
+                else:
+                    gap, step = abs(slope) * width, abs(newton - f) * extent
+                if max(gap, step) <= CERTIFIED or abs(slope) * width <= FLAT:
+                    break
+                if not lo < nxt < hi:
+                    # An end no step has reached yet may be the minimum itself.
+                    nxt = hi if slope < 0 and not high else lo if slope > 0 and not low else (lo + hi) / 2
+                if lerp(p, q, nxt) == lerp(p, q, f):
+                    break
+                f = nxt
+            # At a step the minimum is the cheaper side, whichever side the search ended on.
+            for side, sided in ((lo, low), (hi, high)):
+                if sided and sided[4][0] < result[4][0] - CERTIFIED:
+                    f, result = side, sided
         if self.face is not None and not allowed_entry(result[4][2]):
             # Test the displayed world coordinates on both sides of the portal.
             f = rounded_crossing(f, domain_lo, domain_hi, lambda xy: allowed_entry(xy) and allowed_exit(xy))

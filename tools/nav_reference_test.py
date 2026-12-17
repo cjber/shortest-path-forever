@@ -652,6 +652,22 @@ class CorridorTest(unittest.TestCase):
             self.assertAlmostEqual(gradient[1], tangent)
             self.assertAlmostEqual(crossing[1], 5 * dry_slope + 10 * wet_slope)
 
+    def test_a_step_in_the_arrival_cost_keeps_its_cheaper_side(self):
+        # West of x = 0 the plane dips below the face's floor, so that whole stretch of the first portal closes once
+        # the second crossing rises a step above the floor. The cheapest second crossing is right before that.
+        def at(x, y):
+            return x - 11290.3, y - 307.7
+
+        face = {"plane": (*at(0, 0), 0, 1, 0), "zs": (0, 10)}
+        start = nav_reference.PointSource(at(-4, -1), 0, 1)
+        first = nav_reference.Interface(start, at(-5, 0), at(5, 0), 1, face)
+        for x in (5, 5.05, 5.1, 5.15):
+            goal = at(x, 6.75)
+            second = nav_reference.Interface(first, at(-1, 4), at(3, 4), 1, None)
+            ends = (at(i / 200, 4) for i in range(-200, 601))
+            sampled = min(first.sample(xy)[0] + math.dist(xy, goal) for xy in ends)
+            self.assertLessEqual(second.sample(goal)[0], sampled + 1e-9)
+
     def test_a_steep_destination_uses_its_actual_entry_height(self):
         def slope(x, y):
             return 2 * x
