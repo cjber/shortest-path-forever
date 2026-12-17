@@ -6,6 +6,10 @@ from dataclasses import dataclass
 
 from baker.geometry import height, height_interval, lerp
 
+# A crossing is settled once its cost is proved within this many yards of the portal's minimum and the next step moves
+# it no farther. Searching on to the last bit multiplies over every nested portal.
+CERTIFIED = 1e-9
+
 
 def tri2(a, b, c):
     return (c[0] - a[0]) * (b[1] - a[1]) - (b[0] - a[0]) * (c[1] - a[1])
@@ -255,6 +259,7 @@ class Interface:
                     low = result
                     left, right = lo, hi
                     previous_width = math.inf
+                    cut = False
                     f = left - low[0] * (right - left) / (high[0] - low[0])
                     while True:
                         result = at(f)
@@ -266,11 +271,19 @@ class Interface:
                         else:
                             right, high = f, result
                         width = right - left
+                        # The tangents at both ends of the bracket bound the convex cost from below where they meet.
+                        rise = high[4][0] - low[4][0]
+                        meet = (high[0] * width - rise) / (high[0] - low[0])
                         nxt = f - slope / second if second > 0 else math.inf
+                        step = min(abs(nxt - f), abs(left + meet - f)) * math.hypot(self.dx, self.dy)
+                        if max(step, min(0, rise) - low[0] * meet) <= CERTIFIED:
+                            break
                         # A coupled run can have missing second derivatives at a switch
-                        # of binding face. Bisect unless the last Newton step halved the bracket.
+                        # of binding face. Unless the last step halved the bracket, alternate the
+                        # tangents' meeting point, which lands on a kink, with the midpoint.
                         if self.coupled and width > previous_width / 2:
-                            nxt = math.inf
+                            cut = not cut
+                            nxt = left + meet if cut else math.inf
                         previous_width = width
                         if not left < nxt < right:
                             nxt = (left + right) / 2

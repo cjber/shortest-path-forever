@@ -53,7 +53,7 @@ class LiftLandingTest(unittest.TestCase):
             patch.object(GEN, "Graph") as graph,
         ):
             graph.return_value.length.return_value = (5, 1)
-            walks = GEN.city_walks(None, [], "unused", {1: "unused"})
+            walks = GEN.city_walks(None, [], "unused", {1: "unused"}, 1)
             self.assertEqual(graph.return_value.length.call_count, 4)
         self.assertEqual(
             [(name, a[0], b[0]) for name, _, a, b, _ in walks],

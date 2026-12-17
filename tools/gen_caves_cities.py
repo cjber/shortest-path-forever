@@ -9,7 +9,7 @@ a distinct static boarding point also exercise the position used by the planner.
 Cave walks go into and out of every cave an underground spawn
 lies in (cave_walks), and CASES adds walks #1011 measured. Each walk carries its reference: the shortest walk on the
 raw navmesh the walking map is baked from (tools/nav_reference.py), in running yards, including time spent falling and
-the walking map's swimming cost. Areas load a few tiles at a time, so a run stays under 1 GB.
+the walking map's swimming cost. Areas load a few tiles at a time, so each process stays under 1 GB.
 
     python3 tools/gen_caves_cities.py --mmaps '<bake>/trinity{map}/mmaps' --terrain '<bake>/extract{map}-*/maps'
 """
@@ -26,6 +26,7 @@ import re
 import subprocess
 import sys
 from collections import Counter
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -33,6 +34,7 @@ sys.path.insert(0, str(ROOT / "tools"))
 sys.path.insert(0, str(ROOT / "tools" / "baker"))
 
 import gen_nav  # noqa: E402
+from forked import workers  # noqa: E402
 from gen_transit import CACHE, DB_REV, classicdb  # noqa: E402
 
 OUTPUT = ROOT / "tests" / "fixtures" / "caves_cities.lua"
@@ -216,7 +218,7 @@ def tiles(x0, y0, x1, y1, pad=1):
     return [(i, j) for i in range(r[0] - pad, r[1] + pad + 1) for j in range(c[0] - pad, c[1] + pad + 1)]
 
 
-def city_walks(ref, spawns, mmaps, terrain):
+def city_walks(ref, spawns, mmaps, terrain, jobs):
     walks = []
     landings = lifts()
     for zone, (_, m, x0, y0, x1, y1) in sorted(capitals().items()):
@@ -238,16 +240,17 @@ def city_walks(ref, spawns, mmaps, terrain):
         graph = None  # one capital's graph in memory at a time
         gc.collect()
         graph = Graph(ref, m, tiles(x0, y0, x1, y1))
+        pairs = []
         for a in places:
             for b in places:
                 if a is not b and (a[0] in HUBS or b[0] in HUBS):
-                    pairs = [(a, b)]
+                    pairs.append((a, b))
                     if a in boarding or b in boarding:
                         pairs.append((boarding.get(a, a), boarding.get(b, b)))
-                    for start, end in pairs:
-                        name = f"{zone} {start[1]} -> {end[1]}"
-                        length = graph.length(start[2:], end[2:]) or (None, None)
-                        walks.append((name, m, start[2:], end[2:], length))
+        with workers(jobs, graph.length) as each:
+            lengths = each((start[2:], end[2:]) for start, end in pairs)
+            for (start, end), length in zip(pairs, lengths, strict=True):
+                walks.append((f"{zone} {start[1]} -> {end[1]}", m, start[2:], end[2:], length or (None, None)))
         hubs = sum(p[0] in HUBS for p in places)
         print(f"{zone}: {len(places)} places, {hubs} hubs", file=sys.stderr)
     return walks
@@ -273,14 +276,59 @@ def terrain_heights(directory, map_id):
     return height
 
 
-def cave_walks(ref, spawns, mmaps, terrain):
+def tile_caves(ref, m, height, tile, under):
+    """{mouth poly: (depth, spawn, mouth centre, walks in and out)} of the caves the spawns under one tile lie in."""
+    import heapq
+
+    gc.collect()
+    r, cl = tile
+    graph = Graph(ref, m, [(r + dr, cl + dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1)])
+    g = graph.g
+
+    def centre(key):
+        pts = g.polys[key]["pts"]
+        return tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
+
+    dist, mouth, heap = {}, {}, []
+    for key in g.polys:
+        c = centre(key)
+        h = height(c[0], c[1])
+        if h is None or c[2] >= h - gen_nav.CLIMB:
+            dist[key], mouth[key] = 0.0, key
+            heap.append((0.0, key))
+    heapq.heapify(heap)
+    while heap:
+        d, u = heapq.heappop(heap)
+        if d > dist[u]:
+            continue
+        cu = centre(u)
+        for w in g.adj.get(u, ()):
+            if w in g.polys:
+                nd = d + math.dist(cu, centre(w))
+                if nd < dist.get(w, math.inf):
+                    dist[w], mouth[w] = nd, mouth[u]
+                    heapq.heappush(heap, (nd, w))
+    deepest = {}
+    for s in under:
+        reach = graph.reach(s[5:8])
+        if not reach:
+            continue  # the spawn stands on nothing: the coverage check reports it
+        key = min(reach, key=lambda k: (reach[k], k))
+        if dist.get(key, 0) > deepest.get(mouth.get(key), (0,))[0]:
+            deepest[mouth[key]] = (dist[key], s)
+    caves = {}
+    for key, (depth, s) in deepest.items():
+        a = centre(key)
+        caves[key] = (depth, s, a, (graph.length(a, s[5:8]), graph.length(s[5:8], a)))
+    return caves
+
+
+def cave_walks(ref, spawns, mmaps, terrain, jobs):
     """Into and out of every cave: a spawn more than gen_nav.CLIMB below the terrain over it is underground. Each
-    underground spawn's tile is loaded with its eight neighbours, one window at a time to keep memory to nine tiles.
+    underground spawn's tile is loaded with its eight neighbours, one window per process to keep memory to nine tiles.
     Every underground poly is joined to its nearest open poly (one not under the terrain) by one search out from all
     the open ones; the open poly reached is the cave's mouth. Each mouth's cave is walked to and from the spawn
     farthest inside it."""
-    import heapq
-
     walks = []
     for m in MAPS:
         height = terrain_heights(terrain[m], m)
@@ -291,45 +339,12 @@ def cave_walks(ref, spawns, mmaps, terrain):
         for s in sorted(spawns, key=tile_of):
             if s[4] == m and (h := height(s[5], s[6])) is not None and s[7] < h - gen_nav.CLIMB:
                 by_tile.setdefault(tile_of(s), []).append(s)
-        caves = {}  # mouth poly -> (depth, spawn, mouth centre)
-        for (r, cl), under in sorted(by_tile.items()):
-            gc.collect()
-            graph = Graph(ref, m, [(r + dr, cl + dc) for dr in (-1, 0, 1) for dc in (-1, 0, 1)])
-            g = graph.g
-
-            def centre(key, g=g):
-                pts = g.polys[key]["pts"]
-                return tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
-
-            dist, mouth, heap = {}, {}, []
-            for key in g.polys:
-                c = centre(key)
-                h = height(c[0], c[1])
-                if h is None or c[2] >= h - gen_nav.CLIMB:
-                    dist[key], mouth[key] = 0.0, key
-                    heap.append((0.0, key))
-            heapq.heapify(heap)
-            while heap:
-                d, u = heapq.heappop(heap)
-                if d > dist[u]:
-                    continue
-                cu = centre(u)
-                for w in g.adj.get(u, ()):
-                    if w in g.polys:
-                        nd = d + math.dist(cu, centre(w))
-                        if nd < dist.get(w, math.inf):
-                            dist[w], mouth[w] = nd, mouth[u]
-                            heapq.heappush(heap, (nd, w))
-            for s in under:
-                reach = graph.reach(s[5:8])
-                if not reach:
-                    continue  # the spawn stands on nothing: the coverage check reports it
-                key = min(reach, key=lambda k: (reach[k], k))
-                if key in mouth and dist[key] > 0 and (mouth[key] not in caves or dist[key] > caves[mouth[key]][0]):
-                    a = centre(mouth[key])
-                    walks_ab = (graph.length(a, s[5:8]), graph.length(s[5:8], a))
-                    caves[mouth[key]] = (dist[key], s, a, walks_ab)
-            del graph, g, dist, mouth
+        caves = {}  # mouth poly -> tile_caves' entry for the deepest spawn of any tile
+        with workers(jobs, partial(tile_caves, ref, m, height)) as each:
+            for found in each(sorted(by_tile.items())):
+                for key, cave in found.items():
+                    if key not in caves or cave[0] > caves[key][0]:
+                        caves[key] = cave
         for _, s, a, (into, out) in sorted(caves.values(), key=lambda v: v[2]):
             name = f"cave {m} {a[0]:.0f},{a[1]:.0f} {s[1]}"
             walks.append((name + " in", m, a, s[5:8], into or (None, None)))
@@ -349,14 +364,16 @@ CASES = [
 ]
 
 
-def case_walks(ref, mmaps, terrain):
-    walks = []
-    for name, m, a, b in CASES:
-        os.environ["NAV_MM"] = mmaps.format(map=m)
-        os.environ["NAV_MAPS"] = terrain[m]
-        graph = Graph(ref, m, tiles(a[0], a[1], b[0], b[1], pad=0))  # pad 0 gives the lengths #1011 measured with pad 2
-        walks.append((name, m, a, b, graph.length(a, b) or (None, None)))
-    return walks
+def case_walk(ref, mmaps, terrain, name, m, a, b):
+    os.environ["NAV_MM"] = mmaps.format(map=m)
+    os.environ["NAV_MAPS"] = terrain[m]
+    graph = Graph(ref, m, tiles(a[0], a[1], b[0], b[1], pad=0))  # pad 0 gives the lengths #1011 measured with pad 2
+    return name, m, a, b, graph.length(a, b) or (None, None)
+
+
+def case_walks(ref, mmaps, terrain, jobs):
+    with workers(jobs, partial(case_walk, ref, mmaps, terrain)) as each:
+        return list(each(CASES))
 
 
 def check_walk_names(walks):
@@ -386,14 +403,18 @@ def main():
     ap.add_argument("--mmaps", required=True, help="the raw navmesh tiles per map, a format string with {map}")
     ap.add_argument("--terrain", required=True, help="the extracted terrain maps per map, a glob with {map}")
     ap.add_argument("--offline", action="store_true")
+    ap.add_argument(
+        "--jobs", type=int, default=1, help="walks and cave tiles measured at once, each in its own process"
+    )
     args = ap.parse_args()
     import nav_reference as ref
 
     classicdb(offline=args.offline)  # fetches the pinned dump once
     spawns = creatures(CACHE / f"classicdb-{DB_REV[:8]}.sql.gz")
     terrain = {m: only(glob.glob(args.terrain.format(map=m))) for m in MAPS}
-    walks = case_walks(ref, args.mmaps, terrain) + city_walks(ref, spawns, args.mmaps, terrain)
-    walks += cave_walks(ref, spawns, args.mmaps, terrain)
+    walks = city_walks(ref, spawns, args.mmaps, terrain, args.jobs)
+    walks += cave_walks(ref, spawns, args.mmaps, terrain, args.jobs)
+    walks = case_walks(ref, args.mmaps, terrain, args.jobs) + walks
     check_walk_names(walks)
     source = json.loads((Path(args.mmaps.format(map=0)) / "source.json").read_text())
     out = [

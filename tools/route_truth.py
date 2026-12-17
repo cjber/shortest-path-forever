@@ -35,6 +35,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -44,6 +45,7 @@ sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import gen_nav  # noqa: E402
 import nav_reference as ref  # noqa: E402
 from baker.geometry import point_in_convex  # noqa: E402
+from forked import workers  # noqa: E402
 
 OUTPUT = ROOT / "tests" / "fixtures" / "route_truth.lua"
 MAP = 0
@@ -350,6 +352,70 @@ def lua(v):
     return str(v)
 
 
+def judge(truth, name, kind, a, b, r):
+    """One pair's reference, segment classes and verdict for the planner's row r."""
+    pts = [p for p, _ in r["points"]]
+    reference = truth.reference(a, b, pts)
+    segs, worst, nowalk, longbend, walks, causes = {}, None, [], [], [], set()
+    for end in (a, b):
+        k = truth.on(end)[0] if end[2] is not None else None
+        if k is not None and truth.piece[k] != truth.largest:
+            causes.add("an end on a navmesh islet")
+    for i in range(1, len(r["points"])):
+        (p, jump), (q, _) = r["points"][i - 1], r["points"][i]
+        cls, length, off = truth.segment(p, q, jump)
+        walks.append(None if off or length == math.inf else length)
+        segs[cls] = segs.get(cls, 0) + 1
+        if off:
+            segs["off-mesh"] = segs.get("off-mesh", 0) + 1
+        chord = math.dist(p[:2], q[:2])
+        extra = length - chord
+        if cls == "bend" and length > chord * OCTILE + BEND_SLACK:
+            longbend.append((p, q))
+            segs["long-bend"] = segs.get("long-bend", 0) + 1
+            causes.add("long bend: a step the navmesh joins only by a walk longer than its cells explain")
+        if cls == "no-walk":
+            nowalk.append((p, q))
+            causes.add("no-walk at a route end" if i in (1, len(r["points"]) - 1) else "no-walk inside the route")
+            if off:
+                causes.add("no-walk with a drawn point off the navmesh")
+            else:
+                kp, kq = truth.on(p)[0], truth.on(q)[0]
+                if truth.g.walk(q, p, (kq, kp)) is None:
+                    causes.add("no-walk either way")
+                elif truth.g.polys[kp]["steep"] or truth.g.polys[kq]["steep"]:
+                    causes.add("no-walk up steep ground, the reverse walks")
+                else:
+                    causes.add("no-walk one way, no steep end (a drop climbed)")
+        elif cls == "bend" and (worst is None or extra > worst[0]):
+            worst = (extra, p, q)
+    # The segment witnesses can supply a shorter continuous native walk between the same endpoints.
+    chain = truth.chained(a, b, pts, walks) if reference is not None and pts else None
+    chained = chain is not None and (reference is False or chain < reference)
+    if chained:
+        reference = chain
+    v = by_length = verdict(r, reference)
+    if v in ("no-navmesh-walk", "shorter") or (nowalk or longbend) and v in ("ok", "missing-shortcut", "unreferenced"):
+        v = "false-connection"
+    if v == "false-connection" and not (nowalk or longbend):
+        causes.add("every segment walks, the route is shorter")
+    return dict(
+        name=name,
+        kind=kind,
+        a=a,
+        b=b,
+        r=r,
+        ref=reference,
+        segs=segs,
+        worst=worst,
+        nowalk=nowalk,
+        verdict=v,
+        by_length=by_length,
+        chained=chained,
+        causes=causes,
+    )
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--count", type=int, default=300)
@@ -357,6 +423,7 @@ def main():
     ap.add_argument("--report", type=Path, help="also write the scoreboard and every finding as Markdown")
     ap.add_argument("--rows", nargs=2, type=int, help="tile rows of the pairs (default: the bake's crop)")
     ap.add_argument("--cols", nargs=2, type=int, help="tile cols of the pairs (default: the bake's crop)")
+    ap.add_argument("--jobs", type=int, default=1, help="pairs judged at once, each in its own process")
     args = ap.parse_args()
     source = json.loads((Path(gen_nav.MM) / "source.json").read_text())
     header = (ROOT / "Nav/Nav0.lua").read_text()[:600]
@@ -374,76 +441,20 @@ def main():
     cases += [(n, "issue", a, b) for n, a, b in ISSUES] + sampled
     rows = planner([(n, a, b) for n, _, a, b in cases])
 
-    results = []
-    for name, kind, a, b in cases:
-        r = rows[name]
-        pts = [p for p, _ in r["points"]]
-        reference = truth.reference(a, b, pts)
-        segs, worst, nowalk, longbend, walks, causes = {}, None, [], [], [], set()
-        for end in (a, b):
-            k = truth.on(end)[0] if end[2] is not None else None
-            if k is not None and truth.piece[k] != truth.largest:
-                causes.add("an end on a navmesh islet")
-        for i in range(1, len(r["points"])):
-            (p, jump), (q, _) = r["points"][i - 1], r["points"][i]
-            cls, length, off = truth.segment(p, q, jump)
-            walks.append(None if off or length == math.inf else length)
-            segs[cls] = segs.get(cls, 0) + 1
-            if off:
-                segs["off-mesh"] = segs.get("off-mesh", 0) + 1
-            chord = math.dist(p[:2], q[:2])
-            extra = length - chord
-            if cls == "bend" and length > chord * OCTILE + BEND_SLACK:
-                longbend.append((p, q))
-                segs["long-bend"] = segs.get("long-bend", 0) + 1
-                causes.add("long bend: a step the navmesh joins only by a walk longer than its cells explain")
-            if cls == "no-walk":
-                nowalk.append((p, q))
-                causes.add("no-walk at a route end" if i in (1, len(r["points"]) - 1) else "no-walk inside the route")
-                if off:
-                    causes.add("no-walk with a drawn point off the navmesh")
-                else:
-                    kp, kq = truth.on(p)[0], truth.on(q)[0]
-                    if truth.g.walk(q, p, (kq, kp)) is None:
-                        causes.add("no-walk either way")
-                    elif truth.g.polys[kp]["steep"] or truth.g.polys[kq]["steep"]:
-                        causes.add("no-walk up steep ground, the reverse walks")
-                    else:
-                        causes.add("no-walk one way, no steep end (a drop climbed)")
-            elif cls == "bend" and (worst is None or extra > worst[0]):
-                worst = (extra, p, q)
-        # The segment witnesses can supply a shorter continuous native walk between the same endpoints.
-        chain = truth.chained(a, b, pts, walks) if reference is not None and pts else None
-        chained = chain is not None and (reference is False or chain < reference)
-        if chained:
-            reference = chain
-        v = by_length = verdict(r, reference)
-        if (
-            v in ("no-navmesh-walk", "shorter")
-            or (nowalk or longbend)
-            and v in ("ok", "missing-shortcut", "unreferenced")
-        ):
-            v = "false-connection"
-        if v == "false-connection" and not (nowalk or longbend):
-            causes.add("every segment walks, the route is shorter")
-        results.append(
-            dict(
-                name=name,
-                kind=kind,
-                a=a,
-                b=b,
-                r=r,
-                ref=reference,
-                segs=segs,
-                worst=worst,
-                nowalk=nowalk,
-                verdict=v,
-                by_length=by_length,
-                chained=chained,
-                causes=causes,
+    with workers(args.jobs, partial(judge, truth)) as each:
+        results = []
+        for x in each((*case, rows[case[0]]) for case in cases):
+            print(
+                x["name"],
+                x["verdict"],
+                x["ref"],
+                x["r"]["cost"],
+                x["r"]["drawn"],
+                x["segs"],
+                file=sys.stderr,
+                flush=True,
             )
-        )
-        print(name, v, reference, r["cost"], r["drawn"], segs, file=sys.stderr)
+            results.append(x)
 
     write_fixture(source, truth, results)
     if args.report:
