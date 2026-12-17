@@ -760,7 +760,7 @@ ShortestPathForeverPathData = nil
 ---@field draw? boolean prioritizes geometry and surface prefetch over cost searches
 ---@field coarse? boolean sketches geometry without decoding walking grids
 ---@field costOnly? boolean
----@field snapGoal? boolean
+---@field snapGoal? boolean|"blocked"
 ---@field decode? number[] -- clusters a Path.Decode job decodes for Floor.lua; it searches nothing
 ---@field cancelled? boolean
 ---@field paused? boolean

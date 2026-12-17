@@ -2160,11 +2160,7 @@ local function diagonalStep(st, gx, gy, dx, dy, water)
 	return steep(av, az, an, bv, bz, bn, st.cs * math.sqrt(2))
 end
 
--- Every node one step (dx, dy) on from node of cluster k at global cell (gx, gy) lands on, as search() expands it:
--- the base surface's own step, then each of the node's floor links with that offset. They go into outK and outN from
--- index 1, and the count is returned. One step can land on several surfaces (a stair beside the drop off its side),
--- and a caller following a walk keeps them all: the first alone can be another floor than the walk's (#1015). With
--- outC, each landing's cost goes there too: 0 for a walked step, a drop's whole yards otherwise.
+-- A shortcut that gains height needs room to steer. A required narrow walk keeps its baked centreline.
 local function dryBlocked(links, node, direction, layer, offCentre)
 	if links.clearancePlanes then
 		local planes = links.clearancePlanes
@@ -2194,7 +2190,42 @@ local function dryBlocked(links, node, direction, layer, offCentre)
 		)
 end
 
-local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, offCentre, outW)
+-- Compare two equal-cost, two-step walks. Ordinary dry base steps have directed clearance records.
+-- A scripted link, a floor or a step whose dry centreline is unverified keeps its original search order.
+local function narrowRise(C, links, val, z, a, b)
+	if a >= C * C or b >= C * C or links[a + 1] or val[a + 1] ~= 1 or val[b + 1] ~= 1 then
+		return nil
+	end
+	local dy = b % C - a % C
+	local dx = (b - a - dy) / C
+	local d = DIRECTION[(dx + 1) * 3 + dy + 1]
+	if not d or dryBlocked(links, a, d, 0, false) then
+		return nil
+	end
+	local rise = z[b + 1] - z[a + 1]
+	return rise > 0 and dryBlocked(links, a, d, 0, true) and rise or 0
+end
+
+local function widerAscent(C, links, val, z, from, old, via, to)
+	if z[from + 1] >= z[old + 1] and z[old + 1] >= z[to + 1] then
+		return false
+	end
+	local first = narrowRise(C, links, val, z, from, old)
+	local last = narrowRise(C, links, val, z, old, to)
+	if not first or not last or first + last == 0 then
+		return false
+	end
+	local left = narrowRise(C, links, val, z, from, via)
+	local right = narrowRise(C, links, val, z, via, to)
+	return left and right and left + right < first + last
+end
+
+-- Every node one step (dx, dy) on from node of cluster k at global cell (gx, gy) lands on, as search() expands it:
+-- the base surface's own step, then each of the node's floor links with that offset. They go into outK and outN from
+-- index 1, and the count is returned. One step can land on several surfaces (a stair beside the drop off its side),
+-- and a caller following a walk keeps them all: the first alone can be another floor than the walk's (#1015). With
+-- outC, each landing's cost goes there too: 0 for a walked step, a drop's whole yards otherwise.
+local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, offCentre, outW, roomOnRise)
 	local tx, ty = gx + dx, gy + dy
 	if tx < 0 or ty < 0 or tx >= st.GX or ty >= st.GY then
 		return 0
@@ -2204,20 +2235,13 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 	local tk, tlc = floor(tx / C) * st.ny + floor(ty / C), (tx % C) * C + ty % C
 	-- An ordinary base step moves one cell: a zero offset, or one of more than a cell, can only be a link.
 	if node < C * C and (dx ~= 0 or dy ~= 0) and abs(dx) <= 1 and abs(dy) <= 1 then
-		local open
-		if st.fmt >= 4 and abs(dx) <= 1 and abs(dy) <= 1 then
+		local open, direction
+		if st.fmt >= 4 then
 			local val = grid(st, k)
-			local d = DIRECTION[(dx + 1) * 3 + dy + 1]
-			local bits = d and val and st.moves[k][node + 1]
-			if val and bits and floor(bits / directionBits[d]) % 2 == 1 then
-				open = water
-					or (
-						not dryBlocked(st.links[k], node, d, 0, offCentre)
-						and val[node + 1] ~= 2
-						and value(st, tx, ty) ~= 2
-					)
-			end
-		elseif st.fmt < 4 then
+			direction = DIRECTION[(dx + 1) * 3 + dy + 1]
+			local bits = val and st.moves[k][node + 1]
+			open = bits and floor(bits / directionBits[direction]) % 2 == 1
+		else
 			local val = tk == k and grid(st, k)
 			-- Most string-pulling steps stay on one base grid. Its decoded moves already check the
 			-- same detours; only a dry diagonal beside water needs the stricter surface checks below.
@@ -2251,11 +2275,16 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 		if open then
 			-- The step's checks may have decoded, yielded and seen k evicted: keep k's tables, then tk's, last.
 			local vk = grid(st, k) --[[@as integer[] ]]
-			local zk = st.z[k]
+			local zk, links = st.z[k], st.links[k]
 			local vt = grid(st, tk) --[[@as integer[] ]]
 			local steep = st.steep
 			local distance = math.sqrt(dx * dx + dy * dy) * st.cs
-			if not steep or steep(vk, zk, node, vt, st.z[tk], tlc, distance) then
+			local clear = vt and vt[tlc + 1] ~= 0
+			if clear and direction and not water then
+				local wide = offCentre or (roomOnRise and st.z[tk][tlc + 1] > zk[node + 1])
+				clear = vk[node + 1] ~= 2 and vt[tlc + 1] ~= 2 and not dryBlocked(links, node, direction, 0, wide)
+			end
+			if clear and (not steep or steep(vk, zk, node, vt, st.z[tk], tlc, distance)) then
 				count = 1
 				outK[1], outN[1] = tk, tlc
 				if outC then
@@ -2289,13 +2318,12 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 					and abs(dx) <= 1
 					and abs(dy) <= 1
 					and DIRECTION[(dx + 1) * 3 + dy + 1]
-				if
-					v
-					and (
-						water
-						or (not (d and dryBlocked(links, node, d, layer, offCentre)) and here ~= 2 and vt[v + 1] ~= 2)
-					)
-				then
+				local clear = true
+				if v and not water then
+					local wide = offCentre or (roomOnRise and st.z[tk][v + 1] > h)
+					clear = here ~= 2 and vt[v + 1] ~= 2 and not (d and dryBlocked(links, node, d, layer, wide))
+				end
+				if v and clear then
 					local distance = math.sqrt((entry % 16 - 8) ^ 2 + (floor(entry / 16) % 16 - 8) ^ 2) * st.cs
 					if not steep or entry >= FREE or steep(vk, zk, node, vt, st.z[tk], v, distance) then
 						count = count + 1
@@ -2448,7 +2476,7 @@ local function sight(st, P, a, b, water, road, limit, budget, roadFactor)
 		end
 		local reached = 0
 		for i = 1, count do
-			for j = 1, neighbours(st, fk[i], fn[i], x, y, mx, my, water, bk, bn, nil, offCentre) do
+			for j = 1, neighbours(st, fk[i], fn[i], x, y, mx, my, water, bk, bn, nil, offCentre, nil, true) do
 				local nk, nn = bk[j], bn[j]
 				if
 					not (road and roadNode(st, nk, nn) == 0)
@@ -2558,6 +2586,8 @@ local function toward(st, P, k, node, fx, fy, tx, ty, water, limit, budget, real
 	local f = frontier(P)
 	local fk, fn, fs, gk, gn, gs, bk, bn = f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8]
 	local costs = sightOnly and sightCosts or nil
+	-- Optional endpoint shortcuts have the walking budget they replace. Required connectors are measured as real travel.
+	local roomOnRise = sightOnly or (budget ~= nil and not real)
 	fk[1], fn[1], fs[1] = k, node, 0.0
 	local count = 1
 	-- Once every surface's step is closed, the time of the line running on over cells with none.
@@ -2609,7 +2639,7 @@ local function toward(st, P, k, node, fx, fy, tx, ty, water, limit, budget, real
 			if not closed then
 				for i = 1, count do
 					local lk, ln = fk[i], fn[i]
-					for j = 1, neighbours(st, lk, ln, x, y, mx, my, water, bk, bn, costs, offCentre) do
+					for j = 1, neighbours(st, lk, ln, x, y, mx, my, water, bk, bn, costs, offCentre, nil, roomOnRise) do
 						landed = true
 						local nk, nn = bk[j], bn[j]
 						if
@@ -2704,12 +2734,12 @@ local sightPoints = {}
 ---@param map number
 ---@param x number
 ---@param y number
----@param height number
+---@param height number?
 ---@param point SPFPoint
 ---@return boolean
 local function clearSight(map, x, y, height, point)
 	local st = states[map]
-	if not st or point.map ~= map or point.z ~= height then
+	if not st or point.map ~= map or point.z == nil then
 		return false
 	end
 	local fx, fy = (x - st.x0) / st.cs, (y - st.y0) / st.cs
@@ -2720,7 +2750,9 @@ local function clearSight(map, x, y, height, point)
 	end
 	local k, node = dryCell(st, ax, ay)
 	local tk, tn = dryCell(st, bx, by)
-	if not (k and node and tk and tn and st.z[k][node + 1] == height and st.z[tk][tn + 1] == height) then
+	if
+		not (k and node and tk and tn and (not height or st.z[k][node + 1] == height) and st.z[tk][tn + 1] == point.z)
+	then
 		return false
 	end
 	local reached, surfaceNode = toward(st, sightPoints, k, node, fx, fy, tx, ty, false, nil, nil, true, tk, tn, true)
@@ -3219,6 +3251,7 @@ ns.PathGrid = {
 	toward = toward,
 	bare = bare,
 	neighbours = neighbours,
+	widerAscent = widerAscent,
 	Hold = Hold,
 	Running = Running,
 	Release = Release,

@@ -684,5 +684,4 @@ L["Ground trail on"] = "地面光跡已開啟"
 L["Ground trail off"] = "地面光跡已關閉"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <指南> - 繼續使用 restedxp、guidelime、openxp、dugi 或 mountbound 指南" -- mt
-L["Follow the current walk with a trail of lights on the ground ahead."] =
-	"跟隨目前步行路線，在前方地面點亮一串光點。" -- mt
+L["Uphill routes keep the turn around a ridge."] = "上坡路線會保留繞過山脊的轉彎。" -- mt

@@ -711,5 +711,5 @@ L["Ground trail on"] = "지면의 빛길 켜짐"
 L["Ground trail off"] = "지면의 빛길 꺼짐"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <가이드> - restedxp, guidelime, openxp, dugi 또는 mountbound 가이드를 이어서 진행합니다" -- mt
-L["Follow the current walk with a trail of lights on the ground ahead."] =
-	"현재 걷는 길을 따라 앞쪽 지면에 빛길이 이어집니다." -- mt
+L["Uphill routes keep the turn around a ridge."] =
+	"오르막 경로는 능선을 돌아가는 방향을 유지합니다." -- mt

@@ -51,6 +51,7 @@ ns.Credits = {
 		{ name = "user_g496wu46adiwjuc5", what = "Hearthstone map button respects Use Hearthstone" },
 		{ name = "emmiehbun", what = "Walking routes over Westfall ridges" },
 		{ name = "VolomonBeddarm", what = "Walking routes up impassable Barrens terrain" },
+		{ name = "VolomonBeddarm", what = "Uphill guidance around Barrens ridges" },
 		{ name = "zhega", what = "Nearby services can show only learned professions" },
 		{
 			name = "catubba",
@@ -181,6 +182,8 @@ ns.Credits = {
 		{ name = "user_10oietw0rdrgk4le", what = "Hovering the minimap map pin no longer errors" },
 		{ name = "ubrider", what = "Hovering the minimap map pin no longer errors" },
 		{ name = "ubrider", what = "Manual destinations keep priority over RestedXP updates" },
+		{ name = "adamjford", what = "Walking guidance to the reachable approach in Riverglades" },
+		{ name = "ubrider", what = "Steering room on uphill walking routes" },
 		{ name = "Drusangus", what = "An arrow pointing straight to the destination" },
 		{ name = "Drusangus", what = "Native navigation for direct destination guidance" },
 		{ name = "cwebbx", what = "Journeys start from a focused quest or map pin" },
