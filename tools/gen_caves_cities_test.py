@@ -1,5 +1,6 @@
 """Generator fixture walk labels stay unique and lift landings follow numeric dock IDs."""
 
+import math
 import sys
 import unittest
 from pathlib import Path
@@ -74,6 +75,63 @@ class LiftLandingTest(unittest.TestCase):
     def test_duplicate_walk_names_fail_generation(self):
         with self.assertRaisesRegex(SystemExit, "duplicate walk names"):
             GEN.check_walk_names([("same walk", 0), ("other walk", 0), ("same walk", 1)])
+
+
+def native_poly(corners):
+    from baker.geometry import plane
+
+    centre = tuple(sum(p[a] for p in corners) / len(corners) for a in range(3))
+    return {
+        "pts": corners,
+        "xy": [p[:2] for p in corners],
+        "plane": plane(corners, centre),
+        "zs": (min(p[2] for p in corners), max(p[2] for p in corners)),
+    }
+
+
+class ClosestTest(unittest.TestCase):
+    def graph(self, *corner_sets):
+        from types import SimpleNamespace
+
+        return SimpleNamespace(polys={i: native_poly(c) for i, c in enumerate(corner_sets)})
+
+    def test_a_slope_puts_ground_inside_the_sphere_that_the_vertical_gap_misses(self):
+        graph = self.graph([(0, 0, 0), (10, 0, 10), (10, 10, 10), (0, 10, 0)])
+        distance, point = GEN.closest(graph, 0, (5, 5, 11))
+        self.assertAlmostEqual(distance, math.sqrt(18))
+        self.assertAlmostEqual(point[0], 8)
+        self.assertAlmostEqual(point[2], 8)
+        self.assertLessEqual(distance, GEN.INTERACTION)
+
+    def test_flat_ground_keeps_the_vertical_gap(self):
+        graph = self.graph([(0, 0, 4), (10, 0, 4), (10, 10, 4), (0, 10, 4)])
+        self.assertEqual(GEN.closest(graph, 0, (5, 5, 9)), (5, (5, 5, 4)))
+
+    def test_a_point_on_the_surface_is_at_zero(self):
+        graph = self.graph([(0, 0, 0), (10, 0, 10), (10, 10, 10), (0, 10, 0)])
+        self.assertAlmostEqual(GEN.closest(graph, 0, (3, 7, 3))[0], 0)
+
+    def test_the_nearest_point_stays_on_the_outline(self):
+        # Above the high edge the plane's foot lies outside the footprint, so the nearest point is on the rim.
+        graph = self.graph([(0, 0, 0), (10, 0, 10), (10, 10, 10), (0, 10, 0)])
+        distance, point = GEN.closest(graph, 0, (9, 5, 30))
+        self.assertAlmostEqual(distance, math.dist((9, 5, 30), (10, 5, 10)))
+        self.assertAlmostEqual(point[0], 10)
+
+    def test_a_warped_polygon_matches_a_dense_sample_of_its_clamped_surface(self):
+        from baker.geometry import height
+
+        corners = [(0, 0, 0), (12, 0, 1), (12, 8, 9), (0, 8, 1)]
+        poly = native_poly(corners)
+        graph = self.graph(corners)
+        for p in ((6, 4, 12), (6, 4, -3), (2, 7, 8), (11, 1, 5), (6, 4, 4)):
+            exact, point = GEN.closest(graph, 0, p)
+            sampled = min(
+                math.dist(p, (x / 20, y / 20, height(poly, x / 20, y / 20))) for x in range(241) for y in range(161)
+            )
+            self.assertLessEqual(exact, sampled + 1e-9, p)
+            self.assertGreaterEqual(exact, sampled - 0.06, p)
+            self.assertAlmostEqual(point[2], height(poly, point[0], point[1]), places=6)
 
 
 if __name__ == "__main__":

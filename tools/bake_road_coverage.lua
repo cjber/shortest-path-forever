@@ -1,4 +1,5 @@
--- Match recorded trail heights to the same Nav surfaces the runtime walks.
+-- Match the trail levels Polestar's matcher assigned (grid node heights, not player measurements) to the same Nav
+-- surfaces the runtime walks.
 local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local digits = {}
 for i = 1, #alphabet do
