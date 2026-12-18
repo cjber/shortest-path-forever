@@ -5,9 +5,23 @@ version: 1
 app:
   platform: cli
   source: .
-  setup: []
+  setup:
+    - run: |
+        set -eu
+        pin=$(cat tools/forever-core.txt)
+        directory="tools/.cache/bugpatrol/forever-core/$pin"
+        if [ ! -d "$directory/.git" ]; then
+          git clone --quiet --depth 1 --branch "$pin" https://github.com/cjber/forever-core.git "$directory"
+        fi
+        test "$(git -C "$directory" rev-parse HEAD)" = "$(git -C "$directory" rev-parse "refs/tags/$pin^{commit}")"
+        printf 'PATROL_CORE=%s/%s\n' "$PWD" "$directory"
+      capture:
+        PATROL_CORE: 'PATROL_CORE=(.+)'
+      public: [PATROL_CORE]
   connect:
     cli:
+      env:
+        FOREVER_CORE: "{{PATROL_CORE}}"
       timeoutMs: 60000
   instructions: .bugpatrol/instructions.md
   secrets: []
