@@ -91,6 +91,9 @@ TOC_BOM = b"\xef\xbb\xbf"
 TOC_INTERFACE_DASH = re.compile(rb"(?m)^## Interface-")
 VERSION_LINE = re.compile(rb"(?m)^## Version:[^\r\n]*")
 SHIPPED_VERSION = re.compile(rb"(?m)^## Version:[^\n]*")
+# The store-facing text lines (`## Notes`, `## Title` and their `-xxXX` translations): metadata like `## Version:`,
+# kept out of both digests and out of requires_proof. check_copy.py owns their wording.
+TOC_TEXT = re.compile(rb"(?m)^## (?:Notes|Title)(?:-[A-Za-z]+)?:[^\n]*\n?")
 # The substitutions the packager changes, from release.sh's vcs_filter, lua/xml/toc filters and localization
 # filter. A literal `@word@` it does not know stays in the file and is not a hazard. `@no-lib-strip@` is only
 # filtered in a nolib build and `@curseforge-project-slug@` is only read, so neither is listed.
@@ -417,8 +420,24 @@ def changed_files(base: str) -> list[str]:
     return [line for line in result.stdout.splitlines() if line]
 
 
-def requires_proof(root: Path, paths: list[str]) -> bool:
+def _toc_text_only(root: Path, path: str, base: str) -> bool:
+    """Whether a TOC differs from its merge-base copy only in Notes and Title lines, which no digest holds."""
+    current = root / path
+    if not path.endswith(".toc") or not current.is_file():
+        return False
+    fork = subprocess.run(["git", "merge-base", base, "HEAD"], cwd=root, capture_output=True, text=True)
+    old = subprocess.run(["git", "show", f"{fork.stdout.strip()}:{path}"], cwd=root, capture_output=True)
+    if fork.returncode or old.returncode:
+        return False
+    return _toc_identity(old.stdout, VERSION_LINE) == _toc_identity(current.read_bytes(), VERSION_LINE)
+
+
+def requires_proof(root: Path, paths: list[str], base: str | None = None) -> bool:
+    """Whether the changed paths reach the runtime. With `base`, a TOC whose only change is its Notes or Title text
+    does not."""
     root = root.resolve()
+    if base is not None:
+        paths = [path for path in paths if not _toc_text_only(root, path, base)]
     graph = {path.relative_to(root).as_posix() for path in runtime_files(root)}
     return any(
         path in graph
@@ -592,7 +611,12 @@ def _shipped_bytes(path: Path, data: bytes) -> bytes:
         return data
     lines = [line[:-1] if line.endswith(b"\r") else line for line in data.split(b"\n")]
     data = b"\n".join(lines)
-    return SHIPPED_VERSION.sub(b"## Version: <packager-version>", data) if path.suffix == ".toc" else data
+    return _toc_identity(data, SHIPPED_VERSION) if path.suffix == ".toc" else data
+
+
+def _toc_identity(data: bytes, version: re.Pattern[bytes]) -> bytes:
+    """A TOC's bytes without what a release changes (the version) or the store text (Notes and Title lines)."""
+    return version.sub(b"## Version: <packager-version>", TOC_TEXT.sub(b"", data))
 
 
 def _canonical_bytes(
@@ -648,9 +672,7 @@ def input_digest(root: Path) -> str:
             files[name] = policy
     return _digest(
         files,
-        lambda _name, path, data: (
-            VERSION_LINE.sub(b"## Version: <packager-version>", data) if path.suffix == ".toc" else data
-        ),
+        lambda _name, path, data: _toc_identity(data, VERSION_LINE) if path.suffix == ".toc" else data,
     )
 
 
@@ -1196,10 +1218,10 @@ def checks_problems(checks: object, *, required: bool) -> list[str]:
     return problems
 
 
-def verify(root: Path, paths: list[str], proof_path: Path = PROOF) -> list[str]:
+def verify(root: Path, paths: list[str], proof_path: Path = PROOF, base: str | None = None) -> list[str]:
     """Why a change's proof does not hold, when the changed paths reach the runtime; none when they do not."""
     root = root.resolve()
-    if not requires_proof(root, paths):
+    if not requires_proof(root, paths, base):
         return []
     if not proof_path.is_file():
         return [f"{proof_path}: missing for runtime UI changes"]
@@ -1366,7 +1388,7 @@ def main() -> int:
             return 1
         print(json.dumps({"input_digest": input_digest(root), "candidate": candidate}, indent=2))
         return 0
-    problems = verify(root, changed_files(args.base))
+    problems = verify(root, changed_files(args.base), base=args.base)
     if problems:
         print("\n".join(problems))
         return 1
