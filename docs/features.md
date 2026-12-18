@@ -113,11 +113,9 @@ For standalone RestedXP guides, open **RestedXP arrow** in Guidance and choose *
   and waits to draw its detailed line until you arrive there. Your position's costs refresh when you leave
   the path or once a minute. Repeating a destination reuses its costs, and standing still also reuses your
   position's costs. Walk steps name the dock, pier, lift or flight master you are heading for.
-  ![A walking route around the terrain south of Auberdine](screenshots/darkshore.png)
+  ![A walking route following the road south from Auberdine](screenshots/darkshore.png)
 
-  Walking legs follow the terrain instead of a straight line to the destination.
-
-  ![Eight-second demo of a route settling, the countdown and the compass](screenshots/demo.gif)
+  Walking legs follow the terrain and the roads instead of a straight line to the destination.
 
 - **A compass that looks like the game.** A slim strip at the top of the screen follows your facing and marks
   Guide's next two turns, the next stop and your destination, in the map's own parchment ticks and gold letters,

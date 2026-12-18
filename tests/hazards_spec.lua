@@ -743,6 +743,12 @@ do
 		modes[#modes + 1] = leg.mode
 	end
 	assert(table.concat(modes, ",") == "flight", table.concat(modes, ","))
+	-- This short transfer lies inside the hostile flight master's town.
+	nodes[1], nodes[2] = { map = 1, x = -500, y = 500 }, { map = 1, x = -400, y = 500 }
+	local profile = Hazards.Profile({ map = 1, x = -900, y = 0 }, { map = 1, x = -100, y = 0 })
+	assert(profile.Segment(1, -500, 500, -400, 500) > 1, "the town charges ordinary walks")
+	local transfer = plan(profile)
+	assert(#transfer.legs == 1 and transfer.legs[1].yards == 2100, "use the baked transfer cost")
 	print("hazards: baked walks: ok")
 end
 

@@ -20,6 +20,10 @@ for x = 66, 134 do
 	rows[x] = { [23] = { z = 20, mask = mask } }
 end
 rows[76][24] = { z = 22, mask = 0 }
+-- Beyond the last entrance in each search direction, a one-way side passage stays outside the endpoint tree.
+rows[133][23].mask = rows[133][23].mask + 4
+rows[133][24] = { z = 20, mask = 0 }
+rows[67][24] = { z = 20, mask = 8 }
 local data = fixture.format2({
 	nx = 3,
 	ny = 1,
@@ -83,3 +87,23 @@ assert(
 	math.abs(cost - expected) < 1e-8,
 	("drawn route costs %.8f, directed drop route costs %.8f"):format(cost, expected)
 )
+
+-- Seed on an entrance in the middle cluster. Its endpoint search settles the opposite entrance
+-- and stops before expanding into the side passage. Both local and remote targets still settle.
+for _, inbound in ipairs({ false, true }) do
+	local x = inbound and 133 or 67
+	local last = inbound and 67 or 133
+	local branch = point(last)
+	branch.y = branch.y + cs
+	local costs = Path.FindManySync(42, point(x), { branch, inbound and a or b }, false, inbound, hz)
+	local inside = expected - 16
+	assert(costs[1] and math.abs(costs[1] - inside - cs) < 1e-8, "walk beyond the last seeded entrance")
+	assert(costs[2] and math.abs(costs[2] - inside - 8) < 1e-8, "walk across the last seeded entrance")
+	local state = ns.PathGrid.State(42)
+	local node = (x - C) * C + 23
+	local key = "1:" .. node .. ":3:r:verify" .. (inbound and ":i" or "")
+	local tree = assert(state.ends[key].tree)
+	local lastIndex = (last - C) * C + 24
+	assert(tree.closed[lastIndex] == tree.gen, "the endpoint settled the last entrance")
+	assert(tree.closed[lastIndex + 1] ~= tree.gen, "the endpoint stopped before the reachable side passage")
+end

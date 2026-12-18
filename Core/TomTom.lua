@@ -354,7 +354,7 @@ function shim.GetClosestWaypoint()
 	if not current then
 		return nil
 	end
-	local point = ns.WorldPoint(current[1], current[2], current[3])
+	local point = ns.WorldPosition(current[1], current[2], current[3])
 	local x, _, _, map = ns.JourneyPosition()
 	return point and x and map == point.map and current or nil
 end
@@ -386,7 +386,7 @@ function shim.GetDistanceToWaypoint(_, waypoint)
 	if not Same(waypoint, current) then
 		return nil
 	end
-	local point = ns.WorldPoint(waypoint[1], waypoint[2], waypoint[3])
+	local point = ns.WorldPosition(waypoint[1], waypoint[2], waypoint[3])
 	local x, y, _, map = ns.JourneyPosition()
 	if not (point and x and y and map == point.map) then
 		return nil

@@ -225,3 +225,33 @@ assert(
 	"the player's earlier pin is restored as it was"
 )
 print("journey_arrival_spec: arrival clears a pin at the destination and restores any other ok")
+
+-- A transport can cross the exact destination. Landing there must be noticed even with no change in position.
+for _, state in ipairs({ "UnitOnTaxi", "IsFlying", "UnitInVehicle" }) do
+	local trip = arrivalDriver(15)
+	local aboard = false
+	trip.env[state] = function()
+		return aboard
+	end
+	local bend
+	trip.ns.PointGuideArrow = function(_, callback)
+		bend = callback or bend
+	end
+	trip.begin({ map = 1, x = 0, y = 150 }, camp)
+	assert(bend(camp) and trip.waypoint(), "the destination has a waypoint")
+	aboard = true
+	trip.move(camp)
+	trip.update(0.1)
+	assert(trip.ns.HasJourney() and trip.waypoint(), state .. " keeps the destination during a flyover")
+	trip.move({ map = 1, x = 0, y = -150 })
+	trip.update(0.1)
+	aboard = false
+	trip.update(0.1)
+	assert(trip.ns.HasJourney() and trip.waypoint(), state .. " landing beyond the destination keeps it active")
+	aboard = true
+	trip.move(camp)
+	trip.update(0.1)
+	aboard = false
+	trip.update(0.1)
+	assert(not trip.ns.HasJourney() and not trip.waypoint(), state .. " permits arrival after landing")
+end

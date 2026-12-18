@@ -2,15 +2,18 @@
 (tools/route_truth.lua, Path.FindSync) and check each against the raw navmesh the map was baked from
 (tools/nav_reference.py). Writes tests/fixtures/route_truth.lua, which tests/route_truth_spec.lua reads.
 
-    NAV_MM=<bake>/trinity0/mmaps python3 tools/route_truth.py [--count 300] [--seed 1] [--report FILE]
+    NAV_MM=<bake>/trinity0/mmaps NAV_MAPS=<extract>/maps python3 tools/route_truth.py [--rows R0 R1 --cols C0 C1]
+        [--report FILE]
 
-NAV_MM holds a crop's raw tiles; its source.json names the build, recipe and crop, and the recipe must be the shipped
-map's. Pairs are the in-game walls the fixture names, the issue routes, and --count pairs sampled on the raw navmesh in
+NAV_MM holds the raw tiles; its source.json names the build, recipe and any crop, and the recipe must be the shipped
+map's. The pairs come from tile rows and cols R0..R1 x C0..C1: the bake's own crop by default, required for a whole-map
+bake. NAV_MAPS supplies the matching original terrain and adjacent vmaps for validating falls.
+Pairs are the in-game walls the fixture names, the issue routes, and --count pairs sampled on the raw navmesh in
 the crop's inner tiles: tile seams, steep ground, cliffs, long and medium walks. Per pair:
 
 - reference: the navmesh's walk (horizontal yards), false when it has none, and none at all for a pair whose route
-  leaves the crop or whose end height is unknown. nav_reference steers its search by portal midpoints, so its walk can
-  be longer than the shortest: where the route's own segment walks join into a shorter walk, that one stands.
+  leaves the crop or whose end height is unknown. Where the route's own segment walks join into a shorter
+  native walk, that witness supplies the reference.
 - every drawn segment: its ends must stand on a navmesh poly within the router's own ZTOL (Routing/PathGrid.lua), and
   the straight line between them must stay on the navmesh (Detour's raycast: poly to poly through shared edges, steep
   ground left no higher than it was entered). A line that leaves it is "bend" when the navmesh still joins its ends,
@@ -32,6 +35,7 @@ import statistics
 import subprocess
 import sys
 import tempfile
+from functools import partial
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -41,6 +45,7 @@ sys.path.insert(0, str(ROOT / "tools" / "baker"))
 import gen_nav  # noqa: E402
 import nav_reference as ref  # noqa: E402
 from baker.geometry import point_in_convex  # noqa: E402
+from forked import workers  # noqa: E402
 
 OUTPUT = ROOT / "tests" / "fixtures" / "route_truth.lua"
 MAP = 0
@@ -74,25 +79,16 @@ def inside(box, p):
 
 
 class Truth:
-    def __init__(self, source):
-        self.rows, self.cols = source["rows"], source["cols"]
+    def __init__(self, rows, cols):
+        self.rows, self.cols = rows, cols
         tiles = [(r, c) for r in range(self.rows[0], self.rows[1] + 1) for c in range(self.cols[0], self.cols[1] + 1)]
         gen_nav.configure(MAP)
         self.g = ref.load(MAP, tiles)
         self.crop = tile_bounds(self.rows, self.cols)
         self.inner = tile_bounds((self.rows[0] + 1, self.rows[1] - 1), (self.cols[0] + 1, self.cols[1] - 1))
         # Pieces of navmesh joined by portals or drops either way, to say when a pair's end stands apart from the rest.
-        self.piece, sizes = {}, {}
-        for k in sorted(self.g.polys):
-            if k in self.piece:
-                continue
-            stack, self.piece[k] = [k], k
-            while stack:
-                u = stack.pop()
-                for w in [*self.g.adj.get(u, ()), *(w for w, _, _ in self.g.drops.get(u, ()))]:
-                    if w in self.g.polys and w not in self.piece:
-                        self.piece[w] = k
-                        stack.append(w)
+        self.piece = self.g.weak_components()
+        sizes = {}
         for root in self.piece.values():
             sizes[root] = sizes.get(root, 0) + 1
         self.sizes = sizes
@@ -113,13 +109,13 @@ class Truth:
     def ray(self, start, p, q):
         """Detour's raycast from poly start at p toward q: the poly q's (x, y) is reached in, else None."""
         g, d = self.g, (q[0] - p[0], q[1] - p[1])
-        cur, prev, z, seen = start, None, p[2], set()
+        cur, prev, z, seen = start, None, g.height(start, *p[:2]), set()
         while cur not in seen:
             seen.add(cur)
             poly = g.polys[cur]
             xy = poly["xy"]
             if point_in_convex(q[0], q[1], xy):
-                return cur
+                return cur if not poly["steep"] or g.height(cur, *q[:2]) <= z + 0.01 else None
             n = len(xy)
             area = sum(xy[i][0] * xy[(i + 1) % n][1] - xy[(i + 1) % n][0] * xy[i][1] for i in range(n))
             t_exit = math.inf
@@ -138,13 +134,18 @@ class Truth:
             nxt = [
                 w
                 for w in g.adj.get(cur, ())
-                if w in g.polys and w != prev and seg_dist(e, *g.portal[(cur, w)]) <= 0.01  # nav_reference's seam
+                if w in g.polys
+                and w != prev
+                and seg_dist(e, *g.portal[(cur, w)]) <= 0.01
+                and abs(g.height(cur, *e) - g.height(w, *e)) <= gen_nav.PLAYER_STEP
             ]
             nxt.sort(key=lambda w: not point_in_convex(*ahead, g.polys[w]["xy"]))
             if not nxt:
                 return None
             prev, cur = cur, nxt[0]
-            z = g.height(cur, *e)
+            entry = g.height(cur, *e)
+            # Adjacent steep faces share a downhill ceiling until the ray reaches ordinary ground.
+            z = min(z, entry) if poly["steep"] and g.polys[cur]["steep"] else entry
         return None
 
     def segment(self, p, q, jump):
@@ -154,7 +155,7 @@ class Truth:
             return "outside", math.inf, False
         (kp, dp), (kq, dq) = self.on(p), self.on(q)
         off = dp > ZTOL or dq > ZTOL
-        if not (jump or off) and (kp == kq or self.ray(kp, p, q) == kq):
+        if not (jump or off) and self.ray(kp, p, q) == kq:
             return "on-mesh", math.dist(p[:2], q[:2]), False
         # An end off the navmesh is located as nav_reference does, on the nearest poly.
         walk = self.g.walk(p, q) if off else self.g.walk(p, q, (kp, kq))
@@ -351,93 +352,109 @@ def lua(v):
     return str(v)
 
 
+def judge(truth, name, kind, a, b, r):
+    """One pair's reference, segment classes and verdict for the planner's row r."""
+    pts = [p for p, _ in r["points"]]
+    reference = truth.reference(a, b, pts)
+    segs, worst, nowalk, longbend, walks, causes = {}, None, [], [], [], set()
+    for end in (a, b):
+        k = truth.on(end)[0] if end[2] is not None else None
+        if k is not None and truth.piece[k] != truth.largest:
+            causes.add("an end on a navmesh islet")
+    for i in range(1, len(r["points"])):
+        (p, jump), (q, _) = r["points"][i - 1], r["points"][i]
+        cls, length, off = truth.segment(p, q, jump)
+        walks.append(None if off or length == math.inf else length)
+        segs[cls] = segs.get(cls, 0) + 1
+        if off:
+            segs["off-mesh"] = segs.get("off-mesh", 0) + 1
+        chord = math.dist(p[:2], q[:2])
+        extra = length - chord
+        if cls == "bend" and length > chord * OCTILE + BEND_SLACK:
+            longbend.append((p, q))
+            segs["long-bend"] = segs.get("long-bend", 0) + 1
+            causes.add("long bend: a step the navmesh joins only by a walk longer than its cells explain")
+        if cls == "no-walk":
+            nowalk.append((p, q))
+            causes.add("no-walk at a route end" if i in (1, len(r["points"]) - 1) else "no-walk inside the route")
+            if off:
+                causes.add("no-walk with a drawn point off the navmesh")
+            else:
+                kp, kq = truth.on(p)[0], truth.on(q)[0]
+                if truth.g.walk(q, p, (kq, kp)) is None:
+                    causes.add("no-walk either way")
+                elif truth.g.polys[kp]["steep"] or truth.g.polys[kq]["steep"]:
+                    causes.add("no-walk up steep ground, the reverse walks")
+                else:
+                    causes.add("no-walk one way, no steep end (a drop climbed)")
+        elif cls == "bend" and (worst is None or extra > worst[0]):
+            worst = (extra, p, q)
+    # The segment witnesses can supply a shorter continuous native walk between the same endpoints.
+    chain = truth.chained(a, b, pts, walks) if reference is not None and pts else None
+    chained = chain is not None and (reference is False or chain < reference)
+    if chained:
+        reference = chain
+    v = by_length = verdict(r, reference)
+    if v in ("no-navmesh-walk", "shorter") or (nowalk or longbend) and v in ("ok", "missing-shortcut", "unreferenced"):
+        v = "false-connection"
+    if v == "false-connection" and not (nowalk or longbend):
+        causes.add("every segment walks, the route is shorter")
+    return dict(
+        name=name,
+        kind=kind,
+        a=a,
+        b=b,
+        r=r,
+        ref=reference,
+        segs=segs,
+        worst=worst,
+        nowalk=nowalk,
+        verdict=v,
+        by_length=by_length,
+        chained=chained,
+        causes=causes,
+    )
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     ap.add_argument("--count", type=int, default=300)
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--report", type=Path, help="also write the scoreboard and every finding as Markdown")
+    ap.add_argument("--rows", nargs=2, type=int, help="tile rows of the pairs (default: the bake's crop)")
+    ap.add_argument("--cols", nargs=2, type=int, help="tile cols of the pairs (default: the bake's crop)")
+    ap.add_argument("--jobs", type=int, default=1, help="pairs judged at once, each in its own process")
     args = ap.parse_args()
     source = json.loads((Path(gen_nav.MM) / "source.json").read_text())
     header = (ROOT / "Nav/Nav0.lua").read_text()[:600]
     if source["recipe"] not in header or source["build"] not in header:
         raise SystemExit("NAV_MM is not the bake the shipped map 0 came from (build or recipe differs)")
-    truth = Truth(source)
+    tile_rows, tile_cols = args.rows or source["rows"], args.cols or source["cols"]
+    if tile_rows is None or tile_cols is None:
+        raise SystemExit("a whole-map bake needs --rows and --cols")
+    for want, have in ((tile_rows, source["rows"]), (tile_cols, source["cols"])):
+        if have is not None and not have[0] <= want[0] <= want[1] <= have[1]:
+            raise SystemExit(f"tiles {want} lie outside the bake's crop {have}")
+    truth = Truth(tile_rows, tile_cols)
     sampled = Sampler(truth, args.seed).pairs(args.count)
     cases = [(n, "wall", a, b) for n, a, b, _ in WALLS] + [(n + "-back", "wall", b, a) for n, a, b, _ in WALLS]
     cases += [(n, "issue", a, b) for n, a, b in ISSUES] + sampled
     rows = planner([(n, a, b) for n, _, a, b in cases])
 
-    results = []
-    for name, kind, a, b in cases:
-        r = rows[name]
-        pts = [p for p, _ in r["points"]]
-        reference = truth.reference(a, b, pts)
-        segs, worst, nowalk, longbend, walks, causes = {}, None, [], [], [], set()
-        for end in (a, b):
-            k = truth.on(end)[0] if end[2] is not None else None
-            if k is not None and truth.piece[k] != truth.largest:
-                causes.add("an end on a navmesh islet")
-        for i in range(1, len(r["points"])):
-            (p, jump), (q, _) = r["points"][i - 1], r["points"][i]
-            cls, length, off = truth.segment(p, q, jump)
-            walks.append(None if off or length == math.inf else length)
-            segs[cls] = segs.get(cls, 0) + 1
-            if off:
-                segs["off-mesh"] = segs.get("off-mesh", 0) + 1
-            chord = math.dist(p[:2], q[:2])
-            extra = length - chord
-            if cls == "bend" and length > chord * OCTILE + BEND_SLACK:
-                longbend.append((p, q))
-                segs["long-bend"] = segs.get("long-bend", 0) + 1
-                causes.add("long bend: a step the navmesh joins only by a walk longer than its cells explain")
-            if cls == "no-walk":
-                nowalk.append((p, q))
-                causes.add("no-walk at a route end" if i in (1, len(r["points"]) - 1) else "no-walk inside the route")
-                if off:
-                    causes.add("no-walk with a drawn point off the navmesh")
-                else:
-                    kp, kq = truth.on(p)[0], truth.on(q)[0]
-                    if truth.g.walk(q, p, (kq, kp)) is None:
-                        causes.add("no-walk either way")
-                    elif truth.g.polys[kp]["steep"] or truth.g.polys[kq]["steep"]:
-                        causes.add("no-walk up steep ground, the reverse walks")
-                    else:
-                        causes.add("no-walk one way, no steep end (a drop climbed)")
-            elif cls == "bend" and (worst is None or extra > worst[0]):
-                worst = (extra, p, q)
-        # nav_reference's search steers by portal midpoints, so its walk can be longer than the navmesh's shortest:
-        # the route's own segment walks, when they join into one, are a walk too, and the shorter of the two stands.
-        chain = truth.chained(a, b, pts, walks) if reference is not None and pts else None
-        chained = chain is not None and (reference is False or chain < reference)
-        if chained:
-            reference = chain
-        v = by_length = verdict(r, reference)
-        if (
-            v in ("no-navmesh-walk", "shorter")
-            or (nowalk or longbend)
-            and v in ("ok", "missing-shortcut", "unreferenced")
-        ):
-            v = "false-connection"
-        if v == "false-connection" and not (nowalk or longbend):
-            causes.add("every segment walks, the route is shorter")
-        results.append(
-            dict(
-                name=name,
-                kind=kind,
-                a=a,
-                b=b,
-                r=r,
-                ref=reference,
-                segs=segs,
-                worst=worst,
-                nowalk=nowalk,
-                verdict=v,
-                by_length=by_length,
-                chained=chained,
-                causes=causes,
+    with workers(args.jobs, partial(judge, truth)) as each:
+        results = []
+        for x in each((*case, rows[case[0]]) for case in cases):
+            print(
+                x["name"],
+                x["verdict"],
+                x["ref"],
+                x["r"]["cost"],
+                x["r"]["drawn"],
+                x["segs"],
+                file=sys.stderr,
+                flush=True,
             )
-        )
-        print(name, v, reference, r["cost"], r["drawn"], segs, file=sys.stderr)
+            results.append(x)
 
     write_fixture(source, truth, results)
     if args.report:
@@ -453,7 +470,7 @@ def write_fixture(source, truth, results):
         "-- Generated by tools/route_truth.py - do not edit.",
         "-- rule-ignore: file-size-no-growth - generated data, one row per pair",
         f"-- References: tools/nav_reference.py over the raw navmesh tiles of build {source['build']}, recipe "
-        f"{source['recipe'][:12]}, map {MAP} rows {source['rows']} cols {source['cols']}.",
+        f"{source['recipe'][:12]}, map {MAP} rows {truth.rows} cols {truth.cols}.",
         "-- build and recipe: the bake the references come from, which Nav/Nav0.lua must name.",
         "-- crop = { x0, x1, y0, y1 }; walls = { { name, x1, y1, z1, x2, y2, z2, source } }; pairs = { { name, kind,",
         "-- x1, y1, z1, x2, y2, z2, reference (the navmesh's walk, or the route's own segment walks where they join",
@@ -481,8 +498,7 @@ def write_fixture(source, truth, results):
 def report(source, truth, results):
     kinds = ["wall", "issue", *MIX]
     lines = [
-        f"Build {source['build']}, recipe {source['recipe'][:12]}, map {MAP} crop rows {source['rows']} "
-        f"cols {source['cols']}.",
+        f"Build {source['build']}, recipe {source['recipe'][:12]}, map {MAP} crop rows {truth.rows} cols {truth.cols}.",
         "",
         "| kind | pairs | ok | false conn. | no navmesh walk | shorter | segments only | missing shortcut | no route | "
         "both none | end off map | unjudged | chained ref. | ratio median | ratio p90 | ratio max | segments | bend | "

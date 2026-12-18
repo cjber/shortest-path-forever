@@ -1,9 +1,6 @@
--- The Trade District (#1511): every street cell there also holds the ground under the city, z 60, and the walking map
--- has a way along both, so a walk from a login or a reload on the street never tells them apart and a walk from
--- "player" starts on the ground, straight through the buildings. The range checks to the vendors around you are the
--- client's evidence of your height: one reading puts you on the street, and Floor keeps that as you walk on.
+-- A vendor range check identifies the upper street when two walkable levels overlap (#1511).
 local ns = {}
-assert(loadfile("tools/load_nav.lua"))(0)
+_G.ShortestPathForeverPathData = { [0] = assert(loadfile("tests/stacked_street.lua"))() }
 ns.Init = function(fn)
 	fn()
 end

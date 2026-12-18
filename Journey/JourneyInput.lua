@@ -140,90 +140,6 @@ function ns.InstanceEntrance(point)
 	return ns.EntranceStop(point.map, point) or point
 end
 
--- A map of a place under another one you can walk on: the height of its floor, and the height of the surface above
--- it. A click on the city's own map names the floor, because its spots are rooms under the ground; a click on a map
--- that lies over it names the surface above, since the same 2D spot there holds both floors (#923). The Undercity's
--- floor is its flight master's (Data/Taxi.lua node 11), and the surface above is the Ruins of Lordaeron, at the height
--- of the three lift tops (Data/Transports.lua docks 1009, 1011 and 1013). Ironforge is not listed: a click on its own
--- map already ends on its city floor.
----@class SPFUnderground
----@field floor number
----@field surface number
----@type table<number, SPFUnderground>
-local UNDERGROUND = {
-	[1458] = { floor = -43.1, surface = 55.718 },
-}
-
--- The height of the NPC or quest object spawn nearest (x, y) on map, within radius yards, when it stands over or
--- under another walkable surface (Data/Heights.lua). QuestieDB's spawns have no height, so a journey to one ended on
--- the cheapest surface there: the hill over Azurelode Mine rather than the miners inside it. With this height the walk
--- ends on the spawn's own floor (Path.lua's snap); a spawn with one surface around it is not listed and needs none.
----@param map number
----@param x number
----@param y number
----@param radius number
----@return number?
-function ns.SpawnHeight(map, x, y, radius)
-	local heights = ns.SpawnHeights and ns.SpawnHeights[map]
-	local st = heights and ns.PathGrid.State(map)
-	if not st then
-		return nil
-	end
-	-- A list is one Nav cluster's; the box's corners name every cluster it reaches, a radius being far below a tile.
-	local best, gap, seen = nil, radius * radius, {}
-	for _, dx in ipairs({ -radius, radius }) do
-		for _, dy in ipairs({ -radius, radius }) do
-			local k = ns.PathGrid.locate(st, x + dx, y + dy)
-			if k and not seen[k] then
-				seen[k] = true
-				for sx, sy, sz in (heights[k + 1] or ""):gmatch("(%S+) (%S+) (%S+)") do
-					local d = (tonumber(sx) - x) ^ 2 + (tonumber(sy) - y) ^ 2
-					if d <= gap then
-						best, gap = tonumber(sz), d
-					end
-				end
-			end
-		end
-	end
-	return best
-end
-
--- The stack whose map covers a world position: the client puts the position on that map in [0, 1] when it does.
----@param continent number
----@param world Vector2DMixin
----@return SPFUnderground?
-local function StackOver(continent, world)
-	for id, stack in pairs(UNDERGROUND) do
-		local map, position = C_Map.GetMapPosFromWorldPos(continent, world, id)
-		if map == id and position then
-			local x, y = position:GetXY()
-			if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
-				return stack
-			end
-		end
-	end
-end
-
----@param uiMapID integer
----@param x number
----@param y number
----@return SPFPoint?
-function ns.WorldPoint(uiMapID, x, y)
-	local continent, world = C_Map.GetWorldPosFromMapPos(uiMapID, CreateVector2D(x, y))
-	if continent and world then
-		local worldX, worldY = world:GetXY()
-		local z
-		local own = UNDERGROUND[uiMapID]
-		if own then
-			z = own.floor
-		else
-			local over = StackOver(continent, world)
-			z = over and over.surface
-		end
-		return { map = continent, x = worldX, y = worldY, z = z }
-	end
-end
-
 -- The map whose quest pins include this quest, and those pins. A quest whose only pin is its start can name no map
 -- of its own (Dragonmaw Shinbones, 1846, whose objective is an item drop), so the map under the player is asked too.
 ---@param questID number
@@ -515,7 +431,7 @@ local function GoalIsWaypoint(waypoint)
 	if not (goal and position) then
 		return false
 	end
-	local point = ns.WorldPoint(waypoint.uiMapID, position.x, position.y)
+	local point = ns.WorldPosition(waypoint.uiMapID, position.x, position.y)
 	return point ~= nil and goal.map == point.map and goal.x == point.x and goal.y == point.y
 end
 

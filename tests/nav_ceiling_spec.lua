@@ -75,8 +75,8 @@ for _, cave in ipairs({
 	)
 end
 
-local lower, lowerKind = cover(-8894, 611, 76)
-local upper, upperKind = cover(-8894, 611, 96)
+local lower, lowerKind = cover(-8894, 611, 96)
+local upper, upperKind = cover(-8894, 611, 103)
 assert(
 	lower and upper and lowerKind == "structure" and upperKind == "structure" and lower < upper,
 	"stacked floors have distinct cover"
@@ -86,8 +86,10 @@ for _, file in ipairs({ "Path", "PathJobs" }) do
 	assert(loadfile("Routing/" .. file .. ".lua"))("ShortestPathForever", ns)
 end
 for _, walk in ipairs({
-	{ -9106.57, -9046.57, -545.27, 62, 60.03980235126 },
-	{ -11351.34, -11331.34, 1564.18, 28, 20.000119944837 },
+	-- #1661: the native walk between these ends is 78.8 yd on the mmaps the maps are baked from.
+	{ -9106.57, -9046.57, -545.27, 62, 84.774718694101 },
+	-- The native walk (47.1 yd) climbs to the upper tunnel; the baked floor keeps to the lower one.
+	{ -11351.34, -11331.34, 1564.18, 28, 23.227655912307 },
 }) do
 	local points, cost = ns.Path.FindSync(0, { x = walk[1], y = walk[3], z = walk[4] }, {
 		x = walk[2],

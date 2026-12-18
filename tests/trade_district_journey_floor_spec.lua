@@ -3,7 +3,7 @@
 -- it plans again by itself, through the journey driver's own Poll, with no new Start from the caller.
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns, env = driver.ns, driver.env
-assert(loadfile("tools/load_nav.lua"))(0, nil, env, true)
+env.ShortestPathForeverPathData = { [0] = assert(loadfile("tests/stacked_street.lua"))() }
 for _, file in ipairs({
 	"Routing/PathCeiling.lua",
 	"Routing/PathGrid.lua",

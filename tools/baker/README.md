@@ -155,6 +155,29 @@ dry endpoints. Drops store [node, x, y, layer, cost in whole yards]. An offset o
 land on another layer of the same cell. The tile graph stores directed edges and their costs. The runtime
 continues to decode formats 1 through 3.
 
+A node stands at its cell's centre. Where a model's wall separates the centre from the surface's own anchor, the
+floor field stores the node's standing point instead, after the drops: `@`, a count, the node deltas, then an x and
+a y for each in 64ths of a cell. The generator picks the nearest such point to the anchor that collision leaves joined
+to it, measured from the source floor inside the three voxels Recast keeps clear, and a surface whose anchor is
+walled off yields its place to an equal one that stands clear. Ground that reaches only part of a cell whose centre
+lies inside a hillside stores no point and makes no floor. `PathGrid.spot` gives the point to snapping, connectors
+and drawn waypoints, and no pulled segment passes through such a node. Step costs stay those of the cell grid.
+
+A fall is stored only where the drop between its two standing points is clear of original collision. When the nodes'
+usual places put a ledge or floor in the way of a fall that is clear at its real ledge and landing, the generator
+moves the landing, then the ledge, to the nearest clear point beside the real one. That point lies in the node's cell
+on a navmesh polygon the real end joins, dry or water as the node is, within a 2-yard step of it, and the cell's own
+walk joins it to the surface's anchor with no collision between them. Steep ground is walked downhill only: from a
+landing to the anchor, and from the anchor to a ledge. A real end across the cell border uses the polygon's nearest
+point inside the cell. A node with a fall that is already clear keeps its place, and a fall no standing point clears is
+dropped. The 14.57 yard limit applies to the real heights: a stored level is one height for its whole cell, so on a
+slope the two levels can be further apart than the real ledge and landing.
+
+A cell's floors are first chosen at least 3 yards apart, so a street that runs closer than that to another floor of its cell, such
+as a lane under a kerb, usually has none. Once no pocket is left without an exit, the generator finds the parts of
+the assembled grid that no walk joins both ways, and gives such a street a floor where it walks from one part to
+another. It rasterizes those tiles again and repeats until no street joins anything more.
+
 The generator emits raw base64 cluster fields. `pack_nav.py --root <addon root> NavN.lua...` compresses them
 with zlib into blocks that expand to at most 16 KiB and bundles them under `Nav/`, each Lua file at most
 512 KiB, with a `Nav.xml` that lists every file. Maps already in the bundle and not named on the command line
@@ -181,10 +204,20 @@ python3 tools/baker/terrain_field.py --root . --maps-dir /path/to/extract/maps -
 This rewrites only the `terrain` field, leaving graph, grid, height and floor byte-identical. `tools/baker/terrain.py`
 reads the pinned extractor's format (flat, float, uint16 and uint8 heights, and holes).
 
-The packer compacts the format 4 clearance tail without changing the raw bake. After the floor and drop
+For packed format 4 floor data, a leading `:` introduces columns. Each floor has a kind, two bytes of
+height delta from the preceding floor (modulo 4096), and a direction mask. The original cell deltas
+follow these columns. Base link records likewise group their masks before their cell deltas. Overrides
+and explicit landing sets retain their bake order up to `|`. Priced links then store their node deltas,
+packed x and y offsets, layers and costs in columns. The grid reader indexes these columns directly.
+
+The packer also compacts the format 4 clearance tail. After the floor and drop
 records, `!` introduces two byte planes for layer-zero landings, one for blocked directions and one for
 centre-line-only directions. Each byte is one source node's mask. The remaining records keep their
-original encoding. Unpacking for a graph refresh restores all clearance records in bake order.
+original encoding. A `~` tail has a pair of planes for each represented layer. A `^` tail starts with
+the number of layer planes, followed by their masks and any sparse upper-layer records. Its base-cell
+masks group the two directions of each edge in one byte. Reverse bits rotate within the cluster, which
+preserves one-way and boundary steps. The packer compares the compressed layouts per cluster. Unpacking
+for a graph refresh restores every floor, link and clearance record in bake order.
 
 Format 4 stores cover at each walkable layer's anchor. The baker records the ADT surface and the nearest
 overhead collision surface from WMO or doodad geometry in the extraction's sibling `vmaps/` directory.
@@ -193,17 +226,41 @@ are quantized to one eighth of a yard. For a decoded cell, `PathGrid.ceiling` re
 and source when terrain covers the layer, with a third return value for the structure height when present.
 When only a structure covers the layer, it returns the structure height and source.
 
-Boat and zeppelin walking endpoints are generated from nearby dry boarding surfaces in the bundled map. Transport coordinates remain the boat or airship position for timetable calculations.
+Boat and zeppelin walking endpoints are generated from nearby dry boarding surfaces in the bundled map.
+Their transport coordinates supply the timetable. Lift walking endpoints use the nearest dry, nonsteep native polygon
+within one walking cell horizontally and one player step vertically of the car. The car position seeds the terrain
+bake and supplies the timetable. The native lip supplies the floor probe and walking costs.
 
 After intentionally replacing shipped terrain, regenerate boarding endpoints and fixed-place walking costs from the repository root:
 
 ```sh
+python3 tools/bake_lift_boarding.py "$OUT"
+python3 tools/gen_transit.py --offline
 python3 tools/gen_routes.py --offline
 luajit tools/bake_walks.lua > Data/Walks.lua
+luajit tools/bake_walk_zones.lua > Data/WalkZones.lua
 ```
 
 TrinityCore replaces terrain extraction only. Route timings, lifts, portals and teleport destinations still
 use the separately pinned CMaNGOS sources documented in `AGENTS.md`.
+
+## Capital trail coverage
+
+`tools/check_trail_coverage.lua` compares the maps with Polestar's recorded trails in the six capitals. A record's XY
+comes from players, so it says where a capital has ground to walk on; its height is Polestar's own grid node's and is
+never read. The ground at each record comes from the original navmesh instead:
+`python3 tools/gen_trail_streets.py "$OUT"`, run from the repository root with complete map 0 and 1 extracts, lists in
+`tools/trail_streets.tsv` the streets inside every 4.17 yard Polestar cell behind a record. A street is ground or water
+a player can reach from the city and come back from, on foot, swimming, or by the city's own lifts and teleports.
+
+- A record passes when, in every Polestar cell behind it, the maps hold a floor within 3 yards of some street, at any
+  height, in the Nav cell the street lies in. Water needs a floor the maps swim, and ground one they walk.
+- It fails as a gap when no floor holds a street there, and as bare when the cell has no street.
+- Adjacent records' streets within 3 yards of each other's height, each in its record's own Nav cell, must have a
+  route between them.
+
+`tools/trail_coverage_allow.lua` holds each capital's count; a bake may only lower it. Generate the table again when
+the extract or `tools/RoadTrails.lua` changes.
 
 ## Licences
 

@@ -39,6 +39,7 @@ for _, f in ipairs({
 	"UI/NearbyRank.lua",
 	"UI/NearbyIndex.lua",
 	"UI/Nearby.lua",
+	"UI/NearbyChoice.lua",
 }) do
 	driver.load(f)
 end
@@ -195,6 +196,7 @@ local function pump()
 	nextFrame = nil
 	fn()
 end
+driver.load("UI/ServicesRow.lua")
 driver.load("UI/ServicesPanel.lua")
 
 local origin = { map = 0, x = -8832.076, y = 595.038 }

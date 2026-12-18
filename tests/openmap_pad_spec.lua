@@ -1,0 +1,68 @@
+-- OpenMap's controller view (OpenMapAPI version 7): with the gamepad interface up, OpenMap draws the stitched world
+-- on a canvas of its own over Blizzard's see-through map. Our pins and route line move onto that canvas, so they draw
+-- with it rather than on the map underneath (#1700).
+local source = ""
+for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_map.lua" }) do
+	local file = assert(io.open(part))
+	source = source .. file:read("*a")
+	file:close()
+end
+assert(loadstring(source .. [[
+local padParent = CreateFrame("Frame")
+padParent:SetSize(1000, 1000)
+local padCanvas = CreateFrame("Frame")
+padCanvas:SetParent(padParent)
+padCanvas:SetSize(1000, 1000)
+padCanvas:SetScale(1)
+padCanvas.GetFrameLevel = function()
+	return 0
+end
+_G.OpenMapAPI = {
+	major = 1,
+	version = 7,
+	IsStitched = function()
+		return false
+	end,
+	Showing = function()
+		return "pad"
+	end,
+	GetPadMap = function()
+		return padCanvas, 947, 0.5, 0.5, 1
+	end,
+	WorldFromMap = function(uiMap, x, y)
+		if uiMap == 1414 then
+			return x, y
+		end
+	end,
+}
+mapID, zoom = 1414, 1
+posX, posY, posMap, facing = 0, 0, 1, 0
+setMapShown(true)
+ns.db.journey = true
+local view = ns.Canvas.Watch(WorldMapFrame)
+assert(view.canvas == padCanvas, "the view draws on OpenMap's controller canvas")
+assert(view.host.parent == padCanvas, "the addon's frames moved under the controller canvas")
+assert(view.pad and ns.OpenMapAddon.Wide(), "the view knows the controller map runs past the host map")
+
+assert(ShortestPathForever.API.NavigateRoute("Test", {
+	{ map = 1414, x = 0.9, y = 0.9, title = "Quarry" },
+}))
+settle()
+local line = active.ShortestPathForeverRoutePinTemplate[1]
+assert(line and line.used > 0, "the route line draws on the controller canvas")
+assert(line.parent == view.line, "the line keeps its own passive frame")
+local goal = active.ShortestPathForeverGoalPinTemplate[1]
+assert(goal and goal.mapX == 0.9 and goal.mapY == 0.9, "the stop pin lands on the controller canvas's point")
+assert(view:Level("PIN_FRAME_LEVEL_ENCOUNTER") > 80, "a pin stands over OpenMap's controller art")
+
+-- The controller view closed: the frames go back under Blizzard's own map canvas.
+_G.OpenMapAPI.Showing = function()
+	return false
+end
+mapTick()
+assert(view.canvas == canvas and view.host.parent == canvas, "the frames return to the map's canvas")
+assert(not view.pad, "the view is the map's again")
+
+assert(#errors == 0, table.concat(errors, "\n"))
+print("openmap_pad_spec: controller canvas drawing, stop pins over the art and the return to the map ok")
+]]))()

@@ -526,9 +526,11 @@ local function refreshMap()
 		provider:RefreshAllData()
 	end
 end
--- The canvas zoomed (or its pin scale changed): the view tells the layers on its next frame.
+-- The canvas zoomed (or its pin scale changed): one whole wheel step, so the view tells the layers on its next
+-- frame and the frame after settles it. A smooth animation is several changes in a row, driven frame by frame.
 local function canvasScaled()
 	ns.Canvas.Watch(WorldMapFrame).scale = nil
+	mapTick()
 	mapTick()
 end
 -- A click on one of the addon's pins, as the press and release of a mouse button over it make one.

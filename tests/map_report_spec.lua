@@ -70,6 +70,9 @@ local env = setmetatable({
 	UnitClass = function()
 		return "Mage", "MAGE"
 	end,
+	UnitRace = function()
+		return "Human", "Human", 1
+	end,
 	GetUnitSpeed = function()
 		return 0, 7
 	end,

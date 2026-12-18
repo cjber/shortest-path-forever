@@ -41,7 +41,9 @@ function Planner.Landmass(node, landmasses)
 end
 
 local function Eligible(node, options)
-	return (not node.faction or node.faction == options.faction) and (not node.class or node.class == options.class)
+	return (not node.faction or node.faction == options.faction)
+		and (not node.class or node.class == options.class)
+		and (not node.raceID or node.raceID == options.raceID)
 end
 
 local function Keys(values)
@@ -155,8 +157,12 @@ local function BakedCost(options, a, b, pair, weigh)
 	local yards = pair[mode + (ka > kb and pair[3] ~= nil and 2 or 0)]
 	local reverse = pair[mode + (ka < kb and pair[3] ~= nil and 2 or 0)]
 	local hazards = options.hazards
+	-- Path searches a short dock or flight-master connection at its ordinary walking cost.
 	if hazards and (yards or reverse) then
-		weigh() -- a walk with no baked zone shares samples the zone map along its way
+		weigh() -- checking connectors and sampling zone shares both cost work in the sliced planner
+		if hazards.ConnectorWalk and hazards.ConnectorWalk(a, b) then
+			return yards, reverse
+		end
 		-- A map's baked shares cover every baked walk on it; one it leaves out crosses nothing charged.
 		local shares = options.bakedZones and options.bakedZones[a.map]
 		local key = ka < kb and ka .. " " .. kb or kb .. " " .. ka

@@ -121,7 +121,7 @@ local function load(classID)
 		Init = function(fn)
 			initializers[#initializers + 1] = fn
 		end,
-		WorldPoint = function(_, x, y)
+		WorldPosition = function(_, x, y)
 			return { map = 1, x = x * 1000, y = y * 1000 }
 		end,
 		Path = {
@@ -130,6 +130,7 @@ local function load(classID)
 			end,
 		},
 		db = {},
+		PlayerPicked = function() end,
 		core = {
 			SafeCall = function(_, fn, ...)
 				return true, fn(...)
@@ -163,6 +164,7 @@ local function load(classID)
 	setfenv(assert(loadfile("UI/NearbyRank.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/NearbyIndex.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/Nearby.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyChoice.lua")), env)("ShortestPathForever", ns)
 	for _, fn in ipairs(initializers) do
 		fn()
 	end

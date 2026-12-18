@@ -63,6 +63,7 @@ class GraphLegalityTest(unittest.TestCase):
             patch.object(gen_nav, "FLOOR_Z", array("f")),
             patch.object(gen_nav, "FLOORS_OF", defaultdict(list)),
             patch.object(gen_nav, "FLOORS_AT", {}),
+            patch.object(gen_nav, "RASTER_AT", {}),
             patch.object(gen_nav, "LINKS", line),
             patch.object(gen_nav, "LINKED_OF", defaultdict(list)),
         ):
@@ -84,6 +85,77 @@ class GraphLegalityTest(unittest.TestCase):
                 _, edges = gen_nav.grid_entrances(grid, cuts)
                 self.assertEqual(edges[(u, v)], (12, gen_nav.CS))
 
+    def test_a_chunk_preserves_disconnected_arms_of_a_dry_border_opening(self):
+        c = gen_nav.CELLS
+        west = [(c - 1) * c + y for y in (10, 11)]
+        east = [c * c + y for y in (10, 11, 12)]
+        with (
+            self.world(dict.fromkeys(west + east, (1, 0)), nx=2) as (grid, _),
+            patch.object(gen_nav, "ENTRANCE_RUN", 2),
+        ):
+            cuts = bytearray(len(grid))
+            for side in (west, east):
+                for lower, upper in zip(side, side[1:], strict=False):
+                    cuts[lower] |= 1 << gen_nav.DIRS[0, 1]
+                    cuts[upper] |= 1 << gen_nav.DIRS[0, -1]
+            cuts[west[0]] |= (1 << gen_nav.DIRS[1, 0]) | (1 << gen_nav.DIRS[1, 1])
+            cuts[west[1]] |= (1 << gen_nav.DIRS[1, -1]) | (1 << gen_nav.DIRS[1, 1])
+            # The last chunk starts at one source cell. Its two diagonal destinations
+            # are two cells apart. Only the previous chunk joined the two arms.
+            _, edges = gen_nav.grid_entrances(grid, cuts)
+            for landing in (east[0], east[2]):
+                self.assertIn((west[1], landing), edges)
+                self.assertNotIn((landing, west[1]), edges)
+
+    def test_distinct_straight_openings_keep_each_physically_available_direction(self):
+        c = gen_nav.CELLS
+        west = [(c - 1) * c + y for y in (10, 11, 12)]
+        east = [c * c + y for y in (10, 11, 12)]
+        with (
+            self.world(dict.fromkeys(west + east, (1, 0)), nx=2) as (grid, _),
+            patch.object(gen_nav, "WET_STEPS", defaultdict(set)),
+        ):
+            cuts = bytearray(len(grid))
+            for side in (west, east):
+                for lower, upper in zip(side, side[1:], strict=False):
+                    cuts[lower] |= 1 << gen_nav.DIRS[0, 1]
+                    cuts[upper] |= 1 << gen_nav.DIRS[0, -1]
+            for u, v in zip(west, east, strict=True):
+                cuts[u] |= 1 << gen_nav.DIRS[1, 0]
+                cuts[v] |= 1 << gen_nav.DIRS[-1, 0]
+            gen_nav.WET_STEPS[0].add((west[1], east[1]))
+            # The return direction has one continuous run spanning all three rows. It
+            # can use each chosen forward doorway directly, each with its own cost.
+            _, edges = gen_nav.grid_entrances(grid, cuts)
+            # The off-centre middle crossing remains available on its original route.
+            self.assertIn((west[1], east[1]), edges)
+            for i in (0, 2):
+                self.assertIn((west[i], east[i]), edges)
+                self.assertIn((east[i], west[i]), edges)
+
+    def test_mixed_border_chunk_keeps_its_straight_approach(self):
+        c = gen_nav.CELLS
+        west = [(c - 1) * c + y for y in range(10, 18)]
+        east = [c * c + y for y in range(10, 18)]
+        with (
+            self.world(dict.fromkeys(west + east, (1, 0)), nx=2) as (grid, _),
+            patch.object(gen_nav, "ENTRANCE_RUN", 3),
+            patch.object(gen_nav, "WET_STEPS", defaultdict(set)),
+        ):
+            cuts = bytearray(len(grid))
+            for side in (west, east):
+                for lower, upper in zip(side, side[1:], strict=False):
+                    cuts[lower] |= 1 << gen_nav.DIRS[0, 1]
+                    cuts[upper] |= 1 << gen_nav.DIRS[0, -1]
+            for u in west:
+                cuts[u] |= 1 << gen_nav.DIRS[1, 0]
+            gen_nav.WET_STEPS[0].add((west[4], east[4]))
+            _, edges = gen_nav.grid_entrances(grid, cuts)
+            # Both adjacent dry runs cross other chunks. Their local approach
+            # in the middle chunk still needs its own straight crossing.
+            for i in (4, 5):
+                self.assertIn((west[i], east[i]), edges)
+
     def test_indexed_graph_cannot_exceed_cluster_id_stride(self):
         row = (0, 0, 0, 0, 0)
         self.assertTrue(gen_nav.encode_graph(4, [row] * 4096, [[]] * 4096))
@@ -96,6 +168,19 @@ class GraphLegalityTest(unittest.TestCase):
         with self.world({0: (1, 0)}):
             with self.assertRaisesRegex(ValueError, "layer 63"):
                 gen_nav.assemble_floors([(0, [(1, 0)] * 63)], [], directed=True)
+
+    def test_a_sealed_pocket_is_a_floor_by_height_that_nothing_links_or_lands_on(self):
+        # A pruned pocket a drop lands in stays as a marker between the cell's floors. The tiles' links still name
+        # their rasterized layers, so the marker shifts no link, and no drop resolves onto it by height.
+        with self.world({0: (1, 0.0), 1: (1, 0.0)}):
+            gen_nav.assemble_floors(
+                [(0, [(1, 10.0), (1, 30.0)])], [(1, 0, 0, 2, None)], directed=True, sealed={0: [(1, 20.0)]}
+            )
+            at = gen_nav.FLOORS_AT[0]
+            self.assertEqual([gen_nav.FLOOR_Z[n - gen_nav.GW * gen_nav.GH] for n in at], [10.0, 20.0, 30.0])
+            self.assertEqual(list(gen_nav.LINKS[1]), [at[2]], "layer 2 is still the second rasterized floor")
+            self.assertNotIn(at[1], gen_nav.LINKS)
+            self.assertIsNone(gen_nav.surface_node(0, 20.0))
 
     def steps(self, heights, cell, cuts=(), links=None):
         c = gen_nav.CELLS

@@ -157,8 +157,9 @@ local progressInput = setmetatable({}, { __mode = "v" })
 ---@param result SPFPlan
 ---@param progress {index: integer, departed?: boolean}
 ---@param inside boolean?
+---@param canReach? boolean whether the player can arrive at the stop
 ---@return boolean changed, number? riding, boolean? flying
-function ns.JourneyProgressChanged(goal, result, progress, inside)
+function ns.JourneyProgressChanged(goal, result, progress, inside, canReach)
 	local x, y, _, map = ns.JourneyPosition()
 	local height = x and y and map and ns.Floor and ns.Floor.Height(map, x, y)
 	local riding, flying = ns.CurrentRide(), UnitOnTaxi("player")
@@ -182,6 +183,7 @@ function ns.JourneyProgressChanged(goal, result, progress, inside)
 		and last.height == height
 		and last.riding == riding
 		and last.flying == flying
+		and last.canReach == canReach
 		and last.inside == inside
 		and last.active == active
 		and last.paused == paused
@@ -199,7 +201,7 @@ function ns.JourneyProgressChanged(goal, result, progress, inside)
 	end
 	last.goal, last.result, last.index, last.departed = goal, result, progress.index, progress.departed
 	last.x, last.y, last.map, last.height = x, y, map, height
-	last.riding, last.flying, last.inside = riding, flying, inside
+	last.riding, last.flying, last.inside, last.canReach = riding, flying, inside, canReach
 	last.active, last.paused, last.reach = active, paused, ns.db.arrivalDistance
 	last.offPathTolerance = ns.db.offPathTolerance
 	last.hold, last.goalX, last.goalY, last.goalZ = goal.hold, goal.x, goal.y, goal.z
@@ -244,7 +246,8 @@ end
 -- state machine beside the step vocabulary keeps the journey driver focused on refreshes.
 ---@param near fun(node: SPFPoint|SPFPlace, reach?: number): boolean?
 ---@param reach? number the player's arrival distance at the final goal, which the last leg's far end shares
-function ns.AdvanceJourneyProgress(legs, progress, goal, riding, flying, near, guide, reach)
+---@param inTransit? boolean on a flight or in a vehicle, keep the final leg active until landing
+function ns.AdvanceJourneyProgress(legs, progress, goal, riding, flying, near, guide, reach, inTransit)
 	while progress.index <= #legs do
 		local leg = legs[progress.index]
 		local nextLeg = legs[progress.index + 1]
@@ -280,7 +283,11 @@ function ns.AdvanceJourneyProgress(legs, progress, goal, riding, flying, near, g
 			guide.Cast(leg, goal)
 			return true
 		end
-		if not Landed(leg, progress, near, finalReach) or (leg.mode == "flight" and flying) then
+		if
+			(inTransit and progress.index == #legs)
+			or (leg.mode == "flight" and flying)
+			or not Landed(leg, progress, near, finalReach)
+		then
 			guide.To(leg.to, leg.walkPoints, goal, leg)
 			return true
 		end
@@ -290,7 +297,7 @@ function ns.AdvanceJourneyProgress(legs, progress, goal, riding, flying, near, g
 		end
 		progress.index, progress.departed = progress.index + 1, false
 	end
-	return goal.hold
+	return goal.hold or inTransit
 end
 
 ---@param plan SPFPlan

@@ -70,6 +70,7 @@ UI\NearbyProfessions.lua
 UI\NearbyRank.lua
 UI\NearbyIndex.lua
 UI\Nearby.lua
+UI\NearbyChoice.lua
 Transport\Observer.lua
 UI\Map.xml
 Transport\Taxi.lua
@@ -77,6 +78,7 @@ Core\Progress.lua
 Transport\Teleports.lua
 Transport\PartyPortals.lua
 UI\Art.lua
+UI\ServicesRow.lua
 UI\ServicesPanel.lua
 UI\AdventureSuggestions.lua
 UI\OpenMap.lua
@@ -118,6 +120,7 @@ Journey\JourneyBearing.lua
 Journey\Journey.lua
 Journey\AvoidTransport.lua
 Journey\CompanionPins.lua
+Journey\MapPoint.lua
 Journey\JourneyInput.lua
 Journey\Follow.lua
 Journey\Corpse.lua

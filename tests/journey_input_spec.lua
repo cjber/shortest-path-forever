@@ -206,6 +206,7 @@ local env = setmetatable({
 }, { __index = _G })
 setfenv(assert(loadfile("UI/OpenMap.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("Journey/CompanionPins.lua")), env)("ShortestPathForever", ns)
+setfenv(assert(loadfile("Journey/MapPoint.lua")), env)("ShortestPathForever", ns)
 local chunk = assert(loadfile("Journey/JourneyInput.lua"))
 setfenv(chunk, env)("ShortestPathForever", ns)
 assert(handler(map, 3, "LeftButton"), "Shift-clicking a flight-master pin must start a journey")

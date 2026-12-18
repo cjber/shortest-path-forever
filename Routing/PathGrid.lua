@@ -323,6 +323,14 @@ end
 for d = 0, 15 do
 	directionBits[d] = 2 ^ d
 end
+-- Walk only the set bits, in the bake's direction (or landing layer) order.
+local firstBit, remainingBits = {}, {}
+for d = 0, 7 do
+	local bit = directionBits[d]
+	for mask = bit, 255, 2 * bit do
+		firstBit[mask], remainingBits[mask] = d, mask - bit
+	end
+end
 local stepLinks = linkSets[-1]
 
 local function addLink(links, node, d, layer)
@@ -426,6 +434,7 @@ end
 local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 	local C, N = st.C, st.C * st.C
 	local back, fmt = {}, st.fmt
+	local columns = byte(s, 1) == 58 -- packed format 4 floor prefix
 	local function add(into, node, entry)
 		local list = into[node + 1]
 		if list then
@@ -462,6 +471,10 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 		local count = num(s, pos, 3)
 		local base, node = {}, 0
 		pos = pos + 3
+		local baseMasks = pos
+		if columns then
+			pos = pos + count
+		end
 		for i = 1, count do
 			if i % 64 == 0 then
 				slice()
@@ -472,8 +485,11 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 				delta, pos = 63 + num(s, pos, 3), pos + 3
 			end
 			node = node + delta
-			base[i], masks[node + 1] = node, num(s, pos, 2)
-			pos = pos + 2
+			base[i] = node
+			if not columns then
+				masks[node + 1] = num(s, pos, 2)
+				pos = pos + 2
+			end
 		end
 		local implicit = st.D.floorFormat == 1
 		local override, overrideEnd, ordinal, nextOverride = pos + 3, pos, 0, 0
@@ -505,67 +521,63 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 					p = p + 1
 				end
 			else
-				local layer = 0
 				while layers > 0 do
-					if layers % 2 == 1 then
-						link(from, dx, dy, layer, 0, false)
-					end
-					layer, layers = layer + 1, floor(layers / 2)
+					link(from, dx, dy, firstBit[layers], 0, false)
+					layers = remainingBits[layers]
 				end
 			end
 			return p
 		end
-		local function directedMask(from)
-			local bits = masks[from + 1]
+		local function directedMask(from, bits)
 			if bits == 0 then
 				return
 			end
 			local cell = from < N and from or at[from + 1]
 			local x, y = floor(cell / C), cell % C
-			for d = 0, 7 do
-				if bits % 2 == 1 then
-					local dx, dy = DX[d], DY[d]
-					local layer, landing
-					if implicit then
-						local tx, ty = x + dx, y + dy
-						if tx >= 0 and ty >= 0 and tx < C and ty < C then
-							local target = tx * C + ty
-							local first = at[-(target + 1)]
-							if from < N then
-								if first and at[first + 2] ~= target then
-									layer, landing = 1, first
-								end
-							elseif not first then
-								layer, landing = 0, val[target + 1] ~= 0 and target
+			while bits > 0 do
+				local d = firstBit[bits]
+				local dx, dy = DX[d], DY[d]
+				local layer, landing
+				if implicit then
+					local tx, ty = x + dx, y + dy
+					if tx >= 0 and ty >= 0 and tx < C and ty < C then
+						local target = tx * C + ty
+						local first = at[-(target + 1)]
+						if from < N then
+							if first and at[first + 2] ~= target then
+								layer, landing = 1, first
 							end
-						end
-					end
-					if layer == nil then
-						pos = readLanding(from, dx, dy, pos)
-					else
-						ordinal = ordinal + 1
-						if ordinal == nextOverride then
-							override = readLanding(from, dx, dy, override)
-							advanceOverride()
-						else
-							link(from, dx, dy, layer, 0, false, nil, landing)
+						elseif not first then
+							layer, landing = 0, val[target + 1] ~= 0 and target
 						end
 					end
 				end
-				bits = floor(bits / 2)
+				if layer == nil then
+					pos = readLanding(from, dx, dy, pos)
+				else
+					ordinal = ordinal + 1
+					if ordinal == nextOverride then
+						override = readLanding(from, dx, dy, override)
+						advanceOverride()
+					else
+						link(from, dx, dy, layer, 0, false, nil, landing)
+					end
+				end
+				bits = remainingBits[bits]
 			end
 		end
+		local floorMasks = 5 + 3 * (last - N)
 		for from = N, last - 1 do
 			if from % 64 == 0 then
 				slice()
 			end
-			directedMask(from)
+			directedMask(from, columns and byte(s, floorMasks + from - N) or masks[from + 1])
 		end
 		for i = 1, count do
 			if i % 64 == 0 then
 				slice()
 			end
-			directedMask(base[i])
+			directedMask(base[i], columns and byte(s, baseMasks + i - 1) or masks[base[i] + 1])
 		end
 		at_step = pos
 	else
@@ -619,36 +631,82 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 			end
 		end
 	end
+	if columns then
+		at_step = at_step + 1 -- end of the landing sets
+	end
 	local drops, at_drop = num(s, at_step, 3), at_step + 3
+	local dropNode = 0
 	for i = 1, drops do
 		if i % 64 == 0 then
 			slice()
 		end
-		local node = num(s, at_drop, 3)
-		-- A record's cost is whole yards, plus WALK_MARK when the bake priced a dry walk and not a fall.
-		local cost = num(s, at_drop + 6, 2)
-		link(
-			node,
-			B64[byte(s, at_drop + 3)] - 8,
-			B64[byte(s, at_drop + 4)] - 8,
-			B64[byte(s, at_drop + 5)],
-			cost % WALK_MARK,
-			false,
-			nil,
-			nil,
-			cost >= WALK_MARK
-		)
-		at_drop = at_drop + 8
+		local dx, dy, layer, cost
+		if columns then
+			local p = at_drop + i - 1
+			dropNode = (dropNode + byte(s, p) + 256 * byte(s, p + drops) + 65536 * byte(s, p + 2 * drops)) % 262144
+			local xy = byte(s, p + 3 * drops)
+			dx, dy = floor(xy / 16) - 8, xy % 16 - 8
+			layer = byte(s, p + 4 * drops)
+			cost = byte(s, p + 5 * drops) + 256 * byte(s, p + 6 * drops)
+		else
+			dropNode = num(s, at_drop, 3)
+			dx, dy = B64[byte(s, at_drop + 3)] - 8, B64[byte(s, at_drop + 4)] - 8
+			layer, cost = B64[byte(s, at_drop + 5)], num(s, at_drop + 6, 2)
+			at_drop = at_drop + 8
+		end
+		-- WALK_MARK distinguishes a priced dry walk from a fall, both measured in whole yards.
+		link(dropNode, dx, dy, layer, cost % WALK_MARK, false, nil, nil, cost >= WALK_MARK)
 	end
-	if fmt >= 4 and byte(s, at_drop) == 126 then -- packed clearance planes, including upper landings
-		local planes = { stride = last, masks = string.sub(s, at_drop + 1) }
+	if columns then
+		at_drop = at_drop + 7 * drops
+	end
+	if fmt >= 4 and byte(s, at_drop) == 64 then -- nodes that stand off their cell's centre
+		local count, node = num(s, at_drop + 1, 3), 0
+		local nodes, stands = {}, {}
+		at_drop = at_drop + 4
+		for i = 1, count do
+			if i % 64 == 0 then
+				slice()
+			end
+			local delta = B64[byte(s, at_drop)]
+			at_drop = at_drop + 1
+			if delta == 63 then
+				delta, at_drop = 63 + num(s, at_drop, 3), at_drop + 3
+			end
+			node = node + delta
+			nodes[i] = node
+		end
+		for i = 1, count do
+			if i % 64 == 0 then
+				slice()
+			end
+			local p = at_drop + i - 1
+			stands[nodes[i]] = 64 * B64[byte(s, p)] + B64[byte(s, p + count)]
+		end
+		links.stands = stands
+		at_drop = at_drop + 2 * count
+	end
+	local marker = fmt >= 4 and byte(s, at_drop)
+	if marker == 126 or marker == 94 then -- packed clearance planes indexed by target layer
+		local first, stop = at_drop + 1, #s
+		if marker == 94 then
+			first = first + 1
+			stop = first - 1 + byte(s, first - 1) * (2 * last + 1)
+		end
+		local planes = { stride = last, masks = string.sub(s, first, stop) }
+		if marker == 94 then
+			-- Reverse bits share a byte with the forward direction in the adjacent cell.
+			-- The base plane wraps at N and the following floor nodes stay in bake order.
+			planes.base = N
+			st.clearanceShifts = st.clearanceShifts or { [1] = C, [3] = 1, [7] = C + 1, [6] = C - 1 }
+			planes.shifts = st.clearanceShifts
+		end
 		for p = 1, #planes.masks, 2 * last + 1 do
 			planes[byte(planes.masks, p)] = p + 1
 		end
 		links.clearancePlanes = planes
-		return back
-	end
-	if fmt >= 4 and byte(s, at_drop) == 33 then -- packed floor clearance sentinel
+		at_drop = stop + 1
+	elseif marker == 33 then -- packed floor clearance sentinel
 		links.clearanceWet = string.sub(s, at_drop + 1, at_drop + last)
 		links.clearanceNarrow = string.sub(s, at_drop + last + 1, at_drop + 2 * last)
 		at_drop = at_drop + 2 * last + 1
@@ -698,7 +756,13 @@ local function decodeFloors(st, k, val, z, chunks)
 		-- Format 3: a floor node per record, its cell a delta from the node before it, then value, stored height,
 		-- step mask, and one landing layer per set direction.
 		local masks, lpos, lc = {}, {}, 0
-		for _ = 1, num(s, 1, 3) do
+		local columns = byte(s, 1) == 58
+		local count = num(s, columns and 2 or 1, 3)
+		local lastZ = 0
+		if columns then
+			pos = 5 + count * 4 -- kind, low and high height deltas, and outgoing mask
+		end
+		for i = 1, count do
 			if node % 64 == 0 then
 				slice()
 			end
@@ -709,13 +773,21 @@ local function decodeFloors(st, k, val, z, chunks)
 			else
 				lc, pos = lc + 63 + num(s, pos, 3), pos + 3
 			end
-			val[node + 1], z[node + 1], at[node + 1] = B64[byte(s, pos)], num(s, pos + 1, 2) - 2048, lc
+			local mask
+			if columns then
+				local p = 4 + i
+				lastZ = (lastZ + byte(s, p + count) + 256 * byte(s, p + 2 * count)) % 4096
+				val[node + 1], z[node + 1] = byte(s, p), lastZ - 2048
+			else
+				val[node + 1], z[node + 1] = B64[byte(s, pos)], num(s, pos + 1, 2) - 2048
+				mask = num(s, pos + 3, 2)
+				masks[node + 1] = mask
+				pos = pos + 5
+			end
+			at[node + 1] = lc
 			if at[-(lc + 1)] == nil then
 				at[-(lc + 1)] = node
 			end
-			local mask = num(s, pos + 3, 2)
-			masks[node + 1] = mask
-			pos = pos + 5
 			if st.fmt == 3 then
 				lpos[node + 1] = pos
 				pos = pos + landingCount(mask)
@@ -945,7 +1017,7 @@ local function gridSize(val, at, links, back)
 			bytes = bytes + 64 + #link
 		else
 			bytes = bytes + 128 + #link * 32
-			if node == "clearance" then
+			if node == "clearance" or node == "stands" then
 				for _ in pairs(link) do
 					bytes = bytes + 64
 				end
@@ -1064,6 +1136,27 @@ local function cellOf(st, k, node)
 	end
 	grid(st, k)
 	return st.at[k][node + 1]
+end
+
+-- Where in its cell a node stands, in fractions of the cell: its centre, or the point the bake stored for a floor
+-- that original collision separates from the centre.
+local function standOf(st, k, node)
+	if not st.links[k] then
+		grid(st, k)
+	end
+	local stands = st.links[k].stands
+	local stand = stands and stands[node]
+	if not stand then
+		return 0.5, 0.5, false
+	end
+	return (floor(stand / 64) + 0.5) / 64, (stand % 64 + 0.5) / 64, true
+end
+
+-- A node's standing position in global cells, and whether it is off its cell's centre.
+local function spot(st, k, node)
+	local C, cell = st.C, cellOf(st, k, node)
+	local ox, oy, off = standOf(st, k, node)
+	return floor(k / st.ny) * C + floor(cell / C) + ox, k % st.ny * C + cell % C + oy, off
 end
 
 local graphKB, graphClock = 0, 0
@@ -1417,11 +1510,9 @@ local function buildInbound(st, k, roads)
 	for dx = -1, 1 do
 		for dy = -1, 1 do
 			local nx, nyc = kx + dx, ky + dy
-			local s = nx >= 0
-				and nyc >= 0
-				and nx < st.D.nx
-				and nyc < ny
-				and unpackField(st.D, "graph", nx * ny + nyc + 1)
+			local inside = nx >= 0 and nyc >= 0 and nx < st.D.nx and nyc < ny
+			local unpacked = inside and st.D.packed and not st.D.graph[nx * ny + nyc + 1]
+			local s = inside and unpackField(st.D, "graph", nx * ny + nyc + 1)
 			if s and st.D.graphFormat == 1 then
 				local from = nx * ny + nyc
 				local rows = st.graphIndex[from] or indexGraph(s, st.C)
@@ -1493,6 +1584,11 @@ local function buildInbound(st, k, roads)
 					end
 					pos = pos + (degrees[i] - count) * 7
 				end
+			end
+			-- A neighbour's graph read only for its links into k is charged to no cluster: release it unless a search
+			-- has decoded that cluster meanwhile, which then owns it and frees it with its graph.
+			if unpacked and not st.graphSize[nx * ny + nyc] then
+				st.D.graph[nx * ny + nyc + 1] = nil
 			end
 		end
 	end
@@ -1779,14 +1875,39 @@ local function locate(st, x, y)
 end
 
 -- The walkable node of local cell lc a point at height h stands on (the base surface when h is unknown), and the
--- height gap to it.
-local function standing(st, k, lc, h)
+-- height gap to it. With the point's own position, a cell whose surfaces a wall parts gives the one on the point's
+-- side: the least distance plus twice the height gap.
+local function standing(st, k, lc, h, x, y)
 	local val = grid(st, k)
 	if not val then
 		return nil
 	end
 	if h == nil then
 		return val[lc + 1] ~= 0 and lc or nil, 0
+	end
+	local stands = x and st.links[k].stands
+	if stands then
+		local at, z = st.at[k], st.z[k]
+		local best, bestGap, bestCost
+		local walled = false
+		local px, py = (x - st.x0) / st.cs, (y - st.y0) / st.cs
+		local node = val[lc + 1] ~= 0 and lc or at[-(lc + 1)]
+		while node do
+			local sx, sy, off = spot(st, k, node)
+			walled = walled or off
+			local gap = abs(z[node + 1] - h)
+			local cost = sqrt((sx - px) ^ 2 + (sy - py) ^ 2) * st.cs + 2 * gap
+			if not bestCost or cost < bestCost then
+				best, bestGap, bestCost = node, gap, cost
+			end
+			node = node == lc and at[-(lc + 1)] or node + 1
+			if node and at[node + 1] ~= lc then
+				node = nil
+			end
+		end
+		if walled then
+			return best, bestGap
+		end
 	end
 	return surface(st, k, lc, -1, h)
 end
@@ -1904,7 +2025,6 @@ end
 local function snap(st, k, lc, x, y, h)
 	local C, cs = st.C, st.cs
 	local lx, ly = floor(lc / C), lc % C
-	local cx, cy = st.x0 + (floor(k / st.ny) * C + lx + 0.5) * cs, st.y0 + ((k % st.ny) * C + ly + 0.5) * cs
 	local best, bestCost, any, anyCost
 	for r = 0, SNAP do
 		if best and (r - 1) * cs > bestCost then
@@ -1914,9 +2034,13 @@ local function snap(st, k, lc, x, y, h)
 			for dy = -r, r do
 				local nx, ny = lx + dx, ly + dy
 				if (dx == r or dx == -r or dy == r or dy == -r) and nx >= 0 and ny >= 0 and nx < C and ny < C then
-					local n, gap = standing(st, k, nx * C + ny, h)
+					local n, gap = standing(st, k, nx * C + ny, h, x, y)
 					if n then
-						local d = r == 0 and 0 or sqrt((cx + dx * cs - x) ^ 2 + (cy + dy * cs - y) ^ 2)
+						local d = 0
+						if r > 0 then
+							local sx, sy = spot(st, k, n)
+							d = sqrt((st.x0 + sx * cs - x) ^ 2 + (st.y0 + sy * cs - y) ^ 2)
+						end
 						local cost = d + 2 * gap
 						if gap <= ZTOL and (not bestCost or cost < bestCost) then
 							best, bestCost = n, cost
@@ -2044,12 +2168,17 @@ local function dryBlocked(links, node, direction, layer, offCentre)
 	if links.clearancePlanes then
 		local planes = links.clearancePlanes
 		local offset = planes[layer]
-		if not offset then
-			return false
+		if offset then
+			if planes.shifts and node < planes.base then
+				local shift = planes.shifts[direction]
+				if shift then
+					node = (node - shift) % planes.base
+				end
+			end
+			local bit = directionBits[direction]
+			return floor(byte(planes.masks, offset + node) / bit) % 2 == 1
+				or (offCentre and floor(byte(planes.masks, offset + node + planes.stride) / bit) % 2 == 1)
 		end
-		local bit = directionBits[direction]
-		return floor(byte(planes.masks, offset + node) / bit) % 2 == 1
-			or (offCentre and floor(byte(planes.masks, offset + node + planes.stride) / bit) % 2 == 1)
 	end
 	if layer == 0 and links.clearanceWet then
 		local bit = directionBits[direction]
@@ -2267,6 +2396,8 @@ end
 ---@class SPFPathPoints
 ---@field x number[] -- global cell x of each entry
 ---@field y number[] -- global cell y of each entry
+---@field sx number[] -- where in global cells each entry stands: its cell's centre, or the stored standing point
+---@field sy number[]
 ---@field z number[] -- surface height captured during refinement
 ---@field depth number[]? -- positive terrain cover for each entry on a map that records ceilings
 ---@field w number[] -- water entries up to each entry
@@ -2293,6 +2424,13 @@ end
 local function pace(swim, spent, yards, water, budget, ratio)
 	local time = spent + (water and yards * swim or yards) * (ratio or 1)
 	return (not budget or time <= budget) and time or nil
+end
+
+-- The centre lines through a cell do not reach a floor that stands off its centre: only a step to its own standing
+-- point does.
+local function parted(st, k, node)
+	local _, _, off = standOf(st, k, node)
+	return off
 end
 
 -- Line of sight between two path entries, walking every cell the segment between their cell centres crosses and
@@ -2347,6 +2485,7 @@ local function sight(st, P, a, b, water, road, limit, budget, roadFactor)
 					not (road and roadNode(st, nk, nn) == 0)
 					and not (factor and factor(nk, nn) > limit)
 					and (not P.depth or (terrainDepth(st, nk, nn) ~= nil) == underground)
+					and not parted(st, nk, nn)
 				then
 					local spent = fs[i]
 					if budget then
@@ -2408,7 +2547,7 @@ local function dryCell(st, x, y)
 	local C = st.C
 	local k, node = floor(x / C) * st.ny + floor(y / C), (x % C) * C + y % C
 	local val = st.val[k]
-	if val and val[node + 1] == 1 and not st.at[k][-node - 1] then
+	if val and val[node + 1] == 1 and not st.at[k][-node - 1] and not parted(st, k, node) then
 		return k, node
 	end
 end
@@ -2510,6 +2649,7 @@ local function toward(st, P, k, node, fx, fy, tx, ty, water, limit, budget, real
 							(not costs or costs[j] == 0)
 							and (not factor or factor(nk, nn) <= limit)
 							and (not keepCover or (terrainDepth(st, nk, nn) ~= nil) == underground)
+							and ((x + mx == ex and y + my == ey) or not parted(st, nk, nn))
 						then
 							local ratio = roadFactor and (1 + (roadFactor - 1) * (1 - roadNode(st, lk, ln))) or 1
 							local wet = grid(st, lk)[ln + 1] == 2
@@ -2655,7 +2795,7 @@ end
 ---@return boolean goalVia -- the same at the goal
 ---@return number[] links -- links[i]: how many of the walk's first i entries are reached by a link alone
 local function smooth(st, P, ends)
-	local PX, PY, PW, PR, PT = P.x, P.y, P.w, P.r, P.t
+	local PX, PY, SX, SY, PW, PR, PT = P.x, P.y, P.sx, P.sy, P.w, P.r, P.t
 	local factor = P.factor
 	local n = #PX
 	-- A step the walk can only take by a link (a fall off a ledge, or a teleport) changes height with no ground between:
@@ -2683,10 +2823,17 @@ local function smooth(st, P, ends)
 		local crosses = depth and ((depth[i] == nil) ~= (depth[i - 1] == nil))
 		boundary[i] = boundary[i - 1] + (crosses and 1 or 0)
 	end
+	-- An entry off its cell's centre is joined to its neighbours by the walk's own steps, so it and they are kept.
+	local function off(i)
+		return SX[i] ~= PX[i] + 0.5 or SY[i] ~= PY[i] + 0.5
+	end
 	local keep = { 1 }
 	for i = 2, n - 1 do
 		if
-			PX[i + 1] - PX[i] ~= PX[i] - PX[i - 1]
+			off(i - 1)
+			or off(i)
+			or off(i + 1)
+			or PX[i + 1] - PX[i] ~= PX[i] - PX[i - 1]
 			or PY[i + 1] - PY[i] ~= PY[i] - PY[i - 1]
 			or PW[i + 1] ~= PW[i]
 			or (PR and PR[i + 1] - PR[i] ~= PR[i] - PR[i - 1])
@@ -2712,7 +2859,7 @@ local function smooth(st, P, ends)
 	end
 	for i = 1, m do
 		local j = #X + 1
-		X[j], Y[j], at[j] = PX[keep[i]] + 0.5, PY[keep[i]] + 0.5, keep[i]
+		X[j], Y[j], at[j] = SX[keep[i]], SY[keep[i]], keep[i]
 	end
 	local N = #X
 	if goal then
@@ -2734,6 +2881,8 @@ local function smooth(st, P, ends)
 			return start(q)
 		elseif not at[b] then
 			return goal(p)
+		elseif off(p) or off(q) then
+			return false
 		end
 		if
 			P.distance
@@ -2802,8 +2951,8 @@ local function smooth(st, P, ends)
 		local dx, dy = PX[last] - PX[first], PY[last] - PY[first]
 		local steps = last - first
 		-- Only restore grades along the chord actually drawn, including its real endpoints.
-		local ax, ay = PX[first] + 0.5, PY[first] + 0.5
-		local bx, by = PX[last] + 0.5, PY[last] + 0.5
+		local ax, ay = SX[first], SY[first]
+		local bx, by = SX[last], SY[last]
 		if first == 1 and not startVia then
 			ax, ay = E.sx, E.sy
 		end
@@ -2814,7 +2963,7 @@ local function smooth(st, P, ends)
 			local x, y = dx / steps, dy / steps
 			local straight = true
 			for j = first + 1, last - 1 do
-				local cx, cy = PX[j] + 0.5, PY[j] + 0.5
+				local cx, cy = SX[j], SY[j]
 				if
 					PX[j] ~= PX[first] + x * (j - first)
 					or PY[j] ~= PY[first] + y * (j - first)
@@ -3080,6 +3229,7 @@ ns.PathGrid = {
 	surface = surface,
 	grid = grid,
 	cellOf = cellOf,
+	spot = spot,
 	nodesOf = nodesOf,
 	metadata = metadata,
 	adjacent = adjacent,

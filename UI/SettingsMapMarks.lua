@@ -121,8 +121,8 @@ function MapMarks.Register(rows)
 			.. L["On the world map and in Nearby services."],
 		function()
 			ns.RefreshMap()
-			if type(ns.RefreshServiceFilters) == "function" then
-				ns.RefreshServiceFilters()
+			if ns.ServicesChanged then
+				ns.ServicesChanged()
 			end
 		end
 	)

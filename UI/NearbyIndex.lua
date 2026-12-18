@@ -79,7 +79,7 @@ function Index.Assemble(read, context, done, failed)
 			if #keys > 0 then
 				for _, spawn in ipairs(row.spawns) do
 					local map, x, y = spawn[1], spawn[2], spawn[3]
-					local world = ns.WorldPoint(map, x, y)
+					local world = ns.WorldPosition(map, x, y)
 					if world then
 						local place = {
 							id = id,
@@ -111,7 +111,7 @@ function Index.Assemble(read, context, done, failed)
 				if position then
 					x, y = position:GetXY()
 				end
-				local world = uiMap and ns.WorldPoint(uiMap, x, y)
+				local world = uiMap and ns.WorldPosition(uiMap, x, y)
 				if world then
 					local place = {
 						id = mailbox.id,
@@ -130,13 +130,13 @@ function Index.Assemble(read, context, done, failed)
 		end
 		-- Permanent cooking stations: static objects, one place per spawn, so each fire is its own pin and row. Their
 		-- map and position are already this client's coordinates (UI/NearbyQuestie.lua asks QuestieDB for them), and
-		-- WorldPoint gives the world place the same terrain and floor checks every other service goes through.
+		-- WorldPosition converts them to continent yards without decoding underground walking maps.
 		for _, id in ipairs(ns.CookingFires or {}) do
 			local object = read.objects and read.objects[id]
 			if object then
 				for at, spawn in ipairs(object.spawns) do
 					local map, x, y = spawn[1], spawn[2], spawn[3]
-					local world = ns.WorldPoint(map, x, y)
+					local world = ns.WorldPosition(map, x, y)
 					if world then
 						local place = {
 							id = id * 1000 + at,

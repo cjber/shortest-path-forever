@@ -23,14 +23,16 @@ for line in io.lines() do
 				if k and G.grid(st, k) then
 					local function consider(n)
 						local height = st.z[k][n + 1]
-						local d = (px - x) ^ 2 + (py - y) ^ 2
+						local sx, sy = G.spot(st, k, n)
+						sx, sy = st.x0 + sx * st.cs, st.y0 + sy * st.cs
+						local d = (sx - x) ^ 2 + (sy - y) ^ 2
 						if
 							st.val[k][n + 1] == 1
 							and math.abs(height - z) <= G.ZTOL
 							and d <= 64 ^ 2
 							and (not distance or d < distance)
 						then
-							best, distance = { px, py, height }, d
+							best, distance = { sx, sy, height }, d
 						end
 					end
 					consider(c)

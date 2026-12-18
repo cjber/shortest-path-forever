@@ -1,14 +1,15 @@
--- Capital trail coverage: how much of Polestar's (Fitz and Leffe) player-recorded street trails the shipped walking
--- maps fail to carry, measured two ways per capital disc.
+-- Polestar (Fitz and Leffe) records where players walked, so its trails say where each capital has ground players use.
+-- A record's height is Polestar's own grid node's and is never read. The ground itself comes from the original navmesh:
+-- tools/trail_streets.tsv (tools/gen_trail_streets.py) lists the streets, ground and water a player can reach from the
+-- city and come back from, inside every recorded 4.17 yd Polestar cell. These checks compare the shipped walking maps
+-- with them.
 --
---   1. SAMPLES: each trail record's Nav cell must hold a node within 3 yd of the recorded height (the bake's own
---      same-layer limit, Grid.surface plus gap < 3). A failure is off map (no node in the cell) or a height gap.
---   2. PAIRS: every 8-adjacent pair of trail records whose heights differ by 3 yd or less must be walkable between
---      its two cell centres at those heights. Path.FindSync snaps the ends (6 cells, 10 yd), so this asks what the
---      runtime router can do, not what the bake stored node to node.
---
--- FindSync is the expensive half. Every city checks at most PAIRS_CAP pairs, taken at a fixed stride over a
--- deterministic order (clusters sorted, records in their stored order), and prints the stride it used.
+--   1. SAMPLES: for each Polestar cell behind a trail record, some street in it must have a map floor in the same Nav
+--      cell within 3 yd of its height (the bake's own same-layer limit): a swum one for water, a dry one for ground. A
+--      failure is a gap (a street no floor holds) or bare (no street in the cell).
+--   2. PAIRS: for every two 8-adjacent Nav cells with trail records, streets whose heights differ by 3 yd or less must
+--      be walkable between the cell centres at those heights. Path.FindSync snaps the ends (6 cells, 10 yd), so this
+--      asks what the runtime router can do, not what the bake stored node to node.
 --
 -- A city passes while it is within tools/trail_coverage_allow.lua. The allowance holds the counts measured when the
 -- check landed, so it passes on the current Nav; the baker work tightens it toward the real residual.
@@ -16,34 +17,13 @@
 -- Usage: luajit tools/check_trail_coverage.lua [city ...]   (default: every city below)
 --        SPF_TRAIL_ALLOW_STRICT=1   treat every allowance as zero, to prove the check can fail
 
-local ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
-local DIGITS = {}
-for i = 1, #ALPHABET do
-	DIGITS[ALPHABET:byte(i)] = i - 1
-end
+local Trail = assert(loadfile("tools/trail_records.lua"))()
+local CITIES, sortedKeys = Trail.cities, Trail.sortedKeys
 
--- Quarter-yard heights, weighted record counts, 4.17 yd cells from the denormalised Polestar rev.
-local function num(s, i)
-	local a, b, c = s:byte(i, i + 2)
-	return DIGITS[a] * 4096 + DIGITS[b] * 64 + DIGITS[c]
-end
-
--- City discs around the capital hub in the Nav frame (see the analysis behind issue #1628). Darnassus' hub is hand
--- set; the radii come from hub-distance histograms of the trails.
-local CITIES = {
-	{ name = "Stormwind", map = 0, x = -8832, y = 490, r = 450 },
-	{ name = "Ironforge", map = 0, x = -4821, y = -1155, r = 350 },
-	{ name = "Undercity", map = 0, x = 1568, y = 268, r = 450 },
-	{ name = "Orgrimmar", map = 1, x = 1677, y = -4316, r = 650 },
-	{ name = "Thunder Bluff", map = 1, x = -1197, y = 30, r = 450 },
-	{ name = "Darnassus", map = 1, x = 9947, y = 2482, r = 450 },
-}
-
--- FindSync pairs per city. The whole check stays within the four minutes the gate allows on one core; each city
--- prints the stride its sample used.
-local PAIRS_CAP = 4000
 -- What counts as the bake's same layer (CLIMB in tools/baker/gen_nav.py).
 local GAP = 3
+-- A map node that is swum.
+local SWIM = 2
 -- A failing-site bin, as in the analysis: nearby failures are one broken place, not many.
 local BIN = 24
 local WORST = 10
@@ -52,7 +32,7 @@ local WORST = 10
 local handle = assert(io.open("Routing/PathGrid.lua"))
 local source = handle:read("*a")
 handle:close()
-source = source .. "\nns.TrailCheck = { State = State, grid = grid, surface = surface }\n"
+source = source .. "\nns.TrailCheck = { State = State, grid = grid }\n"
 
 local ns = {}
 for _, map in ipairs({ 0, 1 }) do
@@ -63,43 +43,36 @@ assert(loadfile("Routing/Path.lua"))("ShortestPathForever", ns)
 local Grid, Path = ns.TrailCheck, ns.Path
 local floor, sqrt, format = math.floor, math.sqrt, string.format
 
-local trails = assert(loadfile("tools/RoadTrails.lua"))()
-
--- Sorted keys, so every run reads the trails and checks the same pairs in the same order.
-local function sortedKeys(t)
-	local keys = {}
-	for key in pairs(t) do
-		keys[#keys + 1] = key
-	end
-	table.sort(keys)
-	return keys
-end
-
--- Every trail record as { k, cell, h, x, y }, in stored order (cell then level), per map.
-local function recordsOf(map)
-	local st = Grid.State(map)
-	local C, ny = st.C, st.ny
-	local records = {}
-	for _, cluster in ipairs(sortedKeys(trails[map])) do
-		local trail = trails[map][cluster]
-		local k = cluster - 1
-		local kx, ky = floor(k / ny) * C, (k % ny) * C
-		for i = 1, #trail, 6 do
-			local cell, level = num(trail, i), num(trail, i + 3)
-			local h = (floor(level / 4) - 32768) / 4
-			records[#records + 1] = {
-				k = k,
-				cell = cell,
-				h = h,
-				x = st.x0 + (kx + floor(cell / C) + 0.5) * st.cs,
-				y = st.y0 + (ky + cell % C + 0.5) * st.cs,
-			}
+-- Each record's streets per Polestar cell behind it, as { { dx, dy, low, high, water }, ... } with the Nav
+-- cell they lie in relative to the record's, by "map:cluster:record".
+local streets = {}
+for line in io.lines("tools/trail_streets.tsv") do
+	local map, cluster, key, columns = line:match("^(%d)\t(%d+)\t(%S+)\t(.+)")
+	if map then
+		local centres = {}
+		for column in columns:gmatch("%S+") do
+			local centre = {}
+			for digit, ranges in column:gmatch("(%d)=([^;]+)") do
+				for water, low, high in ranges:gmatch("(w?)([%d.-]+):([%d.-]+)") do
+					centre[#centre + 1] = {
+						dx = floor(digit / 3) - 1,
+						dy = digit % 3 - 1,
+						low = tonumber(low),
+						high = tonumber(high),
+						water = water == "w",
+					}
+				end
+			end
+			centres[#centres + 1] = centre
 		end
+		streets[map .. ":" .. cluster .. ":" .. key] = centres
 	end
-	return records
 end
 
-local byMap = { [0] = recordsOf(0), [1] = recordsOf(1) }
+local byMap = {}
+for _, map in ipairs({ 0, 1 }) do
+	byMap[map] = Trail.records(map, ShortestPathForeverPathData[map])
+end
 
 local wanted = {}
 for i = 1, #arg do
@@ -109,6 +82,40 @@ end
 local function distance(a, b, x, y)
 	local dx, dy = a - x, b - y
 	return sqrt(dx * dx + dy * dy)
+end
+
+-- How far the nearest map floor is from a street's heights, or huge when its Nav cell has none.
+local function streetGap(st, r, street)
+	local gx = floor(r.k / st.ny) * st.C + floor(r.cell / st.C) + street.dx
+	local gy = (r.k % st.ny) * st.C + r.cell % st.C + street.dy
+	local k = floor(gx / st.C) * st.ny + floor(gy / st.C)
+	local val = Grid.grid(st, k)
+	local best = math.huge
+	if not val then
+		return best
+	end
+	local z, at, lc = st.z[k], st.at[k], gx % st.C * st.C + gy % st.C
+	local node, upper = lc, at[-(lc + 1)]
+	while node do
+		local value = val[node + 1]
+		if value ~= 0 and (value == SWIM) == street.water then
+			best = math.min(best, math.max(0, street.low - z[node + 1], z[node + 1] - street.high))
+		end
+		node = upper
+		upper = upper and at[upper + 2] == lc and upper + 1 or nil
+	end
+	return best
+end
+
+-- Add the streets in a record's own Nav cell to the cell's, each height once, for its pairs.
+local function addStreets(heights, centres)
+	for _, centre in ipairs(centres) do
+		for _, street in ipairs(centre) do
+			if street.dx == 0 and street.dy == 0 then
+				heights[(street.low + street.high) / 2] = true
+			end
+		end
+	end
 end
 
 -- The worst failing samples per 24 yd site. A site keeps its widest gap as the row it prints.
@@ -167,7 +174,7 @@ end
 assert(#selected > 0, "no city matched: " .. table.concat(arg, " "))
 
 local results, allSites, allMisses = {}, {}, {}
-local allChecked = 0
+local allPairs = 0
 local over = false
 for _, city in ipairs(selected) do
 	local st = Grid.State(city.map)
@@ -175,69 +182,64 @@ for _, city in ipairs(selected) do
 	local records, index = {}, {}
 	for _, r in ipairs(byMap[city.map]) do
 		if distance(r.x, r.y, city.x, city.y) <= city.r then
+			r.streets =
+				assert(streets[city.map .. ":" .. r.k .. ":" .. r.key], "no streets row: run gen_trail_streets.py")
 			records[#records + 1] = r
-			local list = index[r.k]
-			if not list then
-				list = {}
-				index[r.k] = list
-			end
-			list[r.cell] = list[r.cell] or {}
-			list[r.cell][#list[r.cell] + 1] = r
+			local at = (floor(r.k / st.ny) * C + floor(r.cell / C)) * st.GY + (r.k % st.ny) * C + r.cell % C
+			index[at] = index[at] or { x = r.x, y = r.y, heights = {} }
+			addStreets(index[at].heights, r.streets)
 		end
 	end
 
 	-- SAMPLES.
-	local failures, offMap, gapFail = {}, 0, 0
+	local failures, gapFail, bare = {}, 0, 0
 	for _, r in ipairs(records) do
-		local node, gap
-		if Grid.grid(st, r.k) then
-			node, gap = Grid.surface(st, r.k, r.cell, -1, r.h)
+		-- The record is as good as its worst Polestar cell, and a cell as good as its best held street.
+		local held, missed = true, nil
+		for _, centre in ipairs(r.streets) do
+			local best, street
+			for _, candidate in ipairs(centre) do
+				local gap = streetGap(st, r, candidate)
+				if not best or gap < best then
+					best, street = gap, candidate
+				end
+			end
+			if not best or best >= GAP then
+				held = false
+				missed = missed or street and { h = (street.low + street.high) / 2, gap = best }
+			end
 		end
-		if not node then
-			offMap = offMap + 1
-			failures[#failures + 1] = { x = r.x, y = r.y, h = r.h }
-		elseif gap >= GAP then
+		if missed then
 			gapFail = gapFail + 1
-			failures[#failures + 1] = { x = r.x, y = r.y, h = r.h, gap = gap }
+			failures[#failures + 1] = { x = r.x, y = r.y, h = missed.h, gap = missed.gap }
+		elseif not held then
+			bare = bare + 1
+			failures[#failures + 1] = { x = r.x, y = r.y }
 		end
 	end
 
-	-- PAIRS: east, south, south-east and south-west cover every 8-adjacent cell pair once.
+	-- PAIRS: every 8-adjacent pair of record cells, across cluster edges too.
 	local pairList = {}
-	for _, cluster in ipairs(sortedKeys(index)) do
-		local cells = index[cluster]
-		for _, cell in ipairs(sortedKeys(cells)) do
-			local cx, cy = floor(cell / C), cell % C
-			for _, d in ipairs({ { 1, 0 }, { 0, 1 }, { 1, 1 }, { 1, -1 } }) do
-				local nx, ny = cx + d[1], cy + d[2]
-				if nx < C and ny >= 0 and ny < C then
-					local other = cells[nx * C + ny]
-					if other then
-						for _, a in ipairs(cells[cell]) do
-							for _, b in ipairs(other) do
-								if math.abs(a.h - b.h) <= GAP then
-									pairList[#pairList + 1] = { a = a, b = b }
-								end
-							end
-						end
-					end
+	for _, pair in ipairs(Trail.adjacentPairs(index, st.GX, st.GY)) do
+		local a, b = pair[1], pair[2]
+		for _, ah in ipairs(sortedKeys(a.heights)) do
+			for _, bh in ipairs(sortedKeys(b.heights)) do
+				if math.abs(ah - bh) <= GAP then
+					pairList[#pairList + 1] = { a = a, b = b, ah = ah, bh = bh }
 				end
 			end
 		end
 	end
 
-	local stride = math.max(1, math.ceil(#pairList / PAIRS_CAP))
-	local checked, misses = 0, {}
-	for i = 1, #pairList, stride do
-		local pair = pairList[i]
+	local misses = {}
+	for _, pair in ipairs(pairList) do
 		local a, b = pair.a, pair.b
-		checked = checked + 1
-		if not Path.FindSync(city.map, { x = a.x, y = a.y, z = a.h }, { x = b.x, y = b.y, z = b.h }) then
+		if not Path.FindSync(city.map, { x = a.x, y = a.y, z = pair.ah }, { x = b.x, y = b.y, z = pair.bh }) then
 			misses[#misses + 1] = {
 				city = city,
 				x = (a.x + b.x) / 2,
 				y = (a.y + b.y) / 2,
-				h = (a.h + b.h) / 2,
+				h = (pair.ah + pair.bh) / 2,
 				dist = distance(a.x, a.y, b.x, b.y),
 			}
 		end
@@ -246,12 +248,10 @@ for _, city in ipairs(selected) do
 	results[#results + 1] = {
 		city = city,
 		samples = #records,
-		offMap = offMap,
 		gapFail = gapFail,
+		bare = bare,
 		failing = #failures,
 		pairs = #pairList,
-		checked = checked,
-		stride = stride,
 		misses = #misses,
 	}
 	for _, site in ipairs(sampleSites(city, failures)) do
@@ -260,25 +260,23 @@ for _, city in ipairs(selected) do
 	for _, miss in ipairs(misses) do
 		allMisses[#allMisses + 1] = miss
 	end
-	allChecked = allChecked + checked
+	allPairs = allPairs + #pairList
 end
 
-print("city             map   samples  off map  gap >= 3  failing   share    pairs  checked  stride  unrouted")
+print("city             map   samples      gap     bare  failing   share    pairs  unrouted")
 for _, r in ipairs(results) do
 	local share = r.samples > 0 and 100 * r.failing / r.samples or 0
 	print(
 		format(
-			"%-16s %3d %9d %8d %9d %8d %7.1f%% %8d %8d %7d %9d",
+			"%-16s %3d %9d %8d %8d %8d %7.1f%% %8d %9d",
 			r.city.name,
 			r.city.map,
 			r.samples,
-			r.offMap,
 			r.gapFail,
+			r.bare,
 			r.failing,
 			share,
 			r.pairs,
-			r.checked,
-			r.stride,
 			r.misses
 		)
 	)
@@ -300,13 +298,12 @@ for i = 1, math.min(WORST, #allSites) do
 	local site = allSites[i]
 	print(
 		format(
-			"  %-16s map %d  (%.1f, %.1f)  z %.1f  gap %.1f  n %d",
+			"  %-16s map %d  (%.1f, %.1f)  %s  n %d",
 			site.city.name,
 			site.city.map,
 			site.x,
 			site.y,
-			site.h,
-			site.gap,
+			site.h and format("z %.1f  gap %.1f", site.h, site.gap) or "bare",
 			site.n
 		)
 	)
@@ -330,13 +327,7 @@ for i = 1, math.min(WORST, #worstMisses) do
 		)
 	)
 end
-print(
-	format(
-		"  %d of %d checked pairs have no route; checked is a deterministic 1-in-stride sample of the adjacent pairs",
-		#allMisses,
-		allChecked
-	)
-)
+print(format("  %d of %d adjacent pairs have no route", #allMisses, allPairs))
 
 print("")
 for _, r in ipairs(results) do

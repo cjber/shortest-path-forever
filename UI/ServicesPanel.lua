@@ -9,36 +9,27 @@ if ns.broken then
 end
 local L = ns.L
 local Art = ns.Art
+local Row = ns.ServicesRow
 
 -- The quest log's own search bar and list geometry, as Adventure Guide's panel uses them. The header is the pouch
 -- item's icon, the panel's title and the player's zone; below it the Vendors, Trainers and Services sections.
 local TOP_BAR = 29
 local PAD = 6
-local HEADER_HEIGHT = 22
+local HEADER_HEIGHT = Row.HEADER_HEIGHT
 local HEADER_GAP = 4
 local GROUP_GAP = 6
-local ROW_HEIGHT = 44
+local ROW_HEIGHT = Row.ROW_HEIGHT
 local ROW_GAP = 2
-local ICON = 30
--- A better trip (NearbyServices.Better: better goods for your level, farther away) is a row of one line, indented
--- under its group's row, its item icon wearing the client's own upgrade mark at the top left, as a bag slot's does
--- (Blizzard_UIPanels_Game/Mainline/ContainerFrame.xml:109, and Forever's Camelot/EquipmentFlyout.xml:12).
-local BETTER_HEIGHT = 28
-local BETTER_ICON = 22
+local ICON = Row.ICON
+local BETTER_HEIGHT = Row.BETTER_HEIGHT
 local BETTER_INDENT = 16
-local UPGRADE_ATLAS = "bags-greenarrow"
-local BADGE_WIDTH, BADGE_HEIGHT = 11, 12
--- The line between your professions and the other trainers: the quest log's own separator, stretched across the
--- list at its 15 height as the quest log stretches it (Blizzard_UIPanels_Game/Mainline/QuestMapFrame.xml:541).
-local DIVIDER_ATLAS = "QuestLog-frame-devider"
-local DIVIDER_HEIGHT = 15
+local DIVIDER_HEIGHT = Row.DIVIDER_HEIGHT
 -- The tab and the title wear the client's own bank bags glyph, cut out like the quest log's other tab icons; the tab
 -- draws it at 32: the bags fill their atlas edge to edge, so 32 shows them about as large as the stock quest glyph
 -- and the Adventure Guide compass, which keep a margin inside theirs.
 local SERVICES_ATLAS = "Banker"
 local TAB_ICON = 32
 local LIST_TOP = 4 + 34 + 6
-local SHORTLIST = 5
 -- Check movement each second. Refresh the catalogue and layout at their slower cadence.
 local TICK = 1
 local REFRESH_TICKS = 10
@@ -88,6 +79,10 @@ local collapsed = {}
 -- still shows its straight-line nearest.
 ---@type table<string, number>
 local estimates = {}
+-- A foreign row whose every candidate the planner could not reach: it shows the unreachable message, never its
+-- first candidate's name.
+---@type table<string, boolean>
+local noWay = {}
 ---@type table<string, SPFNearbyPlace>
 local chosen = {}
 -- The path job ranking the rows (Queue), and the walking measure it ranks on, while they run.
@@ -95,52 +90,21 @@ local chosen = {}
 local ranking
 ---@type SPFPathJob?
 local measuring
+-- A row stayed undecided after every walk settled (a transient loading or combat answer): rank again on the next
+-- refresh tick once nothing is running.
+local unsettled = false
 local rankedMap
 ---@type table?
 local ticker
 local query = ""
 -- Defined below its builders; the search box's handler needs them.
-local Refresh, Queue
+local Refresh, Queue, Requeue
 
 ---@class SPFScrollFrame : ScrollFrame
 ---@field ScrollBar Slider
 
 ---@class SPFSearchBox : EditBox
 ---@field Instructions FontString
-
----@class SPFCollapseButton : Button
----@field UpdateCollapsedState fun(self: SPFCollapseButton, collapsed: boolean)
----@class SPFServicesHeader : Button
----@field key string
----@field Name FontString
----@field Count FontString
----@field CollapseButton SPFCollapseButton
-
----@class SPFServicesRow : Button
----@field id string the row's own id in the section (SPFNearbyRow.id), which its estimate is kept by
----@field key string the group's key, which the journey goes by
----@field group SPFNearbyGroup
----@field place SPFNearbyPlace
----@field seconds number?
----@field query string
----@field itemID integer? the goods the row names first (NearbyServices.Goods), which its icon shows
----@field Filter CheckButton? map visibility, on ordinary service rows only
----@field Item Button the icon's hover and click: the item's own tooltip, and Shift-click links it
----@field Icon Texture
----@field Label FontString
----@field Detail FontString
----@field Time FontString
----@field Badge? Texture on a better trip's row only, the upgrade arrow over its icon
----@class SPFServicesBetterRow : SPFServicesRow
-
--- An item's icon from the client's item data, which it holds for every item whether or not it is cached; the
--- question mark if the client has no such item.
-local QUESTION_MARK = 134400
----@param itemID integer
----@return integer
-local function ItemIcon(itemID)
-	return C_Item.GetItemIconByID(itemID) or QUESTION_MARK
-end
 
 -- A row's "Show on map" switch. The flight master's NPCs are the flight point pins (UI/FlightPins.lua), so its row
 -- switches those, as the map menu's Flight Masters choice does; every other service with a pin switches its own
@@ -166,233 +130,31 @@ local function SetOnMap(group, shown)
 end
 ns.ServiceOnMap, ns.SetServiceOnMap = OnMap, SetOnMap
 
+-- A click on a row or its icon: a foreign row without an answer plans through the ranking again, and says there is
+-- no way once the planner has failed for all its candidates; every other row goes to the NPC it names.
 ---@param row SPFServicesRow
-local function PaintRow(row)
-	local group, place = row.group, row.place
-	if row.Filter then
-		local shown = OnMap(group)
-		local filterable = shown ~= nil
-		row.Filter:SetShown(filterable)
-		row.Filter:SetChecked(shown == true)
-		row.Icon:ClearAllPoints()
-		row.Icon:SetPoint("LEFT", filterable and 34 or 8, 0)
+local function Go(row)
+	if row.foreign and not row.place then
+		if row.unreachable then
+			ns.Notice(L["No way there from here."])
+			return
+		end
+		local world = ns.NearbyServices.PlayerWorld()
+		if world then
+			ns.NearbyChoice.Travel(row.key, world, row.query, nil, function()
+				Queue()
+			end)
+		end
+		return
 	end
-	local goods = ns.NearbyServices.Goods(group.key, place, row.query)
-	row.itemID = goods and goods[1]
-	local icon = group.icon
-	if row.itemID then
-		Art.Icon(row.Icon, ItemIcon(row.itemID), ICON)
-	elseif group.iconFile then
-		Art.Icon(row.Icon, group.iconFile, ICON)
-	elseif group.art then
-		Art.GroupArt(row.Icon, group, ICON)
-	elseif type(icon) == "number" then
-		Art.Icon(row.Icon, ItemIcon(icon), ICON)
-	elseif icon then
-		Art.Fit(row.Icon, icon, ICON, ICON)
-	end
-	row.Label:SetText(group.label)
-	row.Detail:SetText(ns.NearbyServices.Detail(group.key, place, row.query))
-	row.Time:SetText(row.seconds and ns.FormatCountdown(row.seconds * 1000) or "")
+	ns.NearbyServices.Navigate(row.key, row.place)
 end
 
--- A better trip's row: its goods in their quality's colour and the zone they are sold in; who sells them is in its
--- tooltip.
----@param row SPFServicesBetterRow
-local function PaintBetterRow(row)
-	local goods = ns.NearbyServices.Goods(row.group.key, row.place)
-	row.itemID = goods and goods[1]
-	Art.Icon(row.Icon, row.itemID and ItemIcon(row.itemID) or QUESTION_MARK, BETTER_ICON)
-	local name = row.itemID and ns.NearbyServices.ItemName(row.itemID) or row.place.name
-	local quality = row.itemID and C_Item.GetItemQualityByID(row.itemID)
-	local hex = quality and select(4, C_Item.GetItemQualityColor(quality)) -- multi-value: the hex string is fourth
-	if hex then
-		name = ("|c%s%s|r"):format(hex, name)
-	end
-	local zone = ns.NearbyServices.Zone(row.place)
-	row.Label:SetText(zone and L["%s · %s"]:format(name, zone) or name)
-	row.Time:SetText(row.seconds and ns.FormatCountdown(row.seconds * 1000) or "")
-end
-
----@param row SPFServicesRow
-local function Paint(row)
-	if row.Badge then
-		PaintBetterRow(row --[[@as SPFServicesBetterRow]])
-	else
-		PaintRow(row)
-	end
-end
-
--- Over a row's icon, the goods the row names show their own tooltip, as a merchant's or a quest reward's do; the row
--- keeps its hover light meanwhile, and a click that links nothing still starts the journey.
----@param row SPFServicesRow
----@param size number
-local function AddItemButton(row, size)
-	row.Item = CreateFrame("Button", nil, row)
-	row.Item:SetSize(size, size)
-	row.Item:SetPoint("CENTER", row.Icon)
-	row.Item:SetScript("OnEnter", function(self)
-		row:LockHighlight()
-		if row.itemID then
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetItemByID(row.itemID)
-			GameTooltip:Show()
-		end
-	end)
-	row.Item:SetScript("OnLeave", function(self)
-		row:UnlockHighlight()
-		if GameTooltip:IsOwned(self) then
-			GameTooltip:Hide()
-		end
-	end)
-	row.Item:SetScript("OnClick", function()
-		local link = row.itemID and select(2, C_Item.GetItemInfo(row.itemID)) -- multi-value: the link is second
-		if not (link and HandleModifiedItemClick(link)) then
-			ns.NearbyServices.Navigate(row.key, row.place)
-		end
-	end)
-end
-
----@param parent Frame
----@return SPFServicesRow
-local function CreateRow(parent)
-	local row = CreateFrame("Button", nil, parent) --[[@as SPFServicesRow]]
-	row:SetHeight(ROW_HEIGHT)
-	row.Filter = CreateFrame("CheckButton", nil, row, "UICheckButtonTemplate") --[[@as CheckButton]]
-	row.Filter:SetPoint("LEFT", 0, 0)
-	row.Filter:SetScript("OnEnter", function(button)
-		GameTooltip:SetOwner(button, "ANCHOR_RIGHT")
-		GameTooltip:SetText(L["Show on map"])
-		GameTooltip:Show()
-	end)
-	row.Filter:SetScript("OnLeave", function(button)
-		if GameTooltip:IsOwned(button) then
-			GameTooltip:Hide()
-		end
-	end)
-	row.Filter:SetScript("OnClick", function(button)
-		SetOnMap(row.group, button:GetChecked())
-	end)
-	Art.RowArt(row)
-	row.Icon = row:CreateTexture(nil, "ARTWORK")
-	row.Icon:SetPoint("LEFT", 8, 0)
-	AddItemButton(row, ICON)
-	row.Label = row:CreateFontString(nil, "ARTWORK", "GameFontNormalMed3")
-	row.Label:SetJustifyH("LEFT")
-	row.Label:SetWordWrap(false)
-	row.Time = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-	row.Time:SetPoint("TOPRIGHT", -8, -8)
-	row.Time:SetJustifyH("RIGHT")
-	row.Label:SetPoint("TOPLEFT", row.Icon, "TOPRIGHT", 8, 4)
-	row.Label:SetPoint("RIGHT", row.Time, "LEFT", -6, 0)
-	row.Detail = row:CreateFontString(nil, "ARTWORK", "GameFontHighlightSmall")
-	row.Detail:SetPoint("TOPLEFT", row.Label, "BOTTOMLEFT", 0, -4)
-	row.Detail:SetPoint("RIGHT", row.Time, "LEFT", -6, 0)
-	row.Detail:SetJustifyH("LEFT")
-	row.Detail:SetWordWrap(false)
-	row:SetScript("OnClick", function(self)
-		ns.NearbyServices.Navigate(self.key, self.place)
-	end)
-	-- A group with a one-line explanation shows it over its row; an NPC service needs none.
-	row:SetScript("OnEnter", function(self)
-		local tip = self.group and self.group.tip
-		if tip then
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			GameTooltip:SetText(tip)
-			GameTooltip:Show()
-		end
-	end)
-	row:SetScript("OnLeave", function(self)
-		if GameTooltip:IsOwned(self) then
-			GameTooltip:Hide()
-		end
-	end)
-	return row
-end
-
----@param parent Frame
----@return SPFServicesBetterRow
-local function CreateBetterRow(parent)
-	local row = CreateFrame("Button", nil, parent) --[[@as SPFServicesBetterRow]]
-	row:SetHeight(BETTER_HEIGHT)
-	Art.RowArt(row)
-	row.Icon = row:CreateTexture(nil, "ARTWORK")
-	row.Icon:SetPoint("LEFT", 6, 0)
-	local badge = row:CreateTexture(nil, "OVERLAY")
-	badge:SetPoint("TOPLEFT", row.Icon)
-	Art.Fit(badge, UPGRADE_ATLAS, BADGE_WIDTH, BADGE_HEIGHT)
-	row.Badge = badge
-	AddItemButton(row, BETTER_ICON)
-	row.Time = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-	row.Time:SetPoint("RIGHT", -8, 0)
-	row.Time:SetJustifyH("RIGHT")
-	row.Label = row:CreateFontString(nil, "ARTWORK", "GameFontHighlight")
-	row.Label:SetPoint("LEFT", row.Icon, "RIGHT", 8, 0)
-	row.Label:SetPoint("RIGHT", row.Time, "LEFT", -6, 0)
-	row.Label:SetJustifyH("LEFT")
-	row.Label:SetWordWrap(false)
-	row:SetScript("OnEnter", function(self)
-		if self.itemID then
-			GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
-			ns.NearbyServices.BetterTooltip(GameTooltip, self.itemID, self.place)
-			GameTooltip:Show()
-		end
-	end)
-	row:SetScript("OnLeave", function(self)
-		if GameTooltip:IsOwned(self) then
-			GameTooltip:Hide()
-		end
-	end)
-	row:SetScript("OnClick", function(self)
-		ns.NearbyServices.Navigate(self.key, self.place)
-	end)
-	return row
-end
-
----@param parent Frame
----@return Frame
-local function CreateDivider(parent)
-	local divider = CreateFrame("Frame", nil, parent)
-	divider:SetHeight(DIVIDER_HEIGHT)
-	Art.Band(divider:CreateTexture(nil, "OVERLAY"), DIVIDER_ATLAS)
-	return divider
-end
-
----@param parent Frame
----@return SPFServicesHeader
-local function CreateHeader(parent)
-	local header = CreateFrame("Button", nil, parent) --[[@as SPFServicesHeader]]
-	header:SetHeight(HEADER_HEIGHT)
-	for _, layer in ipairs({ "BACKGROUND", "HIGHLIGHT" }) do
-		local art = header:CreateTexture(nil, layer)
-		Art.Band(art, "common-button-list-collapseExpand")
-		if layer == "HIGHLIGHT" then
-			art:SetBlendMode("ADD")
-			art:SetAlpha(0.4)
-		end
-	end
-	header.CollapseButton = CreateFrame("Button", nil, header, "CollapseButtonTemplate") --[[@as SPFCollapseButton]]
-	header.CollapseButton:SetPoint("RIGHT", -6, 0)
-	header.Count = header:CreateFontString(nil, "ARTWORK", "Game15Font_Shadow")
-	header.Count:SetPoint("RIGHT", -28, 0)
-	header.Count:SetJustifyH("RIGHT")
-	header.Name = header:CreateFontString(nil, "ARTWORK", "Game15Font_Shadow")
-	header.Name:SetPoint("LEFT", 8, 0)
-	header.Name:SetPoint("RIGHT", header.Count, "LEFT", -4, 0)
-	header.Name:SetJustifyH("LEFT")
-	header.Name:SetWordWrap(false)
-	header.Name:SetMaxLines(1)
-	for _, text in ipairs({ header.Name, header.Count }) do
-		text:SetTextColor(NORMAL_FONT_COLOR.r, NORMAL_FONT_COLOR.g, NORMAL_FONT_COLOR.b)
-	end
-	local function Toggle()
-		collapsed[header.key] = not collapsed[header.key]
-		Refresh()
-		Queue()
-	end
-	header:SetScript("OnClick", Toggle)
-	header.CollapseButton:SetScript("OnClick", Toggle)
-	return header
+---@param key string
+local function ToggleSection(key)
+	collapsed[key] = not collapsed[key]
+	Refresh()
+	Queue()
 end
 
 ---@param parentFrame Frame
@@ -409,7 +171,7 @@ local function BuildTopBar(parentFrame)
 			return
 		end
 		query = text
-		estimates, chosen = {}, {}
+		estimates, chosen, noWay = {}, {}, {}
 		Refresh()
 		if scroll then
 			scroll:SetVerticalScroll(0)
@@ -489,9 +251,14 @@ local function UpdateRow(key)
 	if not row or not row:IsShown() then
 		return
 	end
-	row.place = chosen[key] or row.place
+	if row.foreign then
+		row.place = chosen[key]
+		row.unreachable = noWay[key]
+	else
+		row.place = chosen[key] or row.place
+	end
 	row.seconds = estimates[key]
-	Paint(row)
+	Row.Paint(row, OnMap)
 end
 
 -- Rank each shown group's shortlist in path jobs, under the shared frame budget: an uncached estimate pauses at the
@@ -512,6 +279,7 @@ local function StopRows()
 end
 
 local function StopRanking()
+	unsettled = false
 	StopMeasure()
 	StopRows()
 end
@@ -543,14 +311,26 @@ local function RankRows(queue, walks, pending, map, x, y, callback)
 				repeat
 					place, seconds, more = rank:Step()
 				until not more
-				item.decided = rank.exact or remaining == 0
+				-- A foreign row settles only on a time or every candidate answering "unreachable"; loading or combat
+				-- still waits.
+				item.decided = rank.exact or (remaining == 0 and (not item.foreign or rank.reason == "unreachable"))
 				if item.decided or estimates[item.key] == nil then
-					if place then
-						chosen[item.key] = place
+					if item.foreign then
+						-- The first abroad is no answer, and a pass still searching for one is no refusal either: only
+						-- a decided pass names an NPC or says there is no way.
+						if item.decided then
+							chosen[item.key], estimates[item.key] = rank.best, rank.seconds
+							noWay[item.key] = rank.reason == "unreachable" or nil
+							UpdateRow(item.key)
+						end
+					else
+						if place then
+							chosen[item.key] = place
+						end
+						-- No time clears the one a row had from where you stood before.
+						estimates[item.key] = seconds
+						UpdateRow(item.key)
 					end
-					-- No time clears the one a row had from where you stood before.
-					estimates[item.key] = seconds
-					UpdateRow(item.key)
 				end
 				if not item.decided then
 					open = open + 1
@@ -572,11 +352,12 @@ function Queue(moved)
 	if not visible then
 		return
 	end
+	unsettled = false
 	StopRows()
 	local world = ns.NearbyServices.PlayerWorld()
 	local map, x, y = ns.NearbyServices.PlayerUi()
 	if map and rankedMap ~= map then
-		estimates, chosen = {}, {}
+		estimates, chosen, noWay = {}, {}, {}
 		rankedMap = map
 		Refresh()
 	end
@@ -588,9 +369,10 @@ function Queue(moved)
 	for _, section in ipairs(sections) do
 		if not section.collapsed then
 			for _, entry in ipairs(section.rows) do
-				local candidates = ns.NearbyServices.Shortlist(entry.group.key, world, SHORTLIST, query, entry.tier)
+				local candidates =
+					ns.NearbyServices.Shortlist(entry.group.key, world, ns.NearbyChoice.SHORTLIST, query, entry.tier)
 				if #candidates > 0 then
-					queue[#queue + 1] = { key = entry.id, candidates = candidates }
+					queue[#queue + 1] = { key = entry.id, candidates = candidates, foreign = entry.foreign }
 				end
 			end
 		end
@@ -644,11 +426,14 @@ function Queue(moved)
 					return
 				end
 				decided = true
+				unsettled = false
 				-- The dungeons and raids reorder once their travel times are decided.
 				Refresh()
 			elseif again then
 				again = false
 				Rank()
+			elseif walksDecided or not pending then
+				unsettled = true
 			end
 		end)
 	end
@@ -668,7 +453,8 @@ function Queue(moved)
 	if this then
 		ranking = ns.Path.Run(function(job)
 			for _, item in ipairs(queue) do
-				if moved or estimates[item.key] == nil then
+				-- A foreign row's answer is the ranking's: no shortcut names its first candidate.
+				if not item.foreign and (moved or estimates[item.key] == nil) then
 					local place = item.candidates[1]
 					for _, candidate in ipairs(item.candidates) do
 						if candidate == chosen[item.key] then
@@ -710,7 +496,7 @@ function Refresh()
 	local rowAt, betterAt, headerAt, dividerAt = 0, 0, 0, 0
 	for _, section in ipairs(sections) do
 		headerAt = headerAt + 1
-		local header = headers[headerAt] or CreateHeader(list)
+		local header = headers[headerAt] or Row.CreateHeader(list, ToggleSection)
 		headers[headerAt] = header
 		header.key = section.section
 		header.Name:SetText(section.label)
@@ -724,7 +510,7 @@ function Refresh()
 			for _, entry in ipairs(section.rows) do
 				if entry.apart then
 					dividerAt = dividerAt + 1
-					local divider = dividers[dividerAt] or CreateDivider(list)
+					local divider = dividers[dividerAt] or Row.CreateDivider(list)
 					dividers[dividerAt] = divider
 					divider:SetPoint("TOPLEFT", 6, -top)
 					divider:SetPoint("TOPRIGHT", -6, -top)
@@ -734,23 +520,28 @@ function Refresh()
 				local row, indent, height
 				if entry.tier then
 					betterAt = betterAt + 1
-					row = betterRows[betterAt] or CreateBetterRow(list)
+					row = betterRows[betterAt] or Row.CreateBetterRow(list, Go)
 					betterRows[betterAt] = row
 					indent, height = BETTER_INDENT, BETTER_HEIGHT
 				else
 					rowAt = rowAt + 1
-					row = rows[rowAt] or CreateRow(list)
+					row = rows[rowAt] or Row.CreateRow(list, SetOnMap, Go)
 					rows[rowAt] = row
 					indent, height = 0, ROW_HEIGHT
 				end
 				row.id = entry.id
 				row.key = entry.group.key
 				row.group = entry.group
-				row.place = chosen[entry.id] or entry.npc
+				row.foreign = entry.foreign
+				row.unreachable = noWay[entry.id]
+				row.place = chosen[entry.id]
+				if not entry.foreign then
+					row.place = row.place or entry.npc
+				end
 				row.seconds = estimates[entry.id]
 				row.query = query
 				rowsByKey[entry.id] = row
-				Paint(row)
+				Row.Paint(row, OnMap)
 				row:SetPoint("TOPLEFT", 6 + indent, -top)
 				row:SetPoint("TOPRIGHT", -6, -top)
 				row:Show()
@@ -817,7 +608,7 @@ local function StartTicker(shown)
 					local map = ns.NearbyServices.PlayerUi()
 					local searching = ns.JourneyStatus and ns.JourneyStatus()
 					local moved = map ~= rankedMap or measuring and not ns.NearbyServices.Holds(measuring)
-					if not searching and (moved or refresh and not measuring) then
+					if not searching and (moved or refresh and (not measuring or (unsettled and not ranking))) then
 						Queue(true)
 					end
 				end
@@ -830,12 +621,19 @@ local function StartTicker(shown)
 end
 
 -- Keep the visible times during a subzone change while ranking from the new spot.
-local function Requeue(clear)
+function Requeue(clear)
 	if clear then
-		estimates, chosen = {}, {}
+		estimates, chosen, noWay = {}, {}, {}
 	end
 	Refresh()
 	Queue()
+end
+
+-- A travel policy, profession filter or rebuilt index can make every answer wrong: clear and rank again while shown.
+function ns.ServicesChanged()
+	if visible then
+		Requeue(true)
+	end
 end
 
 -- Whether the Nearby services tab sits in the shared quest log column. Another addon may need that space, and the
@@ -889,11 +687,7 @@ local function Attach()
 	})
 	ns.RefreshNearbyTab()
 	Art.Fit(tab.Icon, SERVICES_ATLAS, TAB_ICON, TAB_ICON)
-	ns.NearbyServices.OnReady(function()
-		if visible then
-			Requeue()
-		end
-	end)
+	ns.NearbyServices.OnReady(ns.ServicesChanged)
 end
 
 if EventUtil and EventUtil.ContinueOnAddOnLoaded then

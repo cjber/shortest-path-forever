@@ -11,6 +11,10 @@ local OWNER = "OpenXP"
 -- a hold that keeps OpenXP's own arrow down. That API has no change callback, so a slow ticker is the only way to
 -- notice a new step, including one set before the ticker starts after login. Nothing of OpenXP's tables is written;
 -- the arrow hold is its published call.
+-- OpenXP 2.1.1 has no Core/API.lua and defines no OpenXP global: its files share a private namespace
+-- (`local ADDON, OXP = ...`), and its only globals are saved variables, named frames and slash commands. None of
+-- those is a step API, so a 2.1.1 install is not followed (no journey, no arrow hold, no ticker) rather than read
+-- through its private state. Following returns when OpenXP publishes OpenXP.API again.
 local TICK = 0.5
 
 -- A guide owner is one with a Resume action of its own; Adventure Guide is the integrated frontend without one. This
@@ -135,6 +139,13 @@ local function Available()
 	return type(api) == "table" and type(api.GetStep) == "function"
 end
 
+local function Stop()
+	if ticker then
+		ticker:Cancel()
+		ticker = nil
+	end
+end
+
 -- Searches wait until combat ends; a guide step read during combat would only replan what the current route already
 -- covers. Register the event once, then the ticker does nothing until PLAYER_REGEN_ENABLED runs Sync.
 local function WaitForCombat()
@@ -150,6 +161,7 @@ end
 local function Sync()
 	if not (ns.db and ns.db.openxp and ns.db.journey) or not Available() then
 		Clear()
+		Stop()
 		return
 	end
 	if WaitForCombat() then
@@ -228,13 +240,6 @@ local function Sync()
 		HoldArrow()
 	else
 		RestoreArrow()
-	end
-end
-
-local function Stop()
-	if ticker then
-		ticker:Cancel()
-		ticker = nil
 	end
 end
 

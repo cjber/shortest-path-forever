@@ -674,6 +674,17 @@ do
 	local ks, ls, cs = {}, {}, {}
 	local count = Grid.neighbours(wide, 0, 10 * 67 + 10, 10, 10, 2, 0, true, ks, ls, cs)
 	assert(count == 1 and cs[1] == DROP, "only the drop lands two cells on: " .. count)
+
+	local follow = assert(loadfile("tests/walk_follow.lua"))().new(ns)
+	local launch, wideLanding = point(10, 10, 32), point(12, 10, 20)
+	launch.jump = 1
+	assert(follow.check(91, { launch, wideLanding }, 32, 20) == nil, "follow the marked two-cell fall")
+	wideLanding.jump = 1
+	assert(follow.check(91, { wideLanding, launch }, 20, 32).kind == "missing-jump", "the fall has no reverse link")
+	local adjacentGround = point(11, 10, 32)
+	assert(follow.check(91, { launch, adjacentGround }, 32, 32).kind == "missing-jump", "a step is not a jump")
+	launch.jump = nil
+	assert(follow.check(91, { launch, adjacentGround }, 32, 32) == nil, "walk the ordinary step")
 end
 
 -- A line leaving a dry floor over water for a cell with no surface walks the floor: the stretch is charged as the

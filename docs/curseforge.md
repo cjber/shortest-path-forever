@@ -11,9 +11,9 @@ All dependencies are included.
 - The game gives no player height, so standing still at a lift's landing right after a ride, the tracker can name the landing you rode from until you step off it.
 - The game cannot show another player's spells, so you list a party mage's portals yourself in the settings (Party mage portals).
 
-![A route settling, the departure countdown and compass](https://raw.githubusercontent.com/cjber/shortest-path-forever/main/docs/screenshots/demo.gif)
+![A walking route on the Darkshore map, following the road south from Auberdine](https://raw.githubusercontent.com/cjber/shortest-path-forever/main/docs/screenshots/darkshore.png)
 
-The boat countdown and compass.
+Shift-click the map to plan a journey.
 
 ![Journey steps with time and distance remaining](https://raw.githubusercontent.com/cjber/shortest-path-forever/main/docs/screenshots/tracker.png)
 

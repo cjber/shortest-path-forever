@@ -485,10 +485,14 @@ local skyborneOptions = {
 	now = 1000,
 	walkSpeed = 7,
 	faction = "Alliance",
+	raceID = 95,
 	portals = ns.Portals,
 	landmasses = ns.Landmasses,
 }
 only(Plan(skyborneOptions), "portal")
+skyborneOptions.raceID = 1
+assert(not Plan(skyborneOptions), "only High Order Skyborne may take the Dalaran portal, not every Alliance race")
+skyborneOptions.raceID = 95
 skyborneOptions.faction = "Horde"
 assert(not Plan(skyborneOptions), "Horde routes do not use the Alliance portal")
 skyborneOptions.faction = "Alliance"

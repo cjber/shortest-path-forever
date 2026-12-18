@@ -301,7 +301,7 @@ local ns = {
 	Init = function(fn)
 		initializers[#initializers + 1] = fn
 	end,
-	WorldPoint = function(map, x, y)
+	WorldPosition = function(map, x, y)
 		assert(map == 100)
 		return { map = 1, x = x * 1000, y = y * 1000 }
 	end,
@@ -316,6 +316,7 @@ local gamepad, printed = false, {}
 ns.GamepadUI = function()
 	return gamepad
 end
+ns.PlayerPicked = function() end
 ns.Notice = function(text)
 	printed[#printed + 1] = text
 end
@@ -361,6 +362,7 @@ for _, file in ipairs({
 	"UI/NearbyRank.lua",
 	"UI/NearbyIndex.lua",
 	"UI/Nearby.lua",
+	"UI/NearbyChoice.lua",
 }) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end
@@ -508,7 +510,10 @@ assert(ns.NearbyServices.Items("gear", 12) == nil, "a mining pick is not a weapo
 local here = { map = 1, x = 100, y = 100 }
 assert(ns.NearbyServices.Nearest("arrows", here).id == 1)
 assert(ns.NearbyServices.Nearest("profession:171", here).id == 1215)
-assert(ns.NearbyServices.Nearest("repair", { map = 2, x = 100, y = 100 }) == nil)
+assert(
+	ns.NearbyServices.Nearest("repair", { map = 2, x = 100, y = 100 }).id == 10,
+	"a group with nothing here is offered across the sea"
+)
 assert(places.repair[1].map == 100, "subzone uses parent map")
 
 -- The panel's pure list: sections in order, filtered by a plain substring in a label, an NPC, a title or an item.
@@ -664,7 +669,7 @@ local function fresh(questie, away, L, mailboxes)
 		Init = function(fn)
 			starts[#starts + 1] = fn
 		end,
-		WorldPoint = function(_, x, y)
+		WorldPosition = function(_, x, y)
 			return { map = elsewhere and 2 or 1, x = x * 1000, y = y * 1000 }
 		end,
 		-- Static places are continent yards; the zone map under one answers map 100 and a 0-1 position.
@@ -684,6 +689,7 @@ local function fresh(questie, away, L, mailboxes)
 	setfenv(assert(loadfile("UI/NearbyQuestie.lua")), env)("ShortestPathForever", copy)
 	setfenv(assert(loadfile("UI/NearbyIndex.lua")), env)("ShortestPathForever", copy)
 	setfenv(assert(loadfile("UI/Nearby.lua")), env)("ShortestPathForever", copy)
+	setfenv(assert(loadfile("UI/NearbyChoice.lua")), env)("ShortestPathForever", copy)
 	for _, fn in ipairs(starts) do
 		fn()
 	end
@@ -716,24 +722,23 @@ assert(
 		and mailboxCopy.NearbyServices.Index().mailbox[1].x == 0.25,
 	"mailbox spawns become static Nearby places without an NPC target"
 )
--- A zone QuestieDB has nothing for: every group, the services too, reads as unavailable here.
+-- Another continent: a group whose providers all stand there is offered, not called unavailable here.
 local away = fresh(lib, true)
 assert(away.NearbyServices.State() == "ready")
-local awayGroups = away.NearbyServices.Groups()
 assert(#menuEntries == 1 and menuEntries[1].text == "Nearby services", "a heading and its submenu")
 local awaySubmenu = menuEntries[1]
-local unavailable = 0
+local awayTrainer
 for position = 2, #awaySubmenu.children do
 	local item = awaySubmenu.children[position]
-	if not item.title then
-		unavailable = unavailable + 1
-		assert(
-			item.text:find("unavailable here", 1, true) and item.enabled == false and #item.children == 0,
-			item.text .. " enabled=" .. tostring(item.enabled) .. " children=" .. tostring(#item.children)
-		)
+	if item.text == "Class trainer" then
+		awayTrainer = item
 	end
 end
-assert(unavailable == #awayGroups, "every group is here, unavailable, under three section titles")
+assert(awayTrainer and awayTrainer.enabled ~= false, "the class trainer abroad is offered, not unavailable")
+assert(
+	#away.NearbyServices.Shortlist("class", { map = 2, x = 100, y = 100 }, 5) > 0,
+	"its trainers are far, not absent"
+)
 -- No QuestieDB, and one whose zone tables do not read, each say so in a line of their own.
 assert(fresh(nil).NearbyServices.State() == "missing")
 assert(
@@ -888,6 +893,7 @@ do
 		"UI/NearbyRank.lua",
 		"UI/NearbyIndex.lua",
 		"UI/Nearby.lua",
+		"UI/NearbyChoice.lua",
 	}) do
 		driver.load(file)
 	end

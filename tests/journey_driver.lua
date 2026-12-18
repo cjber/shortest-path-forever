@@ -133,12 +133,17 @@ local env = setmetatable({
 	end,
 	C_Navigation = { GetFrame = noop },
 	UnitOnTaxi = noop,
+	IsFlying = noop,
+	UnitInVehicle = noop,
 	InCombatLockdown = noop,
 	UnitFactionGroup = function()
 		return ns.faction or "Alliance"
 	end,
 	UnitClass = function()
 		return ns.className or "Hunter", ns.class or "HUNTER"
+	end,
+	UnitRace = function()
+		return "Human", "Human", ns.raceID or 1
 	end,
 	UnitLevel = function()
 		return ns.level or 60
@@ -363,6 +368,7 @@ load("Journey/CompanionPins.lua")
 ns.RestedXPStepQuest = function()
 	return false
 end
+load("Journey/MapPoint.lua")
 load("Journey/JourneyInput.lua")
 load("Journey/Follow.lua")
 

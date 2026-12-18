@@ -248,6 +248,9 @@ local function stubframe()
 		function texture:SetVertexColor(...)
 			self.color = { ... }
 		end
+		function texture:SetDesaturated(v)
+			self.desaturated = v
+		end
 		function texture:SetShown(v)
 			self.hidden = not v
 		end
@@ -636,6 +639,12 @@ _G.UnitPosition = function()
 end
 _G.UnitOnTaxi = function()
 	return onTaxi
+end
+_G.IsFlying = function()
+	return false
+end
+_G.UnitInVehicle = function()
+	return false
 end
 -- Floor.lua: outdoors and dry unless a UI check says otherwise.
 _G.IsIndoors = function()
@@ -1179,6 +1188,9 @@ _G.UnitFactionGroup = function()
 end
 _G.UnitClass = _G.UnitClass or function()
 	return "Hunter", "HUNTER"
+end
+_G.UnitRace = _G.UnitRace or function()
+	return "Human", "Human", 1
 end
 _G.UnitLevel = function()
 	return 60

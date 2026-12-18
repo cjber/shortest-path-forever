@@ -33,12 +33,14 @@ local function key(...)
 	return table.concat({ ... }, " ")
 end
 
--- On build 1.60.1.71037 these three upper lift centers have no static navmesh within the fixture's interaction
--- range. The grid can still walk to the boarding lip. Check that approach even without a raw route reference.
+-- On build 1.60.1.71427 these upper lift centers have no static navmesh within the fixture's interaction range. The
+-- grid can still walk to the boarding lip. Check that approach even without a raw route reference.
 local offMeshLiftCenter = {
-	[key(0, 1596.2, 291.8, 55.7)] = true, -- west
-	[key(0, 1595.3, 188.6, 55.7)] = true, -- east
-	[key(0, 1544.2, 240.8, 55.7)] = true, -- south
+	[key(0, 1596.2, 291.8, 55.7)] = true, -- Undercity west
+	[key(0, 1595.3, 188.6, 55.7)] = true, -- Undercity east
+	[key(0, 1544.2, 240.8, 55.7)] = true, -- Undercity south
+	[key(1, -1028, -28.4, 140.5)] = true, -- Thunder Bluff north, dock 1007
+	[key(1, -1037.3, -49.2, 140.5)] = true, -- Thunder Bluff north, dock 1029
 }
 
 for map, flat in pairs(fixture.spawns) do

@@ -89,13 +89,14 @@ env.TweaksForever = {
 }
 local ns = {
 	db = {},
+	PlayerPicked = function() end,
 	ClassTrainers = { [starter] = 2, [city] = 2, [unknown] = 2 },
 	ClassTrainerCaps = { [starter] = 8, [city] = 60, [unknown] = 60 },
 	Init = function(fn)
 		fn()
 	end,
 	ModifyMenu = function() end,
-	WorldPoint = function(map, x, y)
+	WorldPosition = function(map, x, y)
 		return { map = map, x = x, y = y }
 	end,
 	core = {
@@ -127,6 +128,7 @@ for _, file in ipairs({
 	"UI/NearbyRank.lua",
 	"UI/NearbyIndex.lua",
 	"UI/Nearby.lua",
+	"UI/NearbyChoice.lua",
 }) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end

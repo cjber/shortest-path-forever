@@ -62,6 +62,31 @@ hybrid.floor = {
 		.. "AEBBAA",
 }
 maps[45] = hybrid
+local columnar = {}
+for key, value in pairs(hybrid) do
+	columnar[key] = value
+end
+-- Six floors at cell 3 and height 2. Only the first has an ordinary step and a priced drop.
+local function plane(first, rest)
+	return string.char(first) .. string.rep(string.char(rest), 5)
+end
+columnar.floor = {
+	":AAG"
+		.. plane(1, 1)
+		.. plane(2, 0)
+		.. plane(8, 0)
+		.. plane(2, 0)
+		.. "DAAAAA"
+		.. "AAB"
+		.. string.char(16)
+		.. "A"
+		.. "AAA"
+		.. "AACBG"
+		.. "|AAB"
+		.. string.char(4, 0, 0, 136, 0, 7, 0)
+		.. "AEBBAA",
+}
+maps[51] = columnar
 local override = {}
 for key, value in pairs(hybrid) do
 	override[key] = value
@@ -99,11 +124,30 @@ layerPlanes.floor = {
 		.. zeros,
 }
 maps[48] = layerPlanes
+-- The same wet base plane with the upper landing as a sparse centre-line restriction.
+local pairedSparse = {}
+for key, value in pairs(override) do
+	pairedSparse[key] = value
+end
+pairedSparse.floor = { prefix .. "^" .. string.char(1, 0, 16) .. string.rep("\000", 9) .. "AMB" }
+maps[52] = pairedSparse
+local function pairedMap(id, mask)
+	-- This cell can walk to the base diagonally in either direction. Only its named step needs water.
+	local data = {}
+	for key, value in pairs(override) do
+		data[key] = value
+	end
+	data.grid = { "C" .. cell(1, 16) .. cell(1, 128) .. "ABBB" }
+	data.floor = { string.rep("A", 12) .. "^" .. string.char(1, 0, mask) .. string.rep("\000", 7) }
+	maps[id] = data
+end
+pairedMap(49, 128)
+pairedMap(50, 16)
 _G.ShortestPathForeverPathData = maps
 local ns = {}
 assert(loadfile("Routing/PathGrid.lua"))("ShortestPathForever", ns)
 local Grid = ns.PathGrid
-for _, map in ipairs({ 44, 45 }) do
+for _, map in ipairs({ 44, 45, 51 }) do
 	local st = assert(Grid.State(map))
 	assert(st.steep == nil)
 	local ks, nodes, costs = {}, {}, {}
@@ -148,9 +192,19 @@ assert(Grid.grid(packed, 0))
 assert(Grid.neighbours(packed, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs) == 1)
 assert(nodes[1] == 4, "the packed dry restriction only blocks its specified layer")
 assert(Grid.neighbours(packed, 0, 0, 0, 0, 1, 1, true, ks, nodes, costs) == 2)
-local planes = assert(Grid.State(48))
-assert(Grid.grid(planes, 0))
-assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs) == 1 and nodes[1] == 4)
-assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs, true) == 0)
-assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, true, ks, nodes, costs) == 2)
+for _, id in ipairs({ 48, 52 }) do
+	local planes = assert(Grid.State(id))
+	assert(Grid.grid(planes, 0))
+	assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs) == 1 and nodes[1] == 4)
+	assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs, true) == 0)
+	assert(Grid.neighbours(planes, 0, 0, 0, 0, 1, 1, true, ks, nodes, costs) == 2)
+end
+for _, id in ipairs({ 49, 50 }) do
+	local s = assert(Grid.State(id))
+	assert(Grid.grid(s, 0))
+	local forward = Grid.neighbours(s, 0, 0, 0, 0, 1, 1, false, ks, nodes, costs)
+	local reverse = Grid.neighbours(s, 0, 3, 1, 1, -1, -1, false, ks, nodes, costs)
+	assert(forward == (id == 49 and 1 or 0))
+	assert(reverse == (id == 49 and 0 or 1))
+end
 print("nav_directed_spec: ok")

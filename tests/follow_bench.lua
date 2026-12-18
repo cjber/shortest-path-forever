@@ -104,8 +104,14 @@ local function run(case, throttle)
 
 	driver.move(case.player)
 	local member = case.member
-	ns.FollowPoint = function()
-		return { map = member.map, x = member.x, y = member.y }
+	driver.env.C_Map.GetBestMapForUnit = function()
+		return member and member.map
+	end
+	driver.env.C_Map.GetPlayerMapPosition = function()
+		if not member then
+			return nil
+		end
+		return driver.env.CreateVector2D(0.5 - member.y / 50000, 0.5 - member.x / 50000)
 	end
 
 	local function pump()

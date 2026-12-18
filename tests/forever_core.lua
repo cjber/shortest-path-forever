@@ -102,7 +102,7 @@ function ForeverCore.load(env, name, names, ns)
 			work()
 		end
 	end
-	local prefix = directory .. "/"
+	local prefix = Toc.clean(directory) .. "/"
 	for _, entry in ipairs(Toc.files(directory, "ForeverCore.toc")) do
 		local path = entry.path
 		local relative = path:sub(1, #prefix) == prefix and path:sub(#prefix + 1) or path
