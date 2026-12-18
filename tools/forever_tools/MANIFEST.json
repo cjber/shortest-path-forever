@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_tools",
-    "revision": "14d2504f0c92fcef64c146f037fb2d2e3e203e67"
+    "revision": "49372d825573c0e20b4b13ab62a684703caa563c"
   },
   "files": {
     "__init__.py": "845dbed90ad519817771603e96839d1ba970007d5a6d997a4a13fef416b8bcd1",
@@ -20,7 +20,7 @@
     "credits.py": "a9527fe1d97b001492d9bb6a5713a3439f1b69cfed21d26c1e55236c500c7e98",
     "credits_opt_out.txt": "6fa503d3e33dcd4af89fc140a6d263dee51e84625e5e2fd5298b3314e4e1d6ac",
     "csvtable.py": "afcfd1ce82104d3c0094eb9b07eb19d544b689d2284fb22b6a4a5c12229fca05",
-    "docs_contract.py": "0c10f6bad8fe096d9d366563c6f6f935f2212955caddc6259fc4cf3340ef7bd5",
+    "docs_contract.py": "1ba6f5b34b6a36e9e120506765379271e4d360c1af3a1727101fe7f32ca7db0f",
     "doctor.py": "260316b3eefd7bb057af4cc45900ce73da93992bd1b139182de2a3a768ebeaf9",
     "editorconfig.py": "736f88f5f0e0727799fd4f8b3d29ebc4adcbd9a46b5f64eacb83bcb5c179c0b5",
     "embed.py": "7a65c6aad3c5c515950690b04cce2a22831cc1779059c7f8a771ea9fc8cc372e",
@@ -40,7 +40,7 @@
     "lua.py": "5bddf55a14c7ea106a1c5cf7ba94874514abf94b13fe4d6450d9de092180436c",
     "lua51.py": "04bc4bf59b2f64c7adef42ece6a5a86fc7154fc899c1d235df3799b63b20ca5a",
     "luadata.py": "d2621f31d1ddfa8c338d3305d3dbfb74020555f512c96b5991484404632c598e",
-    "multivalue.py": "ce23129059db201ec268a51cfa4f34d881fbed7102abec32c59041950d8ce8fe",
+    "multivalue.py": "934c5301fc8db3182ed25f9d0a389fe4c161b4eaba9b9024ccc9630a922687d9",
     "package.py": "894d2d59fce87fa596dd17afdd553c765a1d28a2b092dd4677c6d10ff032b563",
     "pkgmeta.py": "05fba24959b21f39717a861f6412a342aba4614cd6c75dd5e36f2f7a336f435d",
     "progress_art.py": "4b4234219c1b54e838ad4f6ae6f4932f8471fcadc465cd983665f0dd1890dee4",
@@ -54,7 +54,7 @@
     "sync.py": "2158130c6d3d4d9e2166342dd724cd801d54fd0de902a0bb101423b503722cf8",
     "toc.py": "d5a0969b7fc9cdf096d33138f4b002991bc97f08bb59c2800bc4f3b43b5cbc61",
     "toc_version.py": "9f67f74b37ddaa86da5bf518b049fa972cf194516d837983d7fad7f218be042b",
-    "visual_proof.py": "e908fc01521d8ee481fb3562c9fbc2111807621b20c3c697d3950836e0f20429",
+    "visual_proof.py": "62417b279bc35685d8dece331e125004d82d97a1cb45ebaa09aeb0ca01757da3",
     "wago.py": "907a90aa7ef7e6bc2540efab121b6976aa6431accc226650105d3ead7e8a5d40",
     "widget_handlers.py": "0b7f779a0cc62a98a6c1946b6143f38ca29e151d37fbede1f882ce7f76478d5b",
     "widget_methods.txt": "4b69c12c60b844799b5e4a8a82a9a969d4366f1d6fcd4b24c936286e4a798a42"

@@ -49,4 +49,4 @@ jobs:
           benchmarks: planner.journey planner.hearth
           fail-on-regression: true
           rounds: 3
-          package: speedpatrol@0.2.0
+          package: speedpatrol@0.5.0

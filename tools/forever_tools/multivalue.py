@@ -10,6 +10,7 @@ from dataclasses import dataclass, replace
 from pathlib import Path
 
 from .lua import LuaSyntaxError, Token, read_source, tokenize
+from .readable import DEFAULT_POLICY
 
 __all__ = ["DEFAULT_RULES", "LuaSyntaxError", "Parser", "Rules", "check", "lua_files", "run"]
 
@@ -17,10 +18,12 @@ __all__ = ["DEFAULT_RULES", "LuaSyntaxError", "Parser", "Rules", "check", "lua_f
 @dataclass(frozen=True)
 class Rules:
     """Per-addon policy. `multi_return` names client functions and methods that return several values, flagged
-    like select(); `spread_select` exempts select()'s own final argument, whose values it picks from."""
+    like select(); `spread_select` exempts select()'s own final argument, whose values it picks from; `guards`
+    names the secret-value guards (readable.Policy.guards), which keep one value, so their argument may expand."""
 
     multi_return: frozenset[str] = frozenset()
     spread_select: bool = False
+    guards: frozenset[str] = DEFAULT_POLICY.guards
 
 
 DEFAULT_RULES = Rules()
@@ -196,6 +199,7 @@ class Parser:
                     callee, last = None, None
                 elif self.current.text in {"(", "{"} or self.current.kind == "string":
                     spread = self.rules.spread_select and callee is not None and callee.text == "select"
+                    spread |= self.current.text == "(" and self.tokens[self.pos - 1].text in self.rules.guards
                     end = self.arguments(spread)
                     last = replace(callee, end_line=end.end_line) if callee else None
                     callee = None

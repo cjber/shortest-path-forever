@@ -1,8 +1,9 @@
 """Check an addon's published API against its docs/api.md.
 
 `Core/API.lua` is the one list of what an addon publishes. A function is published as `function API.Name(...)`, as
-`API.Name = function`, or as `API.Name = value` for any name or member path (`hub.Subscribe`), except the two value
-fields docs/api-conventions.md defines, `version` and `minor`. `docs/api.md`
+`API.Name = function`, or as `API.Name = value` for any name or member path (`hub.Subscribe`), or as a member of
+the `local API = {...}` constructor, except the two value fields docs/api-conventions.md defines, `version` and
+`minor`. `docs/api.md`
 must name each published function as `Name(`. The API table's `minor = N` must also appear in the docs near the word
 minor, so each addition's history is written down. An addon with no `Core/API.lua` passes.
 
@@ -18,7 +19,7 @@ import argparse
 import re
 from pathlib import Path
 
-from .lua import read_source
+from .lua import read_source, tokenize
 
 FUNCTION = re.compile(r"^\s*function\s+API\.(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*\(", re.MULTILINE)
 ASSIGNED_FUNCTION = re.compile(r"^\s*API\.(?P<name>[A-Za-z_][A-Za-z0-9_]*)\s*=\s*function\b", re.MULTILINE)
@@ -27,6 +28,7 @@ ASSIGNED = re.compile(
     r"(?P<value>[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)*)\s*(?:--.*)?$",
     re.MULTILINE,
 )
+OPENERS = {"{": "}", "(": ")", "[": "]"}
 # The API table's value fields (docs/api-conventions.md); every other member it publishes is a function.
 VALUE_FIELDS = {"version", "minor"}
 MINOR = re.compile(r"\bminor\s*=\s*(?P<minor>\d+)")
@@ -40,9 +42,36 @@ NOT_READY_REASON = re.compile(r"\bNotReady\s*\(\s*[\"'](?P<reason>[^\"']*)[\"']"
 NEAR = 200
 
 
+def constructor_members(source: str) -> set[str]:
+    """The names set in the table constructor, `local API = { Farm = Farm }`, at its top level."""
+    tokens, _ = tokenize(source)
+    names: set[str] = set()
+    for start in range(len(tokens) - 2):
+        if (tokens[start].text, tokens[start + 1].text, tokens[start + 2].text) != ("API", "=", "{"):
+            continue
+        closers: list[str] = []
+        for index in range(start + 2, len(tokens)):
+            text = tokens[index].text
+            if text in OPENERS:
+                closers.append(OPENERS[text])
+            elif closers and text == closers[-1]:
+                closers.pop()
+            if not closers:
+                break
+            if (
+                len(closers) == 1
+                and tokens[index].kind == "name"
+                and tokens[index + 1].text == "="
+                and tokens[index - 1].text in {"{", ",", ";"}
+            ):
+                names.add(text)
+    return names
+
+
 def published(source: str) -> list[str]:
-    """Every name the API table publishes as a function, sorted."""
-    names = {match["name"] for match in FUNCTION.finditer(source)}
+    """Every name the API table publishes as a function, sorted: statements on `API` and constructor members."""
+    names = constructor_members(source)
+    names |= {match["name"] for match in FUNCTION.finditer(source)}
     names |= {match["name"] for match in ASSIGNED_FUNCTION.finditer(source)}
     names |= {match["name"] for match in ASSIGNED.finditer(source)}
     return sorted(names - VALUE_FIELDS)
@@ -103,6 +132,8 @@ def check(root: Path, api: Path) -> int:
         docs = docs_path.read_text(encoding="utf-8")
 
     names = published(source)
+    if not names:
+        failures.append(f"{shown} publishes no names: set each function as API.Name or a member of the API constructor")
     failures += [f"docs/api.md does not mention {name}(" for name in names if f"{name}(" not in docs]
     minor = minor_of(source)
     if minor is not None and not minor_documented(docs, minor):

@@ -1500,7 +1500,27 @@ function M.build(sim)
 		return st(self).resizable == true
 	end
 	impl.Frame.StartMoving = function() end
-	impl.Frame.StopMovingOrSizing = function() end
+	-- A resizable frame starts sizing; the pointer is not simulated, so a scenario sets the size itself between the
+	-- press and the release, and StopMovingOrSizing keeps that size inside the resize bounds.
+	impl.Frame.StartSizing = function(self, point, alsoProcessLayout)
+		if st(self).resizable == true then
+			st(self).sizing = { point = point, alsoProcessLayout = alsoProcessLayout }
+		end
+	end
+	impl.Frame.StopMovingOrSizing = function(self)
+		local s = st(self)
+		if not s.sizing then
+			return
+		end
+		s.sizing = nil
+		local bounds = s.resizeBounds or {}
+		local width, height = getWidth(self), getHeight(self)
+		local clampedWidth = math.max(bounds[1] or 0, math.min(width, (bounds[3] or 0) > 0 and bounds[3] or width))
+		local clampedHeight = math.max(bounds[2] or 0, math.min(height, (bounds[4] or 0) > 0 and bounds[4] or height))
+		if clampedWidth ~= width or clampedHeight ~= height then
+			self:SetSize(clampedWidth, clampedHeight)
+		end
+	end
 	impl.Frame.SetUserPlaced = function(self, on)
 		st(self).userPlaced = on
 	end
