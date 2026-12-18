@@ -127,15 +127,84 @@ def lifts():
     return landings
 
 
+def clip_half_plane(pts, slope, level, above):
+    """The part of convex outline pts (x, y) where slope(x, y) is at least (above) or at most level."""
+    out = []
+    for i, b in enumerate(pts):
+        a = pts[i - 1]
+        ga, gb = slope(*a) - level, slope(*b) - level
+        if not above:
+            ga, gb = -ga, -gb
+        if gb >= 0:
+            if ga < 0:
+                t = ga / (ga - gb)
+                out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+            out.append(b)
+        elif ga >= 0:
+            t = ga / (ga - gb)
+            out.append((a[0] + t * (b[0] - a[0]), a[1] + t * (b[1] - a[1])))
+    return out
+
+
+def nearest_on_piece(corners, p):
+    """(distance, point): the nearest point of a convex planar polygon in 3D, its plane's projection when that lies
+    inside, else the nearest point of its outline."""
+    if not corners:
+        return math.inf, None
+    if len(corners) > 2:
+        e1 = [corners[1][k] - corners[0][k] for k in range(3)]
+        e2 = [corners[2][k] - corners[0][k] for k in range(3)]
+        normal = [e1[1] * e2[2] - e1[2] * e2[1], e1[2] * e2[0] - e1[0] * e2[2], e1[0] * e2[1] - e1[1] * e2[0]]
+        size = sum(v * v for v in normal)
+        if size > 1e-18:
+            lift = sum((p[k] - corners[0][k]) * normal[k] for k in range(3)) / size
+            foot = tuple(p[k] - lift * normal[k] for k in range(3))
+            from baker.geometry import point_in_convex
+
+            if point_in_convex(foot[0], foot[1], [c[:2] for c in corners]):
+                return math.dist(p, foot), foot
+    best = (math.inf, None)
+    for i, a in enumerate(corners):
+        b = corners[(i + 1) % len(corners)]
+        d = [b[k] - a[k] for k in range(3)]
+        n = sum(v * v for v in d)
+        t = 0.0 if n == 0 else max(0.0, min(1.0, sum((p[k] - a[k]) * d[k] for k in range(3)) / n))
+        q = tuple(a[k] + t * d[k] for k in range(3))
+        best = min(best, (math.dist(p, q), q))
+    return best
+
+
+def surface_nearest(poly, p):
+    """(distance, point): the nearest point of a native polygon's surface, its Newell plane clamped to the heights of
+    its vertices. That surface is the planar part between the two heights and a flat part at each; the nearest point of
+    each convex piece is its projection when inside it, else a point of its outline."""
+    cx, cy, cz, gx, gy = poly["plane"]
+    low, high = poly["zs"]
+
+    def plane_z(x, y):
+        return cz + gx * (x - cx) + gy * (y - cy)
+
+    footprint = poly["xy"]
+    aloft = clip_half_plane(footprint, plane_z, high, True)
+    inland = clip_half_plane(clip_half_plane(footprint, plane_z, low, True), plane_z, high, False)
+    below = clip_half_plane(footprint, plane_z, low, False)
+    pieces = (
+        [(x, y, plane_z(x, y)) for x, y in inland],
+        [(x, y, high) for x, y in aloft],
+        [(x, y, low) for x, y in below],
+    )
+    return min(nearest_on_piece(corners, p) for corners in pieces)
+
+
 def closest(graph, key, p):
-    """(distance, point): a poly's nearest point to p in 3D."""
+    """(distance, point): a poly's nearest point to p in 3D. A poly under the point's own horizontal position can have
+    standable ground nearer than the one directly below on a slope."""
     from baker.geometry import point_in_convex
 
     poly = graph.polys[key]
     x, y, z = p
     if point_in_convex(x, y, poly["xy"]):
-        h = graph.height(key, x, y)
-        return abs(z - h), (x, y, h)
+        return surface_nearest(poly, p)
     best = (math.inf, None)
     pts = poly["pts"]
     for i in range(len(pts)):
