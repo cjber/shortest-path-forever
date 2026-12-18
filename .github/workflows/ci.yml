@@ -305,9 +305,31 @@ jobs:
         run: python3 -m tools.forever_tools.toc_version
       - name: Embed ForeverCore
         run: python3 -m tools.forever_tools.embed
+      - name: Prepare the Addon Gazette notes
+        id: gazette
+        run: python3 -m tools.forever_tools.gazette prepare "$RUNNER_TEMP/gazette-changelog.md"
+      - name: Generate the Addon Gazette provider
+        if: steps.gazette.outputs.run == 'true'
+        uses: simonjacknine/addongazette@99f4c6d2fff8d401f26451861b38f3d7a125c053 # v1.4.1
+        with:
+          mode: generate
+          packager: bigwigs
+          optional-dependency: 'false'
+          source: changelog
+          changelog: ${{ runner.temp }}/gazette-changelog.md
+          # The provider stays in memory for players without Gazette, so it carries recent releases
+          # only; the full history stays in CHANGELOG.md and on the store page.
+          history-limit: '20'
       - uses: BigWigsMods/packager@01e8631a69c69d7654c788d152630d5fed9e3812 # v2.7.0
         with:
-          args: -d -z
+          args: -d
+      - name: Check the Addon Gazette provider in the ZIP
+        if: steps.gazette.outputs.run == 'true'
+        uses: simonjacknine/addongazette@99f4c6d2fff8d401f26451861b38f3d7a125c053 # v1.4.1
+        with:
+          mode: verify-zip
+          packager: bigwigs
+          optional-dependency: 'false'
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: tools/.cache/forever_sim
