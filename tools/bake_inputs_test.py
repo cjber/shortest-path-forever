@@ -42,6 +42,18 @@ class NavDigestTest(unittest.TestCase):
         self.assertNotEqual(before_refresh, after_refresh)
         self.assertEqual(contribution, changed_line)
 
+    def test_a_comment_or_docstring_edit_keeps_the_code_form_and_a_constant_moves_it(self):
+        def form(source):
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "mod.py"
+                path.write_text(source)
+                return generator_bytes(path)
+
+        code = 'def f():\n    """Old."""\n    return 1  # old\n'
+        self.assertEqual(form(code), form('"""New module."""\n# Added\ndef f():\n    """Reworded."""\n    return 1\n'))
+        self.assertNotEqual(form(code), form(code.replace("return 1", "return 2")))
+        self.assertNotEqual(form(code), form(code.replace('"""Old."""', '"Kept."').replace("def f():", "def g():")))
+
     def test_baker_parses_the_digested_road_limit_line(self):
         _, _, contribution = self.digests(b"-- Unrelated\n" + self.road_limit + b"\n")
         read_text = Path.read_text
