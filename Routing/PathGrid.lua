@@ -1510,11 +1510,9 @@ local function buildInbound(st, k, roads)
 	for dx = -1, 1 do
 		for dy = -1, 1 do
 			local nx, nyc = kx + dx, ky + dy
-			local s = nx >= 0
-				and nyc >= 0
-				and nx < st.D.nx
-				and nyc < ny
-				and unpackField(st.D, "graph", nx * ny + nyc + 1)
+			local inside = nx >= 0 and nyc >= 0 and nx < st.D.nx and nyc < ny
+			local unpacked = inside and st.D.packed and not st.D.graph[nx * ny + nyc + 1]
+			local s = inside and unpackField(st.D, "graph", nx * ny + nyc + 1)
 			if s and st.D.graphFormat == 1 then
 				local from = nx * ny + nyc
 				local rows = st.graphIndex[from] or indexGraph(s, st.C)
@@ -1586,6 +1584,11 @@ local function buildInbound(st, k, roads)
 					end
 					pos = pos + (degrees[i] - count) * 7
 				end
+			end
+			-- A neighbour's graph read only for its links into k is charged to no cluster: release it unless a search
+			-- has decoded that cluster meanwhile, which then owns it and frees it with its graph.
+			if unpacked and not st.graphSize[nx * ny + nyc] then
+				st.D.graph[nx * ny + nyc + 1] = nil
 			end
 		end
 	end
