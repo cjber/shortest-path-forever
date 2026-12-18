@@ -22,10 +22,9 @@ Need a vendor, a trainer or an inn? The **Nearby services** tab on the world map
 - A departure shows "no sighting yet" until you have ridden that route or a supported companion addon has recent boat or zeppelin timings.
 - The game cannot show another player's spells, so you list a party mage's portals yourself in the settings (Party mage portals).
 
-![Eight-second demo of a route settling, the countdown and the compass](docs/screenshots/demo.gif)
+![A walking route on the Darkshore map, following the road south from Auberdine to its destination pin](docs/screenshots/darkshore.png)
 
-Planning a journey from the map: the route settles, the next boat counts down in the tracker and the compass turns
-with you.
+Shift-click the map and the route draws itself: here the walk from Auberdine follows the road south through Darkshore.
 
 ## Features
 

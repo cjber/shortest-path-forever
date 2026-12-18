@@ -52,7 +52,6 @@ SOURCES = {
     "compass.png": (),
     "compass_behind.png": (),
     "darkshore.png": PLANNER,
-    "demo.gif": PLANNER,
     "detached.png": TRACKER,
     "docks.png": PLANNER,
     "flight.png": PLANNER,
