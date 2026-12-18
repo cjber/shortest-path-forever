@@ -12,6 +12,9 @@ whose version CurseForge already lists, is refused: a re-tagged or re-run versio
 under a number players already installed, and their clients never replace it (cjber/skillup-forever#901). Ship the
 change as the next version instead.
 
+A published mod's first public release is 1.0.0 and nothing ships below 1.x: a tag whose major version is 0 is refused,
+beta tags included.
+
 A manual release may add `--skip-visual-proof` when the only job that failed is `visual-proof`, the recorded
 visual proof a maintainer waives on purpose. Every other job must still pass, and the in-game evidence is never skipped.
 """
@@ -129,6 +132,14 @@ def release_tag(environ: dict) -> str | None:
         return None
     version = (json.loads(Path(event).read_text(encoding="utf-8")).get("inputs") or {}).get("version")
     return f"v{version}" if version else None
+
+
+def below_one(tag: str) -> str | None:
+    """Why this tag may not publish: its major version is 0, or None for a 1.x or later release."""
+    match = re.fullmatch(r"v(\d+)\.\d+\.\d+(?:-.+)?", tag)
+    if match and int(match[1]) == 0:
+        return f"{tag} is below 1.0.0; a published mod's first public release is 1.0.0 and nothing ships below 1.x"
+    return None
 
 
 def curseforge_projects(root: Path) -> list[str]:
@@ -259,6 +270,9 @@ def main(argv: list[str] | None = None) -> None:
     tag = release_tag(dict(os.environ))
     if tag is None:
         sys.exit("Release blocked: neither a pushed tag nor a manual run's version names the release")
+    floor = below_one(tag)
+    if floor:
+        sys.exit(f"Release blocked: {floor}")
     store = {project: curseforge_files(project) for project in curseforge_projects(Path.cwd())}
     refusal = published_refusal(tag, github_release_assets(repository, tag), store)
     if refusal:
