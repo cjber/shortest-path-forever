@@ -97,42 +97,11 @@ def generator_files() -> list[Path]:
     return sorted(seen | {baker.parents[1] / "Journey/Hazards.lua"})
 
 
-DOCUMENTED = (ast.Module, ast.ClassDef, ast.FunctionDef, ast.AsyncFunctionDef)
-
-
-def code_form(node) -> str:
-    """A parsed tree as text that names only what the code does: no positions, no docstrings. Written out here, since
-    ast.dump's output varies between Python versions (3.13 stopped printing empty fields)."""
-    if isinstance(node, ast.AST):
-        fields = []
-        for name in node._fields:
-            value = getattr(node, name, None)
-            if name == "body" and isinstance(node, DOCUMENTED) and value and is_docstring(value[0]):
-                value = value[1:]
-            if value is not None and value != []:
-                fields.append(f"{name}={code_form(value)}")
-        return f"{type(node).__name__}({','.join(fields)})"
-    if isinstance(node, list):
-        return f"[{','.join(map(code_form, node))}]"
-    return repr(node)
-
-
-def is_docstring(statement) -> bool:
-    return (
-        isinstance(statement, ast.Expr)
-        and isinstance(statement.value, ast.Constant)
-        and isinstance(statement.value.value, str)
-    )
-
-
 def generator_bytes(path: Path) -> bytes:
-    """What a file contributes to a digest. A Python file is its code alone, so a comment or docstring edit keeps
-    every walking map current. Journey/Hazards.lua contributes only the one constant gen_nav.py reads from it, so the
-    runtime's other hazard edits do too."""
+    """What a generator file contributes to a digest: Journey/Hazards.lua only through the one constant gen_nav.py
+    reads from it, so the runtime's other hazard edits leave every walking map current."""
     if path.name == "Hazards.lua":
         return re.search(rb"^local ROAD_DETOUR_MAX = .*$", path.read_bytes(), re.M)[0]
-    if path.suffix == ".py":
-        return code_form(ast.parse(path.read_bytes())).encode()
     return path.read_bytes()
 
 

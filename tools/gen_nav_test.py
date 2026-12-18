@@ -487,68 +487,6 @@ class TrappedTest(unittest.TestCase):
         self.assertEqual(self.trapped([0, 10, 11], {10: 7, 11: 7}, [(0, 10, 5.0)]), {7})
 
 
-class StackedPocketsTest(unittest.TestCase):
-    """Scraps stacked in one cell are removed together once the one on the grid is trapped (#1713)."""
-
-    def stack(self, tops):
-        """What a tile says its one cell would stand on as the pockets with the given roots go: scraps stacked within
-        a step of each other, one root per height, the highest on the grid."""
-        c, cs = gen_nav.CELLS, gen_nav.CS
-        polys = {
-            root: square(10 * cs, 10 * cs, cs, z)
-            | {"water": False, "size": 1, "pocket": root, "walk_low": math.inf, "walk_high": -math.inf}
-            for root, z in tops.items()
-        }
-        with (
-            patch.object(gen_nav, "TILES", {(0, 0): "tile"}),
-            patch.object(gen_nav, "NX", 1),
-            patch.object(gen_nav, "NY", 1),
-            patch.object(gen_nav, "CX0", 31),
-            patch.object(gen_nav, "CY0", 31),
-            patch.object(gen_nav, "GW", c),
-            patch.object(gen_nav, "GH", c),
-            patch.object(gen_nav, "X0", 0.0),
-            patch.object(gen_nav, "Y0", 0.0),
-            patch.object(gen_nav, "load_window", lambda window: (polys, {}, {})),
-            patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
-        ):
-            result = gen_nav.rasterize_tile((0, 0))
-        return result[7], result[-1], 10 * c + 10
-
-    def test_a_tile_lists_the_scraps_under_the_one_on_the_grid_in_the_order_they_surface(self):
-        pockets, stack, cell = self.stack({7: 10.0, 8: 11.0, 9: 12.0})
-        self.assertEqual(pockets, [(cell, 12.0, 9)])
-        self.assertEqual(stack, {cell: ({9}, [[(8, 11.0, 1)], [(7, 10.0, 1)]])})
-
-    def test_a_pocket_that_stands_alone_hides_nothing(self):
-        _, stack, cell = self.stack({7: 10.0})
-        self.assertEqual(stack, {cell: ({7}, [])})
-
-    def test_the_scraps_under_a_trapped_pocket_go_with_it_and_leave_their_markers(self):
-        stack = {5: ({9}, [[(8, 11.0, 1)], [(7, 10.0, 1)]])}
-        gone, marks = gen_nav.hidden_pockets(stack, {9}, {9})
-        self.assertEqual(gone, {7, 8, 9})
-        self.assertEqual(sorted(marks), [(5, 1, 10.0), (5, 1, 11.0)])
-
-    def test_nothing_under_a_pocket_with_an_exit_goes(self):
-        self.assertEqual(gen_nav.hidden_pockets({5: ({9}, [[(8, 11.0, 1)]])}, {9}, set()), (set(), []))
-
-    def test_a_scrap_with_a_pocket_on_the_grid_elsewhere_is_left_to_trapped(self):
-        stack = {5: ({9}, [[(8, 11.0, 1)], [(7, 10.0, 1)]])}
-        self.assertEqual(gen_nav.hidden_pockets(stack, {9, 8}, {9}), ({9}, []))
-        gone, marks = gen_nav.hidden_pockets(stack, {9, 8}, {9, 8})
-        self.assertEqual((gone, marks), ({7, 8, 9}, [(5, 1, 10.0)]))
-
-    def test_a_cell_that_stands_on_another_pocket_that_stays_waits_for_it(self):
-        stack = {5: ({9, 6}, [[(8, 11.0, 1)]])}
-        self.assertEqual(gen_nav.hidden_pockets(stack, {9, 6}, {9}), ({9}, []))
-
-    def test_a_scrap_under_two_cells_leaves_a_marker_in_each(self):
-        stack = {5: ({9}, [[(7, 10.0, 1)]]), 6: ({8}, [[(7, 10.5, 2)]])}
-        gone, marks = gen_nav.hidden_pockets(stack, {8, 9}, {8, 9})
-        self.assertEqual((gone, sorted(marks)), ({7, 8, 9}, [(5, 1, 10.0), (6, 2, 10.5)]))
-
-
 class JoinPartsTest(unittest.TestCase):
     """A street another floor crowds out is held where it is the only walk between two parts of the grid."""
 

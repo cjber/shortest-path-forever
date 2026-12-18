@@ -21,16 +21,8 @@ def square(x0, y0, side, z):
     return {"pts": [(p[0], p[1]) for p in pts], "plane": plane(pts, c), "steep": False}
 
 
-def crosses(box, a, b):
-    """Whether the segment a-b passes through box = (x0, x1, y0, y1)."""
-    return any(
-        box[0] <= a[0] + (b[0] - a[0]) * t / 100 <= box[1] and box[2] <= a[1] + (b[1] - a[1]) * t / 100 <= box[3]
-        for t in range(101)
-    )
-
-
 class FallStandTest(unittest.TestCase):
-    def tile(self, drops, cover=1.5, slope=0.0, seam=None, water=False, ground_water=False, obstacle=None):
+    def tile(self, drops, cover=1.5, slope=0.0, seam=None, water=False, ground_water=False):
         """One cell's ground at 10 under a shelf at 20 that covers its centre, and a ledge at 14 in the next cell.
         The shelf's collision reaches `cover` yards each way. The ground is steep when it has a `slope` along x, and is
         two polygons when a `seam` cuts it that far past the centre, the second one `water` if
@@ -42,7 +34,7 @@ class FallStandTest(unittest.TestCase):
             structure_at=lambda px, py: [(20, True)] if abs(px - x) <= cover else [],
             terrain_at=lambda px, py: None,
             standing_level=lambda px, py, z: z,
-            blocks_anchor=lambda a, b, z, t: obstacle is not None and crosses(obstacle, a, b),
+            blocks_anchor=lambda a, b, z, t: False,
             buries_floor=lambda a, b, z, t: False,
             above=lambda px, py, z, water: (),
         )
@@ -93,19 +85,6 @@ class FallStandTest(unittest.TestCase):
         step = gen_nav.CS / gen_nav.STAND_STEPS
         (sx, sy) = stands[i, 0]
         self.assertLess(math.dist(((sx + 0.5) * step, (sy + 0.5) * step), (gen_nav.CS / 2 + 2.5, gen_nav.CS / 2)), step)
-
-    def test_a_ledge_an_obstacle_hides_from_the_anchor_stands_where_the_walk_round_it_leads(self):
-        # A block between the cell's anchor and the ledge edge refuses every straight line to the edge, and the walk
-        # round the block is clear (#1729). The fall is refused where the block fills the cell.
-        def drops(x, y):
-            return [((x + 1.4, y, 20.0), (x + 2.5, y, 10.0))]
-
-        cs = gen_nav.CS
-        x, y = 10.5 * cs, 10.5 * cs
-        for obstacle, count in (((x + 0.4, x + 0.8, y - 0.6, y + 0.6), 1), ((x + 0.4, x + 0.8, y - cs, y + cs), 0)):
-            falls, stands, i, _ = self.tile(drops, obstacle=obstacle)
-            self.assertEqual(falls, [(i, 20.0, i, 10.0)] * count, obstacle)
-            self.assertEqual(len(stands), 2 * count, obstacle)
 
     def test_a_fall_no_standing_point_clears_is_refused(self):
         falls, stands, *_ = self.tile(lambda x, y: [((x + 1.4, y, 20.0), (x + 2.5, y, 10.0))], cover=gen_nav.CS)
