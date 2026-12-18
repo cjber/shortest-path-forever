@@ -725,6 +725,64 @@ class LinkedPortalBoxTest(unittest.TestCase):
         self.assertEqual((own[i], own[j]), (0, 0), "the facing cells cannot cross between them")
 
 
+class WindingStepTest(unittest.TestCase):
+    """A layered step whose only walk winds inside its two cells costs the walk, not one grid step (#1754)."""
+
+    def rect(self, x0, x1, y0, y1, z):
+        pts = [(x0, y0, z), (x1, y0, z), (x1, y1, z), (x0, y1, z)]
+        c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
+        return {"pts": [p[:2] for p in pts], "plane": plane(pts, c), "c": c, "steep": False, "water": False}
+
+    def links(self, ramp):
+        # Two cells, each with ground at 0 and a floor at 8. The floors meet through the ramp's portals.
+        c = gen_nav.CELLS
+        i, j = 10 * c + 10, 11 * c + 10
+        polys = {
+            0: self.rect(79, 88, 79, 88, 0.0),
+            1: self.rect(80, 86, 80, 86, 8.0),
+            2: self.rect(80, 95, 86, 88, 8.0),
+            3: self.rect(88, 95, 80, 86, 8.0),
+            4: self.rect(88, 96, 79, 88, 0.0),
+        }
+        portal = {}
+        for a, b, p, q in [(0, 4, (88.0, 79.0), (88.0, 88.0)), *ramp]:
+            portal[(a, b)], portal[(b, a)] = (p, q), (q, p)
+        adj = defaultdict(set)
+        for a, b in portal:
+            adj[a].add(b)
+        layers = {
+            i: [(0.0, 1, (0, (83.0, 83.0))), (8.0, 1, (1, (83.0, 83.0)))],
+            j: [(0.0, 1, (4, (91.0, 83.0))), (8.0, 1, (3, (91.0, 83.0)))],
+        }
+        with (
+            patch.object(gen_nav, "TILES", {(0, 0): "tile"}),
+            patch.object(gen_nav, "NX", 1),
+            patch.object(gen_nav, "NY", 1),
+            patch.object(gen_nav, "CX0", 31),
+            patch.object(gen_nav, "CY0", 31),
+            patch.object(gen_nav, "GW", c),
+            patch.object(gen_nav, "GH", c),
+            patch.object(gen_nav, "X0", 0.0),
+            patch.object(gen_nav, "Y0", 0.0),
+            patch.object(gen_nav, "load_window", lambda window: (polys, adj, portal)),
+            patch.object(gen_nav, "rasterize_layers", return_value=layers),
+            patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
+        ):
+            return i, j, gen_nav.rasterize_tile((0, 0))[4]
+
+    def test_a_winding_ramp_costs_its_walk(self):
+        # Up the strip at y 86 and back down: 16.3 yards between the anchors, two cells' centres 8 apart.
+        i, j, links = self.links([(1, 2, (80.0, 86.0), (82.0, 86.0)), (2, 3, (92.0, 86.0), (94.0, 86.0))])
+        self.assertEqual([link[:4] for link in links], [(i, 8.0, j, 8.0), (j, 8.0, i, 8.0)])
+        for link in links:
+            self.assertIsInstance(link[4], gen_nav.Walk)
+            self.assertAlmostEqual(link[4], 10 + 2 * math.sqrt(10), places=6)
+
+    def test_a_straight_floor_step_keeps_the_grid_price(self):
+        i, j, links = self.links([(1, 3, (88.0, 80.0), (88.0, 86.0))])
+        self.assertFalse(any(isinstance(link[4], gen_nav.Walk) for link in links), links)
+
+
 class SliverTest(unittest.TestCase):
     """Map 0 tile (46, 34) poly 7089: a triangle whose float32 vertices are collinear in the horizontal plane."""
 
