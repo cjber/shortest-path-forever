@@ -35,8 +35,8 @@ local ARRIVE = 40
 
 ---@type SPFFollowState?
 local following
--- The newest position a refresh wants, and whether one is already waiting on a quiet frame.
----@type SPFPoint?
+-- The newest spot a refresh wants, and whether one is already waiting on a quiet frame.
+---@type { map: integer, x: number, y: number }?
 local pending
 local scheduled
 
@@ -55,13 +55,11 @@ local function Driver()
 	return driver
 end
 
--- The member's position as a journey point, or nil while the client cannot say: a member on
--- another map, one who has not loaded, or a position the client keeps back. The map fraction
--- is converted the way a map click is (JourneyInput.lua's WorldPoint), so the point is in the
--- frame the planner already uses.
+-- The member's map and 0-1 coordinates there, or nil while the client cannot say: a member on
+-- another map, one who has not loaded, or a position the client keeps back.
 ---@param unit string
----@return SPFPoint?
-function ns.FollowPoint(unit)
+---@return integer?, number?, number?
+local function MemberSpot(unit)
 	local map = C_Map.GetBestMapForUnit(unit)
 	if not map then
 		return nil
@@ -73,6 +71,19 @@ function ns.FollowPoint(unit)
 	local x, y = position:GetXY()
 	if not x or not y or (x == 0 and y == 0) then
 		-- The client answers 0, 0 for a unit it cannot place on that map.
+		return nil
+	end
+	return map, x, y
+end
+
+-- The member's position as a journey point, or nil while the client cannot say. The map fraction
+-- is converted the way a map click is (MapPoint.lua's WorldPoint), so the point is in the
+-- frame the planner already uses.
+---@param unit string
+---@return SPFPoint?
+local function FollowPoint(unit)
+	local map, x, y = MemberSpot(unit)
+	if not (map and x and y) then
 		return nil
 	end
 	return ns.WorldPoint(map, x, y)
@@ -106,9 +117,13 @@ end
 -- Point the journey at the member now. Called from a quiet frame only.
 local function Apply()
 	scheduled = nil
-	local point = pending
+	local spot = pending
 	pending = nil
-	if not (point and following) then
+	if not (spot and following) then
+		return
+	end
+	local point = ns.WorldPoint(spot.map, spot.x, spot.y)
+	if not point then
 		return
 	end
 	local label = Name()
@@ -142,7 +157,7 @@ function ns.StartFollowing(unit, throttle)
 	if not (UnitExists(unit) and not UnitIsUnit(unit, "player")) then
 		return false
 	end
-	local point = ns.FollowPoint(unit)
+	local point = FollowPoint(unit)
 	if not point then
 		ns.Notice(L["That player is not on a map you can see."])
 		return false
@@ -193,10 +208,14 @@ function ns.FollowTick(elapsed)
 	end
 	following.waiting = following.throttle
 	local here = Here()
-	local point = ns.FollowPoint(unit)
-	if not point then
+	local map, x, y = MemberSpot(unit)
+	if not (map and x and y) then
 		-- A member who steps into an instance or off the map keeps the journey where it was:
 		-- ending it under the player's feet would be worse than one stale destination.
+		return
+	end
+	local point = ns.WorldPosition(map, x, y)
+	if not point then
 		return
 	end
 	local close = here and Distance(here, point)
@@ -214,6 +233,6 @@ function ns.FollowTick(elapsed)
 		return
 	end
 	following.waiting = following.throttle
-	pending = point
+	pending = { map = map, x = x, y = y }
 	Request()
 end

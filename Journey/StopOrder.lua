@@ -25,7 +25,7 @@ local function Place(point)
 		and point.x <= 1
 		and point.y >= 0
 		and point.y <= 1
-		and ns.WorldPoint(point.map, point.x, point.y) ~= nil
+		and ns.WorldPosition(point.map, point.x, point.y) ~= nil
 end
 local function Count(list, limit)
 	if not Table(list) then

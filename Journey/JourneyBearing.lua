@@ -88,7 +88,12 @@ function Bearing.Update(driver, x, y, map, changed, replace, near, arrive, follo
 	end
 	local goal = current.goal
 	local final = not (ns.NextJourneyStop and ns.NextJourneyStop(goal))
-	if not goal.hold and not goal.entrance and near(goal, final and ns.db.arrivalDistance or nil) then
+	if
+		not goal.hold
+		and not goal.entrance
+		and ns.CanReachJourneyStop()
+		and near(goal, final and ns.db.arrivalDistance or nil)
+	then
 		arrive()
 		return
 	end

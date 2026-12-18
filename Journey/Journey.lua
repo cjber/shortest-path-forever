@@ -89,6 +89,9 @@ function ns.TravelPolicyChanged()
 	if ns.ItineraryChanged then
 		ns.ItineraryChanged(true)
 	end
+	if ns.ServicesChanged then
+		ns.ServicesChanged()
+	end
 	ns.WakeTravel()
 end
 
@@ -276,7 +279,8 @@ local function UpdateProgress()
 		return
 	end
 	local inside = goal.hold and ns.StopInside(goal)
-	local changed, riding, flying = ns.JourneyProgressChanged(goal, result, progress, inside)
+	local canReach = ns.CanReachJourneyStop()
+	local changed, riding, flying = ns.JourneyProgressChanged(goal, result, progress, inside, canReach)
 	if not changed then
 		return
 	end
@@ -292,12 +296,15 @@ local function UpdateProgress()
 		-- multi-stop route keep the fixed 15 yards.
 		local final = not (ns.NextJourneyStop and ns.NextJourneyStop(goal))
 		reach = final and ns.db.arrivalDistance or nil
-		if Near(goal, reach) then
+		if canReach and Near(goal, reach) then
 			Arrive()
 			return
 		end
 	end
-	if ns.AdvanceJourneyProgress(result.legs, progress, goal, riding, flying, Near, Guide, reach) or goal.entrance then
+	if
+		ns.AdvanceJourneyProgress(result.legs, progress, goal, riding, flying, Near, Guide, reach, not canReach)
+		or goal.entrance
+	then
 		return
 	end
 	Arrive()

@@ -134,11 +134,13 @@ PORTAL_NAMES = {
 # The Alliance-only Skyborne portal from Dalaran is absent from the classic-db AreaTrigger table.
 # Forever's travel guide documents it as one-way: the Stormwind return portal was removed (#684).
 # https://wow-travelcraft.com/guide.html
+# Only High Order Skyborne may take it: ChrRaces 95 (Windshaper Skyborne, the Horde side, shares its file name).
 SKYBORNE_PORTALS = [
     {
         "name": "Portal to Stormwind",
         "kind": "portal",
         "faction": "Alliance",
+        "raceID": 95,
         "from": {"map": 571, "x": 5807.06, "y": 506.244, "z": 657.576},
         "to": {"map": 0, "x": -8842.09, "y": 626.358, "z": 94.087},
         "seconds": 5,
@@ -766,6 +768,27 @@ def assignment(name, value):
     return ["-- stylua: ignore", name + " = " + render(value), ""]
 
 
+def add_lift_boarding(docks, routes):
+    # The shaft centre belongs to the timetable. Terrain generation locates the static lip where a walk ends.
+    lift_stops = {stop["dock"] for route in routes.values() if route["kind"] == "lift" for stop in route["stops"]}
+    origins = {}
+    for key in lift_stops:
+        dock = docks[key]
+        origin = (dock["map"], *(float(lua(dock[k])) for k in ("x", "y", "z")))
+        origins.setdefault(origin, []).append(key)
+
+    with (ROOT / "tools/lift_boarding.csv").open() as stream:
+        for row in csv.DictReader(stream):
+            map_id = int(row["map"])
+            origin = (map_id, *(float(row[k]) for k in ("x", "y", "z")))
+            matches = origins.pop(origin, [])
+            if len(matches) != 1:
+                raise ValueError(
+                    f"Lift boarding row {origin} requires exactly one unused lift dock, found {len(matches)}"
+                )
+            docks[matches[0]]["walk"] = location(map_id, (float(row[k]) for k in ("lip_x", "lip_y", "lip_z")))
+
+
 def transport_output(docks, routes):
     lines = header("TransportAnimation + classic-db gameobject spawns; milliseconds, world yards.")
     lines += [
@@ -829,6 +852,7 @@ def main():
     passages = portals(triggers, teleports)
     walks = hops(triggers, teleports)
     doors = entrances(triggers, instance_triggers | forever_doors(triggers), instance_maps, tables["UiMapAssignment"])
+    add_lift_boarding(docks, routes)
     transport_lines = transport_output(docks, routes)
     covered = sum(not p.get("estimated") for p in paths)
     taxi_lines = header("TaxiNodes/TaxiPath/TaxiPathNode; InFlight classic directed durations (seconds).")
@@ -859,7 +883,8 @@ def main():
         "-- Hops within one walking place (Stormwind's Wizard's Sanctum 702/704) are ns.Hops below, not portals.",
         "-- Also excludes the unused vault 107/109 (map 35), the Leap of Faith fall 943, and PvP barracks",
         "-- 2527-2534, which have no AreaTrigger in this build.",
-        "-- Skyborne Dalaran -> Stormwind: manually mapped Alliance-only portal; the return portal was removed.",
+        "-- Skyborne Dalaran -> Stormwind: manually mapped High Order Skyborne portal (ChrRaces 95); the return",
+        "-- portal was removed.",
         "-- https://wow-travelcraft.com/guide.html (Alliance portal; Horde Skyborne has no Dalaran portal).",
         "",
         "-- stylua: ignore",
@@ -870,7 +895,7 @@ def main():
             f"\t-- Source: AreaTrigger {trigger} -> classic-db areatrigger_teleport {trigger}.",
             "\t" + render(portal, 1) + ",",
         ]
-    portal_lines += ["\t-- Forever Skyborne portal thresholds; the documented route is Alliance-only."]
+    portal_lines += ["\t-- Forever Skyborne portal thresholds; only High Order Skyborne may take it."]
     portal_lines += ["\t" + render(portal, 1) + "," for portal in SKYBORNE_PORTALS]
     portal_lines += ["}", ""]
     portal_lines += [

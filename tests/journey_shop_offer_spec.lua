@@ -41,6 +41,7 @@ for _, file in ipairs({
 	"UI/NearbyRank.lua",
 	"UI/NearbyIndex.lua",
 	"UI/Nearby.lua",
+	"UI/NearbyChoice.lua",
 }) do
 	driver.load(file)
 end
@@ -124,7 +125,7 @@ ns.Path.FindMany = many
 local function ui(point)
 	return 0.5 - point.y / 50000, 0.5 - point.x / 50000
 end
-local place = { map = 1453, id = 5482, name = "Stephen Ryback" }
+local place = { map = 1453, id = 5482, name = "Stephen Ryback", world = ryback }
 place.x, place.y = ui(ryback)
 local from = {}
 from.x, from.y = ui(shop)
@@ -206,7 +207,7 @@ drain()
 ns.Hazards.Profile, driver.env.geterrorhandler = profile, handler
 assert(answered, "a failed grouping answers with no walks")
 -- A place the map cannot project yet is asked again by the next measure, not left out for the session.
-local other = { map = 1453, id = 1, name = "later" }
+local other = { map = 1453, id = 1, name = "later", world = ryback }
 other.x, other.y = place.x, place.y
 local worldPoint = ns.WorldPoint
 ns.WorldPoint = function() end
@@ -222,7 +223,7 @@ end, 1453, from.x, from.y)
 drain()
 assert(later, "a projection that failed once is tried again")
 -- The lower-bound plan to Ironforge already takes transport. It never enters a walk batch.
-local ironforge = { id = 6, map = 1453, name = "Ironforge" }
+local ironforge = { id = 6, map = 1453, name = "Ironforge", world = ns.TaxiNodes[6] }
 ironforge.x, ironforge.y = ui(ns.TaxiNodes[6])
 local pruned
 ns.Path.FindMany = function()

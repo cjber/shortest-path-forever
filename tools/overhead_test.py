@@ -6,7 +6,7 @@ from pathlib import Path
 from struct import pack
 from tempfile import TemporaryDirectory
 
-from tools.baker.overhead import ClusterSurfaces
+from tools.baker.overhead import ClusterSurfaces, crosses_standing_column
 
 
 def flat_terrain(height):
@@ -59,6 +59,64 @@ class OverheadTest(unittest.TestCase):
         sampler = self.build(0)
         sampler.terrain.height = lambda u, v: int(u * 128) % 128 + int(v * 128) % 128
         self.assertEqual(sampler.terrain_at(sampler.x0, sampler.y0), 254)
+
+    def test_terrain_separates_outdoor_flank_but_preserves_cave_and_hole(self):
+        sampler = self.build(0)
+        a, b = (-1.0, -1.0), (-9.0, -1.0)
+        sampler.terrain.height = lambda u, v: u * 1600 / 3
+        self.assertTrue(sampler.buries_floor(a, b, 3, 3))
+        self.assertFalse(sampler.buries_floor(a, b, -2, -2))  # both ends beneath intact terrain
+        self.assertFalse(sampler.buries_floor(b, a, 3, 3))  # emerging on the lower side
+        sampler.terrain.holes = b"\1"
+        self.assertTrue(sampler.buries_floor(a, b, 5, 5))
+        sampler.terrain.height = lambda u, v: None if 4 < u * 1600 / 3 < 8.4 else u * 1600 / 3
+        self.assertFalse(sampler.buries_floor(a, b, 5, 5))
+
+    def test_a_mesh_stands_on_the_floor_inside_its_clearance_but_not_on_a_higher_one(self):
+        sampler = self.build(5, 8)
+        point = (-1, -1)
+        self.assertEqual(sampler.standing_level(*point, 3.9), 5)
+        self.assertEqual(sampler.standing_level(*point, 3.4), 3.4)  # the floor is another storey
+        self.assertEqual(sampler.standing_level(*point, 5.25), 5.25)
+        self.assertEqual(sampler.standing_level(*point, -0.5), 0)  # bare terrain
+
+    def test_walkable_slope_does_not_block_its_own_clearance(self):
+        sampler = self.build(0)
+        sampler.terrain.height = lambda u, v: u * 1600 / 3 * 0.25
+        a, b = (-1, -1), (-5, -1)
+        self.assertFalse(sampler.buries_floor(a, b, 0.25, 1.25))
+        ramp = ((0, -3, 0), (-8, -3, 2), (-4, 3, 1))
+        self.assertFalse(crosses_standing_column(ramp, a, b, 0.25, 1.25))
+        rail = ((-3, -2, 0.75), (-3, 0, 0.75), (-3, -1, 2.75))
+        self.assertTrue(crosses_standing_column(rail, a, b, 0.25, 1.25))
+
+    def test_a_riser_no_taller_than_a_step_is_climbed_but_a_taller_face_is_a_wall(self):
+        # Undercity's canal curb: a floor rises 1.9 yards to a ledge in one riser the native mesh climbs (#1634).
+        sampler = self.build(0)
+        a, b = (-1, -1), (-5, -1)
+
+        def riser(top):
+            (ax, ay, az), (bx, by, bz), (cx, cy, cz) = (-3, -3, 0), (-3, 1, 0), (-3, -1, top)
+            face = (ax, ay, az, bx - ax, by - ay, bz - az, cx - ax, cy - ay, cz - az, 0)
+            sampler.bins = {sampler.cell(-3, -1): [face]}
+
+        riser(1.9)
+        self.assertFalse(sampler.blocks_anchor(a, b, 0, 1.9))
+        riser(2.1)
+        self.assertTrue(sampler.blocks_anchor(a, b, 0, 2.1))
+        riser(2.5)  # higher than the upper floor plus a voxel: a wall, not the step's riser
+        self.assertTrue(sampler.blocks_anchor(a, b, 0, 1.9))
+        riser(1.9)  # a step-high face between two level floors is a wall
+        self.assertTrue(sampler.blocks_anchor(a, b, 0, 0))
+
+    def test_a_ridge_can_block_the_sweep_between_two_clear_ends(self):
+        sampler = self.build(0)
+        side = 1600 / 3 / 128
+        sampler.terrain.height = lambda u, v: 6 - abs(u * 128 - 1) * 6
+        self.assertTrue(sampler.buries_floor((-side / 4, -1), (-side * 1.75, -1), 3, 3))
+        sampler.terrain.holes = b"\1"
+        sampler.terrain.height = lambda u, v: None if u * 128 < 1 else 6 - (u * 128 - 1) * 6
+        self.assertFalse(sampler.buries_floor((-side / 4, -1), (-side * 1.75, -1), 3, 3))
 
     def test_building_interior(self):
         sampler = self.build(0, 7)

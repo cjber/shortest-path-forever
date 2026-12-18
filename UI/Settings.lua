@@ -849,11 +849,29 @@ ns.Init(function()
 	)
 
 	Settings.RegisterAddOnCategory(category)
+	local resumeGuide = {
+		restedxp = ns.ResumeRestedXP,
+		guidelime = ns.ResumeGuidelime,
+		openxp = ns.ResumeOpenXP,
+		dugi = ns.ResumeDugi,
+		mountbound = ns.ResumeMountbound,
+	}
+	local resumeUsage = L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"]
 	SLASH_SHORTESTPATHFOREVER1 = "/path"
 	SLASH_SHORTESTPATHFOREVER2 = "/shortestpath"
 	SlashCmdList.SHORTESTPATHFOREVER = function(message)
 		-- TomTom's /way line, which works whether or not /way itself is free.
 		if ns.core.Report.Command(message) then
+			return
+		end
+		if message == "resume" or message:match("^resume%s") then
+			local guide = message:match("^resume%s+(%S+)%s*$")
+			local resume = guide and resumeGuide[guide:lower()]
+			if not resume then
+				ns.Print(resumeUsage)
+			elseif not resume() then
+				ns.Print(L["That guide has no step to follow."])
+			end
 			return
 		end
 		if message == "stops" then
@@ -913,6 +931,7 @@ ns.Init(function()
 			return
 		elseif message == "help" then
 			ns.Print(L["/path clear - end the current journey"])
+			ns.Print(resumeUsage)
 			ns.Print(L["/path farm - choose recorded gathering locations"])
 			ns.Print(L["/path trail - switch the ground trail on or off"])
 			ns.Print(L["/path report - show a report to copy into a bug report"])

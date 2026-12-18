@@ -30,7 +30,7 @@ local function Copy(point)
 	then
 		return nil
 	end
-	local world = ns.WorldPoint(map, x, y)
+	local world = ns.WorldPosition(map, x, y)
 	world = world and ns.InstanceEntrance(world)
 	if not world then
 		return nil

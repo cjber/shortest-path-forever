@@ -27,13 +27,18 @@ local function InsideQuestArea(point)
 	return answer
 end
 
+-- Use the client's travel state: a flight or vehicle can cross the stop while its rider cannot get off there.
+function ns.CanReachJourneyStop()
+	return not (UnitOnTaxi("player") or IsFlying() or UnitInVehicle("player"))
+end
+
 -- Whether the player stands in a held stop's objective area. A stop that names the quests it stands for is
 -- answered by the client's own blob state, which is what its minimap draws and the player sees; a client that
 -- withholds or does not have it, and a stop the guide only has circles for, falls back to the shapes and radius.
 ---@param point SPFPoint?
 ---@return boolean
 function ns.StopInside(point)
-	if not (point and point.hold) then
+	if not (point and point.hold and ns.CanReachJourneyStop()) then
 		return false
 	end
 	local inside = InsideQuestArea(point)

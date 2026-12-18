@@ -69,10 +69,12 @@ assert(flights:GetNumActive() == 1 and flights.active[1] == easternPin and easte
 companionVisible = false
 zoom = hostZoom
 mapTick()
+mapTick()
 assert(flights:GetNumActive() == 2 and easternPin.pressed, "Hiding the companion pin restores the SPF flight pin")
 assert(queries == initialQueries and projections == initialProjections,
 	"Companion changes reuse taxi queries and world projections")
 viewRect = { left = 1, right = 2.25, top = 0, bottom = 1 }
+mapTick()
 mapTick()
 assert(flights:GetNumActive() == 1, "Panning updates flight pins with the same host map")
 local flight = flights.active[1]
@@ -82,8 +84,10 @@ assert(flight.poiInfo.nodeID == 2 and flightX == 1.5 and flightY == 0.5, "The pi
 local halfWidth = easternPin:GetWidth() * easternPin:GetScale() / (2 * canvas:GetWidth())
 viewRect.left = flightX + halfWidth / 2
 mapTick()
+mapTick()
 assert(flights:GetNumActive() == 1 and flights.active[1] == easternPin, "A partly visible flight icon stays drawn")
 viewRect.left = flightX + halfWidth * 2
+mapTick()
 mapTick()
 assert(flights:GetNumActive() == 0, "A flight icon fully outside the view is removed")
 stitched = false
@@ -177,8 +181,9 @@ function canvas:GetChildren()
 end
 local mirror = CreateFrame("Button", nil, canvas)
 mirror.u, mirror.v, mirror.look = x, y, { atlas = "Waypoint-MapPin-Tracked" }
+-- An idle canvas is read every second, so each check steps past that poll.
 local function scanMap()
-	T = T + 0.25
+	T = T + 1
 	mapTick()
 end
 scanMap()

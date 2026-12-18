@@ -207,7 +207,7 @@ local function Load(options)
 	ns.OpenWorldMap = function()
 		return true
 	end
-	ns.WorldPoint = function(_, x, y)
+	ns.WorldPosition = function(_, x, y)
 		return { map = 1, x = x * 1000, y = y * 1000 }
 	end
 	ns.Path = {
@@ -235,6 +235,7 @@ local function Load(options)
 	setfenv(assert(loadfile("UI/NearbyRank.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/NearbyIndex.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/Nearby.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyChoice.lua")), env)("ShortestPathForever", ns)
 	local requests = 0
 	local read = ns.NearbyQuestie.Read
 	ns.NearbyQuestie.Read = function(...)

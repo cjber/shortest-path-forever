@@ -4,12 +4,25 @@ local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns, env = driver.ns, driver.env
 local played = {}
 local warnings, flashes, ticks = {}, 0, {}
+local createFrame, banner = env.CreateFrame, nil
+env.CreateFrame = function(kind, name, parent, template)
+	local frame = createFrame(kind, name, parent, template)
+	if kind == "MessageFrame" then
+		assert(parent == env.UIParent and not template and not banner, "alerts share one private message frame")
+		banner = frame
+		function frame.AddMessage(_, text, r, g, b)
+			assert(r == 1 and g == 0.28 and b == 0, "raid warning colour")
+			warnings[#warnings + 1] = text
+		end
+	end
+	return frame
+end
 env.RaidWarningUtil = {
-	AddMessage = function(text)
-		warnings[#warnings + 1] = text
+	AddMessage = function()
+		error("alert wrote to the shared raid warning frame")
 	end,
 }
-env.ChatTypeInfo = { RAID_WARNING = {} }
+env.ChatTypeInfo = { RAID_WARNING = { r = 1, g = 0.28, b = 0 } }
 env.FlashClientIcon = function()
 	flashes = flashes + 1
 end
@@ -101,7 +114,7 @@ driver.move({ map = 1, x = 0, y = -800 })
 driver.update(0.1)
 assert(not ns.HasJourney() and #played == 5, "a guide's route you took over pings")
 
--- An unknown flight master gets one plan warning, then one more on approach, through the same raid-warning banner
+-- An unknown flight master gets one plan warning, then one more on approach, through the same private banner
 -- and taskbar flash as the timed transport alerts. No sound is guessed for a flight master.
 local unknown = { mode = "walk", to = { id = 9001, map = 1, x = 1000, y = 0, undiscovered = true } }
 local plan = { legs = { unknown } }
@@ -154,5 +167,19 @@ for _, tick in ipairs(ticks) do
 	tick()
 end
 assert(#warnings == 1, "the reminder option turns off banners")
+
+-- A timed departure keeps its own sound and taskbar flash beside the private banner.
+ns.CurrentRide = function() end
+ns.Timetable.Departures = function()
+	return { { route = 99, kind = "boat", known = true, arriveIn = 30000 } }
+end
+ns.Timetable.Destination = function()
+	return "Menethil Harbor"
+end
+for _, tick in ipairs(ticks) do
+	tick(1, 12)
+end
+assert(#warnings == 2 and warnings[2]:find("Menethil Harbor", 1, true) and flashes == 4, "boat banner and flash")
+assert(#played == 6 and played[6].file == 566652 and played[6].channel == "Master", "the ship's own bell")
 
 print("alert_spec: ok")

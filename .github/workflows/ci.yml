@@ -12,7 +12,8 @@ permissions:
   contents: read
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  # A draft run skips its jobs, so it gets its own group: queued second, it would cancel the real run.
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}${{ github.event.pull_request.draft && '-draft' || '' }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
@@ -58,7 +59,10 @@ jobs:
       - run: python3 tools/check_api_docs.py
       - run: python3 -m tools.forever_tools.specs
       - run: luajit tools/audit_slope.lua --check
-      - run: luajit tools/check_trail_coverage.lua
+      - name: Trail coverage, the cities side by side
+        run: |
+          printf '%s\n' Stormwind Ironforge Undercity Orgrimmar 'Thunder Bluff' Darnassus |
+            xargs -P 4 -I{} luajit tools/check_trail_coverage.lua {}
       # The native client simulator: real Blizzard UI under LuaJIT with the full TOC, failing on errors and
       # gamepad-interface taint. Its UI source and client data are fetched at a pinned build and cached.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -123,7 +127,7 @@ jobs:
       - uses: cjber/forever-core/.github/actions/toolchain@bf018c8b0703221fb9d65773c4fb0b3b4b98b5db # main
         with:
           tools: lua
-      - run: python3 -m unittest tools.bake_inputs_test tools.bake_tiles_test tools.gen_nav_test tools.refresh_nav_graph_test tools.check_nav_test tools.nav_reference_test tools.audit_slope_test tools.check_trail_coverage_test
+      - run: python3 -m unittest tools.bake_inputs_test tools.bake_tiles_test tools.gen_nav_test tools.refresh_nav_graph_test tools.check_nav_test tools.nav_reference_test tools.audit_slope_test tools.check_trail_coverage_test tools.route_truth_test
 
   bake-native:
     if: github.event_name != 'pull_request' || !github.event.pull_request.draft

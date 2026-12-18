@@ -49,6 +49,10 @@ local ns = {
 		return 10
 	end,
 	Init = function() end,
+	NearbyChoice = {
+		SHORTLIST = 5,
+		Travel = function() end,
+	},
 	db = { nearbyTab = true, townServices = "off" },
 	L = setmetatable({}, {
 		__index = function(_, key)
@@ -133,6 +137,7 @@ ns.Art = {
 	Band = function() end,
 	CoverFrame = function() end,
 }
+local onReady
 local catalogueState, demandCalls, catalogueReads = "idle", 0, 0
 local sectionReads = 0
 ns.NearbyServices = {
@@ -180,6 +185,10 @@ ns.NearbyServices = {
 	MeasureWalks = function(_, callback)
 		callback({})
 	end,
+	Pause = function() end,
+	Holds = function()
+		return false
+	end,
 	Cancel = function(job)
 		ns.Path.Cancel(job)
 	end,
@@ -209,7 +218,9 @@ ns.NearbyServices = {
 	Navigate = function(key, place)
 		navigated = { key = key, place = place }
 	end,
-	OnReady = function() end,
+	OnReady = function(fn)
+		onReady = fn
+	end,
 }
 ns.core = { SafeCall = function() end }
 local QuestLogTabs = {
@@ -306,7 +317,10 @@ local env = setmetatable({
 }, { __index = _G })
 env._G = env
 env.ForeverCore = { QuestLogTabs = QuestLogTabs }
+setfenv(assert(loadfile("UI/ServicesRow.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("UI/ServicesPanel.lua")), env)("ShortestPathForever", ns)
+-- ServicesChanged before Blizzard_WorldMap loads must be a safe no-op.
+ns.ServicesChanged()
 assert(loaded, "the panel waits for Blizzard_WorldMap")
 loaded()
 panel = ns.registered and ns.registered.spec.panel
@@ -638,3 +652,195 @@ for outcome, message in pairs({
 	assert(calls == 2 and reads == 1, "reopening does not retry " .. outcome)
 end
 print("services_panel: direct tab demand, ordering and unavailable status: ok")
+
+-- A group whose providers all stand on another continent: before the planner has priced any of them the row names
+-- the group and its pending state, never the first candidate's name; a click then plans, and once the planner has
+-- failed for every candidate the row says there is no way and starts nothing.
+ns.NearbyServices.State = function()
+	return "ready"
+end
+ns.NearbyServices.Request = function() end
+ns.registered.spec.shown(true)
+local farPlace = { id = 9, name = "Far alchemist", title = "Alchemy Trainer", map = 200, x = 0.5, y = 0.5 }
+local farGroup = { section = "trainers", key = "profession:171", label = "Alchemy", icon = "Profession" }
+local services = ns.NearbyServices
+local origSections, origShortlist, origMeasureWalks, origRank =
+	services.Sections, services.Shortlist, services.MeasureWalks, services.Rank
+local rankAnswer, rankReason
+local travelled, noticed
+ns.Notice = function(text)
+	noticed = text
+end
+ns.NearbyChoice = {
+	SHORTLIST = 5,
+	Travel = function(key, world, query)
+		travelled = { key = key, world = world, query = query }
+	end,
+}
+services.Sections = function()
+	return {
+		{
+			section = "trainers",
+			label = "Trainers",
+			count = 1,
+			collapsed = false,
+			rows = { { id = "profession:171", group = farGroup, npc = farPlace, foreign = true } },
+		},
+	}
+end
+services.Shortlist = function()
+	return { farPlace }
+end
+services.MeasureWalks = function(_, callback)
+	callback({})
+end
+services.Rank = function()
+	return {
+		best = rankAnswer and farPlace,
+		seconds = rankAnswer,
+		reason = rankReason,
+		exact = rankAnswer ~= nil,
+		Step = function()
+			return rankAnswer and farPlace, rankAnswer, false
+		end,
+	}
+end
+services.Navigate = function(key, place)
+	navigated = { key = key, place = place }
+end
+local function farRow()
+	for _, f in ipairs(created) do
+		if f.key == "profession:171" and f.Item then
+			return f
+		end
+	end
+end
+search:SetText("alchemy")
+local row = assert(farRow(), "the far group's row is built")
+assert(row.Label.text == "Alchemy" and row.Detail.text == "Finding the fastest way…", "the row waits on the planner")
+assert(row.place == nil and row.Time.text == "", "and names no NPC or time before the planner answers")
+row.scripts.OnClick(row)
+assert(travelled and travelled.key == "profession:171", "a click while waiting plans through the ranking")
+assert(not navigated, "and starts no journey to the first candidate")
+-- A pass still waiting on its walks is not a refusal, even with no estimate yet.
+services.MeasureWalks = function(_, callback)
+	callback({}, { [farPlace] = 5 })
+end
+rankAnswer = nil
+search:SetText("alche")
+pump()
+row = assert(farRow())
+assert(row.Detail.text == "Finding the fastest way…" and not row.unreachable, "an undecided pass keeps waiting")
+travelled = nil
+row.scripts.OnClick(row)
+assert(travelled, "and a click still plans through the ranking")
+services.MeasureWalks = function(_, callback)
+	callback({})
+end
+rankAnswer, rankReason = nil, "unreachable"
+search:SetText("alchemy")
+pump()
+assert(row.Detail.text == "No way there from here.", "no way to any candidate says so on the row")
+assert(row.unreachable and row.place == nil, "and names no NPC")
+travelled, navigated, noticed = nil, nil, nil
+row.scripts.OnClick(row)
+assert(
+	noticed == "No way there from here." and not navigated and not travelled,
+	"a click then says so and does nothing"
+)
+rankAnswer = 60
+search:SetText("alchem")
+pump()
+row = assert(farRow())
+assert(row.place == farPlace and row.Time.text == "1:00", "a found way names the planner's NPC and time")
+assert(row.Detail.text == "Far alchemist", "with that NPC's name")
+navigated = nil
+row.scripts.OnClick(row)
+assert(navigated and navigated.key == "profession:171" and navigated.place == farPlace, "and a click goes there")
+print("services_panel: a row abroad waits, says when there is no way, then names the planner's choice: ok")
+
+-- A transient answer (loading or combat) leaves a foreign row undecided; the refresh tick ranks it again once
+-- nothing is running even though the finished walk measure still Holds.
+local origHolds = services.Holds
+services.Holds = function()
+	return true
+end
+services.MeasureWalks = function(_, callback)
+	return ns.Path.Run(function()
+		callback({})
+	end)
+end
+rankAnswer, rankReason = nil, nil
+search:SetText("alchemist")
+pump()
+row = assert(farRow())
+assert(row.Detail.text == "Finding the fastest way…" and not row.unreachable, "transient answer stays pending")
+rankAnswer = 45
+for _ = 1, 10 do
+	tickers[#tickers].callback()
+end
+pump()
+row = assert(farRow())
+assert(
+	row.place == farPlace and row.Time.text == "0:45",
+	"refresh tick re-ranks an undecided foreign row once nothing is running"
+)
+services.Holds = origHolds
+
+-- ServicesChanged clears and ranks again when the panel is visible (policy changes, rebuilt index, profession filter).
+rankAnswer, rankReason = nil, "unreachable"
+search:SetText("alchemists")
+pump()
+row = assert(farRow())
+assert(row.Detail.text == "No way there from here.", "the row is settled with no way")
+ns.ServicesChanged()
+row = assert(farRow())
+assert(
+	row.Detail.text == "Finding the fastest way…" and not row.unreachable,
+	"ServicesChanged clears the answer and ranks again"
+)
+
+-- A rebuilt index (a level-up outgrowing a trainer) clears the chosen NPC.
+rankAnswer, rankReason = 60, nil
+search:SetText("alchemis")
+pump()
+assert(assert(farRow()).place == farPlace, "the row has its NPC")
+assert(onReady, "the panel registered for index rebuilds")
+onReady()
+row = assert(farRow())
+assert(row.place == nil and row.Detail.text == "Finding the fastest way…", "a rebuilt index clears the row")
+pump()
+
+-- Turning on "Only my professions" in SettingsMapMarks clears and ranks again; RefreshServiceFilters (map checkboxes)
+-- only refreshes and keeps the chosen NPC.
+rankAnswer, rankReason = 60, nil
+search:SetText("alchemi")
+pump()
+assert(assert(farRow()).place == farPlace, "the row has its NPC")
+ns.RefreshMap = function() end
+setfenv(assert(loadfile("UI/SettingsMapMarks.lua")), env)("ShortestPathForever", ns)
+local onlyProfCallback
+ns.SettingsMapMarks.Register({
+	Page = function() end,
+	Section = function() end,
+	Scale = function() end,
+	Dropdown = function() end,
+	Checkbox = function(key, _, _, onChanged)
+		if key == "onlyMyProfessions" then
+			onlyProfCallback = onChanged
+		end
+	end,
+})
+assert(onlyProfCallback, "SettingsMapMarks registers onlyMyProfessions")
+ns.db.onlyMyProfessions = true
+ns.RefreshServiceFilters()
+assert(assert(farRow()).place == farPlace, "RefreshServiceFilters keeps the chosen NPC")
+onlyProfCallback()
+row = assert(farRow())
+assert(row.place == nil and row.Detail.text == "Finding the fastest way…", "the profession setting clears the row")
+pump()
+ns.RefreshServiceFilters()
+assert(assert(farRow()).place == farPlace, "the map checkboxes keep the answer")
+services.Sections, services.Shortlist, services.MeasureWalks, services.Rank =
+	origSections, origShortlist, origMeasureWalks, origRank
+ns.db.onlyMyProfessions = false

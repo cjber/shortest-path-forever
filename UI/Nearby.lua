@@ -65,9 +65,6 @@ local STATUS = {
 	missing = L["Nearby services need the QuestieDB addon."],
 	failed = L["Nearby services could not read QuestieDB."],
 }
--- A service's closest few by straight line: enough to include the one a boat or flight reaches sooner than the
--- closest walk, without planning every spawn on the continent.
-local SHORTLIST = 5
 -- A group list can run past the screen edge (a capital city sells dozens), and a menu never clamps to the screen,
 -- so it scrolls past this many rows the way Blizzard's own long menus do (Blizzard_Menu SetScrollMode).
 local MENU_ROW, MENU_ROWS = 20, 20
@@ -75,17 +72,22 @@ local MENU_ROW, MENU_ROWS = 20, 20
 -- What put an NPC in a group (defined below, after the index is built), and the goods a row names.
 local Items, Goods
 
--- Every NPC of a group on the player's continent that a folded query matches, or all of them with an empty query.
--- A group label, an NPC's name or title, or the name of an item that puts the NPC in the group each count.
-local function Matching(key, world, query)
+-- Every NPC of a group on `map` (or off `map` when `abroad` is true) that a folded query matches, or nil with an
+-- empty query. A group label, an NPC's name or title, or the name of an item that puts the NPC in the group count.
+---@param key string
+---@param query string
+---@param map number
+---@param abroad? boolean
+---@return table<integer, boolean>?
+local function Matching(key, query, map, abroad)
 	if query == "" then
 		return nil
 	end
 	local matching = {}
-	local labelHit = query ~= "" and Contains(Fold((groupByKey[key] or {}).label), query)
+	local labelHit = Contains(Fold((groupByKey[key] or {}).label), query)
 	for _, place in ipairs(index[key] or {}) do
-		if place.world.map == world.map then
-			local hit = query == "" or labelHit or Contains(Fold(place.name), query)
+		if (place.world.map == map) ~= (abroad == true) then
+			local hit = labelHit or Contains(Fold(place.name), query)
 			if not hit then
 				hit = Contains(Fold(place.title), query)
 			end
@@ -103,6 +105,18 @@ local function Matching(key, world, query)
 		end
 	end
 	return matching
+end
+
+-- Whether a place passes the profession filter and query match for `key`. Shared by BestTier and Shortlist so a
+-- better tier is never picked from a vendor Shortlist hides.
+---@param key string
+---@param place SPFNearbyPlace
+---@param matching? table<integer, boolean>
+---@return boolean
+local function Eligible(key, place, matching)
+	local items = vendorItems[key]
+	return ns.NearbyProfessions.Shown(groupByKey[key], place, items and items[place.id])
+		and (not matching or matching[place.id] == true)
 end
 
 local function PlayerLevel()
@@ -154,7 +168,7 @@ local function BestTier(key, world, folded, matching, reach)
 		return nil
 	end
 	local function Gap(place)
-		if place.world.map == world.map and (not matching or matching[place.id]) then
+		if place.world.map == world.map and Eligible(key, place, matching) then
 			return math.sqrt((place.world.x - world.x) ^ 2 + (place.world.y - world.y) ^ 2)
 		end
 	end
@@ -207,6 +221,63 @@ local function Hostile(world)
 	return info ~= nil and info.city ~= nil and info.city ~= faction
 end
 
+-- The closest `limit` eligible places on this continent for `key`, plus a foreign predicate when this continent has
+-- none. Matches this continent first, and folds foreign places only when `#list == 0` (once per call). Tiered groups
+-- abroad keep only vendors with a usable tier for the player's level.
+---@param key string
+---@param world SPFPoint
+---@param limit integer
+---@param query? string
+---@param tier? integer
+---@return SPFNearbyPlace[], SPFKeeper?
+local function Here(key, world, limit, query, tier)
+	local folded = Fold(query)
+	local matching = Matching(key, folded, world.map)
+	tier = tier or BestTier(key, world, folded, matching, TIER_REACH)
+	local list, gaps = {}, {}
+	---@param place SPFNearbyPlace
+	---@param gap number
+	local function Insert(place, gap)
+		local last = #list
+		if last < limit or gap < gaps[last] or (gap == gaps[last] and place.id < list[last].id) then
+			local at = last + 1
+			while at > 1 and (gaps[at - 1] > gap or (gaps[at - 1] == gap and list[at - 1].id > place.id)) do
+				at = at - 1
+			end
+			table.insert(list, at, place)
+			table.insert(gaps, at, gap)
+			if #list > limit then
+				list[#list], gaps[#gaps] = nil, nil
+			end
+		end
+	end
+	for _, place in ipairs(index[key] or {}) do
+		if
+			place.world.map == world.map
+			and Eligible(key, place, matching)
+			and (not tier or Tier(key, place.id) == tier)
+		then
+			Insert(place, (place.world.x - world.x) ^ 2 + (place.world.y - world.y) ^ 2)
+		end
+	end
+	if #list > 0 then
+		return list
+	end
+	local foreignMatching = Matching(key, folded, world.map, true)
+	local usable = TIERED[key] and PlayerLevel() ~= nil
+	---@param place SPFNearbyPlace
+	---@return boolean
+	local function KeptForeign(place)
+		return Eligible(key, place, foreignMatching)
+			and (tier and Tier(key, place.id) == tier or not tier and (not usable or Tier(key, place.id) ~= nil))
+	end
+	return list, KeptForeign
+end
+
+-- The closest `limit` places that keep the query and the tier on this continent. A group with none standing here is
+-- offered every eligible place on the other continents instead, ordered by id: the panel and the menu then have the
+-- planner's own journey time decide the winner among all of them, so no provider is dropped before it is priced.
+-- Dungeon and raid doors keep this continent only: their section is a list of what is around you.
 ---@param key string
 ---@param world SPFPoint
 ---@param limit integer
@@ -214,39 +285,25 @@ end
 ---@param tier? integer the tier to keep, in place of the best one around you
 ---@return SPFNearbyPlace[]
 local function Shortlist(key, world, limit, query, tier)
-	local list, gaps = {}, {}
-	local folded = Fold(query)
-	local matching = Matching(key, world, folded)
-	tier = tier or BestTier(key, world, folded, matching, TIER_REACH)
-	local group = groupByKey[key]
-	local items = vendorItems[key]
-	for _, place in ipairs(index[key] or {}) do
-		if
-			ns.NearbyProfessions.Shown(group, place, items and items[place.id])
-			and place.world.map == world.map
-			and (not matching or matching[place.id])
-			and (not tier or Tier(key, place.id) == tier)
-		then
-			local gap = (place.world.x - world.x) ^ 2 + (place.world.y - world.y) ^ 2
-			local last = #list
-			if last < limit or gap < gaps[last] or (gap == gaps[last] and place.id < list[last].id) then
-				local at = last + 1
-				while at > 1 and (gaps[at - 1] > gap or (gaps[at - 1] == gap and list[at - 1].id > place.id)) do
-					at = at - 1
-				end
-				table.insert(list, at, place)
-				table.insert(gaps, at, gap)
-				if #list > limit then
-					list[#list], gaps[#gaps] = nil, nil
-				end
-			end
-		end
+	local list, keptForeign = Here(key, world, limit, query, tier)
+	if keptForeign then
+		return ns.NearbyChoice.Foreign(index[key] or {}, world, keptForeign)
 	end
 	return list
 end
 
-local function Nearest(key, world)
-	return Shortlist(key, world, 1)[1]
+-- The nearest eligible place on this continent, or the first eligible placeholder abroad without sorting all of them.
+---@param key string
+---@param world SPFPoint
+---@param query? string
+---@param tier? integer
+---@return SPFNearbyPlace?
+local function First(key, world, query, tier)
+	local list, keptForeign = Here(key, world, 1, query, tier)
+	if keptForeign then
+		return ns.NearbyChoice.FirstForeign(index[key] or {}, world, keptForeign)
+	end
+	return list[1]
 end
 
 -- Whether this character would go out of its way for a group's goods: food always, drink with a mana bar, and
@@ -275,7 +332,7 @@ local function Better(key, world, query)
 		return nil
 	end
 	local folded = Fold(query)
-	local matching = Matching(key, world, folded)
+	local matching = Matching(key, folded, world.map)
 	local here = BestTier(key, world, folded, matching, TIER_REACH)
 	if not (here and Wanted(key)) then
 		return nil
@@ -325,18 +382,12 @@ local function Navigate(key, place)
 	local owner = "Shortest Path Forever"
 	local started = api.NavigateRoute(owner, { stop })
 	if started then
+		-- A pick from a row is the player's own: a choice still ranking must give way to it.
+		ns.PlayerPicked()
 		-- A repeated destination can reuse a paused route. Selecting the row asks for directions again.
 		api.Resume(owner)
 	end
 	return started
-end
--- A service button's response: one that starts a journey closes every menu, one that cannot keeps the menu open.
--- The response is how a button closes its menu: the Forever client's MenuUtil has no CloseAllMenus (#161).
-local function Pick(key, place)
-	if Navigate(key, place) then
-		return MenuResponse.CloseAll
-	end
-	return MenuResponse.Open
 end
 -- Food and drink are exact item IDs from the client's own spell effects (Data/Services.lua).
 local function Set(list)
@@ -595,49 +646,9 @@ end
 local function PlayerWorld()
 	local map, x, y = PlayerUi()
 	if map then
-		return ns.WorldPoint(map, x, y)
+		return ns.WorldPosition(map, x, y)
 	end
 end
-local Choose = ns.NearbyRank.Choose
-
--- Stops the choice a click started, while it runs: a later click replaces it.
----@type fun()?
-local stopTravel
-
--- Go to the chosen place: the closest few by straight line, then the cheapest of those by the planner's own journey
--- cost. A boat or flight can beat a shorter walk across the hills. Planned on the click, so opening or refreshing a
--- menu never starts a plan, and only the shortlist is planned: in path jobs under the frame budget, never in the
--- clicking frame, the journey starting once the choice is decided (NearbyRank). Returns the menu's response.
-local function Travel(key, world, query, tier)
-	if stopTravel then
-		stopTravel()
-		stopTravel = nil
-	end
-	if ns.StopServiceRanking then
-		ns.StopServiceRanking()
-	end
-	local candidates = Shortlist(key, world, SHORTLIST, query, tier)
-	local map, x, y = PlayerUi()
-	if #candidates < 2 or not (ns.EstimateIn and map and x and y) then
-		return Pick(key, candidates[1])
-	end
-	-- The choice's searches wait for a fight to end. Whatever the player picks or clears meanwhile is the newer
-	-- request, and the choice then starts nothing.
-	ns.PlayerPicked()
-	local request = ns.PlayerRequests()
-	local stop
-	stop = Choose(candidates, map, x, y, function(place)
-		if stopTravel == stop then
-			stopTravel = nil
-		end
-		if ns.PlayerRequests() == request then
-			Navigate(key, place)
-		end
-	end)
-	stopTravel = stop
-	return MenuResponse.CloseAll
-end
-
 -- The tooltip an upgrade's row and menu button share: the goods, why they are offered, and who sells them where.
 ---@param tooltip GameTooltip
 ---@param itemID integer
@@ -674,20 +685,20 @@ local function AddGroups(root, world)
 				afterYours = false
 				root:CreateDivider()
 			end
-			local place = world and Nearest(group.key, world)
+			local place = world and First(group.key, world)
 			local label = place and group.label or L["%s — unavailable here"]:format(group.label)
 			local entry = root:CreateButton(label, function()
-				return Travel(group.key, world)
+				return ns.NearbyChoice.Travel(group.key, world)
 			end)
 			entry:SetEnabled(place ~= nil)
 			local tier = place and Better(group.key, world)
-			local far = tier and Shortlist(group.key, world, 1, nil, tier)[1]
+			local far = tier and First(group.key, world, nil, tier)
 			local goods = far and Goods(group.key, far)
 			if goods then
 				---@cast far -?
 				local arrow = ns.Art and ns.Art.Markup(UPGRADE_ATLAS, UPGRADE_MARKUP)
 				local better = root:CreateButton((arrow and arrow .. " " or "") .. itemNames[goods[1]], function()
-					return Travel(group.key, world, nil, tier)
+					return ns.NearbyChoice.Travel(group.key, world, nil, tier)
 				end)
 				better:SetTooltip(function(tooltip)
 					BetterTooltip(tooltip, goods[1], far)
@@ -746,7 +757,8 @@ end
 ---@field id string the group's key, or "better:" and the key for its upgrade row
 ---@field apart? boolean the first of the other professions under yours, set off by a line
 ---@field group SPFNearbyGroup
----@field npc SPFNearbyPlace the nearest matching NPC by straight line
+---@field npc SPFNearbyPlace the nearest matching NPC by straight line, or the first abroad
+---@field foreign? boolean every eligible provider stands on another continent: only the planner can choose
 ---@field tier? integer on an upgrade row, the better tier it goes to (Better)
 ---@class SPFNearbySection
 ---@field section "vendors"|"trainers"|"services"|"entrances"
@@ -810,8 +822,9 @@ function Items(key, npcID)
 	return copy
 end
 
--- The panel's list: sections in their fixed order, each a header and the groups here that the query keeps. A group
--- with no NPC on the player's continent never reaches a section, and a section with no rows is left out.
+-- The panel's list: sections in their fixed order, each a header and the groups the query keeps. A group with no NPC
+-- on the player's continent is still offered (marked foreign, except dungeon and raid doors) when an eligible provider
+-- stands across the sea; a group with none anywhere, and a section with no rows, are left out.
 local function Sections(world, query, collapsed, seconds)
 	local folded = Fold(query)
 	local list = {}
@@ -820,10 +833,11 @@ local function Sections(world, query, collapsed, seconds)
 		local rows, count, afterYours = {}, 0, false
 		for _, group in ipairs(ordered) do
 			if group.section == section then
-				local place = Shortlist(group.key, world, 1, folded)[1]
+				local place = First(group.key, world, folded)
 				if place then
 					count = count + 1
-					local row = { id = group.key, group = group, npc = place }
+					local row =
+						{ id = group.key, group = group, npc = place, foreign = place.world.map ~= world.map or nil }
 					-- The first of the other professions shown under yours opens with a line.
 					if group.skill and yours[group.skill] then
 						afterYours = true
@@ -832,7 +846,7 @@ local function Sections(world, query, collapsed, seconds)
 					end
 					rows[#rows + 1] = row
 					local tier = Better(group.key, world, folded)
-					local far = tier and Shortlist(group.key, world, 1, folded, tier)[1]
+					local far = tier and First(group.key, world, folded, tier)
 					if far then
 						rows[#rows + 1] = { id = "better:" .. group.key, group = group, npc = far, tier = tier }
 					end
@@ -899,7 +913,7 @@ local function Detail(key, place, query)
 end
 
 ns.NearbyServices = {
-	Nearest = Nearest,
+	Nearest = First,
 	Index = function()
 		return index
 	end,
@@ -963,7 +977,7 @@ ns.Init(function()
 		if key ~= "" and state == "ready" and world then
 			for _, group in ipairs(groups) do
 				if group.key == key then
-					Travel(group.key, world)
+					ns.NearbyChoice.Travel(group.key, world)
 					return
 				end
 			end

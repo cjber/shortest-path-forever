@@ -9,6 +9,8 @@ The run fails when this tree is more than TOLERANCE slower than the base to a fo
 followable bar is relative to the base run on the same host. A shared runner is too noisy to hold a real-millisecond
 frame budget, so CI reports the frames and a quiet local run enforces them.
 The bench's own strict assertions stay off: one noisy run must not decide.
+Each tree runs its own bench and driver from its own checkout, so a module this tree adds to the driver is not looked
+for in a base without it. A pair the base's bench does not time has no base to be slower than, and is reported only.
 """
 
 import argparse
@@ -27,10 +29,13 @@ CLIENT = re.compile(r"^\s+client seconds: .*?(?P<followable>[\d.]+) to first fol
 
 
 def run(root: str) -> dict[str, tuple[float, float]]:
-    """One bench run's (followable, worst moving frame) per pair, with the bench run from this tree on `root`."""
+    """One bench run's (followable, worst moving frame) per pair, with `root`'s own bench run in `root`."""
     env = {k: v for k, v in os.environ.items() if k != "SPF_BENCH_STRICT"}
+    # The ForeverCore checkout is named from the caller's directory, and the bench runs in `root`.
+    if core := env.get("FOREVER_CORE"):
+        env["FOREVER_CORE"] = os.path.abspath(core)
     done = subprocess.run(
-        ["luajit", "-joff", "tests/journey_bench.lua", root, "ingame"], capture_output=True, text=True, env=env
+        ["luajit", "-joff", "tests/journey_bench.lua", ".", "ingame"], capture_output=True, text=True, env=env, cwd=root
     )
     if done.returncode:
         sys.exit(f"the bench failed on {root}:\n{done.stdout}{done.stderr}")
@@ -82,7 +87,7 @@ def main() -> int:
         lines.append(f"| {pair} | {base_follow:.1f} | {follow:.1f} | {base_frame:.2f} | {frame:.2f} |")
         if args.strict_frames and frame >= FRAME_BAR:
             failures.append(f"{pair}: worst moving frame {frame:.2f} ms is over {FRAME_BAR}")
-        if not follow <= base_follow * (1 + TOLERANCE):
+        if pair in base and not follow <= base_follow * (1 + TOLERANCE):
             failures.append(
                 f"{pair}: followable {follow:.1f} s is over {TOLERANCE:.0%} slower than the base's {base_follow:.1f} s"
             )

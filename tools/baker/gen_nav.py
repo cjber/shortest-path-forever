@@ -35,6 +35,8 @@ import sys
 import time
 from array import array
 from collections import Counter, defaultdict
+from functools import cache, lru_cache
+from itertools import chain, pairwise
 from pathlib import Path
 from textwrap import wrap
 from typing import cast
@@ -44,19 +46,22 @@ from baker.geometry import (
     centroid,
     clip_convex,
     clip_segment,
+    downhill_portal,
     height,
     nearest_point2,
     plane,
     point_in_convex,
     poly_distance,
     poly_distance2,
+    portal_at_level,
 )  # noqa: E402
 from baker.inputs import arguments, generator_digest, source_label  # noqa: E402
 from baker.measure import record, tile_hashes  # noqa: E402
-from baker.overhead import ClusterSurfaces  # noqa: E402
+from baker.overhead import RECAST_CELL_HEIGHT, ClusterSurfaces  # noqa: E402
 from baker.terrain import encode_sparse as encode_terrain  # noqa: E402
 from baker.terrain import sample_cluster  # noqa: E402
 from baker.tiles import PLAYER_STEP, load_tile, subtile_links  # noqa: E402
+from baker.walk_reach import WalkReach  # noqa: E402
 from forever_tools.fsio import atomic_write  # noqa: E402
 
 MM = os.environ.get("NAV_MM", "mm")
@@ -109,7 +114,10 @@ ORD = {}  # (rr, cc) -> canonical tile ordinal (rows outer, cols inner)
 BASE = {}  # (rr, cc) -> first dense poly id of the tile
 HOPS = []  # ((x, y, z) trigger, radius, (x, y, z) landing): Data/Portals.lua ns.Hops on this map
 SIZE = array("i")  # dense poly id -> poly count of its navmesh component, 0 where the component is not kept
-POCKET = {}  # dense poly id -> its component's root, for a kept component that only a drop reaches
+WALK_LOW, WALK_HIGH = array("d"), array("d")  # dense id -> heights with a return walk / reachable from a place
+BLOCKED_DROPS = set()
+POCKET = {}  # dense poly id -> group whose exit must be checked on the assembled grid
+JOINING = set()  # (cell, poly) of the streets held although they run within CLIMB of another floor: join_parts()
 # Nodes are cells (the base surface, ids below GW * GH) and floors (GW * GH + floor index), filled by assemble_floors().
 FLOOR_CELL, FLOOR_VAL, FLOOR_Z, FLOOR_LAYER = array("i"), bytearray(), array("f"), bytearray()  # layer: 1 = lowest
 BASE_Z = array("f")  # cell -> height of its base surface
@@ -129,9 +137,15 @@ NARROW_STEP = "narrow"
 WET_STEP = "wet"
 WET_STEPS = defaultdict(set)  # cluster -> steps without straight dry clearance
 NARROW_STEPS = defaultdict(set)  # cluster -> steps with only centre-line dry clearance
+STAND_STEPS = 64  # an off-centre standing point is stored to this fraction of a cell on each axis
+STANDS = defaultdict(dict)  # cluster -> {node: (x, y) offset in its cell}, for nodes that stand off the cell centre
 FLOORS_OF = defaultdict(list)  # cluster -> its floor nodes, by (cell, height)
 LINKED_OF = defaultdict(list)  # cluster -> its nodes with LINKS, sorted
 FLOORS_AT = {}  # cell -> its floor nodes, lowest first
+RASTER_AT = {}  # cell -> its rasterized floor nodes, lowest first: the layers the tiles' links and stands name
+# A pocket no walk leaves is cut from the walk, but a drop, fall or portal still lands a player in it: (value, height)
+# floors by cell mark where it stood, with no step or link out, so an endpoint there snaps to it and is unreachable.
+SEALED = defaultdict(list)
 TERRAIN = {}  # cluster -> its terrain field (tools/baker/terrain.py)
 CEILINGS = {}  # cluster -> encoded overhead surfaces
 KINDS = defaultdict(int)  # how the encoded links came out: step bits, one-way records, drops
@@ -143,6 +157,7 @@ def configure(map_id, rows=None, cols=None):
     KINDS.clear()
     WET_STEPS.clear()
     NARROW_STEPS.clear()
+    STANDS.clear()
     MAP = map_id
     TILES = {}
     for path in glob.glob(os.path.join(MM, f"{map_id:04d}_??_??.mmtile")):
@@ -193,12 +208,11 @@ def cluster_of_tile(rr, cc):
     return ((31 - rr) - CX0) * NY + ((31 - cc) - CY0)
 
 
-def places(map_id, lifts=False):
-    """The map's fixed places with a height, or only its lift stops, as (x, y, z)."""
-    command = ["luajit", "tools/baker/places.lua", str(map_id)]
-    if lifts:
-        command.append("lifts")
-    run = subprocess.run(command, cwd=ROOT, check=True, capture_output=True, text=True)
+def places(map_id):
+    """The map's fixed places with a height, as (x, y, z)."""
+    run = subprocess.run(
+        ["luajit", "tools/baker/places.lua", str(map_id)], cwd=ROOT, check=True, capture_output=True, text=True
+    )
     return [tuple(p) for p in json.loads(run.stdout)]
 
 
@@ -209,6 +223,14 @@ def hops(map_id):
         ["luajit", "tools/baker/places.lua", str(map_id), "hops"], cwd=ROOT, check=True, capture_output=True, text=True
     )
     return [(tuple(h[:3]), h[3], tuple(h[4:])) for h in json.loads(run.stdout)]
+
+
+def lifts(map_id):
+    """The stops of each of the map's lifts, as lists of (x, y, z)."""
+    run = subprocess.run(
+        ["luajit", "tools/baker/places.lua", str(map_id), "lifts"], cwd=ROOT, check=True, capture_output=True, text=True
+    )
+    return [[tuple(stop) for stop in stops] for stops in json.loads(run.stdout)]
 
 
 def decode_road_runs(s):
@@ -294,11 +316,11 @@ def read_tile(rc):
                 continue
             if nb & 0x8000:  # tile-border edge; detour side 0/4 is an x (= world Y) border
                 side = nb & 0xFF
-                if side in (0, 4):
-                    key, lo, hi = ("y", round(p1[1], 1)), *sorted((p1[0], p2[0]))
-                else:
-                    key, lo, hi = ("x", round(p1[0], 1)), *sorted((p1[1], p2[1]))
-                border.append((key, i, lo, hi, (p1[2] + p2[2]) / 2))
+                axis = 1 if side in (0, 4) else 0
+                at = p1[axis]
+                key = ("y" if axis else "x", round(at, 1))
+                lo, hi = sorted((p1[1 - axis], p2[1 - axis]))
+                border.append((key, i, lo, hi, (p1[2] + p2[2]) / 2, at))
             elif ok[nb - 1]:
                 links.append((i, nb - 1, p1[:2], p2[:2]))
     links.extend(subtile_links(open_edges))
@@ -306,21 +328,24 @@ def read_tile(rc):
 
 
 def match_borders(border):
-    """Cross-tile links from border edges keyed by line: [(a, b, ends)] for overlapping edges of different tiles."""
+    """Match overlapping edges by their rounded grouping key. Return each side on its own native line."""
     out = []
-    for key, es in border.items():
+    for (axis, _), es in border.items():
         es.sort(key=lambda t: (t[1], t[0]))
         for i in range(len(es)):
             for j in range(i + 1, len(es)):
                 if es[j][1] >= es[i][2] - 0.01:
                     break
                 a, b = es[i][0], es[j][0]
-                if a >> 16 == b >> 16:
+                if a[0] == b[0]:
                     continue
                 lo, hi = max(es[i][1], es[j][1]), min(es[i][2], es[j][2])
                 if hi - lo > 0.05 and abs(es[i][3] - es[j][3]) < 4:
-                    axis, at = key
-                    out.append((a, b, ((lo, at), (hi, at)) if axis == "y" else ((at, lo), (at, hi))))
+                    line_a, line_b = es[i][4], es[j][4]
+                    if axis == "y":
+                        out.append((a, b, ((lo, line_a), (hi, line_a)), ((lo, line_b), (hi, line_b))))
+                    else:
+                        out.append((a, b, ((line_a, lo), (line_a, hi)), ((line_b, lo), (line_b, hi))))
     return out
 
 
@@ -328,23 +353,101 @@ def gid(rc, i):
     return ORD[rc] << 16 | i
 
 
-def components(spots, joins=(), lift_stops=()):
+def blocked_fall(collision, ledge, land):
+    """A compact heightfield drop descends at its landing XY. Test that column in the original collision."""
+    x, y, z = land
+    low, high = z + RECAST_CELL_HEIGHT, ledge[2]
+    terrain = collision.terrain_at(x, y)
+    return (terrain is not None and low < terrain <= high) or any(
+        low < h <= high for h, _ in collision.structure_at(x, y)
+    )
+
+
+def packed_height(z, step):
+    # Raster heights pass through the float32 base and floor arrays before quantization.
+    return round(array("f", [z])[0] / step) * step
+
+
+def cell_centre(i):
+    gx, gy = divmod(i, GH)
+    return X0 + (gx + 0.5) * CS, Y0 + (gy + 0.5) * CS
+
+
+def nearest_offsets(i, point):
+    """The stored offsets around a point of cell i, as (offset, the point it names)."""
+    gx, gy = divmod(i, GH)
+    step = CS / STAND_STEPS
+    x, y = X0 + gx * CS, Y0 + gy * CS
+    ox, oy = int((point[0] - x) // step), int((point[1] - y) // step)
+    for sx in range(max(0, ox - 1), min(STAND_STEPS, ox + 2)):
+        for sy in range(max(0, oy - 1), min(STAND_STEPS, oy + 2)):
+            yield (sx, sy), (x + (sx + 0.5) * step, y + (sy + 0.5) * step)
+
+
+def floor_at(collision, x, y, z):
+    """The original collision floor a stored level stands for at a point: the upward face or terrain nearest it
+    within CLIMB, the height two surfaces at one point share a layer within; the level itself where none is."""
+    floors = [h for h, upward in collision.structure_at(x, y) if upward]
+    floors.append(collision.terrain_at(x, y))
+    return min((h for h in floors if h is not None and abs(h - z) <= CLIMB), key=lambda h: abs(h - z), default=z)
+
+
+def clear_packed_fall(a, za, b, zb, collision):
+    """Check the represented fall at its stored levels: move out at ledge height, then descend at the landing.
+    FALL_LIMIT holds for the real heights: a stored level is one height for its whole cell, so on a slope the two
+    levels can be further apart than the real ledge and landing. A level is one rounded height for its cell, so at
+    a fall's point it can lie under or over the floor it stands for; each end is tested from that floor, or the test
+    runs through the ledge's own slab (Undercity's canal ledges, stored a yard under their floor) or the landing's
+    own ground (a Darnassus slope 1.7 yards over the level)."""
+    if za <= zb:
+        return False
+    za, zb = floor_at(collision(*a), *a, za), floor_at(collision(*b), *b, zb)
+    if blocked_fall(collision(*b), (*a, za), (*b, zb)):
+        return False
+    # Split the outward sweep at every crossed cell boundary. Each interval has one original-collision bin,
+    # including when the two packed nodes stand in different source tiles.
+    cuts = {0.0, 1.0}
+    for start, end, origin in ((a[0], b[0], X0), (a[1], b[1], Y0)):
+        first, last = sorted(((start - origin) / CS, (end - origin) / CS))
+        for line in range(math.floor(first) + 1, math.ceil(last)):
+            cuts.add((origin + line * CS - start) / (end - start))
+    p = a
+    for t in sorted(cuts)[1:]:
+        q = a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t
+        if p != q:
+            source = collision((p[0] + q[0]) / 2, (p[1] + q[1]) / 2)
+            if source.blocks_anchor(p, q, za, za) or source.buries_floor(p, q, za, za):
+                return False
+        p = q
+    return True
+
+
+def blocked_landings(task):
+    """Check all resolved drops into one tile against a single index of its original collision."""
+    rc, arcs = task
+    source = ClusterSurfaces(MAPS, MAP, *rc, CELLS)
+    return {(ledge, land) for _, _, ledge, land in arcs if blocked_fall(source, ledge, land)}
+
+
+def components(spots, joins=(), lift_stops=(), *, jobs=1):
     """Pass 1: union-find over every walkable poly of the map; SIZE records each poly's component size, or 0 for a
     component not kept. A place stands on its nearest walkable poly in its own or a neighbouring tile, whatever that
     poly's component. joins are hops, (trigger, radius, landing): the polys a hop's two ends stand on are one
-    component, as the hop's link joins them. A drop (the local bake's off-mesh connection) leads from the poly nearest
-    its ledge to the poly nearest its landing, in the landing's tile, so ground entered only by dropping in, such as
-    the Caverns of Time floor, is kept with the ground above it (#1211). A supported lift stop also keeps its assigned
-    dry landing even when the landing is a small component."""
-    global SIZE
+    component, as the hop's link joins them. A drop (the local bake's off-mesh connection) leads from the poly its
+    ledge stands on to the poly nearest its landing, in the landing's tile, so ground entered only by dropping in,
+    such as the Caverns of Time floor, is kept with the ground above it (#1211). A supported lift stop also keeps its
+    assigned dry landing even when the landing is a small component."""
+    global SIZE, WALK_LOW, WALK_HIGH
+    walk = WalkReach()
+    BLOCKED_DROPS.clear()
     spots = list(spots) + [h[0] for h in joins] + [h[2] for h in joins]
     lift_stops = set(lift_stops)
     approaches = {n: (math.inf, -1) for n, point in enumerate(spots) if point in lift_stops}
-    arcs = []  # one-way drops as (dense id of the ledge poly, dense id of the landing poly)
+    arcs = defaultdict(list)  # landing tile -> (ledge dense id, landing dense id, ledge point, landing point)
     landing = defaultdict(list)  # tile -> drops landing in it, as (ledge dense id, landing point)
     parent = array("i")
     border = defaultdict(list)
-    dense = {}  # gid -> dense id, only while matching borders
+    dense = {}  # (tile, local polygon) -> dense id, only while matching borders
     near = defaultdict(list)  # tile -> the places in it or a neighbouring tile
     for n, (x, y, _) in enumerate(spots):
         rr, cc = int(32 - x / T), int(32 - y / T)
@@ -360,9 +463,12 @@ def components(spots, joins=(), lift_stops=()):
             x = parent[x]
         return x
 
-    def nearest(polys, base, points):
+    def nearest(polys, base, points, standing=False):
         """The dense id of the poly of a tile nearest each point, or -1 for a tile with none. Polys are bucketed by
-        their horizontal bounds and searched ring by ring outward, as a continent has tens of thousands of drops."""
+        their horizontal bounds and searched ring by ring outward, as a continent has tens of thousands of drops.
+        standing keeps only a poly the point stands on, as pick_surface matches a drop's end on the grid: within
+        MARGIN of its outline and CLIMB of its height there. A wall top's ledge stands on no poly, and the street
+        nearest it in 3D is no way into the drop's landing (Undercity's canal pocket)."""
         if not points or not polys:
             return [-1] * len(points)
         buckets = defaultdict(list)
@@ -376,7 +482,8 @@ def components(spots, joins=(), lift_stops=()):
             cx, cy = int(point[0] // DROP_BUCKET), int(point[1] // DROP_BUCKET)
             best, seen, ring = (math.inf, -1), set(), 0
             # a poly first met in ring k is at least (k - 1) buckets away horizontally
-            while (ring - 1) * DROP_BUCKET <= best[0]:
+            reach = MARGIN if standing else math.inf
+            while (ring - 1) * DROP_BUCKET <= min(best[0], reach):
                 for bx in range(cx - ring, cx + ring + 1):
                     for by in range(cy - ring, cy + ring + 1):
                         if max(abs(bx - cx), abs(by - cy)) != ring:
@@ -384,8 +491,9 @@ def components(spots, joins=(), lift_stops=()):
                         for n in buckets.get((bx, by), ()):
                             if n not in seen:
                                 seen.add(n)
-                                d = poly_distance(point, polys[n][1])
-                                if d < best[0]:
+                                pts = polys[n][1]
+                                d = poly_distance(point, pts)
+                                if d < best[0] and (not standing or stands_on(point, pts)):
                                     best = (d, base + n)
                 ring += 1
             found.append(best[1])
@@ -394,15 +502,25 @@ def components(spots, joins=(), lift_stops=()):
     def tile_of(point):
         return int(32 - point[0] / T), int(32 - point[1] / T)
 
+    def land_drops(rc, ends, polys, base):
+        if not ends:
+            return
+        for (a, ledge, land), b in zip(ends, nearest(polys, base, [e[2] for e in ends]), strict=True):
+            if a < 0 or b < 0:
+                continue
+            arcs[rc].append((a, b, ledge, land))
+
     for rc in sorted(TILES):
         polys, links, edges, drops = read_tile(rc)
         BASE[rc] = base = len(parent)
         loc = {i: base + n for n, (i, _, _, _) in enumerate(polys)}
+        walk.add_tile(polys, links, loc, edges)
         drops = [(ledge, land) for ledge, land in drops if tile_of(land) in TILES]
-        for (_, land), a in zip(drops, nearest(polys, base, [ledge for ledge, _ in drops]), strict=True):
-            landing[tile_of(land)].append((a, land))
+        ledges = nearest(polys, base, [ledge for ledge, _ in drops], standing=True)
+        for (ledge, land), a in zip(drops, ledges, strict=True):
+            landing[tile_of(land)].append((a, ledge, land))
         ends = landing.pop(rc, [])
-        arcs += zip([a for a, _ in ends], nearest(polys, base, [land for _, land in ends]), strict=True)
+        land_drops(rc, ends, polys, base)
         parent.extend(range(base, base + len(polys)))
         for i, j, _, _ in links:
             parent[find(loc[i])] = find(loc[j])
@@ -426,14 +544,14 @@ def components(spots, joins=(), lift_stops=()):
                 center = tuple(sum(p[axis] for p in pts) / len(pts) for axis in range(3))
                 if abs(height({"plane": plane(pts, center)}, px, py) - z) <= PLAYER_STEP:
                     approaches[n] = (d, loc[i])
-        for key, i, lo, hi, z in edges:
-            g = gid(rc, i)
-            dense[g] = loc[i]
-            border[key].append((g, lo, hi, z))
+        for key, i, lo, hi, z, at in edges:
+            dense[rc, i] = loc[i]
+            border[key].append(((rc, i), lo, hi, z, at))
     for rc in sorted(landing):  # drops landing in a tile read before the ledge's
-        ends = landing[rc]
-        arcs += zip([a for a, _ in ends], nearest(read_tile(rc)[0], BASE[rc], [land for _, land in ends]), strict=True)
-    for a, b, _ in match_borders(border):
+        ends = landing.pop(rc)
+        land_drops(rc, ends, read_tile(rc)[0], BASE[rc])
+    for a, b, side_a, side_b in match_borders(border):
+        walk.add_border(dense[a], dense[b], side_a, side_b)
         parent[find(dense[a])] = find(dense[b])
     ends = len(spots) - 2 * len(joins)
     for n in range(len(joins)):
@@ -450,11 +568,21 @@ def components(spots, joins=(), lift_stops=()):
     # landing is small, and a drop reaches only its landing, so a roof that drops to the ground is not kept by it.
     placed = {r for r in reached if size[r] >= MIN_COMPONENT}
     placed.update(find(x) for _, x in approaches.values() if x >= 0)
-    kept = set(placed)
+    seeds = [(node, spots[n][2]) for n, (_, node) in enumerate(stand) if node >= 0 and find(node) in placed]
+    seeds.extend((node, spots[n][2]) for n, (_, node) in approaches.items() if node >= 0)
+    if MAPS and arcs:
+        for blocked in run_clusters(blocked_landings, arcs.items(), jobs, chunksize=1):
+            BLOCKED_DROPS.update(blocked)
     down = defaultdict(set)
-    for a, b in arcs:
-        if a >= 0 and b >= 0:
-            down[find(a)].add(find(b))
+    # Release the endpoint batches before the continent-wide height searches allocate their arrays.
+    for rc in tuple(arcs):
+        for a, b, ledge, land in arcs.pop(rc):
+            if (ledge, land) not in BLOCKED_DROPS:
+                down[find(a)].add(find(b))
+                walk.add_drop(a, ledge[2], b, land[2])
+    WALK_HIGH = walk.height_limits(seeds)
+    WALK_LOW = walk.height_limits(seeds, reverse=True)
+    kept = set(placed)
     todo = list(kept)
     while todo:
         for r in down[todo.pop()] - kept:
@@ -464,7 +592,15 @@ def components(spots, joins=(), lift_stops=()):
     # Whether a pocket can be left is the grid's question, asked once it is rasterized (trapped()): the navmesh's own
     # links miss the seams the grid steps across, so a city ledge reads as sealed when the walk leaves it.
     POCKET.clear()
-    POCKET.update((x, r) for x, r in enumerate(map(find, range(len(parent)))) if r in kept and r not in placed)
+    for node, root in enumerate(map(find, range(len(parent)))):
+        if root not in kept:
+            continue
+        if root not in placed:
+            POCKET[node] = root
+        elif WALK_HIGH[node] > -math.inf and WALK_LOW[node] == math.inf:
+            # A one-way portal inside a placed component can lead to a landing just as a drop can.
+            # Only its reciprocal group awaits the grid exit check.
+            POCKET[node] = walk.ordinary_group(node)
     big = sorted((size[r] for r in kept), reverse=True)
     print(
         f"tiles {len(TILES)}, polys {len(parent)}, components {len(size)}, reached {len(reached)}, kept {len(big)} "
@@ -487,7 +623,9 @@ def load_window(tiles):
             nv = len(pts)
             c = tuple(sum(p[a] for p in pts) / nv for a in range(3))
             polys[gid(rc, i)] = dict(
-                pocket=POCKET.get(base + n),  # the pocket's root, for ground only a drop reaches
+                pocket=POCKET.get(base + n),
+                walk_low=WALK_LOW[base + n],
+                walk_high=WALK_HIGH[base + n],
                 c=c,
                 water=water,
                 steep=steep,
@@ -500,17 +638,115 @@ def load_window(tiles):
             if i in kept and j in kept:
                 adj[gid(rc, i)].add(gid(rc, j))
                 portal[(gid(rc, i), gid(rc, j))] = (p1, p2)
-        for key, i, lo, hi, z in edges:
+        for key, i, lo, hi, z, at in edges:
             if i in kept:
-                border[key].append((gid(rc, i), lo, hi, z))
-    for a, b, ends in match_borders(border):
-        adj[a].add(b)
-        adj[b].add(a)
-        portal[(a, b)] = portal[(b, a)] = ends
+                border[key].append(((rc, i), lo, hi, z, at))
+    for a, b, side_a, side_b in match_borders(border):
+        u, v = gid(*a), gid(*b)
+        adj[u].add(v)
+        adj[v].add(u)
+        portal[u, v], portal[v, u] = side_a, side_b
     return polys, adj, portal
 
 
-def rasterize_layers(polys, adj, portal, bounds):
+def append_spaced(samples, pieces, ranked, chosen, taken):
+    for n in ranked:
+        if pieces[n] not in taken and all(abs(samples[n][1] - samples[c][1]) >= CLIMB for c in chosen):
+            chosen.append(n)
+            taken.add(pieces[n])
+
+
+def replace_ledges(samples, pieces, ranked, chosen, taken, entered, ledges):
+    """Let ground a player can enter take the place of a ledge only left by a drop, where no anchor fits beside it.
+
+    As the cell's floor the ledge takes every arrival within CLIMB, and nothing walks up to it from the street.
+    """
+    for n in ranked:
+        if n not in entered or any(c in entered and pieces[c] == pieces[n] for c in chosen):
+            continue
+        near = [c for c in chosen if abs(samples[c][1] - samples[n][1]) < CLIMB]
+        if near and all(c in ledges and samples[c][0] <= samples[n][0] for c in near):
+            chosen[chosen.index(near[0])] = n
+            chosen[:] = [c for c in chosen if c not in near]
+            taken.add(pieces[n])
+
+
+def crowded_streets(samples, pieces, ranked, chosen, taken):
+    """The streets a player can enter that have no layer because another floor of the cell runs within CLIMB: the best
+    sample of each, at a packed height of its own."""
+    levels = {packed_height(samples[c][1], ZQ if c == chosen[0] else 1) for c in chosen}
+    streets, seen = [], set(taken)
+    for n in ranked:
+        level = packed_height(samples[n][1], 1)
+        if pieces[n] not in seen and level not in levels:
+            seen.add(pieces[n])
+            levels.add(level)
+            streets.append(n)
+    return streets
+
+
+def shared_anchors(samples, pieces, chosen, polys, portals, box):
+    """Choose a single encodable anchor for pieces that share a local walk and standing heights."""
+    members = defaultdict(list)
+    for n, group in enumerate(pieces):
+        members[group].append(n)
+
+    kept = []
+    limits = {}
+    for index, n in enumerate(chosen):
+        group = pieces[n]
+        zs = [samples[j][1] for j in members[group]]
+        zs.append(packed_height(samples[n][1], ZQ if n == chosen[0] else 1))
+        limits[group] = min(zs), max(zs)
+        for pos, c in enumerate(kept):
+            lo, hi = limits[pieces[c]]
+            low, high = min(lo, limits[group][0]), max(hi, limits[group][1])
+            if not samples[n][5] or high - low >= 2 * CLIMB:
+                continue
+            winner = samples[c][3]
+            candidate = samples[n][3]
+            a, b = polys[winner], polys[candidate]
+            if a["steep"] or a["water"] != b["water"]:
+                continue
+            edge = portals.get((winner, candidate))
+            reverse = portals.get((candidate, winner))
+            if edge is None or reverse not in (edge, edge[::-1]):
+                continue
+            # The same point on a reciprocal portal proves a walk from ordinary ground
+            # onto the tip and back along its contour, entirely inside this cell.
+            ends = clip_segment(*edge, box=box)
+            if ends is None or not portal_at_level((a, b), ends, samples[n][1]):
+                continue
+            # Use a real sample on the same winning polygon. Preserve spacing to every remaining
+            # layer as well as all native observations and decoded levels assigned to this winner.
+            others = [j for j in kept if j != c] + chosen[index + 1 :]
+            other_heights = [packed_height(samples[j][1], ZQ if j == kept[0] else 1) for j in others]
+            step = 1 if pos else ZQ
+            bottom, top = sorted((packed_height(samples[c][1], step), packed_height(samples[n][1], 1)))
+            for j in (c, *members[pieces[c]]):
+                if samples[j][3] != winner:
+                    continue
+                packed = packed_height(samples[j][1], step)
+                # The nearest-floor boundary is halfway between adjacent decoded levels.
+                # Keep the outside endpoint facing each unrelated floor. A floor between
+                # the two levels needs both endpoints to keep its standing interval.
+                if not all((h < bottom and packed == bottom) or (h > top and packed == top) for h in other_heights):
+                    continue
+                if max(high - packed, packed - low) < CLIMB and all(
+                    abs(samples[j][1] - samples[k][1]) >= CLIMB for k in others
+                ):
+                    kept[pos] = j
+                    limits[pieces[c]] = low, high
+                    break
+            else:
+                continue
+            break
+        else:
+            kept.append(n)
+    return kept
+
+
+def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
     """One layer per piece of surface a cell stands on.
 
     A cell's candidate surfaces that the navmesh joins inside the cell (+ MARGIN) are one piece of surface, so only
@@ -520,24 +756,48 @@ def rasterize_layers(polys, adj, portal, bounds):
     Prefer the largest component, then ground over steep ground, then the highest surface, so roofs cannot displace
     the city below; keep the other pieces at least CLIMB apart as floors. Narrow passages anchor on a point of the
     passage at the poly's height there, because their cells may have no centre inside the mesh.
+
+    A street that another floor crowds out is a floor too where JOINING names it; the rest go to crowded, by cell.
     """
     ax0, ax1, ay0, ay1 = bounds
-    surf = defaultdict(list)  # cell -> [(component size, height, value, poly, point, late)]
+    surf = defaultdict(list)  # cell -> [(component size, height, value, poly, point, late, alternate, walled)]
 
     def at(x, y):
         gx, gy = int((x - X0) // CS), int((y - Y0) // CS)
         return gx * GH + gy if ax0 <= gx <= ax1 and ay0 <= gy <= ay1 else -1
 
-    def sample(i, pid, point):
+    def can_leave(poly, z):
+        return poly["walk_low"] - 0.01 <= z
+
+    def accessible(poly, z):
+        return can_leave(poly, z) and z <= poly["walk_high"] + 0.01
+
+    def sample(i, pid, point, clipped=False):
         p = polys[pid]
         z = height(p, *point)
-        candidates = surf[i]
+        candidates = surf.get(i, ())
         ground = not (p["steep"] or p["water"])
-        # Keep ordinary ground beside a steep sample so the layer selection can rank both.
-        if not any(
-            abs(h - z) < CLIMB and (not ground or not polys[other]["steep"]) for _, h, _, other, _, _ in candidates
-        ):
-            candidates.append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates)))
+        reached = accessible(p, z)
+        alternate = duplicate = False
+        for _, h, _, other, _, _, is_alternate, is_walled in candidates:
+            if pid == other and z == h:
+                if not is_walled:
+                    return  # same polygon, height, piece and rank: keep its first anchor
+                duplicate = True
+            if is_alternate or abs(h - z) >= CLIMB or (ground and polys[other]["steep"]):
+                continue
+            if not reached:
+                return
+            # Only a chosen layer can occupy this interval. A nearby candidate could itself lose
+            # to a third surface, leaving room for this reachable anchor.
+            alternate = True
+        cover = None if p["water"] or separation is None else separation(i, p, point)
+        if cover == "terrain" and (alternate or clipped):
+            return  # the centre lies inside a hillside, so this height is no floor there
+        walled = cover == "wall"
+        if duplicate and walled:
+            return
+        surf[i].append((p["size"], z, 2 if p["water"] else 1, pid, point, bool(candidates), alternate, walled))
 
     for pid in sorted(polys):
         p = polys[pid]
@@ -547,7 +807,7 @@ def rasterize_layers(polys, adj, portal, bounds):
             for gy in range(max(ay0, int((min(ys) - Y0) // CS)), min(ay1 + 1, int((max(ys) - Y0) // CS) + 1)):
                 c = (X0 + (gx + 0.5) * CS, Y0 + (gy + 0.5) * CS)
                 if point_in_convex(c[0], c[1], p["pts"]):
-                    surf[gx * GH + gy].append((p["size"], height(p, *c), v, pid, c, False))
+                    surf[gx * GH + gy].append((p["size"], height(p, *c), v, pid, c, False, False, False))
     # Portals per cell: two polys joined by one inside a cell (+ MARGIN) are the same piece of surface there.
     edges = defaultdict(list)
     for (u, w), (e1, e2) in portal.items():
@@ -589,12 +849,11 @@ def rasterize_layers(polys, adj, portal, bounds):
         for gx in range(max(ax0, int((min(xs) - X0) // CS)), min(ax1 + 1, int((max(xs) - X0) // CS) + 1)):
             for gy in range(max(ay0, int((min(ys) - Y0) // CS)), min(ay1 + 1, int((max(ys) - Y0) // CS) + 1)):
                 i = gx * GH + gy
-                if i not in stood:
-                    continue
                 x0, y0 = X0 + gx * CS, Y0 + gy * CS
                 c = centroid(clip_convex(p["pts"], (x0, x0 + CS, y0, y0 + CS)))
-                if c is not None:
-                    sample(i, pid, c)
+                # A reachable clipped polygon supplies its own ground even if the grid removed the floor above it.
+                if c is not None and (i in stood or accessible(p, height(p, *c))):
+                    sample(i, pid, c, clipped=True)
 
     def pieces(ss, i):
         """The piece of surface each of the cell's candidates stands on, as a group number."""
@@ -618,30 +877,55 @@ def rasterize_layers(polys, adj, portal, bounds):
 
     layers = {}  # cell -> [(height, value, (poly, point))], base first, then floors by height
     for i, ss in surf.items():
+        reached = [s for s in ss if accessible(polys[s[3]], s[1])]
+        if reached:
+            # A player already on a ridge can walk off even when erosion has cut the entrance
+            # from the map's fixed places. For a landing with no raw exit, trapped() checks the grid.
+            ss = [s for s in ss if can_leave(polys[s[3]], s[1]) or polys[s[3]].get("pocket") is not None]
         piece = pieces(ss, i)
         # Ground both ways beats a steep face within a step of it: the face is walked only downhill, so as the base
         # it shut in the ledge Lord Melenas stands on, two yards under a steep sliver of its rock (#1015).
-        rank = [(s[0], not polys[s[3]]["steep"], s[1]) for s in ss]
-        base = max((n for n, s in enumerate(ss) if not s[5]), key=rank.__getitem__)
-        size, z, _, pid, _, _ = ss[base]
+        # Within a component rank, keep the original sampled height when it fits. The alternate
+        # anchors remain eligible if that sample loses. A clipped-only cell has no prior anchor.
+        # An anchor that original collision walls off from the cell centre yields to one that stands clear.
+        rank = [(s[0], not polys[s[3]]["steep"], not s[7], i not in stood or not s[6], s[1]) for s in ss]
+        # Without a centre or passage, all the clipped candidates have the same claim to the base.
+        first = [n for n, s in enumerate(ss) if i not in stood or not s[5]]
+        # If admission removed every original centre/first sample, the first surviving passage
+        # owns the base, as it does when sampling a cell without a centre.
+        base = max(first, key=rank.__getitem__, default=0)
+        ground = [n for n, s in enumerate(ss) if s[2] == 1 and not polys[s[3]]["steep"]]
+        size, z, _, pid, *_ = ss[base]
         if polys[pid]["steep"]:
             # Ground within one layer can replace the selected steep base at the same component rank.
-            ground = (
-                n
-                for n, s in enumerate(ss)
-                if s[0] == size and s[2] == 1 and not polys[s[3]]["steep"] and abs(s[1] - z) < CLIMB
-            )
-            base = max(ground, key=rank.__getitem__, default=base)
+            near = (n for n in ground if ss[n][0] == size and abs(ss[n][1] - z) < CLIMB)
+            base = max(near, key=rank.__getitem__, default=base)
         chosen, taken = [base], {piece[base]}
         # Lake and sea beds never reach here: the TrinityCore patch bakes ground the water reaches as area 7, which
         # walkable() refuses. Ground further down, behind solid ground, is a tunnel or a cellar and stays: the
         # Apothecarium ramp runs a hundred yards under the water of the ruins above it (#1015).
-        for n in sorted(range(len(ss)), key=rank.__getitem__, reverse=True):
-            if piece[n] in taken:
-                continue
-            if all(abs(ss[n][1] - ss[c][1]) >= CLIMB for c in chosen):
+        ranked = sorted(range(len(ss)), key=rank.__getitem__, reverse=True)
+        append_spaced(ss, piece, ranked, chosen, taken)
+        # A bank and the water beside it share the same height slot. Either can be
+        # the enterable surface displaced by an exit-only ledge or canal pocket.
+        level = set(ground)
+        level.update(n for n, s in enumerate(ss) if s[2] == 2)
+        entered = {n for n in level if accessible(polys[ss[n][3]], ss[n][1])}
+        replace_ledges(ss, piece, ranked, chosen, taken, entered, level - entered)
+        if len(chosen) > 1 and edges.get(i) and any(ss[c][5] for c in chosen[1:]):
+            gx, gy = divmod(i, GH)
+            x, y = X0 + gx * CS, Y0 + gy * CS
+            shared = shared_anchors(ss, piece, chosen, polys, portal, (x, x + CS, y, y + CS))
+            if len(shared) < len(chosen):
+                # A discarded anchor cannot reserve its old height. Its own piece is already
+                # represented, but another piece that it displaced can now fit.
+                chosen = shared
+                append_spaced(ss, piece, ranked, chosen, taken)
+        for n in crowded_streets(ss, piece, [n for n in ranked if n in entered and ss[n][2] == 1], chosen, taken):
+            if (i, ss[n][3]) in JOINING:
                 chosen.append(n)
-                taken.add(piece[n])
+            elif crowded is not None:
+                crowded[i].append((ss[n][3], ss[n][4]))
         chosen[1:] = sorted(chosen[1:], key=lambda n: ss[n][1])
         layers[i] = [(ss[n][1], ss[n][2], (ss[n][3], ss[n][4])) for n in chosen]
         # Every layer's height comes from its anchor, so endpoint snapping and terrain matching use the same surface.
@@ -652,24 +936,45 @@ def rasterize_layers(polys, adj, portal, bounds):
     return layers
 
 
-def pick_surface(layers, polys, candidates, x, y, z):
+def endpoint_fit(poly, x, y, z):
+    """The vertical and horizontal gaps to the surface under the nearest point of its outline or interior."""
+    qx, qy = nearest_point2(x, y, poly["pts"])
+    return abs(height(poly, qx, qy) - z), math.hypot(qx - x, qy - y)
+
+
+def stands_on(point, pts):
+    """Whether a point lies on a navmesh poly: within MARGIN of its outline and CLIMB of its height there."""
+    x, y, z = point
+    flat = [p[:2] for p in pts]
+    if poly_distance2(x, y, flat) > MARGIN:
+        return False
+    center = tuple(sum(p[axis] for p in pts) / len(pts) for axis in range(3))
+    gap, _ = endpoint_fit({"pts": flat, "plane": plane(pts, center)}, x, y, z)
+    return gap <= CLIMB
+
+
+def pick_surface(layers, polys, candidates, x, y, z, ends, joined):
     """The (cell, layer) of the poly an endpoint lies on, chosen by the poly's own height at the point rather than
-    the nearest cell anchor within CLIMB. candidates is (cell, dx, dy), the endpoint's own cell first."""
+    the nearest cell anchor within CLIMB. candidates is (cell, dx, dy), the endpoint's own cell first. A layer is one
+    piece of surface anchored on one of its polys, so the endpoint's poly matches a layer when it is the anchor or
+    when joined(cell, pid, anchor) says the navmesh joins it to the anchor inside the cell. ends are the poly ids the
+    endpoint may lie on."""
+    near = []
+    for pid in ends:
+        poly = polys[pid]
+        # the heightfield samples points the simplified navmesh outline may just miss, so a poly within a step
+        # outside the endpoint counts as the same surface
+        gap, dist = endpoint_fit(poly, x, y, z)
+        if dist <= MARGIN and gap <= CLIMB:
+            near.append((gap, dist, pid))
     best, rank = None, None
     for cell, dx, dy in candidates:
-        for la, (_h, _v, (pid, _p)) in enumerate(layers.get(cell, ())):
-            poly = polys[pid]
-            # the heightfield samples points the simplified navmesh outline may just miss, so a poly within a step
-            # outside the endpoint counts as the same surface
-            dist = poly_distance2(x, y, poly["pts"])
-            if dist > MARGIN:
-                continue
-            gap = abs(height(poly, x, y) - z)
-            if gap > CLIMB:
-                continue
-            r = (gap, dist, 0 if (dx == 0 and dy == 0) else 1, abs(dx) + abs(dy), dx, dy)
-            if rank is None or r < rank:
-                best, rank = (cell, la), r
+        for la, (_h, _v, anchor) in enumerate(layers.get(cell, ())):
+            for gap, dist, pid in near:
+                if pid == anchor[0] or joined(cell, pid, anchor):
+                    r = (gap, dist, 0 if (dx == 0 and dy == 0) else 1, abs(dx) + abs(dy), dx, dy)
+                    if rank is None or r < rank:
+                        best, rank = (cell, la), r
     return best
 
 
@@ -854,16 +1159,134 @@ def rasterize_tile(rc):
     tx0, tx1, ty0, ty1 = cluster_box(k)
     ax0, ax1 = max(0, tx0 - LAYER_MARGIN), min(GW - 1, tx1 + LAYER_MARGIN)
     ay0, ay1 = max(0, ty0 - LAYER_MARGIN), min(GH - 1, ty1 + LAYER_MARGIN)
-    layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1))
 
-    def linked(i, la, j, lb):
-        """Is there a navmesh path from cell i's surface la to cell j's surface lb inside the two cells (+ MARGIN)?
+    owned_collision = ClusterSurfaces(MAPS, MAP, rr, cc, CELLS, keep_walls=True) if MAPS else None
+
+    @lru_cache(maxsize=1)
+    def neighbour_collision(row, col):
+        return ClusterSurfaces(MAPS, MAP, row, col, CELLS, keep_walls=True)
+
+    def collision_at(x, y):
+        row, col = math.floor(32 - x / T), math.floor(32 - y / T)
+        return owned_collision if (row, col) == rc else neighbour_collision(row, col)
+
+    def separated(poly, anchor, point):
+        """What original collision stands between a surface's anchor and another point of its cell: a model's
+        "wall", "terrain" the point lies under, or None."""
+        z = height(poly, *anchor)
+        end = z if poly["steep"] else height(poly, *point)
+        sample = collision_at(*point)
+        z, end = sample.standing_level(*anchor, z), sample.standing_level(*point, end)
+        if sample.blocks_anchor(anchor, point, z, end):
+            return "wall"
+        return "terrain" if sample.buries_floor(anchor, point, z, end) else None
+
+    def separation(i, poly, anchor):
+        return separated(poly, anchor, cell_centre(i))
+
+    crowded = defaultdict(list)  # cell -> [(poly, point)]
+    layers = rasterize_layers(polys, adj, portal, (ax0, ax1, ay0, ay1), separation if MAPS else None, crowded)
+
+    def around(x, y):
+        gx, gy = int((x - X0) // CS), int((y - Y0) // CS)
+        return [
+            ((gx + dx) * GH + gy + dy, dx, dy)
+            for dx in (-1, 0, 1)
+            for dy in (-1, 0, 1)
+            if ax0 <= gx + dx <= ax1 and ay0 <= gy + dy <= ay1
+        ]
+
+    def clear_fall(source, a, target, b):
+        (i, la), (j, lb) = source, target
+        za = packed_height(layers[i][la][0], 1 if la else ZQ)
+        zb = packed_height(layers[j][lb][0], 1 if lb else ZQ)
+        return clear_packed_fall(a, za, b, zb, collision_at)
+
+    def fall_points(node, end, landing):
+        """The offsets where a fall's node can stand: the places in its cell nearest the fall's real end, on a
+        polygon that end joins, dry or water as the node is, which the cell's walk and no collision connect to the
+        surface's anchor. Steep ground is crossed downhill only, from a landing to the anchor or from the anchor to a
+        ledge."""
+        i, la = node
+        _, value, (pid, anchor) = layers[i][la]
+        gx, gy = divmod(i, GH)
+        cell = X0 + gx * CS, X0 + (gx + 1) * CS, Y0 + gy * CS, Y0 + (gy + 1) * CS
+        points = set()
+        for p, poly in polys.items():
+            if poly["water"] != (value == 2) or poly_distance2(*end[:2], poly["pts"]) > MARGIN:
+                continue
+            real = nearest_point2(*end[:2], poly["pts"])
+            part = clip_convex(poly["pts"], cell)
+            if not part or abs(height(poly, *real) - end[2]) > PLAYER_STEP:
+                continue
+            for offset, point in nearest_offsets(i, nearest_point2(*end[:2], part)):
+                if not point_in_convex(*point, poly["pts"]) or separated(polys[pid], anchor, point):
+                    continue
+                walk = [(p, real), (p, point), (pid, anchor)]
+                if not landing:
+                    walk.reverse()
+                if all(linked(i, a, i, b) for a, b in pairwise(walk)):
+                    points.add((math.dist(end[:2], point), offset, point))
+        return [(point, offset) for _, offset, point in sorted(points)]
+
+    @cache
+    def placed(fall):
+        """Where the two nodes of a fall stand so that the fall they represent is as clear as the real one: as they
+        are, else with the landing beside the real landing, else the ledge, else both. None when nothing is clear."""
+        source, target, ledge, landing = fall
+        a, b = resting(*source), resting(*target)
+        if clear_fall(source, a[0], target, b[0]):
+            return a, b
+        targets = fall_points(target, landing, landing=True)
+        for sources in ([a], None):
+            if sources is None:
+                sources, targets = fall_points(source, ledge, landing=False), [b, *targets]
+            for start in sources:
+                for end in targets:
+                    if clear_fall(source, start[0], target, end[0]):
+                        return start, end
+        return None
+
+    @cache
+    def standing(i, la):
+        """Where the packed node of a surface stands, with its stored offset: its resting point, unless the node's
+        only clear falls need it elsewhere."""
+        rest, moved = resting(i, la), None
+        if not MAPS:
+            return rest
+        for fall in sorted(falls_at.get((i, la), ())):
+            points = placed(fall)
+            if points is None:
+                continue
+            point = points[0 if fall[0] == (i, la) else 1]
+            if point == rest:
+                return rest
+            moved = moved or point
+        return moved or rest
+
+    @cache
+    def resting(i, la):
+        """Where a surface's node stands for walking, with its stored offset: the cell centre (no offset) unless
+        a model's wall separates the centre from the surface's anchor, then the nearest offset to the anchor
+        that collision leaves joined to it."""
+        _, value, (pid, anchor) = layers[i][la]
+        poly, centre = polys[pid], cell_centre(i)
+        if not MAPS or value == 2 or anchor == centre or separation(i, poly, anchor) != "wall":
+            return centre, None
+        points = sorted((math.dist(anchor, point), offset, point) for offset, point in nearest_offsets(i, anchor))
+        clear = [p for p in points if not separated(poly, anchor, p[2])]
+        # Prefer the surface's own polygon, whose height is the one stored.
+        _, offset, point = min(clear or points, key=lambda p: (not point_in_convex(*p[2], poly["pts"]), p))
+        return point, offset
+
+    def linked(i, start, j, end):
+        """Is there a navmesh path from a (poly, point) of cell i to one of cell j inside the two cells (+ MARGIN)?
 
         Steep ground is crossed downhill only, so the search carries a ceiling: the highest the walk can be inside the
         poly it reached. Ordinary ground lifts it; on steep ground the walk leaves through a portal no higher than the
         ceiling, and leaves it at most as high as that portal's top. Without it a path could climb a steep face between
         two ordinary surfaces, such as the slope that joins the terrain under Stormwind to its streets."""
-        (pa, a), (pb, b) = layers[i][la][2], layers[j][lb][2]
+        (pa, a), (pb, b) = start, end
         steep = polys[pa]["steep"] or polys[pb]["steep"]
         if pa == pb and (not steep or height(polys[pb], *b) <= height(polys[pa], *a) + 0.01):
             return True
@@ -903,14 +1326,18 @@ def rasterize_tile(rc):
                 ends = inside(*portal[(u, v)])
                 if ends is None:
                     continue
-                if polys[u]["steep"] and min(height(polys[u], *e) for e in ends) > ceiling + 0.01:
-                    continue
+                if polys[u]["steep"]:
+                    ends = downhill_portal(polys[u], ends, ceiling)
+                    if ends is None:
+                        continue
                 top = math.inf
                 if polys[v]["steep"]:
                     top = max(height(polys[v], *e) for e in ends)
                     if polys[u]["steep"]:
                         top = min(top, ceiling)
-                if v == pb or (point_in_convex(b[0], b[1], polys[v]["pts"]) and abs(height(polys[v], *b) - hb) < CLIMB):
+                if v == pb or (
+                    point_in_convex(b[0], b[1], polys[v]["pts"]) and abs(height(polys[v], *b) - hb) <= PLAYER_STEP
+                ):
                     if not polys[v]["steep"] or height(polys[v], *b) <= top + 0.01:
                         return True
                 if best.get(v, -math.inf) >= top:
@@ -918,6 +1345,46 @@ def rasterize_tile(rc):
                 best[v] = top
                 stack.append(v)
         return False
+
+    by_cell = defaultdict(list)  # cell -> the polys whose bounds reach it
+    for pid, poly in polys.items():
+        xs, ys = [q[0] for q in poly["pts"]], [q[1] for q in poly["pts"]]
+        for gx in range(int((min(xs) - X0) // CS), int((max(xs) - X0) // CS) + 1):
+            for gy in range(int((min(ys) - Y0) // CS), int((max(ys) - Y0) // CS) + 1):
+                by_cell[gx * GH + gy].append(pid)
+
+    def surface_at(end, landing):
+        """The grid surface (cell, layer) of the navmesh poly a drop's end lies on: the poly that contains the point
+        (or is within a step of its simplified outline) and whose own height there is the drop's, not the nearest
+        cell anchor. The poly may be rasterized in a neighbouring cell (a narrow ledge, or a landing just across a
+        cell boundary), so look one cell out. The poly is the layer's when the cell's walk joins it to the layer's
+        anchor, from the landing to the anchor or from the anchor to the ledge, as fall_points walks."""
+        x, y, _ = end
+        cells = around(x, y)
+        ends = {pid for cell, _, _ in cells for pid in by_cell.get(cell, ())}
+
+        def joined(cell, pid, anchor):
+            point = pid, nearest_point2(x, y, polys[pid]["pts"])
+            return linked(cell, point, cell, anchor) if landing else linked(cell, anchor, cell, point)
+
+        return pick_surface(layers, polys, cells, *end, ends=ends, joined=joined)
+
+    # Ledge drops: the local bake's one-way off-mesh connections, from a ledge to a landing below it, as the surface
+    # nodes the local bake's endpoints stand on. A fall can move either node's standing point, and a node's falls can
+    # start in a neighbouring tile, so every tile of the window is read.
+    falls, falls_at = [], defaultdict(list)
+    for tile in window:
+        for ledge, landing in read_tile(tile)[3]:
+            if (ledge, landing) in BLOCKED_DROPS or not 0 < ledge[2] - landing[2] <= FALL_LIMIT:
+                continue
+            source, target = surface_at(ledge, landing=False), surface_at(landing, landing=True)
+            if source is None or target is None or source == target:
+                continue
+            fall = source, target, ledge, landing
+            falls_at[source].append(fall)
+            falls_at[target].append(fall)
+            if tile == rc:
+                falls.append(fall)
 
     def walk_round(i, la, j, lb):
         """The dry walk between two surfaces that the two cells themselves do not hold, as its length in yards, or
@@ -989,17 +1456,15 @@ def rasterize_tile(rc):
             if len(surfaces) > 1:
                 floors.append((i, [(v, z) for z, v, _ in surfaces[1:]]))
             local = (gx - tx0) * CELLS + gy - ty0
-            a = (X0 + (gx + 0.5) * CS, Y0 + (gy + 0.5) * CS)
             for d, (dx, dy, _) in enumerate(MOVES):
                 jx, jy = gx + dx, gy + dy
                 if not (0 <= jx < GW and 0 <= jy < GH):
                     continue
                 j = jx * GH + jy
-                b = (X0 + (jx + 0.5) * CS, Y0 + (jy + 0.5) * CS)
                 for la in range(len(surfaces)):
                     for lb in range(len(layers.get(j, ()))):
                         land = surfaces[la][1] == 1 and layers[j][lb][1] == 1
-                        if not linked(i, la, j, lb):
+                        if not linked(i, surfaces[la][2], j, layers[j][lb][2]):
                             walked = walk_round(i, la, j, lb) if la or lb else None
                             if walked is not None:
                                 links.append((i, layers[i][la][0], j, layers[j][lb][0], Walk(walked)))
@@ -1008,6 +1473,7 @@ def rasterize_tile(rc):
                         if land:
                             pa, anchor_a = surfaces[la][2]
                             pb, anchor_b = layers[j][lb][2]
+                            a, b = standing(i, la)[0], standing(j, lb)[0]
                             # Refinement draws through cell coordinates; a passage sampled off-center may still be
                             # a valid walk, even when the drawn segment's endpoint is outside its polygon.
                             centre_clear = (
@@ -1024,36 +1490,11 @@ def rasterize_tile(rc):
                         if not (la or lb):
                             masks[local] |= 1 << d
 
-    def around(x, y):
-        gx, gy = int((x - X0) // CS), int((y - Y0) // CS)
-        return [
-            ((gx + dx) * GH + gy + dy, dx, dy)
-            for dx in (-1, 0, 1)
-            for dy in (-1, 0, 1)
-            if ax0 <= gx + dx <= ax1 and ay0 <= gy + dy <= ay1
-        ]
-
-    # Ledge drops: the local bake's one-way off-mesh connections, from a ledge to a landing below it, as the surface
-    # nodes the local bake's endpoints stand on. The fall costs free fall's time in running yards on top of the
-    # horizontal step.
-    def surface_at(x, y, z):
-        """The grid surface (cell, layer) of the navmesh poly an endpoint lies on: the poly that contains the point
-        (or is within a step of its simplified outline) and whose own height there is the drop's, not the nearest
-        cell anchor. The poly may be rasterized in a neighbouring cell (a narrow ledge, or a landing just across a
-        cell boundary), so look one cell out."""
-        return pick_surface(layers, polys, around(x, y), x, y, z)
-
-    for (x0, y0, z0), (x1, y1, z1) in read_tile(rc)[3]:
-        ledge, landing = surface_at(x0, y0, z0), surface_at(x1, y1, z1)
-        if ledge is None or landing is None:
+    # The fall costs free fall's time in running yards on top of the horizontal step.
+    for (i, la), (j, lb), ledge, landing in falls:
+        if MAPS and not clear_fall((i, la), standing(i, la)[0], (j, lb), standing(j, lb)[0]):
             continue
-        (i, la), (j, lb) = ledge, landing
-        if i == j and la == lb:
-            continue
-        fall = z0 - z1
-        if not 0 < fall <= FALL_LIMIT:
-            continue
-        cost = drop_cost(math.hypot(x1 - x0, y1 - y0), fall)
+        cost = drop_cost(math.dist(ledge[:2], landing[:2]), ledge[2] - landing[2])
         links.append((i, layers[i][la][0], j, layers[j][lb][0], cost))
     # Hops: a teleport trigger's floor links one way to its landing's. The teleport is near instant, so the link
     # costs its horizontal span, the least the A* heuristic may charge for it. The tile owning the trigger's cell
@@ -1074,7 +1515,7 @@ def rasterize_tile(rc):
     vals = bytes(surfaces[0][1] if surfaces else 0 for surfaces in cells)
     zs = [surfaces[0][0] if surfaces else None for surfaces in cells]
     terrain = sample_cluster(MAPS, MAP, rr, cc, CELLS, ZQ) if MAPS else None
-    # The surfaces of ground only a drop reaches, as (cell, height, component root), for trapped().
+    # Surfaces whose grid exits are pending, as (cell, height, group), for trapped().
     pockets = [
         (i, z, polys[pa]["pocket"])
         for gx in range(tx0, tx1 + 1)
@@ -1083,17 +1524,43 @@ def rasterize_tile(rc):
         for z, _, (pa, _) in layers.get(i, ())
         if polys[pa].get("pocket") is not None
     ]
-    ceilings = ""
-    if MAPS:
-        source = ClusterSurfaces(MAPS, MAP, rr, cc, CELLS)
-        overhead = {}
-        for local, cell_surfaces in enumerate(cells):
+    # Overhead surfaces by (cell, rasterized layer); assemble() encodes them under each floor's final layer.
+    overhead = {}
+    if owned_collision is not None:
+        for i, cell_surfaces in zip(
+            (gx * GH + gy for gx in range(tx0, tx1 + 1) for gy in range(ty0, ty1 + 1)), cells, strict=True
+        ):
             for layer, (z, value, (_, (x, y))) in enumerate(cell_surfaces or ()):
-                records = tuple(source.above(x, y, z, water=value == 2))
+                records = tuple(owned_collision.above(x, y, z, water=value == 2))
                 if records:
-                    overhead[local, layer] = records
-        ceilings = encode_ceilings(overhead)
-    return rc, vals, zs, floors, links, masks, terrain, pockets, ceilings
+                    overhead[i, layer] = records
+    # Surfaces that stand off their cell's centre, as (cell, layer, offset).
+    stands = [
+        (i, la, offset)
+        for gx in range(tx0, tx1 + 1)
+        for gy in range(ty0, ty1 + 1)
+        for i in (gx * GH + gy,)
+        for la in range(len(layers.get(i, ())))
+        for offset in (standing(i, la)[1],)
+        if offset is not None
+    ]
+    # Each crowded street with what it walks to and from in the cells around it: (cell, layer), or (cell, None, poly)
+    # for another crowded street.
+    streets = []
+    for gx in range(tx0, tx1 + 1):
+        for gy in range(ty0, ty1 + 1):
+            i = gx * GH + gy
+            for street in crowded.get(i, ()):
+                beside = []
+                for dx, dy, _ in MOVES:
+                    if not (ax0 <= gx + dx <= ax1 and ay0 <= gy + dy <= ay1):
+                        continue
+                    j = (gx + dx) * GH + gy + dy
+                    ends = [((j, lb), end) for lb, (_, value, end) in enumerate(layers.get(j, ())) if value == 1]
+                    ends += [((j, None, end[0]), end) for end in crowded.get(j, ())]
+                    beside += [to for to, end in ends if linked(i, street, j, end) and linked(j, end, i, street)]
+                streets.append(((i, None, street[0]), beside))
+    return rc, vals, zs, floors, links, masks, terrain, pockets, stands, overhead, streets
 
 
 def step_ok(grid, cuts, ux, uy, vx, vy):
@@ -1139,6 +1606,10 @@ def cell_of(n):
 
 def value_of(grid, n):
     return grid[n] if n < GW * GH else FLOOR_VAL[n - GW * GH]
+
+
+def z_of(n):
+    return BASE_Z[n] if n < GW * GH else FLOOR_Z[n - GW * GH]
 
 
 def steep_ok(grid, ux, uy, vx, vy):
@@ -1213,10 +1684,8 @@ def moves(g, grid, cuts, u, box, swim=SWIM):
 
 
 def trapped(grid, cuts, pocket):
-    """The pockets of ground no walk leaves: of the components only a drop reaches (pocket maps each of their nodes to
-    its component), those none of whose nodes steps out of the pockets, by the moves the runtime decodes. Asked of
-    the grid, not the navmesh: its links miss the seams the grid steps across, and a ledge in a city that drops onto
-    a roof is left by a step off the roof's edge (#1211). A pocket another pocket drops into is left through it."""
+    """Return the groups with no exit through the runtime grid. A one-way portal or drop can land on a roof
+    whose only exit is a grid step across a navmesh seam (#1211). An exit can pass through another pocket."""
     g = lambda gx, gy: grid[gx * GH + gy]  # noqa: E731
     box = (0, GW - 1, 0, GH - 1)
     into, out = defaultdict(list), []
@@ -1235,11 +1704,72 @@ def trapped(grid, cuts, pocket):
     return set(pocket.values()) - {pocket[u] for u in left}
 
 
+def cluster_parts(k):
+    """Cluster k's strongly connected parts as (node, label) pairs, and the steps from a part out of the cluster."""
+    assert _HPA is not None
+    grid, cuts, _ = _HPA
+    g = lambda gx, gy: grid[gx * GH + gy]  # noqa: E731
+    gx0, gx1, gy0, gy1 = cluster_box(k)
+    cells = [gx * GH + gy for gx in range(gx0, gx1 + 1) for gy in range(gy0, gy1 + 1)]
+    inside, outside = {}, []
+    for u in cells + FLOORS_OF[k]:
+        if not value_of(grid, u):
+            continue
+        inside[u] = []
+        for v, _ in moves(g, grid, cuts, u, (0, GW - 1, 0, GH - 1)):
+            if cluster_of_cell(v) == k:
+                inside[u].append(v)
+            else:
+                outside.append((u, v))
+    label = strong_components(inside, inside)
+    return list(label.items()), {(label[u], v) for u, v in outside}
+
+
+def join_parts(grid, cuts, streets, jobs):
+    """The crowded streets that join ground the grid cannot walk between both ways, as (cell, poly).
+
+    A lane three yards wide between kerbs two yards above it is the only walk round Undercity's outer wall (#1634).
+    Holding every crowded street would cost more floors than the maps have room for, and the others only run beside
+    a floor the grid already walks.
+    """
+    global _HPA
+    streets = dict(streets)
+    _HPA = (grid, cuts, None)
+    part, steps = {}, defaultdict(set)
+    crossings = []
+    for labels, outside in run_clusters(cluster_parts, range(NX * NY), jobs):
+        part.update(labels)
+        crossings += outside
+    _HPA = None
+    for a, v in crossings:
+        steps[a].add(part[v])
+    whole = strong_components(sorted(set(part.values())), steps)
+    joining, seen = set(), set()
+    for start in streets:
+        if start in seen:
+            continue
+        seen.add(start)
+        run, parts, stack = [], set(), [start]
+        while stack:
+            street = stack.pop()
+            run.append((street[0], street[2]))
+            for to in streets[street]:
+                if len(to) == 2:
+                    cell, layer = to
+                    parts.add(whole[part[RASTER_AT[cell][layer - 1] if layer else cell]])
+                elif to in streets and to not in seen:
+                    seen.add(to)
+                    stack.append(to)
+        if len(parts) > 1:
+            joining.update(run)
+    return joining
+
+
 def reset_floors():
     """Empty what assemble_floors fills, so the grid can be assembled again after a tile is rasterized afresh."""
     for a in (FLOOR_CELL, FLOOR_VAL, FLOOR_Z, FLOOR_LAYER):
         del a[:]
-    for d in (LINKS, FREE, WALKS, FLOORS_OF, LINKED_OF, FLOORS_AT, WET_STEPS, NARROW_STEPS):
+    for d in (LINKS, FREE, WALKS, FLOORS_OF, LINKED_OF, FLOORS_AT, RASTER_AT, WET_STEPS, NARROW_STEPS, STANDS):
         d.clear()
 
 
@@ -1251,6 +1781,21 @@ def cluster_box(k):
 def cluster_of_cell(c):
     gx, gy = divmod(cell_of(c), GH)
     return (gx // CELLS) * NY + gy // CELLS
+
+
+def local_cell(c):
+    """A grid cell's index inside its cluster, as the runtime numbers it."""
+    gx, gy = divmod(c, GH)
+    return (gx % CELLS) * CELLS + gy % CELLS
+
+
+def final_ceilings(overhead):
+    """Overhead records keyed by (local cell, the runtime's layer): a cell's sealed markers count among its floors,
+    so a floor's layer is its place among all of them, not among the rasterized ones a tile saw."""
+    return {
+        (local_cell(i), FLOOR_LAYER[RASTER_AT[i][la - 1] - GW * GH] if la else 0): records
+        for (i, la), records in overhead.items()
+    }
 
 
 def strong_components(order, out):
@@ -1294,13 +1839,13 @@ def strong_components(order, out):
 _HPA = None  # (grid, cuts, nodes) for the forked graph workers, set by grid_hpa before each pool starts
 
 
-def run_clusters(work, keys, jobs):
-    """work(k) for each cluster key, in key order: in a forked pool that inherits _HPA when jobs > 1."""
+def run_clusters(work, keys, jobs, *, chunksize=4):
+    """work(k) for each cluster key, in key order: in a forked pool that inherits the map state when jobs > 1."""
     if jobs <= 1:
         yield from map(work, keys)
         return
     with multiprocessing.get_context("fork").Pool(jobs) as pool:
-        yield from pool.imap(work, keys, chunksize=4)
+        yield from pool.imap(work, keys, chunksize=chunksize)
 
 
 def cluster_regions(k):
@@ -1407,9 +1952,10 @@ def grid_entrances(grid, cuts, jobs=1):
     leave, or out of a part the route cannot reach, is of no use to it, so one entrance per such group guarantees a
     route wherever the grid has one. Each border run keeps an entrance every ENTRANCE_RUN crossings: a run is
     crossings a step apart on both sides, so separate doorways, and a bridge over the street it crosses, keep separate
-    entrances even when both clusters join them elsewhere. Intra-cluster edges come
-    from Dijkstra under each of WEIGHTS, dropped when a two-hop path is within PRUNE under every weight. An edge
-    carries a cost per weight."""
+    entrances even when both clusters join them elsewhere. A run split into chunks keeps an entrance for each
+    connected opening left in a chunk. Straight dry openings keep an entrance in every direction the grid admits.
+    Intra-cluster edges come from Dijkstra under each of WEIGHTS. An edge carries a cost per weight and is
+    dropped when a two-hop path is within PRUNE under every weight."""
     global _HPA
     g = lambda gx, gy: grid[gx * GH + gy]  # noqa: E731
     region = array("i", [-1]) * (GW * GH + len(FLOOR_CELL))
@@ -1481,8 +2027,18 @@ def grid_entrances(grid, cuts, jobs=1):
             out[find(i)].append(crossing)
         return out.values()
 
+    def store(u, v, cost):
+        edges[u, v] = cost
+        nodes[cluster_of_cell(u)].add(u)
+        nodes[cluster_of_cell(v)].add(v)
+
+    def choose(chunk):
+        mid = chunk[len(chunk) // 2][0]
+        return min(chunk, key=lambda record: (record[1], abs(record[0] - mid)))
+
     def entrances(groups):
         """Each run's entrances, with the edge the crossing walks."""
+        straight = {}
         for crossings in groups.values():
             # A pair may have a grid step and a drop. Keep one entrance candidate and its cheapest cost per mode.
             costs, pairs, steps = {}, {}, set()
@@ -1494,23 +2050,58 @@ def grid_entrances(grid, cuts, jobs=1):
                 if cost is None:
                     steps.add(pair)
             crossings = sorted(pairs.values())
+            dry = {
+                (u, v)
+                for u, v in steps
+                if value_of(grid, u) == value_of(grid, v) == 1 and (u, v) not in WET_STEPS.get(cluster_of_cell(u), ())
+            }
+            straight.update((pair, costs[pair]) for pair in dry)
+
+            represented = set()
             for run in runs(crossings):
                 for i in range(0, len(run), ENTRANCE_RUN):
                     chunk = run[i : i + ENTRANCE_RUN]
-                    mid = chunk[len(chunk) // 2][0]
-                    # prefer orthogonal, then the crossing nearest the chunk's middle
-                    _, _, u, v = min(chunk, key=lambda c: (c[1], abs(c[0] - mid)))
-                    edges[u, v] = costs[u, v]
-                    nodes[cluster_of_cell(u)].add(u)
-                    nodes[cluster_of_cell(v)].add(v)
+                    # A chunk can cut the only connection between the arms of a run.
+                    # Its remaining crossings then lead into distinct local openings.
+                    for aperture in runs(chunk) if len(run) > ENTRANCE_RUN else (chunk,):
+                        # Retain the midpoint of the opening and of the part a straight dry
+                        # approach can reach. They may lie on different crossings.
+                        clear = [c for c in aperture if (c[2], c[3]) in dry]
+                        for part in (aperture, clear) if 0 < len(clear) < len(aperture) else (aperture,):
+                            _, _, u, v = choose(part)
+                            represented.add((u, v))
+                            store(u, v, costs[u, v])
+            # An off-centre crossing can join two distinct straight openings into one run. Each opening
+            # must keep a representative that a dry route can reach directly from its own side.
+            for run in runs([c for c in crossings if (c[2], c[3]) in dry]):
+                if not any((u, v) in edges for _, _, u, v in run):
+                    _, _, u, v = choose(run)
+                    represented.add((u, v))
+                    store(u, v, costs[u, v])
+            # Different floors at the same pair of cells can have distinct openings, one with
+            # straight clearance and one off-centre. Keep both when they share an endpoint.
+            exits, entries = set(), set()
+            obscured = {(u, v) for u, v in steps if (u, v) in WET_STEPS.get(cluster_of_cell(u), ())}
+            for u, v in represented & (dry | obscured):
+                exits.add((u, cell_of(v), (u, v) in dry))
+                entries.add((cell_of(u), v, (u, v) in dry))
             # A road crosses a border at a few points, often midway between the grid's entrances. Place an entrance
             # at each road-to-road crossing too, so a road-following walk does not leave the road to reach one
             # (#892). Roads come from Data/RoadCells.lua; without them nothing is added.
             for _, _, u, v in crossings:
-                if (u, v) in steps and (u, v) not in edges and u in ROAD_CELLS and v in ROAD_CELLS:
-                    edges[u, v] = costs[u, v]
-                    nodes[cluster_of_cell(u)].add(u)
-                    nodes[cluster_of_cell(v)].add(v)
+                if (u, v) not in steps or (u, v) in edges:
+                    continue
+                other_clearance = (u, v) in obscured
+                sibling = ((u, v) in dry or other_clearance) and (
+                    (u, cell_of(v), other_clearance) in exits or (cell_of(u), v, other_clearance) in entries
+                )
+                if sibling or (u in ROAD_CELLS and v in ROAD_CELLS):
+                    store(u, v, costs[u, v])
+        # Both endpoint nodes are already in the graph. If this directed grid admits the reverse
+        # straight crossing, enter its own cost so it need not detour to another representative.
+        for (u, v), cost in straight.items():
+            if (v, u) in edges:
+                edges.setdefault((u, v), cost)
 
     for k in range(NX * NY):
         # beside() only asks about cells of the clusters next to k, so its cache need not outlive them: kept for the
@@ -1798,7 +2389,7 @@ def encode_map(nodes, edges, grid, cuts, *, collision=True):
                 text = encode_terrain(TERRAIN[k], base, CELLS, floor_z)
                 if text:
                     terrains[k] = text
-        if FLOORS_OF.get(k) or LINKED_OF.get(k) or WET_STEPS.get(k) or NARROW_STEPS.get(k):
+        if any(held.get(k) for held in (FLOORS_OF, LINKED_OF, WET_STEPS, NARROW_STEPS, STANDS)):
             floors[k] = (
                 encode_directed_floors(k, lcell) if isinstance(cuts, bytearray) else encode_floors(grid, k, lcell)
             )
@@ -1897,7 +2488,7 @@ def cheaper(old, new):
 def surface_node(c, z):
     """The base or floor node on cell c nearest height z, within CLIMB: a link endpoint's surface."""
     best, gap = c, abs(BASE_Z[c] - z)
-    for n in FLOORS_AT.get(c, ()):
+    for n in RASTER_AT.get(c, ()):
         if abs(FLOOR_Z[n - GW * GH] - z) < gap:
             best, gap = n, abs(FLOOR_Z[n - GW * GH] - z)
     return best if gap < CLIMB else None
@@ -1951,26 +2542,39 @@ class RawLinks:
             yield self.i[n], self.za[n], self.j[n], self.zb[n], cost
 
 
-def assemble_floors(floors, links, *, directed=False):
-    """Build floor nodes and resolve step layers and drop heights to node IDs."""
+def add_floor(c, v, z):
+    node = GW * GH + len(FLOOR_CELL)
+    FLOORS_AT[c].append(node)
+    FLOOR_LAYER.append(len(FLOORS_AT[c]))
+    FLOOR_CELL.append(c)
+    FLOOR_VAL.append(v)
+    FLOOR_Z.append(z)
+    return node
+
+
+def assemble_floors(floors, links, *, directed=False, sealed=None):
+    """Build floor nodes and resolve step layers and drop heights to node IDs. Sealed markers take their place by
+    height among a cell's floors; links and stands name only the rasterized ones."""
     nb = GW * GH
-    at = FLOORS_AT
-    for c, fs in sorted(floors):
-        if directed and len(fs) > 62:
+    cells = dict(floors)
+    for c in sealed or ():
+        cells.setdefault(c, [])
+    for c, fs in sorted(cells.items()):
+        marks = sorted((sealed or {}).get(c, ()), key=lambda m: m[1])
+        if directed and len(fs) + len(marks) > 62:
             raise ValueError(f"Cell {c} has layer 63, which exceeds the runtime link layer limit")
-        at[c] = []
-        for v, z in fs:
-            at[c].append(nb + len(FLOOR_CELL))
-            FLOOR_LAYER.append(len(at[c]))
-            FLOOR_CELL.append(c)
-            FLOOR_VAL.append(v)
-            FLOOR_Z.append(z)
-        FLOORS_OF[cluster_of_cell(c)] += at[c]
+        FLOORS_AT[c], RASTER_AT[c] = [], []
+        for v, z in [*fs, (None, math.inf)]:
+            while marks and marks[0][1] < z:
+                add_floor(c, *marks.pop(0))
+            if v is not None:
+                RASTER_AT[c].append(add_floor(c, v, z))
+        FLOORS_OF[cluster_of_cell(c)] += FLOORS_AT[c]
 
     for i, za, j, zb, cost in links:
         if directed and cost in (None, WET_STEP, NARROW_STEP):
-            a = FLOORS_AT[i][int(za) - 1] if za else i
-            b = FLOORS_AT[j][int(zb) - 1] if zb else j
+            a = RASTER_AT[i][int(za) - 1] if za else i
+            b = RASTER_AT[j][int(zb) - 1] if zb else j
         else:
             a, b = surface_node(i, za), surface_node(j, zb)
         if a is None or b is None:
@@ -1995,7 +2599,7 @@ def assemble_floors(floors, links, *, directed=False):
     for n in sorted(LINKS):
         LINKED_OF[cluster_of_cell(n)].append(n)
     print(
-        f"floors {len(FLOOR_CELL)} on {len(at)} cells, linked nodes {len(LINKS)}, "
+        f"floors {len(FLOOR_CELL)} on {len(FLOORS_AT)} cells, linked nodes {len(LINKS)}, "
         f"links {sum(map(len, LINKS.values()))}",
         flush=True,
     )
@@ -2229,6 +2833,8 @@ def encode_directed_floors(k, lnode):
     is a six-bit set of layers 0-5, or zero followed by count(2) and one symbol per layer. Each delta is
     0-62 or 63 followed by
     delta - 63(3). Drops follow as count(3), then [node(3), dx+8(1), dy+8(1), layer(1), cost(2)].
+    Nodes that stand off their cell's centre follow as "@", count(3), their deltas, then an x(1) and a y(1)
+    for each, in 64ths of a cell, naming the middle of that 64th. The section is left out when there are none.
     An optional final stream of [node delta, direction(1), layer(1)] marks steps without a straight dry
     segment. A direction plus 8 marks steps with only centre-line clearance. The step stays in its mask.
     """
@@ -2292,6 +2898,14 @@ def encode_directed_floors(k, lnode):
     out.extend(
         enc(n, 3) + enc(dx, 1) + enc(dy, 1) + enc(layer, 1) + enc(cost, 2) for n, dx, dy, layer, cost in sorted(drops)
     )
+    stands = sorted((lnode(n), offset) for n, offset in STANDS.get(k, {}).items())
+    if stands:
+        out.append("@" + enc(len(stands), 3))
+        node = 0
+        for n, _ in stands:
+            emit_delta(out, n - node)
+            node = n
+        out.extend(enc(offset[axis], 1) for axis in (0, 1) for _, offset in stands)
     restrictions = []
     for pairs, flag in ((WET_STEPS, 0), (NARROW_STEPS, 8)):
         for u, v in pairs.get(k, ()):
@@ -2325,6 +2939,7 @@ def main():
     configure(map_id, args.rows, args.cols)
     TERRAIN.clear()
     CEILINGS.clear()
+    JOINING.clear()
     print(
         f"map {map_id}: {len(TILES)} tiles, rows {ROWS.start}-{ROWS.stop - 1}, cols {COLS.start}-{COLS.stop - 1}, "
         f"grid {GW}x{GH}",
@@ -2333,18 +2948,18 @@ def main():
     inputs = tile_hashes(TILES.values()) if args.metrics else {}
     code = tile_hashes(Path(__file__).parent.glob("*.py")) if args.metrics else {}
     HOPS[:] = hops(map_id)
-    components(places(map_id), HOPS, places(map_id, lifts=True))
+    components(places(map_id), HOPS, chain.from_iterable(lifts(map_id)), jobs=jobs)
     phases["components"] = time.perf_counter() - checkpoint
     checkpoint = time.perf_counter()
     grid, masks = bytearray(GW * GH), bytearray(GW * GH)
     BASE_Z.frombytes(bytes(4 * GW * GH))
     order = sorted(TILES, key=ORD.__getitem__)
-    tiles = {}  # rc -> (floors, links, outgoing masks, pocket surfaces), as rasterize_tile returned them
+    tiles = {}  # rc -> (floors, links, pocket surfaces, stands, crowded streets, overhead), from rasterize_tile
     tile_of = sorted((base, rc) for rc, base in BASE.items())
 
     def raster(todo):
         with multiprocessing.get_context("fork").Pool(jobs) as pool:  # workers inherit the pass-1 globals
-            for n, (rc, vals, zs, tf, tl, tile_masks, terrain, pockets, ceilings) in enumerate(
+            for n, (rc, vals, zs, tf, tl, tile_masks, terrain, pockets, stands, overhead, streets) in enumerate(
                 pool.imap(rasterize_tile, todo, chunksize=2)
             ):
                 kx, ky = divmod(cluster_of_tile(*rc), NY)
@@ -2357,18 +2972,26 @@ def main():
                         BASE_Z[row + j] = 0.0 if z is None else z
                 if terrain is not None:
                     TERRAIN[cluster_of_tile(*rc)] = terrain
-                CEILINGS[cluster_of_tile(*rc)] = ceilings
                 links = RawLinks()
                 links.extend(tl)
-                tiles[rc] = (tf, links, pockets)
+                tiles[rc] = (tf, links, pockets, stands, streets, overhead)
                 if (n + 1) % 100 == 0:
                     print(f"  rasterized {n + 1}/{len(todo)} tiles", flush=True)
 
     def assemble():
         reset_floors()
         assemble_floors(
-            [f for t in tiles.values() for f in t[0]], (x for t in tiles.values() for x in t[1]), directed=True
+            [f for t in tiles.values() for f in t[0]],
+            (x for t in tiles.values() for x in t[1]),
+            directed=True,
+            sealed=SEALED,
         )
+        for t in tiles.values():
+            for i, la, offset in t[3]:
+                STANDS[cluster_of_cell(i)][RASTER_AT[i][la - 1] if la else i] = offset
+        CEILINGS.clear()
+        for rc, t in tiles.items():
+            CEILINGS[cluster_of_tile(*rc)] = encode_ceilings(final_ceilings(t[5]))
 
     raster(order)
     while True:
@@ -2381,16 +3004,26 @@ def main():
                     pocket[node] = root
         gone = trapped(grid, masks, pocket)
         print(f"pockets: {len(set(pocket.values()))} on the grid, {len(gone)} that no walk leaves", flush=True)
-        if not gone:
-            break
-        # A pocket no walk leaves is ground only a fall reaches, a trap for the route: drop it like a speck, and
-        # rasterize again every tile whose window held it.
         touched = set()
-        for x, root in list(POCKET.items()):
-            if root in gone:
-                SIZE[x] = 0
-                del POCKET[x]
-                touched.add(tile_of[bisect.bisect_right(tile_of, (x, (math.inf, math.inf))) - 1][1])
+        if gone:
+            # Remove groups with no exit and rebuild every tile whose window held them. Every kept pocket is one a
+            # drop, fall or portal lands in, so each surface it stood on stays as a sealed marker.
+            for node, root in pocket.items():
+                if root in gone:
+                    SEALED[cell_of(node)].append((value_of(grid, node), z_of(node)))
+            for x, root in list(POCKET.items()):
+                if root in gone:
+                    SIZE[x] = 0
+                    del POCKET[x]
+                    touched.add(tile_of[bisect.bisect_right(tile_of, (x, (math.inf, math.inf))) - 1][1])
+        else:
+            joining = join_parts(grid, masks, (x for t in tiles.values() for x in t[4]), jobs)
+            print(f"crowded streets: {len(joining)} more join ground the grid cannot", flush=True)
+            if not joining:
+                break
+            JOINING.update(joining)
+            owner = {cluster_of_tile(*rc): rc for rc in TILES}
+            touched.update(owner[cluster_of_cell(cell)] for cell, _ in joining)
         redo = sorted(
             {(r + dr, c + dc) for r, c in touched for dr in (-1, 0, 1) for dc in (-1, 0, 1)} & TILES.keys(),
             key=ORD.__getitem__,
@@ -2401,6 +3034,7 @@ def main():
         raster(redo)
     tiles.clear()  # matched into FLOORS_AT and LINKS; the raw lists are not needed again
     print(f"grid {GW}x{GH}: ground {grid.count(1)}, water {grid.count(2)}", flush=True)
+    print(f"standing off centre: {sum(map(len, STANDS.values()))}", flush=True)
     phases["raster"] = time.perf_counter() - checkpoint
     checkpoint = time.perf_counter()
     checkpoint = time.perf_counter()

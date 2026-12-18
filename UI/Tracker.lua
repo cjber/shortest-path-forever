@@ -22,7 +22,10 @@ local function TrackerHeight(value)
 	end
 	return math.max(TRACKER_MIN_HEIGHT, math.min(TRACKER_MAX_HEIGHT, value))
 end
+---@class SPFJourneyHeader : SPFTrackerHeader
+---@field MinimizeButton Button
 ---@class SPFTracker : SPFTrackerModule
+---@field Header SPFJourneyHeader
 ---@field journeyTracker? boolean
 ---@field guideInstruction? string
 ---@field metres? boolean
@@ -557,6 +560,30 @@ local function RefreshBlockText(blocks)
 	end
 end
 
+---@class SPFTrackerClearButton : Button
+---@field tooltipTitle string the exit template's tooltip
+---@type SPFTrackerClearButton?
+local clearButton
+local function ShowClearButton(show)
+	if show and not clearButton then
+		-- The native exit button supplies its square normal, pressed and highlight art and its tooltip.
+		local button = CreateFrame("Button", nil, module.Header, "BigRedExitButtonTemplate")
+		---@cast button SPFTrackerClearButton
+		button:SetSize(18, 18)
+		button:SetPoint("RIGHT", module.Header.MinimizeButton, "LEFT", -2, 0)
+		button.tooltipTitle = L["Clear journey"]
+		button:SetScript("OnClick", function()
+			if ns.HasJourney() and not ns.Corpse.Active() then
+				ns.PlayerClear()
+			end
+		end)
+		clearButton = button
+	end
+	if clearButton then
+		clearButton:SetShown(show)
+	end
+end
+
 local function RefreshTracker(dockID, yards)
 	if not module or InCombatLockdown() then
 		return
@@ -616,6 +643,7 @@ local function RefreshTracker(dockID, yards)
 	if not journey then
 		journeyTitle = nil
 	end
+	ShowClearButton(journeyTitle ~= nil and not ns.Corpse.Active())
 	if journeyTitle then
 		for _, row in ipairs(journeyRows or {}) do
 			if row.mode then

@@ -20,6 +20,8 @@ end
 ---@field at integer
 ---@field order SPFNearbyPlace[] the candidates, cheapest lower bound first once each is estimated
 ---@field least table<SPFNearbyPlace, number> each candidate's lower bound
+---@field answers table<SPFNearbyPlace, string> each examined candidate's last reason, "ok" when it had a time
+---@field reason? string "unreachable" only when every candidate was
 ---@field best? SPFNearbyPlace
 ---@field seconds? number
 ---@field walks table<SPFNearbyPlace, number|false>
@@ -27,6 +29,22 @@ end
 ---@field exact? boolean
 local Rank = {}
 Rank.__index = Rank
+
+-- "unreachable" only when every candidate's own estimate said so; a loading, combat or refused origin answer is
+-- no answer yet, and the row stays pending for a later pass.
+function Rank:Conclude()
+	if self.best then
+		return
+	end
+	local unreachable = #self.candidates > 0
+	for _, place in ipairs(self.candidates) do
+		if self.answers[place] ~= "unreachable" then
+			unreachable = false
+			break
+		end
+	end
+	self.reason = unreachable and "unreachable" or nil
+end
 
 function Rank:Step()
 	local count = #self.candidates
@@ -41,8 +59,12 @@ function Rank:Step()
 	if at <= count then
 		local place = self.candidates[at]
 		local walk = self.pending and self.pending[place] or self.walks[place]
-		least[place] =
+		local bound, reason =
 			self.estimate(self.fromMap, self.fromX, self.fromY, place.map, place.x, place.y, walk, true, place)
+		least[place] = bound
+		if not bound and reason == "unreachable" then
+			self.answers[place] = "unreachable"
+		end
 		if at == count then
 			table.sort(self.order, function(a, b)
 				return (least[a] or math.huge) < (least[b] or math.huge)
@@ -56,33 +78,39 @@ function Rank:Step()
 		self.at = 2 * count + 1
 		return self.best, self.seconds, false
 	end
-	-- Read before the estimate, which may pause while the measure settles this walk: the estimate is on the walk read.
-	-- A walk still searched counts at its lower bound, so a pending place is never cheaper than it could be.
-	local bound = self.pending and self.pending[place]
-	-- Only a settled best sets a ceiling. On a tie the candidate may still decide the row.
-	local ceiling = self.exact and self.seconds or nil
-	-- Keep the lower-bound result while the walk is pending. A preference such as saving a Hearthstone cooldown
-	-- can change which route wins once the walk is measured, so it only applies to a settled estimate.
-	local seconds
-	if bound then
-		seconds = least[place]
-	else
-		seconds = self.estimate(
-			self.fromMap,
-			self.fromX,
-			self.fromY,
-			place.map,
-			place.x,
-			place.y,
-			self.walks[place],
-			nil,
-			place,
-			ceiling
-		)
+	if self.answers[place] ~= "unreachable" then
+		-- Read before the estimate, which may pause while the measure settles this walk: the estimate is on the walk read.
+		-- A walk still searched counts at its lower bound, so a pending place is never cheaper than it could be.
+		local bound = self.pending and self.pending[place]
+		-- Only a settled best sets a ceiling. On a tie the candidate may still decide the row.
+		local ceiling = self.exact and self.seconds or nil
+		-- Keep the lower-bound result while the walk is pending. A preference such as saving a Hearthstone cooldown
+		-- can change which route wins once the walk is measured, so it only applies to a settled estimate.
+		local seconds, reason
+		if bound then
+			seconds = least[place]
+		else
+			seconds, reason = self.estimate(
+				self.fromMap,
+				self.fromX,
+				self.fromY,
+				place.map,
+				place.x,
+				place.y,
+				self.walks[place],
+				nil,
+				place,
+				ceiling
+			)
+			self.answers[place] = reason or (seconds and "ok") or nil
+		end
+		local exact = not bound
+		if seconds and (not self.seconds or seconds < self.seconds or seconds == self.seconds and exact) then
+			self.best, self.seconds, self.exact = place, seconds, exact
+		end
 	end
-	local exact = not bound
-	if seconds and (not self.seconds or seconds < self.seconds or seconds == self.seconds and exact) then
-		self.best, self.seconds, self.exact = place, seconds, exact
+	if at == 2 * count then
+		self:Conclude()
 	end
 	return self.best or self.candidates[1], self.seconds, at < 2 * count
 end
@@ -101,6 +129,7 @@ local function NewRank(candidates, estimate, fromMap, fromX, fromY, walks, pendi
 		at = 1,
 		order = { unpack(candidates) },
 		least = {},
+		answers = {},
 	}, Rank)
 end
 
@@ -306,7 +335,7 @@ local function Groups(job, here, places, map, x, y)
 	local mass = ns.PlanContext.Landmass(here)
 	local groups, seen, bounds = {}, {}, {}
 	for _, place in ipairs(places) do
-		local point = not seen[place] and Spawn(place)
+		local point = not seen[place] and place.world.map == here.map and Spawn(place)
 		seen[place] = true
 		if point and point.map == here.map and ns.PlanContext.Landmass(point) == mass then
 			local bound = ns.Path.LowerBound(here.map, here, point)
@@ -547,7 +576,7 @@ local function Choose(candidates, map, x, y, callback)
 			return
 		end
 		local walks, pending = latest.walks, latest.pending
-		local this
+		local reason, this
 		this = ns.Path.Run(function(job)
 			local rank = NewRank(candidates, function(...)
 				return ns.EstimateIn(job, ...)
@@ -555,7 +584,10 @@ local function Choose(candidates, map, x, y, callback)
 			repeat
 				local _, _, more = rank:Step()
 			until not more
-			return rank.best or candidates[1], rank.exact or not pending
+			-- nil when no candidate has a time: the caller falls back to the shortlist's first only where it stands
+			-- beside one, and says there is no way where the group is abroad and every candidate was unreachable.
+			reason = rank.reason
+			return rank.best, rank.exact or not pending
 		end, function(place, decided)
 			if ranking ~= this or done then
 				return
@@ -563,7 +595,7 @@ local function Choose(candidates, map, x, y, callback)
 			ranking = nil
 			if decided then
 				Stop()
-				callback(place)
+				callback(place, reason)
 			elseif again then
 				again = false
 				Decide()
@@ -584,7 +616,7 @@ end
 ---@alias SPFWalks table<SPFNearbyPlace, number|false> each place's measured walk; false where none was found
 ---@alias SPFWalksPending table<SPFNearbyPlace, number> each place still searched, with a lower bound on its walk
 ---@alias SPFWalksSettled fun(walks: SPFWalks, pending: SPFWalksPending?)
----@alias SPFChosen fun(place: SPFNearbyPlace)
+---@alias SPFChosen fun(place: SPFNearbyPlace?, reason?: string) the cheapest, or nil with why no estimate found a way
 ---@alias SPFChoose fun(candidates: SPFNearbyPlace[], map: integer, x: number, y: number, callback: SPFChosen): fun()
 ---@alias SPFMeasureWalks
 ---| fun(list: SPFNearbyPlace[], cb: SPFWalksSettled, m: integer, x: number, y: number, kept?: SPFPathJob): SPFPathJob?

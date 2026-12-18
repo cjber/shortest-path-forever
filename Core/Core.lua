@@ -407,10 +407,6 @@ function ns.DockTitle(dockID)
 	return dock.site and dock.site .. ", " .. dock.name or ns.DockPierName(dockID)
 end
 
--- The landings that share a dock's spot on the map, one above another: a lift's floors (#1059). Built once.
----@type table<number, number[]>?
-local stacks
-
 -- Which of the landings stacked at the nearest dock you are at. The client gives no player height (UnitPosition's is a
 -- placeholder 0), so it comes from your followed floor (Floor.lua). At a landing, where the floor is not followed, the
 -- range checks' height band (Band.lua) names it, and a band that holds more than one landing leaves the floor you
@@ -422,18 +418,7 @@ local stacks
 ---@param y number
 ---@return number dockID
 local function Landing(nearest, map, x, y)
-	if not stacks then
-		stacks = {}
-		for id, dock in pairs(ns.Docks) do
-			for other, at in pairs(ns.Docks) do
-				if other ~= id and at.map == dock.map and at.x == dock.x and at.y == dock.y then
-					stacks[id] = stacks[id] or { id }
-					table.insert(stacks[id], other)
-				end
-			end
-		end
-	end
-	local stack = stacks[nearest]
+	local stack = ns.Model.LiftStops(nearest)
 	local Floor, Band = ns.Floor, ns.Band
 	if not stack or not Floor then
 		return nearest

@@ -87,7 +87,7 @@ local function load(questie)
 		Init = function(fn)
 			starts[#starts + 1] = fn
 		end,
-		WorldPoint = function(_, x, y)
+		WorldPosition = function(_, x, y)
 			return { map = 1, x = x * 1000, y = y * 1000 }
 		end,
 		Path = {
@@ -116,6 +116,7 @@ local function load(questie)
 	setfenv(assert(loadfile("UI/NearbyRank.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/NearbyIndex.lua")), env)("ShortestPathForever", ns)
 	setfenv(assert(loadfile("UI/Nearby.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyChoice.lua")), env)("ShortestPathForever", ns)
 	for _, fn in ipairs(starts) do
 		fn()
 	end

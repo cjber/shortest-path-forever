@@ -1,19 +1,29 @@
 import math
+import os
 import pickle
 import unittest
 from array import array
 from collections import defaultdict
+from pathlib import Path
+from tempfile import TemporaryDirectory
+from types import SimpleNamespace
 from unittest.mock import patch
 
 from tools.baker import gen_nav
-from tools.baker.gen_nav import decode_road_runs, drop_cost, pick_floor, pick_surface, walkable
+from tools.baker.gen_nav import cell_centre, decode_road_runs, drop_cost, pick_floor, pick_surface, walkable
 from tools.baker.geometry import centroid, clip_convex, height, plane
+from tools.baker.overhead import crosses_standing_column
 from tools.ceiling_encoding_test import CeilingEncodingTest as CeilingEncodingTest
 
 # Include graph and overhead cases in the existing gen_nav_test unittest entry point.
+from tools.gen_nav_falls_test import FallStandTest as FallStandTest
+from tools.gen_nav_falls_test import SteepStepTest as SteepStepTest
+from tools.gen_nav_falls_test import flat, square
 from tools.gen_nav_graph_test import ClusterCrossingTest as ClusterCrossingTest
 from tools.gen_nav_graph_test import GraphLegalityTest as GraphLegalityTest
+from tools.gen_nav_layers_test import RasterizeLayersTest as RasterizeLayersTest
 from tools.overhead_test import OverheadTest as OverheadTest
+from tools.walk_reach_test import WalkingReachTest as WalkingReachTest
 
 
 class WalkableTest(unittest.TestCase):
@@ -23,6 +33,29 @@ class WalkableTest(unittest.TestCase):
         self.assertFalse(walkable(triangle, 0x40, 11, 0))
         self.assertFalse(walkable(triangle, 0x80, 11, 0))
         self.assertFalse(walkable(triangle, 0x40 | 0x80, 11, 0))
+
+    def test_matched_tile_edges_retain_both_native_side_coordinates(self):
+        # External tile sides can differ by one float32 unit. Their matching bin is coarser than either side.
+        raw_a, raw_b = -11199.9990234375, -11200.0
+        for axis in ("x", "y"):
+            with self.subTest(axis=axis):
+                border = defaultdict(list)
+                for tile, at, lo, hi in ((0, raw_a, -1, 4), (1, raw_b, 0, 5)):
+                    points = ((at, lo), (at, hi), (at + 1, lo))
+                    verts = tuple(v for x, y in points for v in ((y, 0, x) if axis == "x" else (x, 0, y)))
+                    side = 2 if axis == "x" else 0
+                    polygon = ([0, 1, 2], [0x8000 | side, 0, 0], 0, 11, 0)
+                    with (
+                        patch.object(gen_nav, "TILES", {tile: tile}),
+                        patch.object(gen_nav, "load_tile", return_value=(verts, [polygon], [])),
+                    ):
+                        [(key, i, left, right, height, native)] = gen_nav.read_tile(tile)[2]
+                    self.assertEqual(key, (axis, -11200.0))
+                    border[key].append(((tile, i), left, right, height, native))
+                [(a, b, departure, arrival)] = gen_nav.match_borders(border)
+                self.assertEqual((a, b), ((0, 0), (1, 0)))
+                sides = [((at, 0), (at, 4)) if axis == "x" else ((0, at), (4, at)) for at in (raw_a, raw_b)]
+                self.assertEqual([departure, arrival], sides)
 
     def test_steep_ground_is_walkable_downhill(self):
         # ground the navmesh marks steep: its steps decide which way it may be crossed
@@ -38,12 +71,61 @@ class DropCostTest(unittest.TestCase):
         self.assertAlmostEqual(drop_cost(2.0, 4.0), 2.0 + 7.0 * (8.0 / 19.2911) ** 0.5)
         self.assertGreater(drop_cost(0.0, 14.57), drop_cost(0.0, 10.0))
 
+    def test_fall_uses_the_packed_landing_column_and_outward_sweep(self):
+        shelf_x = 20
+        wall = ((6, 0, 20), (6, 8, 20), (6, 4, 22))
+        source = SimpleNamespace(
+            structure_at=lambda x, y: [(14, True)] if x == shelf_x else [],
+            terrain_at=lambda x, y: None,
+            blocks_anchor=lambda a, b, z, t: crosses_standing_column(wall, a, b, z, t),
+            buries_floor=lambda a, b, z, t: False,
+        )
+        with (
+            patch.object(gen_nav, "X0", 0),
+            patch.object(gen_nav, "Y0", 0),
+            patch.object(gen_nav, "CS", 8),
+            patch.object(gen_nav, "GH", 1),
+        ):
 
-def flat(z):
-    """A square covering the fixture's points at height z, with the plane gen_nav's layer matching uses."""
-    pts = [(-1.0, -1.0, z), (20.0, -1.0, z), (20.0, 20.0, z), (-1.0, 20.0, z)]
-    c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
-    return {"pts": [(p[0], p[1]) for p in pts], "plane": plane(pts, c), "steep": False, "water": False}
+            def clear(i, za, j, zb):
+                return gen_nav.clear_packed_fall(cell_centre(i), za, cell_centre(j), zb, lambda x, y: source)
+
+            # The real drop is clear. Its projected centre drops straight through a shelf, as in Undercity.
+            self.assertFalse(gen_nav.blocked_fall(source, (17, 4, 20), (18, 4, 10)))
+            self.assertFalse(clear(2, 20, 2, 10))
+            # Two different cells can put the packed landing on the same shelf, as in Orgrimmar.
+            self.assertFalse(clear(1, 20, 2, 10))
+            self.assertTrue(clear(2, 20, 1, 10))
+            # The crossing takes place at ledge height before the descent, including inside the departure cell.
+            self.assertFalse(clear(0, 20, 1, 10))
+            self.assertTrue(clear(0, 24, 1, 14))
+            # The 14.57 yard limit is the real fall's: two rounded levels can stand a little farther apart.
+            self.assertTrue(clear(1, 25, 1, 10))
+            self.assertFalse(clear(1, 10, 1, 10))
+            # A landing stored beside the shelf falls past it.
+            self.assertTrue(gen_nav.clear_packed_fall((17, 4), 20, (18, 4), 10, lambda x, y: source))
+
+    def test_each_end_of_a_fall_is_tested_from_the_floor_its_level_stands_for(self):
+        # Undercity's canal ledge is a model floor at -55.0 stored at -56: the sweep at the stored level crosses the
+        # ledge's own slab. A Darnassus landing on a slope is stored at 1321 under ground at 1322.7: the descent at
+        # the stored level crosses the landing's own ground.
+        slab = ((0, -1, -55), (4, -1, -55), (4, 9, -55))
+        ledge = SimpleNamespace(
+            structure_at=lambda x, y: [(-55, True)] if x < 4 else [],
+            terrain_at=lambda x, y: None,
+            blocks_anchor=lambda a, b, z, t: crosses_standing_column(slab, a, b, z, t),
+            buries_floor=lambda a, b, z, t: False,
+        )
+        self.assertTrue(ledge.blocks_anchor((3, 4), (5, 4), -56, -56))
+        self.assertTrue(gen_nav.clear_packed_fall((3, 4), -56, (5, 4), -62, lambda x, y: ledge))
+        slope = SimpleNamespace(
+            structure_at=lambda x, y: [(1337.5, True)] if x < 4 else [],
+            terrain_at=lambda x, y: 1322.7,
+            blocks_anchor=lambda a, b, z, t: False,
+            buries_floor=lambda a, b, z, t: False,
+        )
+        self.assertTrue(gen_nav.blocked_fall(slope, (3, 4, 1338), (5, 4, 1321)))
+        self.assertTrue(gen_nav.clear_packed_fall((3, 4), 1338, (5, 4), 1321, lambda x, y: slope))
 
 
 class PickSurfaceTest(unittest.TestCase):
@@ -52,21 +134,26 @@ class PickSurfaceTest(unittest.TestCase):
         # cell centre missed its narrow bridge. The old nearest-anchor pick found no layer at all.
         polys = {0: flat(10.0), 1: flat(20.0)}
         layers = {0: [(10.0, 1, (0, (0.0, 0.0)))], 1: [(20.0, 1, (1, (0.0, 0.0)))]}
-        got = pick_surface(layers, polys, [(0, 0, 0), (1, 1, 0)], 0.5, 0.5, 20.2)
+        got = pick_surface(layers, polys, [(0, 0, 0), (1, 1, 0)], 0.5, 0.5, 20.2, polys, apart)
         self.assertEqual(got, (1, 0))
 
     def test_surfaces_are_picked_by_the_poly_at_the_point_not_the_cell_anchor(self):
         polys = {0: flat(10.0), 1: flat(20.0)}
         layers = {0: [(10.0, 1, (0, (0.0, 0.0))), (20.0, 1, (1, (0.0, 0.0)))]}
-        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 20.2), (0, 1))
-        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 9.8), (0, 0))
+        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 20.2, polys, apart), (0, 1))
+        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 9.8, polys, apart), (0, 0))
+
+    def test_an_endpoint_on_a_poly_its_cell_joins_to_the_anchor_finds_that_layer(self):
+        # Undercity's canal floor under a ledge drop is one layer anchored on a neighbouring poly of the same floor.
+        polys = {0: flat(10.0), 1: flat(10.0), 2: flat(20.0)}
+        layers = {0: [(10.0, 1, (0, (0.0, 0.0))), (20.0, 1, (2, (0.0, 0.0)))]}
+        self.assertIsNone(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 10.2, ends=[1], joined=apart))
+        joined = lambda cell, pid, anchor: anchor[0] == 0  # noqa: E731
+        self.assertEqual(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 10.2, ends=[1], joined=joined), (0, 0))
 
 
-def square(x0, y0, side, z):
-    """A square poly from (x0, y0) at height z."""
-    pts = [(x0, y0, z), (x0 + side, y0, z), (x0 + side, y0 + side, z), (x0, y0 + side, z)]
-    c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
-    return {"pts": [(p[0], p[1]) for p in pts], "plane": plane(pts, c), "steep": False}
+def apart(_cell, _pid, _anchor):
+    return False
 
 
 def one_cell(_x, _y):
@@ -79,7 +166,7 @@ class PickFloorTest(unittest.TestCase):
         # tower room 115 yards up is no floor of it.
         polys = {0: flat(29.6), 1: flat(148.6)}
         layers = {0: [(29.6, 1, (0, (0.0, 0.0))), (148.6, 1, (1, (0.0, 0.0)))]}
-        self.assertIsNone(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 33.5))
+        self.assertIsNone(pick_surface(layers, polys, [(0, 0, 0)], 0.5, 0.5, 33.5, polys, apart))
         self.assertEqual(pick_floor(layers, polys, one_cell, 0.5, 0.5, 33.5, 7.0), (0, 0))
         self.assertEqual(pick_floor(layers, polys, one_cell, 0.5, 0.5, 151.6, 7.0), (0, 1))
         self.assertIsNone(pick_floor(layers, polys, one_cell, 0.5, 0.5, 40.0, 7.0))
@@ -103,93 +190,6 @@ class PickFloorTest(unittest.TestCase):
         self.assertIsNone(pick_floor(layers, polys, around, 0.0, 0.0, 151.6, 3.0))
 
 
-class RasterizeLayersTest(unittest.TestCase):
-    """A cell's layers are the pieces of surface it stands on, not every time the bake sampled one."""
-
-    def surface(self, x0, x1, z, steep=False):
-        pts = [(x0, 0.0, z), (x1, 0.0, z), (x1, 8.0, z), (x0, 8.0, z)]
-        c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
-        return {"pts": [(p[0], p[1]) for p in pts], "plane": plane(pts, c), "c": c, "steep": steep,
-                "water": False, "size": 1}  # fmt: skip
-
-    def layers(self, polys, adj, portal):
-        with (
-            patch.object(gen_nav, "X0", 0.0),
-            patch.object(gen_nav, "Y0", 0.0),
-            patch.object(gen_nav, "GW", gen_nav.CELLS),
-            patch.object(gen_nav, "GH", gen_nav.CELLS),
-        ):
-            return gen_nav.rasterize_layers(polys, adj, portal, (0, 0, 0, 0))
-
-    def portal(self, a, b):
-        return {(a, b): ((4.0, 0.0), (4.0, 8.0)), (b, a): ((4.0, 8.0), (4.0, 0.0))}
-
-    def test_one_surface_sampled_twice_is_one_layer(self):
-        # The cell centre stands on the lower half at 10; the passage fill samples the upper half at 20, ten yards
-        # above. The navmesh joins them inside the cell, so they are one piece of ground, not a floor.
-        polys = {0: self.surface(0.0, 4.0, 10.0), 1: self.surface(4.0, 8.0, 20.0)}
-        layers = self.layers(polys, {0: {1}, 1: {0}}, self.portal(0, 1))
-        self.assertEqual(len(layers[0]), 1)
-        self.assertEqual(layers[0][0][0], 10.0)
-
-    def test_a_surface_the_cell_does_not_reach_stays_a_floor(self):
-        # A bridge deck directly over the road: the two are not joined inside the cell, so both stay layers.
-        polys = {0: self.surface(0.0, 8.0, 10.0), 1: self.surface(0.0, 8.0, 30.0)}
-        layers = self.layers(polys, {}, {})
-        self.assertEqual(sorted(z for z, _, _ in layers[0]), [10.0, 30.0])
-
-    def test_a_passage_cell_takes_the_ramps_height_where_the_passage_crosses_it(self):
-        # A ramp a yard wide climbs one yard per yard north, so the cell centre is off the mesh and only the passage
-        # fill reaches the cell. The lower poly's centroid stands six yards south of the cell and six yards below it,
-        # and stored there it made the next step up read as a climb past 50 degrees (#1011, the Dun Algaz tunnel).
-        def ramp(x0, x1):
-            pts = [(x0, 0.0, x0), (x1, 0.0, x1), (x1, 2.0, x1), (x0, 2.0, x0)]
-            c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
-            return {"pts": [(p[0], p[1]) for p in pts], "plane": plane(pts, c), "c": c, "steep": False,
-                    "water": False, "size": 1}  # fmt: skip
-
-        portal = {(0, 1): ((4.0, 0.0), (4.0, 2.0)), (1, 0): ((4.0, 2.0), (4.0, 0.0))}
-        layers = self.layers({0: ramp(-16.0, 4.0), 1: ramp(4.0, 24.0)}, {0: {1}, 1: {0}}, portal)
-        self.assertEqual(len(layers[0]), 1)
-        z, _, (_, point) = layers[0][0]
-        self.assertTrue(0.0 <= z <= gen_nav.CS, z)
-        self.assertAlmostEqual(z, point[0])  # the ramp's own height at the anchor
-
-    def test_a_street_off_the_cell_centre_stays_a_floor(self):
-        # A stall on the cell centre leaves the street only on the cell's eastern half; the ground under the city
-        # spans the cell twenty yards below. The street is still where the player stands, so it is a layer (#1046).
-        polys = {0: self.surface(0.0, 8.0, 10.0), 1: self.surface(4.5, 8.0, 30.0)}
-        layers = self.layers(polys, {}, {})
-        self.assertEqual(sorted(z for z, _, _ in layers[0]), [10.0, 30.0])
-        self.assertEqual(layers[0][0][0], 10.0)  # the centre's surface stays the base
-
-    def test_a_tunnel_under_water_stays_a_floor(self):
-        # The ruins' water lies far above the Apothecarium ramp with solid ground between: the patch leaves the ramp
-        # ground, so it stays a layer under the water rather than being dropped as a lake bed (#1015).
-        water = dict(self.surface(0.0, 8.0, 33.0), water=True)
-        layers = self.layers({0: water, 1: self.surface(0.0, 8.0, -77.0)}, {}, {})
-        self.assertEqual(sorted(z for z, _, _ in layers[0]), [-77.0, 33.0])
-
-    def test_ground_wins_over_a_steep_face_within_a_step(self):
-        # A steep sliver two yards above a ledge is not the cell's surface: as the base it left the ledge's ground no
-        # way out, since steep ground is only walked down (#1015, Lord Melenas).
-        polys = {0: self.surface(0.0, 8.0, 10.0), 1: self.surface(0.0, 8.0, 12.0, steep=True)}
-        layers = self.layers(polys, {}, {})
-        self.assertEqual([(z, v) for z, v, _ in layers[0]], [(10.0, 1)])
-
-    def test_off_centre_ground_wins_over_a_nearby_steep_face(self):
-        polys = {0: self.surface(0.0, 4.5, 11.0, steep=True), 1: self.surface(4.5, 8.0, 10.0)}
-        layers = self.layers(polys, {}, {})
-        self.assertEqual([(z, pid) for z, _, (pid, _) in layers[0]], [(10.0, 1)])
-
-    def test_steep_ground_is_never_the_same_layer_as_the_ground_it_leads_to(self):
-        # A face from 50 to 61.6 degrees is walked down and never across, so joining it to the flat ground beside it
-        # inside one cell must not lose the level it leads up to.
-        polys = {0: self.surface(0.0, 4.0, 10.0), 1: self.surface(4.0, 8.0, 20.0, steep=True)}
-        layers = self.layers(polys, {0: {1}, 1: {0}}, self.portal(0, 1))
-        self.assertEqual(sorted(z for z, _, _ in layers[0]), [10.0, 20.0])
-
-
 class DiagonalTest(unittest.TestCase):
     def test_diagonal_uses_a_directed_mask_without_a_detour(self):
         # The walk takes both directions, despite differing stored heights and missing corner cells.
@@ -208,10 +208,10 @@ class DiagonalTest(unittest.TestCase):
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
             patch.object(gen_nav, "load_window", lambda window: (polys, {}, {})),
-            patch.object(gen_nav, "rasterize_layers", lambda polys, adj, portal, bounds: layers),
+            patch.object(gen_nav, "rasterize_layers", return_value=layers),
             patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
-            _, vals, _, _, links, own, _, _, _ = gen_nav.rasterize_tile((0, 0))
+            _, vals, _, _, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         self.assertEqual(vals[i], 1)
         self.assertEqual(links, [(i, 0, j, 0, gen_nav.NARROW_STEP), (j, 0, i, 0, gen_nav.NARROW_STEP)])
         self.assertEqual((own[i], own[j]), (16, 128))
@@ -237,213 +237,13 @@ class DiagonalTest(unittest.TestCase):
                 patch.object(gen_nav, "X0", 0.0),
                 patch.object(gen_nav, "Y0", 0.0),
                 patch.object(gen_nav, "load_window", lambda window: (polys, {}, {})),
-                patch.object(gen_nav, "rasterize_layers", lambda polys, adj, portal, bounds, layers=layers: layers),
+                patch.object(gen_nav, "rasterize_layers", return_value=layers),
                 patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
             ):
                 for rc in tiles:
                     masks[gen_nav.cluster_of_tile(*rc)] = gen_nav.rasterize_tile(rc)[5]
             self.assertEqual(masks[ix // c * ny + iy // c][ix % c * c + iy % c], 32)
             self.assertEqual(masks[jx // c * ny + jy // c][jx % c * c + jy % c], 64)
-
-
-class SteepStepTest(unittest.TestCase):
-    def tile(self, polys, adj, portal, layers):
-        """What one tile emits for this navmesh: base values, floors, links and cuts."""
-        c = gen_nav.CELLS
-        with (
-            patch.object(gen_nav, "TILES", {(0, 0): "tile"}),
-            patch.object(gen_nav, "NX", 1),
-            patch.object(gen_nav, "NY", 1),
-            patch.object(gen_nav, "CX0", 31),
-            patch.object(gen_nav, "CY0", 31),
-            patch.object(gen_nav, "GW", c),
-            patch.object(gen_nav, "GH", c),
-            patch.object(gen_nav, "X0", 0.0),
-            patch.object(gen_nav, "Y0", 0.0),
-            patch.object(gen_nav, "load_window", lambda window: (polys, adj, portal)),
-            patch.object(gen_nav, "rasterize_layers", lambda polys, adj, portal, bounds: layers),
-            patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
-        ):
-            _, vals, _, floors, links, own, _, _, _ = gen_nav.rasterize_tile((0, 0))
-        return vals, floors, links, own
-
-    def face(self, x0, x1, z0, z1, steep, y=0):
-        """A strip rising from z0 at x0 to z1 at x1, 8 yards deep, with the plane the bake reads heights from."""
-        pts = [(x0, y, z0), (x1, y, z1), (x1, y + 8, z1), (x0, y + 8, z0)]
-        c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
-        return {"pts": [(p[0], p[1]) for p in pts], "plane": plane(pts, c), "c": c, "steep": steep,
-                "water": False, "size": 1}  # fmt: skip
-
-    def test_dry_corridor_checks_the_whole_doorway(self):
-        c, cs = gen_nav.CELLS, gen_nav.CS
-        i, j = 10 * c + 10, 11 * c + 10
-        ax, bx = 10 * cs, 11 * cs
-        seam = ((bx, ax + 0.4 * cs), (bx, ax + 0.6 * cs))
-        a, b = (ax + cs / 2, ax + cs / 2), (bx + cs / 2, ax + cs / 2)
-        polys = {0: self.face(ax, bx, 0, 0, False, y=ax), 1: self.face(bx, bx + cs, 0, 0, False, y=ax)}
-        polys[0]["pts"] = [(ax, ax), (bx, ax), (bx, bx), (ax, bx)]
-        polys[1]["pts"] = [(bx, ax), (bx + cs, ax), (bx + cs, bx), (bx, bx)]
-        layers = {i: [(0, 1, (0, a))], j: [(0, 1, (1, b))]}
-        adj = {0: {1}, 1: {0}}
-        _, _, narrow, _ = self.tile(polys, adj, {(0, 1): seam, (1, 0): seam}, layers)
-        self.assertEqual(narrow, [(i, 0, j, 0, "narrow"), (j, 0, i, 0, "narrow")])
-        wide = ((bx, ax), (bx, bx))
-        _, _, unrestricted, _ = self.tile(polys, adj, {(0, 1): wide, (1, 0): wide}, layers)
-        self.assertEqual(unrestricted, [])
-
-    def test_a_diagonal_step_does_not_take_a_walk_round_through_the_cells_beside_it(self):
-        # Two surfaces facing each other across a corner are joined only by polys deep in a third cell: that walk is
-        # the two orthogonal steps' own, and taken as the diagonal's it priced a detour as one cell step (#1108).
-        c, cs = gen_nav.CELLS, gen_nav.CS
-        i, j = 10 * c + 10, 11 * c + 11
-
-        def square(x0, x1, y0, y1):
-            pts = [(x0, y0, 0.0), (x1, y0, 0.0), (x1, y1, 0.0), (x0, y1, 0.0)]
-            centre = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
-            return {"pts": [p[:2] for p in pts], "plane": plane(pts, centre), "c": centre, "steep": False,
-                    "water": False, "size": 1}  # fmt: skip
-
-        lo, mid, hi = 10 * cs, 11 * cs, 12 * cs
-        polys = {
-            0: square(lo, mid, lo, mid),
-            1: square(mid, hi, mid, hi),
-            2: square(lo, mid, mid, mid + cs / 2),
-            3: square(lo, mid, mid + cs / 2, hi),
-        }
-        a, b = (lo + cs / 2, lo + cs / 2), (mid + cs / 2, mid + cs / 2)
-        layers = {i: [(0.0, 1, (0, a))], j: [(0.0, 1, (1, b))]}
-        deep = ((lo, mid + cs / 2), (lo + 0.6 * cs, mid + cs / 2))  # well clear of both cells
-        edges = {
-            (0, 2): ((lo, mid), (mid, mid)),
-            (2, 3): deep,
-            (3, 1): ((mid, mid + cs / 2), (mid, hi)),
-        }
-        portal = {**edges, **{(w, u): e[::-1] for (u, w), e in edges.items()}}
-        adj = {0: {2}, 2: {0, 3}, 3: {2, 1}, 1: {3}}
-        _, _, links, own = self.tile(polys, adj, portal, layers)
-        self.assertEqual((own[i], own[j]), (0, 0), "no diagonal bit for a walk through the cell beside")
-        self.assertEqual(links, [])
-        # the same walk through a portal at the corner itself is the diagonal step
-        edges[2, 3] = ((mid - cs / 8, mid + cs / 2), (mid, mid + cs / 2))
-        portal = {**edges, **{(w, u): e[::-1] for (u, w), e in edges.items()}}
-        _, _, links, own = self.tile(polys, adj, portal, layers)
-        self.assertEqual(own[i], 1 << gen_nav.DIRS[1, 1])
-
-    def test_a_floor_step_bending_round_the_cells_beside_it_costs_its_walk(self):
-        # A dock bending round a corner has no orthogonal step to stand for it: it is a link priced by the walk, not a
-        # diagonal's one cell step and not dropped (the strait's dock, #1108).
-        c, cs = gen_nav.CELLS, gen_nav.CS
-        i, j = 10 * c + 10, 11 * c + 11
-
-        def square(x0, x1, y0, y1):
-            pts = [(x0, y0, 0.0), (x1, y0, 0.0), (x1, y1, 0.0), (x0, y1, 0.0)]
-            centre = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
-            return {"pts": [p[:2] for p in pts], "plane": plane(pts, centre), "c": centre, "steep": False,
-                    "water": False, "size": 1}  # fmt: skip
-
-        lo, mid, hi = 10 * cs, 11 * cs, 12 * cs
-        polys = {
-            0: square(lo, mid, lo, mid),
-            1: square(mid, hi, mid, hi),
-            2: square(lo, mid, mid, mid + cs / 2),
-            3: square(lo, mid, mid + cs / 2, hi),
-        }
-        a, b = (lo + cs / 2, lo + cs / 2), (mid + cs / 2, mid + cs / 2)
-        layers = {i: [(0.0, 1, (0, a)), (2.0, 1, (0, a))], j: [(0.0, 1, (1, b))]}
-        edges = {
-            (0, 2): ((lo, mid), (mid, mid)),
-            (2, 3): ((lo, mid + cs / 2), (lo + 0.6 * cs, mid + cs / 2)),
-            (3, 1): ((mid, mid + cs / 2), (mid, hi)),
-        }
-        portal = {**edges, **{(w, u): e[::-1] for (u, w), e in edges.items()}}
-        adj = {0: {2}, 2: {0, 3}, 3: {2, 1}, 1: {3}}
-        _, _, links, _ = self.tile(polys, adj, portal, layers)
-        costs = [link[4] for link in links if isinstance(link[4], float)]
-        self.assertEqual(len(costs), 2, "one each way")
-        for cost in costs:
-            self.assertGreater(cost, math.hypot(cs, cs))
-            self.assertLess(cost, 3 * cs)
-
-    def test_floor_steps_keep_the_exact_landing_layer(self):
-        # Two destinations have the same height, but only layer 1 meets the source face.
-        c = gen_nav.CELLS
-        i, j = 10 * c + 10, 11 * c + 10
-        cs = gen_nav.CS
-        polys = {
-            0: self.face(10 * cs, 11 * cs, 236.0, 244.0, False, y=10 * cs),  # the cell's own ground
-            1: self.face(10 * cs, 11 * cs, 240.0, 248.0, True, y=10 * cs),  # the face above it
-            2: self.face(11 * cs, 12 * cs, 250.0, 250.0, False, y=10 * cs),
-            3: self.face(11 * cs, 12 * cs, 250.0, 250.0, False, y=10 * cs),  # the ground it leads up to
-        }
-        y = 10 * cs
-        polys[2]["pts"] = [(11 * cs, y), (12 * cs, y), (12 * cs, y + 1), (11 * cs, y + 1)]
-        polys[3]["pts"] = [(11 * cs, y + 1), (12 * cs, y + 1), (12 * cs, y + 8), (11 * cs, y + 8)]
-        layers = {
-            i: [(236.0, 1, (0, (10 * cs + 2.0, 10 * cs + 2.0))), (248.0, 1, (1, (11 * cs, 10 * cs + 2.0)))],
-            j: [(250.0, 1, (2, (11 * cs + 2.0, 10 * cs + 0.5))), (250.0, 1, (3, (11 * cs + 2.0, 10 * cs + 2.0)))],
-        }
-        ends = ((11 * cs, 10 * cs), (11 * cs, 11 * cs))
-        _, floors, links, _ = self.tile(polys, {1: {3}, 3: {1}}, {(1, 3): ends, (3, 1): ends[::-1]}, layers)
-        self.assertIn((i, [(1, 248.0)]), floors)
-        self.assertEqual(set(links), {(i, 1, j, 1, gen_nav.WET_STEP), (j, 1, i, 1, gen_nav.NARROW_STEP)})
-
-    def test_step_between_two_dry_cells_can_require_water(self):
-        c, cs = gen_nav.CELLS, gen_nav.CS
-        i, j = 10 * c, 11 * c
-        polys = {
-            0: self.face(10 * cs, 10.5 * cs, 0.0, 0.0, False),
-            1: {**self.face(10.5 * cs, 11.5 * cs, 0.0, 0.0, False), "water": True},
-            2: self.face(11.5 * cs, 12 * cs, 0.0, 0.0, False),
-        }
-        layers = {i: [(0.0, 1, (0, (10 * cs + 1, 1)))], j: [(0.0, 1, (2, (12 * cs - 1, 1)))]}
-        left, right = ((10.5 * cs, 0), (10.5 * cs, 8)), ((11.5 * cs, 0), (11.5 * cs, 8))
-        portals = {(0, 1): left, (1, 0): left, (1, 2): right, (2, 1): right}
-        _, _, links, masks = self.tile(polys, {0: {1}, 1: {0, 2}, 2: {1}}, portals, layers)
-        self.assertEqual((masks[i], masks[j]), (1, 2))
-        self.assertEqual(set(links), {(i, 0, j, 0, gen_nav.WET_STEP), (j, 0, i, 0, gen_nav.WET_STEP)})
-
-    def test_dry_detour_does_not_clear_the_straight_step(self):
-        c, cs = gen_nav.CELLS, gen_nav.CS
-        i, j = 10 * c, 11 * c
-        left, right = 10.5 * cs, 11.5 * cs
-        polys = {
-            0: self.face(10 * cs, left, 0, 0, False),
-            1: self.face(left, right, 0, 0, False),
-            2: self.face(right, 12 * cs, 0, 0, False),
-        }
-        polys[1]["pts"] = [(left, 4), (right, 4), (right, 8), (left, 8)]
-        layers = {i: [(0, 1, (0, (10 * cs + 1, 2)))], j: [(0, 1, (2, (12 * cs - 1, 2)))]}
-        a, b = ((left, 4), (left, 8)), ((right, 4), (right, 8))
-        portals = {(0, 1): a, (1, 0): a, (1, 2): b, (2, 1): b}
-        _, _, links, masks = self.tile(polys, {0: {1}, 1: {0, 2}, 2: {1}}, portals, layers)
-        self.assertEqual((masks[i], masks[j]), (1, 2))
-        self.assertEqual(set(links), {(i, 0, j, 0, gen_nav.WET_STEP), (j, 0, i, 0, gen_nav.WET_STEP)})
-
-    def test_ground_beside_a_steep_face_does_not_climb_it(self):
-        # A flat cell shares an edge with the foot of a steep face whose anchor stands 6.75 yards up it. The walk
-        # comes down the face onto the ground and cannot climb it, so only the downhill outgoing bit is set.
-        c = gen_nav.CELLS
-        i, j = 10 * c + 10, 11 * c + 10
-        cs = gen_nav.CS
-
-        def poly(pts, steep):
-            centre = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
-            return {"pts": [p[:2] for p in pts], "plane": plane(pts, centre), "c": centre, "steep": steep,
-                    "water": False, "size": 1}  # fmt: skip
-
-        x0, x1, x2, y0, y1 = 10 * cs, 11 * cs, 12 * cs, 10 * cs, 11 * cs
-        polys = {
-            0: poly([(x0, y0, 437.0), (x1, y0, 437.0), (x1, y1, 437.0), (x0, y1, 437.0)], False),
-            1: poly([(x1, y0, 437.0), (x2, y0, 446.0), (x2, y1, 446.0), (x1, y1, 437.0)], True),
-        }
-        a, b = (x0 + 4.0, y0 + 4.0), (x1 + 6.0, y0 + 4.0)
-        zb = height(polys[1], *b)
-        layers = {i: [(437.0, 1, (0, a))], j: [(zb, 1, (1, b))]}
-        ends = ((x1, y0), (x1, y1))
-        vals, _, links, own = self.tile(polys, {0: {1}, 1: {0}}, {(0, 1): ends, (1, 0): ends[::-1]}, layers)
-        self.assertEqual(vals[j], 1)
-        self.assertEqual(links, [(j, 0, i, 0, gen_nav.NARROW_STEP)])
-        self.assertEqual((own[i], own[j]), (0, 2))
 
 
 class AssembleFloorsTest(unittest.TestCase):
@@ -500,7 +300,13 @@ class AssembleFloorsTest(unittest.TestCase):
 
 
 class ReachableTest(unittest.TestCase):
-    def components(self, spots, joins=(), drops=(), tiles=None, minimum=1, lift_stops=()):
+    def setUp(self):
+        # The ground here is invented, so a configured client's own collision must not judge its drops.
+        maps = patch.object(gen_nav, "MAPS", "")
+        maps.start()
+        self.addCleanup(maps.stop)
+
+    def components(self, spots, joins=(), drops=(), tiles=None, minimum=1, lift_stops=(), jobs=1):
         # A street and, 40 yards under it, sealed ground with no way between them, as under Stormwind.
         def square(z):
             return [(-8800.0, 800.0, z), (-8790.0, 800.0, z), (-8790.0, 810.0, z), (-8800.0, 810.0, z)]
@@ -514,7 +320,7 @@ class ReachableTest(unittest.TestCase):
             patch.object(gen_nav, "MIN_COMPONENT", minimum),
             patch.object(gen_nav, "read_tile", lambda rc: (tiles[rc][0], [], [], tiles[rc][1])),
         ):
-            gen_nav.components(spots, joins, lift_stops)
+            gen_nav.components(spots, joins, lift_stops, jobs=jobs)
             return list(gen_nav.SIZE)
 
     def test_ground_no_fixed_place_stands_on_is_dropped(self):
@@ -551,6 +357,32 @@ class ReachableTest(unittest.TestCase):
         self.assertEqual(self.components([(-8795.0, 805.0, 101.0)], drops=[drop]), [1, 1])
         self.assertEqual(self.components([(-8795.0, 805.0, 58.0)], drops=[drop]), [0, 1])
 
+    def test_a_drop_whose_ledge_stands_on_no_poly_joins_nothing(self):
+        # A wall top 5 yards over the street: the street is the ledge's nearest poly, but no way into the landing.
+        drop = ((-8795.0, 805.0, 105.0), (-8795.0, 805.0, 60.0))
+        self.assertEqual(self.components([(-8795.0, 805.0, 101.0)], drops=[drop]), [1, 0])
+
+    def test_drop_passes_measure_height_at_the_same_point_on_a_sloped_edge(self):
+        # At the middle of a sloping edge, extrapolation gives 105, within the vertex range.
+        ramp = [(-8799, 800, 96), (-8795, 800, 100), (-8795, 808, 108), (-8799, 808, 104)]
+        pit = [(x, y, 60) for x, y, _ in ramp]
+        polys = [(0, ramp, False, False), (1, pit, False, False)]
+        for z, matched in [(107, True), (108, False), (101, True)]:
+            with self.subTest(z=z):
+                ledge = (-8794, 804, z)
+                landing = (-8797, 804, 60)
+                tiles = {(48, 30): (polys, [(ledge, landing)])}
+                self.assertEqual(self.components([ramp[0]], tiles=tiles), [1, int(matched)])
+                surface = pick_surface(
+                    {0: [(104, 1, (0, (-8795, 804)))]},
+                    {0: {"pts": [p[:2] for p in ramp], "plane": plane(ramp, (-8797, 804, 102)), "zs": (96, 108)}},
+                    [(0, 0, 0)],
+                    *ledge,
+                    [0],
+                    lambda *_: False,
+                )
+                self.assertEqual(surface, (0, 0) if matched else None)
+
     def test_a_drop_keeps_a_speck_only_a_place_would_lose(self):
         # Under a minimum of 2 polys the one-poly pit is a speck: no place keeps it, a drop from kept ground does, and
         # whether the walk leaves it is then the grid's question, even with a place on it.
@@ -576,7 +408,8 @@ class ReachableTest(unittest.TestCase):
             ):
                 gen_nav.components(spots)
                 self.assertEqual(list(gen_nav.SIZE), want)
-                self.assertEqual(list(gen_nav.POCKET), [2] if drops else [])
+                # The one-way street portal reaches poly 1. Its grid exit needs the same check as the pit.
+                self.assertEqual(gen_nav.POCKET, {1: 1, 2: 2} if drops else {1: 1})
 
     def test_a_drop_landing_in_a_tile_read_before_its_ledge_counts(self):
         # The ledge's tile (48, 30) sorts after the landing's tile (47, 30), which is read first.
@@ -585,6 +418,45 @@ class ReachableTest(unittest.TestCase):
         drop = ((-8792.0, 802.0, 100.0), (-8262.0, 802.0, 60.0))
         tiles = {(47, 30): (lower, []), (48, 30): (upper, [drop])}
         self.assertEqual(self.components([(-8792.0, 802.0, 101.0)], tiles=tiles), [1, 1])
+
+    def test_late_and_local_drops_share_one_landing_collision_load_in_a_worker(self):
+        def surface(number, x, z):
+            return number, [(x, 800, z), (x + 8, 800, z), (x, 808, z)], False, False
+
+        local, remote, target = (-8269, 801, 70), (-8799, 801, 70), (-8268, 801, 60)
+        blocked = local, target
+        open_drop = remote, (-8267, 801, 60)
+        tiles = {
+            (47, 30): ([surface(0, -8270, 60), surface(1, -8270, 70)], [blocked]),
+            (48, 30): ([surface(0, -8800, 70)], [open_drop]),
+        }
+
+        class Collision:
+            def __init__(self, directory, map_id, row, col, cells):
+                with (Path(directory) / "loads").open("a") as log:
+                    print(os.getpid(), row, col, file=log)
+
+            def terrain_at(self, x, y):
+                return 65 if x == target[0] else None
+
+            def structure_at(self, x, y):
+                return ()
+
+        with (
+            TemporaryDirectory() as directory,
+            patch.object(gen_nav, "MAPS", directory),
+            patch.object(gen_nav, "ClusterSurfaces", Collision),
+        ):
+            for jobs in (1, 2):
+                for seed, kept in ((remote, [1, 0, 1]), (local, [0, 1, 0])):
+                    loads = Path(directory) / "loads"
+                    loads.write_text("")
+                    self.assertEqual(self.components([seed], tiles=tiles, jobs=jobs), kept)
+                    self.assertEqual(gen_nav.WALK_HIGH[0], math.inf if seed == remote else -math.inf)
+                    self.assertEqual(gen_nav.BLOCKED_DROPS, {blocked})
+                    pid, row, col = map(int, loads.read_text().split())
+                    self.assertEqual((row, col), (47, 30))
+                    self.assertEqual(pid == os.getpid(), jobs == 1)
 
     def test_tiles_without_a_fixed_place_are_refused(self):
         with self.assertRaises(SystemExit):
@@ -613,6 +485,30 @@ class TrappedTest(unittest.TestCase):
     def test_a_pocket_whose_only_way_out_is_up_a_drop_is_trapped(self):
         # VALLEY: the drop in is one way, so standing in the pit holds no step back to the ledge.
         self.assertEqual(self.trapped([0, 10, 11], {10: 7, 11: 7}, [(0, 10, 5.0)]), {7})
+
+
+class JoinPartsTest(unittest.TestCase):
+    """A street another floor crowds out is held where it is the only walk between two parts of the grid."""
+
+    def joining(self, ground, streets, links=()):
+        heights = dict.fromkeys(ground, (1, 0.0))
+        with GraphLegalityTest.world(self, heights, links=links) as (grid, _):
+            return gen_nav.join_parts(grid, set(), streets, 1)
+
+    def test_a_run_of_crowded_streets_between_two_parts_is_held(self):
+        # Undercity's lane: cells 0 and 10 hold ground at either end, and cells 4 and 5 only the kerb above it.
+        a, b = (4, None, 70), (5, None, 71)
+        streets = [(a, [(0, 0), b]), (b, [a, (10, 0)])]
+        self.assertEqual(self.joining([0, 10], streets), {(4, 70), (5, 71)})
+
+    def test_a_crowded_street_beside_ground_the_grid_walks_stays_out(self):
+        self.assertEqual(self.joining([0, 1, 10], [((4, None, 70), [(0, 0), (1, 0)])]), set())
+        self.assertEqual(self.joining([0, 10], [((4, None, 70), [(0, 0)])]), set())
+
+    def test_a_drop_one_way_does_not_join_two_parts(self):
+        streets = [((4, None, 70), [(0, 0), (10, 0)])]
+        self.assertEqual(self.joining([0, 10], streets, [(0, 10, 5.0)]), {(4, 70)})
+        self.assertEqual(self.joining([0, 10], streets, [(0, 10, 5.0), (10, 0, 5.0)]), set())
 
 
 class EmitDeltaTest(unittest.TestCase):
@@ -645,6 +541,32 @@ class RoadsTest(unittest.TestCase):
         # Off for 10, then 3 cells at coverage 1/63: faint paint is a road cell with its own coverage, as the runtime
         # reads it, not a full road.
         self.assertEqual(decode_road_runs("AKAADB"), dict.fromkeys((10, 11, 12), 1 / 63))
+
+
+class LayerEntranceTest(unittest.TestCase):
+    def test_a_border_opening_preserves_the_straight_crossing_to_another_floor(self):
+        c = gen_nav.CELLS
+        u, v = (c - 1) * c + 10, c * c + 10
+        side = v + 1
+        with (
+            GraphLegalityTest.world(self, {u: (1, -60), v: (1, -62), side: (1, -60)}, nx=2) as (grid, _),
+            patch.object(gen_nav, "WET_STEPS", defaultdict(set)),
+            patch.object(gen_nav, "NARROW_STEPS", defaultdict(set)),
+        ):
+            cuts = bytearray(len(grid))
+            cuts[u] = (1 << gen_nav.DIRS[1, 0]) | (1 << gen_nav.DIRS[1, 1])
+            cuts[v] = 1 << gen_nav.DIRS[0, 1]
+            cuts[side] = 1 << gen_nav.DIRS[0, -1]
+            gen_nav.WET_STEPS[0].update(((u, v), (u, side)))
+            self.assertEqual(set(gen_nav.grid_entrances(grid, cuts)[1]), {(u, v)})
+            # Both floors connect to the same neighbouring cell, so the cluster groups them in one border run.
+            # Only the upper landing has a straight dry segment from the source. Both crossings are one way.
+            gen_nav.assemble_floors(
+                [(v, [(1, -56)])],
+                [(u, 0, v, 1, gen_nav.NARROW_STEP), (v, 1, side, 0, None), (side, 0, v, 1, None)],
+                directed=True,
+            )
+            self.assertEqual(set(gen_nav.grid_entrances(grid, cuts)[1]), {(u, v), (u, len(grid))})
 
 
 class RoadEntranceTest(unittest.TestCase):
@@ -766,10 +688,10 @@ class LinkedPortalBoxTest(unittest.TestCase):
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
             patch.object(gen_nav, "load_window", lambda window: (polys, {0: {1}, 1: {0, 2}, 2: {1}}, portal)),
-            patch.object(gen_nav, "rasterize_layers", lambda polys, adj, portal, bounds: layers),
+            patch.object(gen_nav, "rasterize_layers", return_value=layers),
             patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
-            _, _, _, _, links, own, _, _, _ = gen_nav.rasterize_tile((0, 0))
+            _, _, _, _, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         self.assertEqual(links, [(j, 0, i, 0, gen_nav.WET_STEP)])
         self.assertEqual((own[i], own[j]), (0, 2), "only the downhill direction remains walkable")
 
@@ -795,10 +717,10 @@ class LinkedPortalBoxTest(unittest.TestCase):
             patch.object(gen_nav, "X0", 0.0),
             patch.object(gen_nav, "Y0", 0.0),
             patch.object(gen_nav, "load_window", lambda window: (polys, {0: {1}, 1: {0}}, portal)),
-            patch.object(gen_nav, "rasterize_layers", lambda polys, adj, portal, bounds: layers),
+            patch.object(gen_nav, "rasterize_layers", return_value=layers),
             patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
-            _, _, _, _, links, own, _, _, _ = gen_nav.rasterize_tile((0, 0))
+            _, _, _, _, links, own, *_ = gen_nav.rasterize_tile((0, 0))
         self.assertEqual(links, [], "no step is written across the doorway")
         self.assertEqual((own[i], own[j]), (0, 0), "the facing cells cannot cross between them")
 

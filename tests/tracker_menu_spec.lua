@@ -99,15 +99,19 @@ local ns = {
 	end,
 }
 local create = env.CreateFrame
-local module
+local module, cancel
 -- The harness's module supplies the native template methods and frames.
-env.CreateFrame = function(kind, name, ...)
+env.CreateFrame = function(kind, name, parent, template)
 	if name == "ShortestPathForeverObjectiveTracker" then
 		module = t.module(-3)
 		module.SetHeader = noop
+		module.Header.MinimizeButton = create("Button", nil, module.Header)
 		return module
 	end
-	local frame = create(kind, name, ...)
+	local frame = create(kind, name, parent, template)
+	if module and kind == "Button" and parent == module.Header then
+		cancel = frame
+	end
 	frame.SetSize = noop
 	return frame
 end
@@ -458,3 +462,50 @@ module:OnHeaderClick("LeftButton")
 assert(guide == previousGuide + 3 and cleared == previousCleared + 1)
 assert(not module.trackerMenu, "the foreign Attach wrapper drops the contract")
 print("tracker_menu_spec: foreign host loads and keeps journey clicks")
+
+-- The shortcut follows the journey section through refreshes, including when its rows are collapsed.
+journey, corpse = true, false
+ns.HasJourney = function()
+	return journey
+end
+ns.JourneyInfo = function()
+	return journey and "Journey to camp" or nil, {}
+end
+ns.GoalPinFile = function()
+	return 123
+end
+ns.Art = {
+	FileMarkup = function()
+		return "pin"
+	end,
+}
+ns.RefreshJourneyPulse, module.MarkDirty = noop, noop
+module.IsDirty = function()
+	return true
+end
+env.GetTime = function()
+	return 0
+end
+local function refresh()
+	ns.journeyVersion = (ns.journeyVersion or 0) + 1
+	ns.RefreshTracker()
+end
+refresh()
+assert(cancel and cancel:IsShown(), "a journey offers one-click clear on its header")
+local anchor, relative, point = cancel:GetPoint()
+assert(anchor == "RIGHT" and relative == module.Header.MinimizeButton and point == "LEFT", "beside collapse")
+local before = cleared
+cancel.scripts.OnClick(cancel, "LeftButton")
+assert(cleared == before + 1, "one click performs the same player clear as the menu")
+corpse = true
+refresh()
+assert(not cancel:IsShown(), "a corpse run has no clear button")
+cancel.scripts.OnClick(cancel, "LeftButton")
+assert(cleared == before + 1, "a stale click cannot cancel a corpse run")
+journey, corpse = false, false
+refresh()
+assert(not cancel:IsShown(), "departures alone have no clear button")
+journey = true
+local previous = cancel
+refresh()
+assert(previous == cancel and cancel:IsShown(), "the next journey reuses the header control")

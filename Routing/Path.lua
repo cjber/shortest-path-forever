@@ -17,6 +17,7 @@ local tick, Deadline, Expansions, State, surface, grid =
 local cellOf, nodesOf, metadata = Grid.cellOf, Grid.nodesOf, Grid.metadata
 local adjacent, preceding = Grid.adjacent, Grid.preceding
 local entrance, locate, standing, snap, smooth = Grid.entrance, Grid.locate, Grid.standing, Grid.snap, Grid.smooth
+local spot = Grid.spot
 local toward, peak, climbNodes = Grid.toward, Grid.peak, Grid.climbNodes
 
 local TILE, SNAP, ZTOL, DX, DY = Grid.TILE, Grid.SNAP, Grid.ZTOL, Grid.DX, Grid.DY
@@ -747,13 +748,12 @@ end
 -- point instead, which is what a goal needs, in the fifth to seventh places, and leaves the outbound ones empty: each
 -- caller walks a point one way, and on format 2 the other way is a second grid search. The surfaces themselves are
 -- returned too: a walk drawn or searched to a point ends on them, never on wherever the outbound rescue moved it.
--- A cached entrance vector starts at a node centre. Charge the connector on the endpoint's surface.
+-- A cached entrance vector starts where its node stands. Charge the connector on the endpoint's surface.
 local function connector(st, swim, k, node, point, roadsOn, hz)
-	local C, cs = st.C, st.cs
 	local cell = cellOf(st, k, node)
-	local x = st.x0 + (floor(k / st.ny) * C + floor(cell / C) + 0.5) * cs
-	local y = st.y0 + (k % st.ny * C + cell % C + 0.5) * cs
-	local real = sqrt((point.x - x) ^ 2 + (point.y - y) ^ 2) * ((st.val[k] or grid(st, k))[node + 1] == 2 and swim or 1)
+	local x, y = spot(st, k, node)
+	local real = sqrt((point.x - (st.x0 + x * st.cs)) ^ 2 + (point.y - (st.y0 + y * st.cs)) ^ 2)
+		* ((st.val[k] or grid(st, k))[node + 1] == 2 and swim or 1)
 	local choice = real
 	if roadsOn then
 		local roads = Grid.roads(st, k)
@@ -804,24 +804,43 @@ local function connectPoint(st, swim, k, node, point, roadsOn, hz, inbound)
 	end
 	return ends, merged, mergedReal, via, {}, {}, {}
 end
+
+-- The walk from a to b inside their cluster, and the node it starts on. It leaves the surface the point stands on when
+-- that one reaches the goal, and only otherwise the one it was moved to for an entrance (#1687). It ends on the surface
+-- the goal stands on, never on where the goal was moved. The last result says the point was moved and need not have
+-- been: its entrances are then no way to this goal, since no walk joins the point to them.
+local function localWalk(st, k, swim, a, b, tree, roads, hz)
+	local first, last, offset, realOffset = a.own, b.own, a.ownOffset, a.ownRealOffset
+	if not search(st, k, swim, first, tree, last, nil, nil, roads, hz) then
+		first, offset, realOffset = a.node, a.offset, a.realOffset
+		if first == a.own or not search(st, k, swim, first, tree, last, nil, nil, roads, hz) then
+			return nil
+		end
+	end
+	return first,
+		tree.g[last + 1] + offset + b.ownOffset,
+		tree.r[last + 1] + realOffset + b.ownRealOffset,
+		first ~= a.node
+end
+
 -- A point's position in global cells, and the node it stands on in its own cell: within ZTOL of its height, or the
 -- base surface when it has none.
 local function own(st, point)
 	local fx, fy = (point.x - st.x0) / st.cs, (point.y - st.y0) / st.cs
 	local k, lc = locate(st, point.x, point.y)
-	local node, gap = standing(st, k, lc, point.z)
+	local node, gap = standing(st, k, lc, point.z, point.x, point.y)
 	return fx, fy, k, (node and gap <= ZTOL) and node or nil
 end
 
--- The string is pulled between node centres, but the line is drawn from the endpoints themselves. Whether the drawn
--- segment between point and path entry j's cell centre stays on the walkable surface, walked in the direction it is
+-- The string is pulled between nodes, but the line is drawn from the endpoints themselves. Whether the drawn
+-- segment between point and where path entry j stands stays on the walkable surface, walked in the direction it is
 -- travelled (outbound from the start, inbound to the goal), and crosses no cell a hazard profile charges more than
 -- the path entries it replaces. A point standing on a surface must be reached on it, or
 -- leave from it; one with no surface in its cell (inside rock or a building the grid has none for) passes when the
 -- segment runs on into it only across cells with no surface at all.
 local function clearEnd(st, P, j, point, outbound, water, limit, budget, real)
 	local fx, fy, k, node = own(st, point)
-	local cx, cy = P.x[j] + 0.5, P.y[j] + 0.5
+	local cx, cy = P.sx[j], P.sy[j]
 	local keepCover = not real and P.depth ~= nil
 	if keepCover and node and (Grid.terrainDepth(st, k, node) ~= nil) ~= (P.depth[j] ~= nil) then
 		return false
@@ -942,14 +961,15 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 			local roadSet = roadsOn and Grid.roads(st, sk)
 			for _, a in ipairs(starts) do
 				for _, b in ipairs(goals) do
-					if search(st, sk, swim, a.node, S, b.own, nil, nil, roadSet, hz) then
-						local gv, rv = S.g[b.own + 1], S.r[b.own + 1]
-						if not (coLocated and a.node == b.own) then
-							gv, rv = gv + a.offset + b.ownOffset, rv + a.realOffset + b.ownRealOffset
-						end
-						if not direct or gv < direct then
-							direct, directReal, directFrom, directTo = gv, rv, a.node, b.own
-						end
+					local first, gv, rv, stayed = localWalk(st, sk, swim, a, b, S, roadSet, hz)
+					if first and coLocated and first == b.own then
+						gv, rv = 0, 0
+					end
+					if first and (not direct or gv < direct) then
+						direct, directReal, directFrom, directTo = gv, rv, first, b.own
+					end
+					if stayed then
+						source = {}
 					end
 				end
 			end
@@ -1121,7 +1141,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	-- graph may route through an entrance a little off the way, which refines to a spur walked out and back: a node
 	-- reached again cuts the loop since its first visit, so the drawn walk never doubles back.
 	---@type SPFPathPoints
-	local P = { x = {}, y = {}, z = {}, w = {}, t = {}, k = {}, n = {}, swim = swim }
+	local P = { x = {}, y = {}, sx = {}, sy = {}, z = {}, w = {}, t = {}, k = {}, n = {}, swim = swim }
 	if hz then
 		P.factor = factorOf(st, hz)
 	end
@@ -1136,6 +1156,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 			for j = #P.x, at + 1, -1 do
 				seen[P.k[j] * 1048576 + P.n[j]] = nil
 				P.x[j], P.y[j], P.z[j], P.w[j], P.t[j], P.k[j], P.n[j] = nil, nil, nil, nil, nil, nil, nil
+				P.sx[j], P.sy[j] = nil, nil
 				if P.r and P.distance and P.field then
 					P.r[j], P.distance[j], P.field[j] = nil, nil, nil
 				end
@@ -1143,8 +1164,9 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 			return
 		end
 		local n = #P.x
-		local cell = node < C * C and node or cellOf(st, k, node)
-		P.x[n + 1], P.y[n + 1] = floor(k / st.ny) * C + floor(cell / C), (k % st.ny) * C + cell % C
+		local standX, standY = spot(st, k, node)
+		P.sx[n + 1], P.sy[n + 1] = standX, standY
+		P.x[n + 1], P.y[n + 1] = floor(standX), floor(standY)
 		P.k[n + 1], P.n[n + 1] = k, node
 		local wet = ((st.val[k] or grid(st, k))[node + 1] == 2)
 		P.z[n + 1] = st.z[k][node + 1]
@@ -1166,8 +1188,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 					-- A step between adjacent centres spends half its length in each cell.
 					field = length * (outside + P.r[n] - (P.r[n - 1] or 0)) / 2
 				else
-					length, field =
-						Grid.roadDistance(st, P.x[n] + 0.5, P.y[n] + 0.5, P.x[n + 1] + 0.5, P.y[n + 1] + 0.5)
+					length, field = Grid.roadDistance(st, P.sx[n], P.sy[n], standX, standY)
 				end
 			end
 			P.distance[n + 1] = (P.distance[n] or 0) + length
@@ -1254,9 +1275,9 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	local gx, gy = (to.x - x0) / cs, (to.y - y0) / cs
 	local startLength, startField, goalLength, goalField = 0, 0, 0, 0
 	if P.distance and P.field then
-		startLength, startField = Grid.roadDistance(st, sx, sy, P.x[1] + 0.5, P.y[1] + 0.5)
+		startLength, startField = Grid.roadDistance(st, sx, sy, P.sx[1], P.sy[1])
 		if not snappedGoal then
-			goalLength, goalField = Grid.roadDistance(st, P.x[n] + 0.5, P.y[n] + 0.5, gx, gy)
+			goalLength, goalField = Grid.roadDistance(st, P.sx[n], P.sy[n], gx, gy)
 		end
 		local length = startLength + P.distance[n] + goalLength
 		P.fieldShare = length > 0 and (startField + P.field[n] + goalField) / length or 0
@@ -1278,13 +1299,13 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	end
 	-- The end segments the line is drawn with, for the pull to measure and check as drawn.
 	local function startClear(j)
-		if not roadClear(sx, sy, P.x[j] + 0.5, P.y[j] + 0.5, 1, j, startLength, startField) then
+		if not roadClear(sx, sy, P.sx[j], P.sy[j], 1, j, startLength, startField) then
 			return false
 		end
 		return clearEnd(st, P, j, from, true, P.w[j] > 0, limitOver(P, 1, j), startTime + P.t[j] - P.t[1])
 	end
 	local function goalClear(j)
-		if not roadClear(P.x[j] + 0.5, P.y[j] + 0.5, gx, gy, j, n, goalLength, goalField) then
+		if not roadClear(P.sx[j], P.sy[j], gx, gy, j, n, goalLength, goalField) then
 			return false
 		end
 		return clearEnd(
@@ -1328,11 +1349,10 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	local points = { { map = map, x = from.x, y = from.y, z = from.z } }
 	for i = 2, #drawn - 1 do
 		local j = drawn[i]
-		points[#points + 1] = { map = map, x = x0 + (P.x[j] + 0.5) * cs, y = y0 + (P.y[j] + 0.5) * cs, z = P.z[j] }
+		points[#points + 1] = { map = map, x = x0 + P.sx[j] * cs, y = y0 + P.sy[j] * cs, z = P.z[j] }
 	end
 	-- A steering caller needs a walkable end even when the requested point has no clear final segment.
-	points[#points + 1] = snappedGoal
-			and { map = map, x = x0 + (P.x[n] + 0.5) * cs, y = y0 + (P.y[n] + 0.5) * cs, z = P.z[n] }
+	points[#points + 1] = snappedGoal and { map = map, x = x0 + P.sx[n] * cs, y = y0 + P.sy[n] * cs, z = P.z[n] }
 		or { map = map, x = to.x, y = to.y, z = to.z }
 	-- A jump marks the departure of a drop or teleport so line readers skip that segment.
 	-- The pull keeps both ends of a link, so only consecutive points span one.
@@ -1440,7 +1460,8 @@ local function nearestGround(st, swim, gk, gnode, reachable)
 									local x, y = kx * C + floor(c / C), ky * C + c % C
 									local d = ((x - gx) * cs) ^ 2 + ((y - gy) * cs) ^ 2 + (z[v + 1] - h) ^ 2
 									if d < best then
-										best, bx, by, bz = d, x, y, z[v + 1]
+										best, bz = d, z[v + 1]
+										bx, by = spot(st, k, v)
 									end
 								end
 							end
@@ -1451,7 +1472,7 @@ local function nearestGround(st, swim, gk, gnode, reachable)
 			end
 		end
 	end
-	return bx and { map = st.map, x = st.x0 + (bx + 0.5) * cs, y = st.y0 + (by + 0.5) * cs, z = bz }
+	return bx and { map = st.map, x = st.x0 + bx * cs, y = st.y0 + by * cs, z = bz }
 end
 
 -- Walk backwards from a candidate entrance until a transport place can walk to one of its predecessors.
@@ -1610,7 +1631,8 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 	end
 	hk, hv, hn = heldKeys, heldValues, heldSize
 	if job then
-		job.snapped = true
+		-- A batch that snapped may be what a caller waits on before it plans (JourneySearch's unsnapped batches).
+		job.snapped, job.revision = true, job.revision + 1
 	end
 	-- Resolve a short dock/flight-master connector on its own. FindMany shares one frontier among its targets, so a
 	-- single target cannot remove hazard weights from the rest of that frontier.
@@ -1673,29 +1695,25 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 			if goals then
 				for _, a in ipairs(k == sk and starts or {}) do
 					for _, b in ipairs(goals) do
-						-- Both trees search outward from their endpoint; a reverse batch walks to the source. A local
-						-- walk ends on the surface the point stands on, never on where the outbound rescue moved it.
+						-- Both trees search outward from their endpoint; a reverse batch walks to the source.
 						local start, goal = a, b
 						if reverse then
 							start, goal = b, a
 						end
-						local first, last, tree = start.node, goal.own, start.tree
-						local cost, realCost
-						if first == last then
-							cost, realCost = 0, 0
-						elseif tree and reached(tree, last) then
-							cost, realCost = tree.g[last + 1], tree.r[last + 1]
-						elseif
-							search(st, k, swim, first, trees.R, last, nil, nil, roadsOn and Grid.roads(st, k), hz)
-						then
-							cost, realCost = trees.R.g[last + 1], trees.R.r[last + 1]
+						local last, tree = goal.own, start.tree
+						local cost, realCost, stayed, _
+						if start.node == start.own and tree and reached(tree, last) then
+							cost = tree.g[last + 1] + start.offset + goal.ownOffset
+							realCost = tree.r[last + 1] + start.realOffset + goal.ownRealOffset
+						else
+							_, cost, realCost, stayed =
+								localWalk(st, k, swim, start, goal, trees.R, roadsOn and Grid.roads(st, k), hz)
 						end
-						if cost then
-							cost, realCost =
-								cost + start.offset + goal.ownOffset, realCost + start.realOffset + goal.ownRealOffset
-							if not direct[i] or cost < direct[i] then
-								direct[i], directReal[i] = cost, realCost
-							end
+						if cost and (not direct[i] or cost < direct[i]) then
+							direct[i], directReal[i] = cost, realCost
+						end
+						if stayed then
+							ends[i] = nil
 						end
 					end
 				end
@@ -1759,7 +1777,10 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 				local custom, customReal
 				local entry = detailed and detailed.enter(u)
 				if entry then
-					step(entry, 0, 0)
+					-- The endpoint search settled every reachable entrance, including when it stopped at the last one.
+					if dist[u] ~= seed[u] then
+						step(entry, 0, 0)
+					end
 				elseif customRoads then
 					for e = 1, #adj, 3 do
 						local v = adj[e]

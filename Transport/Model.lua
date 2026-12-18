@@ -11,6 +11,46 @@ end
 local Model = {}
 ns.Model = Model
 
+-- Cars on the same lift can share landings. Cache the route-connected group under each dock.
+local liftStops = {}
+---@param dock number
+---@return number[]?
+function Model.LiftStops(dock)
+	if liftStops[dock] ~= nil then
+		return liftStops[dock] or nil
+	end
+	local docks = { [dock] = true }
+	local changed = true
+	while changed do
+		changed = false
+		for _, route in pairs(ns.Routes or {}) do
+			if route.kind == "lift" then
+				for _, stop in ipairs(route.stops) do
+					if docks[stop.dock] then
+						for _, other in ipairs(route.stops) do
+							if not docks[other.dock] then
+								docks[other.dock], changed = true, true
+							end
+						end
+						break
+					end
+				end
+			end
+		end
+	end
+	local ends = {}
+	for id in pairs(docks) do
+		local spot = ns.Docks and ns.Docks[id]
+		if spot and spot.z then
+			ends[#ends + 1] = id
+		end
+	end
+	for id in pairs(docks) do
+		liftStops[id] = #ends >= 2 and ends or false
+	end
+	return liftStops[dock] or nil
+end
+
 -- Frequent Flier is a hidden passive. Its spell data gives +20% taxi speed.
 -- Live detection and timing for a character with the perk still need confirmation (#1199).
 ---@return number

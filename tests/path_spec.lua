@@ -383,10 +383,10 @@ assert(not Path.ReuseMany(batch, moved), "moving within the cell invalidates its
 assert(Path.ReuseMany(batch, moved, true), "the sliced query can still match a surface for a baked bound")
 
 -- The strait's dock is a dry floor step that bends round the cells beside a diagonal. It is priced by the dry walk
--- itself (about 28 yards), not as one 11-yard diagonal, so the dry route costs about 132 and the router may take
--- the short swim (8 wet yards, 117) instead; either way the trip stays under the dry route's cost.
+-- itself (about 28 yards), not as one 11-yard diagonal, so stepping down it costs about 132. The router instead
+-- takes the ledge drop off the dock's west side onto the shore and walks it dry (120), under the dock-step route.
 local dryStrait, dryCost = Path.FindSync(0, { x = -14961.19, y = 274.63 }, { x = -14897.51, y = 274.63 })
-assert(dryStrait and dryStrait.wet < 8.5 and dryCost < 132, "the strait trip is no worse than its dry route")
+assert(dryStrait and dryStrait.wet == 0 and dryCost < 120.1, "the strait trip is no worse than its dry route")
 local StraitGrid, straitState = ns.PathGrid, ns.PathGrid.State(0)
 local floorK, floorCell = StraitGrid.locate(straitState, -14969.154228856, 282.58706467662)
 local floorValues = StraitGrid.grid(straitState, floorK)
@@ -428,17 +428,9 @@ assert(pts and len < 350, len)
 for i = 2, #pts - 1 do
 	assert(pts[i].z > 85, "walks the canal bed")
 end
--- The 50 to 61.6 degree band (#639) keeps the slide into the bed under it as a down-only step, so a point at the
--- bed's height starts on the bed until walks begin from the player's measured floor (#737). Ground a drop reaches is
--- kept with its way out, so the walk follows the bed west and leaves it only by the gate, never climbing back into
--- the streets; a street point still walks out by the gate.
-local BED = { x = TRADE_STREET.x, y = TRADE_STREET.y, z = 74 }
+-- A street point walks out by the gate and round to Goldshire; tests/path_bed_spec.lua holds the dry bed under it.
 local street = Path.FindSync(0, TRADE_STREET, GOLDSHIRE)
-assert(passes(street, -8520, 960) > 100 and passes(Path.FindSync(0, BED, GOLDSHIRE), -8520, 960) > 100, "goes round")
-pts = Path.FindSync(0, BED, { x = -9068, y = 417 })
-for i = 2, #pts - 1 do
-	assert(pts[i].z < 85 or pts[i].x < -9050, "climbs out of the bed into the streets")
-end
+assert(passes(street, -8520, 960) > 100, "goes round")
 -- A zeppelin dock stands at its transport's height: Grom'gol's tower platform, not the beach below it.
 assert(loadfile("Data/Routes.lua"))("ShortestPathForever", ns)
 local tower = ns.Docks[11]

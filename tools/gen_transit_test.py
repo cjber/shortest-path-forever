@@ -1,12 +1,39 @@
 """Paid path records do not make a hidden taxi node a usable flight master."""
 
+import io
 import sys
 import unittest
 from pathlib import Path
+from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen_transit import LIFT_GUARDS, entrances, hops, lift_guard_factions, location, taxis
+from gen_transit import LIFT_GUARDS, add_lift_boarding, entrances, hops, lift_guard_factions, location, taxis
 from instance_doors import forever_doors
+
+
+class LiftBoardingTest(unittest.TestCase):
+    def test_each_row_matches_one_distinct_dock(self):
+        header = "map,x,y,z,lip_x,lip_y,lip_z\n"
+        row = "1,10,20,30,11,22,33\n"
+        dock = location(1, (10, 20, 30))
+        for keys, rows, expected in [
+            ([1, 1], row, None),  # Two route stops can share one dock.
+            ([1], row.replace("10,", "10.1,"), 0),
+            ([1], row * 2, 0),
+            ([1, 2], row, 2),
+        ]:
+            with (
+                self.subTest(keys=keys, rows=rows),
+                patch.object(Path, "open", return_value=io.StringIO(header + rows)),
+            ):
+                docks = {key: dock.copy() for key in keys}
+                routes = {1: {"kind": "lift", "stops": [{"dock": key} for key in keys]}}
+                if expected is None:
+                    add_lift_boarding(docks, routes)
+                    self.assertEqual(docks[1]["walk"], location(1, (11, 22, 33)))
+                else:
+                    with self.assertRaisesRegex(ValueError, f"found {expected}"):
+                        add_lift_boarding(docks, routes)
 
 
 class LiftGuardTest(unittest.TestCase):

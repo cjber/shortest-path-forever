@@ -6,7 +6,7 @@ if ns.broken then
 end
 local L = ns.L
 
--- A heads-up for anyone waiting away from the keyboard: the stock raid-warning banner, the transport's own
+-- A heads-up for anyone waiting away from the keyboard: a raid-warning style banner, the transport's own
 -- in-world sound on the Master channel (heard with the game in the background) and a flashing taskbar icon,
 -- once per boat. The sound is the one the game makes for that transport, never a raid alert (WFA-26).
 -- Waiting at a dock: this long before a timed boat arrives (it then stays docked about a minute).
@@ -28,12 +28,33 @@ local SOUND = { boat = 566652, zeppelin = 566719, tram = 566056 }
 -- [route .. ":" .. dock] = GetTime() of the alert, so each visit alerts once.
 local alerted = {}
 
+-- Match the stock warning's placement, font and fade on a frame that receives only our own messages.
+---@type MessageFrame?
+local banner
+local function ShowBanner(text)
+	if not banner then
+		banner = CreateFrame("MessageFrame", nil, UIParent)
+		banner:SetFrameStrata("HIGH")
+		banner:SetSize(800, 100)
+		banner:SetPoint("TOP", 0, -182)
+		banner:SetFontObject("GameFontNormalHuge")
+		banner:SetJustifyH("CENTER")
+		banner:SetJustifyV("TOP")
+		banner:SetInsertMode("TOP")
+		banner:SetFading(true)
+		banner:SetTimeVisible(10)
+		banner:SetFadeDuration(3)
+	end
+	local colour = ChatTypeInfo.RAID_WARNING
+	banner:AddMessage(text, colour.r, colour.g, colour.b)
+end
+
 local function Alert(key, kind, text)
 	if GetTime() - (alerted[key] or -math.huge) < 120 then
 		return
 	end
 	alerted[key] = GetTime()
-	RaidWarningUtil.AddMessage(text, ChatTypeInfo.RAID_WARNING)
+	ShowBanner(text)
 	if ns.db.alertSound and SOUND[kind] then
 		PlaySoundFile(SOUND[kind], "Master")
 	end

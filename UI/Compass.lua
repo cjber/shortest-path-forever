@@ -65,11 +65,13 @@ local function Offset(angle, facing)
 end
 
 -- The icon is a transport kind (drawn as the map draws it), a file path, or an atlas name.
-local function SetIcon(marker, icon)
-	if marker.icon == icon then
+local function SetIcon(marker, icon, grey)
+	grey = grey == true
+	if marker.icon == icon and marker.grey == grey then
 		return false
 	end
-	marker.icon = icon
+	marker.icon, marker.grey = icon, grey
+	marker:SetDesaturated(grey)
 	if TRANSPORTS[icon] then
 		ns.SetTransportIcon(marker, icon, marker.size)
 	elseif icon:find("\\", 1, true) then
@@ -91,7 +93,8 @@ local function StopIcon(stop)
 		return TRANSPORTS[kind] and kind or StopNumber(stop), true
 	elseif stop and stop.kind == "taxi" then
 		local taxi = ns.TaxiNodes[stop.id]
-		return stop.undiscovered and "taxinode_undiscovered" or ns.Art.FlightAtlas(taxi and taxi.faction), true
+		-- An undiscovered point is its side's boot in grey, as on the map (#1725).
+		return ns.Art.FlightAtlas(taxi and taxi.faction), true, stop.undiscovered
 	end
 	return StopNumber(stop), false
 end
@@ -287,8 +290,8 @@ local function Update(elapsed)
 		or nextBend ~= frame.Next.target
 		or stop ~= frame.Stop.target
 		or goalTarget ~= frame.Goal.target
-	local icon, specific = StopIcon(stop)
-	changed = SetIcon(frame.Stop, icon) or changed
+	local icon, specific, grey = StopIcon(stop)
+	changed = SetIcon(frame.Stop, icon, grey) or changed
 	frame.Goal.target, frame.Stop.target, frame.Bend.target, frame.Next.target = goalTarget, stop, bend, nextBend
 	-- A named transport is more useful than a generic pin; the final destination outranks walking bends.
 	frame.markers[1], frame.markers[2] = specific and frame.Stop or frame.Goal, specific and frame.Goal or frame.Stop

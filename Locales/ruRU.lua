@@ -740,5 +740,7 @@ L["/path trail - switch the ground trail on or off"] =
 	"/path trail - включить или выключить световую дорожку"
 L["Ground trail on"] = "Световая дорожка включена"
 L["Ground trail off"] = "Световая дорожка выключена"
+L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
+	"/path resume <гид> - продолжить прохождение по гиду restedxp, guidelime, openxp, dugi или mountbound" -- mt
 L["Uphill routes keep the turn around a ridge."] =
 	"Маршруты в гору сохраняют поворот вокруг гребня." -- mt

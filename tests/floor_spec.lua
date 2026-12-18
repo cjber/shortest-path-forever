@@ -35,7 +35,13 @@ ns.NearestDockSpot = function()
 		return nearDock, 5
 	end
 end
-for _, file in ipairs({ "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua", "Routing/Floor.lua" }) do
+for _, file in ipairs({
+	"Transport/Model.lua",
+	"Routing/PathGrid.lua",
+	"Routing/Path.lua",
+	"Routing/PathJobs.lua",
+	"Routing/Floor.lua",
+}) do
 	assert(loadfile(file))("ShortestPathForever", ns)
 end
 local Path, Grid, Floor = ns.Path, ns.PathGrid, ns.Floor
@@ -165,16 +171,15 @@ do
 	assert(Floor.Height(0, UNDER_HALL.x + 20, UNDER_HALL.y) == nil, "and Height answers only near the last sample")
 end
 
--- Outdoors too (#737): Stormwind's streets stand over open ground the walking map reaches, and with no height a walk
--- from the street below the Keep starts down there. Walking in from the flight master, the travel tick follows the
--- streets.
+-- Outdoors too (#737): at this courtyard point the collision mesh has walkable floors at 106, 111 and 150 yards.
+-- The travel tick follows the player up from the flight master and starts the return walk on the upper floor.
 do
 	local SW_FM = { x = -8832.77, y = 478.62, z = 109.6 } -- Data/Taxi.lua node 2
-	local STREET = { x = -8485, y = 446 } -- the street below the Keep, z 96
-	local guessed = assert(Path.FindSync(0, STREET, SW_FM))
-	assert(guessed[2].z < 80, "with no height the walk starts under the city: " .. guessed[2].z)
+	local upper = { x = -9020, y = 870 } -- beside the idle spawn of NPC 5694, also exercised by band_spec.lua
+	local guessed = assert(Path.FindSync(0, upper, SW_FM))
+	assert(guessed[2].z < 120, "with no height the walk starts on a lower floor: " .. guessed[2].z)
 	Floor.Forget()
-	local line = assert(Path.FindSync(0, SW_FM, { x = STREET.x, y = STREET.y, z = 96 }))
+	local line = assert(Path.FindSync(0, SW_FM, { x = upper.x, y = upper.y, z = 150 }))
 	for i = 2, #line do
 		local a, b = line[i - 1], line[i]
 		local steps = math.max(1, math.ceil(math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2) / 5))
@@ -185,15 +190,16 @@ do
 			tick()
 		end
 	end
-	local height = Floor.Height(0, STREET.x, STREET.y)
-	assert(height and height > 85, "the street is followed outdoors: " .. tostring(height))
-	local tracked = assert(Path.FindSync(0, { x = STREET.x, y = STREET.y, z = height }, SW_FM))
+	local height = Floor.Height(0, upper.x, upper.y)
+	assert(height and math.abs(height - 150) < 3, "the upper floor is followed outdoors: " .. tostring(height))
+	local tracked = assert(Path.FindSync(0, { x = upper.x, y = upper.y, z = height }, SW_FM))
+	assert(math.abs(tracked[2].z - height) < 3, "the walk leaves on the followed floor")
 	for _, p in ipairs(tracked) do
 		assert(not p.z or p.z > 85, "from the followed street the walk stays on the streets: " .. tostring(p.z))
 	end
 	journeyAt = nil
 	tick()
-	assert(Floor.Height(0, STREET.x, STREET.y) == nil, "with no position the floor is forgotten")
+	assert(Floor.Height(0, upper.x, upper.y) == nil, "with no position the floor is forgotten")
 end
 
 -- The Trade District (#1046): the walking map had a cell beside the street that held only the ground under the city,
@@ -238,7 +244,7 @@ local function walkIn()
 end
 do
 	local gap = surfaces(GAP)
-	assert(gap[#gap] > 85, "the gap cell holds the street: " .. table.concat(gap, " "))
+	assert(math.max(unpack(gap)) > 85, "the gap cell holds the street: " .. table.concat(gap, " "))
 	walkIn()
 	local height = Floor.Height(0, GAP.x, GAP.y)
 	assert(height and height > 85, "the street is followed through the gap cell: " .. tostring(height))
@@ -250,16 +256,15 @@ do
 	tick()
 end
 
--- A ledge on the Trade District's street: the cell north of it holds only the street below, which the walking map
--- reaches from the ledge by a drop. Walking, the ledge is held there; a fall seen at the edge, or a sample before the
--- landing, lands on the street below.
-local LEDGE = { x = -8847.8, y = 831.8, z = 106 }
-local BELOW = { x = LEDGE.x, y = LEDGE.y + 7.96 } -- z 98
+-- A Stormwind ledge with a clear landing column. The native drop starts at (-8832.40, 948.67, 104.68) and lands
+-- at (-8832.40, 950.27, 95.68). Follow the two walking-map nodes that carry it, with a sample before landing.
+local LEDGE = { x = -8831.84, y = 951.24, z = 105 }
+local BELOW = { x = -8839.80, y = LEDGE.y, z = 96 }
 local function offLedge(fall, combat)
 	Floor.Forget()
 	walk(SW_FM, LEDGE, function() end)
 	inCombat, falling = combat or false, fall
-	Floor.Sample(0, LEDGE.x, LEDGE.y + 3)
+	Floor.Sample(0, LEDGE.x - 3, LEDGE.y)
 	inCombat, falling = false, false
 	Floor.Sample(0, BELOW.x, BELOW.y)
 	drain()
@@ -268,9 +273,9 @@ local function offLedge(fall, combat)
 end
 do
 	local height = offLedge(false)
-	assert(height and height > 103, "walking, the ledge is held past its edge: " .. tostring(height))
+	assert(height == LEDGE.z, "walking, the ledge is held past its edge: " .. tostring(height))
 	height = offLedge(true)
-	assert(height and height < 101, "a fall seen a sample before the landing lands below: " .. tostring(height))
+	assert(height == BELOW.z, "a fall seen a sample before the landing lands below: " .. tostring(height))
 end
 
 -- Knocked off a canal's bank into the water, you swim: the floor is the water's, not the street's above it.
@@ -395,7 +400,7 @@ end
 -- Knocked off the ledge in combat, the fall still counts where you land once it ends.
 do
 	local height = offLedge(true, true)
-	assert(height and height < 101, "a fall in combat lands below: " .. tostring(height))
+	assert(height == BELOW.z, "a fall in combat lands below: " .. tostring(height))
 end
 
 -- A finished decode wakes the travel clock, so a player standing still is weighed without moving again.

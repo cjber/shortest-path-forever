@@ -46,23 +46,12 @@ assert(requests == 1 and picked == nil and routed == 0, "the pick is counted and
 -- ended or moved meanwhile (an arrival, a quest handed in, a guide's next step) is not a newer request.
 local chosen
 -- The chooser's searches are NearbyRank's own specs: here its answer arrives when the spec says.
-local function upvalue(fn, wanted)
-	for i = 1, math.huge do
-		local name, value = debug.getupvalue(fn, i)
-		if name == wanted then
-			return value, i
-		end
-		assert(name, "no upvalue " .. wanted)
-	end
-end
-local travel = upvalue(env.SlashCmdList.SPFNEAR, "Travel")
-local _, slot = upvalue(travel, "Choose")
-debug.setupvalue(travel, slot, function(candidates, _, _, _, callback)
+ns.NearbyRank.Choose = function(candidates, _, _, _, callback)
 	chosen = function()
 		callback(candidates[1])
 	end
 	return function() end
-end)
+end
 env.InCombatLockdown = function()
 	return false
 end

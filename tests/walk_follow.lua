@@ -145,10 +145,38 @@ function F.new(ns)
 	end
 
 	-- The cells segment a -> b crosses (fractional cell coordinates) in sight()'s order, from the set cur at (cx, cy).
-	local function segment(st, cur, cx, cy, ax, ay, bx, by)
+	-- step: both ends are exact nodes, so neighbouring cells are one move of the search. Its line may clip a corner
+	-- cell when a node stands off its cell's centre.
+	local function segment(st, cur, cx, cy, ax, ay, bx, by, jump, step)
+		local tx, ty = floor(bx), floor(by)
+		-- The router marks the ledge of a fall or teleport. Its landing may be several cells away.
+		-- Require that directed link from a reachable launch node, then resume walking on its landing.
+		if jump then
+			local mx, my = tx - cx, ty - cy
+			local found, add = collector()
+			local ks, ns2, costs, walked = {}, {}, {}, {}
+			for _, s in ipairs(cur) do
+				local count = Grid.neighbours(st, s.k, s.node, cx, cy, mx, my, true, ks, ns2, costs, nil, walked)
+				for j = 1, count do
+					if costs[j] > 0 and not walked[j] then
+						add(st, ks[j], ns2[j])
+					end
+				end
+			end
+			if #found == 0 then
+				return nil, tx, ty, { kind = "missing-jump" }
+			end
+			return found, tx, ty
+		end
+		if step and abs(tx - cx) == 1 and abs(ty - cy) == 1 then
+			local found = move(st, cur, cx, cy, tx - cx, ty - cy)
+			if #found > 0 then
+				return found, tx, ty
+			end
+			return nil, tx, ty, { kind = "level-break", from = heights(cur), to = heights(surfaces(st, tx, ty)) }
+		end
 		local dx, dy = bx - ax, by - ay
 		local sx, sy = dx > 0 and 1 or -1, dy > 0 and 1 or -1
-		local tx, ty = floor(bx), floor(by)
 		local ndx = dx ~= 0 and ((sx > 0 and (cx + 1 - ax) or (ax - cx)) / abs(dx)) or math.huge
 		local ndy = dy ~= 0 and ((sy > 0 and (cy + 1 - ay) or (ay - cy)) / abs(dy)) or math.huge
 		local ix, iy = dx ~= 0 and 1 / abs(dx) or math.huge, dy ~= 0 and 1 / abs(dy) or math.huge
@@ -235,14 +263,14 @@ function F.new(ns)
 			if floor(ax) ~= cx or floor(ay) ~= cy then
 				ax, ay = cx + 0.5, cy + 0.5
 			end
-			local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, P[i][1], P[i][2])
+			local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, P[i][1], P[i][2], points[i - 1].jump, i > 2)
 			if not nxt then
 				return at(f, ex, ey, i)
 			end
 			cur, cx, cy = nxt, ex, ey
 			if P[i][3] then
 				local m = near(cur, P[i][3], 1)
-				if #m == 0 then -- drops or links to other surfaces of the same cell
+				if #m == 0 and not points[i - 1].jump then -- links to other surfaces of the same cell
 					m = near(within(st, cur, ex, ey), P[i][3], 1)
 				end
 				if #m == 0 then
@@ -257,7 +285,7 @@ function F.new(ns)
 		if not back then
 			return { kind = "goal-off-surface", x = points[n].x, y = points[n].y }
 		end
-		if gx == cx and gy == cy and #near(cur, zEnd, ZTOL) > 0 then
+		if not points[n - 1].jump and gx == cx and gy == cy and #near(cur, zEnd, ZTOL) > 0 then
 			return nil
 		end
 		local ax, ay = P[n - 1][1], P[n - 1][2]
@@ -269,7 +297,7 @@ function F.new(ns)
 		if floor(P[n][1]) == gx and floor(P[n][2]) == gy then
 			bx, by = P[n][1], P[n][2]
 		end
-		local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, bx, by)
+		local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, bx, by, points[n - 1].jump)
 		if not nxt then
 			return at(f, ex, ey, n)
 		end

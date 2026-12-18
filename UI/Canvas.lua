@@ -75,6 +75,11 @@ local CURSOR_REACH = 12
 ---@field marksShown boolean whether the addon's drawings show by the marks switch
 ---@field pinScale number
 ---@field stitched boolean
+---@field pad boolean OpenMap's controller canvas, which the frames are moved under while it is the map shown
+---@field settling? boolean a size, zoom or drag was told and more of the same may follow this frame
+---@field pendingSize? boolean
+---@field pendingScale? boolean
+---@field pendingMoved? boolean
 ---@field companionLayers? string
 ---@field viewLeft? number -- the map's view, to hear of a drag
 ---@field viewRight? number
@@ -104,6 +109,9 @@ local clicks
 ---@param index? number
 ---@return number
 function View:Level(levelType, index)
+	if self.pad then
+		return ns.OpenMapAddon.PadLevel(self.canvas, index)
+	end
 	local map = self.map
 	local levels = map.GetPinFrameLevelsManager and map:GetPinFrameLevelsManager()
 	-- A pin without a type is a point of interest: the map's explored-area art lies above the canvas.
@@ -142,6 +150,10 @@ end
 ---@param map SPFMapCanvas
 ---@return number?, number?, number?, number?
 function Canvas.ViewRect(map)
+	local padLeft, padRight, padTop, padBottom = ns.OpenMapAddon.PadRect()
+	if padLeft then
+		return padLeft, padRight, padTop, padBottom
+	end
 	-- Read the laid-out frames directly. Blizzard's GetViewRect fills a cache on the scroll frame.
 	local scroll = map.ScrollContainer
 	local canvas = scroll:GetScrollChild()
@@ -162,28 +174,61 @@ local function Notify(view, what)
 	end
 end
 
+-- Pins kept from before (a map shown again, a ping set on the map being turned to) follow the view first, and hear
+-- of a size or zoom that changed while the map was hidden or turned.
+---@param view SPFCanvasView
+---@param sized? boolean the canvas size changed since the last frame
+---@param scaled? boolean the zoom or pin scale changed since the last frame
+local function ApplyPins(view, sized, scaled)
+	for _, pool in pairs(view.pools) do
+		for pin in pool:EnumerateActive() do
+			pin:ApplyScale()
+			pin:ApplyPosition()
+			if sized then
+				pin:OnCanvasSizeChanged()
+			end
+			if scaled then
+				pin:OnCanvasScaleChanged()
+			end
+		end
+	end
+end
+
+-- A pending change told only once the view settles: OpenMap's smooth zoom moves it on every frame for a moment, and a
+-- full refresh of every layer on each of those frames made the zoom sluggish (#1716). The first change is told at
+-- once, so one wheel step or a single resize still draws now; repeats that follow it are gathered into one.
+---@param view SPFCanvasView
+local function ResetPending(view)
+	view.settling, view.pendingSize, view.pendingScale, view.pendingMoved = false, false, false, false
+end
+
 ---@param view SPFCanvasView
 ---@param what string
 ---@param sized? boolean the canvas size changed since the last frame
 ---@param scaled? boolean the zoom or pin scale changed since the last frame
 local function Fire(view, what, sized, scaled)
-	-- Pins kept from before (a map shown again, a ping set on the map being turned to) follow the view first, and
-	-- hear of a size or zoom that changed while the map was hidden or turned.
 	if what ~= "hide" then
-		for _, pool in pairs(view.pools) do
-			for pin in pool:EnumerateActive() do
-				pin:ApplyScale()
-				pin:ApplyPosition()
-				if sized then
-					pin:OnCanvasSizeChanged()
-				end
-				if scaled then
-					pin:OnCanvasScaleChanged()
-				end
-			end
-		end
+		ApplyPins(view, sized, scaled)
 	end
 	Notify(view, what)
+end
+
+-- Tells the layers of a size, zoom or drag. A size or zoom redraws with the new view already, so a drag beside one
+-- is not told again.
+---@param view SPFCanvasView
+---@param sized? boolean
+---@param scaled? boolean
+---@param moved? boolean
+local function Tell(view, sized, scaled, moved)
+	if sized then
+		Fire(view, "size", true, false)
+	end
+	if scaled then
+		Fire(view, "scale", false, true)
+	end
+	if moved and not (sized or scaled) then
+		Fire(view, "moved")
+	end
 end
 
 ---@param pin SPFCanvasPin?
@@ -252,22 +297,49 @@ end
 
 local Hide, ShowFrozen
 
+-- The frame the view draws on: OpenMap's controller canvas while it shows the map, else the map's own canvas.
+---@param view SPFCanvasView
+---@param canvas Frame
+local function DrawOn(view, canvas)
+	if view.canvas == canvas then
+		return
+	end
+	view.canvas = canvas
+	view.host:SetParent(canvas)
+	view.host:SetAllPoints(canvas)
+	ResetPending(view)
+end
+
 ---@param view SPFCanvasView
 local function Update(view)
 	if not view.map:IsVisible() then
 		Hide(view)
 		return
 	end
-	local mapID, width, height, scale, zoom, pinScale, stitched = Read(view)
+	local padCanvas, padMapID = ns.OpenMapAddon.PadMap()
+	local canvas = padCanvas or view.map:GetCanvas()
+	local padChanged = (padCanvas ~= nil) ~= view.pad or canvas ~= view.canvas
+	view.pad = padCanvas ~= nil
+	DrawOn(view, canvas)
+	local mapID, width, height, scale, zoom, pinScale, stitched
+	if padCanvas then
+		mapID, width, height, scale, zoom, pinScale, stitched = ns.OpenMapAddon.PadView(view.map, padCanvas, padMapID)
+	else
+		mapID, width, height, scale, zoom, pinScale, stitched = Read(view)
+	end
 	local first, changedMap = not view.shown, mapID ~= view.mapID
 	local stitchedChanged = stitched ~= view.stitched
-	local companionLayers = ns.CompanionMaps.Scan(view.map)
-	local companionsChanged = companionLayers ~= view.companionLayers
-	view.companionLayers = companionLayers
 	local sized = width ~= view.width or height ~= view.height
 	local scaled = scale ~= view.scale or zoom ~= view.zoom or pinScale ~= view.pinScale
+	-- A drag moves the view without changing any of the above. A size or zoom redraws with the new view already.
+	local left, right, top, bottom = Canvas.ViewRect(view.map)
+	local moved = left ~= view.viewLeft or right ~= view.viewRight or top ~= view.viewTop or bottom ~= view.viewBottom
+	local companionLayers = ns.CompanionMaps.Scan(view.map, sized or scaled or moved)
+	local companionsChanged = companionLayers ~= view.companionLayers
+	view.companionLayers = companionLayers
 	view.mapID, view.width, view.height, view.scale, view.zoom, view.pinScale, view.stitched =
 		mapID, width, height, scale, zoom, pinScale, stitched
+	view.viewLeft, view.viewRight, view.viewTop, view.viewBottom = left, right, top, bottom
 	if view.frozen then
 		ShowFrozen(view, view.frozen)
 	end
@@ -276,33 +348,35 @@ local function Update(view)
 		view.gamepad = ns.GamepadUI()
 		clicks:RegisterEvent("GLOBAL_MOUSE_DOWN")
 		clicks:RegisterEvent("GLOBAL_MOUSE_UP")
+		ResetPending(view)
 		Fire(view, "show", sized, scaled)
-	elseif changedMap or stitchedChanged or companionsChanged then
-		-- The pins over OpenMap's stitched art are lifted over it (or put back under Blizzard's own), then the layers
-		-- redraw: the stitched view places a point by the world, not by the map underneath.
-		if stitchedChanged then
+	elseif changedMap or stitchedChanged or padChanged or companionsChanged then
+		-- The pins over OpenMap's stitched art, or its controller canvas, are lifted over it (or put back under
+		-- Blizzard's own), then the layers redraw: that view places a point by the world, not by the map underneath.
+		if stitchedChanged or padChanged then
 			for _, pool in pairs(view.pools) do
 				for pin in pool:EnumerateActive() do
 					pin:ApplyFrameLevel()
 				end
 			end
 		end
+		ResetPending(view)
 		Fire(view, "map", sized, scaled)
-	else
-		if sized then
-			Fire(view, "size", true, false)
+	elseif sized or scaled or moved then
+		if view.settling then
+			-- The same gesture is still moving: pins follow it now, and the layers hear it once it stops.
+			ApplyPins(view, sized, scaled)
+			view.pendingSize = view.pendingSize or sized
+			view.pendingScale = view.pendingScale or scaled
+			view.pendingMoved = (view.pendingMoved or moved) and not (sized or scaled)
+		else
+			Tell(view, sized, scaled, moved)
+			view.settling = true
 		end
-		if scaled then
-			Fire(view, "scale", false, true)
-		end
-	end
-	-- A drag moves the view without changing any of the above. A size or zoom redraws with the new view already.
-	local left, right, top, bottom = Canvas.ViewRect(view.map)
-	if left ~= view.viewLeft or right ~= view.viewRight or top ~= view.viewTop or bottom ~= view.viewBottom then
-		view.viewLeft, view.viewRight, view.viewTop, view.viewBottom = left, right, top, bottom
-		if not (first or changedMap or stitchedChanged or companionsChanged or sized or scaled) then
-			Fire(view, "moved")
-		end
+	elseif view.settling then
+		local pendingSize, pendingScale, pendingMoved = view.pendingSize, view.pendingScale, view.pendingMoved
+		ResetPending(view)
+		Tell(view, pendingSize, pendingScale, pendingMoved)
 	end
 	-- The map cursor hovers a pin within reach, and lets go of one it hovered; a pin the mouse is on stays hovered.
 	if view.gamepad and (not hovered or hoveredByCursor) then
@@ -333,6 +407,7 @@ function Hide(view)
 	end
 	if view.shown then
 		view.shown = false
+		ResetPending(view)
 		Fire(view, "hide")
 	end
 end
@@ -385,6 +460,8 @@ function Canvas.Watch(map, listener)
 			shown = false,
 			marksShown = true,
 			stitched = false,
+			pad = false,
+			settling = false,
 			width = 0,
 			height = 0,
 			scale = 1,
