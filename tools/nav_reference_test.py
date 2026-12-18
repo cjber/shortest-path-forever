@@ -25,6 +25,7 @@ def mesh(polys, portals):
             "plane": plane(pts, c),
             "steep": steep,
             "water": False,
+            "zs": (min(p[2] for p in pts), max(p[2] for p in pts)),
         }
         xs, ys = [p[0] for p in pts], [p[1] for p in pts]
         for bx in range(int(min(xs) // 8), int(max(xs) // 8) + 1):
