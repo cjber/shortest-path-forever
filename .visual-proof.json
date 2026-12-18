@@ -1,23 +1,39 @@
 {
-  "input_digest": "97630a36286d88d021af1db3acde07d39e5438e2a0d73afed4cfd78ff3baf508",
-  "runtime_sha256": "97630a36286d88d021af1db3acde07d39e5438e2a0d73afed4cfd78ff3baf508",
-  "candidate": "5eb5ba50bfcf553703dcad7f63619dd4e5a5a40851f984f03b82f6dd999b3147",
-  "client_build": "1.60.1.71427 (Interface 16001)",
+  "input_digest": "529a3507f2cc01b1a79f7d960d802441344642c6d9c01421e8df4929f8821a32",
+  "runtime_sha256": "529a3507f2cc01b1a79f7d960d802441344642c6d9c01421e8df4929f8821a32",
+  "candidate": "3694410ebe31b8c327d58357a4ba741dafaec6b85323c899d6c32a3dd4660f6d",
+  "client_build": "1.60.1.71542 (Interface 16001)",
   "tested_artifact": "source-tree",
-  "source_commit": "effb538ddebf4a55f3cbff8c15f8cbf750c1dc0f",
+  "source_commit": "fb3a6cca735b90318208a484efd11e94771060f3",
   "flows": [
     {
-      "name": "addon-list",
+      "name": "window",
       "steps": [
-        "sha256:f2d0e3a86053eb1656503290e82eb7d6cab82960111d504f5c29fe60a34df710 notes-shortest-path-forever.lua"
+        "/path"
+      ],
+      "result": "pass"
+    },
+    {
+      "name": "tracker",
+      "steps": [
+        "sha256:04aaa8daa5f977c113098389bc4828af8ad6adc87cd432d399dca696d2fa8382 spf-way2.lua"
+      ],
+      "inputs": [
+        {
+          "type": "/path way 44.0 62.0"
+        }
       ],
       "result": "pass"
     }
   ],
   "images": [
     {
-      "url": "https://gist.githubusercontent.com/cjber/0ccb7ad4fd5720067710de1609aa5b2b/raw/dda3c8abed7a4935db6164512788d70928237d5a/1-addon-list.png",
-      "sha256": "c4a5cf5d7f7e7865162e207aaa6277cf0aab1d1ba0ec320c542a6e52fa88e30d"
+      "url": "https://gist.githubusercontent.com/cjber/253eaa1d473d75a2d18bdae8d8590b4f/raw/7c20ddeee96ef5d5c5dcd0dda6fa70dacada575a/1-window.png",
+      "sha256": "53ba35cb1bf5f5fe44ba7ac7611c99d696f644a1527f6cbb61530a9e68e51f7e"
+    },
+    {
+      "url": "https://gist.githubusercontent.com/cjber/253eaa1d473d75a2d18bdae8d8590b4f/raw/7c20ddeee96ef5d5c5dcd0dda6fa70dacada575a/2-tracker.png",
+      "sha256": "8f1671c6d0ec7df65e2a06c27eb5711e601c11c5e77557744798a990558551b8"
     }
   ]
 }
