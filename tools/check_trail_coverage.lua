@@ -2,9 +2,9 @@
 -- Only a record's x and y are player evidence. Its height is not a measurement: Polestar's matcher snaps each recording
 -- to a node of its own walking grid (sometimes constrained by an NPC's spawn height) and its exporter writes that node's
 -- height, rounded to a quarter yard. This check never reads it, and a count of how many records agree with a Nav height
--- would show agreement with Polestar's levels, not with where players stood. One Stormwind cell (map 0, cluster 314,
--- cell 2091) has four records at z 59.50, 94.25, 94.50 and 95.00, while the Trade District street there (61.73, 70.89)
--- needs every floor offered to be at least z 80 (tests/trade_district_floor_spec.lua). A corrected street can meet
+-- would show agreement with Polestar's levels, not with where players stood. One Stormwind cell (map 0,
+-- cluster 315, cell 2091) has four records at z 59.50, 94.25, 94.50 and 95.00, while the Trade District street there
+-- (61.73, 70.89) needs every floor offered to be at least z 80 (tests/trade_district_floor_spec.lua). A corrected street can meet
 -- three of them and must fail the fourth; the allowance below is a city-wide count, so one cell does not set it. The
 -- ground itself comes from the original navmesh:
 -- tools/trail_streets.tsv (tools/gen_trail_streets.py) lists the streets, ground and water a player can reach from the
