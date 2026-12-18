@@ -102,6 +102,22 @@ class GraphLegalityTest(unittest.TestCase):
         for u, v in zip(west, east, strict=True):
             self.assertIn((u, v), edges)
 
+    def test_a_costed_link_beside_a_step_keeps_one_border_opening(self):
+        # A drop between two cells that also share a step leaves them one step apart, so one run.
+        c = gen_nav.CELLS
+        west = [(c - 1) * c + y for y in (10, 11)]
+        east = [c * c + y for y in (10, 11)]
+        drop = [(west[0], west[1], 3.0), (west[1], west[0], 3.0)]
+        with self.world(dict.fromkeys(west + east, (1, 0)), links=drop, nx=2) as (grid, _):
+            cuts = bytearray(len(grid))
+            for side in (west, east):
+                cuts[side[0]] |= 1 << gen_nav.DIRS[0, 1]
+                cuts[side[1]] |= 1 << gen_nav.DIRS[0, -1]
+            for u in west:
+                cuts[u] |= 1 << gen_nav.DIRS[1, 0]
+            _, edges = gen_nav.grid_entrances(grid, cuts)
+        self.assertEqual(sum((u, v) in edges for u, v in zip(west, east, strict=True)), 1)
+
     def test_a_chunk_preserves_disconnected_arms_of_a_dry_border_opening(self):
         c = gen_nav.CELLS
         west = [(c - 1) * c + y for y in (10, 11)]

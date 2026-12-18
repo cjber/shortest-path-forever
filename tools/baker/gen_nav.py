@@ -1484,12 +1484,17 @@ def rasterize_tile(rc):
                             continue
                         if la or lb:
                             # A layered step can climb a ramp that winds inside its two cells: the walk proves the
-                            # link, and the walk is what it costs (#1754). A record carries whole yards, so it is
-                            # written only where it charges more than the grid's own step.
-                            walked = dry_walk(surfaces[la][2], layers[j][lb][2], step_clip(i, j))
-                            if walked is not None and round(walked) > round(length * CS):
-                                links.append((i, layers[i][la][0], j, layers[j][lb][0], Walk(walked)))
-                                continue
+                            # link, and its detour is what the step costs on top of the grid's own (#1754). The detour
+                            # is measured past the anchors' straight line, since the runtime stands at cell centres
+                            # and the anchors can stand off them. A record carries whole yards, so it is written only
+                            # where it charges more than the step.
+                            start, end = surfaces[la][2], layers[j][lb][2]
+                            walked = dry_walk(start, end, step_clip(i, j))
+                            if walked is not None:
+                                cost = length * CS + walked - math.dist(start[1], end[1])
+                                if round(cost) > round(length * CS):
+                                    links.append((i, layers[i][la][0], j, layers[j][lb][0], Walk(cost)))
+                                    continue
                         restriction = None
                         if land:
                             pa, anchor_a = surfaces[la][2]
@@ -2014,14 +2019,20 @@ def grid_entrances(grid, cuts, jobs=1):
 
     def beside(a, b):
         """Whether nodes a and b of one cluster are the same or one step apart, either way. A costed link (a drop, a
-        hop, a walk the bake priced round a corner or up a winding ramp) joins two heights, not a step (#1754)."""
+        hop, a walk the bake priced round a corner or up a winding ramp) joins two heights, not a step (#1754), unless a
+        grid step joins the same two cells too."""
         if a == b:
             return True
         for x, y in ((a, b), (b, a)):
             if x not in near:
                 costed = {v for v, cost in LINKS.get(x, {}).items() if cost is not None}
                 box = cluster_box(cluster_of_cell(x))
-                near[x] = {v for v, _ in moves(g, grid, cuts, x, box) if v not in costed}
+                near[x] = {
+                    v
+                    for v, _ in moves(g, grid, cuts, x, box)
+                    if v not in costed
+                    or (x < GW * GH and v < GW * GH and step_walkable(g, grid, cuts, *divmod(x, GH), *divmod(v, GH)))
+                }
             if y in near[x]:
                 return True
         return False
