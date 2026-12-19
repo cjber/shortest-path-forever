@@ -1,8 +1,8 @@
 name: Refresh game data
 
 # Opens a PR with regenerated travel data when wago.tools lists a newer Forever build or the InFlight addon
-# publishes new flight times. The route specs run here first; GitHub holds the CI of a PR that GITHUB_TOKEN opened,
-# so the ci job approves it.
+# publishes new flight times. The route golden is re-recorded from the new data and the other specs run here first;
+# GitHub holds the CI of a PR that GITHUB_TOKEN opened, so the ci job approves it.
 # Daily: beta builds have shipped several times a week. A failed run on main reports itself as an issue.
 on:
   schedule:
@@ -60,6 +60,14 @@ jobs:
         run: python3 tools/regenerate.py
       - if: steps.pins.outputs.changed == 'true'
         run: python3 tools/check_generated.py --offline
+      # Moved flight times legitimately change the planned legs' costs, so the golden is re-recorded from the new data
+      # and travels in the PR for a person to read; the specs below then check the rest of the planner against it.
+      - name: Re-record the route golden
+        if: steps.pins.outputs.changed == 'true'
+        run: |
+          for set in default continent ingame sched orgrimmar stormwind; do
+            SPF_BENCH_RECORD=1 luajit -joff tests/journey_bench.lua . "$set"
+          done
       - name: Lua checks, route specs and the hearth plan
         if: steps.pins.outputs.changed == 'true'
         run: |
@@ -79,7 +87,7 @@ jobs:
           body: |
             Regenerated `Data/*.lua` after moving the pins: ${{ steps.pins.outputs.summary }}.
 
-            Before merging, read the diffs of `Data/Routes.lua` and `Data/Transports.lua` for boats, zeppelins, lifts or trams that appeared, moved or dropped out, `Data/Taxi.lua` for flight points and flight times, and `Data/Portals.lua` and `Data/Teleports.lua` for entries that dropped out. The route specs passed on this data, so a changed journey would have failed the run. Add a `changes/<pr>.md` fragment saying what a player would notice.
+            Before merging, read the diffs of `Data/Routes.lua` and `Data/Transports.lua` for boats, zeppelins, lifts or trams that appeared, moved or dropped out, `Data/Taxi.lua` for flight points and flight times, and `Data/Portals.lua` and `Data/Teleports.lua` for entries that dropped out. The workflow re-recorded `tests/fixtures/route_golden.lua` from this data, so the route specs cannot catch a changed journey: read that diff for a leg that changed mode, end or cost, and confirm each change follows from the data diffs above. Add a `changes/<pr>.md` fragment saying what a player would notice.
 
             The workflow that opened this PR also approved its CI, so the required checks run without a maintainer's approval.
 
