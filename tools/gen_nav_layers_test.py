@@ -32,6 +32,27 @@ class RasterizeLayersTest(unittest.TestCase):
     def portal(self, a, b):
         return {(a, b): ((4.0, 0.0), (4.0, 8.0)), (b, a): ((4.0, 8.0), (4.0, 0.0))}
 
+    def test_a_one_way_portal_gives_the_same_floors_in_either_polygon_order(self):
+        # A ramp and a tip joined by one directed portal are one piece of surface, whichever has the lower id (#1655).
+        found = []
+        for a, b in ((0, 1), (1, 0)):
+            ramp, tip = self.surface(0, 7, 10), self.surface(7, 8, 17)
+            ramp["plane"], tip["plane"] = (0, 4, 10, 1, 0.6), (7, 4, 17, 1, 0.6)
+            layers = self.layers({a: ramp, b: tip}, {a: {b}}, {(a, b): ((7, 0), (7, 8))})[0]
+            found.append([round(z, 3) for z, _, _ in layers])
+        self.assertEqual(found[0], found[1])
+
+    def test_a_sealed_surface_admission_discards_cannot_hide_a_ridge_with_a_walk_out(self):
+        # Ground to walk to, a sealed surface above it that nothing leaves, and a ridge a player can walk off: the
+        # sealed surface never becomes a layer, so it cannot be why the ridge is refused (#1652).
+        ground = dict(self.surface(0, 8, -56), walk_low=-math.inf, walk_high=math.inf)
+        sealed = dict(self.surface(0, 8, 10), walk_low=math.inf, walk_high=-math.inf)
+        ridge = dict(self.surface(5, 7, 11), walk_low=-math.inf, walk_high=-math.inf)
+        with_sealed = self.layers({0: ground, 1: sealed, 2: ridge}, {}, {})[0]
+        without = self.layers({0: ground, 2: ridge}, {}, {})[0]
+        self.assertEqual([z for z, _, _ in without], [-56, 11])
+        self.assertEqual([z for z, _, _ in with_sealed], [-56, 11])
+
     def test_one_surface_sampled_twice_is_one_layer(self):
         # The cell centre stands on the lower half at 10; the passage fill samples the upper half at 20, ten yards
         # above. The navmesh joins them inside the cell, so they are one piece of ground, not a floor.
