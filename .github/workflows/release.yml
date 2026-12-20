@@ -140,17 +140,14 @@ jobs:
           # can outrank a lightweight one in its sort. Refuse before creating a new tag on a commit that already
           # carries another tag, so the checked ZIP cannot be attached to the wrong release.
           # A full release promotes its own beta, so the same version's beta tags (v1.2.3-beta.N for v1.2.3) may sit on
-          # the commit; the packager sorts a beta tag ahead of its release, so they are deleted from this checkout
-          # (never from the repository) before the packager reads the tags.
+          # the commit; the next step deletes them from this checkout before the packager reads the tags.
           tags=$(git tag --points-at "$RELEASE_COMMIT")
           other=""
           while IFS= read -r tag; do
             if [ -z "$tag" ] || [ "$tag" = "$RELEASE_TAG" ]; then
               continue
             fi
-            if grep -Eq "^${RELEASE_TAG//./\\.}-beta\\.[0-9]+$" <<< "$tag"; then
-              git tag --delete "$tag" > /dev/null
-            else
+            if ! grep -Eq "^${RELEASE_TAG//./\\.}-beta\\.[0-9]+$" <<< "$tag"; then
               other="${other:+$other }$tag"
             fi
           done <<< "$tags"
@@ -199,7 +196,17 @@ jobs:
             echo "::error::$RELEASE_TAG does not name $RELEASE_COMMIT in this checkout."
             exit 1
           fi
-          other=$(git tag --points-at "$RELEASE_COMMIT" | grep -vxF "$RELEASE_TAG" | tr '\n' ' ' || true)
+          other=""
+          for tag in $(git tag --points-at "$RELEASE_COMMIT"); do
+            if [ "$tag" = "$RELEASE_TAG" ]; then
+              continue
+            fi
+            if grep -Eq "^${RELEASE_TAG//./\\.}-beta\\.[0-9]+$" <<< "$tag"; then
+              git tag --delete "$tag" > /dev/null
+            else
+              other="${other:+$other }$tag"
+            fi
+          done
           if [ -n "$other" ]; then
             echo "::error::$RELEASE_COMMIT already carries $other; release a commit with no other tag."
             exit 1
