@@ -392,11 +392,20 @@ function ns.DockZone(dockID)
 	return location and location.zone or UNKNOWN
 end
 
+-- A lift or tram site or stop, which the shipped data spells in English, in the player's language. Each is a phrase
+-- too (tools/phrases.py reads them from Data/Transports.lua), so a translation names it.
+---@param name string
+---@return string
+local function PlaceName(name)
+	return L and L[name] or name
+end
+
 -- A dock as a destination: a lift's landing or a tram station by name, a pier by its zone.
 ---@param dockID number
 ---@return string
 function ns.DockLabel(dockID)
-	return ns.Docks[dockID].name or ns.DockZone(dockID)
+	local name = ns.Docks[dockID].name
+	return name and PlaceName(name) or ns.DockZone(dockID)
 end
 
 -- A specific stop for walking directions and tracker headings; boat destinations still use DockLabel.
@@ -404,7 +413,10 @@ end
 ---@return string
 function ns.DockTitle(dockID)
 	local dock = ns.Docks[dockID]
-	return dock.site and dock.site .. ", " .. dock.name or ns.DockPierName(dockID)
+	if not dock.site then
+		return ns.DockPierName(dockID)
+	end
+	return string.format(L and L["%s, %s"] or "%s, %s", PlaceName(dock.site), PlaceName(dock.name))
 end
 
 -- Which of the landings stacked at the nearest dock you are at. The client gives no player height (UnitPosition's is a

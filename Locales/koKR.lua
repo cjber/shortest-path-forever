@@ -713,3 +713,28 @@ L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound
 	"/path resume <가이드> - restedxp, guidelime, openxp, dugi 또는 mountbound 가이드를 이어서 진행합니다" -- mt
 L["Uphill routes keep the turn around a ridge."] =
 	"오르막 경로는 능선을 돌아가는 방향을 유지합니다." -- mt
+
+L["Bottom"] = "아래"
+L["Deeprun Tram (Ironforge)"] = "깊은굴 지하철 (아이언포지)"
+L["Deeprun Tram (Stormwind)"] = "깊은굴 지하철 (스톰윈드)"
+L["Freewind Post"] = "높새바람 봉우리"
+L["Gnomeregan lift"] = "놈리건 승강기"
+L["Great Lift"] = "구름 승강장"
+L["Level 2"] = "2층"
+L["Level 3"] = "3층"
+L["Passage to Deeprun Tram (Ironforge)"] = "깊은굴 지하철 통로 (아이언포지)"
+L["Passage to Deeprun Tram (Stormwind)"] = "깊은굴 지하철 통로 (스톰윈드)"
+L["Passage to Ironforge"] = "아이언포지 통로"
+L["Passage to Stormwind"] = "스톰윈드 통로"
+L["Portal to Darnassus"] = "다르나서스행 차원문"
+L["Portal to Rut'theran Village"] = "루테란 마을행 차원문"
+L["Portal to Stormwind"] = "스톰윈드행 차원문"
+L["Rut'theran Village"] = "루테란 마을"
+L["Searing Gorge, east scaffold lift"] = "이글거리는 협곡 동쪽 비계 승강기"
+L["Searing Gorge, west scaffold lift"] = "이글거리는 협곡 서쪽 비계 승강기"
+L["Thunder Bluff, north lift"] = "썬더 블러프 북쪽 승강기"
+L["Thunder Bluff, west lift"] = "썬더 블러프 서쪽 승강기"
+L["Top"] = "위"
+L["Undercity, east lift"] = "언더시티 동쪽 승강기"
+L["Undercity, south lift"] = "언더시티 남쪽 승강기"
+L["Undercity, west lift"] = "언더시티 서쪽 승강기"
