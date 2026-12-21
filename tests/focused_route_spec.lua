@@ -183,10 +183,8 @@ env.C_SuperTrack.GetSuperTrackedMapPin = function()
 		return 2, trackedPin
 	end
 end
-ns.TaxiNodes[26] = { map = 1, x = 3000, y = -2000 }
-ns.TaxiName = function(node)
-	return node == 26 and "Sentinel Hill" or nil
-end
+ns.charDB.taxiNames = {}
+ns.TaxiNodes[26] = { map = 1, x = 3000, y = -2000, name = "Sentinel Hill" }
 local function trackNode(node)
 	trackedPin = node
 	driver.fire("SUPER_TRACKING_CHANGED")
@@ -209,5 +207,23 @@ assert(ns.JourneyGoal() == flown, "the same tracked flight point does not replan
 ns.ClearJourney()
 trackNode(nil)
 assert(not ns.HasJourney(), "letting the flight point go starts nothing")
+
+-- A super-tracked flight point the addon has no location for does not keep a cleared quest's journey alive (#1777),
+-- with the real TaxiName and flight point 85 missing from both TaxiNodes and the saved names.
+focus(103)
+assert(goalQuest() == 103, "a focused quest starts a journey before an unmapped flight point")
+assert(ns.TaxiNodes[85] == nil and ns.charDB.taxiNames[85] == nil, "flight point 85 has no location or saved name")
+env.C_SuperTrack.SetSuperTrackedQuestID(0)
+trackedPin = 85
+driver.update(0)
+assert(not ns.HasJourney(), "clearing the focused quest with an unmapped flight point ends its journey")
+trackNode(26)
+flown = ns.JourneyGoal()
+assert(flown and flown.map == 1 and flown.x == 3000 and flown.y == -2000, "a known flight point still routes")
+assert(flown.label == "Sentinel Hill", "the known flight point keeps its real name")
+trackNode(85)
+assert(ns.JourneyGoal() == flown, "an unmapped point cannot replace a flight route")
+ns.ClearJourney()
+assert(not ns.HasJourney(), "the player can clear the new journey")
 
 print("focused route: ok")
