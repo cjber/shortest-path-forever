@@ -59,10 +59,6 @@ jobs:
       - run: python3 tools/check_api_docs.py
       - run: python3 -m tools.forever_tools.specs
       - run: luajit tools/audit_slope.lua --check
-      - name: Trail coverage, the cities side by side
-        run: |
-          printf '%s\n' Stormwind Ironforge Undercity Orgrimmar 'Thunder Bluff' Darnassus |
-            xargs -P 4 -I{} luajit tools/check_trail_coverage.lua {}
       # The native client simulator: real Blizzard UI under LuaJIT with the full TOC, failing on errors and
       # gamepad-interface taint. Its UI source and client data are fetched at a pinned build and cached.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -176,6 +172,11 @@ jobs:
       - run: python3 tools/check_nav.py
       # A step the bake joined both ways on ordinary ground is walkable both ways at runtime, on every map.
       - run: luajit tools/check_nav_steps.lua
+      # Each capital's maps have a reachable street at every Polestar trail record, side by side.
+      - name: Trail coverage, the cities side by side
+        run: |
+          printf '%s\n' Stormwind Ironforge Undercity Orgrimmar 'Thunder Bluff' Darnassus |
+            xargs -P 4 -I{} luajit tools/check_trail_coverage.lua {}
       # Data/Credits.lua and the README and store thanks blocks are generated from THIRD_PARTY.md (WFA-31).
       - run: python3 tools/forever_tools/credits.py --check
 
