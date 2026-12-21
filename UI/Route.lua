@@ -906,17 +906,28 @@ ns.Init(function()
 			end
 		end
 	end)
-	local minimapRoute = CreateFrame("Frame", "ShortestPathForeverMinimapRoute", Minimap)
+	-- FarmHud moves direct children to its dummy and redirects their SetParent and SetPoint until it closes.
+	-- Leave that job to an empty frame so the route itself can move freely to FarmHud's scaled cluster.
+	local hud = FarmHud
+	---@type Frame
+	local home = Minimap
+	if hud and hud.cluster and type(hud.UpdateForeignAddOns) == "function" then
+		home = CreateFrame("Frame", nil, Minimap)
+		home:SetAllPoints(Minimap)
+	else
+		hud = nil
+	end
+	local minimapRoute = CreateFrame("Frame", "ShortestPathForeverMinimapRoute", home)
 	---@cast minimapRoute SPFMinimapRoute
 	minimap = minimapRoute
-	minimap:SetAllPoints(Minimap)
+	minimap:SetAllPoints(home)
 	minimap:EnableMouse(false)
 	-- Tells ForeverMinimap that this frame draws through ns.MinimapRouteView, so it sizes the frame to its whole map.
 	minimap.usesForeverMinimapView = true
 	minimap.lines, minimap.underlines, minimap.dots, minimap.used = {}, {}, {}, 0
 	minimap.elapsed, minimap.idle = 0, 0
 	StrokeLayer(minimap)
-	minimap.Goal = Minimap:CreateTexture(nil, "OVERLAY")
+	minimap.Goal = (hud and minimap or Minimap):CreateTexture(nil, "OVERLAY")
 	SetGoalArt(minimap.Goal, false, MINIMAP_GOAL, true)
 	minimap.Goal:Hide()
 	-- Moving, turning or zooming the minimap wakes its every-frame redraw.
@@ -951,5 +962,22 @@ ns.Init(function()
 		self:SetScript("OnUpdate", nil)
 	end)
 	minimap:Hide()
+	if hud then
+		---@param self SPFFarmHud
+		---@param enabled boolean
+		local function FollowHud(self, enabled)
+			local parent = enabled and self.cluster or home
+			minimapRoute:ClearAllPoints()
+			minimapRoute:SetParent(parent)
+			minimapRoute:SetAllPoints(parent)
+			if goal and minimapRoute:IsShown() then
+				DrawMinimap(minimapRoute)
+			end
+		end
+		hooksecurefunc(hud, "UpdateForeignAddOns", FollowHud) -- taint-ok: FarmHud's own addon callback.
+		if hud:IsShown() then
+			FollowHud(hud, true)
+		end
+	end
 	ns.SetRouteColor(ns.db and ns.db.routeColor)
 end)

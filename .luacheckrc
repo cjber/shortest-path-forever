@@ -286,6 +286,7 @@ read_globals[#read_globals + 1] = "CreateSecureDelegate"
 read_globals[#read_globals + 1] = "GatherMate2"
 -- UI/MinimapView.lua: the ForeverMinimap addon's far-zoom view for the route line (types/ForeverMinimap.lua).
 read_globals[#read_globals + 1] = "ForeverMinimap"
+read_globals[#read_globals + 1] = "FarmHud"
 
 read_globals[#read_globals + 1] = "GenerateClosure"
 -- Core/Way.lua: Blizzard_ChatFrameBase/Shared/ChatFrameUtil.lua's commands once chat has parsed them, keyed by their

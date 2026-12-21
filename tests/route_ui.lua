@@ -6,6 +6,19 @@ for _, part in ipairs({ "ui_client.lua", "ui_map.lua" }) do
 	local file = assert(io.open(dir .. "/" .. part))
 	source = source .. file:read("*a")
 	file:close()
+	if part == "ui_client.lua" then
+		source = source
+			.. [[
+_G.FarmHud = stubframe()
+FarmHud:Hide()
+FarmHud.cluster = stubframe()
+FarmHud.cluster:SetSize(500, 500)
+FarmHud.cluster.scale = 1.5
+function FarmHud:UpdateForeignAddOns(enabled)
+ self:SetShown(enabled)
+end
+]]
+	end
 end
 assert(loadstring(source .. [[
 setMapShown(true)
@@ -319,6 +332,21 @@ assert(mini.scripts.OnUpdate, "a poll that finds a change wakes it")
 -- The minimap marks the stop where the strokes' geometry puts it: 60 yards north of the player in a 200-yard view.
 assert(not mini.Goal.hidden and mini.Goal.anchor[2] == mini and mini.Goal.anchor[4] == 0, "the stop, straight ahead")
 assert(math.abs(mini.Goal.anchor[5] - 30) < 1e-9, "three tenths of the way to the rim")
+-- FarmHud moves direct minimap children to a placeholder before notifying route addons.
+local home = mini:GetParent()
+assert(home:GetParent() == Minimap, "FarmHud can move the outer frame without wrapping the route's methods")
+local dummy = stubframe()
+for _, size in ipairs({500, 400}) do
+ home:SetParent(dummy)
+ FarmHud.cluster:SetSize(size, size)
+ FarmHud:UpdateForeignAddOns(true)
+ assert(mini:GetParent() == FarmHud.cluster and mini:GetEffectiveScale() == 1.5, "the route inherits HUD scale")
+ assert(mini.Goal.parent == mini and math.abs(mini.Goal.anchor[5] - size * 0.15) < 1e-9, "goal follows HUD radius")
+ assert(mini.used > 0 and mini.lastWidth == size, "the route redraws on the HUD while stationary")
+ home:SetParent(Minimap)
+ FarmHud:UpdateForeignAddOns(false)
+ assert(mini:GetParent() == home and mini.lastWidth == 200 and mini:GetEffectiveScale() == 1, "normal map restored")
+end
 assert(api.Cancel("Test"))
 
 -- Boat and zeppelin routes are painted hidden and shown by route while a dock is hovered, outlines at half strength.
