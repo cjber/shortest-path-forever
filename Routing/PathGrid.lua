@@ -1556,7 +1556,7 @@ local function buildInbound(st, k, roads)
 							end
 						end
 					end
-					if row % (GRAPH_ROW * 16) == 0 then
+					if row % (GRAPH_ROW * 8) == 0 then
 						slice()
 					end
 				end
@@ -3304,6 +3304,7 @@ end
 ns.PathGrid = {
 	clock = clock,
 	tick = tick,
+	slice = slice,
 	Deadline = Deadline,
 	Expansions = Expansions,
 	State = State,

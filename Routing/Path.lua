@@ -12,8 +12,8 @@ end
 ---@class SPFPath
 local Path = ns.Path
 local Grid = ns.PathGrid
-local tick, Deadline, Expansions, State, surface, grid =
-	Grid.tick, Grid.Deadline, Grid.Expansions, Grid.State, Grid.surface, Grid.grid
+local tick, slice, Deadline, Expansions, State, surface, grid =
+	Grid.tick, Grid.slice, Grid.Deadline, Grid.Expansions, Grid.State, Grid.surface, Grid.grid
 local cellOf, nodesOf, metadata = Grid.cellOf, Grid.nodesOf, Grid.metadata
 local adjacent, preceding = Grid.adjacent, Grid.preceding
 local entrance, locate, standing, snap, smooth = Grid.entrance, Grid.locate, Grid.standing, Grid.snap, Grid.smooth
@@ -22,6 +22,12 @@ local toward, peak, climbNodes = Grid.toward, Grid.peak, Grid.climbNodes
 
 local TILE, SNAP, ZTOL, DX, DY = Grid.TILE, Grid.SNAP, Grid.ZTOL, Grid.DX, Grid.DY
 local OFFROAD, FREE = Grid.OFFROAD, Grid.FREE
+
+-- An expansion of the entrance graph prices far more edges than a grid step, so each one reads the clock.
+local function expanded()
+	tick()
+	slice()
+end
 
 -- Baked ratios contain both the 1.5-weighted cost and the real cost of the baked road walk.
 -- Their difference is the off-road part times 0.5. Reweight that part only; ETA keeps the real ratio.
@@ -1057,7 +1063,7 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 			u = pop()
 			if closed[u] ~= gen then
 				closed[u] = gen
-				tick()
+				expanded()
 				if u == GOAL then
 					found = true
 					break
@@ -1497,6 +1503,9 @@ local function nearestGround(st, swim, gk, gnode, reachable)
 							grid(st, k)
 							local z, at = st.z[k], st.at[k]
 							for v = 0, #val - 1 do
+								if v % 256 == 255 then
+									slice()
+								end
 								if not seen[v] and reached(tree, v) then
 									seen[v] = true
 									local c = v < N and v or at[v + 1]
@@ -1572,9 +1581,13 @@ local function groundReachability(st, swim, targets, roads)
 					queue[#queue + 1] = v
 				end
 			end
-			tick()
+			expanded()
 		end
-		for u in pairs(parent) do
+		-- the queue holds every entrance reached
+		for i, u in ipairs(queue) do
+			if i % 256 == 0 then
+				slice()
+			end
 			verdict[u] = false
 		end
 		return false
@@ -1866,7 +1879,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 		if job then
 			job.radius = hn > 0 and hk[1] / charged or huge
 		end
-		tick()
+		expanded()
 	end
 	-- A reverse frontier spent is a proof: closed contains exactly the entrances that walk into from.
 	local exhausted = reverse and hn == 0
@@ -2374,7 +2387,7 @@ local function findCoarse(map, from, to, waterCost, hz)
 		local u = pop()
 		if aclosed[u] ~= gen then
 			aclosed[u] = gen
-			tick()
+			expanded()
 			if u == GOAL then
 				local hops = {}
 				local id = apar[GOAL]
