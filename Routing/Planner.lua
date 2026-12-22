@@ -150,27 +150,34 @@ local function BakedPairs(baked)
 	return index
 end
 
--- The water cost of a baked pair's first walk (SWIM in tools/baker/gen_nav.py); its second walks on water.
-local BAKED_SWIM = 3
--- A baked walk's yards at a water cost, read off the line between its two baked costs. The real walk never costs less
--- than that, so this stays a lower bound of it, exact at both ends.
+-- What a swum yard costs a character on foot: it runs 7 yards a second and swims 4.722222.
+Planner.FOOT_SWIM = 7 / 4.722222
+-- The water costs a baked pair is measured at, in order: the map's own swim (SWIM in tools/baker/gen_nav.py), a swim on
+-- foot, and walking on water. A pair that costs another amount backwards holds those three after them.
+local BAKED_SWIM, FOOT_SWIM = 3, Planner.FOOT_SWIM
+-- A baked walk's yards at a water cost, read off the line between the two baked costs either side of it. The real walk
+-- never costs less than that, so this stays a lower bound of it, exact at the baked ones.
 ---@param pair (number|false)[]
 ---@param backwards boolean
 ---@param waterCost? number
 ---@return number|false
 function Planner.BakedYards(pair, backwards, waterCost)
-	local at = backwards and pair[3] ~= nil and 3 or 1
-	local swum, walked = pair[at], pair[at + 1]
+	local at = backwards and pair[4] ~= nil and 4 or 1
+	local swum, afoot, walked = pair[at], pair[at + 1], pair[at + 2]
 	if waterCost == 1 then
 		return walked
 	end
-	if not (swum and walked) then
+	if not (swum and afoot and walked) then
 		return swum
 	end
-	return walked + (swum - walked) * (math.min(waterCost or BAKED_SWIM, BAKED_SWIM) - 1) / (BAKED_SWIM - 1)
+	local swim = math.min(waterCost or BAKED_SWIM, BAKED_SWIM)
+	if swim <= FOOT_SWIM then
+		return walked + (afoot - walked) * (swim - 1) / (FOOT_SWIM - 1)
+	end
+	return afoot + (swum - afoot) * (swim - FOOT_SWIM) / (BAKED_SWIM - FOOT_SWIM)
 end
 
----@return number? yards, number? reverse the walk from a to b and back, each nil where none was found
+---@return number|false|nil yards, number|false|nil reverse the walk from a to b and back, each nil where none was found
 local function BakedCost(options, a, b, pair, weigh)
 	local ka, kb = a.bakedKey, b.bakedKey
 	local yards = Planner.BakedYards(pair, ka > kb, options.waterCost)

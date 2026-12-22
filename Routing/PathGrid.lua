@@ -2470,7 +2470,7 @@ end
 ---@field factor? fun(k: number, node: number): number -- a hazard profile's factor at an entry
 ---@field trace? SPFPathTrace -- set only while smooth traces a drawn segment's crossed surfaces
 
--- A drawn step's time: its length on land at run speed, or at the map's swim in water, charged for the cell it enters
+-- A drawn step's time: its length on land at run speed, or at the walk's water cost, charged for the cell it enters
 -- as the walk itself is charged. Past the time of the walk it replaces, nil: string-pulling and the end chord turn a
 -- swim the route walked around away by this one rule (#742).
 ---@param swim number

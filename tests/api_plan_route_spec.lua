@@ -71,6 +71,36 @@ last()
 path.runAll()
 equal(#answers, 2, "cancelled request stayed silent")
 
+-- A water walking aura that ends between two walks leaves both at the price the route was planned at.
+do
+	local estimate, price = ns.EstimateIn, ns.JourneyWaterCost
+	local cost, asked = 1, #path.finds
+	ns.JourneyWaterCost = function()
+		return cost
+	end
+	ns.EstimateIn = function()
+		local a, b, c = { map = 1, x = 0, y = 0 }, { map = 1, x = 50, y = 0 }, { map = 1, x = 90, y = 0 }
+		return 10,
+			nil,
+			{
+				{ mode = "walk", from = a, to = b, depart = 0, arrive = 5 },
+				{ mode = "walk", from = b, to = c, depart = 5, arrive = 10 },
+			}
+	end
+	local done
+	API.PlanRoute("Aura", FROM, TO, function(result)
+		done = result
+	end)
+	path.runAll()
+	cost = 3
+	path.finish(path.finds[asked + 1], points, 50)
+	path.finish(path.finds[asked + 2], points, 40)
+	assert(done, "both walks answer the request")
+	equal(path.finds[asked + 1].water, 1, "the first walk's price")
+	equal(path.finds[asked + 2].water, 1, "the second walk's price")
+	ns.EstimateIn, ns.JourneyWaterCost = estimate, price
+end
+
 -- No route across unconnected continents.
 API.PlanRoute("Other", FROM, { map = 2, x = 0.5, y = 0.5 }, receive)
 path.runAll()

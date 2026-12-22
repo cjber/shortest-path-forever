@@ -556,14 +556,14 @@ FinishSearch = function()
 		end
 		local changedWater = followed.waterCost ~= waterCost
 		followed.waterCost = waterCost
-		if refine or changedWater then
+		-- Another water cost moves the walk itself, so its new line is drawn with its new cost.
+		refine = refine or changedWater
+		if refine then
 			for _, leg in ipairs(followed.legs) do
 				if leg.mode == "walk" then
 					local entry = Walks.Measured(leg)
 					if entry then
-						if refine then
-							leg.walkPoints = entry.points or {}
-						end
+						leg.walkPoints = entry.points or {}
 						leg.walkError, leg.wet = entry.reason, entry.points and entry.points.wet
 						leg.measured, leg.walkCost = entry.reason == nil, entry.cost or leg.walkCost
 					end
@@ -1300,7 +1300,7 @@ function Search.Cancel()
 end
 
 -- A goal is about to start: stops the work in flight and forgets the measured costs, keeping the batches a repeated
--- journey may reuse. Walks drawn for the same goal in the same water mode are kept too, and only then is the journey
+-- journey may reuse. Walks drawn for the same goal at the same water cost are kept too, and only then is the journey
 -- a repeat whose route and progress carry on.
 ---@param same boolean? the new goal is the place the last one was
 ---@param policy? SPFRoutePolicy

@@ -31,6 +31,7 @@ local planAt, walkAt, near = 1, 1, 0
 local NEAR = 9
 ---@type SPFRoutePolicy
 local policy = "normal"
+local waterCost
 local scheduled, wait, dirty
 -- Redrawing the map's route line redraws every hop, so ready hops are drawn together at most once a second, in a
 -- frame of their own, and once more when nothing is left to do.
@@ -207,8 +208,9 @@ end
 ---@param invalidate? boolean
 function ns.ItineraryChanged(invalidate)
 	local current = ns.JourneyRoutePolicy and ns.JourneyRoutePolicy() or "normal"
-	invalidate = invalidate or current ~= policy
-	policy = current
+	local price = ns.JourneyWaterCost()
+	invalidate = invalidate or current ~= policy or price ~= waterCost
+	policy, waterCost = current, price
 	local points, index, walked = ns.JourneyStops()
 	local kept = {}
 	ahead, planAt, walkAt = {}, 1, 1

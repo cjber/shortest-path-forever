@@ -58,8 +58,10 @@ for _, map in ipairs(maps) do
 end
 print("}")
 print("")
-print("-- Running yards between fixed places, { dry, water walking }, false where")
-print("-- there is no way through. Sorted keys; optional third/fourth values give reverse costs when they differ.")
+print(
+	"-- Running yards between fixed places, { swimming at the map's cost, swimming on foot, water walking }, false where"
+)
+print("-- there is no way through. Sorted keys; three more values give the reverse costs when they differ.")
 print("ns.Walks = {")
 for _, map in ipairs(maps) do
 	local list = places[map]
@@ -70,19 +72,27 @@ for _, map in ipairs(maps) do
 		points[i] = place.point
 	end
 	for i, point in ipairs(points) do
-		costs[i] = { Path.FindManySync(map, point, points), Path.FindManySync(map, point, points, 1) }
+		costs[i] = {
+			Path.FindManySync(map, point, points),
+			Path.FindManySync(map, point, points, ns.Planner.FOOT_SWIM),
+			Path.FindManySync(map, point, points, 1),
+		}
 	end
-	local function rounded(cost)
-		return cost and math.floor(cost + 0.5) or "false"
+	-- The walk from one place to another at each water cost, as the text it is stored as.
+	local function walk(from, to)
+		local texts = {}
+		for at, found in ipairs(costs[from]) do
+			texts[at] = found[to] and math.floor(found[to] + 0.5) or "false"
+		end
+		return table.concat(texts, ", ")
 	end
 	for i = 1, #list do
 		for j = i + 1, #list do
 			local a, b = list[i], list[j]
 			if ns.Planner.Landmass(a.point, ns.Landmasses) == ns.Planner.Landmass(b.point, ns.Landmasses) then
-				local dry, wet = rounded(costs[i][1][j]), rounded(costs[i][2][j])
-				local backDry, backWet = rounded(costs[j][1][i]), rounded(costs[j][2][i])
-				local reverse = (dry ~= backDry or wet ~= backWet) and (", " .. backDry .. ", " .. backWet) or ""
-				print(('\t\t["%s %s"] = { %s, %s%s },'):format(a.key, b.key, dry, wet, reverse))
+				local there, back = walk(i, j), walk(j, i)
+				local reverse = there ~= back and ", " .. back or ""
+				print(('\t\t["%s %s"] = { %s%s },'):format(a.key, b.key, there, reverse))
 			end
 		end
 	end

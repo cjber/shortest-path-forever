@@ -584,7 +584,7 @@ local baked = Plan({
 	now = 0,
 	walks = { { from = ns.Docks[1009], to = ns.Docks[1010], cost = false } },
 	docks = { [1009] = ns.Docks[1009], [1010] = ns.Docks[1010] },
-	baked = { [0] = { ["dock1009 dock1010"] = { 5000, 4000 } } },
+	baked = { [0] = { ["dock1009 dock1010"] = { 5000, 4500, 4000 } } },
 	landmasses = ns.Landmasses,
 })
 near(only(baked, "walk").yards, 5000)
@@ -595,7 +595,7 @@ baked = Plan({
 	waterCost = 1,
 	walks = { { from = ns.Docks[1009], to = ns.Docks[1010], cost = false } },
 	docks = { [1009] = ns.Docks[1009], [1010] = ns.Docks[1010] },
-	baked = { [0] = { ["dock1009 dock1010"] = { 5000, 4000 } } },
+	baked = { [0] = { ["dock1009 dock1010"] = { 5000, 4500, 4000 } } },
 	landmasses = ns.Landmasses,
 })
 near(only(baked, "walk").yards, 4000)
@@ -613,7 +613,14 @@ do
 	assert(not Plan(exact), "a nearby point cannot inherit an exact measurement")
 end
 -- Same-cluster water steps can differ in reverse, even though the abstract graph is undirected.
-for _, case in ipairs({ { nil, 3000 }, { 9, 3000 }, { 2, 2500 }, { 1, 2000 } }) do
+for _, case in ipairs({
+	{ nil, 3000 },
+	{ 9, 3000 },
+	{ (3 + ns.Planner.FOOT_SWIM) / 2, 2700 },
+	{ ns.Planner.FOOT_SWIM, 2400 },
+	{ (1 + ns.Planner.FOOT_SWIM) / 2, 2200 },
+	{ 1, 2000 },
+}) do
 	local a, b = ns.Docks[1010], ns.Docks[1009]
 	local reversed = Plan({
 		from = a,
@@ -622,7 +629,7 @@ for _, case in ipairs({ { nil, 3000 }, { 9, 3000 }, { 2, 2500 }, { 1, 2000 } }) 
 		waterCost = case[1],
 		walks = { { from = a, to = b, cost = false } },
 		docks = { [1009] = b, [1010] = a },
-		baked = { [0] = { ["dock1009 dock1010"] = { 5000, 4000, 3000, 2000 } } },
+		baked = { [0] = { ["dock1009 dock1010"] = { 5000, 4500, 4000, 3000, 2400, 2000 } } },
 	})
 	near(only(reversed, "walk").yards, case[2])
 end

@@ -91,7 +91,7 @@ end
 local pending, rounds, reason = ns.JourneySearch.Status()
 assert(pending == 0 and rounds == 1 and not reason, "Barrens journey should settle a single search")
 local plan = assert(driver.shown(), "expected a Barrens journey")
-assert(#plan.legs == 1 and not plan.provisional and not plan.waterCost)
+assert(#plan.legs == 1 and not plan.provisional)
 local leg = plan.legs[1]
 assert(leg.mode == "walk" and leg.measured and #leg.walkPoints >= 2)
 local work = 0
@@ -101,7 +101,7 @@ end
 assert(work <= workLimit, ("Barrens journey expanded %d nodes, corridor budget %d"):format(work, workLimit))
 
 -- The unweighted walk supplies the detour limit. Compare the drawn lines using the shipped road cells.
-local plain, plainCost = path.FindSync(1, leg.from, leg.to)
+local plain, plainCost = path.FindSync(1, leg.from, leg.to, ns.PlanContext.SwimCost())
 assert(leg.walkCost >= straight and leg.walkCost <= plainCost * 1.25, "the road walk fits the detour allowance")
 local function roadShare(points)
 	local length, field = 0, 0

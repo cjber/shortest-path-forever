@@ -12,7 +12,7 @@ local function point(map, x, y)
 end
 
 local docks = { { map = 1, x = 100, y = 0 }, { map = 1, x = 6000, y = 0 } }
-local baked = { [1] = { ["dock1 dock2"] = { 5000 } } }
+local baked = { [1] = { ["dock1 dock2"] = { 5000, 5000, 5000 } } }
 
 local function options(from, to, speed, cache)
 	return {

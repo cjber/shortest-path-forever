@@ -236,5 +236,45 @@ while frame do
 	fn()
 end
 assert(complete[1])
+-- Roads and hazards charge the walk they choose, never the yards it reports, so the frontier is bounded in yards too.
+local charged = {
+	key = "charged",
+	roads = true,
+	roadFactor = 1.5,
+	Point = function(_, x)
+		return x > 5000 and 3 or 1
+	end,
+	Charged = function()
+		return true
+	end,
+	Near = function()
+		return false
+	end,
+}
+expected[3] = Path.FindManySync(1, sources[1], targetLists[1], nil, false, charged)
+local slices = 0
+Path.FindMany(
+	1,
+	sources[1],
+	targetLists[1],
+	function(costs, err, current)
+		assert(not err)
+		check(3, costs, current)
+		complete[3] = true
+	end,
+	nil,
+	false,
+	function(costs, _, current)
+		check(3, costs, current)
+		slices = slices + 1
+	end,
+	charged
+)
+while frame do
+	local fn = frame
+	frame = nil
+	fn()
+end
+assert(complete[3] and slices > 1, "the charged batch is checked while it runs")
 Path.clock, Path.budget = realClock, 3
 print("incremental frontier bounds, cross-map interleaving, pause/release/resume and geometry: ok")

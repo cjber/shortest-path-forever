@@ -207,12 +207,12 @@ function Context.RunSpeed()
 end
 
 -- What swimming a yard costs beside running or riding it, for the best mount skill or travel form this character
--- knows: no mount or form speeds the swim up. It asks what the character knows, never what it can use here or how fast
--- it moves now, so a route does not change its mind on entering the water, a building or a fight.
-local SWIM_SPEED = 4.722222
+-- knows. A mount does not swim faster; Aquatic Form does, which is left out, so a druid's swims are priced high. It
+-- asks what the character knows, never what it can use here or how fast it moves now, so a route does not change its
+-- mind on entering the water, a building or a fight.
 ---@return number
 function Context.SwimCost()
-	return BASE_SPEED * (1 + FormPercent(MountPercent()) / 100) / SWIM_SPEED
+	return ns.Planner.FOOT_SWIM * (1 + FormPercent(MountPercent()) / 100)
 end
 
 -- The inputs every plan from here shares, read now. The caller adds what is its own: cache (topology is never

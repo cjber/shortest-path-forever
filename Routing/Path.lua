@@ -34,7 +34,7 @@ end
 -- A water yard's cost in running yards on this map, and where it lies between the two costs every graph edge carries:
 -- 0 is walking on water, 1 the swim the map was baked with. The real edge never costs less than the line between those
 -- two, so the graph stays a lower bound of the grid it was cut from.
----@param st SPFGridState
+---@param st table
 ---@param waterCost number|false? nil and false take the map's own
 ---@return number swim, number blend
 local function waterPrice(st, waterCost)
@@ -1182,7 +1182,7 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 		P.z[n + 1] = st.z[k][node + 1]
 		P.w[n + 1] = (P.w[n] or 0) + (wet and 1 or 0)
 		-- The walk's own time to this entry, charged as the search charges a step: the cell it enters, land at run
-		-- speed and water at the map's swim.
+		-- speed and water at the walk's water cost.
 		local dx, dy = 0, 0
 		if n > 0 then
 			dx, dy = P.x[n + 1] - P.x[n], P.y[n + 1] - P.y[n]
@@ -1706,9 +1706,15 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 		end
 	end
 	hn = 0
+	-- The most any entrance reached so far was charged over its real yards, for roads and hazards: the frontier's cost
+	-- divided by it bounds the real yards of every target still unsettled.
+	local charged = 1
 	local function relax(id, cost, realCost)
 		if not dist[id] or cost < dist[id] then
 			dist[id], real[id] = cost, realCost
+			if cost > realCost * charged and realCost > 0 then
+				charged = cost / realCost
+			end
 			push(cost, id)
 		end
 	end
@@ -1791,7 +1797,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 	while hn > 0 and left > 0 do
 		-- Until the popped node's outgoing edges are relaxed, its key still bounds the frontier.
 		if job then
-			job.radius = hk[1]
+			job.radius = hk[1] / charged
 		end
 		u = pop()
 		if not closed[u] then
@@ -1858,7 +1864,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 			end
 		end
 		if job then
-			job.radius = hn > 0 and hk[1] or huge
+			job.radius = hn > 0 and hk[1] / charged or huge
 		end
 		tick()
 	end
@@ -2269,7 +2275,7 @@ end
 -- Eight-direction grid distance is a lower bound even across clusters. Costs omit snapping and height
 -- and round each abstract edge to yards. Each endpoint can snap
 -- SNAP cells and then move SNAP more off a ledge; each nonzero grid step is at least cs before rounding.
--- This bound is in running yards for both water modes, before the planner divides by walkSpeed.
+-- This bound is in running yards whatever water costs, before the planner divides by walkSpeed.
 ---@param map number
 ---@param from SPFPoint
 ---@param to SPFPoint

@@ -258,7 +258,7 @@ end
 ---@param from SPFPoint
 ---@param to SPFPoint
 ---@param measure fun(leg: SPFPendingWalk, options: SPFContextOptions): number|false|nil
----@return number?, SPFAPINoRoute?, SPFLeg[]?, boolean?
+---@return number?, SPFAPINoRoute?, SPFLeg[]?, number? waterCost
 local function EstimateRoute(job, from, to, measure)
 	local options, now = ns.EstimateOptions(from, to)
 	local walks = {}
@@ -341,17 +341,13 @@ function ns.PlanRoute(owner, from, to, callback)
 			return finish(route)
 		end
 		local leg = walk.leg
-		local water = waterCost
-		if water == nil then
-			water = ns.JourneyWaterCost()
-		end
 		job = ns.Path.Find(leg.from.map, leg.from, leg.to, function(points, cost)
 			if routes[owner] ~= cancel then
 				return
 			end
 			walk.detail.waypoints = points and type(cost) == "number" and Waypoints(points) or nil
 			search(index + 1)
-		end, water, nil, true)
+		end, waterCost, nil, true)
 	end
 	-- Snapshot the arguments before the queued job runs. Plain places keep the EstimateDetail plan and cache.
 	local hasHeight = (from ~= "player" and from.z ~= nil) or to.z ~= nil
@@ -378,6 +374,8 @@ function ns.PlanRoute(owner, from, to, callback)
 				return cost
 			end)
 		else
+			-- The walks are drawn at the price the route is planned at.
+			waterCost = (ns.JourneyWaterCost())
 			seconds, reason, legs = ns.EstimateIn(pathJob, fromMap, fromX, fromY, toMap, toX, toY)
 		end
 		return seconds and { seconds = seconds, legs = legs } or reason, nil

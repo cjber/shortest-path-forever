@@ -60,11 +60,17 @@ end
 ns.WakeTravel = function()
 	woke = true
 end
+-- The same route is kept, so only its walk can move: around the water it no longer crosses for free.
+driver.path.draw = function(a, b)
+	return { a, { map = 1, x = 350, y = 90 }, b }
+end
 ns.TravelPolicyChanged()
 assert(invalidated and woke, "toggle invalidates the itinerary and wakes travel")
 driver.update(5.1)
 assert(#driver.path.finds > before, "toggle replans an active journey")
 assert(driver.path.finds[#driver.path.finds].water == onFoot, "replan uses ordinary swim costs")
+assert(#driver.shown().legs[1].walkPoints == 3, "the line on show moves with the walk")
+driver.path.draw = nil
 -- Estimates obtain the same policy at the planner boundary and invalidate their cached answer.
 driver.load("UI/Looks.lua")
 driver.load("Core/APIInput.lua")

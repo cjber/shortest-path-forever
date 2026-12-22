@@ -155,7 +155,7 @@ end
 
 ---@class SPFNearbyEndpointCosts
 ---@field key string
----@field water boolean?
+---@field water number?
 ---@field walks SPFWalkCost[]
 
 -- Landing costs depend on the NPC's floor and hazard profile, so they can be reused as the player moves.
@@ -310,7 +310,7 @@ end
 ---@class SPFNearbyWalkBatch
 ---@field job SPFPathJob
 ---@field key string
----@field water boolean
+---@field water number
 ---@field index table<SPFNearbyPlace, integer>
 ---@field costs (number|false)[]
 ---@field done? boolean

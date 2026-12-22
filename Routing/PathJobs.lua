@@ -229,7 +229,8 @@ end
 -- goal, or to the reachable approach when a directed step to a known goal floor is blocked.
 -- points.wet is the drawn yards over water. Cost is the abstract route's real running yards, not the
 -- smoothed polyline length; a swum grid yard counts as waterCost, up to the data's own swim, which nil takes; 1 is
--- walking on water. Hazards (Journey/Hazards.lua) affect which route is selected, not this cost.
+-- walking on water. Between those two the cost of crossing clusters is a blend, a little under the walk's own.
+-- Hazards (Journey/Hazards.lua) affect which route is selected, not this cost.
 -- reason is "nodata", "outside", "offmesh", "unreachable" or "error". Returns a Cancel handle.
 ---@param map number
 ---@param from SPFPoint
@@ -321,9 +322,8 @@ end
 
 -- callback(costs, reason, job) completes once; optional progress(costs, nil, job) runs after each slice.
 -- costs[i] is nil until settled, the real running-yard cost on the hazard-selected route afterwards, or false when
--- unreachable. job.radius
--- bounds every unsettled target, including a popped entrance whose expansion has not finished. Pause/Resume
--- retain the frontier. Missing data or an invalid source completes with all false plus a reason.
+-- unreachable. job.radius bounds the real yards of every unsettled target, including a popped entrance whose
+-- expansion has not finished. Pause/Resume retain the frontier. Missing data or an invalid source completes with all false plus a reason.
 ---@param map number
 ---@param from SPFPoint
 ---@param targets SPFPoint[]
