@@ -36,7 +36,7 @@ local landings
 
 -- The same journey replanned from a few yards on: every leg goes the same way to the same place.
 function Walks.SameJourney(a, b, start, here)
-	if not (a and b) or a.waterMode ~= b.waterMode or #a.legs ~= #b.legs - start + 1 then
+	if not (a and b) or a.waterCost ~= b.waterCost or #a.legs ~= #b.legs - start + 1 then
 		return false
 	end
 	for index, leg in ipairs(a.legs) do

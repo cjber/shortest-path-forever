@@ -70,12 +70,12 @@ for _, id in ipairs({ 26, 6, 25 }) do
 	end
 	targets[#targets + 1] = { x = 0, y = 100000 }
 	targets[#targets + 1] = { x = 5500, y = -1500 }
-	for _, water in ipairs({ false, true }) do
+	for _, water in ipairs({ false, 1 }) do
 		compare(from.map, from, targets, water)
 	end
 end
 -- Same-cluster, zero distance, rooftop fallback, layered landings and directed local water costs.
-for _, water in ipairs({ false, true }) do
+for _, water in ipairs({ false, 1.5, 1 }) do
 	compare(0, { x = -5293, y = -3157 }, {
 		{ x = -5293, y = -3157 },
 		{ x = -5300, y = -3200 },
@@ -165,7 +165,7 @@ local targetLists = {
 }
 local expected, incremental, complete = {}, {}, {}
 for i, from in ipairs(sources) do
-	expected[i] = Path.FindManySync(from.map, from, targetLists[i], i == 2, i == 2)
+	expected[i] = Path.FindManySync(from.map, from, targetLists[i], i == 2 and 1, i == 2)
 end
 local realClock, fakeTime, pauses = Path.clock, 0, 0
 Path.clock = function()
@@ -192,7 +192,7 @@ for i, from in ipairs(sources) do
 			check(i, costs, current)
 			complete[i] = true
 		end,
-		i == 2,
+		i == 2 and 1,
 		i == 2,
 		function(costs, _, current)
 			check(i, costs, current)

@@ -6,36 +6,51 @@ env.C_UnitAuras.GetPlayerAuraBySpellID = function()
 	queries = queries + 1
 	return aura or nil
 end
-env.C_SpellBook.IsSpellKnown = function()
+local rides = {}
+env.C_SpellBook.IsSpellKnown = function(id)
+	if id ~= 546 and id ~= 1706 then
+		return rides[id] or false
+	end
 	queries = queries + 1
 	return known
 end
+ns.MountSkills, ns.TravelForms = { [86457] = 60, [86458] = 100 }, { [2645] = 40 }
+local onFoot = 7 / 4.722222
 env.C_Spell = {
 	GetSpellName = function()
 		return "Water Walking"
 	end,
 }
 local wetLeg = { mode = "walk", wet = 1000, to = { map = 1, x = 700, y = 0, name = "Goal" } }
-assert(ns.JourneyWaterWalking(), "unset preference preserves known water-walking spells")
+assert(ns.JourneyWaterCost() == 1, "unset preference preserves known water-walking spells")
 assert(ns.StepText(wetLeg):find("cast Water Walking", 1, true), "enabled known spell has a cast hint")
 ns.db.useWaterWalking = false
 queries = 0
-assert(ns.JourneyWaterWalking() == false, "disabled preference ignores a known water-walking spell")
+assert(ns.JourneyWaterCost() == onFoot, "disabled preference ignores a known water-walking spell")
 assert(queries == 0, "disabled preference does not query auras or spells")
 assert(not ns.StepText(wetLeg):find("cast Water Walking", 1, true), "disabled preference has no cast hint")
 aura = true
-assert(ns.JourneyWaterWalking() == false, "disabled preference also ignores an active aura")
+assert(ns.JourneyWaterCost() == onFoot, "disabled preference also ignores an active aura")
 ns.db.useWaterWalking = true
-local water, spell = ns.JourneyWaterWalking()
-assert(water and not spell, "enabled active aura needs no cast")
+local water, spell = ns.JourneyWaterCost()
+assert(water == 1 and not spell, "enabled active aura needs no cast")
 aura = false
-assert(select(2, ns.JourneyWaterWalking()), "enabled known spell is offered")
+assert(select(2, ns.JourneyWaterCost()), "enabled known spell is offered")
 known = false
-assert(ns.JourneyWaterWalking() == false, "enabled preference cannot invent a capability")
+assert(ns.JourneyWaterCost() == onFoot, "enabled preference cannot invent a capability")
+-- What the character knows sets the swim's cost, whatever it can use where it stands or moves at now.
+env.C_Spell.IsSpellUsable, ns.speed = function()
+	return false
+end, 3
+for _, ride in ipairs({ { 2645, 1.4 }, { 86457, 1.6 }, { 86458, 2 } }) do
+	rides[ride[1]] = true
+	assert(math.abs(ns.JourneyWaterCost() - onFoot * ride[2]) < 1e-9, "the best known ride makes a swim dearer")
+end
+rides, ns.speed = {}, nil
 known = true
 local from, goal = { map = 1, x = 0, y = 0 }, wetLeg.to
 driver.begin(from, goal)
-assert(driver.path.finds[#driver.path.finds].water, "enabled journey searches with water walking")
+assert(driver.path.finds[#driver.path.finds].water == 1, "enabled journey searches with water walking")
 local before = #driver.path.finds
 ns.db.useWaterWalking = false
 local invalidated, woke = false, false
@@ -49,7 +64,7 @@ ns.TravelPolicyChanged()
 assert(invalidated and woke, "toggle invalidates the itinerary and wakes travel")
 driver.update(5.1)
 assert(#driver.path.finds > before, "toggle replans an active journey")
-assert(not driver.path.finds[#driver.path.finds].water, "replan uses ordinary swim costs")
+assert(driver.path.finds[#driver.path.finds].water == onFoot, "replan uses ordinary swim costs")
 -- Estimates obtain the same policy at the planner boundary and invalidate their cached answer.
 driver.load("UI/Looks.lua")
 driver.load("Core/APIInput.lua")
@@ -57,14 +72,14 @@ driver.load("Core/APIStops.lua")
 driver.load("Core/API.lua")
 local plan, modes = ns.Planner.Plan, {}
 ns.Planner.Plan = function(options)
-	modes[#modes + 1] = options.waterWalking
+	modes[#modes + 1] = options.waterCost
 	return plan(options)
 end
 local API = env.ShortestPathForever.API
 assert(API.Estimate(1, 0.5, 0.5, 1, 0.5014, 0.5))
-assert(modes[#modes] == false, "estimator uses ordinary swimming when disabled")
+assert(modes[#modes] == onFoot, "estimator uses ordinary swimming when disabled")
 local calls = #modes
 ns.db.useWaterWalking = true
 assert(API.Estimate(1, 0.5, 0.5, 1, 0.5014, 0.5))
-assert(#modes > calls and modes[#modes] == true, "toggle invalidates the estimate cache and enables water walking")
+assert(#modes > calls and modes[#modes] == 1, "toggle invalidates the estimate cache and enables water walking")
 print("water walking policy: ok")

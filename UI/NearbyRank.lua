@@ -218,7 +218,7 @@ local function EndpointCost(job, cached, from, to, options)
 		end
 		job.walking[searched] = nil
 		path.Resume(job)
-	end, options.waterWalking, options.hazards)
+	end, options.waterCost, options.hazards)
 	job.walking = job.walking or {}
 	job.walking[probe] = true
 	path.Wait()
@@ -256,7 +256,7 @@ local function Plan(job, options, place, walk, bound, ceiling)
 		local hazards = Profile(job, here, goal)
 		options.hazards = hazards
 		options.endpointBounds = true
-		local water = options.waterWalking
+		local water = options.waterCost
 		starts = CostCache(DepartureCache(here), hazards.key, hazards, water)
 		ends = CostCache(landings, place, hazards, water)
 		for _, measured in ipairs(starts) do
@@ -375,7 +375,7 @@ local function MeasureWalks(places, callback, map, x, y, kept)
 		callback({})
 		return nil
 	end
-	local water = ns.JourneyWaterWalking()
+	local water = ns.JourneyWaterCost()
 	local batches = kept and kept.nearbyWalks or {}
 	if kept then
 		kept.nearbyWalks = nil -- transfer ownership before the previous handle is cancelled

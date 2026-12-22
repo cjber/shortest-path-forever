@@ -91,7 +91,7 @@ end
 local pending, rounds, reason = ns.JourneySearch.Status()
 assert(pending == 0 and rounds == 1 and not reason, "Barrens journey should settle a single search")
 local plan = assert(driver.shown(), "expected a Barrens journey")
-assert(#plan.legs == 1 and not plan.provisional and not plan.waterMode)
+assert(#plan.legs == 1 and not plan.provisional and not plan.waterCost)
 local leg = plan.legs[1]
 assert(leg.mode == "walk" and leg.measured and #leg.walkPoints >= 2)
 local work = 0

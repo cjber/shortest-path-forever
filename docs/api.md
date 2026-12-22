@@ -63,8 +63,10 @@ the addon can use it once it shows the requested map.
   under the addon's own frame budget, pauses in combat and never calls back inside the call. `callback(costs, reason)`
   runs once when every target has settled: `costs[i]` is that target's walking yards along the route the addon would
   take, or `false` when there is no way there with what this character knows, and `reason` is `nil` unless the whole
-  batch could not answer. A second call from the same `owner` cancels the one still running. `opts.waterWalking` plans
-  over water as if the player can cross it; without it the same setting and spell as journeys decide. These are plain
+  batch could not answer. A second call from the same `owner` cancels the one still running. `opts.waterWalking` as
+  `true` plans over water as if the player can walk on it and as `false` as a swim; without it the same setting and
+  spell as journeys decide. A swum yard counts as more than one yard, by how much slower this character swims than it
+  runs or rides. These are plain
   walking costs: unlike journeys they neither avoid hostile towns nor prefer roads.
 - `WalkPath(owner, from, to, callback, opts)` finds a plain walking path between two `{map, x, y}` places on the
   same walking map, without starting a journey or drawing guidance. It returns a cancel function that is safe to

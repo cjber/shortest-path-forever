@@ -592,7 +592,7 @@ baked = Plan({
 	from = ns.Docks[1009],
 	to = ns.Docks[1010],
 	now = 0,
-	waterWalking = true,
+	waterCost = 1,
 	walks = { { from = ns.Docks[1009], to = ns.Docks[1010], cost = false } },
 	docks = { [1009] = ns.Docks[1009], [1010] = ns.Docks[1010] },
 	baked = { [0] = { ["dock1009 dock1010"] = { 5000, 4000 } } },
@@ -613,18 +613,18 @@ do
 	assert(not Plan(exact), "a nearby point cannot inherit an exact measurement")
 end
 -- Same-cluster water steps can differ in reverse, even though the abstract graph is undirected.
-for _, water in ipairs({ false, true }) do
+for _, case in ipairs({ { nil, 3000 }, { 9, 3000 }, { 2, 2500 }, { 1, 2000 } }) do
 	local a, b = ns.Docks[1010], ns.Docks[1009]
 	local reversed = Plan({
 		from = a,
 		to = b,
 		now = 0,
-		waterWalking = water,
+		waterCost = case[1],
 		walks = { { from = a, to = b, cost = false } },
 		docks = { [1009] = b, [1010] = a },
 		baked = { [0] = { ["dock1009 dock1010"] = { 5000, 4000, 3000, 2000 } } },
 	})
-	near(only(reversed, "walk").yards, water and 2000 or 3000)
+	near(only(reversed, "walk").yards, case[2])
 end
 
 -- Different place identities can share endpoints. Their bounds must not hide an exact measurement.

@@ -70,7 +70,7 @@ for _, map in ipairs(maps) do
 		points[i] = place.point
 	end
 	for i, point in ipairs(points) do
-		costs[i] = { Path.FindManySync(map, point, points), Path.FindManySync(map, point, points, true) }
+		costs[i] = { Path.FindManySync(map, point, points), Path.FindManySync(map, point, points, 1) }
 	end
 	local function rounded(cost)
 		return cost and math.floor(cost + 0.5) or "false"

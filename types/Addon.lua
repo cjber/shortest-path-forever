@@ -643,7 +643,7 @@ ShortestPathForeverPathData = nil
 ---@field preview? boolean
 ---@field prepared? boolean
 ---@field walksDropped? boolean -- the plan will not be followed, so its staged walks stop
----@field waterMode? boolean
+---@field waterCost? number
 ---@field hazards? string -- the key of the hazards its walks were searched with (Hazards.lua)
 ---@field preferred? boolean a ride the planner chose over a slightly quicker long walk
 ---@field unknownFlight? boolean the route walks only because a flight point it would use is undiscovered
@@ -672,7 +672,7 @@ ShortestPathForeverPathData = nil
 ---@field to SPFPoint
 ---@field now number
 ---@field walkSpeed? number
----@field waterWalking? boolean
+---@field waterCost? number
 ---@field ride? SPFCurrentRide
 ---@field unknownFlightNotice? boolean also report a walk caused by an undiscovered flight point
 -- [teleport index] = server ms when it can be cast; absent when it cannot.
@@ -756,7 +756,7 @@ ShortestPathForeverPathData = nil
 ---@field from SPFPoint
 ---@field to? SPFPoint
 ---@field targets? SPFPoint[]
----@field waterWalking? boolean
+---@field waterCost? number
 ---@field hazards? SPFHazards
 ---@field reverse? boolean
 ---@field draw? boolean prioritizes geometry and surface prefetch over cost searches

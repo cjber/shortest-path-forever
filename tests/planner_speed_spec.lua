@@ -76,7 +76,7 @@ end
 assert(slow.arrive > Plan(options(from, to, 14, cache)).arrive, "faster running arrives sooner")
 
 local water = options(from, to, 14, cache)
-water.waterWalking = true
+water.waterCost = 1
 assert(Plan(water), "the water walk plans")
 assert(cache.topology ~= topology, "a walk mode change rebuilds the graph")
 print("planner_speed_spec: ok")
