@@ -323,7 +323,8 @@ end
 -- callback(costs, reason, job) completes once; optional progress(costs, nil, job) runs after each slice.
 -- costs[i] is nil until settled, the real running-yard cost on the hazard-selected route afterwards, or false when
 -- unreachable. job.radius bounds the real yards of every unsettled target, including a popped entrance whose
--- expansion has not finished. Pause/Resume retain the frontier. Missing data or an invalid source completes with all false plus a reason.
+-- expansion has not finished. Pause/Resume retain the frontier. Missing data or an invalid source completes with all
+-- false plus a reason.
 ---@param map number
 ---@param from SPFPoint
 ---@param targets SPFPoint[]
