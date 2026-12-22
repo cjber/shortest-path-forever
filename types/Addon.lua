@@ -171,6 +171,7 @@
 ---@field x number
 ---@field y number
 ---@field z? number
+---@field ground? number -- a drawn end given without z: the height of the surface its line meets (Path.lua)
 ---@field band? SPFBand -- the heights the player may be standing at, when a walk starts from where they stand (Band.lua)
 ---@field depth? number -- yards below terrain on this walk node
 ---@field depthCut? number -- fraction of the outgoing walk segment where terrain cover changes

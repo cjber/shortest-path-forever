@@ -129,9 +129,11 @@ assert(table.concat(heights, ",") == "20,20,24,24,20,20", "the direct chord carr
 local flat = point(17.75, 10.5)
 flat.z = nil
 heights = {}
-for i, p in ipairs(assert(ns.Path.FindSync(PLATFORM, point(11.25, 10.5), flat))) do
+local unmeasured = assert(ns.Path.FindSync(PLATFORM, point(11.25, 10.5), flat))
+for i, p in ipairs(unmeasured) do
 	heights[i] = p.z or "none"
 end
+assert(unmeasured[#unmeasured].ground == 20, "a follower still learns the ground the line ends on")
 assert(table.concat(heights, ",") == "20,20,24,24,20,none", "a goal without a height keeps the platform's heights")
 local offset = assert(ns.Path.FindSync(PLATFORM, point(11.25, 10.25), point(17.75, 10.25)))
 local corners = {}

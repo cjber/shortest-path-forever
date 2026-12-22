@@ -174,6 +174,18 @@ function F.new(ns)
 		return cur
 	end
 
+	-- The surfaces a segment ends on in cell (x, y), or nil and the failure when one of its grade points was never met.
+	local function landed(st, grades, cur, x, y)
+		local bad
+		cur, bad = graded(st, grades, cur, x, y)
+		for _, p in ipairs(cur and grades or {}) do
+			if not grades[p] then
+				return nil, x, y, { kind = "grade-off-segment", z = p.z }
+			end
+		end
+		return cur, x, y, bad
+	end
+
 	-- The cells segment a -> b crosses (fractional cell coordinates) in sight()'s order, from the set cur at (cx, cy),
 	-- through its grade points. step: both ends are exact nodes, so neighbouring cells are one move of the search. Its
 	-- line may clip a corner cell when a node stands off its cell's centre.
@@ -196,12 +208,12 @@ function F.new(ns)
 			if #found == 0 then
 				return nil, tx, ty, { kind = "missing-jump" }
 			end
-			return found, tx, ty
+			return landed(st, grades, found, tx, ty)
 		end
 		if step and abs(tx - cx) == 1 and abs(ty - cy) == 1 then
 			local found = move(st, cur, cx, cy, tx - cx, ty - cy)
 			if #found > 0 then
-				return found, tx, ty
+				return landed(st, grades, found, tx, ty)
 			end
 			return nil, tx, ty, { kind = "level-break", from = heights(cur), to = heights(surfaces(st, tx, ty)) }
 		end
@@ -241,12 +253,7 @@ function F.new(ns)
 				return nil, cx, cy, bad
 			end
 		end
-		for _, p in ipairs(grades) do
-			if not grades[p] then
-				return nil, cx, cy, { kind = "grade-off-segment", z = p.z }
-			end
-		end
-		return cur, cx, cy
+		return landed(st, grades, cur, cx, cy)
 	end
 
 	-- Does a point stand on the walking map by the router's own snap rule: a surface within ZTOL of its height in a
@@ -329,7 +336,7 @@ function F.new(ns)
 			return { kind = "goal-off-surface", x = points[n].x, y = points[n].y }
 		end
 		if not points[n - 1].jump and gx == cx and gy == cy and #near(cur, zEnd, ZTOL) > 0 then
-			local _, bad = graded(st, grades[n] or {}, cur, cx, cy)
+			local _, _, _, bad = landed(st, grades[n] or {}, cur, cx, cy)
 			return bad and at(bad, cx, cy, n)
 		end
 		local ax, ay = P[n - 1][1], P[n - 1][2]

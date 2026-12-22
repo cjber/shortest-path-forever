@@ -193,6 +193,14 @@ ns.PointGuideArrow(split)
 assert(ns.GuideState() == split[2], "the bend before a split leg is taken on approach")
 driver.move(point(12.6, 15))
 assert(ns.GuideState() == split[4], "a missed turn recovers beyond the leg's first grade point")
+-- Past the bend's own radius a missed turn is behind the player, however far the leg still runs.
+local long = { point(9, 10), point(12, 10), point(12, 40, 28) }
+driver.move(long[1])
+ns.PointGuideArrow(long)
+driver.move(point(12.6, 12))
+assert(ns.GuideState() == long[2], "beside the bend the guide still waits for it")
+driver.move(point(12.6, 14))
+assert(ns.GuideState() == long[3], "a missed turn onto a long leg recovers near its start")
 -- Routes supplied on unsupported maps have no terrain to check. Preserve level-turn arrival there.
 local unmapped = { point(8, 10), point(20, 10), point(20, 22) }
 driver.move(unmapped[1])

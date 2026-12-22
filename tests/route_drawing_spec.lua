@@ -10,11 +10,14 @@ local G, Path = ns.PathGrid, ns.Path
 local C, CS = 67, (1600 / 3) / 67
 local WALK = 2 ^ 26
 local id = 49300
-local function install(cells, floors, links)
+local function install(cells, floors, links, ny)
 	id = id + 1
-	F.install(id, F.format2({ nx = 1, ny = 1, cell = cells, floor = floors, link = links, node = { { 10, 10, 1 } } }))
+	F.install(
+		id,
+		F.format2({ nx = 1, ny = ny or 1, cell = cells, floor = floors, link = links, node = { { 10, 10, 1 } } })
+	)
 	local st = G.State(id)
-	assert(G.grid(st, 0))
+	G.grid(st, 0)
 	return st
 end
 local function install3(cells, floors)
@@ -24,9 +27,9 @@ local function install3(cells, floors)
 	assert(G.grid(st, 0))
 	return st
 end
-local function directed(st, masks)
+local function directed(st, masks, k)
 	st.fmt = 4
-	local moves = st.moves[0]
+	local moves = st.moves[k or 0]
 	for i = 1, C * C do
 		moves[i] = 0
 	end
@@ -40,7 +43,7 @@ local function route(entries)
 		local x, y = e[1], e[2]
 		p.x[i], p.y[i] = x, y
 		p.sx[i], p.sy[i] = x + 0.5, y + 0.5
-		p.z[i], p.w[i], p.t[i], p.k[i], p.n[i] = e[3] or 20, 0, (i - 1) * CS, 0, x * C + y
+		p.z[i], p.w[i], p.t[i], p.k[i], p.n[i] = e[3] or 20, 0, (i - 1) * CS, math.floor(y / C), x * C + y % C
 	end
 	return p
 end
@@ -51,22 +54,26 @@ local function linkEntry(dx, dy, cost, walk)
 	return dx + 8 + 16 * (dy + 8) + 256 + 16384 * cost + (walk and WALK or 0)
 end
 
--- Dry ground whose first step is flagged. water is a cell beside it, and which bit is set decides the rest.
+-- Dry ground whose first step, from (10, y) to (11, y), is flagged. water is a cell beside it, and which bit is set
+-- decides the rest.
 local land = 10 * C + 10
-local function flagged(bit, water)
+local function flagged(bit, water, y)
+	y = y or 10
 	local cells = {
-		[10] = { [10] = { z = 20 } },
-		[11] = { [10] = { z = 20 }, [11] = { z = 20 } },
-		[12] = { [11] = { z = 20 } },
+		[10] = { [y] = { z = 20 } },
+		[11] = { [y] = { z = 20 }, [y + 1] = { z = 20 } },
+		[12] = { [y + 1] = { z = 20 } },
 	}
 	if water then
 		cells[water[1]] = cells[water[1]] or {}
 		cells[water[1]][water[2]] = { z = 20, water = true }
 	end
-	local st = install(cells)
-	directed(st, { [land] = 17, [11 * C + 10] = 20, [11 * C + 11] = 1 })
-	st.links[0].clearance = { [land * 64] = bit }
-	return #G.smooth(st, route({ { 10, 10 }, { 11, 10 }, { 11, 11 }, { 12, 11 } }))
+	local st = install(cells, nil, nil, 2)
+	local k, row = math.floor(y / C), y % C
+	assert(G.grid(st, k))
+	directed(st, { [10 * C + row] = 17, [11 * C + row] = 20, [11 * C + row + 1] = 1 }, k)
+	st.links[k].clearance = { [(10 * C + row) * 64] = bit }
+	return #G.smooth(st, route({ { 10, y }, { 11, y }, { 11, y + 1 }, { 12, y + 1 } }))
 end
 local CENTRE, BESIDE = 2 ^ 0, 2 ^ 8
 assert(flagged(BESIDE) == 2, "a step with no room beside its centre line pulls into one segment")
@@ -74,6 +81,8 @@ assert(flagged(CENTRE) == 2, "a dry step whose centre line is not clear pulls in
 assert(flagged(CENTRE, { 14, 11 }) == 2, "water further off changes nothing")
 assert(flagged(CENTRE, { 9, 9 }) > 2, "beside water at the step's start, a flagged centre line is not crossed")
 assert(flagged(CENTRE, { 12, 10 }) > 2, "beside water at the step's end, a flagged centre line is not crossed")
+assert(flagged(CENTRE, nil, 67) == 2, "a flagged step at a cluster's edge pulls")
+assert(flagged(CENTRE, { 9, 66 }, 67) > 2, "water in the next cluster is beside it too")
 assert(flagged(BESIDE, { 9, 9 }) == 2, "beside water, a step with a clear centre line still pulls")
 
 -- A post at (11, 11) hides the entry at (12, 12) from the start, but the endpoint at (12, 10) lies in sight.

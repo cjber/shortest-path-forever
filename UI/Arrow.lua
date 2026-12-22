@@ -134,10 +134,11 @@ local function SameFloor(height, z)
 end
 
 local function SegmentHeight(a, b, t)
-	if a.z and b.z then
-		return a.z + t * (b.z - a.z)
+	local az, bz = a.z or a.ground, b.z or b.ground
+	if az and bz then
+		return az + t * (bz - az)
 	end
-	return a.z or b.z
+	return az or bz
 end
 
 -- Distance to the closest point on this leg, and its interpolated floor height.
@@ -939,9 +940,12 @@ local function PassedBend(x, y, height)
 			return true
 		end
 		-- A missed turn may already be behind the player, even beyond its arrival radius.
-		-- Being closer to the next waypoint than to the bend puts the player in the far half of the outgoing leg.
+		-- The far half of the outgoing leg is past it, and so is anywhere on a long leg beyond the bend's own radius.
 		local remaining = (after.x - x) ^ 2 + (after.y - y) ^ 2
-		if remaining < distance and outgoing <= math.min(PASSED, ns.db.offPathTolerance or PASSED) ^ 2 then
+		if
+			(remaining < distance or distance > PASSED ^ 2)
+			and outgoing <= math.min(PASSED, ns.db.offPathTolerance or PASSED) ^ 2
+		then
 			return true
 		end
 	end

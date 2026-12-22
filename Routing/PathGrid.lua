@@ -2223,12 +2223,17 @@ local function widerAscent(C, links, val, z, from, old, via, to)
 	return left and right and left + right < first + last
 end
 
--- Whether node or a neighbour inside its cluster is water.
-local function besideWater(C, val, node)
-	local x, y = floor(node / C), node % C
-	for i = max(x - 1, 0), min(x + 1, C - 1) do
-		for j = max(y - 1, 0), min(y + 1, C - 1) do
-			if val[i * C + j + 1] == 2 then
+-- Whether global cell (gx, gy) or a cell around it is water. It may decode a neighbouring cluster.
+local function besideWater(st, gx, gy)
+	local C = st.C
+	local last, val
+	for x = max(gx - 1, 0), min(gx + 1, st.GX - 1) do
+		for y = max(gy - 1, 0), min(gy + 1, st.GY - 1) do
+			local k = floor(x / C) * st.ny + floor(y / C)
+			if k ~= last then
+				last, val = k, grid(st, k)
+			end
+			if val and val[(x % C) * C + y % C + 1] == 2 then
 				return true
 			end
 		end
@@ -2295,19 +2300,20 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 			local vk = grid(st, k) --[[@as integer[] ]]
 			local zk, links = st.z[k], st.links[k]
 			local vt = grid(st, tk) --[[@as integer[] ]]
+			local zt = st.z[tk]
 			local steep = st.steep
 			local distance = math.sqrt(dx * dx + dy * dy) * st.cs
 			local clear = vt and vt[tlc + 1] ~= 0
 			if clear and direction and not water then
-				local wide = offCentre or (roomOnRise and st.z[tk][tlc + 1] > zk[node + 1])
+				local wide = offCentre or (roomOnRise and zt[tlc + 1] > zk[node + 1])
 				clear = vk[node + 1] ~= 2
 					and vt[tlc + 1] ~= 2
 					and (
 						not dryBlocked(links, node, direction, 0, wide and not pulled)
-						or (pulled and not besideWater(C, vk, node) and not besideWater(C, vt, tlc))
+						or (pulled and not besideWater(st, gx, gy) and not besideWater(st, tx, ty))
 					)
 			end
-			if clear and (not steep or steep(vk, zk, node, vt, st.z[tk], tlc, distance)) then
+			if clear and (not steep or steep(vk, zk, node, vt, zt, tlc, distance)) then
 				count = 1
 				outK[1], outN[1] = tk, tlc
 				if outC then

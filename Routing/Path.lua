@@ -1357,6 +1357,9 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	-- A steering caller needs a walkable end even when the requested point has no clear final segment.
 	points[#points + 1] = snappedGoal and { map = map, x = x0 + P.sx[n] * cs, y = y0 + P.sy[n] * cs, z = P.z[n] }
 		or { map = map, x = to.x, y = to.y, z = to.z }
+	-- An end given without a height keeps its entry's ground, for the slope of the line to it.
+	points[1].ground = not points[1].z and P.z[1] or nil
+	points[#points].ground = not points[#points].z and P.z[n] or nil
 	-- A jump marks the departure of a drop or teleport so line readers skip that segment.
 	-- The pull keeps both ends of a link, so only consecutive points span one.
 	for i = 2, #drawn do
@@ -1408,8 +1411,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	for i = 2, #points do
 		local a, b = points[i - 1], points[i]
 		local under = ground[i == #points and not snappedGoal and n + 1 or drawn[i]]
-		-- An end given without a height stands at its entry's.
-		local az, bz = a.z or P.z[drawn[i - 1]], b.z or P.z[drawn[i]]
+		local az, bz = a.z or a.ground, b.z or b.ground
 		if under and not a.jump and not a.depthCut then
 			local passed, z, low, high = 0, az, -math.huge, math.huge
 			for j = 1, #under + 1 do
