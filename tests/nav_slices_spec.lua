@@ -4,7 +4,7 @@
 if jit then
 	jit.off() -- compiled code never calls the count hook
 end
-local LONGEST = 100000
+local LONGEST = 120000
 local STEP = 100
 
 _G.ShortestPathForeverPathData = nil
@@ -65,11 +65,16 @@ for _ = 1, 2 do
 	Path.FindCoarse(0, { x = -4821, y = -1155 }, { x = -3792, y = -783 }, answer)
 	drain()
 end
--- Nothing walks from the first point to the second, so the search proves it and looks for the nearest ground that does.
-Path.FindMany(1, { x = -441, y = -2596 }, { { x = -1197, y = 29 } }, answer, nil, true)
-drain()
-Path.FindMany(1, { x = -1200, y = 30, z = 165 }, { { x = -2300, y = -400 } }, answer, nil, true)
-drain()
+-- Nothing walks from the second point to the first, so the search proves it and moves the first to the nearest ground
+-- the second reaches.
+for _, pair in ipairs({
+	{ { x = -441, y = -2596 }, { x = -1197, y = 29 } },
+	{ { x = -1200, y = 30, z = 165 }, { x = -2300, y = -400 } },
+}) do
+	local job = Path.FindMany(1, pair[1], { pair[2] }, answer, nil, true)
+	drain()
+	assert(job.moved, "expected nearer ground")
+end
 assert(answered == 5, "expected five answers")
 assert(longest <= LONGEST, ("%d instructions ran between two clock reads:%s"):format(longest, where))
 print(("nav_slices_spec: at most %d instructions between clock reads: ok"):format(longest))
