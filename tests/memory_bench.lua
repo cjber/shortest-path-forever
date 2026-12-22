@@ -130,11 +130,7 @@ release("remaining Path graphs/grids/scratch", function()
 	wipe(upvalue(ns.Path.FindSync, "states"))
 end)
 release("journey display/Guide on clear (client regions remain pooled)", ns.ClearJourney)
-release("transport geometry (open-map scenario)", function()
-	local transports = upvalue(ns.RefreshTransportRoutes, "transportProvider")
-	if transports then
-		wipe(upvalue(transports.RefreshAllData, "transportGeometry"))
-	end
+release("map route geometry (open-map scenario)", function()
 	for _, pool in pairs(ns.Canvas.Pools(WorldMapFrame)) do
 		for _, pin in ipairs(pool.active) do
 			pin.paths = nil
@@ -153,7 +149,6 @@ release("pooled stroke Lua bookkeeping (UI region storage is client-owned)", fun
 		end
 	end
 	strokes(_G.ShortestPathForeverMinimapRoute)
-	wipe(upvalue(ns.SetJourneyRoute, "journeyStrokes"))
 end)
 print(
 	string.format("  remaining fixture/metadata: %.1f KB excluding packed maps and base", collected() - packed - base)

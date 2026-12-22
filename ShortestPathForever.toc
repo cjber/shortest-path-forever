@@ -84,6 +84,7 @@ UI\ServicesPanel.lua
 UI\AdventureSuggestions.lua
 UI\OpenMap.lua
 UI\CompanionMaps.lua
+UI\MapLayers.lua
 UI\Canvas.lua
 UI\MapReport.lua
 UI\Map.lua
