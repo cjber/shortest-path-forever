@@ -91,8 +91,8 @@
     },
     {
       "source": "UI/Map.lua",
-      "sha256": "a7923b632f785b8a39b4ce16b898ca450e23d41ebc372b5d96a0a052f2874318",
-      "review": "Read dock, service and portal pin creation and tooltip callbacks. Map.xml defines textures without label FontStrings; localized destination, landing and direction phrases flow into tooltips or helper results, as does the journey click hint (ns.AddJourneyClickHint). Tooltip fonts belong to their templates, menu fonts are not established here, and dynamic location names are excluded. Reviewed the new map filter label and visibility callback. The menu owns its fonts. Reviewed the combat freeze: it sets no text. Reviewed the OpenMap controller view: pin placement and dock and portal filters only (pad view, raceID portal gate); no text or font change.",
+      "sha256": "48c75d5a99e19618279951280114e51b2962f9a33c0b8f280e6517e7b7dcbac7",
+      "review": "Read dock, service and portal pin creation and tooltip callbacks. Map.xml defines textures without label FontStrings; localized destination, landing and direction phrases flow into tooltips or helper results, as does the journey click hint (ns.AddJourneyClickHint). Tooltip fonts belong to their templates, menu fonts are not established here, and dynamic location names are excluded. Reviewed the new map filter label and visibility callback. The menu owns its fonts. Reviewed the combat freeze: it sets no text. Reviewed the OpenMap controller view: pin placement and dock and portal filters only (pad view, raceID portal gate); no text or font change. Reviewed the shared map projection: pins are placed before their zone is named, with no text or font change.",
       "bindings": []
     },
     {

@@ -122,62 +122,16 @@ local loading = false
 ---@type table<number, boolean>?
 local hoveredStops
 
--- Maps on which the client's own projection of a point matched the one worked out from the corners.
----@type table<number, boolean>
-local agreed = {}
-
--- Each map's world corners: { continent, x and y at the top left, x and y at the bottom right }.
-local corners = {}
-
-local function Corners(mapID)
-	if corners[mapID] == nil then
-		local continent, topLeft = C_Map.GetWorldPosFromMapPos(mapID, CreateVector2D(0, 0))
-		local other, bottomRight = C_Map.GetWorldPosFromMapPos(mapID, CreateVector2D(1, 1))
-		corners[mapID] = false
-		if continent and continent == other and topLeft and bottomRight then
-			local x0, y0 = topLeft:GetXY()
-			local x1, y1 = bottomRight:GetXY()
-			if x0 ~= x1 and y0 ~= y1 then
-				corners[mapID] = { continent, x0, y0, x1, y1 }
-			end
-		end
-	end
-	return corners[mapID]
-end
-
--- How far apart, in map fractions, two projections of one point may be and still agree: well under a pixel.
-local SAME_PLACE = 0.0001
-
 -- A world point on this map, in map fractions. Under OpenMap's stitched map the point is placed on the stitched
 -- canvas instead, where 0..1 is the map the map frame is on and the view carries on past it into its neighbours, so
 -- the whole journey draws and not only the part of it on the host map. Otherwise lines are clipped to the map, so a
--- point past its edge still counts: the client projects only points it places on the map, and the rest follow from
--- the map's corners. Asking the client for each of a journey's points takes several milliseconds, so once it has agreed
--- with the corners on a map they answer for every point there.
+-- point past its edge still counts.
 local function MapPosition(point, mapID)
 	local stitchedX, stitchedY = ns.OpenMapAddon.Canvas(point)
 	if stitchedX then
 		return stitchedX, stitchedY
 	end
-	local map = Corners(mapID)
-	---@type number?, number?
-	local x, y
-	if map and map[1] == point.map then
-		-- World x runs north and y west, so the map's x follows world y and its y follows world x.
-		x, y = (point.y - map[3]) / (map[5] - map[3]), (point.x - map[2]) / (map[4] - map[2])
-		if agreed[mapID] then
-			return x, y
-		end
-	end
-	local uiMap, position = C_Map.GetMapPosFromWorldPos(point.map, CreateVector2D(point.x, point.y), mapID)
-	if uiMap == mapID and position then
-		local clientX, clientY = position:GetXY()
-		if x and math.abs(clientX - x) < SAME_PLACE and math.abs(clientY - y) < SAME_PLACE then
-			agreed[mapID] = true
-		end
-		return clientX, clientY
-	end
-	return x, y
+	return ns.ProjectToMap(point, mapID)
 end
 
 -- Whether a MapPosition result is on the map as drawn: always over OpenMap's stitched map, whose view runs past the

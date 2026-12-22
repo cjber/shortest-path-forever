@@ -396,12 +396,8 @@ local function MapPosition(point, mapID)
 		end
 		return nil
 	end
-	local uiMap, position = C_Map.GetMapPosFromWorldPos(point.map, CreateVector2D(point.x, point.y), mapID)
-	if uiMap ~= mapID or not position then
-		return nil
-	end
-	local x, y = position:GetXY()
-	if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
+	local x, y = ns.ProjectToMap(point, mapID)
+	if x and y and x >= 0 and x <= 1 and y >= 0 and y <= 1 then
 		-- Piers at the map's edge (Menethil) would be half cut off; keep the whole pin on the map.
 		return Clamp(x, EDGE, 1 - EDGE), Clamp(y, EDGE, 1 - EDGE)
 	end
@@ -488,16 +484,16 @@ local function MapDocks(mapID)
 	end
 	table.sort(ids)
 	for _, dockID in ipairs(ids) do
-		local location = ns.DockLocation(dockID)
+		-- Naming a point's zone asks the client several times, so only the points on this map get that far.
+		local x, y = MapPosition(ns.DockPoint(dockID), mapID)
+		local location = x and ns.DockLocation(dockID)
 		if
 			location
 			and (pad or ns.Docks[dockID].site or IsDockMap(location, mapID) or location.capitalUiMap == mapID)
 			and ns.DockShown(dockID)
+			and not ns.CompanionMaps.Suppresses(ns.DockKind(dockID), x, y, "dock", dockID)
 		then
-			local x, y = MapPosition(ns.DockPoint(dockID), mapID)
-			if x and y and not ns.CompanionMaps.Suppresses(ns.DockKind(dockID), x, y, "dock", dockID) then
-				docks[#docks + 1] = { id = dockID, x = x, y = y }
-			end
+			docks[#docks + 1] = { id = dockID, x = x, y = y }
 		end
 	end
 	return docks
@@ -694,10 +690,14 @@ function Portals:RefreshAllData()
 	self:RemoveAllData()
 	self.signature = signature
 	for portalID, portal in ipairs(ns.Portals) do
-		local location = ns.PortalShown(portal) and ns.Locate(portal.from)
-		if location and (pad or IsDockMap(location, mapID)) then
+		if ns.PortalShown(portal) then
 			local x, y = MapPosition(portal.from, mapID)
-			if x and y and not ns.CompanionMaps.Suppresses("portal", x, y, "portal", portalID * 2 - 1) then
+			local location = x and ns.Locate(portal.from)
+			if
+				location
+				and (pad or IsDockMap(location, mapID))
+				and not ns.CompanionMaps.Suppresses("portal", x, y, "portal", portalID * 2 - 1)
+			then
 				portalPins:Acquire(portal, x, y)
 			end
 		end
