@@ -46,7 +46,7 @@ local OFFROAD = 1.5
 local TILE = 1600 / 3
 local SNAP = 6 -- cells searched around an off-grid endpoint
 local ZTOL = 10 -- an endpoint stands on a surface within this height (yd)
-local CHECK = 64 -- expansions between clock reads
+local CHECK = 16 -- expansions between clock reads
 
 local byte, floor, sqrt, huge, max, min, abs =
 	string.byte, math.floor, math.sqrt, math.huge, math.max, math.min, math.abs
@@ -568,13 +568,13 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 		end
 		local floorMasks = 5 + 3 * (last - N)
 		for from = N, last - 1 do
-			if from % 64 == 0 then
+			if from % 16 == 0 then
 				slice()
 			end
 			directedMask(from, columns and byte(s, floorMasks + from - N) or masks[from + 1])
 		end
 		for i = 1, count do
-			if i % 64 == 0 then
+			if i % 16 == 0 then
 				slice()
 			end
 			directedMask(base[i], columns and byte(s, baseMasks + i - 1) or masks[base[i] + 1])
@@ -1003,11 +1003,19 @@ local function gridSize(val, at, links, back)
 	while capacity < #val do
 		capacity = capacity * 2
 	end
-	local bytes = capacity * 16 * 3 + 5 * 64
+	local bytes, seen = capacity * 16 * 3 + 5 * 64, 0
+	local function pause()
+		seen = seen + 1
+		if seen % 256 == 0 then
+			slice()
+		end
+	end
 	for _ in pairs(at) do
+		pause()
 		bytes = bytes + 64
 	end
 	for node, link in pairs(links) do
+		pause()
 		if node == "clearancePlanes" then
 			bytes = bytes + 128 + #link.masks
 			for _ in pairs(link) do
@@ -1019,12 +1027,14 @@ local function gridSize(val, at, links, back)
 			bytes = bytes + 128 + #link * 32
 			if node == "clearance" or node == "stands" then
 				for _ in pairs(link) do
+					pause()
 					bytes = bytes + 64
 				end
 			end
 		end
 	end
 	for _, link in pairs(back or {}) do
+		pause()
 		bytes = bytes + 128 + #link * 32
 	end
 	return bytes / 1024
@@ -1102,14 +1112,14 @@ local function grid(st, k)
 	if val == nil then
 		local m, z, at, links, back
 		val, m, z, at, links, back = decodeGrid(st, k)
-		-- Decoding may yield; only complete grids are published to concurrent searches.
+		local size = val and gridSize(val, at, links, back)
+		-- Decoding and sizing may yield; only complete grids are published to concurrent searches.
 		if st.val[k] ~= nil then
 			return grid(st, k)
 		end
 		if not val then
 			return false
 		end
-		local size = gridSize(val, at, links, back)
 		trim(st, size)
 		st.val[k], st.moves[k], st.z[k], st.at[k], st.links[k] = val, m, z, at, links
 		st.linksIn[k] = back
@@ -2891,6 +2901,9 @@ local function smooth(st, P, ends)
 	local depth, boundary = P.depth, { 0 }
 	local dk, dn, dc, dw = {}, {}, {}, {}
 	for i = 2, n do
+		if i % 16 == 0 then
+			slice()
+		end
 		local ak, an, bk, bn = PK[i - 1], PN[i - 1], PK[i], PN[i]
 		local gx, gy = PX[i - 1], PY[i - 1]
 		local fell, walked, bent = false, false, false

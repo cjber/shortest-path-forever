@@ -168,9 +168,6 @@ pump = function()
 			-- A plain job waiting for a search callback gives up its queue slot until resumed.
 			job.paused = true
 		else
-			if points == "load" then
-				finish = 0
-			end
 			if job.front then
 				table.insert(queue, 1, job)
 			else
