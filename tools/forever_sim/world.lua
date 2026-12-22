@@ -5,14 +5,6 @@ local Secret = require("veil")
 
 local M = {}
 
-local function copy(t)
-	local out = {}
-	for k, v in pairs(t or {}) do
-		out[k] = v
-	end
-	return out
-end
-
 function M.build(sim)
 	local G, impl = sim.G, sim.impl
 	local W = {
@@ -1401,6 +1393,100 @@ function M.build(sim)
 		end
 	end
 
+	-- A fresh chat profile has no saved window geometry. Blizzard initializes the tab names and lock state.
+	W.chatWindows = {}
+	local function chatWindow(id)
+		id = Secret.unwrap(id)
+		if not W.chatWindows[id] then
+			W.chatWindows[id] = { name = id == 1 and G.GENERAL or "", shown = id == 1, locked = false }
+		end
+		return W.chatWindows[id]
+	end
+	impl.GetChatWindowInfo = function(id)
+		local w = chatWindow(id)
+		return w.name, 0, 0, 0, 0, 0.25, w.shown, w.locked, nil, w.uninteractable or false
+	end
+	impl.SetChatWindowName = function(id, name)
+		chatWindow(id).name = Secret.unwrap(name)
+	end
+	impl.SetChatWindowShown = function(id, shown)
+		chatWindow(id).shown = Secret.unwrap(shown)
+	end
+	impl.SetChatWindowLocked = function(id, locked)
+		chatWindow(id).locked = Secret.unwrap(locked)
+	end
+	impl.SetChatWindowUninteractable = function(id, value)
+		chatWindow(id).uninteractable = Secret.unwrap(value)
+	end
+	impl.GetChatWindowMessages = function(id)
+		if Secret.unwrap(id) == 1 then
+			return "SAY", "SYSTEM"
+		end
+	end
+	impl.GetChatWindowChannels = function()
+		-- The offline player has joined no channels.
+	end
+	impl.SetChatWindowSavedDimensions = function(id, width, height)
+		local w = chatWindow(id)
+		w.width, w.height = Secret.unwrap(width), Secret.unwrap(height)
+	end
+	impl.SetChatWindowSavedPosition = function(id, point, x, y)
+		local w = chatWindow(id)
+		w.point, w.x, w.y = Secret.unwrap(point), Secret.unwrap(x), Secret.unwrap(y)
+	end
+	impl.GetChatWindowSavedDimensions = function(id)
+		local w = chatWindow(id)
+		return w.width, w.height
+	end
+	impl.GetChatWindowSavedPosition = function(id)
+		local w = chatWindow(id)
+		return w.point, w.x, w.y
+	end
+
+	-- The simulated player knows the faction language only.
+	impl.GetDefaultLanguage = function()
+		if W.player.faction == "Horde" then
+			return "Orcish", 1
+		end
+		return "Common", 7
+	end
+	impl["C_ChatInfo.CanPlayerSpeakLanguage"] = function(id)
+		return Secret.unwrap(id) == select(2, impl.GetDefaultLanguage())
+	end
+	impl.GetAlternativeDefaultLanguage = function()
+		return nil
+	end
+	impl.GetNumLanguages = function()
+		return 1
+	end
+	impl.GetLanguageByIndex = function(index)
+		if Secret.unwrap(index) == 1 then
+			return impl.GetDefaultLanguage()
+		end
+	end
+
+	-- Chat colors need distinct IDs. Use simulator-local indices, independent of Lua table iteration order.
+	local chatTypes, chatCount = {}, 0
+	impl.GetChatTypeIndex = function(chatType)
+		chatType = Secret.unwrap(chatType)
+		if not chatTypes[chatType] then
+			local names = {}
+			for _, colors in ipairs({ G.ChatTypeInfo or {}, G.ChatAdditionalColors or {} }) do
+				for name in pairs(colors) do
+					if not chatTypes[name] then
+						names[#names + 1] = name
+					end
+				end
+			end
+			table.sort(names)
+			for _, name in ipairs(names) do
+				chatCount = chatCount + 1
+				chatTypes[name] = chatCount
+			end
+		end
+		return chatTypes[chatType]
+	end
+
 	-- Undocumented globals implemented above get a plain function.
 	for k in pairs(impl) do
 		if not k:find(".", 1, true) and G[k] == nil then
@@ -1412,7 +1498,6 @@ function M.build(sim)
 	G.IsAddOnLoaded = G.C_AddOns.IsAddOnLoaded
 	G.LoadAddOn = G.C_AddOns.LoadAddOn
 	G.GetAddOnMetadata = G.C_AddOns.GetAddOnMetadata
-	local _ = copy
 end
 
 return M

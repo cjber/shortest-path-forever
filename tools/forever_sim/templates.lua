@@ -252,6 +252,7 @@ function M.build(sim)
 		end
 	end
 
+	-- The inherit attribute places the inherited handler before (prepend) or after (append) the node's own.
 	local function combine(prev, nextf, order)
 		if not prev then
 			return nextf
@@ -259,15 +260,15 @@ function M.build(sim)
 		if not nextf then
 			return prev
 		end
-		if order == "prepend" or order == "precall" then
-			return function(...)
-				nextf(...)
-				return prev(...)
-			end
-		elseif order == "append" or order == "postcall" then
+		if order == "prepend" or order == "postcall" then
 			return function(...)
 				prev(...)
 				return nextf(...)
+			end
+		elseif order == "append" or order == "precall" then
+			return function(...)
+				nextf(...)
+				return prev(...)
 			end
 		end
 		return nextf
@@ -735,7 +736,7 @@ function M.build(sim)
 					s.intrinsic = s.intrinsic or {}
 					s.intrinsic[sn.tag] = s.intrinsic[sn.tag] or {}
 					local slot = sn.attr.intrinsicOrder == "postcall" and "post" or "pre"
-					s.intrinsic[sn.tag][slot] = combine(s.intrinsic[sn.tag][slot], f, "append")
+					s.intrinsic[sn.tag][slot] = combine(s.intrinsic[sn.tag][slot], f, "postcall")
 				elseif f or sn.attr.inherit then
 					local name = sn.tag
 					s.scripts = s.scripts or {}

@@ -7,6 +7,9 @@ committed `.visual-proof.json`, when it verifies against the commit's files and 
 merge commit and a release preparation's version bump. A commit whose contents no proof covers waits for the smoke,
 and a failed smoke prints what it found, so a release never ships a build that was not checked.
 
+No release goes out while the stores are held. The one switch is `store-hold.json` on ForeverCore's main, read live, so
+flipping it needs no sync: only `"held": false` releases, and a file that cannot be read holds.
+
 A version publishes once. The tag names one build, so a release whose GitHub release already carries a package, or
 whose version CurseForge already lists, is refused: a re-tagged or re-run version would put a second, different build
 under a number players already installed, and their clients never replace it (cjber/skillup-forever#901). Ship the
@@ -39,9 +42,25 @@ SMOKE_CONTEXT = "headless-smoke"
 VISUAL_PROOF_JOB = "visual-proof"
 # A job with one of these conclusions did not fail its run; any other conclusion, including a missing one, did.
 NOT_FAILED = frozenset({"success", "skipped", "neutral"})
+HOLD_REPOSITORY = "cjber/forever-core"
+HOLD_FILE = "store-hold.json"
 
 # Reads one workflow run's jobs, so `verified` stays a pure decision over data the caller fetched.
 JobsFor = Callable[[dict], list[dict]]
+
+
+def store_hold() -> str | None:
+    """Why no release may go out now, or None when ForeverCore's main says the stores are released."""
+    path = f"repos/{HOLD_REPOSITORY}/contents/{HOLD_FILE}?ref=main"
+    try:
+        record = json.loads(
+            subprocess.check_output(["gh", "api", "-H", "Accept: application/vnd.github.raw+json", path], text=True)
+        )
+        if record["held"] is False:
+            return None
+        return f"store releases are held: {record['reason']}"
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
+        return f"store releases are held: cannot read {HOLD_FILE} on {HOLD_REPOSITORY} main ({error})"
 
 
 def failed_jobs(jobs: list[dict]) -> list[str]:
@@ -238,6 +257,9 @@ def main(argv: list[str] | None = None) -> None:
     repository, commit = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_SHA")
     if not repository or not commit:
         parser.error("GITHUB_REPOSITORY and GITHUB_SHA must identify the release commit")
+    hold = store_hold()
+    if hold:
+        sys.exit(f"Release blocked: {hold}")
     pages = json.loads(
         subprocess.check_output(
             [
