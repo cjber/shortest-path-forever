@@ -126,6 +126,19 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.target.outputs.tag }}
         run: python3 tools/changelog.py "$RELEASE_TAG" > .release-notes.md
+      - name: Hold the release while stores are held
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Read from ForeverCore's main now: the released commit's own release_check.py can predate the hold, and
+          # the hold can start while this run builds.
+          set -o pipefail
+          released=$(gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/cjber/forever-core/contents/store-hold.json?ref=main" | jq '.held == false') || released=unreadable
+          if [ "$released" != true ]; then
+            echo "::error::Store releases are held, or store-hold.json on cjber/forever-core main cannot be read."
+            exit 1
+          fi
       - name: Tag a manual release
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -272,6 +285,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m tools.forever_tools.core_archive --release-dir .release --latest
+      - name: Hold the release while stores are held
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Read from ForeverCore's main now: the released commit's own release_check.py can predate the hold, and
+          # the hold can start while this run builds.
+          set -o pipefail
+          released=$(gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/cjber/forever-core/contents/store-hold.json?ref=main" | jq '.held == false') || released=unreadable
+          if [ "$released" != true ]; then
+            echo "::error::Store releases are held, or store-hold.json on cjber/forever-core main cannot be read."
+            exit 1
+          fi
       - name: Verify the release ZIP checksum
         env:
           ARCHIVE: ${{ steps.validated.outputs.archive }}
