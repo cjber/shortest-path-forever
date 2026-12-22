@@ -2223,12 +2223,26 @@ local function widerAscent(C, links, val, z, from, old, via, to)
 	return left and right and left + right < first + last
 end
 
+-- Whether node or a neighbour inside its cluster is water.
+local function besideWater(C, val, node)
+	local x, y = floor(node / C), node % C
+	for i = max(x - 1, 0), min(x + 1, C - 1) do
+		for j = max(y - 1, 0), min(y + 1, C - 1) do
+			if val[i * C + j + 1] == 2 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
 -- Every node one step (dx, dy) on from node of cluster k at global cell (gx, gy) lands on, as search() expands it:
 -- the base surface's own step, then each of the node's floor links with that offset. They go into outK and outN from
 -- index 1, and the count is returned. One step can land on several surfaces (a stair beside the drop off its side),
 -- and a caller following a walk keeps them all: the first alone can be another floor than the walk's (#1015). With
--- outC, each landing's cost goes there too: 0 for a walked step, a drop's whole yards otherwise. pulled ignores
--- ordinary dry base steps' clearance bits, as a drawn segment ignores them; water and links keep their own checks.
+-- outC, each landing's cost goes there too: 0 for a walked step, a drop's whole yards otherwise. pulled takes a dry
+-- base step whose centre line is not clear, unless water is beside it: the step is open, so the way round is inside its
+-- own two cells, and refusing it draws the walk off the navmesh more often than crossing it.
 local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, offCentre, outW, roomOnRise, pulled)
 	local tx, ty = gx + dx, gy + dy
 	if tx < 0 or ty < 0 or tx >= st.GX or ty >= st.GY then
@@ -2288,7 +2302,10 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 				local wide = offCentre or (roomOnRise and st.z[tk][tlc + 1] > zk[node + 1])
 				clear = vk[node + 1] ~= 2
 					and vt[tlc + 1] ~= 2
-					and (pulled or not dryBlocked(links, node, direction, 0, wide))
+					and (
+						not dryBlocked(links, node, direction, 0, wide and not pulled)
+						or (pulled and not besideWater(C, vk, node) and not besideWater(C, vt, tlc))
+					)
 			end
 			if clear and (not steep or steep(vk, zk, node, vt, st.z[tk], tlc, distance)) then
 				count = 1
@@ -2367,31 +2384,16 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 	return count
 end
 
--- Scratch for following every surface a walk can be on: the current set, the next one, and a step's landings.
+-- Scratch for following every surface a walk can be on: the current set, the next one, and a step's landings and costs.
 -- Kept per path, as a sliced job yields inside sight and toward and another job's path may run in between.
 local frontiers = setmetatable({}, { __mode = "k" })
 local function frontier(P)
 	local f = frontiers[P]
 	if not f then
-		f = { {}, {}, {}, {}, {}, {}, {}, {} }
+		f = { {}, {}, {}, {}, {}, {}, {}, {}, {} }
 		frontiers[P] = f
 	end
 	return f
-end
-
--- Add node n of cluster k at spent s to the first count entries of a set, keeping the least spent; returns the count.
-local function admit(setK, setN, setS, count, k, n, s)
-	for i = 1, count do
-		if setN[i] == n and setK[i] == k then
-			if s < setS[i] then
-				setS[i] = s
-			end
-			return count
-		end
-	end
-	count = count + 1
-	setK[count], setN[count], setS[count] = k, n, s
-	return count
 end
 
 -- While P.trace is set, sight and toward record there which surface each crossing stepped from, so the ground under a
@@ -2404,9 +2406,25 @@ end
 ---@field last? number -- node id (cluster * NODES + node) of the surface the segment reached
 
 local NODES = 1048576
-local function visit(crossing, k, n, k2, n2)
-	local id = k2 * NODES + n2
-	crossing[id] = crossing[id] or k * NODES + n
+
+-- Add node n of cluster k at spent s to the first count entries of a set, keeping the least spent and, when traced, the
+-- surface (fromK, fromN) that reached it so; returns the count.
+local function admit(setK, setN, setS, count, k, n, s, crossing, fromK, fromN)
+	local at = count + 1
+	for i = 1, count do
+		if setN[i] == n and setK[i] == k then
+			if s >= setS[i] then
+				return count
+			end
+			at = i
+			break
+		end
+	end
+	setK[at], setN[at], setS[at] = k, n, s
+	if crossing then
+		crossing[k * NODES + n] = fromK * NODES + fromN
+	end
+	return max(at, count)
 end
 
 -- The surfaces a traced segment crosses between its end cells, in order: how far along it each cell's middle lies, and
@@ -2467,8 +2485,6 @@ local function parted(st, k, node)
 	return off
 end
 
-local sightCosts = {}
-
 -- Line of sight between two path entries, walking every cell the segment between their cell centres crosses and
 -- following the surface from node to node, so it cannot jump between floors. With a limit, no crossed cell may be
 -- charged more than the walk the segment replaces; with a budget, neither may the segment's own time.
@@ -2497,7 +2513,7 @@ local function sight(st, P, a, b, water, road, limit, budget, roadFactor)
 	local at = 0.0
 	local x, y, ix, iy = ax, ay, 0, 0
 	local f = frontier(P)
-	local fk, fn, fs, gk, gn, gs, bk, bn = f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8]
+	local fk, fn, fs, gk, gn, gs, bk, bn, costs = f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8], f[9]
 	fk[1], fn[1], fs[1] = P.k[a], P.n[a], 0.0
 	local count = 1
 	while ix < nx or iy < ny do
@@ -2519,10 +2535,10 @@ local function sight(st, P, a, b, water, road, limit, budget, roadFactor)
 			trace[#trace + 1] = crossing
 		end
 		for i = 1, count do
-			for j = 1, neighbours(st, fk[i], fn[i], x, y, mx, my, water, bk, bn, sightCosts, offCentre, nil, true, true) do
+			for j = 1, neighbours(st, fk[i], fn[i], x, y, mx, my, water, bk, bn, costs, offCentre, nil, true, true) do
 				local nk, nn = bk[j], bn[j]
 				if
-					sightCosts[j] == 0
+					costs[j] == 0
 					and not (road and roadNode(st, nk, nn) == 0)
 					and not (factor and factor(nk, nn) > limit)
 					and (not P.depth or (terrainDepth(st, nk, nn) ~= nil) == underground)
@@ -2539,10 +2555,7 @@ local function sight(st, P, a, b, water, road, limit, budget, roadFactor)
 						spent = pace(swim, spent, (next2 - at) * span, grid(st, lk)[ln + 1] == 2, budget, ratio)
 					end
 					if spent then
-						reached = admit(gk, gn, gs, reached, nk, nn, spent)
-						if crossing then
-							visit(crossing, fk[i], fn[i], nk, nn)
-						end
+						reached = admit(gk, gn, gs, reached, nk, nn, spent, crossing, fk[i], fn[i])
 					end
 				end
 			end
@@ -2634,9 +2647,10 @@ local function toward(st, P, k, node, fx, fy, tx, ty, water, limit, budget, real
 	local span, at = sqrt(dx * dx + dy * dy) * st.cs, 0.0
 	local f = frontier(P)
 	local fk, fn, fs, gk, gn, gs, bk, bn = f[1], f[2], f[3], f[4], f[5], f[6], f[7], f[8]
-	local costs = sightOnly and sightCosts or nil
 	-- Optional endpoint shortcuts have the walking budget they replace. Required connectors are measured as real travel.
 	local roomOnRise = sightOnly or (budget ~= nil and not real)
+	-- Only a required connector may use a costed link: any other line would be drawn across a drop or a corner.
+	local costs = roomOnRise and f[9] or nil
 	fk[1], fn[1], fs[1] = k, node, 0.0
 	local count = 1
 	-- Once every surface's step is closed, the time of the line running on over cells with none.
@@ -2705,10 +2719,7 @@ local function toward(st, P, k, node, fx, fy, tx, ty, water, limit, budget, real
 							local wet = grid(st, lk)[ln + 1] == 2
 							local paced = pace(swim, fs[i], stretch, wet, budget, ratio)
 							if paced then
-								kept = admit(gk, gn, gs, kept, nk, nn, paced)
-								if crossing then
-									visit(crossing, lk, ln, nk, nn)
-								end
+								kept = admit(gk, gn, gs, kept, nk, nn, paced, crossing, lk, ln)
 							end
 						end
 					end
@@ -2840,16 +2851,17 @@ local function peak(P, factor, first, last, limit)
 	return limit
 end
 
--- How many entries out of sight the pulled line looks past from each entry. More shorten the line by under 0.3%.
+-- How many entries that would shorten the line but are out of sight the pull looks past from each entry. More shorten
+-- the line by under 0.3%.
 local REFUSALS = 2
 
 -- Collapse a node path to its turns, then pull the string: the shortest line through the turns in which each pulled
 -- segment is in sight (#1024). Joining the furthest point in sight from each anchor is not the shortest line.
--- A pulled segment ignores clearance bits on ordinary dry base steps and looks past a few entries hidden from its
--- anchor; water, floor links and costed dry-walk links stay strict. Water may only be crossed where the path itself
--- swam, and neither a hazard profile's cost nor a pulled segment's own time may be higher along the pulled segment
--- than along the entries it replaces, so a walk drawn round a town stays round it and a walk round a bay is not drawn
--- across the water (#742).
+-- A pulled segment ignores clearance bits on dry base steps away from water and looks past a few entries hidden from
+-- its anchor; steps beside water, floor links and costed dry-walk links stay strict. Water may only be crossed where
+-- the path itself swam, and neither a hazard profile's cost nor a pulled segment's own time may be higher along the
+-- pulled segment than along the entries it replaces, so a walk drawn round a town stays round it and a walk round a
+-- bay is not drawn across the water (#742).
 ---@param P SPFPathPoints
 ---@param ends table? how the line is drawn from the start and to the goal (Path.lua): sx, sy and gx, gy, the points in
 --- cells; start(j) and goal(j), whether the segment between that point and entry j is clear; chord(), the one segment

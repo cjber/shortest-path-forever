@@ -1,6 +1,6 @@
--- Drawn walking lines: clearance bits describe a step's centre line, not its walkability, so a pulled segment may
--- cross dry flagged steps; it reaches past a hidden entry, never uses or spans a costed corner link, and records the
--- crossed ground's heights as grade points.
+-- Drawn walking lines: a clearance bit says a step's centre line is not clear (first bit) or has no room beside it
+-- (second bit), not that the step is closed, so a pulled segment may cross both away from water. It reaches past a
+-- hidden entry, never uses or spans a costed corner link, and records the crossed ground's heights as grade points.
 local F = assert(loadfile("tests/nav_fixture.lua"))()
 local ns = {}
 for _, name in ipairs({ "PathGrid", "Path", "PathJobs" }) do
@@ -51,19 +51,30 @@ local function linkEntry(dx, dy, cost, walk)
 	return dx + 8 + 16 * (dy + 8) + 256 + 16384 * cost + (walk and WALK or 0)
 end
 
--- Open dry ground with every step flagged: a drawn chord still crosses the narrow steps as one segment.
-local flag = install({
-	[10] = { [10] = { z = 20 } },
-	[11] = { [10] = { z = 20 }, [11] = { z = 20 } },
-	[12] = { [11] = { z = 20 } },
-})
-directed(flag, { [10 * C + 10] = 17, [11 * C + 10] = 20, [11 * C + 11] = 1 })
+-- Dry ground whose first step is flagged. water is a cell beside it, and which bit is set decides the rest.
 local land = 10 * C + 10
-flag.links[0].clearance = { [land * 64] = 2 ^ 8 }
-assert(
-	#G.smooth(flag, route({ { 10, 10 }, { 11, 10 }, { 11, 11 }, { 12, 11 } })) == 2,
-	"flagged dry steps pull into one segment"
-)
+local function flagged(bit, water)
+	local cells = {
+		[10] = { [10] = { z = 20 } },
+		[11] = { [10] = { z = 20 }, [11] = { z = 20 } },
+		[12] = { [11] = { z = 20 } },
+	}
+	if water then
+		cells[water[1]] = cells[water[1]] or {}
+		cells[water[1]][water[2]] = { z = 20, water = true }
+	end
+	local st = install(cells)
+	directed(st, { [land] = 17, [11 * C + 10] = 20, [11 * C + 11] = 1 })
+	st.links[0].clearance = { [land * 64] = bit }
+	return #G.smooth(st, route({ { 10, 10 }, { 11, 10 }, { 11, 11 }, { 12, 11 } }))
+end
+local CENTRE, BESIDE = 2 ^ 0, 2 ^ 8
+assert(flagged(BESIDE) == 2, "a step with no room beside its centre line pulls into one segment")
+assert(flagged(CENTRE) == 2, "a dry step whose centre line is not clear pulls into one segment")
+assert(flagged(CENTRE, { 14, 11 }) == 2, "water further off changes nothing")
+assert(flagged(CENTRE, { 9, 9 }) > 2, "beside water at the step's start, a flagged centre line is not crossed")
+assert(flagged(CENTRE, { 12, 10 }) > 2, "beside water at the step's end, a flagged centre line is not crossed")
+assert(flagged(BESIDE, { 9, 9 }) == 2, "beside water, a step with a clear centre line still pulls")
 
 -- A post at (11, 11) hides the entry at (12, 12) from the start, but the endpoint at (12, 10) lies in sight.
 local post = {}
@@ -123,6 +134,13 @@ untaken.links[0] = untaken.links[0] or {}
 untaken.links[0][10 * C + 10 + 1] = { linkEntry(1, 0, 1, true) }
 local aroundLink = G.smooth(untaken, route({ { 10, 10 }, { 10, 11 }, { 11, 11 }, { 12, 11 } }))
 assert(#aroundLink == 3 and aroundLink[2] == 2, "a pulled segment may not use a costed corner link")
+-- The same rule holds from an endpoint: an optional shortcut may not use the link, a required connector may.
+directed(untaken, { [land] = 4, [10 * C + 11] = 1, [11 * C + 11] = 1 })
+local function endpoint(real)
+	return G.toward(untaken, {}, 0, land, 10.4, 10.5, 11.5, 10.5, false, nil, 4 * CS, real)
+end
+assert(not endpoint(), "an optional endpoint segment may not use a costed corner link")
+assert(endpoint(true) == 0, "a required connector may use a costed corner link")
 
 -- Stacked floors: the grade point takes the walked upper floor's height (30), not the nearer base (14).
 local stacked = install3({

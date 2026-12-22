@@ -184,13 +184,16 @@ end
 ---@return SPFAPIPlace[]?
 local function Waypoints(points)
 	local waypoints = {}
-	for index, point in ipairs(points) do
-		local place = Input.Place(point)
-		if not place then
-			return nil
+	for _, point in ipairs(points) do
+		-- A grade point only holds the ground's height on the straight way to a bend.
+		if not point.grade then
+			local place = Input.Place(point)
+			if not place then
+				return nil
+			end
+			place.z = nil
+			waypoints[#waypoints + 1] = place
 		end
-		place.z = nil
-		waypoints[index] = place
 	end
 	return waypoints
 end

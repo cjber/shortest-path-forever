@@ -78,14 +78,28 @@ local points = walk()
 aimAt(points[1], points, points[4], "the arrow aims past cell bends, stopping before the step end")
 assert(ns.GuideTargets() == points[4], "the compass shares the arrow's visible aim")
 
--- A grade point only holds the ground's height on a straight stretch: the guide passes it, the compass never marks it.
+-- A grade point only holds the ground's height on a straight stretch: nothing that follows the walk stops at one.
 local graded = { point(10, 10), point(12, 10, 24), point(14, 10), point(14, 12, 24), point(14, 14), point(16, 14) }
 graded[2].grade, graded[4].grade = true, true
 driver.move(graded[1])
 ns.PointGuideArrow(graded)
 local turn, afterTurn = ns.GuideTargets()
 assert(turn == graded[3] and afterTurn == graded[5], "the compass marks turns, not changes of height")
-assert(ns.GuideState() == graded[2], "the guide still follows the ground's height")
+local onTurn, _, turnIndex = ns.GuideState()
+assert(onTurn == graded[3] and turnIndex == 3, "the guide rests on turns, not changes of height")
+local bends = env.ShortestPathForever.API.Guidance()
+assert(#bends.waypoints == 4 and bends.index == 2, "public guidance counts bends only")
+assert(bends.point.x == ns.APIInput.Place(graded[3]).x, "public guidance names the next bend")
+ns.db.arrowDirect = true
+turn, afterTurn = ns.GuideTargets()
+assert(turn == graded[3] and afterTurn == graded[5], "a direct arrow keeps the compass on turns")
+ns.db.arrowDirect = nil
+driver.move(point(14, 10.6))
+assert(ns.GuideState() == graded[5], "the guide passes a turn onto a leg that begins with a grade point")
+-- The arrow is only ever aimed at a turn whose own line was checked, never at one beyond a grade point.
+local rise = { point(10, 10), point(14, 10), point(15, 11), point(15.5, 11.5), point(16, 12, 26), point(17, 12, 26) }
+rise[4].grade = true
+aimAt(rise[1], rise, rise[3], "the arrow stops at the last turn it can check")
 aimAt(points[1], points, points[4], "the walk before it is followed again")
 local bend, source, index = ns.GuideState()
 assert(bend == points[2] and source == points and index == 2, "the canonical path and index still name the next bend")
@@ -171,6 +185,14 @@ for _, side in ipairs({ 11.4, 12.6 }) do
 	driver.move(point(side, 15))
 	assert(ns.GuideState() == missed[3], "either side of the outgoing leg can recover without a terrain decode")
 end
+-- A long outgoing leg split by grade points is still one leg.
+local split = { point(9, 10), point(12, 10), point(12, 13.5, 24), point(12, 17, 28) }
+split[3].grade = true
+driver.move(split[1])
+ns.PointGuideArrow(split)
+assert(ns.GuideState() == split[2], "the bend before a split leg is taken on approach")
+driver.move(point(12.6, 15))
+assert(ns.GuideState() == split[4], "a missed turn recovers beyond the leg's first grade point")
 -- Routes supplied on unsupported maps have no terrain to check. Preserve level-turn arrival there.
 local unmapped = { point(8, 10), point(20, 10), point(20, 22) }
 driver.move(unmapped[1])

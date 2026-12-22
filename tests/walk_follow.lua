@@ -6,8 +6,8 @@ local floor, abs, sqrt = math.floor, math.abs, math.sqrt
 
 local F = {}
 
--- A grade point records the ground's height along a segment. The segment is followed end to end without it, and its
--- height must be one of the surfaces that walk stands on in its cell.
+-- A grade point records the ground's height along a segment. The segment is followed end to end through it: the walk
+-- must stand at that height in its cell and go on from there.
 local function turns(points)
 	local out, grades = {}, {}
 	for _, p in ipairs(points) do
@@ -160,11 +160,24 @@ function F.new(ns)
 		return out
 	end
 
-	-- The cells segment a -> b crosses (fractional cell coordinates) in sight()'s order, from the set cur at (cx, cy).
-	-- step: both ends are exact nodes, so neighbouring cells are one move of the search. Its line may clip a corner
-	-- cell when a node stands off its cell's centre.
-	local function segment(st, cur, cx, cy, ax, ay, bx, by, jump, step, stood)
-		stood[cx * 100000 + cy] = within(st, cur, cx, cy)
+	-- Keep the surfaces at the height of any grade point drawn in cell (x, y), or nil and the failure.
+	local function graded(st, grades, cur, x, y)
+		for _, p in ipairs(grades) do
+			if floor((p.x - st.x0) / st.cs) == x and floor((p.y - st.y0) / st.cs) == y then
+				local m = near(within(st, cur, x, y), p.z, 1)
+				if #m == 0 then
+					return nil, { kind = "grade-level", z = p.z, have = heights(cur) }
+				end
+				cur, grades[p] = m, true
+			end
+		end
+		return cur
+	end
+
+	-- The cells segment a -> b crosses (fractional cell coordinates) in sight()'s order, from the set cur at (cx, cy),
+	-- through its grade points. step: both ends are exact nodes, so neighbouring cells are one move of the search. Its
+	-- line may clip a corner cell when a node stands off its cell's centre.
+	local function segment(st, cur, cx, cy, ax, ay, bx, by, jump, step, grades)
 		local tx, ty = floor(bx), floor(by)
 		-- The router marks the ledge of a fall or teleport. Its landing may be several cells away.
 		-- Require that directed link from a reachable launch node, then resume walking on its landing.
@@ -221,8 +234,17 @@ function F.new(ns)
 						to = heights(here),
 					}
 			end
-			cur, cx, cy = nxt, cx + mx, cy + my
-			stood[cx * 100000 + cy] = within(st, cur, cx, cy)
+			local bad
+			cx, cy = cx + mx, cy + my
+			cur, bad = graded(st, grades, nxt, cx, cy)
+			if not cur then
+				return nil, cx, cy, bad
+			end
+		end
+		for _, p in ipairs(grades) do
+			if not grades[p] then
+				return nil, cx, cy, { kind = "grade-off-segment", z = p.z }
+			end
 		end
 		return cur, cx, cy
 	end
@@ -247,23 +269,6 @@ function F.new(ns)
 	function M.check(map, points, z0, z1)
 		local grades
 		points, grades = turns(points)
-		local stood
-		local function graded(st, i)
-			for _, p in ipairs(grades[i] or {}) do
-				local x, y = floor((p.x - st.x0) / st.cs), floor((p.y - st.y0) / st.cs)
-				local list = stood[x * 100000 + y]
-				if not list or #near(list, p.z, 1) == 0 then
-					return {
-						kind = "grade-level",
-						seg = i,
-						x = p.x,
-						y = p.y,
-						z = p.z,
-						have = list and heights(list) or "none",
-					}
-				end
-			end
-		end
 		local st = Grid.State(map)
 		local n = #points
 		if n < 2 then
@@ -300,14 +305,10 @@ function F.new(ns)
 			if floor(ax) ~= cx or floor(ay) ~= cy then
 				ax, ay = cx + 0.5, cy + 0.5
 			end
-			stood = {}
-			local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, P[i][1], P[i][2], points[i - 1].jump, i > 2, stood)
+			local onto = grades[i] or {}
+			local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, P[i][1], P[i][2], points[i - 1].jump, i > 2, onto)
 			if not nxt then
 				return at(f, ex, ey, i)
-			end
-			local bad = graded(st, i)
-			if bad then
-				return bad
 			end
 			cur, cx, cy = nxt, ex, ey
 			if P[i][3] then
@@ -328,12 +329,8 @@ function F.new(ns)
 			return { kind = "goal-off-surface", x = points[n].x, y = points[n].y }
 		end
 		if not points[n - 1].jump and gx == cx and gy == cy and #near(cur, zEnd, ZTOL) > 0 then
-			stood = { [cx * 100000 + cy] = within(st, cur, cx, cy) }
-			local bad = graded(st, n)
-			if bad then
-				return bad
-			end
-			return nil
+			local _, bad = graded(st, grades[n] or {}, cur, cx, cy)
+			return bad and at(bad, cx, cy, n)
 		end
 		local ax, ay = P[n - 1][1], P[n - 1][2]
 		if floor(ax) ~= cx or floor(ay) ~= cy then
@@ -344,14 +341,9 @@ function F.new(ns)
 		if floor(P[n][1]) == gx and floor(P[n][2]) == gy then
 			bx, by = P[n][1], P[n][2]
 		end
-		stood = {}
-		local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, bx, by, points[n - 1].jump, false, stood)
+		local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, bx, by, points[n - 1].jump, false, grades[n] or {})
 		if not nxt then
 			return at(f, ex, ey, n)
-		end
-		local bad = graded(st, n)
-		if bad then
-			return bad
 		end
 		if #near(nxt, zEnd, ZTOL) == 0 then
 			return { kind = "goal-level", x = points[n].x, y = points[n].y, have = heights(nxt) }

@@ -197,17 +197,18 @@ local function NativeMarkerAt(point)
 	return not (C_SuperTrack.IsSuperTrackingUserWaypoint() and ns.WaypointUIPinOwned())
 end
 
--- The turn at or after path[i]. A grade point only holds the ground's height on the straight way to it.
+-- The index of the turn at or after path[i]. A grade point only holds the ground's height on the straight way to it, so
+-- the guide's index never rests on one.
 local function Turn(i)
 	while path[i] and path[i].grade do
 		i = i + 1
 	end
-	return path[i], i
+	return i
 end
 
 -- Direct bearing uses the destination on this map. Across maps, use the active leg's endpoint.
 local function Pointing(direct, map)
-	return direct and ((destination and destination.map == map and destination) or path[#path]) or (Turn(index))
+	return direct and ((destination and destination.map == map and destination) or path[#path]) or target
 end
 
 -- A shortcut still has to pass the canonical bends in order and stay within the walk's replan tolerance.
@@ -268,8 +269,8 @@ local function SightAim(x, y, map)
 	end
 	for i = last, index + 1, -1 do
 		local point = path[i]
-		if PassesBends(x, y, point, i) and ns.PathGrid.Sight(map, x, y, height, point) then
-			return i
+		if not point.grade and PassesBends(x, y, point, i) and ns.PathGrid.Sight(map, x, y, height, point) then
+			return point, i
 		end
 	end
 end
@@ -437,8 +438,7 @@ local function Update(elapsed)
 	if revision ~= updating then
 		return
 	end
-	local seen = not direct and SightAim(x, y, map)
-	local pointing = seen and Turn(seen) or Pointing(direct, map)
+	local pointing = (not direct and SightAim(x, y, map)) or Pointing(direct, map)
 	-- A marker Guide placed already leads; only a marker someone else drew needs reading back.
 	local sharedMarker = markerShown and not native and NativeMarkerAt(pointing)
 	local mode = not bearingOnly and ns.db.arrowLabel or nil
@@ -915,14 +915,24 @@ end
 -- Off the bend itself, advance a measured turn only when its shortcut is visible or the player has
 -- joined its outgoing leg. Comparing both legs keeps a nearby switchback from being passed at its foot.
 local function PassedBend(x, y, height)
-	local before, after = path[index - 1], path[index + 1]
+	local first, last = index - 1, Turn(index + 1)
+	while first > 1 and path[first].grade do
+		first = first - 1
+	end
+	local before, after = path[first], path[last]
 	local distance = (target.x - x) ^ 2 + (target.y - y) ^ 2
 	if
 		distance <= 1 or not (before and before.map == target.map and after.map == target.map and target.z and after.z)
 	then
 		return distance <= PASSED ^ 2 and SameFloor(height, target.z)
 	end
-	local outgoing, z = ProjectLeg(target, after, x, y)
+	local outgoing, z = ProjectLeg(target, path[index + 1], x, y)
+	for i = index + 2, last do
+		local off, floor = ProjectLeg(path[i - 1], path[i], x, y)
+		if off < outgoing then
+			outgoing, z = off, floor
+		end
+	end
 	local onNext = outgoing < ProjectLeg(before, target, x, y) and SameFloor(height, z)
 	if onNext then
 		if outgoing <= 1 then
@@ -970,7 +980,7 @@ function ns.AdvanceGuide()
 		and PassedBend(x, y, height)
 		and not BeforeCave(path[index - 1], target, x, y, map)
 	do
-		index = index + 1
+		index = Turn(index + 1)
 		target = path[index]
 		advanced = true
 	end
@@ -1003,6 +1013,7 @@ function ns.RefreshGuideStops()
 			end
 		end
 	end
+	index = path and Turn(index) or index
 	target = path and path[index]
 	if path ~= previousPath or target ~= previousTarget then
 		caveTarget, caveInstruction = nil, nil
@@ -1178,16 +1189,18 @@ function ns.GuideTargets()
 	if path then
 		if ns.db.arrowDirect ~= true then
 			local x, y, _, map = ns.JourneyPosition()
-			local last = SightAim(x, y, map)
-			if last or target.z then
-				local aim, at = Turn(last or index)
-				return aim, not ns.db.guideStops and Turn(at + 1) or nil, stepEnd, destination
+			local aim, last = SightAim(x, y, map)
+			if aim or target.z then
+				return aim or target,
+					not ns.db.guideStops and path[Turn((last or index) + 1)] or nil,
+					stepEnd,
+					destination
 			end
 		end
 		if ns.db.guideStops then
 			return path[#path], nil, stepEnd, destination
 		end
-		return target, (Turn(index + 1)), stepEnd, destination
+		return target, path[Turn(index + 1)], stepEnd, destination
 	end
 end
 

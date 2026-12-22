@@ -1402,17 +1402,18 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 		local length = sqrt((points[i].x - points[i - 1].x) ^ 2 + (points[i].y - points[i - 1].y) ^ 2)
 		wetYards = wetYards + length * wet
 	end
-	points.wet = wetYards
 	-- A pulled segment keeps the ground's height: a point marked grade stands wherever the ground leaves the straight
 	-- slope from the last point by more than GRADE, always on a surface the segment crosses.
 	local shaped = { points[1] }
 	for i = 2, #points do
 		local a, b = points[i - 1], points[i]
 		local under = ground[i == #points and not snappedGoal and n + 1 or drawn[i]]
-		if under and a.z and b.z and not a.jump and not a.depthCut then
-			local passed, z, low, high = 0, a.z, -math.huge, math.huge
+		-- An end given without a height stands at its entry's.
+		local az, bz = a.z or P.z[drawn[i - 1]], b.z or P.z[drawn[i]]
+		if under and not a.jump and not a.depthCut then
+			local passed, z, low, high = 0, az, -math.huge, math.huge
 			for j = 1, #under + 1 do
-				local here = under[j] or { at = 1, z = b.z }
+				local here = under[j] or { at = 1, z = bz }
 				local slope = (here.z - z) / (here.at - passed)
 				if slope < low or slope > high then
 					local turn = under[j - 1]

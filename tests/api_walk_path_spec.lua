@@ -60,6 +60,7 @@ equal(job.cancelled, nil, "the estimate leaves the walk path running")
 local points = {
 	job.from,
 	{ map = 1, x = 0, y = -50, z = 27 },
+	{ map = 1, x = -20, y = -72.5, z = 40, grade = true }, -- a change of height on the way, not a bend
 	{ map = 1, x = -40, y = -95 },
 }
 path.finish(job, points, 117)
