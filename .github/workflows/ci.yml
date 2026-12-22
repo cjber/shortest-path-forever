@@ -311,7 +311,7 @@ jobs:
         run: python3 -m tools.forever_tools.gazette prepare "$RUNNER_TEMP/gazette-changelog.md"
       - name: Generate the Addon Gazette provider
         if: steps.gazette.outputs.run == 'true'
-        uses: simonjacknine/addongazette@2863392d383ed35a11b04737b9b8bbe2c6c6c49d # v1.4.2
+        uses: simonjacknine/addongazette@4404aa18782ab3368e593751cf937290fd1c04e0 # v1.5.0
         with:
           mode: generate
           packager: bigwigs
@@ -326,7 +326,7 @@ jobs:
           args: -d
       - name: Check the Addon Gazette provider in the ZIP
         if: steps.gazette.outputs.run == 'true'
-        uses: simonjacknine/addongazette@2863392d383ed35a11b04737b9b8bbe2c6c6c49d # v1.4.2
+        uses: simonjacknine/addongazette@4404aa18782ab3368e593751cf937290fd1c04e0 # v1.5.0
         with:
           mode: verify-zip
           packager: bigwigs

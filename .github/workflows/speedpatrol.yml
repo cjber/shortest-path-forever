@@ -44,7 +44,7 @@ jobs:
       - uses: cjber/forever-core/.github/actions/toolchain@bf018c8b0703221fb9d65773c4fb0b3b4b98b5db # main
         with:
           tools: lua
-      - uses: agent-labs-dev/speedpatrol@1f1a0596ced3acf1b6c961ff876e0e7a5bbe001d # v0
+      - uses: agent-labs-dev/speedpatrol@798fbfbe9fe7abc95ea9d17dc6948ee4208b36fa # v0
         with:
           benchmarks: planner.journey planner.hearth
           fail-on-regression: true
