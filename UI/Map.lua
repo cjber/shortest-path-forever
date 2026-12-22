@@ -488,7 +488,9 @@ local function MapDocks(mapID)
 		local x, y = MapPosition(ns.DockPoint(dockID), mapID)
 		local location = x and ns.DockLocation(dockID)
 		if
-			location
+			x
+			and y
+			and location
 			and (pad or ns.Docks[dockID].site or IsDockMap(location, mapID) or location.capitalUiMap == mapID)
 			and ns.DockShown(dockID)
 			and not ns.CompanionMaps.Suppresses(ns.DockKind(dockID), x, y, "dock", dockID)
@@ -694,7 +696,9 @@ function Portals:RefreshAllData()
 			local x, y = MapPosition(portal.from, mapID)
 			local location = x and ns.Locate(portal.from)
 			if
-				location
+				x
+				and y
+				and location
 				and (pad or IsDockMap(location, mapID))
 				and not ns.CompanionMaps.Suppresses("portal", x, y, "portal", portalID * 2 - 1)
 			then
