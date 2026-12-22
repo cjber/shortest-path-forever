@@ -14,8 +14,6 @@ local GOAL_TEMPLATE = "ShortestPathForeverGoalPinTemplate"
 local Strokes = ns.Strokes
 local DOT_TEXTURE = "Interface\\AddOns\\ShortestPathForever\\media\\Dot"
 local UNDER_ALPHA = 0.5
--- RouteTransports.lua fades its outlines with the same share.
-ns.RouteUnderAlpha = UNDER_ALPHA
 -- StopPin.lua's marks. On the minimap a hollow ring circles the game's own icon at a stop with a known mark.
 local RING_ATLAS, STOP_SIZE = "adventureguide-ring", ns.StopSize
 local MINIMAP_GOAL, MINIMAP_RING = 16, 22
@@ -91,8 +89,7 @@ end
 -- The route's pools on the world map (UI/Canvas.lua), made at load.
 ---@type SPFCanvasPool, SPFCanvasPool
 local linePins, goalPins
--- The journey's strokes are painted as soon as they are made, so the map pin and the minimap share one buffer.
-local journeyStrokes = Strokes.New()
+local minimapStrokes = Strokes.New()
 -- A surface with its line switched off still draws its goal mark, so both share one empty path list.
 local NO_PATHS = {}
 ---@class SPFMinimapRoute : Frame
@@ -125,44 +122,16 @@ local loading = false
 ---@type table<number, boolean>?
 local hoveredStops
 
--- Each map's world corners: { continent, x and y at the top left, x and y at the bottom right }.
-local corners = {}
-
-local function Corners(mapID)
-	if corners[mapID] == nil then
-		local continent, topLeft = C_Map.GetWorldPosFromMapPos(mapID, CreateVector2D(0, 0))
-		local other, bottomRight = C_Map.GetWorldPosFromMapPos(mapID, CreateVector2D(1, 1))
-		corners[mapID] = false
-		if continent and continent == other and topLeft and bottomRight then
-			local x0, y0 = topLeft:GetXY()
-			local x1, y1 = bottomRight:GetXY()
-			if x0 ~= x1 and y0 ~= y1 then
-				corners[mapID] = { continent, x0, y0, x1, y1 }
-			end
-		end
-	end
-	return corners[mapID]
-end
-
 -- A world point on this map, in map fractions. Under OpenMap's stitched map the point is placed on the stitched
 -- canvas instead, where 0..1 is the map the map frame is on and the view carries on past it into its neighbours, so
 -- the whole journey draws and not only the part of it on the host map. Otherwise lines are clipped to the map, so a
--- point past its edge still counts: the client projects only points it places on the map, and the rest follow from
--- the map's corners.
+-- point past its edge still counts.
 local function MapPosition(point, mapID)
 	local stitchedX, stitchedY = ns.OpenMapAddon.Canvas(point)
 	if stitchedX then
 		return stitchedX, stitchedY
 	end
-	local uiMap, position = C_Map.GetMapPosFromWorldPos(point.map, CreateVector2D(point.x, point.y), mapID)
-	if uiMap == mapID and position then
-		return position:GetXY()
-	end
-	local map = Corners(mapID)
-	if map and map[1] == point.map then
-		-- World x runs north and y west, so the map's x follows world y and its y follows world x.
-		return (point.y - map[3]) / (map[5] - map[3]), (point.x - map[2]) / (map[4] - map[2])
-	end
+	return ns.ProjectToMap(point, mapID)
 end
 
 -- Whether a MapPosition result is on the map as drawn: always over OpenMap's stitched map, whose view runs past the
@@ -182,6 +151,10 @@ local REDRAW_EVERY = 0.1
 local VIEW_MARGIN = 0.5
 -- How many legs past the current one the world map draws on a tour (NavigateRoute's tourLine).
 local TOUR_LATER_LEGS = 4
+
+-- The journey's line can take hundreds of strokes, more than one frame has time for, so the map's is painted for
+-- PAINT_MS a frame, with the clock read every PAINT_STEP strokes.
+local PAINT_MS, PAINT_STEP = 3, 8
 
 -- What Strokes.lua draws through, refilled for each drawing rather than rebuilt.
 ---@type SPFMapView
@@ -236,12 +209,20 @@ local function Pulse(owner)
 	end
 end
 
--- Each stroke on its own pooled pair of lines, the outline under the core; pairs left over are hidden.
+-- Each stroke on its own pooled pair of lines, the outline under the core; pairs left over are hidden. Painting starts
+-- at stroke `first` and, given a `finish` on debugprofilestop's clock, stops there; returns the stroke to go on from.
 ---@param owner SPFRoutePin|SPFMinimapRoute
 ---@param strokes SPFStrokes
-local function Paint(owner, strokes)
+---@param first integer
+---@param finish? number
+---@return integer?
+local function Paint(owner, strokes, first, finish)
 	local lines, underlines = owner.lines, owner.underlines
-	for index = 1, strokes.n do
+	for index = first, strokes.n do
+		if finish and index % PAINT_STEP == 0 and debugprofilestop() >= finish then
+			owner.used = math.max(owner.used, index - 1)
+			return index
+		end
 		local line, underline = lines[index], underlines[index]
 		if not line then
 			local layer = owner.strokeLayer or owner
@@ -265,7 +246,7 @@ local function Paint(owner, strokes)
 		line:SetEndPoint("TOPLEFT", owner, x2, y2)
 		line:Show()
 	end
-	for index = strokes.n + 1, #lines do
+	for index = strokes.n + 1, owner.used do
 		lines[index]:Hide()
 		underlines[index]:Hide()
 	end
@@ -319,17 +300,14 @@ end
 ---@field used number
 ---@field paths? SPFDrawPath[]
 ---@field drawMap? number
----@field drawWidth? number
----@field drawHeight? number
----@field drawScale? number
 ---@field elapsed? number -- since a zoom asked for a redraw
+---@field nextStroke? integer -- where painting goes on from next frame
 ---@field drawnLeft? number -- the map fractions the journey was last drawn in
 ---@field drawnRight? number
 ---@field drawnTop? number
 ---@field drawnBottom? number
 ---@field strokeLayer? SPFStrokeLayer
----@field strokes? SPFStrokes -- a pin that keeps its strokes between draws (RouteTransports.lua) has its own buffer
----@field UpdateAlpha? fun(self: SPFRoutePin)
+---@field strokes SPFStrokes
 local RoutePin = CreateFromMixins(MapCanvas.PinMixin)
 ns.RoutePinMixin = RoutePin
 
@@ -337,20 +315,44 @@ function RoutePin:OnLoad()
 	self:UseFrameLevelType("PIN_FRAME_LEVEL_QUEST_BLOB")
 	self:SetIgnoreGlobalPinScale(true)
 	self.lines, self.underlines, self.dots, self.used = {}, {}, {}, 0
+	self.strokes = Strokes.New()
 	if self.pool.passive then
 		StrokeLayer(self)
 	end
 end
 
+---@param self SPFRoutePin
+---@param elapsed number
+local function OnUpdate(self, elapsed)
+	if self.nextStroke then
+		self:PaintNext(debugprofilestop() + PAINT_MS)
+	end
+	if self.elapsed then
+		self.elapsed = self.elapsed + elapsed
+		if self.elapsed >= REDRAW_EVERY and not self.nextStroke then
+			self:Draw()
+		end
+	end
+end
+
+---@param finish number
+function RoutePin:PaintNext(finish)
+	self.nextStroke = Paint(self, self.strokes, self.nextStroke, finish)
+	if not self.nextStroke and self.strokeLayer then
+		self.strokeLayer:Show()
+	end
+	self:SetScript("OnUpdate", (self.nextStroke or self.elapsed) and OnUpdate or nil)
+end
+
 function RoutePin:Draw()
-	self:SetScript("OnUpdate", nil)
+	local finish = debugprofilestop() + PAINT_MS
 	local map = self:GetMap()
 	local canvas = map:GetCanvas()
-	self.drawMap, self.drawWidth, self.drawHeight, self.drawScale =
-		map:GetMapID(), --[[@as number]]
-		canvas:GetWidth(),
-		canvas:GetHeight(),
-		self:GetEffectiveScale()
+	if self.strokeLayer and self.drawMap ~= map:GetMapID() then
+		-- The line still shows the map before, so it waits unseen until it is whole.
+		self.strokeLayer:Hide()
+	end
+	self.drawMap = map:GetMapID() --[[@as number]]
 	self:SetSize(canvas:GetWidth(), canvas:GetHeight())
 	self:SetPosition(0.5, 0.5)
 	local info = C_Map.GetMapInfo(map:GetMapID() --[[@as number]])
@@ -378,16 +380,14 @@ function RoutePin:Draw()
 	end
 	self.drawnLeft, self.drawnRight, self.drawnTop, self.drawnBottom =
 		mapView.clipLeft, mapView.clipRight, mapView.clipTop, mapView.clipBottom
-	local strokes = self.strokes or journeyStrokes
-	Strokes.Map(strokes, self.paths, mapView)
-	Paint(self, strokes)
-	if self.strokes then
-		self:UpdateAlpha()
-	end
+	Strokes.Map(self.strokes, self.paths, mapView)
+	self.elapsed, self.nextStroke = nil, 1
+	self:PaintNext(finish)
 end
 
 function RoutePin:OnReleased()
 	self:SetScript("OnUpdate", nil)
+	self.elapsed, self.nextStroke = nil, nil
 	if self.strokeLayer then
 		StopPulse(self.strokeLayer)
 	end
@@ -397,48 +397,16 @@ end
 
 ---@param geometry SPFDrawPath[]
 function RoutePin:OnAcquired(geometry)
-	local same = self.strokes and self.paths and #self.paths == #geometry
-	if same then
-		for i, path in ipairs(geometry) do
-			if self.paths[i] ~= path then
-				same = false
-				break
-			end
-		end
-	end
 	self.paths = geometry
-	local map, canvas = self:GetMap(), self:GetMap():GetCanvas()
-	local width, height, scale = canvas:GetWidth(), canvas:GetHeight(), self:GetEffectiveScale()
-	if
-		same
-		and self.drawMap == map:GetMapID()
-		and self.drawWidth == width
-		and self.drawHeight == height
-		and self.drawScale == scale
-	then
-		-- The pool clears anchors on release, even when the strokes remain reusable.
-		self:SetPosition(0.5, 0.5)
-		self:UpdateAlpha()
-		return
-	end
 	self:Draw()
-end
-
----@param self SPFRoutePin
----@param elapsed number
-local function RedrawWhenDue(self, elapsed)
-	self.elapsed = (self.elapsed or 0) + elapsed
-	if self.elapsed >= REDRAW_EVERY then
-		self:Draw()
-	end
 end
 
 -- A zoom asks on every frame it runs. The canvas already scales the strokes, so a redraw only puts their widths and
 -- the dots' spacing back on screen, and it can wait.
 function RoutePin:OnCanvasScaleChanged()
-	if not self:GetScript("OnUpdate") then
+	if not self.elapsed then
 		self.elapsed = 0
-		self:SetScript("OnUpdate", RedrawWhenDue)
+		self:SetScript("OnUpdate", OnUpdate)
 	end
 end
 
@@ -653,7 +621,7 @@ local function DrawMinimap(self)
 	if ns.db.minimapLine == false then
 		linePaths = NO_PATHS
 	end
-	local gx, gy, edge = Strokes.Minimap(journeyStrokes, linePaths, view)
+	local gx, gy, edge = Strokes.Minimap(minimapStrokes, linePaths, view)
 	if gx then
 		self.Goal:SetPoint("CENTER", self, "CENTER", gx * width / 2, gy * height / 2)
 		-- Off the minimap it only shows the way, a little faded, as the game's own tracked pin is at the minimap's
@@ -667,7 +635,7 @@ local function DrawMinimap(self)
 		end
 		self.Goal:Show()
 	end
-	Paint(self, journeyStrokes)
+	Paint(self, minimapStrokes, 1)
 	return true
 end
 

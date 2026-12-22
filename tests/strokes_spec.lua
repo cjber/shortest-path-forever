@@ -144,7 +144,7 @@ for i = 1, strokes.n do
 	check(strokes.dot[i] and close(length(strokes, i), DOT), "a dot is one diameter long")
 	check(strokes.width[i] == DOT and strokes.under[i] == DOT + RIM * 2, "a rim on every side")
 	check(close(math.sqrt(strokes.ux[i] ^ 2 + strokes.uy[i] ^ 2), RIM), "the rim reaches past each end too")
-	check(strokes.alpha[i] == 1 and strokes.color[i] == "walk" and strokes.route[i] == nil)
+	check(strokes.alpha[i] == 1 and strokes.color[i] == "walk")
 end
 -- Sizes are screen pixels: twice the scale halves them in the view's units.
 Strokes.Map(strokes, { bend }, mapView({ scale = 2 }))
@@ -311,11 +311,10 @@ do
 end
 
 -- Every other mode is a solid line in its colour, inside a darker outline two pixels wider.
-Strokes.Map(strokes, { { mode = "lift", points = bend.points, route = 7 } }, mapView())
+Strokes.Map(strokes, { { mode = "lift", points = bend.points } }, mapView())
 check(strokes.n == 2 and not strokes.dot[1] and strokes.color[1] == "lift", "one line per segment")
 check(strokes.x1[1] == 100 and strokes.y1[1] == -500 and strokes.x2[1] == 300 and strokes.y2[2] == -800)
 check(strokes.width[1] == 2 and strokes.under[1] == 4 and strokes.ux[1] == 0 and strokes.uy[1] == 0)
-check(strokes.route[1] == 7 and strokes.route[2] == 7, "a stroke names its path's route")
 local custom = {}
 Strokes.Map(strokes, { { mode = "walk", color = custom, points = bend.points } }, mapView())
 check(strokes.color[1] == custom, "a path's own colour wins")

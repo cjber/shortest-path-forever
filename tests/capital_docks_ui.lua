@@ -128,5 +128,18 @@ assert(pinFor(25) and pinFor(25):IsShown(), "the boat dock has a pin on Elwynn F
 show(1453)
 assert(pinFor(25), "and on Stormwind City, whose region holds it")
 
+-- Naming a point's zone asks the client several times, so opening a map names only the points on it.
+ns.db.portals, ns.db.mapFlightMasters = true, true
+local locate, elsewhere = ns.Locate, 0
+ns.Locate = function(point)
+	if not ns.MapPinPosition(point, mapID) then
+		elsewhere = elsewhere + 1
+	end
+	return locate(point)
+end
+show(1429)
+ns.Locate = locate
+assert(elsewhere == 0, "opening Elwynn Forest named " .. elsewhere .. " points on other maps")
+
 print("capital docks: the Grom'gol and Stormwind stops pin on their zone, with the capital only inside its region: ok")
 ]==]))()

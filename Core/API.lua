@@ -31,7 +31,7 @@ local CONTEXT_KEYS = {
 	"faction",
 	"class",
 	"otherFaction",
-	"waterWalking",
+	"waterCost",
 	"docks",
 	"routes",
 	"taxiNodes",
@@ -311,7 +311,7 @@ local function Options(from, to, policy)
 	end
 	-- Same multimodal planner and baked walks as the arrow's initial plan. Endpoint terrain searches
 	-- are asynchronous and deliberately omitted: this is an estimate, not a settled walking path.
-	options.cache, options.waterWalking = plannerCache, ns.JourneyWaterWalking()
+	options.cache, options.waterCost = plannerCache, ns.JourneyWaterCost()
 	for _, name in ipairs(CONTEXT_KEYS) do
 		if context[name] ~= options[name] then
 			changed = true

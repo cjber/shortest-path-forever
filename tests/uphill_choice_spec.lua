@@ -1,10 +1,19 @@
 -- Two equally fast walks around a corner. The incoming tile makes the final cluster use its reverse goal tree.
 local F = assert(loadfile("tests/nav_fixture.lua"))()
 local ns = {}
-for _, name in ipairs({ "PathGrid", "Path", "PathJobs" }) do
+assert(loadfile("Routing/PathGrid.lua"))("ShortestPathForever", ns)
+local G = ns.PathGrid
+-- The corner is read from the walk handed to Grid.smooth, since the drawn line can be pulled straight past it.
+local walked
+local smooth = G.smooth
+G.smooth = function(state, path, ends)
+	walked = path
+	return smooth(state, path, ends)
+end
+for _, name in ipairs({ "Path", "PathJobs" }) do
 	assert(loadfile("Routing/" .. name .. ".lua"))("ShortestPathForever", ns)
 end
-local G, Path = ns.PathGrid, ns.Path
+local Path = ns.Path
 local C, CS = 67, (1600 / 3) / 67
 local id = 49050
 local function point(x, y, z)
@@ -55,10 +64,12 @@ local function corner(options)
 	if options.down then
 		a, b = b, a
 	end
+	walked = nil
 	local points, cost = Path.FindSync(id, a, b, false, profile)
 	assert(points and math.abs(cost - (2 * CS + (options.inbound and 8 or 0))) < 1e-7, "the walking ETA stays exact")
-	for _, p in ipairs(points) do
-		local x, y = math.floor(p.x / CS), math.floor(p.y / CS)
+	assert(walked, "the walk reaches Grid.smooth")
+	for i = 1, #walked.x do
+		local x, y = walked.x[i], walked.y[i]
 		if x == 68 and y == 10 then
 			return "east"
 		end

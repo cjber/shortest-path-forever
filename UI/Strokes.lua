@@ -65,7 +65,6 @@ local minX, maxX, minY, maxY = 0, 1, 0, 1
 ---@field alpha number[]
 ---@field color colorRGBA[]
 ---@field dot boolean[] -- a breadcrumb, drawn with the dot texture
----@field route number[] -- the path's route, where it has one
 
 -- The world map at one zoom. Positions are map fractions; sizes are the painter's, so strokes anchor to it directly.
 ---@class SPFMapView
@@ -120,8 +119,8 @@ local lineWidth = THICKNESS
 local phase = 0
 -- Whether a dotted segment of the current path lies in the view.
 local inView
----@type number, number, number?
-local fade, later, route
+---@type number, number
+local fade, later
 -- Walk distance of the cave mouth, until its first regular breadcrumb has been considered.
 local entranceDistance
 -- Stop marks as x, y and reach, flat; near holds those the segment in hand passes.
@@ -152,7 +151,6 @@ function Strokes.New()
 		alpha = {},
 		color = {},
 		dot = {},
-		route = {},
 	}
 end
 
@@ -167,7 +165,7 @@ local function Begin(buffer, viewScale, small, stitched)
 	minX, maxX = wide and -math.huge or 0, wide and math.huge or 1
 	minY, maxY = minX, maxX
 	dot, dotRim, spacing = small and SMALL_DOT or DOT, RIM, small and SMALL_SPACING or SPACING
-	walked, fade, later, route, circleCount, gapped, lineWidth = 0, 1, 1, nil, 0, false, THICKNESS
+	walked, fade, later, circleCount, gapped, lineWidth = 0, 1, 1, 0, false, THICKNESS
 end
 
 local function Stroke(x1, y1, x2, y2, color, isDot, dotSize)
@@ -186,7 +184,7 @@ local function Stroke(x1, y1, x2, y2, color, isDot, dotSize)
 	out.x1[n], out.y1[n], out.x2[n], out.y2[n], out.ux[n], out.uy[n] = x1, y1, x2, y2, ux, uy
 	out.width[n] = (isDot and (dotSize or dot) or lineWidth) / scale
 	out.under[n] = (isDot and (dotSize or dot) + dotRim * 2 or lineWidth + 2) / scale
-	out.alpha[n], out.color[n], out.dot[n], out.route[n] = fade * later, color, isDot or false, route
+	out.alpha[n], out.color[n], out.dot[n] = fade * later, color, isDot or false
 end
 
 -- Clip segments, not vertices: a line can cross a zone with both endpoints outside it.
@@ -544,7 +542,7 @@ end
 
 -- The whole tour's walks, lowest tier first so the near ones lie on top, then the marks over them.
 local function DrawTour(left, right, bottom, top)
-	fade, route = 1, nil
+	fade = 1
 	for rank = 1, 4 do
 		lastX, lastY, lastDepth = nil, nil, false
 		local alpha = 1
@@ -751,7 +749,6 @@ function Strokes.Map(buffer, paths, view)
 	end
 	for pathIndex, path in ipairs(paths) do
 		local color = path.color or view.colors[path.mode]
-		route = path.route
 		fade = path.placeholder and 0.45 or 1
 		local behind = pathIndex > view.current
 		later = behind and (view.tour and TOUR_LATER_ALPHA or LATER_ALPHA) or 1

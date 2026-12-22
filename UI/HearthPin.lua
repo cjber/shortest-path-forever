@@ -158,7 +158,7 @@ function ns.HearthSaving(ready)
 	local options = ns.PlanContext.Options({ map = map, x = x, y = y }, goal)
 	-- A topology of this comparison's own: Planner.Plan mutates a cache between calls.
 	options.cache = {}
-	options.waterWalking = ns.JourneyWaterWalking()
+	options.waterCost = ns.JourneyWaterCost()
 	local teleports = options.teleports or {}
 	local listed = false
 	for _, place in ipairs(teleports) do

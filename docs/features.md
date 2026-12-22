@@ -39,7 +39,8 @@ For standalone RestedXP guides, open **RestedXP arrow** in Guidance and choose *
 - **Journey planner.** Click anywhere on the world map or minimap with your journey key held for the fastest way
   there from where you stand: walking, the flight points you know, boats and zeppelins with their live waits, lifts, the tram and
   portals, including a flight master you haven't found yet if walking to it pays off. Walks go through
-  tunnels and between a city's levels, such as Dun Algaz and the Undercity, and walks keep out of water, which is slow and risky, unless you have Water Walking or Levitate (the step asks you to cast it). The route is drawn
+  tunnels and between a city's levels, such as Dun Algaz and the Undercity, and walks swim only where that is quicker than going round at the speed you travel on land: more often on foot than on
+  a mount. With Water Walking or Levitate they cross water freely (the step asks you to cast it). The route is drawn
   on the map and minimap, walking legs dotted, and the steps sit in the objective tracker like a tracked
   quest. It replans as you move but only switches to a clearly faster way (a tenth quicker or 30 seconds sooner,
   whichever is the smaller saving), and stays aboard if you are already riding. **Guide**, on from the start

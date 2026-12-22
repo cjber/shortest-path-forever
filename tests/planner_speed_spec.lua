@@ -12,7 +12,7 @@ local function point(map, x, y)
 end
 
 local docks = { { map = 1, x = 100, y = 0 }, { map = 1, x = 6000, y = 0 } }
-local baked = { [1] = { ["dock1 dock2"] = { 5000 } } }
+local baked = { [1] = { ["dock1 dock2"] = { 5000, 5000, 5000 } } }
 
 local function options(from, to, speed, cache)
 	return {
@@ -76,7 +76,7 @@ end
 assert(slow.arrive > Plan(options(from, to, 14, cache)).arrive, "faster running arrives sooner")
 
 local water = options(from, to, 14, cache)
-water.waterWalking = true
+water.waterCost = 1
 assert(Plan(water), "the water walk plans")
 assert(cache.topology ~= topology, "a walk mode change rebuilds the graph")
 print("planner_speed_spec: ok")

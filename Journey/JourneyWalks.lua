@@ -36,7 +36,7 @@ local landings
 
 -- The same journey replanned from a few yards on: every leg goes the same way to the same place.
 function Walks.SameJourney(a, b, start, here)
-	if not (a and b) or a.waterMode ~= b.waterMode or #a.legs ~= #b.legs - start + 1 then
+	if not (a and b) or a.waterCost ~= b.waterCost or #a.legs ~= #b.legs - start + 1 then
 		return false
 	end
 	for index, leg in ipairs(a.legs) do
@@ -260,7 +260,7 @@ end
 -- replace them.
 ---@param planned SPFPlan?
 ---@param drawn SPFLeg[]?
----@param water boolean? whether walks may cross water
+---@param water number? what a yard of water costs in yards on land
 ---@param done fun()
 ---@param index integer? the leg being followed
 function Walks.Prepare(planned, drawn, water, done, index)
@@ -331,7 +331,7 @@ function Walks.Cancel()
 	pathJobs, walkPending, walkJobs, pendingWalks = {}, {}, {}, 0
 end
 
--- Measured in another water mode, or for a journey that is over.
+-- Measured at another water cost, or for a journey that is over.
 function Walks.Clear()
 	walkCache, walkOrder = {}, {}
 end
@@ -354,7 +354,7 @@ function Walks.ClearLandings()
 end
 
 -- The bind point moves, so its walks on to the fixed places cannot be baked like a class teleport's: each is searched
--- once per bind point and water mode, alongside the journey's own endpoint searches.
+-- once per bind point and water cost, alongside the journey's own endpoint searches.
 landings = {}
 
 ---@class SPFLanding
@@ -366,7 +366,7 @@ landings = {}
 ---@field job SPFPathJob
 
 ---@param place SPFTeleportPlace
----@param water boolean?
+---@param water number?
 ---@return SPFLanding?
 local function Landing(place, water)
 	if not (place.bind and ns.Path.HasData(place.map)) then
@@ -434,7 +434,7 @@ end
 -- journey need not wait for its walks to every flight point on the continent (#1154). callback, when given, runs once
 -- the search ends, or with speed once its frontier passes the walk that would tie `before`.
 ---@param teleports SPFTeleportPlace[]?
----@param water boolean?
+---@param water number?
 ---@param callback? fun()
 ---@param ready? table<number, number>
 ---@param before? number
@@ -466,7 +466,7 @@ end
 -- has not is at least the frontier's radius: LandingPending lets a plan go on once that bound rules the landing out,
 -- and the plan still sees the near walks that let a hearth win.
 ---@param teleports SPFTeleportPlace[]?
----@param water boolean?
+---@param water number?
 ---@return SPFWalkCost[]
 function Walks.Landings(teleports, water)
 	local walks = {}

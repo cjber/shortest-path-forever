@@ -855,3 +855,131 @@ do
 	assert(run.ns.NearbyServices.Nearest("innkeeper", { map = 1, x = 0, y = 0 }), "service pins have indexed spawns")
 	assert(#run.reported == 0)
 end
+
+-- A large catalogue's finish runs in its assembly coroutine, yields between bounded pieces of work, and keeps the
+-- previous complete catalogue visible until the new index, groups and town entries are published together.
+do
+	local function BigQuestieDB()
+		local lib = QuestieDB({ items = 0, npcs = 0 })
+		local items, npcs = {}, {}
+		for id = 1, 1200 do
+			items[id] = id
+		end
+		for id = 1, 600 do
+			npcs[id] = id
+		end
+		lib.Item.GetAllIds = function()
+			return items
+		end
+		lib.Item.GetAll = function(id)
+			return { { id % 400 + 1 }, 6, 2, "Arrow " .. id, 1, n = 5 }
+		end
+		lib.Npc.GetAllIds = function()
+			return npcs
+		end
+		lib.Npc.GetAll = function(id, fields)
+			if #fields == 1 then
+				return { { [12] = { { 40, 60 }, { 41, 61 } } }, n = 1 }
+			end
+			return { "NPC " .. id, "AH", id <= 400 and FLAGS.VENDOR or 0, "", n = 4 }
+		end
+		return lib
+	end
+
+	local clock = 0
+	local questie, Ready = QuestieAPI()
+	local run = Load({
+		lib = BigQuestieDB(),
+		questie = questie,
+		clock = function()
+			clock = clock + 1
+			return clock
+		end,
+	})
+	run.Login()
+	run.ns.NearbyServices.Request()
+	run.Run(false)
+	assert(run.ns.NearbyServices.State() == "ready", "the uncorrected read finishes first")
+
+	local services = run.ns.NearbyServices
+	local groupsBefore, placesBefore = #services.Groups(), #services.Index().arrows
+	assert(groupsBefore > 0 and placesBefore > 0, "the first read has a complete catalogue")
+	local heard = 0
+	services.OnReady(function()
+		heard = heard + 1
+	end)
+	assert(heard == 1, "a subscriber already hears the current index")
+	local function Probe()
+		if services.State() ~= "ready" then
+			return
+		end
+		assert(#services.Groups() == groupsBefore, "no partial groups are visible while the next read builds")
+		local arrows = services.Index().arrows
+		assert(arrows and #arrows == placesBefore, "no partial index is visible while the next read builds")
+	end
+
+	local realYield = coroutine.yield
+	local sorts, sortsSinceYield, maxSortsSinceYield, yieldsAfterSort = 0, 0, 0, 0
+	local sorting = false
+	run.env.table = setmetatable({
+		sort = function(list, compare)
+			sorting = true
+			sorts = sorts + 1
+			sortsSinceYield = sortsSinceYield + 1
+			if sortsSinceYield > maxSortsSinceYield then
+				maxSortsSinceYield = sortsSinceYield
+			end
+			return table.sort(list, compare)
+		end,
+	}, { __index = table })
+	run.env.coroutine = setmetatable({
+		yield = function(...)
+			if sorting then
+				yieldsAfterSort = yieldsAfterSort + 1
+				sortsSinceYield = 0
+			end
+			return realYield(...)
+		end,
+	}, { __index = coroutine })
+
+	Ready()
+	for _ = 1, 50000 do
+		if heard >= 2 then
+			break
+		end
+		run.Frame()
+		Probe()
+	end
+	assert(heard == 2 and services.State() == "ready", "Questie's late ready callback finishes its read")
+	assert(sorts >= 100, "the large catalogue sorted its vendor lists: " .. sorts)
+	assert(yieldsAfterSort > 0, "the finish yields instead of sorting every vendor in one frame")
+	assert(maxSortsSinceYield == 1, "vendor sorting yields between vendors: " .. maxSortsSinceYield)
+	Probe()
+	assert(#run.reported == 0, "nothing was thrown")
+end
+
+-- A level gained while the finish is spread over frames builds the class trainers and the town entries again, so the
+-- entries published are the ones for the trainers as they now stand.
+do
+	local run = Load({ lib = QuestieDB({ items = 0, npcs = 0 }), questie = QuestieAPI() })
+	local builds, adopted = 0, nil
+	run.ns.TownServicesBuild = function(_, _, step)
+		builds = builds + 1
+		if builds == 1 then
+			run.ns.NearbyRoles.OnTeachableChanged(20)
+		end
+		step()
+		return { build = builds }
+	end
+	run.ns.TownServicesAdopt = function(index, built)
+		adopted = { index = index, build = built.build }
+	end
+	run.Login()
+	run.ns.NearbyServices.Request()
+	run.Run(false)
+	assert(run.ns.NearbyServices.State() == "ready" and #run.reported == 0, "the read finishes")
+	assert(builds == 2 and adopted.build == 2, "a level-up mid-finish builds again: " .. builds)
+	assert(adopted.index == run.ns.NearbyServices.Index(), "the town entries belong to the published index")
+end
+
+print("nearby_questie: spread finish and atomic publication: ok")

@@ -52,7 +52,7 @@ equal(#answers, 0, "no synchronous callback")
 equal(#path.finds, 1, "one path job")
 local job = path.finds[1]
 equal(job.map, 1, "one walking map")
-equal(job.water, true, "explicit water walking")
+equal(job.water, 1, "explicit water walking")
 equal(job.hazards, nil, "plain walking")
 equal(path.batches[1].cancelled, nil, "the walk path leaves the estimate running")
 API.EstimateWalks("Owner", FROM, { TO }, estimate)
@@ -60,6 +60,7 @@ equal(job.cancelled, nil, "the estimate leaves the walk path running")
 local points = {
 	job.from,
 	{ map = 1, x = 0, y = -50, z = 27 },
+	{ map = 1, x = -20, y = -72.5, z = 40, grade = true }, -- a change of height on the way, not a bend
 	{ map = 1, x = -40, y = -95 },
 }
 path.finish(job, points, 117)
@@ -89,9 +90,9 @@ equal(draws, 0, "no guidance drawn")
 -- Replacement and cancellation also silence a late answer from the search.
 ns.water = true
 local first = API.WalkPath("Owner", FROM, TO, receive)
-equal(path.finds[2].water, true, "the player's spell applies by default")
+equal(path.finds[2].water, 1, "the player's spell applies by default")
 local second = API.WalkPath("Owner", FROM, TO, receive, { waterWalking = false })
-equal(path.finds[3].water, false, "an explicit false overrides the player's spell")
+equal(path.finds[3].water, ns.PlanContext.SwimCost(), "an explicit false overrides the player's spell")
 equal(path.finds[2].cancelled, true, "a new path replaces the old one for this owner")
 first()
 path.finish(path.finds[2], points, 117)

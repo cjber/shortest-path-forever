@@ -55,15 +55,22 @@ function ns.JourneyGuidance(project)
 		return nil, "none"
 	end
 	local waypoints = {}
+	local turn
 	for at = 1, #source do
-		local place = project(source[at])
-		if not place then
-			return nil, "unavailable"
+		-- A grade point only holds the ground's height on the straight way to a bend.
+		if not source[at].grade then
+			local place = project(source[at])
+			if not place then
+				return nil, "unavailable"
+			end
+			waypoints[#waypoints + 1] = place
 		end
-		waypoints[at] = place
+		if at == index then
+			turn = #waypoints
+		end
 	end
 	local point = project(target)
-	if not (point and index >= 1 and index <= #waypoints) then
+	if not (point and turn and turn >= 1) then
 		return nil, "unavailable"
 	end
 	-- A corpse run is the guidance under way while it lasts, and reports itself as the player's own, as Journey does.
@@ -80,6 +87,6 @@ function ns.JourneyGuidance(project)
 		leg = leg,
 		point = point,
 		waypoints = waypoints,
-		index = index,
+		index = turn,
 	}
 end
