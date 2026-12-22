@@ -120,7 +120,114 @@ local SECTION_LABELS = {
 	entrances = L["Dungeons and raids"],
 }
 
+-- A profession group's label is the client's localised name for its skill line, as the Professions book shows it.
+local function ProfessionName(skill)
+	local name = C_TradeSkillUI and C_TradeSkillUI.GetTradeSkillDisplayName(skill)
+	return name ~= "" and name or nil
+end
+
+-- Every NPC that has a spawn in one group, once, in a stable order.
+---@param places table<string, SPFNearbyPlace[]>
+---@param key string
+---@param step? fun()
+---@return integer[]
+local function GroupNPCs(places, key, step)
+	local seen, npcs = {}, {}
+	for _, place in ipairs(places[key] or {}) do
+		if not seen[place.id] then
+			seen[place.id] = true
+			npcs[#npcs + 1] = place.id
+		end
+		if step then
+			step()
+		end
+	end
+	table.sort(npcs)
+	return npcs
+end
+
+-- Every group of the list from an index, in the list's order, with each vendor's goods sorted. `step` runs after each
+-- piece, so the caller can spread the work over frames.
+---@param index table<string, SPFNearbyPlace[]>
+---@param vendorItems table
+---@param step fun()
+---@return SPFNearbyGroup[], table<string, SPFNearbyGroup>
+local function Build(index, vendorItems, step)
+	for _, byNpc in pairs(vendorItems) do
+		for _, items in pairs(byNpc) do
+			table.sort(items)
+			step()
+		end
+	end
+	local roles = ns.NearbyRoles
+	local list = {}
+	local byKey = {}
+	local function Add(group)
+		list[#list + 1] = group
+		byKey[group.key] = group
+		step()
+	end
+	local function NPCs(key)
+		return GroupNPCs(index, key, step)
+	end
+	for _, group in ipairs(VENDOR_GROUPS) do
+		Add({
+			section = "vendors",
+			key = group.key,
+			label = group.label,
+			icon = group.icon,
+			tracking = group.tracking,
+			npcs = NPCs(group.key),
+		})
+	end
+	roles.AddClassGroup(Add, NPCs)
+	roles.AddPortalGroup(Add, NPCs)
+	roles.AddWeaponGroup(Add, NPCs)
+	local skills, seen = {}, {}
+	for _, skill in pairs(ns.ProfessionTrainers or {}) do
+		if not seen[skill] then
+			seen[skill] = true
+			skills[#skills + 1] = skill
+		end
+	end
+	table.sort(skills)
+	step()
+	for _, skill in ipairs(skills) do
+		local label = ProfessionName(skill)
+		if label then
+			Add({
+				section = "trainers",
+				key = "profession:" .. skill,
+				skill = skill,
+				label = label,
+				icon = "Profession",
+				iconFile = ns.ProfessionIcons and ns.ProfessionIcons[skill],
+				-- A skill with no profession mark of its own wears the tracking sheet's profession book.
+				tracking = PROFESSION_TRACKING[skill] or "Profession",
+				npcs = NPCs("profession:" .. skill),
+			})
+		end
+	end
+	for _, service in ipairs(SERVICES) do
+		Add({
+			section = "services",
+			key = service.key,
+			label = service.label,
+			icon = service.icon,
+			art = service.art,
+			tracking = service.tracking,
+			tip = service.tip,
+			npcs = NPCs(service.key),
+		})
+	end
+	roles.AddBattlemasterGroup(Add, NPCs)
+	ns.NearbyEntrances.Add(index, Add)
+	return list, byKey
+end
+
 ns.NearbyGroups = {
+	Build = Build,
+	NPCs = GroupNPCs,
 	vendors = VENDOR_GROUPS,
 	services = SERVICES,
 	roles = ROLE_TRACKING,

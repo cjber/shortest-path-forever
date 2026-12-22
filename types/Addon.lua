@@ -52,6 +52,8 @@
 ---@field NearbyGroups SPFNearbyGroups the vendor and service groups the list and the map share (UI/NearbyGroups.lua)
 ---@field TownServiceChoices SPFTownServiceChoice[] the town services' four levels (UI/TownServiceFilters.lua)
 ---@field RefreshTownServices fun() redraws the town services on the world map (UI/TownServices.lua)
+---@field TownServicesBuild fun(index: table<string, SPFNearbyPlace[]>, groups: SPFNearbyGroup[], step?: fun()): SPFTownService[] builds the town layer's entries, yielding between places and entries when `step` is given (UI/TownServices.lua)
+---@field TownServicesAdopt fun(index: table<string, SPFNearbyPlace[]>, entries: SPFTownService[]) installs entries prepared for an index (UI/TownServices.lua)
 ---@field RefreshNearbyTab fun() shows or hides the Nearby services tab as the setting says (UI/ServicesPanel.lua)
 ---@field ServicesChanged? fun() clears and ranks Nearby services again when the panel is visible (UI/ServicesPanel.lua)
 ---@field ServicesRow SPFServicesRowAPI row builders and painting for the Nearby services panel (UI/ServicesRow.lua)
@@ -137,6 +139,8 @@
 ---@field tracking? string the client's minimap tracking atlas the world map's pins wear for the group
 ---@field tip? string a one-line explanation of what the group offers
 ---@class SPFNearbyGroups
+---@field Build fun(index: table<string, SPFNearbyPlace[]>, vendorItems: table, step: fun()): SPFNearbyGroup[], table<string, SPFNearbyGroup> every group of the list, and each by its key
+---@field NPCs fun(places: table<string, SPFNearbyPlace[]>, key: string, step?: fun()): integer[] every NPC with a spawn in a group, once
 ---@field vendors SPFVendorGroup[]
 ---@field services SPFServiceGroup[]
 ---@field roles table<string, string> the trainer and battlemaster groups' map atlases, by group key

@@ -28,6 +28,8 @@ local UPGRADE_ATLAS, UPGRADE_MARKUP = "bags-greenarrow", 12
 local index, vendorItems, groups, groupByKey, state = {}, {}, {}, {}, "idle"
 -- Every spawn of a class trainer of the player's class, outgrown or not: index.class is the share that can still teach.
 local classPlaces = {}
+-- How often the class trainers were asked for again, so a finish that spans frames sees a change made meanwhile.
+local classRefreshes = 0
 -- Every vendor item's name, so a search matches what a vendor sells and a row can name it.
 local itemNames = {}
 -- The level a tiered group's item needs, by item ID; 0 for none.
@@ -46,10 +48,16 @@ local function WhenReady(fn)
 	end
 end
 
--- Tells those callers the index is ready (again), or that it never will be.
-local function Notify()
-	for _, fn in ipairs({ unpack(waiting) }) do
+-- Tells those callers the index is ready (again), or that it never will be. With `step`, yields between them so a
+-- crowded ready frame stays within its slice.
+---@param step? fun()
+local function Notify(step)
+	local list = { unpack(waiting) }
+	for at, fn in ipairs(list) do
 		fn()
+		if step and at < #list then
+			step()
+		end
 	end
 end
 
@@ -426,100 +434,23 @@ local function VendorKeys(itemID, class, subClass)
 	end
 	return keys
 end
--- A profession group's label is the client's localised name for its skill line, as the Professions book shows it.
-local function ProfessionName(skill)
-	local name = C_TradeSkillUI and C_TradeSkillUI.GetTradeSkillDisplayName(skill)
-	return name ~= "" and name or nil
-end
--- Every NPC that has a spawn in one group, once, in a stable order.
-local function GroupNPCs(key)
-	local seen, npcs = {}, {}
-	for _, place in ipairs(index[key] or {}) do
-		if not seen[place.id] then
-			seen[place.id] = true
-			npcs[#npcs + 1] = place.id
-		end
-	end
-	table.sort(npcs)
-	return npcs
-end
 -- Keeps only the class trainers with something left to teach at `level` (the player's when nil).
+---@param places SPFNearbyPlace[]
 ---@param level number?
-local function FilterClass(level)
+---@param step? fun()
+---@return SPFNearbyPlace[]
+local function FilterClass(places, level, step)
 	level = level or (UnitLevel and UnitLevel("player"))
 	local kept = {}
-	for _, place in ipairs(classPlaces) do
+	for _, place in ipairs(places) do
 		if ROLES.CanTeachClass(place.id, level) then
 			kept[#kept + 1] = place
 		end
-	end
-	index.class = kept
-end
-local function BuildGroups()
-	for _, byNpc in pairs(vendorItems) do
-		for _, items in pairs(byNpc) do
-			table.sort(items)
+		if step then
+			step()
 		end
 	end
-	local list = {}
-	local byKey = {}
-	local function Add(group)
-		list[#list + 1] = group
-		byKey[group.key] = group
-	end
-	for _, group in ipairs(VENDOR_GROUPS) do
-		Add({
-			section = "vendors",
-			key = group.key,
-			label = group.label,
-			icon = group.icon,
-			tracking = group.tracking,
-			npcs = GroupNPCs(group.key),
-		})
-	end
-	ROLES.AddClassGroup(Add, GroupNPCs)
-	ROLES.AddPortalGroup(Add, GroupNPCs)
-	ROLES.AddWeaponGroup(Add, GroupNPCs)
-	local skills, seen = {}, {}
-	for _, skill in pairs(ns.ProfessionTrainers or {}) do
-		if not seen[skill] then
-			seen[skill] = true
-			skills[#skills + 1] = skill
-		end
-	end
-	table.sort(skills)
-	for _, skill in ipairs(skills) do
-		local label = ProfessionName(skill)
-		if label then
-			Add({
-				section = "trainers",
-				key = "profession:" .. skill,
-				skill = skill,
-				label = label,
-				icon = "Profession",
-				iconFile = ns.ProfessionIcons and ns.ProfessionIcons[skill],
-				-- A skill with no profession mark of its own wears the tracking sheet's profession book.
-				tracking = GROUPS.professions[skill] or "Profession",
-				npcs = GroupNPCs("profession:" .. skill),
-			})
-		end
-	end
-	for _, service in ipairs(SERVICES) do
-		Add({
-			section = "services",
-			key = service.key,
-			label = service.label,
-			icon = service.icon,
-			art = service.art,
-			tracking = service.tracking,
-			tip = service.tip,
-			npcs = GroupNPCs(service.key),
-		})
-	end
-	ROLES.AddBattlemasterGroup(Add, GroupNPCs)
-	ns.NearbyEntrances.Add(index, Add)
-	groupByKey = byKey
-	return list
+	return kept
 end
 -- The skill line of each profession slot given, ranked by its slot. An unlearned slot is nil.
 ---@param rank table<integer, integer>
@@ -583,15 +514,28 @@ end
 KEEP_FLAGS[#KEEP_FLAGS + 1] = "TRAINER"
 
 -- The index, from QuestieDB's rows: the vendor groups, the level tiers, and every service NPC's spawns, a slice a
--- frame. The rows are read in UI/NearbyQuestie.lua, which checks what QuestieDB answers.
+-- frame. The rows are read in UI/NearbyQuestie.lua, which checks what QuestieDB answers. Everything is built off to
+-- the side and published together, then the waiting consumers hear of it a slice at a time.
 local function Finish(newNames, newLevels, newIndex, newVendorItems)
+	local step = coroutine.yield
+	local newClassPlaces = newIndex.class or {}
+	local refreshes, newGroups, newGroupByKey, town
+	-- A level gained or a trainer's cap learned between two slices changes the class trainers, so it builds again.
+	repeat
+		refreshes = classRefreshes
+		newIndex.class = FilterClass(newClassPlaces, nil, step)
+		newGroups, newGroupByKey = GROUPS.Build(newIndex, newVendorItems, step)
+		town = ns.TownServicesBuild and ns.TownServicesBuild(newIndex, newGroups, step)
+	until refreshes == classRefreshes
 	itemNames, itemLevels, index, vendorItems = newNames, newLevels, newIndex, newVendorItems
 	tierLevel, tierCache = nil, {}
-	classPlaces = index.class or {}
-	FilterClass()
-	groups = BuildGroups()
+	classPlaces = newClassPlaces
+	groups, groupByKey = newGroups, newGroupByKey
+	if town then
+		ns.TownServicesAdopt(newIndex, town)
+	end
 	state = "ready"
-	Notify()
+	Notify(step)
 end
 
 local function Failed(err)
@@ -604,10 +548,6 @@ end
 ---@param read SPFNearbyQuestieRead?
 ---@param outcome string
 local function Read(read, outcome)
-	if read then
-		itemNames, itemLevels, index, vendorItems, groups = {}, {}, {}, {}, {}
-		tierLevel, tierCache = nil, {}
-	end
 	if
 		read
 		and ns.core.SafeCall("nearby services index", ns.NearbyIndex.Assemble, read, {
@@ -948,6 +888,7 @@ ns.NearbyServices = {
 -- A level-up or a trainer's newly learned cap can outgrow a class trainer: the built index re-filters its class group.
 ---@param level number?
 local function RefreshClass(level)
+	classRefreshes = classRefreshes + 1
 	if state ~= "ready" then
 		return
 	end
@@ -957,10 +898,10 @@ local function RefreshClass(level)
 		refreshed[key] = places
 	end
 	index = refreshed
-	FilterClass(level)
+	index.class = FilterClass(classPlaces, level)
 	local group = groupByKey.class
 	if group then
-		group.npcs = GroupNPCs("class")
+		group.npcs = GROUPS.NPCs(index, "class")
 	end
 	Notify()
 end
