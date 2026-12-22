@@ -91,13 +91,13 @@ for i = 2, #faint do
 	end
 end
 
--- A straight run across a raised platform must retain the ends of its ramps.
+-- A dry open run pulls straight; the platform's heights return as grade points from the crossed ground.
 P.x, P.y, P.z, P.w, P.t, P.k, P.n, P.r = {}, {}, {}, {}, {}, {}, {}, {}
 for x = 11, 17 do
 	add(x, 10)
 end
-P.z = { 20, 20, 22, 22, 22, 20, 20 }
-assert(table.concat(Grid.smooth(st, P), ",") == "1,2,3,5,6,7", "the drawn chord keeps the platform's grade changes")
+P.z = { 20, 20, 24, 24, 24, 20, 20 }
+assert(table.concat(Grid.smooth(st, P), ",") == "1,7", "a dry open run pulls straight")
 -- Run the same profile through the real endpoint checks, with endpoints away from their cell centres.
 local PLATFORM = 46
 local platform = {}
@@ -124,7 +124,13 @@ local heights = {}
 for i, p in ipairs(drawn) do
 	heights[i] = p.z
 end
-assert(table.concat(heights, ",") == "20,20,22,22,20,20", "the direct chord keeps the platform's grade changes")
+assert(table.concat(heights, ",") == "20,20,24,24,20,20", "the direct chord carries the platform's heights")
 local offset = assert(ns.Path.FindSync(PLATFORM, point(11.25, 10.25), point(17.75, 10.25)))
-assert(chord and #offset == 2, "a clear chord offset from the cell centres must stay straight")
+local corners = {}
+for _, p in ipairs(offset) do
+	if not p.grade then
+		corners[#corners + 1] = p
+	end
+end
+assert(chord and #corners == 2, "a clear chord offset from the cell centres must stay straight")
 print("road_smoothing_spec: ok")

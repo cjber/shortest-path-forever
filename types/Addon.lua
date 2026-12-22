@@ -175,6 +175,7 @@
 ---@field depth? number -- yards below terrain on this walk node
 ---@field depthCut? number -- fraction of the outgoing walk segment where terrain cover changes
 ---@field jump? number
+---@field grade? boolean -- a drawn height point on a segment, at the crossed surface's height (Path.lua)
 ---@field label? string
 ---@field details? string[] -- a stop's own detail lines, in the caller's order (API.lua)
 ---@field submitted? {map: number, x: number, y: number, z?: number} -- the place as the caller gave it, for stop observers (API.lua)

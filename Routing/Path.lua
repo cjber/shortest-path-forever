@@ -888,6 +888,9 @@ local function limitOver(P, first, last)
 	return P.factor and peak(P, P.factor, first, last, 1)
 end
 
+-- How far in yards the drawn height may leave the ground. Base heights are stored in steps of 2.
+local GRADE = 2
+
 -- Sliced A* and refinement share scratch trees; splitting adds hot-path calls and upvalues
 local function run(map, from, to, waterWalking, costOnly, hz, job)
 	if hz and hz.ConnectorWalk and hz.ConnectorWalk(from, to) then
@@ -1319,7 +1322,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 			P.t[n] - P.t[j] + goalTime
 		)
 	end
-	local keep, startDetour, goalDetour, links = smooth(st, P, {
+	local keep, startDetour, goalDetour, links, ground = smooth(st, P, {
 		sx = sx,
 		sy = sy,
 		gx = gx,
@@ -1400,6 +1403,36 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 		wetYards = wetYards + length * wet
 	end
 	points.wet = wetYards
+	-- A pulled segment keeps the ground's height: a point marked grade stands wherever the ground leaves the straight
+	-- slope from the last point by more than GRADE, always on a surface the segment crosses.
+	local shaped = { points[1] }
+	for i = 2, #points do
+		local a, b = points[i - 1], points[i]
+		local under = ground[i == #points and not snappedGoal and n + 1 or drawn[i]]
+		if under and a.z and b.z and not a.jump and not a.depthCut then
+			local passed, z, low, high = 0, a.z, -math.huge, math.huge
+			for j = 1, #under + 1 do
+				local here = under[j] or { at = 1, z = b.z }
+				local slope = (here.z - z) / (here.at - passed)
+				if slope < low or slope > high then
+					local turn = under[j - 1]
+					shaped[#shaped + 1] = {
+						map = map,
+						x = a.x + (b.x - a.x) * turn.at,
+						y = a.y + (b.y - a.y) * turn.at,
+						z = turn.z,
+						depth = a.depth and turn.depth,
+						grade = true,
+					}
+					passed, z, low, high = turn.at, turn.z, -math.huge, math.huge
+				end
+				low = max(low, (here.z - GRADE - z) / (here.at - passed))
+				high = min(high, (here.z + GRADE - z) / (here.at - passed))
+			end
+		end
+		shaped[#shaped + 1] = b
+	end
+	shaped.wet, points = wetYards, shaped
 	-- Smoothing only changes drawing: planning and FindMany use the same hazard-selected graph route and real cost.
 	return points, cost
 end

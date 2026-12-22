@@ -77,6 +77,16 @@ install()
 local points = walk()
 aimAt(points[1], points, points[4], "the arrow aims past cell bends, stopping before the step end")
 assert(ns.GuideTargets() == points[4], "the compass shares the arrow's visible aim")
+
+-- A grade point only holds the ground's height on a straight stretch: the guide passes it, the compass never marks it.
+local graded = { point(10, 10), point(12, 10, 24), point(14, 10), point(14, 12, 24), point(14, 14), point(16, 14) }
+graded[2].grade, graded[4].grade = true, true
+driver.move(graded[1])
+ns.PointGuideArrow(graded)
+local turn, afterTurn = ns.GuideTargets()
+assert(turn == graded[3] and afterTurn == graded[5], "the compass marks turns, not changes of height")
+assert(ns.GuideState() == graded[2], "the guide still follows the ground's height")
+aimAt(points[1], points, points[4], "the walk before it is followed again")
 local bend, source, index = ns.GuideState()
 assert(bend == points[2] and source == points and index == 2, "the canonical path and index still name the next bend")
 local guidance = env.ShortestPathForever.API.Guidance()

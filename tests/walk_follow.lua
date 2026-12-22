@@ -6,6 +6,22 @@ local floor, abs, sqrt = math.floor, math.abs, math.sqrt
 
 local F = {}
 
+-- A grade point records the ground's height along a segment. The segment is followed end to end without it, and its
+-- height must be one of the surfaces that walk stands on in its cell.
+local function turns(points)
+	local out, grades = {}, {}
+	for _, p in ipairs(points) do
+		if p.grade then
+			local list = grades[#out + 1] or {}
+			grades[#out + 1] = list
+			list[#list + 1] = p
+		else
+			out[#out + 1] = p
+		end
+	end
+	return out, grades
+end
+
 function F.new(ns)
 	local Grid = ns.PathGrid
 	local ZTOL, SNAP = Grid.ZTOL, Grid.SNAP
@@ -147,7 +163,8 @@ function F.new(ns)
 	-- The cells segment a -> b crosses (fractional cell coordinates) in sight()'s order, from the set cur at (cx, cy).
 	-- step: both ends are exact nodes, so neighbouring cells are one move of the search. Its line may clip a corner
 	-- cell when a node stands off its cell's centre.
-	local function segment(st, cur, cx, cy, ax, ay, bx, by, jump, step)
+	local function segment(st, cur, cx, cy, ax, ay, bx, by, jump, step, stood)
+		stood[cx * 100000 + cy] = within(st, cur, cx, cy)
 		local tx, ty = floor(bx), floor(by)
 		-- The router marks the ledge of a fall or teleport. Its landing may be several cells away.
 		-- Require that directed link from a reachable launch node, then resume walking on its landing.
@@ -205,6 +222,7 @@ function F.new(ns)
 					}
 			end
 			cur, cx, cy = nxt, cx + mx, cy + my
+			stood[cx * 100000 + cy] = within(st, cur, cx, cy)
 		end
 		return cur, cx, cy
 	end
@@ -227,6 +245,25 @@ function F.new(ns)
 	-- points: the drawn walk (interior points carry their surface's height); z0, z1: the ends' true heights. Returns
 	-- nil when the walk can be followed, else { kind, x, y, ... } at the first place it cannot.
 	function M.check(map, points, z0, z1)
+		local grades
+		points, grades = turns(points)
+		local stood
+		local function graded(st, i)
+			for _, p in ipairs(grades[i] or {}) do
+				local x, y = floor((p.x - st.x0) / st.cs), floor((p.y - st.y0) / st.cs)
+				local list = stood[x * 100000 + y]
+				if not list or #near(list, p.z, 1) == 0 then
+					return {
+						kind = "grade-level",
+						seg = i,
+						x = p.x,
+						y = p.y,
+						z = p.z,
+						have = list and heights(list) or "none",
+					}
+				end
+			end
+		end
 		local st = Grid.State(map)
 		local n = #points
 		if n < 2 then
@@ -263,9 +300,14 @@ function F.new(ns)
 			if floor(ax) ~= cx or floor(ay) ~= cy then
 				ax, ay = cx + 0.5, cy + 0.5
 			end
-			local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, P[i][1], P[i][2], points[i - 1].jump, i > 2)
+			stood = {}
+			local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, P[i][1], P[i][2], points[i - 1].jump, i > 2, stood)
 			if not nxt then
 				return at(f, ex, ey, i)
+			end
+			local bad = graded(st, i)
+			if bad then
+				return bad
 			end
 			cur, cx, cy = nxt, ex, ey
 			if P[i][3] then
@@ -286,6 +328,11 @@ function F.new(ns)
 			return { kind = "goal-off-surface", x = points[n].x, y = points[n].y }
 		end
 		if not points[n - 1].jump and gx == cx and gy == cy and #near(cur, zEnd, ZTOL) > 0 then
+			stood = { [cx * 100000 + cy] = within(st, cur, cx, cy) }
+			local bad = graded(st, n)
+			if bad then
+				return bad
+			end
 			return nil
 		end
 		local ax, ay = P[n - 1][1], P[n - 1][2]
@@ -297,9 +344,14 @@ function F.new(ns)
 		if floor(P[n][1]) == gx and floor(P[n][2]) == gy then
 			bx, by = P[n][1], P[n][2]
 		end
-		local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, bx, by, points[n - 1].jump)
+		stood = {}
+		local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, bx, by, points[n - 1].jump, false, stood)
 		if not nxt then
 			return at(f, ex, ey, n)
+		end
+		local bad = graded(st, n)
+		if bad then
+			return bad
 		end
 		if #near(nxt, zEnd, ZTOL) == 0 then
 			return { kind = "goal-level", x = points[n].x, y = points[n].y, have = heights(nxt) }
@@ -320,6 +372,7 @@ function F.new(ns)
 	-- drawn cell centers. Credit that measured difference when checking the horizontal lower bound. Interior points
 	-- name exact nodes; a segment that is no link of one step is no credit, but a marked drop must have its link.
 	function M.linkCredit(st, points)
+		points = turns(points)
 		local credit = 0
 		local ks, nodes, costs = {}, {}, {}
 		for i = 2, #points - 2 do
