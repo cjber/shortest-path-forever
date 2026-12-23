@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cjber/forever-core/.github/actions/store-drift@417f5428288fda0d012762e8e94e87d6dfd2135a # main
+      - uses: cjber/forever-core/.github/actions/store-drift@bef9a85a882c1bbf50539d3fccaba6ce75b7d939 # main
         with:
           curseforge-api-key: ${{ secrets.CURSEFORGE_CORE_API_KEY }}
           modrinth-token: ${{ secrets.MODRINTH_TOKEN }}
