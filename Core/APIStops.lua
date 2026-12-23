@@ -69,12 +69,13 @@ function Stops.State(route)
 end
 
 -- A stop naming the NPC it reaches (Nearby services) takes the height of that NPC's QuestieDB spawn when it stands over
--- or under another surface, keeping the walk on its floor rather than the floor its map names. Nearby measures its
--- walks to the same point.
+-- or under another surface, keeping the walk on its floor. Nearby measures its walks to the same point.
 ---@param point SPFPoint
 ---@return SPFPoint
 function ns.OnSpawnFloor(point)
-	point.z = ns.SpawnHeight(point.map, point.x, point.y, SPAWN_REACH) or point.z
+	if point.z == nil then
+		point.z = ns.SpawnHeight(point.map, point.x, point.y, SPAWN_REACH)
+	end
 	return point
 end
 
