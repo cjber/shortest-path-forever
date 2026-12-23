@@ -52,6 +52,7 @@ end
 -- SuperTrackablePinMixin's nudge), restoring it on release or when the pointer leaves. Only the art moves: the pin's
 -- anchor, size and hit rect stay put.
 
+local MapLayers = ns.MapLayers
 local Canvas = {}
 ns.Canvas = Canvas
 
@@ -87,6 +88,8 @@ local CURSOR_REACH = 12
 ---@field viewBottom? number
 ---@field gamepad boolean
 ---@field listeners fun(view: SPFCanvasView, what: string)[]
+---@field nextLayer? integer the listener told next, while an open or turn is being told (MapLayers.lua)
+---@field telling? string what those listeners are told
 ---@field pools table<string, SPFCanvasPool>
 local View = {}
 View.__index = View
@@ -168,12 +171,6 @@ function Canvas.ViewRect(map)
 	return left, left + width / scale / canvasWidth, top, top + height / scale / canvasHeight
 end
 
-local function Notify(view, what)
-	for _, listener in ipairs(view.listeners) do
-		ns.core.SafeCall("map canvas " .. what, listener, view, what)
-	end
-end
-
 -- Pins kept from before (a map shown again, a ping set on the map being turned to) follow the view first, and hear
 -- of a size or zoom that changed while the map was hidden or turned.
 ---@param view SPFCanvasView
@@ -210,7 +207,7 @@ local function Fire(view, what, sized, scaled)
 	if what ~= "hide" then
 		ApplyPins(view, sized, scaled)
 	end
-	Notify(view, what)
+	MapLayers.Tell(view, what)
 end
 
 -- Tells the layers of a size, zoom or drag. A size or zoom redraws with the new view already, so a drag beside one
@@ -378,9 +375,12 @@ local function Update(view)
 		ResetPending(view)
 		Tell(view, pendingSize, pendingScale, pendingMoved)
 	end
-	-- The map cursor hovers a pin within reach, and lets go of one it hovered; a pin the mouse is on stays hovered.
+	if view.nextLayer then
+		MapLayers.Continue(view)
+	end
+	-- The map cursor hovers a drawn pin within reach, and lets go of one it hovered; a pin the mouse is on stays hovered.
 	if view.gamepad and (not hovered or hoveredByCursor) then
-		local pin = PinAtCursor(view)
+		local pin = not view.nextLayer and PinAtCursor(view) or nil
 		if pin ~= hovered then
 			SetHovered(pin)
 			hoveredByCursor = pin ~= nil
@@ -580,7 +580,7 @@ function Canvas.SetFrozen(map, frozen)
 		view.frozen = nil
 		view.layer:SetShown(view.marksShown)
 		if map:IsVisible() then
-			Notify(view, "thaw")
+			MapLayers.Tell(view, "thaw")
 		end
 	end
 end
@@ -982,7 +982,7 @@ end
 ForeverMapMarkers = markers
 markers.ShortestPathForever = function(map)
 	local list, view = {}, views[map]
-	if not (view and view.shown and view.layer:IsShown()) then
+	if not (view and view.shown and view.layer:IsShown()) or view.nextLayer then
 		return list
 	end
 	for _, pool in pairs(view.pools) do

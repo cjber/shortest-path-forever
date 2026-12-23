@@ -1,39 +1,56 @@
 {
-  "input_digest": "aefd85b4b1e9b31f3c196079b1e605d7f1bd74530f1f0906410d3daf30b8b83a",
-  "runtime_sha256": "aefd85b4b1e9b31f3c196079b1e605d7f1bd74530f1f0906410d3daf30b8b83a",
-  "candidate": "e6ae67d9b3d91711863fc596162acfe219a1c51ee46be3f09bbb44e2f5d18701",
-  "client_build": "1.60.1.71542 (Interface 16001)",
+  "input_digest": "479c8c4e4ab63a41d03ddb8328adf7007e64703a10bf44154d250bdd607e0061",
+  "runtime_sha256": "479c8c4e4ab63a41d03ddb8328adf7007e64703a10bf44154d250bdd607e0061",
+  "candidate": "85c07b6c9e39d4c1200899ee891f84a1b0c8daf10f0daaaa85be9e21d73006a5",
+  "client_build": "1.60.1.71619 (Interface 16001)",
   "tested_artifact": "source-tree",
-  "source_commit": "8066ae9e2933965bb71bda7361609fb1cea72a79",
+  "source_commit": "9dfa46d49932740cdbe2856ed57cbd0681d64198",
   "flows": [
     {
-      "name": "window",
+      "name": "straight-walk",
       "steps": [
-        "/path"
+        "sha256:00ebb4734f64eb4bd2d225726aed9950f130015a38e02849abb871b888f9f9b5 straight-walk.lua"
       ],
       "result": "pass"
     },
     {
-      "name": "tracker",
+      "name": "turn-guidance",
       "steps": [
-        "sha256:04aaa8daa5f977c113098389bc4828af8ad6adc87cd432d399dca696d2fa8382 spf-way2.lua"
+        "sha256:a16938e1109472d389380584548a104cb714c220618e63f8b2a862ce096da750 turn-guidance.lua"
       ],
-      "inputs": [
-        {
-          "type": "/path way 44.0 62.0"
-        }
+      "result": "pass"
+    },
+    {
+      "name": "swim-walk",
+      "steps": [
+        "sha256:128134a1f42d70be5e79e7918a4a6e8d366b4ee16bae41bdfa96efaae27f0fed swim-walk.lua"
+      ],
+      "result": "pass"
+    },
+    {
+      "name": "nearby-services",
+      "steps": [
+        "sha256:fb96c6dc87e6a7eec2715a2a796f560c01dd04fe5970e8e75a62f37ddbcf25aa nearby-services.lua"
       ],
       "result": "pass"
     }
   ],
   "images": [
     {
-      "url": "https://gist.githubusercontent.com/cjber/ab6d4ffd4b999a33672743848dfee4ea/raw/4b63be9a31fec82703e7f17a6f1b86176bfb390c/1-window.png",
-      "sha256": "fc6f4696bd0b889dbda00e377bfc701eee64d76510df593ba0d803840ffa0c42"
+      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/1-straight-walk.png",
+      "sha256": "f5d10ea4039a9007cee8dd3130e7dbeb546fb567ddfa499e7ee9e4af419481cb"
     },
     {
-      "url": "https://gist.githubusercontent.com/cjber/ab6d4ffd4b999a33672743848dfee4ea/raw/4b63be9a31fec82703e7f17a6f1b86176bfb390c/2-tracker.png",
-      "sha256": "7b567e45c79f9f11a3bfef68849624f49beb73ac3c04e5a7cfd9b0d2a1c2b9c0"
+      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/2-turn-guidance.png",
+      "sha256": "47e18531fd30152c8d308eb23756fa6232a85d5a83f190ba5d1484eaf1dfd275"
+    },
+    {
+      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/3-swim-walk.png",
+      "sha256": "c197037ad3aaaa3f9110b3ce8de9ca484177259bb7c828cde725c0de0ed5c383"
+    },
+    {
+      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/4-nearby-services.png",
+      "sha256": "50d60dad73fbb1ae3bfee645db5c27ce99843fe4b5b27a726be0af8018fe362a"
     }
   ]
 }

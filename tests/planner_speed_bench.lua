@@ -21,7 +21,7 @@ end
 ns.known = known
 local function plan(from, to, speed, cache)
 	local options = ns.PlanContext.Options(from, to)
-	options.cache, options.walkSpeed, options.waterWalking = cache, speed, false
+	options.cache, options.walkSpeed, options.waterCost = cache, speed, false
 	local started = os.clock()
 	local result = ns.Planner.Plan(options)
 	return result, (os.clock() - started) * 1000

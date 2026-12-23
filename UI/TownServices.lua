@@ -208,12 +208,14 @@ end
 -- is indexed under each of its groups, so the key merges them into one pin per NPC per map rather than one per spawn.
 -- The read holds only NPCs this character's side can use (UI/NearbyQuestie.lua), and the index keeps a service in
 -- the other side's town only where no friendly town has it (UI/NearbyIndex.lua), so the map never sends the player
--- to the other faction's.
-local function Build()
-	local index, groups = ns.NearbyServices.Index(), ns.NearbyServices.Groups()
-	sourceIndex = index
-	entries, projections = {}, {}
-	local byKey = {}
+-- to the other faction's. `step` yields between places and entries so the catalogue prepares them in its own slice;
+-- without it the layer builds in one pass for an index it did not see prepared.
+---@param index table<string, SPFNearbyPlace[]>
+---@param groups SPFNearbyGroup[]
+---@param step? fun()
+---@return SPFTownService[]
+local function Build(index, groups, step)
+	local built, byKey = {}, {}
 	for _, group in ipairs(groups) do
 		if group.section ~= "entrances" then
 			for _, place in ipairs(index[group.key] or {}) do
@@ -231,22 +233,38 @@ local function Build()
 						spawns = {},
 					}
 					byKey[key] = entry
-					entries[#entries + 1] = entry
+					built[#built + 1] = entry
 				end
 				entry.spawns[#entry.spawns + 1] = place
 				-- Every spawn of the NPC is listed under the group, so the group joins the entry once.
 				if entry.groups[#entry.groups] ~= group then
 					entry.groups[#entry.groups + 1] = group
 				end
+				if step then
+					step()
+				end
 			end
 		end
 	end
-	for _, entry in ipairs(entries) do
+	for _, entry in ipairs(built) do
 		local spot = Middle(entry.spawns)
 		entry.spawns = nil
 		entry.world, entry.x, entry.y = spot.world, spot.x, spot.y
 		entry.capitalUiMap = Capital(spot.world)
+		if step then
+			step()
+		end
 	end
+	return built
+end
+
+-- Installs entries prepared for `index` and drops the map positions cached for the previous one.
+---@param index table<string, SPFNearbyPlace[]>
+---@param built SPFTownService[]
+local function Adopt(index, built)
+	sourceIndex = index
+	entries = built
+	projections = {}
 end
 
 ---@param entry SPFTownService
@@ -668,6 +686,7 @@ end
 ---@field shown? string which services show and at what size, so a change repaints pins whose clusters stay put
 ---@field points? SPFTownServicePoint[] the points the pins were drawn from
 ---@field view? string the zoom and canvas size the pins were drawn at
+---@field entries? SPFTownService[] the entries the pins were drawn from
 local Services = {}
 
 function Services:RemoveAllData()
@@ -701,12 +720,13 @@ function Services:RefreshAllData()
 		self.mapID = nil
 		return
 	end
-	local rebuilt = false
 	local index = nearby.Index()
 	if index ~= sourceIndex then
-		Build()
-		rebuilt = true
+		Adopt(index, Build(index, nearby.Groups()))
 	end
+	-- New entries can give an NPC another icon under the same key, so pins drawn from the last ones are painted again.
+	local rebuilt = self.entries ~= entries
+	self.entries = entries
 	local points = Points(mapID, level)
 	-- A pin takes its size when it is acquired, so a new size draws them all again, as a filter does.
 	local shown = selection.key .. ";" .. (ns.db.mapPinScale or 100)
@@ -804,8 +824,9 @@ function ns.TownServiceMinimapEntries()
 	if nearby.State() ~= "ready" then
 		return list
 	end
-	if nearby.Index() ~= sourceIndex then
-		Build()
+	local index = nearby.Index()
+	if index ~= sourceIndex then
+		Adopt(index, Build(index, nearby.Groups()))
 	end
 	for _, choice in ipairs(Select(level).chosen) do
 		local entry = choice.entry
@@ -840,6 +861,9 @@ function ns.AddTownServiceTooltip(entry)
 		key = entry.key,
 	})
 end
+
+ns.TownServicesBuild = Build
+ns.TownServicesAdopt = Adopt
 
 function ns.RefreshTownServices()
 	if servicePins then

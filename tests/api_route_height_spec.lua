@@ -156,13 +156,13 @@ assert(canceled.cancelled, "cancelling the route stops the pending walk measurem
 path.finish(canceled, 1200)
 assert(not answered, "the measurement's late answer does not emit a route")
 
-ns.JourneyWaterWalking = function()
+ns.JourneyWaterCost = function()
 	return false
 end
 assert(API.PlanRoute("Undercity", city, ruins, complete))
 path.runAll()
 assert(not answered, "the plan waits for its walks")
-ns.JourneyWaterWalking = function()
+ns.JourneyWaterCost = function()
 	return true
 end
 for _ = 1, 32 do

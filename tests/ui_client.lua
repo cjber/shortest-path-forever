@@ -14,6 +14,13 @@ _G.C_AddOns = {
 	end,
 }
 local uiScale = 1
+-- The client's CPU clock, in milliseconds. It stands still, so work with a frame budget ends in the frame it starts;
+-- a check that wants it spread sets how much each read costs.
+local cpuNow, cpuPerRead = 0, 0
+_G.debugprofilestop = function()
+	cpuNow = cpuNow + cpuPerRead
+	return cpuNow
+end
 local shiftDown, mouseFoci = true, {}
 local arrowFrame
 local posX, posY, posMap = -1005.6, -3841.6, 1

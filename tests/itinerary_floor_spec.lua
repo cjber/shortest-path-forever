@@ -1,5 +1,5 @@
 -- Later hops must not reuse a path to another floor at the same map coordinates.
-local queued, plans = {}, 0
+local queued, plans, price = {}, 0, 3
 local stops = {
 	{ map = 1, x = 10, y = 10, number = 1 },
 	{ map = 1, x = 20, y = 20, number = 2 },
@@ -37,6 +37,9 @@ local ns = {
 	end,
 	JourneyStatus = function() end,
 	JourneyReplanning = function() end,
+	JourneyWaterCost = function()
+		return price
+	end,
 	RefreshJourneyPreview = function() end,
 	EstimateLegs = function(from, to)
 		plans = plans + 1
@@ -97,4 +100,11 @@ stops[3] = { map = 1, x = 30, y = 30, number = 3 }
 settle()
 assert(plans == 6, "removing a destination height also invalidates its hop")
 assert(ns.JourneyPreview()[2].points[2].z == nil, "a heightless destination does not retain an old floor")
+
+-- A faster ride makes the same swims dearer, so every hop is worked out again.
+price = 2
+settle()
+assert(plans == 8, "another water cost replans both hops")
+settle()
+assert(plans == 8, "the same water cost keeps them")
 print("itinerary_floor_spec: passed")

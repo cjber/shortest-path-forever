@@ -317,7 +317,7 @@ do
 				return { arrive = options.withoutHearth and 20000 or 15000 }
 			end,
 		},
-		JourneyWaterWalking = function()
+		JourneyWaterCost = function()
 			return false
 		end,
 	}

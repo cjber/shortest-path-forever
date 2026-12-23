@@ -41,7 +41,7 @@ return function()
 	end
 	function Path.FindMany(map, from, targets, callback, water, reverse, progress, hazards)
 		local new = job(fake.batches, map, from, callback, water, hazards)
-		new.waterWalking = water
+		new.waterCost = water
 		new.targets, new.reverse, new.progress = targets, reverse, progress
 		new.costs, new.radius, new.revision = {}, 0, 0
 		return new

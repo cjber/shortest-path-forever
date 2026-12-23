@@ -278,14 +278,19 @@ function Flights:RefreshAllData()
 		end
 	end
 	for id, node in pairs(ns.TaxiNodes) do
-		local location = ns.Locate(node)
 		local x, y
 		if wide then
 			-- The visible rectangle can extend beyond the host map and include another continent.
 			x, y = ns.OpenMapAddon.Canvas(node)
 		end
-		if not x and location and ns.IsDockMap(location, mapID) then
+		local onCanvas = x ~= nil
+		if not onCanvas then
 			x, y = ns.MapPinPosition(node, mapID)
+		end
+		-- Naming a point's zone asks the client several times, so only the points on this map get that far.
+		local location = x and ns.Locate(node)
+		if location and not onCanvas and not ns.IsDockMap(location, mapID) then
+			location = nil
 		end
 		-- A class flight master is drawn only for its class, which always has it: it has no discovery.
 		if x and y and location and not nativeShown[id] and (not node.class or node.class == class) then

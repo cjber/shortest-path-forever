@@ -423,7 +423,7 @@ end
 ---@param leg SPFLeg
 ---@return string
 function ns.StepText(leg)
-	local _, spell = ns.JourneyWaterWalking()
+	local _, spell = ns.JourneyWaterCost()
 	return (StepText(leg, spell))
 end
 
@@ -439,7 +439,7 @@ function ns.StepRows(rows, plan, first, formatPlace, loading)
 	if plan.rideNote then
 		rows[#rows + 1] = { key = "ride-note", text = plan.rideNote, grey = true }
 	end
-	local _, spell = ns.JourneyWaterWalking()
+	local _, spell = ns.JourneyWaterCost()
 	local unsynced = ns.UnsyncedFlightPointRows(plan)
 	local reminder = ns.NewFlightPathReminderRow(plan, first)
 	if reminder and not (unsynced[1] and reminder.key == "unknown-flight-path") then

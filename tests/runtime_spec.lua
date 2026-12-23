@@ -59,7 +59,7 @@ end
 compare()
 options.faction = "Horde"
 compare()
-options.waterWalking, options.walkSpeed = true, 14
+options.waterCost, options.walkSpeed = 1, 14
 compare()
 options.baked = {}
 compare()

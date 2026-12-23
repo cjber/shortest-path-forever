@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_sim",
-    "revision": "49372d825573c0e20b4b13ab62a684703caa563c"
+    "revision": "e4513765a6edad7cda7f9fc609e481ce8f5a792a"
   },
   "files": {
     "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -23,7 +23,7 @@
     "natives.lua": "bed663c22173fbba91df42b08e74f15a9ad5f9edc4567f641bb5a8f2fb2f861d",
     "restrictions.txt": "9a0fade77d3f15663ab66e0bc1c645be23b7278869a9c941a8292689e9ebae58",
     "run.lua": "58cbf7c236542b5ddac3a4d4121d457f7c76f87b9d2e0f27d8aa6711ccd89aba",
-    "scenario.lua": "654afedb6143aedeff43a1e0940a4703da6fe749779e5f0d0dd236586008ea8a",
+    "scenario.lua": "ae21bc6ca6ad2d868af399bb622754d74ee3f4b4504a929ae1533262843e59ab",
     "sim.lua": "7b1e5f7eb06095f5219143a5f2efef1e0847727ff8878f9a60ce2b58b662715e",
     "stubgen.lua": "ff82e619af5c08966b4af6026fc2560a2535b5c05bbb0282d388e04147294c76",
     "stubs/Auctionator/Auctionator.lua": "86341db427d1a11728402a7afda87b0dc56f395e50087d015576fdb1db5fa72d",
@@ -36,7 +36,7 @@
     "stubs/TomTom/TomTom.toc": "45589ad54bd4e945ba7be394fcb3c7fb5e205b700135719a93cf773b3c21f843",
     "sync.py": "e4ae90eccb6678113b99aa83ad13088c14a595b31eef030717443115be9aa653",
     "taint.lua": "e2c84477eb744b24ba0fd2e4f951f756666afa89ef6f9b4a11a42147a965a92c",
-    "templates.lua": "9cd0f2d087e88a8273eea1556d7a13b8052fb638ae8f0fda9c32b354db27a15c",
+    "templates.lua": "48ca6b6a352f05dd7f58d10683e72b18b87145da62daf2d292c933f9996de283",
     "toc.lua": "0a12a89a407e9e43a9fa399cbcd80f2ca3729e07c890d2f5f108abb6b48ebc04",
     "tooltip.lua": "40c470b960fdfb372dd057f9ae46977d57ef993d964b49aa8afa82daef33aa99",
     "transform.lua": "72089fcc73027a9a1b421c84e5444625a336dcbdda42755d0d6d579dc51bbe7e",
@@ -44,7 +44,7 @@
     "veil.lua": "7e5deadc3d5714033d70e0a568096a1f08b196500f9692f3f185f11a8695aa36",
     "watch.lua": "a47223a177866d2b8bdef6042f00dd4f7f232944f44c6695adf8a903b3a45d96",
     "widgets.lua": "124f6ee990f45e1a30ce8bbba481e61ebbfb525cb96783c81ed292919d4916c4",
-    "world.lua": "924f5c558941ef2563e53f14319775a7791be8124e1811b2b929d0f74a19d6c7",
+    "world.lua": "e2813abe4b1e6b65fd073f544ea51457ab0a81e98a62da02c21a86e268f98680",
     "xml.lua": "2e914a32ccf48a66b12415b6f540d7df1767fd5abcc32a7425a2035232ff698d"
   }
 }

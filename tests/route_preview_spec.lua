@@ -68,17 +68,17 @@ end
 local find = ns.Path.Find
 -- The frames each later walk was queued and finished in.
 local walked = {}
-ns.Path.Find = function(map, from, to, callback, waterWalking)
+ns.Path.Find = function(map, from, to, callback, waterCost)
 	searched = searched + 1
 	if not debug.traceback():find("Journey/Itinerary.lua", 1, true) then
-		return find(map, from, to, callback, waterWalking)
+		return find(map, from, to, callback, waterCost)
 	end
 	local entry = { queued = frame }
 	walked[#walked + 1] = entry
 	return find(map, from, to, function(...)
 		entry.finished = frame
 		return callback(...)
-	end, waterWalking)
+	end, waterCost)
 end
 -- Redrawing every later hop is a frame's work of its own: never inside a search slice's callback, nor after a plan.
 ns.RefreshJourneyPreview = function()
@@ -163,7 +163,8 @@ end
 check(refreshed == 2, "within a second, drawn once for the first hop and once when every hop is ready")
 -- The replaced hop draws the walking map's own path between its two stops, not a straight stand-in line.
 local atStops, stopAt = ns.JourneyStops()
-local hopPath = assert(ns.Path.FindSync(atStops[stopAt].map, atStops[stopAt], atStops[stopAt + 1]))
+local hopPath =
+	assert(ns.Path.FindSync(atStops[stopAt].map, atStops[stopAt], atStops[stopAt + 1], (ns.JourneyWaterCost())))
 local replaced = #first.points == #hopPath
 for at = 1, #hopPath do
 	local drawn, found = first.points[at], hopPath[at]
