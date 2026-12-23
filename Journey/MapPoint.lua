@@ -5,18 +5,23 @@ if ns.broken then
 	return
 end
 
--- A map of a place under another one you can walk on: the height of its floor, and the height of the surface above
--- it. A click on the city's own map names the city floor under the spot, falling back to `floor` where the walking
--- grid holds none (#1660); a click on a map that lies over it names the surface above, since the same 2D spot there
--- holds both floors (#923). The Undercity's main floor is its flight master's (Data/Taxi.lua node 11), and the surface
--- above is the Ruins of Lordaeron, at the height of the three lift tops (Data/Transports.lua docks 1009, 1011 and
--- 1013). Ironforge is not listed: a click on its own map already ends on its city floor.
+-- A map of a place under another one you can walk on: the height of its floor, the height at which the surface
+-- over the city begins, and the height of the surface itself where a click on that map names it. A click on the
+-- city's own map names the city floor under the spot, falling back to `floor` where the walking grid holds none
+-- (#1660); a click on a map that lies over it names the surface above, since the same 2D spot there holds both
+-- floors (#923). The Undercity's main floor is its flight master's (Data/Taxi.lua node 11), and the surface above
+-- is the Ruins of Lordaeron, at the height of the three lift tops (Data/Transports.lua docks 1009, 1011 and 1013).
+-- Ironforge's main floor is 502, with ledges above it and the mountain over the city higher still; a click on Dun
+-- Morogh over it names no surface.
 ---@class SPFUnderground
 ---@field floor number
----@field surface number
+---@field ceiling number
+---@field surface number?
+---@field ledges boolean? floors stand above the main one, up to the ceiling
 ---@type table<number, SPFUnderground>
 local UNDERGROUND = {
-	[1458] = { floor = -43.1, surface = 55.718 },
+	[1455] = { floor = 502, ceiling = 545, ledges = true },
+	[1458] = { floor = -43.1, ceiling = 55.718, surface = 55.718 },
 }
 
 -- The height of the NPC or quest object spawn nearest (x, y) on map, within radius yards, when it stands over or
@@ -59,11 +64,13 @@ end
 ---@return SPFUnderground?
 local function StackOver(continent, world)
 	for id, stack in pairs(UNDERGROUND) do
-		local map, position = C_Map.GetMapPosFromWorldPos(continent, world, id)
-		if map == id and position then
-			local x, y = position:GetXY()
-			if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
-				return stack
+		if stack.surface then
+			local map, position = C_Map.GetMapPosFromWorldPos(continent, world, id)
+			if map == id and position then
+				local x, y = position:GetXY()
+				if x >= 0 and x <= 1 and y >= 0 and y <= 1 then
+					return stack
+				end
 			end
 		end
 	end
@@ -72,9 +79,10 @@ end
 -- The city floor under a spot on an underground map, when the walking grid holds one (#1660). Deeper quarters sit
 -- below the city's main floor (the Undercity's War Quarter and Apothecarium lie below the Trade Quarter ring), so
 -- keeping one height for the whole map pulls those clicks onto an upper walkway. Walks outward ring by ring up to
--- PathGrid.SNAP cells, matching PathGrid.snap: the first ring with a dry surface below the surface over the city
--- decides, keeping stack.floor when a floor is within ZTOL of it and otherwise taking the closest floor at most ZTOL
--- above it. Reads the cluster through Quiet so a click in a secure hook never yields.
+-- PathGrid.SNAP cells, matching PathGrid.snap: the first ring with a dry surface below the city's ceiling decides,
+-- keeping stack.floor when a floor is within ZTOL of it and otherwise taking the closest floor at most ZTOL above it,
+-- or any floor under the ceiling where the city has ledges. Reads the cluster through Quiet so a click in a secure
+-- hook never yields.
 ---@param continent number
 ---@param x number
 ---@param y number
@@ -96,7 +104,8 @@ local function FloorAt(continent, x, y, stack)
 		return nil
 	end
 	local C, ztol = st.C, Grid.ZTOL
-	local top, over = stack.floor + ztol, stack.surface - ztol
+	local over = stack.ceiling - ztol
+	local top = stack.ledges and over or stack.floor + ztol
 	local lx, ly = math.floor(lc / C), lc % C
 	local best, gap, dry
 	---@param node integer
