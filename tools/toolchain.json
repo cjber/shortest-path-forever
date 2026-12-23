@@ -95,6 +95,17 @@
         "tag": "v{version}"
       }
     },
+    "wowlua_ls": {
+      "version": "1.0.0",
+      "url": "https://github.com/TradeSkillMaster/wowlua-ls/releases/download/v{version}/wowlua_ls-x86_64-unknown-linux-gnu",
+      "sha256": "9264acab5246ee607e78c26caff0451fd4a02c4c7e93ceca10f1785229bea9d5",
+      "binary": "wowlua_ls",
+      "upstream": {
+        "kind": "github-release",
+        "repo": "TradeSkillMaster/wowlua-ls",
+        "tag": "v{version}"
+      }
+    },
     "gitleaks": {
       "version": "8.30.1",
       "url": "https://github.com/gitleaks/gitleaks/releases/download/v{version}/gitleaks_{version}_linux_x64.tar.gz",
