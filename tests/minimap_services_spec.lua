@@ -119,6 +119,9 @@ for i = 1, 4000 do
  many[i] = place(100 + i, "Banker " .. i, x, y, i % 4 == 0 and 1 or 2)
 end
 index = { bank = many, innkeeper = {} }
+local steps = 0
+local built = ns.TownServicesBuild(index, groups, function() steps = steps + 1 end)
+assert(#built == #many and steps >= 2 * #many, "a prepared build pauses after every place and every entry: " .. steps)
 ns.RefreshMinimapPins()
 local start = os.clock()
 for i = 1, 600 do

@@ -101,7 +101,8 @@ directed.fmt = 2
 local dk, dn, dt = G.toward(directed, {}, 0, water, 11.5, 10.5, 10.5, 10.5, false, nil, nil, true)
 assert(dk == nil and dn == false and dt == nil)
 
--- A shallow chord between centres can still leave the certified lines of its individual steps.
+-- A shallow chord between centres is pulled across dry steps whatever their clearance bits say, since those bits
+-- describe a step's centre line rather than whether the ground can be walked.
 local turn = install({
 	[10] = { [10] = { z = 20 } },
 	[11] = { [10] = { z = 20 }, [11] = { z = 20 } },
@@ -122,9 +123,10 @@ local pathPoints = {
 }
 assert(#G.smooth(turn, pathPoints) == 2, "wide dry steps permit smoothing on shallow chords")
 turn.links[0].clearance = { [land * 64] = 2 ^ 8 }
-assert(#G.smooth(turn, pathPoints) == 3, "a narrow step requires a chord on the certified line")
+assert(#G.smooth(turn, pathPoints) == 2, "a pulled segment may cross a narrow dry step")
 
--- A level approach turns onto a broad ramp. The diagonal between its ends only supports its centreline.
+-- A level approach turns onto a broad ramp. The drawn line crosses the ramp's flagged diagonal; the endpoint
+-- shortcut still respects the clearance bits.
 local ridge = install({
 	[10] = { [10] = { z = 20 } },
 	[11] = { [10] = { z = 20 }, [11] = { z = 24 } },
@@ -142,7 +144,7 @@ local function steering(nodes, heights)
 	end
 	return G.smooth(ridge, path)
 end
-assert(#steering({ land, water, crest }, { 20, 20, 24 }) == 3, "uphill guidance keeps the broad approach")
+assert(#steering({ land, water, crest }, { 20, 20, 24 }) == 2, "a dry pulled segment crosses the narrow rise")
 assert(#steering({ crest, water, land }, { 24, 20, 20 }) == 2, "the same centreline can be used downhill")
 assert(#steering({ land, crest }, { 20, 24 }) == 2, "a sole narrow climb stays usable")
 local budget = 2 * CS

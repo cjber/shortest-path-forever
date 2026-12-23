@@ -146,7 +146,7 @@ walking.auto, walking.finds = false, jobs
 driver.move({ map = 1, x = 300, y = 0 })
 corpseAt(0, 0)
 event("PLAYER_ALIVE")
-assert(#jobs == 1 and jobs[1].water == true, "one search, over water")
+assert(#jobs == 1 and jobs[1].water == 1, "one search, over water")
 assert(#drawn.legs[1].walkPoints == 2, "a straight line until it is found")
 local path = { { map = 1, x = 300, y = 0 }, { map = 1, x = 150, y = 60 }, { map = 1, x = 0, y = 0 } }
 walking.finish(jobs[1], path, 330)

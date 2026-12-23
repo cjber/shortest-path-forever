@@ -99,7 +99,7 @@ local function full(o)
 			targets[#targets + 1] = o.to
 		end
 		-- The same hazards as the journey's own searches: the other faction's towns are on every continent.
-		local costs = ns.Path.FindManySync(point.map, point, targets, o.waterWalking, reverse, o.hazards)
+		local costs = ns.Path.FindManySync(point.map, point, targets, o.waterCost, reverse, o.hazards)
 		for i, target in ipairs(targets) do
 			walks[#walks + 1] =
 				{ from = reverse and target or point, to = reverse and point or target, cost = costs[i] }
@@ -243,7 +243,7 @@ assert(#batches == count + 1 and not batches[#batches].reverse, "movement invali
 ns.water = true
 driver.update(5)
 drain()
-assert(#batches == count + 3 and batches[#batches].waterWalking, "water mode invalidates both searches")
+assert(#batches == count + 3 and batches[#batches].waterCost == 1, "water mode invalidates both searches")
 ns.ClearJourney()
 driver.begin(nearby, destination)
 drain()

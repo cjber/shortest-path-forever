@@ -20,7 +20,7 @@
       }
     },
     "bun": {
-      "version": "1.4.5",
+      "version": "1.5.0",
       "upstream": {
         "kind": "npm",
         "package": "bun"
@@ -92,6 +92,17 @@
       "upstream": {
         "kind": "github-release",
         "repo": "JohnnyMorganz/StyLua",
+        "tag": "v{version}"
+      }
+    },
+    "wowlua_ls": {
+      "version": "1.0.0",
+      "url": "https://github.com/TradeSkillMaster/wowlua-ls/releases/download/v{version}/wowlua_ls-x86_64-unknown-linux-gnu",
+      "sha256": "9264acab5246ee607e78c26caff0451fd4a02c4c7e93ceca10f1785229bea9d5",
+      "binary": "wowlua_ls",
+      "upstream": {
+        "kind": "github-release",
+        "repo": "TradeSkillMaster/wowlua-ls",
         "tag": "v{version}"
       }
     },

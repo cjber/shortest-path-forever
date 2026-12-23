@@ -58,7 +58,7 @@ local leg = {
 	walkDeferred = true,
 	estimated = false,
 }
-local plan = { legs = { leg }, waterMode = false }
+local plan = { legs = { leg }, waterCost = 1.5 }
 local ns = {
 	core = { Report = shared.ReportFor("ShortestPathForever") },
 	db = { journey = true, avoidHighZones = true, followRoads = false, roadDetour = 50, useWaterWalking = false },
@@ -110,7 +110,7 @@ contains(text, ("x %.17g y 2 z unknown"):format(leg.from.x))
 contains(text, "map 0 x 3 y 4 z 0")
 contains(text, "measured false, drawn false, placeholder true, deferred true; estimated cost false")
 contains(text, "format 3, cells 67, zstep 2, steep true, climbChecked true; revision unknown")
-contains(text, "Plan water walking: false")
+contains(text, "Plan water cost: 1.5")
 contains(text, "Avoided transport: 1\n  flight 1:2, 2:3 (Fly to Test)")
 assert(not text:find("Search first route", 1, true), "no timings before a journey search has any")
 -- The client's own timings, to compare with the simulator's: wall time, frames that ran path work, and their cost.
@@ -133,10 +133,10 @@ contains(text, "measured true, drawn true, placeholder unknown, deferred unknown
 leg.measured = false
 contains(report(), "measured false, drawn true")
 env.ShortestPathForeverPathData = nil
-ns.db.roadDetour, plan.waterMode, leg.estimated = nil, nil, nil
+ns.db.roadDetour, plan.waterCost, leg.estimated = nil, nil, nil
 text = report()
 contains(text, "roadDetour unknown")
-contains(text, "Plan water walking: unknown")
+contains(text, "Plan water cost: unknown")
 contains(text, "estimated cost unknown")
 contains(text, "Nav map 0: unknown")
 -- Completed walks must not crowd the active fifth leg out of the shared 1000-character section.

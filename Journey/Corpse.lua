@@ -89,7 +89,7 @@ local function Search(current, here)
 				leg.walkError = cost --[[@as string]]
 			end
 			Corpse.Steer()
-		end, true)
+		end, 1)
 		current.job = job
 	end
 end

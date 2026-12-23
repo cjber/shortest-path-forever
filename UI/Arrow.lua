@@ -134,10 +134,11 @@ local function SameFloor(height, z)
 end
 
 local function SegmentHeight(a, b, t)
-	if a.z and b.z then
-		return a.z + t * (b.z - a.z)
+	local az, bz = a.z or a.ground, b.z or b.ground
+	if az and bz then
+		return az + t * (bz - az)
 	end
-	return a.z or b.z
+	return az or bz
 end
 
 -- Distance to the closest point on this leg, and its interpolated floor height.
@@ -195,6 +196,15 @@ local function NativeMarkerAt(point)
 	end
 	-- Waypoint UI's step-end handover intentionally keeps both its marker and the route arrow (#1124).
 	return not (C_SuperTrack.IsSuperTrackingUserWaypoint() and ns.WaypointUIPinOwned())
+end
+
+-- The index of the turn at or after path[i]. A grade point only holds the ground's height on the straight way to it, so
+-- the guide's index never rests on one.
+local function Turn(i)
+	while path[i] and path[i].grade do
+		i = i + 1
+	end
+	return i
 end
 
 -- Direct bearing uses the destination on this map. Across maps, use the active leg's endpoint.
@@ -260,7 +270,7 @@ local function SightAim(x, y, map)
 	end
 	for i = last, index + 1, -1 do
 		local point = path[i]
-		if PassesBends(x, y, point, i) and ns.PathGrid.Sight(map, x, y, height, point) then
+		if not point.grade and PassesBends(x, y, point, i) and ns.PathGrid.Sight(map, x, y, height, point) then
 			return point, i
 		end
 	end
@@ -906,23 +916,36 @@ end
 -- Off the bend itself, advance a measured turn only when its shortcut is visible or the player has
 -- joined its outgoing leg. Comparing both legs keeps a nearby switchback from being passed at its foot.
 local function PassedBend(x, y, height)
-	local before, after = path[index - 1], path[index + 1]
+	local first, last = index - 1, Turn(index + 1)
+	while first > 1 and path[first].grade do
+		first = first - 1
+	end
+	local before, after = path[first], path[last]
 	local distance = (target.x - x) ^ 2 + (target.y - y) ^ 2
 	if
 		distance <= 1 or not (before and before.map == target.map and after.map == target.map and target.z and after.z)
 	then
 		return distance <= PASSED ^ 2 and SameFloor(height, target.z)
 	end
-	local outgoing, z = ProjectLeg(target, after, x, y)
+	local outgoing, z = ProjectLeg(target, path[index + 1], x, y)
+	for i = index + 2, last do
+		local off, floor = ProjectLeg(path[i - 1], path[i], x, y)
+		if off < outgoing then
+			outgoing, z = off, floor
+		end
+	end
 	local onNext = outgoing < ProjectLeg(before, target, x, y) and SameFloor(height, z)
 	if onNext then
 		if outgoing <= 1 then
 			return true
 		end
 		-- A missed turn may already be behind the player, even beyond its arrival radius.
-		-- Being closer to the next waypoint than to the bend puts the player in the far half of the outgoing leg.
+		-- The far half of the outgoing leg is past it, and so is anywhere on a long leg beyond the bend's own radius.
 		local remaining = (after.x - x) ^ 2 + (after.y - y) ^ 2
-		if remaining < distance and outgoing <= math.min(PASSED, ns.db.offPathTolerance or PASSED) ^ 2 then
+		if
+			(remaining < distance or distance > PASSED ^ 2)
+			and outgoing <= math.min(PASSED, ns.db.offPathTolerance or PASSED) ^ 2
+		then
 			return true
 		end
 	end
@@ -961,7 +984,7 @@ function ns.AdvanceGuide()
 		and PassedBend(x, y, height)
 		and not BeforeCave(path[index - 1], target, x, y, map)
 	do
-		index = index + 1
+		index = Turn(index + 1)
 		target = path[index]
 		advanced = true
 	end
@@ -994,6 +1017,7 @@ function ns.RefreshGuideStops()
 			end
 		end
 	end
+	index = path and Turn(index) or index
 	target = path and path[index]
 	if path ~= previousPath or target ~= previousTarget then
 		caveTarget, caveInstruction = nil, nil
@@ -1171,13 +1195,16 @@ function ns.GuideTargets()
 			local x, y, _, map = ns.JourneyPosition()
 			local aim, last = SightAim(x, y, map)
 			if aim or target.z then
-				return aim or target, not ns.db.guideStops and path[(last or index) + 1] or nil, stepEnd, destination
+				return aim or target,
+					not ns.db.guideStops and path[Turn((last or index) + 1)] or nil,
+					stepEnd,
+					destination
 			end
 		end
 		if ns.db.guideStops then
 			return path[#path], nil, stepEnd, destination
 		end
-		return target, path[index + 1], stepEnd, destination
+		return target, path[Turn(index + 1)], stepEnd, destination
 	end
 end
 

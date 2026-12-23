@@ -321,7 +321,7 @@ end
 ---@param ladders SPFBandLadders
 ---@return SPFBandAnchor?
 local function Anchor(token, map, x, y, ladders)
-	if not UnitExists(token) or UnitIsUnit(token, "player") or UnitIsPlayer(token) then
+	if not UnitExists(token) or UnitIsPlayer(token) then
 		return nil
 	end
 	if UnitIsDeadOrGhost(token) then

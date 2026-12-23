@@ -84,25 +84,25 @@ local function queries(root)
 				return false
 			end,
 		}
-		for _, waterWalking in ipairs({ false, true }) do
-			local hazards = waterWalking and weighted or nil
+		for _, waterCost in ipairs({ false, 1.5, 1 }) do
+			local hazards = waterCost and weighted or nil
 			for _, reverse in ipairs({ false, true }) do
-				ns.Path.FindMany(map, from, targets, capture, waterWalking, reverse, nil, hazards)
+				ns.Path.FindMany(map, from, targets, capture, waterCost, reverse, nil, hazards)
 				drain()
 				assert(type(answers[#answers][1][1]) == "number", "expected a reachable batch target")
 			end
 			for _, to in ipairs(targets) do
-				ns.Path.Find(map, from, to, capture, waterWalking, hazards)
+				ns.Path.Find(map, from, to, capture, waterCost, hazards)
 				drain()
-				ns.Path.FindCost(map, from, to, capture, waterWalking, hazards)
+				ns.Path.FindCost(map, from, to, capture, waterCost, hazards)
 				drain()
 			end
 		end
 	end
-	assert(#answers == 32, "expected every query to complete")
+	assert(#answers == 48, "expected every query to complete")
 	return answers
 end
 
 equal(journeys(baseline), journeys("."), "journeys")
 equal(queries(baseline), queries("."), "queries")
-print("Identical final routes for 6 journeys and exact outputs for 32 walking queries")
+print("Identical final routes for 6 journeys and exact outputs for 48 walking queries")

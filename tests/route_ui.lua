@@ -6,6 +6,19 @@ for _, part in ipairs({ "ui_client.lua", "ui_map.lua" }) do
 	local file = assert(io.open(dir .. "/" .. part))
 	source = source .. file:read("*a")
 	file:close()
+	if part == "ui_client.lua" then
+		source = source
+			.. [[
+_G.FarmHud = stubframe()
+FarmHud:Hide()
+FarmHud.cluster = stubframe()
+FarmHud.cluster:SetSize(500, 500)
+FarmHud.cluster.scale = 1.5
+function FarmHud:UpdateForeignAddOns(enabled)
+ self:SetShown(enabled)
+end
+]]
+	end
 end
 assert(loadstring(source .. [[
 setMapShown(true)
@@ -319,30 +332,106 @@ assert(mini.scripts.OnUpdate, "a poll that finds a change wakes it")
 -- The minimap marks the stop where the strokes' geometry puts it: 60 yards north of the player in a 200-yard view.
 assert(not mini.Goal.hidden and mini.Goal.anchor[2] == mini and mini.Goal.anchor[4] == 0, "the stop, straight ahead")
 assert(math.abs(mini.Goal.anchor[5] - 30) < 1e-9, "three tenths of the way to the rim")
+-- FarmHud moves direct minimap children to a placeholder before notifying route addons.
+local home = mini:GetParent()
+assert(home:GetParent() == Minimap, "FarmHud can move the outer frame without wrapping the route's methods")
+local dummy = stubframe()
+for _, size in ipairs({500, 400}) do
+ home:SetParent(dummy)
+ FarmHud.cluster:SetSize(size, size)
+ FarmHud:UpdateForeignAddOns(true)
+ assert(mini:GetParent() == FarmHud.cluster and mini:GetEffectiveScale() == 1.5, "the route inherits HUD scale")
+ assert(mini.Goal.parent == mini and math.abs(mini.Goal.anchor[5] - size * 0.15) < 1e-9, "goal follows HUD radius")
+ assert(mini.used > 0 and mini.lastWidth == size, "the route redraws on the HUD while stationary")
+ home:SetParent(Minimap)
+ FarmHud:UpdateForeignAddOns(false)
+ assert(mini:GetParent() == home and mini.lastWidth == 200 and mini:GetEffectiveScale() == 1, "normal map restored")
+end
 assert(api.Cancel("Test"))
 
--- Boat and zeppelin routes are painted hidden and shown by route while a dock is hovered, outlines at half strength.
-local transport = active.ShortestPathForeverTransportPinTemplate[1]
-assert(transport.used > 0 and not transport.strokeLayer, "transport routes are drawn, without the journey's pulse")
-local function showing()
- local count = 0
- for i = 1, transport.used do
-  local alpha = transport.lines[i].alpha
-  assert(transport.underlines[i].alpha == alpha * 0.5)
-  count = count + (alpha > 0 and 1 or 0)
- end
- return count
+-- Boat and zeppelin routes are drawn while a dock is hovered, and only that dock's.
+assert(not active.ShortestPathForeverTransportPinTemplate[1], "no transport route is drawn until a dock is hovered")
+local boats = {}
+for id, route in pairs(ns.Routes) do
+ if route.kind == "boat" and ns.RouteShown(route) then boats[#boats + 1] = id end
 end
-assert(showing() == 0, "hidden until a dock is hovered")
-ns.HoverTransportRoutes(transport, { [transport.paths[1].route] = true })
-local hovered = showing()
-assert(hovered > 0 and hovered < transport.used, "only the hovered dock's routes show")
--- Re-acquiring unchanged geometry keeps the strokes and their hover state without a redraw.
-local before = lineCreations
-refreshMap()
-assert(showing() == hovered and lineCreations == before)
-ns.HoverTransportRoutes(transport, nil)
-assert(showing() == 0, "and hide again")
+table.sort(boats)
+local dock = {}
+local boat = boats[1]
+ns.HoverTransportRoutes(dock, { [boat] = true })
+local transport = active.ShortestPathForeverTransportPinTemplate[1]
+assert(#transport.paths == #ns.Routes[boat].stops, "the hovered dock's route draws a leg from each of its docks")
+assert(not transport.strokeLayer, "without the journey's pulse")
+ns.HoverTransportRoutes({}, nil)
+assert(active.ShortestPathForeverTransportPinTemplate[1], "another dock's leave keeps them")
+ns.HoverTransportRoutes(dock, nil)
+assert(not active.ShortestPathForeverTransportPinTemplate[1], "and they go when the pointer leaves")
+assert(transport.used == 0 and not transport.lines[1].shown, "so the next dock hovered never shows them")
+
+-- Opening or turning a map is spread over frames: the layers take turns and the journey's line is painted a piece at a
+-- time, and neither shows until it is whole.
+do
+	posX, posY, posMap = 0, 0, 1
+	mapID, zoom = 1414, 1
+	assert(api.NavigateRoute("Spread", { { map = 1414, x = 0.7, y = 0.7, title = "Far" } }))
+	settle()
+	local view = ns.Canvas.Watch(WorldMapFrame)
+	local line = active[lineTemplate][1]
+	local whole = line.used
+	assert(whole > 32 and not line.nextStroke, "with time to spare the line is whole at once")
+	cpuPerRead = 2
+	setMapShown(false)
+	setMapShown(true)
+	assert(view.nextLayer and view.host.alpha == 0, "the layers still waiting keep the marks unseen")
+	assert(#ForeverMapMarkers.ShortestPathForever(WorldMapFrame) == 0, "and unlisted for other addons")
+	local frames = 1
+	while view.nextLayer do
+		mapTick()
+		frames = frames + 1
+	end
+	assert(frames > 2 and view.host.alpha == 1, "the marks show once every layer has drawn")
+	line = active[lineTemplate][1]
+	assert(line.nextStroke, "the line is not whole in the frame it starts")
+	frames = 0
+	while line.nextStroke do
+		line.scripts.OnUpdate(line, 0.016)
+		frames = frames + 1
+	end
+	assert(frames > 1 and line.used == whole and not line.scripts.OnUpdate, "it is whole some frames later, then rests")
+	for index, stroke in ipairs(line.lines) do
+		assert(stroke.shown == (index <= whole), "only the strokes in use show")
+	end
+
+	-- Once the client has agreed with a map's corners, its points are placed without asking it again.
+	local ask, asked = C_Map.GetMapPosFromWorldPos, 0
+	C_Map.GetMapPosFromWorldPos = function(...)
+		asked = asked + 1
+		return ask(...)
+	end
+	line:Draw()
+	C_Map.GetMapPosFromWorldPos = ask
+	assert(asked == 0, "a drawn map's points are not projected one by one")
+
+	-- A zoom in the middle of a paint waits for it, then redraws.
+	line:Draw()
+	line:OnCanvasScaleChanged()
+	assert(line.nextStroke and line.elapsed == 0, "the zoom leaves the paint going")
+	for _ = 1, 200 do
+		if line.scripts.OnUpdate then
+			line.scripts.OnUpdate(line, 0.016)
+		end
+	end
+	assert(not (line.nextStroke or line.elapsed or line.scripts.OnUpdate), "both the paint and the redraw end")
+
+	-- Another map's line is never seen on this one.
+	line.drawMap = 0
+	line:Draw()
+	assert(not line.strokeLayer:IsShown(), "a line for another map waits unseen")
+	line:PaintNext(math.huge)
+	assert(line.strokeLayer:IsShown(), "and shows whole")
+	cpuPerRead = 0
+	assert(api.Cancel("Spread"))
+end
 
 -- The walking line's colour is a preset: repainting reaches both painters without replanning the journey.
 posX, posY, posMap = 0, 0, 1414

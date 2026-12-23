@@ -11,8 +11,7 @@ A new cjber addon can run the copy core syncs into it before core's map lists th
 accepted, and the full check compares the vendored paths present in its checkout.
 
 A consumer whose addon lives below its repo root, beside a non-addon project, keeps every vendored file under the
-folder CONSUMER_ROOT names for it. Kiln Forever's CI therefore runs this script from the repository root with
-`python3 addon/KilnForever/tools/check_core_shared.py`, and it still finds `addon/KilnForever/<core path>`.
+folder CONSUMER_ROOT names for it.
 
 Only development tooling is copied now: the runtime files are ForeverCore's alone, and an addon loads it with
 `## OptionalDeps: ForeverCore`. The `--base` form runs on pull requests: a PR that edits a vendored copy by hand fails,
@@ -34,9 +33,8 @@ from urllib.parse import urlparse
 
 # A consumer with its addon below its repo root keeps each vendored file at `<folder>/<core path>`. Every other
 # consumer mirrors core's paths from its repository root.
-CONSUMER_ROOT = {"kiln-forever": "addon/KilnForever"}
+CONSUMER_ROOT = {}
 
-KILN_CONSUMERS = ("kiln-forever",)
 # The project rules reach every published addon in the suite.
 SUITE_CONSUMERS = (
     "adventure-guide-forever",
@@ -68,15 +66,11 @@ DEADCODE_CONSUMERS = (
     "natter-forever",
     "hud-forever",
 )
-# Kiln Forever runs the checker from its own CI, so it takes the checker but not the reusable workflow.
-CHECKER_CONSUMERS = SUITE_CONSUMERS + KILN_CONSUMERS
-
 # Consumer path: the repos that carry it. A consumer keeps each file at the same path as core, except where SOURCES
 # names the core file it is copied from. The visual-proof workflow is a repository-root file and is only distributed to
-# the eight published addons whose rulesets require it; kiln-forever keeps its addon and tools under addon/KilnForever
-# and no required `visual-proof` context, so copying a root workflow under that prefix would never run.
+# the published addons whose rulesets require it.
 VENDORED = {
-    "tools/check_core_shared.py": CHECKER_CONSUMERS,
+    "tools/check_core_shared.py": SUITE_CONSUMERS,
     "tools/check_client_load.py": SUITE_CONSUMERS,
     "tools/blizzard_fonts.txt": SUITE_CONSUMERS,
     "tools/check_slash_words.py": SUITE_CONSUMERS,
@@ -84,6 +78,7 @@ VENDORED = {
     "tools/check_menu_scroll.py": SUITE_CONSUMERS,
     # The suite's client-call lint, which every addon runs from its own tools/typecheck.sh.
     "tools/lint_client_calls.py": SUITE_CONSUMERS,
+    "tools/lint_wowlua.py": SUITE_CONSUMERS,
     "tools/check_font_glyphs.py": SUITE_CONSUMERS,
     # The suite's name: the shared addon is ForeverCore, one word, in every addon's text.
     "tools/check_core_name.py": SUITE_CONSUMERS,
@@ -92,9 +87,9 @@ VENDORED = {
     # The pin manifest, the Python tool project and its lock: every consumer's vendored scripts and CI read them.
     # They sit under tools/, the folder .pkgmeta already ignores, so a vendored development file never changes the
     # package selection or invalidates a recorded visual proof.
-    "tools/toolchain.json": SUITE_CONSUMERS + KILN_CONSUMERS,
-    "tools/pyproject.toml": SUITE_CONSUMERS + KILN_CONSUMERS,
-    "tools/uv.lock": SUITE_CONSUMERS + KILN_CONSUMERS,
+    "tools/toolchain.json": SUITE_CONSUMERS,
+    "tools/pyproject.toml": SUITE_CONSUMERS,
+    "tools/uv.lock": SUITE_CONSUMERS,
     # Dependabot's config, identical in every addon. Its patch and minor updates auto-merge through core's one
     # .github/workflows/dependabot-merge.yml, so no workflow is vendored for it.
     ".github/dependabot.yml": SUITE_CONSUMERS,
@@ -132,6 +127,7 @@ CORE_REPO = "forever-core"
 # Only the consumer-owned typecheck.sh needs an invocation check.
 REQUIRED_GATE_CHECKS = {
     "tools/lint_client_calls.py": "tools/typecheck.sh",
+    "tools/lint_wowlua.py": "tools/typecheck.sh",
     "tools/check_font_glyphs.py": "tools/typecheck.sh",
 }
 

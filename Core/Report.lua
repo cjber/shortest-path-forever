@@ -266,7 +266,7 @@ function ns.ReportLines()
 	end
 	local plan, index = ns.JourneyPlan()
 	if plan then
-		lines[#lines + 1] = "Plan water walking: " .. Value(plan.waterMode)
+		lines[#lines + 1] = "Plan water cost: " .. Value(plan.waterCost)
 		Steps(lines, plan.legs, index)
 	else
 		lines[#lines + 1] = "Plan: none yet"

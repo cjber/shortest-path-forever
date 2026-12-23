@@ -12,8 +12,8 @@ end
 ---@class SPFPath
 local Path = ns.Path
 local Grid = ns.PathGrid
-local tick, Deadline, Expansions, State, surface, grid =
-	Grid.tick, Grid.Deadline, Grid.Expansions, Grid.State, Grid.surface, Grid.grid
+local tick, slice, Deadline, Expansions, State, surface, grid =
+	Grid.tick, Grid.slice, Grid.Deadline, Grid.Expansions, Grid.State, Grid.surface, Grid.grid
 local cellOf, nodesOf, metadata = Grid.cellOf, Grid.nodesOf, Grid.metadata
 local adjacent, preceding = Grid.adjacent, Grid.preceding
 local entrance, locate, standing, snap, smooth = Grid.entrance, Grid.locate, Grid.standing, Grid.snap, Grid.smooth
@@ -23,6 +23,12 @@ local toward, peak, climbNodes = Grid.toward, Grid.peak, Grid.climbNodes
 local TILE, SNAP, ZTOL, DX, DY = Grid.TILE, Grid.SNAP, Grid.ZTOL, Grid.DX, Grid.DY
 local OFFROAD, FREE = Grid.OFFROAD, Grid.FREE
 
+-- An expansion of the entrance graph prices far more edges than a grid step, so each one reads the clock.
+local function expanded()
+	tick()
+	slice()
+end
+
 -- Baked ratios contain both the 1.5-weighted cost and the real cost of the baked road walk.
 -- Their difference is the off-road part times 0.5. Reweight that part only; ETA keeps the real ratio.
 local function roadChoice(choice, real, factor)
@@ -30,6 +36,24 @@ local function roadChoice(choice, real, factor)
 		return choice -- keep the existing default's arithmetic exactly
 	end
 	return real + (choice - real) * (factor - 1) / (OFFROAD - 1)
+end
+-- A water yard's cost in running yards on this map, and where it lies between the two costs every graph edge carries:
+-- 0 is walking on water, 1 the swim the map was baked with. The real edge never costs less than the line between those
+-- two, so the graph stays a lower bound of the grid it was cut from.
+---@param st table
+---@param waterCost number|false? nil and false take the map's own
+---@return number swim, number blend
+local function waterPrice(st, waterCost)
+	local swim = waterCost and math.min(waterCost, st.swim) or st.swim
+	return swim, st.swim > 1 and (swim - 1) / (st.swim - 1) or 0
+end
+-- An edge's cost for choosing a route and its real yards, from what the bake found swimming and walking on water.
+local function edgeRoad(ratios, edge, swum, walked, blend, offroad)
+	local at = edge * 4
+	local choice = walked * roadChoice(ratios[at - 1], ratios[at], offroad)
+	local real = walked * ratios[at]
+	return choice + (swum * roadChoice(ratios[at - 3], ratios[at - 2], offroad) - choice) * blend,
+		real + (swum * ratios[at - 2] - real) * blend
 end
 local RETRIES = 8 -- other cells tried for an endpoint stuck in a pocket
 -- How far below its surface a stuck endpoint may move. Format 1 keeps the bake it shipped with; format 2 knows the
@@ -888,8 +912,11 @@ local function limitOver(P, first, last)
 	return P.factor and peak(P, P.factor, first, last, 1)
 end
 
+-- How far in yards the drawn height may leave the ground. Base heights are stored in steps of 2.
+local GRADE = 2
+
 -- Sliced A* and refinement share scratch trees; splitting adds hot-path calls and upvalues
-local function run(map, from, to, waterWalking, costOnly, hz, job)
+local function run(map, from, to, waterCost, costOnly, hz, job)
 	if hz and hz.ConnectorWalk and hz.ConnectorWalk(from, to) then
 		hz = nil
 	end
@@ -897,11 +924,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	if not st then
 		return nil, "nodata"
 	end
-	-- Walking on water is running, so the search weights water by 1 and reads each edge's second cost.
-	local swim, cost2 = st.swim, 1
-	if waterWalking then
-		swim, cost2 = 1, 2
-	end
+	local swim, blend = waterPrice(st, waterCost)
 	local sk, sc = locate(st, from.x, from.y)
 	local gk, gc = locate(st, to.x, to.y)
 	if not sk or not gk then
@@ -1040,7 +1063,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 			u = pop()
 			if closed[u] ~= gen then
 				closed[u] = gen
-				tick()
+				expanded()
 				if u == GOAL then
 					found = true
 					break
@@ -1073,23 +1096,16 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 						local v = adj[e]
 						if not (entry and floor(v / 4096) == ku) and closed[v] ~= gen and climbNodes(st, u, v) then
 							nodesOf(st, floor(v / 4096))
-							local yards = adj[e + cost2]
+							local yards = adj[e + 2] + (adj[e + 1] - adj[e + 2]) * blend
 							local factor = hz and hazard(st, hz, u, v) or 1
 							if custom and floor(v / 4096) == floor(u / 4096) then
 								if custom[v] then
 									relax(v, gu + custom[v], ru + customReal[v], u)
 								end
 							elseif ratios then
-								local ei, m = (e + 2) / 3, cost2 == 2 and 2 or 0
-								relax(
-									v,
-									gu
-										+ yards
-											* roadChoice(ratios[ei * 4 - 3 + m], ratios[ei * 4 - 2 + m], offroad)
-											* factor,
-									ru + yards * ratios[ei * 4 - 2 + m],
-									u
-								)
+								local choice, yardsOnRoad =
+									edgeRoad(ratios, (e + 2) / 3, adj[e + 1], adj[e + 2], blend, offroad)
+								relax(v, gu + choice * factor, ru + yardsOnRoad, u)
 							else
 								relax(v, gu + yards * factor, ru + yards, u)
 							end
@@ -1172,7 +1188,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 		P.z[n + 1] = st.z[k][node + 1]
 		P.w[n + 1] = (P.w[n] or 0) + (wet and 1 or 0)
 		-- The walk's own time to this entry, charged as the search charges a step: the cell it enters, land at run
-		-- speed and water at the map's swim.
+		-- speed and water at the walk's water cost.
 		local dx, dy = 0, 0
 		if n > 0 then
 			dx, dy = P.x[n + 1] - P.x[n], P.y[n + 1] - P.y[n]
@@ -1319,7 +1335,7 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 			P.t[n] - P.t[j] + goalTime
 		)
 	end
-	local keep, startDetour, goalDetour, links = smooth(st, P, {
+	local keep, startDetour, goalDetour, links, ground = smooth(st, P, {
 		sx = sx,
 		sy = sy,
 		gx = gx,
@@ -1354,6 +1370,9 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 	-- A steering caller needs a walkable end even when the requested point has no clear final segment.
 	points[#points + 1] = snappedGoal and { map = map, x = x0 + P.sx[n] * cs, y = y0 + P.sy[n] * cs, z = P.z[n] }
 		or { map = map, x = to.x, y = to.y, z = to.z }
+	-- An end given without a height keeps its entry's ground, for the slope of the line to it.
+	points[1].ground = not points[1].z and P.z[1] or nil
+	points[#points].ground = not points[#points].z and P.z[n] or nil
 	-- A jump marks the departure of a drop or teleport so line readers skip that segment.
 	-- The pull keeps both ends of a link, so only consecutive points span one.
 	for i = 2, #drawn do
@@ -1399,7 +1418,37 @@ local function run(map, from, to, waterWalking, costOnly, hz, job)
 		local length = sqrt((points[i].x - points[i - 1].x) ^ 2 + (points[i].y - points[i - 1].y) ^ 2)
 		wetYards = wetYards + length * wet
 	end
-	points.wet = wetYards
+	-- A pulled segment keeps the ground's height: a point marked grade stands wherever the ground leaves the straight
+	-- slope from the last point by more than GRADE, always on a surface the segment crosses.
+	local shaped = { points[1] }
+	for i = 2, #points do
+		local a, b = points[i - 1], points[i]
+		local under = ground[i == #points and not snappedGoal and n + 1 or drawn[i]]
+		local az, bz = a.z or a.ground, b.z or b.ground
+		if under and not a.jump and not a.depthCut then
+			local passed, z, low, high = 0, az, -math.huge, math.huge
+			for j = 1, #under + 1 do
+				local here = under[j] or { at = 1, z = bz }
+				local slope = (here.z - z) / (here.at - passed)
+				if slope < low or slope > high then
+					local turn = under[j - 1]
+					shaped[#shaped + 1] = {
+						map = map,
+						x = a.x + (b.x - a.x) * turn.at,
+						y = a.y + (b.y - a.y) * turn.at,
+						z = turn.z,
+						depth = a.depth and turn.depth,
+						grade = true,
+					}
+					passed, z, low, high = turn.at, turn.z, -math.huge, math.huge
+				end
+				low = max(low, (here.z - GRADE - z) / (here.at - passed))
+				high = min(high, (here.z + GRADE - z) / (here.at - passed))
+			end
+		end
+		shaped[#shaped + 1] = b
+	end
+	shaped.wet, points = wetYards, shaped
 	-- Smoothing only changes drawing: planning and FindMany use the same hazard-selected graph route and real cost.
 	return points, cost
 end
@@ -1454,6 +1503,9 @@ local function nearestGround(st, swim, gk, gnode, reachable)
 							grid(st, k)
 							local z, at = st.z[k], st.at[k]
 							for v = 0, #val - 1 do
+								if v % 256 == 255 then
+									slice()
+								end
 								if not seen[v] and reached(tree, v) then
 									seen[v] = true
 									local c = v < N and v or at[v + 1]
@@ -1529,9 +1581,13 @@ local function groundReachability(st, swim, targets, roads)
 					queue[#queue + 1] = v
 				end
 			end
-			tick()
+			expanded()
 		end
-		for u in pairs(parent) do
+		-- the queue holds every entrance reached
+		for i, u in ipairs(queue) do
+			if i % 256 == 0 then
+				slice()
+			end
 			verdict[u] = false
 		end
 		return false
@@ -1540,7 +1596,7 @@ end
 
 -- Lazy terminal-node connections let nearby targets settle without first searching every faraway endpoint.
 -- One sliced Dijkstra owns the heap swap and frontier locals across endpoint searches
-local function runMany(map, from, targets, waterWalking, reverse, job, hz)
+local function runMany(map, from, targets, waterCost, reverse, job, hz)
 	local costs = job and job.costs or {}
 	local function failed(reason)
 		for i = 1, #targets do
@@ -1573,7 +1629,7 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 			yield()
 		end
 	end
-	local swim, cost2 = waterWalking and 1 or st.swim, waterWalking and 2 or 1
+	local swim, blend = waterPrice(st, waterCost)
 	local roadsOn = hz and hz.roads and hz.roadFactor ~= 1
 	local offroad = hz and hz.roadFactor or OFFROAD
 	local customRoads = roadsOn and offroad ~= OFFROAD
@@ -1640,7 +1696,7 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 		for i, point in ipairs(targets) do
 			if costs[i] == nil and hz.ConnectorWalk(from, point) then
 				-- a reverse batch costs the walk from the target, which on directed maps is not the walk back
-				local cost = run(map, reverse and point or from, reverse and from or point, waterWalking, true, nil)
+				local cost = run(map, reverse and point or from, reverse and from or point, waterCost, true, nil)
 				if cost then
 					costs[i] = cost
 					if job then
@@ -1663,9 +1719,15 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 		end
 	end
 	hn = 0
+	-- The most any entrance reached so far was charged over its real yards, for roads and hazards: the frontier's cost
+	-- divided by it bounds the real yards of every target still unsettled.
+	local charged = 1
 	local function relax(id, cost, realCost)
 		if not dist[id] or cost < dist[id] then
 			dist[id], real[id] = cost, realCost
+			if cost > realCost * charged and realCost > 0 then
+				charged = cost / realCost
+			end
 			push(cost, id)
 		end
 	end
@@ -1748,7 +1810,7 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 	while hn > 0 and left > 0 do
 		-- Until the popped node's outgoing edges are relaxed, its key still bounds the frontier.
 		if job then
-			job.radius = hk[1]
+			job.radius = hk[1] / charged
 		end
 		u = pop()
 		if not closed[u] then
@@ -1797,22 +1859,16 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 						and not closed[v]
 						and climbNodes(st, reverse and v or u, reverse and u or v)
 					then
-						local yards = adj[e + cost2]
+						local yards = adj[e + 2] + (adj[e + 1] - adj[e + 2]) * blend
 						local factor = hz and hazard(st, hz, u, v) or 1
 						if custom and floor(v / 4096) == k then
 							if custom[v] then
 								relax(v, dist[u] + custom[v], real[u] + customReal[v])
 							end
 						elseif ratios then
-							local ei, m = (e + 2) / 3, cost2 == 2 and 2 or 0
-							relax(
-								v,
-								dist[u]
-									+ yards
-										* roadChoice(ratios[ei * 4 - 3 + m], ratios[ei * 4 - 2 + m], offroad)
-										* factor,
-								real[u] + yards * ratios[ei * 4 - 2 + m]
-							)
+							local choice, yardsOnRoad =
+								edgeRoad(ratios, (e + 2) / 3, adj[e + 1], adj[e + 2], blend, offroad)
+							relax(v, dist[u] + choice * factor, real[u] + yardsOnRoad)
 						else
 							relax(v, dist[u] + yards * factor, real[u] + yards)
 						end
@@ -1821,9 +1877,9 @@ local function runMany(map, from, targets, waterWalking, reverse, job, hz)
 			end
 		end
 		if job then
-			job.radius = hn > 0 and hk[1] or huge
+			job.radius = hn > 0 and hk[1] / charged or huge
 		end
-		tick()
+		expanded()
 	end
 	-- A reverse frontier spent is a proof: closed contains exactly the entrances that walk into from.
 	local exhausted = reverse and hn == 0
@@ -1878,7 +1934,7 @@ local function walksInto(st, job, point)
 	end
 	local hz = job.hazards
 	local roadsOn = hz and hz.roads and hz.roadFactor ~= 1
-	local swim = job.waterWalking and 1 or st.swim
+	local swim = waterPrice(st, job.waterCost)
 	local into = job.into
 	local keys, values, size = hk, hv, hn
 	hk, hv, hn = {}, {}, 0
@@ -2232,7 +2288,7 @@ end
 -- Eight-direction grid distance is a lower bound even across clusters. Costs omit snapping and height
 -- and round each abstract edge to yards. Each endpoint can snap
 -- SNAP cells and then move SNAP more off a ledge; each nonzero grid step is at least cs before rounding.
--- This bound is in running yards for both water modes, before the planner divides by walkSpeed.
+-- This bound is in running yards whatever water costs, before the planner divides by walkSpeed.
 ---@param map number
 ---@param from SPFPoint
 ---@param to SPFPoint
@@ -2296,7 +2352,7 @@ end
 
 -- Polestar's entrance-graph sketch: join each endpoint to its cluster's entrances by octile distance.
 -- These joins do not test local terrain. Only the refined walk can be followed or used as a cost.
-local function findCoarse(map, from, to, waterWalking, hz)
+local function findCoarse(map, from, to, waterCost, hz)
 	local st = State(map)
 	if not st then
 		return nil, "nodata"
@@ -2312,7 +2368,7 @@ local function findCoarse(map, from, to, waterWalking, hz)
 		local dx, dy = abs(ax - bx), abs(ay - by)
 		return max(dx, dy) + (SQRT2 - 1) * math.min(dx, dy)
 	end
-	local cost2 = waterWalking and 2 or 1
+	local _, blend = waterPrice(st, waterCost)
 	local lower = max(0, 1 - 0.5 / st.cs)
 	agen = agen + 1
 	local gen = agen
@@ -2331,7 +2387,7 @@ local function findCoarse(map, from, to, waterWalking, hz)
 		local u = pop()
 		if aclosed[u] ~= gen then
 			aclosed[u] = gen
-			tick()
+			expanded()
 			if u == GOAL then
 				local hops = {}
 				local id = apar[GOAL]
@@ -2357,7 +2413,8 @@ local function findCoarse(map, from, to, waterWalking, hz)
 				if aclosed[v] ~= gen then
 					local x, y = nodeXY(st, v)
 					local factor = hz and hazard(st, hz, u, v) or 1
-					relax(v, ag[u] + adj[e + cost2] * factor, u, gap(x, y, to.x, to.y))
+					local yards = adj[e + 2] + (adj[e + 1] - adj[e + 2]) * blend
+					relax(v, ag[u] + yards * factor, u, gap(x, y, to.x, to.y))
 				end
 			end
 		end
@@ -2375,12 +2432,12 @@ local function start(job)
 	end
 	Expansions(0)
 	if job.coarse then
-		return findCoarse(job.map, job.from, job.to, job.waterWalking, job.hazards)
+		return findCoarse(job.map, job.from, job.to, job.waterCost, job.hazards)
 	end
 	if job.targets then
-		return runMany(job.map, job.from, job.targets, job.waterWalking, job.reverse, job, job.hazards)
+		return runMany(job.map, job.from, job.targets, job.waterCost, job.reverse, job, job.hazards)
 	end
-	return run(job.map, job.from, job.to, job.waterWalking, job.costOnly, job.hazards, job)
+	return run(job.map, job.from, job.to, job.waterCost, job.costOnly, job.hazards, job)
 end
 
 local spare
@@ -2405,11 +2462,11 @@ end
 ---@param map number
 ---@param from SPFPoint
 ---@param to SPFPoint
----@param waterWalking? boolean
+---@param waterCost? number
 ---@param hazards? SPFHazards
-function Path.FindSync(map, from, to, waterWalking, hazards)
+function Path.FindSync(map, from, to, waterCost, hazards)
 	Deadline(huge)
-	local job = { map = map, from = from, to = to, waterWalking = waterWalking, hazards = hazards }
+	local job = { map = map, from = from, to = to, waterCost = waterCost, hazards = hazards }
 	local co = coroutine.create(start)
 	local saved = scratch()
 	local ok, points, cost = coroutine.resume(co, job)
@@ -2427,14 +2484,14 @@ end
 ---@param map number
 ---@param from SPFPoint
 ---@param targets SPFPoint[]
----@param waterWalking? boolean
+---@param waterCost? number
 ---@param reverse? boolean
 ---@param hazards? SPFHazards
-function Path.FindManySync(map, from, targets, waterWalking, reverse, hazards)
+function Path.FindManySync(map, from, targets, waterCost, reverse, hazards)
 	Deadline(huge)
 	Expansions(0)
 	local saved = scratch()
-	local costs, reason, moved = runMany(map, from, targets, waterWalking, reverse, nil, hazards)
+	local costs, reason, moved = runMany(map, from, targets, waterCost, reverse, nil, hazards)
 	scratch(saved)
 	return costs, reason, Expansions(), moved
 end

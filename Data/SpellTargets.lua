@@ -7,7 +7,7 @@
 -- HostileSpells: spells whose effects target an enemy (TARGET_UNIT_TARGET_ENEMY, 6) or any explicit unit
 -- (25), the rows a hostile NPC answers. BandItems: [item] = its on-use spell's max range and the units
 -- that spell targets; only items the player carries are asked about.
--- DB2: https://wago.tools/db2 (CSV build 1.60.1.71427).
+-- DB2: https://wago.tools/db2 (CSV build 1.60.1.71542).
 ---@type string, SPFNamespace
 local _, ns = ...
 
@@ -8106,6 +8106,7 @@ ns.HostileSpells = {
 	[1335345] = true,
 	[1335551] = true,
 	[1335552] = true,
+	[1336299] = true,
 }
 
 -- stylua: ignore

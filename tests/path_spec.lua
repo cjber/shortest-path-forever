@@ -231,7 +231,7 @@ assert(Path.FindSync(0, { x = WEST_LIFT.x, y = WEST_LIFT.y, z = 55.718 }, { x = 
 -- Across Loch Modan: on foot the walk goes round over Stonewrought Dam, walking on water it goes straight over.
 local THELSAMAR_SHORE, WEST_SHORE = { x = -5293, y = -3157 }, { x = -5773, y = -3287 }
 local round, roundCost = Path.FindSync(0, THELSAMAR_SHORE, WEST_SHORE)
-local over, overCost = Path.FindSync(0, THELSAMAR_SHORE, WEST_SHORE, true)
+local over, overCost = Path.FindSync(0, THELSAMAR_SHORE, WEST_SHORE, 1)
 assert(round and over)
 assert(round.wet < 50 and over.wet > 300, round.wet .. " " .. over.wet)
 assert(overCost < 550 and roundCost > overCost + 100, roundCost .. " " .. overCost)
@@ -282,36 +282,49 @@ end
 -- #742: a walk the router paid for on land must not be drawn as a swim. The Darkshore walk round the bay is drawn
 -- along the beach, no slower than the route it replaces; only the water both ends stand in is crossed.
 local BAY_EAST, BAY_WEST = { x = 6401.38, y = 597.68 }, { x = 6261.38, y = 617.68 }
-local bay, bayCost = Path.FindSync(1, BAY_EAST, BAY_WEST)
-assert(bay and bayCost, "the bay walk is found")
-assert(#bay > 2, "the walk round the bay is not drawn as one chord")
-local swim = ns.PathGrid.State(1).swim
-local bayTime = 0
-for i = 2, #bay do
-	local length, wet = dist(bay[i - 1].x, bay[i - 1].y, bay[i].x, bay[i].y), wetYards(1, bay[i - 1], bay[i])
-	bayTime = bayTime + length + wet * (swim - 1)
-	if i > 2 and i < #bay then
-		assert(wet == 0, "the beach between the two ends is dry")
-	end
-end
 -- The route's cost is the grid's: each end point counts as its own cell. The drawn line starts and ends at the points
 -- themselves, so it also walks (or swims) from each point to its cell's centre, which the cost leaves out.
-local function cellOffset(map, p)
+local function cellOffset(map, p, swim)
 	local Grid, st = ns.PathGrid, ns.PathGrid.State(map)
 	local gx, gy = (p.x - st.x0) / st.cs, (p.y - st.y0) / st.cs
 	local yards = math.sqrt((gx - math.floor(gx) - 0.5) ^ 2 + (gy - math.floor(gy) - 0.5) ^ 2) * st.cs
 	local k, lc = Grid.locate(st, p.x, p.y)
-	return Grid.grid(st, k)[lc + 1] == 2 and yards * st.swim or yards
+	return Grid.grid(st, k)[lc + 1] == 2 and yards * swim or yards
 end
-local endOffsets = cellOffset(1, BAY_EAST) + cellOffset(1, BAY_WEST)
-assert(
-	bayTime <= bayCost + endOffsets,
-	("the drawn walk is no slower than its route: %.1f against %.1f and %.1f to the cell centres"):format(
-		bayTime,
-		bayCost,
-		endOffsets
+-- On foot a swum yard costs 7 / 4.722222 running yards.
+local ON_FOOT = 7 / 4.722222
+for _, swim in ipairs({ ns.PathGrid.State(1).swim, ON_FOOT }) do
+	local bay, bayCost = Path.FindSync(1, BAY_EAST, BAY_WEST, swim)
+	assert(bay and bayCost, "the bay walk is found")
+	local bayTime, between = 0, 0
+	for i = 2, #bay do
+		local length, wet = dist(bay[i - 1].x, bay[i - 1].y, bay[i].x, bay[i].y), wetYards(1, bay[i - 1], bay[i])
+		bayTime = bayTime + length + wet * (swim - 1)
+		if i > 2 and i < #bay then
+			between = between + wet
+		end
+	end
+	if swim ~= ON_FOOT then
+		assert(#bay > 2 and between == 0, "the walk round the bay keeps to the beach between its two ends")
+	end
+	local ends = cellOffset(1, BAY_EAST, swim) + cellOffset(1, BAY_WEST, swim)
+	assert(
+		bayTime <= bayCost + ends,
+		("water at %.2f: the drawn walk is no slower than its route: %.1f against %.1f and %.1f to the cell centres"):format(
+			swim,
+			bayTime,
+			bayCost,
+			ends
+		)
 	)
-)
+end
+
+-- #1784: Moonglade's flight master to Nighthaven on foot is quicker straight over the lake than round it.
+local MOONGLADE, NIGHTHAVEN = { x = 7458.45, y = -2487.22, z = 462.33 }, { x = 7793.62, y = -2403.47, z = 489.32 }
+local lakeside, lakesideCost = Path.FindSync(1, MOONGLADE, NIGHTHAVEN)
+local lake, lakeCost = Path.FindSync(1, MOONGLADE, NIGHTHAVEN, ON_FOOT)
+assert(lakeside.wet < 50 and lake.wet > 150, lakeside.wet .. " " .. lake.wet)
+assert(lakeCost < lakesideCost - 50, lakeCost .. " " .. lakesideCost)
 
 -- A drawn segment is charged for each cell it crosses as that cell: half a dry cell and half a wet one is half a
 -- walk and half a swim, either way across the shore, never a whole swim or a whole walk.
@@ -358,6 +371,7 @@ end
 -- Distinct points on one water node must pay both connectors even when the grid walk is empty.
 local bayGrid = ns.PathGrid
 local bayState = bayGrid.State(1)
+local swim = bayState.swim
 local bk, bc = bayGrid.locate(bayState, BAY_EAST.x, BAY_EAST.y)
 local cx = bayState.x0 + (math.floor(bk / bayState.ny) * bayState.C + math.floor(bc / bayState.C) + 0.5) * bayState.cs
 local cy = bayState.y0 + (bk % bayState.ny * bayState.C + bc % bayState.C + 0.5) * bayState.cs
@@ -368,7 +382,7 @@ assert(withinCell == 3 * swim, ("both water connectors cost %.1f, got %.1f"):for
 westOffset.x = cx + 3
 local _, shifted = Path.FindSync(1, eastOffset, westOffset)
 assert(shifted == 4 * swim, "a new offset in the same cell changes the cached path cost")
-local _, walking = Path.FindSync(1, eastOffset, westOffset, true)
+local _, walking = Path.FindSync(1, eastOffset, westOffset, 1)
 assert(walking == 4, "water walking charges the connectors at running speed")
 assert(Path.FindManySync(1, eastOffset, { westOffset })[1] == shifted, "forward batch counts both connectors")
 assert(

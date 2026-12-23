@@ -1,10 +1,10 @@
 """Check this machine against every tool pin the gate uses, and say how to fix each one that is off.
 
 The pins are read from the repository itself, never retyped here: `tools/toolchain.json` (StyLua, gitleaks,
-lua-language-server, LuaJIT, luacheck and the Ketho WoW API annotations revision) and `tools/pyproject.toml`'s
-`[dependency-groups] dev` (ruff, ty, zizmor, actionlint-py), the two files CI and the scripts read. `tools/typecheck.sh`
-stops at its first problem; this reports them all, one line each with its fix, then exits 1 if any tool the gate needs
-is missing or at the wrong version.
+lua-language-server, wowlua_ls, LuaJIT, luacheck and the Ketho WoW API annotations revision) and
+`tools/pyproject.toml`'s `[dependency-groups] dev` (ruff, ty, zizmor, actionlint-py), the two files CI and the scripts
+read. `tools/typecheck.sh` stops at its first problem; this reports them all, one line each with its fix, then exits 1
+if any tool the gate needs is missing or at the wrong version.
 Screenshot prerequisites (Pillow at the pin in `tools/screenshots.py` or tools/pyproject.toml's dev group, and the
 shared renderer in `FOREVER_CORE`) are reported but never fail it.
 
@@ -146,6 +146,21 @@ def pins(root: Path) -> Pins:
                 ("lua-language-server", "--version"),
                 luals,
                 f"unpack github.com/LuaLS/lua-language-server/releases/tag/{luals} and put its bin/ on PATH",
+            )
+        )
+    if "wowlua_ls" in tools:
+        wowlua = tools["wowlua_ls"]["version"]
+        found.tools.append(
+            Tool(
+                "wowlua_ls",
+                ("wowlua_ls", "--version"),
+                wowlua,
+                (
+                    f"download wowlua_ls-x86_64-unknown-linux-gnu from "
+                    f"github.com/TradeSkillMaster/wowlua-ls/releases/tag/v{wowlua} and put it on PATH as wowlua_ls"
+                    if linux()
+                    else f"download github.com/TradeSkillMaster/wowlua-ls/releases/tag/v{wowlua} and put it on PATH"
+                ),
             )
         )
     if "luajit" in tools:

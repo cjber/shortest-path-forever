@@ -104,7 +104,7 @@ do
 	o.feasibleOnly = true
 	o.walks = { walk(o.from, o.taxiNodes[1], 1000), walk(o.taxiNodes[4], o.to, 1000) }
 	assert(not Plan(o), "the flights do not meet")
-	o.baked = { [1] = { ["taxi2 taxi3"] = { 2000 } } }
+	o.baked = { [1] = { ["taxi2 taxi3"] = { 2000, 2000, 2000 } } }
 	local planned = Plan(o)
 	assert(planned and modes(planned) == "walk,flight,walk,flight,walk", planned and modes(planned))
 	assert(planned.legs[3].yards == 2000)

@@ -24,7 +24,7 @@ Grid.smooth = function(_, P)
 	for i = 1, #P.x do
 		indices[i], links[i] = i, 0
 	end
-	return indices, false, false, links
+	return indices, false, false, links, {}
 end
 local plainReads, roadReads = 0, 0
 for _, name in ipairs({ "adjacent", "preceding" }) do

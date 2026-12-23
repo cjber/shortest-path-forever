@@ -126,6 +126,19 @@ jobs:
         env:
           RELEASE_TAG: ${{ steps.target.outputs.tag }}
         run: python3 tools/changelog.py "$RELEASE_TAG" > .release-notes.md
+      - name: Hold the release while stores are held
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Read from ForeverCore's main now: the released commit's own release_check.py can predate the hold, and
+          # the hold can start while this run builds.
+          set -o pipefail
+          released=$(gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/cjber/forever-core/contents/store-hold.json?ref=main" | jq '.held == false') || released=unreadable
+          if [ "$released" != true ]; then
+            echo "::error::Store releases are held, or store-hold.json on cjber/forever-core main cannot be read."
+            exit 1
+          fi
       - name: Tag a manual release
         if: github.event_name == 'workflow_dispatch'
         env:
@@ -140,17 +153,14 @@ jobs:
           # can outrank a lightweight one in its sort. Refuse before creating a new tag on a commit that already
           # carries another tag, so the checked ZIP cannot be attached to the wrong release.
           # A full release promotes its own beta, so the same version's beta tags (v1.2.3-beta.N for v1.2.3) may sit on
-          # the commit; the packager sorts a beta tag ahead of its release, so they are deleted from this checkout
-          # (never from the repository) before the packager reads the tags.
+          # the commit; the next step deletes them from this checkout before the packager reads the tags.
           tags=$(git tag --points-at "$RELEASE_COMMIT")
           other=""
           while IFS= read -r tag; do
             if [ -z "$tag" ] || [ "$tag" = "$RELEASE_TAG" ]; then
               continue
             fi
-            if grep -Eq "^${RELEASE_TAG//./\\.}-beta\\.[0-9]+$" <<< "$tag"; then
-              git tag --delete "$tag" > /dev/null
-            else
+            if ! grep -Eq "^${RELEASE_TAG//./\\.}-beta\\.[0-9]+$" <<< "$tag"; then
               other="${other:+$other }$tag"
             fi
           done <<< "$tags"
@@ -199,7 +209,17 @@ jobs:
             echo "::error::$RELEASE_TAG does not name $RELEASE_COMMIT in this checkout."
             exit 1
           fi
-          other=$(git tag --points-at "$RELEASE_COMMIT" | grep -vxF "$RELEASE_TAG" | tr '\n' ' ' || true)
+          other=""
+          for tag in $(git tag --points-at "$RELEASE_COMMIT"); do
+            if [ "$tag" = "$RELEASE_TAG" ]; then
+              continue
+            fi
+            if grep -Eq "^${RELEASE_TAG//./\\.}-beta\\.[0-9]+$" <<< "$tag"; then
+              git tag --delete "$tag" > /dev/null
+            else
+              other="${other:+$other }$tag"
+            fi
+          done
           if [ -n "$other" ]; then
             echo "::error::$RELEASE_COMMIT already carries $other; release a commit with no other tag."
             exit 1
@@ -239,7 +259,7 @@ jobs:
         run: python3 -m tools.forever_tools.gazette prepare "$RUNNER_TEMP/gazette-changelog.md"
       - name: Generate the Addon Gazette provider
         if: steps.gazette.outputs.run == 'true'
-        uses: simonjacknine/addongazette@99f4c6d2fff8d401f26451861b38f3d7a125c053 # v1.4.1
+        uses: simonjacknine/addongazette@4404aa18782ab3368e593751cf937290fd1c04e0 # v1.5.0
         with:
           mode: generate
           packager: bigwigs
@@ -255,7 +275,7 @@ jobs:
           args: -d
       - name: Check the Addon Gazette provider in the ZIP
         if: steps.gazette.outputs.run == 'true'
-        uses: simonjacknine/addongazette@99f4c6d2fff8d401f26451861b38f3d7a125c053 # v1.4.1
+        uses: simonjacknine/addongazette@4404aa18782ab3368e593751cf937290fd1c04e0 # v1.5.0
         with:
           mode: verify-zip
           packager: bigwigs
@@ -265,6 +285,19 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: python3 -m tools.forever_tools.core_archive --release-dir .release --latest
+      - name: Hold the release while stores are held
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # Read from ForeverCore's main now: the released commit's own release_check.py can predate the hold, and
+          # the hold can start while this run builds.
+          set -o pipefail
+          released=$(gh api -H "Accept: application/vnd.github.raw+json" \
+            "repos/cjber/forever-core/contents/store-hold.json?ref=main" | jq '.held == false') || released=unreadable
+          if [ "$released" != true ]; then
+            echo "::error::Store releases are held, or store-hold.json on cjber/forever-core main cannot be read."
+            exit 1
+          fi
       - name: Verify the release ZIP checksum
         env:
           ARCHIVE: ${{ steps.validated.outputs.archive }}
