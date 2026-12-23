@@ -154,7 +154,9 @@ end
 ---@param throttle? number seconds between refreshes, defaulting to THROTTLE
 ---@return boolean started
 function ns.StartFollowing(unit, throttle)
-	if not (UnitExists(unit) and not UnitIsUnit(unit, "player")) then
+	-- The client can keep this secret in a dungeon or raid; following yourself only ends the journey at once.
+	local isPlayer = UnitIsUnit(unit, "player")
+	if not UnitExists(unit) or (canaccessvalue(isPlayer) and isPlayer) then
 		return false
 	end
 	local point = FollowPoint(unit)

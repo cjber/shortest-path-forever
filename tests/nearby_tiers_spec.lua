@@ -227,10 +227,12 @@ do
 	-- Better goods farther away: at 60 the level 51 arrow is out of reach, so the panel offers it as a row of its own,
 	-- and the tracking menu as a button under Arrows, to whoever carries a bow.
 	local ranged, mana = 2, 0
-	env.GetInventorySlotInfo = function(slot)
-		assert(slot == "RANGEDSLOT")
-		return 18
-	end
+	env.C_PaperDollInfo = {
+		GetInventorySlotInfo = function(slot)
+			assert(slot == "RANGEDSLOT")
+			return 18
+		end,
+	}
 	env.GetInventoryItemID = function(unit, slot)
 		assert(unit == "player" and slot == 18)
 		return ranged and 9000 or nil

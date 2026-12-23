@@ -190,4 +190,15 @@ assert(not ns.IsFollowing(), "a departed member ends the follow")
 
 assert(notices == 1, "only the player's start is confirmed mid-fight (#1413), never a replan")
 
+-- In a dungeon the client can keep back whether the member is the player: that must not refuse the follow.
+exists = true
+local secret = {}
+env.UnitIsUnit = function()
+	return secret
+end
+env.canaccessvalue = function(value)
+	return value ~= secret
+end
+assert(ns.StartFollowing("party1"), "a secret answer does not refuse the follow")
+
 print("follow: ok")

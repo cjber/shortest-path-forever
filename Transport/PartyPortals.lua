@@ -35,7 +35,8 @@ local function Readable(value)
 	return value
 end
 
--- The first other mage in the party or raid, by the name the player sees. A secret name is no mage to name.
+-- The first other mage in the party or raid, by the name the player sees. A secret name is no mage to name, and a
+-- member the client will not tell apart from the player is not asked either.
 ---@return string?
 local function Mage()
 	local raid = IsInRaid and IsInRaid()
@@ -45,7 +46,8 @@ local function Mage()
 	local size = _G.GetNumGroupMembers and tonumber(_G.GetNumGroupMembers()) or (raid and 40 or 4)
 	for index = 1, math.min(size, 40) do
 		local unit = raid and ("raid" .. index) or (index == size and "player" or "party" .. index)
-		if unit ~= "player" and not (UnitIsUnit and UnitIsUnit(unit, "player")) then
+		local isPlayer = UnitIsUnit(unit, "player")
+		if unit ~= "player" and canaccessvalue(isPlayer) and not isPlayer then
 			local _, class = UnitClass(unit)
 			if Readable(class) == "MAGE" then
 				local name = Readable(UnitName(unit))

@@ -79,9 +79,11 @@ local env = setmetatable({
 	UnitPowerMax = function()
 		return 0
 	end,
-	GetInventorySlotInfo = function()
-		return nil
-	end,
+	C_PaperDollInfo = {
+		GetInventorySlotInfo = function()
+			return nil
+		end,
+	},
 	C_AddOns = {
 		GetAddOnMetadata = function(addon, field)
 			return addon == "QuestieDB" and field == "Version" and "1.0.13" or "?"

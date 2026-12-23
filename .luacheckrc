@@ -253,7 +253,7 @@ read_globals[#read_globals + 1] = "UnitLevel"
 read_globals[#read_globals + 1] = "GetProfessions"
 read_globals[#read_globals + 1] = "GetProfessionInfo"
 -- Nearby.lua: a better arrow, shot or drink far off is offered to whoever has the ranged weapon or the mana for it.
-read_globals[#read_globals + 1] = "GetInventorySlotInfo"
+read_globals[#read_globals + 1] = "C_PaperDollInfo"
 read_globals[#read_globals + 1] = "GetInventoryItemID"
 read_globals[#read_globals + 1] = "UnitPowerMax"
 read_globals[#read_globals + 1] = "UISpecialFrames"
