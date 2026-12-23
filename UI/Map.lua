@@ -162,11 +162,12 @@ local function LandingName(cluster, dock, kind)
 end
 
 -- The town in a flight point's name, by the name the flight map last gave it (in the player's language) or else the
--- shipped English one: "Booty Bay, Stranglethorn" and the client's "무법항 (가시덤불 골짜기)" both name the town first.
+-- shipped English one. Every client names the town first, then the zone: "Booty Bay, Stranglethorn", in brackets in
+-- Korean ("무법항 (가시덤불 골짜기)") and after a full-width comma in Chinese ("藏宝海湾，荆棘谷").
 local function TaxiTown(id)
 	local names = ns.charDB and ns.charDB.taxiNames
 	local name = names and names[id] or ns.TaxiNodes[id].name
-	return name:match("^(.-)%s*%(.*%)$") or name:match("^[^,]+")
+	return name:match("^(.-)%s*%(.*%)$") or name:match("^(.-)%s*，") or name:match("^[^,]+")
 end
 
 local dockNames = {}

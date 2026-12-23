@@ -36,7 +36,11 @@ equal(ns.DockLabel(bottom), "아래", "a lift's destination")
 -- A shipped portal by its own name at the door and by where it leads on the far side; another addon's portal
 -- keeps the name that addon gave it.
 local passage = { name = "Passage to Deeprun Tram (Stormwind)" }
-equal(ns.PlaceLabel({ kind = "portal", label = passage.name }), "깊은굴 지하철 통로 (스톰윈드)", "a passage's door")
+equal(
+	ns.PlaceLabel({ kind = "portal", label = passage.name }),
+	"깊은굴 지하철 통로 (스톰윈드)",
+	"a passage's door"
+)
 equal(
 	ns.PlaceLabel({ kind = "portal", label = ns.Planner.PortalDestination(passage) }),
 	"깊은굴 지하철 (스톰윈드)",
@@ -65,7 +69,7 @@ for _, portal in ipairs(ns.Portals) do
 end
 
 -- A pier is named by the nearest flight point's town: the shipped English one until a flight map has named it,
--- then the client's, whose zone follows in brackets rather than after a comma.
+-- then the client's, whose zone follows in brackets (Korean) or after a full-width comma (Chinese).
 ns.Canvas = { PinMixin = {} }
 local init, dockKind, mixins = ns.Init, ns.DockKind, env.CreateFromMixins
 ns.Init = function() end
@@ -87,7 +91,12 @@ local english = ns.DockPierName(1)
 assert(english:find("^Menethil Harbor %S"), "the shipped name before any flight map: " .. english)
 ns.charDB.taxiNames[7] = "메네실 항구 (저습지)"
 local named = ns.DockPierName(1)
-equal(named, "메네실 항구 " .. english:sub(#"Menethil Harbor " + 1), "the flight map's town, once it has named it")
+local pier = english:sub(#"Menethil Harbor " + 1)
+equal(named, "메네실 항구 " .. pier, "the flight map's town, once it has named it")
+ns.charDB.taxiNames[7] = "米奈希尔港，湿地"
+equal(ns.DockPierName(1), "米奈希尔港 " .. pier, "a Chinese client's town")
+ns.charDB.taxiNames[7] = "乱风岗 ，千针石林"
+equal(ns.DockPierName(1), "乱风岗 " .. pier, "a Chinese client's town with a space before the comma")
 ns.charDB = nil
 equal(ns.DockPierName(1), english, "no saved names yet")
 ns.DockKind = dockKind

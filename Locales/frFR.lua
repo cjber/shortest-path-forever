@@ -707,3 +707,28 @@ L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound
 	"/path resume <guide> - reprendre restedxp, guidelime, openxp, dugi ou mountbound" -- mt
 L["Uphill routes keep the turn around a ridge."] =
 	"Les itinéraires en montée gardent le virage autour d’une crête." -- mt
+
+L["Bottom"] = "Bas" -- mt
+L["Deeprun Tram (Ironforge)"] = "Tram des profondeurs (Forgefer)" -- mt
+L["Deeprun Tram (Stormwind)"] = "Tram des profondeurs (Hurlevent)" -- mt
+L["Freewind Post"] = "Poste de Librevent" -- mt
+L["Gnomeregan lift"] = "Ascenseur de Gnomeregan" -- mt
+L["Great Lift"] = "La Grande élévation" -- mt
+L["Level 2"] = "Niveau 2" -- mt
+L["Level 3"] = "Niveau 3" -- mt
+L["Passage to Deeprun Tram (Ironforge)"] = "Passage vers le Tram des profondeurs (Forgefer)" -- mt
+L["Passage to Deeprun Tram (Stormwind)"] = "Passage vers le Tram des profondeurs (Hurlevent)" -- mt
+L["Passage to Ironforge"] = "Passage vers Forgefer" -- mt
+L["Passage to Stormwind"] = "Passage vers Hurlevent" -- mt
+L["Portal to Darnassus"] = "Portail vers Darnassus" -- mt
+L["Portal to Rut'theran Village"] = "Portail vers Rut'theran" -- mt
+L["Portal to Stormwind"] = "Portail vers Hurlevent" -- mt
+L["Rut'theran Village"] = "Rut'theran" -- mt
+L["Searing Gorge, east scaffold lift"] = "Gorge des Vents brûlants, ascenseur de l'échafaudage est" -- mt
+L["Searing Gorge, west scaffold lift"] = "Gorge des Vents brûlants, ascenseur de l'échafaudage ouest" -- mt
+L["Thunder Bluff, north lift"] = "Les Pitons du Tonnerre, ascenseur nord" -- mt
+L["Thunder Bluff, west lift"] = "Les Pitons du Tonnerre, ascenseur ouest" -- mt
+L["Top"] = "Haut" -- mt
+L["Undercity, east lift"] = "Fossoyeuse, ascenseur est" -- mt
+L["Undercity, south lift"] = "Fossoyeuse, ascenseur sud" -- mt
+L["Undercity, west lift"] = "Fossoyeuse, ascenseur ouest" -- mt
