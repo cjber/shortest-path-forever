@@ -12,6 +12,9 @@ for _, file in ipairs({
 	"Routing/PathGrid.lua",
 	"Routing/Path.lua",
 	"Routing/PathJobs.lua",
+	"Data/Heights.lua",
+	"Core/APIInput.lua",
+	"Core/APIStops.lua",
 }) do
 	driver.load(file)
 end
@@ -83,8 +86,14 @@ do
 		assert(point.z and point.z < 545, "route stays below the mountain: " .. tostring(point.z))
 	end
 
-	local ledge = clickAt(1455, -4986.1, -718.0)
-	assert(ledge.z and ledge.z > 512, "a click on a floor above the main one keeps its height: " .. tostring(ledge.z))
+	-- The mountainside outside the west wall lies under 545 too: a click there still ends on the city floor.
+	local west = clickAt(1455, -5071, -1096)
+	local short = pathLength(assert(Path.FindSync(0, ns.TaxiNodes[6], west)))
+	assert(short < 800, ("a click at the map's edge is not sent up the mountainside (%.1f yd)"):format(short))
+
+	-- A named NPC's spawn height outranks the city floor the map names, so an NPC on a ledge keeps it.
+	local ledge = ns.OnSpawnFloor(clickAt(1455, -4634, -932))
+	assert(ledge.z and ledge.z > 512, "an NPC on a ledge keeps its spawn height: " .. tostring(ledge.z))
 
 	local over = clickAt(1426, -4828, -1359)
 	assert(over.z == nil, "a click on Dun Morogh over Ironforge keeps nil height: " .. tostring(over.z))

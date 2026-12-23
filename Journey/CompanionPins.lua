@@ -130,8 +130,8 @@ local function CompanionPinDestination(frame, handler)
 	end
 	local place = data.place
 	local point = CompanionMapPoint(place.mapID, place.x, place.y, true)
-	if point and first and point.z == nil then
-		point.z = ns.SpawnHeight(point.map, point.x, point.y, Pins.SPAWN_REACH)
+	if point and first then
+		point.z = ns.SpawnHeight(point.map, point.x, point.y, Pins.SPAWN_REACH) or point.z
 	end
 	return point, name or nil
 end

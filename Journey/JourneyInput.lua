@@ -835,8 +835,8 @@ ns.Init(function()
 			return
 		end
 		local point = ns.WorldPoint(iconMap, iconX, iconY)
-		if point and point.z == nil then
-			point.z = ns.SpawnHeight(point.map, point.x, point.y, CompanionPins.SPAWN_REACH)
+		if point then
+			point.z = ns.SpawnHeight(point.map, point.x, point.y, CompanionPins.SPAWN_REACH) or point.z
 		end
 		if point and OnZone(ns.InstanceEntrance(point)) then
 			ns.PlayerPicked()

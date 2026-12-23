@@ -11,16 +11,15 @@ end
 -- (#1660); a click on a map that lies over it names the surface above, since the same 2D spot there holds both
 -- floors (#923). The Undercity's main floor is its flight master's (Data/Taxi.lua node 11), and the surface above
 -- is the Ruins of Lordaeron, at the height of the three lift tops (Data/Transports.lua docks 1009, 1011 and 1013).
--- Ironforge's main floor is 502, with ledges above it and the mountain over the city higher still; a click on Dun
--- Morogh over it names no surface.
+-- Ironforge's main floor is 502, where its flight master stands (Data/Taxi.lua node 6), and 545 is above its
+-- ledges and below the mountain over it; a click on Dun Morogh over the city names no surface.
 ---@class SPFUnderground
 ---@field floor number
 ---@field ceiling number
 ---@field surface number?
----@field ledges boolean? floors stand above the main one, up to the ceiling
 ---@type table<number, SPFUnderground>
 local UNDERGROUND = {
-	[1455] = { floor = 502, ceiling = 545, ledges = true },
+	[1455] = { floor = 502, ceiling = 545 },
 	[1458] = { floor = -43.1, ceiling = 55.718, surface = 55.718 },
 }
 
@@ -80,9 +79,8 @@ end
 -- below the city's main floor (the Undercity's War Quarter and Apothecarium lie below the Trade Quarter ring), so
 -- keeping one height for the whole map pulls those clicks onto an upper walkway. Walks outward ring by ring up to
 -- PathGrid.SNAP cells, matching PathGrid.snap: the first ring with a dry surface below the city's ceiling decides,
--- keeping stack.floor when a floor is within ZTOL of it and otherwise taking the closest floor at most ZTOL above it,
--- or any floor under the ceiling where the city has ledges. Reads the cluster through Quiet so a click in a secure
--- hook never yields.
+-- keeping stack.floor when a floor is within ZTOL of it and otherwise taking the closest floor at most ZTOL
+-- above it. Reads the cluster through Quiet so a click in a secure hook never yields.
 ---@param continent number
 ---@param x number
 ---@param y number
@@ -104,8 +102,7 @@ local function FloorAt(continent, x, y, stack)
 		return nil
 	end
 	local C, ztol = st.C, Grid.ZTOL
-	local over = stack.ceiling - ztol
-	local top = stack.ledges and over or stack.floor + ztol
+	local top, over = stack.floor + ztol, stack.ceiling - ztol
 	local lx, ly = math.floor(lc / C), lc % C
 	local best, gap, dry
 	---@param node integer
