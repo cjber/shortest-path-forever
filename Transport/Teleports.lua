@@ -86,7 +86,7 @@ local function Cooldown(teleport)
 			start, duration = info.startTime, info.duration
 		end
 	end
-	if not (canaccessvalue(start) and canaccessvalue(duration)) then
+	if not canaccessvalue(start) or not canaccessvalue(duration) then
 		return nil
 	end
 	if start and duration and start > 0 then

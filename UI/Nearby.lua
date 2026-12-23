@@ -322,7 +322,7 @@ local function Wanted(key)
 	elseif key == "drink" then
 		return (UnitPowerMax("player", Enum.PowerType.Mana) or 0) > 0
 	end
-	local slot = GetInventorySlotInfo("RANGEDSLOT")
+	local slot = C_PaperDollInfo.GetInventorySlotInfo("RANGEDSLOT")
 	local item = slot and GetInventoryItemID("player", slot)
 	local subClass = item and select(7, C_Item.GetItemInfoInstant(item)) -- multi-value: the subclass is seventh
 	return subClass ~= nil and AMMO[subClass] == key
