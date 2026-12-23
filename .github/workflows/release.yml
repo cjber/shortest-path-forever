@@ -113,6 +113,7 @@ jobs:
       # publish a branch, a pull request or an unchecked commit.
       - name: Verify full CI on the commit
         env:
+          CURSEFORGE_CORE_API_KEY: ${{ secrets.CURSEFORGE_CORE_API_KEY }}
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           RELEASE_COMMIT: ${{ steps.target.outputs.commit }}
           SKIP_VISUAL_PROOF: ${{ inputs.skip_visual_proof }}

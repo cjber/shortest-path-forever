@@ -20,6 +20,9 @@ beta tags included.
 
 A manual release may add `--skip-visual-proof` when the only job that failed is `visual-proof`, the recorded
 visual proof a maintainer waives on purpose. Every other job must still pass, and the in-game evidence is never skipped.
+
+The CurseForge file listing is read through the Core API with `CURSEFORGE_CORE_API_KEY`; a missing key when a project is
+named, or a listing that cannot be read, fails closed.
 """
 
 import argparse
@@ -191,26 +194,32 @@ def names_version(file_name: str, tag: str) -> bool:
     return False
 
 
-def curseforge_json(url: str) -> dict:
-    """One page of CurseForge's public file listing, the one the store audit reads without a key."""
-    with urllib.request.urlopen(urllib.request.Request(url), timeout=60) as response:
+# CurseForge Core API file listing; `index` counts files, not pages.
+CF_FILES = "https://api.curseforge.com/v1/mods/{project}/files?index={index}&pageSize=50"
+
+
+def curseforge_get(url: str, key: str) -> dict:
+    """One Core API read: send the API key as `x-api-key`, ask for JSON, and decode the response."""
+    # A trailing newline makes http.client reject the header, and its escaped key text defeats main's redaction.
+    request = urllib.request.Request(url, headers={"x-api-key": key.strip(), "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as response:
         return json.load(response)
 
 
-# Reads one URL's JSON, so `curseforge_files` stays testable over recorded pages.
-Fetch = Callable[[str], dict]
+# Reads one Core API URL's JSON, so `curseforge_files` stays testable over recorded pages.
+Fetch = Callable[[str, str], dict]
 
 
-def curseforge_files(project: str, fetch: Fetch = curseforge_json) -> list[str]:
-    """Every file name the project lists, in any release type or review state."""
-    names, page = [], 0
+def curseforge_files(project: str, key: str, get: Fetch = curseforge_get) -> list[dict]:
+    """Every file item the project lists, across all pages."""
+    files, index = [], 0
     while True:
-        # pageIndex counts pages, not files.
-        listing = fetch(f"https://www.curseforge.com/api/v1/mods/{project}/files?pageIndex={page}&pageSize=50")
-        names.extend(item["fileName"] for item in listing["data"])
-        page += 1
-        if not listing["data"] or len(names) >= listing["pagination"]["totalCount"]:
-            return names
+        page = get(CF_FILES.format(project=project, index=index), key)
+        items = page["data"]
+        files.extend(items)
+        index += len(items)
+        if not items or index >= page["pagination"]["totalCount"]:
+            return files
 
 
 def github_release_assets(repository: str, tag: str) -> list[str] | None:
@@ -295,7 +304,20 @@ def main(argv: list[str] | None = None) -> None:
     floor = below_one(tag)
     if floor:
         sys.exit(f"Release blocked: {floor}")
-    store = {project: curseforge_files(project) for project in curseforge_projects(Path.cwd())}
+    projects = curseforge_projects(Path.cwd())
+    key = os.environ.get("CURSEFORGE_CORE_API_KEY", "")
+    if projects and not key:
+        sys.exit(
+            "Release blocked: CURSEFORGE_CORE_API_KEY is not set; "
+            "cannot check the CurseForge project listing for an already-published version"
+        )
+    store = {}
+    for project in projects:
+        try:
+            store[project] = [item["fileName"] for item in curseforge_files(project, key)]
+        except Exception as error:
+            detail = str(error).replace(key, "***") or type(error).__name__
+            sys.exit(f"Release blocked: cannot read the CurseForge files for project {project}: {detail}")
     refusal = published_refusal(tag, github_release_assets(repository, tag), store)
     if refusal:
         sys.exit(f"Release blocked: {refusal}")
