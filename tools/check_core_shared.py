@@ -78,6 +78,7 @@ VENDORED = {
     "tools/check_menu_scroll.py": SUITE_CONSUMERS,
     # The suite's client-call lint, which every addon runs from its own tools/typecheck.sh.
     "tools/lint_client_calls.py": SUITE_CONSUMERS,
+    "tools/lint_wowlua.py": SUITE_CONSUMERS,
     "tools/check_font_glyphs.py": SUITE_CONSUMERS,
     # The suite's name: the shared addon is ForeverCore, one word, in every addon's text.
     "tools/check_core_name.py": SUITE_CONSUMERS,
@@ -126,6 +127,7 @@ CORE_REPO = "forever-core"
 # Only the consumer-owned typecheck.sh needs an invocation check.
 REQUIRED_GATE_CHECKS = {
     "tools/lint_client_calls.py": "tools/typecheck.sh",
+    "tools/lint_wowlua.py": "tools/typecheck.sh",
     "tools/check_font_glyphs.py": "tools/typecheck.sh",
 }
 
