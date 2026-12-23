@@ -46,7 +46,8 @@ local function Mage()
 	local size = _G.GetNumGroupMembers and tonumber(_G.GetNumGroupMembers()) or (raid and 40 or 4)
 	for index = 1, math.min(size, 40) do
 		local unit = raid and ("raid" .. index) or (index == size and "player" or "party" .. index)
-		if unit ~= "player" and Readable(UnitIsUnit(unit, "player")) == false then
+		local isPlayer = UnitIsUnit(unit, "player")
+		if unit ~= "player" and canaccessvalue(isPlayer) and not isPlayer then
 			local _, class = UnitClass(unit)
 			if Readable(class) == "MAGE" then
 				local name = Readable(UnitName(unit))
