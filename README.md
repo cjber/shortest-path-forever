@@ -74,7 +74,7 @@ Right-click a flight master icon to mark its flight path as known if a flight ma
 | `/forever debug` | Keep a detailed log for this session, and show it to copy with `/forever debug show` |
 | `/path issue` | Show a filled-in GitHub issue link, selected for copying, to report a bug or request a feature |
 | `/path perf` | Print this addon's CPU and memory use |
-| `/spfnear` | Open the Nearby services tab; add a service such as `repair`, `trainer` or `flight` to route to the nearest one |
+| `/spfnear` | Open the Nearby services tab; add a service such as `repair`, `flight` or `class` (your class trainer) to route to the nearest one |
 
 ## Move the tracker
 
