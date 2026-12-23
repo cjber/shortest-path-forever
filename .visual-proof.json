@@ -1,56 +1,23 @@
 {
-  "input_digest": "479c8c4e4ab63a41d03ddb8328adf7007e64703a10bf44154d250bdd607e0061",
-  "runtime_sha256": "479c8c4e4ab63a41d03ddb8328adf7007e64703a10bf44154d250bdd607e0061",
-  "candidate": "85c07b6c9e39d4c1200899ee891f84a1b0c8daf10f0daaaa85be9e21d73006a5",
+  "input_digest": "c6e6c6726b4ea36bb4ce68c6907cf709bb0fa24fdca7b70d1d2a3c09ff6693f2",
+  "runtime_sha256": "c6e6c6726b4ea36bb4ce68c6907cf709bb0fa24fdca7b70d1d2a3c09ff6693f2",
+  "candidate": "f20223f3e916fe7de61f9c08ad61e9a72177afc97e06d111dc754b572cb1309d",
   "client_build": "1.60.1.71619 (Interface 16001)",
   "tested_artifact": "source-tree",
-  "source_commit": "9dfa46d49932740cdbe2856ed57cbd0681d64198",
+  "source_commit": "f5d728d18a4065b876cceb2aefda80d8d139a634",
   "flows": [
     {
-      "name": "straight-walk",
+      "name": "ironforge-click",
       "steps": [
-        "sha256:00ebb4734f64eb4bd2d225726aed9950f130015a38e02849abb871b888f9f9b5 straight-walk.lua"
-      ],
-      "result": "pass"
-    },
-    {
-      "name": "turn-guidance",
-      "steps": [
-        "sha256:a16938e1109472d389380584548a104cb714c220618e63f8b2a862ce096da750 turn-guidance.lua"
-      ],
-      "result": "pass"
-    },
-    {
-      "name": "swim-walk",
-      "steps": [
-        "sha256:128134a1f42d70be5e79e7918a4a6e8d366b4ee16bae41bdfa96efaae27f0fed swim-walk.lua"
-      ],
-      "result": "pass"
-    },
-    {
-      "name": "nearby-services",
-      "steps": [
-        "sha256:fb96c6dc87e6a7eec2715a2a796f560c01dd04fe5970e8e75a62f37ddbcf25aa nearby-services.lua"
+        "sha256:8d03250f00b4f42ab3e14e075d7fa2068d0c1238b335556ed4d38eb94686f23b spf-after.lua"
       ],
       "result": "pass"
     }
   ],
   "images": [
     {
-      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/1-straight-walk.png",
-      "sha256": "f5d10ea4039a9007cee8dd3130e7dbeb546fb567ddfa499e7ee9e4af419481cb"
-    },
-    {
-      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/2-turn-guidance.png",
-      "sha256": "47e18531fd30152c8d308eb23756fa6232a85d5a83f190ba5d1484eaf1dfd275"
-    },
-    {
-      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/3-swim-walk.png",
-      "sha256": "c197037ad3aaaa3f9110b3ce8de9ca484177259bb7c828cde725c0de0ed5c383"
-    },
-    {
-      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/4-nearby-services.png",
-      "sha256": "50d60dad73fbb1ae3bfee645db5c27ce99843fe4b5b27a726be0af8018fe362a"
+      "url": "https://gist.githubusercontent.com/cjber/57fe07542ac290f76a660c4e3f4bbc2e/raw/31c33f8c94af875867d33aa734ae22de169e4f50/1-ironforge-click.png",
+      "sha256": "d8f5051b197397fd9ab1462f6b7a7d6b5e616ff849fc2dcf38295d4445da200f"
     }
   ]
 }
