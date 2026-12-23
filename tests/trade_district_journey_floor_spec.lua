@@ -83,9 +83,6 @@ env.C_Item = {
 env.UnitExists = function(token)
 	return units[token] ~= nil
 end
-env.UnitIsUnit = function(a, b)
-	return a == b
-end
 env.UnitIsPlayer = function()
 	return false
 end

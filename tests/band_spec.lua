@@ -145,9 +145,6 @@ end
 _G.UnitExists = function(token)
 	return units[token] ~= nil
 end
-_G.UnitIsUnit = function(a, b)
-	return a == b
-end
 _G.UnitIsPlayer = function(token)
 	return (units[token] and units[token].player) or false
 end
