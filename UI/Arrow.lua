@@ -212,6 +212,40 @@ local function Pointing(direct, map)
 	return direct and ((destination and destination.map == map and destination) or path[#path]) or target
 end
 
+-- Yards left: straight to the pointed-at place in direct mode, else along every bend that remains. Nil when the
+-- measured point is on another map.
+---@param x number
+---@param y number
+---@param map number
+---@param direct boolean
+---@return integer?
+local function RemainingYards(x, y, map, direct)
+	local measured = Pointing(direct, map)
+	if measured.map ~= map then
+		return nil
+	end
+	local distance = math.sqrt((measured.x - x) ^ 2 + (measured.y - y) ^ 2)
+	if not direct then
+		-- A path that grew or shrank since the stops last refreshed gets its distances again rather than a nil.
+		if #path ~= suffixCount then
+			BuildSuffix()
+		end
+		distance = distance + (suffix[index] or 0)
+	end
+	return math.floor(distance)
+end
+
+-- The distance our own arrow shows, for TomTom's arrow while it is driven.
+---@return integer?
+function ns.GuideDistance()
+	ns.AdvanceGuide()
+	local x, y, _, map = ns.JourneyPosition()
+	if not (path and target and x and y and map) then
+		return nil
+	end
+	return RemainingYards(x, y, map, bearingOnly or ns.db.arrowDirect == true)
+end
+
 -- A shortcut still has to pass the canonical bends in order and stay within the walk's replan tolerance.
 local function PassesBends(x, y, point, last)
 	local dx, dy = point.x - x, point.y - y
@@ -505,24 +539,17 @@ local function Update(elapsed)
 	local easing = math.abs(delta) > SETTLED
 	frame.angle = easing and (frame.angle + delta * (1 - math.exp(-EASE * elapsed))) % TURN or angle
 	Draw(frame.angle)
-	-- Direct mode measures the displayed bearing; route mode adds the remaining walking bends.
-	local measured = direct and pointing or target
-	local distance = math.sqrt((measured.x - x) ^ 2 + (measured.y - y) ^ 2)
-	if not direct then
-		-- A path that grew or shrank since the stops last refreshed gets its distances again rather than a nil.
-		if #path ~= suffixCount then
-			BuildSuffix()
-		end
-		distance = distance + (suffix[index] or 0)
-	end
-	local yards = math.floor(distance)
+	local yards = RemainingYards(x, y, map, direct)
 	-- The time counts down every second while the distance may not move, so read it with the header's own tick. The
 	-- final label is cached as a whole, and only written when it changes.
 	if
-		yards ~= frame.yards
-		or frame.metres ~= ns.db.metres
-		or frame.labelMode ~= mode
-		or (second and second ~= frame.labelAt)
+		yards
+		and (
+			yards ~= frame.yards
+			or frame.metres ~= ns.db.metres
+			or frame.labelMode ~= mode
+			or (second and second ~= frame.labelAt)
+		)
 	then
 		frame.metres = ns.db.metres
 		frame.yards = yards

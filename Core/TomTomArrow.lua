@@ -466,8 +466,41 @@ function ns.OnTomTomArrowVisibilityChanged()
 	syncingVisibility = false
 end
 
+-- TomTom writes the straight distance to its waypoint every frame, and ours moves on at each bend. While Shortest Path
+-- drives the arrow, show the remaining walk and the journey's time left instead (#1802).
+local hookedArrow
+local shownYards, shownText
+---@param arrow TomTomCrazyArrowFrame
+local function OnArrowUpdate(arrow)
+	local tomtom = ns.TomTomArrowActive() and ns.RealTomTom()
+	local yards = tomtom and ns.GuideDistance()
+	if not (tomtom and yards) then
+		shownYards = nil
+		return
+	end
+	if yards ~= shownYards then
+		shownYards, shownText = yards, tomtom:GetFormattedDistance(yards)
+	end
+	arrow.status:SetText(shownText)
+	local time = ns.JourneyLeft()
+	if time then
+		arrow.tta:SetText(time)
+	end
+end
+
+local function HookArrowFrame()
+	local frame = TomTomCrazyArrow
+	local tomtom = ns.RealTomTom and ns.RealTomTom()
+	-- An older TomTom without these keeps its own text.
+	if frame and frame ~= hookedArrow and tomtom and tomtom.GetFormattedDistance and frame.status and frame.tta then
+		hookedArrow = frame
+		frame:HookScript("OnUpdate", OnArrowUpdate)
+	end
+end
+
 -- Settings checkbox and late TomTom load both call this.
 function ns.RefreshTomTomArrow()
+	HookArrowFrame()
 	if ns.RealTomTom and ns.RealTomTom() and ns.RefreshTomTomFollow then
 		ns.RefreshTomTomFollow()
 	end
@@ -539,4 +572,5 @@ ns.Init(function()
 			end
 		end)
 	end
+	HookArrowFrame()
 end)

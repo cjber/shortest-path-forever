@@ -54,6 +54,34 @@ return function(opts, restoredGuide)
 	d.load("Core/API.lua")
 
 	local crazy = { alpha = 0.7, mouse = true, hidden = true }
+	local fake
+	local function arrowText()
+		local text = { text = "" }
+		function text:SetText(value)
+			self.text = value
+		end
+		return text
+	end
+	crazy.status, crazy.tta = arrowText(), arrowText()
+	local arrowHooks = {}
+	function crazy.HookScript(_, script, fn)
+		assert(script == "OnUpdate", "the fake arrow only hooks OnUpdate")
+		arrowHooks[#arrowHooks + 1] = fn
+	end
+	-- TomTom writes the distance every frame and its arrival estimate once a second.
+	function crazy:OnUpdate(elapsed)
+		local active = fake and fake.Arrow()
+		local dist = active and fake:GetDistanceToWaypoint(active)
+		if dist then
+			self.status:SetText(fake:GetFormattedDistance(dist))
+			if elapsed >= 1 then
+				self.tta:SetText("***")
+			end
+		end
+		for _, hook in ipairs(arrowHooks) do
+			hook(self, elapsed)
+		end
+	end
 	function crazy:SetAlpha(v)
 		self.alpha = v
 	end
@@ -137,9 +165,26 @@ return function(opts, restoredGuide)
 	n.db.arrow = opts.arrow ~= false
 	d.load("Journey/Itinerary.lua")
 
-	local fake
 	if hasTomTom then
 		fake = Fake.New(opts.savedWaypoints, crazy, opts.restedXPBridge)
+		function fake.GetDistanceToWaypoint(_, uid)
+			if type(uid) ~= "table" then
+				return nil
+			end
+			local x, y, _, map = n.JourneyPosition()
+			if not (x and y and map and map == uid[1]) then
+				return nil
+			end
+			local _, world = e.C_Map.GetWorldPosFromMapPos(uid[1], e.CreateVector2D(uid[2], uid[3]))
+			if not world then
+				return nil
+			end
+			local wx, wy = world:GetXY()
+			return math.sqrt((wx - x) ^ 2 + (wy - y) ^ 2)
+		end
+		function fake.GetFormattedDistance(_, yards)
+			return string.format("%d yards away", yards)
+		end
 		function fake:ShowHideCrazyArrow()
 			crazy:Show()
 			crazy:SetAlpha(self.arrowAlpha or 0.7)
