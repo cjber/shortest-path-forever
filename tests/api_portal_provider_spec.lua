@@ -394,4 +394,125 @@ do
 	unregister()
 end
 
+-- A pending walk between two fixed places is priced by the pair probe, not stored as the walk from its start to the
+-- goal. A walk from a teleport landing to a companion portal's entrance used to overwrite the landing's goal cost,
+-- making a slower route look quicker (#1804).
+do
+	local SPEED = 7
+	local S = { map = 1, x = 200, y = 200 }
+	local B = { map = 1, x = 1200, y = 200 }
+	local A = { map = 1, x = 1200, y = 270 }
+	local G = { map = 1, x = 2200, y = 200 }
+	local C = { map = 1, x = 2200, y = 200 }
+	local function at(a, b)
+		return a.map == b.map and a.x == b.x and a.y == b.y
+	end
+	local function yards(a, b)
+		if at(a, b) then
+			return 0
+		elseif at(a, S) and at(b, A) then
+			return 40 * SPEED
+		elseif at(a, S) and at(b, B) then
+			return 60 * SPEED
+		elseif at(a, S) and at(b, G) then
+			return 25 * SPEED
+		elseif at(a, A) and at(b, B) then
+			return 10 * SPEED
+		elseif at(a, A) and at(b, G) then
+			return 50 * SPEED
+		elseif at(a, B) and at(b, G) then
+			return 100 * SPEED
+		end
+		return 1000 * SPEED
+	end
+
+	local unregister = API.RegisterPortalProvider("Companion", function()
+		return { { name = "Companion portal", from = B, to = C, seconds = 5 } }
+	end)
+	ns.teleports = { { map = 1, x = A.x, y = A.y, spell = 123, cast = 1000 } }
+	ns.teleportReady = { [1] = 0 }
+	local walking = driver.path
+	walking.auto = false
+	walking.bound = function(_, a, b)
+		return yards(a, b)
+	end
+
+	local route, progress = nil, { index = 1 }
+	local Search = ns.JourneySearch
+	local firstBatch = #walking.batches + 1
+	driver.move(S)
+	Search.Reset()
+	Search.Start(G, nil, progress, function(planned, what)
+		if what == "route" then
+			route = planned
+		end
+	end)
+	local startBatch, goalBatch = walking.batches[firstBatch], walking.batches[firstBatch + 1]
+	assert(startBatch and goalBatch and not startBatch.reverse and goalBatch.reverse, "both endpoint batches start")
+	startBatch.snapped, goalBatch.snapped = true, true
+	local function progressBatch(batch, costOf)
+		local costs = {}
+		for i, target in ipairs(batch.targets) do
+			costs[i] = costOf(target)
+		end
+		batch.costs, batch.valid, batch.revision = costs, true, (batch.revision or 0) + 1
+		batch.progress(costs, nil, batch)
+		walking.runAll()
+	end
+	-- The goal side still has no cost for the teleport landing A while it knows the portal's own places.
+	progressBatch(startBatch, function(target)
+		return yards(S, target)
+	end)
+	progressBatch(goalBatch, function(target)
+		if at(target, A) then
+			return nil
+		end
+		return yards(target, G)
+	end)
+	local function pump()
+		for _ = 1, 20 do
+			local ran = false
+			walking.runAll()
+			for _, probe in ipairs(walking.waiting(walking.probes)) do
+				ran = true
+				walking.finish(probe, yards(probe.from, probe.to))
+			end
+			for _, find in ipairs(walking.waiting(walking.finds)) do
+				ran = true
+				walking.finish(find, { find.from, find.to }, yards(find.from, find.to))
+			end
+			walking.runAll()
+			if not ran then
+				return
+			end
+		end
+		error("the journey search did not settle")
+	end
+	pump()
+	local goalCosts = {}
+	for i, target in ipairs(goalBatch.targets) do
+		goalCosts[i] = yards(target, G)
+	end
+	walking.finish(goalBatch, goalCosts)
+	pump()
+
+	local portalLeg, walkLeg
+	for _, leg in ipairs(route and route.legs or {}) do
+		if leg.mode == "portal" then
+			portalLeg = leg
+		elseif leg.mode == "walk" then
+			walkLeg = leg
+		end
+	end
+	equal(portalLeg ~= nil, true, "the custom portal route is the one the search keeps")
+	equal(walkLeg and at(walkLeg.from, A) and at(walkLeg.to, B), true, "the pending walk is priced from A to B")
+	equal(portalLeg and at(portalLeg.from, B), true, "the portal leg starts at its entrance")
+
+	Search.Reset()
+	walking.bound = nil
+	walking.auto = true
+	ns.teleports, ns.teleportReady = nil, nil
+	unregister()
+end
+
 print(("api_portal_provider_spec: %d checks, ok"):format(checks))

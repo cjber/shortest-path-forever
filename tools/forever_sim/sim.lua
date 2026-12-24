@@ -15,6 +15,7 @@ local Taint = require("taint")
 local Clock = require("clock")
 local Secret = require("veil")
 local Docs = require("docs")
+local Loader = require("loader")
 
 local Sim = {}
 Sim.__index = Sim
@@ -151,6 +152,9 @@ function Sim.new(opts)
 	local sim = setmetatable({}, Sim)
 	-- Kept so Sim:reload builds the same client; registered holds the addons and stubs in registration order.
 	sim.opts = opts
+	local flavor = Loader.flavor(opts.flavor or os.getenv("FOREVER_SIM_FLAVOR") or Loader.DEFAULT_FLAVOR)
+	sim.flavor = flavor.key
+	sim.flavorInfo = flavor
 	sim.registered = {}
 	sim.cache = opts.cache or os.getenv("FOREVER_SIM_CACHE") or "tools/.cache/forever_sim"
 	sim.ui = opts.ui or (sim.cache .. "/wow-ui-source")
@@ -202,7 +206,7 @@ function Sim.new(opts)
 	require("world").build(sim)
 	sim.widgets.finalize()
 	sim.createRoots()
-	require("loader").build(sim)
+	Loader.build(sim)
 	require("watch").build(sim)
 	require("layout").build(sim)
 	-- Addon functions report themselves (instrument.lua); FOREVER_SIM_HOOK=1 also watches every call, slowly.

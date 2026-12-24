@@ -282,6 +282,7 @@ ns.Credits = {
 		{ name = "Crazy_Yew_Trees", what = "Routes keep out of zones far above your level" },
 		{ name = "schmelbertina", what = "Routes keep out of zones far above your level" },
 		{ name = "bhuddleston42", what = "Held guide stops keep their arrival pin when starting inside the area" },
+		{ name = "westor3", what = "Walks to another addon's portal are timed as their own walk" },
 	},
 	inspired = {
 		{ name = "Polestar by Fitz", what = "Ideas for many features" },
