@@ -239,6 +239,8 @@ local function run(case, set, watch)
 			worstMoving = math.max(worstMoving, spent)
 		end
 		clientMS = clientMS + GAME_FRAME + spent * CLIENT_LUA
+		-- The golden sets keep the driver's one rate, as their clock keeps one speed.
+		ns.framerate = set.ingame and 1000 / (GAME_FRAME + spent * CLIENT_LUA) or nil
 		clientAt[frames] = clientMS
 		assert(frames < 20000, "journey did not settle")
 	end

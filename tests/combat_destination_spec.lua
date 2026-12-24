@@ -22,6 +22,9 @@ for x = 8, 55 do
 end
 fixture.install(1, fixture.format1_cells({ nx = 1, ny = 1, cell = cells }))
 ns.Path = actualPath
+_G.GetFramerate = function()
+	return 60
+end
 local nextFrame
 actualPath.after = function(fn, seconds)
 	if not seconds then

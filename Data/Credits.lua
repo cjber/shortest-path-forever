@@ -10,6 +10,7 @@ ns.Credits = {
 		{ name = "kabushiki", what = "Permanent cooking fires in Nearby services" },
 		{ name = "babyhuey", what = "Opt-in setting that takes the journey's next flight" },
 		{ name = "rml9ty", what = "Companion addons can register custom one-way portal routes" },
+		{ name = "user_bn55z02pxfp9jguy", what = "Routes stay in Timbermaw Hold after a fight" },
 		{ name = "n0kz", what = "Display-bar launcher with shift-click to resume the RestedXP guide" },
 		{ name = "Gieryic", what = "Walks with Follow roads on calculate in a fraction of the time" },
 		{ name = "97Buckeye", what = "Walks with Follow roads on calculate in a fraction of the time" },
@@ -283,6 +284,9 @@ ns.Credits = {
 		{ name = "schmelbertina", what = "Routes keep out of zones far above your level" },
 		{ name = "bhuddleston42", what = "Held guide stops keep their arrival pin when starting inside the area" },
 		{ name = "westor3", what = "Walks to another addon's portal are timed as their own walk" },
+		{ name = "says_", what = "Lower frame rate while a route is worked out" },
+		{ name = "glorifik", what = "Lower frame rate while a route is worked out" },
+		{ name = "Dentrium", what = "Lower frame rate while a route is worked out" },
 	},
 	inspired = {
 		{ name = "Polestar by Fitz", what = "Ideas for many features" },

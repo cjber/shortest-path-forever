@@ -11,6 +11,7 @@ local driver = assert(loadstring(source .. [[
 ns.Path = actualPath
 ns.db.debug = false
 WorldMapFrame.shown = false
+function GetFramerate() return 60 end
 local nextFrame, displayed, ticks, usable = nil, nil, 0, nil
 local terrainCPU, terrainKB = 0, 0
 local plannerStats = { calls = 0, cpu = 0, worst = 0, kb = 0 }
