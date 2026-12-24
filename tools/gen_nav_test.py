@@ -630,6 +630,24 @@ class LayerEntranceTest(unittest.TestCase):
             )
             self.assertEqual(set(gen_nav.grid_entrances(grid, cuts)[1]), {(u, v), (u, len(grid))})
 
+    def test_a_drop_across_two_cells_beside_an_opening_is_no_grid_step(self):
+        c = gen_nav.CELLS
+        first, second = (c - 1) * c + 10, (c - 1) * c + 11
+        ledge = second - 2 * c
+        cells = {n: (1, -60) for n in (first, second, first + c, second + c, ledge)}
+        with (
+            GraphLegalityTest.world(self, cells, nx=2) as (grid, _),
+            patch.object(gen_nav, "WET_STEPS", defaultdict(set)),
+            patch.object(gen_nav, "NARROW_STEPS", defaultdict(set)),
+        ):
+            cuts = bytearray(len(grid))
+            for n, side in ((first, 1), (second, -1)):
+                cuts[n] = 1 << gen_nav.DIRS[1, 0] | 1 << gen_nav.DIRS[0, side]
+                cuts[n + c] = 1 << gen_nav.DIRS[-1, 0] | 1 << gen_nav.DIRS[0, side]
+            gen_nav.assemble_floors([], [(second, -60.0, ledge, -60.0, 9.0)], directed=True)
+            edges = set(gen_nav.grid_entrances(grid, cuts)[1])
+            self.assertEqual(edges, {(second, second + c), (second + c, second)}, "the two cells are one opening")
+
 
 class RoadEntranceTest(unittest.TestCase):
     def test_a_road_crossing_gets_an_entrance_between_grid_ones(self):

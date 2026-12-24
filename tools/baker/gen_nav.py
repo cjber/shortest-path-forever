@@ -2185,18 +2185,20 @@ def grid_entrances(grid, cuts, jobs=1):
         """Whether nodes a and b of one cluster are the same or one step apart, either way. A costed link (a drop, a
         hop, a walk the bake priced round a corner or up a winding ramp) joins two heights, not a step (#1754), unless a
         grid step joins the same two cells too."""
+
+        def grid_step(x, v):
+            if x >= GW * GH or v >= GW * GH:
+                return False
+            (ux, uy), (vx, vy) = divmod(x, GH), divmod(v, GH)
+            return (vx - ux, vy - uy) in DIRS and step_walkable(g, grid, cuts, ux, uy, vx, vy)
+
         if a == b:
             return True
         for x, y in ((a, b), (b, a)):
             if x not in near:
                 costed = {v for v, cost in LINKS.get(x, {}).items() if cost is not None}
                 box = cluster_box(cluster_of_cell(x))
-                near[x] = {
-                    v
-                    for v, _ in moves(g, grid, cuts, x, box)
-                    if v not in costed
-                    or (x < GW * GH and v < GW * GH and step_walkable(g, grid, cuts, *divmod(x, GH), *divmod(v, GH)))
-                }
+                near[x] = {v for v, _ in moves(g, grid, cuts, x, box) if v not in costed or grid_step(x, v)}
             if y in near[x]:
                 return True
         return False
