@@ -18,23 +18,27 @@ local start, scratch, Spare = Search.start, Search.scratch, Search.Spare
 -- once a route exists it slices at Path.budget (2.5 ms), inside the 3 ms frame rule (#1080). A share, not a time: a
 -- fast client draws more frames, so each needs less, and a fixed 12 ms more than halved its frame rate (#1805). 12 is
 -- the most a slow client gives: the lowest measured value on tests/journey_bench.lua ingame, a 26 ms frame, that
--- brings Stormwind to Lakeshire under 3.5 client seconds. A search still going after NO_ROUTE_EASY gets all 12: most
--- are done by then, and at a third of a fast client's frame a trip across continents takes twice as long.
-local NO_ROUTE_SHARE, NO_ROUTE_MOST, NO_ROUTE_EASY = 1 / 3, 12, 3000
+-- brings Stormwind to Lakeshire under 3.5 client seconds. After NO_ROUTE_EASY ms of its own
+-- work, about three seconds, a search gets all 12: most are done by then, and at a third of a fast client's frame a
+-- trip across continents takes twice as long.
+local NO_ROUTE_SHARE, NO_ROUTE_MOST, NO_ROUTE_EASY = 1 / 3, 12, 1000
 local ROUTE_BUDGET = Path.budget
+-- Path work so far, for the report's journey timings: frames that ran a slice, and their milliseconds.
+Path.work = { frames = 0, cpu = 0 }
+-- Path.work.cpu when the queue last emptied or a route was last followed: the first route's search counts from here.
+local waitingSince = 0
 local function budget()
 	-- Specs replace Path.budget to steer slicing: a replacement is taken as written.
 	if Path.budget ~= ROUTE_BUDGET then
 		return Path.budget
 	end
-	if ns.JourneyPlan and not ns.JourneyPlan() then
-		local searching, _, _, _, timing = ns.JourneyStatus()
-		if searching and timing and clock() - timing.at > NO_ROUTE_EASY then
+	if ns.JourneyPlan and not ns.JourneyPlan() and ns.JourneyStatus() then
+		if Path.work.cpu - waitingSince > NO_ROUTE_EASY then
 			return NO_ROUTE_MOST
-		elseif searching then
-			return math.min(NO_ROUTE_MOST, math.max(ROUTE_BUDGET, 1000 / GetFramerate() * NO_ROUTE_SHARE))
 		end
+		return math.min(NO_ROUTE_MOST, math.max(ROUTE_BUDGET, 1000 / GetFramerate() * NO_ROUTE_SHARE))
 	end
+	waitingSince = Path.work.cpu
 	return ROUTE_BUDGET
 end
 
@@ -72,6 +76,7 @@ end
 -- sweep itself.
 local function drained()
 	drains = drains + 1
+	waitingSince = Path.work.cpu
 	if not waiting and not scheduled then
 		waiting = drains
 		Path.after(sweep, Path.linger)
@@ -102,9 +107,6 @@ local function schedule()
 		Path.after(pump)
 	end
 end
-
--- Path work so far, for the report's journey timings: frames that ran a slice, and their milliseconds.
-Path.work = { frames = 0, cpu = 0 }
 
 pump = function()
 	scheduled, pumped = false, true
