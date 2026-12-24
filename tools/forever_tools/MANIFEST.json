@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_tools",
-    "revision": "9380389a2d2082f75f50c45fa3cb6d810a7acfb2"
+    "revision": "b83f67a81f789e3bd07734f348ad71e4f9bc8b7b"
   },
   "files": {
     "__init__.py": "845dbed90ad519817771603e96839d1ba970007d5a6d997a4a13fef416b8bcd1",
@@ -45,7 +45,7 @@
     "pkgmeta.py": "05fba24959b21f39717a861f6412a342aba4614cd6c75dd5e36f2f7a336f435d",
     "progress_art.py": "4b4234219c1b54e838ad4f6ae6f4932f8471fcadc465cd983665f0dd1890dee4",
     "readable.py": "ad61c5eac674dd601f9d388607cab7c87acda21d0c633cd8ba0674bca96a3a6d",
-    "release_check.py": "0d82deacfae230455c311d852425c9bf523309171729693dd0287e4919cfb8f2",
+    "release_check.py": "f875fdde9dab9fc945aa9d28b964171a184e75a9c8e3dcd82d8dabb83735c908",
     "report.py": "1b9a032d2625c80084c9b6d29b6ae4722a234f4e104709d2c5e6eb119ee9dc88",
     "require_slash.py": "93c10a1e4225f7d27147e0a71e7832119e6953132996e55913754def25f79fc8",
     "screens.py": "73cff50aaf036a3dd1c46f79eecd47940d8a77ecb185d6136cd792877bd7faa4",

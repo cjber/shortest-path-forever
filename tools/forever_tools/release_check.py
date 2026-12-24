@@ -38,7 +38,7 @@ import sys
 import urllib.request
 from collections.abc import Callable, Iterable
 from concurrent.futures import ThreadPoolExecutor
-from datetime import datetime, timedelta, timezone
+from datetime import datetime, timedelta
 from pathlib import Path
 
 from . import visual_proof
@@ -294,7 +294,7 @@ def spacing_refusal(key: str, now: datetime | None = None, own: Iterable[str] = 
     if not uploads:
         return None
     uploaded, project = max(uploads)
-    if (now or datetime.now(timezone.utc)) - uploaded >= CF_SPACING:
+    if (now or datetime.now().astimezone()) - uploaded >= CF_SPACING:
         return None
     return (
         f"CurseForge project {project} has a file from {uploaded:%Y-%m-%d %H:%M} UTC; "
