@@ -1338,6 +1338,30 @@ def rasterize_tile(rc):
         _, offset, point = min(clear or points, key=lambda p: (not point_in_convex(*p[2], poly["pts"]), p))
         return point, offset
 
+    def clip_within(boxes):
+        """The part of a portal inside any of boxes, as its two farthest clipped ends (overlapping boxes touch, so the
+        parts join into one); None when it reaches none."""
+
+        def inside(p, q):
+            clipped = [c for c in (clip_segment(p, q, box=box) for box in boxes) if c is not None]
+            if len(clipped) < 2:
+                return clipped[0] if clipped else None
+            ends = [e for c in clipped for e in c]
+            return max(((e, f) for e in ends for f in ends), key=lambda ef: math.dist(*ef))
+
+        return inside
+
+    def step_clip(i, j):
+        """A step belongs to its two cells (+ MARGIN), not to the bounding box of the pair: a diagonal's box holds two
+        more cells, and a walk round through them is the two orthogonal steps those cells own, not this one, which
+        would take the whole detour for one cell's price (#1108)."""
+        return clip_within(
+            [
+                (X0 + gx * CS - MARGIN, X0 + (gx + 1) * CS + MARGIN, Y0 + gy * CS - MARGIN, Y0 + (gy + 1) * CS + MARGIN)
+                for gx, gy in (divmod(i, GH), divmod(j, GH))
+            ]
+        )
+
     def linked(i, start, j, end):
         """Is there a navmesh path from a (poly, point) of cell i to one of cell j inside the two cells (+ MARGIN)?
 
@@ -1349,23 +1373,7 @@ def rasterize_tile(rc):
         steep = polys[pa]["steep"] or polys[pb]["steep"]
         if pa == pb and (not steep or height(polys[pb], *b) <= height(polys[pa], *a) + 0.01):
             return True
-        # The step belongs to its two cells (+ MARGIN), not to the bounding box of the pair: a diagonal's box holds two
-        # more cells, and a walk round through them is the two orthogonal steps those cells own, not this one, which
-        # would take the whole detour for one cell's price (#1108).
-        squares = [
-            (X0 + gx * CS - MARGIN, X0 + (gx + 1) * CS + MARGIN, Y0 + gy * CS - MARGIN, Y0 + (gy + 1) * CS + MARGIN)
-            for gx, gy in (divmod(i, GH), divmod(j, GH))
-        ]
-
-        def inside(p, q):
-            """The part of portal p-q inside either cell: the two parts touch (the cells and margins overlap), so the
-            ends of the whole are the two farthest of the clipped ends. None when it reaches neither."""
-            clipped = [c for c in (clip_segment(p, q, box=cell) for cell in squares) if c is not None]
-            if len(clipped) < 2:
-                return clipped[0] if clipped else None
-            ends = [e for c in clipped for e in c]
-            return max(((e, f) for e in ends for f in ends), key=lambda ef: math.dist(*ef))
-
+        inside = step_clip(i, j)
         # Steep anchors go through the search below, which holds them to the downhill rule: a shortcut that joined
         # one poly or two neighbours outright let a flat cell climb onto the steep face beside it, and the step was
         # taken as written, up the mountain outside Ironforge's gate (#1011).
@@ -1445,19 +1453,10 @@ def rasterize_tile(rc):
             if tile == rc:
                 falls.append(fall)
 
-    def walk_round(i, la, j, lb):
-        """The dry walk between two surfaces that the two cells themselves do not hold, as its length in yards, or
-        None: a floor's dock or stair can bend through the cells beside a diagonal, and no orthogonal step of the
-        grid describes it. It is priced by the walk itself, through flat dry ground in the pair's bounding box, not
-        as one diagonal."""
-        (pa, a), (pb, b) = layers[i][la][2], layers[j][lb][2]
-        (xi, yi), (xj, yj) = divmod(i, GH), divmod(j, GH)
-        box = (
-            X0 + min(xi, xj) * CS - MARGIN,
-            X0 + (max(xi, xj) + 1) * CS + MARGIN,
-            Y0 + min(yi, yj) * CS - MARGIN,
-            Y0 + (max(yi, yj) + 1) * CS + MARGIN,
-        )
+    def dry_walk(start, end, inside):
+        """The shortest dry walk in yards from one (poly, point) to another through the portal parts inside() keeps,
+        or None when no walk over flat dry ground joins them there."""
+        (pa, a), (pb, b) = start, end
         if any(polys[p]["water"] or polys[p]["steep"] for p in (pa, pb)):
             return None
         # The shortest chain of polys, by the walk through the middle of each portal; then the shortest line through
@@ -1475,7 +1474,7 @@ def rasterize_tile(rc):
             for v in adj.get(u, ()):
                 if v in done or polys[v]["water"] or polys[v]["steep"]:
                     continue
-                ends = clip_segment(*portal[(u, v)], box=box)
+                ends = inside(*portal[(u, v)])
                 if ends is None:
                     continue
                 mid = ((ends[0][0] + ends[1][0]) / 2, (ends[0][1] + ends[1][1]) / 2)
@@ -1488,7 +1487,7 @@ def rasterize_tile(rc):
             return None
         gates, v = [], pb
         while before[v] is not None:
-            ends = clip_segment(*portal[(before[v], v)], box=box)
+            ends = inside(*portal[(before[v], v)])
             gates.append(
                 [
                     (
@@ -1504,6 +1503,20 @@ def rasterize_tile(rc):
             reach = [min((d + math.dist(p, q), q) for d, p in reach) for q in gate]
         return reach[0][0]
 
+    def walk_round(i, la, j, lb):
+        """The dry walk between two surfaces that the two cells themselves do not hold, as its length in yards, or
+        None: a floor's dock or stair can bend through the cells beside a diagonal, and no orthogonal step of the
+        grid describes it. It is priced by the walk itself, through flat dry ground in the pair's bounding box, not
+        as one diagonal."""
+        (xi, yi), (xj, yj) = divmod(i, GH), divmod(j, GH)
+        box = (
+            X0 + min(xi, xj) * CS - MARGIN,
+            X0 + (max(xi, xj) + 1) * CS + MARGIN,
+            Y0 + min(yi, yj) * CS - MARGIN,
+            Y0 + (max(yi, yj) + 1) * CS + MARGIN,
+        )
+        return dry_walk(layers[i][la][2], layers[j][lb][2], clip_within([box]))
+
     masks = bytearray(CELLS * CELLS)
     floors, links = [], []
     for gx in range(tx0, tx1 + 1):
@@ -1515,7 +1528,7 @@ def rasterize_tile(rc):
             if len(surfaces) > 1:
                 floors.append((i, [(v, z) for z, v, _ in surfaces[1:]]))
             local = (gx - tx0) * CELLS + gy - ty0
-            for d, (dx, dy, _) in enumerate(MOVES):
+            for d, (dx, dy, length) in enumerate(MOVES):
                 jx, jy = gx + dx, gy + dy
                 if not (0 <= jx < GW and 0 <= jy < GH):
                     continue
@@ -1528,6 +1541,19 @@ def rasterize_tile(rc):
                             if walked is not None:
                                 links.append((i, layers[i][la][0], j, layers[j][lb][0], Walk(walked)))
                             continue
+                        if la or lb:
+                            # A layered step can climb a ramp that winds inside its two cells: the walk proves the
+                            # link, and its detour is what the step costs on top of the grid's own (#1754). The detour
+                            # is measured past the anchors' straight line, since the runtime stands at cell centres
+                            # and the anchors can stand off them. A record carries whole yards, so it is written only
+                            # where it charges more than the step.
+                            start, end = surfaces[la][2], layers[j][lb][2]
+                            walked = dry_walk(start, end, step_clip(i, j))
+                            if walked is not None:
+                                cost = length * CS + walked - math.dist(start[1], end[1])
+                                if round(cost) > round(length * CS):
+                                    links.append((i, layers[i][la][0], j, layers[j][lb][0], Walk(cost)))
+                                    continue
                         restriction = None
                         if land:
                             pa, anchor_a = surfaces[la][2]
@@ -2117,12 +2143,21 @@ def grid_entrances(grid, cuts, jobs=1):
     near = {}
 
     def beside(a, b):
-        """Whether nodes a and b of one cluster are the same or one step apart, either way."""
+        """Whether nodes a and b of one cluster are the same or one step apart, either way. A costed link (a drop, a
+        hop, a walk the bake priced round a corner or up a winding ramp) joins two heights, not a step (#1754), unless a
+        grid step joins the same two cells too."""
         if a == b:
             return True
         for x, y in ((a, b), (b, a)):
             if x not in near:
-                near[x] = {v for v, _ in moves(g, grid, cuts, x, cluster_box(cluster_of_cell(x)))}
+                costed = {v for v, cost in LINKS.get(x, {}).items() if cost is not None}
+                box = cluster_box(cluster_of_cell(x))
+                near[x] = {
+                    v
+                    for v, _ in moves(g, grid, cuts, x, box)
+                    if v not in costed
+                    or (x < GW * GH and v < GW * GH and step_walkable(g, grid, cuts, *divmod(x, GH), *divmod(v, GH)))
+                }
             if y in near[x]:
                 return True
         return False
