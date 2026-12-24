@@ -56,7 +56,7 @@ function ns.RefreshTransportRoutes()
 		return
 	end
 	transportPins:ReleaseAll()
-	if not (hoveredRoutes and ns.db.mapRoutes and WorldMapFrame:IsVisible()) or InCombatLockdown() then
+	if not (hoveredRoutes and ns.db.mapRoutes and WorldMapFrame:IsVisible()) then
 		return
 	end
 	local paths = {}
@@ -82,7 +82,7 @@ function ns.HoverTransportRoutes(owner, routes)
 end
 
 ns.Init(function()
-	transportPins = ns.Canvas.Pool(WorldMapFrame, TRANSPORT_TEMPLATE, TransportPin)
+	transportPins = ns.Canvas.Pool(WorldMapFrame, TRANSPORT_TEMPLATE, TransportPin, { ready = true })
 	ns.Canvas.Watch(WorldMapFrame, function(_, what)
 		if what == "map" then
 			ns.RefreshTransportRoutes()
