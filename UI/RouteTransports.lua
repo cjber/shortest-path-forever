@@ -16,7 +16,6 @@ local dockHover, hoveredRoutes
 -- One mouse-transparent canvas pin holds the hovered dock's routes.
 ---@class SPFTransportPin : SPFRoutePin
 local TransportPin = CreateFromMixins(ns.RoutePinMixin)
-TransportPin.madeAtLoad = true
 
 function TransportPin:OnLoad()
 	ns.RoutePinMixin.OnLoad(self)
@@ -57,7 +56,7 @@ function ns.RefreshTransportRoutes()
 		return
 	end
 	transportPins:ReleaseAll()
-	if not (hoveredRoutes and ns.db.mapRoutes and WorldMapFrame:IsVisible()) then
+	if not (hoveredRoutes and ns.db.mapRoutes and WorldMapFrame:IsVisible()) or InCombatLockdown() then
 		return
 	end
 	local paths = {}

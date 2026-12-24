@@ -358,14 +358,8 @@ end
 table.sort(boats)
 local dock = {}
 local boat = boats[1]
--- The first hover can come in combat, when the client allows no new map frames.
-local locked, create = InCombatLockdown, CreateFrame
-InCombatLockdown = function() return true end
-CreateFrame = function() error("a dock hovered in combat makes no frame") end
 ns.HoverTransportRoutes(dock, { [boat] = true })
-InCombatLockdown, CreateFrame = locked, create
 local transport = active.ShortestPathForeverTransportPinTemplate[1]
-assert(transport and transport.used > 0, "a dock hovered in combat shows its route")
 assert(#transport.paths == #ns.Routes[boat].stops, "the hovered dock's route draws a leg from each of its docks")
 assert(not transport.strokeLayer, "without the journey's pulse")
 ns.HoverTransportRoutes({}, nil)

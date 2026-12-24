@@ -866,8 +866,8 @@ end
 -- A pool of pins on `map`'s view, under `key`. The pins are frames of `frameType` (a Frame by default) from
 -- `template`, wearing `mixin`, which builds on Canvas.PinMixin. A pool with a `marker` kind lists its pins for the
 -- other Forever addons (ForeverMapMarkers, below). A `journey` pool draws the journey under way and stays through a
--- hold (ns.SuspendMapPins). The passive journey line and a `madeAtLoad` mixin's first pin are made at load, so
--- painting them during combat uses an existing frame without reparenting it.
+-- hold (ns.SuspendMapPins). The passive journey line is made at load so repainting during combat uses its own
+-- existing frame without reparenting it.
 ---@param map SPFMapCanvas
 ---@param key string
 ---@param mixin table
@@ -890,7 +890,7 @@ function Canvas.Pool(map, key, mixin, options)
 			free = {},
 		}, Pool)
 		view.pools[key] = pool
-		if pool.passive or mixin.madeAtLoad then
+		if pool.passive then
 			local pin = NewPin(pool)
 			pin:Hide()
 			pool.free[1] = pin
