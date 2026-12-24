@@ -332,6 +332,9 @@ Credit for the reports and requests behind the addon.
 | schmelbertina | Routes keep out of zones far above your level | CurseForge thread 8719289; #897, #1007 |
 | [bhuddleston42](https://github.com/bhuddleston42) | Held guide stops keep their arrival pin when starting inside the area | GitHub pull request |
 | westor3 | Walks to another addon's portal are timed as their own walk | CurseForge, #1804 |
+| says_ | Lower frame rate while a route is worked out | CurseForge, #1805 |
+| glorifik | Lower frame rate while a route is worked out | CurseForge, #1805 |
+| Dentrium | Lower frame rate while a route is worked out | CurseForge, #1805 |
 
 ## Inspired by
 

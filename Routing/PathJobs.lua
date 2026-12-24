@@ -13,12 +13,13 @@ local Grid, Search = ns.PathGrid, ns.PathSearch
 local clock, Deadline, Expansions = Grid.clock, Grid.Deadline, Grid.Expansions
 local start, scratch, Spare = Search.start, Search.scratch, Search.Spare
 
--- While a journey's search is running and no route is followed yet, the player is waiting on the first route, so a
--- frame slices at 12 client ms (other work, such as a services panel, keeps the route budget); once a route exists
--- it slices at Path.budget (2.5 ms), inside the 3 ms frame rule (#1080). 12 is the
--- lowest measured value on tests/journey_bench.lua ingame that brings Stormwind to Lakeshire under 3.5 client seconds;
--- higher values cost 3.1 to 3.4 ms worst frames without shortening it further.
-local NO_ROUTE_BUDGET = 12
+-- While a journey's search is running and no route is followed yet, the player is waiting on the first route, so the
+-- search takes this share of the player's own frame (other work, such as a services panel, keeps the route budget);
+-- once a route exists it slices at Path.budget (2.5 ms), inside the 3 ms frame rule (#1080). A share, not a time: a
+-- fast client draws more frames, so each needs less, and a fixed 12 ms more than halved its frame rate (#1805). 12 is
+-- the most a slow client gives: the lowest measured value on tests/journey_bench.lua ingame, a 26 ms frame, that
+-- brings Stormwind to Lakeshire under 3.5 client seconds.
+local NO_ROUTE_SHARE, NO_ROUTE_MOST = 1 / 3, 12
 local ROUTE_BUDGET = Path.budget
 local function budget()
 	-- Specs replace Path.budget to steer slicing: a replacement is taken as written.
@@ -26,7 +27,7 @@ local function budget()
 		return Path.budget
 	end
 	if ns.JourneyPlan and not ns.JourneyPlan() and ns.JourneyStatus() then
-		return NO_ROUTE_BUDGET
+		return math.min(NO_ROUTE_MOST, math.max(ROUTE_BUDGET, 1000 / GetFramerate() * NO_ROUTE_SHARE))
 	end
 	return ROUTE_BUDGET
 end

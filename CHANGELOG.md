@@ -43,6 +43,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 - The Dalaran portal to Stormwind is planned only for High Order Skyborne, the one race that can use it, and shown on the map only to them.
 - The map and the compass draw a flight master you have not discovered as its side's icon in grey, and a known one in colour, so the bright green icon no longer reads as discovered.
 - Working out a route, such as the first one after logging in, stutters less.
+- Waiting for a new route no longer cuts a fast computer's frame rate by more than half. The search now takes a share of each frame that follows your own frame rate. Thanks to says_, glorifik and Dentrium for the reports. (#1805)
 - Tracking an unknown flight point no longer causes a Lua error or prevents a quest route from clearing.
 - Swims are timed by how fast you travel on land, so a swim on foot no longer shows twice its real time.
 - On foot, walks cross a lake or river when that is quicker than going round it.

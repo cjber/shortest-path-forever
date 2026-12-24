@@ -283,6 +283,9 @@ ns.Credits = {
 		{ name = "schmelbertina", what = "Routes keep out of zones far above your level" },
 		{ name = "bhuddleston42", what = "Held guide stops keep their arrival pin when starting inside the area" },
 		{ name = "westor3", what = "Walks to another addon's portal are timed as their own walk" },
+		{ name = "says_", what = "Lower frame rate while a route is worked out" },
+		{ name = "glorifik", what = "Lower frame rate while a route is worked out" },
+		{ name = "Dentrium", what = "Lower frame rate while a route is worked out" },
 	},
 	inspired = {
 		{ name = "Polestar by Fitz", what = "Ideas for many features" },
