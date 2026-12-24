@@ -111,4 +111,4 @@ L["Show lights along your outdoor walking route."] = "Show lights along your out
 L["/path trail - switch the ground trail on or off"] = "/path trail - switch the ground trail on or off"
 L["Ground trail on"] = "Ground trail on"
 L["Ground trail off"] = "Ground trail off"
-L["Uphill routes keep the turn around a ridge."] = "Uphill routes keep the turn around a ridge."
+L["Walking lines run straight across open ground."] = "Walking lines run straight across open ground."
