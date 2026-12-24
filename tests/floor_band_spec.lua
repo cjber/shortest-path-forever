@@ -68,9 +68,6 @@ _G.C_Item = {
 _G.UnitExists = function(token)
 	return units[token] ~= nil
 end
-_G.UnitIsUnit = function(a, b)
-	return a == b
-end
 _G.UnitIsPlayer = function()
 	return false
 end

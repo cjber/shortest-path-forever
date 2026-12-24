@@ -13,6 +13,7 @@ ns.Credits = {
 		{ name = "n0kz", what = "Display-bar launcher with shift-click to resume the RestedXP guide" },
 		{ name = "Gieryic", what = "Walks with Follow roads on calculate in a fraction of the time" },
 		{ name = "97Buckeye", what = "Walks with Follow roads on calculate in a fraction of the time" },
+		{ name = "Ambushfall", what = "Ironforge map clicks end on the city floor" },
 		{ name = "user_ly2uawd9cubkvyzq", what = "Walks with Follow roads on calculate in a fraction of the time" },
 		{ name = "Enel3008", what = "Walks with Follow roads on calculate in a fraction of the time" },
 		{

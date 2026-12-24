@@ -385,7 +385,7 @@ local function SuperTrackedNode()
 		return nil
 	end
 	local kind, id = get()
-	if kind == Enum.SuperTrackingMapPinType.TaxiNode and type(id) == "number" then
+	if kind == Enum.SuperTrackingMapPinType.TaxiNode and type(id) == "number" and ns.TaxiNodes[id] then
 		return id
 	end
 end
@@ -439,7 +439,7 @@ end
 ---@return boolean
 local function GoalIsNode(node)
 	local goal, at = ns.JourneyGoal and ns.JourneyGoal(), ns.TaxiNodes[node]
-	return goal ~= nil and at ~= nil and goal.map == at.map and goal.x == at.x and goal.y == at.y
+	return goal ~= nil and goal.map == at.map and goal.x == at.x and goal.y == at.y
 end
 
 local JourneyToPin

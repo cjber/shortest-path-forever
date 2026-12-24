@@ -130,27 +130,26 @@ function ns.ToggleHearthstone()
 	ns.SetHearthstoneEnabled(not ns.HearthstoneEnabled())
 end
 
--- Whether walks may cross water, and the spell to cast first when none is up.
-local function WaterWalking()
+-- What a yard of water costs a walk, in yards on land: 1 when you walk on it, with the spell to cast first when none is
+-- up, else the swim. Shared by the public estimator and the guided planner.
+---@return number cost, number? spell
+function ns.JourneyWaterCost()
 	if ns.db.useWaterWalking == false then
-		return false
+		return ns.PlanContext.SwimCost()
 	end
 	for _, id in ipairs(WATER_AURAS) do
 		if C_UnitAuras.GetPlayerAuraBySpellID(id) then
-			return true
+			return 1
 		end
 	end
 	for _, id in ipairs(WATER_SPELLS) do
 		-- IsPlayerSpell is a deprecation fallback, defined only while the loadDeprecationFallbacks CVar is on.
 		if C_SpellBook.IsSpellKnown(id) then
-			return true, id
+			return 1, id
 		end
 	end
-	return false
+	return ns.PlanContext.SwimCost()
 end
-
--- Read-only capability query shared by the public estimator and the guided planner.
-ns.JourneyWaterWalking = WaterWalking
 
 -- The player's world position, from UnitPosition or the map the client puts the player on. The client may withhold
 -- UnitPosition from addons (its values are secret) while the map APIs still answer with the same place; the journey,
@@ -413,10 +412,11 @@ end
 
 -- The height of a walk's segment from a to b at t along it, from whichever ends have one.
 local function SegmentHeight(a, b, t)
-	if a.z and b.z then
-		return a.z + t * (b.z - a.z)
+	local az, bz = a.z or a.ground, b.z or b.ground
+	if az and bz then
+		return az + t * (bz - az)
 	end
-	return a.z or b.z
+	return az or bz
 end
 
 -- Where here falls on a walk: the segment ending at points[index], how far along it (t), and the yards still to walk

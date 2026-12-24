@@ -148,6 +148,23 @@ local function MountPercent()
 	return best
 end
 
+-- The better of a percent and the best travel form this character knows, or knows and can use here.
+---@param percent number
+---@param usable? boolean
+---@return number
+local function FormPercent(percent, usable)
+	for spell, formPercent in pairs(ns.TravelForms or empty) do
+		if
+			formPercent > percent
+			and C_SpellBook.IsSpellKnown(spell)
+			and (not usable or C_Spell.IsSpellUsable(spell))
+		then
+			percent = formPercent
+		end
+	end
+	return percent
+end
+
 ---@return boolean
 local function MountUsable()
 	for _, id in ipairs(C_MountJournal.GetMountIDs()) do
@@ -172,11 +189,7 @@ local function ReachableSpeed()
 	if percent > 0 and not MountUsable() then
 		percent = 0
 	end
-	for spell, formPercent in pairs(ns.TravelForms or empty) do
-		if formPercent > percent and C_SpellBook.IsSpellKnown(spell) and C_Spell.IsSpellUsable(spell) then
-			percent = formPercent
-		end
-	end
+	percent = FormPercent(percent, true)
 	reachAt, reachSpeed = now, percent > 0 and BASE_SPEED * (1 + percent / 100) or 0
 	return reachSpeed
 end
@@ -193,8 +206,17 @@ function Context.RunSpeed()
 	return math.max(lastSpeed, ReachableSpeed())
 end
 
+-- What swimming a yard costs beside running or riding it, for the best mount skill or travel form this character
+-- knows. A mount does not swim faster; Aquatic Form does, which is left out, so a druid's swims are priced high. It
+-- asks what the character knows, never what it can use here or how fast it moves now, so a route does not change its
+-- mind on entering the water, a building or a fight.
+---@return number
+function Context.SwimCost()
+	return ns.Planner.FOOT_SWIM * (1 + FormPercent(MountPercent()) / 100)
+end
+
 -- The inputs every plan from here shares, read now. The caller adds what is its own: cache (topology is never
--- shared between callers), waterWalking, and the journey's ride and measured walks. teleportReady is as the client
+-- shared between callers), waterCost, and the journey's ride and measured walks. teleportReady is as the client
 -- reports it for where you stand; a caller planning from elsewhere clears it.
 ---@class SPFContextOptions : SPFPlanOptions
 ---@field taxiKnown table<number, boolean>

@@ -7,6 +7,9 @@ committed `.visual-proof.json`, when it verifies against the commit's files and 
 merge commit and a release preparation's version bump. A commit whose contents no proof covers waits for the smoke,
 and a failed smoke prints what it found, so a release never ships a build that was not checked.
 
+No release goes out while the stores are held. The one switch is `store-hold.json` on ForeverCore's main, read live, so
+flipping it needs no sync: only `"held": false` releases, and a file that cannot be read holds.
+
 A version publishes once. The tag names one build, so a release whose GitHub release already carries a package, or
 whose version CurseForge already lists, is refused: a re-tagged or re-run version would put a second, different build
 under a number players already installed, and their clients never replace it (cjber/skillup-forever#901). Ship the
@@ -17,6 +20,9 @@ beta tags included.
 
 A manual release may add `--skip-visual-proof` when the only job that failed is `visual-proof`, the recorded
 visual proof a maintainer waives on purpose. Every other job must still pass, and the in-game evidence is never skipped.
+
+The CurseForge file listing is read through the Core API with `CURSEFORGE_CORE_API_KEY`; a missing key when a project is
+named, or a listing that cannot be read, fails closed.
 """
 
 import argparse
@@ -39,9 +45,25 @@ SMOKE_CONTEXT = "headless-smoke"
 VISUAL_PROOF_JOB = "visual-proof"
 # A job with one of these conclusions did not fail its run; any other conclusion, including a missing one, did.
 NOT_FAILED = frozenset({"success", "skipped", "neutral"})
+HOLD_REPOSITORY = "cjber/forever-core"
+HOLD_FILE = "store-hold.json"
 
 # Reads one workflow run's jobs, so `verified` stays a pure decision over data the caller fetched.
 JobsFor = Callable[[dict], list[dict]]
+
+
+def store_hold() -> str | None:
+    """Why no release may go out now, or None when ForeverCore's main says the stores are released."""
+    path = f"repos/{HOLD_REPOSITORY}/contents/{HOLD_FILE}?ref=main"
+    try:
+        record = json.loads(
+            subprocess.check_output(["gh", "api", "-H", "Accept: application/vnd.github.raw+json", path], text=True)
+        )
+        if record["held"] is False:
+            return None
+        return f"store releases are held: {record['reason']}"
+    except (OSError, subprocess.CalledProcessError, ValueError, KeyError, TypeError) as error:
+        return f"store releases are held: cannot read {HOLD_FILE} on {HOLD_REPOSITORY} main ({error})"
 
 
 def failed_jobs(jobs: list[dict]) -> list[str]:
@@ -172,26 +194,32 @@ def names_version(file_name: str, tag: str) -> bool:
     return False
 
 
-def curseforge_json(url: str) -> dict:
-    """One page of CurseForge's public file listing, the one the store audit reads without a key."""
-    with urllib.request.urlopen(urllib.request.Request(url), timeout=60) as response:
+# CurseForge Core API file listing; `index` counts files, not pages.
+CF_FILES = "https://api.curseforge.com/v1/mods/{project}/files?index={index}&pageSize=50"
+
+
+def curseforge_get(url: str, key: str) -> dict:
+    """One Core API read: send the API key as `x-api-key`, ask for JSON, and decode the response."""
+    # A trailing newline makes http.client reject the header, and its escaped key text defeats main's redaction.
+    request = urllib.request.Request(url, headers={"x-api-key": key.strip(), "Accept": "application/json"})
+    with urllib.request.urlopen(request, timeout=60) as response:
         return json.load(response)
 
 
-# Reads one URL's JSON, so `curseforge_files` stays testable over recorded pages.
-Fetch = Callable[[str], dict]
+# Reads one Core API URL's JSON, so `curseforge_files` stays testable over recorded pages.
+Fetch = Callable[[str, str], dict]
 
 
-def curseforge_files(project: str, fetch: Fetch = curseforge_json) -> list[str]:
-    """Every file name the project lists, in any release type or review state."""
-    names, page = [], 0
+def curseforge_files(project: str, key: str, get: Fetch = curseforge_get) -> list[dict]:
+    """Every file item the project lists, across all pages."""
+    files, index = [], 0
     while True:
-        # pageIndex counts pages, not files.
-        listing = fetch(f"https://www.curseforge.com/api/v1/mods/{project}/files?pageIndex={page}&pageSize=50")
-        names.extend(item["fileName"] for item in listing["data"])
-        page += 1
-        if not listing["data"] or len(names) >= listing["pagination"]["totalCount"]:
-            return names
+        page = get(CF_FILES.format(project=project, index=index), key)
+        items = page["data"]
+        files.extend(items)
+        index += len(items)
+        if not items or index >= page["pagination"]["totalCount"]:
+            return files
 
 
 def github_release_assets(repository: str, tag: str) -> list[str] | None:
@@ -238,6 +266,9 @@ def main(argv: list[str] | None = None) -> None:
     repository, commit = os.environ.get("GITHUB_REPOSITORY"), os.environ.get("GITHUB_SHA")
     if not repository or not commit:
         parser.error("GITHUB_REPOSITORY and GITHUB_SHA must identify the release commit")
+    hold = store_hold()
+    if hold:
+        sys.exit(f"Release blocked: {hold}")
     pages = json.loads(
         subprocess.check_output(
             [
@@ -273,7 +304,20 @@ def main(argv: list[str] | None = None) -> None:
     floor = below_one(tag)
     if floor:
         sys.exit(f"Release blocked: {floor}")
-    store = {project: curseforge_files(project) for project in curseforge_projects(Path.cwd())}
+    projects = curseforge_projects(Path.cwd())
+    key = os.environ.get("CURSEFORGE_CORE_API_KEY", "")
+    if projects and not key:
+        sys.exit(
+            "Release blocked: CURSEFORGE_CORE_API_KEY is not set; "
+            "cannot check the CurseForge project listing for an already-published version"
+        )
+    store = {}
+    for project in projects:
+        try:
+            store[project] = [item["fileName"] for item in curseforge_files(project, key)]
+        except Exception as error:
+            detail = str(error).replace(key, "***") or type(error).__name__
+            sys.exit(f"Release blocked: cannot read the CurseForge files for project {project}: {detail}")
     refusal = published_refusal(tag, github_release_assets(repository, tag), store)
     if refusal:
         sys.exit(f"Release blocked: {refusal}")

@@ -128,9 +128,9 @@ local function PlaceKey(node)
 	end
 end
 
--- options.baked holds walks searched ahead of time between fixed places, per map; options.waterWalking picks
--- which of their two costs applies. They were searched without hazards, so options.hazards weights one by the hazards
--- on the straight way between its ends, as the walking search would weight the yards it walks inside them.
+-- options.baked holds walks searched ahead of time between fixed places, per map (BakedYards prices their water). They
+-- were searched without hazards, so options.hazards weights one by the hazards on the straight way between its ends, as
+-- the walking search would weight the yards it walks inside them.
 -- Each map's baked walks indexed by both ends, built once per table: joining the two keys for every pair of places
 -- made strings by the thousand on each cold topology. A baked table is immutable, as the topology cache already
 -- assumes of every table in CACHE_KEYS: new walks come as a new table (Data/Walks.lua is generated), never an edit.
@@ -150,12 +150,38 @@ local function BakedPairs(baked)
 	return index
 end
 
----@return number? yards, number? reverse the walk from a to b and back, each nil where none was found
+-- What a swum yard costs a character on foot: it runs 7 yards a second and swims 4.722222.
+Planner.FOOT_SWIM = 7 / 4.722222
+-- The water costs a baked pair is measured at, in order: the map's own swim (SWIM in tools/baker/gen_nav.py), a swim on
+-- foot, and walking on water. A pair that costs another amount backwards holds those three after them.
+local BAKED_SWIM, FOOT_SWIM = 3, Planner.FOOT_SWIM
+-- A baked walk's yards at a water cost, read off the line between the two baked costs either side of it. The real walk
+-- never costs less than that, so this stays a lower bound of it, exact at the baked ones.
+---@param pair (number|false)[]
+---@param backwards boolean
+---@param waterCost? number
+---@return number|false
+function Planner.BakedYards(pair, backwards, waterCost)
+	local at = backwards and pair[4] ~= nil and 4 or 1
+	local swum, afoot, walked = pair[at], pair[at + 1], pair[at + 2]
+	if waterCost == 1 then
+		return walked
+	end
+	if not (swum and afoot and walked) then
+		return swum
+	end
+	local swim = math.min(waterCost or BAKED_SWIM, BAKED_SWIM)
+	if swim <= FOOT_SWIM then
+		return walked + (afoot - walked) * (swim - 1) / (FOOT_SWIM - 1)
+	end
+	return afoot + (swum - afoot) * (swim - FOOT_SWIM) / (BAKED_SWIM - FOOT_SWIM)
+end
+
+---@return number|false|nil yards, number|false|nil reverse the walk from a to b and back, each nil where none was found
 local function BakedCost(options, a, b, pair, weigh)
 	local ka, kb = a.bakedKey, b.bakedKey
-	local mode = options.waterWalking and 2 or 1
-	local yards = pair[mode + (ka > kb and pair[3] ~= nil and 2 or 0)]
-	local reverse = pair[mode + (ka < kb and pair[3] ~= nil and 2 or 0)]
+	local yards = Planner.BakedYards(pair, ka > kb, options.waterCost)
+	local reverse = Planner.BakedYards(pair, ka < kb, options.waterCost)
 	local hazards = options.hazards
 	-- Path searches a short dock or flight-master connection at its ordinary walking cost.
 	if hazards and (yards or reverse) then
@@ -248,7 +274,7 @@ local CACHE_KEYS = {
 	"faction",
 	"class",
 	"otherFaction",
-	"waterWalking",
+	"waterCost",
 	"hazards",
 }
 

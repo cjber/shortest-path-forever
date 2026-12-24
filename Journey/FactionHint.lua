@@ -58,7 +58,7 @@ local function Compare(from, goal, own, job)
 		return false
 	end
 	options.cache, options.otherFaction = cache, true
-	options.waterWalking, options.withoutHearth = ns.JourneyWaterWalking(), ns.JourneyWithoutHearth()
+	options.waterCost, options.withoutHearth = ns.JourneyWaterCost(), ns.JourneyWithoutHearth()
 	local other = ns.Planner.Plan(options, job)
 	local through = other and OtherFaction(other, faction)
 	if not (other and through) then

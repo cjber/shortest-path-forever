@@ -10,3 +10,29 @@ keys:
       - github: CF_API_KEY
     expires: unknown
     limit: unknown
+  - id: consumer-sync-token
+    service: github
+    group: shortest-path-forever
+    owner: unknown
+    locations:
+      - github: CONSUMER_SYNC_TOKEN
+    expires: unknown
+    limit: unknown
+    provisioned: false
+  - id: curseforge-core-api-key
+    service: curseforge
+    group: shortest-path-forever
+    owner: unknown
+    locations:
+      - github: CURSEFORGE_CORE_API_KEY
+    expires: unknown
+    limit: unknown
+  - id: modrinth-token
+    service: modrinth
+    group: shortest-path-forever
+    owner: unknown
+    locations:
+      - github: MODRINTH_TOKEN
+    expires: unknown
+    limit: unknown
+    provisioned: false

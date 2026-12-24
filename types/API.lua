@@ -178,7 +178,7 @@
 
 --- The options a walking search takes.
 ---@class SPFAPIWalkOptions
----@field waterWalking? boolean -- walks may cross water; by default journeys' own setting and known spell decide
+---@field waterWalking? boolean -- true walks on water, false swims it; by default journeys' own setting and known spell decide
 
 --- Why a walking search could not answer.
 ---@alias SPFAPIWalkReason "nodata"|"outside"|"offmesh"|"unreachable"|"error"

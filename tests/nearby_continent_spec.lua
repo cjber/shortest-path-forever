@@ -140,9 +140,11 @@ local env = setmetatable({
 	UnitPowerMax = function()
 		return 0
 	end,
-	GetInventorySlotInfo = function()
-		return nil
-	end,
+	C_PaperDollInfo = {
+		GetInventorySlotInfo = function()
+			return nil
+		end,
+	},
 	GetRealZoneText = function()
 		return ""
 	end,

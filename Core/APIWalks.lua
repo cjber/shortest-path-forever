@@ -50,7 +50,7 @@ end
 ---@param from SPFPoint
 ---@param targets SPFPoint[]
 ---@param callback fun(costs: (number|false)[], reason: SPFAPIWalkReason?)
----@param water boolean
+---@param water number
 local function Find(owner, from, targets, callback, water)
 	local count = #targets
 	local previous = estimates[owner]
@@ -121,7 +121,7 @@ end
 
 ---@param map number
 ---@param opts? SPFAPIWalkOptions
----@return boolean?, SPFAPIWalkRefusal?
+---@return number? waterCost, SPFAPIWalkRefusal?
 local function ReadyWater(map, opts)
 	if not Input.Loaded() then
 		return Input.Loading()
@@ -133,9 +133,9 @@ local function ReadyWater(map, opts)
 		return nil, "nodata"
 	end
 	if opts and opts.waterWalking ~= nil then
-		return opts.waterWalking
+		return opts.waterWalking and 1 or ns.PlanContext.SwimCost()
 	end
-	return ns.JourneyWaterWalking and (ns.JourneyWaterWalking()) or false
+	return (ns.JourneyWaterCost())
 end
 
 -- One walking search from `from` to every target on its map, all in uiMapIDs and 0-1 fractions. Returns a function
@@ -184,13 +184,16 @@ end
 ---@return SPFAPIPlace[]?
 local function Waypoints(points)
 	local waypoints = {}
-	for index, point in ipairs(points) do
-		local place = Input.Place(point)
-		if not place then
-			return nil
+	for _, point in ipairs(points) do
+		-- A grade point only holds the ground's height on the straight way to a bend.
+		if not point.grade then
+			local place = Input.Place(point)
+			if not place then
+				return nil
+			end
+			place.z = nil
+			waypoints[#waypoints + 1] = place
 		end
-		place.z = nil
-		waypoints[index] = place
 	end
 	return waypoints
 end
@@ -255,7 +258,7 @@ end
 ---@param from SPFPoint
 ---@param to SPFPoint
 ---@param measure fun(leg: SPFPendingWalk, options: SPFContextOptions): number|false|nil
----@return number?, SPFAPINoRoute?, SPFLeg[]?, boolean?
+---@return number?, SPFAPINoRoute?, SPFLeg[]?, number? waterCost
 local function EstimateRoute(job, from, to, measure)
 	local options, now = ns.EstimateOptions(from, to)
 	local walks = {}
@@ -278,7 +281,7 @@ local function EstimateRoute(job, from, to, measure)
 			end
 		end
 		if not pending then
-			return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs, options.waterWalking
+			return math.max(0, (plan.arrive - now) / 1000), nil, plan.legs, options.waterCost
 		end
 		local cost = measure(pending, options)
 		if cost == nil then
@@ -315,7 +318,7 @@ function ns.PlanRoute(owner, from, to, callback)
 	if previous then
 		previous()
 	end
-	local job, probe, waterMode
+	local job, probe, waterCost
 	local function cancel()
 		if routes[owner] == cancel then
 			routes[owner] = nil
@@ -338,17 +341,13 @@ function ns.PlanRoute(owner, from, to, callback)
 			return finish(route)
 		end
 		local leg = walk.leg
-		local water = waterMode
-		if water == nil then
-			water = ns.JourneyWaterWalking()
-		end
 		job = ns.Path.Find(leg.from.map, leg.from, leg.to, function(points, cost)
 			if routes[owner] ~= cancel then
 				return
 			end
 			walk.detail.waypoints = points and type(cost) == "number" and Waypoints(points) or nil
 			search(index + 1)
-		end, water, nil, true)
+		end, waterCost, nil, true)
 	end
 	-- Snapshot the arguments before the queued job runs. Plain places keep the EstimateDetail plan and cache.
 	local hasHeight = (from ~= "player" and from.z ~= nil) or to.z ~= nil
@@ -361,7 +360,7 @@ function ns.PlanRoute(owner, from, to, callback)
 	job = ns.Path.Run(function(pathJob)
 		local seconds, reason, legs
 		if hasHeight then
-			seconds, reason, legs, waterMode = EstimateRoute(pathJob, start, goal, function(leg, options)
+			seconds, reason, legs, waterCost = EstimateRoute(pathJob, start, goal, function(leg, options)
 				local cost
 				probe = ns.Path.FindCost(leg.from.map, leg.from, leg.to, function(yards, failure)
 					probe = nil
@@ -370,11 +369,13 @@ function ns.PlanRoute(owner, from, to, callback)
 						cost = false
 					end
 					ns.Path.Resume(pathJob)
-				end, options.waterWalking, options.hazards)
+				end, options.waterCost, options.hazards)
 				ns.Path.Wait()
 				return cost
 			end)
 		else
+			-- The walks are drawn at the price the route is planned at.
+			waterCost = (ns.JourneyWaterCost())
 			seconds, reason, legs = ns.EstimateIn(pathJob, fromMap, fromX, fromY, toMap, toX, toY)
 		end
 		return seconds and { seconds = seconds, legs = legs } or reason, nil

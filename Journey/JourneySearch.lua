@@ -53,8 +53,8 @@ local publish
 -- One search from its first batch to its proof: its provisional offer and the candidate it must still prove.
 local search
 local FinishSearch
--- The mode this journey's walks were searched in, and the hazards they keep away from (Hazards.lua).
-local waterMode
+-- What water cost this journey's walks, and the hazards they keep away from (Hazards.lua).
+local waterCost
 ---@type SPFRoutePolicy
 local routePolicy = "normal"
 ---@type SPFHazards?
@@ -244,7 +244,7 @@ local function MeasuredWalks(here)
 	local leg = followed and followed.legs[progress.index]
 	local rest = leg
 		and not followed.provisional
-		and followed.waterMode == waterMode
+		and followed.waterCost == waterCost
 		and followed.hazards == (hazards and hazards.key)
 		and leg.mode == "walk"
 		and leg.measured
@@ -260,7 +260,7 @@ local function PrepareWalks(planned)
 	Walks.Prepare(
 		planned,
 		followed and followed.legs,
-		waterMode,
+		waterCost,
 		FinishSearch,
 		planned == followed and progress.index or 1
 	)
@@ -554,16 +554,16 @@ FinishSearch = function()
 		if provisional and Search.timing then
 			Search.timing.last = Elapsed(Search.timing)
 		end
-		local changedWater = followed.waterMode ~= waterMode
-		followed.waterMode = waterMode
-		if refine or changedWater then
+		local changedWater = followed.waterCost ~= waterCost
+		followed.waterCost = waterCost
+		-- Another water cost moves the walk itself, so its new line is drawn with its new cost.
+		refine = refine or changedWater
+		if refine then
 			for _, leg in ipairs(followed.legs) do
 				if leg.mode == "walk" then
 					local entry = Walks.Measured(leg)
 					if entry then
-						if refine then
-							leg.walkPoints = entry.points or {}
-						end
+						leg.walkPoints = entry.points or {}
 						leg.walkError, leg.wet = entry.reason, entry.points and entry.points.wet
 						leg.measured, leg.walkCost = entry.reason == nil, entry.cost or leg.walkCost
 					end
@@ -584,7 +584,7 @@ local function Render(planned, forced)
 	if resume then
 		PrepareWalks(followed)
 	end
-	if followed and followed.waterMode ~= waterMode then
+	if followed and followed.waterCost ~= waterCost then
 		local kept = { legs = {}, preview = true }
 		for index = progress.index, #followed.legs do
 			local copy = {}
@@ -635,11 +635,11 @@ local function Plan(feasible, incumbent, job)
 	lastRunSpeed = options.walkSpeed
 	ns.Path.Checkpoint()
 	local walks = MeasuredWalks(here)
-	for _, walk in ipairs(Walks.Landings(options.teleports, waterMode)) do
+	for _, walk in ipairs(Walks.Landings(options.teleports, waterCost)) do
 		walks[#walks + 1] = walk
 	end
 	ns.Path.Checkpoint()
-	options.cache, options.walks, options.waterWalking, options.hazards = plannerCache, walks, waterMode, hazards
+	options.cache, options.walks, options.waterCost, options.hazards = plannerCache, walks, waterCost, hazards
 	options.feasibleOnly = feasible
 	options.flightAllowance = hazards and hazards.flightAllowance
 	-- A walk through the goal's high-level zone shows its real arrival but was chosen on its charged one (#1007).
@@ -648,7 +648,7 @@ local function Plan(feasible, incumbent, job)
 	options.unknownFlightNotice = true
 	local planned = ns.Planner.Plan(options, job)
 	if planned then
-		planned.now, planned.preview, planned.waterMode = now, nil, waterMode
+		planned.now, planned.preview, planned.waterCost = now, nil, waterCost
 		planned.hazards = hazards and hazards.key
 	end
 	return planned
@@ -690,7 +690,7 @@ local function RefreshCosts(forced, replace)
 		if
 			not batch
 			or batch.policy ~= routePolicy
-			or batch.water ~= waterMode
+			or batch.water ~= waterCost
 			or batch.faction ~= faction
 			or batch.teleports ~= teleports
 			or batch.partyPortals ~= partyPortals
@@ -722,7 +722,7 @@ local function RefreshCosts(forced, replace)
 			targets = targets(point, not reverse),
 			reverse = reverse,
 			policy = routePolicy,
-			water = waterMode,
+			water = waterCost,
 			faction = faction,
 			teleports = teleports,
 			partyPortals = partyPortals,
@@ -771,7 +771,7 @@ local function RefreshCosts(forced, replace)
 			first, last = last, first
 		end
 		local pair = baked[first < last and first .. " " .. last or last .. " " .. first]
-		local cost = pair and pair[(waterMode and 2 or 1) + (first > last and pair[3] ~= nil and 2 or 0)]
+		local cost = pair and ns.Planner.BakedYards(pair, first > last, waterCost)
 		-- Baked costs round to whole yards. They strengthen the bound but never stand in for exact endpoint costs.
 		return cost and math.max(0, cost - 0.5) or 0
 	end
@@ -1019,7 +1019,7 @@ local function RefreshCosts(forced, replace)
 							request(true)
 						end
 					end
-					local probeJob = ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterMode, hazards)
+					local probeJob = ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterCost, hazards)
 					probeJobs[probeJob], probeJob.onError = true, Search.JobFailed
 					if direct then
 						ruleOutDirect = function()
@@ -1076,7 +1076,7 @@ local function RefreshCosts(forced, replace)
 						request(true)
 					end
 				end
-				local probeJob = ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterMode, hazards)
+				local probeJob = ns.Path.FindCost(leg.from.map, leg.from, leg.to, answer, waterCost, hazards)
 				probeJobs[probeJob], probeJob.onError = true, Search.JobFailed
 			end
 			return
@@ -1103,7 +1103,7 @@ local function RefreshCosts(forced, replace)
 			and not needGoal
 			and Walks.LandingPending(
 				teleports,
-				waterMode,
+				waterCost,
 				landed,
 				select(2, ns.UsableTeleports(ns.NowMs())),
 				planned and planned.arrive or math.huge,
@@ -1160,7 +1160,7 @@ local function RefreshCosts(forced, replace)
 											publish(rough, "rough")
 										end
 									end,
-									waterMode,
+									waterCost,
 									hazards
 								)
 								probeJobs[sketch] = true
@@ -1267,7 +1267,7 @@ local function RefreshCosts(forced, replace)
 				batch.point,
 				batch.targets,
 				update,
-				waterMode,
+				waterCost,
 				batch.reverse,
 				update,
 				hazards
@@ -1282,7 +1282,7 @@ local function RefreshCosts(forced, replace)
 	if Ground() then
 		return
 	end
-	Walks.LandingPending(teleports, waterMode, function()
+	Walks.LandingPending(teleports, waterCost, function()
 		request(true)
 	end)
 	-- Existing settled costs can prove a repeated journey without advancing either frontier.
@@ -1300,14 +1300,14 @@ function Search.Cancel()
 end
 
 -- A goal is about to start: stops the work in flight and forgets the measured costs, keeping the batches a repeated
--- journey may reuse. Walks drawn for the same goal in the same water mode are kept too, and only then is the journey
+-- journey may reuse. Walks drawn for the same goal at the same water cost are kept too, and only then is the journey
 -- a repeat whose route and progress carry on.
 ---@param same boolean? the new goal is the place the last one was
 ---@param policy? SPFRoutePolicy
 ---@return boolean? repeated
 function Search.Clear(same, policy)
 	policy = policy or "normal"
-	local repeated = same and policy == routePolicy and (ns.JourneyWaterWalking()) == waterMode
+	local repeated = same and policy == routePolicy and (ns.JourneyWaterCost()) == waterCost
 	CancelPaths()
 	costsWaiting, floorUnsure, floorCheckedAt = nil, nil, nil
 	settleRound, costError = 0, nil
@@ -1335,7 +1335,7 @@ function Search.Reset()
 	-- A goal moved for this journey is not moved for the next: the player may stand on it by then.
 	grounded = nil
 	-- plannerCache is kept: Planner.Plan rebuilds the graph itself whenever an input it was built from differs (its
-	-- CACHE_KEYS, waterWalking and hazards among them) and rewrites the two endpoints for the new journey, so a
+	-- CACHE_KEYS, waterCost and hazards among them) and rewrites the two endpoints for the new journey, so a
 	-- journey started after this one plans against a warm graph instead of paying the whole build on its first
 	-- click. The decoded walking grids are still released here.
 	ns.Path.ClearCaches()
@@ -1412,7 +1412,7 @@ local function Start(point, route, state, listener, replace, policy, retry)
 	goal, followed, progress, publish = point, route, state, listener
 	search = nil
 	floorUnsure, floorCheckedAt = nil, nil
-	waterMode = (ns.JourneyWaterWalking())
+	waterCost = (ns.JourneyWaterCost())
 	origin = nil
 	-- Timed only where the path jobs run: specs may stand in a bare Path.
 	local work = ns.Path.work
@@ -1474,12 +1474,12 @@ end
 ---@param changedSpeed boolean the run speed changed since the last plan
 local function Replan(riding, flying, changedRide, changedSpeed)
 	local here = Here()
-	local mode = ns.JourneyWaterWalking()
+	local mode = ns.JourneyWaterCost()
 	local options = Context.Options(here or goal, goal, routePolicy)
 	local partyPortals = options.partyPortals
-	if mode ~= waterMode then
-		-- Walks searched in another water mode no longer apply.
-		waterMode = mode
+	if mode ~= waterCost then
+		-- Walks searched at another water cost no longer apply.
+		waterCost = mode
 		Walks.Clear()
 		startCosts, goalCosts = {}, {}
 		RefreshCosts(false)

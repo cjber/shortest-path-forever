@@ -52,6 +52,8 @@
 ---@field NearbyGroups SPFNearbyGroups the vendor and service groups the list and the map share (UI/NearbyGroups.lua)
 ---@field TownServiceChoices SPFTownServiceChoice[] the town services' four levels (UI/TownServiceFilters.lua)
 ---@field RefreshTownServices fun() redraws the town services on the world map (UI/TownServices.lua)
+---@field TownServicesBuild fun(index: table<string, SPFNearbyPlace[]>, groups: SPFNearbyGroup[], step?: fun()): SPFTownService[] builds the town layer's entries, yielding between places and entries when `step` is given (UI/TownServices.lua)
+---@field TownServicesAdopt fun(index: table<string, SPFNearbyPlace[]>, entries: SPFTownService[]) installs entries prepared for an index (UI/TownServices.lua)
 ---@field RefreshNearbyTab fun() shows or hides the Nearby services tab as the setting says (UI/ServicesPanel.lua)
 ---@field ServicesChanged? fun() clears and ranks Nearby services again when the panel is visible (UI/ServicesPanel.lua)
 ---@field ServicesRow SPFServicesRowAPI row builders and painting for the Nearby services panel (UI/ServicesRow.lua)
@@ -137,6 +139,8 @@
 ---@field tracking? string the client's minimap tracking atlas the world map's pins wear for the group
 ---@field tip? string a one-line explanation of what the group offers
 ---@class SPFNearbyGroups
+---@field Build fun(index: table<string, SPFNearbyPlace[]>, vendorItems: table, step: fun()): SPFNearbyGroup[], table<string, SPFNearbyGroup> every group of the list, and each by its key
+---@field NPCs fun(places: table<string, SPFNearbyPlace[]>, key: string, step?: fun()): integer[] every NPC with a spawn in a group, once
 ---@field vendors SPFVendorGroup[]
 ---@field services SPFServiceGroup[]
 ---@field roles table<string, string> the trainer and battlemaster groups' map atlases, by group key
@@ -171,10 +175,12 @@
 ---@field x number
 ---@field y number
 ---@field z? number
+---@field ground? number -- a drawn end given without z: the height of the surface its line meets (Path.lua)
 ---@field band? SPFBand -- the heights the player may be standing at, when a walk starts from where they stand (Band.lua)
 ---@field depth? number -- yards below terrain on this walk node
 ---@field depthCut? number -- fraction of the outgoing walk segment where terrain cover changes
 ---@field jump? number
+---@field grade? boolean -- a drawn height point on a segment, at the crossed surface's height (Path.lua)
 ---@field label? string
 ---@field details? string[] -- a stop's own detail lines, in the caller's order (API.lua)
 ---@field submitted? {map: number, x: number, y: number, z?: number} -- the place as the caller gave it, for stop observers (API.lua)
@@ -584,7 +590,6 @@ ShortestPathForeverPathData = nil
 ---@field points SPFWalkPoints
 ---@field preview? boolean
 ---@field placeholder? boolean -- a straight stand-in for a walk no search has measured
----@field route? number
 ---@field stop? number -- the stop this path leads to, for a pointer hovering it (Itinerary.lua, Route.lua)
 ---@field tier? "far"|"walked" -- a looping route's later hop past the near ones, drawn fainter (Itinerary.lua)
 ---@field color? ColorMixin
@@ -641,7 +646,7 @@ ShortestPathForeverPathData = nil
 ---@field preview? boolean
 ---@field prepared? boolean
 ---@field walksDropped? boolean -- the plan will not be followed, so its staged walks stop
----@field waterMode? boolean
+---@field waterCost? number
 ---@field hazards? string -- the key of the hazards its walks were searched with (Hazards.lua)
 ---@field preferred? boolean a ride the planner chose over a slightly quicker long walk
 ---@field unknownFlight? boolean the route walks only because a flight point it would use is undiscovered
@@ -670,7 +675,7 @@ ShortestPathForeverPathData = nil
 ---@field to SPFPoint
 ---@field now number
 ---@field walkSpeed? number
----@field waterWalking? boolean
+---@field waterCost? number
 ---@field ride? SPFCurrentRide
 ---@field unknownFlightNotice? boolean also report a walk caused by an undiscovered flight point
 -- [teleport index] = server ms when it can be cast; absent when it cannot.
@@ -754,7 +759,7 @@ ShortestPathForeverPathData = nil
 ---@field from SPFPoint
 ---@field to? SPFPoint
 ---@field targets? SPFPoint[]
----@field waterWalking? boolean
+---@field waterCost? number
 ---@field hazards? SPFHazards
 ---@field reverse? boolean
 ---@field draw? boolean prioritizes geometry and surface prefetch over cost searches

@@ -1,45 +1,23 @@
 {
-  "input_digest": "a2eb3154cefd51294f7c3cde6b28098cea487e617edd6bd87cc6fb9a88effa97",
-  "runtime_sha256": "a2eb3154cefd51294f7c3cde6b28098cea487e617edd6bd87cc6fb9a88effa97",
-  "candidate": "30cef9fcd1f5f7171c9121ae6ccd09de7909f8729c88f1396a5a22b1ba561f69",
-  "client_build": "1.60.1.71542 (Interface 16001)",
+  "input_digest": "c6e6c6726b4ea36bb4ce68c6907cf709bb0fa24fdca7b70d1d2a3c09ff6693f2",
+  "runtime_sha256": "c6e6c6726b4ea36bb4ce68c6907cf709bb0fa24fdca7b70d1d2a3c09ff6693f2",
+  "candidate": "f20223f3e916fe7de61f9c08ad61e9a72177afc97e06d111dc754b572cb1309d",
+  "client_build": "1.60.1.71619 (Interface 16001)",
   "tested_artifact": "source-tree",
-  "source_commit": "700cc6593a1fbcc424e8d36a01f805c5002ab552",
+  "source_commit": "f5d728d18a4065b876cceb2aefda80d8d139a634",
   "flows": [
     {
-      "name": "ek-route",
+      "name": "ironforge-click",
       "steps": [
-        "sha256:422dc0840bbddfe2c9bbf859de545785ef1f85321f7af79edb336529681eb0c3 spf-ek-route.lua"
-      ],
-      "result": "pass"
-    },
-    {
-      "name": "kalimdor-route",
-      "steps": [
-        "sha256:10e635eef12b8bcbbe2d44261dc350b21a351d6e684c50f5aad2d60fd29a7154 spf-kalimdor-route.lua"
-      ],
-      "result": "pass"
-    },
-    {
-      "name": "errors",
-      "steps": [
-        "sha256:49dacc67ab2cf37d1003ebe3cb743f2f8c09efce09ecd2953751b740e6012924 spf-errors.lua"
+        "sha256:8d03250f00b4f42ab3e14e075d7fa2068d0c1238b335556ed4d38eb94686f23b spf-after.lua"
       ],
       "result": "pass"
     }
   ],
   "images": [
     {
-      "url": "https://gist.githubusercontent.com/cjber/5a68c6595169c08917da75ef3bdf0c03/raw/11914bdcbd794fc1fea7716c2fe51743b8473884/1-ek-route.png",
-      "sha256": "2f570d588e07e941a44040ca14620288be209ab1affc25a5f4f977c1e341d187"
-    },
-    {
-      "url": "https://gist.githubusercontent.com/cjber/5a68c6595169c08917da75ef3bdf0c03/raw/11914bdcbd794fc1fea7716c2fe51743b8473884/2-kalimdor-route.png",
-      "sha256": "e795b7b85f5967a937cf96cce9fc454884dcc6c2bc3e3fb1670de4f0d7b63135"
-    },
-    {
-      "url": "https://gist.githubusercontent.com/cjber/5a68c6595169c08917da75ef3bdf0c03/raw/11914bdcbd794fc1fea7716c2fe51743b8473884/3-errors.png",
-      "sha256": "b45455d98099e1bb2669dcfd67d1f5d11663c2817079aae421f13ca02f991342"
+      "url": "https://gist.githubusercontent.com/cjber/57fe07542ac290f76a660c4e3f4bbc2e/raw/31c33f8c94af875867d33aa734ae22de169e4f50/1-ironforge-click.png",
+      "sha256": "d8f5051b197397fd9ab1462f6b7a7d6b5e616ff849fc2dcf38295d4445da200f"
     }
   ]
 }

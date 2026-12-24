@@ -49,10 +49,8 @@ A change's player-facing notes go in `changes/<issue>.md`; only the release comm
   only while the map is open, where the map itself runs one).
 - Draw on the world map only through `UI/Canvas.lua`: our own frames on the canvas, never `AddDataProvider`,
   `AcquirePin`, `AddOverlayFrame` or any other write into the map (#158; `tests/ui_map.lua` fails on one).
-- Keep tracker sections in the shared column: create the module, set `safeCall`, `legacySettings` and
-  `AddHeaderMenuEntries`, attach with `ForeverCore.TrackerHost.Attach`; never register with Blizzard's tracker manager.
-  Render only after `PLAYER_ENTERING_WORLD` and `VARIABLES_LOADED`, deferred one frame; this supersedes WFA-5's native
-  registration guidance. Test event ordering and reuse.
+- Keep tracker sections in the shared column (WFA-5): create the module, set `safeCall`, `legacySettings` and
+  `AddHeaderMenuEntries`, attach with `ForeverCore.TrackerHost.Attach`. Test event ordering and reuse.
 - Never touch Blizzard's Lua state (WFA-38); restyle a Blizzard element by drawing on top of it.
 - Never stretch art: draw at native aspect through `UI/Art.lua` (`Art.Fit`, `Art.Icon`); `tools/lint_art.py` refuses a
   raw `SetAtlas`/`SetTexture` elsewhere unless its line says `-- art-ok: reason`.
@@ -63,8 +61,7 @@ A change's player-facing notes go in `changes/<issue>.md`; only the release comm
 
 ## Core flows
 
-The flows players rely on, each walked by a scenario that must stay green (WFA-41). A change to
-how one behaves ships as a CurseForge beta first.
+The flows players rely on; WFA-41 says how a change to one ships.
 
 - Click the world map with the journey key to plan a route: `tests/sim/map_click_scenario.lua`
 - Follow the journey's step waypoints and on-screen arrow: `tests/sim/step_waypoint_scenario.lua`

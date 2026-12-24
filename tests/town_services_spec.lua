@@ -277,6 +277,23 @@ check(count() == 0, "a continent map draws no service pins")
 mapTypes[1414] = Enum.UIMapType.Zone
 ns.RefreshTownServices()
 check(count() == 3, "the zone map draws them again")
+
+-- A second catalogue read installs its entries before the map hears of it, and an NPC whose service changed repaints.
+do
+	local first, moved = index, {}
+	for key, places in pairs(first) do
+		moved[key] = places
+	end
+	moved.food, moved.trade = {}, { first.trade[1], first.food[1] }
+	local before = find(3).Texture.atlas
+	index = moved
+	ns.TownServicesAdopt(moved, ns.TownServicesBuild(moved, groups))
+	ns.RefreshTownServices()
+	check(find(3).Texture.atlas ~= before, "a pin takes the icon of the service its NPC now offers")
+	index = first
+	ns.RefreshTownServices()
+	check(find(3).Texture.atlas == before, "and its first icon when the service comes back")
+end
 -- The map's own type decides, never its zoom: zone and city maps draw pins, the maps above them none.
 for _, case in ipairs({
 	{ Enum.UIMapType.Cosmic, false, "the cosmic map" },

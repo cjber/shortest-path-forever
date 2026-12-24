@@ -70,12 +70,12 @@ for _, id in ipairs({ 26, 6, 25 }) do
 	end
 	targets[#targets + 1] = { x = 0, y = 100000 }
 	targets[#targets + 1] = { x = 5500, y = -1500 }
-	for _, water in ipairs({ false, true }) do
+	for _, water in ipairs({ false, 1 }) do
 		compare(from.map, from, targets, water)
 	end
 end
 -- Same-cluster, zero distance, rooftop fallback, layered landings and directed local water costs.
-for _, water in ipairs({ false, true }) do
+for _, water in ipairs({ false, 1.5, 1 }) do
 	compare(0, { x = -5293, y = -3157 }, {
 		{ x = -5293, y = -3157 },
 		{ x = -5300, y = -3200 },
@@ -165,7 +165,7 @@ local targetLists = {
 }
 local expected, incremental, complete = {}, {}, {}
 for i, from in ipairs(sources) do
-	expected[i] = Path.FindManySync(from.map, from, targetLists[i], i == 2, i == 2)
+	expected[i] = Path.FindManySync(from.map, from, targetLists[i], i == 2 and 1, i == 2)
 end
 local realClock, fakeTime, pauses = Path.clock, 0, 0
 Path.clock = function()
@@ -192,7 +192,7 @@ for i, from in ipairs(sources) do
 			check(i, costs, current)
 			complete[i] = true
 		end,
-		i == 2,
+		i == 2 and 1,
 		i == 2,
 		function(costs, _, current)
 			check(i, costs, current)
@@ -236,5 +236,45 @@ while frame do
 	fn()
 end
 assert(complete[1])
+-- Roads and hazards charge the walk they choose, never the yards it reports, so the frontier is bounded in yards too.
+local charged = {
+	key = "charged",
+	roads = true,
+	roadFactor = 1.5,
+	Point = function(_, x)
+		return x > 5000 and 3 or 1
+	end,
+	Charged = function()
+		return true
+	end,
+	Near = function()
+		return false
+	end,
+}
+expected[3] = Path.FindManySync(1, sources[1], targetLists[1], nil, false, charged)
+local slices = 0
+Path.FindMany(
+	1,
+	sources[1],
+	targetLists[1],
+	function(costs, err, current)
+		assert(not err)
+		check(3, costs, current)
+		complete[3] = true
+	end,
+	nil,
+	false,
+	function(costs, _, current)
+		check(3, costs, current)
+		slices = slices + 1
+	end,
+	charged
+)
+while frame do
+	local fn = frame
+	frame = nil
+	fn()
+end
+assert(complete[3] and slices > 1, "the charged batch is checked while it runs")
 Path.clock, Path.budget = realClock, 3
 print("incremental frontier bounds, cross-map interleaving, pause/release/resume and geometry: ok")

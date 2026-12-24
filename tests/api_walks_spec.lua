@@ -74,7 +74,7 @@ do
 	local x, y = world(FROM.x, FROM.y)
 	near(batch.from.x, x, "the from point in world yards")
 	near(batch.from.y, y, "and its other axis")
-	equal(batch.water, false, "without water walking by default")
+	equal(batch.water, ns.PlanContext.SwimCost(), "without water walking by default")
 	equal(#answers, 0, "not answered inside the call")
 	path.settle()
 	equal(#answers, 1, "answered once")
@@ -92,16 +92,16 @@ do
 	ns.water = nil
 	local batches = #path.batches
 	local cancel = API.EstimateWalks("Water", FROM, { TARGET }, function() end, { waterWalking = true })
-	equal(path.batches[batches + 1].water, true, "opts may allow water")
+	equal(path.batches[batches + 1].water, 1, "opts may allow water")
 	cancel()
 	batches = #path.batches
 	ns.water = true
 	cancel = API.EstimateWalks("Water", FROM, { TARGET }, function() end)
-	equal(path.batches[batches + 1].water, true, "the player's own spell decides by default")
+	equal(path.batches[batches + 1].water, 1, "the player's own spell decides by default")
 	cancel()
 	batches = #path.batches
 	cancel = API.EstimateWalks("Water", FROM, { TARGET }, function() end, { waterWalking = false })
-	equal(path.batches[batches + 1].water, false, "and opts may refuse it")
+	equal(path.batches[batches + 1].water, ns.PlanContext.SwimCost(), "and opts may refuse it")
 	cancel()
 	ns.water = nil
 end

@@ -724,7 +724,7 @@ do
 				{ from = nodes[2], to = nodes[2], cost = 0 },
 				{ from = nodes[1], to = nodes[2], cost = false },
 			},
-			baked = { [1] = { ["taxi1 taxi2"] = { 2100, 2100 } } },
+			baked = { [1] = { ["taxi1 taxi2"] = { 2100, 2100, 2100 } } },
 			hazards = hazards,
 		})
 	end
@@ -819,8 +819,8 @@ do
 			},
 			baked = {
 				[1] = {
-					["taxi1 taxi2"] = { 1000, 1000 },
-					["taxi1 taxi3"] = { 900, 900 },
+					["taxi1 taxi2"] = { 1000, 1000, 1000 },
+					["taxi1 taxi3"] = { 900, 900, 900 },
 				},
 			},
 			hazards = hz,

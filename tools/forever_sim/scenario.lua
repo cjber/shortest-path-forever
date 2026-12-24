@@ -84,26 +84,27 @@ function M.install(Sim)
 		return self
 	end
 
+	local function deep(v, seen)
+		if type(v) ~= "table" then
+			return Secret.unwrap(v)
+		end
+		seen = seen or {}
+		if seen[v] then
+			return seen[v]
+		end
+		local t = {}
+		seen[v] = t
+		for k, x in pairs(v) do
+			if type(x) ~= "function" and type(x) ~= "userdata" then
+				t[deep(k, seen)] = deep(x, seen)
+			end
+		end
+		return t
+	end
+
 	-- What /reload would save: each addon's saved variables as they are now (deep-copied).
 	function Sim:savedState()
 		local out = {}
-		local function deep(v, seen)
-			if type(v) ~= "table" then
-				return Secret.unwrap(v)
-			end
-			seen = seen or {}
-			if seen[v] then
-				return seen[v]
-			end
-			local t = {}
-			seen[v] = t
-			for k, x in pairs(v) do
-				if type(x) ~= "function" and type(x) ~= "userdata" then
-					t[deep(k, seen)] = deep(x, seen)
-				end
-			end
-			return t
-		end
 		for _, entry in ipairs(self.loader.addons) do
 			for _, var in ipairs(self.loader.savedVariables(entry)) do
 				out[var] = deep(self.G[var])
@@ -822,6 +823,8 @@ function M.install(Sim)
 		end
 		opts.screenWidth, opts.screenHeight = self.screenWidth, self.screenHeight
 		local sim = Sim.new(opts)
+		sim.world.chatWindows = deep(self.world.chatWindows)
+		sim.world.player.level = self.world.player.level
 		for _, name in ipairs(self.bootBlizzard) do
 			sim:loadBlizzard(name)
 		end

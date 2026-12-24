@@ -55,7 +55,7 @@ local ns = {
 	end,
 	JourneyStatus = function() end,
 	JourneyReplanning = function() end,
-	JourneyWaterWalking = function() end,
+	JourneyWaterCost = function() end,
 	RefreshJourneyPreview = function() end,
 	EstimateLegs = function(from, to)
 		order[#order + 1] = "plan " .. from.x / 10

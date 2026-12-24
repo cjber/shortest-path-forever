@@ -274,10 +274,10 @@ local function Paint()
 	if not first then
 		return 0
 	end
-	local startPoint, bend = walk[first - 1], walk[first]
-	local startZ, bendZ = SegmentHeights(st, startPoint, bend)
-	if not floor and startZ and bendZ and not startPoint.jump then
-		floor = startZ + along * (bendZ - startZ)
+	local startPoint, turn = walk[first - 1], walk[index]
+	local startZ, nextZ = SegmentHeights(st, startPoint, walk[first])
+	if not floor and startZ and nextZ and not startPoint.jump then
+		floor = startZ + along * (nextZ - startZ)
 	end
 	-- A measured endpoint can identify the pin's level where several surfaces share its map position.
 	if not pinZ then
@@ -285,8 +285,9 @@ local function Paint()
 		if last.map == pin.map and last.x == pin.x and last.y == pin.y then
 			local _, endZ = SegmentHeights(st, walk[#walk - 1], last)
 			pinZ = endZ
-		elseif bend.map == pin.map and bend.x == pin.x and bend.y == pin.y then
-			pinZ = bendZ
+		elseif turn.map == pin.map and turn.x == pin.x and turn.y == pin.y then
+			local _, turnZ = SegmentHeights(st, walk[index - 1], turn)
+			pinZ = turnZ
 		end
 	end
 	if not floor then

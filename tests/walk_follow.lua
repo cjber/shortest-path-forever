@@ -6,6 +6,22 @@ local floor, abs, sqrt = math.floor, math.abs, math.sqrt
 
 local F = {}
 
+-- A grade point records the ground's height along a segment. The segment is followed end to end through it: the walk
+-- must stand at that height in its cell and go on from there.
+local function turns(points)
+	local out, grades = {}, {}
+	for _, p in ipairs(points) do
+		if p.grade then
+			local list = grades[#out + 1] or {}
+			grades[#out + 1] = list
+			list[#list + 1] = p
+		else
+			out[#out + 1] = p
+		end
+	end
+	return out, grades
+end
+
 function F.new(ns)
 	local Grid = ns.PathGrid
 	local ZTOL, SNAP = Grid.ZTOL, Grid.SNAP
@@ -144,10 +160,36 @@ function F.new(ns)
 		return out
 	end
 
-	-- The cells segment a -> b crosses (fractional cell coordinates) in sight()'s order, from the set cur at (cx, cy).
-	-- step: both ends are exact nodes, so neighbouring cells are one move of the search. Its line may clip a corner
-	-- cell when a node stands off its cell's centre.
-	local function segment(st, cur, cx, cy, ax, ay, bx, by, jump, step)
+	-- Keep the surfaces at the height of any grade point drawn in cell (x, y), or nil and the failure.
+	local function graded(st, grades, cur, x, y)
+		for _, p in ipairs(grades) do
+			if floor((p.x - st.x0) / st.cs) == x and floor((p.y - st.y0) / st.cs) == y then
+				local m = near(within(st, cur, x, y), p.z, 1)
+				if #m == 0 then
+					return nil, { kind = "grade-level", z = p.z, have = heights(cur) }
+				end
+				cur, grades[p] = m, true
+			end
+		end
+		return cur
+	end
+
+	-- The surfaces a segment ends on in cell (x, y), or nil and the failure when one of its grade points was never met.
+	local function landed(st, grades, cur, x, y)
+		local bad
+		cur, bad = graded(st, grades, cur, x, y)
+		for _, p in ipairs(cur and grades or {}) do
+			if not grades[p] then
+				return nil, x, y, { kind = "grade-off-segment", z = p.z }
+			end
+		end
+		return cur, x, y, bad
+	end
+
+	-- The cells segment a -> b crosses (fractional cell coordinates) in sight()'s order, from the set cur at (cx, cy),
+	-- through its grade points. step: both ends are exact nodes, so neighbouring cells are one move of the search. Its
+	-- line may clip a corner cell when a node stands off its cell's centre.
+	local function segment(st, cur, cx, cy, ax, ay, bx, by, jump, step, grades)
 		local tx, ty = floor(bx), floor(by)
 		-- The router marks the ledge of a fall or teleport. Its landing may be several cells away.
 		-- Require that directed link from a reachable launch node, then resume walking on its landing.
@@ -166,12 +208,12 @@ function F.new(ns)
 			if #found == 0 then
 				return nil, tx, ty, { kind = "missing-jump" }
 			end
-			return found, tx, ty
+			return landed(st, grades, found, tx, ty)
 		end
 		if step and abs(tx - cx) == 1 and abs(ty - cy) == 1 then
 			local found = move(st, cur, cx, cy, tx - cx, ty - cy)
 			if #found > 0 then
-				return found, tx, ty
+				return landed(st, grades, found, tx, ty)
 			end
 			return nil, tx, ty, { kind = "level-break", from = heights(cur), to = heights(surfaces(st, tx, ty)) }
 		end
@@ -204,9 +246,14 @@ function F.new(ns)
 						to = heights(here),
 					}
 			end
-			cur, cx, cy = nxt, cx + mx, cy + my
+			local bad
+			cx, cy = cx + mx, cy + my
+			cur, bad = graded(st, grades, nxt, cx, cy)
+			if not cur then
+				return nil, cx, cy, bad
+			end
 		end
-		return cur, cx, cy
+		return landed(st, grades, cur, cx, cy)
 	end
 
 	-- Does a point stand on the walking map by the router's own snap rule: a surface within ZTOL of its height in a
@@ -227,6 +274,8 @@ function F.new(ns)
 	-- points: the drawn walk (interior points carry their surface's height); z0, z1: the ends' true heights. Returns
 	-- nil when the walk can be followed, else { kind, x, y, ... } at the first place it cannot.
 	function M.check(map, points, z0, z1)
+		local grades
+		points, grades = turns(points)
 		local st = Grid.State(map)
 		local n = #points
 		if n < 2 then
@@ -263,7 +312,8 @@ function F.new(ns)
 			if floor(ax) ~= cx or floor(ay) ~= cy then
 				ax, ay = cx + 0.5, cy + 0.5
 			end
-			local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, P[i][1], P[i][2], points[i - 1].jump, i > 2)
+			local onto = grades[i] or {}
+			local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, P[i][1], P[i][2], points[i - 1].jump, i > 2, onto)
 			if not nxt then
 				return at(f, ex, ey, i)
 			end
@@ -286,7 +336,8 @@ function F.new(ns)
 			return { kind = "goal-off-surface", x = points[n].x, y = points[n].y }
 		end
 		if not points[n - 1].jump and gx == cx and gy == cy and #near(cur, zEnd, ZTOL) > 0 then
-			return nil
+			local _, _, _, bad = landed(st, grades[n] or {}, cur, cx, cy)
+			return bad and at(bad, cx, cy, n)
 		end
 		local ax, ay = P[n - 1][1], P[n - 1][2]
 		if floor(ax) ~= cx or floor(ay) ~= cy then
@@ -297,7 +348,7 @@ function F.new(ns)
 		if floor(P[n][1]) == gx and floor(P[n][2]) == gy then
 			bx, by = P[n][1], P[n][2]
 		end
-		local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, bx, by, points[n - 1].jump)
+		local nxt, ex, ey, f = segment(st, cur, cx, cy, ax, ay, bx, by, points[n - 1].jump, false, grades[n] or {})
 		if not nxt then
 			return at(f, ex, ey, n)
 		end
@@ -320,6 +371,7 @@ function F.new(ns)
 	-- drawn cell centers. Credit that measured difference when checking the horizontal lower bound. Interior points
 	-- name exact nodes; a segment that is no link of one step is no credit, but a marked drop must have its link.
 	function M.linkCredit(st, points)
+		points = turns(points)
 		local credit = 0
 		local ks, nodes, costs = {}, {}, {}
 		for i = 2, #points - 2 do
