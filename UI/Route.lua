@@ -99,7 +99,6 @@ local NO_PATHS = {}
 ---@field used number
 ---@field Goal Texture
 ---@field strokeLayer SPFStrokeLayer
----@field elapsed number
 ---@field goalRinged? boolean the goal's mark is drawn as a ring; nil until it is drawn
 ---@field idle number seconds the minimap has drawn nothing new
 ---@field usesForeverMinimapView boolean read by ForeverMinimap: this frame draws through ForeverMinimap.routeView()
@@ -145,7 +144,7 @@ end
 -- The journey's own placements, for the specs: the map's fractions, or the stitched canvas's.
 ns.JourneyMapPosition = MapPosition
 
--- The route redraws at most this often in seconds, on the map while it zooms and on the minimap.
+-- The route redraws at most this often in seconds on the map while it zooms. The minimap redraws every frame.
 local REDRAW_EVERY = 0.1
 -- How far past the view the journey is drawn, in views, so a drag stays drawn until it has gone that far.
 local VIEW_MARGIN = 0.5
@@ -229,6 +228,14 @@ local function Paint(owner, strokes, first, finish)
 			underline = layer:CreateLine(nil, "ARTWORK", nil, -1)
 			underline:SetColorTexture(0.04, 0.04, 0.04, 1)
 			line = layer:CreateLine(nil, "ARTWORK")
+			-- The minimap's lines leave the pixel grid, so a dot follows its sub-pixel scroll instead of hopping a pixel at
+			-- a time. The world map's keep the grid.
+			if owner == minimap then
+				for _, region in ipairs({ underline, line }) do
+					region:SetSnapToPixelGrid(false)
+					region:SetTexelSnappingBias(0)
+				end
+			end
 			lines[index], underlines[index] = line, underline
 		end
 		Texture(owner, index, strokes.dot[index])
@@ -639,7 +646,7 @@ local function DrawMinimap(self)
 	return true
 end
 
--- The minimap redraws ten times a second while you move or turn or its zoom changes. Once nothing has changed for a
+-- The minimap redraws every frame while you move or turn or its zoom changes. Once nothing has changed for a
 -- second it drops its every-frame script, and a quarter-second poll wakes it: a mouse turn, a boat or a flight moves
 -- the minimap with no event to say so.
 local POLL_EVERY, REST_AFTER = 0.25, 1
@@ -649,7 +656,6 @@ local UpdateMinimap
 local function WakeMinimap(self)
 	self.idle = 0
 	if not self:GetScript("OnUpdate") then
-		self.elapsed = 0
 		self:SetScript("OnUpdate", UpdateMinimap)
 	end
 end
@@ -662,16 +668,10 @@ UpdateMinimap = function(self, elapsed)
 		self:Hide()
 		return
 	end
-	self.elapsed = self.elapsed + elapsed
-	if self.elapsed < REDRAW_EVERY then
-		return
-	end
-	local step = self.elapsed
-	self.elapsed = 0
 	if DrawMinimap(self) then
 		self.idle = 0
 	else
-		self.idle = self.idle + step
+		self.idle = self.idle + elapsed
 		if self.idle >= REST_AFTER then
 			self:SetScript("OnUpdate", nil)
 		end
@@ -893,7 +893,7 @@ ns.Init(function()
 	-- Tells ForeverMinimap that this frame draws through ns.MinimapRouteView, so it sizes the frame to its whole map.
 	minimap.usesForeverMinimapView = true
 	minimap.lines, minimap.underlines, minimap.dots, minimap.used = {}, {}, {}, 0
-	minimap.elapsed, minimap.idle = 0, 0
+	minimap.idle = 0
 	StrokeLayer(minimap)
 	minimap.Goal = (hud and minimap or Minimap):CreateTexture(nil, "OVERLAY")
 	SetGoalArt(minimap.Goal, false, MINIMAP_GOAL, true)
