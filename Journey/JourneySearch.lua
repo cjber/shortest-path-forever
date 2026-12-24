@@ -970,9 +970,10 @@ local function RefreshCosts(forced, replace)
 		if probeCPU < PROBE_BUDGET then
 			local probes = {}
 			for _, leg in ipairs(planned and planned.pendingWalks or {}) do
-				local batch = leg.from.kind == "start" and startBatch or goalBatch
-				local target = batch.reverse and leg.from or leg.to
-				for i, point in ipairs(batch.targets) do
+				-- A walk between two fixed places is neither batch's: customProbes below measures the pair.
+				local batch = leg.from.kind == "start" and startBatch or leg.to.kind == "goal" and goalBatch or nil
+				local target = batch and batch.reverse and leg.from or leg.to
+				for i, point in ipairs(batch and batch.targets or {}) do
 					if
 						SamePlace(point, target)
 						and batch.costs[i] == nil
