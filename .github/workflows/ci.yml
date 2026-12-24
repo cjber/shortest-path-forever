@@ -49,7 +49,7 @@ jobs:
           persist-credentials: false
       # Every tool version lives in this checkout's tools/toolchain.json, which the action reads and installs and
       # verifies each pin from.
-      - uses: cjber/forever-core/.github/actions/toolchain@bef9a85a882c1bbf50539d3fccaba6ce75b7d939 # main
+      - uses: cjber/forever-core/.github/actions/toolchain@3064a57ffe3f3a1dbe7b93439e254b902669a456 # main
         id: toolchain
         with:
           tools: lua stylua
@@ -105,7 +105,7 @@ jobs:
           ref: ${{ steps.forever-core-ref.outputs.ref }}
           path: forever-core
           persist-credentials: false
-      - uses: cjber/forever-core/.github/actions/toolchain@bef9a85a882c1bbf50539d3fccaba6ce75b7d939 # main
+      - uses: cjber/forever-core/.github/actions/toolchain@3064a57ffe3f3a1dbe7b93439e254b902669a456 # main
         with:
           tools: lua
       - name: Export the base tree
@@ -120,7 +120,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cjber/forever-core/.github/actions/toolchain@bef9a85a882c1bbf50539d3fccaba6ce75b7d939 # main
+      - uses: cjber/forever-core/.github/actions/toolchain@3064a57ffe3f3a1dbe7b93439e254b902669a456 # main
         with:
           tools: lua
       - run: python3 -m unittest tools.bake_inputs_test tools.bake_tiles_test tools.gen_nav_test tools.refresh_nav_graph_test tools.check_nav_test tools.nav_reference_test tools.audit_slope_test tools.check_trail_coverage_test tools.route_truth_test
@@ -159,7 +159,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: cjber/forever-core/.github/actions/toolchain@bef9a85a882c1bbf50539d3fccaba6ce75b7d939 # main
+      - uses: cjber/forever-core/.github/actions/toolchain@3064a57ffe3f3a1dbe7b93439e254b902669a456 # main
         with:
           tools: lua
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -201,7 +201,7 @@ jobs:
           path: forever-core
           persist-credentials: false
       # tools/check_locales.py parses each translation with LuaJIT.
-      - uses: cjber/forever-core/.github/actions/toolchain@bef9a85a882c1bbf50539d3fccaba6ce75b7d939 # main
+      - uses: cjber/forever-core/.github/actions/toolchain@3064a57ffe3f3a1dbe7b93439e254b902669a456 # main
         id: toolchain
         with:
           tools: lua luals wowlua_ls
@@ -216,7 +216,7 @@ jobs:
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: cjber/forever-core/.github/actions/toolchain@bef9a85a882c1bbf50539d3fccaba6ce75b7d939 # main
+      - uses: cjber/forever-core/.github/actions/toolchain@3064a57ffe3f3a1dbe7b93439e254b902669a456 # main
         with:
           tools: gitleaks
       - name: gitleaks
@@ -290,7 +290,7 @@ jobs:
           ref: ${{ steps.forever-core-ref.outputs.ref }}
           path: forever-core
           persist-credentials: false
-      - uses: cjber/forever-core/.github/actions/toolchain@bef9a85a882c1bbf50539d3fccaba6ce75b7d939 # main
+      - uses: cjber/forever-core/.github/actions/toolchain@3064a57ffe3f3a1dbe7b93439e254b902669a456 # main
         with:
           tools: lua
       # .pkgmeta's manual changelog, which the release fills with the version's entry.
@@ -311,7 +311,7 @@ jobs:
         run: python3 -m tools.forever_tools.gazette prepare "$RUNNER_TEMP/gazette-changelog.md"
       - name: Generate the Addon Gazette provider
         if: steps.gazette.outputs.run == 'true'
-        uses: simonjacknine/addongazette@17ffbfcdfa647b8e4020a7a45257c8724d30198c # v1.5.1
+        uses: simonjacknine/addongazette@e92ba0f1aa6ab46d6a1b0e6fb61120034f6ccdd7 # v1.5.2
         with:
           mode: generate
           packager: bigwigs
@@ -326,7 +326,7 @@ jobs:
           args: -d
       - name: Check the Addon Gazette provider in the ZIP
         if: steps.gazette.outputs.run == 'true'
-        uses: simonjacknine/addongazette@17ffbfcdfa647b8e4020a7a45257c8724d30198c # v1.5.1
+        uses: simonjacknine/addongazette@e92ba0f1aa6ab46d6a1b0e6fb61120034f6ccdd7 # v1.5.2
         with:
           mode: verify-zip
           packager: bigwigs
