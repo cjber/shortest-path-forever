@@ -43,7 +43,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 - The Dalaran portal to Stormwind is planned only for High Order Skyborne, the one race that can use it, and shown on the map only to them.
 - The map and the compass draw a flight master you have not discovered as its side's icon in grey, and a known one in colour, so the bright green icon no longer reads as discovered.
 - Working out a route, such as the first one after logging in, stutters less.
-- Waiting for a new route no longer cuts a fast computer's frame rate by more than half. The search now takes a share of each frame that follows your own frame rate. Thanks to says_, glorifik and Dentrium for the reports. (#1805)
+- Waiting for a new route no longer cuts a fast computer's frame rate by more than half. The search now takes a share of each frame that follows your own frame rate, so a route can take about a second longer to appear. Thanks to says_, glorifik and Dentrium for the reports. (#1805)
 - Tracking an unknown flight point no longer causes a Lua error or prevents a quest route from clearing.
 - Swims are timed by how fast you travel on land, so a swim on foot no longer shows twice its real time.
 - On foot, walks cross a lake or river when that is quicker than going round it.
@@ -53,6 +53,7 @@ optional `### For addon authors` subsection after a version's player bullets.
 - **Clicking Ironforge's map routes to the city floor you clicked instead of the mountain above it.** Thanks to Ambushfall for the report (#1793).
 - **Routes that reach another addon's portal after a teleport or flight are timed correctly.** The walk to that portal was counted as the walk to your destination, so a slower route could win. Thanks to westor3 for finding the cause and suggesting the fix. (#1804)
 - With FarmHud, the minimap route line and goal follow its centered map and scale, then return to the normal minimap when FarmHud closes.
+- A fight in a cave or tunnel, such as the Felwood entrance of Timbermaw Hold, no longer sends your route over the mountain above it. Thanks to user_bn55z02pxfp9jguy for the report. (#1814)
 - Opening the world map, or turning it to another zone, no longer causes a stutter.
 - The Nearby services list no longer causes a long stutter while it loads.
 - Party mage portals, following a party member and height detection can no longer stop with a Lua error in dungeons and raids, where the game can hide who a unit is.

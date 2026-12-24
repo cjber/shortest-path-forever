@@ -651,6 +651,10 @@ local function Update(self, elapsed)
 			if ns.AdvanceGuide then
 				ns.AdvanceGuide()
 			end
+			local x, y, _, map = ns.JourneyPosition()
+			if ns.Floor and x and y and map then
+				ns.Floor.Sample(map, x, y)
+			end
 			if goal and not replacingGoal and ns.StopInside(goal) then
 				Guide.Pause(goal)
 			end
