@@ -1533,34 +1533,27 @@ def rasterize_tile(rc):
             return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
 
         gates = [(a, a)]
-        entering = [None]
         for u, v, ends in edges:
             p, q = ends
-            cu = polys[u]["c"]
-            side = (q[0] - p[0]) * (cu[1] - p[1]) - (q[1] - p[1]) * (cu[0] - p[0])
-            if side == 0:
-                cv = polys[v]["c"]
-                side = -((q[0] - p[0]) * (cv[1] - p[1]) - (q[1] - p[1]) * (cv[0] - p[0]))
-            if side > 0:
+            # The poly reaching farther from the edge says which side is which: a sliver's own centre lies on it.
+            if max(cross(p, q, polys[u]["c"]), -cross(p, q, polys[v]["c"]), key=abs) > 0:
                 p, q = q, p
             gates.append((p, q))
-            entering.append(v)
         gates.append((b, b))
-        entering.append(None)
         apex = left = right = a
         apex_i = left_i = right_i = 0
         path = [a]
         i = 1
         while i < len(gates):
             p, q = gates[i]
-            # An apex on the shared edge has already crossed this gate. Keeping it would make the gate span 180
-            # degrees, where cross-product signs lose which side is left. The far poly alone is no test: a floor
-            # of a switchback stair lies over the apex without having been entered.
-            on_edge = abs(cross(p, q, apex)) <= 0.01 * math.dist(p, q)  # the mesh rounds a shared edge's two sides
-            if entering[i] is not None and on_edge and point_in_convex(*apex, polys[entering[i]]["pts"]):
-                i += 1
-                continue
             if left == apex and right == apex:
+                # An apex on the gate itself has already crossed it. Keeping it would make the gate span 180 degrees,
+                # where cross-product signs lose which side is left. Only gates straight after the apex can be
+                # crossed there: a later one over it belongs to another floor of a switchback stair. The mesh rounds
+                # a shared edge's two sides, hence the tolerance.
+                if i < len(gates) - 1 and poly_distance2(*apex, (p, q)) <= 0.01:
+                    i += 1
+                    continue
                 left, right = p, q
                 left_i = right_i = i
                 i += 1

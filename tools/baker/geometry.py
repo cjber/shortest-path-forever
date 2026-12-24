@@ -39,6 +39,8 @@ def point_in_convex(px, py, pts):
             sign = s
         elif s != sign:
             return False
+    if sign == 0:  # in line with an outline of no width: inside only between its ends
+        return all(min(q[a] for q in pts) - 1e-9 <= v <= max(q[a] for q in pts) + 1e-9 for a, v in ((0, px), (1, py)))
     return True
 
 

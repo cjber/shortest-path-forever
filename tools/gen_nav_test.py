@@ -860,6 +860,57 @@ class WindingStepTest(unittest.TestCase):
         walks = [link[4] for link in self.rasterize(polys, portals, layers) if isinstance(link[4], gen_nav.Walk)]
         self.assertEqual([round(walk, 1) for walk in walks], [10.5, 10.5])
 
+    def test_a_floor_over_the_corner_in_line_with_a_later_edge_does_not_shorten_the_walk(self):
+        # The last flight is entered at y 80-83, in line with the landing's corner that the flight covers in plan.
+        c = gen_nav.CELLS
+        i, j = 10 * c + 10, 10 * c + 11
+        polys = {
+            0: self.poly([(78, 78), (80, 78), (80, 90), (78, 90)], 0.0),
+            1: self.poly([(78, 90), (88, 90), (88, 92), (78, 92)], 0.0),
+            2: self.poly([(88, 80), (90, 80), (90, 92), (88, 92)], 3.0),
+            3: self.poly([(78, 80), (88, 80), (88, 91), (78, 91)], 6.0),
+            4: self.poly([(70, 70), (100, 70), (100, 100), (70, 100)], -20.0),
+        }
+        start, end = (79.0, 82.0), (79.0, 89.0)
+        layers = {
+            i: [(-20.0, 1, (4, (84.0, 84.0))), (0.0, 1, (0, start))],
+            j: [(-20.0, 1, (4, (84.0, 92.0))), (6.0, 1, (3, end))],
+        }
+        portals = [
+            (0, 1, (78.0, 90.0), (80.0, 90.0)),
+            (1, 2, (88.0, 90.0), (88.0, 92.0)),
+            (2, 3, (88.0, 80.0), (88.0, 83.0)),
+        ]
+        with patch.object(gen_nav, "MARGIN", 6.0):
+            links = self.rasterize(polys, portals, layers)
+        corners = [start, (80.0, 90.0), (88.0, 90.0), (88.0, 83.0), end]
+        walk = sum(math.dist(p, q) for p, q in zip(corners, corners[1:], strict=False))
+        walks = [link[4] for link in links if isinstance(link[4], gen_nav.Walk)]
+        self.assertEqual([round(w, 3) for w in walks], [round(gen_nav.CS + walk - 7, 3)] * 2)
+
+    def test_a_sliver_between_two_floors_does_not_lengthen_the_walk(self):
+        # The sliver has no width, so its own centre is on the edge and only float noise says which side it is on.
+        c = gen_nav.CELLS
+        i, j = 10 * c + 10, 11 * c + 10
+        lean = 0.1 / 3
+        line = [(88 + lean * (y - 84), y) for y in (80.0, 82.0, 83.1, 87.9)]
+        polys = {
+            0: self.poly([(80, 80), *line, (80, 87.9)], 8.0),
+            1: self.poly(line, 8.0),
+            2: self.poly([(96, 80), (96, 87.9), *line[::-1]], 8.0),
+            3: self.poly([(70, 70), (105, 70), (105, 105), (70, 105)], -20.0),
+        }
+        start, end = (87.0, 87.0), (89.0, 87.0)
+        layers = {
+            i: [(-20.0, 1, (3, (84.0, 84.0))), (8.0, 1, (0, start))],
+            j: [(-20.0, 1, (3, (92.0, 84.0))), (8.0, 1, (2, end))],
+        }
+        portals = [(0, 1, line[0], line[1]), (1, 2, line[0], line[1])]
+        links = self.rasterize(polys, portals, layers)
+        walk = math.dist(start, line[1]) + math.dist(line[1], end)
+        walks = [link[4] for link in links if isinstance(link[4], gen_nav.Walk)]
+        self.assertEqual([round(w, 3) for w in walks], [round(gen_nav.CS + walk - 2, 3)] * 2)
+
     def test_no_walk_runs_down_a_steep_face(self):
         # A walk is a two-way step, and the face between the floors can only be slid down.
         c = gen_nav.CELLS
