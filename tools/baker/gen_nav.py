@@ -85,7 +85,7 @@ MIN_COMPONENT = 500
 DROP_BUCKET = 8.0  # yards: the bucket a drop's ledge and landing find their nearest poly through
 DIRS = {(1, 0): 0, (-1, 0): 1, (0, 1): 2, (0, -1): 3, (1, 1): 4, (1, -1): 5, (-1, 1): 6, (-1, -1): 7}
 WALK_MARK = 2048  # added to a drop record's cost when the link is a dry walk, not a fall
-WALK_SAMPLES = 8  # points along each portal a walk round a corner is measured through
+WALK_SAMPLES = 4  # intervals along each portal the search for a walk's chain of polys tries
 MARGIN = 1.0  # a step between cells may use navmesh this far outside the two cells (yd)
 CLIMB = 3.0  # two surfaces at one point are the same layer within this height (yd)
 ZQ = 2  # base heights are stored to this step (yd)
@@ -1459,49 +1459,134 @@ def rasterize_tile(rc):
         (pa, a), (pb, b) = start, end
         if any(polys[p]["water"] or polys[p]["steep"] for p in (pa, pb)):
             return None
-        # The shortest chain of polys, by the walk through the middle of each portal; then the shortest line through
-        # that chain's portals, each sampled along its length (#1446).
-        before, best, queue = {pa: None}, {pa: (0.0, a[:2])}, [(0.0, pa)]
-        done = set()
-        while queue:
-            spent, u = heapq.heappop(queue)
-            if u in done:
-                continue
-            done.add(u)
-            if u == pb:
-                break
-            at = best[u][1]
+        a, b = a[:2], b[:2]
+        # A clear straight line is the shortest walk there is, and most steps have one.
+        if pa == pb or dry_segment(polys, adj, portal, pa, a, pb, b):
+            return math.dist(a, b)
+        clipped, samples = {}, {}
+
+        def portal_samples(u, v):
+            key = u, v
+            if key not in samples:
+                ends = inside(*portal[key])
+                clipped[key] = ends
+                samples[key] = (
+                    None
+                    if ends is None
+                    else [
+                        tuple(ends[0][i] + (ends[1][i] - ends[0][i]) * t / WALK_SAMPLES for i in (0, 1))
+                        for t in range(WALK_SAMPLES + 1)
+                    ]
+                )
+            return samples[key]
+
+        # Most pairs the cells do not join have no walk at all: a flood over the polys says so without the search.
+        reached, frontier = {pa}, [pa]
+        while frontier and pb not in reached:
+            u = frontier.pop()
             for v in adj.get(u, ()):
-                if v in done or polys[v]["water"] or polys[v]["steep"]:
-                    continue
-                ends = inside(*portal[(u, v)])
-                if ends is None:
-                    continue
-                mid = ((ends[0][0] + ends[1][0]) / 2, (ends[0][1] + ends[1][1]) / 2)
-                reach = spent + math.dist(at, mid)
-                if v not in best or reach < best[v][0]:
-                    best[v] = (reach, mid)
-                    before[v] = u
-                    heapq.heappush(queue, (reach, v))
-        if pb not in done:
+                if v not in reached and not (polys[v]["water"] or polys[v]["steep"]) and portal_samples(u, v):
+                    reached.add(v)
+                    frontier.append(v)
+        if pb not in reached:
             return None
-        gates, v = [], pb
-        while before[v] is not None:
-            ends = inside(*portal[(before[v], v)])
-            gates.append(
-                [
-                    (
-                        ends[0][0] + (ends[1][0] - ends[0][0]) * t / WALK_SAMPLES,
-                        ends[0][1] + (ends[1][1] - ends[0][1]) * t / WALK_SAMPLES,
-                    )
-                    for t in range(WALK_SAMPLES + 1)
-                ]
-            )
-            v = before[v]
-        reach = [(0.0, a[:2])]
-        for gate in [*reversed(gates), [b[:2]]]:
-            reach = [min((d + math.dist(p, q), q) for d, p in reach) for q in gate]
-        return reach[0][0]
+
+        # A search over points along each portal picks the chain; the funnel below measures it exactly. A
+        # midpoint alone misread a portal clipped to a corner as a cheap crossing and hid the real chain (#1754).
+        before = {(pa, a): None}
+        best = {(pa, a): 0.0}
+        queue = [(math.dist(a, b), 0.0, pa, a)]
+        finished = None
+        finish_cost = math.inf
+        while queue:
+            estimate, spent, u, at = heapq.heappop(queue)
+            if spent != best.get((u, at)) or estimate >= finish_cost:
+                continue
+            if u == pb:
+                total = spent + math.dist(at, b)
+                if total < finish_cost:
+                    finish_cost, finished = total, (u, at)
+                continue
+            for v in adj.get(u, ()):
+                if polys[v]["water"] or polys[v]["steep"]:
+                    continue
+                points = portal_samples(u, v)
+                if points is None:
+                    continue
+                for q in points:
+                    reach = spent + math.dist(at, q)
+                    key = v, q
+                    if reach < best.get(key, math.inf):
+                        best[key] = reach
+                        before[key] = (u, at)
+                        heapq.heappush(queue, (reach + math.dist(q, b), reach, v, q))
+        if finished is None:
+            return None
+        edges, state = [], finished
+        while before[state] is not None:
+            previous = before[state]
+            edges.append((previous[0], state[0], clipped[previous[0], state[0]]))
+            state = previous
+        edges.reverse()
+
+        # Funnel shortening through the chosen chain's portal parts, each oriented with its leaving poly on the
+        # right so left is the walk's left and right its right.
+        def cross(o, p, q):
+            return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
+
+        gates = [(a, a)]
+        entering = [None]
+        for u, v, ends in edges:
+            p, q = ends
+            cu = polys[u]["c"]
+            side = (q[0] - p[0]) * (cu[1] - p[1]) - (q[1] - p[1]) * (cu[0] - p[0])
+            if side == 0:
+                cv = polys[v]["c"]
+                side = -((q[0] - p[0]) * (cv[1] - p[1]) - (q[1] - p[1]) * (cv[0] - p[0]))
+            if side > 0:
+                p, q = q, p
+            gates.append((p, q))
+            entering.append(v)
+        gates.append((b, b))
+        entering.append(None)
+        apex = left = right = a
+        apex_i = left_i = right_i = 0
+        path = [a]
+        i = 1
+        while i < len(gates):
+            p, q = gates[i]
+            # An apex on the portal's far poly (or on the shared edge) has already crossed this gate for free.
+            # Keeping it would make the gate span 180 degrees, where cross-product signs lose which side is left.
+            if entering[i] is not None and point_in_convex(*apex, polys[entering[i]]["pts"]):
+                i += 1
+                continue
+            if left == apex and right == apex:
+                left, right = p, q
+                left_i = right_i = i
+                i += 1
+                continue
+            if right == apex or cross(apex, right, q) >= 0:
+                if left == apex or cross(apex, left, q) <= 0:
+                    right, right_i = q, i
+                else:
+                    path.append(left)
+                    apex, apex_i = left, left_i
+                    left = right = apex
+                    left_i = right_i = apex_i
+                    i = apex_i + 1
+                    continue
+            if left == apex or cross(apex, left, p) <= 0:
+                if right == apex or cross(apex, right, p) >= 0:
+                    left, left_i = p, i
+                else:
+                    path.append(right)
+                    apex, apex_i = right, right_i
+                    left = right = apex
+                    left_i = right_i = apex_i
+                    i = apex_i + 1
+                    continue
+            i += 1
+        return sum(math.dist(m, n) for m, n in pairwise([*path, b]))
 
     def walk_round(i, la, j, lb):
         """The dry walk between two surfaces that the two cells themselves do not hold, as its length in yards, or

@@ -846,6 +846,50 @@ class WindingStepTest(unittest.TestCase):
             _, _, links = self.links([(1, 3, (88.0, 80.0), (88.0, 86.0))], anchors)
             self.assertFalse(any(isinstance(link[4], gen_nav.Walk) for link in links), links)
 
+    def test_a_flat_open_floor_clipped_to_a_corner_keeps_the_straight_price(self):
+        # The floor is three rectangles. The diagonal cells clip the A-C portal to a sliver in the corner, and a
+        # midpoint chain preferred it; the real walk crosses A-B and B-C straight between the cell centres.
+        c = gen_nav.CELLS
+        i, j = 10 * c + 10, 11 * c + 11
+        polys = {
+            0: self.rect(70, 105, 70, 105, 0.0),
+            1: self.rect(70, 86.0724, 70, 105, 8.0),
+            2: self.rect(86.0724, 105, 70, 88.3653, 8.0),
+            3: self.rect(86.0724, 105, 88.3653, 105, 8.0),
+        }
+        portal = {}
+        for u, v, p, q in [
+            (1, 2, (86.0724, 70.0), (86.0724, 88.3653)),
+            (2, 3, (86.0724, 88.3653), (105.0, 88.3653)),
+            (1, 3, (86.0724, 88.3653), (86.0724, 105.0)),
+        ]:
+            portal[u, v], portal[v, u] = (p, q), (q, p)
+        adj = defaultdict(set)
+        for u, v in portal:
+            adj[u].add(v)
+        with (
+            patch.object(gen_nav, "TILES", {(0, 0): "tile"}),
+            patch.object(gen_nav, "NX", 1),
+            patch.object(gen_nav, "NY", 1),
+            patch.object(gen_nav, "CX0", 31),
+            patch.object(gen_nav, "CY0", 31),
+            patch.object(gen_nav, "GW", c),
+            patch.object(gen_nav, "GH", c),
+            patch.object(gen_nav, "X0", 0.0),
+            patch.object(gen_nav, "Y0", 0.0),
+            patch.object(gen_nav, "load_window", lambda window: (polys, adj, portal)),
+            patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
+        ):
+            ai, aj = cell_centre(i), cell_centre(j)
+            layers = {
+                i: [(0.0, 1, (0, ai)), (8.0, 1, (1, ai))],
+                j: [(0.0, 1, (0, aj)), (8.0, 1, (3, aj))],
+            }
+            with patch.object(gen_nav, "rasterize_layers", return_value=layers):
+                links = gen_nav.rasterize_tile((0, 0))[4]
+        self.assertFalse(any(isinstance(link[4], gen_nav.Walk) for link in links), links)
+        self.assertIn((i, 1, j, 1), [link[:4] for link in links])
+
 
 class SliverTest(unittest.TestCase):
     """Map 0 tile (46, 34) poly 7089: a triangle whose float32 vertices are collinear in the horizontal plane."""
