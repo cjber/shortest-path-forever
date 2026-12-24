@@ -16,6 +16,7 @@ local dockHover, hoveredRoutes
 -- One mouse-transparent canvas pin holds the hovered dock's routes.
 ---@class SPFTransportPin : SPFRoutePin
 local TransportPin = CreateFromMixins(ns.RoutePinMixin)
+TransportPin.madeAtLoad = true
 
 function TransportPin:OnLoad()
 	ns.RoutePinMixin.OnLoad(self)
@@ -82,7 +83,7 @@ function ns.HoverTransportRoutes(owner, routes)
 end
 
 ns.Init(function()
-	transportPins = ns.Canvas.Pool(WorldMapFrame, TRANSPORT_TEMPLATE, TransportPin, { ready = true })
+	transportPins = ns.Canvas.Pool(WorldMapFrame, TRANSPORT_TEMPLATE, TransportPin)
 	ns.Canvas.Watch(WorldMapFrame, function(_, what)
 		if what == "map" then
 			ns.RefreshTransportRoutes()

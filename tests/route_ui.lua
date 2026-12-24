@@ -358,8 +358,14 @@ end
 table.sort(boats)
 local dock = {}
 local boat = boats[1]
+-- The first hover can come in combat, when the client allows no new map frames.
+local locked, create = InCombatLockdown, CreateFrame
+InCombatLockdown = function() return true end
+CreateFrame = function() error("a dock hovered in combat makes no frame") end
 ns.HoverTransportRoutes(dock, { [boat] = true })
+InCombatLockdown, CreateFrame = locked, create
 local transport = active.ShortestPathForeverTransportPinTemplate[1]
+assert(transport and transport.used > 0, "a dock hovered in combat shows its route")
 assert(#transport.paths == #ns.Routes[boat].stops, "the hovered dock's route draws a leg from each of its docks")
 assert(not transport.strokeLayer, "without the journey's pulse")
 ns.HoverTransportRoutes({}, nil)
@@ -367,17 +373,6 @@ assert(active.ShortestPathForeverTransportPinTemplate[1], "another dock's leave 
 ns.HoverTransportRoutes(dock, nil)
 assert(not active.ShortestPathForeverTransportPinTemplate[1], "and they go when the pointer leaves")
 assert(transport.used == 0 and not transport.lines[1].shown, "so the next dock hovered never shows them")
-do
- local locked, create = InCombatLockdown, CreateFrame
- InCombatLockdown = function() return true end
- CreateFrame = function() error("a dock hovered in combat makes no frame") end
- ns.HoverTransportRoutes(dock, { [boat] = true })
- local drawn = active.ShortestPathForeverTransportPinTemplate[1]
- assert(drawn == transport and drawn.used > 0, "a dock hovered in combat shows its route")
- ns.HoverTransportRoutes(dock, nil)
- assert(not active.ShortestPathForeverTransportPinTemplate[1], "until the pointer leaves")
- InCombatLockdown, CreateFrame = locked, create
-end
 
 -- Opening or turning a map is spread over frames: the layers take turns and the journey's line is painted a piece at a
 -- time, and neither shows until it is whole.
