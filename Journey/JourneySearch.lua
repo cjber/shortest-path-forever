@@ -972,15 +972,17 @@ local function RefreshCosts(forced, replace)
 			for _, leg in ipairs(planned and planned.pendingWalks or {}) do
 				-- A walk between two fixed places is neither batch's: customProbes below measures the pair.
 				local batch = leg.from.kind == "start" and startBatch or leg.to.kind == "goal" and goalBatch or nil
-				local target = batch and batch.reverse and leg.from or leg.to
-				for i, point in ipairs(batch and batch.targets or {}) do
-					if
-						SamePlace(point, target)
-						and batch.costs[i] == nil
-						and (not batch.probes or batch.probes[i] == nil)
-					then
-						probes[#probes + 1] = { batch = batch, index = i, leg = leg }
-						break
+				if batch then
+					local target = batch.reverse and leg.from or leg.to
+					for i, point in ipairs(batch.targets) do
+						if
+							SamePlace(point, target)
+							and batch.costs[i] == nil
+							and (not batch.probes or batch.probes[i] == nil)
+						then
+							probes[#probes + 1] = { batch = batch, index = i, leg = leg }
+							break
+						end
 					end
 				end
 			end
