@@ -112,4 +112,27 @@ assert(
 local stroll = assert(Plan(gromgol, { map = 0, x = -12300, y = 200, label = "Grom'gol" }, {}, "Horde"))
 assert(not stroll.unknownFlightMaps, "a short walk no flight would beat reports no continent")
 
+-- Booty Bay to Zul'Farrak (#1807): with Gadgetzan known the route sails to Ratchet and flies there. Without it,
+-- going round by Farholde Keep is planned only because it arrives before the walk on from Ratchet's flights does.
+local farrak = assert(ns.Entrances[209])
+local bay = { map = 0, x = -14444, y = 509, label = "Booty Bay" }
+local function points(...)
+	local set = { [STORMWIND] = true, [BOOTY_BAY] = true, [5] = true, [32] = true, [80] = true }
+	for _, id in ipairs({ ... }) do
+		set[id] = true
+	end
+	return set
+end
+local FARHOLDE, GADGETZAN = 3276, 39
+local direct = assert(Plan(bay, farrak, points(FARHOLDE, GADGETZAN)))
+local flown
+for _, leg in ipairs(direct.legs) do
+	flown = leg.mode == "flight" and leg or flown
+end
+assert(Has(direct, "boat") and flown.from.id == 80 and flown.to.id == GADGETZAN, "sails to Ratchet, flies to Gadgetzan")
+local round = assert(Plan(bay, farrak, points(FARHOLDE)))
+local ratchet = assert(Plan(bay, farrak, points()))
+assert(round.arrive <= ratchet.arrive, "a detour by Farholde Keep must beat Ratchet")
+assert(direct.arrive < round.arrive, "knowing Gadgetzan is quicker")
+
 print("known taxi walk: a known flight point flies instead of walking: ok")

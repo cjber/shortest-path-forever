@@ -62,6 +62,24 @@ for i = 2, #pts - 1 do
 	assert(not (level and turn < -0.95), ("doubles back at %.0f, %.0f"):format(b.x, b.y))
 end
 
+-- A walk to Old Town goes round by the canal, not up through the flight master's tower and off its far side
+-- (#1808). A map click names no height.
+local OLD_TOWN = { { x = -8752, y = 374 }, { x = -8765, y = 405 }, { x = -8690, y = 330 } }
+local DISTRICTS = {
+	{ x = -8849, y = 648 }, -- Trade District
+	{ x = -8990, y = 860 }, -- Mage Quarter
+	{ x = -9050, y = 440 }, -- the city gate
+	{ x = -8515, y = 860 }, -- Cathedral Square
+	{ x = -8345, y = 682 }, -- Dwarven District
+}
+for _, from in ipairs(DISTRICTS) do
+	for _, to in ipairs(OLD_TOWN) do
+		pts = assert(Path.FindSync(0, from, to))
+		local near = passes(pts, STORMWIND_FM.x, STORMWIND_FM.y)
+		assert(near > 50, ("%.0f, %.0f passes the flight master at %.0f yd"):format(from.x, from.y, near))
+	end
+end
+
 -- A rooftop endpoint moves to the street below instead of failing.
 assert(Path.FindSync(0, { x = -9010, y = 870 }, STORMWIND_FM))
 
