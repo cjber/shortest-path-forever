@@ -806,16 +806,20 @@ class WindingStepTest(unittest.TestCase):
             3: self.rect(88, 95, 80, 86, 8.0),
             4: self.rect(88, 96, 79, 88, 0.0),
         }
-        portal = {}
-        for a, b, p, q in [(0, 4, (88.0, 79.0), (88.0, 88.0)), *ramp]:
-            portal[(a, b)], portal[(b, a)] = (p, q), (q, p)
-        adj = defaultdict(set)
-        for a, b in portal:
-            adj[a].add(b)
         layers = {
             i: [(0.0, 1, (0, (83.0, 83.0))), (8.0, 1, (1, anchors[0]))],
             j: [(0.0, 1, (4, (91.0, 83.0))), (8.0, 1, (3, anchors[1]))],
         }
+        return i, j, self.rasterize(polys, [(0, 4, (88.0, 79.0), (88.0, 88.0)), *ramp], layers)
+
+    def rasterize(self, polys, portals, layers):
+        c = gen_nav.CELLS
+        portal = {}
+        for a, b, p, q in portals:
+            portal[(a, b)], portal[(b, a)] = (p, q), (q, p)
+        adj = defaultdict(set)
+        for a, b in portal:
+            adj[a].add(b)
         with (
             patch.object(gen_nav, "TILES", {(0, 0): "tile"}),
             patch.object(gen_nav, "NX", 1),
@@ -830,7 +834,49 @@ class WindingStepTest(unittest.TestCase):
             patch.object(gen_nav, "rasterize_layers", return_value=layers),
             patch.object(gen_nav, "read_tile", lambda rc: ([], [], [], [])),
         ):
-            return i, j, gen_nav.rasterize_tile((0, 0))[4]
+            return gen_nav.rasterize_tile((0, 0))[4]
+
+    def poly(self, pts, z, fall=0.0):
+        """A polygon at height z, or a face descending `fall` yards per yard of x from z at its first corner."""
+        pts = [(x, y, z - fall * (x - pts[0][0])) for x, y in pts]
+        c = tuple(sum(p[a] for p in pts) / len(pts) for a in range(3))
+        return {"pts": [p[:2] for p in pts], "plane": plane(pts, c), "c": c, "steep": fall > 0, "water": False}
+
+    def test_a_floor_lying_over_the_walk_does_not_shorten_it(self):
+        # A switchback: the upper flight covers the lower floor in plan, and the walk still goes by the landing.
+        c = gen_nav.CELLS
+        i, j = 10 * c + 10, 10 * c + 11
+        polys = {
+            0: self.poly([(80, 80), (86, 80), (86, 88), (80, 88)], 0.0),
+            1: self.poly([(86, 80), (88, 80), (88, 92), (86, 92)], 3.0),
+            2: self.poly([(80, 81), (85, 81), (86, 88), (86, 92), (80, 92)], 6.0),
+            3: self.poly([(78, 78), (98, 78), (98, 98), (78, 98)], -20.0),
+        }
+        layers = {
+            i: [(-20.0, 1, (3, (84.0, 84.0))), (0.0, 1, (0, (85.0, 83.0)))],
+            j: [(-20.0, 1, (3, (84.0, 92.0))), (6.0, 1, (2, (83.0, 88.2)))],
+        }
+        portals = [(0, 1, (86.0, 80.0), (86.0, 88.0)), (1, 2, (86.0, 88.0), (86.0, 92.0))]
+        walks = [link[4] for link in self.rasterize(polys, portals, layers) if isinstance(link[4], gen_nav.Walk)]
+        self.assertEqual([round(walk, 1) for walk in walks], [10.5, 10.5])
+
+    def test_no_walk_runs_down_a_steep_face(self):
+        # A walk is a two-way step, and the face between the floors can only be slid down.
+        c = gen_nav.CELLS
+        i, j = 10 * c + 10, 11 * c + 11
+        polys = {
+            0: self.poly([(78, 78), (83, 78), (83, 98), (78, 98)], 10.0),
+            1: self.poly([(83, 78), (86, 78), (86, 98), (83, 98)], 10.0, fall=2.0),
+            2: self.poly([(86, 78), (98, 78), (98, 98), (86, 98)], 4.0),
+            3: self.poly([(78, 78), (98, 78), (98, 98), (78, 98)], -20.0),
+        }
+        layers = {
+            i: [(-20.0, 1, (3, (84.0, 84.0))), (10.0, 1, (0, (80.5, 87.9)))],
+            j: [(-20.0, 1, (3, (92.0, 92.0))), (4.0, 1, (2, (88.2, 95.9)))],
+        }
+        portals = [(0, 1, (83.0, 90.0), (83.0, 98.0)), (1, 2, (86.0, 90.0), (86.0, 98.0))]
+        links = self.rasterize(polys, portals, layers)
+        self.assertFalse([link for link in links if isinstance(link[4], gen_nav.Walk)])
 
     def test_a_winding_ramp_costs_its_walk(self):
         # Up the strip at y 86 and back down: 16.3 yards between anchors 8 apart, so 8.3 past the grid's step.

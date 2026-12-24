@@ -1024,8 +1024,8 @@ def pick_floor(layers, polys, around, x, y, z, radius):
     return best
 
 
-def dry_segment(polys, adj, portals, pa, a, pb, b):
-    """Follow a straight segment through dry convex polygons in portal order."""
+def dry_segment(polys, adj, portals, pa, a, pb, b, flat=False):
+    """Follow a straight segment through dry convex polygons in portal order, never steep ones when flat."""
     dx, dy = b[0] - a[0], b[1] - a[1]
     squared = dx * dx + dy * dy
     if pa == pb:
@@ -1042,7 +1042,7 @@ def dry_segment(polys, adj, portals, pa, a, pb, b):
         poly = polys[u]
         if poly["steep"]:
             gx, gy = poly["plane"][-2:]
-            if gx * dx + gy * dy > 0.01:
+            if flat or gx * dx + gy * dy > 0.01:
                 continue
         if u == pb:
             return True
@@ -1461,7 +1461,7 @@ def rasterize_tile(rc):
             return None
         a, b = a[:2], b[:2]
         # A clear straight line is the shortest walk there is, and most steps have one.
-        if pa == pb or dry_segment(polys, adj, portal, pa, a, pb, b):
+        if pa == pb or dry_segment(polys, adj, portal, pa, a, pb, b, flat=True):
             return math.dist(a, b)
         clipped, samples = {}, {}
 
@@ -1520,8 +1520,6 @@ def rasterize_tile(rc):
                         best[key] = reach
                         before[key] = (u, at)
                         heapq.heappush(queue, (reach + math.dist(q, b), reach, v, q))
-        if finished is None:
-            return None
         edges, state = [], finished
         while before[state] is not None:
             previous = before[state]
@@ -1555,9 +1553,11 @@ def rasterize_tile(rc):
         i = 1
         while i < len(gates):
             p, q = gates[i]
-            # An apex on the portal's far poly (or on the shared edge) has already crossed this gate for free.
-            # Keeping it would make the gate span 180 degrees, where cross-product signs lose which side is left.
-            if entering[i] is not None and point_in_convex(*apex, polys[entering[i]]["pts"]):
+            # An apex on the shared edge has already crossed this gate. Keeping it would make the gate span 180
+            # degrees, where cross-product signs lose which side is left. The far poly alone is no test: a floor
+            # of a switchback stair lies over the apex without having been entered.
+            on_edge = abs(cross(p, q, apex)) <= 0.01 * math.dist(p, q)  # the mesh rounds a shared edge's two sides
+            if entering[i] is not None and on_edge and point_in_convex(*apex, polys[entering[i]]["pts"]):
                 i += 1
                 continue
             if left == apex and right == apex:
