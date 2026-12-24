@@ -822,6 +822,7 @@ function M.install(Sim)
 			opts[k] = v
 		end
 		opts.screenWidth, opts.screenHeight = self.screenWidth, self.screenHeight
+		opts.flavor = self.flavor
 		local sim = Sim.new(opts)
 		sim.world.chatWindows = deep(self.world.chatWindows)
 		sim.world.player.level = self.world.player.level

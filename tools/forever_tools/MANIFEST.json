@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_tools",
-    "revision": "753d37bfe810b5c5a7f631996cc2f23def4b77e7"
+    "revision": "b83f67a81f789e3bd07734f348ad71e4f9bc8b7b"
   },
   "files": {
     "__init__.py": "845dbed90ad519817771603e96839d1ba970007d5a6d997a4a13fef416b8bcd1",
@@ -25,7 +25,7 @@
     "editorconfig.py": "736f88f5f0e0727799fd4f8b3d29ebc4adcbd9a46b5f64eacb83bcb5c179c0b5",
     "embed.py": "7a65c6aad3c5c515950690b04cce2a22831cc1779059c7f8a771ea9fc8cc372e",
     "family.py": "63c8ce7a2110958ddf21caf513e31d0cfcb4374c6babcd1ee818c513b9bd7ed0",
-    "fleet.py": "ad3879b1be2171a5d9e5ead566d567910ba69965e03c0c6c80e496733480b62a",
+    "fleet.py": "d62509ba7fd8d5926aef85c9ae4e1eff995d7e87a36437300de291b1da13c3d8",
     "font_glyphs.json": "5e5b709f0b2087196dfef02c19145dffa60841d151011eca00d3d1af6e93fb65",
     "font_glyphs.py": "d86b096fb228598c0c611d6c4bc509304a7a30114fa9ead8446d1629874db395",
     "fsio.py": "a6af0c5ce14823f67f00553dde5c3c014be596e2e4e0b12aaa902349c173e41c",
@@ -45,7 +45,7 @@
     "pkgmeta.py": "05fba24959b21f39717a861f6412a342aba4614cd6c75dd5e36f2f7a336f435d",
     "progress_art.py": "4b4234219c1b54e838ad4f6ae6f4932f8471fcadc465cd983665f0dd1890dee4",
     "readable.py": "ad61c5eac674dd601f9d388607cab7c87acda21d0c633cd8ba0674bca96a3a6d",
-    "release_check.py": "53d6b4f64f590ab2b400c4b01799c0ee1f849de66a772e38a1db694999577486",
+    "release_check.py": "f875fdde9dab9fc945aa9d28b964171a184e75a9c8e3dcd82d8dabb83735c908",
     "report.py": "1b9a032d2625c80084c9b6d29b6ae4722a234f4e104709d2c5e6eb119ee9dc88",
     "require_slash.py": "93c10a1e4225f7d27147e0a71e7832119e6953132996e55913754def25f79fc8",
     "screens.py": "73cff50aaf036a3dd1c46f79eecd47940d8a77ecb185d6136cd792877bd7faa4",
