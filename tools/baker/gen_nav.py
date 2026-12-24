@@ -48,6 +48,7 @@ from baker.geometry import (
     clip_segment,
     downhill_portal,
     height,
+    meets_gates,
     nearest_point2,
     plane,
     point_in_convex,
@@ -1491,7 +1492,7 @@ def rasterize_tile(rc):
         if pb not in reached:
             return None
 
-        # A search over points along each portal picks the chain; the funnel below measures it exactly. A
+        # A search over points along each portal picks the chain; the pull below measures it exactly. A
         # midpoint alone misread a portal clipped to a corner as a cheap crossing and hid the real chain (#1754).
         before = {(pa, a): None}
         best = {(pa, a): 0.0}
@@ -1520,66 +1521,26 @@ def rasterize_tile(rc):
                         best[key] = reach
                         before[key] = (u, at)
                         heapq.heappush(queue, (reach + math.dist(q, b), reach, v, q))
-        edges, state = [], finished
+        gates, state = [], finished
         while before[state] is not None:
             previous = before[state]
-            edges.append((previous[0], state[0], clipped[previous[0], state[0]]))
+            gates.append(clipped[previous[0], state[0]])
             state = previous
-        edges.reverse()
+        gates.reverse()
 
-        # Funnel shortening through the chosen chain's portal parts, each oriented with its leaving poly on the
-        # right so left is the walk's left and right its right.
-        def cross(o, p, q):
-            return (p[0] - o[0]) * (q[1] - o[1]) - (p[1] - o[1]) * (q[0] - o[0])
-
-        gates = [(a, a)]
-        for u, v, ends in edges:
-            p, q = ends
-            # The poly reaching farther from the edge says which side is which: a sliver's own centre lies on it.
-            if max(cross(p, q, polys[u]["c"]), -cross(p, q, polys[v]["c"]), key=abs) > 0:
-                p, q = q, p
-            gates.append((p, q))
-        gates.append((b, b))
-        apex = left = right = a
-        apex_i = left_i = right_i = 0
-        path = [a]
-        i = 1
-        while i < len(gates):
-            p, q = gates[i]
-            if left == apex and right == apex:
-                # An apex on the gate itself has already crossed it. Keeping it would make the gate span 180 degrees,
-                # where cross-product signs lose which side is left. Only gates straight after the apex can be
-                # crossed there: a later one over it belongs to another floor of a switchback stair. The mesh rounds
-                # a shared edge's two sides, hence the tolerance.
-                if i < len(gates) - 1 and poly_distance2(*apex, (p, q)) <= 0.01:
-                    i += 1
-                    continue
-                left, right = p, q
-                left_i = right_i = i
-                i += 1
-                continue
-            if right == apex or cross(apex, right, q) >= 0:
-                if left == apex or cross(apex, left, q) <= 0:
-                    right, right_i = q, i
-                else:
-                    path.append(left)
-                    apex, apex_i = left, left_i
-                    left = right = apex
-                    left_i = right_i = apex_i
-                    i = apex_i + 1
-                    continue
-            if left == apex or cross(apex, left, p) <= 0:
-                if right == apex or cross(apex, right, p) >= 0:
-                    left, left_i = p, i
-                else:
-                    path.append(right)
-                    apex, apex_i = right, right_i
-                    left = right = apex
-                    left_i = right_i = apex_i
-                    i = apex_i + 1
-                    continue
-            i += 1
-        return sum(math.dist(m, n) for m, n in pairwise([*path, b]))
+        # The shortest walk through ordered gates bends only at their ends. Shortest path over those ends, a leg
+        # joining two when its straight line meets each gate between in turn: unlike a funnel's left and right, that
+        # holds for gates in line with each other, doubled at a tile border or on another floor (#1754).
+        ends = [(0, a), *((n, end) for n, gate in enumerate(gates, 1) for end in gate), (len(gates) + 1, b)]
+        shortest = [0.0]
+        for n, at in ends[1:]:
+            reach = math.inf
+            for spent, (m, bend) in zip(shortest, ends, strict=False):
+                total = spent + math.dist(bend, at)
+                if m < n and total < reach and meets_gates(bend, at, gates[m : n - 1]):
+                    reach = total
+            shortest.append(reach)
+        return shortest[-1]
 
     def walk_round(i, la, j, lb):
         """The dry walk between two surfaces that the two cells themselves do not hold, as its length in yards, or

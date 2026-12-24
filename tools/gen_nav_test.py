@@ -911,6 +911,21 @@ class WindingStepTest(unittest.TestCase):
         walks = [link[4] for link in links if isinstance(link[4], gen_nav.Walk)]
         self.assertEqual([round(w, 3) for w in walks], [round(gen_nav.CS + walk - 2, 3)] * 2)
 
+    def test_a_straight_leg_meets_its_gates_in_turn(self):
+        start, end = (15.0, 5.0), (15.0, 15.0)
+        # Two doors in one wall: the way out through the first does not come back through the second.
+        doors = [((0.0, 8.0), (0.0, 10.0)), ((0.0, 18.0), (0.0, 20.0))]
+        self.assertFalse(gen_nav.meets_gates(start, end, doors))
+        self.assertFalse(gen_nav.meets_gates((0.0, 10.0), end, doors[1:]))
+        self.assertTrue(gen_nav.meets_gates((0.0, 10.0), (0.0, 18.0), doors))
+        # A tile border's two sides round apart, and a walk can cross there and come straight back.
+        border = [((10.0, 10.0 + off), (20.0, 10.0 + off)) for off in (0.0, -0.0002, 0.0)]
+        self.assertTrue(gen_nav.meets_gates(start, end, border))
+        self.assertTrue(gen_nav.meets_gates(end, start, border))
+        steps = [((10.0, y), (20.0, y)) for y in (8.0, 12.0)]
+        self.assertTrue(gen_nav.meets_gates(start, end, steps))
+        self.assertFalse(gen_nav.meets_gates(start, end, steps[::-1]))
+
     def test_no_walk_runs_down_a_steep_face(self):
         # A walk is a two-way step, and the face between the floors can only be slid down.
         c = gen_nav.CELLS
