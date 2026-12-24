@@ -617,6 +617,7 @@ local function DrawMinimap(self)
 	view.walkSize = ns.db.minimapRouteScale
 	view.goal, view.goalRadius = goal, (Ringed() and MINIMAP_RING or MINIMAP_GOAL) / 2
 	view.tour = Tour()
+	view.offPath = ns.db.offPathTolerance
 	local linePaths = paths
 	if ns.db.minimapLine == false then
 		linePaths = NO_PATHS
