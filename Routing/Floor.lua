@@ -71,7 +71,10 @@ local here
 local landing
 local decoding -- the queued Path.Decode job, one at a time
 -- Where you went in combat, when no walking map work runs: Follow weighs it once combat ends, oldest point first.
----@type { x: number, y: number, falling: boolean, swimming: boolean }[]?
+---@class SPFFloorTrail
+---@field map number
+---@field [number] { x: number, y: number, falling: boolean, swimming: boolean }
+---@type SPFFloorTrail?
 local trail
 -- The first PLAYER_ENTERING_WORLD after load is the login or reload itself, which keeps the floor saved at logout.
 -- A later loading screen or portal drops it.
@@ -541,12 +544,15 @@ local function Weigh(map, x, y, falling, swimming)
 	followState = "here"
 end
 
--- Keep where you are in combat, to weigh after it.
+-- Keep where you are, to weigh once combat ends and the points before it are weighed.
 local function Mark(map, x, y, falling, swimming)
-	if not here or here.map ~= map then
+	if trail and trail.map ~= map then
+		here, trail = nil, nil
+	end
+	if not trail and not (here and here.map == map) then
 		return
 	end
-	trail = trail or {}
+	trail = trail or { map = map }
 	local last = trail[#trail]
 	if
 		last
@@ -595,6 +601,9 @@ local function Follow(map, x, y)
 		return
 	end
 	if trail then
+		Mark(map, x, y, falling, swimming)
+	end
+	if trail then
 		for _ = 1, min(CATCH_UP, #trail) do
 			local point = trail[1]
 			Weigh(map, point.x, point.y, point.falling, point.swimming)
@@ -605,6 +614,10 @@ local function Follow(map, x, y)
 		end
 		if #trail > 0 then
 			followState = "decode"
+			-- Standing still, the travel clock would stop before the rest is weighed.
+			if ns.WakeTravel then
+				ns.WakeTravel()
+			end
 			return
 		end
 		trail = nil
@@ -675,6 +688,16 @@ function Floor.Sample(map, x, y, followOnly)
 	end
 end
 
+-- The surfaces followed, when they are the ones at (x, y) on map: not away from the last sample, nor while the points
+-- walked in combat are still being weighed.
+---@return SPFFloorState?
+local function Current(map, x, y)
+	local h = here
+	if h and h.map == map and #h.nodes > 0 and (h.x - x) ^ 2 + (h.y - y) ^ 2 <= NEAR ^ 2 then
+		return not (trail and followState == "decode") and h or nil
+	end
+end
+
 ---Whether you stand at a lift's landing on map and the height reached on foot or resolved by the walking search.
 ---@param map number
 ---@return boolean atLanding, number? z
@@ -692,8 +715,8 @@ end
 ---@param y number
 ---@return number?
 function Floor.Height(map, x, y)
-	local h = here
-	if not h or h.map ~= map or #h.nodes == 0 or (h.x - x) ^ 2 + (h.y - y) ^ 2 > NEAR ^ 2 then
+	local h = Current(map, x, y)
+	if not h then
 		return nil
 	end
 	local low, high = Spread(h.nodes)
@@ -709,8 +732,8 @@ end
 ---@param y number
 ---@return SPFBand?
 function Floor.Band(map, x, y)
-	local h = here
-	if not h or h.map ~= map or #h.nodes == 0 or (h.x - x) ^ 2 + (h.y - y) ^ 2 > NEAR ^ 2 then
+	local h = Current(map, x, y)
+	if not h then
 		return nil
 	end
 	local low, high = Spread(h.nodes)
@@ -753,8 +776,8 @@ function Floor.Split(map, x, y, band)
 	if followState == "off" then
 		return false
 	end
-	local h = here
-	if not h or h.map ~= map or #h.nodes == 0 or (h.x - x) ^ 2 + (h.y - y) ^ 2 > NEAR ^ 2 then
+	local h = Current(map, x, y)
+	if not h then
 		-- A fresh start waiting on its decode, or a held 'here' a decode is about to replace, is not known yet.
 		if followState == "decode" or followState == nil then
 			return nil

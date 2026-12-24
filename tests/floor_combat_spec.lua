@@ -93,4 +93,27 @@ for _, x in ipairs({ 6886, 6895, 6905, 7000 }) do
 	assert(math.abs(cost - tunnel) <= 20, ("the walk from %.0f, %.0f leaves the tunnel"):format(at.x, at.y))
 end
 
+-- Still walking while the points of a long fight are weighed, at the travel clock's one sample a second: the floor is
+-- known again, and no other floor is named on the way.
+do
+	Path.ClearCaches()
+	Floor.Forget()
+	drain()
+	local wakes = 0
+	ns.WakeTravel = function()
+		wakes = wakes + 1
+	end
+	local fought, height = 0, nil
+	for _, p in ipairs(points) do
+		combat = p.x > 6845 and fought < 50
+		fought = fought + (combat and 1 or 0)
+		Floor.Sample(1, p.x, p.y)
+		drain()
+		height = Floor.Height(1, p.x, p.y)
+		assert(not height or math.abs(height - p.z) <= 8, "catching up names another floor")
+	end
+	assert(fought == 50 and height, "the floor is unknown after a long fight and a walk on")
+	assert(wakes > 0, "catching up keeps the travel clock awake")
+end
+
 print("floor_combat_spec: ok")
