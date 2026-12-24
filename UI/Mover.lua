@@ -120,6 +120,64 @@ local function Pass(frame, key)
 	return step
 end
 
+-- Where a frame was placed is kept per Edit Mode layout, so each layout keeps its own spot for it. A layout with no
+-- entry of its own falls back to the place saved before layouts were told apart; a reset stores `false`, so the
+-- stock place wins over that fallback. Without a readable layout the old global place is used and written.
+---@return string?
+function Mover.LayoutKey()
+	local manager = _G.EditModeManagerFrame
+	if manager and manager.GetActiveLayoutInfo then
+		local ok, info = pcall(manager.GetActiveLayoutInfo, manager)
+		if ok and type(info) == "table" and type(info.layoutName) == "string" and info.layoutName ~= "" then
+			return info.layoutName
+		end
+	end
+	return nil
+end
+
+-- The saved place of `name` ("arrow" or "compass") for the active layout: x, y, or nil for the stock place.
+---@param db table
+---@param name string
+---@return number? x, number? y
+function Mover.GetPlace(db, name)
+	local key = Mover.LayoutKey()
+	local entry
+	if key and type(db.places) == "table" and type(db.places[key]) == "table" then
+		entry = db.places[key][name]
+	end
+	if entry == false then
+		return nil
+	end
+	if type(entry) == "table" and type(entry[1]) == "number" and type(entry[2]) == "number" then
+		return entry[1], entry[2]
+	end
+	local x, y = db[name .. "X"], db[name .. "Y"]
+	if type(x) == "number" and type(y) == "number" then
+		return x, y
+	end
+	return nil
+end
+
+-- Saves the place of `name` for the active layout; nil x, y resets it to the stock place.
+---@param db table
+---@param name string
+---@param x number?
+---@param y number?
+function Mover.SetPlace(db, name, x, y)
+	local key = Mover.LayoutKey()
+	if not key then
+		db[name .. "X"], db[name .. "Y"] = x, y
+		return
+	end
+	if type(db.places) ~= "table" then
+		db.places = {}
+	end
+	if type(db.places[key]) ~= "table" then
+		db.places[key] = {}
+	end
+	db.places[key][name] = x and y and { x, y } or false
+end
+
 -- Makes `frame` draggable while its mouse is enabled; `placed(frame)` runs when a drag ends, to save the place.
 ---@param frame Frame
 ---@param placed fun(frame: Frame)

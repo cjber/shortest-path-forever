@@ -327,7 +327,7 @@ end
 local TOP = -42
 
 local function Placed()
-	return type(ns.db.compassX) == "number" and type(ns.db.compassY) == "number"
+	return ns.Mover.GetPlace(ns.db, "compass") ~= nil
 end
 
 local function Poll()
@@ -350,6 +350,11 @@ local function OnShow()
 	frame:RegisterEvent("PLAYER_STARTED_MOVING")
 	frame:RegisterEvent("PLAYER_STARTED_TURNING")
 	frame:RegisterEvent("PLAYER_ENTERING_WORLD")
+	-- Each Edit Mode layout has its own place: picked while shown here, or while hidden, caught on this show.
+	pcall(frame.RegisterEvent, frame, "EDIT_MODE_LAYOUTS_UPDATED")
+	if frame.layout ~= ns.Mover.LayoutKey() then
+		Anchor()
+	end
 	Wake()
 end
 
@@ -375,10 +380,14 @@ end
 
 -- The stock place stands beside the quest tracker and ForeverCore's column when they reach it (Mover.Stock).
 local function Anchor()
+	frame.layout = ns.Mover.LayoutKey()
 	if Placed() then
 		local scale = RelativeScale()
 		frame:ClearAllPoints()
-		frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", ns.db.compassX / scale, ns.db.compassY / scale)
+		local x, y = ns.Mover.GetPlace(ns.db, "compass")
+		---@cast x number
+		---@cast y number
+		frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / scale, y / scale)
 	else
 		ns.Mover.Stock(frame, TOP, nil, true)
 	end
@@ -408,12 +417,12 @@ local function Create()
 	ns.Mover.Attach(frame, function()
 		local scale = RelativeScale()
 		local x, y = frame:GetCenter()
-		ns.db.compassX, ns.db.compassY = x * scale, y * scale
+		ns.Mover.SetPlace(ns.db, "compass", x * scale, y * scale)
 		Anchor()
 	end)
 	frame:SetScript("OnMouseUp", function(_, button)
 		if button == "RightButton" then
-			ns.db.compassX, ns.db.compassY = nil, nil
+			ns.Mover.SetPlace(ns.db, "compass", nil, nil)
 			Anchor()
 		end
 	end)
@@ -490,7 +499,12 @@ local function Create()
 	frame.idle = 0
 	frame:SetScript("OnShow", OnShow)
 	frame:SetScript("OnHide", OnHide)
-	frame:SetScript("OnEvent", Wake)
+	frame:SetScript("OnEvent", function(_, event)
+		if event == "EDIT_MODE_LAYOUTS_UPDATED" then
+			Anchor()
+		end
+		Wake()
+	end)
 	frame:Hide()
 end
 
