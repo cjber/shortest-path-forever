@@ -119,6 +119,16 @@ local function equal(actual, expected, label)
 	assert(actual == expected, label .. ": expected " .. tostring(expected) .. ", got " .. tostring(actual))
 end
 
+local function upvalue(fn, wanted)
+	for index = 1, 60 do
+		local name, value = debug.getupvalue(fn, index)
+		if name == wanted then
+			return value
+		end
+	end
+	error("no upvalue " .. wanted)
+end
+
 -- Decode the cells around `point`, then read the floor there in the shapes a journey start sees.
 local function sample(point)
 	player.x, player.y = point.x, point.y
@@ -210,7 +220,7 @@ do
 	ns.Band.At = at
 
 	-- What Floor.Sample's Inside keeps for a range check that holds only the street surface.
-	local _, floorHere = debug.getupvalue(Floor.Height, 1)
+	local floorHere = upvalue(upvalue(Floor.Height, "Current"), "here")
 	assert(floorHere and floorHere.nodes, "the followed surfaces")
 	local street = {}
 	for _, surface in ipairs(floorHere.nodes) do
