@@ -21,6 +21,10 @@ beta tags included.
 A manual release may add `--skip-visual-proof` when the only job that failed is `visual-proof`, the recorded
 visual proof a maintainer waives on purpose. Every other job must still pass, and the in-game evidence is never skipped.
 
+Any two CurseForge uploads are at least 2 hours apart across the whole account, every game together (the cjber/mods
+`## Store safety` rule), so a release is refused while any of the account's projects has a newer file. The projects are
+the ones the Core API's search lists for the owner of ForeverCore's project, in every game, so a new one needs no edit.
+
 The CurseForge file listing is read through the Core API with `CURSEFORGE_CORE_API_KEY`; a missing key when a project is
 named, or a listing that cannot be read, fails closed.
 """
@@ -32,7 +36,9 @@ import re
 import subprocess
 import sys
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterable
+from concurrent.futures import ThreadPoolExecutor
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
 from . import visual_proof
@@ -194,8 +200,12 @@ def names_version(file_name: str, tag: str) -> bool:
     return False
 
 
-# CurseForge Core API file listing; `index` counts files, not pages.
-CF_FILES = "https://api.curseforge.com/v1/mods/{project}/files?index={index}&pageSize=50"
+# CurseForge Core API reads; its `index` counts items, not pages.
+CF_API = "https://api.curseforge.com/v1"
+# Any two CurseForge uploads on the account are at least this far apart.
+CF_SPACING = timedelta(hours=2)
+# ForeverCore's project. Its one author is the account whose uploads CurseForge counts together.
+ACCOUNT_PROJECT = 1796337
 
 
 def curseforge_get(url: str, key: str) -> dict:
@@ -206,20 +216,90 @@ def curseforge_get(url: str, key: str) -> dict:
         return json.load(response)
 
 
-# Reads one Core API URL's JSON, so `curseforge_files` stays testable over recorded pages.
+# Reads one Core API URL's JSON, so the reads below stay testable over recorded pages.
 Fetch = Callable[[str, str], dict]
+
+
+def curseforge_pages(url: str, key: str, get: Fetch = curseforge_get) -> list[dict]:
+    """Every item of one paginated Core API listing."""
+    items, separator = [], "&" if "?" in url else "?"
+    while True:
+        page = get(f"{url}{separator}index={len(items)}&pageSize=50", key)
+        items.extend(page["data"])
+        total = page["pagination"]["totalCount"]
+        if len(items) >= total:
+            return items
+        if not page["data"]:
+            raise ValueError(f"{url} stopped at {len(items)} of {total} items")
 
 
 def curseforge_files(project: str, key: str, get: Fetch = curseforge_get) -> list[dict]:
     """Every file item the project lists, across all pages."""
-    files, index = [], 0
-    while True:
-        page = get(CF_FILES.format(project=project, index=index), key)
-        items = page["data"]
-        files.extend(items)
-        index += len(items)
-        if not items or index >= page["pagination"]["totalCount"]:
-            return files
+    return curseforge_pages(f"{CF_API}/mods/{project}/files", key, get)
+
+
+def redacted(error: Exception, key: str) -> str:
+    """`error` as text a public log may carry."""
+    return str(error).replace(key, "***") or type(error).__name__
+
+
+def account_projects(key: str) -> list[int]:
+    """Every project the account owns, in every game. A search that cannot be trusted to be complete is a ValueError."""
+    authors = curseforge_get(f"{CF_API}/mods/{ACCOUNT_PROJECT}", key)["data"]["authors"]
+    if len(authors) != 1:
+        raise ValueError(f"project {ACCOUNT_PROJECT} has {len(authors)} authors, so the account's owner is unknown")
+    owner = authors[0]["id"]
+
+    def owned(game: dict) -> list[dict]:
+        return curseforge_pages(f"{CF_API}/mods/search?gameId={game['id']}&primaryAuthorId={owner}", key)
+
+    with ThreadPoolExecutor(8) as pool:
+        found = [mod for mods in pool.map(owned, curseforge_pages(f"{CF_API}/games", key)) for mod in mods]
+    if any(owner not in [author["id"] for author in mod["authors"]] for mod in found):
+        raise ValueError("the project search returned another author's project")
+    projects = sorted({mod["id"] for mod in found})
+    if ACCOUNT_PROJECT not in projects:
+        raise ValueError(f"the project search does not list the account's own project {ACCOUNT_PROJECT}")
+    return projects
+
+
+def spacing_refusal(key: str, now: datetime | None = None, own: Iterable[str] = ()) -> str | None:
+    """Why no upload may go now, because the account's newest CurseForge file is under 2 hours old, or None.
+
+    `own` are the releasing repository's projects, read even when the search omits them. Any read that fails is a
+    ValueError, so a caller never takes an unread project for a quiet one.
+    """
+
+    def listing(project: int) -> list[dict]:
+        files = curseforge_files(str(project), key)
+        if not files:
+            # The API hides the files of an unapproved project, so only a new (1) or approved (4) one is quiet.
+            status = curseforge_get(f"{CF_API}/mods/{project}", key)["data"]["status"]
+            if status not in (1, 4):
+                raise ValueError(f"project {project} has status {status} and lists no files")
+        return files
+
+    try:
+        projects = sorted({*account_projects(key), *map(int, own)})
+        with ThreadPoolExecutor(8) as pool:
+            listings = pool.map(listing, projects)
+            uploads = [
+                # The fraction has any number of digits, which Python 3.10 cannot parse; the seconds are enough.
+                (datetime.fromisoformat(item["fileDate"][:19] + "+00:00"), project)
+                for project, files in zip(projects, listings, strict=True)
+                for item in files
+            ]
+    except Exception as error:
+        raise ValueError(f"cannot read the account's CurseForge uploads: {redacted(error, key)}") from None
+    if not uploads:
+        return None
+    uploaded, project = max(uploads)
+    if (now or datetime.now(timezone.utc)) - uploaded >= CF_SPACING:
+        return None
+    return (
+        f"CurseForge project {project} has a file from {uploaded:%Y-%m-%d %H:%M} UTC; "
+        "uploads are at least 2 hours apart across the account"
+    )
 
 
 def github_release_assets(repository: str, tag: str) -> list[str] | None:
@@ -316,11 +396,17 @@ def main(argv: list[str] | None = None) -> None:
         try:
             store[project] = [item["fileName"] for item in curseforge_files(project, key)]
         except Exception as error:
-            detail = str(error).replace(key, "***") or type(error).__name__
-            sys.exit(f"Release blocked: cannot read the CurseForge files for project {project}: {detail}")
+            sys.exit(f"Release blocked: cannot read the CurseForge files for project {project}: {redacted(error, key)}")
     refusal = published_refusal(tag, github_release_assets(repository, tag), store)
     if refusal:
         sys.exit(f"Release blocked: {refusal}")
+    if projects:
+        try:
+            refusal = spacing_refusal(key, own=projects)
+        except ValueError as error:
+            sys.exit(f"Release blocked: {error}")
+        if refusal:
+            sys.exit(f"Release blocked: {refusal}")
     if skipped:
         print(f"Release skips the failed {VISUAL_PROOF_JOB} job on {commit}: --skip-visual-proof was given")
     detail = f" (skipping {VISUAL_PROOF_JOB})" if skipped else ""

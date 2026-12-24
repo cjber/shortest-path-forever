@@ -2,8 +2,7 @@
 
 While any published addon still ships the shared top-level `ForeverCore` folder, removing or downgrading that addon
 deletes or rolls back core under the others (cjber/forever-core#448). So an addon whose root TOC opts in with
-`## X-Forever-Core-Embed: 1` releases only once every addon in `EMBED_FLEET` has opted in on its own `main`; after that
-the release train releases them together (core's `tools/release_consumers.py` dispatches them as one batch).
+`## X-Forever-Core-Embed: 1` releases only once every addon in `EMBED_FLEET` has opted in on its own `main`.
 
     python3 -m tools.forever_tools.fleet [root]
 
