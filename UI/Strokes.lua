@@ -51,7 +51,7 @@ local wide = false
 local minX, maxX, minY, maxY = 0, 1, 0, 1
 
 -- Strokes in drawing order, as parallel arrays 1..n, in the view's own units with x right and y up from its top left.
--- A redraw overwrites the arrays in place: the minimap redraws ten times a second and must not allocate.
+-- A redraw overwrites the arrays in place: the minimap redraws every frame and must not allocate.
 ---@class SPFStrokes
 ---@field n number
 ---@field x1 number[]

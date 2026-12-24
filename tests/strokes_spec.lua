@@ -634,7 +634,7 @@ Strokes.Minimap(
 )
 check(strokes.n == 0, "an exact held destination has no zero-length stroke")
 
--- The minimap redraws ten times a second, so a redraw into a grown buffer allocates nothing. Measured in the
+-- The minimap redraws every frame, so a redraw into a grown buffer allocates nothing. Measured in the
 -- interpreter, as in the game: JIT traces allocate on their own schedule.
 local walk = { mode = "walk", points = {} }
 for i = 0, 60 do
