@@ -1582,15 +1582,16 @@ def rasterize_tile(rc):
                             continue
                         if la or lb:
                             # A layered step can climb a ramp that winds inside its two cells: the walk proves the
-                            # link, and its detour is what the step costs on top of the grid's own (#1754). The detour
-                            # is measured past the anchors' straight line, since the runtime stands at cell centres
-                            # and the anchors can stand off them. A record carries whole yards, so it is written only
-                            # where it charges more than the step.
+                            # link, and its detour past the anchors' straight line is what the step costs on top of
+                            # the grid's own (#1754). Only a detour of half a cell or more is a ramp. An anchor can
+                            # stand that far off the line a walker takes across several cells, so a shorter detour
+                            # is the anchor's, and charging it on every step of a stair adds up to yards nobody walks.
                             start, end = surfaces[la][2], layers[j][lb][2]
                             walked = dry_walk(start, end, step_clip(i, j))
                             if walked is not None:
-                                cost = length * CS + walked - math.dist(start[1], end[1])
-                                if round(cost) > round(length * CS):
+                                detour = walked - math.dist(start[1], end[1])
+                                if detour >= CS / 2:
+                                    cost = length * CS + detour
                                     links.append((i, layers[i][la][0], j, layers[j][lb][0], Walk(cost)))
                                     continue
                         restriction = None
@@ -1656,21 +1657,22 @@ def rasterize_tile(rc):
         """The pockets a cell would stand on next, wave by wave, if the pockets it stands on now were removed."""
         gx, gy = divmod(i, GH)
         box = (X0 + gx * CS - MARGIN, X0 + (gx + 1) * CS + MARGIN, Y0 + gy * CS - MARGIN, Y0 + (gy + 1) * CS + MARGIN)
-        near = {
+        # In id order: anchors that tie are kept in the order their portals are read.
+        near = sorted(
             pid
             for pid, poly in polys.items()
             if min(q[0] for q in poly["pts"]) <= box[1]
             and max(q[0] for q in poly["pts"]) >= box[0]
             and min(q[1] for q in poly["pts"]) <= box[3]
             and max(q[1] for q in poly["pts"]) >= box[2]
-        }
+        )
         gone = {pocket_of(pid) for _, _, (pid, _) in layers[i] if pocket_of(pid) is not None}
         waves = []
         while True:
-            kept = {pid for pid in near if pocket_of(pid) not in gone}
-            joined = {u: {w for w in adj.get(u, ()) if w in kept} for u in kept}
+            kept = {pid: polys[pid] for pid in near if pocket_of(pid) not in gone}
+            joined = {u: sorted(w for w in adj.get(u, ()) if w in kept) for u in kept}
             again = rasterize_layers(
-                {pid: polys[pid] for pid in kept},
+                kept,
                 joined,
                 {(u, w): portal[(u, w)] for u in kept for w in joined[u]},
                 (gx, gx, gy, gy),
@@ -1685,7 +1687,7 @@ def rasterize_tile(rc):
     # Each cell that stands on a pocket, with those pockets' groups and what would stand there once they are gone.
     stack = {
         i: ({pocket_of(pid) for _, _, (pid, _) in layers[i] if pocket_of(pid) is not None}, stacked(i))
-        for i in {i for i, _, _ in pockets}
+        for i in sorted({i for i, _, _ in pockets})
     }
     # Overhead surfaces by (cell, rasterized layer); assemble() encodes them under each floor's final layer.
     overhead = {}

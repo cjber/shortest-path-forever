@@ -871,12 +871,12 @@ class WindingStepTest(unittest.TestCase):
             3: self.poly([(78, 78), (98, 78), (98, 98), (78, 98)], -20.0),
         }
         layers = {
-            i: [(-20.0, 1, (3, (84.0, 84.0))), (0.0, 1, (0, (85.0, 83.0)))],
-            j: [(-20.0, 1, (3, (84.0, 92.0))), (6.0, 1, (2, (83.0, 88.2)))],
+            i: [(-20.0, 1, (3, (84.0, 84.0))), (0.0, 1, (0, (81.0, 83.0)))],
+            j: [(-20.0, 1, (3, (84.0, 92.0))), (6.0, 1, (2, (81.0, 88.2)))],
         }
         portals = [(0, 1, (86.0, 80.0), (86.0, 88.0)), (1, 2, (86.0, 88.0), (86.0, 92.0))]
         walks = [link[4] for link in self.rasterize(polys, portals, layers) if isinstance(link[4], gen_nav.Walk)]
-        self.assertEqual([round(walk, 1) for walk in walks], [10.5, 10.5])
+        self.assertEqual([round(walk, 1) for walk in walks], [14.8, 14.8])
 
     def test_a_floor_over_the_corner_in_line_with_a_later_edge_does_not_shorten_the_walk(self):
         # The last flight is entered at y 80-83, in line with the landing's corner that the flight covers in plan.
@@ -975,6 +975,12 @@ class WindingStepTest(unittest.TestCase):
         for anchors in (((83.0, 83.0), (91.0, 83.0)), ((83.0, 81.0), (91.0, 85.5))):
             _, _, links = self.links([(1, 3, (88.0, 80.0), (88.0, 86.0))], anchors)
             self.assertFalse(any(isinstance(link[4], gen_nav.Walk) for link in links), links)
+
+    def test_a_detour_within_half_a_cell_keeps_the_grid_price(self):
+        # Round the end of a wall, 9.8 yards between anchors 8 apart: a walker on a longer line does not touch both.
+        i, j, links = self.links([(1, 3, (88.0, 80.0), (88.0, 80.2))])
+        self.assertEqual([link[:4] for link in links], [(i, 1, j, 1), (j, 1, i, 1)])
+        self.assertFalse(any(isinstance(link[4], gen_nav.Walk) for link in links), links)
 
     def test_a_flat_open_floor_clipped_to_a_corner_keeps_the_straight_price(self):
         # The floor is three rectangles. The diagonal cells clip the A-C portal to a sliver in the corner, and a
