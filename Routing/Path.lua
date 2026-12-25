@@ -2306,6 +2306,28 @@ function Path.LowerBound(map, from, to)
 	return max(0, gap - (4 * SNAP + 1) * SQRT2 * cs) * max(0, 1 - 0.5 / cs)
 end
 
+-- How many distinct surfaces a heightless point stands on at its spot, nil until that cluster is decoded.
+---@param map number
+---@param point SPFPoint
+---@return number?
+function Path.SurfaceCount(map, point)
+	local st = State(map)
+	if not st then
+		return 0
+	end
+	local k, node = locate(st, point.x, point.y)
+	if not k then
+		return 0
+	end
+	if not Grid.Ready(st, k) then
+		return nil
+	end
+	if not grid(st, k) then
+		return 0
+	end
+	return #surfaces(st, k, node, point)
+end
+
 ---@param job SPFPathJob?
 ---@param point SPFPoint
 ---@param sliced? boolean asked from inside a path job, which may pause to decode the point's cluster

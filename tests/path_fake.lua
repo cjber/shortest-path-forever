@@ -25,6 +25,9 @@ return function()
 	function Path.LowerBound(map, from, to)
 		return fake.bound and fake.bound(map, from, to) or 0
 	end
+	function Path.SurfaceCount()
+		return 1
+	end
 	function Path.Find(map, from, to, callback, water, hazards)
 		local new = job(fake.finds, map, from, callback, water, hazards)
 		new.to = to

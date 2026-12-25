@@ -93,7 +93,7 @@ local function FindWalk(planned, leg, key, water, done)
 			leg.walkPoints, leg.walkPlaceholder = points, nil
 			leg.measured, leg.walkDrawn, leg.wet, leg.walkCost = true, true, points.wet, cost
 			leg.hazardNotes = hazards and ns.Hazards.Notes(hazards, leg, points) or nil
-			if planned.preview then
+			if planned.preview or planned.offerOnly then
 				leg.yards = cost
 			end
 		else
@@ -235,8 +235,14 @@ end
 -- left on a later leg reads as the pathing breaking (#1566). Walks on maps not read yet stay put off until arrival.
 local function StageNext(planned)
 	local saved = prepareArgs[planned]
-	-- A plan replaced, dropped or cleared since its walks were put off stages nothing more.
-	if not saved or planned.walksDropped or saved.version ~= pathVersion then
+	-- A plan replaced, dropped or cleared since its walks were put off stages nothing more. An offer-only route
+	-- keeps its later walks unmeasured until the proof settles, so it does not draw them beside the goal's probe.
+	if
+		not saved
+		or planned.walksDropped
+		or saved.version ~= pathVersion
+		or (planned.offerOnly and planned.provisional)
+	then
 		return
 	end
 	local _, _, _, map = ns.JourneyPosition()
@@ -251,6 +257,17 @@ local function StageNext(planned)
 				return
 			end
 		end
+	end
+end
+
+-- Stages the walks an offer-only route held back once its proof has settled. A replan while the offer was followed
+-- bumped pathVersion, so take the current version before continuing its staged walks.
+---@param planned SPFPlan?
+function Walks.Continue(planned)
+	local saved = planned and prepareArgs[planned]
+	if saved then
+		saved.version = pathVersion
+		StageNext(planned)
 	end
 end
 
