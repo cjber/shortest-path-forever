@@ -156,12 +156,13 @@ def compress_blocks(raw):
     blocks = []
     for offset in range(0, max(len(raw), 1), BLOCK_BYTES):
         block = raw[offset : offset + BLOCK_BYTES]
-        best = zlib.compress(block, 9)
-        for strategy in (zlib.Z_FILTERED, zlib.Z_RLE):
-            encoder = zlib.compressobj(level=9, strategy=strategy)
-            candidate = encoder.compress(block) + encoder.flush()
-            if len(candidate) < len(best):
-                best = candidate
+        # A memory level also sets how often deflate starts a new Huffman table, so the smallest output varies by block.
+        encoders = (
+            zlib.compressobj(9, zlib.DEFLATED, zlib.MAX_WBITS, memory, strategy)
+            for memory in range(1, 10)
+            for strategy in (zlib.Z_DEFAULT_STRATEGY, zlib.Z_FILTERED, zlib.Z_RLE)
+        )
+        best = min((encoder.compress(block) + encoder.flush() for encoder in encoders), key=len)
         blocks.append(base64.b64encode(best).decode("ascii"))
     return blocks
 
