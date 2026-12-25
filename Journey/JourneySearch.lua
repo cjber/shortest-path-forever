@@ -112,21 +112,40 @@ local LANDMARK_PROBE = 2000
 local Landmark = {}
 Search.Landmark = Landmark
 
+-- The place keys that have baked walks, indexed once for each map's baked table.
+local bakedKeys = setmetatable({}, { __mode = "k" })
+local function BakedKeys(baked)
+	local keys = bakedKeys[baked]
+	if not keys then
+		keys = {}
+		for pairKey in pairs(baked) do
+			local fromKey, toKey = pairKey:match("^(%S+) (%S+)$")
+			if fromKey then
+				keys[fromKey], keys[toKey] = true, true
+			end
+		end
+		bakedKeys[baked] = keys
+	end
+	return keys
+end
+
 -- Nearest fixed place with baked walks on the endpoint's map and landmass, by straight line.
 ---@param point SPFPoint
 ---@param places SPFPlace[] the search's fixed places, with their exact points and baked keys
 ---@return SPFLandmark?
 function Landmark.Select(point, places)
-	if not (point and ns.Walks and ns.Walks[point.map]) then
+	local baked = point and ns.Walks and ns.Walks[point.map]
+	if not baked then
 		return nil
 	end
+	local keys = BakedKeys(baked)
 	local mass = Context.Landmass(point)
 	local best, bestDistance
 	for _, place in ipairs(places or {}) do
-		if place.map == point.map and place.x and place.y then
+		local key = place.kind .. place.id
+		if keys[key] and place.map == point.map and place.x and place.y then
 			local dx, dy = place.x - point.x, place.y - point.y
 			local distance = dx * dx + dy * dy
-			local key = place.kind .. place.id
 			if
 				distance <= LANDMARK_REACH * LANDMARK_REACH
 				and (not best or distance < bestDistance or distance == bestDistance and key < best.key)
@@ -381,6 +400,9 @@ local function Retime(planned)
 		local kept = followed.legs[index + progress.index - 1]
 		kept.depart, kept.arrive, kept.wait, kept.estimated = leg.depart, leg.arrive, leg.wait, leg.estimated
 		kept.aboard, kept.yards, kept.ready = leg.aboard, leg.yards, leg.ready
+		if kept.mode == "walk" and not kept.measured then
+			kept.walkCost = leg.yards
+		end
 	end
 end
 
@@ -647,8 +669,6 @@ FinishSearch = function()
 			return
 		end
 	end
-	StopLandmarks(startBatch)
-	StopLandmarks(goalBatch)
 	search = nil
 	ReleaseCosts()
 	if keep then
@@ -937,7 +957,7 @@ local function RefreshCosts(forced, replace)
 						end
 					end
 					list[#list + 1] = {
-						from = walk.from,
+						from = batch == startBatch and here or walk.from,
 						to = walk.to,
 						cost = cost,
 						estimated = walk.estimated,
@@ -1282,7 +1302,7 @@ local function RefreshCosts(forced, replace)
 			end
 		end
 		-- Companion portals have no baked walks to fixed places; prove any fixed-to-custom walk before committing.
-		local customProbes = {}
+		local customProbes, customWaiting = {}, false
 		for _, leg in ipairs(planned and planned.pendingWalks or {}) do
 			if
 				leg.from.kind ~= "start"
@@ -1291,12 +1311,16 @@ local function RefreshCosts(forced, replace)
 				and ns.Path.HasData(leg.from.map)
 			then
 				local pairKey = PairKey(leg.from, leg.to)
-				if pairProbes[pairKey] == nil and not pendingPairs[pairKey] then
-					customProbes[#customProbes + 1] = { key = pairKey, leg = leg }
+				if pairProbes[pairKey] == nil then
+					if pendingPairs[pairKey] then
+						customWaiting = true
+					else
+						customProbes[#customProbes + 1] = { key = pairKey, leg = leg }
+					end
 				end
 			end
 		end
-		if #customProbes > 0 then
+		if #customProbes > 0 or customWaiting then
 			offerFeasible(offerable, lead or planned)
 			if stale() then
 				return
@@ -1360,6 +1384,8 @@ local function RefreshCosts(forced, replace)
 			if stale() then
 				return
 			end
+			StopLandmarks(startBatch)
+			StopLandmarks(goalBatch)
 			-- A walk callback can run at the checkpoint. Keep the proof pending until Render owns its result.
 			pendingCosts, settleRound = 0, settleRound + 1
 			Render(planned, forced)

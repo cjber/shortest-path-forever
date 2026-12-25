@@ -2322,6 +2322,9 @@ function Path.SurfaceCount(map, point)
 	if not Grid.Ready(st, k) then
 		return nil
 	end
+	if not grid(st, k) then
+		return 0
+	end
 	return #surfaces(st, k, node, point)
 end
 

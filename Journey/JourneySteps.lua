@@ -137,13 +137,14 @@ function ns.LegTime(leg)
 	return text
 end
 
--- Whether any remaining leg carries an estimate, so the header total is marked the same way as its steps.
+-- Whether any remaining walking leg carries an estimate, so the header total is marked the same way as its steps.
 ---@param legs SPFLeg[]
 ---@param index integer
 ---@return boolean
 function ns.JourneyEstimated(legs, index)
 	for legIndex = index, #legs do
-		if legs[legIndex].estimated then
+		local leg = legs[legIndex]
+		if leg.estimated and leg.mode == "walk" then
 			return true
 		end
 	end

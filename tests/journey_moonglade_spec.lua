@@ -126,6 +126,9 @@ assert(usable < 200, "the trip should be followable within 200 frames, got " .. 
 local function SamePoint(a, b)
 	return a.map == b.map and math.abs(a.x - b.x) < 1e-4 and math.abs(a.y - b.y) < 1e-4
 end
+assert(ns.JourneyEstimated({ { mode = "flight", estimated = true } }, 1) == false, "a flight does not mark the total")
+assert(ns.JourneyEstimated({ { mode = "boat", estimated = true } }, 1) == false, "a boat does not mark the total")
+assert(ns.JourneyEstimated({ { mode = "walk", estimated = true } }, 1) == true, "an estimated walk marks the total")
 assert(offered and offered.offerOnly and offered.provisional, "the first route is the marked provisional estimate")
 local offeredFirst, settledFirst = offered.first, shown.legs[1]
 assert(
@@ -162,10 +165,18 @@ local Walks = ns.JourneySearch.Walks
 local Continue = Walks.Continue
 local continued = {}
 Walks.Continue = function(plan)
-	local result = Continue(plan)
 	local leg = plan.legs[#plan.legs]
-	continued[#continued + 1] =
-		{ yards = leg.yards, walkCost = leg.walkCost, measured = leg.measured, points = #(leg.walkPoints or {}) }
+	local before = { yards = leg.yards, walkCost = leg.walkCost, measured = leg.measured }
+	local result = Continue(plan)
+	continued[#continued + 1] = {
+		beforeYards = before.yards,
+		beforeWalkCost = before.walkCost,
+		beforeMeasured = before.measured,
+		yards = leg.yards,
+		walkCost = leg.walkCost,
+		measured = leg.measured,
+		points = #(leg.walkPoints or {}),
+	}
 	return result
 end
 local portals = ns.PortalProviders
@@ -198,6 +209,10 @@ assert(lastLeg.measured and #lastLeg.walkPoints > 2, "the held-back walk stayed 
 assert(math.abs(lastLeg.yards - settledLastWalk) < 1e-4, "the held-back walk keeps settled yards")
 assert(#continued > 0, "Continue ran for the kept offer")
 local atContinue = continued[#continued]
+assert(
+	not atContinue.beforeMeasured and math.abs((atContinue.beforeWalkCost or -1) - settledLastWalk) < 2,
+	"Retime set the held-back walk's walkCost to the settled yards: " .. tostring(atContinue.beforeWalkCost)
+)
 assert(
 	math.abs((atContinue.walkCost or -1) - settledLastWalk) < 2,
 	"the held-back walk started from the settled yards, not the estimate: " .. tostring(atContinue.walkCost)

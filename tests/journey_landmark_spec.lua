@@ -104,6 +104,19 @@ for sample = 1, 160 do
 end
 assert(selected > 40, "the reach sample needs places inside 500 yards")
 
+-- Selection skips a nearer fixed place with no baked walks, such as an unbaked Hearthstone bind.
+do
+	local source = byKey.dock10
+	local point = { map = source.map, x = source.x + 1, y = source.y + 1 }
+	local unbaked = { kind = "teleport", id = 8690, map = source.map, x = point.x, y = point.y, z = source.z }
+	local withUnbaked = { unbaked }
+	for _, place in ipairs(byMap[source.map]) do
+		withUnbaked[#withUnbaked + 1] = place
+	end
+	local landmark = Landmark.Select(point, withUnbaked)
+	assert(landmark and landmark.key == source.key, "nearest place with baked walks was not selected")
+end
+
 -- Proof plans may only price unmeasured walks by bounds, never by a landmark estimate. The lift point beside
 -- dock1017 and the Kalimdor slope beside dock1024 both showed estimates above the true walk on 46c3ead.
 ns.NowMs = function()
