@@ -110,12 +110,6 @@ assert(not crossed, "a reuse was asked for under a C call")
 assert(reported == nil, "a reuse must not yield across a C call: " .. tostring(reported))
 assert(reused == false, "a cold endpoint is not recognised in the asking frame")
 assert(not decodedSource, "and its cluster is not decoded there")
-local sliced
-Path.Run(function()
-	sliced = Path.ReuseMany(batch, batch.from, true)
-end)
-drain(20000)
-assert(sliced == true, "from a path job, the released batch still recognises its endpoint")
 assert(
 	Path.ReuseMany(batch, { map = 0, x = GOLDSHIRE.x + 30, y = GOLDSHIRE.y }) == false,
 	"a point 30 yd away is not its start"

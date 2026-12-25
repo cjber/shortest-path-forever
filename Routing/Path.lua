@@ -2306,19 +2306,35 @@ function Path.LowerBound(map, from, to)
 	return max(0, gap - (4 * SNAP + 1) * SQRT2 * cs) * max(0, 1 - 0.5 / cs)
 end
 
+-- How many distinct surfaces a heightless point stands on at its spot, nil until that cluster is decoded.
+---@param map number
+---@param point SPFPoint
+---@return number?
+function Path.SurfaceCount(map, point)
+	local st = State(map)
+	if not st then
+		return 0
+	end
+	local k, node = locate(st, point.x, point.y)
+	if not k then
+		return 0
+	end
+	if not Grid.Ready(st, k) then
+		return nil
+	end
+	return #surfaces(st, k, node, point)
+end
+
 ---@param job SPFPathJob?
 ---@param point SPFPoint
----@param sliced? boolean asked from inside a path job, which may pause to decode the point's cluster
 ---@return boolean
-function Path.ReuseMany(job, point, sliced)
+function Path.ReuseMany(job, point)
 	if not job or job.map ~= point.map or not job.sourceNode then
 		return false
 	end
 	local from = job.from
-	-- Callers that reuse exact batch costs need the same coordinates. The sliced fixed-place check
-	-- only uses the baked bound and already checks the place's coordinates within its own tolerance.
-	local dx, dy = from.x - point.x, from.y - point.y
-	if (sliced and dx * dx + dy * dy > 9) or (not sliced and (dx ~= 0 or dy ~= 0)) then
+	-- Reusing exact batch costs needs the same coordinates.
+	if from.x ~= point.x or from.y ~= point.y then
 		return false
 	end
 	if from.z and point.z and abs(from.z - point.z) > ZTOL then
@@ -2335,10 +2351,6 @@ function Path.ReuseMany(job, point, sliced)
 	end
 	if Grid.locate(st, point.x, point.y) ~= job.sourceCluster then
 		return false
-	end
-	if sliced then
-		local k, node = pointNode(st, point)
-		return k == job.sourceCluster and node == job.sourceNode
 	end
 	-- Asked in the caller's frame, where the client may be inside a C call no yield crosses (#803): only a decoded
 	-- cluster answers, since decoding one whole is a frame spike. The player's own cluster is normally decoded (Floor

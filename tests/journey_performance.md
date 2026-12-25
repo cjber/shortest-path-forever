@@ -23,7 +23,10 @@ that job's holds; idle cleanup still preserves only Floor's pinned clusters. It 
 `Path.linger` (30 s) rather than whenever the queue drains: a journey searches its walks again every few seconds,
 and reuses the clusters the last search decoded (`tests/linger_spec.lua`). Offline tools use system zlib to implement the client's encoding API.
 
-The journey search uses lower bounds to decide which endpoint walks still need exact costs. A feasible plan
+The journey search uses lower bounds to decide which endpoint walks still need exact costs. A fixed place near an
+endpoint is a landmark: its baked walk to a target minus the measured walk between endpoint and landmark bounds the
+endpoint's own walk by the triangle inequality. The landmark walk is measured in the direction the bound uses, at the
+search's water cost, and a heightless endpoint on more than one surface takes no landmark. A feasible plan
 uses a single earliest label per arrival state to find a valid incumbent quickly. The final optimiser keeps
 visited-set alternatives to prove the optimum. The incumbent arrival allows the planner to discard labels that
 cannot beat it. The route's current walking leg gets its geometry first. A later walking leg keeps a straight hint until Follow
@@ -35,8 +38,11 @@ A plan given its path job pauses at the budget. The public `Estimate` and `Estim
 their caller's frame: another addon may ask from inside a C call (a secure hook), where Lua 5.1 cannot yield (#717).
 
 A feasible route can be followed while the search continues to prove the final route. The first walking leg
-must be measured before that route is offered. Cancellation, destination changes and water-mode changes
-invalidate outstanding work. The completed initial search must match an unrestricted exact-cost plan.
+must be measured before that route is offered. When no feasible plan exists yet, an offer-only plan estimates
+unsettled walks through the same landmarks as upper estimates and is only offered beside the bounded plan: it never
+becomes the incumbent or a bound, because a hazard-chosen walk may be longer. Cancellation, destination changes and
+water-mode changes invalidate outstanding work. The completed initial search must match an unrestricted exact-cost
+plan.
 
 ## Verification
 

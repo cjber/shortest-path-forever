@@ -50,6 +50,21 @@ local sets = {
 		},
 	},
 	{
+		-- A cross-continent goal beside a flight master: the landmark bounds rule out the other docks before the wide
+		-- endpoint searches run, and the route follows while the long goal walk is proved.
+		name = "moonglade",
+		ingame = true,
+		probe = true,
+		cases = {
+			{
+				"Elwynn -> Moonglade",
+				{ map = 0, x = -9127.1, y = 421.1 },
+				{ map = 1, x = 7799, y = -2397 },
+				"Alliance",
+			},
+		},
+	},
+	{
 		name = "sched",
 		cases = {
 			{ "Stormwind -> Sentinel Hill", trade, { map = 0, x = -10628.89, y = 1036.68, z = 34.06 }, "Alliance" },

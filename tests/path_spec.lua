@@ -394,7 +394,6 @@ assert(Path.FindManySync(1, eastOffset, { eastOffset })[1] == 0, "a co-located t
 local batch = { map = 1, from = eastOffset, sourceCluster = bk, sourceNode = bc }
 local moved = { map = 1, x = cx, y = cy, z = eastOffset.z }
 assert(not Path.ReuseMany(batch, moved), "moving within the cell invalidates its exact batch costs")
-assert(Path.ReuseMany(batch, moved, true), "the sliced query can still match a surface for a baked bound")
 
 -- The strait's dock is a dry floor step that bends round the cells beside a diagonal. It is priced by the dry walk
 -- itself (about 28 yards), not as one 11-yard diagonal, so stepping down it costs about 132. The router instead
