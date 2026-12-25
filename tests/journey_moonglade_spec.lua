@@ -84,17 +84,32 @@ local function full(o)
 	o.walks, o.exactMaps = walks, { [0] = true, [1] = true }
 	return rawPlan(o)
 end
-local frames, usable = 0, nil
+local frames, usable, offered = 0, nil, nil
 local setRoute = ns.SetJourneyRoute
 ns.SetJourneyRoute = function(g, route)
 	local followed = ns.JourneyPlan()
 	local first = followed and followed.legs[1]
 	if usable == nil and first and (first.mode ~= "walk" or first.measured) then
 		usable = frames
+		offered = {
+			offerOnly = followed.offerOnly,
+			provisional = followed.provisional,
+			first = first,
+			totalEstimated = ns.JourneyEstimated and ns.JourneyEstimated(followed.legs, 1),
+		}
+		for _, leg in ipairs(followed.legs) do
+			if leg.mode == "walk" and not leg.measured then
+				offered.walk = leg
+				offered.walkEstimated = leg.estimated
+				offered.walkTime = ns.LegTime(leg)
+			end
+		end
 	end
 	return setRoute(g, route)
 end
-driver.begin({ map = 0, x = -9127.1, y = 421.1 }, { map = 1, x = 7799, y = -2397 })
+local from = { map = 0, x = -9127.1, y = 421.1 }
+local goal = { map = 1, x = 7799, y = -2397 }
+driver.begin(from, goal)
 while nextFrame do
 	local fn = nextFrame
 	nextFrame = nil
@@ -107,8 +122,22 @@ assert(not ns.JourneyStatus(), "the proof did not settle")
 local shown = driver.shown()
 assert(shown and not shown.provisional, "the proof settles the offered route")
 assert(usable and usable * 2 < frames, string.format("followable at frame %s, settled at %d", tostring(usable), frames))
-assert(plans < 40, "the wide searches ran beside the goal walk's probe: " .. plans .. " plans")
 assert(usable < 200, "the trip should be followable within 200 frames, got " .. tostring(usable))
+local function SamePoint(a, b)
+	return a.map == b.map and math.abs(a.x - b.x) < 1e-4 and math.abs(a.y - b.y) < 1e-4
+end
+assert(offered and offered.offerOnly and offered.provisional, "the first route is the marked provisional estimate")
+local offeredFirst, settledFirst = offered.first, shown.legs[1]
+assert(
+	offeredFirst.mode == settledFirst.mode
+		and SamePoint(offeredFirst.from, settledFirst.from)
+		and SamePoint(offeredFirst.to, settledFirst.to),
+	"the offered first walk is the settled plan's first walk"
+)
+assert(offered.walk, "the offer holds a later walk unmeasured")
+assert(offered.walkEstimated, "an offer's later walk is marked estimated")
+assert(offered.totalEstimated, "the offer total is estimated")
+assert((offered.walkTime or ""):find("about", 1, true), "an estimated walk step is marked about")
 local exact = full(options)
 assert(exact and math.abs(shown.arrive - exact.arrive) < 1e-4, "final arrival differs from the unrestricted plan")
 assert(#shown.legs == #exact.legs, "final legs differ from the unrestricted plan")
@@ -119,18 +148,67 @@ for i, leg in ipairs(shown.legs) do
 		"leg " .. i .. " mode differs: " .. tostring(leg.mode) .. " vs " .. tostring(want.mode)
 	)
 	for _, side in ipairs({ "from", "to" }) do
-		assert(
-			leg[side].map == want[side].map
-				and math.abs(leg[side].x - want[side].x) < 1e-4
-				and math.abs(leg[side].y - want[side].y) < 1e-4,
-			"leg " .. i .. " " .. side .. " differs"
-		)
+		assert(SamePoint(leg[side], want[side]), "leg " .. i .. " " .. side .. " differs")
 	end
 	assert(math.abs((leg.arrive - leg.depart) - (want.arrive - want.depart)) < 1e-3, "leg " .. i .. " cost differs")
 end
+local settledFirstWalk = shown.legs[1].yards
+local settledLastWalk = shown.legs[#shown.legs].yards
+ns.ClearJourney()
+
+-- A companion portal policy change cancels the search while its offer is followed. When the proof keeps that
+-- offer, its held-back walk must still be measured and start from the settled yards, not the old estimate.
+local Walks = ns.JourneySearch.Walks
+local Continue = Walks.Continue
+local continued = {}
+Walks.Continue = function(plan)
+	local result = Continue(plan)
+	local leg = plan.legs[#plan.legs]
+	continued[#continued + 1] =
+		{ yards = leg.yards, walkCost = leg.walkCost, measured = leg.measured, points = #(leg.walkPoints or {}) }
+	return result
+end
+local portals = ns.PortalProviders
+local providers = {}
+local frames2, poked = 0, false
+driver.begin(from, goal)
+while nextFrame do
+	local fn = nextFrame
+	nextFrame = nil
+	frames2 = frames2 + 1
+	fn()
+	driver.update(0.026)
+	local followed = ns.JourneyPlan()
+	if not poked and followed and followed.provisional and followed.offerOnly then
+		poked = true
+		ns.PortalProviders = {
+			Snapshot = function()
+				return providers
+			end,
+		}
+		ns.JourneySearch.Replan(nil, nil, false, false)
+	end
+	assert(frames2 < 30000, "the replanned journey did not settle")
+end
+assert(poked and nextFrame == nil and not ns.JourneyStatus(), "the replanned journey settled")
+local replanned = driver.shown()
+assert(replanned and math.abs(replanned.legs[1].yards - settledFirstWalk) < 1e-4, "the first walk changed")
+local lastLeg = replanned.legs[#replanned.legs]
+assert(lastLeg.measured and #lastLeg.walkPoints > 2, "the held-back walk stayed an unmeasured line")
+assert(math.abs(lastLeg.yards - settledLastWalk) < 1e-4, "the held-back walk keeps settled yards")
+assert(#continued > 0, "Continue ran for the kept offer")
+local atContinue = continued[#continued]
+assert(
+	math.abs((atContinue.walkCost or -1) - settledLastWalk) < 2,
+	"the held-back walk started from the settled yards, not the estimate: " .. tostring(atContinue.walkCost)
+)
+Walks.Continue = Continue
+ns.PortalProviders = portals
+ns.ClearJourney()
 print(
 	string.format(
-		"journey_moonglade_spec: followable at frame %d of %d, final %d legs match the unrestricted plan: ok",
+		"journey_moonglade_spec: followable at frame %d of %d, offered first walk matches, final %d legs match, "
+			.. "held-back walk continues after a replan: ok",
 		usable,
 		frames,
 		#shown.legs

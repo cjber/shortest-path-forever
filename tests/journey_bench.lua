@@ -50,8 +50,8 @@ local sets = {
 		},
 	},
 	{
-		-- A cross-continent goal beside a flight master: the landmark bounds rule out the other docks before the wide
-		-- endpoint searches run, and the route follows while the long goal walk is proved.
+		-- A cross-continent goal beside a flight master: a landmark estimates the long goal walk, so the
+		-- first walk can be followed while that walk is still being proved.
 		name = "moonglade",
 		ingame = true,
 		probe = true,

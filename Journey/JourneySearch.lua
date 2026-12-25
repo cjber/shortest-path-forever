@@ -94,13 +94,14 @@ local function PairKey(from, to)
 	)
 end
 
--- A landmark is a fixed place with baked walks near an endpoint. The triangle inequality turns its baked walks into
--- bounds for the endpoint, weaker by the measured walk between them. Five hundred yards is about a minute on foot:
--- farther away the walk we must measure eats more of the bound than it adds, while nearer destinations still have a
--- place within reach.
+-- A landmark is a fixed place with baked walks near an endpoint. Its baked walks give expected costs through the
+-- measured walk between endpoint and landmark for an early offer. They are not bounds: endpoints snap to surfaces
+-- and hazards detour, so the true walk can fall either side of the estimate. Five hundred yards is about a minute
+-- on foot: farther away the walk we must measure eats more of the estimate than it adds, while nearer destinations
+-- still have a place within reach.
 local LANDMARK_REACH = 500
 -- An ordinary local route settles its endpoint searches within a fraction of this work and never pays to measure
--- landmark walks. A long endpoint search still running after this long is one whose bounds need the landmark.
+-- landmark walks. A long endpoint search still running after this long is one whose early offer estimates need it.
 local LANDMARK_AFTER = 250
 -- A walk probe whose geometric lower bound reaches this many yards is a long search, so measure its landmarks
 -- beside it instead of waiting for an endpoint batch: a continental goal walk is the case this serves.
@@ -150,7 +151,7 @@ end
 ---@param water? number
 ---@return number|false|nil
 function Landmark.Baked(map, fromKey, toKey, water)
-	if fromKey == toKey then
+	if fromKey and fromKey == toKey then
 		return 0
 	end
 	local baked = ns.Walks and ns.Walks[map]
@@ -186,22 +187,6 @@ function Landmark.BakedFor(batch, target, goalPoint, toGoal, water)
 		return Landmark.Baked(batch.point.map, key, batch.landmark.key, water)
 	end
 	return Landmark.Baked(batch.point.map, batch.landmark.key, key, water)
-end
-
--- A lower bound from a baked walk and the measured walks that weaken it. Baked yards are whole-yard rounded, so half
--- a yard is kept back; a failed or unreachable measurement gives no bound.
----@param baked number|false|nil
----@param walk number|false|nil
----@param far? number|false|nil the walk at the goal's landmark, for a direct start -> goal walk
----@return number
-function Landmark.Bound(baked, walk, far)
-	if far == nil then
-		far = 0
-	end
-	if type(baked) ~= "number" or type(walk) ~= "number" or type(far) ~= "number" then
-		return 0
-	end
-	return math.max(0, baked - 0.5 - walk - far)
 end
 
 local function CustomPortalOffered(portal, portals)
@@ -296,7 +281,7 @@ end
 
 -- Stops landmark measuring jobs in flight, keeping any cost they already measured for a reused batch.
 local function StopLandmarks(batch)
-	for _, field in ipairs({ "landmarkBoundJob", "landmarkUpperJob" }) do
+	for _, field in ipairs({ "landmarkExpectedJob", "landmarkOfferJob" }) do
 		local job = batch[field]
 		if job then
 			probeJobs[job] = nil
@@ -317,7 +302,7 @@ local function CancelPaths()
 		if batch.job then
 			ns.Path.Pause(batch.job)
 		end
-		batch.landmarkBoundJob, batch.landmarkUpperJob = nil, nil
+		batch.landmarkExpectedJob, batch.landmarkOfferJob = nil, nil
 	end
 	pendingCosts = 0
 	probeJobs, replanning = {}, nil
@@ -356,14 +341,8 @@ local function MeasuredWalks(here)
 	end
 	if startAt and startAt.map == here.map then
 		for _, walk in ipairs(startCosts) do
-			walks[#walks + 1] = {
-				from = here,
-				to = walk.to,
-				cost = walk.cost,
-				estimated = walk.estimated,
-				apart = walk.apart,
-				upper = walk.upper,
-			}
+			walks[#walks + 1] =
+				{ from = here, to = walk.to, cost = walk.cost, estimated = walk.estimated, apart = walk.apart }
 		end
 	end
 	for _, walk in pairs(pairProbes) do
@@ -674,9 +653,6 @@ FinishSearch = function()
 	ReleaseCosts()
 	if keep then
 		followed.provisional = nil
-		if followed.offerOnly then
-			Walks.Continue(followed)
-		end
 		if same then
 			followed.unknownFlight, followed.unknownFlightMaps = planned.unknownFlight, planned.unknownFlightMaps
 			followed.rideNote = planned.rideNote
@@ -684,6 +660,9 @@ FinishSearch = function()
 		local retimed = same and planned or estimate
 		if retimed then
 			Retime(retimed)
+		end
+		if followed.offerOnly then
+			Walks.Continue(followed)
 		end
 		if provisional and Search.timing then
 			Search.timing.last = Elapsed(Search.timing)
@@ -770,6 +749,7 @@ local function Plan(feasible, incumbent, job, givenWalks)
 	lastRunSpeed = options.walkSpeed
 	ns.Path.Checkpoint()
 	local walks = givenWalks or MeasuredWalks(here)
+	options.estimateOnly = givenWalks ~= nil or nil
 	for _, walk in ipairs(Walks.Landings(options.teleports, waterCost)) do
 		walks[#walks + 1] = walk
 	end
@@ -876,22 +856,44 @@ local function RefreshCosts(forced, replace)
 	end
 	local slices, lastRevision, probeCPU = 0, -1, 0
 	local longProbe, pendingProbes, pendingPairs = nil, {}, {}
-	local offerMarker, offerPlan
-	local function bakedFor(batch, target)
-		return Landmark.BakedFor(batch, target, goal, goalBatch, waterCost)
+	local offerMarker, offerPlan, expectedPlan
+	local function fixedPlace(batch)
+		if batch.fixedChecked or not (batch.job and batch.job.valid) then
+			return
+		end
+		batch.fixedChecked = true
+		for _, place in ipairs(places) do
+			if
+				place.map == batch.point.map
+				and math.abs(place.x - batch.point.x) < 0.00001
+				and math.abs(place.y - batch.point.y) < 0.00001
+				and ns.Path.ReuseMany(batch.job, place, true)
+			then
+				batch.fixedKey = place.kind .. place.id
+				return
+			end
+		end
 	end
 	local function bakedBound(batch, target)
-		local far = target ~= goal and 0 or goalBatch.landmarkBound or false
-		return Landmark.Bound(bakedFor(batch, target), batch.landmarkBound, far)
+		local first = batch.fixedKey
+		local last = target.kind and target.kind .. target.id or target == goal and goalBatch.fixedKey
+		if batch.reverse then
+			first, last = last, first
+		end
+		local cost = Landmark.Baked(batch.point.map, first, last, waterCost)
+		-- Baked costs round to whole yards. They strengthen the bound but never stand in for exact endpoint costs.
+		return cost and math.max(0, cost - 0.5) or 0
 	end
-	-- An upper estimate for an unsettled walk, only for an offer that never bounds or replaces the proof's candidate.
-	local function upperBound(batch, target)
-		local near, far = batch.landmarkUpper, target ~= goal and 0 or goalBatch.landmarkUpper
-		if not (near and far) then
+	-- An unsettled walk's cost through a landmark: the baked walk with the measured walks beside its landmarks added
+	-- (field landmarkOffer, sign 1) or taken away (field landmarkExpected, sign -1). Both are only estimates: surface
+	-- snapping and hazard detours can put the true walk on either side, so the proof never reads them.
+	local function throughLandmark(batch, target, field, sign)
+		local near, far = batch[field], target == goal and goalBatch[field] or 0
+		if not near or target == goal and (batch.reverse or not goalBatch[field]) then
 			return nil
 		end
-		local baked = bakedFor(batch, target)
-		return baked and near + baked + far or baked
+		local baked = Landmark.BakedFor(batch, target, goal, goalBatch, waterCost)
+		return baked and math.max(0, baked + sign * (near + far)) or baked
 	end
 	local function walks(batch)
 		local list = {}
@@ -916,8 +918,43 @@ local function RefreshCosts(forced, replace)
 				estimated = estimated,
 				-- Once the batch has settled every target on its own node, an unmeasured one is a real walk away.
 				apart = estimated and batch.job and batch.job.snapped or nil,
-				upper = estimated and upperBound(batch, target),
 			}
+		end
+		return list
+	end
+	-- A separate plan's walks from the endpoint lists, estimating each unsettled walk through the landmark.
+	local function estimateWalks(field, sign)
+		local list = {}
+		local function add(batch, costs)
+			for i, target in ipairs(batch.reason ~= "nodata" and batch.targets or {}) do
+				local walk = costs[i]
+				if walk then
+					local cost = walk.cost
+					if walk.estimated then
+						cost = throughLandmark(batch, target, field, sign)
+						if cost == nil then
+							return false
+						end
+					end
+					list[#list + 1] = {
+						from = walk.from,
+						to = walk.to,
+						cost = cost,
+						estimated = walk.estimated,
+						apart = walk.apart,
+					}
+				end
+			end
+			return true
+		end
+		if not add(goalBatch, goalCosts) then
+			return nil
+		end
+		if startAt and startAt.map == here.map and not add(startBatch, startCosts) then
+			return nil
+		end
+		for _, walk in pairs(pairProbes) do
+			list[#list + 1] = walk
 		end
 		return list
 	end
@@ -964,9 +1001,10 @@ local function RefreshCosts(forced, replace)
 		end
 		return false
 	end
-	-- An offer starts with a walk the player can retrace, the walk the best route the bounds still allow starts with
-	-- too: a transport-first fallback, or a walk to a ride that an unmeasured walk may beat, can send the player away
-	-- while the proof would choose otherwise (#1032).
+	-- An exact offer starts with a walk the player can retrace, the walk the best route the bounds still allow starts
+	-- with too: a transport-first fallback, or a walk to a ride that an unmeasured walk may beat, can send the player
+	-- away while the proof would choose otherwise (#1032). A landmark offer is only judged against the separate
+	-- expected plan from landmark estimates below; the proof can still replace it.
 	local function offerFeasible(feasible, planned)
 		local first = feasible and feasible.legs[1]
 		local lead = planned and planned.legs[1]
@@ -1009,6 +1047,15 @@ local function RefreshCosts(forced, replace)
 			or (not goalBatch.done and not (goalBatch.job and goalBatch.job.valid))
 		then
 			return
+		end
+		local hadFixed = startBatch.fixedKey or goalBatch.fixedKey
+		fixedPlace(startBatch)
+		fixedPlace(goalBatch)
+		if stale() then
+			return
+		end
+		if not hadFixed and (startBatch.fixedKey or goalBatch.fixedKey) then
+			preview = nil
 		end
 		slices = slices + 1
 		local revision = (startBatch.job and startBatch.job.revision or 0)
@@ -1074,10 +1121,12 @@ local function RefreshCosts(forced, replace)
 		if ruleOutDirect then
 			return
 		end
-		-- While no plan uses only measured walks, an offer can stand on upper estimates through each endpoint's
-		-- landmark. It is only offered beside the bounded plan, never used as the incumbent or a bound: its
-		-- hazard-chosen walks may be longer than the baked ones behind the estimate.
-		local offerable = feasible
+		-- While no plan uses only measured walks, a landmark can propose a provisional offer. Its route is only an
+		-- expectation: the proof never reads a landmark estimate, and a different proved route replaces the offer.
+		-- Judge the offer's first walk against a separate expected plan built from the landmark estimates, never
+		-- against the proof plan (whose LowerBound estimates do not see the landmark). That the first walk is the
+		-- best route's is expected, not guaranteed; only the proof decides.
+		local offerable, lead = feasible, nil
 		if
 			not offerable
 			and planned
@@ -1088,49 +1137,52 @@ local function RefreshCosts(forced, replace)
 			and startAt
 			and SamePlace(here, startAt)
 		then
-			local source, settled = MeasuredWalks(here), 0
-			for _, walk in ipairs(source) do
+			local settled = 0
+			for _, walk in ipairs(goalCosts) do
 				if not walk.estimated then
 					settled = settled + 1
 				end
 			end
+			for _, walk in ipairs(startCosts) do
+				if not walk.estimated then
+					settled = settled + 1
+				end
+			end
+			for _ in pairs(pairProbes) do
+				settled = settled + 1
+			end
 			local marker = string.format(
-				"%s:%s:%d",
-				tostring(startBatch.landmarkUpper),
-				tostring(goalBatch.landmarkUpper),
+				"%s:%s:%s:%s:%d",
+				tostring(startBatch.landmarkExpected),
+				tostring(goalBatch.landmarkExpected),
+				tostring(startBatch.landmarkOffer),
+				tostring(goalBatch.landmarkOffer),
 				settled
 			)
 			if marker ~= offerMarker then
 				offerMarker = marker
-				local list, ready = {}, true
-				for _, walk in ipairs(source) do
-					if walk.estimated then
-						if walk.upper == nil then
-							ready = false
-							break
-						end
-						local copy = {}
-						for field, value in pairs(walk) do
-							copy[field] = value
-						end
-						copy.cost = walk.upper
-						list[#list + 1] = copy
-					else
-						list[#list + 1] = walk
-					end
-				end
-				offerPlan = nil
-				if ready and #list > 0 then
-					offerPlan = Plan(nil, nil, job, list)
+				expectedPlan, offerPlan = nil, nil
+				local expectedList = estimateWalks("landmarkExpected", -1)
+				local offerList = estimateWalks("landmarkOffer", 1)
+				if expectedList and offerList then
+					expectedPlan = Plan(nil, nil, job, expectedList)
 					if stale() then
 						return
 					end
-					if offerPlan then
-						offerPlan.offerOnly = true
+					if expectedPlan then
+						offerPlan = Plan(nil, nil, job, offerList)
+						if stale() then
+							return
+						end
+						if offerPlan then
+							offerPlan.offerOnly = true
+						end
 					end
 				end
 			end
-			offerable = offerPlan
+			if offerPlan then
+				offerable, lead = offerPlan, expectedPlan
+			end
 		end
 		-- Short A* cost probes let easy routes prove themselves before expanding a wide frontier. Bound
 		-- their total work, then let shared Dijkstras settle harder alternatives. Finish an active probe:
@@ -1159,7 +1211,7 @@ local function RefreshCosts(forced, replace)
 			end
 		end
 		if #probes == 0 and waiting then
-			offerFeasible(offerable, planned)
+			offerFeasible(offerable, lead or planned)
 			if stale() then
 				return
 			end
@@ -1169,7 +1221,7 @@ local function RefreshCosts(forced, replace)
 			return
 		end
 		if #probes > 0 and probeCPU < PROBE_BUDGET then
-			offerFeasible(offerable, planned)
+			offerFeasible(offerable, lead or planned)
 			if stale() then
 				return
 			end
@@ -1245,7 +1297,7 @@ local function RefreshCosts(forced, replace)
 			end
 		end
 		if #customProbes > 0 then
-			offerFeasible(offerable, planned)
+			offerFeasible(offerable, lead or planned)
 			if stale() then
 				return
 			end
@@ -1312,7 +1364,7 @@ local function RefreshCosts(forced, replace)
 			pendingCosts, settleRound = 0, settleRound + 1
 			Render(planned, forced)
 		else
-			offerFeasible(offerable, planned)
+			offerFeasible(offerable, lead or planned)
 			if stale() then
 				return
 			end
@@ -1391,8 +1443,8 @@ local function RefreshCosts(forced, replace)
 		again, againFinal = true, againFinal or final == true
 		schedule()
 	end
-	-- Measures the two short walks between each endpoint and its landmark: the bound direction for baked bounds and
-	-- the opposite for the offer-only upper estimate. Unreachable or failed means no estimate from that landmark.
+	-- Measures the two short walks between each endpoint and its landmark: the direction of the expected cost and
+	-- the opposite for the offer estimate. Unreachable or failed means no estimate from that landmark.
 	startLandmarks = function()
 		if stale() or pendingCosts == 0 then
 			return
@@ -1439,11 +1491,11 @@ local function RefreshCosts(forced, replace)
 					end
 				end
 				if batch.reverse then
-					measure("landmarkBound", "landmarkBoundJob", batch.point, landmark.point)
-					measure("landmarkUpper", "landmarkUpperJob", landmark.point, batch.point)
+					measure("landmarkExpected", "landmarkExpectedJob", batch.point, landmark.point)
+					measure("landmarkOffer", "landmarkOfferJob", landmark.point, batch.point)
 				else
-					measure("landmarkBound", "landmarkBoundJob", landmark.point, batch.point)
-					measure("landmarkUpper", "landmarkUpperJob", batch.point, landmark.point)
+					measure("landmarkExpected", "landmarkExpectedJob", landmark.point, batch.point)
+					measure("landmarkOffer", "landmarkOfferJob", batch.point, landmark.point)
 				end
 			end
 		end

@@ -125,6 +125,9 @@ end
 ---@return string
 function ns.LegTime(leg)
 	local text = ns.FormatCountdown(ns.LegSpan(leg))
+	if leg.estimated and leg.mode == "walk" then
+		text = string.format(L["about %s"], text)
+	end
 	if leg.wait and leg.wait > 0 then
 		local lead = leg.mode == "teleport" and L["ready in %s"]
 			or leg.estimated and SCHEDULED[leg.mode] and L["leaves in about %s"]
@@ -132,6 +135,19 @@ function ns.LegTime(leg)
 		text = string.format(L["%s · %s"], string.format(lead, ns.FormatCountdown(leg.wait)), text)
 	end
 	return text
+end
+
+-- Whether any remaining leg carries an estimate, so the header total is marked the same way as its steps.
+---@param legs SPFLeg[]
+---@param index integer
+---@return boolean
+function ns.JourneyEstimated(legs, index)
+	for legIndex = index, #legs do
+		if legs[legIndex].estimated then
+			return true
+		end
+	end
+	return false
 end
 
 -- The steps from index on, waits included, in the milliseconds of the whole seconds each step shows. The header

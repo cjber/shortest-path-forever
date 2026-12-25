@@ -260,8 +260,16 @@ local function StageNext(planned)
 	end
 end
 
--- Stages the walks an offer-only route held back once its proof has settled.
-Walks.Continue = StageNext
+-- Stages the walks an offer-only route held back once its proof has settled. A replan while the offer was followed
+-- bumped pathVersion, so take the current version before continuing its staged walks.
+---@param planned SPFPlan?
+function Walks.Continue(planned)
+	local saved = planned and prepareArgs[planned]
+	if saved then
+		saved.version = pathVersion
+		StageNext(planned)
+	end
+end
 
 -- Gives the plan's walking legs their paths in stages. The first walk at or after the leg being followed is
 -- searched now; each later walk is searched in turn once the one before it lands (StageNext). done runs after each

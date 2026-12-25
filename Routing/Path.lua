@@ -2327,14 +2327,17 @@ end
 
 ---@param job SPFPathJob?
 ---@param point SPFPoint
+---@param sliced? boolean asked from inside a path job, which may pause to decode the point's cluster
 ---@return boolean
-function Path.ReuseMany(job, point)
+function Path.ReuseMany(job, point, sliced)
 	if not job or job.map ~= point.map or not job.sourceNode then
 		return false
 	end
 	local from = job.from
-	-- Reusing exact batch costs needs the same coordinates.
-	if from.x ~= point.x or from.y ~= point.y then
+	-- Callers that reuse exact batch costs need the same coordinates. The sliced fixed-place check
+	-- only uses the baked bound and already checks the place's coordinates within its own tolerance.
+	local dx, dy = from.x - point.x, from.y - point.y
+	if (sliced and dx * dx + dy * dy > 9) or (not sliced and (dx ~= 0 or dy ~= 0)) then
 		return false
 	end
 	if from.z and point.z and abs(from.z - point.z) > ZTOL then
@@ -2351,6 +2354,10 @@ function Path.ReuseMany(job, point)
 	end
 	if Grid.locate(st, point.x, point.y) ~= job.sourceCluster then
 		return false
+	end
+	if sliced then
+		local k, node = pointNode(st, point)
+		return k == job.sourceCluster and node == job.sourceNode
 	end
 	-- Asked in the caller's frame, where the client may be inside a C call no yield crosses (#803): only a decoded
 	-- cluster answers, since decoding one whole is a frame spike. The player's own cluster is normally decoded (Floor
