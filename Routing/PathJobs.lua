@@ -13,21 +13,32 @@ local Grid, Search = ns.PathGrid, ns.PathSearch
 local clock, Deadline, Expansions = Grid.clock, Grid.Deadline, Grid.Expansions
 local start, scratch, Spare = Search.start, Search.scratch, Search.Spare
 
--- While a journey's search is running and no route is followed yet, the player is waiting on the first route, so a
--- frame slices at 12 client ms (other work, such as a services panel, keeps the route budget); once a route exists
--- it slices at Path.budget (2.5 ms), inside the 3 ms frame rule (#1080). 12 is the
--- lowest measured value on tests/journey_bench.lua ingame that brings Stormwind to Lakeshire under 3.5 client seconds;
--- higher values cost 3.1 to 3.4 ms worst frames without shortening it further.
-local NO_ROUTE_BUDGET = 12
+-- While a journey's search is running and no route is followed yet, the player is waiting on the first route, so the
+-- search takes this share of the player's own frame (other work, such as a services panel, keeps the route budget);
+-- once a route exists it slices at Path.budget (2.5 ms), inside the 3 ms frame rule (#1080). A share, not a time: a
+-- fast client draws more frames, so each needs less, and a fixed 12 ms more than halved its frame rate (#1805). 12 is
+-- the most a slow client gives: the lowest measured value on tests/journey_bench.lua ingame, a 26 ms frame, that
+-- brings Stormwind to Lakeshire under 3.5 client seconds. After NO_ROUTE_EASY ms of its own
+-- work, about three seconds, a search gets all 12: most are done by then, and at a third of a fast client's frame a
+-- trip across continents takes twice as long.
+local NO_ROUTE_SHARE, NO_ROUTE_MOST, NO_ROUTE_EASY = 1 / 3, 12, 1000
 local ROUTE_BUDGET = Path.budget
+-- Path work so far, for the report's journey timings: frames that ran a slice, and their milliseconds.
+Path.work = { frames = 0, cpu = 0 }
+-- Path.work.cpu when the queue last emptied or a route was last followed: the first route's search counts from here.
+local waitingSince = 0
 local function budget()
 	-- Specs replace Path.budget to steer slicing: a replacement is taken as written.
 	if Path.budget ~= ROUTE_BUDGET then
 		return Path.budget
 	end
 	if ns.JourneyPlan and not ns.JourneyPlan() and ns.JourneyStatus() then
-		return NO_ROUTE_BUDGET
+		if Path.work.cpu - waitingSince > NO_ROUTE_EASY then
+			return NO_ROUTE_MOST
+		end
+		return math.min(NO_ROUTE_MOST, math.max(ROUTE_BUDGET, 1000 / GetFramerate() * NO_ROUTE_SHARE))
 	end
+	waitingSince = Path.work.cpu
 	return ROUTE_BUDGET
 end
 
@@ -65,6 +76,7 @@ end
 -- sweep itself.
 local function drained()
 	drains = drains + 1
+	waitingSince = Path.work.cpu
 	if not waiting and not scheduled then
 		waiting = drains
 		Path.after(sweep, Path.linger)
@@ -95,9 +107,6 @@ local function schedule()
 		Path.after(pump)
 	end
 end
-
--- Path work so far, for the report's journey timings: frames that ran a slice, and their milliseconds.
-Path.work = { frames = 0, cpu = 0 }
 
 pump = function()
 	scheduled, pumped = false, true
