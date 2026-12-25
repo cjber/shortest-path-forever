@@ -12,7 +12,7 @@ while read -r sum file; do
 		mkdir -p "$(dirname "$path")"
 		# A unique temporary name, renamed into place, so specs fetching at the same time never share a partial file.
 		partial=$(mktemp "$path.XXXXXX")
-		curl -fsSLo "$partial" "https://raw.githubusercontent.com/Gethe/wow-ui-source/$revision/Interface/AddOns/$file"
+		curl -fsSL --retry 5 -o "$partial" "https://raw.githubusercontent.com/Gethe/wow-ui-source/$revision/Interface/AddOns/$file"
 		mv -f "$partial" "$path"
 	fi
 	echo "$sum  $path" | sha256sum --quiet -c -
