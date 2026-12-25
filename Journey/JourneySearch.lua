@@ -165,8 +165,8 @@ end
 -- The baked walk from one fixed place key to another, in running yards at this water cost. false where there is no
 -- way through; nil when the pair is not baked at all.
 ---@param map number
----@param fromKey string
----@param toKey string
+---@param fromKey string|false|nil
+---@param toKey string|false|nil
 ---@param water? number
 ---@return number|false|nil
 function Landmark.Baked(map, fromKey, toKey, water)
@@ -187,7 +187,7 @@ end
 -- The baked walk in the direction the batch walks: target -> point for the goal batch, point -> target for the
 -- start batch, and the two landmarks for a direct start -> goal walk. false stays false in every direction.
 ---@param batch table
----@param target SPFPoint
+---@param target SPFPlace
 ---@param goalPoint SPFPoint?
 ---@param toGoal table? the goal batch
 ---@param water? number

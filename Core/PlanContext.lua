@@ -226,6 +226,7 @@ end
 ---@field teleportState table<number, number>
 ---@field partyPortals SPFPartyPortal[]
 ---@field routePolicy? SPFRoutePolicy
+---@field estimateOnly? true -- the plan is priced through landmark estimates, so it only supports an offer
 
 ---@param from SPFPoint
 ---@param to SPFPoint
