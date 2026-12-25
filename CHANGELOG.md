@@ -10,6 +10,55 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.61.0] - 2026-12-24
+
+<!-- discord-image: docs/screenshots/darkshore.png -->
+
+### Added
+
+- Nearby services and `/spfnear` also offer a service's provider on another continent when none is on yours. Thanks to JCMarques15 (#1653).
+- If no provider can be reached, `/spfnear` says so on screen.
+- Click the cross beside the minus button on the journey tracker to clear your journey.
+- Use `/path resume <guide>` in chat or a macro to resume a guide. Choose `restedxp`, `guidelime`, `openxp`, `dugi` or `mountbound`.
+- With Addon Gazette installed, Shortest Path Forever's release notes show in game after each update. Without it nothing changes.
+
+### Changed
+
+- Bundled walking maps take up less space in the addon.
+- City walking routes keep distinct street and ramp elevations when one height cannot represent both.
+- Walking routes skip ledge drops that pass through a ceiling above the landing.
+- Walking routes lead to the boarding lip of lifts with a mapped platform.
+- The route planner recognizes more spells when checking which floor you are on near a stationary NPC.
+- Travel data is updated for client build 1.60.1.71619, including range checks for the new spells that target another unit.
+
+### Fixed
+
+- Clicking a lower quarter on the Undercity map routes to the floor you clicked instead of the ring above it. Thanks to tianrenli92 (#1660).
+- Journeys that change boats at Menethil Harbor use the walking time between piers without adding a high-level zone penalty.
+- Your journey keeps its waypoint when you pass over the destination on a flight or in a vehicle.
+- With the controller interface and OpenMap, the route line and map pins show on the full map again.
+- Travel alerts now use their own banner so they can appear without interfering with boss warnings.
+- Zooming the world map with OpenMap stays smooth: map pins redraw once the zoom settles rather than on every frame of it.
+- OpenXP 2.1.1, which publishes no guide API, is left alone instead of keeping a follower running; OpenXP 2.0's API is still followed.
+- The Dalaran portal to Stormwind is planned only for High Order Skyborne, the one race that can use it, and shown on the map only to them.
+- The map and the compass draw a flight master you have not discovered as its side's icon in grey, and a known one in colour, so the bright green icon no longer reads as discovered.
+- Working out a route, such as the first one after logging in, stutters less.
+- Waiting for a new route no longer cuts a fast computer's frame rate by more than half. For its first few seconds the search takes a share of each frame that follows your own frame rate, so a route can take one to three seconds longer to appear. Thanks to says_, glorifik and Dentrium for the reports. (#1805)
+- Tracking an unknown flight point no longer causes a Lua error or prevents a quest route from clearing.
+- Swims are timed by how fast you travel on land, so a swim on foot no longer shows twice its real time.
+- On foot, walks cross a lake or river when that is quicker than going round it.
+- With roads preferred or dangerous ground avoided, a quicker route is no longer passed over while its walks are still being measured.
+- **Walking lines run straight across open ground.** They no longer zigzag, so there are fewer turns to follow.
+- The compass marks only real turns, not each change of height on a straight stretch.
+- **Clicking Ironforge's map routes to the city floor you clicked instead of the mountain above it.** Thanks to Ambushfall for the report (#1793).
+- **Routes that reach another addon's portal after a teleport or flight are timed correctly.** The walk to that portal was counted as the walk to your destination, so a slower route could win. Thanks to westor3 for finding the cause and suggesting the fix. (#1804)
+- With FarmHud, the minimap route line and goal follow its centered map and scale, then return to the normal minimap when FarmHud closes.
+- A fight in a cave or tunnel, such as the Felwood entrance of Timbermaw Hold, no longer sends your route over the mountain above it. Thanks to user_bn55z02pxfp9jguy for the report. (#1814)
+- Opening the world map, or turning it to another zone, no longer causes a stutter.
+- The Nearby services list no longer causes a long stutter while it loads.
+- Party mage portals, following a party member and height detection can no longer stop with a Lua error in dungeons and raids, where the game can hide who a unit is.
+- The offer of better ammunition farther away also works when the game's deprecated functions are switched off.
+
 ## [1.60.1] - 2026-12-16
 
 <!-- discord-image: docs/screenshots/arrival.png -->

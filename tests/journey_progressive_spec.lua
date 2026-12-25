@@ -319,6 +319,373 @@ walking.finish(landing, costs)
 assert(heard() == "" and via() == "A", "a search that is over is never heard from")
 walking.bound, ns.teleports, ns.teleportReady = bound, nil, nil
 Search.Reset()
+
+-- Helpers for the companion portal fixtures below: each drives the same fake path with its own batches.
+local function planar(a, b)
+	return math.sqrt((a.x - b.x) ^ 2 + (a.y - b.y) ^ 2)
+end
+local function baseWaiting(list)
+	local base = {}
+	for _, job in ipairs(walking.waiting(list)) do
+		base[job] = true
+	end
+	return base
+end
+local function newWaiting(list, base)
+	local found = {}
+	for _, job in ipairs(walking.waiting(list)) do
+		if not base[job] then
+			found[#found + 1] = job
+		end
+	end
+	return found
+end
+local function findBatches(batchMark)
+	local startJob, goalJob
+	for i = batchMark + 1, #walking.batches do
+		local job = walking.batches[i]
+		if job.reverse then
+			goalJob = job
+		else
+			startJob = job
+		end
+	end
+	assert(startJob and goalJob, "both endpoint batches were searched")
+	for _, job in ipairs({ startJob, goalJob }) do
+		job.valid, job.snapped, job.cpu, job.revision = true, true, 1000, 1
+	end
+	return startJob, goalJob
+end
+
+-- A landmark answer while a companion portal's pair walk is still being measured never settles on that walk.
+do
+	local savedPortals, savedProviders, savedWalks = ns.Portals, ns.PortalProviders, ns.Walks
+	local routes = {
+		{
+			name = "First hop",
+			kind = "portal",
+			from = { map = 1, x = 0, y = 0 },
+			to = { map = 1, x = 0, y = -9000 },
+			seconds = 5,
+			custom = true,
+		},
+		{
+			name = "Second hop",
+			kind = "portal",
+			from = { map = 1, x = 0, y = -11000 },
+			to = { map = 1, x = 0, y = -20000 },
+			seconds = 5,
+			custom = true,
+		},
+	}
+	ns.Portals = {}
+	ns.PortalProviders = {
+		Snapshot = function()
+			return routes
+		end,
+	}
+	-- Bake the outer endpoints only, so both batches select landmarks without a baked shortcut between portals.
+	ns.Walks = {
+		[1] = {
+			["portal1999999 zzz"] = { 0, 0, 0 },
+			["portal2000002 zzz"] = { 0, 0, 0 },
+		},
+	}
+	local baseProbes = baseWaiting(walking.probes)
+	local settledRoute
+	local batchMark = #walking.batches
+	driver.move({ map = 1, x = 0, y = 0 })
+	Search.Clear(false)
+	Search.Start({ map = 1, x = 0, y = -20000 }, nil, { index = 1 }, function(planned, what)
+		if what == "route" then
+			settledRoute = planned
+		end
+	end)
+	local startJob, goalJob = findBatches(batchMark)
+	for i, target in ipairs(startJob.targets) do
+		startJob.costs[i] = planar(startJob.from, target)
+	end
+	for i, target in ipairs(goalJob.targets) do
+		goalJob.costs[i] = planar(goalJob.from, target)
+	end
+	goalJob.progress(goalJob.costs, nil, goalJob)
+	startJob.progress(startJob.costs, nil, startJob)
+	walking.runAll()
+	local landmarks = {}
+	for _, probe in ipairs(newWaiting(walking.probes, baseProbes)) do
+		if not (probe.from.y == -9000 and probe.to.y == -11000) then
+			landmarks[#landmarks + 1] = probe
+		end
+	end
+	assert(#landmarks == 4, "both endpoints measure their landmark")
+	for _, probe in ipairs(landmarks) do
+		probe.cpu = 1
+		walking.finish(probe, planar(probe.from, probe.to))
+	end
+	local pairProbe
+	for _, probe in ipairs(newWaiting(walking.probes, baseProbes)) do
+		if probe.from.y == -9000 and probe.to.y == -11000 then
+			pairProbe = probe
+		end
+	end
+	assert(pairProbe, "the pair walk is still being measured")
+	local pending, round = Search.Status()
+	assert(pending > 0 and round == 0, "the search stays pending and does not settle on the unmeasured pair walk")
+	assert(settledRoute == nil, "no route is settled before the pair walk is measured")
+	pairProbe.cpu = 1
+	walking.finish(pairProbe, planar(pairProbe.from, pairProbe.to))
+	for _ = 1, 4 do
+		for _, find in ipairs(newWaiting(walking.finds, {})) do
+			walking.finish(find, { find.from, find.to }, planar(find.from, find.to))
+		end
+	end
+	assert(
+		settledRoute and settledRoute.legs[2].mode == "walk" and not settledRoute.legs[2].estimated,
+		"the route is settled only with its pair walk measured"
+	)
+	Search.Reset()
+	ns.Portals, ns.PortalProviders, ns.Walks = savedPortals, savedProviders, savedWalks
+end
+
+-- A reused start batch at a changed height estimates its start walks from here, matching the planner's start node.
+do
+	local savedPortals, savedProviders, savedWalks = ns.Portals, ns.PortalProviders, ns.Walks
+	local savedFloor, savedReuse = ns.Floor, walking.Path.ReuseMany
+	local S, G = { map = 1, x = 0, y = 0 }, { map = 1, x = 0, y = -9100 }
+	local A1, B1 = { map = 1, x = 100, y = 0 }, { map = 1, x = 200, y = 0 }
+	local EXIT = { map = 1, x = 0, y = -9000 }
+	local routes = {
+		{ name = "Route A", kind = "portal", from = A1, to = EXIT, seconds = 5, custom = true },
+		{ name = "Route B", kind = "portal", from = B1, to = EXIT, seconds = 5, custom = true },
+	}
+	ns.Portals = {}
+	ns.PortalProviders = {
+		Snapshot = function()
+			return routes
+		end,
+	}
+	ns.Walks = {
+		[1] = {
+			["portal2000000 portal2000002"] = { 0, 0, 0 },
+			["portal1999999 zzz"] = { 0, 0, 0 },
+		},
+	}
+	walking.Path.ReuseMany = function()
+		return true
+	end
+	local floorZ = 10
+	ns.Floor = {
+		Sample = function() end,
+		Height = function()
+			return floorZ
+		end,
+		Band = function() end,
+		Landing = function() end,
+		Split = function()
+			return false
+		end,
+	}
+	local Walks = Search.Walks
+	local Prepare = Walks.Prepare
+	local prepared = {}
+	Walks.Prepare = function(plan, ...)
+		local first = plan.legs[1]
+		prepared[#prepared + 1] = {
+			fromX = first and first.from.x,
+			fromZ = first and first.from.z,
+			toX = first and first.to.x,
+			estimated = first and first.estimated,
+			yards = first and first.yards,
+		}
+		return Prepare(plan, ...)
+	end
+	local baseProbes = baseWaiting(walking.probes)
+	local batchMark = #walking.batches
+	driver.move(S)
+	Search.Clear(false)
+	Search.Start(G, nil, { index = 1 }, function() end)
+	walking.runAll()
+	floorZ = 10.25
+	Search.Start(G, nil, { index = 1 }, function() end)
+	local startJob, goalJob = findBatches(batchMark)
+	for i, target in ipairs(startJob.targets) do
+		if at(target, G) then
+			startJob.costs[i] = false
+		elseif at(target, A1) then
+			startJob.costs[i] = 800
+		elseif at(target, B1) then
+			startJob.costs[i] = 300
+		elseif at(target, EXIT) then
+			startJob.costs[i] = 10000
+		end
+	end
+	for i, target in ipairs(goalJob.targets) do
+		if at(target, A1) or at(target, B1) then
+			goalJob.costs[i] = false
+		end
+	end
+	goalJob.progress(goalJob.costs, nil, goalJob)
+	startJob.progress(startJob.costs, nil, startJob)
+	walking.runAll()
+	local landmarks = {}
+	for _, probe in ipairs(newWaiting(walking.probes, baseProbes)) do
+		if probe.from.kind == nil and probe.to.kind == nil then
+			landmarks[#landmarks + 1] = probe
+		end
+	end
+	assert(#landmarks == 4, "start and goal measure their landmarks")
+	for _, probe in ipairs(landmarks) do
+		probe.cpu = 1
+		walking.finish(probe, 50)
+	end
+	local offer = prepared[1]
+	assert(
+		offer and offer.fromZ == 10.25 and offer.toX == 200 and offer.yards == 300 and not offer.estimated,
+		"the offer plan starts from here with the measured start walk to B"
+	)
+	Walks.Prepare = Prepare
+	Search.Reset()
+	ns.Floor = savedFloor
+	walking.Path.ReuseMany = savedReuse
+	ns.Portals, ns.PortalProviders, ns.Walks = savedPortals, savedProviders, savedWalks
+end
+
+-- The landmark offer's first walk is judged against the expected plan, not the proof plan's different first walk.
+do
+	local savedPortals, savedProviders, savedWalks = ns.Portals, ns.PortalProviders, ns.Walks
+	local S, G = { map = 1, x = 0, y = 0 }, { map = 1, x = 0, y = -10000 }
+	local A1, A2 = { map = 1, x = 100, y = 0 }, { map = 1, x = 0, y = -9000 }
+	local B1, B2 = { map = 1, x = 1000, y = 0 }, { map = 1, x = 0, y = -9950 }
+	local C1, C2 = { map = 1, x = 0, y = -9200 }, { map = 1, x = 0, y = -9800 }
+	local routes = {
+		{ name = "Route A", kind = "portal", from = A1, to = A2, seconds = 5, custom = true },
+		{ name = "Route B", kind = "portal", from = B1, to = B2, seconds = 5, custom = true },
+		{ name = "Route C", kind = "portal", from = C1, to = C2, seconds = 5, custom = true },
+	}
+	ns.Portals = {}
+	ns.PortalProviders = {
+		Snapshot = function()
+			return routes
+		end,
+	}
+	ns.Walks = { [1] = { ["portal1999999 portal2000001"] = { 50, 50, 50 } } }
+	local Walks = Search.Walks
+	local Prepare = Walks.Prepare
+	local prepared = {}
+	Walks.Prepare = function(plan, ...)
+		local first = plan.legs[1]
+		prepared[#prepared + 1] = {
+			toX = first and first.to.x,
+			estimated = first and first.estimated,
+		}
+		return Prepare(plan, ...)
+	end
+	local baseProbes = baseWaiting(walking.probes)
+	local batchMark = #walking.batches
+	driver.move(S)
+	Search.Clear(false)
+	Search.Start(G, nil, { index = 1 }, function() end)
+	local startJob, goalJob = findBatches(batchMark)
+	for i, target in ipairs(startJob.targets) do
+		if at(target, A1) then
+			startJob.costs[i] = 100
+		elseif at(target, B1) then
+			startJob.costs[i] = nil
+		else
+			startJob.costs[i] = false
+		end
+	end
+	for i, target in ipairs(goalJob.targets) do
+		if at(target, B2) then
+			goalJob.costs[i] = 50
+		elseif at(target, C2) then
+			goalJob.costs[i] = 200
+		else
+			goalJob.costs[i] = false
+		end
+	end
+	goalJob.progress(goalJob.costs, nil, goalJob)
+	startJob.progress(startJob.costs, nil, startJob)
+	walking.runAll()
+	local landmarks = {}
+	for _, probe in ipairs(newWaiting(walking.probes, baseProbes)) do
+		if (at(probe.from, S) and at(probe.to, A1)) or (at(probe.from, A1) and at(probe.to, S)) then
+			landmarks[#landmarks + 1] = probe
+		end
+	end
+	assert(#landmarks == 2, "the start measures its landmark while the proof still prefers A")
+	for _, probe in ipairs(landmarks) do
+		probe.cpu = 1
+		walking.finish(probe, 0)
+	end
+	local offer = prepared[1]
+	assert(
+		offer and offer.toX == 1000 and offer.estimated,
+		"the offer starts with the expected plan's first walk to B, not the proof plan's walk to A"
+	)
+	Walks.Prepare = Prepare
+	Search.Reset()
+	ns.Portals, ns.PortalProviders, ns.Walks = savedPortals, savedProviders, savedWalks
+end
+
+-- Settling the proof stops any landmark jobs still running.
+do
+	local savedPortals, savedProviders, savedWalks = ns.Portals, ns.PortalProviders, ns.Walks
+	local S, G = { map = 1, x = 0, y = 0 }, { map = 1, x = 0, y = -10000 }
+	local A1, A2 = { map = 1, x = 100, y = 0 }, { map = 1, x = 0, y = -9000 }
+	local B1, B2 = { map = 1, x = 1000, y = 0 }, { map = 1, x = 0, y = -9950 }
+	local routes = {
+		{ name = "Route A", kind = "portal", from = A1, to = A2, seconds = 5, custom = true },
+		{ name = "Route B", kind = "portal", from = B1, to = B2, seconds = 5, custom = true },
+	}
+	ns.Portals = {}
+	ns.PortalProviders = {
+		Snapshot = function()
+			return routes
+		end,
+	}
+	ns.Walks = { [1] = { ["portal1999999 zzz"] = { 0, 0, 0 } } }
+	local baseProbes = baseWaiting(walking.probes)
+	local batchMark = #walking.batches
+	driver.move(S)
+	Search.Clear(false)
+	Search.Start(G, nil, { index = 1 }, function() end)
+	local startJob, goalJob = findBatches(batchMark)
+	for i, target in ipairs(startJob.targets) do
+		if at(target, A1) then
+			startJob.costs[i] = 5000
+		elseif at(target, B1) then
+			startJob.costs[i] = nil
+		else
+			startJob.costs[i] = false
+		end
+	end
+	for i, target in ipairs(goalJob.targets) do
+		goalJob.costs[i] = at(target, B2) and 50 or false
+	end
+	goalJob.progress(goalJob.costs, nil, goalJob)
+	startJob.progress(startJob.costs, nil, startJob)
+	walking.runAll()
+	local landmarks, walkProbe = {}, nil
+	for _, probe in ipairs(newWaiting(walking.probes, baseProbes)) do
+		if (at(probe.from, S) and at(probe.to, A1)) or (at(probe.from, A1) and at(probe.to, S)) then
+			landmarks[#landmarks + 1] = probe
+		elseif at(probe.from, S) and at(probe.to, B1) then
+			walkProbe = probe
+		end
+	end
+	assert(#landmarks == 2, "landmark jobs are running")
+	assert(walkProbe, "the last walk is being probed")
+	walkProbe.cpu = 1
+	walking.finish(walkProbe, 300)
+	for _, probe in ipairs(landmarks) do
+		assert(probe.cancelled, "a landmark job is stopped once the proof settles")
+	end
+	assert(#newWaiting(walking.probes, baseProbes) == 0, "no landmark probe stays queued")
+	Search.Reset()
+	ns.Portals, ns.PortalProviders, ns.Walks = savedPortals, savedProviders, savedWalks
+end
+
 print(
 	"journey_progressive_spec: the measured offer guides before the proof, the optimum replaces it only when different, "
 		.. "a later walk is drawn when its leg is reached, a finished search stays quiet: ok"

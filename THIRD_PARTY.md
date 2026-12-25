@@ -71,9 +71,11 @@ Credit for the reports and requests behind the addon.
 | [kabushiki](https://github.com/kabushiki) | Permanent cooking fires in Nearby services | GitHub, #1542 |
 | [babyhuey](https://github.com/babyhuey) | Opt-in setting that takes the journey's next flight | GitHub, #1559 |
 | [rml9ty](https://github.com/rml9ty) | Companion addons can register custom one-way portal routes | GitHub, #1562 |
+| user\_bn55z02pxfp9jguy | Routes stay in Timbermaw Hold after a fight | CurseForge, #1814 |
 | n0kz | Display-bar launcher with shift-click to resume the RestedXP guide | CurseForge thread 100074385, #1534 |
 | [Gieryic](https://github.com/Gieryic) | Walks with Follow roads on calculate in a fraction of the time | GitHub, #1330 |
 | 97Buckeye | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 8783352, #1330 |
+| [Ambushfall](https://github.com/Ambushfall) | Ironforge map clicks end on the city floor | GitHub, #1793 |
 | user_ly2uawd9cubkvyzq | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 8784466, #1330 |
 | Enel3008 | Walks with Follow roads on calculate in a fraction of the time | CurseForge thread 100000263 (adventure-guide-forever), #1330 |
 | irspeshal | A TomTom waypoint you stopped following no longer starts a journey again at login | CurseForge thread 100081800, #1547 |
@@ -330,6 +332,10 @@ Credit for the reports and requests behind the addon.
 | Crazy\_Yew\_Trees | Routes keep out of zones far above your level | CurseForge thread 8716692; #897, #1007 |
 | schmelbertina | Routes keep out of zones far above your level | CurseForge thread 8719289; #897, #1007 |
 | [bhuddleston42](https://github.com/bhuddleston42) | Held guide stops keep their arrival pin when starting inside the area | GitHub pull request |
+| westor3 | Walks to another addon's portal are timed as their own walk | CurseForge, #1804 |
+| says_ | Lower frame rate while a route is worked out | CurseForge, #1805 |
+| glorifik | Lower frame rate while a route is worked out | CurseForge, #1805 |
+| Dentrium | Lower frame rate while a route is worked out | CurseForge, #1805 |
 
 ## Inspired by
 

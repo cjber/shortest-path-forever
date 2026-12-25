@@ -10,13 +10,20 @@ end
 -- grid holds none (#1660); a click on a map that lies over it names the surface above, since the same 2D spot there
 -- holds both floors (#923). The Undercity's main floor is its flight master's (Data/Taxi.lua node 11), and the surface
 -- above is the Ruins of Lordaeron, at the height of the three lift tops (Data/Transports.lua docks 1009, 1011 and
--- 1013). Ironforge is not listed: a click on its own map already ends on its city floor.
+-- 1013).
 ---@class SPFUnderground
 ---@field floor number
 ---@field surface number
 ---@type table<number, SPFUnderground>
 local UNDERGROUND = {
 	[1458] = { floor = -43.1, surface = 55.718 },
+}
+
+-- Ironforge lies under its own mountain: where the walking grid's nearest surface to a spot on its map is the mountain,
+-- above `ceiling`, the click names the city floor at `floor`, its flight master's (Data/Taxi.lua node 6). Elsewhere the
+-- spot keeps no height, so ledges and NPC spawn heights decide as anywhere.
+local COVERED = {
+	[1455] = { floor = 502, ceiling = 545 },
 }
 
 -- The height of the NPC or quest object spawn nearest (x, y) on map, within radius yards, when it stands over or
@@ -69,6 +76,19 @@ local function StackOver(continent, world)
 	end
 end
 
+-- Visits every surface in a walking cell: its base node, then those stacked over it.
+---@param at table<number, number>
+---@param cell number
+---@param visit fun(node: number)
+local function Column(at, cell, visit)
+	visit(cell)
+	local node = at[-(cell + 1)]
+	while node and at[node + 1] == cell do
+		visit(node)
+		node = node + 1
+	end
+end
+
 -- The city floor under a spot on an underground map, when the walking grid holds one (#1660). Deeper quarters sit
 -- below the city's main floor (the Undercity's War Quarter and Apothecarium lie below the Trade Quarter ring), so
 -- keeping one height for the whole map pulls those clicks onto an upper walkway. Walks outward ring by ring up to
@@ -117,13 +137,7 @@ local function FloorAt(continent, x, y, stack)
 			for dy = -r, r do
 				local cx, cy = lx + dx, ly + dy
 				if (dx == r or dx == -r or dy == r or dy == -r) and cx >= 0 and cy >= 0 and cx < C and cy < C then
-					local cell = cx * C + cy
-					Consider(cell)
-					local node = at[-(cell + 1)]
-					while node and at[node + 1] == cell do
-						Consider(node)
-						node = node + 1
-					end
+					Column(at, cx * C + cy, Consider)
 				end
 			end
 		end
@@ -134,6 +148,44 @@ local function FloorAt(continent, x, y, stack)
 		end
 	end
 	return nil
+end
+
+-- True when every surface a walk to (x, y) could end on, those within a cell of its nearest node, stands above the
+-- city `cover` describes. Reads the cluster through Quiet so a click in a secure hook never yields.
+---@param continent number
+---@param x number
+---@param y number
+---@param cover { floor: number, ceiling: number }
+---@return boolean
+local function Buried(continent, x, y, cover)
+	local Grid = ns.PathGrid
+	local st = Grid and Grid.State(continent)
+	if not st then
+		return false
+	end
+	local k, lc = Grid.locate(st, x, y)
+	local nearest = k and lc and Grid.Quiet(Grid.snap, st, k, lc, x, y)
+	if not nearest then
+		return false
+	end
+	local values, C = Grid.Quiet(Grid.grid, st, k), st.C
+	local z, at = st.z[k], st.at[k]
+	if not (values and z and at) then
+		return false
+	end
+	local cell = nearest < C * C and nearest or at[nearest + 1]
+	local lx, ly = math.floor(cell / C), cell % C
+	local under = false
+	---@param node number
+	local function Look(node)
+		under = under or (values[node + 1] ~= 0 and z[node + 1] <= cover.ceiling)
+	end
+	for cx = math.max(lx - 1, 0), math.min(lx + 1, C - 1) do
+		for cy = math.max(ly - 1, 0), math.min(ly + 1, C - 1) do
+			Column(at, cx * C + cy, Look)
+		end
+	end
+	return not under
 end
 
 ---@param uiMapID integer
@@ -166,9 +218,11 @@ end
 function ns.WorldPoint(uiMapID, x, y)
 	local point, world = Project(uiMapID, x, y)
 	if point and world then
-		local own = UNDERGROUND[uiMapID]
+		local own, cover = UNDERGROUND[uiMapID], COVERED[uiMapID]
 		if own then
 			point.z = FloorAt(point.map, point.x, point.y, own) or own.floor
+		elseif cover then
+			point.z = Buried(point.map, point.x, point.y, cover) and cover.floor or nil
 		else
 			local over = StackOver(point.map, world)
 			point.z = over and over.surface

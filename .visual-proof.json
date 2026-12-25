@@ -1,10 +1,10 @@
 {
-  "input_digest": "479c8c4e4ab63a41d03ddb8328adf7007e64703a10bf44154d250bdd607e0061",
-  "runtime_sha256": "479c8c4e4ab63a41d03ddb8328adf7007e64703a10bf44154d250bdd607e0061",
-  "candidate": "85c07b6c9e39d4c1200899ee891f84a1b0c8daf10f0daaaa85be9e21d73006a5",
+  "input_digest": "5eb2bcbb86ae886c575695394f3e7cdfd6ea5c3a305c5a66f4f56bc74091e61b",
+  "runtime_sha256": "5eb2bcbb86ae886c575695394f3e7cdfd6ea5c3a305c5a66f4f56bc74091e61b",
+  "candidate": "6160493d399ef1523840914711a2343bfc4cc05947f8998a22c9b1303eda1ce6",
   "client_build": "1.60.1.71619 (Interface 16001)",
   "tested_artifact": "source-tree",
-  "source_commit": "9dfa46d49932740cdbe2856ed57cbd0681d64198",
+  "source_commit": "7d7c72874d915b8867c6cecd7de7aaaceb18b218",
   "flows": [
     {
       "name": "straight-walk",
@@ -16,7 +16,7 @@
     {
       "name": "turn-guidance",
       "steps": [
-        "sha256:a16938e1109472d389380584548a104cb714c220618e63f8b2a862ce096da750 turn-guidance.lua"
+        "sha256:699d984e3beacada6d5fc9f537fc3a2475a552ce317c34c6cd88217a07fcf441 turn-guidance.lua"
       ],
       "result": "pass"
     },
@@ -30,27 +30,38 @@
     {
       "name": "nearby-services",
       "steps": [
-        "sha256:fb96c6dc87e6a7eec2715a2a796f560c01dd04fe5970e8e75a62f37ddbcf25aa nearby-services.lua"
+        "sha256:0b6144a368a699425e429e901d6d0bb980902076a4d4d82ee3a8d0b7b04fb320 nearby-services.lua"
+      ],
+      "result": "pass"
+    },
+    {
+      "name": "dock-hover",
+      "steps": [
+        "sha256:50d23c3fbe40c4c066fac313368fd9af8ce0eddafe2493841ff12a9f343c8dbc dock-hover.lua"
       ],
       "result": "pass"
     }
   ],
   "images": [
     {
-      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/1-straight-walk.png",
-      "sha256": "f5d10ea4039a9007cee8dd3130e7dbeb546fb567ddfa499e7ee9e4af419481cb"
+      "url": "https://gist.githubusercontent.com/cjber/3a91b8b9fb4dac06018244d83c245ead/raw/1809f9020cd33ef4a53068e09b1c9e01416181ad/1-straight-walk.png",
+      "sha256": "49e901939e5e4b91d494d6745998de3348f09fd61624862b896fa246775510db"
     },
     {
-      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/2-turn-guidance.png",
-      "sha256": "47e18531fd30152c8d308eb23756fa6232a85d5a83f190ba5d1484eaf1dfd275"
+      "url": "https://gist.githubusercontent.com/cjber/3a91b8b9fb4dac06018244d83c245ead/raw/1809f9020cd33ef4a53068e09b1c9e01416181ad/2-turn-guidance.png",
+      "sha256": "7322751d7e2957969eb4f03a86c902811c00851ae4a9b96641c520d2c1ac0ce5"
     },
     {
-      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/3-swim-walk.png",
-      "sha256": "c197037ad3aaaa3f9110b3ce8de9ca484177259bb7c828cde725c0de0ed5c383"
+      "url": "https://gist.githubusercontent.com/cjber/3a91b8b9fb4dac06018244d83c245ead/raw/1809f9020cd33ef4a53068e09b1c9e01416181ad/3-swim-walk.png",
+      "sha256": "a40d99fe7b0f36c8471926ead893a1c60c0bb95df6d58190afcedd9c29b9f70a"
     },
     {
-      "url": "https://gist.githubusercontent.com/cjber/26b7e2cd44b9ff0659a2dff6c289f2d0/raw/14302edd1abc9ae7ec99504f7326443ce843825a/4-nearby-services.png",
-      "sha256": "50d60dad73fbb1ae3bfee645db5c27ce99843fe4b5b27a726be0af8018fe362a"
+      "url": "https://gist.githubusercontent.com/cjber/3a91b8b9fb4dac06018244d83c245ead/raw/1809f9020cd33ef4a53068e09b1c9e01416181ad/4-nearby-services.png",
+      "sha256": "b633a2bb88591bc447fc6a5aeab51fa73e229a9b629613c583fbfe71dd36354a"
+    },
+    {
+      "url": "https://gist.githubusercontent.com/cjber/3a91b8b9fb4dac06018244d83c245ead/raw/1809f9020cd33ef4a53068e09b1c9e01416181ad/5-dock-hover.png",
+      "sha256": "1547fbe657ae90d13a30d4569e41a124160d1fb1c2d2b6c4aab1742566ac0a65"
     }
   ]
 }

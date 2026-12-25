@@ -155,6 +155,28 @@ return {
 			},
 		},
 	},
+	["moonglade"] = {
+		["Elwynn -> Moonglade"] = {
+			{
+				mode = "walk",
+				from = { map = 0, x = -9127.100, y = 421.100 },
+				to = { map = 0, x = -8656.700, y = 1333.300 },
+				cost = 203582,
+			},
+			{
+				mode = "boat",
+				from = { map = 0, x = -8656.700, y = 1333.300 },
+				to = { map = 1, x = 6539.300, y = 935.300 },
+				cost = 59784,
+			},
+			{
+				mode = "walk",
+				from = { map = 1, x = 6539.300, y = 935.300 },
+				to = { map = 1, x = 7799.000, y = -2397.000 },
+				cost = 1927121,
+			},
+		},
+	},
 	["sched"] = {
 		["Stormwind -> Sentinel Hill"] = {
 			{

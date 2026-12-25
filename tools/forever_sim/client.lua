@@ -4,6 +4,7 @@ local Secret = require("veil")
 local Docs = require("docs")
 local Surface = require("client_surface")
 local Clock = require("clock")
+local Loader = require("loader")
 
 local M = {}
 
@@ -902,8 +903,23 @@ function M.build(sim)
 	G.ReloadUI = function()
 		sim.reloadRequested = true
 	end
+	-- The client's project constants and build identity follow the selected flavor.
+	local flavor = Loader.flavor(sim.flavorInfo)
+	G.WOW_PROJECT_MAINLINE = 1
+	G.WOW_PROJECT_CLASSIC = 2
+	if flavor.key == "forever" then
+		G.WOW_PROJECT_CAMELOT = 18
+	elseif flavor.key == "mists" then
+		G.WOW_PROJECT_BURNING_CRUSADE_CLASSIC = 5
+		G.WOW_PROJECT_WRATH_CLASSIC = 11
+		G.WOW_PROJECT_CATACLYSM_CLASSIC = 14
+		G.WOW_PROJECT_MISTS_CLASSIC = 19
+	elseif flavor.key == "anniversary" then
+		G.WOW_PROJECT_BURNING_CRUSADE_CLASSIC = 5
+	end
+	G.WOW_PROJECT_ID = flavor.project
 	G.GetBuildInfo = function()
-		return "1.60.1", "70425", "Oct 16 2026", 16001, "", "", 16001
+		return flavor.version, flavor.build or "", flavor.date or "", flavor.interface, "", "", flavor.interface
 	end
 	G.IsOnGlueScreen = function()
 		return false
