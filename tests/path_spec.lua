@@ -507,4 +507,7 @@ for _, walk in ipairs({
 	assert(bareEnds(walk[1], drawn) == 0, "no end segment cuts across cells with no surface")
 end
 
+-- A cluster with no walking data answers 0 surfaces instead of raising.
+local empty = Path.SurfaceCount(0, { map = 0, x = -16000, y = -7250 })
+assert(empty == 0, "a cluster with no walking data has no surfaces: " .. tostring(empty))
 print("path_spec: ok")

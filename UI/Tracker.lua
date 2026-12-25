@@ -520,7 +520,11 @@ local function JourneyLeft(result, index, loading)
 		return nil
 	end
 	local distance = ns.FormatDistance(JourneyDistance(result, index), true)
-	return ns.FormatCountdown(ns.JourneyTime(result.legs, index)), distance
+	local time = ns.FormatCountdown(ns.JourneyTime(result.legs, index))
+	if ns.JourneyEstimated(result.legs, index) then
+		time = string.format(L["about %s"], time)
+	end
+	return time, distance
 end
 
 ---@return string? time, string? distance
