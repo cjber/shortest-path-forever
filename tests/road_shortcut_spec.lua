@@ -15,6 +15,7 @@ for y = 10, 30 do
 end
 for x = 67, 133 do
 	cell(x, 10)
+	cell(x, 17)
 end
 local cross, straight = math.floor(CS), math.floor(66 * CS)
 F.install(
@@ -114,5 +115,28 @@ faint.key = "faint-road"
 local faintPoints, faintCost = Path.FindSync(MAP, from, to, false, faint)
 assert(faintPoints, faintCost)
 assert(math.abs(faintCost - default) <= quantError + 1e-8, "partial paint must not receive full-road preference")
+
+-- A full road along a shallower U is about 1.38 times the straight walk: the default takes it, and a preference below
+-- that must plan with the straight walk it draws, not the road the bake chose.
+st.road[1] = {}
+for y = 17, 30 do
+	st.road[1][y] = 1
+	st.road[1][66 * C + y] = 1
+end
+for x = 0, 66 do
+	st.road[1][x * C + 17] = 1
+end
+bake()
+local function shallow(factor)
+	local hz = profile(factor)
+	hz.key = "shallow-road-" .. factor
+	local _, cost = Path.FindSync(MAP, from, to, false, hz)
+	local forward = Path.FindManySync(MAP, from, { to }, false, false, hz)[1]
+	local inbound = Path.FindManySync(MAP, to, { from }, false, true, hz)[1]
+	assert(math.abs(forward - cost) < 1e-8 and math.abs(inbound - cost) < 1e-8, "batches agree with the walk")
+	return cost
+end
+assert(shallow(1.5) > default + 100, "the default takes the shallow road")
+assert(math.abs(shallow(1.25) - default) <= quantError + 1e-8, "a lower preference reports the straight walk")
 
 print("road_shortcut_spec: ok")

@@ -54,8 +54,8 @@ local function bakedWalk(ratios, at, swum, walked, blend, offroad, basis)
 	return choice + (swum * roadChoice(ratios[at - 3], ratios[at - 2], offroad, basis) - choice) * blend,
 		real + (swum * ratios[at - 2] - real) * blend
 end
--- An edge's cost for choosing a route and its real yards. Above the default preference, strong offers a second walk
--- and the one the player's preference makes cheaper is taken.
+-- An edge's cost for choosing a route and its real yards: the walk the player's preference makes cheapest of the one
+-- baked at the default, the one strong offers above it, and below it the edge itself, off the road all the way.
 local function edgeRoad(ratios, strong, edge, swum, walked, blend, offroad)
 	local at = edge * 4
 	local choice, real = bakedWalk(ratios, at, swum, walked, blend, offroad, OFFROAD)
@@ -63,6 +63,11 @@ local function edgeRoad(ratios, strong, edge, swum, walked, blend, offroad)
 		local strongChoice, strongReal = bakedWalk(strong, at, swum, walked, blend, offroad, ROAD_MAX)
 		if strongChoice < choice then
 			return strongChoice, strongReal
+		end
+	elseif offroad < OFFROAD then
+		local yards = walked + (swum - walked) * blend
+		if yards * offroad < choice then
+			return yards * offroad, yards
 		end
 	end
 	return choice, real
