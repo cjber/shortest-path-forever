@@ -550,7 +550,7 @@ MarkerPoll = function()
 end
 
 local function Placed()
-	return type(ns.db.arrowX) == "number" and type(ns.db.arrowY) == "number"
+	return ns.Mover.GetPlace(ns.db, "arrow") ~= nil
 end
 
 -- The text under the arrow and the stop's pin, wider than the frame, which the stock place keeps clear too.
@@ -581,11 +581,15 @@ end
 -- the quest tracker and ForeverCore's column when they reach it (Mover.Stock).
 ---@param placed Frame
 local function Anchor(placed)
+	placed.layout = ns.Mover.LayoutKey()
 	if Placed() then
 		local scale = placed:GetEffectiveScale() / UIParent:GetEffectiveScale()
 		scale = scale > 0 and scale or 1
 		placed:ClearAllPoints()
-		placed:SetPoint("CENTER", UIParent, "BOTTOMLEFT", ns.db.arrowX / scale, ns.db.arrowY / scale)
+		local x, y = ns.Mover.GetPlace(ns.db, "arrow")
+		---@cast x number
+		---@cast y number
+		placed:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / scale, y / scale)
 	else
 		ns.Mover.Stock(placed, TOP, Parts(), true)
 	end
@@ -605,12 +609,12 @@ local function Create()
 	ns.Mover.Attach(frame, function()
 		local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
 		local x, y = frame:GetCenter()
-		ns.db.arrowX, ns.db.arrowY = x * scale, y * scale
+		ns.Mover.SetPlace(ns.db, "arrow", x * scale, y * scale)
 		Anchor(frame)
 	end)
 	frame:SetScript("OnMouseUp", function(_, button)
 		if button == "RightButton" then
-			ns.db.arrowX, ns.db.arrowY = nil, nil
+			ns.Mover.SetPlace(ns.db, "arrow", nil, nil)
 			Anchor(frame)
 		end
 	end)
@@ -666,6 +670,11 @@ local function Create()
 		-- Objectives are live: the client's quest log changes the lines under the arrow and the pin.
 		frame:RegisterEvent("QUEST_LOG_UPDATE")
 		frame:RegisterEvent("UNIT_QUEST_LOG_CHANGED")
+		-- Each Edit Mode layout has its own place: picked while shown here, or while hidden, caught on this show.
+		pcall(frame.RegisterEvent, frame, "EDIT_MODE_LAYOUTS_UPDATED")
+		if frame.layout ~= ns.Mover.LayoutKey() then
+			Anchor(frame)
+		end
 		Wake()
 	end)
 	frame:SetScript("OnHide", function()
@@ -679,7 +688,9 @@ local function Create()
 		frame.behind = false
 	end)
 	frame:SetScript("OnEvent", function(_, event)
-		if event == "QUEST_LOG_UPDATE" or event == "UNIT_QUEST_LOG_CHANGED" then
+		if event == "EDIT_MODE_LAYOUTS_UPDATED" then
+			Anchor(frame)
+		elseif event == "QUEST_LOG_UPDATE" or event == "UNIT_QUEST_LOG_CHANGED" then
 			frame.linesDirty = true
 			if arrival then
 				ShowArrival(arrival)

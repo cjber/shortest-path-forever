@@ -255,6 +255,30 @@ assert(frame.scale == 2 and frame.point[4] == 150 and frame.point[5] == 200, "a 
 ns.SetArrowScale(100)
 frame.OnMouseUp(frame, "RightButton")
 assert(ns.db.arrowX == nil and frame.point[1] == "TOP", "right-click puts it back")
+-- Each Edit Mode layout keeps its own place; a layout never placed in keeps the older global one.
+local layout = "pc"
+_G.EditModeManagerFrame = {
+	GetActiveLayoutInfo = function()
+		return { layoutName = layout }
+	end,
+}
+ns.db.arrowX, ns.db.arrowY = 100, 120
+frame.centerX, frame.centerY = 300, 400
+frame.OnDragStop(frame)
+assert(ns.db.places.pc.arrow[1] == 300 and ns.db.arrowX == 100, "a drag saves to the layout, not the global place")
+layout = "laptop"
+assert(ns.Mover.GetPlace(ns.db, "arrow") == 100, "a layout never placed in keeps the older place")
+frame.centerX, frame.centerY = 50, 60
+frame.OnDragStop(frame)
+layout = "pc"
+assert(ns.Mover.GetPlace(ns.db, "arrow") == 300, "the first layout keeps its place")
+layout = "laptop"
+frame.OnMouseUp(frame, "RightButton")
+assert(ns.Mover.GetPlace(ns.db, "arrow") == nil and frame.point[1] == "TOP", "reset takes the stock place, not the older one")
+layout = "pc"
+assert(ns.Mover.GetPlace(ns.db, "arrow") == 300, "a reset in one layout leaves the other")
+_G.EditModeManagerFrame = nil
+ns.db.places, ns.db.arrowX, ns.db.arrowY = nil, nil, nil
 ns.MoveArrow(false)
 assert(not ns.ArrowMoving() and not frame.mouse, "click-through again once placed")
 -- With the arrow turned off, finishing moving it hides it again even mid-journey.
