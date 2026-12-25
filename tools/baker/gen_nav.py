@@ -29,6 +29,7 @@ import json
 import math
 import multiprocessing
 import os
+import pickle
 import re
 import subprocess
 import sys
@@ -3157,7 +3158,13 @@ def main():
     grid, masks = bytearray(GW * GH), bytearray(GW * GH)
     BASE_Z.frombytes(bytes(4 * GW * GH))
     order = sorted(TILES, key=ORD.__getitem__)
-    tiles = {}  # rc -> (floors, links, pocket surfaces, stands, crowded streets, overhead), from rasterize_tile
+    # rc -> [floors, links, pocket surfaces, stands, crowded streets, overhead, stacks] from rasterize_tile, each
+    # pickled: a forked worker's garbage collector touches every live object, so each worker would copy them all.
+    tiles = {}
+
+    def raw(part):
+        return (pickle.loads(t[part]) for t in tiles.values())
+
     tile_of = sorted((base, rc) for rc, base in BASE.items())
 
     def raster(todo):
@@ -3177,36 +3184,34 @@ def main():
                     TERRAIN[cluster_of_tile(*rc)] = terrain
                 links = RawLinks()
                 links.extend(tl)
-                tiles[rc] = (tf, links, pockets, stands, streets, overhead, stack)
+                tiles[rc] = [pickle.dumps(x, -1) for x in (tf, links, pockets, stands, streets, overhead, stack)]
                 if (n + 1) % 100 == 0:
                     print(f"  rasterized {n + 1}/{len(todo)} tiles", flush=True)
 
     def assemble():
         reset_floors()
         assemble_floors(
-            [f for t in tiles.values() for f in t[0]],
-            (x for t in tiles.values() for x in t[1]),
+            chain.from_iterable(raw(0)),
+            chain.from_iterable(raw(1)),
             directed=True,
             sealed=SEALED,
         )
-        for t in tiles.values():
-            for i, la, offset in t[3]:
-                STANDS[cluster_of_cell(i)][RASTER_AT[i][la - 1] if la else i] = offset
+        for i, la, offset in chain.from_iterable(raw(3)):
+            STANDS[cluster_of_cell(i)][RASTER_AT[i][la - 1] if la else i] = offset
         CEILINGS.clear()
-        for rc, t in tiles.items():
-            CEILINGS[cluster_of_tile(*rc)] = encode_ceilings(final_ceilings(t[5]))
+        for rc, overhead in zip(tiles, raw(5), strict=True):
+            CEILINGS[cluster_of_tile(*rc)] = encode_ceilings(final_ceilings(overhead))
 
     raster(order)
     while True:
         assemble()
         pocket = {}
-        for t in tiles.values():
-            for c, z, root in t[2]:
-                node = surface_node(c, z)
-                if node is not None:
-                    pocket[node] = root
+        for c, z, root in chain.from_iterable(raw(2)):
+            node = surface_node(c, z)
+            if node is not None:
+                pocket[node] = root
         gone, hidden = hidden_pockets(
-            {cell: stack for t in tiles.values() for cell, stack in t[6].items()},
+            {cell: stack for stacks in raw(6) for cell, stack in stacks.items()},
             set(pocket.values()),
             trapped(grid, masks, pocket),
         )
@@ -3226,7 +3231,7 @@ def main():
                     del POCKET[x]
                     touched.add(tile_of[bisect.bisect_right(tile_of, (x, (math.inf, math.inf))) - 1][1])
         else:
-            joining = join_parts(grid, masks, (x for t in tiles.values() for x in t[4]), jobs)
+            joining = join_parts(grid, masks, chain.from_iterable(raw(4)), jobs)
             print(f"crowded streets: {len(joining)} more join ground the grid cannot", flush=True)
             if not joining:
                 break
