@@ -150,4 +150,27 @@ do
 	assert(c.crazy.tta.text ~= "2:32", "with the setting off the arrival estimate is TomTom's")
 end
 
+-- Another addon borrows the arrow before Shortest Path loads: its text stays until it gives the arrow back.
+do
+	local c = BootArrow({ tomtomArrow = true, deferLogin = true })
+	c.tomtom:HijackCrazyArrow(function() end)
+	c.login()
+	c.world()
+	c.runTimers()
+	c.ns.JourneyLeft = function()
+		return "2:32"
+	end
+	local route = { { map = 1, x = 100, y = 100 }, { map = 1, x = 600, y = 100 }, { map = 1, x = 600, y = 700 } }
+	c.driver.move(route[1])
+	c.ns.PointGuideArrow(route, function()
+		return false
+	end)
+	c.crazy:OnUpdate(0)
+	assert(c.crazy.tta.text ~= "2:32", "a borrowed arrow keeps the borrower's text")
+	c.tomtom:ReleaseCrazyArrow()
+	c.runTimers()
+	c.crazy:OnUpdate(0)
+	equal(c.crazy.tta.text, "2:32", "a returned arrow shows the journey time left")
+end
+
 print("tomtom distance: ok, " .. checks .. " checks")

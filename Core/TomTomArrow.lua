@@ -498,7 +498,9 @@ local function HookArrowFrame()
 	-- An older TomTom without these keeps its own text.
 	if frame and frame ~= hookedArrow and tomtom and tomtom.GetFormattedDistance and frame.status and frame.tta then
 		hookedArrow = frame
-		frame:HookScript("OnUpdate", OnArrowUpdate)
+		if not (tomtom.CrazyArrowIsHijacked and tomtom:CrazyArrowIsHijacked()) then
+			frame:HookScript("OnUpdate", OnArrowUpdate)
+		end
 		if type(tomtom.ReleaseCrazyArrow) == "function" then
 			-- An addon that borrows the arrow replaces its OnUpdate script, and giving it back sets TomTom's own: both
 			-- drop our hook.
