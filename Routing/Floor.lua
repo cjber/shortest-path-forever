@@ -115,10 +115,11 @@ end
 
 -- The surfaces of cell (gx, gy) the walking map reaches within reach steps from nodes at cell (ox, oy), staying in
 -- the box around both cells. Water steps count: you may have swum. Every surface a step walks onto is followed, as
--- search() expands them (a ramp's link climbs beside a base step on the floor below); a drop off a ledge counts only
--- once you fell: walking, the client shows no fall, and a drop beside every walkway would hold the floor below it too.
+-- search() expands them (a ramp's link climbs beside a base step on the floor below), a step priced by a longer walk
+-- too; a drop off a ledge counts only once you fell: walking, the client shows no fall, and a drop beside every walkway
+-- would hold the floor below it too.
 local function Step(st, nodes, ox, oy, gx, gy, reach, fell)
-	local landK, landN, landC = {}, {}, {}
+	local landK, landN, landC, landWalk = {}, {}, {}, {}
 	local x0, x1, y0, y1 = min(ox, gx) - 1, max(ox, gx) + 1, min(oy, gy) - 1, max(oy, gy) + 1
 	local seen, queue, found = {}, {}, {}
 	for _, s in ipairs(nodes) do
@@ -142,10 +143,10 @@ local function Step(st, nodes, ox, oy, gx, gy, reach, fell)
 					local nx, ny = x + dx, y + dy
 					-- A ledge and its landing can quantize to the same cell on different floors.
 					if nx >= x0 and nx <= x1 and ny >= y0 and ny <= y1 then
-						for i = 1, Grid.neighbours(st, k, node, x, y, dx, dy, true, landK, landN, landC) do
+						for i = 1, Grid.neighbours(st, k, node, x, y, dx, dy, true, landK, landN, landC, nil, landWalk) do
 							local tk, tn = landK[i], landN[i]
 							local id = tk * 1048576 + tn
-							if (fell or landC[i] == 0) and not seen[id] then
+							if (fell or landC[i] == 0 or landWalk[i]) and not seen[id] then
 								seen[id] = true
 								queue[#queue + 1] = { tk, tn, nx, ny, depth + 1 }
 							end
