@@ -82,11 +82,33 @@ do
 	end
 	equal(seenCount, #route - 1, "the arrow's waypoint changes at each bend")
 
+	-- A new second: the time left is worked out once in each.
+	local clock = c.env.GetTime
+	local later = 1
+	c.env.GetTime = function()
+		return clock() + later
+	end
+	local asked = 0
 	c.ns.JourneyLeft = function()
+		asked = asked + 1
 		return "2:32"
 	end
 	c.crazy:OnUpdate(1.1)
 	equal(c.crazy.tta.text, "2:32", "the arrival estimate shows the journey time left")
+	for _ = 1, 60 do
+		c.crazy:OnUpdate(0)
+	end
+	equal(asked, 1, "a second of frames works the time left out once")
+
+	c.tomtom:HijackCrazyArrow(function() end)
+	c.tomtom:ReleaseCrazyArrow()
+	c.runTimers()
+	c.crazy:OnUpdate(1.1)
+	equal(c.ns.TomTomArrowActive(), true, "the arrow is driven again after another addon gives it back")
+	equal(shownYards(c.crazy.status.text), lastYards, "and shows the remaining walk")
+	equal(c.crazy.tta.text, "2:32", "with the journey time left")
+
+	later = 2
 	c.crazy.tta:SetText("TomTom estimate")
 	c.ns.JourneyLeft = function()
 		return nil

@@ -469,22 +469,26 @@ end
 -- TomTom writes the straight distance to its waypoint every frame, and ours moves on at each bend. While Shortest Path
 -- drives the arrow, show the remaining walk and the journey's time left instead (#1802).
 local hookedArrow
-local shownYards, shownText
+local shownYards, shownText, shownSecond, shownTime
 ---@param arrow TomTomCrazyArrowFrame
 local function OnArrowUpdate(arrow)
 	local tomtom = ns.TomTomArrowActive() and ns.RealTomTom()
 	local yards = tomtom and ns.GuideDistance()
 	if not (tomtom and yards) then
-		shownYards = nil
+		shownYards, shownSecond = nil, nil
 		return
 	end
-	if yards ~= shownYards then
+	-- Working out the time left builds the journey's rows, so once a second, as the countdown changes.
+	local second = math.floor(GetTime())
+	if yards ~= shownYards or second ~= shownSecond then
 		shownYards, shownText = yards, tomtom:GetFormattedDistance(yards)
 	end
+	if second ~= shownSecond then
+		shownSecond, shownTime = second, ns.JourneyLeft()
+	end
 	arrow.status:SetText(shownText)
-	local time = ns.JourneyLeft()
-	if time then
-		arrow.tta:SetText(time)
+	if shownTime then
+		arrow.tta:SetText(shownTime)
 	end
 end
 
@@ -495,6 +499,13 @@ local function HookArrowFrame()
 	if frame and frame ~= hookedArrow and tomtom and tomtom.GetFormattedDistance and frame.status and frame.tta then
 		hookedArrow = frame
 		frame:HookScript("OnUpdate", OnArrowUpdate)
+		if type(tomtom.ReleaseCrazyArrow) == "function" then
+			-- An addon that borrows the arrow replaces its OnUpdate script, and giving it back sets TomTom's own: both
+			-- drop our hook.
+			hooksecurefunc(tomtom, "ReleaseCrazyArrow", function() -- taint-ok: TomTom owns this addon table.
+				frame:HookScript("OnUpdate", OnArrowUpdate)
+			end)
+		end
 	end
 end
 

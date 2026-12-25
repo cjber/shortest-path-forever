@@ -68,6 +68,11 @@ return function(opts, restoredGuide)
 		assert(script == "OnUpdate", "the fake arrow only hooks OnUpdate")
 		arrowHooks[#arrowHooks + 1] = fn
 	end
+	-- Setting a frame's script drops every hook on the old one.
+	function crazy.SetScript(_, script)
+		assert(script == "OnUpdate", "the fake arrow only sets OnUpdate")
+		arrowHooks = {}
+	end
 	-- TomTom writes the distance every frame and its arrival estimate once a second.
 	function crazy:OnUpdate(elapsed)
 		local active = fake and fake.Arrow()

@@ -48,15 +48,20 @@ function Fake.New(saved, wayframe, modern)
 		end
 	end
 
-	function tomtom.HijackCrazyArrow(_, _)
+	-- Both set the arrow's OnUpdate script (TomTom_CrazyArrow.lua:497-507).
+	function tomtom.HijackCrazyArrow(_, onupdate)
 		hijacked = true
 		if wayframe then
+			wayframe:SetScript("OnUpdate", onupdate)
 			wayframe:Show()
 		end
 	end
 
 	function tomtom.ReleaseCrazyArrow()
 		hijacked = false
+		if wayframe then
+			wayframe:SetScript("OnUpdate")
+		end
 	end
 
 	function tomtom.CrazyArrowIsHijacked()

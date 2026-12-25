@@ -52,7 +52,7 @@ class NavDigestTest(unittest.TestCase):
         code = 'def f():\n    """Old."""\n    return 1  # old\n'
         self.assertEqual(form(code), form('"""New module."""\n# Added\ndef f():\n    """Reworded."""\n    return 1\n'))
         self.assertNotEqual(form(code), form(code.replace("return 1", "return 2")))
-        self.assertNotEqual(form(code), form(code.replace('"""Old."""', '"Kept."').replace("def f():", "def g():")))
+        self.assertNotEqual(form(code), form(code.replace("return 1", 'return "1"')))
 
     def test_baker_parses_the_digested_road_limit_line(self):
         _, _, contribution = self.digests(b"-- Unrelated\n" + self.road_limit + b"\n")

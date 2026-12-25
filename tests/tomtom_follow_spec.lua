@@ -33,6 +33,7 @@ local function Boot(follow)
 	function arrow:Hide()
 		self.hidden = true
 	end
+	function arrow.SetScript() end
 	env.TomTomCrazyArrow = arrow
 	client.arrow = arrow
 	env.C_AddOns = {
