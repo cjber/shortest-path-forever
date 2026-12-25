@@ -1768,11 +1768,11 @@ end
 -- edge is four symbols (preference and real ratio for walking, then for water walking). A ratio q is
 -- 1 + q / 63 * (limit - 1), where limit is the factor the set was baked at.
 local function decodeRoadEdges(st, k, strong)
-	local list, limit = ns.RoadEdges, OFFROAD
+	local baked, limit = ns.RoadEdges, OFFROAD
 	if strong then
-		list, limit = ns.RoadEdgesStrong, ROAD_MAX
+		baked, limit = ns.RoadEdgesStrong, ROAD_MAX
 	end
-	list = list and list[st.map]
+	local list = baked and baked[st.map]
 	local s = list and list[k + 1]
 	local ratios, e = {}, 0
 	if not s then
