@@ -1,4 +1,5 @@
--- The detailed grid can bypass a pruned edge near the far end of a 67-tile strip.
+-- Entrance graph edge walks follow the strip's directed graph on a 67-tile route; forward and reverse batches
+-- agree, and the walk uses the graph edges' stored yards.
 local fixture = assert(loadfile("tests/nav_fixture.lua"))()
 local alphabet = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
 local function enc(value, width)
@@ -88,10 +89,12 @@ assert(loadfile("Routing/Path.lua"))("ShortestPathForever", ns)
 local Path = ns.Path
 local forward = Path.FindManySync(42, a, { b }, false, false, hz)
 local reverse = Path.FindManySync(42, b, { a }, false, true, hz)
-local expected = (tiles - 1) * 8 + (tiles - 2) * (C - 1) * cs
+local expected = (tiles - 1) * 8
+	+ (tiles - 3) * math.floor(66 * cs + 0.5)
+	+ 2 * math.floor(32 * cs + math.sqrt(2) * cs + 0.5)
 assert(forward[1] and reverse[1])
 assert(
 	math.abs(forward[1] - reverse[1]) < 1e-8,
 	("the same directed walk costs %.8f forward and %.8f reverse"):format(forward[1], reverse[1])
 )
-assert(math.abs(forward[1] - expected) < 1e-8, "the full grid keeps the shorter interior path")
+assert(math.abs(forward[1] - expected) < 1e-8, "baked edge pricing keeps the graph route's cost")

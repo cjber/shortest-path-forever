@@ -42,6 +42,9 @@ end
 -- With Follow roads on, a yard off the road counts as 1.5 while a walk is chosen: a road is taken when it adds less
 -- than half again to the walk.
 local OFFROAD = 1.5
+-- The strongest Follow roads preference (Journey/Hazards.lua's ROAD_DETOUR_MAX, 200%, is the same limit). The
+-- second baked road edge set is chosen at this factor.
+local ROAD_MAX = 3
 
 local TILE = 1600 / 3
 local SNAP = 6 -- cells searched around an off-grid endpoint
@@ -243,6 +246,8 @@ local function State(map)
 			road = {}, -- [k] = road cells (local cell -> coverage), false when the cluster has none
 			roadEdges = {}, -- [k] = baked entrance edge ratios (RoadEdges.lua)
 			roadIn = {}, -- [k] = the same for the edges that reach a node, aligned with preceding()
+			roadStrong = {}, -- [k] = baked strongest-factor entrance edge ratios (RoadEdges.lua)
+			roadInStrong = {}, -- [k] = the same for the edges that reach a node, aligned with preceding()
 			nodeZ = {}, -- [id] = an entrance's stored height, kept after its cluster is released
 			nodeSteep = {}, -- [id] = whether its surface is steep ground
 		}
@@ -1204,6 +1209,7 @@ local function trimGraphs()
 		owner.graphIndex[oldest] = nil
 		owner.outDeg[oldest], owner.inBuilt[oldest], owner.baseBuilt[oldest] = nil, nil, nil
 		owner.roadEdges[oldest], owner.roadIn[oldest] = nil, nil
+		owner.roadStrong[oldest], owner.roadInStrong[oldest] = nil, nil
 		if owner.D.packed then
 			owner.D.graph[oldest + 1] = nil
 		end
@@ -1749,16 +1755,30 @@ local function roadClear(st, ax, ay, bx, by, length, off, routeFieldShare)
 	return field <= span * (off / length) + 1e-9 and field <= off + (span - length) * routeFieldShare + 1e-9
 end
 
+-- What an edge without baked ratios reads. A strong edge without them has nothing cheaper than the 1.5 walk.
+---@return number|false choice, number|false real
+local function defaultRatios(strong)
+	if strong then
+		return false, false
+	end
+	return OFFROAD, 1
+end
+
 -- RoadEdges.lua's edge ratios for cluster k: a default run is "=" and its length in two base64 symbols, any other
 -- edge is four symbols (preference and real ratio for walking, then for water walking). A ratio q is
--- 1 + q / 63 * (OFFROAD - 1); a default edge is OFFROAD and 1 in both modes.
-local function decodeRoadEdges(st, k)
-	local list = ns.RoadEdges and ns.RoadEdges[st.map]
+-- 1 + q / 63 * (limit - 1), where limit is the factor the set was baked at.
+local function decodeRoadEdges(st, k, strong)
+	local list, limit = ns.RoadEdges, OFFROAD
+	if strong then
+		list, limit = ns.RoadEdgesStrong, ROAD_MAX
+	end
+	list = list and list[st.map]
 	local s = list and list[k + 1]
 	local ratios, e = {}, 0
 	if not s then
 		return ratios
 	end
+	local choice, real = defaultRatios(strong)
 	local pos = 1
 	while pos <= #s do
 		if byte(s, pos) == 61 then -- "="
@@ -1766,38 +1786,40 @@ local function decodeRoadEdges(st, k)
 			pos = pos + 3
 			for _ = 1, n do
 				e = e + 1
-				ratios[e * 4 - 3], ratios[e * 4 - 2] = OFFROAD, 1
-				ratios[e * 4 - 1], ratios[e * 4] = OFFROAD, 1
+				ratios[e * 4 - 3], ratios[e * 4 - 2] = choice, real
+				ratios[e * 4 - 1], ratios[e * 4] = choice, real
 			end
 		else
 			local a, b, c, d = B64[byte(s, pos)], B64[byte(s, pos + 1)], B64[byte(s, pos + 2)], B64[byte(s, pos + 3)]
 			pos = pos + 4
 			e = e + 1
-			ratios[e * 4 - 3] = 1 + a / 63 * (OFFROAD - 1)
-			ratios[e * 4 - 2] = 1 + b / 63 * (OFFROAD - 1)
-			ratios[e * 4 - 1] = 1 + c / 63 * (OFFROAD - 1)
-			ratios[e * 4] = 1 + d / 63 * (OFFROAD - 1)
+			ratios[e * 4 - 3] = 1 + a / 63 * (limit - 1)
+			ratios[e * 4 - 2] = 1 + b / 63 * (limit - 1)
+			ratios[e * 4 - 1] = 1 + c / 63 * (limit - 1)
+			ratios[e * 4] = 1 + d / 63 * (limit - 1)
 		end
 	end
 	return ratios
 end
 
 -- An entrance's edge ratios, aligned with adjacent(st, id): for edge e, the preference and real ratio with normal
--- swimming, then with water walking. Missing data is the default: OFFROAD and 1.
-local function roadEdges(st, id)
+-- swimming, then with water walking. With strong set, the walks chosen at ROAD_MAX, and false for an edge whose 1.5
+-- walk serves there too.
+local function roadEdges(st, id, strong)
 	local k = floor(id / 4096)
-	local data = st.roadEdges[k]
+	local cache = strong and st.roadStrong or st.roadEdges
+	local data = cache[k]
 	if not data then
 		nodesOf(st, k)
 		-- Edge offsets come from the degrees: no entrance's edges are decoded to find another's ratios.
-		data = { ratios = decodeRoadEdges(st, k), at = {}, byId = {} }
+		data = { ratios = decodeRoadEdges(st, k, strong), at = {}, byId = {} }
 		local degree, offset = st.outDeg[k], 0
 		for i = 1, degree and #degree or 0 do
 			data.at[i] = offset
 			offset = offset + degree[i]
 		end
 		if degree then
-			st.roadEdges[k] = data
+			cache[k] = data
 			charge(st, k, arrayBytes(#data.ratios) + arrayBytes(#data.at))
 		end
 	end
@@ -1807,16 +1829,17 @@ local function roadEdges(st, id)
 	end
 	local adj = adjacent(st, id)
 	local base = data.at[id % 4096 + 1] or 0
+	local choice, real = defaultRatios(strong)
 	local r = {}
 	for e = 1, #adj / 3 do
 		local j = (base + e) * 4
-		r[e * 4 - 3] = data.ratios[j - 3] or OFFROAD
-		r[e * 4 - 2] = data.ratios[j - 2] or 1
-		r[e * 4 - 1] = data.ratios[j - 1] or OFFROAD
-		r[e * 4] = data.ratios[j] or 1
+		r[e * 4 - 3] = data.ratios[j - 3] or choice
+		r[e * 4 - 2] = data.ratios[j - 2] or real
+		r[e * 4 - 1] = data.ratios[j - 1] or choice
+		r[e * 4] = data.ratios[j] or real
 	end
 	-- Reading the edges may have released the cluster's graph, and these ratios with it.
-	if st.roadEdges[k] == data then
+	if cache[k] == data then
 		data.byId[id] = r
 		charge(st, k, 64 + arrayBytes(#r))
 	end
@@ -1826,14 +1849,16 @@ end
 -- An entrance's edge ratios aligned with preceding(st, id): the edges that reach it carry the ratio of their source's
 -- outbound edge into it, which is the only one the bake stores. A reverse search must not read the outbound list's
 -- ratios, whose length and order are its own.
-local function roadEdgesIn(st, id)
+local function roadEdgesIn(st, id, strong)
 	local k = floor(id / 4096)
-	local data = st.roadIn[k]
+	local cache = strong and st.roadInStrong or st.roadIn
+	local data = cache[k]
 	if data and data[id] then
 		return data[id]
 	end
 	local into = preceding(st, id)
 	local r = {}
+	local choice, real = defaultRatios(strong)
 	for e = 1, #into / 3 do
 		local v = into[e * 3 - 2]
 		local out = adjacent(st, v)
@@ -1844,18 +1869,18 @@ local function roadEdgesIn(st, id)
 				break
 			end
 		end
-		local ratios = index and roadEdges(st, v)
+		local ratios = index and roadEdges(st, v, strong)
 		local j = index and index * 4 or 0
-		r[e * 4 - 3] = ratios and ratios[j - 3] or OFFROAD
-		r[e * 4 - 2] = ratios and ratios[j - 2] or 1
-		r[e * 4 - 1] = ratios and ratios[j - 1] or OFFROAD
-		r[e * 4] = ratios and ratios[j] or 1
+		r[e * 4 - 3] = ratios and ratios[j - 3] or choice
+		r[e * 4 - 2] = ratios and ratios[j - 2] or real
+		r[e * 4 - 1] = ratios and ratios[j - 1] or choice
+		r[e * 4] = ratios and ratios[j] or real
 	end
 	if st.graphSize[k] then
-		data = st.roadIn[k]
+		data = cache[k]
 		if not data then
 			data = {}
-			st.roadIn[k] = data
+			cache[k] = data
 		end
 		data[id] = r
 		charge(st, k, 64 + arrayBytes(#r))
@@ -3349,6 +3374,7 @@ ns.PathGrid = {
 	SNAP = SNAP,
 	ZTOL = ZTOL,
 	OFFROAD = OFFROAD,
+	ROAD_MAX = ROAD_MAX,
 	FREE = FREE,
 	DX = DX,
 	DY = DY,

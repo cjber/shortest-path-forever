@@ -21,7 +21,7 @@ local spot = Grid.spot
 local toward, peak, climbNodes = Grid.toward, Grid.peak, Grid.climbNodes
 
 local TILE, SNAP, ZTOL, DX, DY = Grid.TILE, Grid.SNAP, Grid.ZTOL, Grid.DX, Grid.DY
-local OFFROAD, FREE = Grid.OFFROAD, Grid.FREE
+local OFFROAD, ROAD_MAX, FREE = Grid.OFFROAD, Grid.ROAD_MAX, Grid.FREE
 
 -- An expansion of the entrance graph prices far more edges than a grid step, so each one reads the clock.
 local function expanded()
@@ -29,13 +29,13 @@ local function expanded()
 	slice()
 end
 
--- Baked ratios contain both the 1.5-weighted cost and the real cost of the baked road walk.
--- Their difference is the off-road part times 0.5. Reweight that part only; ETA keeps the real ratio.
-local function roadChoice(choice, real, factor)
-	if factor == OFFROAD then
+-- The ratios contain both a preference cost and the real cost of the walk baked at basis. Their difference is the
+-- off-road part times (basis - 1). Reweight that part only; ETA keeps the real ratio.
+local function roadChoice(choice, real, factor, basis)
+	if factor == basis then
 		return choice -- keep the existing default's arithmetic exactly
 	end
-	return real + (choice - real) * (factor - 1) / (OFFROAD - 1)
+	return real + (choice - real) * (factor - 1) / (basis - 1)
 end
 -- A water yard's cost in running yards on this map, and where it lies between the two costs every graph edge carries:
 -- 0 is walking on water, 1 the swim the map was baked with. The real edge never costs less than the line between those
@@ -47,13 +47,25 @@ local function waterPrice(st, waterCost)
 	local swim = waterCost and math.min(waterCost, st.swim) or st.swim
 	return swim, st.swim > 1 and (swim - 1) / (st.swim - 1) or 0
 end
--- An edge's cost for choosing a route and its real yards, from what the bake found swimming and walking on water.
-local function edgeRoad(ratios, edge, swum, walked, blend, offroad)
-	local at = edge * 4
-	local choice = walked * roadChoice(ratios[at - 1], ratios[at], offroad)
+-- One baked walk's cost for choosing a route and its real yards, blended between walking on water and swimming.
+local function bakedWalk(ratios, at, swum, walked, blend, offroad, basis)
+	local choice = walked * roadChoice(ratios[at - 1], ratios[at], offroad, basis)
 	local real = walked * ratios[at]
-	return choice + (swum * roadChoice(ratios[at - 3], ratios[at - 2], offroad) - choice) * blend,
+	return choice + (swum * roadChoice(ratios[at - 3], ratios[at - 2], offroad, basis) - choice) * blend,
 		real + (swum * ratios[at - 2] - real) * blend
+end
+-- An edge's cost for choosing a route and its real yards. Above the default preference, strong offers a second walk
+-- and the one the player's preference makes cheaper is taken.
+local function edgeRoad(ratios, strong, edge, swum, walked, blend, offroad)
+	local at = edge * 4
+	local choice, real = bakedWalk(ratios, at, swum, walked, blend, offroad, OFFROAD)
+	if strong and strong[at] then
+		local strongChoice, strongReal = bakedWalk(strong, at, swum, walked, blend, offroad, ROAD_MAX)
+		if strongChoice < choice then
+			return strongChoice, strongReal
+		end
+	end
+	return choice, real
 end
 local RETRIES = 8 -- other cells tried for an endpoint stuck in a pocket
 -- How far below its surface a stuck endpoint may move. Format 1 keeps the bake it shipped with; format 2 knows the
@@ -427,9 +439,9 @@ end
 
 local trees = { S = Tree(), G = Tree(), R = Tree() }
 
--- The bake runs a whole map's searches back to back; two trees keep their grown arrays instead of rebuilding four
+-- The bake runs a whole map's searches back to back; the trees keep their grown arrays instead of rebuilding four
 -- tables for every search. The gen stamp makes each search start clean.
-local bakeTrees = { Tree(), Tree() }
+local bakeTrees = { Tree(), Tree(), Tree(), Tree() }
 
 -- An entrance's world position: the centre of its cell.
 local function nodeXY(st, id)
@@ -599,89 +611,6 @@ local function connect(st, swim, k, node, roadsOn, hz, reverse)
 		st.ends[key], st.endCount = entry, st.endCount + 1
 	end
 	return entry.node, entry.edges, entry.reals, entry.tree
-end
-
--- A baked shortcut chose its interior walk at OFFROAD. A different preference
--- needs new entrance costs before the abstract search chooses its next cluster.
--- Reuse endpoint vectors, including their profile and direction cache keys.
-local function customRoadEdges(st, swim, u, hz, reverse)
-	local keys, values, size = hk, hv, hn
-	hk, hv, hn = {}, {}, 0
-	local k = floor(u / 4096)
-	local node = entrance(st, u)
-	local edges, reals = {}, {}
-	if node then
-		local _
-		_, edges, reals = connect(st, swim, k, node, true, hz, reverse)
-	end
-	hk, hv, hn = keys, values, size
-	return edges, reals
-end
-
--- At custom road weights, merge the walks from all entrances into one cell frontier. On directed grids with
--- no hazard surcharge in the cluster, every local shortcut is just a walk in this same grid. Keep the baked
--- border crossings, including their direction and price. Charged clusters keep the hazard-priced shortcuts.
-local function roadGrid(st, swim, hz, reverse)
-	local first = st.D.nx * st.D.ny * 4096
-	local stride = 2 ^ 20 -- room for base cells and the grid's three-symbol floor count
-	local extra = hz.roadFactor - 1
-	local N, cs = st.C * st.C, st.cs
-	local clusters = {}
-	local function split(id)
-		local offset = id - first
-		return floor(offset / stride), offset % stride
-	end
-	local function enter(id)
-		local k = floor(id / 4096)
-		local cluster = clusters[k]
-		if cluster == nil then
-			local nodes = nodesOf(st, k)
-			if #nodes < 2 or cellFactors(st, hz, k) then
-				clusters[k] = false
-				return nil
-			end
-			local byNode, byID = {}, {}
-			for _, entry in ipairs(nodes) do
-				local node = entrance(st, entry)
-				if node then
-					byID[entry] = first + k * stride + node
-					byNode[node] = byNode[node] or {}
-					byNode[node][#byNode[node] + 1] = entry
-				end
-			end
-			local val, z, at = st.val[k], st.z[k], st.at[k]
-			local step = gridSteps(st, k, reverse, val, z, at)
-			local base, roads = first + k * stride, Grid.roads(st, k)
-			local node, relax
-			local function cost(v, length, override)
-				local entered = reverse and node or v
-				local real = override or length * cs * (val[entered + 1] == 2 and swim or 1)
-				local cell = entered < N and entered or at[entered + 1]
-				local coverage = roads and (roads[entered] or roads[cell]) or 0
-				relax(base + v, real * (1 + extra * (1 - coverage)), real)
-			end
-			cluster = {
-				byID = byID,
-				expand = function(u, visit)
-					node, relax = u, visit
-					local entries = byNode[u]
-					if entries then
-						for _, entry in ipairs(entries) do
-							visit(entry, 0, 0)
-						end
-					end
-					step(u, cost)
-				end,
-			}
-			clusters[k] = cluster
-		end
-		return cluster and cluster.byID[id] or nil
-	end
-	local function expand(id, relax)
-		local k, node = split(id)
-		clusters[k].expand(node, relax)
-	end
-	return { first = first, split = split, enter = enter, expand = expand }
 end
 
 -- The surfaces a point stands on: its snapped node, or for a point without a height every distinct surface within
@@ -952,8 +881,7 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 	local C = st.C
 	local roadsOn = hz and hz.roads and hz.roadFactor ~= 1
 	local offroad = hz and hz.roadFactor or OFFROAD
-	local customRoads = roadsOn and offroad ~= OFFROAD
-	local detailed = customRoads and st.fmt >= 4 and roadGrid(st, swim, hz)
+	local strongRoads = roadsOn and offroad > OFFROAD
 
 	local S, G = trees.S, trees.G
 	local starts, source, sourceReal, sourceVia = connectPoint(st, swim, sk, sc, from, roadsOn, hz)
@@ -1034,16 +962,12 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 		local gen = agen
 		hn = 0
 		local g, distances, parent, stamp, closed = ag, areal, apar, astamp, aclosed
-		if detailed then
-			-- The scheduler's spare abstract search must not keep the detailed grid's cells.
-			g, distances, parent, stamp, closed = {}, {}, {}, {}, {}
-		end
 		-- Encoded drops can cost less than their horizontal span. Settle the shared frontier by cost
 		-- so a cheaper approach can reach a landing before it closes.
 		local function relax(v, gv, rv, fromNode)
 			if stamp[v] ~= gen or gv < g[v] then
 				g[v], distances[v], parent[v], stamp[v] = gv, rv, fromNode, gen
-				push(gv + ((detailed or v == GOAL) and 0 or h(v)), v)
+				push(gv + (v == GOAL and 0 or h(v)), v)
 			end
 		end
 		for id, distance in pairs(source) do
@@ -1054,11 +978,6 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 		end
 		local found = false
 		local u, gu, ru
-		local function step(v, choice, real)
-			if closed[v] ~= gen then
-				relax(v, gu + choice, ru + real, u)
-			end
-		end
 		while hn > 0 do
 			u = pop()
 			if closed[u] ~= gen then
@@ -1069,46 +988,25 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 					break
 				end
 				gu, ru = g[u], distances[u]
-				if detailed and u >= detailed.first then
-					detailed.expand(u, step)
-				else
-					if target[u] then
-						relax(GOAL, gu + target[u], ru + targetReal[u], u)
-					end
-					local ku = floor(u / 4096)
-					nodesOf(st, ku)
-					local adj = adjacent(st, u, roadsOn == true)
-					local ratios = roadsOn and Grid.roadEdges(st, u) or nil
-					local custom, customReal
-					local entry = detailed and detailed.enter(u)
-					if entry then
-						step(entry, 0, 0)
-					elseif customRoads then
-						for e = 1, #adj, 3 do
-							local v = adj[e]
-							if closed[v] ~= gen and floor(v / 4096) == ku then
-								custom, customReal = customRoadEdges(st, swim, u, hz)
-								break
-							end
-						end
-					end
-					for e = 1, #adj, 3 do
-						local v = adj[e]
-						if not (entry and floor(v / 4096) == ku) and closed[v] ~= gen and climbNodes(st, u, v) then
-							nodesOf(st, floor(v / 4096))
-							local yards = adj[e + 2] + (adj[e + 1] - adj[e + 2]) * blend
-							local factor = hz and hazard(st, hz, u, v) or 1
-							if custom and floor(v / 4096) == floor(u / 4096) then
-								if custom[v] then
-									relax(v, gu + custom[v], ru + customReal[v], u)
-								end
-							elseif ratios then
-								local choice, yardsOnRoad =
-									edgeRoad(ratios, (e + 2) / 3, adj[e + 1], adj[e + 2], blend, offroad)
-								relax(v, gu + choice * factor, ru + yardsOnRoad, u)
-							else
-								relax(v, gu + yards * factor, ru + yards, u)
-							end
+				if target[u] then
+					relax(GOAL, gu + target[u], ru + targetReal[u], u)
+				end
+				nodesOf(st, floor(u / 4096))
+				local adj = adjacent(st, u, roadsOn == true)
+				local ratios = roadsOn and Grid.roadEdges(st, u) or nil
+				local strong = strongRoads and Grid.roadEdges(st, u, true) or nil
+				for e = 1, #adj, 3 do
+					local v = adj[e]
+					if closed[v] ~= gen and climbNodes(st, u, v) then
+						nodesOf(st, floor(v / 4096))
+						local yards = adj[e + 2] + (adj[e + 1] - adj[e + 2]) * blend
+						local factor = hz and hazard(st, hz, u, v) or 1
+						if ratios then
+							local choice, yardsOnRoad =
+								edgeRoad(ratios, strong, (e + 2) / 3, adj[e + 1], adj[e + 2], blend, offroad)
+							relax(v, gu + choice * factor, ru + yardsOnRoad, u)
+						else
+							relax(v, gu + yards * factor, ru + yards, u)
 						end
 					end
 				end
@@ -1145,7 +1043,7 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 	local held
 	for _, hop in ipairs(hops) do
 		if hop ~= START and hop ~= GOAL then
-			local k = detailed and hop >= detailed.first and detailed.split(hop) or floor(hop / 4096)
+			local k = floor(hop / 4096)
 			if k ~= held then
 				Grid.Hold(job, st, k)
 				held = k
@@ -1220,12 +1118,7 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 	local R = trees.R
 	for i = #hops, 2, -1 do
 		local a, b = hops[i], hops[i - 1]
-		if detailed and (a >= detailed.first or b >= detailed.first) then
-			-- A detail-to-entrance join is the same position, so it adds no drawing point.
-			if b >= detailed.first then
-				add(detailed.split(b))
-			end
-		elseif a == START and b == GOAL then
+		if a == START and b == GOAL then
 			search(st, sk, swim, directFrom, S, directTo, nil, nil, roadsOn and Grid.roads(st, sk), hz)
 			local nodes = trace(S, directTo, {})
 			addAll(sk, nodes, #nodes, 1, -1)
@@ -1632,8 +1525,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 	local swim, blend = waterPrice(st, waterCost)
 	local roadsOn = hz and hz.roads and hz.roadFactor ~= 1
 	local offroad = hz and hz.roadFactor or OFFROAD
-	local customRoads = roadsOn and offroad ~= OFFROAD
-	local detailed = customRoads and st.fmt >= 4 and roadGrid(st, swim, hz, reverse)
+	local strongRoads = roadsOn and offroad > OFFROAD
 	local starts, source, sourceReal, _, sourceIn, sourceInReal =
 		connectPoint(st, swim, sk, sc, from, roadsOn, hz, reverse)
 	-- A target's connection to its own cluster, made once: false when it stands on no node.
@@ -1802,11 +1694,6 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 		relax(id, cost, seedReal[id])
 	end
 	local u
-	local function step(v, choice, yards)
-		if not closed[v] then
-			relax(v, dist[u] + choice, real[u] + yards)
-		end
-	end
 	while hn > 0 and left > 0 do
 		-- Until the popped node's outgoing edges are relaxed, its key still bounds the frontier.
 		if job then
@@ -1820,8 +1707,6 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 				if job then
 					job.revision = job.revision + 1
 				end
-			elseif detailed and u >= detailed.first then
-				detailed.expand(u, step)
 			else
 				local k = floor(u / 4096)
 				prepare(k)
@@ -1833,41 +1718,24 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 				local adj = reverse and preceding(st, u, roadsOn == true) or adjacent(st, u, roadsOn == true)
 				-- a reverse search over format 2 walks the edges into u, whose ratios are their sources' outbound ones;
 				-- format 1's symmetric graph keeps the outbound list as it shipped
-				local ratios = roadsOn
-						and (reverse and st.fmt >= 2 and Grid.roadEdgesIn(st, u) or Grid.roadEdges(st, u))
-					or nil
-				local custom, customReal
-				local entry = detailed and detailed.enter(u)
-				if entry then
-					-- The endpoint search settled every reachable entrance, including when it stopped at the last one.
-					if dist[u] ~= seed[u] then
-						step(entry, 0, 0)
-					end
-				elseif customRoads then
-					for e = 1, #adj, 3 do
-						local v = adj[e]
-						if not closed[v] and floor(v / 4096) == k then
-							custom, customReal = customRoadEdges(st, swim, u, hz, reverse)
-							break
-						end
+				local ratios, strong
+				if roadsOn then
+					if reverse and st.fmt >= 2 then
+						ratios = Grid.roadEdgesIn(st, u)
+						strong = strongRoads and Grid.roadEdgesIn(st, u, true) or nil
+					else
+						ratios = Grid.roadEdges(st, u)
+						strong = strongRoads and Grid.roadEdges(st, u, true) or nil
 					end
 				end
 				for e = 1, #adj, 3 do
 					local v = adj[e]
-					if
-						not (entry and floor(v / 4096) == k)
-						and not closed[v]
-						and climbNodes(st, reverse and v or u, reverse and u or v)
-					then
+					if not closed[v] and climbNodes(st, reverse and v or u, reverse and u or v) then
 						local yards = adj[e + 2] + (adj[e + 1] - adj[e + 2]) * blend
 						local factor = hz and hazard(st, hz, u, v) or 1
-						if custom and floor(v / 4096) == k then
-							if custom[v] then
-								relax(v, dist[u] + custom[v], real[u] + customReal[v])
-							end
-						elseif ratios then
+						if ratios then
 							local choice, yardsOnRoad =
-								edgeRoad(ratios, (e + 2) / 3, adj[e + 1], adj[e + 2], blend, offroad)
+								edgeRoad(ratios, strong, (e + 2) / 3, adj[e + 1], adj[e + 2], blend, offroad)
 							relax(v, dist[u] + choice * factor, real[u] + yardsOnRoad)
 						else
 							relax(v, dist[u] + yards * factor, real[u] + yards)
@@ -1897,17 +1765,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 			job.radius = huge
 			-- kept only for a goal no target reaches, where it is the small pocket that walks into it
 			if exhausted then
-				local into = closed
-				if detailed then
-					into = {}
-					for id in pairs(closed) do
-						if id >= 0 and id < detailed.first then
-							into[id] = true
-						end
-						tick()
-					end
-				end
-				job.into, job.revision = into, job.revision + 1
+				job.into, job.revision = closed, job.revision + 1
 			end
 		end
 		local keys, values, size = hk, hv, hn
@@ -1985,7 +1843,7 @@ end
 -- water walking, and the preference multiplier a road cell changes. The order is search()'s: the base grid's eight
 -- directions, then the cluster's explicit links, so equal costs settle in the same order and every ratio is unchanged.
 ---@return table<number, number>? flat, table<number, number>?
-local function bakeEdges(st, k, road)
+local function bakeEdges(st, k, road, offroad)
 	local val = grid(st, k)
 	if not val then
 		return nil
@@ -2016,7 +1874,7 @@ local function bakeEdges(st, k, road)
 		local base = v < N and v or at[i]
 		size = size + 4
 		flat[size - 3], flat[size - 2], flat[size - 1], flat[size] =
-			v, step, wet, 1 + (OFFROAD - 1) * (1 - (road[v] or road[base] or 0))
+			v, step, wet, 1 + (offroad - 1) * (1 - (road[v] or road[base] or 0))
 	end
 	local from
 	local function addBase(v, length)
@@ -2141,33 +1999,60 @@ local function bakeSearch(tree, source, targets, left, flat, head, waterWalking)
 	end
 end
 
--- Bake RoadEdges.lua: each entrance graph edge's road ratios, four base64 symbols per non-default edge, or a
--- default run as "=" and its length in two symbols. Only the bake tool calls this.
+-- Bake RoadEdges.lua: each entrance graph edge's ratios at 50% (RoadEdges) and at the strongest preference
+-- (RoadEdgesStrong), four base64 symbols per non-default edge, or a default run as "=" and its length in two
+-- symbols. A strong default edge is one the 1.5 walk serves. Only the bake tool calls this.
 ---@param map number
----@return table<number, string>
+---@return table<number, string> edges, table<number, string> strong
 function Path.BakeRoadEdges(map)
 	Deadline(huge)
 	local st = State(map)
-	local out = {}
+	local out, strongOut = {}, {}
 	if not st then
-		return out
+		return out, strongOut
 	end
-	local function ratioQ(value)
-		local q = floor((value - 1) / (OFFROAD - 1) * 63 + 0.5)
-		if q < 0 then
-			return 0
-		elseif q > 63 then
-			return 63
-		end
-		return q
+	local function ratioQ(value, limit)
+		return floor((min(max(value, 1), limit) - 1) / (limit - 1) * 63 + 0.5)
 	end
-	local function ratio(value)
-		if value < 1 then
-			return 1
-		elseif value > OFFROAD then
-			return OFFROAD
+	-- A walk inside the cluster, by its own search tree. An edge that no walk was found for keeps the default.
+	local function insideQ(tree, target, yards, limit)
+		if not (tree and target) or yards == 0 or not reached(tree, target) then
+			return 63, 0
 		end
-		return value
+		return ratioQ(tree.g[target + 1] / yards, limit), ratioQ(tree.r[target + 1] / yards, limit)
+	end
+	-- A step across the border, by the paint it lands on.
+	local function crossingQ(coverage, yards, limit)
+		return yards == 0 and 63 or ratioQ(1 + (limit - 1) * (1 - coverage), limit), 0
+	end
+	-- Whether the 1.5 walk repriced at ROAD_MAX is within one quantisation step of the walk chosen there.
+	local function served(choiceQ, realQ, strongQ)
+		local real = 1 + realQ / 63 * (OFFROAD - 1)
+		local choice = 1 + choiceQ / 63 * (OFFROAD - 1)
+		return roadChoice(choice, real, ROAD_MAX, OFFROAD) <= 1 + (strongQ + 1) / 63 * (ROAD_MAX - 1)
+	end
+	local function symbol(q)
+		return ALPHABET:sub(q + 1, q + 1)
+	end
+	local function flush(set)
+		while set.defaults > 0 do
+			local n = min(set.defaults, 4095)
+			set[#set + 1] = "=" .. symbol(floor(n / 64)) .. symbol(n % 64)
+			set.defaults = set.defaults - n
+		end
+	end
+	local function put(set, default, a, b, c, d)
+		if default then
+			set.defaults = set.defaults + 1
+			return
+		end
+		flush(set)
+		set.any = true
+		set[#set + 1] = symbol(a) .. symbol(b) .. symbol(c) .. symbol(d)
+	end
+	local function finish(set)
+		flush(set)
+		return set.any and table.concat(set) or nil
 	end
 	-- Every edge asks for the node at one of its ends, and each cross-cluster edge asks after a neighbour's cluster:
 	-- answer each id once so a bake decodes a cluster's grid once, however many edges point into it.
@@ -2184,20 +2069,12 @@ function Path.BakeRoadEdges(map)
 		local nodes = nodesOf(st, k)
 		if #nodes > 0 then
 			local road = Grid.roads(st, k)
-			local flat, head, wet
+			local flat, head, flatStrong, headStrong, wet
 			if road then
-				flat, head = bakeEdges(st, k, road)
+				flat, head = bakeEdges(st, k, road, OFFROAD)
+				flatStrong, headStrong = bakeEdges(st, k, road, ROAD_MAX)
 			end
-			local parts, defaults, any = {}, 0, false
-			local function flush()
-				while defaults > 0 do
-					local n = defaults > 4095 and 4095 or defaults
-					parts[#parts + 1] = "="
-						.. ALPHABET:sub(floor(n / 64) + 1, floor(n / 64) + 1)
-						.. ALPHABET:sub(n % 64 + 1, n % 64 + 1)
-					defaults = defaults - n
-				end
-			end
+			local plain, strong = { defaults = 0 }, { defaults = 0 }
 			for _, u in ipairs(nodes) do
 				local adj = adjacent(st, u)
 				local degree = #adj / 3
@@ -2214,75 +2091,54 @@ function Path.BakeRoadEdges(map)
 						end
 					end
 				end
-				local dry, wetTree
+				local dry, wetTree, dryStrong, wetStrong
 				if left > 0 and flat then
 					if wet == nil then
 						wet = st.swim ~= 1 and wetCluster(st, k)
 					end
-					dry = bakeTrees[1]
-					bakeSearch(dry, uNode, targets, left, flat, head)
 					-- A grid with no water enters every cell at the same cost either way, so one tree answers both.
-					wetTree = wet and bakeTrees[2] or dry
-					if wet then
-						bakeSearch(wetTree, uNode, targets, left, flat, head, true)
+					local function bothWays(first, edges, heads)
+						local onDry = bakeTrees[first]
+						bakeSearch(onDry, uNode, targets, left, edges, heads)
+						if not wet then
+							return onDry, onDry
+						end
+						local onWater = bakeTrees[first + 1]
+						bakeSearch(onWater, uNode, targets, left, edges, heads, true)
+						return onDry, onWater
 					end
+					dry, wetTree = bothWays(1, flat, head)
+					dryStrong, wetStrong = bothWays(3, flatStrong, headStrong)
 				end
 				for e = 1, degree do
 					local v = adj[e * 3 - 2]
 					local c1, c2 = adj[e * 3 - 1], adj[e * 3]
 					local q1, q2, q3, q4
-					if floor(v / 4096) == k then
+					local s1, s2, s3, s4
+					local otherK = floor(v / 4096)
+					if otherK == k then
 						local target = nodeAt(v)
-						if dry and target then
-							if c1 == 0 or not reached(dry, target) then
-								q1, q2 = 63, 0
-							else
-								q1, q2 = ratioQ(ratio(dry.g[target + 1] / c1)), ratioQ(ratio(dry.r[target + 1] / c1))
-							end
-							if c2 == 0 or not reached(wetTree, target) then
-								q3, q4 = 63, 0
-							else
-								q3, q4 =
-									ratioQ(ratio(wetTree.g[target + 1] / c2)), ratioQ(ratio(wetTree.r[target + 1] / c2))
-							end
-						else
-							q1, q2, q3, q4 = 63, 0, 63, 0
-						end
+						q1, q2 = insideQ(dry, target, c1, OFFROAD)
+						q3, q4 = insideQ(wetTree, target, c2, OFFROAD)
+						s1, s2 = insideQ(dryStrong, target, c1, ROAD_MAX)
+						s3, s4 = insideQ(wetStrong, target, c2, ROAD_MAX)
 					else
-						local otherK = floor(v / 4096)
 						local other = Grid.roads(st, otherK)
 						local landing = other and nodeAt(v)
 						local coverage = landing and Grid.roadNode(st, otherK, landing) or 0
-						if c1 == 0 then
-							q1, q2 = 63, 0
-						else
-							q1, q2 = ratioQ(1 + (OFFROAD - 1) * (1 - coverage)), 0
-						end
-						if c2 == 0 then
-							q3, q4 = 63, 0
-						else
-							q3, q4 = ratioQ(1 + (OFFROAD - 1) * (1 - coverage)), 0
-						end
+						q1, q2 = crossingQ(coverage, c1, OFFROAD)
+						q3, q4 = crossingQ(coverage, c2, OFFROAD)
+						s1, s2 = crossingQ(coverage, c1, ROAD_MAX)
+						s3, s4 = crossingQ(coverage, c2, ROAD_MAX)
 					end
-					if q1 == 63 and q2 == 0 and q3 == 63 and q4 == 0 then
-						defaults = defaults + 1
-					else
-						flush()
-						any = true
-						parts[#parts + 1] = ALPHABET:sub(q1 + 1, q1 + 1)
-							.. ALPHABET:sub(q2 + 1, q2 + 1)
-							.. ALPHABET:sub(q3 + 1, q3 + 1)
-							.. ALPHABET:sub(q4 + 1, q4 + 1)
-					end
+					put(plain, q1 == 63 and q2 == 0 and q3 == 63 and q4 == 0, q1, q2, q3, q4)
+					put(strong, served(q1, q2, s1) and served(q3, q4, s3), s1, s2, s3, s4)
 				end
 			end
-			flush()
-			if any then
-				out[k] = table.concat(parts)
-			end
+			out[k], strongOut[k] = finish(plain), finish(strong)
 		end
 	end
-	return out
+	return out, strongOut
 end
 
 -- Eight-direction grid distance is a lower bound even across clusters. Costs omit snapping and height

@@ -30,7 +30,7 @@ end
 
 -- Every table keyed by cluster that is derived from a graph belongs to a cluster whose graph is held and charged.
 local function owned()
-	for _, field in ipairs({ "roadEdges", "roadIn", "graphSize", "inBuilt" }) do
+	for _, field in ipairs({ "roadEdges", "roadIn", "roadStrong", "roadInStrong", "graphSize", "inBuilt" }) do
 		for k in pairs(st[field]) do
 			assert(st.nodes[k] and st.graphUsed[k], field .. " outlived the graph of cluster " .. k)
 		end
@@ -43,7 +43,9 @@ for i = 1, 300 do
 	local nodes = Grid.nodesOf(st, keys[i])
 	if nodes[1] then
 		Grid.roadEdges(st, nodes[1])
+		Grid.roadEdges(st, nodes[1], true)
 		Grid.roadEdgesIn(st, nodes[#nodes])
+		Grid.roadEdgesIn(st, nodes[#nodes], true)
 	end
 end
 local grown = (kept() - before) / 1024
@@ -56,6 +58,7 @@ Path.graphKB = math.huge
 local k = keys[301]
 local nodes = Grid.nodesOf(st, k)
 Grid.roadEdges(st, nodes[#nodes])
+local strong = Grid.roadEdges(st, nodes[#nodes], true)
 local decoded = 0
 for _, id in ipairs(nodes) do
 	if type(st.nadj[id]) == "table" then
@@ -66,7 +69,12 @@ assert(#nodes > 1 and decoded == 1, decoded .. " entrances decoded to read one e
 local offset = 0
 for i, id in ipairs(nodes) do
 	assert(st.roadEdges[k].at[i] == offset, "entrance " .. i .. " reads another entrance's ratios")
+	assert(st.roadStrong[k].at[i] == offset, "entrance " .. i .. " reads another entrance's strong ratios")
 	offset = offset + #Grid.adjacent(st, id) / 3
+end
+assert(#strong == #Grid.adjacent(st, nodes[#nodes]) / 3 * 4, "strong ratios cover every edge")
+for i = 1, #strong do
+	assert(not strong[i] or strong[i] >= 1 and strong[i] <= Grid.ROAD_MAX, strong[i])
 end
 
 -- A reverse search that pauses while another releases its cluster publishes nothing the budget cannot release.

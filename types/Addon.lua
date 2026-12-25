@@ -31,6 +31,7 @@
 ---@field RoadCells table<number, table<number, string>>
 ---@field RoadNodeCoverage table<number, table<number, string>>
 ---@field RoadEdges table<number, table<number, string>>
+---@field RoadEdgesStrong table<number, table<number, string>>
 ---@field SpawnHeights table<number, table<number, string>> spawns over or under another surface (Data/Heights.lua)
 ---@field TownAreas table<number, SPFTownArea> the client's town ground per flight master (Data/TownAreas.lua)
 ---@field ZoneCells table<number, {i0: number, j0: number, columns: string[]}>? the client's zone per 64-yard square (Data/ZoneCells.lua)

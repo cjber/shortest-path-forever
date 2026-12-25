@@ -30,7 +30,7 @@ local function BakeMap(map)
 	local match = assert(loadfile("tools/bake_road_coverage.lua"))()
 	local coverage = match(ns.PathGrid, map, trails[map] or {})
 	ns.RoadNodeCoverage = { [map] = coverage }
-	local edges = ns.Path.BakeRoadEdges(map)
+	local edges, strong = ns.Path.BakeRoadEdges(map)
 	local function writeMap(records, offset)
 		local keys = {}
 		for k in pairs(records) do
@@ -44,6 +44,8 @@ local function BakeMap(map)
 		print("\t},")
 	end
 	writeMap(edges, 1)
+	print("-- strong")
+	writeMap(strong, 1)
 	print("-- coverage")
 	if next(coverage) then
 		writeMap(coverage, 0)
@@ -76,16 +78,23 @@ print("local ns = select(2, ...)")
 print("")
 print("-- stylua: ignore")
 print("ns.RoadEdges = {")
-local coverage = {}
+local edges, strong, coverage = {}, {}, {}
 for i, map in ipairs(MAPS) do
 	local out = children[i]:read("*a")
 	children[i]:close()
 	local body, finished = out:match("^(.*)%-%- end of map (%d+)\n$")
 	assert(tonumber(finished) == map, ("the bake of map %d did not finish"):format(map))
-	local edges, nodes = body:match("^(.*)%-%- coverage\n(.*)$")
-	io.write(edges)
-	coverage[i] = nodes
+	edges[i], strong[i], coverage[i] = body:match("^(.-)%-%- strong\n(.-)%-%- coverage\n(.*)$")
+	assert(edges[i], ("the bake of map %d is missing a table"):format(map))
 end
+io.write(table.concat(edges))
+print("}")
+print("")
+print("-- The same for the walk chosen at the strongest Follow roads preference, 1 + q / 63 * 2. A default edge has no")
+print("-- walk worth more than one step over the one above.")
+print("-- stylua: ignore")
+print("ns.RoadEdgesStrong = {")
+io.write(table.concat(strong))
 print("}")
 print("")
 print("-- Sparse trail overrides matched to Nav surfaces from tools/RoadTrails.lua.")

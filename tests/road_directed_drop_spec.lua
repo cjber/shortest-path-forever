@@ -80,23 +80,24 @@ local Path = ns.Path
 local points, cost = Path.FindSync(42, a, b, false, hz)
 local forward = Path.FindManySync(42, a, { b }, false, false, hz)
 local reverse = Path.FindManySync(42, b, { a }, false, true, hz)
--- Two 8-yard border crossings, the diagonal approach, the 19-yard drop, and the rest of the strip.
-local expected = 2 * 8 + (133 - 67 - 4 + math.sqrt(2)) * cs + 19
+-- Two 8-yard border crossings and the interior cluster edge's stored 524 yards (the default ratios of an
+-- unpainted cluster report the graph edge itself).
+local expected = 2 * 8 + 524
 assert(points and math.abs(forward[1] - expected) < 1e-8 and math.abs(reverse[1] - expected) < 1e-8)
-assert(
-	math.abs(cost - expected) < 1e-8,
-	("drawn route costs %.8f, directed drop route costs %.8f"):format(cost, expected)
-)
+assert(math.abs(cost - expected) < 1e-8, ("drawn route costs %.8f, graph route costs %.8f"):format(cost, expected))
 
 -- Seed on an entrance in the middle cluster. Its endpoint search settles the opposite entrance
 -- and stops before expanding into the side passage. Both local and remote targets still settle.
+-- The local searches do walk the cluster grid: two 8-yard border crossings, the diagonal approach
+-- to the directed drop, the 19-yard drop, and the rest of the strip.
+local dropInterior = (133 - 67 - 4 + math.sqrt(2)) * cs + 19
 for _, inbound in ipairs({ false, true }) do
 	local x = inbound and 133 or 67
 	local last = inbound and 67 or 133
 	local branch = point(last)
 	branch.y = branch.y + cs
 	local costs = Path.FindManySync(42, point(x), { branch, inbound and a or b }, false, inbound, hz)
-	local inside = expected - 16
+	local inside = dropInterior
 	assert(costs[1] and math.abs(costs[1] - inside - cs) < 1e-8, "walk beyond the last seeded entrance")
 	assert(costs[2] and math.abs(costs[2] - inside - 8) < 1e-8, "walk across the last seeded entrance")
 	local state = ns.PathGrid.State(42)
