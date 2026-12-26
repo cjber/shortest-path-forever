@@ -23,10 +23,11 @@ only when that gate or the lint script changes.
 import argparse
 import functools
 import hashlib
+import http.client
 import shlex
 import subprocess
 import sys
-import urllib.error
+import time
 import urllib.request
 from pathlib import Path
 from urllib.parse import urlparse
@@ -254,23 +255,38 @@ def core_main_commit():
     return fields[0]
 
 
+# A short body raises HTTPException, which is not an OSError.
+FETCH_ERRORS = (OSError, http.client.HTTPException)
+# The raw host answers 429 or 503 when many consumers read core at once; both clear within seconds.
+RETRY_DELAYS = (2, 8)
+
+
 def core_main(path):
     commit = core_main_commit()
     if isinstance(commit, OSError):
         raise commit
     url = f"https://raw.githubusercontent.com/cjber/forever-core/{commit}/{source(path)}"
-    with urllib.request.urlopen(url, timeout=60) as response:
-        return response.read()
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            with urllib.request.urlopen(url, timeout=60) as response:
+                return response.read()
+        except FETCH_ERRORS as error:
+            # An HTTP status other than throttling or a server fault will not change on a second try.
+            status = getattr(error, "code", None)
+            if delay is None or (status is not None and status != 429 and status < 500):
+                raise
+            time.sleep(delay)
 
 
 def compare(root, repo, paths, fetch=core_main):
-    failures = []
+    """Return the copies that differ from core, and apart from them the ones core could not be read for."""
+    failures, unread = [], []
     for path in paths:
         display = consumer_path(repo, path)
         try:
             expected = fetch(path)
-        except (OSError, urllib.error.URLError, TimeoutError) as error:
-            failures.append(f"{display}: could not read core main: {error}")
+        except FETCH_ERRORS as error:
+            unread.append(f"{display}: {error}")
             continue
         target = root / display
         if not target.is_file():
@@ -282,7 +298,7 @@ def compare(root, repo, paths, fetch=core_main):
                 f"{display}: consumer {hashlib.sha256(actual).hexdigest()[:12]} "
                 f"core {hashlib.sha256(expected).hexdigest()[:12]}"
             )
-    return failures
+    return failures, unread
 
 
 def main(argv=None, fetch=core_main):
@@ -313,13 +329,18 @@ def main(argv=None, fetch=core_main):
         if not paths and consumer_path(repo, "tools/typecheck.sh") not in touched:
             print(f"No vendored file changed since {arguments.base}.")
             return 0
-    failures = compare(root, repo, paths, fetch)
+    failures, unread = compare(root, repo, paths, fetch)
     gate = root / consumer_path(repo, "tools/typecheck.sh")
     failures += check_gate_invocations(repo, gate.read_text() if gate.is_file() else "", touched, available)
     if failures:
         print("Vendored files differ from forever-core main:\n  " + "\n  ".join(failures))
         print("Change the file in cjber/forever-core, then copy it here with its tools/sync_consumers.py.")
+    if unread:
+        print("Could not read forever-core main; rerun the check for these unchecked files:\n  " + "\n  ".join(unread))
+    if failures:
         return 1
+    if unread:
+        return 2
     print(f"{len(paths)} vendored files match forever-core main.")
     return 0
 
