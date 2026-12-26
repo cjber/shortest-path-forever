@@ -399,6 +399,33 @@ L["The mage can open a portal here."] = "Маг может открыть зде
 L["Thunder Bluff"] = "Громовой Утёс"
 L["Undercity"] = "Подгород"
 
+L["Bottom"] = "Низ" -- mt
+L["Deeprun Tram (Ironforge)"] = "Подземный поезд (Стальгорн)" -- mt
+L["Deeprun Tram (Stormwind)"] = "Подземный поезд (Штормград)" -- mt
+L["Freewind Post"] = "Застава Вольного Ветра" -- mt
+L["Gnomeregan lift"] = "Подъемник Гномрегана" -- mt
+L["Great Lift"] = "Великий Подъемник" -- mt
+L["Level 2"] = "Ярус 2" -- mt
+L["Level 3"] = "Ярус 3" -- mt
+L["Passage to Deeprun Tram (Ironforge)"] = "Проход к Подземному поезду (Стальгорн)" -- mt
+L["Passage to Deeprun Tram (Stormwind)"] = "Проход к Подземному поезду (Штормград)" -- mt
+L["Passage to Ironforge"] = "Проход в Стальгорн" -- mt
+L["Passage to Stormwind"] = "Проход в Штормград" -- mt
+L["Portal to Darnassus"] = "Портал в Дарнас" -- mt
+L["Portal to Rut'theran Village"] = "Портал в деревню Рут'теран" -- mt
+L["Portal to Stormwind"] = "Портал в Штормград" -- mt
+L["Rut'theran Village"] = "Деревня Рут'теран" -- mt
+L["Searing Gorge, east scaffold lift"] =
+	"Тлеющее ущелье, восточный подъемник на лесах" -- mt
+L["Searing Gorge, west scaffold lift"] =
+	"Тлеющее ущелье, западный подъемник на лесах" -- mt
+L["Thunder Bluff, north lift"] = "Громовой Утёс, северный подъемник" -- mt
+L["Thunder Bluff, west lift"] = "Громовой Утёс, западный подъемник" -- mt
+L["Top"] = "Верх" -- mt
+L["Undercity, east lift"] = "Подгород, восточный подъемник" -- mt
+L["Undercity, south lift"] = "Подгород, южный подъемник" -- mt
+L["Undercity, west lift"] = "Подгород, западный подъемник" -- mt
+
 L["Shortest Path Forever"] = "Shortest Path Forever"
 L["Travel to my map pin"] = "Отправиться к моей метке на карте"
 L["Travel to my tracked quest"] = "Отправиться к отслеживаемому заданию"
