@@ -7,9 +7,9 @@ Reads our own bake of the local client (TrinityCore mmtile layout <mm>/MMMM_RR_C
 per ADT) from NAV_MM. The tile bounding box comes from the .mmtile files present (optionally cut to --rows/--cols).
 Every tile with walkable data becomes a cluster. Poly components a player cannot reach are dropped over the whole
 map: those holding none of the map's fixed places (tools/baker/places.lua: flight masters, docks and lift ends, portal
-ends, teleport landings) nor reached by a one-way drop from kept ground, such as the sealed terrain under Stormwind,
-those a place stands on with under MIN_COMPONENT polys (rooftops, treetops, props), and ground a drop reaches that
-no walk on the rasterized grid leaves again.
+ends, teleport landings) nor reached by a one-way drop from kept ground, those a place stands on with under
+MIN_COMPONENT polys (rooftops, treetops, props), and ground no place enters or no walk returns from that the
+rasterized grid holds no way out of, such as the sealed terrain under Stormwind.
 
 Streamed so a continent fits in memory: pass 1 finds the poly components over the whole map with a compact
 union-find; pass 2 rasterizes each tile from the 3x3 tiles around it (in parallel), then drops the pockets no walk
@@ -146,8 +146,8 @@ FLOORS_OF = defaultdict(list)  # cluster -> its floor nodes, by (cell, height)
 LINKED_OF = defaultdict(list)  # cluster -> its nodes with LINKS, sorted
 FLOORS_AT = {}  # cell -> its floor nodes, lowest first
 RASTER_AT = {}  # cell -> its rasterized floor nodes, lowest first: the layers the tiles' links and stands name
-# A pocket no walk leaves is cut from the walk, but a drop, fall or portal still lands a player in it: (value, height)
-# floors by cell mark where it stood, with no step or link out, so an endpoint there snaps to it and is unreachable.
+# A removed pocket a place can enter, by drop, fall or portal: (value, height) floors by cell mark where it stood,
+# with no step or link out, so an endpoint there snaps to it and is unreachable.
 SEALED = defaultdict(list)
 TERRAIN = {}  # cluster -> its terrain field (tools/baker/terrain.py)
 CEILINGS = {}  # cluster -> encoded overhead surfaces
@@ -600,9 +600,9 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
             continue
         if root not in placed:
             POCKET[node] = root
-        elif WALK_HIGH[node] > -math.inf and WALK_LOW[node] == math.inf:
-            # A one-way portal inside a placed component can lead to a landing just as a drop can.
-            # Only its reciprocal group awaits the grid exit check.
+        elif WALK_HIGH[node] == -math.inf or WALK_LOW[node] == math.inf:
+            # A placed component can hold ground no place enters, or a one-way landing with no return walk. The navmesh
+            # can show the first a way out the grid refuses, as a drop into a canal from the ground under Stormwind.
             POCKET[node] = walk.ordinary_group(node)
     big = sorted((size[r] for r in kept), reverse=True)
     print(
@@ -1654,23 +1654,25 @@ def rasterize_tile(rc):
     def pocket_of(pid):
         return polys[pid].get("pocket")
 
+    near_cells = defaultdict(list)  # cell -> the polys within MARGIN of it, in id order, for stacked()
+    # In id order: anchors that tie are kept in the order their portals are read.
+    for pid in sorted(polys) if pockets else ():
+        xs, ys = [q[0] for q in polys[pid]["pts"]], [q[1] for q in polys[pid]["pts"]]
+        for gx in range(
+            max(tx0, math.ceil((min(xs) - MARGIN - X0) / CS) - 1), min(tx1, int((max(xs) + MARGIN - X0) // CS)) + 1
+        ):
+            for gy in range(
+                max(ty0, math.ceil((min(ys) - MARGIN - Y0) / CS) - 1), min(ty1, int((max(ys) + MARGIN - Y0) // CS)) + 1
+            ):
+                near_cells[gx * GH + gy].append(pid)
+
     def stacked(i):
         """The pockets a cell would stand on next, wave by wave, if the pockets it stands on now were removed."""
         gx, gy = divmod(i, GH)
-        box = (X0 + gx * CS - MARGIN, X0 + (gx + 1) * CS + MARGIN, Y0 + gy * CS - MARGIN, Y0 + (gy + 1) * CS + MARGIN)
-        # In id order: anchors that tie are kept in the order their portals are read.
-        near = sorted(
-            pid
-            for pid, poly in polys.items()
-            if min(q[0] for q in poly["pts"]) <= box[1]
-            and max(q[0] for q in poly["pts"]) >= box[0]
-            and min(q[1] for q in poly["pts"]) <= box[3]
-            and max(q[1] for q in poly["pts"]) >= box[2]
-        )
         gone = {pocket_of(pid) for _, _, (pid, _) in layers[i] if pocket_of(pid) is not None}
         waves = []
         while True:
-            kept = {pid: polys[pid] for pid in near if pocket_of(pid) not in gone}
+            kept = {pid: polys[pid] for pid in near_cells[i] if pocket_of(pid) not in gone}
             joined = {u: sorted(w for w in adj.get(u, ()) if w in kept) for u in kept}
             again = rasterize_layers(
                 kept,
@@ -1685,9 +1687,12 @@ def rasterize_tile(rc):
             waves.append(wave)
             gone.update(root for root, _, _ in wave)
 
-    # Each cell that stands on a pocket, with those pockets' groups and what would stand there once they are gone.
+    # Each cell that stands on a pocket, with its surfaces' groups and heights and what would stand there once gone.
     stack = {
-        i: ({pocket_of(pid) for _, _, (pid, _) in layers[i] if pocket_of(pid) is not None}, stacked(i))
+        i: (
+            [(pocket_of(pid), z) for z, _, (pid, _) in layers[i] if pocket_of(pid) is not None],
+            stacked(i),
+        )
         for i in sorted({i for i, _, _ in pockets})
     }
     # Overhead surfaces by (cell, rasterized layer); assemble() encodes them under each floor's final layer.
@@ -1870,31 +1875,81 @@ def trapped(grid, cuts, pocket):
     return set(pocket.values()) - {pocket[u] for u in left}
 
 
-def hidden_pockets(stacks, visible, gone):
-    """The pockets no cell shows that go with the trapped ones, and the sealed markers they leave, as (cell, value, z).
+def entered_groups(grid, cuts, pocket, gone, entered):
+    """The pocket groups a place or a move from ground that stays enters, as a set of group ids.
 
-    A cell that stands on a pocket may hide others in a stack under it, as one-triangle scraps over each other. They
-    lie within a step of the one on the grid, so none has an exit it lacks: once the group on top is gone, the next
-    is as trapped, and finding that out one round at a time cost a rasterization of the tiles round it for each
-    (#1713). stacks maps a cell to (the groups it stands on, the groups each wave of removals would reveal there).
-    A cell whose revealed group still has an exit stays as it is, and the next round reads it. Whole groups only: one
-    with a pocket on the grid elsewhere is judged by trapped(), never by what it hides under."""
-    gone, marks = set(gone), []
-    stage = dict.fromkeys(stacks, 0)
+    pocket maps each pocket node to its group and gone holds the removed groups; entered holds the groups the
+    navmesh reaches from a fixed place. A removed group is entered too when a grid node outside the removed groups
+    moves into one of its nodes, by a step or a one-way link.
+    """
+    removed = {node: root for node, root in pocket.items() if root in gone}
+    found = set(entered)
+    if not removed:
+        return found
+    g = lambda gx, gy: grid[gx * GH + gy]  # noqa: E731
+    box = (0, GW - 1, 0, GH - 1)
+    sources = set()
+    for v in removed:
+        if v >= GW * GH:
+            continue
+        vx, vy = divmod(v, GH)
+        for dx, dy, _ in MOVES:
+            ux, uy = vx + dx, vy + dy
+            if 0 <= ux < GW and 0 <= uy < GH:
+                u = ux * GH + uy
+                if u not in removed and grid[u]:
+                    sources.add(u)
+    for u, targets in LINKS.items():
+        if u not in removed and (u >= GW * GH or grid[u]) and any(v in removed for v in targets):
+            sources.add(u)
+    for u in sources:
+        for v, _ in moves(g, grid, cuts, u, box):
+            if v in removed:
+                found.add(removed[v])
+    return found
+
+
+def hidden_pockets(stacks, visible, gone):
+    """The trapped pockets with the hidden ones that go with them, and the sealed markers the hidden surfaces leave, as
+    (cell, value, z, group).
+
+    A cell that stands on a pocket may hide others in a stack under it, as one-triangle scraps over each other. One
+    within a player's step of what hides it has no exit that lacks: once the group on top is gone, the next is as
+    trapped, and finding that out one round at a time cost a rasterization of the tiles round it for each (#1713).
+    stacks maps a cell to (the (group, height) surfaces it stands on, the (group, height, value) surfaces each wave of
+    removals would reveal there). Whole groups only: one with a pocket on the grid elsewhere, or with a surface further
+    under what hides it, can have an exit of its own, so it waits for trapped() to read it on the grid."""
+    waits = set(visible)
+    for winners, waves in stacks.values():
+        for hiders, wave in zip([winners, *waves], waves, strict=False):
+            waits.update(root for root, z, _ in wave if all(abs(z - h[1]) > PLAYER_STEP for h in hiders))
+    gone, revealed = set(gone), dict.fromkeys(stacks, 0)
     while True:
-        fresh = defaultdict(list)
-        for cell, k in stage.items():
+        fresh = set()
+        for cell, k in revealed.items():
             winners, waves = stacks[cell]
-            while k < len(waves) and (winners if k == 0 else {r for r, _, _ in waves[k - 1]}) <= gone:
+            while k < len(waves) and {h[0] for h in (waves[k - 1] if k else winners)} <= gone:
+                fresh.update(root for root, _, _ in waves[k] if root not in gone and root not in waits)
                 k += 1
-                for root, z, value in waves[k - 1]:
-                    if root not in gone and root not in visible:
-                        fresh[root].append((cell, value, z))
-            stage[cell] = k
+            revealed[cell] = k
         if not fresh:
-            return gone, marks
-        gone.update(fresh)
-        marks += [mark for found in fresh.values() for mark in found]
+            break
+        gone |= fresh
+    return gone, [
+        (cell, value, z, root)
+        for cell, k in revealed.items()
+        for wave in stacks[cell][1][:k]
+        for root, z, value in wave
+        if root in gone
+    ]
+
+
+def sealed_markers(marks, entered):
+    """The sealed markers to keep, as (cell, value, z): only markers of groups a place can enter.
+
+    marks are (cell, value, z, group) from removed pocket surfaces and hidden_pockets.
+    """
+    return [(cell, value, z) for cell, value, z, group in marks if group in entered]
 
 
 def cluster_parts(k):
@@ -3218,13 +3273,22 @@ def main():
         print(f"pockets: {len(set(pocket.values()))} on the grid, {len(gone)} that no walk leaves", flush=True)
         touched = set()
         if gone:
-            # Remove groups with no exit and rebuild every tile whose window held them. Every kept pocket is one a
-            # drop, fall or portal lands in, so each surface it stood on stays as a sealed marker.
-            for node, root in pocket.items():
-                if root in gone:
-                    SEALED[cell_of(node)].append((value_of(grid, node), z_of(node)))
-            for cell, value, z in hidden:
-                SEALED[cell].append((value, array("f", [z])[0]))
+            # Remove groups with no exit and rebuild every tile whose window held them. A removed group a place can
+            # enter leaves its surfaces as sealed markers, so a player who drops or portals in gets an endpoint there;
+            # ground no place enters leaves none.
+            entered = entered_groups(
+                grid,
+                masks,
+                pocket,
+                gone,
+                {root for node, root in POCKET.items() if WALK_HIGH[node] > -math.inf},
+            )
+            marks = [
+                (cell_of(node), value_of(grid, node), z_of(node), root) for node, root in pocket.items() if root in gone
+            ]
+            marks += [(cell, value, array("f", [z])[0], root) for cell, value, z, root in hidden]
+            for cell, value, z in sealed_markers(marks, entered):
+                SEALED[cell].append((value, z))
             for x, root in list(POCKET.items()):
                 if root in gone:
                     SIZE[x] = 0
