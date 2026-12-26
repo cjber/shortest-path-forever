@@ -738,4 +738,77 @@ do
 	_G.CreateColor = makeColor
 end
 
+-- The walk underfoot starts where you stood at the journey's last refresh; the minimap trims it to where you stand
+-- on every draw, and counts its dots from the far end, so they keep their place on the ground as its start follows you.
+do
+	local start, turn, finish = point(0.1, 0.3), point(0.1, 0.7), point(0.3, 0.7)
+	local function underfoot(route, standing, offPath)
+		local buffer = Strokes.New()
+		Strokes.Minimap(buffer, route, minimapView(standing, { offPath = offPath }))
+		return dots(buffer)
+	end
+	local function same(a, b)
+		if #a ~= #b then
+			return false
+		end
+		for i = 1, #a do
+			for k = 1, #a[i] do
+				if not close(a[i][k], b[i][k]) then
+					return false
+				end
+			end
+		end
+		return true
+	end
+	local standing = point(0.1, 0.42)
+	local trimmed = underfoot({ { mode = "walk", points = { start, turn, finish } } }, standing, 0.05)
+	local fresh = underfoot({ { mode = "walk", points = { standing, turn, finish } } }, standing, 0.05)
+	check(#trimmed > 0 and same(trimmed, fresh), "the walk is drawn from where you stand, as a fresh refresh draws it")
+	-- Standing off the walk, or with no reach given, it is drawn whole from its start.
+	local whole = underfoot({ { mode = "walk", points = { start, turn, finish } } }, standing)
+	check(#whole > #trimmed, "no reach, no trim: " .. #whole .. " against " .. #trimmed)
+	local aside = #underfoot({ { mode = "walk", points = { start, turn, finish } } }, point(0.2, 0.42), 0.05)
+	check(aside > #trimmed, "off the walk, it is drawn whole: " .. aside .. " against " .. #trimmed)
+	-- Only the first path is underfoot; a later one keeps its own start.
+	local later = { mode = "walk", points = { point(0.3, 0.7), point(0.3, 0.9) } }
+	check(
+		#underfoot({ { mode = "flight", points = { start, turn } }, later }, point(0.3, 0.8), 0.05)
+			== #underfoot({ { mode = "flight", points = { start, turn } }, later }, point(0.3, 0.8)),
+		"a later walk is not trimmed"
+	)
+	-- Past many short segments since the last refresh, as in combat, where none runs: the ones behind you are not
+	-- drawn, yet still counted, so the dots ahead sit where a fresh refresh puts them.
+	local stale = {}
+	for step = 0, 11 do
+		stale[#stale + 1] = point(0.1, 0.3 + step * 0.01)
+	end
+	stale[#stale + 1], stale[#stale + 2] = turn, finish
+	local passed = underfoot({ { mode = "walk", points = stale } }, standing, 0.05)
+	check(same(passed, fresh), "many segments behind you: " .. #passed .. " dots against " .. #fresh)
+	-- A solid walk is cut at where you stand too.
+	local function lines(route, offPath)
+		local buffer = Strokes.New()
+		Strokes.Minimap(buffer, route, minimapView(standing, { offPath = offPath }))
+		local found = {}
+		for i = 1, buffer.n do
+			found[#found + 1] = { buffer.x1[i], buffer.y1[i], buffer.x2[i], buffer.y2[i] }
+		end
+		return found
+	end
+	ns.db = { routeStyle = "solid" }
+	local cut = lines({ { mode = "walk", points = stale } }, 0.05)
+	local cutFresh = lines({ { mode = "walk", points = { standing, turn, finish } } }, 0.05)
+	local cutWhole = lines({ { mode = "walk", points = stale } })
+	ns.db = nil
+	check(#cut > 0 and same(cut, cutFresh), "a solid walk is drawn from where you stand")
+	local function drawn(found)
+		local total = 0
+		for _, line in ipairs(found) do
+			total = total + math.sqrt((line[3] - line[1]) ^ 2 + (line[4] - line[2]) ^ 2)
+		end
+		return total
+	end
+	check(drawn(cutWhole) > drawn(cut) + 1, "and drawn from its start with no reach given")
+end
+
 print(string.format("strokes_spec: %d checks ok", checks))
