@@ -6,6 +6,10 @@ for _, part in ipairs({ "ui_client.lua", "ui_map.lua" }) do
 	local file = assert(io.open(dir .. "/" .. part))
 	source = source .. file:read("*a")
 	file:close()
+	if part == "ui_client.lua" then
+		-- Benchmarks measure real work, so read a running CPU clock in milliseconds.
+		source = source .. "\n_G.debugprofilestop = function() return os.clock() * 1000 end\n"
+	end
 end
 local driver = assert(loadstring(source .. [[
 ns.Path = actualPath
