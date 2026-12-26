@@ -15,7 +15,7 @@ local secret = setmetatable({}, {
 	end,
 })
 local function frame()
-	local registered = {}
+	local registered, units = {}, {}
 	local f = setmetatable({}, {
 		__index = function(_, key)
 			if key:match("^%u") then
@@ -25,16 +25,24 @@ local function frame()
 	})
 	function f.RegisterEvent(_, event)
 		registered[event] = true
+		units[event] = nil
 	end
-	f.RegisterUnitEvent = f.RegisterEvent
+	function f.RegisterUnitEvent(_, event, unit)
+		registered[event] = true
+		units[event] = unit
+	end
 	function f.UnregisterEvent(_, event)
 		registered[event] = nil
+		units[event] = nil
 	end
 	function f.UnregisterAllEvents()
-		registered = {}
+		registered, units = {}, {}
 	end
 	function f.IsEventRegistered(_, event)
 		return registered[event] == true
+	end
+	function f.RegisteredUnit(_, event)
+		return units[event]
 	end
 	function f:SetScript(name, fn)
 		self[name] = fn
@@ -72,8 +80,10 @@ local function frame()
 	return f
 end
 local function fire(event, ...)
+	local unit = ...
 	for _, f in ipairs(frames) do
-		if f:IsEventRegistered(event) and rawget(f, "OnEvent") then
+		local filter = f:RegisteredUnit(event)
+		if f:IsEventRegistered(event) and (not filter or filter == unit) and rawget(f, "OnEvent") then
 			f:OnEvent(event, ...)
 		end
 	end

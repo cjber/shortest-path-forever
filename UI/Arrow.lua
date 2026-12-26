@@ -665,7 +665,11 @@ local function Create()
 		frame:RegisterEvent("PLAYER_STARTED_TURNING")
 		-- Objectives are live: the client's quest log changes the lines under the arrow and the pin.
 		frame:RegisterEvent("QUEST_LOG_UPDATE")
-		frame:RegisterEvent("UNIT_QUEST_LOG_CHANGED")
+		if frame.RegisterUnitEvent then
+			frame:RegisterUnitEvent("UNIT_QUEST_LOG_CHANGED", "player")
+		else
+			frame:RegisterEvent("UNIT_QUEST_LOG_CHANGED")
+		end
 		Wake()
 	end)
 	frame:SetScript("OnHide", function()
@@ -678,8 +682,11 @@ local function Create()
 		frame.angle = nil
 		frame.behind = false
 	end)
-	frame:SetScript("OnEvent", function(_, event)
+	frame:SetScript("OnEvent", function(_, event, unit)
 		if event == "QUEST_LOG_UPDATE" or event == "UNIT_QUEST_LOG_CHANGED" then
+			if event == "UNIT_QUEST_LOG_CHANGED" and canaccessvalue(unit) and unit and unit ~= "player" then
+				return
+			end
 			frame.linesDirty = true
 			if arrival then
 				ShowArrival(arrival)

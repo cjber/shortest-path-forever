@@ -201,4 +201,16 @@ env.canaccessvalue = function(value)
 end
 assert(ns.StartFollowing("party1"), "a secret answer does not refuse the follow")
 
+-- Restarting after a stop must re-attach the follow driver's OnUpdate so moving members still replan.
+local restarted = journeys
+member = { map = 1, x = 2400, y = -1400 }
+driver.update(1)
+frames()
+assert(journeys == restarted + 1, "a restarted follow still ticks its driver and replans")
+ns.StopFollowing()
+member = { map = 1, x = 2600, y = -1000 }
+driver.update(1)
+frames()
+assert(journeys == restarted + 1, "stopping detaches the follow driver again")
+
 print("follow: ok")
