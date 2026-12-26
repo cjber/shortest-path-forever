@@ -816,8 +816,19 @@ ns.Init(function()
 	-- plans everywhere, Questie icons included, and Shift no longer plans a journey. TomTom's map overlay passes
 	-- LeftButton through; its waypoint gesture uses RightButton.
 	local clicks = CreateFrame("Frame")
-	clicks:RegisterEvent("GLOBAL_MOUSE_DOWN")
-	clicks:SetScript("OnEvent", function(_, _, button)
+	if rawget(_G, "Questie") then
+		clicks:RegisterEvent("GLOBAL_MOUSE_DOWN")
+	else
+		clicks:RegisterEvent("ADDON_LOADED")
+	end
+	clicks:SetScript("OnEvent", function(self, event, button)
+		if event == "ADDON_LOADED" then
+			if rawget(_G, "Questie") then
+				self:UnregisterEvent("ADDON_LOADED")
+				self:RegisterEvent("GLOBAL_MOUSE_DOWN")
+			end
+			return
+		end
 		if button ~= "LeftButton" then
 			return
 		end

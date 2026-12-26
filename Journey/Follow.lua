@@ -45,14 +45,17 @@ local scheduled
 ---@type Frame?
 local driver
 
+---@param _ Frame
+---@param elapsed number
+local function OnUpdate(_, elapsed)
+	ns.FollowTick(elapsed)
+end
+
 local function Driver()
 	if not driver then
 		driver = CreateFrame("Frame", "ShortestPathForeverFollowDriver", UIParent)
-		driver:SetScript("OnUpdate", function(_, elapsed)
-			ns.FollowTick(elapsed)
-		end)
 	end
-	return driver
+	driver:SetScript("OnUpdate", OnUpdate)
 end
 
 -- The member's map and 0-1 coordinates there, or nil while the client cannot say: a member on
@@ -167,13 +170,15 @@ function ns.StartFollowing(unit, throttle)
 	-- The journey was just planned to where they are, so the first refresh waits a full
 	-- throttle rather than firing on the next frame.
 	local seconds = throttle or THROTTLE
+	pending = nil
 	following = { unit = unit, throttle = seconds, waiting = seconds, arrived = false, point = point }
-	Driver()
 	local label = Name()
 	point.label, point.routeTitle = label, label
 	ns.PlayerPicked()
 	ns.StartJourney(point)
-	Driver()
+	if following then
+		Driver()
+	end
 	return true
 end
 

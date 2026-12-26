@@ -229,4 +229,57 @@ ns.db.journeyKey = "alt"
 assert(not nativeClick(map, "click", "RightButton"), "a native entrance leaves Shift-right click alone")
 assert(nativeClick(map, "click", "LeftButton"), "Shift-left routes to a native entrance even if the journey key is Alt")
 assert(ns.JourneyGoal().label == "Native entrance")
+
+-- When WorldMapFrame exposes HookScript, global mouse events are only registered while the map is shown,
+-- and hiding the map restores any armed callback.
+do
+	local hookScripts, mapOpen = {}, false
+	local hookedMap = {
+		IsShown = function()
+			return mapOpen
+		end,
+		HookScript = function(_, name, fn)
+			hookScripts[name] = hookScripts[name] or {}
+			hookScripts[name][#hookScripts[name] + 1] = fn
+		end,
+	}
+	local events
+	local origCreate, origMap = env.CreateFrame, env.WorldMapFrame
+	env.WorldMapFrame = hookedMap
+	env.CreateFrame = function(...)
+		events = origCreate(...)
+		return events
+	end
+	ns.CompanionPins.Install(function()
+		return true
+	end, function()
+		return false
+	end)
+	env.CreateFrame, env.WorldMapFrame = origCreate, origMap
+	assert(
+		not events:IsEventRegistered("GLOBAL_MOUSE_DOWN") and not events:IsEventRegistered("GLOBAL_MOUSE_UP"),
+		"hidden world map leaves global mouse events unregistered"
+	)
+	mapOpen = true
+	for _, fn in ipairs(hookScripts.OnShow or {}) do
+		fn(hookedMap)
+	end
+	assert(
+		events:IsEventRegistered("GLOBAL_MOUSE_DOWN") and events:IsEventRegistered("GLOBAL_MOUSE_UP"),
+		"opening the world map registers global mouse events"
+	)
+	shift, foci = true, { pickup }
+	events:OnEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+	assert(pickup:GetScript("OnClick") ~= OpenMenu, "armed click wraps the companion pin while map is shown")
+	mapOpen = false
+	for _, fn in ipairs(hookScripts.OnHide or {}) do
+		fn(hookedMap)
+	end
+	assert(
+		not events:IsEventRegistered("GLOBAL_MOUSE_DOWN") and not events:IsEventRegistered("GLOBAL_MOUSE_UP"),
+		"hiding the world map unregisters global mouse events"
+	)
+	assert(pickup:GetScript("OnClick") == OpenMenu, "hiding the world map restores any armed companion click")
+end
+
 print("companion marker routing: ok")

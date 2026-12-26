@@ -201,8 +201,30 @@ function Pins.Install(onZone, chatBoxOpen)
 	end
 
 	local events = CreateFrame("Frame")
-	events:RegisterEvent("GLOBAL_MOUSE_DOWN")
-	events:RegisterEvent("GLOBAL_MOUSE_UP")
+
+	local function StartListening()
+		events:RegisterEvent("GLOBAL_MOUSE_DOWN")
+		events:RegisterEvent("GLOBAL_MOUSE_UP")
+	end
+
+	local function StopListening()
+		events:UnregisterEvent("GLOBAL_MOUSE_DOWN")
+		events:UnregisterEvent("GLOBAL_MOUSE_UP")
+		if restoreClick then
+			restoreClick()
+		end
+	end
+
+	-- Companion pins only live on the world map: listen for global clicks only while it is open.
+	if map.HookScript then
+		map:HookScript("OnShow", StartListening)
+		map:HookScript("OnHide", StopListening)
+		if map:IsShown() then
+			StartListening()
+		end
+	else
+		StartListening()
+	end
 	events:SetScript("OnEvent", function(_, event, button)
 		if button ~= "LeftButton" then
 			return

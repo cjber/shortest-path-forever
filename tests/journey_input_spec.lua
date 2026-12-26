@@ -1,4 +1,4 @@
-local handler, destination, mouseEvent, ownClick, canvasClick, canvasPriority, minimapClick
+local handler, destination, mouseEvent, clicksFrame, ownClick, canvasClick, canvasPriority, minimapClick
 local questTrackerMenu, questMapLogMenu
 local alt, overMap, shown = false, true, true
 -- The map's canvas, the shown map's rectangle: 1000 by 700 at 100, 50 in its own space, which is twice the screen's.
@@ -104,17 +104,23 @@ local ns = {
 local env = setmetatable({
 	CreateFrame = function()
 		local listensForRelease = false
+		local registered = {}
 		return {
+			registered = registered,
 			RegisterEvent = function(_, event)
+				registered[event] = true
 				if event == "GLOBAL_MOUSE_UP" then
 					listensForRelease = true
 				end
 			end,
+			UnregisterEvent = function(_, event)
+				registered[event] = nil
+			end,
 			SetSize = function() end,
 			Hide = function() end,
-			SetScript = function(_, event, fn)
+			SetScript = function(self, event, fn)
 				if event == "OnEvent" and not listensForRelease then
-					mouseEvent = fn
+					mouseEvent, clicksFrame = fn, self
 				end
 			end,
 		}
@@ -383,12 +389,15 @@ end
 
 -- With Shift chosen, Alt-click on the map is not a journey gesture: OpenMap's Alt-click deletes its markers, and
 -- other icons keep their own Alt-click (#1050).
+assert(clicksFrame.registered.ADDON_LOADED and not clicksFrame.registered.GLOBAL_MOUSE_DOWN, "waits for Questie")
 alt, shift, destination = true, false, nil
 mouseEvent(nil, "GLOBAL_MOUSE_DOWN", "LeftButton")
 assert(destination == nil, "with Shift chosen, Alt-click off a Questie icon is left to other addons")
 -- The global mouse event still fires over a Questie-owned icon that swallowed canvas clicks.
 local foci = env.GetMouseFoci
 _G.Questie = {}
+mouseEvent(clicksFrame, "ADDON_LOADED", "Questie")
+assert(clicksFrame.registered.GLOBAL_MOUSE_DOWN and not clicksFrame.registered.ADDON_LOADED, "listens for Questie")
 env.GetMouseFoci = function()
 	return { { miniMapIcon = false, data = {}, UiMapID = 1440, x = 40, y = 60 } }
 end
