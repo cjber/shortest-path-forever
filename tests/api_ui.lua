@@ -64,6 +64,17 @@ end
 assert(api.NavigateRoute("Test", stops))
 settle()
 local first = check(1, 4)
+-- Only the minimap's route leaves the pixel grid, so its dots follow the map's sub-pixel scroll; the world map's
+-- route keeps the grid.
+local miniLines = ShortestPathForeverMinimapRoute
+assert(miniLines.used > 0, "the minimap draws the route")
+for i = 1, miniLines.used do
+	assert(miniLines.lines[i].snapToPixelGrid == false and miniLines.underlines[i].snapToPixelGrid == false)
+	assert(miniLines.lines[i].texelSnappingBias == 0 and miniLines.underlines[i].texelSnappingBias == 0)
+end
+for i = 1, first.used do
+	assert(first.lines[i].snapToPixelGrid == nil and first.underlines[i].snapToPixelGrid == nil, "the map keeps the grid")
+end
 -- The journey's tracker block is its own switch. Off leaves the pin, the map line and the minimap route drawing, and
 -- the journey still guided; the departures block answers its own switch.
 local tracker = ShortestPathForeverObjectiveTracker
