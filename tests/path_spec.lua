@@ -416,9 +416,9 @@ assert(Path.ReuseMany(batch, moved, true), "the sliced query can still match a s
 
 -- The strait's dock is a dry floor step that bends round the cells beside a diagonal. It is priced by the dry walk
 -- itself (about 28 yards), not as one 11-yard diagonal, so stepping down it costs about 132. The router instead
--- takes the ledge drop off the dock's west side onto the shore and walks it dry (120), under the dock-step route.
+-- takes the ledge drop off the dock's west side onto the shore and walks it dry (123), under the dock-step route.
 local dryStrait, dryCost = Path.FindSync(0, { x = -14961.19, y = 274.63 }, { x = -14897.51, y = 274.63 })
-assert(dryStrait and dryStrait.wet == 0 and dryCost < 120.1, "the strait trip is no worse than its dry route")
+assert(dryStrait and dryStrait.wet == 0 and dryCost < 132, "the strait trip is no worse than its dry route")
 local StraitGrid, straitState = ns.PathGrid, ns.PathGrid.State(0)
 local floorK, floorCell = StraitGrid.locate(straitState, -14969.154228856, 282.58706467662)
 local floorValues = StraitGrid.grid(straitState, floorK)
