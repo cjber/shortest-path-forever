@@ -14,10 +14,11 @@ addon without `package-as` needs.
 """
 
 import argparse
+import http.client
 import json
 import os
 import sys
-import urllib.error
+import time
 import urllib.request
 from pathlib import Path
 
@@ -38,6 +39,8 @@ EMBED_FLEET = (
     "skillup-forever",
     "tweaks-forever",
 )
+# The raw host answers 429 or 503 now and then; both usually clear within seconds.
+RETRY_DELAYS = (2, 8)
 
 
 class FleetUnreadable(RuntimeError):
@@ -81,15 +84,18 @@ def _get(url, token=None):
     request = urllib.request.Request(url, headers={"User-Agent": "forever-fleet-hold"})
     if token:
         request.add_header("Authorization", f"Bearer {token}")
-    try:
-        with urllib.request.urlopen(request, timeout=30) as response:
-            return response.read().decode("utf-8-sig", "replace")
-    except urllib.error.HTTPError as error:
-        if error.code == 404:
-            return None
-        raise FleetUnreadable(f"{url}: HTTP {error.code}") from None
-    except (OSError, urllib.error.URLError, TimeoutError) as error:
-        raise FleetUnreadable(f"{url}: {error}") from None
+    for delay in (*RETRY_DELAYS, None):
+        try:
+            with urllib.request.urlopen(request, timeout=30) as response:
+                return response.read().decode("utf-8-sig", "replace")
+        except (OSError, http.client.HTTPException) as error:
+            status = getattr(error, "code", None)
+            if status == 404:
+                return None
+            # An HTTP status other than throttling or a server fault will not change on a second try.
+            if delay is None or (status is not None and status != 429 and status < 500):
+                raise FleetUnreadable(f"{url}: HTTP {status}" if status else f"{url}: {error}") from None
+            time.sleep(delay)
 
 
 def remote(repo, branch="main"):
