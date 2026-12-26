@@ -85,6 +85,39 @@ class GraphLegalityTest(unittest.TestCase):
                 _, edges = gen_nav.grid_entrances(grid, cuts)
                 self.assertEqual(edges[(u, v)], (12, gen_nav.CS))
 
+    def test_a_costed_link_does_not_join_two_border_openings(self):
+        # Two border cells with no step between them, joined only by a walk the bake priced up a winding ramp: they
+        # stand at two heights, so their crossings are two openings, not one run with a single entrance (#1754).
+        c = gen_nav.CELLS
+        west = [(c - 1) * c + y for y in (10, 11)]
+        east = [c * c + y for y in (10, 11)]
+        ramp = [(west[0], west[1], 24.0), (west[1], west[0], 24.0)]
+        with self.world(dict.fromkeys(west + east, (1, 0)), links=ramp, nx=2) as (grid, _):
+            cuts = bytearray(len(grid))
+            cuts[east[0]] |= 1 << gen_nav.DIRS[0, 1]
+            cuts[east[1]] |= 1 << gen_nav.DIRS[0, -1]
+            for u in west:
+                cuts[u] |= 1 << gen_nav.DIRS[1, 0]
+            _, edges = gen_nav.grid_entrances(grid, cuts)
+        for u, v in zip(west, east, strict=True):
+            self.assertIn((u, v), edges)
+
+    def test_a_costed_link_beside_a_step_keeps_one_border_opening(self):
+        # A drop between two cells that also share a step leaves them one step apart, so one run.
+        c = gen_nav.CELLS
+        west = [(c - 1) * c + y for y in (10, 11)]
+        east = [c * c + y for y in (10, 11)]
+        drop = [(west[0], west[1], 3.0), (west[1], west[0], 3.0)]
+        with self.world(dict.fromkeys(west + east, (1, 0)), links=drop, nx=2) as (grid, _):
+            cuts = bytearray(len(grid))
+            for side in (west, east):
+                cuts[side[0]] |= 1 << gen_nav.DIRS[0, 1]
+                cuts[side[1]] |= 1 << gen_nav.DIRS[0, -1]
+            for u in west:
+                cuts[u] |= 1 << gen_nav.DIRS[1, 0]
+            _, edges = gen_nav.grid_entrances(grid, cuts)
+        self.assertEqual(sum((u, v) in edges for u, v in zip(west, east, strict=True)), 1)
+
     def test_a_chunk_preserves_disconnected_arms_of_a_dry_border_opening(self):
         c = gen_nav.CELLS
         west = [(c - 1) * c + y for y in (10, 11)]

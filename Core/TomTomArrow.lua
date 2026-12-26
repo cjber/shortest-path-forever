@@ -466,8 +466,54 @@ function ns.OnTomTomArrowVisibilityChanged()
 	syncingVisibility = false
 end
 
+-- TomTom writes the straight distance to its waypoint every frame, and ours moves on at each bend. While Shortest Path
+-- drives the arrow, show the remaining walk and the journey's time left instead (#1802).
+local hookedArrow
+local shownYards, shownText, shownSecond, shownTime
+---@param arrow TomTomCrazyArrowFrame
+local function OnArrowUpdate(arrow)
+	local tomtom = ns.TomTomArrowActive() and ns.RealTomTom()
+	local yards = tomtom and ns.GuideDistance()
+	if not (tomtom and yards) then
+		shownYards, shownSecond = nil, nil
+		return
+	end
+	-- Working out the time left builds the journey's rows, so once a second, as the countdown changes.
+	local second = math.floor(GetTime())
+	if yards ~= shownYards or second ~= shownSecond then
+		shownYards, shownText = yards, tomtom:GetFormattedDistance(yards)
+	end
+	if second ~= shownSecond then
+		shownSecond, shownTime = second, ns.JourneyLeft()
+	end
+	arrow.status:SetText(shownText)
+	if shownTime then
+		arrow.tta:SetText(shownTime)
+	end
+end
+
+local function HookArrowFrame()
+	local frame = TomTomCrazyArrow
+	local tomtom = ns.RealTomTom and ns.RealTomTom()
+	-- An older TomTom without these keeps its own text.
+	if frame and frame ~= hookedArrow and tomtom and tomtom.GetFormattedDistance and frame.status and frame.tta then
+		hookedArrow = frame
+		if not (tomtom.CrazyArrowIsHijacked and tomtom:CrazyArrowIsHijacked()) then
+			frame:HookScript("OnUpdate", OnArrowUpdate)
+		end
+		if type(tomtom.ReleaseCrazyArrow) == "function" then
+			-- An addon that borrows the arrow replaces its OnUpdate script, and giving it back sets TomTom's own: both
+			-- drop our hook.
+			hooksecurefunc(tomtom, "ReleaseCrazyArrow", function() -- taint-ok: TomTom owns this addon table.
+				frame:HookScript("OnUpdate", OnArrowUpdate)
+			end)
+		end
+	end
+end
+
 -- Settings checkbox and late TomTom load both call this.
 function ns.RefreshTomTomArrow()
+	HookArrowFrame()
 	if ns.RealTomTom and ns.RealTomTom() and ns.RefreshTomTomFollow then
 		ns.RefreshTomTomFollow()
 	end
@@ -539,4 +585,5 @@ ns.Init(function()
 			end
 		end)
 	end
+	HookArrowFrame()
 end)

@@ -44,12 +44,17 @@
 ---@field GetClosestWaypoint? fun(self: TomTom): TomTomWaypoint? -- the shim keeps one, so it is the closest
 ---@field SetClosestWaypoint? fun(self: TomTom): TomTomWaypoint? -- points at the closest; the shim's journey already goes there
 ---@field GetDistanceToWaypoint? fun(self: TomTom, waypoint: TomTomWaypoint): number? -- yards from you, on your continent
+---@field GetFormattedDistance? fun(self: TomTom, yards: number): string -- TomTom's own: the distance text in the player's units
 ---@field AddWaypointToCurrentZone? fun(self: TomTom, x: number, y: number, desc?: string): TomTomWaypoint? -- 0-100 coordinates on the map you are on
 
 ---@type TomTom?
 TomTom = nil
 
----@type Frame?
+---@class TomTomCrazyArrowFrame : Frame
+---@field status FontString -- the distance line
+---@field tta FontString -- the arrival estimate
+
+---@type TomTomCrazyArrowFrame?
 TomTomCrazyArrow = nil
 
 -- Polestar (fitzforge/polestar), only as far as Core/TomTom.lua reads it: its own TomTom stand-in, to tell it from

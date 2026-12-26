@@ -7,9 +7,9 @@ Reads our own bake of the local client (TrinityCore mmtile layout <mm>/MMMM_RR_C
 per ADT) from NAV_MM. The tile bounding box comes from the .mmtile files present (optionally cut to --rows/--cols).
 Every tile with walkable data becomes a cluster. Poly components a player cannot reach are dropped over the whole
 map: those holding none of the map's fixed places (tools/baker/places.lua: flight masters, docks and lift ends, portal
-ends, teleport landings) nor reached by a one-way drop from kept ground, such as the sealed terrain under Stormwind,
-those a place stands on with under MIN_COMPONENT polys (rooftops, treetops, props), and ground a drop reaches that
-no walk on the rasterized grid leaves again.
+ends, teleport landings) nor reached by a one-way drop from kept ground, those a place stands on with under
+MIN_COMPONENT polys (rooftops, treetops, props), and ground no place enters or no walk returns from that the
+rasterized grid holds no way out of, such as the sealed terrain under Stormwind.
 
 Streamed so a continent fits in memory: pass 1 finds the poly components over the whole map with a compact
 union-find; pass 2 rasterizes each tile from the 3x3 tiles around it (in parallel), then drops the pockets no walk
@@ -29,6 +29,7 @@ import json
 import math
 import multiprocessing
 import os
+import pickle
 import re
 import subprocess
 import sys
@@ -48,6 +49,7 @@ from baker.geometry import (
     clip_segment,
     downhill_portal,
     height,
+    meets_gates,
     nearest_point2,
     plane,
     point_in_convex,
@@ -85,7 +87,7 @@ MIN_COMPONENT = 500
 DROP_BUCKET = 8.0  # yards: the bucket a drop's ledge and landing find their nearest poly through
 DIRS = {(1, 0): 0, (-1, 0): 1, (0, 1): 2, (0, -1): 3, (1, 1): 4, (1, -1): 5, (-1, 1): 6, (-1, -1): 7}
 WALK_MARK = 2048  # added to a drop record's cost when the link is a dry walk, not a fall
-WALK_SAMPLES = 8  # points along each portal a walk round a corner is measured through
+WALK_SAMPLES = 4  # intervals along each portal the search for a walk's chain of polys tries
 MARGIN = 1.0  # a step between cells may use navmesh this far outside the two cells (yd)
 CLIMB = 3.0  # two surfaces at one point are the same layer within this height (yd)
 ZQ = 2  # base heights are stored to this step (yd)
@@ -137,14 +139,15 @@ NARROW_STEP = "narrow"
 WET_STEP = "wet"
 WET_STEPS = defaultdict(set)  # cluster -> steps without straight dry clearance
 NARROW_STEPS = defaultdict(set)  # cluster -> steps with only centre-line dry clearance
+LANES = 8  # points across a cell the walk round an obstacle may turn at (fall_points)
 STAND_STEPS = 64  # an off-centre standing point is stored to this fraction of a cell on each axis
 STANDS = defaultdict(dict)  # cluster -> {node: (x, y) offset in its cell}, for nodes that stand off the cell centre
 FLOORS_OF = defaultdict(list)  # cluster -> its floor nodes, by (cell, height)
 LINKED_OF = defaultdict(list)  # cluster -> its nodes with LINKS, sorted
 FLOORS_AT = {}  # cell -> its floor nodes, lowest first
 RASTER_AT = {}  # cell -> its rasterized floor nodes, lowest first: the layers the tiles' links and stands name
-# A pocket no walk leaves is cut from the walk, but a drop, fall or portal still lands a player in it: (value, height)
-# floors by cell mark where it stood, with no step or link out, so an endpoint there snaps to it and is unreachable.
+# A removed pocket a place can enter, by drop, fall or portal: (value, height) floors by cell mark where it stood,
+# with no step or link out, so an endpoint there snaps to it and is unreachable.
 SEALED = defaultdict(list)
 TERRAIN = {}  # cluster -> its terrain field (tools/baker/terrain.py)
 CEILINGS = {}  # cluster -> encoded overhead surfaces
@@ -597,9 +600,9 @@ def components(spots, joins=(), lift_stops=(), *, jobs=1):
             continue
         if root not in placed:
             POCKET[node] = root
-        elif WALK_HIGH[node] > -math.inf and WALK_LOW[node] == math.inf:
-            # A one-way portal inside a placed component can lead to a landing just as a drop can.
-            # Only its reciprocal group awaits the grid exit check.
+        elif WALK_HIGH[node] == -math.inf or WALK_LOW[node] == math.inf:
+            # A placed component can hold ground no place enters, or a one-way landing with no return walk. The navmesh
+            # can show the first a way out the grid refuses, as a drop into a canal from the ground under Stormwind.
             POCKET[node] = walk.ordinary_group(node)
     big = sorted((size[r] for r in kept), reverse=True)
     print(
@@ -772,14 +775,25 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
     def accessible(poly, z):
         return can_leave(poly, z) and z <= poly["walk_high"] + 0.01
 
-    def sample(i, pid, point, clipped=False):
+    def droppable(candidate):
+        """Whether layer admission drops a candidate when its cell has a surface that is entered: one nothing leaves."""
+        poly = polys[candidate[3]]
+        return not can_leave(poly, candidate[1]) and poly.get("pocket") is None
+
+    def entered_cell(i):
+        return any(accessible(polys[s[3]], s[1]) for s in surf[i])
+
+    refused = []  # (cell, poly, point, clipped) for samples refused for want of a way in, by a droppable candidate
+
+    def sample(i, pid, point, clipped=False, admitted=False):
         p = polys[pid]
         z = height(p, *point)
-        candidates = surf.get(i, ())
+        candidates = [c for c in surf.get(i, ()) if not (admitted and droppable(c))]
         ground = not (p["steep"] or p["water"])
         reached = accessible(p, z)
         alternate = duplicate = False
-        for _, h, _, other, _, _, is_alternate, is_walled in candidates:
+        for candidate in candidates:
+            _, h, _, other, _, _, is_alternate, is_walled = candidate
             if pid == other and z == h:
                 if not is_walled:
                     return  # same polygon, height, piece and rank: keep its first anchor
@@ -787,6 +801,8 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
             if is_alternate or abs(h - z) >= CLIMB or (ground and polys[other]["steep"]):
                 continue
             if not reached:
+                if droppable(candidate):
+                    refused.append((i, pid, point, clipped))
                 return
             # Only a chosen layer can occupy this interval. A nearby candidate could itself lose
             # to a third surface, leaving room for this reachable anchor.
@@ -809,10 +825,10 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
                 if point_in_convex(c[0], c[1], p["pts"]):
                     surf[gx * GH + gy].append((p["size"], height(p, *c), v, pid, c, False, False, False))
     # Portals per cell: two polys joined by one inside a cell (+ MARGIN) are the same piece of surface there.
+    # A directed portal joins its two polys as much as a two-way one does, whichever id is lower.
+    seam = {(min(u, w), max(u, w)): portal.get((u, w)) or portal[(w, u)] for u, w in portal}
     edges = defaultdict(list)
-    for (u, w), (e1, e2) in portal.items():
-        if w < u:
-            continue
+    for (u, w), (e1, e2) in seam.items():
         gx0 = max(ax0, int((min(e1[0], e2[0]) - MARGIN - X0) // CS))
         gx1 = min(ax1, int((max(e1[0], e2[0]) + MARGIN - X0) // CS))
         gy0 = max(ay0, int((min(e1[1], e2[1]) - MARGIN - Y0) // CS))
@@ -825,20 +841,17 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
     # poly's own height there. The centroid's height is the poly's height somewhere else: on a ramp it misplaced a cell
     # by several yards, and the step beside it read as a climb past 50 degrees, so the Dun Algaz tunnel walked one way
     # only (#1011). The first passage through an empty cell supplies its base candidate.
-    for u in sorted(adj):
-        for w in sorted(adj[u]):
-            if w <= u:
-                continue
-            pu, pw = polys[u], polys[w]
-            e1, e2 = portal[(u, w)]
-            mid = ((e1[0] + e2[0]) / 2, (e1[1] + e2[1]) / 2)
-            for a, b, pid in ((pu["c"], mid, u), (mid, pw["c"], w)):
-                steps = int(math.dist(a[:2], b[:2]) / (CS / 4)) + 1
-                for t in range(steps + 1):
-                    q = (a[0] + (b[0] - a[0]) * t / steps, a[1] + (b[1] - a[1]) * t / steps)
-                    i = at(*q)
-                    if i >= 0:
-                        sample(i, pid, q)
+    for u, w in sorted({(min(a, b), max(a, b)) for a in adj for b in adj[a]}):
+        pu, pw = polys[u], polys[w]
+        e1, e2 = seam[(u, w)]
+        mid = ((e1[0] + e2[0]) / 2, (e1[1] + e2[1]) / 2)
+        for a, b, pid in ((pu["c"], mid, u), (mid, pw["c"], w)):
+            steps = int(math.dist(a[:2], b[:2]) / (CS / 4)) + 1
+            for t in range(steps + 1):
+                q = (a[0] + (b[0] - a[0]) * t / steps, a[1] + (b[1] - a[1]) * t / steps)
+                i = at(*q)
+                if i >= 0:
+                    sample(i, pid, q)
     # A poly covering part of a cell but not its centre is still ground the player stands on in that cell: a stall or
     # a lamp post on a street's cell centre must not leave the cell only the ground under the city (#1046). It anchors
     # on the centroid of its part inside the cell. It can replace a nearby steep layer or add a floor.
@@ -854,6 +867,11 @@ def rasterize_layers(polys, adj, portal, bounds, separation=None, crowded=None):
                 # A reachable clipped polygon supplies its own ground even if the grid removed the floor above it.
                 if c is not None and (i in stood or accessible(p, height(p, *c))):
                     sample(i, pid, c, clipped=True)
+
+    # Admission discards the candidates nothing leaves wherever the cell is entered, so they cannot be why a sample
+    # lost its way in: try those again against the candidates that stay.
+    for i, pid, point, clipped in [r for r in refused if entered_cell(r[0])]:
+        sample(i, pid, point, clipped, admitted=True)
 
     def pieces(ss, i):
         """The piece of surface each of the cell's candidates stands on, as a group number."""
@@ -1008,8 +1026,8 @@ def pick_floor(layers, polys, around, x, y, z, radius):
     return best
 
 
-def dry_segment(polys, adj, portals, pa, a, pb, b):
-    """Follow a straight segment through dry convex polygons in portal order."""
+def dry_segment(polys, adj, portals, pa, a, pb, b, flat=False):
+    """Follow a straight segment through dry convex polygons in portal order, never steep ones when flat."""
     dx, dy = b[0] - a[0], b[1] - a[1]
     squared = dx * dx + dy * dy
     if pa == pb:
@@ -1026,7 +1044,7 @@ def dry_segment(polys, adj, portals, pa, a, pb, b):
         poly = polys[u]
         if poly["steep"]:
             gx, gy = poly["plane"][-2:]
-            if gx * dx + gy * dy > 0.01:
+            if flat or gx * dx + gy * dy > 0.01:
                 continue
         if u == pb:
             return True
@@ -1174,12 +1192,55 @@ def rasterize_tile(rc):
         """What original collision stands between a surface's anchor and another point of its cell: a model's
         "wall", "terrain" the point lies under, or None."""
         z = height(poly, *anchor)
-        end = z if poly["steep"] else height(poly, *point)
-        sample = collision_at(*point)
-        z, end = sample.standing_level(*anchor, z), sample.standing_level(*point, end)
-        if sample.blocks_anchor(anchor, point, z, end):
+        return leg(anchor, z, point, z if poly["steep"] else height(poly, *point))
+
+    def leg(a, za, b, zb):
+        """What original collision stands between two points of a cell, at the heights a walk has there."""
+        sample = collision_at(*b)
+        za, zb = sample.standing_level(*a, za), sample.standing_level(*b, zb)
+        if sample.blocks_anchor(a, b, za, zb):
             return "wall"
-        return "terrain" if sample.buries_floor(anchor, point, z, end) else None
+        return "terrain" if sample.buries_floor(a, b, za, zb) else None
+
+    @cache
+    def round_about(i, pid, anchor):
+        """The points of cell i a walk reaches from a surface's anchor by clear legs, as (point, height): a grid of
+        LANES points across the cell, each on a dry or wet polygon like the anchor's within a step of its height,
+        joined to the neighbours beside it. A walk round an obstacle is these legs, each tested against collision."""
+        poly, z = polys[pid], height(polys[pid], *anchor)
+        gx, gy = divmod(i, GH)
+        nodes = {}
+        for ix in range(LANES):
+            for iy in range(LANES):
+                point = X0 + (gx + (ix + 0.5) / LANES) * CS, Y0 + (gy + (iy + 0.5) / LANES) * CS
+                levels = [
+                    height(other, *point)
+                    for other in polys.values()
+                    if other["water"] == poly["water"] and point_in_convex(*point, other["pts"])
+                ]
+                near = [h for h in levels if abs(h - z) <= PLAYER_STEP]
+                if near:
+                    nodes[ix, iy] = point, min(near, key=lambda h: abs(h - z))
+        reached = {n for n, (point, h) in nodes.items() if not leg(anchor, z, point, h)}
+        todo = list(reached)
+        while todo:
+            ix, iy = todo.pop()
+            for n in ((ix + dx, iy + dy) for dx in (-1, 0, 1) for dy in (-1, 0, 1)):
+                if n in nodes and n not in reached and not leg(*nodes[(ix, iy)], *nodes[n]):
+                    reached.add(n)
+                    todo.append(n)
+        return [nodes[n] for n in sorted(reached)]
+
+    def joined(i, pid, anchor, point):
+        """Whether a walk through cell i joins a surface's anchor to a point of the cell with no collision between
+        its legs: the straight line, or else the legs round whatever stands in it (#1729)."""
+        poly = polys[pid]
+        if not separated(poly, anchor, point):
+            return True
+        if poly["steep"]:
+            return False  # steep ground is crossed downhill only, along the straight line
+        end = height(poly, *point)
+        return any(not leg(*node, point, end) for node in round_about(i, pid, anchor))
 
     def separation(i, poly, anchor):
         return separated(poly, anchor, cell_centre(i))
@@ -1220,7 +1281,7 @@ def rasterize_tile(rc):
             if not part or abs(height(poly, *real) - end[2]) > PLAYER_STEP:
                 continue
             for offset, point in nearest_offsets(i, nearest_point2(*end[:2], part)):
-                if not point_in_convex(*point, poly["pts"]) or separated(polys[pid], anchor, point):
+                if not point_in_convex(*point, poly["pts"]) or not joined(i, pid, anchor, point):
                     continue
                 walk = [(p, real), (p, point), (pid, anchor)]
                 if not landing:
@@ -1279,6 +1340,30 @@ def rasterize_tile(rc):
         _, offset, point = min(clear or points, key=lambda p: (not point_in_convex(*p[2], poly["pts"]), p))
         return point, offset
 
+    def clip_within(boxes):
+        """The part of a portal inside any of boxes, as its two farthest clipped ends (overlapping boxes touch, so the
+        parts join into one); None when it reaches none."""
+
+        def inside(p, q):
+            clipped = [c for c in (clip_segment(p, q, box=box) for box in boxes) if c is not None]
+            if len(clipped) < 2:
+                return clipped[0] if clipped else None
+            ends = [e for c in clipped for e in c]
+            return max(((e, f) for e in ends for f in ends), key=lambda ef: math.dist(*ef))
+
+        return inside
+
+    def step_clip(i, j):
+        """A step belongs to its two cells (+ MARGIN), not to the bounding box of the pair: a diagonal's box holds two
+        more cells, and a walk round through them is the two orthogonal steps those cells own, not this one, which
+        would take the whole detour for one cell's price (#1108)."""
+        return clip_within(
+            [
+                (X0 + gx * CS - MARGIN, X0 + (gx + 1) * CS + MARGIN, Y0 + gy * CS - MARGIN, Y0 + (gy + 1) * CS + MARGIN)
+                for gx, gy in (divmod(i, GH), divmod(j, GH))
+            ]
+        )
+
     def linked(i, start, j, end):
         """Is there a navmesh path from a (poly, point) of cell i to one of cell j inside the two cells (+ MARGIN)?
 
@@ -1290,23 +1375,7 @@ def rasterize_tile(rc):
         steep = polys[pa]["steep"] or polys[pb]["steep"]
         if pa == pb and (not steep or height(polys[pb], *b) <= height(polys[pa], *a) + 0.01):
             return True
-        # The step belongs to its two cells (+ MARGIN), not to the bounding box of the pair: a diagonal's box holds two
-        # more cells, and a walk round through them is the two orthogonal steps those cells own, not this one, which
-        # would take the whole detour for one cell's price (#1108).
-        squares = [
-            (X0 + gx * CS - MARGIN, X0 + (gx + 1) * CS + MARGIN, Y0 + gy * CS - MARGIN, Y0 + (gy + 1) * CS + MARGIN)
-            for gx, gy in (divmod(i, GH), divmod(j, GH))
-        ]
-
-        def inside(p, q):
-            """The part of portal p-q inside either cell: the two parts touch (the cells and margins overlap), so the
-            ends of the whole are the two farthest of the clipped ends. None when it reaches neither."""
-            clipped = [c for c in (clip_segment(p, q, box=cell) for cell in squares) if c is not None]
-            if len(clipped) < 2:
-                return clipped[0] if clipped else None
-            ends = [e for c in clipped for e in c]
-            return max(((e, f) for e in ends for f in ends), key=lambda ef: math.dist(*ef))
-
+        inside = step_clip(i, j)
         # Steep anchors go through the search below, which holds them to the downhill rule: a shortcut that joined
         # one poly or two neighbours outright let a flat cell climb onto the steep face beside it, and the step was
         # taken as written, up the mountain outside Ironforge's gate (#1011).
@@ -1386,12 +1455,99 @@ def rasterize_tile(rc):
             if tile == rc:
                 falls.append(fall)
 
+    def dry_walk(start, end, inside):
+        """The shortest dry walk in yards from one (poly, point) to another through the portal parts inside() keeps,
+        or None when no walk over flat dry ground joins them there."""
+        (pa, a), (pb, b) = start, end
+        if any(polys[p]["water"] or polys[p]["steep"] for p in (pa, pb)):
+            return None
+        a, b = a[:2], b[:2]
+        # A clear straight line is the shortest walk there is, and most steps have one.
+        if pa == pb or dry_segment(polys, adj, portal, pa, a, pb, b, flat=True):
+            return math.dist(a, b)
+        clipped, samples = {}, {}
+
+        def portal_samples(u, v):
+            key = u, v
+            if key not in samples:
+                ends = inside(*portal[key])
+                clipped[key] = ends
+                samples[key] = (
+                    None
+                    if ends is None
+                    else [
+                        tuple(ends[0][i] + (ends[1][i] - ends[0][i]) * t / WALK_SAMPLES for i in (0, 1))
+                        for t in range(WALK_SAMPLES + 1)
+                    ]
+                )
+            return samples[key]
+
+        # Most pairs the cells do not join have no walk at all: a flood over the polys says so without the search.
+        reached, frontier = {pa}, [pa]
+        while frontier and pb not in reached:
+            u = frontier.pop()
+            for v in adj.get(u, ()):
+                if v not in reached and not (polys[v]["water"] or polys[v]["steep"]) and portal_samples(u, v):
+                    reached.add(v)
+                    frontier.append(v)
+        if pb not in reached:
+            return None
+
+        # A search over points along each portal picks the chain; the pull below measures it exactly. A
+        # midpoint alone misread a portal clipped to a corner as a cheap crossing and hid the real chain (#1754).
+        before = {(pa, a): None}
+        best = {(pa, a): 0.0}
+        queue = [(math.dist(a, b), 0.0, pa, a)]
+        finished = None
+        finish_cost = math.inf
+        while queue:
+            estimate, spent, u, at = heapq.heappop(queue)
+            if spent != best.get((u, at)) or estimate >= finish_cost:
+                continue
+            if u == pb:
+                total = spent + math.dist(at, b)
+                if total < finish_cost:
+                    finish_cost, finished = total, (u, at)
+                continue
+            for v in adj.get(u, ()):
+                if polys[v]["water"] or polys[v]["steep"]:
+                    continue
+                points = portal_samples(u, v)
+                if points is None:
+                    continue
+                for q in points:
+                    reach = spent + math.dist(at, q)
+                    key = v, q
+                    if reach < best.get(key, math.inf):
+                        best[key] = reach
+                        before[key] = (u, at)
+                        heapq.heappush(queue, (reach + math.dist(q, b), reach, v, q))
+        gates, state = [], finished
+        while before[state] is not None:
+            previous = before[state]
+            gates.append(clipped[previous[0], state[0]])
+            state = previous
+        gates.reverse()
+
+        # The shortest walk through ordered gates bends only at their ends. Shortest path over those ends, a leg
+        # joining two when its straight line meets each gate between in turn: unlike a funnel's left and right, that
+        # holds for gates in line with each other, doubled at a tile border or on another floor (#1754).
+        ends = [(0, a), *((n, end) for n, gate in enumerate(gates, 1) for end in gate), (len(gates) + 1, b)]
+        shortest = [0.0]
+        for n, at in ends[1:]:
+            reach = math.inf
+            for spent, (m, bend) in zip(shortest, ends, strict=False):
+                total = spent + math.dist(bend, at)
+                if m < n and total < reach and meets_gates(bend, at, gates[m : n - 1]):
+                    reach = total
+            shortest.append(reach)
+        return shortest[-1]
+
     def walk_round(i, la, j, lb):
         """The dry walk between two surfaces that the two cells themselves do not hold, as its length in yards, or
         None: a floor's dock or stair can bend through the cells beside a diagonal, and no orthogonal step of the
         grid describes it. It is priced by the walk itself, through flat dry ground in the pair's bounding box, not
         as one diagonal."""
-        (pa, a), (pb, b) = layers[i][la][2], layers[j][lb][2]
         (xi, yi), (xj, yj) = divmod(i, GH), divmod(j, GH)
         box = (
             X0 + min(xi, xj) * CS - MARGIN,
@@ -1399,51 +1555,7 @@ def rasterize_tile(rc):
             Y0 + min(yi, yj) * CS - MARGIN,
             Y0 + (max(yi, yj) + 1) * CS + MARGIN,
         )
-        if any(polys[p]["water"] or polys[p]["steep"] for p in (pa, pb)):
-            return None
-        # The shortest chain of polys, by the walk through the middle of each portal; then the shortest line through
-        # that chain's portals, each sampled along its length (#1446).
-        before, best, queue = {pa: None}, {pa: (0.0, a[:2])}, [(0.0, pa)]
-        done = set()
-        while queue:
-            spent, u = heapq.heappop(queue)
-            if u in done:
-                continue
-            done.add(u)
-            if u == pb:
-                break
-            at = best[u][1]
-            for v in adj.get(u, ()):
-                if v in done or polys[v]["water"] or polys[v]["steep"]:
-                    continue
-                ends = clip_segment(*portal[(u, v)], box=box)
-                if ends is None:
-                    continue
-                mid = ((ends[0][0] + ends[1][0]) / 2, (ends[0][1] + ends[1][1]) / 2)
-                reach = spent + math.dist(at, mid)
-                if v not in best or reach < best[v][0]:
-                    best[v] = (reach, mid)
-                    before[v] = u
-                    heapq.heappush(queue, (reach, v))
-        if pb not in done:
-            return None
-        gates, v = [], pb
-        while before[v] is not None:
-            ends = clip_segment(*portal[(before[v], v)], box=box)
-            gates.append(
-                [
-                    (
-                        ends[0][0] + (ends[1][0] - ends[0][0]) * t / WALK_SAMPLES,
-                        ends[0][1] + (ends[1][1] - ends[0][1]) * t / WALK_SAMPLES,
-                    )
-                    for t in range(WALK_SAMPLES + 1)
-                ]
-            )
-            v = before[v]
-        reach = [(0.0, a[:2])]
-        for gate in [*reversed(gates), [b[:2]]]:
-            reach = [min((d + math.dist(p, q), q) for d, p in reach) for q in gate]
-        return reach[0][0]
+        return dry_walk(layers[i][la][2], layers[j][lb][2], clip_within([box]))
 
     masks = bytearray(CELLS * CELLS)
     floors, links = [], []
@@ -1456,7 +1568,7 @@ def rasterize_tile(rc):
             if len(surfaces) > 1:
                 floors.append((i, [(v, z) for z, v, _ in surfaces[1:]]))
             local = (gx - tx0) * CELLS + gy - ty0
-            for d, (dx, dy, _) in enumerate(MOVES):
+            for d, (dx, dy, length) in enumerate(MOVES):
                 jx, jy = gx + dx, gy + dy
                 if not (0 <= jx < GW and 0 <= jy < GH):
                     continue
@@ -1469,6 +1581,20 @@ def rasterize_tile(rc):
                             if walked is not None:
                                 links.append((i, layers[i][la][0], j, layers[j][lb][0], Walk(walked)))
                             continue
+                        if la or lb:
+                            # A layered step can climb a ramp that winds inside its two cells: the walk proves the
+                            # link, and its detour past the anchors' straight line is what the step costs on top of
+                            # the grid's own (#1754). Only a detour of half a cell or more is a ramp. An anchor can
+                            # stand that far off the line a walker takes across several cells, so a shorter detour
+                            # is the anchor's, and charging it on every step of a stair adds up to yards nobody walks.
+                            start, end = surfaces[la][2], layers[j][lb][2]
+                            walked = dry_walk(start, end, step_clip(i, j))
+                            if walked is not None:
+                                detour = walked - math.dist(start[1], end[1])
+                                if detour >= CS / 2:
+                                    cost = length * CS + detour
+                                    links.append((i, layers[i][la][0], j, layers[j][lb][0], Walk(cost)))
+                                    continue
                         restriction = None
                         if land:
                             pa, anchor_a = surfaces[la][2]
@@ -1524,6 +1650,51 @@ def rasterize_tile(rc):
         for z, _, (pa, _) in layers.get(i, ())
         if polys[pa].get("pocket") is not None
     ]
+
+    def pocket_of(pid):
+        return polys[pid].get("pocket")
+
+    near_cells = defaultdict(list)  # cell -> the polys within MARGIN of it, in id order, for stacked()
+    # In id order: anchors that tie are kept in the order their portals are read.
+    for pid in sorted(polys) if pockets else ():
+        xs, ys = [q[0] for q in polys[pid]["pts"]], [q[1] for q in polys[pid]["pts"]]
+        for gx in range(
+            max(tx0, math.ceil((min(xs) - MARGIN - X0) / CS) - 1), min(tx1, int((max(xs) + MARGIN - X0) // CS)) + 1
+        ):
+            for gy in range(
+                max(ty0, math.ceil((min(ys) - MARGIN - Y0) / CS) - 1), min(ty1, int((max(ys) + MARGIN - Y0) // CS)) + 1
+            ):
+                near_cells[gx * GH + gy].append(pid)
+
+    def stacked(i):
+        """The pockets a cell would stand on next, wave by wave, if the pockets it stands on now were removed."""
+        gx, gy = divmod(i, GH)
+        gone = {pocket_of(pid) for _, _, (pid, _) in layers[i] if pocket_of(pid) is not None}
+        waves = []
+        while True:
+            kept = {pid: polys[pid] for pid in near_cells[i] if pocket_of(pid) not in gone}
+            joined = {u: sorted(w for w in adj.get(u, ()) if w in kept) for u in kept}
+            again = rasterize_layers(
+                kept,
+                joined,
+                {(u, w): portal[(u, w)] for u in kept for w in joined[u]},
+                (gx, gx, gy, gy),
+                separation if MAPS else None,
+            ).get(i, ())
+            wave = [(pocket_of(pid), z, v) for z, v, (pid, _) in again if pocket_of(pid) is not None]
+            if not wave:
+                return waves
+            waves.append(wave)
+            gone.update(root for root, _, _ in wave)
+
+    # Each cell that stands on a pocket, with its surfaces' groups and heights and what would stand there once gone.
+    stack = {
+        i: (
+            [(pocket_of(pid), z) for z, _, (pid, _) in layers[i] if pocket_of(pid) is not None],
+            stacked(i),
+        )
+        for i in sorted({i for i, _, _ in pockets})
+    }
     # Overhead surfaces by (cell, rasterized layer); assemble() encodes them under each floor's final layer.
     overhead = {}
     if owned_collision is not None:
@@ -1560,7 +1731,7 @@ def rasterize_tile(rc):
                     ends += [((j, None, end[0]), end) for end in crowded.get(j, ())]
                     beside += [to for to, end in ends if linked(i, street, j, end) and linked(j, end, i, street)]
                 streets.append(((i, None, street[0]), beside))
-    return rc, vals, zs, floors, links, masks, terrain, pockets, stands, overhead, streets
+    return rc, vals, zs, floors, links, masks, terrain, pockets, stands, overhead, streets, stack
 
 
 def step_ok(grid, cuts, ux, uy, vx, vy):
@@ -1702,6 +1873,83 @@ def trapped(grid, cuts, pocket):
                 left.add(u)
                 out.append(u)
     return set(pocket.values()) - {pocket[u] for u in left}
+
+
+def entered_groups(grid, cuts, pocket, gone, entered):
+    """The pocket groups a place or a move from ground that stays enters, as a set of group ids.
+
+    pocket maps each pocket node to its group and gone holds the removed groups; entered holds the groups the
+    navmesh reaches from a fixed place. A removed group is entered too when a grid node outside the removed groups
+    moves into one of its nodes, by a step or a one-way link.
+    """
+    removed = {node: root for node, root in pocket.items() if root in gone}
+    found = set(entered)
+    if not removed:
+        return found
+    g = lambda gx, gy: grid[gx * GH + gy]  # noqa: E731
+    box = (0, GW - 1, 0, GH - 1)
+    sources = set()
+    for v in removed:
+        if v >= GW * GH:
+            continue
+        vx, vy = divmod(v, GH)
+        for dx, dy, _ in MOVES:
+            ux, uy = vx + dx, vy + dy
+            if 0 <= ux < GW and 0 <= uy < GH:
+                u = ux * GH + uy
+                if u not in removed and grid[u]:
+                    sources.add(u)
+    for u, targets in LINKS.items():
+        if u not in removed and (u >= GW * GH or grid[u]) and any(v in removed for v in targets):
+            sources.add(u)
+    for u in sources:
+        for v, _ in moves(g, grid, cuts, u, box):
+            if v in removed:
+                found.add(removed[v])
+    return found
+
+
+def hidden_pockets(stacks, visible, gone):
+    """The trapped pockets with the hidden ones that go with them, and the sealed markers the hidden surfaces leave, as
+    (cell, value, z, group).
+
+    A cell that stands on a pocket may hide others in a stack under it, as one-triangle scraps over each other. One
+    within a player's step of what hides it has no exit that lacks: once the group on top is gone, the next is as
+    trapped, and finding that out one round at a time cost a rasterization of the tiles round it for each (#1713).
+    stacks maps a cell to (the (group, height) surfaces it stands on, the (group, height, value) surfaces each wave of
+    removals would reveal there). Whole groups only: one with a pocket on the grid elsewhere, or with a surface further
+    under what hides it, can have an exit of its own, so it waits for trapped() to read it on the grid."""
+    waits = set(visible)
+    for winners, waves in stacks.values():
+        for hiders, wave in zip([winners, *waves], waves, strict=False):
+            waits.update(root for root, z, _ in wave if all(abs(z - h[1]) > PLAYER_STEP for h in hiders))
+    gone, revealed = set(gone), dict.fromkeys(stacks, 0)
+    while True:
+        fresh = set()
+        for cell, k in revealed.items():
+            winners, waves = stacks[cell]
+            while k < len(waves) and {h[0] for h in (waves[k - 1] if k else winners)} <= gone:
+                fresh.update(root for root, _, _ in waves[k] if root not in gone and root not in waits)
+                k += 1
+            revealed[cell] = k
+        if not fresh:
+            break
+        gone |= fresh
+    return gone, [
+        (cell, value, z, root)
+        for cell, k in revealed.items()
+        for wave in stacks[cell][1][:k]
+        for root, z, value in wave
+        if root in gone
+    ]
+
+
+def sealed_markers(marks, entered):
+    """The sealed markers to keep, as (cell, value, z): only markers of groups a place can enter.
+
+    marks are (cell, value, z, group) from removed pocket surfaces and hidden_pockets.
+    """
+    return [(cell, value, z) for cell, value, z, group in marks if group in entered]
 
 
 def cluster_parts(k):
@@ -1992,12 +2240,23 @@ def grid_entrances(grid, cuts, jobs=1):
     near = {}
 
     def beside(a, b):
-        """Whether nodes a and b of one cluster are the same or one step apart, either way."""
+        """Whether nodes a and b of one cluster are the same or one step apart, either way. A costed link (a drop, a
+        hop, a walk the bake priced round a corner or up a winding ramp) joins two heights, not a step (#1754), unless a
+        grid step joins the same two cells too."""
+
+        def grid_step(x, v):
+            if x >= GW * GH or v >= GW * GH:
+                return False
+            (ux, uy), (vx, vy) = divmod(x, GH), divmod(v, GH)
+            return (vx - ux, vy - uy) in DIRS and step_walkable(g, grid, cuts, ux, uy, vx, vy)
+
         if a == b:
             return True
         for x, y in ((a, b), (b, a)):
             if x not in near:
-                near[x] = {v for v, _ in moves(g, grid, cuts, x, cluster_box(cluster_of_cell(x)))}
+                costed = {v for v, cost in LINKS.get(x, {}).items() if cost is not None}
+                box = cluster_box(cluster_of_cell(x))
+                near[x] = {v for v, _ in moves(g, grid, cuts, x, box) if v not in costed or grid_step(x, v)}
             if y in near[x]:
                 return True
         return False
@@ -2954,12 +3213,18 @@ def main():
     grid, masks = bytearray(GW * GH), bytearray(GW * GH)
     BASE_Z.frombytes(bytes(4 * GW * GH))
     order = sorted(TILES, key=ORD.__getitem__)
-    tiles = {}  # rc -> (floors, links, pocket surfaces, stands, crowded streets, overhead), from rasterize_tile
+    # rc -> [floors, links, pocket surfaces, stands, crowded streets, overhead, stacks] from rasterize_tile, each
+    # pickled: a forked worker's garbage collector touches every live object, so each worker would copy them all.
+    tiles = {}
+
+    def raw(part):
+        return (pickle.loads(t[part]) for t in tiles.values())
+
     tile_of = sorted((base, rc) for rc, base in BASE.items())
 
     def raster(todo):
         with multiprocessing.get_context("fork").Pool(jobs) as pool:  # workers inherit the pass-1 globals
-            for n, (rc, vals, zs, tf, tl, tile_masks, terrain, pockets, stands, overhead, streets) in enumerate(
+            for n, (rc, vals, zs, tf, tl, tile_masks, terrain, pockets, stands, overhead, streets, stack) in enumerate(
                 pool.imap(rasterize_tile, todo, chunksize=2)
             ):
                 kx, ky = divmod(cluster_of_tile(*rc), NY)
@@ -2974,50 +3239,63 @@ def main():
                     TERRAIN[cluster_of_tile(*rc)] = terrain
                 links = RawLinks()
                 links.extend(tl)
-                tiles[rc] = (tf, links, pockets, stands, streets, overhead)
+                tiles[rc] = [pickle.dumps(x, -1) for x in (tf, links, pockets, stands, streets, overhead, stack)]
                 if (n + 1) % 100 == 0:
                     print(f"  rasterized {n + 1}/{len(todo)} tiles", flush=True)
 
     def assemble():
         reset_floors()
         assemble_floors(
-            [f for t in tiles.values() for f in t[0]],
-            (x for t in tiles.values() for x in t[1]),
+            chain.from_iterable(raw(0)),
+            chain.from_iterable(raw(1)),
             directed=True,
             sealed=SEALED,
         )
-        for t in tiles.values():
-            for i, la, offset in t[3]:
-                STANDS[cluster_of_cell(i)][RASTER_AT[i][la - 1] if la else i] = offset
+        for i, la, offset in chain.from_iterable(raw(3)):
+            STANDS[cluster_of_cell(i)][RASTER_AT[i][la - 1] if la else i] = offset
         CEILINGS.clear()
-        for rc, t in tiles.items():
-            CEILINGS[cluster_of_tile(*rc)] = encode_ceilings(final_ceilings(t[5]))
+        for rc, overhead in zip(tiles, raw(5), strict=True):
+            CEILINGS[cluster_of_tile(*rc)] = encode_ceilings(final_ceilings(overhead))
 
     raster(order)
     while True:
         assemble()
         pocket = {}
-        for t in tiles.values():
-            for c, z, root in t[2]:
-                node = surface_node(c, z)
-                if node is not None:
-                    pocket[node] = root
-        gone = trapped(grid, masks, pocket)
+        for c, z, root in chain.from_iterable(raw(2)):
+            node = surface_node(c, z)
+            if node is not None:
+                pocket[node] = root
+        gone, hidden = hidden_pockets(
+            {cell: stack for stacks in raw(6) for cell, stack in stacks.items()},
+            set(pocket.values()),
+            trapped(grid, masks, pocket),
+        )
         print(f"pockets: {len(set(pocket.values()))} on the grid, {len(gone)} that no walk leaves", flush=True)
         touched = set()
         if gone:
-            # Remove groups with no exit and rebuild every tile whose window held them. Every kept pocket is one a
-            # drop, fall or portal lands in, so each surface it stood on stays as a sealed marker.
-            for node, root in pocket.items():
-                if root in gone:
-                    SEALED[cell_of(node)].append((value_of(grid, node), z_of(node)))
+            # Remove groups with no exit and rebuild every tile whose window held them. A removed group a place can
+            # enter leaves its surfaces as sealed markers, so a player who drops or portals in gets an endpoint there;
+            # ground no place enters leaves none.
+            entered = entered_groups(
+                grid,
+                masks,
+                pocket,
+                gone,
+                {root for node, root in POCKET.items() if WALK_HIGH[node] > -math.inf},
+            )
+            marks = [
+                (cell_of(node), value_of(grid, node), z_of(node), root) for node, root in pocket.items() if root in gone
+            ]
+            marks += [(cell, value, array("f", [z])[0], root) for cell, value, z, root in hidden]
+            for cell, value, z in sealed_markers(marks, entered):
+                SEALED[cell].append((value, z))
             for x, root in list(POCKET.items()):
                 if root in gone:
                     SIZE[x] = 0
                     del POCKET[x]
                     touched.add(tile_of[bisect.bisect_right(tile_of, (x, (math.inf, math.inf))) - 1][1])
         else:
-            joining = join_parts(grid, masks, (x for t in tiles.values() for x in t[4]), jobs)
+            joining = join_parts(grid, masks, chain.from_iterable(raw(4)), jobs)
             print(f"crowded streets: {len(joining)} more join ground the grid cannot", flush=True)
             if not joining:
                 break

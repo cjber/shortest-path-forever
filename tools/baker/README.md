@@ -112,8 +112,10 @@ The Python generator builds HPA* graphs and 8-yard grids from Detour polygons. I
 floors, drops underwater floors, and stores directed costs for ordinary swimming and walking on water.
 Ground a player cannot reach is removed over the supplied crop or map: every disconnected component that holds
 none of the map's fixed places with a height (flight masters, docks and lift ends, portal ends and teleport landings,
-read from `Data/` by `places.lua`), such as the sealed terrain under Stormwind, and small components such as
-rooftops. A dry boarding lip within a walking cell and a step of a lift stop is kept regardless of component size.
+read from `Data/` by `places.lua`), and small components such as rooftops. Ground in a kept component that
+no place enters, or that has no return walk, stays only where the grid holds a way out of it: a mountaintop with a way
+down stays, the sealed terrain under Stormwind goes. A dry boarding lip within a walking cell and a step of a lift
+stop is kept regardless of component size.
 Inside each ADT, overlapping open edges at Recast's subtile seams become portals when both ends are within a
 player step. A crop holding no fixed place is refused, and a crop has different global pruning from a continent;
 compare identical bounds when measuring.

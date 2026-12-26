@@ -39,6 +39,8 @@ def point_in_convex(px, py, pts):
             sign = s
         elif s != sign:
             return False
+    if sign == 0:  # in line with an outline of no width: inside only between its ends
+        return all(min(q[a] for q in pts) - 1e-9 <= v <= max(q[a] for q in pts) + 1e-9 for a, v in ((0, px), (1, py)))
     return True
 
 
@@ -60,6 +62,29 @@ def clip_segment(a, b, box):
         if t0 > t1:
             return None
     return ((a[0] + t0 * dx, a[1] + t0 * dy), (a[0] + t1 * dx, a[1] + t1 * dy))
+
+
+def meets_gates(a, b, gates, slack=0.01):
+    """Whether the straight way from a to b meets every segment in gates in their order. A mesh rounds the two sides of
+    a shared edge apart, hence the slack in yards."""
+    reached = 0.0
+    for p, q in gates:
+        length = math.dist(p, q)
+        ux, uy = ((q[0] - p[0]) / length, (q[1] - p[1]) / length) if length else (1.0, 0.0)
+        last = 1.0
+        # Along the gate and across it: the part of the way within slack of the gate, no earlier than the last one met.
+        for x, y, far in ((ux, uy, length), (-uy, ux, 0.0)):
+            at = (a[0] - p[0]) * x + (a[1] - p[1]) * y
+            step = (b[0] - a[0]) * x + (b[1] - a[1]) * y
+            if abs(step) < 1e-12:
+                if not -slack <= at <= far + slack:
+                    return False
+                continue
+            t0, t1 = sorted(((-slack - at) / step, (far + slack - at) / step))
+            reached, last = max(reached, t0), min(last, t1)
+        if reached > last:
+            return False
+    return True
 
 
 def lerp(p, q, t):
