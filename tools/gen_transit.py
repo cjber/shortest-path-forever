@@ -14,7 +14,7 @@ from collections import defaultdict
 from itertools import pairwise
 
 from gen_routes import BUILD, CACHE, ROOT, STOP, db2, download
-from instance_doors import forever_doors
+from instance_doors import INSTANCE_EXITS, exit_height, forever_doors
 from personal_teleports import personal_teleports
 
 try:
@@ -146,30 +146,6 @@ SKYBORNE_PORTALS = [
         "seconds": 5,
     },
 ]
-# Each instance's classic-db areatrigger_teleport exit, whose landing gives its corpse-point door its height. 189 has
-# four wing exits onto one court (602, 604, 606 and 608); 608 is paired. Heightless: 329 and 349 (no exit row lands at
-# the door), and 429, 469, 509 and 531 (their exits land somewhere other than the corpse point).
-INSTANCE_EXITS = {
-    33: 194,  # Shadowfang Keep - Exiting
-    34: 503,  # Stormwind stockades - Exiting
-    36: 119,  # Deadmines - Exiting
-    43: 226,  # The Barrens - Wailing Caverns
-    47: 242,  # Razorfen Kraul - Exiting
-    48: 259,  # Blackfathom Deeps Instance Start
-    70: 288,  # Uldaman - Exiting
-    90: 322,  # Gnomeregan Instance Start
-    109: 448,  # Altar of Atal'Hakkar (Sunken Temple) - Exiting
-    129: 444,  # Razorfen Downs Instance Start
-    189: 608,  # Scarlet Monestary Library - Exiting
-    209: 922,  # Zul'Farrak - Exiting
-    229: 1470,  # Blackrock Spire - Exiting
-    230: 1472,  # Blackrock Depths - Exiting
-    249: 1064,  # Onyxia's Lair - Exiting
-    289: 2568,  # Scholomance - Exiting
-    309: 3930,  # Zul'Gurub - Exiting
-    389: 2226,  # Ragefire Chasm - Exiting
-    409: 2890,  # Molten Core Entrance, Inside
-}
 
 
 def classicdb(refresh=False, offline=False):
@@ -704,9 +680,7 @@ def entrances(triggers, instance_triggers, maps, assignments, teleports):
     """Where a goal inside a dungeon or raid is reached from: [instance map] = its door on a walkable continent.
 
     The door's XY is the instance's corpse point in the client's Map table: where a ghost is sent to walk back in,
-    outside the door on the walking map. A corpse-point door paired in INSTANCE_EXITS takes its height from that
-    classic-db areatrigger_teleport landing, and raises ValueError when the trigger is missing from classic-db, its
-    landing is not on the door's continent, or the client's AreaTrigger table places it on another map; an unpaired
+    outside the door on the walking map. A door paired in INSTANCE_EXITS takes its exit's height; an unpaired
     door has no height. An instance without a corpse point (Naxxramas) takes the AreaTrigger that classic-db's
     areatrigger_teleport sends into it from a continent, the lowest ID where there are several. A door that is on no
     outdoor zone map is left out rather than guessed."""
@@ -721,23 +695,8 @@ def entrances(triggers, instance_triggers, maps, assignments, teleports):
             and not instance["MapName_lang"].startswith("<")
         ):
             door = {"name": instance["MapName_lang"], "map": corpse, "x": round(x, 2), "y": round(y, 2)}
-            exit_id = INSTANCE_EXITS.get(target)
-            if exit_id is not None:
-                landing = teleports.get(exit_id)
-                if landing is None:
-                    raise ValueError(f"{instance['MapName_lang']}: missing classic-db exit trigger {exit_id}")
-                if landing["map"] != corpse:
-                    raise ValueError(
-                        f"{instance['MapName_lang']}: exit trigger {exit_id} lands on map "
-                        f"{landing['map']}, not {corpse}"
-                    )
-                row = triggers.get(exit_id)
-                if row and int(row["ContinentID"]) != target:
-                    raise ValueError(
-                        f"{instance['MapName_lang']}: exit trigger {exit_id} is on map "
-                        f"{row['ContinentID']}, not {target}"
-                    )
-                door["z"] = landing["z"]
+            if target in INSTANCE_EXITS:
+                door["z"] = exit_height(target, door, triggers, teleports)
             result[target] = door
     for trigger, target in sorted(instance_triggers.items()):
         row, instance = triggers.get(trigger), maps.get(target)
