@@ -27,7 +27,7 @@ local function Place(instance)
 	if not entrance then
 		return nil
 	end
-	local door = { map = entrance.map, x = entrance.x, y = entrance.y }
+	local door = { map = entrance.map, x = entrance.x, y = entrance.y, z = entrance.z }
 	local location = ns.Locate and ns.Locate(door)
 	if not location then
 		return nil

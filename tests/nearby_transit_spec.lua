@@ -140,6 +140,11 @@ assert(nearby(trainer) == seconds and #path.probes == beforeRide + 2, "both ride
 local footSeconds = nearby(candidateAt(35))
 assert(math.abs(footSeconds - 5) < 0.001, ("the nearby trainer takes %.3fs, expected five"):format(footSeconds))
 assert(#path.batches == beforeWalks + 1, "a walking row only measures its direct walk")
+-- A dungeon door keeps its own height: the journey walks there, whatever spawn stands above it.
+local entrance = candidateAt(45)
+entrance.entrance, entrance.world.z = 70, 20
+nearby(entrance)
+assert(path.batches[#path.batches].targets[1].z == 20, "a door's walk is measured to the door the journey goes to")
 
 driver.move({ map = 1, x = 12, y = 0, z = here.z })
 local rank = rankCandidate(trainer, { [trainer] = 7058 }, function()

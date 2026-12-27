@@ -9,7 +9,7 @@ local timers, trackingMenus, journeys = {}, {}, {}
 local DOOR_ZONES = { [800] = "Westfall", [200] = "The Barrens", [100] = "Silverpine Forest" }
 -- Instance doors (Data/Portals.lua ns.Entrances): two on the player's continent and one on the other.
 local ENTRANCES = {
-	[36] = { name = "Deadmines", map = 1, x = 800, y = 800 },
+	[36] = { name = "Deadmines", map = 1, x = 800, y = 800, z = 25 },
 	[43] = { name = "Wailing Caverns", map = 1, x = 200, y = 900 },
 	[33] = { name = "Shadowfang Keep", map = 2, x = 100, y = 100 },
 }
@@ -252,6 +252,7 @@ assert(
 local places = ns.NearbyServices.Index()
 local deadmines = assert((places["entrance:36"] or {})[1], "the door is a place like any other")
 assert(deadmines.name == "The Deadmines", "the client's name for the instance map")
+assert(deadmines.world.z == 25, "the door keeps its height, so its walk is measured to the right floor")
 assert((places["entrance:43"] or {})[1].name == "Wailing Caverns", "the data's name when the client has none")
 assert(
 	ns.NearbyServices.Detail("entrance:36", deadmines, "") == "Westfall",
