@@ -1,9 +1,15 @@
 -- Instance entrances (Data/Portals.lua ns.Entrances): a goal inside a dungeon or raid is planned to its door. Each
 -- door must stand on its continent's walking map, where a walk reaches it, in the outdoor zone the instance is in.
-local ns = {}
+local ns = { Docks = {}, Routes = {} }
 assert(loadfile("tools/load_nav.lua"))(0)
 assert(loadfile("tools/load_nav.lua"))(1)
-for _, file in ipairs({ "Data/Portals.lua", "Routing/PathGrid.lua", "Routing/Path.lua", "Routing/PathJobs.lua" }) do
+for _, file in ipairs({
+	"Data/Transports.lua",
+	"Data/Portals.lua",
+	"Routing/PathGrid.lua",
+	"Routing/Path.lua",
+	"Routing/PathJobs.lua",
+}) do
 	assert(loadfile(file))("ShortestPathForever", ns)
 end
 -- The zone map each instance's door is in (UiMap IDs: Barrens 1413, Westfall 1436, Searing Gorge 1427, ...).
@@ -48,14 +54,35 @@ for instance, door in pairs(ns.Entrances) do
 	assert(inZone, door.name .. "'s door is in its zone")
 	-- A walk from 40 yards off, on whichever side has ground, reaches the door.
 	local reached
-	for _, offset in ipairs({ { 40, 0 }, { -40, 0 }, { 0, 40 }, { 0, -40 } }) do
-		reached = reached or ns.Path.FindSync(door.map, { x = door.x + offset[1], y = door.y + offset[2] }, door)
+	if instance == 90 then
+		-- Gnomeregan's door stands below its lift: walk there from the lift's bottom dock.
+		reached = ns.Path.FindSync(door.map, ns.Docks[1016], door)
+	else
+		for _, offset in ipairs({ { 40, 0 }, { -40, 0 }, { 0, 40 }, { 0, -40 } }) do
+			reached = reached or ns.Path.FindSync(door.map, { x = door.x + offset[1], y = door.y + offset[2] }, door)
+		end
 	end
 	assert(reached, door.name .. "'s door is reached on the walking map")
 end
 assert(count == 27, "the classic dungeons and raids and Forever's Shaper's Terrace have doors")
--- A corpse-point door has no height; Naxxramas, with no corpse point, takes its AreaTrigger and its height.
-assert(not ns.Entrances[36].z and ns.Entrances[533].z, "only a trigger door has a height")
+-- A corpse-point door takes its height from its exit landing; without one it stays heightless. Naxxramas, with no
+-- corpse point, takes its AreaTrigger and its height.
+assert(ns.Entrances[36].z and ns.Entrances[533].z, "doors with an exit or trigger have a height")
+for _, instance in ipairs({ 329, 349, 429, 469, 509, 531 }) do
+	assert(not ns.Entrances[instance].z, ns.Entrances[instance].name .. " has no exit landing")
+end
+
+-- A walk from Thelsamar or the Loch Modan trogg cave ends on Uldaman's door floor, not the mountain above it.
+for _, from in ipairs({
+	{ x = -5421.91, y = -2930.01 },
+	{ x = -6167.007, y = -3028.25 },
+}) do
+	local door = ns.Entrances[70]
+	local points = assert(ns.Path.FindSync(door.map, from, door), "Uldaman's door is reached")
+	local last = points[#points]
+	local surface = last.z or last.ground
+	assert(door.z and surface and math.abs(surface - door.z) <= 10, "the walk to Uldaman ends on the door's floor")
+end
 
 -- The door stop is built once, for a journey to a place inside the instance and for a Nearby services row alike.
 ns.L = setmetatable({}, {

@@ -4,6 +4,7 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
+		{ name = "nikileg", what = "Walks to dungeon doors under hills end at the door" },
 		{ name = "kolick123", what = "Follow the current walk with a trail of lights on the ground ahead" },
 		{ name = "icouldonlygetthisname", what = "Follow Zygor only while the guide window is open" },
 		{ name = "icouldonlygetthisname", what = "Follow Zygor to the step's goal, not its route hop" },
