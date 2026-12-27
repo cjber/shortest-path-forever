@@ -6,18 +6,17 @@
 FOREVER_DOORS = {10557: 3001}
 
 # Each instance's classic-db areatrigger_teleport exit, whose landing gives its corpse-point door its height. 189 has
-# four wing exits onto one court (602, 604, 606 and 608); 608 is paired. Heightless: 329 and 349 (no exit row lands at
-# the door), and 429, 469, 509 and 531 (their exits land somewhere other than the corpse point).
+# four wing exits onto one court (602, 604, 606 and 608); 608 is paired. Heightless: 48 and 109 (the walking
+# map has no floor at their exits, 259 and 448), 329 and 349 (no exit row lands at the door), and 429, 469, 509 and 531
+# (their exits land somewhere other than the corpse point).
 INSTANCE_EXITS = {
     33: 194,  # Shadowfang Keep - Exiting
     34: 503,  # Stormwind stockades - Exiting
     36: 119,  # Deadmines - Exiting
     43: 226,  # The Barrens - Wailing Caverns
     47: 242,  # Razorfen Kraul - Exiting
-    48: 259,  # Blackfathom Deeps Instance Start
     70: 288,  # Uldaman - Exiting
     90: 322,  # Gnomeregan Instance Start
-    109: 448,  # Altar of Atal'Hakkar (Sunken Temple) - Exiting
     129: 444,  # Razorfen Downs Instance Start
     189: 608,  # Scarlet Monestary Library - Exiting
     209: 922,  # Zul'Farrak - Exiting

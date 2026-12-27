@@ -12,6 +12,11 @@ for _, file in ipairs({
 }) do
 	assert(loadfile(file))("ShortestPathForever", ns)
 end
+-- The surface a walk arrives on. Its last point only repeats the height asked for, so read the one before it.
+local function Approach(points)
+	local point = points[#points - 1]
+	return point.z or point.ground
+end
 -- The zone map each instance's door is in (UiMap IDs: Barrens 1413, Westfall 1436, Searing Gorge 1427, ...).
 local ZONES = {
 	[33] = 1421, -- Shadowfang Keep: Silverpine Forest
@@ -63,13 +68,14 @@ for instance, door in pairs(ns.Entrances) do
 		end
 	end
 	assert(reached, door.name .. "'s door is reached on the walking map")
+	assert(not door.z or math.abs(Approach(reached) - door.z) <= 10, door.name .. "'s height is on the walking map")
 end
 assert(count == 27, "the classic dungeons and raids and Forever's Shaper's Terrace have doors")
 -- A corpse-point door takes its height from its exit landing; without one it stays heightless. Naxxramas, with no
 -- corpse point, takes its AreaTrigger and its height.
 assert(ns.Entrances[36].z and ns.Entrances[533].z, "doors with an exit or trigger have a height")
-for _, instance in ipairs({ 329, 349, 429, 469, 509, 531 }) do
-	assert(not ns.Entrances[instance].z, ns.Entrances[instance].name .. " has no exit landing")
+for _, instance in ipairs({ 48, 109, 329, 349, 429, 469, 509, 531 }) do
+	assert(not ns.Entrances[instance].z, ns.Entrances[instance].name .. " has no height")
 end
 
 -- A walk from Thelsamar or the Loch Modan trogg cave ends on Uldaman's door floor, not the mountain above it.
@@ -79,9 +85,7 @@ for _, from in ipairs({
 }) do
 	local door = ns.Entrances[70]
 	local points = assert(ns.Path.FindSync(door.map, from, door), "Uldaman's door is reached")
-	local last = points[#points]
-	local surface = last.z or last.ground
-	assert(door.z and surface and math.abs(surface - door.z) <= 10, "the walk to Uldaman ends on the door's floor")
+	assert(math.abs(Approach(points) - 210) <= 10, "the walk to Uldaman arrives on the door's floor")
 end
 
 -- The door stop is built once, for a journey to a place inside the instance and for a Nearby services row alike.
@@ -112,6 +116,7 @@ local boss = {
 	details = { "Slay the boss" },
 }
 local door = assert(ns.EntranceStop(36, boss), "the door is built from the entrance data")
+assert(door.z == ns.Entrances[36].z, "the journey's stop keeps the door's height")
 assert(
 	door.map == ns.Entrances[36].map and door.x == ns.Entrances[36].x and door.y == ns.Entrances[36].y,
 	"the door stands on its continent at the entrance's own point"

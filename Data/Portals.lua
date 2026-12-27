@@ -79,7 +79,7 @@ ns.Portals = {
 -- Instance entrances: a goal on a dungeon or raid map is planned to its door. [instance map] = the door
 -- on a walkable continent: the Map table's corpse point (where a ghost walks back in), its height from the
 -- paired classic-db areatrigger_teleport exit in INSTANCE_EXITS; an unpaired door has no height. Without a
--- corpse point the door is the AreaTrigger classic-db sends into the instance. zones: the outdoor UiMaps
+-- corpse point the door is the AreaTrigger that leads into the instance. zones: the outdoor UiMaps
 -- whose region holds it.
 
 -- stylua: ignore
@@ -119,7 +119,6 @@ ns.Entrances = {
 		map = 1,
 		x = 4249.12,
 		y = 748.39,
-		z = -24.857,
 		zones = {
 			1439, 1440, 1448,
 		},
@@ -135,7 +134,7 @@ ns.Entrances = {
 		},
 	},
 	[90] = { name = "Gnomeregan", map = 0, x = -5162.66, y = 931.6, z = 257.177, zones = { 1426 } },
-	[109] = { name = "Sunken Temple", map = 0, x = -10170.1, y = -3995.97, z = -112.185, zones = { 1435 } },
+	[109] = { name = "Sunken Temple", map = 0, x = -10170.1, y = -3995.97, zones = { 1435 } },
 	[129] = {
 		name = "Razorfen Downs",
 		map = 1,

@@ -912,7 +912,7 @@ def main():
         "-- Instance entrances: a goal on a dungeon or raid map is planned to its door. [instance map] = the door",
         "-- on a walkable continent: the Map table's corpse point (where a ghost walks back in), its height from the",
         "-- paired classic-db areatrigger_teleport exit in INSTANCE_EXITS; an unpaired door has no height. Without a",
-        "-- corpse point the door is the AreaTrigger classic-db sends into the instance. zones: the outdoor UiMaps",
+        "-- corpse point the door is the AreaTrigger that leads into the instance. zones: the outdoor UiMaps",
         "-- whose region holds it.",
         "",
     ]
