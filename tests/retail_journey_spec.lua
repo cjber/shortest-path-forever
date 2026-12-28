@@ -261,6 +261,18 @@ ns.StartJourney(goal)
 update()
 update()
 assert(not target and cast.wait == 6000, "a cooling teleport has no flight arrow")
+local arrival = nextPlan
+nextPlan = function()
+	tick = tick + ns.Path.budget
+	ns.Path.Checkpoint()
+	return arrival()
+end
+outdoors = false -- nothing connects to the landing
+event("SPELL_UPDATE_COOLDOWN")
+update()
+assert(select(3, ns.JourneyInfo()), "a cooldown event keeps the teleport step up while it replans")
+update()
+outdoors, nextPlan = true, arrival
 here = spot(landing.x + 40, landing.y)
 update()
 assert(select(4, ns.JourneyInfo()) == 1, "a teleport needs its actual landing")
@@ -315,4 +327,49 @@ nextPlan = nil
 here.map = 530
 update()
 assert(not target and not select(3, ns.JourneyInfo()), "a different portal replans from the observed world")
+
+-- The real planner copies places into its own nodes, so take its plan out of the portal room.
+for _, path in ipairs({ "Transport/Model", "Routing/Savings", "Routing/PlanBounds", "Routing/Planner" }) do
+	loadModule(path)
+end
+local out
+for id, edge in ipairs(ns.Portals) do
+	if edge.kind == "passage" and edge.from.waypoint == 8 and edge.to.waypoint == 9 then
+		out = { [id] = edge }
+		passage = edge
+	end
+end
+ns.PlanContext.Options = function(from, to)
+	return {
+		from = from,
+		to = to,
+		now = 0,
+		flightRegion = ns.RetailFlightRegion,
+		flySpeed = 36,
+		portals = out,
+		taxiKnown = {},
+		anchors = {},
+		teleports = {},
+		teleportReady = {},
+		teleportState = {},
+		partyPortals = {},
+	}
+end
+local function leave()
+	outdoors = false
+	stand(passage.from)
+	ns.StartJourney(spot(-8800, 600))
+	update()
+	assert(#select(3, ns.JourneyInfo()).legs == 2 and target.x == passage.to.x, "leave the room first")
+	outdoors = true
+end
+leave()
+stand(passage.to)
+update()
+assert(select(4, ns.JourneyInfo()) == 2 and target == ns.JourneyGoal(), "outdoors at the exit starts the flight")
+leave()
+stand({ x = passage.to.x + 60, y = passage.to.y })
+update()
+update()
+assert(target == ns.JourneyGoal() and #select(3, ns.JourneyInfo()).legs == 1, "a missed exit replans from outdoors")
 print("retail_journey_spec: ok")

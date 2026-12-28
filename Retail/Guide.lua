@@ -50,15 +50,15 @@ local function AtGoal(here)
 	return Distance(here, goal) <= ns.db.arrivalDistance and Read(IsOutdoors()) == true and Landed()
 end
 
--- A few passages lead almost straight down, so standing near one end is standing near both. One end is outdoors
--- and the other is not, which tells them apart.
+-- A few passages lead almost straight down, so standing near one end is standing near both. Only the outdoor end
+-- has a flight region, which tells them apart.
 local function Through(here, leg)
 	if Distance(leg.from, leg.to) > 2 * ns.Defaults.arrivalDistance then
 		return Near(here, leg.to) and not Near(here, leg.from)
 	end
 	return Near(here, leg.to)
 		and Distance(here, leg.to) < Distance(here, leg.from)
-		and Read(IsOutdoors()) == (leg.to.region ~= nil)
+		and Read(IsOutdoors()) == (region(leg.to) ~= nil)
 end
 
 local function Connected(here, point)
@@ -297,6 +297,7 @@ local function Advance(here)
 				local edge = ns.Portals[leg.portal] or ns.RetailPassages[(leg.portal or 0) - #ns.Portals]
 				dirty = dirty
 					or here.map ~= leg.from.map
+					or Connected(here, leg.to)
 					or (here.uiMapID ~= origin.uiMapID and here.uiMapID ~= (edge and edge.uiMapID))
 			elseif leg.mode == "portal" or not Connected(here, leg.from) then
 				dirty = true
@@ -353,7 +354,9 @@ driver:SetScript("OnUpdate", function(_, delta)
 		end
 	end
 	if dirty or job then
-		if not job and (plan or bearing) and not Connected(here, plan and plan.legs[index].to or goal) then
+		-- A teleport leads somewhere unconnected by design, so its step stays up while a new plan is found.
+		local leg = plan and plan.legs[index]
+		if not job and (leg and not leg.teleport or bearing) and not Connected(here, leg and leg.to or goal) then
 			plan, bearing, loading = nil, false, true
 			ns.RefreshRetailGuide()
 		end
