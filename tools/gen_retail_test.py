@@ -81,7 +81,7 @@ class RetailTest(unittest.TestCase):
             11: (3, 10, 0, 1),  # zone
             12: (3, 11, 0, 1),  # city
             13: (3, 10, 0, 2),  # no flight
-            14: (3, 10, 1, 3),  # another world
+            114: (3, 10, 1, 3),  # another world
             15: (3, 10, 2, 4),  # instance
             16: (3, 10, 0, 0),  # no area
         }
@@ -91,7 +91,8 @@ class RetailTest(unittest.TestCase):
                 i: {"ContinentID": world, "MountFlags": 13 if i == 2 else 15} for i, world in enumerate((0, 0, 1, 2), 1)
             },
             "UiMap": {
-                i: {"Type": kind, "ParentUiMapID": parent, "System": 0} for i, (kind, parent, _, _) in maps.items()
+                i: {"Type": kind, "ParentUiMapID": parent, "System": 0, "VisibilityPlayerConditionID": 0}
+                for i, (kind, parent, _, _) in maps.items()
             },
             "UiMapAssignment": {
                 i: dict(
@@ -109,8 +110,12 @@ class RetailTest(unittest.TestCase):
             },
         }
         regions = flight_regions(data)
-        self.assertEqual({i: r["region"] for i, r in regions.items()}, {11: 10, 12: 10, 14: 14})
+        self.assertEqual({i: r["region"] for i, r in regions.items()}, {11: 10, 12: 10, 114: 114})
         self.assertEqual(regions[12]["maxX"], 12)
+        data["UiMap"][11]["VisibilityPlayerConditionID"] = 42890
+        self.assertEqual(flight_regions(data)[12]["visibility"], 42890)
+        data["UiMap"][11]["VisibilityPlayerConditionID"] = 73083
+        self.assertEqual(set(flight_regions(data)), {114})
 
     def test_waypoint_needs_one_region(self):
         node = tables()["WaypointNode"][86]
@@ -118,9 +123,16 @@ class RetailTest(unittest.TestCase):
         box = dict(region=1, map=1116, minX=0, minY=0, maxX=10, maxY=10)
         regions = {10: box, 11: box}
         self.assertEqual(point(node, loc, regions, {})["region"], 1)
+        regions[11] = dict(box, visibility=68088)
+        self.assertNotIn("waypoint", point(node, loc, regions, {}))
+        regions[11] = box
         regions[12] = dict(box, region=2)
         self.assertNotIn("waypoint", point(node, loc, regions, {}))
         self.assertNotIn("waypoint", point(node, loc, {10: dict(box, above=-11)}, {}))
+        node["WaypointMapVolumeID"] = 3
+        self.assertNotIn("waypoint", point(node, loc, {2215: dict(box, maxY=8)}, {}))
+        self.assertNotIn("waypoint", point(node, loc, {2215: dict(box, above=-11)}, {}))
+        self.assertEqual(point(node, loc, {2215: dict(box, region=3)}, {})["region"], 3)
         node["WaypointMapVolumeID"] = 8
         self.assertNotIn("region", point(node, loc, regions, {10: 86}))
 
@@ -156,9 +168,8 @@ class RetailTest(unittest.TestCase):
     def test_named_destinations(self):
         # WaypointNode names each way back; AreaPOI names both burrows "Portal to".
         ashran, vindicaar = 588, 831
-        self.assertEqual(
-            RETURNS, {24: 84, 90: ashran, 92: ashran, 271: 70, 272: 115, 273: 32, 342: vindicaar, 343: vindicaar}
-        )
+        self.assertEqual(RETURNS, {24: 84, 90: ashran, 92: ashran, 342: vindicaar, 343: vindicaar})
+        self.assertFalse({25, 27, 28, 31, 36, 94, 271, 272, 273}.intersection(TRANSITIONS))
         self.assertEqual((TRANSITIONS[292], TRANSITIONS[293]), (("portal", 2255), ("portal", 2339)))
 
     def test_compilation_and_determinism(self):

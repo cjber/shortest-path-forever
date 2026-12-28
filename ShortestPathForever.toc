@@ -55,6 +55,7 @@ Data\Retail\FlightRegions.lua [AllowLoadGameType standard]
 Retail\Conditions.lua [AllowLoadGameType standard]
 Retail\Movement.lua [AllowLoadGameType standard]
 Transport\Model.lua [AllowLoadGameType camelot]
+Routing\Checkpoint.lua
 Routing\Savings.lua
 Routing\PlanBounds.lua
 Routing\Planner.lua

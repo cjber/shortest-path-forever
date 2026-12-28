@@ -23,22 +23,17 @@ end
 -- format 2) keep symmetric links and pick a floor step's surface by height too.
 -- This file holds the decoded maps, their memory ceilings, frame slicing and string-pulling; Path.lua searches them
 -- and PathJobs.lua schedules the searches.
----@class SPFPath
-local Path = {}
-ns.Path = Path
-
--- Milliseconds of path work a frame. A slice overruns it by about half a millisecond, inside the 3 ms frame
--- rule (#1080).
-Path.budget = 2.5
+-- Offline bakes and grid specs load this module directly, without the TOC, some over a stand-in ns.Path.
+if not (ns.Path and ns.Path.Deadline) then
+	assert(loadfile("Routing/Checkpoint.lua"))(...)
+end
+local Path = ns.Path
 Path.clusters = 64 -- secondary count ceiling per map (at least 4)
 -- Decoded entrances/edges across all maps. A reverse search across a continent keeps a ring of clusters in use, each
 -- with its inbound lists; 4 MB held about 55 of them, and a search over most of Kalimdor rebuilt each cluster's lists
 -- about five times (#1074).
 Path.graphKB = 16384 -- decoded entrance graphs across all maps, with their edges and road ratios
 Path.cacheKB = 24576 -- decoded grids across all maps; active corridors may exceed it
-Path.clock = debugprofilestop or function()
-	return os.clock() * 1000
-end
 -- With Follow roads on, a yard off the road counts as 1.5 while a walk is chosen: a road is taken when it adds less
 -- than half again to the walk.
 local OFFROAD = 1.5
@@ -54,7 +49,6 @@ local CHECK = 16 -- expansions between clock reads
 
 local byte, floor, sqrt, huge, max, min, abs =
 	string.byte, math.floor, math.sqrt, math.huge, math.max, math.min, math.abs
-local yield = coroutine.yield
 
 local B64 = {}
 do
@@ -73,40 +67,10 @@ local function num(s, i, width)
 	return width == 2 and value or value * 64 + B64[c]
 end
 
--- Slicing yields at the shared deadline; pump swaps each coroutine's private search scratch before resuming it.
-local deadline, ops, expansions = huge, 0, 0
--- Set while this module answers a question asked from outside a job's own search (Quiet).
-local quiet = false
-local clock = function()
+local ops, expansions = 0, 0
+local slice, Quiet = Path.Checkpoint, Path.Quiet
+local function clock()
 	return Path.clock()
-end
-
-local function slice()
-	if not quiet and deadline < huge and clock() > deadline then
-		yield()
-	end
-end
-
--- Slicing is for a path job's own search, and for a checkpoint a caller inside one asks for (Path.Checkpoint). Work a
--- job's callback asks for must not slice: the client can reach a callback from C (a secure hook, another addon's
--- estimate), and no yield may cross that (#717).
-Path.Checkpoint = slice
-
--- A question this module answers for a caller outside a job's own search — a stop's ground, the node an endpoint
--- snaps to for a batch that may be reused — is asked from a path job's callback, where the client may be inside a C
--- call it cannot yield across: the journey's route setter is a hooksecurefunc trampoline (Transport/Taxi.lua), and the
--- map it refreshes asks each stop for its ground. Quiet decodes what such a question reads whole, in the asking frame,
--- so no grid read taken to answer a question pauses the work that asked it (#803). Slicing comes back with the next
--- Deadline, which pump arms before every resume, so a query that raises cannot leave it off.
----@param fn fun(...): any
----@return any ...
-local function Quiet(fn, ...)
-	local was = quiet
-	quiet = true
-	local a, b, c = fn(...)
-	quiet = was
-	-- the queries this serves answer with at most three values
-	return a, b, c
 end
 
 local function tick()
@@ -120,7 +84,8 @@ end
 
 -- Pump and the synchronous searches arm the deadline; math.huge never yields.
 local function Deadline(limit)
-	deadline, ops, quiet = limit, 0, false
+	ops = 0
+	Path.Deadline(limit)
 end
 
 -- The running expansion count, replaced when count is given.

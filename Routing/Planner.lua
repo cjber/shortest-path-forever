@@ -311,8 +311,16 @@ local CACHE_KEYS = {
 ---@return SPFPlan?
 local function Solve(options, cache, check, weigh)
 	-- Resolve live inputs before building a point key or comparing a possibly restricted coordinate.
-	if options.flightRegion and (not options.flightRegion(options.from) or not options.flightRegion(options.to)) then
-		return nil
+	local startPoint, goalPoint = options.from, options.to
+	if options.flightRegion then
+		local function Endpoint(point)
+			local region, transfer = options.flightRegion(point)
+			return transfer or region and point
+		end
+		startPoint, goalPoint = Endpoint(startPoint), Endpoint(goalPoint)
+		if not startPoint or not goalPoint then
+			return nil
+		end
 	end
 	local flightSpeed = 1
 	if options.taxiPaths and #options.taxiPaths > 0 then
@@ -414,8 +422,8 @@ local function Solve(options, cache, check, weigh)
 
 	local start, goal = 1, 2
 	if not topology then
-		Add("start", nil, options.from)
-		Add("goal", nil, options.to)
+		Add("start", nil, startPoint)
+		Add("goal", nil, goalPoint)
 		for _, place in ipairs(Planner.Places(options)) do
 			check()
 			local index = Add(place.kind, place.id, place)
@@ -566,7 +574,7 @@ local function Solve(options, cache, check, weigh)
 	else
 		-- Returned legs retain their endpoint objects; never move a previously drawn route in place.
 		for i = 1, 2 do
-			local point = i == 1 and options.from or options.to
+			local point = i == 1 and startPoint or goalPoint
 			nodes[i] = Node(i == 1 and "start" or "goal", nil, point)
 			masses[i] = Region(point)
 		end

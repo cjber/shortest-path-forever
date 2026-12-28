@@ -27,6 +27,7 @@ local expected = {
 	"Data/Retail/FlightRegions.lua",
 	"Retail/Conditions.lua",
 	"Retail/Movement.lua",
+	"Routing/Checkpoint.lua",
 	"Routing/Savings.lua",
 	"Routing/PlanBounds.lua",
 	"Routing/Planner.lua",

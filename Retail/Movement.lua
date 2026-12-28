@@ -1,11 +1,37 @@
 ---@type string, SPFNamespace
 local _, ns = ...
 
--- A player's best map can be a city or building. The generator follows its parents
--- on the same world. Allow for leaving the building before takeoff. Fixed waypoints
--- instead have reviewed approaches, including indoor doors with no flight at all.
+-- The best map can still be the outdoor city at an indoor doorway. Only an exact
+-- match, including the floor, can stand in for a reviewed waypoint.
+local byX = {}
+for _, portals in ipairs({ ns.Portals, ns.RetailPassages }) do
+	for _, portal in ipairs(portals) do
+		for _, point in ipairs({ portal.from, portal.to }) do
+			local bucket = byX[point.x] or {}
+			byX[point.x] = bucket
+			bucket[#bucket + 1] = point
+		end
+	end
+end
+
+local function Waypoint(point)
+	local bucket = byX[point.x]
+	if bucket then
+		for _, fixed in ipairs(bucket) do
+			if
+				fixed.map == point.map
+				and fixed.y == point.y
+				and (not point.z or fixed.z == point.z)
+				and (not point.waypoint or point.waypoint == fixed.waypoint)
+			then
+				return fixed
+			end
+		end
+	end
+end
+
 ---@param point SPFPoint
----@return number?
+---@return number? region, SPFPoint? transfer
 function ns.RetailFlightRegion(point)
 	if
 		not canaccessvalue(point.map)
@@ -20,28 +46,35 @@ function ns.RetailFlightRegion(point)
 	then
 		return nil
 	end
-	if point.waypoint then
-		local approach = ns.RetailWaypointRegions[point.waypoint]
+	local fixed = Waypoint(point)
+	if fixed then
 		if
-			approach
-			and approach.map == point.map
-			and approach.x == point.x
-			and approach.y == point.y
-			and approach.z == point.z
+			not point.z
+			or not fixed.waypoint
+			or fixed.visibility and ns.RetailCondition(fixed.visibility) ~= "allowed"
 		then
-			return approach.region
+			return nil
 		end
+		if not fixed.region then
+			return nil, fixed
+		end
+		if point.waypoint and not point.uiMapID then
+			return fixed.region
+		end
+	elseif point.waypoint then
 		return nil
 	end
 	local region = ns.RetailFlightRegions[point.uiMapID]
 	if
 		region
 		and point.map == region.map
+		and (not fixed or fixed.region == region.region)
 		and point.x >= region.minX
 		and point.x <= region.maxX
 		and point.y >= region.minY
 		and point.y <= region.maxY
 		and (not region.above or point.z and point.z > region.above)
+		and (not region.visibility or ns.RetailCondition(region.visibility) == "allowed")
 	then
 		return region.region
 	end
@@ -66,7 +99,7 @@ local function FactionAllowed(restricted, faction)
 end
 
 -- GetMountInfoByID's isUsable includes current conditions. Check the character's
--- summon spell and journal visibility instead. Only consult the full journal for
+-- collection, faction and journal visibility. Only consult the full journal for
 -- steady-only mounts, which are absent from GetCollectedDragonridingMounts.
 local function HasFlyer(ids, steadyOnly)
 	if not canaccessvalue(ids) or type(ids) ~= "table" then
@@ -74,16 +107,13 @@ local function HasFlyer(ids, steadyOnly)
 	end
 	for _, id in ipairs(ids) do
 		if canaccessvalue(id) and type(id) == "number" then
-			local _, spell, _, _, _, _, _, restricted, faction, hidden, collected, _, steady =
+			local _, _, _, _, _, _, _, restricted, faction, hidden, collected, _, steady =
 				C_MountJournal.GetMountInfoByID(id)
 			if
 				Read(collected) == true
 				and Read(hidden) == false
 				and FactionAllowed(restricted, faction)
 				and (not steadyOnly or Read(steady) == true)
-				and canaccessvalue(spell)
-				and type(spell) == "number"
-				and Known(spell)
 			then
 				return true
 			end

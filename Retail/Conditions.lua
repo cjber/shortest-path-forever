@@ -157,10 +157,17 @@ end
 
 local function PortalStatus(portal)
 	local edge, source, target = portal.condition, portal.from.condition, portal.to.condition
-	if edge == source and edge == target then
+	if edge == source and edge == target and not (portal.from.visibility or portal.to.visibility) then
 		return ns.RetailCondition(edge)
 	end
-	return Evaluate({ "and", { "pc", edge }, { "pc", source }, { "pc", target } }, {})
+	return Evaluate({
+		"and",
+		{ "pc", edge },
+		{ "pc", source },
+		{ "pc", target },
+		{ "pc", portal.from.visibility or 0 },
+		{ "pc", portal.to.visibility or 0 },
+	}, {})
 end
 
 -- One doorway can hold several portals, and only the server knows which one takes the player. When more than one

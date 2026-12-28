@@ -45,7 +45,6 @@ ns.RetailRaceBits = {
 ns.RetailConditions = {
 	[923] = { "raceMask", 1309324210, 2854922922 },
 	[924] = { "raceMask", 2973060173, 1427461461 },
-	[5793] = { "level", 123, 123 },
 	[6289] = {
 		"and",
 		{ "consensus", { "level", 10, 0 }, { "level", 25, 0 }, { "level", 83, 0 } },
@@ -100,6 +99,7 @@ ns.RetailConditions = {
 		{ "or", { "quest", 37969 }, { "quest", 38433 } },
 	},
 	[34450] = { "true" },
+	[35351] = { "classMask", 1024 },
 	[37427] = {
 		"and",
 		{ "expansion", 3 },
@@ -116,6 +116,7 @@ ns.RetailConditions = {
 	[40847] = { "quest", 12103 },
 	[41395] = { "and", { "classMask", 2 }, { "quest", 38566 }, { "faction", "Horde" } },
 	[41396] = { "and", { "classMask", 2 }, { "quest", 38566 }, { "faction", "Alliance" } },
+	[42890] = { "classMask", 4 },
 	[43808] = { "not", { "unknown", 203, 7 } },
 	[45346] = {
 		"and",
@@ -331,6 +332,13 @@ ns.RetailConditions = {
 		{ "not", { "unknown", 112, 388566 } },
 		{ "not", { "unknown", 32, 2776 } },
 	},
+	[68086] = {
+		"and",
+		{ "level", 50, 0 },
+		{ "not", { "quest", 54411 } },
+		{ "and", { "not", { "aura", 289076 } }, { "not", { "aura", 290054 } } },
+	},
+	[68088] = { "not", { "pc", 68086 } },
 	[69094] = {
 		"and",
 		{ "raceMask", 2973060173, 1427461461 },
@@ -514,6 +522,7 @@ ns.RetailConditions = {
 	[116632] = { "unknown", "WorldStateExpressionID", 7523 },
 	[116633] = { "onQuest", 78329 },
 	[118328] = { "or", { "quest", 84022 }, { "quest", 79573 } },
+	[119602] = { "aura", 429507 },
 	[120899] = { "faction", "Horde" },
 	[120900] = { "and", { "faction", "Alliance" }, { "pc", 124420 } },
 	[122784] = { "and", { "and", { "not", { "unknown", "AreaID", 14529 } }, { "true" } }, { "pc", 116006 } },

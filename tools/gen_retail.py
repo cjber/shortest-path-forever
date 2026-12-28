@@ -4,6 +4,8 @@
 import argparse
 import math
 from collections import defaultdict
+from ctypes import c_float
+from decimal import Decimal
 from pathlib import Path
 
 from gen_transit import render
@@ -49,8 +51,20 @@ FLYING = 0x2
 CONTINENT, ZONE, ORPHAN = 2, 3, 6
 # These assignments have no AreaID. Only the upper city and the Dream's outdoor world qualify.
 AREA_OVERRIDES = {125: 4395, 2200: 14529}
+# Reviewed VisibilityPlayerConditionIDs, including those inherited from a parent.
+# Class masks, intact Teldrassil (level, quest and auras), and the Proscenium aura.
+VISIBILITY = {42890, 35351, 68088, 119602}
 # fmt: off
 EXCLUDED_ZONES = {
+    # https://warcraft.wiki.gg/wiki/Zidormi: these UiMaps do not distinguish the selected timeline.
+    14, 2451,  # Arathi Highlands, including the returning player experience
+    17,  # Blasted Lands
+    18, 2070,  # Tirisfal Glades and Ruins of Lordaeron
+    62,  # Darkshore
+    70, 379,  # Theramore and Peak of Serenity
+    81,  # Silithus
+    2199,  # Time Rifts share alternate group 10 with ungated Thaldraszus.
+    2369,  # Wings of the Siren still forbids flight in the storm (Blizzard news 24165119).
     86,  # Cleft of Shadow, WMO groups beneath Orgrimmar.
     94, 97,  # Sunstrider Isle and Ammen Vale inherit their no-flight starting islands.
     90,  # Undercity is below the Ruins of Lordaeron.
@@ -58,10 +72,12 @@ EXCLUDED_ZONES = {
     2216,  # City of Threads lower floor, stacked under 2213.
     2256,  # Two lower Azj-Kahet layers, stacked under 2255.
 }
-# Micro maps are WMO interiors, often mines or stacked floors. These open into the parent zone.
-BUILDINGS = {
-    3, 4,  # Tiragarde Keep
-    391, 392, 393, 394,  # The two Vale shrines
+# Safe locations inside overlapping boxes must not fall through to a neighbouring
+# zone when their own phase is unavailable (notably Tirisfal into Western Plaguelands).
+WAYPOINT_ZONES = {
+    119: 18, 213: 18, 214: 18, 215: 18, 302: 18, 303: 18, 304: 18, 365: 18,
+    154: 582,  # Lunarfall, not Talador or Shadowmoon Valley.
+    210: 57, 211: 57, 367: 89,  # Rut'theran and Darnassus, https://warcraft.wiki.gg/wiki/Shores_of_Fate
 }
 
 # The two Coreway shafts change edges here. Only transfer at the identical waypoint.
@@ -71,21 +87,20 @@ SHAFT_ENDS = {401, 403}
 # in unconnected rooms, no-flight zones or have missing conditions.
 LINKS = {
     84: (324, 326, 327, 328, 329, 333),  # Wizard's Sanctum, from the inner door (8).
-    87: (64, 65, 121),  # Ironforge gate, Hall of Mysteries and tram station.
 }
 # WaypointNode IDs, not distance from a city centre. A flyable city can contain several
 # indoor floors. Without a waypoint passage to the outside these remain disconnected.
 INDOOR = {
     78, 312, 371, 394, 530,  # Sanctum locations outside volume 8 (49, 217, 333 and 298).
     101, 115, 120, 122, 129, 132, 140, 144, 203, 212, 218, 309, 318, 391, 392, 525, 527, 538,  # Pathfinder's Den
-    46, 55, 57, 163,  # Ironforge's Hall of Mysteries and tram station
+    46, 57, 163,  # Ironforge's Hall of Mysteries and tram station
     79, 162,  # Stormwind tram station
     337, 339, 341, 342,  # Sanctum of Light
     137,  # Pools of Vision
     204, 207, 208, 453, 454,  # Caverns of Time
     29, 146, 53, 180,  # Dalaran faction enclaves
     336, 338, 340, 343, 504, 507, 511,  # Dalaran's class hall portals inside the enclaves
-    405, 407, 408, 502,  # Dalaran's Chamber of the Guardian, below the city
+    502,  # Dalaran's Chamber of the Guardian, below the city
     298, 299,  # Geometric Cavern, Zereth Mortis
     24, 25, 103, 104,  # Temple of Earth
     54, 143,  # Vale shrines
@@ -100,8 +115,8 @@ INDOOR = {
 # Destination UiMap -> reviewed WaypointEdges. Type 1 -> 2 also covers boats, NPC rides and jumps.
 # The two Coreway shafts end on their original maps. Only 289 and 294 cross the seam.
 PORTALS = {
-    84: (4, 11, 12, 14, 15, 19, 23, 29, 31, 34, 35, 39, 156, 158, 198, 219, 246, 250, 251, 252, 254, 265, 300, 353),
-    85: (75, 77, 79, 85, 88, 91, 94, 97, 101, 102, 104, 108, 137, 153, 160, 200, 211, 221, 241, 264, 299, 351),
+    84: (4, 11, 12, 14, 15, 19, 23, 29, 34, 35, 39, 156, 158, 198, 219, 246, 250, 251, 252, 254, 265, 300, 353),
+    85: (75, 77, 79, 85, 88, 91, 97, 101, 102, 104, 108, 137, 153, 160, 200, 211, 221, 241, 264, 299, 351),
     2339: (266, 267, 293, 309, 312),
     2393: (350, 354, 368, 369, 374, 401, 402),
     371: (5, 100),
@@ -115,17 +130,17 @@ PORTALS = {
     125: (20, 103),
     111: (21, 87),
     122: (22,),
-    62: (25, 27, 33, 256),
+    62: (33, 256),
     57: (157,),
     588: (26, 56, 57, 89, 110),
-    87: (28, 41),
+    87: (41,),
     630: (30, 93),
     1161: (32, 127, 145),
-    100: (36, 55),
+    100: (55,),
     17: (54,),
     539: (58, 59),
     577: (60,),
-    627: (61, 62, 63, 231, 232, 271, 272, 273, 337, 339, 355),
+    627: (61, 62, 63, 231, 232, 337, 339, 355),
     110: (84, 96),
     18: (86, 105),
     534: (90, 92),
@@ -197,7 +212,7 @@ TRANSITIONS = {
 
 # Destination UiMap of the way back, for the edges flagged as two-way.
 TWO_WAY = 2
-RETURNS = {24: 84, 90: 588, 92: 588, 271: 70, 272: 115, 273: 32, 342: 831, 343: 831}
+RETURNS = {24: 84, 90: 588, 92: 588, 342: 831, 343: 831}
 
 # The player picks the destination at Argus's Navigation Console. Any other doorway shared by several edges leads
 # wherever the server decides.
@@ -209,6 +224,14 @@ CHOICES = {342, 343, 345}
 # The condition on 362 lets every class into the Demon Hunter hall.
 # fmt: off
 EXCLUSIONS = {
+    # https://warcraft.wiki.gg/wiki/Patch_8.1.5_(undocumented_changes)
+    "removed Stormshield portals to Darnassus and Ironforge": {25, 27, 28},
+    # https://warcraft.wiki.gg/wiki/Chamber_of_the_Guardian (11.0.2, both directions).
+    "expired Radiant Echoes portals": {271, 272, 273},
+    # https://warcraft.wiki.gg/wiki/Portal_(city) and https://us.forums.blizzard.com/en/wow/t/spotlight-on-portals/118521
+    # list inbound travel to Azsuna. Neither establishes the reverse or an Ironforge to Outland portal.
+    "unconfirmed Crumbled Palace returns": {31, 94},
+    "unconfirmed Hall of Mysteries portal": {36},
     "conflicting endpoints": {83, *range(114, 118), 257, 338, 363},
     "class hall without a class gate": {362},
     "unnamed Oribos link": {194, 195, 202, 203},
@@ -219,7 +242,7 @@ EXCLUSIONS = {
         *range(302, 307), 321, 322, 364, 365,
     },
     "waypoint connector": {
-        *range(66, 73), 122, 124, *range(131, 135), *range(147, 153), 167, 217,
+        *range(64, 73), 121, 122, 124, *range(131, 135), *range(147, 153), 167, 217,
         218, 285, 286, 297, 298, 323, 325, 330, 331, 332, 334, 347, 352, 358, 361,
     },
 }
@@ -446,7 +469,7 @@ def flight_regions(tables):
     for zone, info in sorted(ui.items()):
         kind = int(info["Type"])
         # Both versions of Dalaran classify the outdoor city as a dungeon floor.
-        if int(info["System"]) or (kind not in (ZONE, ORPHAN) and zone not in (125, 627) and zone not in BUILDINGS):
+        if int(info["System"]) or (kind not in (ZONE, ORPHAN) and zone not in (125, 627)):
             continue
         chain = []
         parent = zone
@@ -457,22 +480,21 @@ def flight_regions(tables):
             parent = int(ui[parent]["ParentUiMapID"])
         if len(chain) < 2 or EXCLUDED_ZONES.intersection(chain) or not assignments[zone]:
             continue
+        gates = {int(ui[i]["VisibilityPlayerConditionID"]) for i in chain} - {0}
+        if len(gates) > 1 or not gates <= VISIBILITY:
+            continue
         bounds = assignments[zone][0]
         world = int(bounds["MapID"])
         if world not in maps or int(maps[world]["InstanceType"]):
             continue
         area = int(bounds["AreaID"]) or AREA_OVERRIDES.get(zone)
-        if zone in BUILDINGS:
-            if not assignments[chain[1]] or int(assignments[chain[1]][0]["MapID"]) != world:
-                continue
-            area = int(assignments[chain[1]][0]["AreaID"])
         terrain = areas.get(area)
         if not terrain or not int(terrain["MountFlags"]) & FLYING:
             continue
         owner = int(terrain["ContinentID"])
         if owner not in maps or not (world == owner or matches(world, owner) or matches(owner, world)):
             continue
-        # Use the outermost matching continent (including modern Quel'Thalas on map 0).
+        # Use the outermost matching continent.
         # No primary assignment on this world means a separate zone, e.g. Zaralek Cavern.
         region = zone
         for ancestor in chain[1:]:
@@ -498,16 +520,18 @@ def flight_regions(tables):
         if zone in (2255, 2213):
             lower = 2256 if zone == 2255 else 2216
             box["above"] = max(float(row["Region_5"]) for row in assignments[lower])
+        if gates:
+            box["visibility"] = gates.pop()
         regions[zone] = {"region": region, "map": world, **box}
     return regions
 
 
 def point(node, location, regions, links):
+    # Restore the DB2 floats. Decimal keeps the Lua renderer from rounding exact
+    # doorway coordinates to three places, which would break a live XYZ match.
     place = {
         "map": int(location["MapID"]),
-        "x": float(location["Pos_0"]),
-        "y": float(location["Pos_1"]),
-        "z": float(location["Pos_2"]),
+        **{axis: Decimal.from_float(c_float(float(location[f"Pos_{i}"])).value) for i, axis in enumerate("xyz")},
         "condition": int(node["PlayerConditionID"]),
     }
     waypoint = int(node["ID"])
@@ -520,23 +544,24 @@ def point(node, location, regions, links):
         place["waypoint"] = waypoint
     if waypoint in SHAFT_ENDS or waypoint in INDOOR or volume == 8:
         return place
-    if volume in VOLUME_ZONES:
-        zone = VOLUME_ZONES[volume]
-        if regions[zone]["map"] != place["map"]:
-            raise ValueError(f"Wrong world for waypoint {waypoint}")
-        place.update(waypoint=waypoint, region=volume, volume=volume)
-        return place
-    # Safe locations lack UiMaps. Overlapping assignments must agree on the flight region.
+    zone = VOLUME_ZONES.get(volume, WAYPOINT_ZONES.get(waypoint))
+    boxes = regions.values() if zone is None else [regions.get(zone)]
     matches = {
-        box["region"]
-        for box in regions.values()
-        if box["map"] == place["map"]
+        (box["region"], box.get("visibility"))
+        for box in boxes
+        if box
+        and box["map"] == place["map"]
         and box["minX"] <= place["x"] <= box["maxX"]
         and box["minY"] <= place["y"] <= box["maxY"]
         and ("above" not in box or place["z"] > box["above"])
     }
     if len(matches) == 1:
-        place.update(waypoint=waypoint, region=matches.pop())
+        region, visibility = matches.pop()
+        place.update(waypoint=waypoint, region=region)
+        if volume in VOLUME_ZONES:
+            place["volume"] = volume
+        if visibility:
+            place["visibility"] = visibility
     return place
 
 
@@ -550,6 +575,9 @@ def generate(tables, regions):
         if (node := nodes.get(int(row[key])))
     }
     compiler = Compiler(tables)
+    for box in regions.values():
+        if "visibility" in box:
+            compiler.compile(box["visibility"])
     locations = tables["WaypointSafeLocs"]
     portals, report, seen = [], defaultdict(list), []
     for key, edge in sorted(tables["WaypointEdge"].items()):
@@ -625,20 +653,11 @@ def generate(tables, regions):
 
 
 def outputs(portals, records, races, regions):
-    # Keep transition IDs stable. Walking to a portal in a room is a choice, not a
-    # conflicting outcome of using the portal or exiting through the same door.
-    approaches = {}
-
-    def endpoint(p):
-        if "region" in p:
-            approaches[p["waypoint"]] = {k: p[k] for k in ("map", "x", "y", "z", "region")}
-            return {key: value for key, value in p.items() if key != "region"}
-        return p
-
+    # Adding an indoor walk should not renumber the portal it leads to.
     links, transitions = [], []
     for p in portals:
         target = links if TRANSITIONS[p["edge"]][0] == "connector" else transitions
-        target.append({**p, "from": endpoint(p["from"]), "to": endpoint(p["to"])})
+        target.append(p)
     header = (
         "-- Generated by tools/gen_retail.py - do not edit.\n"
         f"-- DB2: https://wago.tools/db2 (CSV build {BUILD}).\n"
@@ -649,8 +668,6 @@ def outputs(portals, records, races, regions):
         + "-- UiMapAssignment and WaypointMapVolume, checked against AreaTable and Map. Indexed by UiMap ID.\n"
         + "-- stylua: ignore\nns.RetailFlightRegions = "
         + render(regions)
-        + "\n\n-- stylua: ignore\nns.RetailWaypointRegions = "
-        + render(dict(sorted(approaches.items())))
         + "\n",
         OUTPUT / "Portals.lua": header
         + "-- WaypointEdge, WaypointNode, WaypointSafeLocs and UiMap. Loading allowance 5 s, not the DB2 weight.\n"
