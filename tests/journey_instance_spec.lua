@@ -432,7 +432,7 @@ end
 do
 	local d, ns, _, state, t = instanceRig("none", 0)
 	d.begin({ map = 1, x = 0, y = 0 }, { map = 1, x = 1200, y = 0 })
-	local pin = assert(d.waypoint())
+	assert(d.waypoint())
 	local combat, writes = true, 0
 	d.env.InCombatLockdown = function()
 		return combat
@@ -456,10 +456,9 @@ do
 	d.fire("PLAYER_REGEN_DISABLED")
 	state.kind, state.id = "party", 36
 	d.fire("PLAYER_ENTERING_WORLD")
-	assert(not ns.IsJourneyGuided() and d.waypoint() == pin and writes == 0, "combat entry defers native cleanup")
+	assert(not ns.IsJourneyGuided() and not d.waypoint(), "entering in combat puts the pin away")
 	combat = false
 	d.fire("PLAYER_REGEN_ENABLED")
-	assert(not d.waypoint() and not ns.IsJourneyGuided(), "regen releases native tracking inside")
 	combat, writes = true, 0
 	d.fire("PLAYER_REGEN_DISABLED")
 	t.resetPlans()
@@ -524,6 +523,16 @@ do
 	d.update(1)
 	assert(ns.JourneyGoal() == point and ns.IsJourneyGuided(), "retry keeps the own-map destination")
 	assert(ns.JourneyClearHolds(), "the player clear belongs to the first confirmed visit")
+end
+
+-- A clear made before the login map is readable holds nothing once the player turns out to be outdoors.
+do
+	local d, ns, _, state = instanceRig(nil, nil)
+	ns.PlayerClear()
+	assert(ns.JourneyClearHolds(), "an unknown login map keeps the clear")
+	state.kind, state.id = "none", 0
+	d.update(1)
+	assert(not ns.JourneyClearHolds(), "outdoors the clear is over")
 end
 
 -- The client withholding instance values keeps the last readable answer.

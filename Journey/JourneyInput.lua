@@ -208,7 +208,8 @@ local function RefreshInstance(frame, event)
 	end
 	local cleared = ns.charDB.clearedInstance
 	-- A ghost at the graveyard outside is still on that visit until it comes back to life there.
-	if cleared and cleared ~= map and (inside or not UnitIsDeadOrGhost("player")) then
+	local held = inside and cleared == map
+	if cleared and not held and (inside or not UnitIsDeadOrGhost("player")) then
 		ns.charDB.clearedInstance = nil
 		ReleaseGuides()
 	end

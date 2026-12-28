@@ -128,11 +128,13 @@ local MARKER_SIZE = 36
 
 ---@return boolean
 local function MarkerIsOurs()
-	return guide ~= nil
-		and guide.waypoint ~= nil
-		and guide.expectedWaypoint ~= nil
-		and C_SuperTrack.IsSuperTrackingUserWaypoint()
-		and SameWaypoint(C_Map.GetUserWaypoint(), guide.expectedWaypoint)
+	if not guide or not guide.waypoint or not guide.expectedWaypoint then
+		return false
+	end
+	if not C_SuperTrack.IsSuperTrackingUserWaypoint() then
+		return false
+	end
+	return SameWaypoint(C_Map.GetUserWaypoint(), guide.expectedWaypoint)
 end
 
 -- The world point under the native marker, while the journey still owns it. The ground trail
@@ -381,18 +383,7 @@ local function SettleTracking()
 	}
 end
 
--- A guide that ended in combat, whose pin is still up. Its restore, or the next guide, takes it from here.
-local deferredGuide
-local RestoreWaypoint
 local function ClearOrphanWaypoint()
-	if InCombatLockdown() then
-		return
-	end
-	if deferredGuide then
-		local previous = deferredGuide
-		deferredGuide, ns.charDB.guideWaypoint = nil, nil
-		RestoreWaypoint(previous)
-	end
 	local saved = ns.charDB.guideWaypoint
 	if guide or not saved then
 		return
@@ -478,18 +469,36 @@ function Guide.OwnsReported(event)
 	return not guide.yielded and SameTracking(guide)
 end
 
--- Whether the pin on the map is still the one this ended guide put there.
-local function LeftWaypoint(previous)
-	return previous.hasDriven
-		and not previous.leaveWaypoint
-		and SameWaypoint(C_Map.GetUserWaypoint(), previous.expectedWaypoint)
-end
-
-RestoreWaypoint = function(previous)
-	if not LeftWaypoint(previous) then
+-- End the guide. `reason` is Journey's end reason: on arrival, a pin that was the journey's own destination is
+-- cleared (the player asked for it to go), while any other pin the player had is put back.
+---@param reason? string
+local function StopGuide(reason)
+	local previous = guide
+	guide = nil
+	ns.PointGuideArrow(nil)
+	if previous then
+		ns.charDB.guideWaypoint = nil
+		if ns.GuideChanged then
+			ns.GuideChanged()
+		end
+	end
+	if
+		not previous
+		or not previous.hasDriven
+		or previous.leaveWaypoint
+		or not SameWaypoint(C_Map.GetUserWaypoint(), previous.expectedWaypoint)
+	then
+		RefreshWaypointPins()
+		RefreshNativeMarker()
+		if ns.RefreshJourneyPin then
+			ns.RefreshJourneyPin()
+		end
 		return
 	end
 	local ownsTracking = not previous.yielded and SameTracking(previous)
+	if reason == "arrived" and PinAtGoal(previous.previousWaypoint, previous.goal) then
+		previous.previousWaypoint = nil
+	end
 	stopping = true
 	local restored = previous.previousWaypoint and C_Map.SetUserWaypoint(previous.previousWaypoint)
 	-- A rejected restoration must still remove our waypoint to avoid leaving it without an ownership record.
@@ -509,32 +518,11 @@ RestoreWaypoint = function(previous)
 		SettleTracking()
 	end
 	stopping = nil
-end
-
--- End the guide. `reason` is Journey's end reason: on arrival, a pin that was the journey's own destination is
--- cleared (the player asked for it to go), while any other pin the player had is put back.
----@param reason? string
-local function StopGuide(reason)
-	local previous = guide
-	guide = nil
-	ns.PointGuideArrow(nil)
-	if previous then
-		if reason == "arrived" and PinAtGoal(previous.previousWaypoint, previous.goal) then
-			previous.previousWaypoint = nil
-		end
-		if InCombatLockdown() and previous.hasDriven then
-			deferredGuide = previous
-		else
-			ns.charDB.guideWaypoint = nil
-			RestoreWaypoint(previous)
-		end
-		if ns.GuideChanged then
-			ns.GuideChanged()
-		end
-	end
 	RefreshWaypointPins()
 	RefreshNativeMarker()
-	ns.RefreshJourneyPin()
+	if ns.RefreshJourneyPin then
+		ns.RefreshJourneyPin()
+	end
 end
 
 local function OwnsWaypoint()
@@ -555,7 +543,9 @@ local function ClearGuideWaypoint()
 	guide.writing = nil
 	RefreshWaypointPins()
 	RefreshNativeMarker()
-	ns.RefreshJourneyPin()
+	if ns.RefreshJourneyPin then
+		ns.RefreshJourneyPin()
+	end
 end
 
 local function YieldGuide()
@@ -567,7 +557,9 @@ local function YieldGuide()
 	if guide.waypoint then
 		ClearGuideWaypoint()
 	end
-	ns.RefreshJourneyPin()
+	if ns.RefreshJourneyPin then
+		ns.RefreshJourneyPin()
+	end
 end
 
 -- Whether the marker leads, which stands the screen arrow down. With "Mark only where steps end" the arrow leads,
@@ -577,7 +569,7 @@ local function MarkerLeads()
 end
 
 local function GuideWaypoint(point, fading)
-	if not guide or InCombatLockdown() or (ns.TomTomArrowActive and ns.TomTomArrowActive()) then
+	if not guide or (ns.TomTomArrowActive and ns.TomTomArrowActive()) then
 		return false
 	end
 	-- Super-tracking the guide's waypoint would replace the quest focus that started the journey.
@@ -691,7 +683,9 @@ local function GuideWaypoint(point, fading)
 			HideGuideWaypointPin(provider)
 		end
 		RefreshNativeMarker()
-		ns.RefreshJourneyPin()
+		if ns.RefreshJourneyPin then
+			ns.RefreshJourneyPin()
+		end
 	elseif guide.waypointTarget then
 		-- A replan can refine the floor without moving the two-dimensional native map pin.
 		guide.waypointTarget.z = point.z
@@ -786,7 +780,9 @@ function Guide.Pause(goal)
 	end
 	if changed then
 		RefreshTracker()
-		ns.RefreshJourneyPin()
+		if ns.RefreshJourneyPin then
+			ns.RefreshJourneyPin()
+		end
 	end
 end
 
@@ -888,18 +884,6 @@ function Guide.Start()
 		expectedWaypoint = previous or nil,
 		previousTrackedWaypoint = saved ~= nil and C_SuperTrack.IsSuperTrackingUserWaypoint(),
 	}
-	-- Started in combat over the last guide's pin: that pin is still ours, and the player's own is the one it kept.
-	local last = deferredGuide
-	deferredGuide = nil
-	if last and LeftWaypoint(last) then
-		guide.hasDriven, guide.waypoint = true, last.waypoint
-		guide.previousWaypoint, guide.previousTrackedWaypoint = last.previousWaypoint, last.previousTrackedWaypoint
-		if not last.yielded then
-			guide.previousQuest = last.previousQuest
-		end
-	elseif last then
-		ns.charDB.guideWaypoint = nil
-	end
 	RememberTracking(guide)
 	if ns.GuideChanged then
 		ns.GuideChanged()

@@ -256,8 +256,8 @@ for _, state in ipairs({ "UnitOnTaxi", "IsFlying", "UnitInVehicle" }) do
 	assert(not trip.ns.HasJourney() and not trip.waypoint(), state .. " permits arrival after landing")
 end
 
--- A journey started in combat takes over the last one's pin: it is guided once combat ends, and the player's own pin
--- still comes back when it is cleared.
+-- A journey started in combat over another is guided once combat ends, and the player's own pin still comes back when
+-- it is cleared.
 for _, own in ipairs({ false, true }) do
 	local fight = arrivalDriver(15)
 	local env, combat = fight.env, false
@@ -282,7 +282,12 @@ for _, own in ipairs({ false, true }) do
 	fight.fire("PLAYER_REGEN_ENABLED")
 	fight.path.settle()
 	fight.update(0.6)
-	assert(fight.ns.IsJourneyGuided() and fight.ns.charDB.guideWaypoint, "the new journey leads after combat")
+	assert(fight.ns.IsJourneyGuided(), "the new journey leads after combat")
+	local there = assert(fight.waypoint())
+	assert(
+		math.abs(there.position.x - 0.494) < 0.001 and math.abs(there.position.y - 0.518) < 0.001,
+		"its pin marks the new place"
+	)
 	assert(env.C_SuperTrack.IsSuperTrackingUserWaypoint(), "its pin is tracked")
 	fight.ns.ClearJourney()
 	local pin = fight.waypoint()
