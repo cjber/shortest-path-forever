@@ -3,7 +3,7 @@
   "source": {
     "repository": "https://github.com/cjber/forever-core",
     "path": ".agents/skills/wow-forever-addon/tooling/forever_sim",
-    "revision": "fbb35e93cd6bcc91a4d713c6b719746410ce21ee"
+    "revision": "a9257487b678aa2aaf7bc8725de2bda7d15ce47b"
   },
   "files": {
     "__init__.py": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855",
@@ -44,7 +44,7 @@
     "veil.lua": "7e5deadc3d5714033d70e0a568096a1f08b196500f9692f3f185f11a8695aa36",
     "watch.lua": "a47223a177866d2b8bdef6042f00dd4f7f232944f44c6695adf8a903b3a45d96",
     "widgets.lua": "124f6ee990f45e1a30ce8bbba481e61ebbfb525cb96783c81ed292919d4916c4",
-    "world.lua": "b97cdf6580fe76881efbf4705157900a0ae6943327b2f4d50acc7a499e778fda",
+    "world.lua": "162546313517b2e5308806129996d6d1bd5f1df60698968d4836406114946f0d",
     "xml.lua": "2e914a32ccf48a66b12415b6f540d7df1767fd5abcc32a7425a2035232ff698d"
   }
 }

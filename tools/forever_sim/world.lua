@@ -316,6 +316,15 @@ function M.build(sim)
 			return W.player.worldY or 0, W.player.worldX or 0, 0, W.player.instance
 		end
 	end
+	-- Outdoors the client names the continent, says "none" and gives its map ID.
+	impl.GetInstanceInfo = function()
+		local p = W.player
+		return p.instanceName or "", p.instanceType or "none", 0, "", 0, 0, false, p.instance, 0
+	end
+	impl.IsInInstance = function()
+		local kind = W.player.instanceType or "none"
+		return kind ~= "none", kind
+	end
 	impl.GetNormalizedRealmName = function()
 		return W.player.realm
 	end
