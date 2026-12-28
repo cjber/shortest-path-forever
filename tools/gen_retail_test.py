@@ -6,7 +6,18 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from forever_tools.csvtable import parse_csv
-from gen_retail import COST, RETURNS, TRANSITIONS, Compiler, flight_regions, generate, outputs, point
+from gen_retail import (
+    COST,
+    RETURNS,
+    TRANSITIONS,
+    Compiler,
+    entrance,
+    flight_regions,
+    generate,
+    mage_landing,
+    outputs,
+    point,
+)
 
 CSV = {
     "WaypointEdge": f"""ID,Start,End,Flags,PlayerConditionID,{COST}
@@ -75,6 +86,27 @@ def tables(reverse=False):
 
 
 class RetailTest(unittest.TestCase):
+    def test_entrance_uses_the_outdoor_assignment_before_volume_clipping(self):
+        assignment = dict(
+            MapID=0, UiMin_0=0, UiMin_1=0, UiMax_0=1, UiMax_1=1, Region_0=-1000, Region_1=-300, Region_3=0, Region_4=100
+        )
+        region = dict(map=0, minX=-900, minY=-100, maxX=0, maxY=100)
+        description = "Teleport to the entrance to The Rookery."
+        self.assertEqual(entrance(assignment, region, 25, 75, "The Rookery", description), dict(map=0, x=-750, y=0))
+        with self.assertRaises(ValueError):
+            entrance(assignment, region, 75, 25, "The Rookery", description)
+        with self.assertRaises(ValueError):
+            entrance(assignment, dict(region, above=-1000), 25, 75, "The Rookery", description)
+        with self.assertRaises(ValueError):
+            entrance(assignment, region, 25, 75, "The Stonevault", description)
+
+    def test_spell_edge_must_still_name_the_personal_spell(self):
+        data = tables()
+        data["WaypointNode"][86]["PlayerConditionID"] = "5"
+        data["PlayerCondition"][5]["SpellID_0"] = "3562"
+        with self.assertRaises(ValueError):
+            mage_landing(data, Compiler(data), 168, 3561)
+
     def test_outdoor_parents(self):
         maps = {
             10: (2, 0, 0, 0),  # continent
@@ -178,7 +210,7 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(records[1], ["raceMask", 2147483648, 4294967295])
         self.assertEqual(records[2], ["not", ["or", ["aura", 424143], ["not", ["pc", 6]]]])
         self.assertEqual(records[3], ["or", ["not", ["spell", 42]], ["spell", 43]])
-        self.assertEqual(outputs(*result[:3], {}), outputs(*generate(tables(True), {})[:3], {}))
+        self.assertEqual(outputs(*result[:3], {}, []), outputs(*generate(tables(True), {})[:3], {}, []))
 
     def test_unresolved_predicates_and_redirects(self):
         compiler = Compiler(tables())

@@ -14,6 +14,8 @@ local function Number(value)
 	return canaccessvalue(value) and type(value) == "number" and value >= 0 and value < math.huge
 end
 
+ns.RetailNumber = Number
+
 local function HasBit(word, index)
 	return Answer(math.floor(word / 2 ^ index) % 2 == 1)
 end

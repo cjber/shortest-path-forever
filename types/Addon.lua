@@ -11,6 +11,8 @@
 ---@field RetailPassages SPFPortal[] indoor waypoint connections
 ---@field RetailFlightRegion? fun(point: SPFPoint): number?, SPFPoint?
 ---@field RetailFlightSpeed? fun(): number?
+---@field RetailRead fun(value: any): any
+---@field RetailNumber fun(value: any): boolean
 ---@field RetailPortals? fun(): table<number, SPFPortal>
 ---@field RetailRaceBits table<number, number>
 ---@field RetailConditions table<number, table>
@@ -540,6 +542,7 @@
 ---@field journey? SPFKeptJourney|SPFKeptStops -- the player's own journey, kept across a reload (Resume.lua)
 ---@field journeyStops? {stops: SPFAPIStop[], manual: boolean} -- the Journey stops draft
 ---@field bind? SPFBindPoint
+---@field retailBind? SPFBindPoint
 ---@field floor? SPFSavedFloor -- the floor settled at logout, for the first sample after a reload (Routing/Floor.lua)
 ---@class SPFSavedFloor
 ---@field map number
@@ -572,7 +575,7 @@
 ---@field handins? number[] -- the quests handed in at the kept stop, validated on the way in and out (Resume.lua)
 ---@class SPFKeptStops
 ---@field stops SPFAPIStop[]
--- Where the character stood when it last bound at an inn, with GetBindLocation's name then.
+-- Where the character bound at an inn or landed after a recall, with GetBindLocation's name then.
 ---@class SPFBindPoint : SPFPoint
 ---@field name string
 ---@type SPFDatabase

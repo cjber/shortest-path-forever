@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate Retail waypoint transitions, their PlayerConditions and personal flight regions."""
+"""Generate Retail waypoint transitions, PlayerConditions, flight regions and personal teleports."""
 
 import argparse
 import math
@@ -526,14 +526,17 @@ def flight_regions(tables):
     return regions
 
 
-def point(node, location, regions, links):
+def world_point(location):
     # Restore the DB2 floats. Decimal keeps the Lua renderer from rounding exact
     # doorway coordinates to three places, which would break a live XYZ match.
-    place = {
+    return {
         "map": int(location["MapID"]),
         **{axis: Decimal.from_float(c_float(float(location[f"Pos_{i}"])).value) for i, axis in enumerate("xyz")},
-        "condition": int(node["PlayerConditionID"]),
     }
+
+
+def point(node, location, regions, links):
+    place = {**world_point(location), "condition": int(node["PlayerConditionID"])}
     waypoint = int(node["ID"])
     volume = int(node["WaypointMapVolumeID"])
     if int(node["SafeLocID"]) in links:
@@ -652,7 +655,166 @@ def generate(tables, regions):
     return portals, dict(sorted(compiler.records.items())), races, report
 
 
-def outputs(portals, records, races, regions):
+# WaypointEdge -> (personal spell, outdoor UiMap). These spell-created edges
+# share a condition with the corresponding group portal. Only the personal
+# Teleport flyouts (1 and 8) prove which spell to take.
+MAGE = {
+    177: (49358, 51),  # Stonard
+    178: (33690, 111),  # Shattrath, Alliance
+    179: (35715, 111),  # Shattrath, Horde
+    180: (53140, 125),  # Dalaran, Northrend
+    189: (224869, 627),  # Dalaran, Broken Isles
+}
+# https://warcraft.wiki.gg/wiki/Teleport:_Darnassus and Teleport:_Undercity
+# vary with phase, as do Theramore, the Vale shrines and the garrisons.
+# Ancient Dalaran drops the caster in midair. Exodar, both Silvermoons,
+# Oribos, Tol Barad and the Hall of the Guardian have no flight region.
+# Stormwind (246 differs from 394), Ironforge, Orgrimmar, Thunder Bluff,
+# Stormshield, Warspear, Boralus, Dazar'alor, Valdrakken and Dornogal land
+# in rooms or towers without a proved exit at that XYZ. The Dalaran
+# Hearthstone has no edge proving it shares the mage's safe location.
+
+# Spell.Description names the JournalInstance at whose entrance each Path lands.
+# Coordinates are the Location on the linked instance page, on the given UiMap.
+# Spell -> (instance MapID, outdoor UiMap, horizontal %, vertical %).
+# Neither a map centre nor a corpse point establishes a dungeon entrance.
+DUNGEONS = {
+    159895: (1175, 525, 49.6, 24.6),  # https://warcraft.wiki.gg/wiki/Bloodmaul_Slag_Mines
+    410078: (1458, 650, 49.4, 68.2),  # https://warcraft.wiki.gg/wiki/Neltharion%27s_Lair
+    393273: (2526, 2025, 58.28, 42.34),  # https://warcraft.wiki.gg/wiki/Algeth%27ar_Academy_(instance)
+    393279: (2515, 2024, 38.89, 64.76),  # https://warcraft.wiki.gg/wiki/Azure_Vault
+    424197: (2579, 2025, 61.2, 84.4),  # https://warcraft.wiki.gg/wiki/Dawn_of_the_Infinite
+    445424: (670, 241, 19, 54),  # https://warcraft.wiki.gg/wiki/Grim_Batol_(instance)
+    445440: (2661, 2248, 80.7, 43.7),  # https://warcraft.wiki.gg/wiki/Cinderbrew_Meadery
+    445441: (2651, 2214, 55.5, 21.6),  # https://warcraft.wiki.gg/wiki/Darkflame_Cleft
+    445269: (2652, 2214, 42.7, 8.6),  # https://warcraft.wiki.gg/wiki/Stonevault
+    445443: (2648, 2339, 33, 35),  # https://warcraft.wiki.gg/wiki/Rookery
+    445444: (2649, 2215, 42, 50),  # https://warcraft.wiki.gg/wiki/Priory_of_the_Sacred_Flame
+    1237215: (2830, 2371, 65, 69),  # https://warcraft.wiki.gg/wiki/Eco-Dome_Al%27dani
+}
+# No timeline proof for Scarlet Monastery/Halls, Vortex Pinnacle, Shado-Pan
+# Monastery or Mogu'shan Palace. No floor for Ara-Kara or City of Threads.
+
+
+def mage_landing(tables, compiler, edge_id, spell):
+    edge = tables["WaypointEdge"][edge_id]
+    start, end = (tables["WaypointNode"][int(edge[k])] for k in ("Start", "End"))
+    gate = int(edge["PlayerConditionID"])
+    row = tables["PlayerCondition"][gate]
+    if (
+        int(start["SafeLocID"])
+        or any(int(node["PlayerConditionID"]) != gate for node in (start, end))
+        or compiler.condition(row) != ["or", ["spell", spell], ["spell", int(row["SpellID_1"])]]
+    ):
+        raise ValueError(f"Review personal spell {spell} on waypoint edge {edge_id}")
+    return tables["WaypointSafeLocs"][int(end["SafeLocID"])]
+
+
+def entrance(assignment, region, u, v, name, description):
+    if description != f"Teleport to the entrance to {name}.":
+        raise ValueError(f"Review teleport to {name}")
+
+    # UiMap X runs east (decreasing world Y), Y south (decreasing world X).
+    def world(axis, percent):
+        low, high = (float(assignment[f"Region_{axis + i}"]) for i in (0, 3))
+        return high - (high - low) * percent / 100
+
+    x, y = world(0, v), world(1, u)
+    if (
+        any(float(assignment[f"UiMin_{i}"]) != 0 or float(assignment[f"UiMax_{i}"]) != 1 for i in (0, 1))
+        or int(assignment["MapID"]) != region["map"]
+        or "above" in region
+        or not (region["minX"] <= x <= region["maxX"] and region["minY"] <= y <= region["maxY"])
+    ):
+        raise ValueError(f"Unproved dungeon entrance at {u}, {v}")
+    return dict(map=region["map"], x=x, y=y)
+
+
+# IsToyUsable is not known to check these toys' own limits. Any other hearthstone shares the destination.
+RESTRICTED = {
+    180290,  # Night Fae Hearthstone
+    182773,  # Necrolord Hearthstone
+    183716,  # Venthyr Sinstone
+    184353,  # Kyrian Hearthstone
+    190237,  # Broker Translocation Matrix, reputation
+    210455,  # Draenic Hologem, race
+}
+
+
+def teleports(tables, regions, read):
+    # Load the large spell tables one at a time. A shared charge category alone
+    # does not prove a return to the bind point (ImplicitTarget DEST_HOME).
+    shared = {int(r["SpellID"]) for r in read("SpellCategories") if int(r["ChargeCategory"]) == 2309}
+    toys = {int(r["ItemID"]) for r in read("Toy")} - RESTRICTED
+    effects = {
+        int(r["ID"]): int(r["SpellID"])
+        for r in read("ItemEffect")
+        if int(r["SpellID"]) in shared and int(r["TriggerType"]) == 0 and not int(r["PlayerConditionID"])
+    }
+    toys.add(6948)
+    items = {
+        int(r["ItemID"]): effects[int(r["ItemEffectID"])]
+        for r in read("ItemXItemEffect")
+        if int(r["ItemID"]) in toys and int(r["ItemEffectID"]) in effects
+    }
+    mage = {spell for spell, _ in MAGE.values()}
+    spells = set(items.values()) | {556, 1286909} | mage | DUNGEONS.keys()
+    targets = {
+        int(r["SpellID"]): (int(r["Effect"]), int(r["ImplicitTarget_1"]), int(r["EffectTriggerSpell"]))
+        for r in read("SpellEffect")
+        if int(r["SpellID"]) in spells
+        and int(r["DifficultyID"]) == 0
+        and int(r["EffectIndex"]) == 0
+        and int(r["ImplicitTarget_0"]) == 1
+    }
+    times = {int(r["ID"]): int(r["Base"]) for r in read("SpellCastTimes")}
+    casts = {
+        int(r["SpellID"]): times[int(r["CastingTimeIndex"])]
+        for r in read("SpellMisc")
+        if int(r["SpellID"]) in spells and int(r["DifficultyID"]) == 0
+    }
+    names = {int(r["ID"]): r["Name_lang"] for r in read("SpellName") if int(r["ID"]) in spells}
+    skills = {int(r["Spell"]): int(r["SkillLine"]) for r in read("SkillLineAbility") if int(r["Spell"]) in spells}
+    flyouts = {int(r["ID"]): r for r in read("SpellFlyout")}
+    paths = {96, 224, 227, 230, 232}
+    personal = {
+        int(r["SpellID"])
+        for r in read("SpellFlyoutItem")
+        if int(r["SpellFlyoutID"]) in flyouts
+        and int(r["SpellFlyoutID"]) in ({1, 8} if int(r["SpellID"]) in mage else paths)
+    }
+    if not mage | DUNGEONS.keys() <= personal or items.get(6948) != 8690 or skills[556] != 924:
+        raise ValueError("Review personal teleport sources")
+    result = []
+    for item, spell in [(None, 556), *sorted(items.items())]:
+        target = targets[spell]
+        # Mycomancer's Hearthspore triggers the home effect on a second spell.
+        if spell == 1299014 and target == (64, 9, 1286909):
+            target = targets[1286909]
+        if target != (252, 9, 0):
+            raise ValueError(f"Review bind target for {names[spell]}")
+        result.append(dict(spell=spell, cast=casts[spell], bind=True, **({"item": item} if item else {})))
+    compiler = Compiler(tables)
+    for edge, (spell, zone) in MAGE.items():
+        loc = mage_landing(tables, compiler, edge, spell)
+        if skills[spell] != 904 or targets[spell] != (15, 17, 0) or int(loc["MapID"]) != regions[zone]["map"]:
+            raise ValueError(f"Review {names[spell]} landing")
+        result.append(dict(spell=spell, cast=casts[spell], to=dict(uiMapID=zone, **world_point(loc))))
+    challenges = {int(r["MapID"]) for r in read("MapChallengeMode")}
+    journal = {int(r["MapID"]): r["Name_lang"] for r in read("JournalInstance")}
+    descriptions = {int(r["ID"]): r["Description_lang"] for r in read("Spell") if int(r["ID"]) in DUNGEONS}
+    for spell, (instance, zone, u, v) in DUNGEONS.items():
+        if skills[spell] != 183 or targets[spell] != (252, 17, 0) or instance not in challenges:
+            raise ValueError(f"Review {names[spell]} entrance")
+        (assignment,) = (
+            r for r in tables["UiMapAssignment"].values() if int(r["UiMapID"]) == zone and int(r["OrderIndex"]) == 0
+        )
+        to = entrance(assignment, regions[zone], u, v, journal[instance], descriptions[spell])
+        result.append(dict(spell=spell, cast=casts[spell], to=dict(uiMapID=zone, **to)))
+    return result
+
+
+def outputs(portals, records, races, regions, teleports):
     # Adding an indoor walk should not renumber the portal it leads to.
     links, transitions = [], []
     for p in portals:
@@ -664,6 +826,11 @@ def outputs(portals, records, races, regions):
         "---@type string, SPFNamespace\nlocal _, ns = ...\n\n"
     )
     return {
+        OUTPUT / "Teleports.lua": header
+        + "-- Personal spells and on-use hearthstones. Cast times in ms. Landing sources in gen_retail.py.\n"
+        + "-- stylua: ignore\nns.Teleports = "
+        + render(teleports)
+        + "\n",
         OUTPUT / "FlightRegions.lua": header
         + "-- UiMapAssignment and WaypointMapVolume, checked against AreaTable and Map. Indexed by UiMap ID.\n"
         + "-- stylua: ignore\nns.RetailFlightRegions = "
@@ -693,9 +860,9 @@ def main():
     mode.add_argument("--offline", action="store_true", help="use cached sources only")
     parser.add_argument("--cache", type=Path, default=ROOT / "tools" / ".cache")
     args = parser.parse_args()
-    tables = {}
-    for name in TABLES:
-        rows = db2_rows(
+
+    def read(name):
+        return db2_rows(
             name,
             BUILD,
             args.cache,
@@ -705,10 +872,13 @@ def main():
             offline=args.offline,
             floats=("Pos_0", "Pos_1", "Pos_2") if name == "WaypointSafeLocs" else (),
         )
-        tables[name] = {int(row["ID"]): row for row in rows}
+
+    tables = {name: {int(row["ID"]): row for row in read(name)} for name in TABLES}
     regions = flight_regions(tables)
     portals, records, races, report = generate(tables, regions)
-    publish(outputs(portals, records, races, regions))
+    personal = teleports(tables, regions, read)
+    publish(outputs(portals, records, races, regions, personal))
+    print(f"Retail: {len(personal)} personal teleports, {sum('to' in t for t in personal)} fixed landings")
     for reason, entries in sorted(report.items()):
         print(f"{reason}: {len(entries)}")
         if reason == "spell-created":

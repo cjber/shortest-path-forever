@@ -86,6 +86,8 @@ local function Read(value)
 	end
 end
 
+ns.RetailRead = Read
+
 local function Known(spell)
 	return Read(C_SpellBook.IsSpellKnown(spell)) == true
 end
