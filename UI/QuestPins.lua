@@ -79,6 +79,7 @@ local function Marked()
 			and ns.db.journey
 			and ns.db.hideQuestPins ~= false
 			and not ns.db.keepOriginalMapIcons
+			and not ns.JourneySuspended()
 			and not goal.corpse
 		)
 	then

@@ -57,6 +57,9 @@ L["Battlemaster"] = "Военачальник"
 L["Click to cast %s"] = "Нажмите, чтобы применить %s"
 L["Click to use %s"] = "Нажмите, чтобы использовать %s"
 L["Click to equip %s"] = "Нажмите, чтобы надеть %s"
+L["Dim the arrow when facing away"] = "Приглушать стрелку, когда вы отвернулись" -- mt
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"Стрелка тускнеет, пока нужный путь находится у вас за спиной. Если выключено, она всегда остаётся яркой." -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"Путешествие может начаться с камня возвращения или «Астрального возвращения». Отключите его, чтобы сохранить на потом; классовые телепорты по-прежнему доступны."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
@@ -742,5 +745,5 @@ L["Ground trail on"] = "Световая дорожка включена"
 L["Ground trail off"] = "Световая дорожка выключена"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <гид> - продолжить прохождение по гиду restedxp, guidelime, openxp, dugi или mountbound" -- mt
-L["Walking lines run straight across open ground."] =
-	"Пешие маршруты идут по открытой местности прямо." -- mt
+L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
+	"Маршрут к месту снаружи теперь ждёт, пока вы находитесь в подземелье, рейде или на поле боя." -- mt

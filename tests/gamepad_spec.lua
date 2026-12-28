@@ -32,6 +32,7 @@ local env = setmetatable({
 	end,
 	CreateFrame = function()
 		local frame = {}
+		function frame.Hide() end
 		function frame.RegisterEvent() end
 		function frame.RegisterUnitEvent() end
 		function frame.UnregisterEvent() end
@@ -88,8 +89,15 @@ ForeverCore.load(env, "ForeverCore")
 local corpseActive = true
 local ns = {
 	Model = {},
-	JourneyGuide = { RefreshTracker = function() end },
-	JourneySearch = { Clear = function() end },
+	JourneyGuide = {
+		Active = function()
+			return true
+		end,
+	},
+	JourneySearch = { Clear = function() end, Cancel = function() end },
+	JourneySuspended = function()
+		return false
+	end,
 	Corpse = {
 		Active = function()
 			return corpseActive
@@ -109,10 +117,14 @@ for _, file in ipairs({
 	"Core/Core.lua",
 	"Journey/JourneyStopArea.lua",
 	"Journey/JourneyBearing.lua",
-	"Journey/Journey.lua",
 }) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end
+
+ns.Init = function(fn)
+	fn()
+end
+setfenv(assert(loadfile("Journey/Journey.lua")), env)("ShortestPathForever", ns)
 
 assert(not ns.GamepadUI(), "mouse and keyboard is not the gamepad interface")
 assert(ns.OpenWorldMap(1429) and opened[1].uiMap == 1429 and #printed == 0, "the map opens as before")

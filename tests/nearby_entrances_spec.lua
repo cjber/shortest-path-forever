@@ -1,6 +1,6 @@
 -- Dungeons and raids in the Nearby services list (#688): a row per instance door on the player's continent, the
 -- other continent's left out, the panel's travel times ordering the doors once they land and the straight line
--- before then, and the door stop JourneyInput.lua builds when one is picked, in the panel's sections and the
+-- before then, and the door stop JourneyInstance.lua builds when one is picked, in the panel's sections and the
 -- tracking menu.
 local Contract = dofile("tests/questiedb_fake.lua")
 local notices = 0
@@ -145,7 +145,7 @@ local function load()
 		Locate = function(point)
 			return { uiMap = 100, x = point.x / 1000, y = point.y / 1000, zone = DOOR_ZONES[point.x] }
 		end,
-		-- The door stop JourneyInput.lua builds for the instance, as a Nearby services row journeys to it.
+		-- The door stop JourneyInstance.lua builds for the instance, as a Nearby services row journeys to it.
 		EntranceStop = function(instance, point)
 			local door = ENTRANCES[instance]
 			return {
@@ -279,6 +279,6 @@ assert(not entry(submenu.children, "Shadowfang Keep"), "a door on another contin
 assert(dungeon.callback() == env.MenuResponse.CloseAll, "a dungeon row starts a journey and closes the menu")
 local door = journeys[#journeys]
 assert(door and door.entrance == 36, "a dungeon row starts a journey whose stop carries the instance")
-assert(door.label == "Enter 36", "through the door stop of JourneyInput.lua")
+assert(door.label == "Enter 36", "through the door stop of JourneyInstance.lua")
 assert(notices == 1, "a door picked mid-fight is confirmed (#1413)")
 print("nearby_entrances: instance doors, their order in the panel and their journey: ok")

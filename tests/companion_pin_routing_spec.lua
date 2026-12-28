@@ -43,6 +43,7 @@ map.AddGlobalPinMouseActionHandler = function(_, callback)
 	nativeClick = callback
 end
 driver.load("Journey/JourneyInput.lua")
+driver.fire("PLAYER_LOGIN")
 assert(nativeClick, "the native pin handler is installed")
 local startJourney = ns.StartJourney
 ns.StartJourney = function(point)

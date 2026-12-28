@@ -303,6 +303,23 @@ API.Cancel("Guidelime")
 flush()
 assert(API.CurrentStop("Dugi") == 1, "Guidelime ending hands the step back")
 
+do
+	local outside = env.GetInstanceInfo
+	env.GetInstanceInfo = function()
+		return "", "party", nil, nil, nil, nil, nil, 36
+	end
+	driver.fire("ZONE_CHANGED_NEW_AREA")
+	ns.PlayerClear()
+	local count = navigations
+	arrow:WaypointsChanged()
+	flush()
+	assert(navigations == count and not ns.HasJourney(), "Dugi waits without submitting")
+	env.GetInstanceInfo = outside
+	driver.fire("ZONE_CHANGED_NEW_AREA")
+	driver.path.settle()
+	assert(API.CurrentStop("Dugi") == 1, "Dugi resubmits on leaving")
+end
+
 -- A higher-ranked guide's takeover is seen through JourneyChanged itself, so its own cancel hands the step back even
 -- when Dugi's arrow never changed in between.
 assert(

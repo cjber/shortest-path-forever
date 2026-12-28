@@ -1,20 +1,16 @@
--- One addon TOC's `## Key: value` fields, as C_AddOns.GetAddOnMetadata reports them to the addon in game. The specs
--- stub the client call with this, so a value the addon reads at load is the one its TOC declares.
+-- Read the same metadata and ordered paths as the simulator, including game type conditions.
+local Loader = dofile("tools/forever_sim/loader.lua")
 local M = {}
 
----@param path string
----@return table<string, string>
-function M.read(path)
-	local fields = {}
-	local file = assert(io.open(path, "r"))
-	for line in file:lines() do
-		local key, value = line:match("^##%s*([^:]+):%s*(.-)%s*$")
-		if key then
-			fields[key] = value
-		end
-	end
+function M.load(path, flavor)
+	local file = assert(io.open(path, "rb"))
+	local text = file:read("*a")
 	file:close()
-	return fields
+	return Loader.parseToc(text, flavor or "forever")
+end
+
+function M.read(path)
+	return M.load(path).metadata
 end
 
 return M

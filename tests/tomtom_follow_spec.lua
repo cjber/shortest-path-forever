@@ -114,6 +114,41 @@ local function Boot(follow)
 	return client
 end
 
+for _, case in ipairs({ "plain", "corpse", "picked", "guide" }) do
+	local corpse, picked = case == "corpse", case == "picked" or case == "guide"
+	local c = Boot(true)
+	local tomtom = c.login()
+	c.world()
+	c.frame()
+	tomtom:Way(1, 60, 52, "Before")
+	local outside = c.env.GetInstanceInfo
+	c.env.GetInstanceInfo = function()
+		return "Dungeon", "party", nil, nil, nil, nil, nil, 36
+	end
+	c.driver.fire("ZONE_CHANGED_NEW_AREA")
+	c.ns.PlayerClear()
+	tomtom:Way(1, 65, 52, "Next")
+	if picked then
+		c.ns.PlayerPicked()
+		c.ns.StartJourney({ map = 1, x = 900, y = 0, label = "Picked" })
+	end
+	tomtom:AddWaypoint(1, 0.7, 0.52, { title = "Latest", source = case == "guide" and "RXPGuides" or nil })
+	equal(c.ns.HasJourney(), picked, "TomTom arrow changes wait out a dungeon clear")
+	-- Alive again outside, the corpse run may end a moment after the visit does.
+	c.ns.Corpse = {
+		Active = function()
+			return corpse
+		end,
+	}
+	c.env.GetInstanceInfo = outside
+	c.driver.move({})
+	c.driver.fire("ZONE_CHANGED_NEW_AREA")
+	c.driver.move({ map = 1, x = 0, y = 0 })
+	c.frame()
+	local goal = c.ns.JourneyGoal()
+	equal(goal and goal.label, picked and "Picked" or "Latest", case .. ": what leads on exit")
+end
+
 do
 	local c = Boot(true)
 	local tomtom = c.login()

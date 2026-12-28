@@ -520,6 +520,7 @@ local groups = {
 		"arrowMove",
 		"castPrompt",
 		"arrowScale",
+		"arrowDim",
 		"arrowDirect",
 		"arrowLabel",
 		"arrowObjectives",

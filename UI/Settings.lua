@@ -692,6 +692,12 @@ ns.Init(function()
 			ns.SetArrowScale(value)
 		end
 	end, 50, 10)
+	Checkbox(
+		"arrowDim",
+		L["Dim the arrow when facing away"],
+		L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."],
+		ns.ArrowDimChanged
+	)
 	-- stylua: ignore
 	Checkbox(
 		"arrowDirect",

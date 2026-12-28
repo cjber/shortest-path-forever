@@ -53,6 +53,7 @@ end
 -- The shared TOC reader: the files the client loads from ForeverCore.toc in order, each XML expanded into its Script
 -- and Include children, plus the virtual templates each XML defines.
 local Toc = dofile("tools/forever_sim/toc.lua")
+local Loader = dofile("tools/forever_sim/loader.lua")
 
 -- Registers an XML file's virtual templates in the harness's table, as the client does before that XML's scripts run.
 -- A harness that resolves CreateFrame's template through the table therefore reaches the stock template the entry
@@ -103,7 +104,7 @@ function ForeverCore.load(env, name, names, ns)
 		end
 	end
 	local prefix = Toc.clean(directory) .. "/"
-	for _, entry in ipairs(Toc.files(directory, "ForeverCore.toc")) do
+	for _, entry in ipairs(Toc.files(directory, "ForeverCore.toc", Loader.allowed)) do
 		local path = entry.path
 		local relative = path:sub(1, #prefix) == prefix and path:sub(#prefix + 1) or path
 		if entry.kind == "xml" then

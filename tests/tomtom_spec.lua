@@ -71,6 +71,29 @@ equal(type(env.TomTom.AddMFWaypoint), "function", "AddMFWaypoint is present")
 equal(type(env.TomTom.RemoveWaypoint), "function", "RemoveWaypoint is present")
 equal(type(env.TomTom.waypoints), "table", "waypoints is present")
 
+local outside = env.GetInstanceInfo
+env.GetInstanceInfo = function()
+	return "Dungeon", "party", nil, nil, nil, nil, nil, 36
+end
+driver.fire("ZONE_CHANGED_NEW_AREA")
+ns.PlayerClear()
+equal(env.TomTom:AddWaypoint(1, 2, 0.5), nil, "a held waypoint still needs valid coordinates")
+local heldWaypoint = env.TomTom:AddWaypoint(1, 0.55, 0.5, { title = "Held" })
+equal(env.TomTom:IsValidWaypoint(heldWaypoint), true, "the guide can manage a held waypoint")
+equal(ns.HasJourney(), false, "the shim waits out a dungeon clear")
+env.GetInstanceInfo = outside
+local outOfCombat = env.InCombatLockdown
+env.InCombatLockdown = function()
+	return true
+end
+driver.fire("ZONE_CHANGED_NEW_AREA")
+equal(ns.HasJourney(), false, "the shim waits for combat to end on exit")
+env.InCombatLockdown = outOfCombat
+driver.fire("PLAYER_REGEN_ENABLED")
+driver.path.settle()
+equal(ns.JourneyInfo(), "Journey to Held", "the held waypoint is routed on exit")
+env.TomTom:RemoveWaypoint(heldWaypoint)
+
 -- A Questie ctrl-click names the map first, with normalized coordinates and its own options.
 local uid = env.TomTom:AddWaypoint(1, 0.6, 0.5, {
 	title = "Questie",

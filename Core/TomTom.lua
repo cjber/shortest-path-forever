@@ -20,10 +20,7 @@ local function WaypointOwner(uid)
 	return canaccessvalue(author) and author == "OpenMap" and ns.OpenMapAddon.PinOwner or OWNER
 end
 
----@param value any
-local function Number(value)
-	return canaccessvalue(value) and type(value) == "number" and value == value and math.abs(value) < math.huge
-end
+local Number = ns.APIInput.Number
 
 ---@param value any
 local function Text(value)
@@ -174,6 +171,9 @@ local function RouteToWaypoint(uid, map, x, y, title, opts)
 		return true
 	end
 	local questID, questIDs, details = WaypointQuests(uid, opts)
+	if ns.JourneyClearHolds() then
+		return ns.db.journey == true and ns.APIInput.Point(map, x, y) ~= nil
+	end
 	return API.NavigateRoute(WaypointOwner(uid), {
 		{
 			map = map,
@@ -206,7 +206,7 @@ local function Same(a, b)
 		and WaypointOwner(a) == WaypointOwner(b)
 end
 
--- Both the waypoint and the journey start together: a refused journey leaves no waypoint for a guide to remove.
+-- During an instance clear the guide still gets a waypoint it can update or remove before the visit ends.
 -- Polestar copies its own target into TomTom (from = "Polestar"); whether that comes here is its hand-off setting.
 ---@param map integer
 ---@param x number
@@ -665,6 +665,10 @@ local function Follow(uid)
 	if uid == following and API.CurrentStop(WaypointOwner(uid)) then
 		return
 	end
+	if ns.JourneyClearHolds() then
+		waiting = uid
+		return
+	end
 	if InCombatLockdown() then
 		waiting = uid
 		watcher:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -728,28 +732,20 @@ local function TurnedDown(uid)
 end
 
 ---@param uid? TomTomWaypoint
-local function TurnDown(uid)
+local function SetTurnedDown(uid, dismissed)
 	local key = WaypointKey(uid)
-	local charDB = ns.charDB
-	if not (key and charDB) then
+	if not key then
 		return
 	end
-	local list = charDB.tomtomDismissed
+	local list = ns.charDB.tomtomDismissed
 	if type(list) ~= "table" then
+		if not dismissed then
+			return
+		end
 		list = {}
-		charDB.tomtomDismissed = list
+		ns.charDB.tomtomDismissed = list
 	end
-	list[key] = true
-end
-
--- The player set the arrow on the waypoint again: it is theirs to follow once more.
----@param uid? TomTomWaypoint
-local function ForgetTurnedDown(uid)
-	local key = WaypointKey(uid)
-	local list = ns.charDB and ns.charDB.tomtomDismissed
-	if key and type(list) == "table" then
-		list[key] = nil
-	end
+	list[key] = dismissed
 end
 
 -- Follows a waypoint set earlier. A journey already planned (a guide's, or the player's own) is not replaced by it;
@@ -759,7 +755,7 @@ end
 local function FollowEarlier(uid)
 	local tomtom = hooked
 	local handover = uid and GuideStop(uid) and not (ns.Corpse and ns.Corpse.Active())
-	if uid and tomtom and (not ns.HasJourney() or handover) and not TurnedDown(uid) then
+	if uid and tomtom and (not ns.JourneyGoal() or handover) and not TurnedDown(uid) then
 		local valid = tomtom.IsValidWaypoint
 		if type(valid) ~= "function" or valid(tomtom, uid) then
 			Follow(uid)
@@ -836,7 +832,7 @@ function ns.RefreshTomTomFollow(toggled)
 			-- after login is the player's, so a waypoint they turned down before is theirs to follow again.
 			if arrowWaypoint and not (ns.IsOwnTomTomWaypoint and ns.IsOwnTomTomWaypoint(arrowWaypoint)) then
 				if live then
-					ForgetTurnedDown(arrowWaypoint)
+					SetTurnedDown(arrowWaypoint, nil)
 				end
 				WaypointQuests(arrowWaypoint, nil)
 			end
@@ -872,21 +868,16 @@ function ns.RefreshTomTomFollow(toggled)
 		if type(tomtom.ClearCrazyArrowPoint) == "function" then
 			hooksecurefunc(tomtom, "ClearCrazyArrowPoint", ArrowSelectionChanged) -- taint-ok: TomTom owns this addon table.
 		end
-		hooksecurefunc(tomtom, "RemoveWaypoint", function(_, uid) -- taint-ok: TomTom owns this addon table.
+		local function Removed(_, uid)
 			if ns.OnTomTomWaypointRemoved then
 				ns.OnTomTomWaypointRemoved(uid)
 			end
 			Unfollow(uid)
 			ArrowSelectionChanged()
-		end)
+		end
+		hooksecurefunc(tomtom, "RemoveWaypoint", Removed) -- taint-ok: TomTom owns this addon table.
 		if type(tomtom.ClearWaypoint) == "function" then
-			hooksecurefunc(tomtom, "ClearWaypoint", function(_, uid) -- taint-ok: TomTom owns this addon table.
-				if ns.OnTomTomWaypointRemoved then
-					ns.OnTomTomWaypointRemoved(uid)
-				end
-				Unfollow(uid)
-				ArrowSelectionChanged()
-			end)
+			hooksecurefunc(tomtom, "ClearWaypoint", Removed) -- taint-ok: TomTom owns this addon table.
 		end
 	end
 	if not (ns.db and ns.db.tomtomFollow) then
@@ -897,6 +888,15 @@ function ns.RefreshTomTomFollow(toggled)
 	end
 	SyncArrow()
 end
+
+ns.OnJourneyClearReleased(function()
+	local uid = current
+	if uid then
+		RouteToWaypoint(uid, uid[1], uid[2], uid[3], uid.title)
+	else
+		FollowEarlier(waiting)
+	end
+end)
 
 -- A pick, stop or clear by the player is later than anything waiting for combat to end.
 hooksecurefunc(ns, "PlayerRequest", function() -- taint-ok: Shortest Path owns this addon table.
@@ -916,7 +916,7 @@ hooksecurefunc(ns, "JourneyChanged", function(_, reason)
 		end
 		-- The RestedXP bridge owns its waypoint and puts it back itself.
 		if followed and followed.source ~= "RXPGuides" and (reason == "cleared" or reason == "skipped") then
-			TurnDown(followed)
+			SetTurnedDown(followed, true)
 		end
 	end
 	SyncArrow()

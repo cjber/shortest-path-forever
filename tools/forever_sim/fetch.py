@@ -2,13 +2,14 @@
 """Fetch what forever_sim runs against, at test time, into a cache that is never committed (stdlib only).
 
     python3 tools/forever_sim/fetch.py                 # UI source + enUS client data
+    python3 tools/forever_sim/fetch.py --flavor retail # Retail in the same cache
     python3 tools/forever_sim/fetch.py --locale deDE   # also a locale's global strings
     python3 tools/forever_sim/fetch.py --offline       # fail instead of downloading
     python3 tools/forever_sim/fetch.py --refresh-restrictions   # rewrite the committed restrictions.txt
     python3 tools/forever_sim/fetch.py --refresh-restrictions \\
         --probe ~/path/SavedVariables/ForeverProbe.lua          # merge the live client's own blocks
 
-* Blizzard's UI source: Gethe/wow-ui-source at the pinned revision (the Forever build's), a shallow git fetch
+* Blizzard's UI source: Gethe/wow-ui-source at the selected build's revision, a shallow git fetch
   checked by commit hash.
 * Client tables from wago.tools at the pinned build: GlobalStrings and items (Item, ItemSparse, ItemClass,
   ItemSubClass; per locale), GlobalColor, and the texture atlas elements and members with their logical sizes,
@@ -33,10 +34,26 @@ from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlencode
 
-# Gethe/wow-ui-source on the forever branch: 1.60.1 (70425), the build the addons' data is pinned to.
-UI_REVISION = "b401e0332adfbf0460d319b06d8ea29279a941f1"
+
+@dataclass(frozen=True)
+class Flavor:
+    revision: str
+    build: str
+    directory: str = ""
+
+    def root(self, cache: Path) -> Path:
+        return cache / self.directory
+
+
+FLAVORS = {
+    "forever": Flavor("b401e0332adfbf0460d319b06d8ea29279a941f1", "1.60.1.70425"),
+    "retail": Flavor("1b7e7107d1f403ecbffa334516e711861f8eb15e", "12.1.7.71586", "retail"),
+}
+FOREVER = FLAVORS["forever"]
+# tools/gen_forever_api.py imports these pins.
+UI_REVISION = FOREVER.revision
+BUILD = FOREVER.build
 UI_REPOSITORY = "https://github.com/Gethe/wow-ui-source"
-BUILD = "1.60.1.70425"
 DB2_URL = "https://wago.tools/db2/{name}/csv?build={build}{locale}"
 WIKI_URL = "https://warcraft.wiki.gg/api.php"
 RESTRICTIONS = Path(__file__).resolve().with_name("restrictions.txt")
@@ -52,17 +69,20 @@ def git(path: Path, *args: str) -> str:
     return subprocess.check_output(["git", "-C", str(path), *args], text=True).strip()
 
 
-def fetch_ui(root: Path, offline: bool) -> Path:
-    """The UI source checked out at UI_REVISION under root/wow-ui-source."""
+def fetch_ui(root: Path, offline: bool, revision: str = UI_REVISION) -> Path:
+    """The UI source checked out under root/wow-ui-source."""
     target = root / "wow-ui-source"
     if (target / ".git").exists():
         try:
-            if git(target, "rev-parse", "HEAD") == UI_REVISION:
+            if git(target, "rev-parse", "HEAD") == revision:
+                # A missing file would only weaken what the simulator checks, so restore it.
+                if git(target, "ls-files", "--deleted"):
+                    git(target, "checkout", "-q", "--force", "HEAD")
                 return target
         except subprocess.CalledProcessError:
             pass
     if offline:
-        raise SystemExit(f"{target} is missing or not at {UI_REVISION}; run without --offline")
+        raise SystemExit(f"{target} is missing or not at {revision}; run without --offline")
     target.mkdir(parents=True, exist_ok=True)
     if not (target / ".git").exists():
         subprocess.check_call(["git", "init", "-q", str(target)])
@@ -71,7 +91,7 @@ def fetch_ui(root: Path, offline: bool) -> Path:
     for attempt in range(5):
         try:
             subprocess.check_call(
-                ["git", "-C", str(target), "fetch", "-q", "--depth", "1", "origin", UI_REVISION], env=env
+                ["git", "-C", str(target), "fetch", "-q", "--depth", "1", "origin", revision], env=env
             )
             break
         except subprocess.CalledProcessError:
@@ -79,7 +99,7 @@ def fetch_ui(root: Path, offline: bool) -> Path:
                 raise
             time.sleep(2 ** (attempt + 1))
     subprocess.check_call(["git", "-C", str(target), "checkout", "-q", "--force", "FETCH_HEAD"])
-    if git(target, "rev-parse", "HEAD") != UI_REVISION:
+    if git(target, "rev-parse", "HEAD") != revision:
         raise SystemExit("wow-ui-source checkout does not match the pinned revision")
     return target
 
@@ -100,10 +120,10 @@ def download(url: str) -> bytes:
     raise SystemExit(f"could not download {url}: {last}")
 
 
-def db2(root: Path, name: str, offline: bool, locale: str = "enUS") -> list[dict[str, str]]:
+def db2(root: Path, name: str, offline: bool, locale: str = "enUS", *, build: str = BUILD) -> list[dict[str, str]]:
     suffix = "" if locale == "enUS" else f"-{locale}"
-    path = root / "db2" / BUILD / f"{name}{suffix}.csv"
-    shared = Path.home() / ".cache" / "wowmock" / BUILD / f"{name}.csv"
+    path = root / "db2" / build / f"{name}{suffix}.csv"
+    shared = Path.home() / ".cache" / "wowmock" / build / f"{name}.csv"
     if not path.exists():
         if locale == "enUS" and shared.exists():
             data = shared.read_bytes()
@@ -111,7 +131,7 @@ def db2(root: Path, name: str, offline: bool, locale: str = "enUS") -> list[dict
             raise SystemExit(f"missing {path}; run without --offline")
         else:
             data = download(
-                DB2_URL.format(name=name, build=BUILD, locale="" if locale == "enUS" else f"&locale={locale}")
+                DB2_URL.format(name=name, build=build, locale="" if locale == "enUS" else f"&locale={locale}")
             )
         path.parent.mkdir(parents=True, exist_ok=True)
         tmp = path.with_suffix(".tmp")
@@ -150,26 +170,21 @@ def atlas_current(path: Path) -> bool:
         return False
 
 
-def build_atlas(root: Path, offline: bool) -> str:
+def build_atlas(root: Path, offline: bool, flavor: Flavor = FOREVER) -> str:
     # DB2 contract: UiTextureAtlasElement.Name -> element ID -> every member with that
     # UiTextureAtlasElementID. A member's Width/Height are sheet pixels; the API's logical size is
     # OverrideWidth/Height when set, else Width/Height * 1024 / canvas width. The canvas is the member's
     # UiCanvasID, or its atlas's UiCanvasID when zero; UiCanvas 1 is 1024 wide and 2 is 2048 wide.
-    #
-    # The member the client draws is chosen as tools/wowmock/NOTES.md documents and wowmock.py implements:
-    # a member in UiTextureAtlasSetID 1 (the Forever c60 set) wins, then a non-c60 member, then the resolution
-    # nearest the render scale (the sim is scale 1), then the highest member ID. Neither the element nor the
-    # member name is guessed from a suffix: only the exact DB2 names are written.
-    missing = [name for name in ATLAS_INPUTS if not (root / "db2" / BUILD / f"{name}.csv").exists()]
+    missing = [name for name in ATLAS_INPUTS if not (root / "db2" / flavor.build / f"{name}.csv").exists()]
     if missing and offline:
         raise SystemExit(
             f"atlas data is missing {', '.join(missing)}; run python3 forever_sim/fetch.py without --offline "
             "to rebuild atlas.lua from the client tables"
         )
-    members = db2(root, "UiTextureAtlasMember", offline)
-    elements = db2(root, "UiTextureAtlasElement", offline)
-    atlases = {row["ID"]: row for row in db2(root, "UiTextureAtlas", offline)}
-    canvases = {row["ID"]: row for row in db2(root, "UiCanvas", offline)}
+    members = db2(root, "UiTextureAtlasMember", offline, build=flavor.build)
+    elements = db2(root, "UiTextureAtlasElement", offline, build=flavor.build)
+    atlases = {row["ID"]: row for row in db2(root, "UiTextureAtlas", offline, build=flavor.build)}
+    canvases = {row["ID"]: row for row in db2(root, "UiCanvas", offline, build=flavor.build)}
 
     def logical_size(row: dict[str, str]) -> tuple[float, float]:
         atlas = atlases.get(row["UiTextureAtlasID"], {})
@@ -186,10 +201,9 @@ def build_atlas(root: Path, offline: bool) -> str:
         return f"{value:g}"
 
     def rank(row: dict[str, str]) -> tuple[bool, bool, float, int]:
-        # The renderer's contract (tools/wowmock/NOTES.md): the Forever set wins, then a member other than a
-        # set-0 c60 one, then the resolution nearest the render scale (1 here), then the highest member ID.
+        # Forever prefers the c60 set. Retail prefers the ordinary set, then both prefer non-c60 names at 1x.
         atlas = atlases.get(row["UiTextureAtlasID"], {})
-        in_set = atlas.get("UiTextureAtlasSetID") == "1"
+        in_set = atlas.get("UiTextureAtlasSetID") == ("1" if flavor == FOREVER else "0")
         committed = row["CommittedName"].lower()
         width = logical_size(row)[0]
         fit = -abs(int(row["Width"]) / width - 1) if width else float("-inf")
@@ -275,13 +289,16 @@ def item_data(
     return "\n".join(lines) + "\n"
 
 
-def build_data(root: Path, locales: list[str], offline: bool) -> None:
-    out = root / "data" / BUILD
+def build_data(root: Path, locales: list[str], offline: bool, flavor: Flavor = FOREVER) -> None:
+    def rows_for(name: str, locale: str = "enUS") -> list[dict[str, str]]:
+        return db2(root, name, offline, locale, build=flavor.build)
+
+    out = root / "data" / flavor.build
     for locale in locales:
         target = out / f"globalstrings-{locale}.lua"
         if target.exists():
             continue
-        rows = db2(root, "GlobalStrings", offline, locale)
+        rows = rows_for("GlobalStrings", locale)
         lines = ["return {"]
         for row in rows:
             tag = row.get("BaseTag") or ""
@@ -292,7 +309,7 @@ def build_data(root: Path, locales: list[str], offline: bool) -> None:
     target = out / "globalcolors.lua"
     if not target.exists():
         lines = ["return {"]
-        for row in db2(root, "GlobalColor", offline):
+        for row in rows_for("GlobalColor"):
             argb = int(row["Color"]) & 0xFFFFFFFF
             a, r, g, b = (argb >> 24) & 255, (argb >> 16) & 255, (argb >> 8) & 255, argb & 255
             channels = ",".join(f"{c / 255:.4f}" for c in (r, g, b, a))
@@ -301,15 +318,15 @@ def build_data(root: Path, locales: list[str], offline: bool) -> None:
         write(target, "\n".join(lines) + "\n")
     target = out / "atlas.lua"
     if not atlas_current(target):
-        write(target, build_atlas(root, offline))
+        write(target, build_atlas(root, offline, flavor))
     target = out / "flyouts.lua"
     if not target.exists():
-        write(target, flyout_data(db2(root, "SpellFlyout", offline), db2(root, "SpellFlyoutItem", offline)))
+        write(target, flyout_data(rows_for("SpellFlyout"), rows_for("SpellFlyoutItem")))
     for locale in locales:
         target = out / f"items-{locale}.lua"
         if not target.exists():
-            named = [db2(root, name, offline, locale) for name in ("ItemSparse", "ItemClass", "ItemSubClass")]
-            write(target, item_data(db2(root, "Item", offline), *named))
+            named = [rows_for(name, locale) for name in ("ItemSparse", "ItemClass", "ItemSubClass")]
+            write(target, item_data(rows_for("Item"), *named))
 
 
 API_CALL = re.compile(r"\b(C_[A-Za-z0-9]+)\.([A-Za-z0-9_]+)\s*\(")
@@ -317,9 +334,9 @@ API_CALL = re.compile(r"\b(C_[A-Za-z0-9]+)\.([A-Za-z0-9_]+)\s*\(")
 EVENT_NAME = re.compile(r"[\"']([A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+)[\"']")
 
 
-def build_undocumented(root: Path, ui: Path) -> None:
+def build_undocumented(root: Path, ui: Path, build: str = BUILD) -> None:
     """Every C_* function Blizzard's own Lua calls: the client has them even where the documentation does not."""
-    target = root / "data" / BUILD / "api-calls.lua"
+    target = root / "data" / build / "api-calls.lua"
     if target.exists():
         return
     calls: set[tuple[str, str]] = set()
@@ -635,6 +652,7 @@ def write_restrictions(classes: dict[str, list[str]], root: Path, probed: bool =
 
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--flavor", choices=FLAVORS, default="forever")
     parser.add_argument("--locale", action="append", default=[], choices=LOCALES)
     parser.add_argument("--offline", action="store_true")
     parser.add_argument("--cache", type=Path, default=None)
@@ -651,17 +669,20 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     if args.probe and not args.refresh_restrictions:
         parser.error("--probe needs --refresh-restrictions")
-    root = args.cache or cache_dir()
-    ui = fetch_ui(root, args.offline)
+    flavor = FLAVORS[args.flavor]
+    if args.refresh_restrictions and flavor != FOREVER:
+        parser.error("--refresh-restrictions is only available for Forever")
+    root = flavor.root(args.cache or cache_dir())
+    ui = fetch_ui(root, args.offline, flavor.revision)
     if args.refresh_restrictions:
         classes = fetch_restrictions(ui)
         if args.probe:
             classes = merge_probe(classes, probe_blocks(args.probe))
         write_restrictions(classes, root, probed=args.probe is not None)
         return 0
-    build_undocumented(root, ui)
-    build_data(root, ["enUS", *[x for x in args.locale if x != "enUS"]], args.offline)
-    print(f"forever_sim: UI source {UI_REVISION[:12]} and build {BUILD} data in {root}")
+    build_undocumented(root, ui, flavor.build)
+    build_data(root, ["enUS", *[x for x in args.locale if x != "enUS"]], args.offline, flavor)
+    print(f"forever_sim: UI source {flavor.revision[:12]} and build {flavor.build} data in {root}")
     return 0
 
 

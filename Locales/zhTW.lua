@@ -53,6 +53,9 @@ L["Battlemaster"] = "戰場指揮官"
 L["Click to cast %s"] = "點擊施放%s"
 L["Click to use %s"] = "點擊使用%s"
 L["Click to equip %s"] = "點擊裝備%s"
+L["Dim the arrow when facing away"] = "背對前進方向時淡化箭頭" -- mt
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"當前進方向在你身後時淡化箭頭。關閉後，箭頭始終保持最高亮度。" -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"旅程可以從爐石或星界傳送開始。關閉後可留待後用；職業傳送仍然可用。"
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
@@ -684,4 +687,5 @@ L["Ground trail on"] = "地面光跡已開啟"
 L["Ground trail off"] = "地面光跡已關閉"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <指南> - 繼續使用 restedxp、guidelime、openxp、dugi 或 mountbound 指南" -- mt
-L["Walking lines run straight across open ground."] = "步行路線現在會筆直穿過開闊地帶。" -- mt
+L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
+	"當你身處地城、團隊副本或戰場時，前往外部地點的行程現在會等待。" -- mt

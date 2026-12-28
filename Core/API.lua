@@ -224,7 +224,7 @@ end
 ---@param point SPFPoint
 ---@return SPFPoint?
 function ns.NextJourneyStop(point)
-	-- A door stands in for the stop inside its instance (JourneyInput.lua).
+	-- A door stands in for the stop inside its instance (JourneyInstance.lua).
 	point = point.stop or point
 	return route and route.points[route.index] == point and After(route) or nil
 end
@@ -232,7 +232,7 @@ end
 -- Internal read-only map view; the public API never exposes these private world points.
 ---@return SPFPoint[]? points, integer? index, integer? walked walked is a loop's alone
 function ns.JourneyStops()
-	if route and #route.points > 1 then
+	if route and #route.points > 1 and not ns.JourneySuspended() then
 		return route.points, route.index, route.loop and route.walked or nil
 	end
 end
@@ -513,7 +513,7 @@ local function NavigateRoute(owner, stops, options, checked)
 		return false
 	end
 	local points = checked or Stops.Points(stops, options)
-	if not points then
+	if not points or (ns.JourneyClearHolds() and not ns.IsOwnJourney(owner)) then
 		return false
 	end
 	-- Another owner asking for the place the journey already goes to hands the journey over: a guide or TomTom
@@ -568,8 +568,9 @@ local function NavigateRoute(owner, stops, options, checked)
 	end
 	ended[owner] = nil
 	route = { owner = owner, points = points, index = 1, policy = policy, loop = loop, walked = 0 }
+	local started = ns.StartJourney(points[1], policy)
 	ns.ItineraryChanged()
-	return ns.StartJourney(points[1], policy)
+	return started
 end
 
 ---@param owner string
@@ -648,7 +649,7 @@ function API.Cancel(owner)
 	if not API.CurrentStop(owner) then
 		return false
 	end
-	ns.ClearJourney()
+	ns.ClearJourney(false)
 	ended[owner] = { reason = "cancelled", at = GetTime() }
 	return true
 end
@@ -792,6 +793,7 @@ local function Steerable(owner)
 		and route ~= nil
 		and route.owner == owner
 		and ns.JourneyGoal() ~= nil
+		and not ns.JourneySuspended()
 		and not (ns.Corpse and ns.Corpse.Active())
 end
 

@@ -85,6 +85,7 @@ local function Keep(point)
 		y = point.y,
 		z = point.z,
 		label = canaccessvalue(label) and type(label) == "string" and label or nil,
+		entrance = point.entrance,
 		questID = point.questID,
 		handins = Handins(point.handins),
 	}
@@ -137,6 +138,7 @@ local function Start(resume)
 		y = y,
 		z = Finite(resume.z),
 		label = type(resume.label) == "string" and resume.label or nil,
+		entrance = Finite(resume.entrance),
 		questID = Finite(resume.questID),
 		handins = Handins(resume.handins),
 	})

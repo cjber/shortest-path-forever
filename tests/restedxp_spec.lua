@@ -69,6 +69,20 @@ assert(API.CurrentStop("RestedXP") == 1, "late-loaded guide starts a journey")
 assert(frame.texture.shown and frame.text.shown, "A standalone RestedXP journey leaves its own arrow visible")
 assert(frame.mouse == true, "the guide arrow still takes clicks")
 
+-- The guide can stay on the cleared step for the entire visit and send no update on exit.
+local outside = env.GetInstanceInfo
+env.GetInstanceInfo = function()
+	return "Dungeon", "party", nil, nil, nil, nil, nil, 36
+end
+driver.fire("ZONE_CHANGED_NEW_AREA")
+ns.PlayerClear()
+rxp.UpdateGotoSteps()
+assert(not ns.HasJourney(), "the cleared step stays off inside the dungeon")
+env.GetInstanceInfo = outside
+driver.fire("ZONE_CHANGED_NEW_AREA")
+driver.path.settle()
+assert(API.CurrentStop("RestedXP") == 1, "leaving follows the unchanged step without another guide update")
+
 -- The active step's quests reach the stop. A step that kills and then turns in keeps the live objectives; a step that
 -- only turns in says so, with the client's quest name.
 frame.element.step.elements = {

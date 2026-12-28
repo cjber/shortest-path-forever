@@ -1,4 +1,5 @@
-local root = ... or "."
+local root, instanceInfo = ...
+root = root or "."
 local ns = { db = { journey = true, offPathTolerance = 15, mapPinRoutes = true }, charDB = {} }
 -- The harness is a mouse client: no gamepad interface, so UI/MenuModifier.lua keeps its entries in place.
 function ns.GamepadUI()
@@ -114,6 +115,9 @@ local env = setmetatable({
 	end,
 	UnitPosition = function()
 		return here.x, here.y, here.z, here.map
+	end,
+	GetInstanceInfo = instanceInfo or function()
+		return "", "none", 0, "", 0, 0, false, 0
 	end,
 	GetTime = function()
 		return now / 1000
@@ -306,6 +310,7 @@ ns.ModifyMenu = function(tag, _, build)
 end
 -- UI/Canvas.lua is not loaded here: the addon's own map pins hand Shift-clicks to JourneyInput.lua through it.
 ns.Canvas = { OnClick = noop }
+ns.ItineraryChanged, ns.RefreshJourneyPin = noop, noop
 ns.WakeTravel = noop
 ns.OnTravelTick = noop
 ns.NowMs = function()
@@ -373,8 +378,10 @@ ns.RestedXPStepQuest = function()
 	return false
 end
 load("Journey/MapPoint.lua")
+load("Journey/JourneyInstance.lua")
 load("Journey/JourneyInput.lua")
 load("Journey/Follow.lua")
+fire("PLAYER_LOGIN")
 
 local map = {
 	GetMapID = function()

@@ -9,7 +9,8 @@ local function Boot(tomtom)
 	driver.load("Core/API.lua")
 	driver.load("Journey/Itinerary.lua")
 	local API = env.ShortestPathForever.API
-	local client = { ns = ns, env = env, API = API, calls = {}, combat = false, secret = driver.secret }
+	local client =
+		{ ns = ns, env = env, driver = driver, API = API, calls = {}, combat = false, secret = driver.secret }
 	local savedTimers, frames = {}, {}
 	env.C_Timer = {
 		After = function(_, fn)
@@ -103,6 +104,7 @@ local function Boot(tomtom)
 	driver.load("Core/TomTom.lua")
 
 	function client.fire(event, ...)
+		driver.fire(event, ...)
 		for frame, events in pairs(frames) do
 			if events[event] then
 				frame:OnEvent(event, ...)
@@ -127,6 +129,60 @@ local function Boot(tomtom)
 	client.fire("PLAYER_ENTERING_WORLD")
 	client.frame()
 	return client
+end
+
+do
+	local c = Boot()
+	c.enable()
+	c.pointer:ShowArrow({ m = 1, x = 0.6, y = 0.5 })
+	c.frame()
+	local outside = c.env.GetInstanceInfo
+	c.env.GetInstanceInfo = function()
+		return "", "party", nil, nil, nil, nil, nil, 36
+	end
+	c.fire("ZONE_CHANGED_NEW_AREA")
+	c.ns.PlayerClear()
+	local count = #c.calls
+	c.pointer:ShowArrow({ m = 1, x = 0.7, y = 0.5 })
+	c.frame()
+	assert(#c.calls == count and not c.ns.HasJourney(), "Zygor waits without submitting")
+	c.env.GetInstanceInfo = outside
+	c.fire("ZONE_CHANGED_NEW_AREA")
+	c.frame()
+	assert(c.API.CurrentStop("Zygor") and c.ns.JourneyGoal().submitted.x == 0.7, "Zygor resumes the latest step")
+end
+
+-- Clearing again outside, while the held step still waits for combat or a position, keeps the guide's step off.
+for _, wait in ipairs({ "combat", "position" }) do
+	for _, again in ipairs({ false, true }) do
+		local c = Boot()
+		c.enable()
+		c.pointer:ShowArrow({ m = 1, x = 0.6, y = 0.5 })
+		c.frame()
+		local outside = c.env.GetInstanceInfo
+		c.env.GetInstanceInfo = function()
+			return "", "party", nil, nil, nil, nil, nil, 36
+		end
+		c.fire("ZONE_CHANGED_NEW_AREA")
+		c.ns.PlayerClear()
+		c.env.GetInstanceInfo = outside
+		c.combat = wait == "combat"
+		if wait == "position" then
+			c.driver.move({})
+		end
+		c.fire("ZONE_CHANGED_NEW_AREA")
+		c.frame()
+		assert(not c.ns.HasJourney(), wait .. ": the step waits")
+		if again then
+			c.ns.PlayerClear()
+		end
+		c.combat = false
+		c.driver.move({ map = 1, x = 0, y = 0 })
+		c.fire("PLAYER_REGEN_ENABLED")
+		c.frame()
+		c.frame()
+		assert(c.ns.HasJourney() == not again, wait .. ": what leads outside")
+	end
 end
 
 do

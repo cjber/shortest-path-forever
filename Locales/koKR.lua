@@ -56,6 +56,9 @@ L["Battlemaster"] = "전장 지휘관"
 L["Click to cast %s"] = "클릭하여 %s 시전"
 L["Click to use %s"] = "클릭하여 %s 사용"
 L["Click to equip %s"] = "클릭하여 %s 착용"
+L["Dim the arrow when facing away"] = "반대쪽을 볼 때 화살표 흐리게" -- mt
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"가야 할 길이 뒤에 있는 동안 화살표를 흐리게 표시합니다. 끄면 항상 최대 밝기로 표시됩니다." -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"여정은 귀환석이나 영혼의 귀환으로 시작할 수 있습니다. 나중을 위해 끄면 직업 순간이동은 계속 제공됩니다."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
@@ -711,4 +714,5 @@ L["Ground trail on"] = "지면의 빛길 켜짐"
 L["Ground trail off"] = "지면의 빛길 꺼짐"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <가이드> - restedxp, guidelime, openxp, dugi 또는 mountbound 가이드를 이어서 진행합니다" -- mt
-L["Walking lines run straight across open ground."] = "걷는 경로가 트인 지형을 곧게 가로지릅니다." -- mt
+L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
+	"던전, 공격대, 전장 안에 있는 동안에는 바깥 장소로 가는 여정이 이제 대기합니다." -- mt
