@@ -381,16 +381,17 @@ local function SettleTracking()
 	}
 end
 
----@type fun()?
-local deferredRestore
+-- A guide that ended in combat, whose pin is still up. Its restore, or the next guide, takes it from here.
+local deferredGuide
+local RestoreWaypoint
 local function ClearOrphanWaypoint()
 	if InCombatLockdown() then
 		return
 	end
-	if deferredRestore then
-		local restore = deferredRestore
-		deferredRestore = nil
-		restore()
+	if deferredGuide then
+		local previous = deferredGuide
+		deferredGuide, ns.charDB.guideWaypoint = nil, nil
+		RestoreWaypoint(previous)
 	end
 	local saved = ns.charDB.guideWaypoint
 	if guide or not saved then
@@ -477,18 +478,18 @@ function Guide.OwnsReported(event)
 	return not guide.yielded and SameTracking(guide)
 end
 
-local function RestoreWaypoint(previous, reason)
-	if
-		not previous.hasDriven
-		or previous.leaveWaypoint
-		or not SameWaypoint(C_Map.GetUserWaypoint(), previous.expectedWaypoint)
-	then
+-- Whether the pin on the map is still the one this ended guide put there.
+local function LeftWaypoint(previous)
+	return previous.hasDriven
+		and not previous.leaveWaypoint
+		and SameWaypoint(C_Map.GetUserWaypoint(), previous.expectedWaypoint)
+end
+
+RestoreWaypoint = function(previous)
+	if not LeftWaypoint(previous) then
 		return
 	end
 	local ownsTracking = not previous.yielded and SameTracking(previous)
-	if reason == "arrived" and PinAtGoal(previous.previousWaypoint, previous.goal) then
-		previous.previousWaypoint = nil
-	end
 	stopping = true
 	local restored = previous.previousWaypoint and C_Map.SetUserWaypoint(previous.previousWaypoint)
 	-- A rejected restoration must still remove our waypoint to avoid leaving it without an ownership record.
@@ -518,15 +519,14 @@ local function StopGuide(reason)
 	guide = nil
 	ns.PointGuideArrow(nil)
 	if previous then
+		if reason == "arrived" and PinAtGoal(previous.previousWaypoint, previous.goal) then
+			previous.previousWaypoint = nil
+		end
 		if InCombatLockdown() and previous.hasDriven then
-			-- Recheck ownership after combat. The player may have replaced our pin in the meantime.
-			deferredRestore = function()
-				ns.charDB.guideWaypoint = nil
-				RestoreWaypoint(previous, reason)
-			end
+			deferredGuide = previous
 		else
 			ns.charDB.guideWaypoint = nil
-			RestoreWaypoint(previous, reason)
+			RestoreWaypoint(previous)
 		end
 		if ns.GuideChanged then
 			ns.GuideChanged()
@@ -888,6 +888,18 @@ function Guide.Start()
 		expectedWaypoint = previous or nil,
 		previousTrackedWaypoint = saved ~= nil and C_SuperTrack.IsSuperTrackingUserWaypoint(),
 	}
+	-- Started in combat over the last guide's pin: that pin is still ours, and the player's own is the one it kept.
+	local last = deferredGuide
+	deferredGuide = nil
+	if last and LeftWaypoint(last) then
+		guide.hasDriven, guide.waypoint = true, last.waypoint
+		guide.previousWaypoint, guide.previousTrackedWaypoint = last.previousWaypoint, last.previousTrackedWaypoint
+		if not last.yielded then
+			guide.previousQuest = last.previousQuest
+		end
+	elseif last then
+		ns.charDB.guideWaypoint = nil
+	end
 	RememberTracking(guide)
 	if ns.GuideChanged then
 		ns.GuideChanged()

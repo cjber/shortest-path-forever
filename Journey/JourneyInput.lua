@@ -207,7 +207,8 @@ local function RefreshInstance(frame, event)
 		ns.charDB.clearedInstance, pendingClear = map, nil
 	end
 	local cleared = ns.charDB.clearedInstance
-	if cleared and (not inside or cleared ~= map) then
+	-- A ghost at the graveyard outside is still on that visit until it comes back to life there.
+	if cleared and cleared ~= map and (inside or not UnitIsDeadOrGhost("player")) then
 		ns.charDB.clearedInstance = nil
 		ReleaseGuides()
 	end
@@ -219,6 +220,7 @@ end
 instanceEvents:RegisterEvent("PLAYER_LOGIN")
 instanceEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
 instanceEvents:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+instanceEvents:RegisterEvent("PLAYER_UNGHOST")
 instanceEvents:SetScript("OnEvent", RefreshInstance)
 
 -- The map whose quest pins include this quest, and those pins. A quest whose only pin is its start can name no map

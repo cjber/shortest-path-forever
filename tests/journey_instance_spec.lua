@@ -703,6 +703,36 @@ do
 	d.path.settle()
 	assert(not ns.Corpse.Active() and ns.JourneyGoal() == goal and ns.IsJourneyGuided(), "alive resumes guided")
 end
+
+-- Dying inside and releasing to a graveyard outside is still the same visit.
+do
+	local d, ns, state, _, ghost = corpseRig(36)
+	local api, released = d.env.ShortestPathForever.API, 0
+	local step = { { map = 1, x = 0.9, y = 0.9 } }
+	ns.OnJourneyClearReleased(function()
+		released = released + 1
+	end)
+	local function zone(kind, map)
+		state.kind, state.id = kind, map
+		d.move({ map = map == 0 and 1 or map, x = 20, y = 0, z = 0 })
+		d.fire("PLAYER_ENTERING_WORLD")
+	end
+	zone("party", 36)
+	assert(ns.StartJourney({ map = 1, x = 1200, y = 0 }))
+	ns.PlayerClear()
+	ghost(true)
+	zone("none", 0)
+	assert(released == 0 and not api.NavigateRoute("Guide", step), "a ghost outside keeps the clear")
+	ghost(false)
+	zone("party", 36)
+	d.fire("PLAYER_UNGHOST")
+	assert(released == 0 and not api.NavigateRoute("Guide", step), "the clear holds after running back")
+	ghost(true)
+	zone("none", 0)
+	ghost(false)
+	d.fire("PLAYER_UNGHOST")
+	assert(released == 1 and api.NavigateRoute("Guide", step), "coming back to life outside ends the visit")
+end
 print("journey_instance_spec: instance hold then corpse run compose in both exits")
 
 -- Real Tracker, Arrow, Compass and Route (minimap) modules stand down on the shared predicate and come back.

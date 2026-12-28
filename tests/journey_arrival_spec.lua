@@ -255,3 +255,37 @@ for _, state in ipairs({ "UnitOnTaxi", "IsFlying", "UnitInVehicle" }) do
 	trip.update(0.1)
 	assert(not trip.ns.HasJourney() and not trip.waypoint(), state .. " permits arrival after landing")
 end
+
+-- A journey started in combat takes over the last one's pin: it is guided once combat ends, and the player's own pin
+-- still comes back when it is cleared.
+for _, own in ipairs({ false, true }) do
+	local fight = arrivalDriver(15)
+	local env, combat = fight.env, false
+	env.InCombatLockdown = function()
+		return combat
+	end
+	fight.ns.PointGuideArrow = function(points, placeBend)
+		if points and placeBend then
+			placeBend(points[#points])
+		end
+	end
+	if own then
+		env.C_Map.SetUserWaypoint(env.UiMapPoint.CreateFromCoordinates(1, 0.11, 0.22))
+	end
+	fight.begin({ map = 1, x = 0, y = 0 }, { map = 1, x = 1200, y = 0 })
+	combat = true
+	fight.fire("PLAYER_REGEN_DISABLED")
+	assert(fight.ns.StartJourney({ map = 1, x = -900, y = 300 }))
+	fight.path.settle()
+	fight.update(0.6)
+	combat = false
+	fight.fire("PLAYER_REGEN_ENABLED")
+	fight.path.settle()
+	fight.update(0.6)
+	assert(fight.ns.IsJourneyGuided() and fight.ns.charDB.guideWaypoint, "the new journey leads after combat")
+	assert(env.C_SuperTrack.IsSuperTrackingUserWaypoint(), "its pin is tracked")
+	fight.ns.ClearJourney()
+	local pin = fight.waypoint()
+	assert(own == (pin ~= nil) and (not pin or pin.position.x == 0.11), "only the player's own pin is left")
+end
+print("journey_arrival_spec: a journey started in combat keeps its pin ok")
