@@ -39,9 +39,8 @@ local function value(v)
 		return v
 	end
 end
-local hiddenSpell
 env.canaccessvalue = function(v)
-	return not rawequal(v, secret) and (not hiddenSpell or v ~= hiddenSpell)
+	return not rawequal(v, secret)
 end
 local known, toys, usable = {}, {}, {}
 local cooldown = { startTime = 0, duration = 0, modRate = 1, isEnabled = true, isActive = false }
@@ -84,28 +83,26 @@ env.C_ToyBox = {
 	end,
 }
 
-local home = { map = 0, uiMapID = 84, x = -8800, y = 600, z = 30 }
-local away = { map = 1, uiMapID = 85, x = 1600, y = -4400, z = 50 }
-local position, resting, expire = home, false, nil
-env.GetBindLocation, env.GetMinimapZoneText = value("Stormwind"), value("Stormwind")
+local home = { map = 0, uiMapID = 84, x = -8800, y = 600 }
+local away = { map = 1, uiMapID = 85, x = 1600, y = -4400 }
+local position, resting, area = home, false, "Stormwind"
+env.GetBindLocation = value("Stormwind")
+env.GetSubZoneText = value("Trade District")
+env.GetRealZoneText = function()
+	return area
+end
 env.C_Map = {
 	GetBestMapForUnit = function()
 		return position.uiMapID
 	end,
 }
 env.UnitPosition = function()
-	return position.x, position.y, position.z, position.map
+	return position.x, position.y, 0, position.map -- the client gives no height
 end
 env.IsResting = function()
 	return resting
 end
-env.IsMounted, env.IsPlayerMoving, env.IsInInstance = value(false), value(false), value(false)
-env.C_Timer = {
-	After = function(_, callback)
-		expire = callback
-	end,
-}
-env.IsOutdoors = value(true)
+env.IsPlayerMoving = value(false)
 ns.RetailFlightSpeed = value(30)
 ns.Portals, ns.RetailPassages = {}, {}
 local context, cache = ns.PlanContext, {}
@@ -231,7 +228,7 @@ none("secret item timer")
 env.C_Item.GetItemCooldown = function()
 	return 0, 0, true
 end
-local short = options({ map = 0, uiMapID = 84, x = -8200, y = 600, z = 30 })
+local short = options({ map = 0, uiMapID = 84, x = -8200, y = 600 })
 assert(ns.Planner.Plan(short).legs[1].travel == "fly", "hearth saves less than 20 seconds")
 known[556], usable[556] = true, true
 assert(#options().teleports == 2, "Astral Recall is independent")
@@ -246,164 +243,91 @@ ns.RetailFlightRegions[84] = city
 env.GetBindLocation = value(secret)
 none("unreadable bind")
 env.GetBindLocation = value("Stormwind")
-home.z = secret
-bind()
-none("a same-name rebind with a restricted floor clears the old landing")
-home.z = nil
-bind()
-none("missing inn floor")
-home.z, env.GetMinimapZoneText = 30, value("Trade District")
-bind()
-assert(options().teleports[1], "the inn name need not match the minimap subzone")
-env.GetMinimapZoneText, env.IsOutdoors = value("Stormwind"), value(false)
-home.y = home.y + 1
-bind()
-local indoor = options().teleports[1]
-assert(indoor and indoor.y == home.y, "the innkeeper can be indoors")
 env.GetBindLocation = value("Dalaran")
 none("changed inn")
 env.GetBindLocation = value("Stormwind")
 none("returning to the old name does not restore obsolete coordinates")
-local phased = { map = 0, uiMapID = 18, x = 1947, y = -98, z = 30 }
+local phased = { map = 0, uiMapID = 18, x = 1947, y = -98 }
 position = phased
 bind()
 assert(not env.ShortestPathForeverCharDB.retailBind, "no bind in phased Tirisfal")
 
+local db = env.ShortestPathForeverCharDB
 local function cast(spell, origin, unit)
-	position, resting = origin or away, false
-	frame:Emit("UNIT_SPELLCAST_SUCCEEDED", unit or "player", "cast", spell, 42)
+	frame:Emit("PLAYER_STARTED_MOVING") -- ends the case before
+	db.retailBind = nil
+	position, resting, area = origin or away, false, "Elsewhere"
+	frame:Emit("UNIT_SPELLCAST_SUCCEEDED", unit or "player", "cast", spell)
 end
-local function arrive(point)
-	position, resting = point or home, true
-	frame:Emit("PLAYER_UPDATE_RESTING")
+local function arrive(event, point, zone, rested)
+	position, resting, area = point or home, rested ~= false, zone or "Stormwind"
+	frame:Emit(event or "PLAYER_ENTERING_WORLD")
 end
-local function zone(login, reload)
-	frame:Emit("PLAYER_LEAVING_WORLD")
-	position = home
-	frame:Emit("PLAYER_ENTERING_WORLD", login, reload)
-end
-local nearby = { map = home.map, uiMapID = home.uiMapID, x = home.x, y = home.y + 5, z = home.z }
+local near = { map = home.map, uiMapID = home.uiMapID, x = home.x, y = home.y + 5 }
 
 cast(8690)
-none("cast success alone gives no landing")
-frame:Emit("PLAYER_LEAVING_WORLD")
-assert(expire, "the Hearthstone starts a bounded wait")
-expire()
+none("a cast alone gives no landing")
 arrive()
-none("a rest change while loading is not a landing")
-frame:Emit("PLAYER_ENTERING_WORLD", false, false)
-local landed = assert(ns.Planner.Plan(options()), "the recall survives a long load").legs[1].teleport
-assert(landed.bind and landed.x == home.x and landed.z == home.z, "first hearth across worlds teaches the planner")
-env.ShortestPathForeverCharDB.retailBind = nil
-cast(94719, nearby)
-arrive()
-local toyLanding = assert(options().teleports[1], "a hearth toy can land nearby without a loading screen")
-assert(toyLanding.y == home.y)
-arrive({ map = home.map, uiMapID = home.uiMapID, x = home.x, y = home.y - 5, z = home.z })
-assert(options().teleports[1].y == home.y, "the first landing consumes the cast")
-env.ShortestPathForeverCharDB.retailBind = nil
-env.IsInInstance = value(true)
+local landed = assert(ns.Planner.Plan(options()), "hearthing teaches the inn").legs[1].teleport
+assert(landed.bind and landed.x == home.x and landed.y == home.y and not landed.z)
+arrive(nil, near)
+assert(options().teleports[1].y == home.y, "the first landing ends the wait")
+for _, event in ipairs({ "PLAYER_UPDATE_RESTING", "ZONE_CHANGED", "ZONE_CHANGED_INDOORS", "ZONE_CHANGED_NEW_AREA" }) do
+	cast(94719, near)
+	arrive(event)
+	assert(options().teleports[1].y == home.y, event)
+end
 cast(556, {})
-env.IsInInstance = value(false)
-zone(false, false)
-local recall = assert(options().teleports[1], "Astral Recall from a dungeon with no position")
-assert(recall.x == home.x)
-env.ShortestPathForeverCharDB.retailBind = nil
+arrive()
+assert(options().teleports[1], "a dungeon hides where the recall was cast")
+cast(8690)
+frame:Emit("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 1459)
+arrive()
+assert(options().teleports[1], "another spell finishing does not lose the landing")
+cast(8690)
+arrive(nil, nil, "Elsewhere")
+none("the area is not known yet")
+arrive("ZONE_CHANGED_NEW_AREA")
+assert(options().teleports[1], "a late area name still teaches the inn")
 
-cast(8690, away, "party1")
-zone(false, false)
-none("another player's cast")
-cast(mage)
-zone(false, false)
-none("a fixed teleport is not a recall")
-hiddenSpell = 8690
 cast(8690)
-hiddenSpell = nil
-zone(false, false)
-none("an unreadable spell")
+arrive(nil, dalaran, "Dalaran")
+none("a summons straight after the cast")
 cast(8690)
-zone(true, false)
-none("login")
+arrive(nil, nil, nil, false)
+none("not a rest area")
+cast(8690, near)
+arrive(nil, near)
+none("still where the cast finished")
 cast(8690)
-zone(false, true)
-none("reload")
-cast(8690)
-position = home
-frame:Emit("PLAYER_ENTERING_WORLD", false, false)
-none("world entry without leaving")
-cast(8690, home)
-zone(false, false)
-none("world entry at the cast position")
-cast(8690, {})
-zone(false, false)
-none("a missing origin outside an instance")
-env.IsInInstance = value(true)
-cast(8690, {})
-zone(false, false)
-none("a hidden origin without a confirmed dungeon exit")
-env.IsInInstance = value(false)
-cast(8690)
-expire()
-zone(false, false)
-none("a later loading screen cannot revive a missed landing")
-cast(8690)
+frame:Emit("PLAYER_STARTED_MOVING")
 arrive()
-none("a rest change cannot establish a world transfer")
-position, resting = nearby, true
-frame:Emit("UNIT_SPELLCAST_SUCCEEDED", "player", "cast", 8690)
-arrive()
-none("already resting when the cast finished")
-cast(8690, nearby)
-arrive(nearby)
-arrive()
-none("a rest change in place is not a teleport")
-cast(8690, nearby)
-position = home
-frame:Emit("PLAYER_UPDATE_RESTING")
-none("a rest notification without entering a rest area")
-local interruptions = { "PLAYER_STARTED_MOVING", "PLAYER_MOUNT_DISPLAY_CHANGED", "PLAYER_CONTROL_LOST", "PLAYER_DEAD" }
-for _, event in ipairs(interruptions) do
-	cast(8690, nearby)
-	frame:Emit(event)
-	arrive()
-	none(event .. " breaks the link to the cast")
-end
-env.IsMounted = value(true)
+none("moving breaks the link to the cast")
 cast(8690)
-env.IsMounted = value(false)
-zone(false, false)
-none("a mounted cast")
-cast(8690, nearby)
 env.IsPlayerMoving = value(secret)
 arrive()
 env.IsPlayerMoving = value(false)
 none("cannot prove the player is still")
-cast(8690)
+cast(8690, nil, "party1")
+arrive()
+none("another player's cast")
 cast(mage)
-zone(false, false)
-none("a succeeding teleport supersedes the recall")
+arrive()
+none("a fixed teleport is not a recall")
+cast(secret)
+arrive()
+none("an unreadable spell")
+cast(8690)
+arrive(nil, { map = secret, uiMapID = 84, x = secret, y = secret })
+none("an unreadable landing")
 cast(8690)
 env.GetBindLocation = value("Dalaran")
-zone(false, false)
-none("changed bind during recall")
+arrive()
 env.GetBindLocation = value("Stormwind")
-cast(8690, nearby)
-arrive(phased)
-assert(not env.ShortestPathForeverCharDB.retailBind, "an unsupported arrival is never stored")
-zone(false, false)
-none("an unsupported arrival cannot be replaced by later travel")
+none("the inn changed since the cast")
 cast(8690)
-home.z = secret
-zone(false, false)
-home.z = 30
-frame:Emit("PLAYER_ENTERING_WORLD", false, false)
-none("an unreadable landing is discarded")
-cast(8690)
-position = nearby
-bind()
-zone(false, false)
-assert(options().teleports[1].y == nearby.y, "a same-name rebind wins over a pending cast")
-env.ShortestPathForeverCharDB.retailBind = nil
+arrive(nil, phased)
+assert(not db.retailBind, "an unsupported landing is never stored")
 
 local fixed = 0
 for _, entry in ipairs(ns.Teleports) do

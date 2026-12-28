@@ -19,108 +19,82 @@ local function BindName()
 	return type(name) == "string" and name ~= "" and name or nil
 end
 
-local function Standing()
-	return Read(IsPlayerMoving()) == false and Read(IsMounted()) == false
+-- UnitPosition's height is a placeholder 0, so a place never carries one.
+---@param name string
+local function Save(name)
+	local x, y, _, map = UnitPosition("player")
+	local point = { name = name, x = x, y = y, map = map, uiMapID = C_Map.GetBestMapForUnit("player") }
+	if ns.RetailFlightRegion(point) then
+		ShortestPathForeverCharDB.retailBind = point
+		return true
+	end
 end
 
----@class SPFRetailRecall
----@field name string
----@field map? number
----@field x? number
----@field y? number
----@field resting? boolean
----@field loading? boolean
+local function InBindArea(name)
+	return Read(GetSubZoneText()) == name or Read(GetRealZoneText()) == name
+end
 
----@type SPFRetailRecall?
+-- Where a finished recall was cast. It ends when the player moves, so until then only a teleport changes
+-- the position, and the inn's own name and rest area tell its landing from a summon's.
+---@type {name: string, x?: number, y?: number, map?: number}?
 local pending
 
-local function Recall()
-	local name = BindName()
-	if not name or not Standing() then
-		return
-	end
-	---@type SPFRetailRecall
-	local from = { name = name }
+local function Land()
 	local x, y, _, map = UnitPosition("player")
-	if Read(x) and Read(y) and Read(map) then
-		from.x, from.y, from.map, from.resting = x, y, map, Read(IsResting())
-	elseif Read(IsInInstance()) ~= true then
-		return
+	x, y, map = Read(x), Read(y), Read(map)
+	if
+		x
+		and y
+		and map
+		and (x ~= pending.x or y ~= pending.y or map ~= pending.map)
+		and BindName() == pending.name
+		and InBindArea(pending.name)
+		and Read(IsResting()) == true
+		and Read(IsPlayerMoving()) == false
+		and Save(pending.name)
+	then
+		pending = nil
 	end
-	pending = from
-	-- A missed transition expires. Once the player leaves the world, loading can take any length of time.
-	C_Timer.After(5, function()
-		if pending == from and not from.loading then
-			pending = nil
+end
+
+-- These can fire in any order after a landing, so each looks again.
+local LANDED = {
+	PLAYER_ENTERING_WORLD = true,
+	PLAYER_UPDATE_RESTING = true,
+	ZONE_CHANGED = true,
+	ZONE_CHANGED_INDOORS = true,
+	ZONE_CHANGED_NEW_AREA = true,
+}
+
+local frame = CreateFrame("Frame")
+for event in pairs(LANDED) do
+	frame:RegisterEvent(event)
+end
+frame:RegisterEvent("HEARTHSTONE_BOUND")
+frame:RegisterEvent("PLAYER_STARTED_MOVING")
+frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
+frame:SetScript("OnEvent", function(_, event, _, _, spell)
+	if LANDED[event] then
+		if pending then
+			Land()
 		end
-	end)
-end
-
----@param from SPFRetailRecall
----@param point SPFPoint
-local function Displaced(from, point)
-	if not from.map then
-		-- A dungeon can hide the origin. Only a confirmed exit proves displacement.
-		return from.loading and Read(IsInInstance()) == false
-	elseif from.map ~= point.map then
-		return from.loading
-	end
-	return from.x ~= point.x or from.y ~= point.y
-end
-
----@param from? SPFRetailRecall
-local function Record(from)
-	ShortestPathForeverCharDB = ShortestPathForeverCharDB or {}
-	if not from then
+	elseif event == "PLAYER_STARTED_MOVING" then
+		pending = nil
+	elseif event == "HEARTHSTONE_BOUND" then
+		pending = nil
+		ShortestPathForeverCharDB = ShortestPathForeverCharDB or {}
 		-- Even a same-name rebind invalidates the old inn.
 		ShortestPathForeverCharDB.retailBind = nil
-	end
-	local name = BindName()
-	if not name or from and (name ~= from.name or not Standing()) then
-		return
-	end
-	local x, y, z, map = UnitPosition("player")
-	local point = { name = name, x = x, y = y, z = z, map = map, uiMapID = C_Map.GetBestMapForUnit("player") }
-	if ns.RetailFlightRegion(point) and point.z and (not from or Displaced(from, point)) then
-		ShortestPathForeverCharDB.retailBind = point
-	end
-end
-
--- A recall finishes standing still. Only follow it through the next world transfer
--- or into a rest area before the player starts moving, even briefly.
-local frame = CreateFrame("Frame")
-frame:RegisterEvent("HEARTHSTONE_BOUND")
-frame:RegisterUnitEvent("UNIT_SPELLCAST_SUCCEEDED", "player")
-frame:RegisterEvent("PLAYER_LEAVING_WORLD")
-frame:RegisterEvent("PLAYER_ENTERING_WORLD")
-frame:RegisterEvent("PLAYER_UPDATE_RESTING")
-frame:RegisterEvent("PLAYER_STARTED_MOVING")
-frame:RegisterEvent("PLAYER_MOUNT_DISPLAY_CHANGED")
-frame:RegisterEvent("PLAYER_CONTROL_LOST")
-frame:RegisterEvent("PLAYER_DEAD")
-frame:SetScript("OnEvent", function(_, event, first, second, spell)
-	local from = pending
-	pending = nil
-	if event == "HEARTHSTONE_BOUND" then
-		Record()
-	elseif event == "UNIT_SPELLCAST_SUCCEEDED" then
-		if bindSpells[Read(spell)] then
-			Recall()
+		local name = BindName()
+		if name then
+			Save(name)
 		end
-	elseif from and event == "PLAYER_LEAVING_WORLD" and not from.loading then
-		from.loading = true
-		pending = from
-	elseif from and event == "PLAYER_ENTERING_WORLD" then
-		local login, reload = Read(first), Read(second)
-		if from.loading and login == false and reload == false then
-			Record(from)
-		end
-	elseif from and event == "PLAYER_UPDATE_RESTING" then
-		if from.loading then
-			pending = from
-		elseif from.resting == false and Read(IsResting()) == true then
-			Record(from)
-		end
+	elseif bindSpells[Read(spell)] then
+		ShortestPathForeverCharDB = ShortestPathForeverCharDB or {}
+		local name = BindName()
+		local x, y, _, map = UnitPosition("player")
+		-- A dungeon hides the origin. Any readable place after it is elsewhere.
+		pending = name and { name = name, x = Read(x), y = Read(y), map = Read(map) }
 	end
 end)
 
