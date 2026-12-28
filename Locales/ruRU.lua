@@ -742,5 +742,5 @@ L["Ground trail on"] = "Световая дорожка включена"
 L["Ground trail off"] = "Световая дорожка выключена"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <гид> - продолжить прохождение по гиду restedxp, guidelime, openxp, dugi или mountbound" -- mt
-L["Working out a route uses less memory."] =
-	"Расчёт маршрута использует меньше памяти." -- mt
+L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
+	"Маршрут к месту снаружи теперь ждёт, пока вы находитесь в подземелье, рейде или на поле боя." -- mt
