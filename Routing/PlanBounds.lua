@@ -31,6 +31,9 @@ function PlanBounds.Lower(topology, edges, goal, options, check)
 		for from, adjacent in ipairs(edges) do
 			check()
 			for i = 1, topology.counts[from] do
+				if options.flightRegion then
+					check()
+				end
 				local edge = adjacent[i]
 				local list = backward[edge.to] or {}
 				backward[edge.to] = list
@@ -78,6 +81,9 @@ function PlanBounds.Lower(topology, edges, goal, options, check)
 		for list = 1, 2 do
 			local adjacent = (list == 1 and backward or added)[current] or NO_EDGES
 			for i = 1, #adjacent, 2 do
+				if options.flightRegion then
+					check() -- A portal can have every landing on its continent as a predecessor.
+				end
 				local node, edge = adjacent[i], adjacent[i + 1]
 				local duration = edge.duration
 				if edge.route and not edge.aboard then

@@ -8,6 +8,8 @@
 ---@field TaxiPaths SPFTaxiPath[]
 ---@field Portals SPFPortal[]
 ---@field RetailFlightRegions table<number, SPFFlightRegion> reviewed outdoor regions by UiMap ID
+---@field RetailWaypointRegions table<number, {map: number, x: number, y: number, z: number, region: number}>
+---@field RetailPassages SPFPortal[] indoor waypoint connections
 ---@field RetailFlightRegion? fun(point: SPFPoint): number?
 ---@field RetailFlightSpeed? fun(): number?
 ---@field RetailPortals? fun(): table<number, SPFPortal>
@@ -333,7 +335,7 @@
 ---@field minY number
 ---@field maxY number
 ---@class SPFFlightRegion : SPFLandmass
----@field volume number
+---@field region number
 ---@field above? number lower map's upper height, excluded
 ---@class SPFAnchor
 ---@field epoch number

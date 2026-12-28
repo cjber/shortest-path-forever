@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from forever_tools.csvtable import parse_csv
-from gen_retail import COST, RETURNS, TRANSITIONS, Compiler, generate, outputs
+from gen_retail import COST, RETURNS, TRANSITIONS, Compiler, flight_regions, generate, outputs, point
 
 CSV = {
     "WaypointEdge": f"""ID,Start,End,Flags,PlayerConditionID,{COST}
@@ -75,8 +75,57 @@ def tables(reverse=False):
 
 
 class RetailTest(unittest.TestCase):
+    def test_outdoor_parents(self):
+        maps = {
+            10: (2, 0, 0, 0),  # continent
+            11: (3, 10, 0, 1),  # zone
+            12: (3, 11, 0, 1),  # city
+            13: (3, 10, 0, 2),  # no flight
+            14: (3, 10, 1, 3),  # another world
+            15: (3, 10, 2, 4),  # instance
+            16: (3, 10, 0, 0),  # no area
+        }
+        data = {
+            "Map": {i: {"InstanceType": i == 2, "ParentMapID": -1, "CosmeticParentMapID": -1} for i in range(3)},
+            "AreaTable": {
+                i: {"ContinentID": world, "MountFlags": 13 if i == 2 else 15} for i, world in enumerate((0, 0, 1, 2), 1)
+            },
+            "UiMap": {
+                i: {"Type": kind, "ParentUiMapID": parent, "System": 0} for i, (kind, parent, _, _) in maps.items()
+            },
+            "UiMapAssignment": {
+                i: dict(
+                    ID=i,
+                    OrderIndex=0,
+                    UiMapID=i,
+                    MapID=world,
+                    AreaID=area,
+                    Region_0=0,
+                    Region_1=0,
+                    Region_3=i,
+                    Region_4=i,
+                )
+                for i, (_, _, world, area) in maps.items()
+            },
+        }
+        regions = flight_regions(data)
+        self.assertEqual({i: r["region"] for i, r in regions.items()}, {11: 10, 12: 10, 14: 14})
+        self.assertEqual(regions[12]["maxX"], 12)
+
+    def test_waypoint_needs_one_region(self):
+        node = tables()["WaypointNode"][86]
+        loc = tables()["WaypointSafeLocs"][10]
+        box = dict(region=1, map=1116, minX=0, minY=0, maxX=10, maxY=10)
+        regions = {10: box, 11: box}
+        self.assertEqual(point(node, loc, regions, {})["region"], 1)
+        regions[12] = dict(box, region=2)
+        self.assertNotIn("waypoint", point(node, loc, regions, {}))
+        self.assertNotIn("waypoint", point(node, loc, {10: dict(box, above=-11)}, {}))
+        node["WaypointMapVolumeID"] = 8
+        self.assertNotIn("region", point(node, loc, regions, {10: 86}))
+
     def test_partition_and_direction(self):
-        portals, records, races, report = generate(tables())
+        portals, records, races, report = generate(tables(), {})
         self.assertEqual([p["edge"] for p in portals], [24, 24, 54, 56, 57])
         there, back = portals[:2]
         self.assertEqual((there["from"], there["to"]), (back["to"], back["from"]))
@@ -113,12 +162,12 @@ class RetailTest(unittest.TestCase):
         self.assertEqual((TRANSITIONS[292], TRANSITIONS[293]), (("portal", 2255), ("portal", 2339)))
 
     def test_compilation_and_determinism(self):
-        result = generate(tables())
+        result = generate(tables(), {})
         records = result[1]
         self.assertEqual(records[1], ["raceMask", 2147483648, 4294967295])
         self.assertEqual(records[2], ["not", ["or", ["aura", 424143], ["not", ["pc", 6]]]])
         self.assertEqual(records[3], ["or", ["not", ["spell", 42]], ["spell", 43]])
-        self.assertEqual(outputs(*result[:3], {}), outputs(*generate(tables(True))[:3], {}))
+        self.assertEqual(outputs(*result[:3], {}), outputs(*generate(tables(True), {})[:3], {}))
 
     def test_unresolved_predicates_and_redirects(self):
         compiler = Compiler(tables())

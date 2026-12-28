@@ -74,6 +74,12 @@ end
 -- scanning every measurement for every edge made frequent bounded plans more expensive than their searches.
 local function WalkCost(options, a, b, index, region)
 	if options.flightRegion then
+		-- A personal flight can only follow a landing and precede a departure.
+		-- Places numbers portal entrances odd and exits even. Connecting the other
+		-- directions adds dead ends and cycles of zero-cost indoor transfers.
+		if a.kind == "portal" and a.id % 2 == 1 or b.kind == "portal" and b.id % 2 == 0 then
+			return nil
+		end
 		-- Already at a portal, or changing passages at the same waypoint. No takeoff is needed.
 		if
 			a.waypoint
@@ -285,6 +291,7 @@ local CACHE_KEYS = {
 	"partyPortals",
 	"landmasses",
 	"flightRegion",
+	"flySpeed", -- Losing the ability to fly removes fixed connections between portals.
 	"baked",
 	"bakedZones",
 	"taxiTimes",
@@ -335,6 +342,9 @@ local function Solve(options, cache, check, weigh)
 		nodes, edges, masses = topology.nodes, topology.edges, topology.masses
 		docks, taxis, teleports = topology.docks, topology.taxis, topology.teleports
 		for index, adjacent in ipairs(edges) do
+			if options.flightRegion then
+				check()
+			end
 			for i = #adjacent, topology.counts[index] + 1, -1 do
 				adjacent[i] = nil
 			end
@@ -420,6 +430,9 @@ local function Solve(options, cache, check, weigh)
 			end
 		end
 		for id, portal in pairs(options.portals or {}) do
+			if options.flightRegion then
+				check()
+			end
 			local from, to = portals[id * 2 - 1], portals[id * 2]
 			if from and to then
 				-- A companion portal is kept beside its planner ID: an avoided transport must still name it after the
@@ -469,8 +482,12 @@ local function Solve(options, cache, check, weigh)
 		end
 		-- Fixed baked edges and the remaining dynamic pairs share one topology build.
 		local pairs, groups, slot = {}, {}, {}
+		local function Group(index)
+			-- Indoors only copies of the same waypoint can transfer.
+			return masses[index] or (options.flightRegion and nodes[index].waypoint and -nodes[index].waypoint) or 0
+		end
 		for index = 3, #nodes do
-			local map, mass = nodes[index].map, masses[index] or 0
+			local map, mass = nodes[index].map, Group(index)
 			groups[map] = groups[map] or {}
 			local group = groups[map][mass] or {}
 			groups[map][mass] = group
@@ -481,7 +498,7 @@ local function Solve(options, cache, check, weigh)
 		for from = 1, #nodes do
 			local endpoint = from <= 2
 			local origin = nodes[from]
-			local targets = endpoint and nodes or groups[origin.map][masses[from] or 0]
+			local targets = endpoint and nodes or groups[origin.map][Group(from)]
 			-- This place's baked walks, looked up once for all the places it pairs with.
 			local walks = not endpoint and origin.bakedKey and baked[origin.map]
 			local ends = walks and BakedPairs(walks)[origin.bakedKey]
@@ -491,10 +508,18 @@ local function Solve(options, cache, check, weigh)
 				check()
 				local to = endpoint and index or targets[index]
 				local pair = ends and ends[nodes[to].bakedKey]
-				if endpoint or not pair then
+				if endpoint or (not pair and not options.flightRegion) then
 					pairs[#pairs + 1], pairs[#pairs + 2] = from, to
 				else
-					local yards, reverse = BakedCost(options, origin, nodes[to], pair, weigh)
+					-- Portal locations, flight regions and capability are stable for this
+					-- topology. Only the start and goal need new flight edges on the next plan.
+					local yards, reverse
+					if options.flightRegion then
+						yards = WalkCost(options, origin, nodes[to], walkIndex, masses[from])
+						reverse = WalkCost(options, nodes[to], origin, walkIndex, masses[to])
+					else
+						yards, reverse = BakedCost(options, origin, nodes[to], pair, weigh)
+					end
 					if yards then
 						-- Four fields in the constructor fill its table exactly; a field set afterwards grows it again, so
 						-- only a zero-yard walk, the rare transfer, pays for a fifth.

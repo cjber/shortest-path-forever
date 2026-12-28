@@ -200,10 +200,6 @@ read_globals[#read_globals + 1] = "GetTrainerServiceLevelReq"
 read_globals[#read_globals + 1] = "GetTrainerServiceTypeFilter"
 -- UI/Arrow.lua: whether the player is outdoors, before the arrow aims past a bend on clear ground (#1202).
 read_globals[#read_globals + 1] = "IsOutdoors"
--- Retail/Movement.lua: current takeoff permission and Skyriding state.
-read_globals[#read_globals + 1] = "IsFlyableArea"
-read_globals[#read_globals + 1] = "IsAdvancedFlyableArea"
-read_globals[#read_globals + 1] = "C_PlayerInfo"
 
 read_globals[#read_globals + 1] = "IsPlayerMoving"
 read_globals[#read_globals + 1] = "InCombatLockdown"

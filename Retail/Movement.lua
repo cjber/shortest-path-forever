@@ -1,13 +1,15 @@
 ---@type string, SPFNamespace
 local _, ns = ...
 
--- A waypoint's explicit volume wins at a crossing, where the two zone maps can overlap.
--- Other points need a zone identity as well as coordinates inside its reviewed footprint.
+-- A player's best map can be a city or building. The generator follows its parents
+-- on the same world. Allow for leaving the building before takeoff. Fixed waypoints
+-- instead have reviewed approaches, including indoor doors with no flight at all.
 ---@param point SPFPoint
 ---@return number?
 function ns.RetailFlightRegion(point)
 	if
 		not canaccessvalue(point.map)
+		or not canaccessvalue(point.waypoint)
 		or not canaccessvalue(point.uiMapID)
 		or not canaccessvalue(point.x)
 		or not canaccessvalue(point.y)
@@ -19,10 +21,15 @@ function ns.RetailFlightRegion(point)
 		return nil
 	end
 	if point.waypoint then
-		for _, region in pairs(ns.RetailFlightRegions) do
-			if region.volume == point.volume and region.map == point.map then
-				return point.volume
-			end
+		local approach = ns.RetailWaypointRegions[point.waypoint]
+		if
+			approach
+			and approach.map == point.map
+			and approach.x == point.x
+			and approach.y == point.y
+			and approach.z == point.z
+		then
+			return approach.region
 		end
 		return nil
 	end
@@ -36,7 +43,7 @@ function ns.RetailFlightRegion(point)
 		and point.y <= region.maxY
 		and (not region.above or point.z and point.z > region.above)
 	then
-		return region.volume
+		return region.region
 	end
 end
 
@@ -46,62 +53,61 @@ local function Read(value)
 	end
 end
 
--- A collected mount can still be unusable on this character. The style switch alone proves
--- neither that the player has a flying mount nor that they can take off here.
-local function CanMount()
-	if Read(C_MountJournal.IsDragonridingUnlocked()) ~= true then
+local function Known(spell)
+	return Read(C_SpellBook.IsSpellKnown(spell)) == true
+end
+
+local function FactionAllowed(restricted, faction)
+	if Read(restricted) == false then
+		return true
+	end
+	local tag = Read(UnitFactionGroup("player"))
+	return Read(restricted) == true and tag and Read(faction) ~= nil and Enum.PvPFaction[tag] == faction
+end
+
+-- GetMountInfoByID's isUsable includes current conditions. Check the character's
+-- summon spell and journal visibility instead. Only consult the full journal for
+-- steady-only mounts, which are absent from GetCollectedDragonridingMounts.
+local function HasFlyer(ids, steadyOnly)
+	if not canaccessvalue(ids) or type(ids) ~= "table" then
 		return false
 	end
-	local mounts = Read(C_MountJournal.GetCollectedDragonridingMounts())
-	if type(mounts) == "table" then
-		for i = 1, #mounts do
-			local id = Read(mounts[i])
-			if id then
-				local _, _, _, _, usable, _, _, _, _, _, collected = C_MountJournal.GetMountInfoByID(id)
-				if Read(usable) == true and Read(collected) == true then
-					return true
-				end
+	for _, id in ipairs(ids) do
+		if canaccessvalue(id) and type(id) == "number" then
+			local _, spell, _, _, _, _, _, restricted, faction, hidden, collected, _, steady =
+				C_MountJournal.GetMountInfoByID(id)
+			if
+				Read(collected) == true
+				and Read(hidden) == false
+				and FactionAllowed(restricted, faction)
+				and (not steadyOnly or Read(steady) == true)
+				and canaccessvalue(spell)
+				and type(spell) == "number"
+				and Known(spell)
+			then
+				return true
 			end
 		end
 	end
 	return false
 end
 
-local function Speed(value)
-	if canaccessvalue(value) and type(value) == "number" and value > 0 and value < math.huge then
-		return value
-	end
-end
+-- Blizzard's War Within pre-expansion notes (24119590): Expert and Master Riding
+-- add 220% and 420% to PaperDollFrame's BASE_MOVEMENT_SPEED of 7 yd/s. Budget
+-- Skyriding at the Expert rate until we have sustained journey measurements.
+local EXPERT, MASTER = 7 * 3.2, 7 * 5.2
 
--- Budget twice running speed until airborne. Area APIs describe takeoff here only.
--- Remote connectivity comes solely from RetailFlightRegion.
-local ESTIMATE = 14
-
----@return number? yards per second, nil when personal flight is unavailable
+---@return number? yards per second, nil without a known way to fly
 function ns.RetailFlightSpeed()
-	if
-		Read(InCombatLockdown()) ~= false
-		or Read(UnitIsDeadOrGhost("player")) ~= false
-		or Read(UnitOnTaxi("player")) ~= false
-		or Read(UnitInVehicle("player")) ~= false
-		or Read(IsOutdoors()) ~= true
-	then
+	local steady = Known(90265) and MASTER or Known(34090) and EXPERT
+	if not steady and not Known(376777) then -- Skyriding Basics
 		return nil
 	end
-	local advanced = Read(IsAdvancedFlyableArea()) == true
-	local gliding, canGlide, forwardSpeed = C_PlayerInfo.GetGlidingInfo()
-	if advanced and Read(gliding) == true then
-		return Speed(forwardSpeed)
-	end
-	if advanced and Read(canGlide) == true then
-		return ESTIMATE
-	end
-	local flying = Read(IsFlying("player"))
-	if flying == true and Read(IsFlyableArea()) == true then
-		local _, _, speed = GetUnitSpeed("player")
-		return Speed(speed)
-	end
-	if flying == false and advanced and CanMount() then
-		return ESTIMATE
+	if
+		Known(276029) -- Druid Flight Form passive, not the ground Travel Form
+		or HasFlyer(C_MountJournal.GetCollectedDragonridingMounts(), false)
+		or steady and HasFlyer(C_MountJournal.GetMountIDs(), true)
+	then
+		return steady or EXPERT
 	end
 end
