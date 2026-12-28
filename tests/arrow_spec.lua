@@ -242,6 +242,11 @@ assert(frame.alpha == 1, "and stays bright while you turn away")
 ns.db.arrowDim = true
 ns.ArrowDimChanged()
 assert(frame.alpha == 0.4, "turned back on, it dims again")
+ns.MoveArrow(true)
+face(169)
+assert(frame.alpha == 1, "the arrow stays bright while it is being placed")
+ns.MoveArrow(false)
+assert(frame.alpha == 0.4, "and dims again once it is placed")
 
 -- Turning directions off must also retire callbacks the client already queued (#881).
 ns.PointGuideArrow(points, place)

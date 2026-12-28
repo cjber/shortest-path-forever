@@ -55,9 +55,9 @@ L["Battlemaster"] = "Maître de bataille" -- mt
 L["Click to cast %s"] = "Cliquer pour lancer %s" -- mt
 L["Click to use %s"] = "Cliquer pour utiliser %s" -- mt
 L["Click to equip %s"] = "Cliquer pour équiper %s" -- mt
-L["Dim the arrow when facing away"] = "Estomper la flèche quand vous lui tournez le dos" -- mt
+L["Dim the arrow when facing away"] = "Estomper la flèche quand vous tournez le dos au chemin" -- mt
 L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
-	"Estompe la flèche tant que le chemin est derrière vous. Désactivé, elle garde toute sa luminosité." -- mt
+	"Estompe la flèche tant que le chemin est derrière vous. Quand cette option est désactivée, la flèche garde toute sa luminosité." -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"Les trajets peuvent commencer par votre pierre de foyer ou Rappel astral. Désactivez-la pour la garder pour plus tard ; les téléportations de classe restent proposées." -- mt
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =

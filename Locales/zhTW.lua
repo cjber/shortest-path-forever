@@ -53,7 +53,7 @@ L["Battlemaster"] = "戰場指揮官"
 L["Click to cast %s"] = "點擊施放%s"
 L["Click to use %s"] = "點擊使用%s"
 L["Click to equip %s"] = "點擊裝備%s"
-L["Dim the arrow when facing away"] = "背對方向時淡化箭頭" -- mt
+L["Dim the arrow when facing away"] = "背對前進方向時淡化箭頭" -- mt
 L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
 	"當前進方向在你身後時淡化箭頭。關閉後，箭頭始終保持最高亮度。" -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =

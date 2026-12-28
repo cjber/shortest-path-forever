@@ -55,7 +55,7 @@ L["Click to use %s"] = "Clique para usar %s"
 L["Click to equip %s"] = "Clique para equipar %s"
 L["Dim the arrow when facing away"] = "Esmaecer a seta ao olhar para outro lado" -- mt
 L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
-	"Esmaece a seta enquanto o caminho está atrás de você. Desativado, ela mantém o brilho total." -- mt
+	"Esmaece a seta enquanto o caminho está atrás de você. Com essa opção desativada, a seta mantém o brilho máximo." -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"As jornadas podem começar com sua Pedra de Regresso ou Astral Recall. Desative-a para guardá-la para depois; os teleportes de classe continuam disponíveis."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =

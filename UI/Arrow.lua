@@ -499,7 +499,7 @@ local function Update(elapsed)
 	local angle = Difference(Bearing(x, y, pointing), facing)
 	-- The arrow still points the way, and by default dims with the compass when that way is behind you.
 	frame.behind = ns.TurnAround.Behind(angle, frame.behind)
-	frame:SetAlpha(frame.behind and ns.db.arrowDim ~= false and ns.BEHIND_ALPHA or 1)
+	frame:SetAlpha(frame.behind and not moving and ns.db.arrowDim ~= false and ns.BEHIND_ALPHA or 1)
 	-- Exponential decay is frame-rate independent and swings by the shortest arc.
 	local delta = frame.angle and Difference(angle, frame.angle) or 0
 	local easing = math.abs(delta) > SETTLED
@@ -1148,8 +1148,11 @@ function ns.MoveArrow(value)
 	if moving then
 		frame:SetAlpha(1)
 		frame:Show()
-	elseif (not path and not arrival) or not DirectionsShown() then
-		frame:Hide()
+	else
+		if (not path and not arrival) or not DirectionsShown() then
+			frame:Hide()
+		end
+		ns.ArrowDimChanged()
 	end
 	-- The frame shows while it is dragged; once it hides again RestedXP's journey still needs the marker poll.
 	SyncMarkerPolling()
