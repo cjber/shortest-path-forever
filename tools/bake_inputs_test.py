@@ -137,6 +137,16 @@ class TrinityDriverTest(unittest.TestCase):
             with self.assertRaisesRegex(ValueError, "one active"):
                 trinity.active_build(root, "wow_classic_beta")
 
+    def test_active_build_of_a_downloaded_client_is_the_us_row(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            head = "Region!STRING:0|BuildId!DEC:4|VersionsName!String:0\n## seqn = 4207362\n"
+            (root / "versions").write_text(head + "eu|1|1.60.1.1\nus|71619|1.60.1.71619\n")
+            self.assertEqual(trinity.active_build(root, "wowf"), "1.60.1.71619")
+            (root / "versions").write_text(head + "eu|1|1.60.1.1\n")
+            with self.assertRaisesRegex(ValueError, "one active wowf Version in versions"):
+                trinity.active_build(root, "wowf")
+
     def test_expected_tiles_are_validated(self):
         with tempfile.TemporaryDirectory() as directory:
             path = Path(directory) / "0000.expected"

@@ -1,6 +1,6 @@
 # Shortest Path Forever baker
 
-Bakes walking maps from a local WoW: Forever client. `tools/pack_nav.py` compresses them into `Nav/` inside the
+Bakes walking maps from a WoW: Forever client, installed or read from Blizzard's download servers. `tools/pack_nav.py` compresses them into `Nav/` inside the
 main addon, where `PathGrid.lua` decodes them on demand with the client's native zlib decoder, in blocks of at
 most 16 KiB. The extractor is TrinityCore at the commit in `trinitycore.rev`, with three patches: `trinitycore-client.patch` for Forever tables and local CASC reads,
 `trinitycore.patch` for bounded terrain and model extraction, and `trinitycore-nav.patch` for navigation
@@ -12,6 +12,15 @@ completeness, the player's own slope and step limits, liquid hazards and ledge d
 WOW="$HOME/Games/battlenet/drive_c/Program Files (x86)/World of Warcraft" MAPS="0 1 2991" tools/baker/bake.sh
 ```
 
+Without an installed client, `CDN=1` reads the live build from Blizzard's download servers instead:
+
+```sh
+CDN=1 OUT="$HOME/spf-bake" MAPS="0 1 2991" tools/baker/bake.sh
+```
+
+It needs curl, saves the build's `versions` and `cdns` lists in `OUT/client` and caches there the files the extractors
+ask for. The saved lists pin the build, so use a fresh `OUT` for a newer one.
+
 `bake.sh` needs Ninja (`ninja-build`); CMake's Makefile generator is not used, so the build recipe does not depend on
 the generator a machine happens to prefer.
 
@@ -20,17 +29,18 @@ Boost, OpenSSL, zlib, bzip2 and readline. On Debian/Ubuntu install `build-essent
 libboost-all-dev libssl-dev zlib1g-dev libbz2-dev libreadline-dev`. The tools build without the server,
 scripts, database or jemalloc. Python uses only the standard library.
 
-The client install is read only. CASC reads use local storage and built-in keys. Missing required geometry, files or liquid-table keys
+An installed client is read only. CASC reads use its storage, or the servers with `CDN=1`, and built-in keys. Missing required geometry, files or liquid-table keys
 fail extraction, except a model, WMO or WMO group the build does not ship (CascLib `ERROR_FILE_NOT_FOUND`): the game has no
 collision for it either, so it is skipped, logged once as `SPF-MODEL-NOT-IN-BUILD` and recorded in the map's metrics and
 provenance, while every other failure stays fatal. Inaccessible Map table sections are skipped and logged; the selected map and its parent
-metadata must still exist. Build sources come from GitHub, but client files and encryption keys are never downloaded.
+metadata must still exist. Build sources come from GitHub, client files only from Blizzard, and encryption keys are never downloaded.
 All sources, builds, logs and output stay under `OUT`, which must be outside the game install.
 
 | Variable | Default | Meaning |
 |---|---|---|
-| `WOW` | the Wine path above | install root holding `.build.info` |
-| `PRODUCT` | `wowf` | active product in `.build.info` |
+| `WOW` | the Wine path above | install root holding `.build.info`; unused with `CDN=1` |
+| `CDN` | `0` | `1` reads the client from Blizzard's download servers into `OUT/client` |
+| `PRODUCT` | `wowf` | the client's product code |
 | `MAPS` | `0 1 2991` | space-separated map IDs |
 | `MAP_NAME` | known map title | name of an additional map |
 | `THREADS` | `8` | native extraction and navigation workers |

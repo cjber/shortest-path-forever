@@ -37,19 +37,31 @@ SKIPPED_MODEL = re.compile(rb"SPF-MODEL-NOT-IN-BUILD FileDataId: (\d+)")
 SKIPPED_MODEL_PATH = re.compile(rb"SPF-MODEL-NOT-IN-BUILD path: ([^\r\n]+)")
 
 
-def active_build(wow: Path, product: str) -> str:
-    """The Version of the product's one active row in .build.info."""
-    lines = (wow / ".build.info").read_text().splitlines()
+def table(path: Path, columns: tuple[str, ...]) -> list[dict[str, str]]:
+    """The rows of one of Blizzard's pipe-separated tables, which must have the given columns."""
+    lines = [line for line in path.read_text().splitlines() if line.strip() and not line.startswith("##")]
     if not lines:
-        raise ValueError(f"{wow}/.build.info is empty")
+        raise ValueError(f"{path} is empty")
     names = [field.split("!")[0] for field in lines[0].split("|")]
-    for column in ("Product", "Active", "Version"):
+    for column in columns:
         if column not in names:
-            raise ValueError(f".build.info has no {column} column")
-    rows = [dict(zip(names, line.split("|"), strict=False)) for line in lines[1:] if line.strip()]
-    versions = [r["Version"] for r in rows if r["Product"] == product and r["Active"] == "1" and r["Version"]]
+            raise ValueError(f"{path.name} has no {column} column")
+    return [dict(zip(names, line.split("|"), strict=False)) for line in lines[1:]]
+
+
+def active_build(wow: Path, product: str) -> str:
+    """The build to bake: the product's one active row in .build.info, or the US row of a downloaded versions list."""
+    path = wow / ".build.info"
+    if path.is_file():
+        rows = table(path, ("Product", "Active", "Version"))
+        versions = [r["Version"] for r in rows if r["Product"] == product and r["Active"] == "1" and r["Version"]]
+    else:
+        # CascLib opens a folder without .build.info by its versions list, and reads the US row by default.
+        path = wow / "versions"
+        rows = table(path, ("Region", "VersionsName"))
+        versions = [r["VersionsName"] for r in rows if r["Region"] == "us" and r["VersionsName"]]
     if len(versions) != 1:
-        raise ValueError(f"expected one active {product} Version in .build.info, found {sorted(versions) or 'none'}")
+        raise ValueError(f"expected one active {product} Version in {path.name}, found {sorted(versions) or 'none'}")
     return versions[0]
 
 

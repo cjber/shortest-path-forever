@@ -1,11 +1,14 @@
 #!/usr/bin/env bash
-# Bake local client terrain with pinned TrinityCore tools and bundle it, compressed, for the main addon.
+# Bake client terrain with pinned TrinityCore tools and bundle it, compressed, for the main addon.
 # All output stays under OUT.
 set -euo pipefail
 HERE=$(cd "$(dirname "$0")" && pwd)
 OUT=$(realpath -m "${OUT:-$HERE/work}")
-WOW=$(realpath -m "${WOW:-$HOME/Games/battlenet/drive_c/Program Files (x86)/World of Warcraft}")
 PRODUCT=${PRODUCT:-wowf}
+if [ "${CDN:-0}" = 1 ]; then
+	WOW=$OUT/client
+fi
+WOW=$(realpath -m "${WOW:-$HOME/Games/battlenet/drive_c/Program Files (x86)/World of Warcraft}")
 MAPS=${MAPS:-"0 1 2991"}
 THREADS=${THREADS:-8}
 JOBS=${JOBS:-6}
@@ -16,10 +19,22 @@ case "$OUT/" in
 	exit 1
 	;;
 esac
-if [ "${BUILD_ONLY:-0}" != 1 ]; then
-	test -f "$WOW/.build.info"
-fi
 mkdir -p "$OUT"
+if [ "${BUILD_ONLY:-0}" != 1 ]; then
+	if [ "${CDN:-0}" = 1 ]; then
+		# The lists pin the build: a resumed bake keeps the ones it started with. cdns goes first, so a present
+		# versions list means both arrived.
+		mkdir -p "$WOW/Data"
+		for list in cdns versions; do
+			if [ ! -f "$WOW/$list" ]; then
+				curl -fsS "https://us.version.battle.net/v2/products/$PRODUCT/$list" -o "$WOW/$list.part"
+				mv "$WOW/$list.part" "$WOW/$list"
+			fi
+		done
+	else
+		test -f "$WOW/.build.info"
+	fi
+fi
 SOURCE=$OUT/TrinityCore
 PATCH=$HERE/trinitycore.patch
 CLIENT_PATCH=$HERE/trinitycore-client.patch
