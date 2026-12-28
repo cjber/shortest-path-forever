@@ -6,7 +6,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from forever_tools.csvtable import parse_csv
-from gen_retail import COST, Compiler, generate, outputs
+from gen_retail import COST, RETURNS, TRANSITIONS, Compiler, generate, outputs
 
 CSV = {
     "WaypointEdge": f"""ID,Start,End,Flags,PlayerConditionID,{COST}
@@ -24,7 +24,7 @@ CSV = {
 73,85,86,0,0,1
 38,85,86,0,0,1
 66,85,86,0,0,1
-49,85,86,3,1,1
+24,85,86,2,1,1
 110,85,86,0,3,1
 """,
     "WaypointNode": """ID,SafeLocID,PlayerConditionID,Flags,WaypointMapVolumeID
@@ -77,10 +77,10 @@ def tables(reverse=False):
 class RetailTest(unittest.TestCase):
     def test_partition_and_direction(self):
         portals, records, races, report = generate(tables())
-        self.assertEqual([p["edge"] for p in portals], [49, 49, 54, 56, 57])
+        self.assertEqual([p["edge"] for p in portals], [24, 24, 54, 56, 57])
         there, back = portals[:2]
         self.assertEqual((there["from"], there["to"]), (back["to"], back["from"]))
-        self.assertEqual(report["way back"], [49])
+        self.assertEqual(report["way back"], [24])
         self.assertEqual(report["duplicate"], [110])
         portals = portals[2:]
         self.assertEqual([p["condition"] for p in portals], [0, 2, 3])
@@ -103,6 +103,14 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(sum(map(len, report.values())), 17)
         self.assertEqual(set(records), {1, 2, 3, 6})
         self.assertEqual(races, {34: 11, 95: 32})
+
+    def test_named_destinations(self):
+        # WaypointNode names each way back; AreaPOI names both burrows "Portal to".
+        ashran, vindicaar = 588, 831
+        self.assertEqual(
+            RETURNS, {24: 84, 90: ashran, 92: ashran, 271: 70, 272: 115, 273: 32, 342: vindicaar, 343: vindicaar}
+        )
+        self.assertEqual((TRANSITIONS[292], TRANSITIONS[293]), (("portal", 2255), ("portal", 2339)))
 
     def test_compilation_and_determinism(self):
         result = generate(tables())

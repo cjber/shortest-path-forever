@@ -189,8 +189,8 @@ local function profile(faction, race, expectedAllowed, expectedDenied, expectedU
 	return byEdge
 end
 
-local alliance = profile("Alliance", 1, 87, 82, 66)
-local horde = profile("Horde", 2, 69, 90, 76)
+local alliance = profile("Alliance", 1, 85, 82, 66)
+local horde = profile("Horde", 2, 69, 88, 76)
 for _, id in ipairs({ 265, 267 }) do
 	assert(alliance[id] == allowed and horde[id] == denied)
 end
@@ -208,10 +208,19 @@ assert(alliance[367] == denied and alliance[378] == allowed)
 env.C_QuestLog.IsQuestFlaggedCompleted = function(id)
 	return id ~= 86510 and completed(id)
 end
-local split = ns.RetailPortalStatuses(ns.Portals)
-for _, edge in ipairs(ns.Portals) do
-	if edge.edge == 367 or edge.edge == 378 then
-		assert(split[edge] == unknown, "finished on the account but not on this character, either landing is possible")
+local function rivals(first, second, message)
+	env.UnitFactionGroup = value("Alliance")
+	env.UnitRace = identity(1)
+	local read, count = ns.RetailPortalStatuses(ns.Portals), 0
+	for _, edge in ipairs(ns.Portals) do
+		if edge.edge == first or edge.edge == second then
+			count = count + 1
+			assert(read[edge] == unknown, message)
+		end
 	end
+	assert(count == 2)
 end
+rivals(367, 378, "finished on the account but not on this character, either landing is possible")
+done[35884], done[34586] = true, true
+rivals(57, 59, "the Dark Portal can lead to Ashran or Shadowmoon Valley")
 print("retail_conditions_spec: ok")

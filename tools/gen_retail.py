@@ -131,7 +131,7 @@ TRANSITIONS = {
 
 # Destination UiMap of the way back, for the edges flagged as two-way.
 TWO_WAY = 2
-RETURNS = {24: 84, 49: 84, 90: 588, 92: 588, 271: 70, 272: 115, 273: 32, 342: 831, 343: 831}
+RETURNS = {24: 84, 90: 588, 92: 588, 271: 70, 272: 115, 273: 32, 342: 831, 343: 831}
 
 # The player picks the destination at Argus's Navigation Console. Any other doorway shared by several edges leads
 # wherever the server decides.
@@ -409,10 +409,15 @@ def generate(tables):
         kind, ui_map = TRANSITIONS[key]
         here, there = point(start, source), point(end, target)
         gate = int(edge["PlayerConditionID"])
-        if (here, there, gate) in seen:
+        # All three conditions must hold, so their order does not matter, only what they ask.
+        rules = {str(compiler.records.get(c)) for c in (gate, here["condition"], there["condition"])}
+        doorway = [[p[axis] for axis in ("map", "x", "y", "z")] for p in (here, there)], rules
+        if doorway in seen:
+            for unused in compiler.records.keys() - before:
+                del compiler.records[unused]
             report["duplicate"].append(key)
             continue
-        seen.append((here, there, gate))
+        seen.append(doorway)
         ways = [(ui_map, here, there)]
         if int(edge["Flags"]) & TWO_WAY:
             ways.append((RETURNS[key], there, here))
