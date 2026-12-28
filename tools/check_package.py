@@ -26,6 +26,7 @@ POLICY = package.Policy(
         "tests/core_dependency_spec.lua",
         "tests/sim/exercise_scenario.lua",
         "tests/embedded_scenario.lua",
+        "tests/sim/retail_scenario.lua",
     ),
     support=(
         "tests",

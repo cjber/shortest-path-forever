@@ -1,4 +1,5 @@
--- Retail loads only the dependency check. Everything else is for Forever until it has Retail data behind it.
+-- Of this addon's files Retail loads only the dependency check (a package adds ForeverCore).
+-- Everything else is for Forever until it has Retail data behind it.
 local Toc = dofile("tests/toc_fields.lua")
 local forever = Toc.load("ShortestPathForever.toc", "forever")
 local retail = Toc.load("ShortestPathForever.toc", "retail")
