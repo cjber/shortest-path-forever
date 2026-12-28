@@ -27,7 +27,11 @@ What it writes:
   and the runner can replay an event only to a frame: `ns.AfterEvents` waits for the events still to come. A wrapped
   file the client did not load leaves the count short, and the require gate stops the addon.
 - The root TOC: the copy's files first, then `ForeverCoreHost.lua`, the consumer's files in their order,
-  `ForeverCoreRun.lua` and the producer's `ForeverCoreReady.lua` last.
+  `ForeverCoreRun.lua` and the producer's `ForeverCoreReady.lua` last. File lines may carry `AllowLoadGameType` and
+  `ExcludeLoadGameType` conditions (and their combination), kept verbatim on each line. Every conditional Lua file
+  any supported client loads is still wrapped; `ForeverCoreRun.lua` checks the loaded chunk count against that
+  client's total, picked from `select(4, GetBuildInfo())` (100000 and above is Retail/`standard`, below is
+  Forever/`camelot`). A TOC without file-line conditions gets the unchanged single-total runner.
 
 The consumer's TOC must name ForeverCore under `OptionalDeps`, never `Dependencies`: a required dependency keeps the
 client from loading the addon once the standalone is gone, which is what the embedded copy is for.
@@ -43,9 +47,10 @@ import re
 import subprocess
 import sys
 import xml.etree.ElementTree as ET
+from dataclasses import dataclass
 from pathlib import Path, PurePosixPath
 
-from . import core_pin
+from . import core_pin, toc
 from .lua import decode_source, read_source, tokenize
 from .luadata import unescape
 
@@ -367,27 +372,77 @@ def _builder(core: Path):
     return module
 
 
+CLIENTS = ("forever", "retail")
+
+
+def run_source(forever_count: int, retail_count: int | None = None) -> bytes:
+    """`ForeverCoreRun.lua`'s bytes: one fixed total, or per-client totals selected by interface at run time."""
+    if retail_count is None:
+        return RUN_SOURCE.replace(b"__WRAPPED__", str(forever_count).encode())
+    check = (
+        f"local expected = select(4, GetBuildInfo()) >= 100000 and {retail_count} or {forever_count}\n"
+        "if #chunks ~= expected then"
+    ).encode()
+    return RUN_SOURCE.replace(b"if #chunks ~= __WRAPPED__ then", check)
+
+
+@dataclass(frozen=True)
+class LoadGraph:
+    """The Lua files to wrap once (`lua`), and how many chunks each client registers when all its files load."""
+
+    lua: list[str]
+    forever: int
+    retail: int
+    conditioned: bool
+
+    def runner_bytes(self) -> bytes:
+        if not self.conditioned:
+            return run_source(len(self.lua))
+        return run_source(self.forever, self.retail)
+
+
 def _loads(toc_text: str) -> list[str]:
-    return [
-        line.strip().replace("\\", "/")
-        for line in toc_text.splitlines()
-        if line.strip() and not line.lstrip().startswith("#")
-    ]
+    """Each TOC file line as its forward-slash path plus its exact condition suffix (which is "" when unconditioned)."""
+    return [entry.path + entry.suffix for entry in toc.file_lines(toc_text)]
 
 
-def _lua_graph(root: Path, loads: list[str]) -> list[str]:
-    """Every Lua file the TOC loads, in load order, through XML Script and Include tags."""
-    seen: set[str] = set()
+def _graph(root: Path, loads: list[str]) -> LoadGraph:
+    """The load graph of TOC `loads` entries (`_loads` form) across Forever (camelot) and Retail (standard).
+
+    A load's conditions decide which clients load it; each client keeps its own load order and duplicate-load
+    check, while `lua` lists every file loaded on at least one client once, in first-seen order, so each is wrapped
+    on disk once.
+    """
+    seen: dict[str, set[str]] = {client: set() for client in CLIENTS}
+    counts = dict.fromkeys(CLIENTS, 0)
+    spelled: dict[str, str] = {}
     lua: list[str] = []
+    parsed: list[tuple[str, tuple[str, ...]]] = []
+    conditioned = False
 
-    def visit(name: str, by: str) -> None:
+    for item in loads:
+        entry = toc.file_line(item)
+        if entry is None:
+            continue
+        problem = toc.client_problem(entry.conditions)
+        if problem:
+            raise EmbedError(f"TOC line `{item}`: {problem}")
+        conditioned = conditioned or bool(entry.conditions)
+        parsed.append((entry.path, tuple(client for client in CLIENTS if toc.allowed(entry.conditions, client))))
+
+    def visit(name: str, by: str, active: tuple[str, ...]) -> None:
         path = PurePosixPath(name)
         if any(part in ("", "..") for part in path.parts) or name.startswith("/"):
             raise EmbedError(f"{by}: loads {name}, outside the addon")
+        name = str(path)
         key = name.casefold()
-        if key in seen:
-            raise EmbedError(f"{by}: loads {name} a second time")
-        seen.add(key)
+        new = key not in spelled
+        if spelled.setdefault(key, name) != name:
+            raise EmbedError(f"{by}: loads {name}, spelled {spelled[key]} on another line")
+        for client in active:
+            if key in seen[client]:
+                raise EmbedError(f"{by}: loads {name} a second time ({client})")
+            seen[client].add(key)
         if not (root / name).is_file():
             raise EmbedError(f"{by}: loads {name}, which is not in the checkout")
         if key.startswith(PREFIX.casefold()) or PurePosixPath(key).name in {
@@ -398,20 +453,23 @@ def _lua_graph(root: Path, loads: list[str]) -> list[str]:
             raise EmbedError(f"{by}: loads {name}, a name the embedded copy owns")
         suffix = path.suffix.lower()
         if suffix == ".lua":
-            lua.append(name)
+            for client in active:
+                counts[client] += 1
+            if new:
+                lua.append(name)
         elif suffix == ".xml":
             for element in ET.parse(root / name).iter():
                 if element.tag.rsplit("}", 1)[-1] in LOAD_TAGS and "file" in element.attrib:
                     target = element.attrib["file"].replace("\\", "/")
                     if target.lower().startswith("interface/"):
                         raise EmbedError(f"{name}: loads {target} by client path; name it relative to the XML")
-                    visit(posixpath.normpath(posixpath.join(posixpath.dirname(name), target)), name)
+                    visit(posixpath.normpath(posixpath.join(posixpath.dirname(name), target)), name, active)
         else:
             raise EmbedError(f"{by}: loads {name}, which is neither Lua nor XML")
 
-    for name in loads:
-        visit(name, "TOC")
-    return lua
+    for name, active in parsed:
+        visit(name, "TOC", active)
+    return LoadGraph(lua, counts["forever"], counts["retail"], conditioned)
 
 
 # Loader revision 1 (ForeverCore 1.15.0) starts only at PLAYER_LOGIN and checks no copy before it starts it, so a
@@ -477,7 +535,8 @@ def transform(root: Path, core: Path, version: str) -> dict[str, object]:
     if not core_loads or core_loads[-1] != READY:
         raise EmbedError("the pinned producer's TOC does not end with ForeverCoreReady.lua")
     loads = _loads(toc_text)
-    lua = _lua_graph(root, loads)
+    graph = _graph(root, loads)
+    lua = graph.lua
     for name in (HOST_BEGIN, HOST_RUN, READY):
         if (root / name).exists():
             raise EmbedError(f"{name}: already in the checkout; the embedded copy owns that name")
@@ -510,7 +569,7 @@ def transform(root: Path, core: Path, version: str) -> dict[str, object]:
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_bytes(data)
     (root / HOST_BEGIN).write_bytes(BEGIN_SOURCE)
-    (root / HOST_RUN).write_bytes(RUN_SOURCE.replace(b"__WRAPPED__", str(len(lua)).encode()))
+    (root / HOST_RUN).write_bytes(graph.runner_bytes())
     headers = [line for line in toc_text.splitlines() if line.startswith("##")]
     order = core_loads[:-1] + [HOST_BEGIN] + loads + [HOST_RUN, READY]
     toc_path.write_text(

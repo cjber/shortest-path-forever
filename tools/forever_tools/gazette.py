@@ -30,6 +30,7 @@ from pathlib import Path
 
 from . import core_pin
 from .changelog import HEADING, UNRELEASED, notes_version
+from .toc import file_lines
 from .toc_version import described, git
 
 __all__ = ["FIELD", "PROVIDER", "enabled", "main", "opted_in", "player_notes", "prepare", "shipped_tocs"]
@@ -120,7 +121,7 @@ def player_notes(text: str) -> str:
 def _list_provider(toc: Path) -> bool:
     """Add the provider as the TOC's last load, keeping its line endings; False when it already lists it."""
     raw = toc.read_bytes().decode("utf-8")
-    loads = [line.strip().replace("\\", "/") for line in raw.splitlines()]
+    loads = [entry.path for entry in file_lines(raw)]
     if PROVIDER in loads:
         return False
     newline = "\r\n" if "\r\n" in raw else "\n"

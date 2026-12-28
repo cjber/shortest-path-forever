@@ -31,6 +31,7 @@ M.FLAVORS = {
 		game_types = { standard = true, mainline = true },
 		toc_suffixes = { "_Standard", "_Mainline", "" },
 		version = "12.1.7",
+		build = "71586",
 	},
 	mists = {
 		key = "mists",
@@ -207,7 +208,7 @@ function M.eligible(metadata, value)
 end
 
 -- Parses a TOC: { metadata = {key = value}, files = { relative paths }, deps = {...} }.
-function M.parseToc(text, value)
+function M.parseToc(text, value, locale)
 	local flavor = M.flavor(value)
 	local toc = { metadata = {}, files = {}, deps = {}, optional = {}, bootstrap = {} }
 	for raw in text:gmatch("[^\r\n]+") do
@@ -236,9 +237,14 @@ function M.parseToc(text, value)
 				end
 			end
 		elseif line ~= "" and not line:match("^#") then
-			local file, conditions = line:match("^(%S+)%s*(.*)$")
-			if file and M.allowed(conditions or "", flavor) then
-				file = file:gsub("%[Family%]", flavor.family):gsub("%[Game%]", flavor.game):gsub("\\", "/")
+			-- A path may hold spaces, so only a bracket after whitespace ends it.
+			local file, conditions = line:match("^(.-)%s+(%[.*)$")
+			file, conditions = file or line, conditions or ""
+			if M.allowed(conditions, flavor) then
+				file = file:gsub("%[Family%]", flavor.family)
+					:gsub("%[Game%]", flavor.game)
+					:gsub("%[RegionalTextLocale%]", locale or "enUS")
+					:gsub("\\", "/")
 				toc.files[#toc.files + 1] = file
 				if conditions:find("[Bootstrap]", 1, true) then
 					toc.bootstrap[file] = true
@@ -341,6 +347,10 @@ function M.build(sim)
 		return M.findToc(dir, name, flavor)
 	end
 
+	local function parseToc(text)
+		return M.parseToc(text, flavor, sim.locale)
+	end
+
 	local function loadFiles(dir, folder, toc, ns)
 		ns = ns or sim.taint.markTableCreation({}, false)
 		for _, rel in ipairs(toc.files) do
@@ -372,7 +382,7 @@ function M.build(sim)
 			local tocPath = findToc(dir, name)
 			local text = tocPath and readFile(tocPath)
 			if text then
-				local toc = M.parseToc(text, flavor)
+				local toc = parseToc(text)
 				if M.eligible(toc.metadata, flavor) then
 					for _, rel in ipairs(toc.files) do
 						if toc.bootstrap[rel] and not bootstrapped[dir .. "/" .. rel] then
@@ -397,7 +407,7 @@ function M.build(sim)
 			-- Only the TOC entries of a Blizzard addon whose path matches one of the |-separated words.
 			local dir = blizzardDir(subset)
 			local tocPath = findToc(dir, subset)
-			local toc = tocPath and M.parseToc(readFile(tocPath), flavor)
+			local toc = tocPath and parseToc(readFile(tocPath))
 			if not toc or not M.eligible(toc.metadata, flavor) then
 				return false
 			end
@@ -425,7 +435,7 @@ function M.build(sim)
 			-- One file of a Blizzard addon.
 			local dir = blizzardDir(addon)
 			local tocPath = findToc(dir, addon)
-			local toc = tocPath and M.parseToc(readFile(tocPath), flavor)
+			local toc = tocPath and parseToc(readFile(tocPath))
 			if not toc or not M.eligible(toc.metadata, flavor) then
 				return false
 			end
@@ -438,7 +448,7 @@ function M.build(sim)
 		if not tocPath then
 			return false
 		end
-		local toc = M.parseToc(readFile(tocPath), flavor)
+		local toc = parseToc(readFile(tocPath))
 		if not M.eligible(toc.metadata, flavor) then
 			return false
 		end
@@ -475,7 +485,7 @@ function M.build(sim)
 			local tocPath = findToc(dir, name)
 			local text = tocPath and readFile(tocPath)
 			if text then
-				local toc = M.parseToc(text, flavor)
+				local toc = parseToc(text)
 				local md = toc.metadata
 				local ok = md.LoadOnDemand ~= "1" and M.eligible(md, flavor)
 				if (md.DefaultState or ""):lower() == "disabled" then
@@ -506,7 +516,7 @@ function M.build(sim)
 		end
 		local tocPath = findToc(dir, name)
 		assert(tocPath, "no TOC for " .. tostring(name) .. " in " .. dir)
-		local toc = M.parseToc(readFile(tocPath), flavor)
+		local toc = parseToc(readFile(tocPath))
 		sim.taint.registerAddon(name, name)
 		local entry = {
 			name = name,
