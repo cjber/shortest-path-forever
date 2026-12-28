@@ -216,7 +216,7 @@ inside.z = inside.z + 1
 assert(not plan(inside, azsuna), "a different floor is not the entrance")
 known[90265] = true
 inside.z = nil
-assert(not plan(inside, azsuna), "a missing floor proves neither an entrance nor an outdoor start")
+assert(plan(inside, azsuna).legs[1].portal == byEdge[30], "the client gives no height, so the exact position is enough")
 assert(not ns.RetailFlightRegion({ map = azsuna.map, waypoint = azsuna.waypoint, x = 0, y = 0 }))
 local tower, doors = plan(stormwind, azsuna)
 assert(#tower.legs == 4)
