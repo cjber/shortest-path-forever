@@ -535,6 +535,93 @@ do
 	assert(not ns.JourneyClearHolds(), "outdoors the clear is over")
 end
 
+-- A clear made while the client names no instance yet belongs to that visit, through a reload and a graveyard outside.
+do
+	local d, ns, _, state = instanceRig("none", 0)
+	state.kind, state.id = "party", 0
+	d.fire("PLAYER_ENTERING_WORLD")
+	ns.PlayerClear()
+	state.id = 36
+	d.update(1)
+	assert(ns.JourneyClearHolds(), "a clear before the instance is named holds inside")
+
+	_, ns = instanceRig(nil, nil)
+	ns.PlayerClear()
+	local fresh, other, _, again = instanceRig(nil, nil)
+	other.charDB = ns.charDB
+	assert(other.JourneyClearHolds(), "an unnamed visit's clear survives a reload")
+	fresh.env.UnitIsDeadOrGhost = function()
+		return true
+	end
+	again.kind, again.id = "none", 0
+	fresh.update(1)
+	assert(other.JourneyClearHolds(), "a ghost outside keeps it")
+	fresh.env.UnitIsDeadOrGhost = function()
+		return false
+	end
+	again.kind, again.id = "party", 36
+	fresh.fire("PLAYER_ENTERING_WORLD")
+	assert(other.JourneyClearHolds(), "it holds back inside")
+end
+
+-- What the player settled on the way in still holds on the way out.
+local function visit(d, state)
+	state.kind, state.id = "party", 36
+	d.fire("PLAYER_ENTERING_WORLD")
+	d.update(0.2)
+	state.kind, state.id = "none", 0
+	d.fire("PLAYER_ENTERING_WORLD")
+	d.update(0.2)
+	d.path.settle()
+end
+
+do
+	local d, ns, _, state = instanceRig("none", 0)
+	d.begin({ map = 1, x = 0, y = 0 }, { map = 1, x = 1200, y = 0 })
+	d.env.C_SuperTrack.SetSuperTrackedQuestID(101)
+	d.update(0.2)
+	assert(ns.JourneyGuide.Yielded(), "a picked quest takes native navigation over")
+	visit(d, state)
+	assert(ns.IsJourneyGuided() and ns.JourneyGuide.Yielded(), "the guide still leaves it to the player")
+	assert(d.env.C_SuperTrack.GetSuperTrackedQuestID() == 101 and not d.waypoint(), "the quest is still tracked")
+end
+
+local function hearthRig()
+	local d, ns, _, state = instanceRig("none", 0)
+	ns.teleports = { { map = 1, x = 6930, y = 0, spell = 8690, item = 6948, bind = true, cast = 10000 } }
+	ns.teleportReady = { 0 }
+	d.begin({ map = 1, x = 0, y = 0 }, { map = 1, x = 7000, y = 0 })
+	assert(d.shown().legs[1].teleport.item == 6948, "the journey first picks the Hearthstone")
+	return d, ns, state
+end
+
+do
+	local d, ns, state = hearthRig()
+	assert(ns.SkipJourneyStep(1))
+	visit(d, state)
+	assert(ns.JourneyWithoutHearth() and not d.shown().legs[1].teleport, "a skipped Hearthstone stays skipped")
+
+	d, ns, state = hearthRig()
+	ns.teleports, ns.teleportReady = {}, {}
+	visit(d, state)
+	assert(not d.shown().legs[1].teleport, "a teleport lost inside is planned without")
+end
+
+do
+	local d, ns, _, state = instanceRig("none", 0)
+	d.begin({ map = 1, x = 0, y = 0 }, { map = 1, x = 1200, y = 0 })
+	ns.ToggleJourneyGuide()
+	state.kind, state.id = "party", 36
+	d.fire("PLAYER_ENTERING_WORLD")
+	local goal = ns.JourneyGoal()
+	local renamed = { map = goal.map, x = goal.x, y = goal.y, z = goal.z, label = "Renamed" }
+	assert(ns.RetargetJourney(renamed) and ns.JourneyGoal() == renamed, "a waiting stop takes its new name")
+	state.kind, state.id = "none", 0
+	d.fire("PLAYER_ENTERING_WORLD")
+	d.update(0.2)
+	assert(d.shown() and not ns.IsJourneyGuided(), "and stays unguided on the way out")
+end
+
 -- The client withholding instance values keeps the last readable answer.
 do
 	local d, ns = instanceRig("party", 36)

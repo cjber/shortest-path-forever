@@ -58,9 +58,10 @@ local function Title(waypoint)
 end
 
 -- Searches run outside combat; a point set during a fight waits until it ends, as every other journey search does.
+-- One set after a clear inside an instance waits until you leave.
 local function Start()
 	local target = pending
-	if not target then
+	if not target or ns.JourneyClearHolds() then
 		return
 	end
 	pending = nil
@@ -138,6 +139,13 @@ function ns.RefreshFojjiCore()
 		API.Cancel(OWNER)
 	end
 end
+
+ns.OnJourneyClearReleased(Start)
+
+-- A pick, stop or clear by the player is later than a point still waiting.
+hooksecurefunc(ns, "PlayerRequest", function() -- taint-ok: Shortest Path owns this addon table.
+	pending = nil
+end)
 
 ns.Init(function()
 	watcher:RegisterEvent("ADDON_LOADED")

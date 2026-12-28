@@ -755,7 +755,7 @@ end
 local function FollowEarlier(uid)
 	local tomtom = hooked
 	local handover = uid and GuideStop(uid) and not (ns.Corpse and ns.Corpse.Active())
-	if uid and tomtom and (not ns.HasJourney() or handover) and not TurnedDown(uid) then
+	if uid and tomtom and (not ns.JourneyGoal() or handover) and not TurnedDown(uid) then
 		local valid = tomtom.IsValidWaypoint
 		if type(valid) ~= "function" or valid(tomtom, uid) then
 			Follow(uid)

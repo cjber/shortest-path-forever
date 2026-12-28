@@ -114,7 +114,7 @@ local function Boot(follow)
 	return client
 end
 
-do
+for _, corpse in ipairs({ false, true }) do
 	local c = Boot(true)
 	local tomtom = c.login()
 	c.world()
@@ -129,10 +129,17 @@ do
 	tomtom:Way(1, 65, 52, "Next")
 	tomtom:Way(1, 70, 52, "Latest")
 	equal(c.ns.HasJourney(), false, "TomTom arrow changes wait out a dungeon clear")
+	-- Alive again outside, the corpse run may end a moment after the visit does.
+	c.ns.Corpse = {
+		Active = function()
+			return corpse
+		end,
+	}
 	c.env.GetInstanceInfo = outside
 	c.driver.fire("ZONE_CHANGED_NEW_AREA")
 	c.frame()
-	equal(c.title(), "Journey to Latest", "the latest arrow is followed on exit")
+	local goal = c.ns.JourneyGoal()
+	equal(goal and goal.label, "Latest", "the latest arrow is followed on exit")
 end
 
 do

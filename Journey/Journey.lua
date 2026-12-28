@@ -19,7 +19,7 @@ local goal, result
 -- The held route can guide while its replacement plans, but it cannot complete the new stop.
 local replacingGoal = false
 -- Nil while running. A corpse run and an instance can both hold the same journey.
-local waitingGuided
+local waitingGuided, waitingYielded
 local policyChanged, transportChanged
 local nextPoint
 local progress = { index = 1 }
@@ -329,8 +329,9 @@ function ns.JourneyStatus()
 	return pending > 0, settleRound, costError, loading, Search.timing, Search.Replanning()
 end
 
-local function StartGuide()
-	Guide.Start()
+---@param yielded? boolean
+local function StartGuide(yielded)
+	Guide.Start(yielded)
 	if not Bearing.Show() then
 		UpdateProgress()
 	end
@@ -727,22 +728,59 @@ end
 
 function ns.SuspendJourney()
 	if waitingGuided == nil then
-		waitingGuided = Guide.Active()
+		waitingGuided, waitingYielded = Guide.Active(), Guide.Yielded()
 	end
 	driver:Hide()
 	Bearing.Reset()
 	Search.Cancel()
 	if ns.JourneySuspended() then
-		-- A moving stop can display its old route only while a replacement search is running.
-		if replacingGoal then
-			result, replacingGoal = nil, false
-			progress.index, progress.departed = 1, false
-		end
+		-- You leave from another place, perhaps without a teleport the old plan counted on.
+		result, replacingGoal = nil, false
+		progress.index, progress.departed = 1, false
 		ns.ItineraryChanged()
 	end
 	if not CorpseRun() then
 		StopGuide()
 		ns.SetJourneyRoute(nil)
+		RefreshTracker()
+	end
+end
+
+---@param point SPFPoint
+local function SetGoal(point)
+	goal, nextPoint, waitingGuided, waitingYielded = point, nil, nil, nil
+	if ns.JourneyChanged then
+		ns.JourneyChanged(point)
+	end
+	if CorpseRun() or ns.JourneySuspended() then
+		waitingGuided = true
+		ns.SuspendJourney()
+		return true
+	end
+	return false
+end
+
+-- Plans the journey to a point from here, and guides it unless it waited unguided.
+---@param point SPFPoint
+---@param guided boolean
+---@param yielded? boolean
+local function Begin(point, guided, yielded)
+	if Guide.Active() and not CorpseRun() then
+		StopGuide()
+	end
+	driver.elapsed, driver.progressElapsed = 0, 0
+	if SetGoal(point) then
+		return
+	end
+	if not InCombatLockdown() then
+		driver:Show()
+	end
+	ns.WakeTravel()
+	Search.Start(goal, result, progress, Follow, replacingGoal, journeyPolicy)
+	if goal then
+		if guided then
+			StartGuide(yielded)
+		end
 		RefreshTracker()
 	end
 end
@@ -754,14 +792,13 @@ function ns.ResumeJourney()
 		RefreshTracker()
 		return
 	end
-	local guided = waitingGuided
-	ns.StartJourney(goal, journeyPolicy)
+	ForgetPendingFocus()
+	Bearing.Reset()
+	Search.Clear(true, journeyPolicy)
+	Begin(ns.InstanceEntrance(goal), waitingGuided == true, waitingYielded)
 	ns.ItineraryChanged()
 	if result then
 		Refresh()
-	end
-	if not guided then
-		StopGuide()
 	end
 	RefreshTracker()
 end
@@ -780,20 +817,6 @@ function ns.JourneyInstanceChanged(map)
 	end
 end
 
----@param point SPFPoint
-local function SetGoal(point)
-	goal, nextPoint, waitingGuided = point, nil, nil
-	if ns.JourneyChanged then
-		ns.JourneyChanged(point)
-	end
-	if CorpseRun() or ns.JourneySuspended() then
-		waitingGuided = true
-		ns.SuspendJourney()
-		return true
-	end
-	return false
-end
-
 -- An owner moved the destination of a journey it already owns (a guide's next objective in the area, or the same
 -- waypoint re-pointed). The owner, the stop and the progress stay, and so does the route already drawn, until the
 -- search for the new place settles: tearing all of it down and starting again flashed the arrow, the line and the
@@ -801,11 +824,23 @@ end
 ---@param point SPFPoint
 ---@return boolean
 function ns.RetargetJourney(point)
-	if waitingGuided ~= nil or not goal then
+	if not goal then
 		return ns.StartJourney(point, journeyPolicy)
 	end
 	point = ns.InstanceEntrance(point)
 	local same = SamePlace(goal, point)
+	if waitingGuided ~= nil then
+		if same then
+			goal = point
+			if ns.JourneyChanged then
+				ns.JourneyChanged(point)
+			end
+		else
+			ns.StartJourney(point, journeyPolicy)
+		end
+		ns.ItineraryChanged()
+		return true
+	end
 	if not same then
 		Bearing.Reset()
 		replacingGoal = result ~= nil
@@ -857,27 +892,12 @@ function ns.StartJourney(point, policy)
 			end
 		end
 	end
-	if Guide.Active() and not CorpseRun() then
-		StopGuide()
-	end
 	result = previous or nil
 	if not previous then
 		progress.index, progress.departed = 1, false
 	end
-	driver.elapsed, driver.progressElapsed = 0, 0
-	if SetGoal(point) then
-		return true
-	end
-	if not InCombatLockdown() then
-		driver:Show()
-	end
-	ns.WakeTravel()
-	Search.Start(goal, result, progress, Follow, replacingGoal, journeyPolicy)
 	-- Every journey starts guided; the tracker header turns it off.
-	if goal then
-		StartGuide()
-		RefreshTracker()
-	end
+	Begin(point, true)
 	return true
 end
 

@@ -9,7 +9,7 @@ local function Boot(fojjicoreOn)
 	driver.load("Core/API.lua")
 	driver.load("Journey/Itinerary.lua")
 	local API = env.ShortestPathForever.API
-	local client = { ns = ns, env = env, API = API, calls = {}, combat = false }
+	local client = { driver = driver, ns = ns, env = env, API = API, calls = {}, combat = false }
 	local savedTimers, frames = {}, {}
 	env.C_Timer = {
 		After = function(_, fn)
@@ -240,6 +240,27 @@ do
 	c.fire("PLAYER_REGEN_ENABLED")
 	c.settle()
 	assert(c.API.CurrentStop("FojjiCore") == 1, "the point is followed after combat")
+end
+
+-- A point set after a clear inside a dungeon waits until you leave, unless you choose or clear again first.
+for _, again in ipairs({ false, true }) do
+	local c = Boot()
+	local outside = c.env.GetInstanceInfo
+	c.env.GetInstanceInfo = function()
+		return "Dungeon", "party", nil, nil, nil, nil, nil, 36
+	end
+	c.driver.fire("ZONE_CHANGED_NEW_AREA")
+	c.ns.PlayerClear()
+	c.fojji.DJ.Way.Run("42.1 65.9 Goldshire")
+	c.settle()
+	assert(not c.ns.HasJourney(), "the point waits out the visit")
+	if again then
+		c.ns.PlayerClear()
+	end
+	c.env.GetInstanceInfo = outside
+	c.driver.fire("ZONE_CHANGED_NEW_AREA")
+	c.settle()
+	assert((c.API.CurrentStop("FojjiCore") == 1) == not again, "leaving follows the last thing the player asked for")
 end
 
 -- FojjiCore and its Dungeon Journal load before Shortest Path, so the Guides row sees them when settings build.

@@ -132,7 +132,9 @@ function ns.EntranceStop(instance, point)
 end
 
 local INSTANCE_KINDS = { party = true, raid = true, pvp = true, arena = true, scenario = true }
-local instanceMap, inside, retry, pendingClear
+-- Where a clear happened while the client had not said which instance this is. Saved, so a reload keeps it.
+local UNKNOWN = -1
+local instanceMap, inside, retry
 local released = {}
 
 ---@param point SPFPoint
@@ -149,12 +151,12 @@ end
 
 ---@return boolean
 function ns.JourneyClearHolds()
-	return pendingClear == true or ns.charDB.clearedInstance ~= nil
+	return ns.charDB.clearedInstance ~= nil
 end
 
 function ns.JourneyHoldClear()
-	if not instanceMap then
-		pendingClear = true
+	if not instanceMap or retry then
+		ns.charDB.clearedInstance = UNKNOWN
 	elseif inside then
 		ns.charDB.clearedInstance = instanceMap
 	end
@@ -203,8 +205,8 @@ local function RefreshInstance(frame, event)
 	end
 	retry = nil
 	instanceMap, inside = map, INSTANCE_KINDS[kind] == true
-	if pendingClear then
-		ns.charDB.clearedInstance, pendingClear = map, nil
+	if inside and ns.charDB.clearedInstance == UNKNOWN then
+		ns.charDB.clearedInstance = map
 	end
 	local cleared = ns.charDB.clearedInstance
 	-- A ghost at the graveyard outside is still on that visit until it comes back to life there.

@@ -509,7 +509,7 @@
 ---@field taxiNames? table<number, string> -- flight points by the name a flight map gave them
 ---@field taxiVersion number
 ---@field taxiScanned? boolean
----@field clearedInstance? integer -- instance map where the player cleared automatic guidance
+---@field clearedInstance? integer -- instance map where the player cleared automatic guidance, -1 while unknown
 ---@field guideWaypoint? SPFGuideWaypoint
 ---@field tomtomDismissed? table<string, boolean> -- TomTom waypoints the player stopped following (Core/TomTom.lua)
 ---@field journey? SPFKeptJourney|SPFKeptStops -- the player's own journey, kept across a reload (Resume.lua)
