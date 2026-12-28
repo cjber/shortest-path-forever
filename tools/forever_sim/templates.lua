@@ -198,6 +198,9 @@ function M.build(sim)
 			else
 				-- Blizzard code carries field taint too; its rewritten source is cached per pinned build.
 				code = Instrument.rewriteBlizzard(code, sim.cache .. "/taint", sim.build)
+				-- SmartNavigation's SecureHelper runs with an empty environment after setfenv.
+				local helpers = "__fsi_get, __fsi_set, __fsi_massign, __fsi_callm, __fsi_ctor"
+				code = "local " .. helpers .. " = " .. helpers .. "; " .. code
 			end
 			local err
 			chunk, err = loadstring(code, "@" .. chunkName)

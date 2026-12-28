@@ -58,7 +58,9 @@ local PREDICATES = {
 	SecretWhenUnitComparisonRestricted = { "unitRestricted", unit = true },
 	SecretWhenCooldownsRestricted = { "combat" },
 	SecretWhenAurasRestricted = { "combat" },
-	SecretWhenLossOfControlInfoRestricted = { "combat", unit = true },
+	SecretWhenLossOfControlRestricted = { "always" },
+	-- Retail documents it as always secret, the player's own included.
+	SecretWhenLossOfControlInfoRestricted = { "combat", unit = true, retail = { "always" } },
 	SecretWhenTotemSlotSecret = { "combat" },
 	SecretWhenEncounterEvent = { "encounter" },
 	SecretInChatMessagingLockdown = { "chatLockdown" },
@@ -308,7 +310,8 @@ function M.build(sim)
 		local r = sim.restrictions
 		for key, rule in pairs(PREDICATES) do
 			if fdoc[key] then
-				local active = r[rule[1]]
+				rule = sim.flavor == "retail" and rule.retail or rule
+				local active = rule[1] == "always" or r[rule[1]]
 				if rule[1] == "combat" then
 					active = sim.inCombat
 				elseif rule[1] == "unitRestricted" then

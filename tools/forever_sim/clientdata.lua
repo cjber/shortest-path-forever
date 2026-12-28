@@ -10,6 +10,40 @@ local function load(path)
 	return chunk()
 end
 
+function M.checkRetail(sim)
+	local function missing(path)
+		local command = "python3 " .. sim.dir .. "fetch.py --flavor retail"
+		if sim.opts.cache then
+			command = command .. " --cache " .. string.format("%q", sim.opts.cache)
+		end
+		if sim.locale ~= "enUS" then
+			command = command .. " --locale " .. sim.locale
+		end
+		error("missing or wrong Retail inputs at " .. path .. ". Run " .. command, 0)
+	end
+	local version = require("docs").readFile(sim.ui .. "/version.txt")
+	if not version or version:match("%S+") ~= sim.build then
+		missing(sim.ui)
+	end
+	local docs = sim.ui .. "/Interface/AddOns/Blizzard_APIDocumentationGenerated/"
+	local dir = sim.dataDir .. "/"
+	for _, path in ipairs({
+		docs .. "Blizzard_APIDocumentationGenerated.toc",
+		dir .. "api-calls.lua",
+		dir .. "globalstrings-" .. sim.locale .. ".lua",
+		dir .. "items-" .. sim.locale .. ".lua",
+		dir .. "globalcolors.lua",
+		dir .. "atlas.lua",
+		dir .. "flyouts.lua",
+	}) do
+		local file = io.open(path, "rb")
+		if not file then
+			missing(path)
+		end
+		file:close()
+	end
+end
+
 function M.build(sim)
 	local G = sim.G
 	sim.flyouts = assert(load(sim.dataDir .. "/flyouts.lua"), "missing flyouts.lua: run forever_sim/fetch.py")

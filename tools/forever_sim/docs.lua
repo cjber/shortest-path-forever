@@ -19,7 +19,7 @@ M.readFile = readFile
 
 -- Returns { systems = {...}, widgets = { [systemName] = system }, enums = {...}, constants = {...},
 -- structures = { [name] = table }, events = { [LiteralName] = event } }.
-function M.load(uiRoot)
+function M.load(uiRoot, retail)
 	local dir = uiRoot .. "/Interface/AddOns/Blizzard_APIDocumentationGenerated/"
 	local toc = readFile(dir .. "Blizzard_APIDocumentationGenerated.toc")
 	if not toc then
@@ -70,12 +70,12 @@ function M.load(uiRoot)
 		__unm = same,
 		__concat = same,
 	}
-	-- Native macros some constants are documented with (Classic-era values, as the Forever client uses).
+	-- Retail BagIndex lists a reagent bag and nine tabs for each bank. Forever uses Classic-era counts.
 	local macros = {
 		NUM_BAG_SLOTS = 4,
-		NUM_REAGENTBAG_SLOTS = 0,
-		NUM_CHARACTERBANK_SLOTS = 6,
-		NUM_ACCOUNTBANK_SLOTS = 0,
+		NUM_REAGENTBAG_SLOTS = retail and 1 or 0,
+		NUM_CHARACTERBANK_SLOTS = retail and 9 or 6,
+		NUM_ACCOUNTBANK_SLOTS = retail and 9 or 0,
 	}
 	local env = setmetatable({ APIDocumentation = sink }, {
 		__index = function(_, k)
@@ -92,11 +92,16 @@ function M.load(uiRoot)
 		local file = line:match("^%s*([^#%s][^%s]*%.lua)")
 		if file then
 			local text = readFile(dir .. file:gsub("\\", "/"))
-			if text then
-				local chunk = assert(loadstring(text, "@Blizzard_APIDocumentationGenerated/" .. file))
-				setfenv(chunk, env)
-				chunk()
+			if not text then
+				local flavor = retail and " --flavor retail" or ""
+				error(
+					"missing API documentation " .. dir .. file .. ". Run python3 " .. here .. "fetch.py" .. flavor,
+					0
+				)
 			end
+			local chunk = assert(loadstring(text, "@Blizzard_APIDocumentationGenerated/" .. file))
+			setfenv(chunk, env)
+			chunk()
 		end
 	end
 	out.restrictions = M.restrictions

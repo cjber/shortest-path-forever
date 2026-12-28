@@ -29,7 +29,7 @@ function Sim:advance(seconds, step)
 end
 
 -- The Blizzard addons every scenario boots, in load order (each pulls its own dependencies).
-Sim.CORE = {
+local boot = {
 	"Blizzard_SharedXMLBase",
 	"Blizzard_SharedXML",
 	"Blizzard_SharedXMLGame",
@@ -60,8 +60,10 @@ Sim.CORE = {
 	"Blizzard_FrameXML/Mainline/AlertFrames.lua",
 	"Blizzard_FrameXML/Mainline/AlertFrames.xml",
 	"Blizzard_FrameXML/Mainline/AlertFrameSystems.lua",
-	"Blizzard_FrameXML/Camelot/AlertFrameSystemsOverride.lua",
+	{ forever = "Blizzard_FrameXML/Camelot/AlertFrameSystemsOverride.lua" },
 	"Blizzard_FrameXML/Mainline/AlertFrameSystems.xml",
+	-- Retail's minimap needs this template before Blizzard_UIWidgets pulls it in.
+	{ retail = "Blizzard_FrameXML:InstanceDifficulty" },
 	-- SplashFrame's OnLoad disables alerts through AlertFrame, so it loads after the alert frames it names.
 	"Blizzard_SplashFrame",
 	"Blizzard_FrameXML/Mainline/NavigationBar.lua",
@@ -93,14 +95,18 @@ Sim.CORE = {
 	-- soft-interact callbacks and reacts to binding-set changes.
 	"Blizzard_GamepadSharedUtility",
 	"Blizzard_GamepadSmartNavigation",
-	"Blizzard_GamepadActionBars",
+	{ forever = "Blizzard_GamepadActionBars" },
 	-- Action-bar click handlers consume modifiers through the native targeting controller.
-	"Blizzard_GamepadTargeting/TargetLogic.lua",
+	{ forever = "Blizzard_GamepadTargeting/TargetLogic.lua" },
 	-- Native objective-tracker clicks offer quest chat links before opening quest details.
 	"Blizzard_ChatFrameBase/Shared/ChatFrameConstants.lua",
 	"Blizzard_ChatFrameBase/Shared/ChatTypeInfoConstants.lua",
 	"Blizzard_ChatFrameBase/Shared/ChatFrameUtil.lua",
-	"Blizzard_ChatFrameBase/Shared/SlashCommands.lua",
+	-- Standard commands and their registry share the addon's private table.
+	{
+		forever = "Blizzard_ChatFrameBase/Shared/SlashCommands.lua",
+		retail = "Blizzard_ChatFrameBase:Shared/SlashCommands|SlashCommandsOverrides",
+	},
 	-- The map, quest log and fog-of-war pieces of Blizzard_UIPanels_Game, in its TOC order, plus the quest frame
 	-- the quest log's OnHide closes the quest portrait through.
 	-- ContainerFrame bag positioning reads BankFrame even when the bank is closed.
@@ -142,6 +148,19 @@ Sim.CORE = {
 	"Blizzard_NamePlates/Blizzard_NamePlates.xml",
 }
 
+local function bootList(key)
+	local names = {}
+	for _, entry in ipairs(boot) do
+		local name = type(entry) == "string" and entry or entry[key]
+		if name then
+			names[#names + 1] = name
+		end
+	end
+	return names
+end
+Sim.CORE = bootList("forever")
+local retailCore = bootList("retail")
+
 local docsCache = {}
 
 function Sim.new(opts)
@@ -157,9 +176,17 @@ function Sim.new(opts)
 	sim.flavorInfo = flavor
 	sim.registered = {}
 	sim.cache = opts.cache or os.getenv("FOREVER_SIM_CACHE") or "tools/.cache/forever_sim"
+	local inputs = flavor.key == "retail" and flavor or Loader.FLAVORS.forever
+	if flavor.key == "retail" then
+		sim.cache = sim.cache .. "/retail"
+	end
 	sim.ui = opts.ui or (sim.cache .. "/wow-ui-source")
-	sim.build = "1.60.1.70425"
+	sim.build = inputs.version .. "." .. inputs.build
 	sim.dataDir = sim.cache .. "/data/" .. sim.build
+	sim.locale = opts.locale or "enUS"
+	if flavor.key == "retail" then
+		require("clientdata").checkRetail(sim)
+	end
 	sim.verbose = opts.verbose or os.getenv("FOREVER_SIM_VERBOSE") == "1"
 	sim.taint = Taint
 	sim.gaps = {}
@@ -187,8 +214,9 @@ function Sim.new(opts)
 	Secret.taintedBy = function()
 		return Taint.current
 	end
-	docsCache[sim.ui] = docsCache[sim.ui] or Docs.load(sim.ui)
-	sim.docs = docsCache[sim.ui]
+	local docsKey = inputs.key .. ":" .. sim.ui
+	docsCache[docsKey] = docsCache[docsKey] or Docs.load(sim.ui, inputs.key == "retail")
+	sim.docs = docsCache[docsKey]
 	sim.docs.restrictions()
 	sim.impl = {}
 	sim.started = os.clock()
@@ -197,7 +225,6 @@ function Sim.new(opts)
 	require("stubgen").build(sim)
 	-- natives and stubgen install or replace these table mutators after taint's install wrapped G.table.
 	Taint.wrapTableMutators(sim.G.table)
-	sim.locale = opts.locale or "enUS"
 	require("clientdata").build(sim)
 	require("widgets").build(sim)
 	require("hookpolicy").install(sim)
@@ -255,7 +282,7 @@ function Sim.new(opts)
 		end
 		return chunk, err
 	end
-	for _, name in ipairs(opts.blizzard or Sim.CORE) do
+	for _, name in ipairs(opts.blizzard or (sim.flavor == "retail" and retailCore or Sim.CORE)) do
 		sim:loadBlizzard(name)
 	end
 	-- Unit frames are omitted from this boot, but the character panel uses their text-status-bar contract.

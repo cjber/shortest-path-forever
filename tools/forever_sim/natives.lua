@@ -142,13 +142,18 @@ function M.build(sim)
 	sim.impl["C_EventUtils.IsEventValid"] = function(event)
 		return sim.knownEvent(event) and true or false
 	end
-	-- import(".Module"): the value a file of the calling addon returned (Blizzard_GamepadSmartNavigation).
+	-- import(".Module") is local to the addon. import("Addon.Module") names the exporting addon.
 	sim.modules = {}
 	G.import = function(name)
 		local source = debug.getinfo(2, "S").source
 		local folder, dir = source:match("^@([^/]+)/(.*/)[^/]*$")
 		folder = folder or source:match("^@([^/]+)/")
-		local module = name:gsub("^%.", "")
+		local owner, module = name:match("^([^.]+)%.(.+)$")
+		if owner then
+			folder, dir = owner, nil
+		else
+			module = name:gsub("^%.", "")
+		end
 		local loaded = sim.modules[folder or ""] or {}
 		local value = loaded[module]
 		if value == nil and dir and dir ~= "" then
