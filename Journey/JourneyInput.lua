@@ -163,19 +163,21 @@ function ns.JourneyHoldClear()
 end
 
 ---@param callback fun()
----@param waypoints? boolean it holds a waypoint set since, which replaces a place picked before it
-function ns.OnJourneyClearReleased(callback, waypoints)
-	released[#released + 1] = { callback = callback, waypoints = waypoints }
+function ns.OnJourneyClearReleased(callback)
+	released[#released + 1] = callback
 end
 
 -- Register before ns.Init creates the event readers, including Journey's driver and guide adapters.
 local instanceEvents = CreateFrame("Frame")
+-- The player's last request when the hold ended. A later pick or clear ends any wait for combat or a position.
+local releasing
+-- A place the player picked since the clear stands.
 local function ReleaseGuides()
 	if InCombatLockdown() then
 		instanceEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
 		return
 	end
-	if ns.JourneyClearHolds() then
+	if releasing ~= ns.PlayerRequests() or not ns.db.journey or ns.JourneyClearHolds() or ns.JourneyGoal() then
 		return
 	end
 	-- Every route request is refused until the client gives a position.
@@ -183,13 +185,10 @@ local function ReleaseGuides()
 		C_Timer.After(0.5, ReleaseGuides)
 		return
 	end
-	local picked = ns.JourneyGoal() ~= nil
-	for _, entry in ipairs(released) do
-		if ns.JourneyGoal() and not picked then
+	for _, callback in ipairs(released) do
+		callback()
+		if ns.JourneyGoal() then
 			break
-		end
-		if entry.waypoints or not picked then
-			entry.callback()
 		end
 	end
 end
@@ -225,6 +224,7 @@ local function RefreshInstance(frame, event)
 	local held = inside and cleared == map
 	if cleared and not held and (inside or not UnitIsDeadOrGhost("player")) then
 		ns.charDB.clearedInstance = nil
+		releasing = ns.PlayerRequests()
 		ReleaseGuides()
 	end
 	if ns.JourneyGoal() then

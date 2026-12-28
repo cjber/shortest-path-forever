@@ -146,7 +146,7 @@ for _, case in ipairs({ "plain", "corpse", "picked", "guide" }) do
 	c.driver.move({ map = 1, x = 0, y = 0 })
 	c.frame()
 	local goal = c.ns.JourneyGoal()
-	equal(goal and goal.label, case == "guide" and "Picked" or "Latest", case .. ": the latest request leads on exit")
+	equal(goal and goal.label, picked and "Picked" or "Latest", case .. ": what leads on exit")
 end
 
 do
