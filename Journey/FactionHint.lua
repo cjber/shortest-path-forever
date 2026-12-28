@@ -33,6 +33,8 @@ local function Stop()
 	end
 end
 
+hooksecurefunc(ns, "SuspendJourney", Stop) -- taint-ok: ns is this addon's own namespace table.
+
 -- The other faction's transport a plan rides, if any.
 ---@param plan SPFPlan
 ---@param faction string

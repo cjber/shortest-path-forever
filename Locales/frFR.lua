@@ -705,5 +705,4 @@ L["Ground trail on"] = "Piste lumineuse activée" -- mt
 L["Ground trail off"] = "Piste lumineuse désactivée" -- mt
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <guide> - reprendre restedxp, guidelime, openxp, dugi ou mountbound" -- mt
-L["Journeys to dungeons under hills now lead to the door, not the ground above it."] =
-	"Les trajets vers les donjons situés sous des collines mènent désormais à l'entrée, et non au sol au-dessus." -- mt
+L["Working out a route uses less memory."] = "Le calcul d'un itinéraire utilise moins de mémoire." -- mt

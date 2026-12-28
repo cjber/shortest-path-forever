@@ -66,6 +66,7 @@
 ---@field SettingsMapMarks SPFSettingsMapMarks the Map marks settings page (UI/SettingsMapMarks.lua)
 ---@field core ForeverCoreAddon the addon's own ForeverCore services: journal, log, report and map canvas
 ---@field broken? boolean set when ForeverCore is missing a member this addon calls, so the addon's files stop
+---@field ForeverCoreHostDeferred? boolean set by the packaged copy when the addon's files run after login (embed.py)
 ---@field ForeverRequire fun(ready: boolean, slash?: { key: string, [integer]: string }): boolean the shared out-of-date warning, from Core/ForeverRequire.lua
 ---@field AfterEvents fun(callback: fun(), ...: string) calls back once every named loading event has fired this session, from Core/ForeverRequire.lua
 ---@field Slash { key: string, [integer]: string } UI/Settings.lua's slash words and their SlashCmdList key, from Core/Require.lua
@@ -203,7 +204,7 @@
 ---@field questIDs? number[] -- the quests whose client areas a held stop stands for (API.lua)
 ---@field handins? number[] -- the quests handed in at an API stop, hidden from the game's own map pins (API.lua)
 ---@field corpse? boolean -- where your corpse lies (Corpse.lua)
----@field entrance? number -- the instance map whose door this is (JourneyInput.lua)
+---@field entrance? number -- the instance map whose door this is (JourneyInstance.lua)
 ---@field stop? SPFPoint -- the stop inside that instance the door stands for
 ---@class SPFAreaShape : SPFPoint
 ---@field radius number -- yards
@@ -509,6 +510,7 @@
 ---@field taxiNames? table<number, string> -- flight points by the name a flight map gave them
 ---@field taxiVersion number
 ---@field taxiScanned? boolean
+---@field clearedInstance? integer -- instance map where the player cleared automatic guidance, -1 while unknown
 ---@field guideWaypoint? SPFGuideWaypoint
 ---@field tomtomDismissed? table<string, boolean> -- TomTom waypoints the player stopped following (Core/TomTom.lua)
 ---@field journey? SPFKeptJourney|SPFKeptStops -- the player's own journey, kept across a reload (Resume.lua)
@@ -536,6 +538,7 @@
 -- A journey's goal as Resume.lua keeps it.
 ---@class SPFKeptJourney
 ---@field stops nil
+---@field entrance? integer -- entering this instance completes the stop
 ---@field map number
 ---@field x number
 ---@field y number

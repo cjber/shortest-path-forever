@@ -247,6 +247,9 @@ local function LoopTarget(step)
 end
 
 local function Sync()
+	if ns.JourneyClearHolds() then
+		return
+	end
 	if not hooked or not ns.db then
 		return
 	end
@@ -443,6 +446,8 @@ hooksecurefunc(ns, "ArrowLeadChanged", function()
 		HoldArrow()
 	end
 end)
+
+ns.OnJourneyClearReleased(ns.ReplanRestedXP)
 
 ns.Init(function()
 	watcher:RegisterEvent("ADDON_LOADED")

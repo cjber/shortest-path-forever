@@ -283,6 +283,22 @@ assert(ns.ResumeGuidelime() == true, "resume reports a followed step")
 driver.path.settle()
 assert(API.CurrentStop("Guidelime") == 1, "resume takes the current step back")
 
+do
+	local outside = env.GetInstanceInfo
+	env.GetInstanceInfo = function()
+		return "", "party", nil, nil, nil, nil, nil, 36
+	end
+	driver.fire("ZONE_CHANGED_NEW_AREA")
+	ns.PlayerClear()
+	local count = navigations
+	tick()
+	assert(navigations == count and not ns.HasJourney(), "Guidelime waits without submitting")
+	env.GetInstanceInfo = outside
+	driver.fire("ZONE_CHANGED_NEW_AREA")
+	driver.path.settle()
+	assert(API.CurrentStop("Guidelime") == 1, "Guidelime resubmits on leaving")
+end
+
 -- Turning the setting off cancels the journey, restores the arrow and stops the ticker.
 local before = cancels
 ns.db.guidelime = false

@@ -872,7 +872,8 @@ function Guide.HasWaypointAtStop(stop)
 		and SameWaypoint(C_Map.GetUserWaypoint(), guide.waypoint)
 end
 
-function Guide.Start()
+---@param yielded? boolean the player still has native navigation, as when this guide was stopped to wait
+function Guide.Start(yielded)
 	ClearOrphanWaypoint()
 	settledTracking = nil
 	local previous = C_Map.HasUserWaypoint() and C_Map.GetUserWaypoint()
@@ -883,6 +884,7 @@ function Guide.Start()
 		previousWaypoint = saved,
 		expectedWaypoint = previous or nil,
 		previousTrackedWaypoint = saved ~= nil and C_SuperTrack.IsSuperTrackingUserWaypoint(),
+		yielded = yielded,
 	}
 	RememberTracking(guide)
 	if ns.GuideChanged then

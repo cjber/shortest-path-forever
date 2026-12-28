@@ -46,6 +46,7 @@ local OFFROAD = 1.5
 -- second baked road edge set is chosen at this factor.
 local ROAD_MAX = 3
 
+local WEAK = { __mode = "v" }
 local TILE = 1600 / 3
 local SNAP = 6 -- cells searched around an off-grid endpoint
 local ZTOL = 10 -- an endpoint stands on a surface within this height (yd)
@@ -1766,61 +1767,99 @@ end
 
 -- RoadEdges.lua's edge ratios for cluster k: a default run is "=" and its length in two base64 symbols, any other
 -- edge is four symbols (preference and real ratio for walking, then for water walking). A ratio q is
--- 1 + q / 63 * (limit - 1), where limit is the factor the set was baked at.
-local function decodeRoadEdges(st, k, strong)
-	local baked, limit = ns.RoadEdges, OFFROAD
-	if strong then
-		baked, limit = ns.RoadEdgesStrong, ROAD_MAX
-	end
-	local list = baked and baked[st.map]
-	local s = list and list[k + 1]
-	local ratios, e = {}, 0
-	if not s then
-		return ratios
-	end
-	local choice, real = defaultRatios(strong)
-	local pos = 1
-	while pos <= #s do
-		if byte(s, pos) == 61 then -- "="
-			local n = num(s, pos + 1, 2)
-			pos = pos + 3
-			for _ = 1, n do
-				e = e + 1
-				ratios[e * 4 - 3], ratios[e * 4 - 2] = choice, real
-				ratios[e * 4 - 1], ratios[e * 4] = choice, real
+-- 1 + q / 63 * (limit - 1), where limit is the factor the set was baked at. An entrance's edges start at a
+-- position in that string and, inside a default run, some edges into it: start = position * 4096 + edges used.
+local function roadStarts(s, degree)
+	local starts, pos, used = {}, 1, 0
+	for i = 1, #degree do
+		starts[i] = pos * 4096 + used
+		local left = degree[i]
+		while left > 0 and pos <= #s do
+			if byte(s, pos) == 61 then -- "="
+				local run = num(s, pos + 1, 2) - used
+				if left < run then
+					used, left = used + left, 0
+				else
+					pos, used, left = pos + 3, 0, left - run
+				end
+			else
+				pos, left = pos + 4, left - 1
 			end
-		else
-			local a, b, c, d = B64[byte(s, pos)], B64[byte(s, pos + 1)], B64[byte(s, pos + 2)], B64[byte(s, pos + 3)]
-			pos = pos + 4
-			e = e + 1
-			ratios[e * 4 - 3] = 1 + a / 63 * (limit - 1)
-			ratios[e * 4 - 2] = 1 + b / 63 * (limit - 1)
-			ratios[e * 4 - 1] = 1 + c / 63 * (limit - 1)
-			ratios[e * 4] = 1 + d / 63 * (limit - 1)
 		end
 	end
-	return ratios
+	return starts
+end
+
+-- An entrance with nothing but default edges reads the same ratios as every other one with as many. Weak, so they
+-- go with the last cluster whose ratios hold them.
+local defaults = { [true] = setmetatable({}, WEAK), [false] = setmetatable({}, WEAK) }
+
+local function entranceRatios(s, start, count, limit, strong)
+	local choice, real = defaultRatios(strong)
+	local pos, used = floor(start / 4096), start % 4096
+	local r
+	for e = 1, count do
+		local a, b, c, d
+		if pos <= #s then
+			if byte(s, pos) == 61 then
+				used = used + 1
+				if used == num(s, pos + 1, 2) then
+					pos, used = pos + 3, 0
+				end
+			else
+				a, b, c, d = B64[byte(s, pos)], B64[byte(s, pos + 1)], B64[byte(s, pos + 2)], B64[byte(s, pos + 3)]
+				pos = pos + 4
+			end
+		end
+		if a and not r then
+			r = {}
+			for j = 1, e - 1 do
+				r[j * 4 - 3], r[j * 4 - 2], r[j * 4 - 1], r[j * 4] = choice, real, choice, real
+			end
+		end
+		if r then
+			r[e * 4 - 3] = a and 1 + a / 63 * (limit - 1) or choice
+			r[e * 4 - 2] = b and 1 + b / 63 * (limit - 1) or real
+			r[e * 4 - 1] = c and 1 + c / 63 * (limit - 1) or choice
+			r[e * 4] = d and 1 + d / 63 * (limit - 1) or real
+		end
+	end
+	if r then
+		return r, false
+	end
+	local same = defaults[strong][count]
+	if not same then
+		same = {}
+		for e = 1, count do
+			same[e * 4 - 3], same[e * 4 - 2], same[e * 4 - 1], same[e * 4] = choice, real, choice, real
+		end
+		defaults[strong][count] = same
+	end
+	return same, true
 end
 
 -- An entrance's edge ratios, aligned with adjacent(st, id): for edge e, the preference and real ratio with normal
 -- swimming, then with water walking. With strong set, the walks chosen at ROAD_MAX, and false for an edge whose 1.5
--- walk serves there too.
+-- walk serves there too. The result may be shared: read it only.
 local function roadEdges(st, id, strong)
+	strong = strong and true or false
 	local k = floor(id / 4096)
 	local cache = strong and st.roadStrong or st.roadEdges
 	local data = cache[k]
 	if not data then
 		nodesOf(st, k)
-		-- Edge offsets come from the degrees: no entrance's edges are decoded to find another's ratios.
-		data = { ratios = decodeRoadEdges(st, k, strong), at = {}, byId = {} }
-		local degree, offset = st.outDeg[k], 0
-		for i = 1, degree and #degree or 0 do
-			data.at[i] = offset
-			offset = offset + degree[i]
+		-- Each entrance's place comes from the degrees: no entrance's edges are decoded to find another's ratios.
+		local baked = ns.RoadEdges
+		if strong then
+			baked = ns.RoadEdgesStrong
 		end
+		local list = baked and baked[st.map]
+		local degree = st.outDeg[k]
+		local s = list and list[k + 1] or ""
+		data = { s = s, starts = roadStarts(s, degree or {}), byId = {} }
 		if degree then
 			cache[k] = data
-			charge(st, k, arrayBytes(#data.ratios) + arrayBytes(#data.at))
+			charge(st, k, arrayBytes(#data.starts))
 		end
 	end
 	local cached = data.byId[id]
@@ -1828,20 +1867,12 @@ local function roadEdges(st, id, strong)
 		return cached
 	end
 	local adj = adjacent(st, id)
-	local base = data.at[id % 4096 + 1] or 0
-	local choice, real = defaultRatios(strong)
-	local r = {}
-	for e = 1, #adj / 3 do
-		local j = (base + e) * 4
-		r[e * 4 - 3] = data.ratios[j - 3] or choice
-		r[e * 4 - 2] = data.ratios[j - 2] or real
-		r[e * 4 - 1] = data.ratios[j - 1] or choice
-		r[e * 4] = data.ratios[j] or real
-	end
+	local start = data.starts[id % 4096 + 1] or 4096
+	local r, common = entranceRatios(data.s, start, #adj / 3, strong and ROAD_MAX or OFFROAD, strong)
 	-- Reading the edges may have released the cluster's graph, and these ratios with it.
 	if cache[k] == data then
 		data.byId[id] = r
-		charge(st, k, 64 + arrayBytes(#r))
+		charge(st, k, common and 64 or 64 + arrayBytes(#r))
 	end
 	return r
 end

@@ -97,49 +97,6 @@ _G["BINDING_NAME_CLICK ShortestPathForeverTravelToPinButton:LeftButton"] = L["Tr
 _G["BINDING_NAME_CLICK ShortestPathForeverTravelToTrackedQuestButton:LeftButton"] = L["Travel to my tracked quest"]
 _G["BINDING_NAME_CLICK ShortestPathForeverClearJourneyButton:LeftButton"] = L["Clear journey"]
 
--- A place inside a dungeon or raid has no walking map: from outside, a journey there goes to the instance's door
--- (Data/Portals.lua ns.Entrances) and arrives when you go in. The door keeps the stop it stands for (`stop`), its
--- name, quest and title; areas and holds drawn inside the instance stay behind. Inside, the point stays as it is.
----
--- The door stop on its own, shared with the Nearby services list: the door's continent and position, the "Enter %s"
--- label (the client's name for the instance, else the data's), and `entrance`, which completes it on going in.
----@param instance integer the instance map ID
----@param point SPFPoint the goal inside the instance whose name, quests and title the door keeps
----@return SPFPoint?
-function ns.EntranceStop(instance, point)
-	local entrance = ns.Entrances and ns.Entrances[instance]
-	if not entrance then
-		return nil
-	end
-	local name = GetRealZoneText(instance)
-	if not name or name == "" then
-		name = entrance.name
-	end
-	return {
-		map = entrance.map,
-		x = entrance.x,
-		y = entrance.y,
-		z = entrance.z,
-		label = point.label or L["Enter %s"]:format(name),
-		questID = point.questID,
-		questIDs = point.questIDs,
-		preserveQuestFocus = point.preserveQuestFocus,
-		routeTitle = point.routeTitle,
-		details = point.details,
-		entrance = instance,
-		stop = point,
-	}
-end
-
----@param point SPFPoint
----@return SPFPoint
-function ns.InstanceEntrance(point)
-	if not (ns.Entrances and ns.Entrances[point.map]) or select(8, GetInstanceInfo()) == point.map then
-		return point
-	end
-	return ns.EntranceStop(point.map, point) or point
-end
-
 -- The map whose quest pins include this quest, and those pins. A quest whose only pin is its start can name no map
 -- of its own (Dragonmaw Shinbones, 1846, whose objective is an item drop), so the map under the player is asked too.
 ---@param questID number
@@ -474,7 +431,7 @@ function ns.FocusedTrackingChanged(event, ownedWaypoint, waypointChanged, captur
 		if changed then
 			focusedQuestGoal = nil
 		end
-		if owned or not (ns.db and ns.db.focusedQuest and ns.db.journey) or RouteHeld() then
+		if owned or not (ns.db and ns.db.focusedQuest and ns.db.journey) or RouteHeld() or ns.JourneyClearHolds() then
 			return
 		end
 		if nodeChanged and node and not GoalIsNode(node) then
@@ -496,7 +453,7 @@ function ns.FocusedTrackingChanged(event, ownedWaypoint, waypointChanged, captur
 				focusedQuestGoal = ns.JourneyGoal()
 			end
 		elseif previousGoal and ns.JourneyGoal() == previousGoal then
-			ns.ClearJourney()
+			ns.ClearJourney(false)
 		end
 		return
 	end
@@ -505,7 +462,7 @@ function ns.FocusedTrackingChanged(event, ownedWaypoint, waypointChanged, captur
 	end
 	local previousGoal = focusedWaypointGoal
 	focusedWaypointGoal = nil
-	if capturedStop or not (ns.db and ns.db.journey) then
+	if capturedStop or not (ns.db and ns.db.journey) or ns.JourneyClearHolds() then
 		return
 	end
 	local waypoint = UserWaypoint()
@@ -518,7 +475,7 @@ function ns.FocusedTrackingChanged(event, ownedWaypoint, waypointChanged, captur
 			focusedWaypointGoal = ns.JourneyGoal()
 		end
 	elseif previousGoal and not RouteHeld() and ns.JourneyGoal() == previousGoal then
-		ns.ClearJourney()
+		ns.ClearJourney(false)
 	end
 end
 

@@ -96,7 +96,19 @@ ns.L = setmetatable({}, {
 })
 -- The file's registrations need the client's frames and menus; the door stop they do not.
 ns.Init = function() end
-local inside = 0
+local inside, instanceEvent = 0
+ns.charDB, ns.JourneyGoal = {}, function() end
+_G.canaccessvalue = function()
+	return true
+end
+_G.CreateFrame = function()
+	return {
+		RegisterEvent = function() end,
+		SetScript = function(_, _, fn)
+			instanceEvent = fn
+		end,
+	}
+end
 _G.GetInstanceInfo = function()
 	return "", "none", 0, "", 0, 0, false, inside
 end
@@ -104,6 +116,7 @@ _G.GetRealZoneText = function(instance)
 	return instance == 36 and "The Deadmines" or ""
 end
 assert(loadfile("Journey/MapPoint.lua"))("ShortestPathForever", ns)
+assert(loadfile("Journey/JourneyInstance.lua"))("ShortestPathForever", ns)
 assert(loadfile("Journey/JourneyInput.lua"))("ShortestPathForever", ns)
 local boss = {
 	map = 36,
@@ -125,6 +138,7 @@ assert(
 	door.label == "Boss" and door.entrance == 36 and door.stop == boss,
 	"it keeps the stop it stands for, its label and the instance it enters"
 )
+instanceEvent()
 local mapped = assert(ns.InstanceEntrance(boss), "a goal inside the instance plans to its door")
 assert(
 	mapped.label == door.label and mapped.entrance == door.entrance and mapped.stop == door.stop,
@@ -134,6 +148,7 @@ local unnamed = assert(ns.EntranceStop(36, { map = 36 }), "a stop without a labe
 assert(unnamed.label == "Enter The Deadmines", "the door says what to enter, by the client's own name")
 assert(unnamed.stop and unnamed.stop.map == 36, "and keeps the stop it stands for")
 inside = 36
+instanceEvent()
 assert(ns.InstanceEntrance(boss) == boss, "inside the instance, the goal stays the goal")
 inside = 0
 assert(ns.EntranceStop(9999, boss) == nil, "no entrance, no door")

@@ -153,7 +153,7 @@ do
 	ns.Entrances = { [instance] = { map = 1, x = ONE.x, y = ONE.y, name = "Test Dungeon" } }
 	local inside = false
 	env.GetInstanceInfo = function()
-		return nil, nil, nil, nil, nil, nil, nil, inside and instance or nil
+		return "", inside and "party" or "none", 0, "", 0, 0, false, inside and instance or 0
 	end
 	env.GetRealZoneText = function()
 		return "Test Dungeon"
@@ -170,7 +170,9 @@ do
 	inside = true
 	driver.fire("PLAYER_ENTERING_WORLD")
 	driver.update(0.1)
-	assert(API.CurrentStop("Guide") == 2, "entering the dungeon advances to the next stop")
+	assert(API.CurrentStop("Guide") == 2 and ns.JourneySuspended(), "entering advances to the waiting next stop")
+	inside = false
+	driver.fire("PLAYER_ENTERING_WORLD")
 end
 
 do

@@ -869,6 +869,9 @@ _G.C_TaxiMap = {
 		return {}
 	end,
 }
+_G.GetInstanceInfo = function()
+	return "", "none", 0, "", 0, 0, false, 0
+end
 local function fireEvent(event, ...)
 	for _, f in ipairs(frames) do
 		if

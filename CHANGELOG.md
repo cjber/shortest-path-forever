@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.61.2] - 2026-12-28
+
+### Fixed
+
+- **Working out a route uses less memory.** From Elwynn Forest to Darkshire it held about 8 MB less, and routes are the same as before.
+
 ## [1.61.1] - 2026-12-28
 
 ### Fixed

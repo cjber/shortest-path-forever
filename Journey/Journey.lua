@@ -18,6 +18,8 @@ local DRAW_EVERY = 0.5
 local goal, result
 -- The held route can guide while its replacement plans, but it cannot complete the new stop.
 local replacingGoal = false
+-- Nil while running. A corpse run and an instance can both hold the same journey.
+local waitingGuided, waitingYielded
 local policyChanged, transportChanged
 local nextPoint
 local progress = { index = 1 }
@@ -48,9 +50,6 @@ local pendingTracking
 -- Whether the waypoint slot holds another addon's pin, or one whose ownership is still being resolved. That pin
 -- going is not the player's doing.
 local foreignPin = false
--- A walk whose drawn line runs this many yards above or below the floor you are on (Floor.lua) is not the one you are
--- on: it is on another floor of the same spot. The walking search's own height tolerance.
-local OTHER_FLOOR = 10
 -- Water Walking, Levitate and the Elixir of Water Walking make water ground. A spell you know counts too: the step
 -- asks you to cast it.
 local WATER_AURAS = { 546, 1706, 11319 }
@@ -207,7 +206,7 @@ local function Near(node, reach)
 	-- a landing's height is the transport's, and boarding and landing have their own tests.
 	local atGoal = goal and node.z and node.map == goal.map and node.x == goal.x and node.y == goal.y
 	local height = atGoal and map and ns.Floor and ns.Floor.Height(map, x, y)
-	return not (height and math.abs(height - node.z) > OTHER_FLOOR)
+	return ns.SameFloor(height, node.z)
 end
 
 ---@type SPFRoutePolicy
@@ -230,7 +229,7 @@ local function EndJourney(reason)
 	Search.Reset()
 	goal, result, nextPoint = nil, nil, nil
 	Bearing.Reset()
-	replacingGoal = false
+	replacingGoal, waitingGuided = false, nil
 	transportChanged = nil
 	ns.AvoidTransport.Forget()
 	journeyPolicy = "normal"
@@ -247,7 +246,11 @@ local function EndJourney(reason)
 	RefreshTracker()
 end
 
-function ns.ClearJourney()
+---@param hold? boolean false for the addon's own clears, which do not hold off automatic starts inside an instance
+function ns.ClearJourney(hold)
+	if hold ~= false then
+		ns.JourneyHoldClear()
+	end
 	EndJourney("cleared")
 end
 
@@ -287,7 +290,7 @@ local function UpdateProgress()
 		Guide.Pause(goal)
 		return
 	end
-	-- A dungeon's door is reached by going in (EnteredInstance), never by standing beside it: the stop it stands for
+	-- A dungeon's door is reached by going in, never by standing beside it: the stop it stands for
 	-- is inside, and the next stop may be too.
 	local reach
 	if not goal.hold and not goal.entrance then
@@ -309,16 +312,6 @@ local function UpdateProgress()
 	Arrive()
 end
 
--- Going in through the door of the instance a journey's stop is inside completes that stop.
-local function EnteredInstance()
-	if goal and goal.entrance and not nextPoint and select(8, GetInstanceInfo()) == goal.entrance then
-		Arrive()
-		if nextPoint then
-			ns.StartJourney(nextPoint, journeyPolicy)
-		end
-	end
-end
-
 ---@return boolean
 function ns.IsJourneyGuided()
 	return Guide.Active()
@@ -333,8 +326,9 @@ function ns.JourneyStatus()
 	return pending > 0, settleRound, costError, loading, Search.timing, Search.Replanning()
 end
 
-local function StartGuide()
-	Guide.Start()
+---@param yielded? boolean
+local function StartGuide(yielded)
+	Guide.Start(yielded)
 	if not Bearing.Show() then
 		UpdateProgress()
 	end
@@ -349,7 +343,7 @@ function ns.ToggleJourneyGuide()
 	elseif CorpseRun() then
 		Guide.Start()
 		ns.Corpse.Steer()
-	elseif goal then
+	elseif goal and waitingGuided == nil then
 		StartGuide()
 	end
 	RefreshTracker()
@@ -391,8 +385,7 @@ end
 function ns.JourneyInfo(formatPlace)
 	if CorpseRun() then
 		return ns.Corpse.Info(formatPlace)
-	end
-	if not goal or Guide.Paused() then
+	elseif not goal or waitingGuided ~= nil or Guide.Paused() then
 		return nil
 	end
 	local title = ns.JourneyTitle(goal, formatPlace)
@@ -410,78 +403,6 @@ function ns.JourneyInfo(formatPlace)
 	return title, rows, result, progress.index, loading
 end
 
--- The height of a walk's segment from a to b at t along it, from whichever ends have one.
-local function SegmentHeight(a, b, t)
-	local az, bz = a.z or a.ground, b.z or b.ground
-	if az and bz then
-		return az + t * (bz - az)
-	end
-	return az or bz
-end
-
--- Where here falls on a walk: the segment ending at points[index], how far along it (t), and the yards still to walk
--- from there, or nil when here is farther from the walk than reach. Measured walks share the saved tolerance for
--- replanning, rejoining and corpse runs. Unmeasured walks rejoin at the nearest point, and arrival keeps its own
--- distance check. A player with a known height can only match a segment on the same floor.
--- Segment lengths of a walk, built once per points table: OnWalk runs on every progress tick for the same
--- walk, and rebuilding them allocated a table and re-rooted every segment each time (WFA-13). Weak keys let
--- a replaced walk's lengths go with it. The cache keeps each point's coordinates too, so a points table edited
--- in place is measured again; comparing them costs no square roots and allocates nothing.
-local walkLengths = setmetatable({}, { __mode = "k" })
-local function OnWalk(points, here, reach)
-	if not here then
-		return nil
-	end
-	local cached = walkLengths[points]
-	local fresh = cached ~= nil and cached.count == #points
-	if fresh then
-		local xs, ys = cached.xs, cached.ys
-		for index = 1, #points do
-			local point = points[index]
-			if point.x ~= xs[index] or point.y ~= ys[index] then
-				fresh = false
-				break
-			end
-		end
-	end
-	local lengths, total
-	if fresh then
-		lengths, total = cached.lengths, cached.total
-	else
-		lengths, total = {}, 0
-		local xs, ys = {}, {}
-		for index = 1, #points do
-			xs[index], ys[index] = points[index].x, points[index].y
-		end
-		for index = 2, #points do
-			local a, b = points[index - 1], points[index]
-			lengths[index] = math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2)
-			total = total + lengths[index]
-		end
-		walkLengths[points] = { lengths = lengths, total = total, count = #points, xs = xs, ys = ys }
-	end
-	reach = reach or ns.db.offPathTolerance
-	local walked, best, found, along, after = 0, nil, nil, nil, nil
-	for index = 2, #points do
-		local a, b = points[index - 1], points[index]
-		local dx, dy, length = b.x - a.x, b.y - a.y, lengths[index]
-		local t = length > 0 and math.max(0, math.min(1, ((here.x - a.x) * dx + (here.y - a.y) * dy) / length ^ 2)) or 0
-		local off = math.sqrt((a.x + t * dx - here.x) ^ 2 + (a.y + t * dy - here.y) ^ 2)
-		local height = here.z and SegmentHeight(a, b, t)
-		if
-			here.map == a.map
-			and off <= reach
-			and (not best or off < best)
-			and not (height and math.abs(height - here.z) > OTHER_FLOOR)
-		then
-			best, found, along, after = off, index, t, total - walked - t * length
-		end
-		walked = walked + length
-	end
-	return found, along, after, total, best
-end
-
-ns.OnWalk = OnWalk -- Corpse.lua trims its walk the same way.
 -- The route last handed to the map, kept so a retime moves its arrival without redrawing it, and a first search's
 -- rough route, drawn while nothing is followed yet until a followable route or a new search replaces it.
 local drawn, rough
@@ -501,7 +422,7 @@ local function Refresh()
 			local points = leg.walkPoints or ns.Planner.WalkPoints(leg.from, leg.to)
 			-- A walk still being searched may be the one it replaces, which you have strayed from: join it where it is
 			-- nearest.
-			local found = OnWalk(points, here, not leg.measured and math.huge or nil)
+			local found = ns.OnWalk(points, here, not leg.measured and math.huge or nil)
 			if found and (not leg.measured or found > 2) then
 				local ahead = { leg.measured and points[found - 1] or here }
 				for index = found, #points do
@@ -524,7 +445,10 @@ function ns.IsFarmingJourney()
 end
 
 local function CanSkip()
-	return goal ~= nil and result ~= nil and not (replacingGoal or nextPoint or CorpseRun() or InCombatLockdown())
+	return goal ~= nil
+		and result ~= nil
+		and waitingGuided == nil
+		and not (replacingGoal or nextPoint or InCombatLockdown())
 end
 
 -- Pass a farming tour's stop without having reached it. The driver plans the next one on its next update.
@@ -632,16 +556,13 @@ end
 -- GetTime is fixed). A corpse run holds the replan, so a route queued behind it plans its hops meanwhile.
 ---@return boolean
 function ns.JourneyReplanning()
-	return not CorpseRun() and (driver.elapsed >= REPLAN_DUE or driver.replannedAt == GetTime())
+	return waitingGuided == nil and (driver.elapsed >= REPLAN_DUE or driver.replannedAt == GetTime())
 end
 
 ---@param self SPFJourneyDriver
 ---@param elapsed number
 -- One throttled frame step; keeping its gates together preserves the search/draw cadence
 local function Update(self, elapsed)
-	if CorpseRun() then
-		return
-	end
 	if InCombatLockdown() then
 		self.progressElapsed = self.progressElapsed + elapsed
 		if self.progressElapsed >= 0.1 then
@@ -662,7 +583,7 @@ local function Update(self, elapsed)
 		return
 	end
 	if not ns.db.journey then
-		ns.ClearJourney()
+		ns.ClearJourney(false)
 		return
 	end
 	self.elapsed = self.elapsed + elapsed
@@ -730,35 +651,98 @@ local function Update(self, elapsed)
 	end
 end
 
--- Whether the journey waiting out a corpse run was guided; one asked for while you are a ghost starts guided.
-local waitingGuided = false
--- The run is starting: searches stop, and the journey keeps its goal, route and progress for later.
 function ns.SuspendJourney()
-	waitingGuided = goal ~= nil and Guide.Active()
+	if waitingGuided == nil then
+		waitingGuided, waitingYielded = Guide.Active(), Guide.Yielded()
+	end
+	driver:Hide()
 	Bearing.Reset()
 	Search.Cancel()
-end
-
--- You are alive again: the journey plans afresh from wherever that is, guided as it was.
-function ns.ResumeJourney()
-	if goal then
-		ns.StartJourney(goal, journeyPolicy)
-		-- A route submitted while dead used the corpse run's effective policy for its previews.
-		if ns.ItineraryChanged then
-			ns.ItineraryChanged()
-		end
-		-- The route you were on shows again at once, until the new plan replaces it.
-		if result then
-			Refresh()
-		end
-		if not waitingGuided then
-			StopGuide()
-		end
-	else
+	if ns.JourneySuspended() then
+		-- You leave from another place, perhaps without a teleport the old plan counted on.
+		result, replacingGoal = nil, false
+		progress.index, progress.departed = 1, false
+		ns.ItineraryChanged()
+	end
+	if not CorpseRun() then
 		StopGuide()
 		ns.SetJourneyRoute(nil)
+		RefreshTracker()
+	end
+end
+
+---@param point SPFPoint
+local function SetGoal(point)
+	goal, nextPoint, waitingGuided, waitingYielded = point, nil, nil, nil
+	if ns.JourneyChanged then
+		ns.JourneyChanged(point)
+	end
+	if CorpseRun() or ns.JourneySuspended() then
+		waitingGuided = true
+		ns.SuspendJourney()
+		return true
+	end
+	return false
+end
+
+-- Plans the journey to a point from here, and guides it unless it waited unguided.
+---@param point SPFPoint
+---@param guided boolean
+---@param yielded? boolean
+local function Begin(point, guided, yielded)
+	if Guide.Active() and not CorpseRun() then
+		StopGuide()
+	end
+	driver.elapsed, driver.progressElapsed = 0, 0
+	if SetGoal(point) then
+		return
+	end
+	if not InCombatLockdown() then
+		driver:Show()
+	end
+	ns.WakeTravel()
+	Search.Start(goal, result, progress, Follow, replacingGoal, journeyPolicy)
+	if goal then
+		if guided then
+			StartGuide(yielded)
+		end
+		RefreshTracker()
+	end
+end
+
+function ns.ResumeJourney()
+	if not goal or ns.JourneySuspended() or InCombatLockdown() then
+		StopGuide()
+		ns.SetJourneyRoute(nil)
+		RefreshTracker()
+		return
+	end
+	ForgetPendingFocus()
+	Bearing.Reset()
+	if not Search.Clear(true, journeyPolicy) then
+		result, replacingGoal = nil, false
+		progress.index, progress.departed = 1, false
+	end
+	Begin(ns.InstanceEntrance(goal), waitingGuided == true, waitingYielded)
+	ns.ItineraryChanged()
+	if result then
+		Refresh()
 	end
 	RefreshTracker()
+end
+
+---@param map number
+function ns.JourneyInstanceChanged(map)
+	if goal.entrance == map and not nextPoint then
+		Arrive()
+	end
+	if nextPoint then
+		ns.StartJourney(nextPoint, journeyPolicy)
+	elseif ns.JourneySuspended() then
+		ns.SuspendJourney()
+	elseif waitingGuided ~= nil and not CorpseRun() and not InCombatLockdown() then
+		ns.ResumeJourney()
+	end
 end
 
 -- An owner moved the destination of a journey it already owns (a guide's next objective in the area, or the same
@@ -768,19 +752,30 @@ end
 ---@param point SPFPoint
 ---@return boolean
 function ns.RetargetJourney(point)
-	if CorpseRun() or not goal then
+	if not goal then
 		return ns.StartJourney(point, journeyPolicy)
 	end
 	point = ns.InstanceEntrance(point)
 	local same = SamePlace(goal, point)
-	goal, nextPoint = point, nil
+	if waitingGuided ~= nil then
+		if same then
+			goal = point
+			if ns.JourneyChanged then
+				ns.JourneyChanged(point)
+			end
+		else
+			ns.StartJourney(point, journeyPolicy)
+		end
+		ns.ItineraryChanged()
+		return true
+	end
 	if not same then
 		Bearing.Reset()
 		replacingGoal = result ~= nil
 		withoutHearth = false
 	end
-	if ns.JourneyChanged then
-		ns.JourneyChanged(point)
+	if SetGoal(point) then
+		return true
 	end
 	-- The hops after this stop start from where it now is.
 	ns.ItineraryChanged()
@@ -814,23 +809,6 @@ function ns.StartJourney(point, policy)
 	Bearing.Reset()
 	policy = policy or "normal"
 	point = ns.InstanceEntrance(point)
-	if CorpseRun() then
-		-- Queued behind the corpse run, which ResumeJourney plans from where you come back to life.
-		if not (goal and SamePlace(goal, point) and journeyPolicy == policy) then
-			result = nil
-			replacingGoal = false
-			withoutHearth = false
-			Search.Clear(false, policy)
-			progress.index, progress.departed = 1, false
-		end
-		journeyPolicy = policy
-		goal, nextPoint, waitingGuided = point, nil, true
-		if ns.JourneyChanged then
-			ns.JourneyChanged(point)
-		end
-		RefreshTracker()
-		return true
-	end
 	local previous = Search.Clear(goal and SamePlace(goal, point), policy) and result
 	replacingGoal = previous and replacingGoal or false
 	journeyPolicy = policy
@@ -842,27 +820,12 @@ function ns.StartJourney(point, policy)
 			end
 		end
 	end
-	local index, departed = progress.index, progress.departed
-	if Guide.Active() then
-		StopGuide()
-	end
-	goal, nextPoint = point, nil
-	if ns.JourneyChanged then
-		ns.JourneyChanged(point)
-	end
 	result = previous or nil
-	progress.index, progress.departed = previous and index or 1, previous and departed or false
-	driver.elapsed, driver.progressElapsed = 0, 0
-	if not InCombatLockdown() then
-		driver:Show()
+	if not previous then
+		progress.index, progress.departed = 1, false
 	end
-	ns.WakeTravel()
-	Search.Start(goal, result, progress, Follow, replacingGoal, journeyPolicy)
 	-- Every journey starts guided; the tracker header turns it off.
-	if goal then
-		StartGuide()
-		RefreshTracker()
-	end
+	Begin(point, true)
 	return true
 end
 
@@ -950,7 +913,6 @@ ns.Init(function()
 		if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
 			ForgetPendingFocus()
 			Guide.ClearOrphan()
-			EnteredInstance()
 			if ns.FocusedTrackingReset then
 				ns.FocusedTrackingReset()
 			end
@@ -959,15 +921,22 @@ ns.Init(function()
 			and not (goal and goal.hold and (goal.radius or goal.shapes or goal.questIDs))
 		then
 			self:Hide()
-		elseif event == "PLAYER_REGEN_ENABLED" and goal then
-			self:Show()
+		elseif event == "PLAYER_REGEN_ENABLED" then
+			Guide.ClearOrphan()
+			if goal and not CorpseRun() and not ns.JourneySuspended() then
+				if waitingGuided ~= nil then
+					ns.ResumeJourney()
+				else
+					self:Show()
+				end
+			end
 		end
 		local questGone = event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED"
 		if questGone then
 			Guide.QuestGone(questID)
 		end
 		if questGone and goal and goal.questID == questID then
-			ns.ClearJourney()
+			ns.ClearJourney(false)
 		elseif event == "SUPER_TRACKING_CHANGED" or event == "USER_WAYPOINT_UPDATED" then
 			TrackingChanged(event)
 		end

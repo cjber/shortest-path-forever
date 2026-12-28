@@ -1,10 +1,10 @@
 {
-  "input_digest": "6cc82ea48c37c4fe0f6c23722271f9f6994c50d480e56eb23ae427825587b5ad",
-  "runtime_sha256": "6cc82ea48c37c4fe0f6c23722271f9f6994c50d480e56eb23ae427825587b5ad",
-  "candidate": "3e14a1d03f22b7aff0135d08810e587688834451462c00f4873afb6658860328",
+  "input_digest": "9390a5b0197cadd848de95a4bd6496eeb62299ee40424cf47ed905b7c0d6a38e",
+  "runtime_sha256": "9390a5b0197cadd848de95a4bd6496eeb62299ee40424cf47ed905b7c0d6a38e",
+  "candidate": "d6435c3fffbabcfe73e246ae634742453277a4b26022920269d25f4e0e0dc99c",
   "client_build": "1.60.1.71619 (Interface 16001)",
   "tested_artifact": "source-tree",
-  "source_commit": "a62201698e93084d5eecdd34887d0dfc125226e7",
+  "source_commit": "5a5510e116114149abf1ba2395ee933c9b48aa77",
   "flows": [
     {
       "name": "dungeon-door",
@@ -30,16 +30,16 @@
   ],
   "images": [
     {
-      "url": "https://gist.githubusercontent.com/cjber/bce508f7985e8f3d039a8126e11ff7e3/raw/63b2606955623d46cba685d3c423023067499e71/1-dungeon-door.png",
-      "sha256": "a86a3955f614b1fe8e5c410a3b9ce5a1b430c8891aa334f826074b0b5a918730"
+      "url": "https://gist.githubusercontent.com/cjber/63b50da922cf2c3a06473a494d1270cb/raw/3ccacb2ce1c59ce60f13bea3b7ea27017d9f91c3/1-dungeon-door.png",
+      "sha256": "b07430bf4430968d908d0402c6a617f5b8f5f9245cdd9c96b0fc0c1bd52407e7"
     },
     {
-      "url": "https://gist.githubusercontent.com/cjber/bce508f7985e8f3d039a8126e11ff7e3/raw/63b2606955623d46cba685d3c423023067499e71/2-turn-guidance.png",
-      "sha256": "8d42e80a4e450a8823323b5f3e9c1010aca694cfa1d48cb2d1040c518e6584d6"
+      "url": "https://gist.githubusercontent.com/cjber/63b50da922cf2c3a06473a494d1270cb/raw/3ccacb2ce1c59ce60f13bea3b7ea27017d9f91c3/2-turn-guidance.png",
+      "sha256": "8980de404333270ce331b6debf351c62d65fa692362cc27161ab5a8375c14208"
     },
     {
-      "url": "https://gist.githubusercontent.com/cjber/bce508f7985e8f3d039a8126e11ff7e3/raw/63b2606955623d46cba685d3c423023067499e71/3-nearby-services.png",
-      "sha256": "4a30e21449339cf7826c1050f99e55476ce0e90a8793b45a27d443445a200db8"
+      "url": "https://gist.githubusercontent.com/cjber/63b50da922cf2c3a06473a494d1270cb/raw/3ccacb2ce1c59ce60f13bea3b7ea27017d9f91c3/3-nearby-services.png",
+      "sha256": "239c78d4e53c8fc448d1d676ae0cad865ef411b5807d5d8fd6a3782bd653d9d6"
     }
   ]
 }

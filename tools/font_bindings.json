@@ -167,7 +167,7 @@
     },
     {
       "source": "UI/JourneyStops.lua",
-      "sha256": "7b4f84aeed93001233d29e7a99aa2160679c63120d0e9c43917fc7251f1be330",
+      "sha256": "8c8d50dbae4041405dafb36a08b324dfced0dc4a08cbbcb773ec4d28abdf9b87",
       "review": "Read Text, Build and refresh. Text creates help and status with GameFontHighlight. Restored journeys fill in the existing progress phrase with the number of remaining stops. SharedButtonSmallTemplate buttons and row labels, PortraitFrameTemplate title, tooltip text and dynamic stop names are excluded because this producer does not establish their font objects. Reviewed the player clear and pick calls: they set no text. Reviewed #1495: the status line now picks its message key from StartBlocked's reason before the same messages table; no FontString or FontObject changed. Reviewed: ns.WorldPoint renamed ns.WorldPosition in Copy; no text or font change.",
       "bindings": [
         {
