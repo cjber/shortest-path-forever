@@ -53,6 +53,9 @@ L["Battlemaster"] = "战场指挥官"
 L["Click to cast %s"] = "点击施放%s"
 L["Click to use %s"] = "点击使用%s"
 L["Click to equip %s"] = "点击装备%s"
+L["Dim the arrow when facing away"] = "背对方向时淡化箭头" -- mt
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"当前进方向在你身后时淡化箭头。关闭后，箭头始终保持最高亮度。" -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"旅程可以从炉石或星界传送开始。关闭后可留待后用；职业传送仍然可用。"
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =

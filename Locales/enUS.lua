@@ -113,3 +113,6 @@ L["Ground trail on"] = "Ground trail on"
 L["Ground trail off"] = "Ground trail off"
 L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
 	"A journey to a place outside now waits while you are in a dungeon, raid or battleground."
+L["Dim the arrow when facing away"] = "Dim the arrow when facing away"
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"Fades the arrow while the way to go is behind you. Off, it stays at full brightness."

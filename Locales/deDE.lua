@@ -53,6 +53,9 @@ L["Battlemaster"] = "Schlachtfeldmeister"
 L["Click to cast %s"] = "Klicken, um %s zu wirken"
 L["Click to use %s"] = "Klicken, um %s zu benutzen"
 L["Click to equip %s"] = "Klicken, um %s anzulegen"
+L["Dim the arrow when facing away"] = "Pfeil beim Wegschauen abdunkeln" -- mt
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"Der Pfeil verblasst, solange der Weg hinter dir liegt. Ausgeschaltet bleibt er voll sichtbar." -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"Reisen können mit Eurem Ruhestein oder Astralem Rückruf beginnen. Schaltet ihn aus, um ihn für später aufzusparen; Klassenteleports werden weiterhin angeboten."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =

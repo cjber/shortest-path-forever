@@ -56,6 +56,9 @@ L["Battlemaster"] = "전장 지휘관"
 L["Click to cast %s"] = "클릭하여 %s 시전"
 L["Click to use %s"] = "클릭하여 %s 사용"
 L["Click to equip %s"] = "클릭하여 %s 착용"
+L["Dim the arrow when facing away"] = "반대쪽을 볼 때 화살표 흐리게" -- mt
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"가야 할 길이 뒤에 있는 동안 화살표를 흐리게 표시합니다. 끄면 항상 최대 밝기로 표시됩니다." -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"여정은 귀환석이나 영혼의 귀환으로 시작할 수 있습니다. 나중을 위해 끄면 직업 순간이동은 계속 제공됩니다."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
