@@ -262,7 +262,11 @@ def _matches_bundle_hash(name: str, data: bytes, expected_sha: str) -> bool:
 
 
 def _verify_embedded_files(
-    root: Path, manifest: dict, expected_wrapped: list[str], *, core: Path | None = None
+    root: Path,
+    manifest: dict,
+    expected_run: bytes,
+    *,
+    core: Path | None = None,
 ) -> tuple[set[str], set[str], set[str]]:
     """Compare embedded core files and host shims in `root` against `manifest` (or a `core` checkout)."""
     missing: set[str] = set()
@@ -321,7 +325,7 @@ def _verify_embedded_files(
 
     expected_shims = {
         embed.HOST_BEGIN: embed.BEGIN_SOURCE,
-        embed.HOST_RUN: embed.RUN_SOURCE.replace(b"__WRAPPED__", str(len(expected_wrapped)).encode()),
+        embed.HOST_RUN: expected_run,
     }
     for name, expected_data in expected_shims.items():
         path = root / name
@@ -341,14 +345,6 @@ def _read_embedded_build(root: Path) -> _EmbeddedBuild | None:
             raise ValueError(f"{EMBEDDED_BUNDLE}: missing for embedded ForeverCore")
         return None
     manifest = _parse_bundle_manifest(root)
-    missing, differing, extra = _verify_embedded_files(root, manifest, manifest["wrapped"])
-    problems = [
-        *(f"{name}: missing from embedded ForeverCore" for name in sorted(missing)),
-        *(f"{name}: disagrees with embedded ForeverCore bundle" for name in sorted(differing)),
-        *(f"{name}: unexpected file in embedded ForeverCore" for name in sorted(extra)),
-    ]
-    if problems:
-        raise ValueError("; ".join(problems))
     toc_name = f"{manifest['folder']}.toc"
     toc_path = root / toc_name
     if not toc_path.is_file():
@@ -368,10 +364,18 @@ def _read_embedded_build(root: Path) -> _EmbeddedBuild | None:
     except ValueError as error:
         raise ValueError(f"{toc_name}: {error}") from None
     try:
-        actual_wrapped = embed._lua_graph(root, consumer_loads)
+        graph = embed._graph(root, consumer_loads)
     except embed.EmbedError as error:
         raise ValueError(f"{toc_name}: {error}") from None
-    if actual_wrapped != manifest["wrapped"]:
+    missing, differing, extra = _verify_embedded_files(root, manifest, graph.runner_bytes())
+    problems = [
+        *(f"{name}: missing from embedded ForeverCore" for name in sorted(missing)),
+        *(f"{name}: disagrees with embedded ForeverCore bundle" for name in sorted(differing)),
+        *(f"{name}: unexpected file in embedded ForeverCore" for name in sorted(extra)),
+    ]
+    if problems:
+        raise ValueError("; ".join(problems))
+    if graph.lua != manifest["wrapped"]:
         raise ValueError(f"{EMBEDDED_BUNDLE}: wrapped file list disagrees with {toc_name} load graph")
     for name in manifest["wrapped"]:
         path = root / name
@@ -389,8 +393,8 @@ def _read_embedded_build(root: Path) -> _EmbeddedBuild | None:
     )
 
 
-def _source_embed_info(source: Path) -> tuple[str, str, str, list[str], str | None] | None:
-    """Return `(toc_name, folder, saved_variable, wrapped_lua, pin)` when `source` opts into embedding."""
+def _source_embed_info(source: Path) -> tuple[str, str, str, embed.LoadGraph, str | None] | None:
+    """Return `(toc_name, folder, saved_variable, load_graph, pin)` when `source` opts into embedding."""
     try:
         toc_path = embed._toc_path(source)
     except embed.EmbedError:
@@ -405,12 +409,12 @@ def _source_embed_info(source: Path) -> tuple[str, str, str, list[str], str | No
     if len(saved) != 1:
         return None
     try:
-        wrapped = embed._lua_graph(source, embed._loads(toc_text))
+        graph = embed._graph(source, embed._loads(toc_text))
     except embed.EmbedError:
         return None
     pin_file = source / embed.PIN_PATH
     pin = pin_file.read_text(encoding="utf-8").strip() if pin_file.is_file() else None
-    return toc_path.name, toc_path.stem, saved[0], wrapped, pin
+    return toc_path.name, toc_path.stem, saved[0], graph, pin
 
 
 def changed_files(base: str) -> list[str]:
@@ -895,13 +899,14 @@ def _compare_embedded_folder(
     source_embed = _source_embed_info(source)
     if source_embed is None:
         return set(), {EMBEDDED_BUNDLE}, set(), set(), None
-    toc_name, folder, saved_variable, expected_wrapped, source_pin = source_embed
+    toc_name, folder, saved_variable, graph, source_pin = source_embed
+    expected_wrapped = graph.lua
     try:
         manifest = _parse_bundle_manifest(installed)
     except ValueError:
         return set(), {EMBEDDED_BUNDLE}, set(), set(), None
     embedded_core = {"version": manifest["version"], "source_digest": manifest["source_digest"]}
-    emb_missing, emb_differing, emb_extra = _verify_embedded_files(installed, manifest, expected_wrapped, core=core)
+    emb_missing, emb_differing, emb_extra = _verify_embedded_files(installed, manifest, graph.runner_bytes(), core=core)
     if (
         manifest["folder"] != folder
         or manifest["saved_variable"] != saved_variable

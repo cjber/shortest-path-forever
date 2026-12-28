@@ -40,7 +40,8 @@ A change's player-facing notes go in `changes/<issue>.md`; only the release comm
 
 ## Rules
 
-- Lua 5.1 in the game's sandbox: no `require`; a new file goes in `ShortestPathForever.toc` or never runs.
+- Lua 5.1 in the game's sandbox: no `require`; a new file goes in `ShortestPathForever.toc` or never runs, with
+  `[AllowLoadGameType camelot]` for Forever or `standard` for Retail (Forever also matches `mainline`).
 - Specs load ForeverCore first through `tests/forever_core.lua`, so they exercise the real shared modules. Frames,
   menus, tooltips and the tracker are checked in game; the PR lists what was checked.
 - A flight point is known only when its flight-master slot is CURRENT or REACHABLE; DISTANT is undiscovered on this

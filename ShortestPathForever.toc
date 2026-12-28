@@ -16,156 +16,156 @@
 ## X-Forever-Core-Embed: 1
 ## IconTexture: Interface\AddOns\ShortestPathForever\media\Icon
 ## X-Forever-Icon: Interface\Icons\INV_Misc_Spyglass_03
-## AddonCompartmentFunc: ShortestPathForever_OnAddonCompartmentClick
+## AddonCompartmentFunc: ShortestPathForever_OnAddonCompartmentClick [AllowLoadGameType camelot]
 
 Core\ForeverRequire.lua
 Core\Require.lua
-Locales\enUS.lua
-Locales\deDE.lua
-Locales\esES.lua
-Locales\esMX.lua
-Locales\frFR.lua
-Locales\koKR.lua
-Locales\ptBR.lua
-Locales\ruRU.lua
-Locales\zhCN.lua
-Locales\zhTW.lua
-Core\Objectives.lua
-Data\Routes.lua
-Data\Transports.lua
-Data\Taxi.lua
-Data\Portals.lua
-Data\Teleports.lua
-Data\Zones.lua
-Data\TownAreas.lua
-Data\ZoneCells.lua
-Data\Services.lua
-Data\Walks.lua
-Data\WalkZones.lua
-Data\RoadCells.lua
-Data\RoadEdges.lua
-Data\Heights.lua
-Data\IdleSpawns.lua
-Data\SpellTargets.lua
-Data\TravelSpeeds.lua
-Data\Credits.lua
-Transport\Model.lua
-Routing\Savings.lua
-Routing\PlanBounds.lua
-Routing\Planner.lua
-Routing\LegPoints.lua
-Routing\QuestDestination.lua
-Core\Core.lua
-Core\Distance.lua
-Transport\Timetable.lua
-Transport\CompanionTimetables.lua
-Transport\TaxiTimes.lua
-Core\PortalProviders.lua
-Core\PlanContext.lua
-UI\MenuModifier.lua
-UI\NearbyGroups.lua
-UI\NearbyQuestie.lua
-UI\NearbyEntrances.lua
-UI\NearbyRoles.lua
-UI\NearbyProfessions.lua
-UI\NearbyRank.lua
-UI\NearbyIndex.lua
-UI\Nearby.lua
-UI\NearbyChoice.lua
-Transport\Observer.lua
-UI\Map.xml
-Transport\Taxi.lua
-Core\Progress.lua
-Transport\Teleports.lua
-Transport\PartyPortals.lua
-UI\Art.lua
-UI\ServicesRow.lua
-UI\ServicesPanel.lua
-UI\AdventureSuggestions.lua
-UI\OpenMap.lua
-UI\CompanionMaps.lua
-UI\MapLayers.lua
-UI\Canvas.lua
-UI\MapReport.lua
-UI\Map.lua
-UI\TownServiceFilters.lua
-UI\TownServices.lua
-UI\MapButton.lua
-UI\FlightPins.lua
-UI\Looks.lua
-UI\MinimapPins.lua
-UI\Tracker.xml
-UI\Tracker.lua
-UI\Mover.lua
-UI\TurnAround.lua
-UI\CastButton.lua
-UI\Arrow.lua
-UI\GroundProjection.lua
-UI\GroundTrail.lua
-UI\Compass.lua
-Nav\Nav.xml
-Routing\PathCeiling.lua
-Routing\PathGrid.lua
-Routing\Path.lua
-Routing\PathJobs.lua
-Routing\Floor.lua
-Routing\Band.lua
-Journey\JourneySteps.lua
-Journey\Hazards.lua
-Journey\JourneySearch.lua
-Journey\JourneyWalks.lua
-Journey\JourneyGuide.lua
-Journey\JourneyGuidance.lua
-Journey\FlightSync.lua
-Journey\JourneyStopArea.lua
-Journey\JourneyBearing.lua
-Journey\Journey.lua
-Journey\AvoidTransport.lua
-Journey\CompanionPins.lua
-Journey\MapPoint.lua
-Journey\JourneyInstance.lua
-Journey\JourneyInput.lua
-Journey\Follow.lua
-Journey\Corpse.lua
-Journey\FactionHint.lua
-UI\StopPin.lua
-UI\FlightLines.lua
-UI\Smooth.lua
-UI\Strokes.lua
-UI\QuestPins.lua
-UI\MinimapView.lua
-UI\Route.lua
-UI\RouteTransports.lua
-UI\Alert.lua
-UI\SettingsGuides.lua
-UI\SettingsMapMarks.lua
-UI\Settings.lua
-UI\Broker.lua
-UI\WhatsNew.lua
-Core\APIInput.lua
-Core\APIStops.lua
-Core\APIWalks.lua
-Core\API.lua
-Journey\Resume.lua
-Core\Report.lua
-Journey\Itinerary.lua
-Core\GatherMate.lua
-Journey\FarmingCursor.lua
-Journey\Farming.lua
-Journey\FarmingOrder.lua
-UI\Farming.lua
-Journey\StopOrder.lua
-UI\JourneyStops.lua
-Core\Zygor.lua
-Core\TomTom.lua
-Core\TomTomArrow.lua
-Core\Way.lua
-Core\FojjiCore.lua
-Core\RestedXP.lua
-Core\Guidelime.lua
-Core\OpenXP.lua
-Core\Dugi.lua
-Core\KalielsTracker.lua
-UI\DestinationPin.lua
-UI\NpcArrows.lua
-UI\HearthPin.lua
+Locales\enUS.lua [AllowLoadGameType camelot]
+Locales\deDE.lua [AllowLoadGameType camelot]
+Locales\esES.lua [AllowLoadGameType camelot]
+Locales\esMX.lua [AllowLoadGameType camelot]
+Locales\frFR.lua [AllowLoadGameType camelot]
+Locales\koKR.lua [AllowLoadGameType camelot]
+Locales\ptBR.lua [AllowLoadGameType camelot]
+Locales\ruRU.lua [AllowLoadGameType camelot]
+Locales\zhCN.lua [AllowLoadGameType camelot]
+Locales\zhTW.lua [AllowLoadGameType camelot]
+Core\Objectives.lua [AllowLoadGameType camelot]
+Data\Routes.lua [AllowLoadGameType camelot]
+Data\Transports.lua [AllowLoadGameType camelot]
+Data\Taxi.lua [AllowLoadGameType camelot]
+Data\Portals.lua [AllowLoadGameType camelot]
+Data\Teleports.lua [AllowLoadGameType camelot]
+Data\Zones.lua [AllowLoadGameType camelot]
+Data\TownAreas.lua [AllowLoadGameType camelot]
+Data\ZoneCells.lua [AllowLoadGameType camelot]
+Data\Services.lua [AllowLoadGameType camelot]
+Data\Walks.lua [AllowLoadGameType camelot]
+Data\WalkZones.lua [AllowLoadGameType camelot]
+Data\RoadCells.lua [AllowLoadGameType camelot]
+Data\RoadEdges.lua [AllowLoadGameType camelot]
+Data\Heights.lua [AllowLoadGameType camelot]
+Data\IdleSpawns.lua [AllowLoadGameType camelot]
+Data\SpellTargets.lua [AllowLoadGameType camelot]
+Data\TravelSpeeds.lua [AllowLoadGameType camelot]
+Data\Credits.lua [AllowLoadGameType camelot]
+Transport\Model.lua [AllowLoadGameType camelot]
+Routing\Savings.lua [AllowLoadGameType camelot]
+Routing\PlanBounds.lua [AllowLoadGameType camelot]
+Routing\Planner.lua [AllowLoadGameType camelot]
+Routing\LegPoints.lua [AllowLoadGameType camelot]
+Routing\QuestDestination.lua [AllowLoadGameType camelot]
+Core\Core.lua [AllowLoadGameType camelot]
+Core\Distance.lua [AllowLoadGameType camelot]
+Transport\Timetable.lua [AllowLoadGameType camelot]
+Transport\CompanionTimetables.lua [AllowLoadGameType camelot]
+Transport\TaxiTimes.lua [AllowLoadGameType camelot]
+Core\PortalProviders.lua [AllowLoadGameType camelot]
+Core\PlanContext.lua [AllowLoadGameType camelot]
+UI\MenuModifier.lua [AllowLoadGameType camelot]
+UI\NearbyGroups.lua [AllowLoadGameType camelot]
+UI\NearbyQuestie.lua [AllowLoadGameType camelot]
+UI\NearbyEntrances.lua [AllowLoadGameType camelot]
+UI\NearbyRoles.lua [AllowLoadGameType camelot]
+UI\NearbyProfessions.lua [AllowLoadGameType camelot]
+UI\NearbyRank.lua [AllowLoadGameType camelot]
+UI\NearbyIndex.lua [AllowLoadGameType camelot]
+UI\Nearby.lua [AllowLoadGameType camelot]
+UI\NearbyChoice.lua [AllowLoadGameType camelot]
+Transport\Observer.lua [AllowLoadGameType camelot]
+UI\Map.xml [AllowLoadGameType camelot]
+Transport\Taxi.lua [AllowLoadGameType camelot]
+Core\Progress.lua [AllowLoadGameType camelot]
+Transport\Teleports.lua [AllowLoadGameType camelot]
+Transport\PartyPortals.lua [AllowLoadGameType camelot]
+UI\Art.lua [AllowLoadGameType camelot]
+UI\ServicesRow.lua [AllowLoadGameType camelot]
+UI\ServicesPanel.lua [AllowLoadGameType camelot]
+UI\AdventureSuggestions.lua [AllowLoadGameType camelot]
+UI\OpenMap.lua [AllowLoadGameType camelot]
+UI\CompanionMaps.lua [AllowLoadGameType camelot]
+UI\MapLayers.lua [AllowLoadGameType camelot]
+UI\Canvas.lua [AllowLoadGameType camelot]
+UI\MapReport.lua [AllowLoadGameType camelot]
+UI\Map.lua [AllowLoadGameType camelot]
+UI\TownServiceFilters.lua [AllowLoadGameType camelot]
+UI\TownServices.lua [AllowLoadGameType camelot]
+UI\MapButton.lua [AllowLoadGameType camelot]
+UI\FlightPins.lua [AllowLoadGameType camelot]
+UI\Looks.lua [AllowLoadGameType camelot]
+UI\MinimapPins.lua [AllowLoadGameType camelot]
+UI\Tracker.xml [AllowLoadGameType camelot]
+UI\Tracker.lua [AllowLoadGameType camelot]
+UI\Mover.lua [AllowLoadGameType camelot]
+UI\TurnAround.lua [AllowLoadGameType camelot]
+UI\CastButton.lua [AllowLoadGameType camelot]
+UI\Arrow.lua [AllowLoadGameType camelot]
+UI\GroundProjection.lua [AllowLoadGameType camelot]
+UI\GroundTrail.lua [AllowLoadGameType camelot]
+UI\Compass.lua [AllowLoadGameType camelot]
+Nav\Nav.xml [AllowLoadGameType camelot]
+Routing\PathCeiling.lua [AllowLoadGameType camelot]
+Routing\PathGrid.lua [AllowLoadGameType camelot]
+Routing\Path.lua [AllowLoadGameType camelot]
+Routing\PathJobs.lua [AllowLoadGameType camelot]
+Routing\Floor.lua [AllowLoadGameType camelot]
+Routing\Band.lua [AllowLoadGameType camelot]
+Journey\JourneySteps.lua [AllowLoadGameType camelot]
+Journey\Hazards.lua [AllowLoadGameType camelot]
+Journey\JourneySearch.lua [AllowLoadGameType camelot]
+Journey\JourneyWalks.lua [AllowLoadGameType camelot]
+Journey\JourneyGuide.lua [AllowLoadGameType camelot]
+Journey\JourneyGuidance.lua [AllowLoadGameType camelot]
+Journey\FlightSync.lua [AllowLoadGameType camelot]
+Journey\JourneyStopArea.lua [AllowLoadGameType camelot]
+Journey\JourneyBearing.lua [AllowLoadGameType camelot]
+Journey\Journey.lua [AllowLoadGameType camelot]
+Journey\AvoidTransport.lua [AllowLoadGameType camelot]
+Journey\CompanionPins.lua [AllowLoadGameType camelot]
+Journey\MapPoint.lua [AllowLoadGameType camelot]
+Journey\JourneyInstance.lua [AllowLoadGameType camelot]
+Journey\JourneyInput.lua [AllowLoadGameType camelot]
+Journey\Follow.lua [AllowLoadGameType camelot]
+Journey\Corpse.lua [AllowLoadGameType camelot]
+Journey\FactionHint.lua [AllowLoadGameType camelot]
+UI\StopPin.lua [AllowLoadGameType camelot]
+UI\FlightLines.lua [AllowLoadGameType camelot]
+UI\Smooth.lua [AllowLoadGameType camelot]
+UI\Strokes.lua [AllowLoadGameType camelot]
+UI\QuestPins.lua [AllowLoadGameType camelot]
+UI\MinimapView.lua [AllowLoadGameType camelot]
+UI\Route.lua [AllowLoadGameType camelot]
+UI\RouteTransports.lua [AllowLoadGameType camelot]
+UI\Alert.lua [AllowLoadGameType camelot]
+UI\SettingsGuides.lua [AllowLoadGameType camelot]
+UI\SettingsMapMarks.lua [AllowLoadGameType camelot]
+UI\Settings.lua [AllowLoadGameType camelot]
+UI\Broker.lua [AllowLoadGameType camelot]
+UI\WhatsNew.lua [AllowLoadGameType camelot]
+Core\APIInput.lua [AllowLoadGameType camelot]
+Core\APIStops.lua [AllowLoadGameType camelot]
+Core\APIWalks.lua [AllowLoadGameType camelot]
+Core\API.lua [AllowLoadGameType camelot]
+Journey\Resume.lua [AllowLoadGameType camelot]
+Core\Report.lua [AllowLoadGameType camelot]
+Journey\Itinerary.lua [AllowLoadGameType camelot]
+Core\GatherMate.lua [AllowLoadGameType camelot]
+Journey\FarmingCursor.lua [AllowLoadGameType camelot]
+Journey\Farming.lua [AllowLoadGameType camelot]
+Journey\FarmingOrder.lua [AllowLoadGameType camelot]
+UI\Farming.lua [AllowLoadGameType camelot]
+Journey\StopOrder.lua [AllowLoadGameType camelot]
+UI\JourneyStops.lua [AllowLoadGameType camelot]
+Core\Zygor.lua [AllowLoadGameType camelot]
+Core\TomTom.lua [AllowLoadGameType camelot]
+Core\TomTomArrow.lua [AllowLoadGameType camelot]
+Core\Way.lua [AllowLoadGameType camelot]
+Core\FojjiCore.lua [AllowLoadGameType camelot]
+Core\RestedXP.lua [AllowLoadGameType camelot]
+Core\Guidelime.lua [AllowLoadGameType camelot]
+Core\OpenXP.lua [AllowLoadGameType camelot]
+Core\Dugi.lua [AllowLoadGameType camelot]
+Core\KalielsTracker.lua [AllowLoadGameType camelot]
+UI\DestinationPin.lua [AllowLoadGameType camelot]
+UI\NpcArrows.lua [AllowLoadGameType camelot]
+UI\HearthPin.lua [AllowLoadGameType camelot]

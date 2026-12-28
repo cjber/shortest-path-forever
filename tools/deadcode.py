@@ -8,6 +8,16 @@ import xml.etree.ElementTree as ET
 from collections import Counter
 from pathlib import Path
 
+# forever_tools is tools/forever_tools in a consumer and the skill pack's tooling in forever-core.
+TOOLS = Path(__file__).resolve().parent
+for _base in (TOOLS, TOOLS.parent / ".agents/skills/wow-forever-addon/tooling"):
+    if (_base / "forever_tools" / "toc.py").is_file():
+        if str(_base) not in sys.path:
+            sys.path.insert(0, str(_base))
+        break
+
+from forever_tools.toc import file_lines as toc_file_lines  # noqa: E402
+
 ROOT = Path(__file__).resolve().parents[1]
 IGNORED = ("types/", "tests/", "tools/", "docs/", ".agents/", "Nav/", ".types/", "reference/")
 # forever-core/ is the ForeverCore checkout a consumer's specs and CI load (FOREVER_CORE), not the consumer's source.
@@ -76,8 +86,9 @@ def scan():
     xml_files = {p.resolve() for p in source_files("*.xml")}
     manifests = []
     for toc in source_files("*.toc"):
-        for line in toc.read_text(encoding="utf-8-sig", errors="replace").splitlines():
-            entry = line.split("#", 1)[0].strip().replace("\\", "/").removeprefix("./")
+        text = toc.read_text(encoding="utf-8-sig", errors="replace")
+        for item in toc_file_lines(text):
+            entry = item.path.removeprefix("./")
             if entry.lower().endswith(".lua"):
                 toc_entries.add(entry)
             elif entry.lower().endswith(".xml"):

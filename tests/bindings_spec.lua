@@ -10,8 +10,12 @@ end
 -- Bindings.xml is loaded by the client itself, never through the TOC, which would parse it as a UI XML file and log
 -- a warning for every binding.
 local bindings = read("Bindings.xml")
-local toc = read("ShortestPathForever.toc")
-assert(not toc:lower():find("bindings.xml", 1, true), "the client loads Bindings.xml by itself")
+local Toc = dofile("tests/toc_fields.lua")
+for _, flavor in ipairs({ "forever", "retail" }) do
+	for _, path in ipairs(Toc.load("ShortestPathForever.toc", flavor).files) do
+		assert(not path:lower():find("bindings.xml", 1, true), "the client loads Bindings.xml by itself")
+	end
+end
 assert(bindings:find('header="BINDING_HEADER_SHORTESTPATHFOREVER"', 1, true), "the bindings share one header")
 assert(select(2, bindings:gsub("<Binding ", "")) == 3, "one entry per action")
 for _, button in ipairs({

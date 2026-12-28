@@ -13,6 +13,11 @@ A translator copies it to Locales/<locale>.lua and translates the right-hand sid
 import re
 from pathlib import Path
 
+if __package__:
+    from .forever_tools.toc import file_lines
+else:
+    from forever_tools.toc import file_lines
+
 ROOT = Path(__file__).resolve().parent.parent
 TOC = ROOT / "ShortestPathForever.toc"
 PHRASE = re.compile(r'\bL\["((?:\\.|[^"\\])*)"\]')
@@ -34,11 +39,10 @@ local L = ns.L
 
 
 def shipped_lua():
-    for line in TOC.read_text().splitlines():
-        line = line.strip()
-        # Translations use the same keys; the English in the code is what counts.
-        if line.endswith(".lua") and not line.startswith(("#", "Locales")):
-            yield ROOT / line.replace("\\", "/")
+    for entry in file_lines(TOC.read_text()):
+        # Translations use the same keys; collect the English from every client.
+        if entry.path.endswith(".lua") and not entry.path.startswith("Locales/"):
+            yield ROOT / entry.path
 
 
 def phrases():

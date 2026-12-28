@@ -1,11 +1,18 @@
 {
-  "input_digest": "9390a5b0197cadd848de95a4bd6496eeb62299ee40424cf47ed905b7c0d6a38e",
-  "runtime_sha256": "9390a5b0197cadd848de95a4bd6496eeb62299ee40424cf47ed905b7c0d6a38e",
-  "candidate": "d6435c3fffbabcfe73e246ae634742453277a4b26022920269d25f4e0e0dc99c",
+  "input_digest": "8940a9b7810d1d214e1fbfd3a0c135deac2fcad760dd4b57bf762235b0c32f78",
+  "runtime_sha256": "8940a9b7810d1d214e1fbfd3a0c135deac2fcad760dd4b57bf762235b0c32f78",
+  "candidate": "b17e2b6017c73102843c2d29b2a710fac032deea3bbb4e6d8e9d222b76d773c7",
   "client_build": "1.60.1.71619 (Interface 16001)",
   "tested_artifact": "source-tree",
-  "source_commit": "5a5510e116114149abf1ba2395ee933c9b48aa77",
+  "source_commit": "68844bc38d551e6ccd82f3b114c4410208803f6a",
   "flows": [
+    {
+      "name": "loads",
+      "steps": [
+        "sha256:7dd60755356de55999a67ac8a0e5637730e69a0b50e47b06d54462f0543e0c82 loads.lua"
+      ],
+      "result": "pass"
+    },
     {
       "name": "dungeon-door",
       "steps": [
@@ -30,16 +37,20 @@
   ],
   "images": [
     {
-      "url": "https://gist.githubusercontent.com/cjber/63b50da922cf2c3a06473a494d1270cb/raw/3ccacb2ce1c59ce60f13bea3b7ea27017d9f91c3/1-dungeon-door.png",
-      "sha256": "b07430bf4430968d908d0402c6a617f5b8f5f9245cdd9c96b0fc0c1bd52407e7"
+      "url": "https://gist.githubusercontent.com/cjber/d33c9e3a1bc60872afb3ce181d150b12/raw/20b4da5b31b23c003a1b79d0fd855966c04403ea/1-loads.png",
+      "sha256": "3ce910030d4cfb88f257c9c04f82f9e8f40aaf7d6e86dcc707ee968205f73d8f"
     },
     {
-      "url": "https://gist.githubusercontent.com/cjber/63b50da922cf2c3a06473a494d1270cb/raw/3ccacb2ce1c59ce60f13bea3b7ea27017d9f91c3/2-turn-guidance.png",
-      "sha256": "8980de404333270ce331b6debf351c62d65fa692362cc27161ab5a8375c14208"
+      "url": "https://gist.githubusercontent.com/cjber/d33c9e3a1bc60872afb3ce181d150b12/raw/20b4da5b31b23c003a1b79d0fd855966c04403ea/2-dungeon-door.png",
+      "sha256": "5c6a574453bbb99d49104d2b457d4b3a0b1f663487719eb1d322f63851c0e4df"
     },
     {
-      "url": "https://gist.githubusercontent.com/cjber/63b50da922cf2c3a06473a494d1270cb/raw/3ccacb2ce1c59ce60f13bea3b7ea27017d9f91c3/3-nearby-services.png",
-      "sha256": "239c78d4e53c8fc448d1d676ae0cad865ef411b5807d5d8fd6a3782bd653d9d6"
+      "url": "https://gist.githubusercontent.com/cjber/d33c9e3a1bc60872afb3ce181d150b12/raw/20b4da5b31b23c003a1b79d0fd855966c04403ea/3-turn-guidance.png",
+      "sha256": "355f7058599ad2f5d2f21a68af68ebaf807176d52bd7d24d4db027d469df39c4"
+    },
+    {
+      "url": "https://gist.githubusercontent.com/cjber/d33c9e3a1bc60872afb3ce181d150b12/raw/20b4da5b31b23c003a1b79d0fd855966c04403ea/4-nearby-services.png",
+      "sha256": "73f1257a8510e01d7a7853858bb8660956ed9721f0b208898624da153b9055af"
     }
   ]
 }
