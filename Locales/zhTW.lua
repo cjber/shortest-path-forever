@@ -684,4 +684,5 @@ L["Ground trail on"] = "地面光跡已開啟"
 L["Ground trail off"] = "地面光跡已關閉"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <指南> - 繼續使用 restedxp、guidelime、openxp、dugi 或 mountbound 指南" -- mt
-L["Walking lines run straight across open ground."] = "步行路線現在會筆直穿過開闊地帶。" -- mt
+L["Journeys to dungeons under hills now lead to the door, not the ground above it."] =
+	"前往山丘下地城的行程現在會通往入口，而不是入口上方的地面。" -- mt

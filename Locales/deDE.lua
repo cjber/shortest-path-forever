@@ -696,4 +696,5 @@ L["Ground trail on"] = "Lichtspur am Boden eingeschaltet"
 L["Ground trail off"] = "Lichtspur am Boden ausgeschaltet"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <Guide> - restedxp, guidelime, openxp, dugi oder mountbound fortsetzen" -- mt
-L["Walking lines run straight across open ground."] = "Laufwege verlaufen über offenes Gelände jetzt gerade." -- mt
+L["Journeys to dungeons under hills now lead to the door, not the ground above it."] =
+	"Reisen zu Dungeons unter Hügeln führen jetzt zum Eingang statt auf den Boden darüber." -- mt
