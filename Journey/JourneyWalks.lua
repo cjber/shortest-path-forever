@@ -507,7 +507,7 @@ end
 -- on: it is on another floor of the same spot. The walking search's own height tolerance.
 local OTHER_FLOOR = 10
 
----@param height number?
+---@param height (number|false)?
 ---@param other number?
 ---@return boolean
 function ns.SameFloor(height, other)

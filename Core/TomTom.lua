@@ -172,7 +172,7 @@ local function RouteToWaypoint(uid, map, x, y, title, opts)
 	end
 	local questID, questIDs, details = WaypointQuests(uid, opts)
 	if ns.JourneyClearHolds() then
-		return ns.db.journey and ns.APIInput.Point(map, x, y) ~= nil
+		return ns.db.journey == true and ns.APIInput.Point(map, x, y) ~= nil
 	end
 	return API.NavigateRoute(WaypointOwner(uid), {
 		{
