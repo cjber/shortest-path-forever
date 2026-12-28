@@ -46,6 +46,7 @@ local OFFROAD = 1.5
 -- second baked road edge set is chosen at this factor.
 local ROAD_MAX = 3
 
+local WEAK = { __mode = "v" }
 local TILE = 1600 / 3
 local SNAP = 6 -- cells searched around an off-grid endpoint
 local ZTOL = 10 -- an endpoint stands on a surface within this height (yd)
@@ -424,68 +425,6 @@ local function decodeTerrain(s)
 	return out
 end
 
--- Most nodes' link lists repeat: the same steps from the same floor layer read the same entries. A decoded cluster
--- shares one list per sequence, sized exactly, with every other cluster still holding it; nothing writes to a
--- list once published. Weak values let a list go with the last cluster that reads it.
-local WEAK = { __mode = "v" }
-local shared = setmetatable({}, WEAK)
--- The job its scheduler is resuming (Running).
-local running
--- Scratch for a cluster's links while they arrive in no node order: each node's entries form a ring through
--- `after`, and the outer table holds the ring's last index until the lists are built. A decode yields, so each
--- takes its own; a decode that is dropped just loses it.
-local spare
-
-local function takeRings()
-	local rings = spare or { entry = {}, after = {}, list = {} }
-	spare, rings.n = nil, 0
-	return rings
-end
-
-local function ringAdd(rings, into, node, value)
-	local n = rings.n + 1
-	rings.n = n
-	rings.entry[n] = value
-	local after, last = rings.after, into[node + 1]
-	if last then
-		after[n], after[last] = after[last], n
-	else
-		after[n] = n
-	end
-	into[node + 1] = n
-end
-
-local function publish(rings, into)
-	local entry, after, list, done = rings.entry, rings.after, rings.list, 0
-	for key, last in pairs(into) do
-		done = done + 1
-		if done % 256 == 0 then
-			slice()
-		end
-		local i, count, hash = after[last], 0, 0
-		while true do
-			count = count + 1
-			list[count] = entry[i]
-			hash = (hash * 131 + entry[i]) % 2147483647
-			if i == last then
-				break
-			end
-			i = after[i]
-		end
-		local found, same = shared[hash], 1
-		if found and #found == count then
-			while same <= count and found[same] == list[same] do
-				same = same + 1
-			end
-		end
-		if same <= count then
-			found = { unpack(list, 1, count) }
-			shared[hash] = found
-		end
-		into[key] = found
-	end
-end
-
 -- Format 2 links: a step both ways take is a bit in a node's step mask, resolved to the surface in that direction
 -- nearest the node's height, exactly as format 1 writes it; every other link is one record per direction, either a
 -- step [node(3) direction(1) layer(1)], the direction + 8 when only that way takes it, or a drop
@@ -502,11 +441,18 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 	local C, N = st.C, st.C * st.C
 	local back, fmt = {}, st.fmt
 	local columns = byte(s, 1) == 58 -- packed format 4 floor prefix
-	local rings = takeRings()
+	local function add(into, node, entry)
+		local list = into[node + 1]
+		if list then
+			list[#list + 1] = entry
+		else
+			into[node + 1] = { entry }
+		end
+	end
 	local function link(node, dx, dy, layer, cost, both, free, target, walk)
 		local flag = (free and FREE or 0) + (walk and WALK or 0)
 		local entry = dx + 8 + 16 * (dy + 8) + 256 * (layer + 1) + 16384 * cost + flag
-		ringAdd(rings, links, node, entry)
+		add(links, node, entry)
 		local cell = node < N and node or at[node + 1]
 		if target == nil then
 			local tx, ty = floor(cell / C) + dx, cell % C + dy
@@ -520,10 +466,10 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 		end
 		local source = node < N and 1 or node - at[-(cell + 1)] + 2
 		local mirror = -dx + 8 + 16 * (-dy + 8) + 256 * source + 16384 * cost + flag
-		ringAdd(rings, back, target, mirror)
+		add(back, target, mirror)
 		if both then
-			ringAdd(rings, links, target, mirror)
-			ringAdd(rings, back, node, entry)
+			add(links, target, mirror)
+			add(back, node, entry)
 		end
 	end
 	local at_step
@@ -720,11 +666,6 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 	if columns then
 		at_drop = at_drop + 7 * drops
 	end
-	publish(rings, links)
-	publish(rings, back)
-	-- Pooled only under a scheduled search, whose drained queue gives it up: nothing would for a decode asked for
-	-- directly.
-	spare = running and rings or nil
 	if fmt >= 4 and byte(s, at_drop) == 64 then -- nodes that stand off their cell's centre
 		local count, node = num(s, at_drop + 1, 3), 0
 		local nodes, stands = {}, {}
@@ -1145,6 +1086,8 @@ end
 -- The job its scheduler is resuming. A cluster it decodes is held with its corridor: line pulling reads clusters
 -- beside the corridor, and once the held corridor fills the cache those would evict each other within one search,
 -- so the same walk searched again would decode them again.
+local running
+
 ---@param job table?
 local function Running(job)
 	running = job
@@ -3249,15 +3192,10 @@ local function Idle()
 		end
 	end
 	trimGraphs()
-	-- A fresh index gives back the old one's size. A grid still decoded keeps its lists in it, so later decodes
-	-- share them.
-	if decodedCount == 0 then
-		shared = setmetatable({}, WEAK)
-	end
 end
 
 local function Reset()
-	holds, shared = {}, setmetatable({}, WEAK)
+	holds = {}
 	for map, st in pairs(states) do
 		-- The costs stay; the local search trees behind them are only for drawing a walk, and go with the grids.
 		for _, entry in pairs(st.ends) do
@@ -3418,14 +3356,8 @@ function Path.IsLoaded(map)
 		or (data ~= nil and data.packed == nil)
 end
 
--- The link scratch grows to the largest cluster decoded; a drained queue gives it up.
-local function DropScratch()
-	spare = nil
-end
-
 ---@class SPFPathGrid
 ns.PathGrid = {
-	DropScratch = DropScratch,
 	clock = clock,
 	tick = tick,
 	slice = slice,

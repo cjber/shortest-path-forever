@@ -141,3 +141,31 @@ Grid.Idle()
 for key in pairs(D.graph) do
 	assert(st.nodes[key - 1], "records of cluster " .. (key - 1) .. " stayed outside the budget")
 end
+
+-- Entrances with only default edges, and as many of them, read one table, which goes with the states that held it.
+local held, shared = setmetatable({}, { __mode = "v" }), 0
+do
+	local state, seen = Grid.State(0), {}
+	for i = 1, 300 do
+		for _, entrance in ipairs(Grid.nodesOf(state, keys[i])) do
+			local ratios, default = Grid.roadEdges(state, entrance), true
+			for j = 1, #ratios, 2 do
+				default = default and ratios[j] == Grid.OFFROAD and ratios[j + 1] == 1
+			end
+			if default and #ratios > 0 then
+				local first = seen[#ratios]
+				assert(not first or first == ratios, "two default entrances hold a table each")
+				shared = shared + (first and 1 or 0)
+				seen[#ratios] = ratios
+			end
+		end
+	end
+	for length, ratios in pairs(seen) do
+		held[length] = ratios
+	end
+end
+assert(shared > 100 and next(held), "the sample read " .. shared .. " repeat default entrances")
+st = nil -- luacheck: ignore 311 (the state must not keep its ratios past the reset)
+Grid.Reset()
+kept()
+assert(not next(held), "default ratios outlived the states that read them")

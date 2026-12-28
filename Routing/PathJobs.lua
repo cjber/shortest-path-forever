@@ -75,7 +75,6 @@ end
 -- The queue emptied: arm the sweep. A pump a callback scheduled is still due: it finds the queue empty and arms the
 -- sweep itself.
 local function drained()
-	Grid.DropScratch()
 	drains = drains + 1
 	waitingSince = Path.work.cpu
 	if not waiting and not scheduled then
