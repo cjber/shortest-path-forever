@@ -15,6 +15,8 @@ DATA = (
     "Data/Transports.lua",
     "Data/Taxi.lua",
     "Data/Portals.lua",
+    "Data/Retail/Portals.lua",
+    "Data/Retail/Conditions.lua",
     "Data/Teleports.lua",
     "Data/Zones.lua",
     "Data/TownAreas.lua",
@@ -44,6 +46,7 @@ def regenerate(root, offline):
     mode = ["--offline"] if offline else []
     run(root, sys.executable, "tools/gen_routes.py", *mode)
     run(root, sys.executable, "tools/gen_transit.py", *mode)
+    run(root, sys.executable, "tools/gen_retail.py", *mode)
     run(root, sys.executable, "tools/gen_towns.py", *mode)
     run(root, sys.executable, "tools/gen_services.py", *mode)
     run(root, sys.executable, "tools/gen_targets.py", *mode)

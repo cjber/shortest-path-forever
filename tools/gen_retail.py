@@ -1,0 +1,479 @@
+#!/usr/bin/env python3
+"""Generate the Retail waypoint transitions and their reachable PlayerConditions."""
+
+import argparse
+from collections import defaultdict
+from pathlib import Path
+
+from gen_transit import render
+
+try:
+    from tools.forever_tools.fsio import publish
+    from tools.forever_tools.wago import db2_rows
+except ModuleNotFoundError:
+    from forever_tools.fsio import publish
+    from forever_tools.wago import db2_rows
+
+BUILD = "12.1.7.71586"
+ROOT = Path(__file__).resolve().parents[1]
+OUTPUT = ROOT / "Data" / "Retail"
+COST = "Field_8_1_5_29281_005"
+LEVEL_LIMIT = 123  # Storage limit for tuning bounds, independent of the expansion cap.
+TABLES = (
+    "WaypointEdge",
+    "WaypointNode",
+    "WaypointSafeLocs",
+    "UiMap",
+    "ChrRaces",
+    "ContentTuning",
+    "ConditionalContentTuning",
+    "PlayerCondition",
+    "ModifierTree",
+)
+
+# Destination UiMap -> reviewed WaypointEdges. Type 1 -> 2 also covers boats, NPC rides and jumps.
+# The two Coreway shafts end on their original maps. Only 289 and 294 cross the seam.
+PORTALS = {
+    84: (4, 11, 12, 14, 15, 19, 23, 29, 31, 34, 35, 39, 156, 158, 198, 219, 246, 250, 251, 252, 254, 265, 300, 353),
+    85: (75, 77, 79, 85, 88, 91, 94, 97, 101, 102, 104, 108, 137, 153, 160, 200, 211, 221, 241, 264, 299, 351),
+    2339: (266, 267, 309, 312),
+    2393: (350, 354, 368, 369, 374, 401, 402),
+    371: (5, 100),
+    249: (6, 80),
+    198: (7, 74, 258),
+    241: (8, 78),
+    203: (9, 81),
+    245: (10, 82),
+    207: (13, 76, 348),
+    103: (18, 40),
+    125: (20, 103),
+    111: (21, 87),
+    122: (22,),
+    62: (25, 27, 33, 256),
+    57: (157,),
+    588: (26, 56, 57, 89, 110, 116, 117),
+    87: (28, 41),
+    630: (30, 93),
+    1161: (32, 127, 145),
+    100: (36, 55),
+    17: (54,),
+    539: (58, 59),
+    577: (60,),
+    627: (61, 62, 63, 231, 232, 271, 272, 273, 337, 339, 355),
+    110: (84, 96),
+    18: (86, 105),
+    534: (90, 92),
+    1163: (95, 125, 129, 159),
+    88: (98,),
+    81: (99, 144),
+    2070: (109, 238, 239, 240),
+    525: (114, 115),
+    1355: (126, 128, 130),
+    74: (154, 155),
+    117: (161, 210, 242),
+    50: (162, 212, 243),
+    1670: (165, 166, 193, 205, 208),
+    1911: (196,),
+    1961: (204, 206),
+    1970: (207,),
+    2112: (215, 216),
+    24: (230, 233),
+    2200: (234, 253),
+    2239: (235, 255, 259, 260, 263),
+    1: (245, 247, 248, 249),
+    69: (262,),
+    1543: (307,),
+    2371: (308, 310, 314, 315),
+    2346: (311,),
+    107: (313,),
+    942: (316,),
+    2024: (317,),
+    2255: (318,),
+    1536: (319,),
+    42: (335,),
+    702: (336,),
+    831: (341, 346),
+    886: (342,),
+    883: (343, 344),
+    830: (345,),
+    726: (349,),
+    2352: (359,),
+    2351: (360,),
+    719: (362,),
+    2413: (366, 373),
+    2405: (367, 372, 378, 393, 395),
+    95: (370,),
+    23: (371,),
+    2599: (392, 396),
+    2600: (394, 397),
+}
+PASSAGES = {
+    84: (24, 49, 119),
+    499: (37, 50),
+    87: (120,),
+    1543: (197,),
+    2023: (223, 227),
+    2133: (224, 228, 229),
+    2024: (226,),
+    2214: (269, 277, 289, 291),
+    2339: (270, 293, 294),
+    2215: (276, 280, 281),
+    2255: (278, 279, 290, 292),
+    2413: (383,),
+    2395: (384,),
+    2509: (385, 387, 388),
+    2512: (386, 389, 391),
+}
+TRANSITIONS = {
+    edge: (kind, ui_map)
+    for kind, groups in (("portal", PORTALS), ("passage", PASSAGES))
+    for ui_map, edges in groups.items()
+    for edge in edges
+}
+
+# 83 starts inside Orgrimmar, 257 lands in Lordaeron, 338 in Netherlight Temple and 363 at its own start.
+# fmt: off
+EXCLUSIONS = {
+    "conflicting endpoints": {83, 257, 338, 363},
+    "temporary node": {73},
+    "other transport": {
+        38, *range(42, 49), 51, 52, 53, 106, 107, 111, 112, 113, 118, 123, 135, 136,
+        *range(138, 144), 192, 209, 213, 214, 220, 222, 282, 283, 284, 295, 296,
+        *range(302, 307), 321, 322, 364, 365,
+    },
+    "waypoint connector": {
+        *range(64, 73), 121, 122, 124, *range(131, 135), *range(147, 153), 167, 217,
+        218, 285, 286, 297, 298, *range(323, 335), 347, 352, 358, 361,
+    },
+}
+# fmt: on
+
+# Unused columns in PlayerCondition have either a zero or a signed sentinel.
+NEGATIVE_DEFAULT = {
+    "Gender",
+    "NativeGender",
+    "MinExpansionLevel",
+    "MaxExpansionLevel",
+    "ChrSpecializationIndex",
+    "ChrSpecializationRole",
+    "PowerType",
+    "MaxExpansionTier",
+    "MinExpansionTier",
+}
+GROUPS = {
+    "PrevQuest": "quest",
+    "CurrQuest": "onQuest",
+    "CurrentCompletedQuest": "complete",
+    "Spell": "spell",
+    "AuraSpell": "aura",
+    "Area": "area",
+}
+# Time events that have already happened. No client API reads them. 2124 is Midnight's launch: with the
+# expansion and the faction, it is all that gates the Silvermoon portals in Stormwind and Orgrimmar.
+PASSED_EVENTS = {2124}
+PREDICATES = {
+    8: "aura",
+    25: "race",
+    26: "class",
+    84: "onQuest",
+    106: "expansion",
+    110: "quest",
+    111: "complete",
+    241: "questLine",
+    382: "accountQuest",
+}
+
+
+def combine(op, terms):
+    if not terms:
+        return ["true"]
+    return terms[0] if len(terms) == 1 else [op, *terms]
+
+
+def group(fields, prefix, predicate):
+    logic = fields.pop(prefix + "Logic", 0)
+    ids = [fields.pop(f"{prefix}ID_{i}", 0) for i in range(4)]
+    if not any(ids):
+        return None
+    # Four inversion bits above three two-bit links. Links fold left, including empty slots.
+    if not ids[0] or logic & ~0xF003F:
+        return ["unknown", prefix, logic]
+    result = None
+    for i, asset in enumerate(ids):
+        term = [predicate, asset] if asset else ["true"]
+        if asset and predicate == "area":
+            term = ["unknown", "AreaID", asset]
+        if logic & (1 << (16 + i)):
+            term = ["not", term]
+        if not i:
+            result = term
+            continue
+        op = (logic >> (2 * (i - 1))) & 3
+        if op == 3:
+            return ["unknown", prefix, logic]
+        if op:
+            result = ["and" if op == 1 else "or", result, term]
+    return result
+
+
+class MissingCondition(Exception):
+    pass
+
+
+class Compiler:
+    def __init__(self, tables):
+        self.conditions = tables["PlayerCondition"]
+        self.modifiers = tables["ModifierTree"]
+        self.children = defaultdict(list)
+        for key, row in self.modifiers.items():
+            if int(row["Parent"]):
+                self.children[int(row["Parent"])].append(key)
+        self.tuning = tables["ContentTuning"]
+        self.redirects = defaultdict(set)
+        for row in tables["ConditionalContentTuning"].values():
+            self.redirects[int(row["ParentContentTuningID"])].add(int(row["RedirectContentTuningID"]))
+        self.records = {}
+        self.active_trees = set()
+        self.active_conditions = set()
+
+    def level(self, key, above, redirects=False):
+        # PlayerCondition can redirect through private character flags. Resolve only unanimous answers.
+        choices = {key}
+        if redirects:
+            choices.update(self.redirects[key])
+        bounds = set()
+        for choice in choices:
+            row = self.tuning.get(choice)
+            if not row or int(row["MinLevelScalingOffset"]):
+                return ["unknown", "ContentTuning", key]
+            low, high = int(row["MinLevelSquish"]), int(row["MaxLevelSquish"])
+            offset = int(row["MaxLevelScalingOffset"])
+            if above or (offset == 2 and high == 0):
+                high = 0
+            elif offset:
+                return ["unknown", "ContentTuning", key]
+            else:
+                high = min(LEVEL_LIMIT, max(1, high))
+            bounds.add((min(LEVEL_LIMIT, max(1, low)), high))
+        ranges = [["level", lo, hi] for lo, hi in sorted(bounds)]
+        return combine("consensus", ranges)
+
+    def tree(self, key):
+        if key in self.active_trees or key not in self.modifiers:
+            return ["unknown", "ModifierTree", key]
+        self.active_trees.add(key)
+        try:
+            row = self.modifiers[key]
+            op = int(row["Operator"])
+            if op in (4, 8) and self.children[key]:
+                terms = [self.tree(child) for child in sorted(self.children[key])]
+                count = max(1, int(row["Amount"]))
+                if op == 8 and count > 1:
+                    return ["atLeast", count, *terms]
+                return combine("and" if op == 4 else "or", terms)
+            if op not in (2, 3) or self.children[key]:
+                return ["unknown", "ModifierTree", key]
+            term = self.predicate(*(int(row[k]) for k in ("Type", "Asset", "SecondaryAsset", "TertiaryAsset")))
+            return ["not", term] if op == 3 else term
+        finally:
+            self.active_trees.remove(key)
+
+    def predicate(self, kind, asset, secondary, tertiary):
+        if kind == 369 and secondary and not tertiary:
+            return ["and", self.predicate(271, asset, 0, 0), ["not", ["quest", secondary]]]
+        if secondary or tertiary:
+            return ["unknown", kind, asset, secondary, tertiary]
+        if kind == 2:
+            self.compile(asset)
+            return ["pc", asset]
+        if kind == 73:
+            return self.tree(asset)
+        if kind == 289 and asset in PASSED_EVENTS:
+            return ["true"]
+        if kind == 116 and asset in (0, 1):
+            return ["faction", ("Horde", "Alliance")[asset]]
+        if kind in (268, 272):
+            return self.level(asset, kind == 272)
+        if kind == 271:
+            return ["or", ["quest", asset], ["and", ["onQuest", asset], ["not", ["failed", asset]]]]
+        if kind in PREDICATES:
+            return [PREDICATES[kind], asset]
+        return ["unknown", kind, asset]
+
+    def compile(self, key):
+        if key in self.records or key == 0:
+            return
+        if key not in self.conditions:
+            raise MissingCondition(key)
+        if key in self.active_conditions:
+            self.records[key] = ["unknown", "cycle", key]
+            return
+        self.active_conditions.add(key)
+        try:
+            value = self.condition(self.conditions[key])
+            self.records.setdefault(key, value)
+        finally:
+            self.active_conditions.remove(key)
+
+    def condition(self, row):
+        fields = {
+            k: int(v)
+            for k, v in row.items()
+            if k not in ("ID", "Failure_description_lang") and int(v) != (-1 if k in NEGATIVE_DEFAULT else 0)
+        }
+        flags = fields.pop("Flags", 0)
+        if flags & ~(1 | 8 | 32 | 128 | 512):
+            return ["unknown", "Flags", flags]
+        tree = fields.pop("ModifierTreeID", 0)
+        terms = []
+        words = [fields.pop(f"RaceMasks_{i}", 0) & 0xFFFFFFFF for i in range(2)]
+        if any(words):
+            terms.append(["raceMask", *words])
+        if "ClassMask" in fields:
+            terms.append(["classMask", fields.pop("ClassMask")])
+        if "MinExpansionLevel" in fields:
+            terms.append(["expansion", fields.pop("MinExpansionLevel")])
+        if "ContentTuningID" in fields:
+            level = self.level(fields.pop("ContentTuningID"), flags & 32, redirects=True)
+            terms.append(["not", level] if flags & 128 else level)
+        for prefix, predicate in GROUPS.items():
+            term = group(fields, prefix, predicate)
+            if term:
+                terms.append(term)
+        if tree:
+            expr = self.tree(tree)
+            terms.append(["not", expr] if flags & 512 else expr)
+        # 118328 has an orphan currency count. Only a nonzero currency ID starts that test.
+        if not any(k.startswith("CurrencyID_") for k in fields):
+            for i in range(4):
+                fields.pop(f"CurrencyCount_{i}", None)
+        terms.extend(["unknown", k, v] for k, v in sorted(fields.items()))
+        result = combine("and", terms)
+        return ["not", result] if flags & 8 else result
+
+
+def point(node, location):
+    return {
+        "map": int(location["MapID"]),
+        "x": float(location["Pos_0"]),
+        "y": float(location["Pos_1"]),
+        "z": float(location["Pos_2"]),
+        "node": int(node["ID"]),
+        "volume": int(node["WaypointMapVolumeID"]),
+        "flags": int(node["Flags"]),
+        "condition": int(node["PlayerConditionID"]),
+    }
+
+
+def generate(tables):
+    compiler = Compiler(tables)
+    nodes = tables["WaypointNode"]
+    locations = tables["WaypointSafeLocs"]
+    portals, report = [], defaultdict(list)
+    for key, edge in sorted(tables["WaypointEdge"].items()):
+        start, end = (nodes.get(int(edge[k])) for k in ("Start", "End"))
+        if start and not int(start["SafeLocID"]):
+            gate = tables["PlayerCondition"].get(int(start["PlayerConditionID"]), {})
+            spells = [int(gate.get(f"SpellID_{i}", 0)) for i in range(4)]
+            if any(spells):
+                report["spell-created"].append((key, int(start["ID"]), *filter(None, spells)))
+                continue
+        source, target = (locations.get(int(n["SafeLocID"])) if n else None for n in (start, end))
+        if not source or not target:
+            report["missing position"].append(key)
+            continue
+        if int(edge[COST]) < 0:
+            report["negative cost"].append(key)
+            continue
+        if key not in TRANSITIONS:
+            reason = next((name for name, keys in EXCLUSIONS.items() if key in keys), "unclassified")
+            report[reason].append(key)
+            continue
+        before = set(compiler.records)
+        try:
+            for row in (edge, start, end):
+                compiler.compile(int(row["PlayerConditionID"]))
+        except MissingCondition as exc:
+            for unused in compiler.records.keys() - before:
+                del compiler.records[unused]
+            report["missing condition"].append((key, exc.args[0]))
+            continue
+        kind, ui_map = TRANSITIONS[key]
+        portals.append(
+            {
+                "edge": key,
+                "kind": kind,
+                "uiMapID": ui_map,
+                "name": tables["UiMap"][ui_map]["Name_lang"],
+                "from": point(start, source),
+                "to": point(end, target),
+                "seconds": 5,
+                "flags": int(edge["Flags"]),
+                "condition": int(edge["PlayerConditionID"]),
+            }
+        )
+        report[kind].append(key)
+    races = {
+        k: int(r["PlayableRaceBit"])
+        for k, r in sorted(tables["ChrRaces"].items())
+        if 0 <= int(r["PlayableRaceBit"]) < 64
+    }
+    return portals, dict(sorted(compiler.records.items())), races, report
+
+
+def outputs(portals, records, races):
+    header = (
+        "-- Generated by tools/gen_retail.py - do not edit.\n"
+        f"-- DB2: https://wago.tools/db2 (CSV build {BUILD}).\n"
+        "---@type string, SPFNamespace\nlocal _, ns = ...\n\n"
+    )
+    return {
+        OUTPUT / "Portals.lua": header
+        + "-- WaypointEdge, WaypointNode, WaypointSafeLocs and UiMap. Loading allowance 5 s, not the DB2 weight.\n"
+        + "-- stylua: ignore\nns.Portals = "
+        + render(portals)
+        + "\n",
+        OUTPUT / "Conditions.lua": header
+        + "-- PlayerCondition, ModifierTree, ChrRaces, ContentTuning and ConditionalContentTuning.\n"
+        + "-- stylua: ignore\nns.RetailRaceBits = "
+        + render(races)
+        + "\n\n-- stylua: ignore\nns.RetailConditions = "
+        + render(records)
+        + "\n",
+    }
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--refresh", action="store_true", help="redownload pinned sources")
+    mode.add_argument("--offline", action="store_true", help="use cached sources only")
+    parser.add_argument("--cache", type=Path, default=ROOT / "tools" / ".cache")
+    args = parser.parse_args()
+    tables = {}
+    for name in TABLES:
+        rows = db2_rows(
+            name,
+            BUILD,
+            args.cache,
+            user_agent="ShortestPathForever/1.0",
+            required=("ID",),
+            refresh=args.refresh,
+            offline=args.offline,
+            floats=("Pos_0", "Pos_1", "Pos_2") if name == "WaypointSafeLocs" else (),
+        )
+        tables[name] = {int(row["ID"]): row for row in rows}
+    portals, records, races, report = generate(tables)
+    publish(outputs(portals, records, races))
+    for reason, entries in sorted(report.items()):
+        print(f"{reason}: {len(entries)}")
+        if reason == "spell-created":
+            for edge, node, *spells in entries:
+                print(f"  edge {edge}, node {node}, spells", *spells)
+        elif reason not in ("portal", "passage"):
+            print(" ", *entries)
+    print(f"Retail: {len(portals)} transitions, {len(records)} conditions")
+
+
+if __name__ == "__main__":
+    main()
