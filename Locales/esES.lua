@@ -40,9 +40,11 @@ L["Alerts"] = "Avisos"
 L["Alliance"] = "Alianza"
 L["Applies when Adventure Guide displays RestedXP steps and Shortest Path provides the directions."] =
 	"Se aplica cuando Adventure Guide muestra los pasos de RestedXP y Shortest Path indica el camino." -- mt
+L["Arrive at %s"] = "Llegar a %s"
 L["Arriving at %s in %s"] = "Llegada a %s en %s"
 L["Arrow label"] = "Etiqueta de la flecha" -- mt
 L["Arrow scale"] = "Tamaño de la flecha"
+L["Arrow size"] = "Tamaño de la flecha"
 L["Arrows"] = "Flechas"
 L["Arrows on the NPC's nameplate"] = "Flechas en la placa de nombre del PNJ"
 L["Auction house"] = "Casa de subastas"
@@ -119,8 +121,12 @@ L["Guidelime"] = "Guidelime"
 L["OpenXP guide"] = "Guía de OpenXP"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"Oculta a los maestros de profesión y a los vendedores que venden los suministros de una profesión que este personaje no ha aprendido."
+L["Hold this key and click the world map."] = "Mantén pulsada esta tecla y haz clic en el mapa del mundo."
 L["Horde"] = "Horda"
 L["Hostile town: %s"] = "Pueblo hostil: %s"
+L["Include known teleport spells and their cooldowns."] =
+	"Incluye los hechizos de teletransporte conocidos y sus tiempos de reutilización."
+L["Include your Hearthstone or Astral Recall."] = "Incluye tu piedra de hogar o Retirada astral."
 L["Innkeeper"] = "Tabernero"
 L["Interface"] = "Interfaz"
 L["Journey"] = "Viaje"
@@ -158,6 +164,8 @@ L["On board to %s"] = "A bordo hacia %s"
 L["On the world map and in Nearby services."] = "En el mapa del mundo y en los servicios cercanos."
 L["On the world map."] = "En el mapa del mundo."
 L["Only my professions"] = "Solo mis profesiones"
+L["Only use a teleport when it saves at least this much time."] =
+	"Usar un teletransporte solo si ahorra al menos este tiempo."
 L["Only use the Hearthstone when it saves at least this much time."] =
 	"Usar la piedra de hogar solo si ahorra al menos este tiempo."
 L["Open"] = "Abrir"
@@ -173,12 +181,15 @@ L["Shortest Path's arrow"] = "Flecha de Shortest Path" -- mt
 L["Shortest Path pins and route lines on the world map."] =
 	"Marcadores y líneas de ruta de Shortest Path en el mapa del mundo." -- mt
 L["Show Shortest Path marks"] = "Mostrar marcas de Shortest Path" -- mt
+L["Start a journey when you place a map pin."] = "Inicia un viaje al colocar un marcador en el mapa."
+L["Start a journey when you super-track a quest."] = "Inicia un viaje al enfocar una misión."
 L["Starts a journey when you place the game's map pin. The journey key still works when this is off."] =
 	"Inicia un viaje al colocar el marcador del mapa del juego. La tecla de viaje sigue funcionando con esta opción desactivada."
 L["The travel action will update after combat."] = "La acción de viaje se actualizará después del combate."
 L["Rides to spend less time walking through %s (level %s)"] = "Usa transporte para caminar menos por %s (nivel %s)"
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"Camina menos por zonas cuyo nivel mínimo supera al tuyo en al menos 5 niveles, y aún menos cuanto más alto sea, incluso si tu destino está allí." -- mt
+L["Turn off to clear your journey and stop planning."] = "Desactívalo para borrar tu viaje y dejar de planificar."
 L["Turn the world map to %s to see it."] = "Gira el mapa del mundo hacia %s para verlo." -- mt
 L["Other Faction's Routes"] = "Rutas de la otra facción"
 L["Plan journey"] = "Planear viaje"
@@ -193,6 +204,7 @@ L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside whil
 L["Play a sound when you reach the goal"] = "Sonido al llegar al destino"
 L["Play a sound with alerts"] = "Sonido con los avisos"
 L["Plays even with the game in the background."] = "Suena incluso con el juego en segundo plano."
+L["Point to the next step."] = "Apunta al siguiente paso."
 L["Portal to %s"] = "Portal a %s"
 L["Portal trainer"] = "Instructor de portales"
 L["Portals"] = "Portales"
@@ -230,6 +242,8 @@ L["Show the compass"] = "Mostrar la brújula"
 L["Show the flight to take"] = "Mostrar el vuelo que tomar"
 L["Show Shortest Path's arrow and the game's navigation marker. TomTom's arrow has its own settings."] =
 	"Mostrar la flecha de Shortest Path y el marcador de navegación del juego. La flecha de TomTom tiene sus propios ajustes." -- mt
+L["Show the remaining steps and travel time."] = "Muestra los pasos restantes y el tiempo de viaje."
+L["Show the route on the world map"] = "Mostrar la ruta en el mapa del mundo"
 L["Show the time left under the compass"] = "Tiempo restante bajo la brújula"
 L["Show the way to your corpse"] = "Mostrar el camino a tu cadáver"
 L["Shows over the nameplate of the NPC a Nearby services journey walks to."] =
@@ -240,6 +254,7 @@ L["Shows the arrow to drag anywhere; Shift-drag or the arrow keys nudge it. Righ
 	"Muestra la flecha para arrastrarla a cualquier sitio; Mayús+arrastrar o las flechas la ajustan. Clic derecho para devolverla."
 L["Shows the compass to drag anywhere; Shift-drag or the arrow keys nudge it. Right-click it to put it back."] =
 	"Muestra la brújula para arrastrarla a cualquier sitio; Mayús+arrastrar o las flechas la ajustan. Clic derecho para devolverla."
+L["Size of the direction arrow."] = "Tamaño de la flecha de dirección."
 L["Sizes boat, lift, tram and portal icons on the world map."] =
 	"Tamaño de los iconos de barco, ascensor, tranvía y portal en el mapa del mundo."
 L["Sizes flight master icons on the world map."] = "Tamaño de los iconos de maestros de vuelo en el mapa del mundo."
@@ -397,8 +412,10 @@ L["Show minimap trail"] = "Mostrar la ruta en el minimapa" -- mt
 L["Draws the walking route on the minimap. With it off, the destination pin, arrow and tracker still guide you."] =
 	"Dibuja la ruta a pie en la minicarta. Si la desactivas, la marca de destino, la flecha y el rastreador te siguen guiando." -- mt
 L["Line to later stops"] = "Línea a las paradas posteriores" -- mt
+L["Draw straight lines for flights."] = "Dibuja líneas rectas para los vuelos."
 L["Draws the legs after the current stop, faded, on the world map. Off, only the current leg and the pins stay."] =
 	"Dibuja atenuados en el mapa del mundo los tramos posteriores al que estás recorriendo. Si está desactivada, solo se dibuja el tramo actual y las paradas posteriores conservan sus marcas." -- mt
+L["Go to the portal to %s"] = "Ir al portal a %s"
 L["Gold"] = "Oro"
 L["White"] = "Blanco"
 L["Cyan"] = "Cian"
@@ -521,6 +538,9 @@ L["Arrival could not be confirmed. The farming tour has stopped."] =
 	"No se pudo confirmar la llegada. La ruta de recolección se ha detenido." -- mt
 L["Your journey changed. The farming tour has stopped."] =
 	"Tu viaje ha cambiado. La ruta de recolección se ha detenido." -- mt
+L["No supported route to this destination."] = "No hay ninguna ruta compatible hasta este destino."
+L["No supported route. Showing the direction only."] = "No hay ninguna ruta compatible. Solo se muestra la dirección."
+L["No tracked destination is available."] = "No hay ningún destino rastreado disponible."
 L["No walking route was found. The farming tour has stopped."] =
 	"No se encontró una ruta a pie. La ruta de recolección se ha detenido." -- mt
 L["Walking map data is unavailable. The farming tour has stopped."] =
@@ -691,6 +711,8 @@ L["Shift-click: resume the RestedXP guide"] = "Mayús+clic: reanudar la guía de
 L["Follow FojjiCore's /way"] = "Seguir el /way de FojjiCore"
 L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
 	"Mientras FojjiCore gestiona /way, cada punto /way que establece también inicia un viaje aquí. FojjiCore conserva su propia flecha y su lista de puntos."
+L["Fly to the passage entrance"] = "Volar a la entrada del paso"
+L["Fly to the portal to %s"] = "Volar al portal a %s"
 L["FojjiCore waypoint"] = "Punto de FojjiCore"
 L["Set with FojjiCore's /way."] = "Establecido con el /way de FojjiCore."
 L["Show ground trail"] = "Mostrar rastro de luces en el suelo"

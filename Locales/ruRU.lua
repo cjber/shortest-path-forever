@@ -43,9 +43,11 @@ L["Alerts"] = "Оповещения"
 L["Alliance"] = "Альянс"
 L["Applies when Adventure Guide displays RestedXP steps and Shortest Path provides the directions."] =
 	"Действует, когда Adventure Guide показывает шаги RestedXP, а Shortest Path указывает путь." -- mt
+L["Arrive at %s"] = "Прибыть: %s"
 L["Arriving at %s in %s"] = "Прибытие: %s через %s"
 L["Arrow label"] = "Подпись стрелки" -- mt
 L["Arrow scale"] = "Размер стрелки"
+L["Arrow size"] = "Размер стрелки"
 L["Arrows"] = "Стрелы"
 L["Arrows on the NPC's nameplate"] = "Стрелки на табличке с именем НИП"
 L["Auction house"] = "Аукционный дом"
@@ -123,8 +125,14 @@ L["Guidelime"] = "Guidelime"
 L["OpenXP guide"] = "Руководство OpenXP"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"Скрывает учителей профессий и торговцев, продающих припасы для профессии, которую этот персонаж не изучил."
+L["Hold this key and click the world map."] =
+	"Удерживайте эту клавишу и щёлкните по карте мира."
 L["Horde"] = "Орда"
 L["Hostile town: %s"] = "Вражеский город: %s"
+L["Include known teleport spells and their cooldowns."] =
+	"Учитывает известные заклинания телепортации и время их восстановления."
+L["Include your Hearthstone or Astral Recall."] =
+	"Учитывает камень возвращения или «Астральное возвращение»."
 L["Innkeeper"] = "Хозяин таверны"
 L["Interface"] = "Интерфейс"
 L["Journey"] = "Маршрут"
@@ -165,6 +173,8 @@ L["On board to %s"] = "На борту: %s"
 L["On the world map and in Nearby services."] = "На карте мира и в услугах поблизости."
 L["On the world map."] = "На карте мира."
 L["Only my professions"] = "Только мои профессии"
+L["Only use a teleport when it saves at least this much time."] =
+	"Использовать телепорт, только если он экономит не меньше этого времени."
 L["Only use the Hearthstone when it saves at least this much time."] =
 	"Использовать камень возвращения, только если он экономит не меньше этого времени."
 L["Open"] = "Открыть"
@@ -181,6 +191,10 @@ L["Shortest Path's arrow"] = "Стрелка Shortest Path" -- mt
 L["Shortest Path pins and route lines on the world map."] =
 	"Метки и линии маршрута Shortest Path на карте мира." -- mt
 L["Show Shortest Path marks"] = "Показывать отметки Shortest Path" -- mt
+L["Start a journey when you place a map pin."] =
+	"Начинает путешествие, когда вы ставите метку на карте."
+L["Start a journey when you super-track a quest."] =
+	"Начинает путешествие, когда вы выбираете задание для отслеживания."
 L["Starts a journey when you place the game's map pin. The journey key still works when this is off."] =
 	"Начинает путешествие, когда вы ставите игровую метку на карте. Клавиша путешествия работает и при выключенной настройке."
 L["The travel action will update after combat."] =
@@ -189,6 +203,8 @@ L["Rides to spend less time walking through %s (level %s)"] =
 	"Используется транспорт, чтобы меньше идти пешком через %s (уровень %s)"
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"Сокращает путь пешком через зоны, минимальный уровень которых выше вашего на 5 или больше, и тем сильнее, чем он выше, даже если цель находится там." -- mt
+L["Turn off to clear your journey and stop planning."] =
+	"Выключите, чтобы сбросить путешествие и остановить расчёт маршрута."
 L["Turn the world map to %s to see it."] =
 	"Переключите карту мира на %s, чтобы увидеть." -- mt
 L["Other Faction's Routes"] = "Маршруты другой фракции"
@@ -204,6 +220,7 @@ L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside whil
 L["Play a sound when you reach the goal"] = "Звук по прибытии к цели"
 L["Play a sound with alerts"] = "Звук при оповещениях"
 L["Plays even with the game in the background."] = "Звучит, даже когда игра в фоне."
+L["Point to the next step."] = "Указывает на следующий шаг."
 L["Portal to %s"] = "Портал: %s"
 L["Portal trainer"] = "Учитель порталов"
 L["Portals"] = "Порталы"
@@ -242,6 +259,9 @@ L["Show the compass"] = "Показывать компас"
 L["Show the flight to take"] = "Показывать нужный полет"
 L["Show Shortest Path's arrow and the game's navigation marker. TomTom's arrow has its own settings."] =
 	"Показывать стрелку Shortest Path и навигационный маркер игры. Стрелка TomTom настраивается отдельно." -- mt
+L["Show the remaining steps and travel time."] =
+	"Показывает оставшиеся шаги и время в пути."
+L["Show the route on the world map"] = "Показывать маршрут на карте мира"
 L["Show the time left under the compass"] = "Оставшееся время под компасом"
 L["Show the way to your corpse"] = "Показывать путь к телу"
 L["Shows over the nameplate of the NPC a Nearby services journey walks to."] =
@@ -252,6 +272,7 @@ L["Shows the arrow to drag anywhere; Shift-drag or the arrow keys nudge it. Righ
 	"Показывает стрелку, которую можно перетащить куда угодно; Shift+перетаскивание или стрелки двигают ее точнее. Правый щелчок возвращает ее на место."
 L["Shows the compass to drag anywhere; Shift-drag or the arrow keys nudge it. Right-click it to put it back."] =
 	"Показывает компас, который можно перетащить куда угодно; Shift+перетаскивание или стрелки двигают его точнее. Правый щелчок возвращает его на место."
+L["Size of the direction arrow."] = "Размер стрелки направления."
 L["Sizes boat, lift, tram and portal icons on the world map."] =
 	"Размер значков кораблей, подъемников, поезда и порталов на карте мира."
 L["Sizes flight master icons on the world map."] =
@@ -420,8 +441,10 @@ L["Show minimap trail"] = "Показывать путь на миникарте
 L["Draws the walking route on the minimap. With it off, the destination pin, arrow and tracker still guide you."] =
 	"Рисует пеший маршрут на миникарте. Если выключено, метка назначения, стрелка и отслеживание по-прежнему ведут вас." -- mt
 L["Line to later stops"] = "Линия к следующим остановкам" -- mt
+L["Draw straight lines for flights."] = "Рисует прямые линии для полётов."
 L["Draws the legs after the current stop, faded, on the world map. Off, only the current leg and the pins stay."] =
 	"Приглушённо рисует на карте мира участки после того, который вы проходите. Если выключено, рисуется только текущий участок, а следующие остановки сохраняют свои метки." -- mt
+L["Go to the portal to %s"] = "Идти к порталу: %s"
 L["Gold"] = "Золотой"
 L["White"] = "Белый"
 L["Cyan"] = "Бирюзовый"
@@ -551,6 +574,11 @@ L["Arrival could not be confirmed. The farming tour has stopped."] =
 	"Не удалось подтвердить прибытие. Маршрут сбора остановлен." -- mt
 L["Your journey changed. The farming tour has stopped."] =
 	"Ваше путешествие изменилось. Маршрут сбора остановлен." -- mt
+L["No supported route to this destination."] =
+	"Нет поддерживаемого маршрута к этой цели."
+L["No supported route. Showing the direction only."] =
+	"Нет поддерживаемого маршрута. Показано только направление."
+L["No tracked destination is available."] = "Нет доступной отслеживаемой цели."
 L["No walking route was found. The farming tour has stopped."] =
 	"Пеший путь не найден. Маршрут сбора остановлен." -- mt
 L["Walking map data is unavailable. The farming tour has stopped."] =
@@ -734,6 +762,8 @@ L["Shift-click: resume the RestedXP guide"] = "Shift+щелчок: продол�
 L["Follow FojjiCore's /way"] = "Следовать /way FojjiCore"
 L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
 	"Пока FojjiCore обрабатывает /way, каждая установленная им точка /way также начинает маршрут здесь. FojjiCore сохраняет свою стрелку и список точек."
+L["Fly to the passage entrance"] = "Лететь ко входу в проход"
+L["Fly to the portal to %s"] = "Лететь к порталу: %s"
 L["FojjiCore waypoint"] = "Точка FojjiCore"
 L["Set with FojjiCore's /way."] = "Установлено через /way FojjiCore."
 L["Show ground trail"] = "Показывать световую дорожку на земле"

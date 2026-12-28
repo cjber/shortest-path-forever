@@ -42,9 +42,11 @@ L["Alerts"] = "알림"
 L["Alliance"] = "얼라이언스"
 L["Applies when Adventure Guide displays RestedXP steps and Shortest Path provides the directions."] =
 	"Adventure Guide가 RestedXP 단계를 표시하고 Shortest Path가 길을 안내할 때 적용됩니다." -- mt
+L["Arrive at %s"] = "%s 도착"
 L["Arriving at %s in %s"] = "%s 도착까지 %s"
 L["Arrow label"] = "화살표 라벨" -- mt
 L["Arrow scale"] = "화살표 크기"
+L["Arrow size"] = "화살표 크기"
 L["Arrows"] = "화살"
 L["Arrows on the NPC's nameplate"] = "NPC 이름표의 화살표"
 L["Auction house"] = "경매장"
@@ -122,8 +124,12 @@ L["Guidelime"] = "Guidelime"
 L["OpenXP guide"] = "OpenXP 가이드"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"이 캐릭터가 배우지 않은 직업의 직업 훈련장과 그 직업의 재료를 파는 상인을 숨깁니다."
+L["Hold this key and click the world map."] = "이 키를 누른 채 세계 지도를 클릭하세요."
 L["Horde"] = "호드"
 L["Hostile town: %s"] = "적대 마을: %s"
+L["Include known teleport spells and their cooldowns."] =
+	"배운 순간이동 주문과 재사용 대기시간을 포함합니다."
+L["Include your Hearthstone or Astral Recall."] = "귀환석이나 영혼의 귀환을 포함합니다."
 L["Innkeeper"] = "여관주인"
 L["Interface"] = "인터페이스"
 L["Journey"] = "여정"
@@ -162,6 +168,8 @@ L["On board to %s"] = "%s행 탑승 중"
 L["On the world map and in Nearby services."] = "세계 지도와 주변 편의시설에서 적용됩니다."
 L["On the world map."] = "세계 지도에 표시합니다."
 L["Only my professions"] = "내 직업만"
+L["Only use a teleport when it saves at least this much time."] =
+	"최소 이만큼 시간을 절약할 때만 순간이동을 사용합니다."
 L["Only use the Hearthstone when it saves at least this much time."] =
 	"최소 이만큼 시간을 절약할 때만 귀환석을 사용합니다."
 L["Open"] = "열기"
@@ -177,6 +185,8 @@ L["Shortest Path's arrow"] = "Shortest Path 화살표" -- mt
 L["Shortest Path pins and route lines on the world map."] =
 	"세계 지도에 표시되는 Shortest Path의 핀과 경로선입니다." -- mt
 L["Show Shortest Path marks"] = "Shortest Path 표시 보기" -- mt
+L["Start a journey when you place a map pin."] = "지도 핀을 놓으면 여정을 시작합니다."
+L["Start a journey when you super-track a quest."] = "퀘스트를 집중 추적하면 여정을 시작합니다."
 L["Starts a journey when you place the game's map pin. The journey key still works when this is off."] =
 	"게임의 지도 핀을 놓으면 여정을 시작합니다. 이 옵션을 꺼도 여정 키는 사용할 수 있습니다."
 L["The travel action will update after combat."] = "전투가 끝나면 이동 행동이 갱신됩니다."
@@ -184,6 +194,7 @@ L["Rides to spend less time walking through %s (level %s)"] =
 	"이동 수단을 이용해 %s (레벨 %s)에서 걷는 구간을 줄임"
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"최소 레벨이 내 레벨보다 5 이상 높은 지역에서는 걷는 구간을 줄이며, 더 높을수록 더 줄입니다. 목적지가 그 지역에 있어도 적용됩니다." -- mt
+L["Turn off to clear your journey and stop planning."] = "끄면 여정을 지우고 경로 계산을 멈춥니다."
 L["Turn the world map to %s to see it."] = "%s 지역으로 세계 지도를 돌려 확인하십시오." -- mt
 L["Other Faction's Routes"] = "다른 진영의 노선"
 L["Plan journey"] = "여정 계획"
@@ -198,6 +209,7 @@ L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside whil
 L["Play a sound when you reach the goal"] = "목적지에 도착하면 소리 재생"
 L["Play a sound with alerts"] = "알림과 함께 소리 재생"
 L["Plays even with the game in the background."] = "게임이 백그라운드에 있어도 재생합니다."
+L["Point to the next step."] = "다음 단계를 가리킵니다."
 L["Portal to %s"] = "%s행 차원문"
 L["Portal trainer"] = "차원문 상급자"
 L["Portals"] = "차원문"
@@ -235,6 +247,8 @@ L["Show the compass"] = "나침반 표시"
 L["Show the flight to take"] = "탈 비행 경로 표시"
 L["Show Shortest Path's arrow and the game's navigation marker. TomTom's arrow has its own settings."] =
 	"Shortest Path의 화살표와 게임의 길 안내 표시를 보여줍니다. TomTom 화살표는 자체 설정을 따릅니다." -- mt
+L["Show the remaining steps and travel time."] = "남은 단계와 이동 시간을 표시합니다."
+L["Show the route on the world map"] = "세계 지도에 경로 표시"
 L["Show the time left under the compass"] = "나침반 아래에 남은 시간 표시"
 L["Show the way to your corpse"] = "시체까지 가는 길 표시"
 L["Shows over the nameplate of the NPC a Nearby services journey walks to."] =
@@ -245,6 +259,7 @@ L["Shows the arrow to drag anywhere; Shift-drag or the arrow keys nudge it. Righ
 	"화살표를 표시해 어디로든 끌 수 있습니다. Shift-끌기나 화살표 키로 미세 조정하고, 오른쪽 클릭하면 제자리로 돌아갑니다."
 L["Shows the compass to drag anywhere; Shift-drag or the arrow keys nudge it. Right-click it to put it back."] =
 	"나침반을 표시해 어디로든 끌 수 있습니다. Shift-끌기나 화살표 키로 미세 조정하고, 오른쪽 클릭하면 제자리로 돌아갑니다."
+L["Size of the direction arrow."] = "방향 화살표의 크기입니다."
 L["Sizes boat, lift, tram and portal icons on the world map."] =
 	"세계 지도의 배, 승강기, 지하철, 차원문 아이콘 크기를 조절합니다."
 L["Sizes flight master icons on the world map."] =
@@ -405,8 +420,10 @@ L["Show minimap trail"] = "미니맵 경로 표시" -- mt
 L["Draws the walking route on the minimap. With it off, the destination pin, arrow and tracker still guide you."] =
 	"미니맵에 도보 경로를 그립니다. 끄면 목적지 표식, 화살표, 추적기가 계속 안내합니다." -- mt
 L["Line to later stops"] = "이후 지점까지의 선" -- mt
+L["Draw straight lines for flights."] = "비행 구간을 직선으로 그립니다."
 L["Draws the legs after the current stop, faded, on the world map. Off, only the current leg and the pins stay."] =
 	"현재 이동 중인 구간 이후의 경로를 세계 지도에 흐리게 그립니다. 끄면 현재 구간만 그려지고 이후 지점의 표식은 그대로 남습니다." -- mt
+L["Go to the portal to %s"] = "%s행 차원문으로 이동"
 L["Gold"] = "금색"
 L["White"] = "흰색"
 L["Cyan"] = "청록색"
@@ -529,6 +546,9 @@ L["Arrival could not be confirmed. The farming tour has stopped."] =
 	"도착을 확인할 수 없어 채집 순회가 중지되었습니다." -- mt
 L["Your journey changed. The farming tour has stopped."] =
 	"여정이 변경되어 채집 순회가 중지되었습니다." -- mt
+L["No supported route to this destination."] = "이 목적지까지 지원되는 경로가 없습니다."
+L["No supported route. Showing the direction only."] = "지원되는 경로가 없습니다. 방향만 표시합니다."
+L["No tracked destination is available."] = "추적 중인 목적지가 없습니다."
 L["No walking route was found. The farming tour has stopped."] =
 	"도보 경로를 찾지 못해 채집 순회가 중지되었습니다." -- mt
 L["Walking map data is unavailable. The farming tour has stopped."] =
@@ -704,6 +724,8 @@ L["Shift-click: resume the RestedXP guide"] = "Shift 클릭: RestedXP 가이드 
 L["Follow FojjiCore's /way"] = "FojjiCore의 /way 따르기"
 L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
 	"FojjiCore가 /way를 처리하는 동안, 설정한 /way 지점마다 여기에서도 여정이 시작됩니다. FojjiCore는 자체 화살표와 경유지 목록을 유지합니다."
+L["Fly to the passage entrance"] = "통로 입구로 비행"
+L["Fly to the portal to %s"] = "%s행 차원문으로 비행"
 L["FojjiCore waypoint"] = "FojjiCore 경유지"
 L["Set with FojjiCore's /way."] = "FojjiCore의 /way로 설정됨."
 L["Show ground trail"] = "지면에 빛길 표시"
