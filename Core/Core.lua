@@ -306,14 +306,25 @@ local agreed = {}
 -- Each map's world corners: { continent, x and y at the top left, x and y at the bottom right }.
 local corners = {}
 
+local function Restricted(a, b)
+	return ns.RetailRead and (not canaccessvalue(a) or not canaccessvalue(b))
+end
+
 local function Corners(mapID)
 	if corners[mapID] == nil then
 		local continent, topLeft = C_Map.GetWorldPosFromMapPos(mapID, CreateVector2D(0, 0))
 		local other, bottomRight = C_Map.GetWorldPosFromMapPos(mapID, CreateVector2D(1, 1))
+		if Restricted(continent, other) or Restricted(topLeft, bottomRight) then
+			return
+		end
 		corners[mapID] = false
 		if continent and continent == other and topLeft and bottomRight then
 			local x0, y0 = topLeft:GetXY()
 			local x1, y1 = bottomRight:GetXY()
+			if Restricted(x0, y0) or Restricted(x1, y1) then
+				corners[mapID] = nil
+				return
+			end
 			if x0 ~= x1 and y0 ~= y1 then
 				corners[mapID] = { continent, x0, y0, x1, y1 }
 			end
@@ -344,8 +355,14 @@ function ns.ProjectToMap(point, mapID)
 		end
 	end
 	local uiMap, position = C_Map.GetMapPosFromWorldPos(point.map, CreateVector2D(point.x, point.y), mapID)
+	if Restricted(uiMap, position) then
+		return nil
+	end
 	if uiMap == mapID and position then
 		local clientX, clientY = position:GetXY()
+		if Restricted(clientX, clientY) then
+			return nil
+		end
 		if x and math.abs(clientX - x) < SAME_PLACE and math.abs(clientY - y) < SAME_PLACE then
 			agreed[mapID] = true
 		end
@@ -563,16 +580,7 @@ end
 
 ns.FormatCountdown = Model.FormatCountdown
 
-local frame = CreateFrame("Frame")
-frame:RegisterEvent("ADDON_LOADED")
-frame:SetScript("OnEvent", function(self, _, name)
-	if name ~= addonName then
-		return
-	end
-	self:UnregisterEvent("ADDON_LOADED")
-	ShortestPathForeverDB = ShortestPathForeverDB or {}
-	ns.db = ShortestPathForeverDB
-	ShortestPathForeverCharDB = ShortestPathForeverCharDB or {}
+local function ForeverDefaults()
 	for key, value in pairs(CHARACTER_DEFAULTS) do
 		if ShortestPathForeverCharDB[key] == nil then
 			ShortestPathForeverCharDB[key] = value
@@ -646,6 +654,24 @@ frame:SetScript("OnEvent", function(self, _, name)
 	-- Departure-time sharing is retired, and no other player's sighting can reach this save now. Clear the switch
 	-- once so an old save carries no dead setting.
 	rawset(ns.db, "share", nil)
+end
+
+local frame = CreateFrame("Frame")
+frame:RegisterEvent("ADDON_LOADED")
+frame:SetScript("OnEvent", function(self, _, name)
+	if name ~= addonName then
+		return
+	end
+	self:UnregisterEvent("ADDON_LOADED")
+	ShortestPathForeverDB = ShortestPathForeverDB or {}
+	ns.db = ShortestPathForeverDB
+	ShortestPathForeverCharDB = ShortestPathForeverCharDB or {}
+	if ns.RetailDefaults then
+		ns.charDB = ShortestPathForeverCharDB
+		ns.RetailDefaults()
+	else
+		ForeverDefaults()
+	end
 	-- ForeverCore keeps the shared error journal under `errors` and the debug log under `log` in this saved table, so
 	-- the report lists earlier sessions' errors and the lines that led to them after a /reload. Attach also merges
 	-- what the shared files saw before the saved variables arrived.
@@ -656,6 +682,10 @@ frame:SetScript("OnEvent", function(self, _, name)
 	end
 	pending = nil
 end)
+
+if ns.RetailRead then
+	return
+end
 
 -- Passive boat/lift motion need not fire player movement events. Keep sampling near a landing and
 -- through a ride; elsewhere movement/world events wake one shared clock rather than an idle ticker per listener.

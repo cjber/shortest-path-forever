@@ -97,6 +97,63 @@ _G["BINDING_NAME_CLICK ShortestPathForeverTravelToPinButton:LeftButton"] = L["Tr
 _G["BINDING_NAME_CLICK ShortestPathForeverTravelToTrackedQuestButton:LeftButton"] = L["Travel to my tracked quest"]
 _G["BINDING_NAME_CLICK ShortestPathForeverClearJourneyButton:LeftButton"] = L["Clear journey"]
 
+-- A modified click inserts a link into an open chat box; leave that click to Blizzard's own handlers.
+-- Both globals may be absent (older builds, the offline spec harness); guard the call so a missing
+-- one never errors inside a click handler.
+local function ChatBoxOpen()
+	local active = (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
+	return active ~= nil and active() ~= nil
+end
+
+-- Bindings.xml's CLICK bindings name these hidden buttons, so a key or a controller button reaches the same actions
+-- the map's journey click does. A hidden button takes a CLICK binding without drawing anything.
+---@param name string
+---@param onClick fun()
+local function Binding(name, onClick)
+	local button = CreateFrame("Button", name, UIParent)
+	button:SetSize(1, 1)
+	button:Hide()
+	button:SetScript("OnClick", onClick)
+end
+
+local function Bindings()
+	Binding("ShortestPathForeverTravelToPinButton", ns.JourneyToUserWaypoint)
+	Binding("ShortestPathForeverTravelToTrackedQuestButton", ns.JourneyToTrackedQuest)
+	Binding("ShortestPathForeverClearJourneyButton", ns.PlayerClear)
+end
+
+local Read = ns.RetailRead or function(value)
+	return value
+end
+
+-- The quest the player is tracking. The client's super-tracked quest is the ordinary answer, but a quest shown in the
+-- objective tracker is merely watched: the native menu only offers "Super Track Quest" for it. Falling back to the
+-- watch list, in tracker order, is what makes the tracked-quest binding reach the block the player sees.
+---@return number?
+local function TrackedQuestID()
+	local questID = Read(C_SuperTrack.GetSuperTrackedQuestID())
+	if questID and questID > 0 then
+		return questID
+	end
+	local count = C_QuestLog.GetNumQuestWatches and Read(C_QuestLog.GetNumQuestWatches()) or 0
+	for index = 1, count do
+		local getWatch = C_QuestLog.GetQuestIDForQuestWatchIndex
+		questID = getWatch and Read(getWatch(index))
+		if questID and questID > 0 then
+			return questID
+		end
+	end
+end
+
+if ns.RetailInput then
+	ns.TrackedQuestID = TrackedQuestID
+	ns.Init(function()
+		Bindings()
+		ns.RetailInput(ChatBoxOpen)
+	end)
+	return
+end
+
 -- The map whose quest pins include this quest, and those pins. A quest whose only pin is its start can name no map
 -- of its own (Dragonmaw Shinbones, 1846, whose objective is an item drop), so the map under the player is asked too.
 ---@param questID number
@@ -231,14 +288,6 @@ local function OnZone(point)
 	return not info or info.mapType > Enum.UIMapType.Continent
 end
 
--- A modified click inserts a link into an open chat box; leave that click to Blizzard's own handlers.
--- Both globals may be absent (older builds, the offline spec harness); guard the call so a missing
--- one never errors inside a click handler.
-local function ChatBoxOpen()
-	local active = (ChatFrameUtil and ChatFrameUtil.GetActiveWindow) or ChatEdit_GetActiveWindow
-	return active ~= nil and active() ~= nil
-end
-
 -- A spot on a map, as a map click with the journey key held or /way names it, with what to call it if anything.
 ---@param uiMapID integer
 ---@param x number
@@ -271,25 +320,6 @@ function ns.JourneyToUserWaypoint()
 		return false
 	end
 	return ns.JourneyToMapPoint(waypoint.uiMapID, position.x, position.y)
-end
-
--- The quest the player is tracking. The client's super-tracked quest is the ordinary answer, but a quest shown in the
--- objective tracker is merely watched: the native menu only offers "Super Track Quest" for it. Falling back to the
--- watch list, in tracker order, is what makes the tracked-quest binding reach the block the player sees.
----@return number?
-local function TrackedQuestID()
-	local questID = C_SuperTrack.GetSuperTrackedQuestID()
-	if questID and questID > 0 then
-		return questID
-	end
-	local count = C_QuestLog.GetNumQuestWatches and C_QuestLog.GetNumQuestWatches() or 0
-	for index = 1, count do
-		local getWatch = C_QuestLog.GetQuestIDForQuestWatchIndex
-		questID = getWatch and getWatch(index)
-		if questID and questID > 0 then
-			return questID
-		end
-	end
 end
 
 -- The quest the client is super-tracking, or the top tracked quest when none is, as the journey key on its tracker
@@ -726,17 +756,6 @@ local function QuestIDFromTrackerOwner(owner)
 	return owner.questID or owner.questId
 end
 
--- Bindings.xml's CLICK bindings name these hidden buttons, so a key or a controller button reaches the same actions
--- the map's journey click does. A hidden button takes a CLICK binding without drawing anything.
----@param name string
----@param onClick fun()
-local function Binding(name, onClick)
-	local button = CreateFrame("Button", name, UIParent)
-	button:SetSize(1, 1)
-	button:Hide()
-	button:SetScript("OnClick", onClick)
-end
-
 -- QuestieFrame buttons on both maps carry the spawn's zone and percentage coordinates (QuestieMap.lua).
 ---@return integer?, number?, number?
 local function QuestieIconSpot()
@@ -765,9 +784,7 @@ end
 
 ns.Init(function()
 	RememberFocused()
-	Binding("ShortestPathForeverTravelToPinButton", ns.JourneyToUserWaypoint)
-	Binding("ShortestPathForeverTravelToTrackedQuestButton", ns.JourneyToTrackedQuest)
-	Binding("ShortestPathForeverClearJourneyButton", ns.PlayerClear)
+	Bindings()
 	-- Questie owns Shift-click on its icons. While Shift is the journey key, Alt-click over a Questie icon plans
 	-- there through our own event frame, and Alt-click anywhere else is left alone. When Alt is chosen, that one key
 	-- plans everywhere, Questie icons included, and Shift no longer plans a journey. TomTom's map overlay passes

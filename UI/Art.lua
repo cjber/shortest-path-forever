@@ -59,6 +59,7 @@ local MODE_ATLAS = {
 	-- A waypoint line in the client's own quest tracker (Blizzard_QuestObjectiveTracker.xml's
 	-- QuestObjectiveWaypointLineTemplate, 26 by 34).
 	walk = "poi-traveldirections-arrow",
+	fly = "taxinode_neutral",
 	-- The stock ferry of a boat dock (32 by 32).
 	boat = "flightmasterferry",
 	-- The map's floor-change arrows (13 by 14), as UI/Map.lua draws a lift and the Deeprun Tram.

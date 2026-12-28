@@ -6,6 +6,10 @@ if ns.broken then
 end
 local L = ns.L
 
+local Read = ns.RetailRead or function(value)
+	return value
+end
+
 local USE_ITEM, CAST_SPELL = L["Use %s"], L["Cast %s"]
 
 -- The tracker and screen prompt name the same item or spell in the client's language. `formatPlace`, when the
@@ -22,10 +26,11 @@ function ns.TeleportAction(teleport, formatPlace)
 		end
 		return L["Ask %s for a portal to %s"]:format(teleport.partyMage, place), icon
 	end
-	local name = teleport.item and C_Item.GetItemNameByID(teleport.item)
-		or C_Spell.GetSpellName(teleport.spell)
+	local name = teleport.item and Read(C_Item.GetItemNameByID(teleport.item))
+		or Read(C_Spell.GetSpellName(teleport.spell))
 		or UNKNOWN
-	local icon = teleport.item and C_Item.GetItemIconByID(teleport.item) or (C_Spell.GetSpellTexture(teleport.spell))
+	local icon = teleport.item and Read(C_Item.GetItemIconByID(teleport.item))
+		or Read(C_Spell.GetSpellTexture(teleport.spell))
 	local action = teleport.equip and L["Equip %s, then use it when ready"] or teleport.item and USE_ITEM or CAST_SPELL
 	return action:format(name), icon
 end
@@ -36,6 +41,7 @@ local SCHEDULED = { boat = true, zeppelin = true, lift = true, tram = true }
 local STEP = {
 	walk = L["Walk to %s"],
 	flight = L["Fly to %s"],
+	fly = L["Fly to %s"],
 	boat = L["Boat to %s"],
 	zeppelin = L["Zeppelin to %s"],
 	lift = L["Lift to %s"],
@@ -102,7 +108,7 @@ function ns.LegStep(leg, formatPlace)
 	if party then
 		return string.format(L["Ask %s for a portal to %s"], party.partyMage, place)
 	end
-	return string.format(STEP[leg.mode], place)
+	return string.format(STEP[leg.travel or leg.mode], place)
 end
 
 -- Whole seconds as a countdown shows them, so totals add up to the times on screen.
@@ -125,7 +131,7 @@ end
 ---@return string
 function ns.LegTime(leg)
 	local text = ns.FormatCountdown(ns.LegSpan(leg))
-	if leg.estimated and leg.mode == "walk" then
+	if leg.travel == "fly" or leg.estimated and leg.mode == "walk" then
 		text = string.format(L["about %s"], text)
 	end
 	if leg.wait and leg.wait > 0 then
@@ -144,7 +150,7 @@ end
 function ns.JourneyEstimated(legs, index)
 	for legIndex = index, #legs do
 		local leg = legs[legIndex]
-		if leg.estimated and leg.mode == "walk" then
+		if leg.travel == "fly" or leg.estimated and leg.mode == "walk" then
 			return true
 		end
 	end
@@ -414,10 +420,16 @@ local WATER_HINT = 20
 ---@param spell number?
 ---@param formatPlace? fun(place: string): string
 ---@return string action, number? icon
-local function StepText(leg, spell, formatPlace)
+local function StepText(leg, spell, formatPlace, following)
 	local action, icon
 	if leg.teleport then
 		action, icon = ns.TeleportAction(leg.teleport, formatPlace)
+	elseif following and following.mode == "portal" and (leg.travel == "fly" or leg.mode == "passage") then
+		local place = ns.LegLabel(following)
+		local instruction = leg.travel == "fly" and L["Fly to the portal to %s"] or L["Go to the portal to %s"]
+		action = instruction:format(formatPlace and formatPlace(place) or place)
+	elseif leg.travel == "fly" and following and following.mode == "passage" then
+		action = L["Fly to the passage entrance"]
 	else
 		action = ns.LegStep(leg, formatPlace)
 	end
@@ -438,7 +450,7 @@ end
 ---@param leg SPFLeg
 ---@return string
 function ns.StepText(leg)
-	local _, spell = ns.JourneyWaterCost()
+	local spell = ns.JourneyWaterCost and (select(2, ns.JourneyWaterCost()))
 	return (StepText(leg, spell))
 end
 
@@ -454,19 +466,22 @@ function ns.StepRows(rows, plan, first, formatPlace, loading)
 	if plan.rideNote then
 		rows[#rows + 1] = { key = "ride-note", text = plan.rideNote, grey = true }
 	end
-	local _, spell = ns.JourneyWaterCost()
-	local unsynced = ns.UnsyncedFlightPointRows(plan)
-	local reminder = ns.NewFlightPathReminderRow(plan, first)
-	if reminder and not (unsynced[1] and reminder.key == "unknown-flight-path") then
-		rows[#rows + 1] = reminder
-	end
-	for _, row in ipairs(unsynced) do
-		rows[#rows + 1] = row
+	local spell = ns.JourneyWaterCost and (select(2, ns.JourneyWaterCost()))
+	if ns.UnsyncedFlightPointRows then
+		local unsynced = ns.UnsyncedFlightPointRows(plan)
+		local reminder = ns.NewFlightPathReminderRow(plan, first)
+		if reminder and not (unsynced[1] and reminder.key == "unknown-flight-path") then
+			rows[#rows + 1] = reminder
+		end
+		for _, row in ipairs(unsynced) do
+			rows[#rows + 1] = row
+		end
 	end
 	for index = first, #plan.legs do
 		local leg = plan.legs[index]
-		local action, icon = StepText(leg, spell)
-		local shown = formatPlace and StepText(leg, spell, formatPlace) or action
+		local following = ns.RetailRead and plan.legs[index + 1]
+		local action, icon = StepText(leg, spell, nil, following)
+		local shown = formatPlace and StepText(leg, spell, formatPlace, following) or action
 		-- The tracker draws the mode's mark and the time in its quieter colour.
 		local time = not loading and ns.LegTime(leg) or nil
 		local text = string.format("%d. %s%s", index, icon and ICON:format(icon) or "", action)
@@ -477,7 +492,7 @@ function ns.StepRows(rows, plan, first, formatPlace, loading)
 		rows[#rows + 1] = {
 			key = key,
 			text = text,
-			mode = leg.mode,
+			mode = leg.travel or leg.mode,
 			action = shown,
 			time = time,
 			icon = icon,

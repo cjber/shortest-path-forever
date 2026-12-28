@@ -177,6 +177,9 @@ end
 function ns.RetailPortalStatuses(portals)
 	local statuses, doorways = {}, {}
 	for _, portal in ipairs(portals) do
+		if ns.Path then
+			ns.Path.Checkpoint()
+		end
 		local status = PortalStatus(portal)
 		statuses[portal] = status
 		if status ~= DENY and not portal.choice then
@@ -203,29 +206,34 @@ end
 local source, transitions, candidates, offered
 function ns.RetailPortals()
 	if source ~= ns.Portals then
-		source, transitions, candidates, offered = ns.Portals, {}, {}, {}
-		for id, portal in ipairs(source) do
-			transitions[id] = portal
+		local all, selected = {}, {}
+		for id, portal in ipairs(ns.Portals) do
+			ns.Path.Checkpoint()
+			all[id] = portal
 		end
 		for _, passage in ipairs(ns.RetailPassages) do
-			transitions[#transitions + 1] = passage
+			all[#all + 1] = passage
 		end
 		local doors = {}
-		for _, portal in ipairs(transitions) do
+		for _, portal in ipairs(all) do
+			ns.Path.Checkpoint()
 			if portal.from.waypoint and portal.to.waypoint then
 				doors[Doorway(portal)] = true
 			end
 		end
-		for _, portal in ipairs(transitions) do
+		for _, portal in ipairs(all) do
+			ns.Path.Checkpoint()
 			if doors[Doorway(portal)] then
-				candidates[#candidates + 1] = portal
+				selected[#selected + 1] = portal
 			end
 		end
+		source, transitions, candidates, offered = ns.Portals, all, selected, {}
 	end
 	-- Preserve planner IDs and replace the immutable snapshot only when eligibility changes.
 	local statuses = ns.RetailPortalStatuses(candidates)
 	local current, changed = {}, false
 	for id, portal in ipairs(transitions) do
+		ns.Path.Checkpoint()
 		if statuses[portal] == ALLOW and portal.from.waypoint and portal.to.waypoint then
 			current[id] = portal
 		end

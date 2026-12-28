@@ -1,4 +1,4 @@
--- Load the Retail TOC after the dependency check, before the player APIs are available.
+-- Exercise the Retail planner in TOC order before player APIs are available.
 local env = setmetatable({}, { __index = _G })
 env.CreateFrame = function()
 	return { RegisterEvent = function() end, RegisterUnitEvent = function() end, SetScript = function() end }
@@ -8,11 +8,7 @@ local ns = { core = core }
 local function loadModule(addon, path)
 	setfenv(assert(loadfile(path)), env)("ShortestPathForever", addon)
 end
-for index, path in ipairs(dofile("tests/toc_fields.lua").load("ShortestPathForever.toc", "retail").files) do
-	if index > 2 then
-		loadModule(ns, path)
-	end
-end
+dofile("tests/retail_planner.lua")(env, ns)
 
 local secret = {}
 local function value(v)
@@ -90,6 +86,9 @@ local direct, first = plan(dorn, nearby)
 assert(#direct.legs == 1 and direct.legs[1].yards == 50 and direct.arrive == first.now + 50 / 36.4 * 1000)
 assert(not (direct.needsStart or direct.needsGoal or direct.charged) and #direct.pendingWalks == 0)
 flown(direct.legs[1])
+first.grounded = true
+assert(not ns.Planner.Plan(first), "a collected mount does not allow takeoff indoors")
+first.grounded = nil
 
 local stormwind = { map = 0, uiMapID = 84, x = -8800, y = 600 }
 local ironforge = { map = 0, uiMapID = 87, x = -4900, y = -950 }

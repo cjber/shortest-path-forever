@@ -291,6 +291,11 @@ function ns.RefreshJourneyPulse(shown)
 	end
 end
 
+if ns.RetailRoute then
+	ns.RetailRoute(Paint, COLORS, SetGoalArt)
+	return
+end
+
 -- One frame the size of the canvas that grows with the terrain (no scaling limits, the pin scale ignored), holding
 -- the route's strokes.
 ---@class SPFRoutePin : SPFCanvasPin

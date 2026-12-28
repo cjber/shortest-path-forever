@@ -735,7 +735,9 @@ function Strokes.Map(buffer, paths, view)
 	Begin(buffer, view.scale, view.small, view.stitched)
 	width, height = view.width, view.height
 	coverCount = 0
-	ns.Smooth.Begin(view.scale)
+	if ns.Smooth then
+		ns.Smooth.Begin(view.scale)
+	end
 	if view.clipLeft then
 		minX, maxX = math.max(minX, view.clipLeft), math.min(maxX, view.clipRight)
 		minY, maxY = math.max(minY, view.clipTop), math.min(maxY, view.clipBottom)
@@ -758,7 +760,7 @@ function Strokes.Map(buffer, paths, view)
 			later = 1
 		end
 		walked, entranceDistance = 0, nil
-		local points = ns.FlightLinePoints(path)
+		local points = ns.FlightLinePoints and ns.FlightLinePoints(path) or path.points
 		if view.tour and path.mode == "walk" then
 			local name = "near"
 			if view.loop then

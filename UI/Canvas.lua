@@ -5,6 +5,11 @@ if ns.broken then
 	return
 end
 
+if ns.RetailRead then
+	ns.Canvas = ns.core.MapCanvas
+	return
+end
+
 -- The addon's drawings on the world map (#158), on frames of its own and with nothing written into the map.
 --
 -- Forever's gamepad interface runs the map's Lua from secure code. Each frame MapCanvasMixin:UpdateGamepadCursor walks

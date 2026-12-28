@@ -9,9 +9,9 @@ end
 local Path = {}
 ns.Path = Path
 
--- Milliseconds of path work a frame. A slice overruns it by about half a millisecond, inside the 3 ms frame
--- rule (#1080).
-Path.budget = 2.5
+-- Allow half a millisecond between checks (#1080), inside Retail's 2.5 ms
+-- planning limit and Forever's 3 ms frame limit.
+Path.budget = ns.RetailRead and 2 or 2.5
 Path.clock = debugprofilestop or function()
 	return os.clock() * 1000
 end
@@ -24,8 +24,11 @@ function Path.Deadline(limit)
 end
 
 function Path.Checkpoint()
-	if not quiet and deadline < math.huge and Path.clock() > deadline then
-		coroutine.yield()
+	if not quiet and deadline < math.huge then
+		local now = Path.clock()
+		if now > deadline or ns.RetailRead and now == deadline then
+			coroutine.yield()
+		end
 	end
 end
 
