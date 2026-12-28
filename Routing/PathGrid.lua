@@ -424,6 +424,66 @@ local function decodeTerrain(s)
 	return out
 end
 
+-- Most nodes' link lists repeat: the same steps from the same floor layer read the same entries. A decoded cluster
+-- shares one list per sequence, sized exactly, with every other cluster still holding it; nothing writes to a
+-- list once published. Weak values let a list go with the last cluster that reads it.
+local WEAK = { __mode = "v" }
+local shared = setmetatable({}, WEAK)
+-- Scratch for a cluster's links while they arrive in no node order: each node's entries form a ring through
+-- `after`, and the outer table holds the ring's last index until the lists are built. A decode yields, so each
+-- takes its own; a decode that is dropped just loses it.
+local spare
+
+local function takeRings()
+	local rings = spare or { entry = {}, after = {}, list = {} }
+	spare, rings.n = nil, 0
+	return rings
+end
+
+local function ringAdd(rings, into, node, value)
+	local n = rings.n + 1
+	rings.n = n
+	rings.entry[n] = value
+	local after, last = rings.after, into[node + 1]
+	if last then
+		after[n], after[last] = after[last], n
+	else
+		after[n] = n
+	end
+	into[node + 1] = n
+end
+
+local function publish(rings, into)
+	local entry, after, list, done = rings.entry, rings.after, rings.list, 0
+	for key, last in pairs(into) do
+		done = done + 1
+		if done % 256 == 0 then
+			slice()
+		end
+		local i, count, hash = after[last], 0, 0
+		while true do
+			count = count + 1
+			list[count] = entry[i]
+			hash = (hash * 131 + entry[i]) % 2147483647
+			if i == last then
+				break
+			end
+			i = after[i]
+		end
+		local found, same = shared[hash], 1
+		if found and #found == count then
+			while same <= count and found[same] == list[same] do
+				same = same + 1
+			end
+		end
+		if same <= count then
+			found = { unpack(list, 1, count) }
+			shared[hash] = found
+		end
+		into[key] = found
+	end
+end
+
 -- Format 2 links: a step both ways take is a bit in a node's step mask, resolved to the surface in that direction
 -- nearest the node's height, exactly as format 1 writes it; every other link is one record per direction, either a
 -- step [node(3) direction(1) layer(1)], the direction + 8 when only that way takes it, or a drop
@@ -440,18 +500,11 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 	local C, N = st.C, st.C * st.C
 	local back, fmt = {}, st.fmt
 	local columns = byte(s, 1) == 58 -- packed format 4 floor prefix
-	local function add(into, node, entry)
-		local list = into[node + 1]
-		if list then
-			list[#list + 1] = entry
-		else
-			into[node + 1] = { entry }
-		end
-	end
+	local rings = takeRings()
 	local function link(node, dx, dy, layer, cost, both, free, target, walk)
 		local flag = (free and FREE or 0) + (walk and WALK or 0)
 		local entry = dx + 8 + 16 * (dy + 8) + 256 * (layer + 1) + 16384 * cost + flag
-		add(links, node, entry)
+		ringAdd(rings, links, node, entry)
 		local cell = node < N and node or at[node + 1]
 		if target == nil then
 			local tx, ty = floor(cell / C) + dx, cell % C + dy
@@ -465,10 +518,10 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 		end
 		local source = node < N and 1 or node - at[-(cell + 1)] + 2
 		local mirror = -dx + 8 + 16 * (-dy + 8) + 256 * source + 16384 * cost + flag
-		add(back, target, mirror)
+		ringAdd(rings, back, target, mirror)
 		if both then
-			add(links, target, mirror)
-			add(back, node, entry)
+			ringAdd(rings, links, target, mirror)
+			ringAdd(rings, back, node, entry)
 		end
 	end
 	local at_step
@@ -665,6 +718,9 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 	if columns then
 		at_drop = at_drop + 7 * drops
 	end
+	publish(rings, links)
+	publish(rings, back)
+	spare = rings
 	if fmt >= 4 and byte(s, at_drop) == 64 then -- nodes that stand off their cell's centre
 		local count, node = num(s, at_drop + 1, 3), 0
 		local nodes, stands = {}, {}
@@ -1766,61 +1822,98 @@ end
 
 -- RoadEdges.lua's edge ratios for cluster k: a default run is "=" and its length in two base64 symbols, any other
 -- edge is four symbols (preference and real ratio for walking, then for water walking). A ratio q is
--- 1 + q / 63 * (limit - 1), where limit is the factor the set was baked at.
-local function decodeRoadEdges(st, k, strong)
-	local baked, limit = ns.RoadEdges, OFFROAD
-	if strong then
-		baked, limit = ns.RoadEdgesStrong, ROAD_MAX
-	end
-	local list = baked and baked[st.map]
-	local s = list and list[k + 1]
-	local ratios, e = {}, 0
-	if not s then
-		return ratios
-	end
-	local choice, real = defaultRatios(strong)
-	local pos = 1
-	while pos <= #s do
-		if byte(s, pos) == 61 then -- "="
-			local n = num(s, pos + 1, 2)
-			pos = pos + 3
-			for _ = 1, n do
-				e = e + 1
-				ratios[e * 4 - 3], ratios[e * 4 - 2] = choice, real
-				ratios[e * 4 - 1], ratios[e * 4] = choice, real
+-- 1 + q / 63 * (limit - 1), where limit is the factor the set was baked at. An entrance's edges start at a
+-- position in that string and, inside a default run, some edges into it: start = position * 4096 + edges used.
+local function roadStarts(s, degree)
+	local starts, pos, used = {}, 1, 0
+	for i = 1, #degree do
+		starts[i] = pos * 4096 + used
+		local left = degree[i]
+		while left > 0 and pos <= #s do
+			if byte(s, pos) == 61 then -- "="
+				local run = num(s, pos + 1, 2) - used
+				if left < run then
+					used, left = used + left, 0
+				else
+					pos, used, left = pos + 3, 0, left - run
+				end
+			else
+				pos, left = pos + 4, left - 1
 			end
-		else
-			local a, b, c, d = B64[byte(s, pos)], B64[byte(s, pos + 1)], B64[byte(s, pos + 2)], B64[byte(s, pos + 3)]
-			pos = pos + 4
-			e = e + 1
-			ratios[e * 4 - 3] = 1 + a / 63 * (limit - 1)
-			ratios[e * 4 - 2] = 1 + b / 63 * (limit - 1)
-			ratios[e * 4 - 1] = 1 + c / 63 * (limit - 1)
-			ratios[e * 4] = 1 + d / 63 * (limit - 1)
 		end
 	end
-	return ratios
+	return starts
+end
+
+-- An entrance with nothing but default edges reads the same ratios as every other one with as many.
+local defaults = { [true] = {}, [false] = {} }
+
+local function entranceRatios(s, start, count, limit, strong)
+	local choice, real = defaultRatios(strong)
+	local pos, used = floor(start / 4096), start % 4096
+	local r
+	for e = 1, count do
+		local a, b, c, d
+		if pos <= #s then
+			if byte(s, pos) == 61 then
+				used = used + 1
+				if used == num(s, pos + 1, 2) then
+					pos, used = pos + 3, 0
+				end
+			else
+				a, b, c, d = B64[byte(s, pos)], B64[byte(s, pos + 1)], B64[byte(s, pos + 2)], B64[byte(s, pos + 3)]
+				pos = pos + 4
+			end
+		end
+		if a and not r then
+			r = {}
+			for j = 1, e - 1 do
+				r[j * 4 - 3], r[j * 4 - 2], r[j * 4 - 1], r[j * 4] = choice, real, choice, real
+			end
+		end
+		if r then
+			r[e * 4 - 3] = a and 1 + a / 63 * (limit - 1) or choice
+			r[e * 4 - 2] = b and 1 + b / 63 * (limit - 1) or real
+			r[e * 4 - 1] = c and 1 + c / 63 * (limit - 1) or choice
+			r[e * 4] = d and 1 + d / 63 * (limit - 1) or real
+		end
+	end
+	if r then
+		return r, false
+	end
+	local same = defaults[strong][count]
+	if not same then
+		same = {}
+		for e = 1, count do
+			same[e * 4 - 3], same[e * 4 - 2], same[e * 4 - 1], same[e * 4] = choice, real, choice, real
+		end
+		defaults[strong][count] = same
+	end
+	return same, true
 end
 
 -- An entrance's edge ratios, aligned with adjacent(st, id): for edge e, the preference and real ratio with normal
 -- swimming, then with water walking. With strong set, the walks chosen at ROAD_MAX, and false for an edge whose 1.5
--- walk serves there too.
+-- walk serves there too. The result may be shared: read it only.
 local function roadEdges(st, id, strong)
+	strong = strong and true or false
 	local k = floor(id / 4096)
 	local cache = strong and st.roadStrong or st.roadEdges
 	local data = cache[k]
 	if not data then
 		nodesOf(st, k)
-		-- Edge offsets come from the degrees: no entrance's edges are decoded to find another's ratios.
-		data = { ratios = decodeRoadEdges(st, k, strong), at = {}, byId = {} }
-		local degree, offset = st.outDeg[k], 0
-		for i = 1, degree and #degree or 0 do
-			data.at[i] = offset
-			offset = offset + degree[i]
+		-- Each entrance's place comes from the degrees: no entrance's edges are decoded to find another's ratios.
+		local baked = ns.RoadEdges
+		if strong then
+			baked = ns.RoadEdgesStrong
 		end
+		local list = baked and baked[st.map]
+		local degree = st.outDeg[k]
+		local s = list and list[k + 1] or ""
+		data = { s = s, starts = roadStarts(s, degree or {}), byId = {} }
 		if degree then
 			cache[k] = data
-			charge(st, k, arrayBytes(#data.ratios) + arrayBytes(#data.at))
+			charge(st, k, arrayBytes(#data.starts))
 		end
 	end
 	local cached = data.byId[id]
@@ -1828,20 +1921,12 @@ local function roadEdges(st, id, strong)
 		return cached
 	end
 	local adj = adjacent(st, id)
-	local base = data.at[id % 4096 + 1] or 0
-	local choice, real = defaultRatios(strong)
-	local r = {}
-	for e = 1, #adj / 3 do
-		local j = (base + e) * 4
-		r[e * 4 - 3] = data.ratios[j - 3] or choice
-		r[e * 4 - 2] = data.ratios[j - 2] or real
-		r[e * 4 - 1] = data.ratios[j - 1] or choice
-		r[e * 4] = data.ratios[j] or real
-	end
+	local start = data.starts[id % 4096 + 1] or 4096
+	local r, common = entranceRatios(data.s, start, #adj / 3, strong and ROAD_MAX or OFFROAD, strong)
 	-- Reading the edges may have released the cluster's graph, and these ratios with it.
 	if cache[k] == data then
 		data.byId[id] = r
-		charge(st, k, 64 + arrayBytes(#r))
+		charge(st, k, common and 64 or 64 + arrayBytes(#r))
 	end
 	return r
 end
@@ -3138,7 +3223,7 @@ end
 
 -- With no search queued, drop decoded grids and local trees; exact endpoint costs stay.
 local function Idle()
-	holds = {}
+	holds, spare, shared = {}, nil, setmetatable({}, WEAK)
 	for map, st in pairs(states) do
 		for _, entry in ipairs(st.endTrees or {}) do
 			entry.tree = nil
@@ -3164,7 +3249,7 @@ local function Idle()
 end
 
 local function Reset()
-	holds = {}
+	holds, spare, shared = {}, nil, setmetatable({}, WEAK)
 	for map, st in pairs(states) do
 		-- The costs stay; the local search trees behind them are only for drawing a walk, and go with the grids.
 		for _, entry in pairs(st.ends) do
@@ -3325,8 +3410,14 @@ function Path.IsLoaded(map)
 		or (data ~= nil and data.packed == nil)
 end
 
+-- The link scratch grows to the largest cluster decoded; a drained queue gives it up.
+local function DropScratch()
+	spare = nil
+end
+
 ---@class SPFPathGrid
 ns.PathGrid = {
+	DropScratch = DropScratch,
 	clock = clock,
 	tick = tick,
 	slice = slice,

@@ -66,11 +66,41 @@ for _, id in ipairs(nodes) do
 	end
 end
 assert(#nodes > 1 and decoded == 1, decoded .. " entrances decoded to read one entrance's ratios")
-local offset = 0
-for i, id in ipairs(nodes) do
-	assert(st.roadEdges[k].at[i] == offset, "entrance " .. i .. " reads another entrance's ratios")
-	assert(st.roadStrong[k].at[i] == offset, "entrance " .. i .. " reads another entrance's strong ratios")
-	offset = offset + #Grid.adjacent(st, id) / 3
+-- The whole cluster's ratios read in order, to check that each entrance starts at its own.
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function digit(s, i)
+	return B64:find(s:sub(i, i), 1, true) - 1
+end
+for _, set in ipairs({
+	{ baked = ns.RoadEdges, limit = Grid.OFFROAD, choice = Grid.OFFROAD, real = 1 },
+	{ baked = ns.RoadEdgesStrong, limit = Grid.ROAD_MAX, choice = false, real = false, strong = true },
+}) do
+	local s, expected, pos = set.baked[0][k + 1] or "", {}, 1
+	while pos <= #s do
+		if s:sub(pos, pos) == "=" then
+			for _ = 1, digit(s, pos + 1) * 64 + digit(s, pos + 2) do
+				expected[#expected + 1] = { set.choice, set.real, set.choice, set.real }
+			end
+			pos = pos + 3
+		else
+			local edge = {}
+			for j = 1, 4 do
+				edge[j] = 1 + digit(s, pos + j - 1) / 63 * (set.limit - 1)
+			end
+			expected[#expected + 1], pos = edge, pos + 4
+		end
+	end
+	local e = 0
+	for i, id in ipairs(nodes) do
+		local ratios = Grid.roadEdges(st, id, set.strong)
+		for first = 0, #Grid.adjacent(st, id) / 3 * 4 - 4, 4 do
+			e = e + 1
+			local edge = expected[e] or { set.choice, set.real, set.choice, set.real }
+			for j = 1, 4 do
+				assert(ratios[first + j] == edge[j], "entrance " .. i .. " reads another entrance's ratios")
+			end
+		end
+	end
 end
 assert(#strong == #Grid.adjacent(st, nodes[#nodes]) / 3 * 4, "strong ratios cover every edge")
 for i = 1, #strong do
