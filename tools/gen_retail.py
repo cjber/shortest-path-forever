@@ -36,7 +36,7 @@ TABLES = (
 PORTALS = {
     84: (4, 11, 12, 14, 15, 19, 23, 29, 31, 34, 35, 39, 156, 158, 198, 219, 246, 250, 251, 252, 254, 265, 300, 353),
     85: (75, 77, 79, 85, 88, 91, 94, 97, 101, 102, 104, 108, 137, 153, 160, 200, 211, 221, 241, 264, 299, 351),
-    2339: (266, 267, 309, 312),
+    2339: (266, 267, 293, 309, 312),
     2393: (350, 354, 368, 369, 374, 401, 402),
     371: (5, 100),
     249: (6, 80),
@@ -51,7 +51,7 @@ PORTALS = {
     122: (22,),
     62: (25, 27, 33, 256),
     57: (157,),
-    588: (26, 56, 57, 89, 110, 116, 117),
+    588: (26, 56, 57, 89, 110),
     87: (28, 41),
     630: (30, 93),
     1161: (32, 127, 145),
@@ -67,7 +67,6 @@ PORTALS = {
     88: (98,),
     81: (99, 144),
     2070: (109, 238, 239, 240),
-    525: (114, 115),
     1355: (126, 128, 130),
     74: (154, 155),
     117: (161, 210, 242),
@@ -88,7 +87,7 @@ PORTALS = {
     107: (313,),
     942: (316,),
     2024: (317,),
-    2255: (318,),
+    2255: (292, 318),
     1536: (319,),
     42: (335,),
     702: (336,),
@@ -99,7 +98,6 @@ PORTALS = {
     726: (349,),
     2352: (359,),
     2351: (360,),
-    719: (362,),
     2413: (366, 373),
     2405: (367, 372, 378, 393, 395),
     95: (370,),
@@ -116,9 +114,9 @@ PASSAGES = {
     2133: (224, 228, 229),
     2024: (226,),
     2214: (269, 277, 289, 291),
-    2339: (270, 293, 294),
+    2339: (270, 294),
     2215: (276, 280, 281),
-    2255: (278, 279, 290, 292),
+    2255: (278, 279, 290),
     2413: (383,),
     2395: (384,),
     2509: (385, 387, 388),
@@ -131,10 +129,23 @@ TRANSITIONS = {
     for edge in edges
 }
 
+# Destination UiMap of the way back, for the edges flagged as two-way.
+TWO_WAY = 2
+RETURNS = {24: 84, 49: 84, 90: 588, 92: 588, 271: 70, 272: 115, 273: 32, 342: 831, 343: 831}
+
+# The player picks the destination at Argus's Navigation Console. Any other doorway shared by several edges leads
+# wherever the server decides.
+CHOICES = {342, 343, 345}
+
 # 83 starts inside Orgrimmar, 257 lands in Lordaeron, 338 in Netherlight Temple and 363 at its own start.
+# 114 to 117 are the Horde side of the Dark Portal, but start from its Alliance-only node.
+# 194 to 203 leave Oribos for a covenant zone with no transport named, and two of them name the wrong zone.
+# The condition on 362 lets every class into the Demon Hunter hall.
 # fmt: off
 EXCLUSIONS = {
-    "conflicting endpoints": {83, 257, 338, 363},
+    "conflicting endpoints": {83, *range(114, 118), 257, 338, 363},
+    "class hall without a class gate": {362},
+    "unnamed Oribos link": {194, 195, 202, 203},
     "temporary node": {73},
     "other transport": {
         38, *range(42, 49), 51, 52, 53, 106, 107, 111, 112, 113, 118, 123, 135, 136,
@@ -168,8 +179,8 @@ GROUPS = {
     "AuraSpell": "aura",
     "Area": "area",
 }
-# Time events that have already happened. No client API reads them. 2124 is Midnight's launch: with the
-# expansion and the faction, it is all that gates the Silvermoon portals in Stormwind and Orgrimmar.
+# Time events that have already happened. No client API reads them. 2124 is inferred to be Midnight's launch:
+# with the expansion and the faction, it is all that gates the live Silvermoon portals in both capitals.
 PASSED_EVENTS = {2124}
 PREDICATES = {
     8: "aura",
@@ -358,9 +369,6 @@ def point(node, location):
         "x": float(location["Pos_0"]),
         "y": float(location["Pos_1"]),
         "z": float(location["Pos_2"]),
-        "node": int(node["ID"]),
-        "volume": int(node["WaypointMapVolumeID"]),
-        "flags": int(node["Flags"]),
         "condition": int(node["PlayerConditionID"]),
     }
 
@@ -369,7 +377,7 @@ def generate(tables):
     compiler = Compiler(tables)
     nodes = tables["WaypointNode"]
     locations = tables["WaypointSafeLocs"]
-    portals, report = [], defaultdict(list)
+    portals, report, seen = [], defaultdict(list), []
     for key, edge in sorted(tables["WaypointEdge"].items()):
         start, end = (nodes.get(int(edge[k])) for k in ("Start", "End"))
         if start and not int(start["SafeLocID"]):
@@ -399,19 +407,30 @@ def generate(tables):
             report["missing condition"].append((key, exc.args[0]))
             continue
         kind, ui_map = TRANSITIONS[key]
-        portals.append(
-            {
-                "edge": key,
-                "kind": kind,
-                "uiMapID": ui_map,
-                "name": tables["UiMap"][ui_map]["Name_lang"],
-                "from": point(start, source),
-                "to": point(end, target),
-                "seconds": 5,
-                "flags": int(edge["Flags"]),
-                "condition": int(edge["PlayerConditionID"]),
-            }
-        )
+        here, there = point(start, source), point(end, target)
+        gate = int(edge["PlayerConditionID"])
+        if (here, there, gate) in seen:
+            report["duplicate"].append(key)
+            continue
+        seen.append((here, there, gate))
+        ways = [(ui_map, here, there)]
+        if int(edge["Flags"]) & TWO_WAY:
+            ways.append((RETURNS[key], there, here))
+            report["way back"].append(key)
+        for destination, origin, landing in ways:
+            portals.append(
+                {
+                    "edge": key,
+                    "kind": kind,
+                    "uiMapID": destination,
+                    "name": tables["UiMap"][destination]["Name_lang"],
+                    "from": origin,
+                    "to": landing,
+                    "seconds": 5,
+                    "condition": gate,
+                    **({"choice": True} if key in CHOICES else {}),
+                }
+            )
         report[kind].append(key)
     races = {
         k: int(r["PlayableRaceBit"])

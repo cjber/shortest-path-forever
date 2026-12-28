@@ -146,13 +146,41 @@ function ns.RetailCondition(id)
 	return Evaluate({ "pc", id }, {})
 end
 
-function ns.RetailPortalStatus(portal)
-	if not portal or not portal.from or not portal.to then
-		return UNKNOWN
-	end
+local function SamePlace(a, b)
+	return a.map == b.map and a.x == b.x and a.y == b.y and a.z == b.z
+end
+
+local function PortalStatus(portal)
 	local edge, source, target = portal.condition, portal.from.condition, portal.to.condition
 	if edge == source and edge == target then
 		return ns.RetailCondition(edge)
 	end
 	return Evaluate({ "and", { "pc", edge }, { "pc", source }, { "pc", target } }, {})
+end
+
+-- One doorway can hold several portals, and only the server knows which one takes the player. When more than one
+-- landing is still possible, none of them can be promised.
+function ns.RetailPortalStatuses(portals)
+	local statuses, doorways = {}, {}
+	for _, portal in ipairs(portals) do
+		local status = PortalStatus(portal)
+		statuses[portal] = status
+		if status ~= DENY and not portal.choice then
+			local from = portal.from
+			local key = table.concat({ from.map, from.x, from.y, from.z }, ":")
+			doorways[key] = doorways[key] or {}
+			table.insert(doorways[key], portal)
+		end
+	end
+	for _, rivals in pairs(doorways) do
+		for _, portal in ipairs(rivals) do
+			if not SamePlace(portal.to, rivals[1].to) then
+				for _, rival in ipairs(rivals) do
+					statuses[rival] = UNKNOWN
+				end
+				break
+			end
+		end
+	end
+	return statuses
 end

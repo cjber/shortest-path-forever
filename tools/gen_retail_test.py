@@ -12,7 +12,7 @@ CSV = {
     "WaypointEdge": f"""ID,Start,End,Flags,PlayerConditionID,{COST}
 57,85,86,0,3,30
 56,85,86,0,2,30
-54,86,85,2,0,0
+54,86,85,0,0,0
 55,85,87,0,0,30
 58,85,86,0,99,30
 59,85,88,0,0,30
@@ -24,6 +24,8 @@ CSV = {
 73,85,86,0,0,1
 38,85,86,0,0,1
 66,85,86,0,0,1
+49,85,86,3,1,1
+110,85,86,0,3,1
 """,
     "WaypointNode": """ID,SafeLocID,PlayerConditionID,Flags,WaypointMapVolumeID
 85,9,1,68,8
@@ -36,7 +38,7 @@ CSV = {
 9,0,-3.5,2,4
 10,1116,1,9,-11
 """,
-    "UiMap": "ID,Name_lang\n588,Ashran\n17,Blasted Lands\n",
+    "UiMap": "ID,Name_lang\n84,Stormwind City\n588,Ashran\n17,Blasted Lands\n",
     "PlayerCondition": """ID,Flags,RaceMasks_0,RaceMasks_1,ModifierTreeID,SpellID_0,SpellID_1,SpellLogic
 1,1,-2147483648,-1,0,0,0,0
 2,513,0,0,20,0,0,0
@@ -75,7 +77,12 @@ def tables(reverse=False):
 class RetailTest(unittest.TestCase):
     def test_partition_and_direction(self):
         portals, records, races, report = generate(tables())
-        self.assertEqual([p["edge"] for p in portals], [54, 56, 57])
+        self.assertEqual([p["edge"] for p in portals], [49, 49, 54, 56, 57])
+        there, back = portals[:2]
+        self.assertEqual((there["from"], there["to"]), (back["to"], back["from"]))
+        self.assertEqual(report["way back"], [49])
+        self.assertEqual(report["duplicate"], [110])
+        portals = portals[2:]
         self.assertEqual([p["condition"] for p in portals], [0, 2, 3])
         self.assertEqual(portals[0]["from"], portals[1]["to"])
         self.assertEqual(portals[1]["from"], portals[2]["from"])
@@ -93,7 +100,7 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(report["other transport"], [38])
         self.assertEqual(report["waypoint connector"], [66])
         self.assertEqual(report["spell-created"], [(168, 89, 3561, 10059)])
-        self.assertEqual(sum(map(len, report.values())), 14)
+        self.assertEqual(sum(map(len, report.values())), 17)
         self.assertEqual(set(records), {1, 2, 3, 6})
         self.assertEqual(races, {34: 11, 95: 32})
 

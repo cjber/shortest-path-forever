@@ -124,11 +124,29 @@ check({ "faction", "Horde" }, unknown)
 check({ "not", { "quest", 1 } }, unknown)
 check({ "spell", 1 }, unknown)
 ns.RetailConditions[-1] = nil
-local portal = { condition = 0, from = { condition = 0 }, to = { condition = 999999 } }
-assert(ns.RetailPortalStatus(portal) == unknown)
-portal.from.condition = 120899
 env.UnitFactionGroup = value("Alliance")
-assert(ns.RetailPortalStatus(portal) == denied)
+local function place(x, condition)
+	return { map = 0, x = x, y = 0, z = 0, condition = condition or 0 }
+end
+local function doorway(x, condition, choice)
+	return { condition = 0, from = place(0, condition), to = place(x), choice = choice }
+end
+local function statuses(...)
+	local result, list = ns.RetailPortalStatuses({ ... }), {}
+	for i, portal in ipairs({ ... }) do
+		list[i] = result[portal]
+	end
+	return table.concat(list, " ")
+end
+local gated = { condition = 0, from = place(0), to = place(1, 999999) }
+assert(statuses(gated) == "unknown")
+gated.from.condition = 120899
+assert(statuses(gated) == "denied")
+assert(statuses(doorway(1), doorway(1)) == "allowed allowed", "the same landing is no conflict")
+assert(statuses(doorway(1), doorway(2)) == "unknown unknown", "two possible landings promise neither")
+assert(statuses(doorway(1), doorway(2, 999999)) == "unknown unknown", "an unread rival still counts")
+assert(statuses(doorway(1), doorway(2, 120899)) == "allowed denied", "a denied rival does not")
+assert(statuses(doorway(1, 0, true), doorway(2, 0, true)) == "allowed allowed", "the player picks at a console")
 
 -- CampaignXQuestLine -> QuestLineXQuest for campaigns 312 and 270. Other completion history is unavailable.
 local done = {}
@@ -154,23 +172,25 @@ local function profile(faction, race, expectedAllowed, expectedDenied, expectedU
 	env.UnitFactionGroup = value(faction)
 	env.UnitRace = identity(race)
 	local counts = { allowed = 0, denied = 0, unknown = 0 }
-	local statuses = {}
+	local read, byEdge, seen = ns.RetailPortalStatuses(ns.Portals), {}, {}
 	for _, edge in ipairs(ns.Portals) do
-		assert(not statuses[edge.edge])
-		local status = ns.RetailPortalStatus(edge)
+		local way = edge.edge .. ":" .. edge.from.map .. ":" .. edge.from.x
+		assert(not seen[way])
+		seen[way] = true
+		local status = read[edge]
 		counts[status] = counts[status] + 1
-		statuses[edge.edge] = status
+		byEdge[edge.edge] = byEdge[edge.edge] or status
 		if status == unknown and arg and arg[1] == "--report" then
 			print(faction, edge.edge, edge.from.condition, edge.condition, edge.to.condition)
 		end
 	end
 	print(faction, "allowed", counts.allowed, "denied", counts.denied, "unknown", counts.unknown)
 	assert(counts.allowed == expectedAllowed and counts.denied == expectedDenied and counts.unknown == expectedUnknown)
-	return statuses
+	return byEdge
 end
 
-local alliance = profile("Alliance", 1, 88, 83, 63)
-local horde = profile("Horde", 2, 72, 90, 72)
+local alliance = profile("Alliance", 1, 87, 82, 66)
+local horde = profile("Horde", 2, 69, 90, 76)
 for _, id in ipairs({ 265, 267 }) do
 	assert(alliance[id] == allowed and horde[id] == denied)
 end
@@ -182,5 +202,16 @@ for _, id in ipairs({ 350, 351 }) do
 end
 for _, id in ipairs({ 353, 354 }) do
 	assert(alliance[id] == allowed and horde[id] == denied)
+end
+assert(alliance[362] == nil, "the Demon Hunter hall has no class gate in the data")
+assert(alliance[367] == denied and alliance[378] == allowed)
+env.C_QuestLog.IsQuestFlaggedCompleted = function(id)
+	return id ~= 86510 and completed(id)
+end
+local split = ns.RetailPortalStatuses(ns.Portals)
+for _, edge in ipairs(ns.Portals) do
+	if edge.edge == 367 or edge.edge == 378 then
+		assert(split[edge] == unknown, "finished on the account but not on this character, either landing is possible")
+	end
 end
 print("retail_conditions_spec: ok")
