@@ -140,7 +140,7 @@ function ns.RefreshFojjiCore()
 	end
 end
 
-ns.OnJourneyClearReleased(Start)
+ns.OnJourneyClearReleased(Start, true)
 
 -- A pick, stop or clear by the player is later than a point still waiting.
 hooksecurefunc(ns, "PlayerRequest", function() -- taint-ok: Shortest Path owns this addon table.

@@ -752,10 +752,11 @@ end
 -- a guide's bridge waypoint takes the guide's stop over, except while a corpse run has it waiting. A restore of a
 -- waypoint the player turned down is not followed.
 ---@param uid TomTomWaypoint?
-local function FollowEarlier(uid)
+---@param replace? boolean it was set after the journey's place was picked
+local function FollowEarlier(uid, replace)
 	local tomtom = hooked
 	local handover = uid and GuideStop(uid) and not (ns.Corpse and ns.Corpse.Active())
-	if uid and tomtom and (not ns.JourneyGoal() or handover) and not TurnedDown(uid) then
+	if uid and tomtom and (replace or not ns.JourneyGoal() or handover) and not TurnedDown(uid) then
 		local valid = tomtom.IsValidWaypoint
 		if type(valid) ~= "function" or valid(tomtom, uid) then
 			Follow(uid)
@@ -894,9 +895,10 @@ ns.OnJourneyClearReleased(function()
 	if uid then
 		RouteToWaypoint(uid, uid[1], uid[2], uid[3], uid.title)
 	else
-		FollowEarlier(waiting)
+		-- A pick empties `waiting`, so this waypoint is the later request; a guide's own step still gives way.
+		FollowEarlier(waiting, waiting ~= nil and waiting.source ~= "RXPGuides")
 	end
-end)
+end, true)
 
 -- A pick, stop or clear by the player is later than anything waiting for combat to end.
 hooksecurefunc(ns, "PlayerRequest", function() -- taint-ok: Shortest Path owns this addon table.

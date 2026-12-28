@@ -182,6 +182,24 @@ do
 		"next resumes"
 	)
 
+	-- A stop finished by hand on the way in stays finished.
+	local hand, hn, happi, hstate = instanceRig("none", 0)
+	hand.move({ map = 1, x = 0, y = 0, z = 0 })
+	assert(happi.NavigateRoute("Guide", {
+		{ map = 1, x = 0.55, y = 0.5, title = "One" },
+		{ map = 1, x = 0.6, y = 0.5, title = "Two" },
+	}))
+	hand.path.settle()
+	while hn.JourneyGoal().label == "One" and hn.SkipJourneyStep() do
+		hstate.skipped = true
+	end
+	hstate.kind, hstate.id = "party", 36
+	hand.fire("PLAYER_ENTERING_WORLD")
+	hstate.kind, hstate.id = "none", 0
+	hand.fire("PLAYER_ENTERING_WORLD")
+	hand.update(0.2)
+	assert(hstate.skipped and hn.JourneyGoal().label == "Two", "the next stop leads on the way out")
+
 	local inside, n, iapi, istate = instanceRig("none", 0)
 	n.Entrances = { [36] = { name = "Deadmines", map = 1, x = 3000, y = 0 } }
 	inside.move({ map = 1, x = 0, y = 0, z = 0 })
@@ -798,6 +816,35 @@ do
 	d.update(0.2)
 	d.path.settle()
 	assert(not ns.Corpse.Active() and ns.JourneyGoal() == goal and ns.IsJourneyGuided(), "alive resumes guided")
+end
+
+-- Water Walking lost to a death changes every walk: the Hearthstone plan made with it is not weighed any more.
+do
+	local d, ns, _, _, ghost = corpseRig(1)
+	ns.db.hearthMinimumSavings = 90
+	local elixir = true
+	d.env.C_UnitAuras.GetPlayerAuraBySpellID = function(id)
+		return id == 11319 and elixir or nil
+	end
+	ns.teleports = { { map = 1, x = 930, y = 0, spell = 8690, item = 6948, bind = true, cast = 10000 } }
+	ns.teleportReady = { 0 }
+	d.begin({ map = 1, x = 0, y = 0 }, { map = 1, x = 1000, y = 0 })
+	assert(d.shown().legs[1].teleport, "the journey first picks the Hearthstone")
+	local function die(dead)
+		ghost(dead)
+		d.env.UnitIsDeadOrGhost = function()
+			return dead
+		end
+		d.move({ map = 1, x = 500, y = 0 })
+		d.fire(dead and "PLAYER_ALIVE" or "PLAYER_UNGHOST")
+		d.update(0.6)
+	end
+	elixir = false
+	die(true)
+	assert(ns.Corpse.Active(), "the corpse run leads")
+	die(false)
+	d.path.settle()
+	assert(not d.shown().legs[1].teleport, "the short walk left beats the Hearthstone")
 end
 
 -- Dying inside and releasing to a graveyard outside is still the same visit.

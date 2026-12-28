@@ -163,8 +163,9 @@ function ns.JourneyHoldClear()
 end
 
 ---@param callback fun()
-function ns.OnJourneyClearReleased(callback)
-	released[#released + 1] = callback
+---@param waypoints? boolean it holds a waypoint set since, which replaces a place picked before it
+function ns.OnJourneyClearReleased(callback, waypoints)
+	released[#released + 1] = { callback = callback, waypoints = waypoints }
 end
 
 -- Register before ns.Init creates the event readers, including Journey's driver and guide adapters.
@@ -174,11 +175,22 @@ local function ReleaseGuides()
 		instanceEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
 		return
 	end
-	for _, callback in ipairs(released) do
-		if ns.JourneyGoal() or ns.JourneyClearHolds() then
+	if ns.JourneyClearHolds() then
+		return
+	end
+	-- Every route request is refused until the client gives a position.
+	if not ns.JourneyPosition() then
+		C_Timer.After(0.5, ReleaseGuides)
+		return
+	end
+	local picked = ns.JourneyGoal() ~= nil
+	for _, entry in ipairs(released) do
+		if ns.JourneyGoal() and not picked then
 			break
 		end
-		callback()
+		if entry.waypoints or not picked then
+			entry.callback()
+		end
 	end
 end
 

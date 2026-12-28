@@ -794,7 +794,10 @@ function ns.ResumeJourney()
 	end
 	ForgetPendingFocus()
 	Bearing.Reset()
-	Search.Clear(true, journeyPolicy)
+	if not Search.Clear(true, journeyPolicy) then
+		result, replacingGoal = nil, false
+		progress.index, progress.departed = 1, false
+	end
 	Begin(ns.InstanceEntrance(goal), waitingGuided == true, waitingYielded)
 	ns.ItineraryChanged()
 	if result then
@@ -807,9 +810,9 @@ end
 function ns.JourneyInstanceChanged(map)
 	if goal.entrance == map and not nextPoint then
 		Arrive()
-		if nextPoint then
-			ns.StartJourney(nextPoint, journeyPolicy)
-		end
+	end
+	if nextPoint then
+		ns.StartJourney(nextPoint, journeyPolicy)
 	elseif ns.JourneySuspended() then
 		ns.SuspendJourney()
 	elseif waitingGuided ~= nil and not CorpseRun() and not InCombatLockdown() then

@@ -263,6 +263,27 @@ for _, again in ipairs({ false, true }) do
 	assert((c.API.CurrentStop("FojjiCore") == 1) == not again, "leaving follows the last thing the player asked for")
 end
 
+-- A point set after a pick in the same visit is the later request, and it waits for a readable position.
+do
+	local c = Boot()
+	local outside = c.env.GetInstanceInfo
+	c.env.GetInstanceInfo = function()
+		return "Dungeon", "party", nil, nil, nil, nil, nil, 36
+	end
+	c.driver.fire("ZONE_CHANGED_NEW_AREA")
+	c.ns.PlayerClear()
+	c.ns.PlayerPicked()
+	c.ns.StartJourney({ map = 1, x = 900, y = 0, label = "Picked" })
+	c.fojji.DJ.Way.Run("42.1 65.9 Goldshire")
+	c.env.GetInstanceInfo = outside
+	c.driver.move({})
+	c.driver.fire("ZONE_CHANGED_NEW_AREA")
+	assert(c.API.CurrentStop("FojjiCore") == nil, "nothing is asked for without a position")
+	c.driver.move({ map = 1, x = 0, y = 0 })
+	c.frame()
+	assert(c.API.CurrentStop("FojjiCore") == 1, "the later point is followed once the position reads")
+end
+
 -- FojjiCore and its Dungeon Journal load before Shortest Path, so the Guides row sees them when settings build.
 do
 	local toc = assert(io.open("ShortestPathForever.toc")):read("*a")
