@@ -50,9 +50,6 @@ local pendingTracking
 -- Whether the waypoint slot holds another addon's pin, or one whose ownership is still being resolved. That pin
 -- going is not the player's doing.
 local foreignPin = false
--- A walk whose drawn line runs this many yards above or below the floor you are on (Floor.lua) is not the one you are
--- on: it is on another floor of the same spot. The walking search's own height tolerance.
-local OTHER_FLOOR = 10
 -- Water Walking, Levitate and the Elixir of Water Walking make water ground. A spell you know counts too: the step
 -- asks you to cast it.
 local WATER_AURAS = { 546, 1706, 11319 }
@@ -209,7 +206,7 @@ local function Near(node, reach)
 	-- a landing's height is the transport's, and boarding and landing have their own tests.
 	local atGoal = goal and node.z and node.map == goal.map and node.x == goal.x and node.y == goal.y
 	local height = atGoal and map and ns.Floor and ns.Floor.Height(map, x, y)
-	return not (height and math.abs(height - node.z) > OTHER_FLOOR)
+	return ns.SameFloor(height, node.z)
 end
 
 ---@type SPFRoutePolicy
@@ -406,78 +403,6 @@ function ns.JourneyInfo(formatPlace)
 	return title, rows, result, progress.index, loading
 end
 
--- The height of a walk's segment from a to b at t along it, from whichever ends have one.
-local function SegmentHeight(a, b, t)
-	local az, bz = a.z or a.ground, b.z or b.ground
-	if az and bz then
-		return az + t * (bz - az)
-	end
-	return az or bz
-end
-
--- Where here falls on a walk: the segment ending at points[index], how far along it (t), and the yards still to walk
--- from there, or nil when here is farther from the walk than reach. Measured walks share the saved tolerance for
--- replanning, rejoining and corpse runs. Unmeasured walks rejoin at the nearest point, and arrival keeps its own
--- distance check. A player with a known height can only match a segment on the same floor.
--- Segment lengths of a walk, built once per points table: OnWalk runs on every progress tick for the same
--- walk, and rebuilding them allocated a table and re-rooted every segment each time (WFA-13). Weak keys let
--- a replaced walk's lengths go with it. The cache keeps each point's coordinates too, so a points table edited
--- in place is measured again; comparing them costs no square roots and allocates nothing.
-local walkLengths = setmetatable({}, { __mode = "k" })
-local function OnWalk(points, here, reach)
-	if not here then
-		return nil
-	end
-	local cached = walkLengths[points]
-	local fresh = cached ~= nil and cached.count == #points
-	if fresh then
-		local xs, ys = cached.xs, cached.ys
-		for index = 1, #points do
-			local point = points[index]
-			if point.x ~= xs[index] or point.y ~= ys[index] then
-				fresh = false
-				break
-			end
-		end
-	end
-	local lengths, total
-	if fresh then
-		lengths, total = cached.lengths, cached.total
-	else
-		lengths, total = {}, 0
-		local xs, ys = {}, {}
-		for index = 1, #points do
-			xs[index], ys[index] = points[index].x, points[index].y
-		end
-		for index = 2, #points do
-			local a, b = points[index - 1], points[index]
-			lengths[index] = math.sqrt((b.x - a.x) ^ 2 + (b.y - a.y) ^ 2)
-			total = total + lengths[index]
-		end
-		walkLengths[points] = { lengths = lengths, total = total, count = #points, xs = xs, ys = ys }
-	end
-	reach = reach or ns.db.offPathTolerance
-	local walked, best, found, along, after = 0, nil, nil, nil, nil
-	for index = 2, #points do
-		local a, b = points[index - 1], points[index]
-		local dx, dy, length = b.x - a.x, b.y - a.y, lengths[index]
-		local t = length > 0 and math.max(0, math.min(1, ((here.x - a.x) * dx + (here.y - a.y) * dy) / length ^ 2)) or 0
-		local off = math.sqrt((a.x + t * dx - here.x) ^ 2 + (a.y + t * dy - here.y) ^ 2)
-		local height = here.z and SegmentHeight(a, b, t)
-		if
-			here.map == a.map
-			and off <= reach
-			and (not best or off < best)
-			and not (height and math.abs(height - here.z) > OTHER_FLOOR)
-		then
-			best, found, along, after = off, index, t, total - walked - t * length
-		end
-		walked = walked + length
-	end
-	return found, along, after, total, best
-end
-
-ns.OnWalk = OnWalk -- Corpse.lua trims its walk the same way.
 -- The route last handed to the map, kept so a retime moves its arrival without redrawing it, and a first search's
 -- rough route, drawn while nothing is followed yet until a followable route or a new search replaces it.
 local drawn, rough
@@ -497,7 +422,7 @@ local function Refresh()
 			local points = leg.walkPoints or ns.Planner.WalkPoints(leg.from, leg.to)
 			-- A walk still being searched may be the one it replaces, which you have strayed from: join it where it is
 			-- nearest.
-			local found = OnWalk(points, here, not leg.measured and math.huge or nil)
+			local found = ns.OnWalk(points, here, not leg.measured and math.huge or nil)
 			if found and (not leg.measured or found > 2) then
 				local ahead = { leg.measured and points[found - 1] or here }
 				for index = found, #points do

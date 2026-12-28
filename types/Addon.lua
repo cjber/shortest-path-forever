@@ -203,7 +203,7 @@
 ---@field questIDs? number[] -- the quests whose client areas a held stop stands for (API.lua)
 ---@field handins? number[] -- the quests handed in at an API stop, hidden from the game's own map pins (API.lua)
 ---@field corpse? boolean -- where your corpse lies (Corpse.lua)
----@field entrance? number -- the instance map whose door this is (JourneyInput.lua)
+---@field entrance? number -- the instance map whose door this is (JourneyInstance.lua)
 ---@field stop? SPFPoint -- the stop inside that instance the door stands for
 ---@class SPFAreaShape : SPFPoint
 ---@field radius number -- yards

@@ -169,6 +169,7 @@ env = setmetatable({
 assert(loadfile("Locales/enUS.lua"))("ShortestPathForever", ns)
 setfenv(assert(loadfile("Journey/CompanionPins.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("Journey/MapPoint.lua")), env)("ShortestPathForever", ns)
+setfenv(assert(loadfile("Journey/JourneyInstance.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("Journey/JourneyInput.lua")), env)("ShortestPathForever", ns)
 
 assert(env.BINDING_HEADER_SHORTESTPATHFOREVER == "Shortest Path Forever", "the header names the addon")

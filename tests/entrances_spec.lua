@@ -116,6 +116,7 @@ _G.GetRealZoneText = function(instance)
 	return instance == 36 and "The Deadmines" or ""
 end
 assert(loadfile("Journey/MapPoint.lua"))("ShortestPathForever", ns)
+assert(loadfile("Journey/JourneyInstance.lua"))("ShortestPathForever", ns)
 assert(loadfile("Journey/JourneyInput.lua"))("ShortestPathForever", ns)
 local boss = {
 	map = 36,

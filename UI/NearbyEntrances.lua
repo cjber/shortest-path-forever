@@ -7,8 +7,8 @@ end
 
 -- Dungeons and raids in the Nearby services list (#688). Each instance whose door the client places outdoors is a
 -- group of its own whose single place is the door, so the list's shortlist, ranking and menu read it exactly as they
--- read a vendor's spawn. Picking one starts the door stop JourneyInput.lua builds, which ends when the player goes in,
--- the same journey a quest inside the dungeon gets.
+-- read a vendor's spawn. Picking one starts the door stop JourneyInstance.lua builds, which ends when the player goes
+-- in, the same journey a quest inside the dungeon gets.
 
 -- The client tracker's dungeon mark (UI/Art.lua's passage art), drawn through UI/Art.lua at its native size.
 local ICON = "questlog-questtypeicon-dungeon"
@@ -168,7 +168,7 @@ function Entrances.Detail(place)
 	return place.title or place.name
 end
 
--- Starts the journey: the door stop JourneyInput.lua builds, so the journey arrives on going in. A Nearby row has no
+-- Starts the journey: the door stop JourneyInstance.lua builds, so the journey arrives on going in. A Nearby row has no
 -- goal inside the instance, so the stop it stands for is a bare point on the instance map, read only for identity.
 ---@param place SPFNearbyPlace
 ---@return boolean

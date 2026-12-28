@@ -123,6 +123,7 @@ Journey\Journey.lua
 Journey\AvoidTransport.lua
 Journey\CompanionPins.lua
 Journey\MapPoint.lua
+Journey\JourneyInstance.lua
 Journey\JourneyInput.lua
 Journey\Follow.lua
 Journey\Corpse.lua
