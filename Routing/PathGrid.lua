@@ -429,6 +429,8 @@ end
 -- list once published. Weak values let a list go with the last cluster that reads it.
 local WEAK = { __mode = "v" }
 local shared = setmetatable({}, WEAK)
+-- The job its scheduler is resuming (Running).
+local running
 -- Scratch for a cluster's links while they arrive in no node order: each node's entries form a ring through
 -- `after`, and the outer table holds the ring's last index until the lists are built. A decode yields, so each
 -- takes its own; a decode that is dropped just loses it.
@@ -720,7 +722,9 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 	end
 	publish(rings, links)
 	publish(rings, back)
-	spare = rings
+	-- Pooled only under a scheduled search, whose drained queue gives it up: nothing would for a decode asked for
+	-- directly.
+	spare = running and rings or nil
 	if fmt >= 4 and byte(s, at_drop) == 64 then -- nodes that stand off their cell's centre
 		local count, node = num(s, at_drop + 1, 3), 0
 		local nodes, stands = {}, {}
@@ -1141,8 +1145,6 @@ end
 -- The job its scheduler is resuming. A cluster it decodes is held with its corridor: line pulling reads clusters
 -- beside the corridor, and once the held corridor fills the cache those would evict each other within one search,
 -- so the same walk searched again would decode them again.
-local running
-
 ---@param job table?
 local function Running(job)
 	running = job
@@ -1845,8 +1847,9 @@ local function roadStarts(s, degree)
 	return starts
 end
 
--- An entrance with nothing but default edges reads the same ratios as every other one with as many.
-local defaults = { [true] = {}, [false] = {} }
+-- An entrance with nothing but default edges reads the same ratios as every other one with as many. Weak, so they
+-- go with the last cluster whose ratios hold them.
+local defaults = { [true] = setmetatable({}, WEAK), [false] = setmetatable({}, WEAK) }
 
 local function entranceRatios(s, start, count, limit, strong)
 	local choice, real = defaultRatios(strong)
@@ -3223,7 +3226,7 @@ end
 
 -- With no search queued, drop decoded grids and local trees; exact endpoint costs stay.
 local function Idle()
-	holds, spare, shared = {}, nil, setmetatable({}, WEAK)
+	holds = {}
 	for map, st in pairs(states) do
 		for _, entry in ipairs(st.endTrees or {}) do
 			entry.tree = nil
@@ -3246,10 +3249,15 @@ local function Idle()
 		end
 	end
 	trimGraphs()
+	-- A fresh index gives back the old one's size. A grid still decoded keeps its lists in it, so later decodes
+	-- share them.
+	if decodedCount == 0 then
+		shared = setmetatable({}, WEAK)
+	end
 end
 
 local function Reset()
-	holds, spare, shared = {}, nil, setmetatable({}, WEAK)
+	holds, shared = {}, setmetatable({}, WEAK)
 	for map, st in pairs(states) do
 		-- The costs stay; the local search trees behind them are only for drawing a walk, and go with the grids.
 		for _, entry in pairs(st.ends) do
