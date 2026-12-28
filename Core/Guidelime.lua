@@ -255,6 +255,9 @@ local function Number(value)
 end
 
 local function Sync()
+	if ns.JourneyClearHolds() then
+		return
+	end
 	if not (ns.db and ns.db.guidelime and ns.db.journey) then
 		Clear()
 		Stop()
@@ -432,6 +435,8 @@ hooksecurefunc(ns, "ArrowLeadChanged", function()
 		Restore()
 	end
 end)
+
+ns.OnJourneyClearReleased(ns.ResumeGuidelime)
 
 ns.Init(function()
 	watcher:RegisterEvent("ADDON_LOADED")

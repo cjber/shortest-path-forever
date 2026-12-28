@@ -266,6 +266,15 @@ ns.SetOption("keepOriginalMapIcons", false)
 assert(nativeActive.QuestPinTemplate[1].hidden and #active[goalTemplate] == 1, "the switch restores our pin")
 assert(active[goalTemplate][1].levelType == "PIN_FRAME_LEVEL_ENCOUNTER", "the normal pin level comes back")
 assert(ns.JourneyGoal() == destination, "the switch leaves the current journey running")
+local outside = GetInstanceInfo
+_G.GetInstanceInfo = function() return "Dungeon", "party", 0, "", 5, 0, false, 36 end
+fireEvent("PLAYER_ENTERING_WORLD")
+runOnUpdate()
+assert(not nativeActive.QuestPinTemplate[1].hidden, "the game marks the quest while its stop waits")
+_G.GetInstanceInfo = outside
+fireEvent("ZONE_CHANGED_NEW_AREA")
+settle()
+assert(nativeActive.QuestPinTemplate[1].hidden, "the drawn stop replaces the quest pin again")
 ns.ClearJourney()
 
 print("quest pin spec: marked pins hidden, unmarked shown, restored on clear and after provider refreshes")

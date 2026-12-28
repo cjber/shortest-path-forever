@@ -264,6 +264,25 @@ ns.RefreshOpenXP()
 driver.path.settle()
 assert(tick ~= nil and API.CurrentStop("OpenXP") == 1, "journeys on follow again")
 
+-- The guide still publishes steps after a player clear. Only the latest one is submitted on leaving the dungeon.
+local outside = env.GetInstanceInfo
+env.GetInstanceInfo = function()
+	return "Dungeon", "party", nil, nil, nil, nil, nil, 36
+end
+driver.fire("ZONE_CHANGED_NEW_AREA")
+ns.PlayerClear()
+local prior = navigations
+step.x = 62
+tick()
+step.x = 63
+tick()
+tick()
+assert(navigations == prior and not ns.HasJourney(), "held guide ticks make no navigation attempts")
+env.GetInstanceInfo = outside
+driver.fire("ZONE_CHANGED_NEW_AREA")
+tick()
+assert(navigations == prior + 1 and ns.JourneyGoal().submitted.x == 0.63, "exit plans the latest step once")
+
 -- A missing or unloaded OpenXP leaves nothing behind: the journey clears and the ticker stops.
 env.OpenXP = nil
 tick()

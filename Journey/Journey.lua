@@ -17,7 +17,9 @@ local DRAW_EVERY = 0.5
 
 local goal, result
 -- The held route can guide while its replacement plans, but it cannot complete the new stop.
-local replacingGoal, journeyHeld = false, false -- journeyHeld: suspended with waitingGuided kept
+local replacingGoal = false
+-- Nil while running. A corpse run and an instance can both hold the same journey.
+local waitingGuided
 local policyChanged, transportChanged
 local nextPoint
 local progress = { index = 1 }
@@ -62,9 +64,6 @@ local function CorpseRun()
 	return ns.Corpse ~= nil and ns.Corpse.Active()
 end
 
-local function Suspended()
-	return ns.JourneySuspended ~= nil and ns.JourneySuspended() == true
-end
 ---@return boolean
 function ns.HasJourney()
 	return goal ~= nil or CorpseRun()
@@ -233,7 +232,7 @@ local function EndJourney(reason)
 	Search.Reset()
 	goal, result, nextPoint = nil, nil, nil
 	Bearing.Reset()
-	replacingGoal, journeyHeld = false, false
+	replacingGoal, waitingGuided = false, nil
 	transportChanged = nil
 	ns.AvoidTransport.Forget()
 	journeyPolicy = "normal"
@@ -252,8 +251,8 @@ end
 
 ---@param hold? boolean false for the addon's own clears, which do not hold off automatic starts inside an instance
 function ns.ClearJourney(hold)
-	if ns.JourneyHoldClear then
-		ns.JourneyHoldClear(hold)
+	if hold ~= false then
+		ns.JourneyHoldClear()
 	end
 	EndJourney("cleared")
 end
@@ -294,7 +293,7 @@ local function UpdateProgress()
 		Guide.Pause(goal)
 		return
 	end
-	-- A dungeon's door is reached by going in (EnteredInstance), never by standing beside it: the stop it stands for
+	-- A dungeon's door is reached by going in, never by standing beside it: the stop it stands for
 	-- is inside, and the next stop may be too.
 	local reach
 	if not goal.hold and not goal.entrance then
@@ -316,19 +315,9 @@ local function UpdateProgress()
 	Arrive()
 end
 
--- Going in through the door of the instance a journey's stop is inside completes that stop.
-local function EnteredInstance()
-	if goal and goal.entrance and not nextPoint and select(8, GetInstanceInfo()) == goal.entrance then
-		Arrive()
-		if nextPoint then
-			ns.StartJourney(nextPoint, journeyPolicy)
-		end
-	end
-end
-
 ---@return boolean
 function ns.IsJourneyGuided()
-	return Guide.Active() and not Suspended()
+	return Guide.Active()
 end
 
 -- costError says why no walk could be measured, if one could not; loading says a first search is still working or
@@ -356,7 +345,7 @@ function ns.ToggleJourneyGuide()
 	elseif CorpseRun() then
 		Guide.Start()
 		ns.Corpse.Steer()
-	elseif goal and not Suspended() then
+	elseif goal and waitingGuided == nil then
 		StartGuide()
 	end
 	RefreshTracker()
@@ -396,11 +385,9 @@ end
 ---@param formatPlace? fun(place: string): string
 ---@return string? title, SPFRow[]? rows, SPFPlan? plan, number? index, boolean? loading
 function ns.JourneyInfo(formatPlace)
-	if Suspended() then
-		return nil
-	elseif CorpseRun() then
+	if CorpseRun() then
 		return ns.Corpse.Info(formatPlace)
-	elseif not goal or Guide.Paused() then
+	elseif not goal or waitingGuided ~= nil or Guide.Paused() then
 		return nil
 	end
 	local title = ns.JourneyTitle(goal, formatPlace)
@@ -532,7 +519,10 @@ function ns.IsFarmingJourney()
 end
 
 local function CanSkip()
-	return goal ~= nil and result ~= nil and not (replacingGoal or nextPoint or CorpseRun() or InCombatLockdown())
+	return goal ~= nil
+		and result ~= nil
+		and waitingGuided == nil
+		and not (replacingGoal or nextPoint or InCombatLockdown())
 end
 
 -- Pass a farming tour's stop without having reached it. The driver plans the next one on its next update.
@@ -640,19 +630,13 @@ end
 -- GetTime is fixed). A corpse run holds the replan, so a route queued behind it plans its hops meanwhile.
 ---@return boolean
 function ns.JourneyReplanning()
-	return not CorpseRun() and not Suspended() and (driver.elapsed >= REPLAN_DUE or driver.replannedAt == GetTime())
+	return waitingGuided == nil and (driver.elapsed >= REPLAN_DUE or driver.replannedAt == GetTime())
 end
 
 ---@param self SPFJourneyDriver
 ---@param elapsed number
 -- One throttled frame step; keeping its gates together preserves the search/draw cadence
 local function Update(self, elapsed)
-	if ns.JourneySyncInstance and ns.JourneySyncInstance() then
-		return
-	end
-	if CorpseRun() then
-		return
-	end
 	if InCombatLockdown() then
 		self.progressElapsed = self.progressElapsed + elapsed
 		if self.progressElapsed >= 0.1 then
@@ -741,38 +725,73 @@ local function Update(self, elapsed)
 	end
 end
 
--- Whether the journey waiting out a corpse run was guided; one asked for while you are a ghost starts guided.
-local waitingGuided = false
--- The run is starting: searches stop, and the journey keeps its goal, route and progress for later.
 function ns.SuspendJourney()
-	if not journeyHeld then
-		waitingGuided = goal ~= nil and Guide.Active()
+	if waitingGuided == nil then
+		waitingGuided = Guide.Active()
 	end
-	journeyHeld = true
+	driver:Hide()
 	Bearing.Reset()
 	Search.Cancel()
-end
-
--- You are alive again: the journey plans afresh from wherever that is, guided as it was.
-function ns.ResumeJourney()
-	if goal and not Suspended() then
-		ns.StartJourney(goal, journeyPolicy)
-		-- A route submitted while dead used the corpse run's effective policy for its previews.
-		if ns.ItineraryChanged then
-			ns.ItineraryChanged()
+	if ns.JourneySuspended() then
+		-- A moving stop can display its old route only while a replacement search is running.
+		if replacingGoal then
+			result, replacingGoal = nil, false
+			progress.index, progress.departed = 1, false
 		end
-		-- The route you were on shows again at once, until the new plan replaces it.
-		if result then
-			Refresh()
-		end
-		if not waitingGuided then
-			StopGuide()
-		end
-	else
+		ns.ItineraryChanged()
+	end
+	if not CorpseRun() then
 		StopGuide()
 		ns.SetJourneyRoute(nil)
+		RefreshTracker()
+	end
+end
+
+function ns.ResumeJourney()
+	if not goal or ns.JourneySuspended() or InCombatLockdown() then
+		StopGuide()
+		ns.SetJourneyRoute(nil)
+		RefreshTracker()
+		return
+	end
+	local guided = waitingGuided
+	ns.StartJourney(goal, journeyPolicy)
+	ns.ItineraryChanged()
+	if result then
+		Refresh()
+	end
+	if not guided then
+		StopGuide()
 	end
 	RefreshTracker()
+end
+
+---@param map number
+function ns.JourneyInstanceChanged(map)
+	if goal.entrance == map and not nextPoint then
+		Arrive()
+		if nextPoint then
+			ns.StartJourney(nextPoint, journeyPolicy)
+		end
+	elseif ns.JourneySuspended() then
+		ns.SuspendJourney()
+	elseif waitingGuided ~= nil and not CorpseRun() and not InCombatLockdown() then
+		ns.ResumeJourney()
+	end
+end
+
+---@param point SPFPoint
+local function SetGoal(point)
+	goal, nextPoint, waitingGuided = point, nil, nil
+	if ns.JourneyChanged then
+		ns.JourneyChanged(point)
+	end
+	if CorpseRun() or ns.JourneySuspended() then
+		waitingGuided = true
+		ns.SuspendJourney()
+		return true
+	end
+	return false
 end
 
 -- An owner moved the destination of a journey it already owns (a guide's next objective in the area, or the same
@@ -782,23 +801,17 @@ end
 ---@param point SPFPoint
 ---@return boolean
 function ns.RetargetJourney(point)
-	if CorpseRun() or not goal then
+	if waitingGuided ~= nil or not goal then
 		return ns.StartJourney(point, journeyPolicy)
 	end
 	point = ns.InstanceEntrance(point)
 	local same = SamePlace(goal, point)
-	goal, nextPoint = point, nil
 	if not same then
 		Bearing.Reset()
 		replacingGoal = result ~= nil
 		withoutHearth = false
 	end
-	if ns.JourneyChanged then
-		ns.JourneyChanged(point)
-	end
-	if Suspended() then
-		replacingGoal, journeyHeld, waitingGuided = false, true, true
-		ns.JourneySyncInstance(true)
+	if SetGoal(point) then
 		return true
 	end
 	-- The hops after this stop start from where it now is.
@@ -833,23 +846,6 @@ function ns.StartJourney(point, policy)
 	Bearing.Reset()
 	policy = policy or "normal"
 	point = ns.InstanceEntrance(point)
-	if CorpseRun() then
-		-- Queued behind the corpse run, which ResumeJourney plans from where you come back to life.
-		if not (goal and SamePlace(goal, point) and journeyPolicy == policy) then
-			result = nil
-			replacingGoal = false
-			withoutHearth = false
-			Search.Clear(false, policy)
-			progress.index, progress.departed = 1, false
-		end
-		journeyPolicy = policy
-		goal, nextPoint, waitingGuided = point, nil, true
-		if ns.JourneyChanged then
-			ns.JourneyChanged(point)
-		end
-		RefreshTracker()
-		return true
-	end
 	local previous = Search.Clear(goal and SamePlace(goal, point), policy) and result
 	replacingGoal = previous and replacingGoal or false
 	journeyPolicy = policy
@@ -861,20 +857,15 @@ function ns.StartJourney(point, policy)
 			end
 		end
 	end
-	local index, departed = progress.index, progress.departed
-	if Guide.Active() then
+	if Guide.Active() and not CorpseRun() then
 		StopGuide()
 	end
-	goal, nextPoint = point, nil
-	if ns.JourneyChanged then
-		ns.JourneyChanged(point)
+	result = previous or nil
+	if not previous then
+		progress.index, progress.departed = 1, false
 	end
-	result, journeyHeld = previous or nil, false
-	progress.index, progress.departed = previous and index or 1, previous and departed or false
 	driver.elapsed, driver.progressElapsed = 0, 0
-	if Suspended() then
-		replacingGoal, journeyHeld, waitingGuided = false, true, true
-		ns.JourneySyncInstance(true)
+	if SetGoal(point) then
 		return true
 	end
 	if not InCombatLockdown() then
@@ -974,7 +965,6 @@ ns.Init(function()
 		if event == "PLAYER_LOGIN" or event == "PLAYER_ENTERING_WORLD" then
 			ForgetPendingFocus()
 			Guide.ClearOrphan()
-			EnteredInstance()
 			if ns.FocusedTrackingReset then
 				ns.FocusedTrackingReset()
 			end
@@ -983,8 +973,15 @@ ns.Init(function()
 			and not (goal and goal.hold and (goal.radius or goal.shapes or goal.questIDs))
 		then
 			self:Hide()
-		elseif event == "PLAYER_REGEN_ENABLED" and goal then
-			self:Show()
+		elseif event == "PLAYER_REGEN_ENABLED" then
+			Guide.ClearOrphan()
+			if goal and not CorpseRun() and not ns.JourneySuspended() then
+				if waitingGuided ~= nil then
+					ns.ResumeJourney()
+				else
+					self:Show()
+				end
+			end
 		end
 		local questGone = event == "QUEST_TURNED_IN" or event == "QUEST_REMOVED"
 		if questGone then

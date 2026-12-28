@@ -509,6 +509,7 @@
 ---@field taxiNames? table<number, string> -- flight points by the name a flight map gave them
 ---@field taxiVersion number
 ---@field taxiScanned? boolean
+---@field clearedInstance? integer -- instance map where the player cleared automatic guidance
 ---@field guideWaypoint? SPFGuideWaypoint
 ---@field tomtomDismissed? table<string, boolean> -- TomTom waypoints the player stopped following (Core/TomTom.lua)
 ---@field journey? SPFKeptJourney|SPFKeptStops -- the player's own journey, kept across a reload (Resume.lua)
@@ -536,6 +537,7 @@
 -- A journey's goal as Resume.lua keeps it.
 ---@class SPFKeptJourney
 ---@field stops nil
+---@field entrance? integer -- entering this instance completes the stop
 ---@field map number
 ---@field x number
 ---@field y number

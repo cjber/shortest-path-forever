@@ -115,7 +115,9 @@ local cases = {
 		local _, ns, _, _, drawn = setup("unreachable")
 		ns.SuspendJourney()
 		assert(not drawn(), "suspension clears the living goal's arrow without a corpse position")
-		assert(ns.JourneyGuide.Active(), "suspension remembers that guidance was enabled")
+		assert(not ns.JourneyGuide.Active(), "suspension stops guidance")
+		ns.ResumeJourney()
+		assert(ns.JourneyGuide.Active(), "resuming remembers that guidance was enabled")
 	end,
 	["combat defers timer"] = function()
 		local d, _, paths = setup("unreachable")

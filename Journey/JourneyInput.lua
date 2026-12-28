@@ -131,85 +131,95 @@ function ns.EntranceStop(instance, point)
 	}
 end
 
+local INSTANCE_KINDS = { party = true, raid = true, pvp = true, arena = true, scenario = true }
+local instanceMap, inside, retry, pendingClear
+local released = {}
+
 ---@param point SPFPoint
 ---@return SPFPoint
 function ns.InstanceEntrance(point)
-	if not (ns.Entrances and ns.Entrances[point.map]) or select(8, GetInstanceInfo()) == point.map then
-		return point
-	end
-	return ns.EntranceStop(point.map, point) or point
+	return instanceMap and instanceMap ~= point.map and ns.EntranceStop(point.map, point) or point
 end
 
-local INSTANCE_KINDS = { party = true, raid = true, pvp = true, arena = true, scenario = true }
-local clearedHere, instanceHold = false, false
-
--- The party, raid, pvp, arena or scenario instance map the player is in, else nil. Deeprun Tram is "none".
-local function InstanceMap()
-	if type(GetInstanceInfo) ~= "function" then
-		return nil
-	end
-	local _, kind, _, _, _, _, _, map = GetInstanceInfo()
-	if canaccessvalue(kind) and INSTANCE_KINDS[kind] and canaccessvalue(map) and type(map) == "number" and map > 0 then
-		return map
-	end
-end
-
--- The one gate for a journey waiting out an instance whose goal lies on another map.
----@param point? SPFPoint
 ---@return boolean
-function ns.JourneySuspended(point)
-	local instance = InstanceMap()
-	point = point or (ns.JourneyGoal and ns.JourneyGoal())
-	local map = point and point.map
-	return instance ~= nil and map ~= nil and canaccessvalue(map) and map ~= instance
+function ns.JourneySuspended()
+	local goal = ns.JourneyGoal()
+	return goal ~= nil and (instanceMap == nil or (inside and goal.map ~= instanceMap))
 end
 
 ---@return boolean
 function ns.JourneyClearHolds()
-	return clearedHere and InstanceMap() ~= nil
+	return pendingClear == true or ns.charDB.clearedInstance ~= nil
 end
 
--- Set before a clear ends the journey, so its synchronous hooks and restored focus already see the hold.
----@param hold? boolean
-function ns.JourneyHoldClear(hold)
-	clearedHere = hold ~= false and InstanceMap() ~= nil
-	instanceHold = false
+function ns.JourneyHoldClear()
+	if not instanceMap then
+		pendingClear = true
+	elseif inside then
+		ns.charDB.clearedInstance = instanceMap
+	end
 end
 
--- Bring the journey's hold in and out of step with the instance the player is in. Returns true while suspended.
----@param force? boolean redraw even when already held (the goal just changed)
----@return boolean
-function ns.JourneySyncInstance(force)
-	if ns.JourneySuspended() then
-		if force or not instanceHold then
-			instanceHold = true
-			ns.SuspendJourney()
-			ns.JourneyGuide.Stop()
-			ns.SetJourneyRoute(nil)
-			if ns.ItineraryChanged then
-				ns.ItineraryChanged()
-			end
-			ns.JourneyGuide.RefreshTracker()
-		end
-		return true
-	end
-	if not instanceHold then
-		return false
-	end
-	instanceHold = false
-	if ns.Corpse and ns.Corpse.Active() then
-		if not ns.JourneyGuide.Active() then
-			ns.JourneyGuide.Start()
-		end
-		if ns.Corpse.Steer then
-			ns.Corpse.Steer()
-		end
-		ns.JourneyGuide.RefreshTracker()
-	else
-		ns.ResumeJourney()
-	end
-	return false
+---@param callback fun()
+function ns.OnJourneyClearReleased(callback)
+	released[#released + 1] = callback
 end
+
+-- Register before ns.Init creates the event readers, including Journey's driver and guide adapters.
+local instanceEvents = CreateFrame("Frame")
+local function ReleaseGuides()
+	if InCombatLockdown() then
+		instanceEvents:RegisterEvent("PLAYER_REGEN_ENABLED")
+		return
+	end
+	for _, callback in ipairs(released) do
+		if ns.JourneyGoal() or ns.JourneyClearHolds() then
+			break
+		end
+		callback()
+	end
+end
+
+local function RefreshInstance(frame, event)
+	if event == "PLAYER_REGEN_ENABLED" then
+		frame:UnregisterEvent(event)
+		ReleaseGuides()
+		return
+	end
+	local _, kind, _, _, _, _, _, map = GetInstanceInfo()
+	local knownKind = canaccessvalue(kind) and type(kind) == "string" and kind ~= ""
+	local knownMap = canaccessvalue(map) and type(map) == "number" and map >= 0
+	if not knownKind or not knownMap or (map == 0 and INSTANCE_KINDS[kind]) then
+		if not retry then
+			retry = true
+			C_Timer.After(0.5, function()
+				if retry then
+					retry = nil
+					RefreshInstance()
+				end
+			end)
+		end
+		return
+	end
+	retry = nil
+	instanceMap, inside = map, INSTANCE_KINDS[kind] == true
+	if pendingClear then
+		ns.charDB.clearedInstance, pendingClear = map, nil
+	end
+	local cleared = ns.charDB.clearedInstance
+	if cleared and (not inside or cleared ~= map) then
+		ns.charDB.clearedInstance = nil
+		ReleaseGuides()
+	end
+	if ns.JourneyGoal() then
+		ns.JourneyInstanceChanged(map)
+	end
+end
+
+instanceEvents:RegisterEvent("PLAYER_LOGIN")
+instanceEvents:RegisterEvent("PLAYER_ENTERING_WORLD")
+instanceEvents:RegisterEvent("ZONE_CHANGED_NEW_AREA")
+instanceEvents:SetScript("OnEvent", RefreshInstance)
 
 -- The map whose quest pins include this quest, and those pins. A quest whose only pin is its start can name no map
 -- of its own (Dragonmaw Shinbones, 1846, whose objective is an item drop), so the map under the player is asked too.
@@ -567,7 +577,7 @@ function ns.FocusedTrackingChanged(event, ownedWaypoint, waypointChanged, captur
 				focusedQuestGoal = ns.JourneyGoal()
 			end
 		elseif previousGoal and ns.JourneyGoal() == previousGoal then
-			ns.ClearJourney()
+			ns.ClearJourney(false)
 		end
 		return
 	end
@@ -589,7 +599,7 @@ function ns.FocusedTrackingChanged(event, ownedWaypoint, waypointChanged, captur
 			focusedWaypointGoal = ns.JourneyGoal()
 		end
 	elseif previousGoal and not RouteHeld() and ns.JourneyGoal() == previousGoal then
-		ns.ClearJourney()
+		ns.ClearJourney(false)
 	end
 end
 
@@ -878,6 +888,9 @@ local function QuestieIconSpot()
 end
 
 ns.Init(function()
+	if ns.ForeverCoreHostDeferred then
+		RefreshInstance()
+	end
 	RememberFocused()
 	Binding("ShortestPathForeverTravelToPinButton", ns.JourneyToUserWaypoint)
 	Binding("ShortestPathForeverTravelToTrackedQuestButton", ns.JourneyToTrackedQuest)
@@ -888,16 +901,7 @@ ns.Init(function()
 	-- LeftButton through; its waypoint gesture uses RightButton.
 	local clicks = CreateFrame("Frame")
 	clicks:RegisterEvent("GLOBAL_MOUSE_DOWN")
-	clicks:RegisterEvent("PLAYER_ENTERING_WORLD")
-	clicks:RegisterEvent("ZONE_CHANGED_NEW_AREA")
-	clicks:SetScript("OnEvent", function(_, event, button)
-		if event ~= "GLOBAL_MOUSE_DOWN" then
-			if not InstanceMap() then
-				clearedHere = false
-			end
-			ns.JourneySyncInstance()
-			return
-		end
+	clicks:SetScript("OnEvent", function(_, _, button)
 		if button ~= "LeftButton" then
 			return
 		end

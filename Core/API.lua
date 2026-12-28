@@ -232,7 +232,7 @@ end
 -- Internal read-only map view; the public API never exposes these private world points.
 ---@return SPFPoint[]? points, integer? index, integer? walked walked is a loop's alone
 function ns.JourneyStops()
-	if route and #route.points > 1 then
+	if route and #route.points > 1 and not ns.JourneySuspended() then
 		return route.points, route.index, route.loop and route.walked or nil
 	end
 end
@@ -508,17 +508,12 @@ local function NavigateRoute(owner, stops, options, checked)
 	if not Owner(owner) or not Loaded() or not ns.db.journey or type(stops) ~= "table" then
 		return false
 	end
-	-- After a clear inside an instance, another addon's automatic submit answers handled without starting: the
-	-- bridge records its step and neither loops here nor starts again on leaving the instance.
-	if ns.JourneyClearHolds and ns.JourneyClearHolds() and not (ns.IsPlayerJourney and ns.IsPlayerJourney(owner)) then
-		return true
-	end
 	local count = #stops
 	if count < (loop and 2 or 1) or count > (loop and MAX_LOOP_STOPS or MAX_STOPS) or not ns.JourneyPosition() then
 		return false
 	end
 	local points = checked or Stops.Points(stops, options)
-	if not points then
+	if not points or (ns.JourneyClearHolds() and not ns.IsOwnJourney(owner)) then
 		return false
 	end
 	-- Another owner asking for the place the journey already goes to hands the journey over: a guide or TomTom
@@ -573,8 +568,9 @@ local function NavigateRoute(owner, stops, options, checked)
 	end
 	ended[owner] = nil
 	route = { owner = owner, points = points, index = 1, policy = policy, loop = loop, walked = 0 }
+	local started = ns.StartJourney(points[1], policy)
 	ns.ItineraryChanged()
-	return ns.StartJourney(points[1], policy)
+	return started
 end
 
 ---@param owner string
@@ -653,7 +649,7 @@ function API.Cancel(owner)
 	if not API.CurrentStop(owner) then
 		return false
 	end
-	ns.ClearJourney()
+	ns.ClearJourney(false)
 	ended[owner] = { reason = "cancelled", at = GetTime() }
 	return true
 end
@@ -797,6 +793,7 @@ local function Steerable(owner)
 		and route ~= nil
 		and route.owner == owner
 		and ns.JourneyGoal() ~= nil
+		and not ns.JourneySuspended()
 		and not (ns.Corpse and ns.Corpse.Active())
 end
 

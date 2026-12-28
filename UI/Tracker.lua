@@ -27,7 +27,6 @@ end
 ---@class SPFTracker : SPFTrackerModule
 ---@field Header SPFJourneyHeader
 ---@field journeyTracker? boolean
----@field suspended? boolean
 ---@field guideInstruction? string
 ---@field metres? boolean
 ---@field riding? number|false
@@ -603,8 +602,7 @@ local function RefreshTracker(dockID, yards)
 		dockID = nil
 	end
 	local riding = ns.db.tracker and ns.CurrentRide()
-	local suspended = ns.JourneySuspended and ns.JourneySuspended()
-	local journey = not suspended and ns.HasJourney() and ns.db.journeyTracker ~= false
+	local journey = ns.HasJourney() and ns.db.journeyTracker ~= false
 	local instruction = journey and ns.GuideInstruction and ns.GuideInstruction() or nil
 	local second = (dockID or riding or journey) and math.floor(GetTime()) or 0
 	-- Compare scalar render inputs before allocating blocks or formatting rows. Unrelated tracker
@@ -618,7 +616,6 @@ local function RefreshTracker(dockID, yards)
 		and module.tracker == ns.db.tracker
 		and module.otherFaction == ns.db.otherFaction
 		and module.journeyTracker == ns.db.journeyTracker
-		and module.suspended == suspended
 		and module.guideInstruction == instruction
 		and module.metres == ns.db.metres
 	then
@@ -628,7 +625,6 @@ local function RefreshTracker(dockID, yards)
 	module.journeyVersion, module.sightingVersion = ns.journeyVersion, ns.Timetable.Version()
 	module.tracker, module.otherFaction = ns.db.tracker, ns.db.otherFaction
 	module.journeyTracker, module.metres = ns.db.journeyTracker, ns.db.metres
-	module.suspended = suspended
 	module.guideInstruction = instruction
 	if dockID then
 		rows, kind = DockRows(dockID)

@@ -73,7 +73,7 @@ local function AnnounceNewFlightPath(leg, index, approach)
 end
 
 local function CheckNewFlightPaths()
-	if not ns.db.flightPathReminder or not ns.db.alerts or InCombatLockdown() then
+	if not ns.db.flightPathReminder or not ns.db.alerts or InCombatLockdown() or ns.JourneySuspended() then
 		return
 	end
 	local plan, current = ns.JourneyPlan()
@@ -85,7 +85,7 @@ local function CheckNewFlightPaths()
 		if leg.mode == "walk" and leg.to.undiscovered then
 			AnnounceNewFlightPath(leg, index, false)
 			if index == current then
-				local x, y, map = ns.JourneyPosition()
+				local x, y, _, map = ns.JourneyPosition()
 				local node = leg.to
 				if x and map == node.map and (x - node.x) ^ 2 + (y - node.y) ^ 2 <= 120 ^ 2 then
 					AnnounceNewFlightPath(leg, index, true)

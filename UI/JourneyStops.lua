@@ -315,24 +315,13 @@ function Editor.new()
 			self.state = reason == "combat" and "order-combat" or reason == "corpse" and "order-corpse" or "occupied"
 			return
 		end
-		-- A player's later pick, clear or stop, a clear hold or an instance hold ends an order still in flight.
-		if
-			(self.request and ns.PlayerRequests() ~= self.request)
-			or (ns.JourneyClearHolds and ns.JourneyClearHolds())
-			or (ns.JourneySuspended and ns.JourneySuspended())
-		then
-			self:CancelOrder()
-			self.state = "changed"
-			return
-		end
 		local state, points = job:Step(pathJob)
 		-- Cleared or restarted while its estimate paused: that order no longer owns the editor.
 		if self.job ~= job then
 			return
 		end
 		-- A journey started or ended since Start makes this order stale.
-		local goal = ns.JourneyGoal()
-		if goal ~= self.goal then
+		if ns.JourneyGoal() ~= self.goal or ns.PlayerRequests() ~= self.request then
 			self:CancelOrder()
 			self.state = "changed"
 			return
@@ -378,6 +367,7 @@ function Editor.new()
 	end
 	function controller:Stop()
 		ns.PlayerRequest()
+		ns.JourneyHoldClear()
 		self:CancelOrder()
 		self:Observe()
 		if self.owner and not api().Cancel(self.owner) then

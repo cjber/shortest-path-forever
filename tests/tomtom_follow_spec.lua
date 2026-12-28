@@ -119,6 +119,27 @@ do
 	local tomtom = c.login()
 	c.world()
 	c.frame()
+	tomtom:Way(1, 60, 52, "Before")
+	local outside = c.env.GetInstanceInfo
+	c.env.GetInstanceInfo = function()
+		return "Dungeon", "party", nil, nil, nil, nil, nil, 36
+	end
+	c.driver.fire("ZONE_CHANGED_NEW_AREA")
+	c.ns.PlayerClear()
+	tomtom:Way(1, 65, 52, "Next")
+	tomtom:Way(1, 70, 52, "Latest")
+	equal(c.ns.HasJourney(), false, "TomTom arrow changes wait out a dungeon clear")
+	c.env.GetInstanceInfo = outside
+	c.driver.fire("ZONE_CHANGED_NEW_AREA")
+	c.frame()
+	equal(c.title(), "Journey to Latest", "the latest arrow is followed on exit")
+end
+
+do
+	local c = Boot(true)
+	local tomtom = c.login()
+	c.world()
+	c.frame()
 	tomtom:Way(1, 60, 52, "One arrow")
 	c.driver.path.settle()
 	equal(c.arrow.alpha, 0, "SPF guidance suppresses TomTom's duplicate arrow")

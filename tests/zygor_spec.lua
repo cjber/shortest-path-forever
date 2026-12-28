@@ -103,6 +103,7 @@ local function Boot(tomtom)
 	driver.load("Core/TomTom.lua")
 
 	function client.fire(event, ...)
+		driver.fire(event, ...)
 		for frame, events in pairs(frames) do
 			if events[event] then
 				frame:OnEvent(event, ...)
@@ -127,6 +128,27 @@ local function Boot(tomtom)
 	client.fire("PLAYER_ENTERING_WORLD")
 	client.frame()
 	return client
+end
+
+do
+	local c = Boot()
+	c.enable()
+	c.pointer:ShowArrow({ m = 1, x = 0.6, y = 0.5 })
+	c.frame()
+	local outside = c.env.GetInstanceInfo
+	c.env.GetInstanceInfo = function()
+		return "", "party", nil, nil, nil, nil, nil, 36
+	end
+	c.fire("ZONE_CHANGED_NEW_AREA")
+	c.ns.PlayerClear()
+	local count = #c.calls
+	c.pointer:ShowArrow({ m = 1, x = 0.7, y = 0.5 })
+	c.frame()
+	assert(#c.calls == count and not c.ns.HasJourney(), "Zygor waits without submitting")
+	c.env.GetInstanceInfo = outside
+	c.fire("ZONE_CHANGED_NEW_AREA")
+	c.frame()
+	assert(c.API.CurrentStop("Zygor") and c.ns.JourneyGoal().submitted.x == 0.7, "Zygor resumes the latest step")
 end
 
 do
