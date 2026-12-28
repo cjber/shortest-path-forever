@@ -657,7 +657,7 @@ end
 ---@param self SPFMinimapRoute
 ---@param elapsed number
 UpdateMinimap = function(self, elapsed)
-	if not (goal and (ns.db.journey or goal.corpse)) then
+	if not (goal and (ns.db.journey or goal.corpse)) or (ns.JourneySuspended and ns.JourneySuspended()) then
 		self.Goal:Hide()
 		self:Hide()
 		return
@@ -785,6 +785,9 @@ ns.RefreshJourneyMapIcons = RefreshShownMap
 ---@param destination SPFPoint?
 ---@param route SPFPlan?
 function ns.SetJourneyRoute(destination, route)
+	if ns.JourneySuspended and ns.JourneySuspended() then
+		destination, route = nil, nil
+	end
 	goal = destination
 	geometryRevision = geometryRevision + 1
 	paths = {}

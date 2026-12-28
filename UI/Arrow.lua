@@ -872,7 +872,11 @@ end
 -- Journey calls this when the player reaches a held stop's area, and with nil when it leaves or the stop changes.
 ---@param stop SPFPoint?
 function ns.PointArrivalPin(stop)
-	if stop and ns.db and (ns.db.arrivalPin == false or not ArrowShown()) then
+	if
+		stop
+		and ns.db
+		and (ns.db.arrivalPin == false or not ArrowShown() or (ns.JourneySuspended and ns.JourneySuspended()))
+	then
 		stop = nil
 	end
 	if not stop then
@@ -969,7 +973,7 @@ end
 -- read, never from a timer of its own.
 ---@return boolean advanced
 function ns.AdvanceGuide()
-	if not (path and target) then
+	if not (path and target) or (ns.JourneySuspended and ns.JourneySuspended()) then
 		return false
 	end
 	local x, y, _, map = ns.JourneyPosition()
@@ -1073,6 +1077,9 @@ end
 ---@param stop SPFPlace?
 ---@param goal SPFPoint?
 function ns.PointGuideArrow(points, placeBend, stop, goal, bearing)
+	if ns.JourneySuspended and ns.JourneySuspended() then
+		points = nil
+	end
 	ns.PointCastPrompt(nil)
 	-- Any new directions, or none, end an arrival pin: only the stop Journey says was reached wears it.
 	EndArrival()
@@ -1186,7 +1193,7 @@ end
 
 -- On measured walks the compass shares the arrow's turn, including when terrain blocks its look-ahead.
 function ns.GuideTargets()
-	if bearingOnly then
+	if bearingOnly or (ns.JourneySuspended and ns.JourneySuspended()) then
 		return nil
 	end
 	ns.AdvanceGuide()
@@ -1213,7 +1220,7 @@ end
 -- The returned points are Guide's own; Core/API.lua makes the public copies.
 ---@return SPFPoint? target, SPFWalkPoints? source, integer? index, SPFPlace? stop, SPFPoint? goal
 function ns.GuideState()
-	if bearingOnly then
+	if bearingOnly or (ns.JourneySuspended and ns.JourneySuspended()) then
 		return nil
 	end
 	ns.AdvanceGuide()
@@ -1267,7 +1274,7 @@ end
 -- (Core/RestedXP.lua, Guidelime.lua), so the player always has one arrow to follow.
 ---@return boolean
 function ns.ArrowLeads()
-	if not ns.db then
+	if not ns.db or (ns.JourneySuspended and ns.JourneySuspended()) then
 		return false
 	end
 	return (ArrowOurs() and ((path ~= nil and target ~= nil and not unseen) or arrival ~= nil))

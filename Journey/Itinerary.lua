@@ -146,6 +146,13 @@ end
 
 Step = function()
 	scheduled = false
+	if ns.JourneySuspended and ns.JourneySuspended() then
+		if job then
+			ns.Path.Cancel(job)
+			job, searching = nil, nil
+		end
+		return
+	end
 	local points, index = ns.JourneyStops()
 	if not (points and index) then
 		return
@@ -228,7 +235,8 @@ function ns.ItineraryChanged(invalidate)
 	end
 	near = walked and NEAR or #ahead
 	local owner = searching
-	if job and not (owner and kept[Key(owner.from, owner.to)] == owner) then
+	local suspended = ns.JourneySuspended and ns.JourneySuspended()
+	if job and (suspended or not (owner and kept[Key(owner.from, owner.to)] == owner)) then
 		ns.Path.Cancel(job)
 		job, searching = nil, nil
 		-- A cleared journey skipped this while the walk was queued; release its decoded grids now.
@@ -237,7 +245,7 @@ function ns.ItineraryChanged(invalidate)
 		end
 	end
 	hops = kept
-	if points then
+	if points and not suspended then
 		Schedule()
 	end
 end

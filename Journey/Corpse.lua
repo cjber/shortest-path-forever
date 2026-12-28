@@ -96,6 +96,9 @@ end
 
 -- The walk on from where you stand, its time at your speed, the drawing and Guide.
 function Corpse.Steer()
+	if ns.JourneySuspended and ns.JourneySuspended() then
+		return
+	end
 	local here = run and Here()
 	if not (run and here) then
 		return

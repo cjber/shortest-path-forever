@@ -33,6 +33,9 @@ function ns.JourneyGuidance(project)
 	if ns.db.journey == false and not corpse then
 		return nil, "disabled"
 	end
+	if ns.JourneySuspended and ns.JourneySuspended() then
+		return nil, "paused"
+	end
 	if guide and guide.Paused() then
 		return nil, "paused"
 	end

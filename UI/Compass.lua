@@ -243,6 +243,9 @@ local function SetUpdating(running)
 end
 
 local function Guidance()
+	if ns.JourneySuspended and ns.JourneySuspended() then
+		return
+	end
 	if ns.db.compass and ns.db.journey and ns.IsJourneyGuided() then
 		local bend, nextBend, stop, goal = ns.GuideTargets()
 		local arrived = ns.ArrivalStop and ns.ArrivalStop()

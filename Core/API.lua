@@ -508,6 +508,11 @@ local function NavigateRoute(owner, stops, options, checked)
 	if not Owner(owner) or not Loaded() or not ns.db.journey or type(stops) ~= "table" then
 		return false
 	end
+	-- After a clear inside an instance, another addon's automatic submit answers handled without starting: the
+	-- bridge records its step and neither loops here nor starts again on leaving the instance.
+	if ns.JourneyClearHolds and ns.JourneyClearHolds() and not (ns.IsPlayerJourney and ns.IsPlayerJourney(owner)) then
+		return true
+	end
 	local count = #stops
 	if count < (loop and 2 or 1) or count > (loop and MAX_LOOP_STOPS or MAX_STOPS) or not ns.JourneyPosition() then
 		return false
