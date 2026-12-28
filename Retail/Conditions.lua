@@ -150,6 +150,11 @@ local function SamePlace(a, b)
 	return a.map == b.map and a.x == b.x and a.y == b.y and a.z == b.z
 end
 
+local function Doorway(portal)
+	local from = portal.from
+	return table.concat({ from.map, from.x, from.y, from.z }, ":")
+end
+
 local function PortalStatus(portal)
 	local edge, source, target = portal.condition, portal.from.condition, portal.to.condition
 	if edge == source and edge == target then
@@ -166,8 +171,7 @@ function ns.RetailPortalStatuses(portals)
 		local status = PortalStatus(portal)
 		statuses[portal] = status
 		if status ~= DENY and not portal.choice then
-			local from = portal.from
-			local key = table.concat({ from.map, from.x, from.y, from.z }, ":")
+			local key = Doorway(portal)
 			doorways[key] = doorways[key] or {}
 			table.insert(doorways[key], portal)
 		end
@@ -183,4 +187,37 @@ function ns.RetailPortalStatuses(portals)
 		end
 	end
 	return statuses
+end
+
+-- Check only doors the flight graph can use, including every rival at those doors. This keeps
+-- unrelated quest, spell and aura lookups out of each plan.
+local source, candidates, offered
+function ns.RetailPortals()
+	if source ~= ns.Portals then
+		source, candidates, offered = ns.Portals, {}, {}
+		local doors = {}
+		for _, portal in ipairs(source) do
+			if portal.from.waypoint and portal.to.waypoint then
+				doors[Doorway(portal)] = true
+			end
+		end
+		for _, portal in ipairs(source) do
+			if doors[Doorway(portal)] then
+				candidates[#candidates + 1] = portal
+			end
+		end
+	end
+	-- Preserve planner IDs and replace the immutable snapshot only when eligibility changes.
+	local statuses = ns.RetailPortalStatuses(candidates)
+	local current, changed = {}, false
+	for id, portal in ipairs(source) do
+		if statuses[portal] == ALLOW and portal.from.waypoint and portal.to.waypoint then
+			current[id] = portal
+		end
+		changed = changed or current[id] ~= offered[id]
+	end
+	if changed then
+		offered = current
+	end
+	return offered
 end

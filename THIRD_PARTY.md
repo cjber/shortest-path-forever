@@ -10,6 +10,7 @@ it, so a data refresh that moves the pin never leaves this file behind. The addo
 | Input | Used for | Pin | Licence |
 |---|---|---|---|
 | WoW: Forever client tables, via [wago.tools](https://wago.tools) | Taxi paths, transports, lifts, portals, teleports, food and drink items, profession spells, and the items those spells consume, in `Data/*.lua` | `BUILD` in `tools/gen_routes.py` (`tools/gen_transit.py` and `tools/gen_services.py` import it) | Blizzard Entertainment's game data |
+| WoW Retail client tables, via [wago.tools](https://wago.tools) | Waypoint transitions, player conditions and personal flight regions in `Data/Retail/` | `BUILD` in `tools/gen_retail.py` | Blizzard Entertainment's game data |
 | [CMaNGOS classic-db](https://github.com/cmangos/classic-db) | Portal and teleport destinations, transport spawns and periods, trainer NPCs and spells, vendor inventories, and the heights of NPC and quest object spawns in `Data/*.lua` | `DB_REV` in `tools/gen_transit.py` (`tools/gen_services.py` and `tools/gen_heights.py` import it) | GPL-3.0 |
 | [CMaNGOS mangos-classic](https://github.com/cmangos/mangos-classic) | The transport timetable model and flight speed, reimplemented in `tools/gen_routes.py` and `tools/gen_transit.py` | Cited by source file in those scripts; no code copied | GPL-2.0-or-later |
 | [InFlight](https://github.com/LudiusMaximus/InFlight) | Recorded flight durations in `Data/Taxi.lua` | `INFLIGHT_REV` in `tools/gen_transit.py` | MIT |

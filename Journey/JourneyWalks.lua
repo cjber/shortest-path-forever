@@ -167,7 +167,7 @@ end
 ---@return integer?
 local function ActiveWalk(planned, index)
 	for at = index or 1, #planned.legs do
-		if planned.legs[at].mode == "walk" then
+		if planned.legs[at].mode == "walk" and planned.legs[at].travel ~= "fly" then
 			return at
 		end
 	end
@@ -291,7 +291,11 @@ function Walks.Prepare(planned, drawn, water, done, index)
 	local active = ActiveWalk(planned, index)
 	local searching = false
 	for at, leg in ipairs(planned.legs) do
-		if leg.mode == "walk" and (not resume or at == active and leg.walkDeferred and leg.from.map == map) then
+		if
+			leg.mode == "walk"
+			and leg.travel ~= "fly"
+			and (not resume or at == active and leg.walkDeferred and leg.from.map == map)
+		then
 			if at == active or walkCache[WalkKey(leg.from, leg.to)] then
 				searching = PrepareLeg(planned, leg, drawn, water, function()
 					done()

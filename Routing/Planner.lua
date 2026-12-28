@@ -72,7 +72,20 @@ end
 
 -- Endpoint batches supply exact costs or lower bounds in running yards. Index once per plan: repeatedly
 -- scanning every measurement for every edge made frequent bounded plans more expensive than their searches.
-local function WalkCost(options, a, b, index)
+local function WalkCost(options, a, b, index, region)
+	if options.flightRegion then
+		-- Already at a portal, or changing passages at the same waypoint. No takeoff is needed.
+		if
+			a.waypoint
+			and a.waypoint == b.waypoint
+			and a.pointKey == b.pointKey
+			and (a.kind == "portal" or b.kind == "portal")
+		then
+			return 0, false
+		end
+		-- The pair loop checked equality. Two unknown regions would also compare equal.
+		return region and options.flySpeed and Gap(a, b), false
+	end
 	local from = index[a.pointKey]
 	local walk = from and from[b.pointKey]
 	if walk then
@@ -212,6 +225,9 @@ function Planner.Places(options)
 			x = point.x,
 			y = point.y,
 			z = point.z,
+			waypoint = point.waypoint,
+			volume = point.volume,
+			uiMapID = point.uiMapID,
 			label = label or point.label,
 			custom = custom or nil,
 		}
@@ -268,6 +284,7 @@ local CACHE_KEYS = {
 	"teleports",
 	"partyPortals",
 	"landmasses",
+	"flightRegion",
 	"baked",
 	"bakedZones",
 	"taxiTimes",
@@ -286,6 +303,10 @@ local CACHE_KEYS = {
 ---@param weigh fun() reads the budget on every call, before work that can ask the client
 ---@return SPFPlan?
 local function Solve(options, cache, check, weigh)
+	-- Resolve live inputs before building a point key or comparing a possibly restricted coordinate.
+	if options.flightRegion and (not options.flightRegion(options.from) or not options.flightRegion(options.to)) then
+		return nil
+	end
 	local flightSpeed = 1
 	if options.taxiPaths and #options.taxiPaths > 0 then
 		weigh()
@@ -306,7 +327,7 @@ local function Solve(options, cache, check, weigh)
 			end
 		end
 	end
-	local speed = options.walkSpeed or 7
+	local speed = options.flySpeed or options.walkSpeed or 7
 	assert(speed > 0, "walkSpeed must be positive")
 	local nodes, edges, masses = {}, {}, {}
 	local docks, taxis, portals, teleports = {}, {}, {}, {}
@@ -343,24 +364,36 @@ local function Solve(options, cache, check, weigh)
 			walkIndex[from][to] = walk
 		end
 	end
-	local function Add(kind, id, point)
-		local index = #nodes + 1
+	local function Region(point)
+		if options.flightRegion then
+			return options.flightRegion(point)
+		end
+		return Planner.Landmass(point, options.landmasses or {})
+	end
+	local function Node(kind, id, point)
 		-- The band a walk from where the player stands starts inside (Band.lua) rides along to the walk's own search.
-		nodes[index] = {
+		return {
 			kind = kind,
 			id = id,
 			map = point.map,
 			x = point.x,
 			y = point.y,
 			z = point.z,
+			waypoint = point.waypoint,
+			volume = point.volume,
+			uiMapID = point.uiMapID,
 			band = point.band,
 			label = point.label,
 			custom = point.custom,
+			pointKey = PointKey(point),
 		}
-		nodes[index].pointKey = PointKey(point)
+	end
+	local function Add(kind, id, point)
+		local index = #nodes + 1
+		nodes[index] = Node(kind, id, point)
 		nodes[index].bakedKey = PlaceKey(nodes[index])
 		edges[index] = {}
-		masses[index] = Planner.Landmass(point, options.landmasses or {})
+		masses[index] = Region(point)
 		return index
 	end
 
@@ -444,7 +477,7 @@ local function Solve(options, cache, check, weigh)
 			group[#group + 1] = index
 			slot[index] = #group
 		end
-		local baked = options.baked or {}
+		local baked = not options.flightRegion and options.baked or {}
 		for from = 1, #nodes do
 			local endpoint = from <= 2
 			local origin = nodes[from]
@@ -509,17 +542,8 @@ local function Solve(options, cache, check, weigh)
 		-- Returned legs retain their endpoint objects; never move a previously drawn route in place.
 		for i = 1, 2 do
 			local point = i == 1 and options.from or options.to
-			nodes[i] = {
-				kind = i == 1 and "start" or "goal",
-				map = point.map,
-				x = point.x,
-				y = point.y,
-				z = point.z,
-				band = point.band,
-				label = point.label,
-				pointKey = PointKey(point),
-			}
-			masses[i] = Planner.Landmass(point, options.landmasses or {})
+			nodes[i] = Node(i == 1 and "start" or "goal", nil, point)
+			masses[i] = Region(point)
 		end
 	end
 	local undiscovered = false
@@ -588,11 +612,11 @@ local function Solve(options, cache, check, weigh)
 				local origin, destination = nodes[first], nodes[last]
 				local yards, estimated, apart
 				if first ~= goal and last ~= start then
-					yards, estimated, apart = WalkCost(options, origin, destination, walkIndex)
+					yards, estimated, apart = WalkCost(options, origin, destination, walkIndex, masses[first])
 				end
 				if yards then
 					local extra = 0
-					if last == goal and options.hazards and options.hazards.goalZone then
+					if not options.flightRegion and last == goal and options.hazards and options.hazards.goalZone then
 						extra = options.hazards.Charge(origin.map, origin.x, origin.y, destination.x, destination.y)
 					end
 					local edge = {
@@ -915,6 +939,15 @@ local function Solve(options, cache, check, weigh)
 				legs[#legs + 1] = leg
 			end
 		end
+		-- Transfers can change a leg's final endpoint. Draw the flight only once that end is settled.
+		if options.flightRegion then
+			for _, leg in ipairs(legs) do
+				if leg.mode == "walk" then
+					leg.travel, leg.measured = "fly", true
+					leg.walkPoints = { leg.from, leg.to }
+				end
+			end
+		end
 		local arrive, charged = labels.time[finishAt], nil
 		local final = labels.edge[finishAt]
 		if final and final.charge and legs[#legs] then
@@ -1010,6 +1043,7 @@ local function Solve(options, cache, check, weigh)
 		planned
 		and #planned.legs == 1
 		and planned.legs[1].mode == "walk"
+		and planned.legs[1].travel ~= "fly"
 		and planned.arrive - options.now >= LONG_WALK
 	then
 		withoutTeleports = withoutTeleports or teleportMinimum > 0

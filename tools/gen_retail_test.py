@@ -118,7 +118,7 @@ class RetailTest(unittest.TestCase):
         self.assertEqual(records[1], ["raceMask", 2147483648, 4294967295])
         self.assertEqual(records[2], ["not", ["or", ["aura", 424143], ["not", ["pc", 6]]]])
         self.assertEqual(records[3], ["or", ["not", ["spell", 42]], ["spell", 43]])
-        self.assertEqual(outputs(*result[:3]), outputs(*generate(tables(True))[:3]))
+        self.assertEqual(outputs(*result[:3], {}), outputs(*generate(tables(True))[:3], {}))
 
     def test_unresolved_predicates_and_redirects(self):
         compiler = Compiler(tables())
