@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.61.3] - 2026-12-28
+
+### Fixed
+
+- **A journey to a place outside now waits while you are in a dungeon, raid or battleground.** Guidance to your corpse stays. Clearing a journey inside keeps quests and guides from starting another until you leave, even after a reload. A place you pick yourself is still followed once you are outside (#1832).
+
 ## [1.61.2] - 2026-12-28
 
 ### Fixed

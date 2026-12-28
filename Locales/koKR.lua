@@ -711,4 +711,5 @@ L["Ground trail on"] = "지면의 빛길 켜짐"
 L["Ground trail off"] = "지면의 빛길 꺼짐"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <가이드> - restedxp, guidelime, openxp, dugi 또는 mountbound 가이드를 이어서 진행합니다" -- mt
-L["Working out a route uses less memory."] = "경로를 계산할 때 메모리를 더 적게 사용합니다." -- mt
+L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
+	"던전, 공격대, 전장 안에 있는 동안에는 바깥 장소로 가는 여정이 이제 대기합니다." -- mt

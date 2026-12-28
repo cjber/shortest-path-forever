@@ -111,4 +111,5 @@ L["Show lights along your outdoor walking route."] = "Show lights along your out
 L["/path trail - switch the ground trail on or off"] = "/path trail - switch the ground trail on or off"
 L["Ground trail on"] = "Ground trail on"
 L["Ground trail off"] = "Ground trail off"
-L["Working out a route uses less memory."] = "Working out a route uses less memory."
+L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
+	"A journey to a place outside now waits while you are in a dungeon, raid or battleground."

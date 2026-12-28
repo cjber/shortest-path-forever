@@ -684,4 +684,5 @@ L["Ground trail on"] = "地面光跡已開啟"
 L["Ground trail off"] = "地面光跡已關閉"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <指南> - 繼續使用 restedxp、guidelime、openxp、dugi 或 mountbound 指南" -- mt
-L["Working out a route uses less memory."] = "計算路線時使用的記憶體更少。" -- mt
+L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
+	"當你身處地城、團隊副本或戰場時，前往外部地點的行程現在會等待。" -- mt
