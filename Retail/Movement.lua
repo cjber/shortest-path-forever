@@ -1,8 +1,9 @@
 ---@type string, SPFNamespace
 local _, ns = ...
 
--- The best map can still be the outdoor city at an indoor doorway. Only an exact
--- match, including the floor, can stand in for a reviewed waypoint.
+-- The best map can still be the outdoor city at an indoor doorway. Only an exact match
+-- can stand in for a reviewed waypoint. The client gives no player height, so a point
+-- without one matches on its exact position. No two floors share one in the data.
 local byX = {}
 for _, portals in ipairs({ ns.Portals, ns.RetailPassages }) do
 	for _, portal in ipairs(portals) do
@@ -48,11 +49,7 @@ function ns.RetailFlightRegion(point)
 	end
 	local fixed = Waypoint(point)
 	if fixed then
-		if
-			not point.z
-			or not fixed.waypoint
-			or fixed.visibility and ns.RetailCondition(fixed.visibility) ~= "allowed"
-		then
+		if not fixed.waypoint or fixed.visibility and ns.RetailCondition(fixed.visibility) ~= "allowed" then
 			return nil
 		end
 		if not fixed.region then
