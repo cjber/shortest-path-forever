@@ -70,7 +70,8 @@ function ns.RetailFlightRegion(point)
 		and point.x <= region.maxX
 		and point.y >= region.minY
 		and point.y <= region.maxY
-		and (not region.above or point.z and point.z > region.above)
+		-- The client shows the layer below on a map of its own, so only a point with a known height needs checking.
+		and (not region.above or not point.z or point.z > region.above)
 		and (not region.visibility or ns.RetailCondition(region.visibility) == "allowed")
 	then
 		return region.region
