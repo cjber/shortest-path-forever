@@ -255,8 +255,9 @@ assert(not ns.Planner.Plan(unproved), "two unknown regions must not fall back to
 local kahet = { map = 2601, uiMapID = 2255, x = -400, y = -1500, z = -1080 }
 local lower = { map = 2601, uiMapID = 2255, x = -400, y = -1500, z = -1400 }
 assert(not plan(kahet, lower))
-lower.z = nil
-assert(not plan(kahet, lower))
+kahet.z = nil
+lower.z, lower.uiMapID = nil, 2256
+assert(not plan(kahet, lower), "the lower layer has its own map")
 local route, allowed = plan(dorn, kahet)
 assert(allowed.portals == first.portals and #route.legs == 3)
 local portal = route.legs[2]
