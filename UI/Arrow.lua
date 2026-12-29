@@ -22,6 +22,8 @@ local RADIUS = 36
 -- The arrow turns around the next step's marker at its native 64 pixels, 32 units, inside the arrow's 36-unit orbit;
 -- an arrived stop's goal pin is the pin's own square 36.
 local ICON_SIZE, STEP_SIZE = 36, 32
+-- The distance starts below the arrow at the bottom of its orbit, where it points when the way is behind you.
+local LABEL_DROP = RADIUS + 7 - STEP_SIZE / 2
 -- A bend this close on the same floor counts as passed, and the arrow turns to the next one.
 local PASSED = 25
 -- Heights this close are one floor (Floor.lua's SAME); stacked switchback bends are further apart.
@@ -634,7 +636,7 @@ local function Create()
 	frame.Arrow:SetAtlas("Navigation-Tracked-Arrow", true)
 	Draw(0)
 	frame.Distance = frame:CreateFontString(nil, "BACKGROUND", "GameFontNormal")
-	frame.Distance:SetPoint("TOP", frame.Icon, "BOTTOM", 0, -8)
+	frame.Distance:SetPoint("TOP", frame.Icon, "BOTTOM", 0, -LABEL_DROP)
 	frame.Progress = frame:CreateFontString(nil, "BACKGROUND", "GameFontNormal")
 	frame.Progress:SetPoint("TOP", frame.Distance, "BOTTOM", 0, -4)
 	-- The same lines the arrival pin shows, under the distance while the arrow leads to the stop.

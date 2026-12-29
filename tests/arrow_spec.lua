@@ -19,6 +19,9 @@ env.CreateFrame = function(...)
 		texture.SetSize = function(drawn, width, height)
 			drawn.width, drawn.height = width, height
 		end
+		texture.SetPoint = function(drawn, ...)
+			drawn.point = { ... }
+		end
 		return texture
 	end
 	frame.CreateFontString = function(self, ...)
@@ -28,6 +31,9 @@ env.CreateFrame = function(...)
 			fontString.text = value
 			fontString.sets = (fontString.sets or 0) + 1
 			return setText(fontString, value)
+		end
+		text.SetPoint = function(fontString, ...)
+			fontString.point = { ... }
 		end
 		local setMaxLines = text.SetMaxLines
 		text.SetMaxLines = function(fontString, count)
@@ -112,6 +118,9 @@ local function place()
 end
 ns.PointGuideArrow(points, place)
 assert(placed == 1 and not frame.hidden, "a live route updates its arrow")
+local icon, orbit, label = frame.Icon, frame.Arrow.point, frame.Distance.point
+local reach = math.sqrt(orbit[4] ^ 2 + orbit[5] ^ 2) + 5 -- half the arrow's own height
+assert(icon.height / 2 - label[5] > reach, "the arrow pointing behind you clears the distance under it")
 local queued = frame.OnUpdate
 ns.PointGuideArrow(nil)
 queued(frame, 0.1)
