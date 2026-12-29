@@ -7,7 +7,7 @@ return {
 				mode = "walk",
 				from = { map = 1, x = 6341.380, y = 557.680 },
 				to = { map = 1, x = 6419.900, y = 823.900 },
-				cost = 65946,
+				cost = 65369,
 			},
 			{
 				mode = "boat",
@@ -19,7 +19,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -3721.400, y = -577.100 },
 				to = { map = 0, x = -3896.500, y = -593.000 },
-				cost = 63000,
+				cost = 62857,
 			},
 			{
 				mode = "boat",
@@ -31,7 +31,7 @@ return {
 				mode = "walk",
 				from = { map = 1, x = -4008.000, y = -4732.300 },
 				to = { map = 1, x = -7223.970, y = -3734.590 },
-				cost = 713524,
+				cost = 713238,
 			},
 		},
 		["Auberdine -> Eastern Plaguelands"] = {
@@ -39,7 +39,7 @@ return {
 				mode = "walk",
 				from = { map = 1, x = 6341.380, y = 557.680 },
 				to = { map = 1, x = 6419.900, y = 823.900 },
-				cost = 65946,
+				cost = 65369,
 			},
 			{
 				mode = "boat",
@@ -51,7 +51,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -1086.600, y = -553.200 },
 				to = { map = 0, x = 2271.090, y = -5340.800 },
-				cost = 1433281,
+				cost = 1432852,
 			},
 		},
 		["Crossroads -> Thunder Bluff"] = {
@@ -59,7 +59,7 @@ return {
 				mode = "walk",
 				from = { map = 1, x = -441.800, y = -2596.080 },
 				to = { map = 1, x = -1035.189, y = -45.072 },
-				cost = 493208,
+				cost = 493060,
 			},
 			{
 				mode = "lift",
@@ -89,7 +89,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -8849.000, y = 647.900 },
 				to = { map = 0, x = -8656.700, y = 1333.300 },
-				cost = 149294,
+				cost = 149007,
 			},
 			{
 				mode = "boat",
@@ -101,7 +101,7 @@ return {
 				mode = "walk",
 				from = { map = 1, x = 6539.300, y = 935.300 },
 				to = { map = 1, x = 6419.900, y = 823.900 },
-				cost = 32000,
+				cost = 31857,
 			},
 			{
 				mode = "boat",
@@ -113,7 +113,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -3721.400, y = -577.100 },
 				to = { map = 0, x = -3896.500, y = -593.000 },
-				cost = 63000,
+				cost = 62857,
 			},
 			{
 				mode = "boat",
@@ -125,7 +125,7 @@ return {
 				mode = "walk",
 				from = { map = 1, x = -4008.000, y = -4732.300 },
 				to = { map = 1, x = -4450.000, y = 1350.000 },
-				cost = 1287757,
+				cost = 1287365,
 			},
 		},
 	},
@@ -135,7 +135,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -8849.000, y = 647.900 },
 				to = { map = 0, x = -9226.600, y = -2267.200 },
-				cost = 496677,
+				cost = 495839,
 			},
 		},
 		["Stormwind -> Sentinel Hill"] = {
@@ -143,7 +143,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -8849.000, y = 647.900 },
 				to = { map = 0, x = -10496.500, y = 1057.000 },
-				cost = 292310,
+				cost = 292330,
 			},
 		},
 		["Stormwind -> Darkshire"] = {
@@ -151,7 +151,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -8849.000, y = 647.900 },
 				to = { map = 0, x = -10563.000, y = -1192.000 },
-				cost = 375906,
+				cost = 375926,
 			},
 		},
 	},
@@ -183,7 +183,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -8849.000, y = 647.900 },
 				to = { map = 0, x = -10628.890, y = 1036.680 },
-				cost = 310796,
+				cost = 310816,
 			},
 		},
 		["Goldshire -> Darkshore"] = {
@@ -191,7 +191,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -9459.000, y = 43.000 },
 				to = { map = 0, x = -8656.700, y = 1333.300 },
-				cost = 274867,
+				cost = 275193,
 			},
 			{
 				mode = "boat",
@@ -221,7 +221,7 @@ return {
 				mode = "walk",
 				from = { map = 1, x = 1630.000, y = -4420.000 },
 				to = { map = 1, x = 2619.341, y = -4267.226 },
-				cost = 430767,
+				cost = 431196,
 			},
 		},
 		["Orgrimmar -> Azshara 3900"] = {
@@ -229,7 +229,7 @@ return {
 				mode = "walk",
 				from = { map = 1, x = 1630.000, y = -4420.000 },
 				to = { map = 1, x = 3785.075, y = -4318.408 },
-				cost = 508104,
+				cost = 508532,
 			},
 		},
 	},
@@ -239,7 +239,7 @@ return {
 				mode = "walk",
 				from = { map = 0, x = -8692.000, y = 694.100 },
 				to = { map = 0, x = -8344.600, y = 681.900 },
-				cost = 73965,
+				cost = 64359,
 			},
 		},
 	},
