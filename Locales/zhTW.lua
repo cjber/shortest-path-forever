@@ -284,6 +284,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"在碼頭等待或搭乘定時船隻時：螢幕警告並閃爍工作列圖示。"
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"安裝TomTom後，這裡的旅程會跟隨其箭頭指向的路徑點。"
+L["You can keep the arrow at full brightness when you face away from the next turn."] =
+	"背對下一個轉彎處時，現在可以讓箭頭保持最高亮度。" -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"旅程的下一段航班會畫在飛行管理員的地圖上，並醒目顯示其目的地。"
 L["Your position is unavailable"] = "無法取得你的位置"
@@ -687,5 +689,3 @@ L["Ground trail on"] = "地面光跡已開啟"
 L["Ground trail off"] = "地面光跡已關閉"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <指南> - 繼續使用 restedxp、guidelime、openxp、dugi 或 mountbound 指南" -- mt
-L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
-	"當你身處地城、團隊副本或戰場時，前往外部地點的行程現在會等待。" -- mt

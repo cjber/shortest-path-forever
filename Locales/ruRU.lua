@@ -302,6 +302,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Пока вы ждете на причале или плывете на корабле по расписанию: предупреждение на экране и мигающий значок на панели задач."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Если TomTom установлен, маршрут здесь следует к точке, на которую указывает его стрелка."
+L["You can keep the arrow at full brightness when you face away from the next turn."] =
+	"Теперь стрелка может оставаться яркой, когда вы отвернулись от следующего поворота." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"Следующий полет маршрута рисуется на карте распорядителя полетов, а пункт назначения подсвечивается."
 L["Your position is unavailable"] = "Ваше местоположение недоступно"
@@ -745,5 +747,3 @@ L["Ground trail on"] = "Световая дорожка включена"
 L["Ground trail off"] = "Световая дорожка выключена"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <гид> - продолжить прохождение по гиду restedxp, guidelime, openxp, dugi или mountbound" -- mt
-L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
-	"Маршрут к месту снаружи теперь ждёт, пока вы находитесь в подземелье, рейде или на поле боя." -- mt
