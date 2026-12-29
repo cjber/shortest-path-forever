@@ -7,6 +7,15 @@
 ---@field TaxiNodes table<number, SPFTaxiNode>
 ---@field TaxiPaths SPFTaxiPath[]
 ---@field Portals SPFPortal[]
+---@field RetailFlightRegions table<number, SPFFlightRegion> reviewed outdoor regions by UiMap ID
+---@field RetailPassages SPFPortal[] indoor waypoint connections
+---@field RetailFlightRegion? fun(point: SPFPoint): number?, SPFPoint?
+---@field RetailFlightSpeed? fun(): number?
+---@field RetailPortals? fun(): table<number, SPFPortal>
+---@field RetailRaceBits table<number, number>
+---@field RetailConditions table<number, table>
+---@field RetailCondition fun(id: number?): "allowed"|"denied"|"unknown"
+---@field RetailPortalStatuses fun(portals: SPFPortal[]): table<SPFPortal, string>
 ---@field Entrances table<number, SPFEntrance>
 ---@field Hops SPFTeleportHop[] same-map teleports within one walking place; read only by the nav bake (Data/Portals.lua)
 ---@field Teleports SPFTeleport[]
@@ -174,6 +183,12 @@
 ---@alias SPFKind 'start'|'goal'|'dock'|'taxi'|'portal'|'teleport'
 ---@class SPFPoint
 ---@field map number
+---@field uiMapID? number Retail zone identity, separate from the world map
+---@field region? number fixed flight approach
+---@field visibility? number UiMap visibility condition
+---@field waypoint? number WaypointNode ID at a reviewed crossing
+---@field volume? number WaypointMapVolume ID of its approach
+---@field condition? number Retail PlayerCondition ID
 ---@field x number
 ---@field y number
 ---@field z? number
@@ -244,6 +259,10 @@
 ---@field estimated? boolean
 ---@field points number[]
 ---@class SPFPortal
+---@field edge? number Retail WaypointEdge ID
+---@field uiMapID? number destination UiMap
+---@field condition? number Retail PlayerCondition ID
+---@field choice? boolean the player chooses this portal's landing
 ---@field name string
 ---@field kind SPFMode
 ---@field from SPFPoint
@@ -316,6 +335,10 @@
 ---@field maxX number
 ---@field minY number
 ---@field maxY number
+---@class SPFFlightRegion : SPFLandmass
+---@field region number
+---@field visibility? number UiMap visibility condition
+---@field above? number lower map's upper height, excluded
 ---@class SPFAnchor
 ---@field epoch number
 ---@field seen number
@@ -600,6 +623,7 @@ ShortestPathForeverPathData = nil
 ---@field color? ColorMixin
 ---@class SPFLeg
 ---@field mode SPFMode
+---@field travel? "fly" personal flight on a measured walk leg
 ---@field gossip? true a class flight master's flight: talk to it, there is no flight map
 ---@field from SPFPlace
 ---@field to SPFPlace
@@ -681,6 +705,8 @@ ShortestPathForeverPathData = nil
 ---@field to SPFPoint
 ---@field now number
 ---@field walkSpeed? number
+---@field flySpeed? number personal flight yards per second, absent when grounded
+---@field flightRegion? fun(point: SPFPoint): number?, SPFPoint? replaces ground connectivity on Retail
 ---@field waterCost? number
 ---@field ride? SPFCurrentRide
 ---@field unknownFlightNotice? boolean also report a walk caused by an undiscovered flight point

@@ -189,8 +189,8 @@ local function profile(faction, race, expectedAllowed, expectedDenied, expectedU
 	return byEdge
 end
 
-local alliance = profile("Alliance", 1, 85, 82, 66)
-local horde = profile("Horde", 2, 69, 88, 76)
+local alliance = profile("Alliance", 1, 79, 75, 68)
+local horde = profile("Horde", 2, 68, 78, 76)
 for _, id in ipairs({ 265, 267 }) do
 	assert(alliance[id] == allowed and horde[id] == denied)
 end

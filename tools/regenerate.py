@@ -17,6 +17,7 @@ DATA = (
     "Data/Portals.lua",
     "Data/Retail/Portals.lua",
     "Data/Retail/Conditions.lua",
+    "Data/Retail/FlightRegions.lua",
     "Data/Teleports.lua",
     "Data/Zones.lua",
     "Data/TownAreas.lua",

@@ -78,13 +78,14 @@ end
 
 local function Transport(faction)
 	local avoided = Context.Avoided()
+	local source = ns.RetailPortals and ns.RetailPortals() or ns.Portals
 	-- Asked on every plan, so a companion's routes follow the quest state it owns. The snapshot is stable by value,
 	-- so an unchanged answer keeps this plan, and every later one, on the same topology.
 	local custom = ns.PortalProviders and ns.PortalProviders.Snapshot() or nil
 	if
 		routeSource == ns.Routes
 		and taxiSource == ns.TaxiPaths
-		and portalSource == ns.Portals
+		and portalSource == source
 		and portalCustom == custom
 		and routeFaction == faction
 		and version == avoided
@@ -92,7 +93,7 @@ local function Transport(faction)
 		return routes, taxiPaths, portals
 	end
 	routeSource, taxiSource, portalSource, portalCustom, routeFaction, version =
-		ns.Routes, ns.TaxiPaths, ns.Portals, custom, faction, avoided
+		ns.Routes, ns.TaxiPaths, source, custom, faction, avoided
 	local excludedRoutes, excludedHops, excludedPortals = {}, {}, {}
 	for _, entry in ipairs(avoided) do
 		local excluded = entry.kind == "flight" and excludedHops
@@ -233,8 +234,26 @@ end
 ---@param policy? SPFRoutePolicy
 ---@return SPFContextOptions
 function Context.Options(from, to, policy)
-	local now = ns.NowMs()
 	local walking = policy == "walking"
+	if ns.RetailFlightRegion then
+		-- Retail has no scheduled rides, terrain or teleport provider. Its clock only prices elapsed time.
+		return {
+			from = from,
+			to = to,
+			now = GetTime() * 1000,
+			routePolicy = walking and "walking" or nil,
+			flightRegion = ns.RetailFlightRegion,
+			flySpeed = not walking and ns.RetailFlightSpeed() or nil,
+			portals = walking and empty or select(3, Transport(nil)),
+			taxiKnown = empty,
+			anchors = empty,
+			teleports = empty,
+			teleportReady = empty,
+			teleportState = empty,
+			partyPortals = empty,
+		}
+	end
+	local now = ns.NowMs()
 	local teleports, ready, state, partyPortals
 	if not walking then
 		teleports, ready, state = ns.UsableTeleports(now)
@@ -279,7 +298,7 @@ end
 ---@param options SPFContextOptions from Options, planned from where you stand
 ---@return SPFCurrentRide?
 function Context.Ride(options)
-	if options.routePolicy == "walking" then
+	if options.routePolicy == "walking" or options.flightRegion then
 		return nil
 	end
 	local here, now = options.from, options.now
@@ -312,6 +331,10 @@ end
 ---@return SPFPlace[] places, string faction the faction they were chosen for
 function Context.Places(teleports, partyPortals, policy)
 	local faction = UnitFactionGroup("player")
+	if ns.RetailFlightRegion then
+		local offered = policy == "walking" and empty or select(3, Transport(nil))
+		return ns.Planner.Places({ portals = offered }), canaccessvalue(faction) and faction or ""
+	end
 	local walking = policy == "walking"
 	local usePortals = empty
 	if not walking then

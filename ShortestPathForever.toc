@@ -49,11 +49,17 @@ Data\IdleSpawns.lua [AllowLoadGameType camelot]
 Data\SpellTargets.lua [AllowLoadGameType camelot]
 Data\TravelSpeeds.lua [AllowLoadGameType camelot]
 Data\Credits.lua [AllowLoadGameType camelot]
+Data\Retail\Portals.lua [AllowLoadGameType standard]
+Data\Retail\Conditions.lua [AllowLoadGameType standard]
+Data\Retail\FlightRegions.lua [AllowLoadGameType standard]
+Retail\Conditions.lua [AllowLoadGameType standard]
+Retail\Movement.lua [AllowLoadGameType standard]
 Transport\Model.lua [AllowLoadGameType camelot]
-Routing\Savings.lua [AllowLoadGameType camelot]
-Routing\PlanBounds.lua [AllowLoadGameType camelot]
-Routing\Planner.lua [AllowLoadGameType camelot]
-Routing\LegPoints.lua [AllowLoadGameType camelot]
+Routing\Checkpoint.lua
+Routing\Savings.lua
+Routing\PlanBounds.lua
+Routing\Planner.lua
+Routing\LegPoints.lua
 Routing\QuestDestination.lua [AllowLoadGameType camelot]
 Core\Core.lua [AllowLoadGameType camelot]
 Core\Distance.lua [AllowLoadGameType camelot]
@@ -61,7 +67,7 @@ Transport\Timetable.lua [AllowLoadGameType camelot]
 Transport\CompanionTimetables.lua [AllowLoadGameType camelot]
 Transport\TaxiTimes.lua [AllowLoadGameType camelot]
 Core\PortalProviders.lua [AllowLoadGameType camelot]
-Core\PlanContext.lua [AllowLoadGameType camelot]
+Core\PlanContext.lua
 UI\MenuModifier.lua [AllowLoadGameType camelot]
 UI\NearbyGroups.lua [AllowLoadGameType camelot]
 UI\NearbyQuestie.lua [AllowLoadGameType camelot]
