@@ -235,6 +235,16 @@ def lift_guard_sources(path):
     return templates, spawns
 
 
+def guard_faction(faction):
+    """The side this FactionTemplate befriends while attacking the other side (FactionMasks)."""
+    friends, enemies = int(faction["FriendGroup"]), int(faction["EnemyGroup"])
+    if friends & 6 == 4 and enemies & 6 == 2:
+        return "Horde"
+    if friends & 6 == 2 and enemies & 6 == 4:
+        return "Alliance"
+    return None
+
+
 def lift_guard_factions(templates, spawns, factions):
     """Validate every curated association and derive its favoured side from the client's faction groups."""
     result = {}
@@ -251,14 +261,10 @@ def lift_guard_factions(templates, spawns, factions):
             )
         ):
             raise ValueError(f"{site}: missing or changed landing guard witness {npc}/{guid}")
-        faction = factions[int(template["Faction"])]
-        friends, enemies = int(faction["FriendGroup"]), int(faction["EnemyGroup"])
-        if friends & 6 == 4 and enemies & 6 == 2:
-            result[site] = "Horde"
-        elif friends & 6 == 2 and enemies & 6 == 4:
-            result[site] = "Alliance"
-        else:
+        side = guard_faction(factions[int(template["Faction"])])
+        if not side:
             raise ValueError(f"{site}: landing guard has no unambiguous opposing-faction reaction")
+        result[site] = side
     return result
 
 

@@ -9,23 +9,25 @@ the radius Journey/Hazards.lua falls back on.
 
 Tiles come from wago.tools' CASC mirror for the pinned build, found through each map's WDT (Map.WdtFileDataID), and
 are cached in tools/.cache/casc-<build>/.
+
+Hostile ground heights come from classic-db spawns on that same ground. Capitals use the client's zone cells,
+including cities without a flight point.
 """
 
 import argparse
 import struct
 import subprocess
 import sys
+from collections import defaultdict
+from dataclasses import dataclass
 from pathlib import Path
 
-try:
-    from tools.forever_tools.fsio import atomic_write
-    from tools.gen_roads import B64, casc, chunks
-    from tools.gen_routes import BUILD, db2
-
-except ModuleNotFoundError:
-    from forever_tools.fsio import atomic_write
-    from gen_roads import B64, casc, chunks
-    from gen_routes import BUILD, db2
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from forever_tools.fsio import atomic_write
+from gen_roads import B64, ROAD_BUILD, casc, chunks
+from gen_routes import BUILD, db2
+from gen_services import classicdb
+from gen_transit import DB_REV, guard_faction
 
 ROOT = Path(__file__).resolve().parent.parent
 OUTPUT = ROOT / "Data" / "TownAreas.lua"
@@ -33,12 +35,18 @@ OUTPUT = ROOT / "Data" / "TownAreas.lua"
 TILE = 1600 / 3
 CHUNK = TILE / 16
 SIDE = 64  # the WDT lists a 64 x 64 grid of tiles
+# Planning margin in yards, from TrinityCore Creature::GetAttackDistance at Rate.Creature.Aggro = 1.
+REACH = 45
+GROUND = 1  # CMaNGOS InhabitTypeValues
+# UnitFlags: non-attackable, immune to players, pacified or uninteractible.
+NO_COMBAT = 0x2 | 0x80 | 0x100 | 0x10000 | 0x20000 | 0x02000000
+# CreatureStaticFlags: immune to players, uninteractible or ignores combat.
+PASSIVE = 0x20 | 0x200 | 0x02000000
 
 
-def lua(script):
+def lua(script, data=""):
     """LuaJIT's answer to a script run in this checkout."""
-    result = subprocess.run(["luajit", "-"], cwd=ROOT, input=script, capture_output=True, text=True, check=True)
-    return result.stdout
+    return subprocess.check_output(["luajit", "-e", script], cwd=ROOT, input=data, text=True)
 
 
 def taxi_nodes():
@@ -141,6 +149,104 @@ def encode(cells):
     return i0, j0, w, h, "".join(symbols)
 
 
+@dataclass(frozen=True)
+class Defender:
+    guid: int
+    x: float
+    y: float
+    z: float
+    radius: float
+
+
+def defenders(offline):
+    """Persistent ground spawns that can start combat with a player of the other faction."""
+    factions = {int(row["ID"]): guard_faction(row) for row in db2("FactionTemplate", offline=offline)}
+    db = classicdb(offline=offline, tables=("creature", "creature_template", "game_event_creature"))
+    events = {row["guid"] for row in db["game_event_creature"] if int(row["event"]) > 0}
+    templates = {}
+    for row in db["creature_template"]:
+        if (
+            int(row["InhabitType"]) & GROUND
+            and not int(row["Civilian"])
+            and not int(row["UnitFlags"]) & NO_COMBAT
+            and not int(row["StaticFlags1"]) & PASSIVE
+        ):
+            side = factions[int(row["Faction"])]
+            if side:
+                templates[row["Entry"]] = side, float(row["Detection"])
+    for row in db["creature"]:
+        if row["id"] in templates and row["guid"] not in events:
+            side, radius = templates[row["id"]]
+            x, y, z = (float(row["position_" + axis]) for axis in "xyz")
+            yield int(row["map"]), side, Defender(int(row["guid"]), x, y, z, radius)
+
+
+def town_defenders(entries, offline):
+    """A zero-length walk uses the planner's exact mask, radius and capital boundaries. Supply the new masks
+    directly so this works even when Data/TownAreas.lua does not exist."""
+    spawns, rows = {}, []
+    for map_id, side, spawn in defenders(offline):
+        spawns[spawn.guid] = spawn
+        rows.append(f"{spawn.guid} {map_id} {side} {spawn.x} {spawn.y}\n")
+    script = "local ns = { Init = function() end, TownAreas = {\n" + "\n".join(entries) + "\n} }\n"
+    script += """
+for _, file in ipairs({"Data/Taxi", "Data/Zones", "Data/ZoneCells", "Journey/Hazards"}) do
+    assert(loadfile(file .. ".lua"))("ShortestPathForever", ns)
+end
+ns.ZoneMap = function(map) error("missing zone cell for map " .. map) end
+local owners = {}
+for id, zone in pairs(ns.Zones) do
+    owners[id] = zone.city
+end
+for id, node in pairs(ns.TaxiNodes) do
+    if node.faction and not owners[ns.Hazards.ZoneAt(node.map, node.x, node.y)] then
+        owners[-id] = node.faction
+    end
+end
+for line in io.lines() do
+    local guid, map, side, x, y = line:match("(%d+) (%d+) (%a+) (%S+) (%S+)")
+    map, x, y = tonumber(map), tonumber(x), tonumber(y)
+    local shares = ns.Hazards.Shares(map, x, y, x, y)
+    for i = 1, #shares, 2 do
+        if owners[shares[i]] == side then print(shares[i], guid) end
+    end
+end
+"""
+    towns = defaultdict(list)
+    for line in lua(script, "".join(rows)).splitlines():
+        key, guid = map(int, line.split())
+        towns[key].append(spawns[guid])
+    if not towns:
+        raise ValueError("no hostile spawns matched the town ground")
+    return towns
+
+
+def height_entries(entries, offline):
+    for key, spawns in sorted(town_defenders(entries, offline).items()):
+        # A gap beyond reach separates defenders that cannot reach one another's ground. The largest group
+        # prices the town. Keep detached posts local to each spawn's Detection radius, or the guards beside
+        # a lower lift landing would charge the entire canyon under the town.
+        groups = []
+        for spawn in sorted(spawns, key=lambda s: (s.z, s.guid)):
+            if not groups or spawn.z - groups[-1][-1].z > REACH:
+                groups.append([])
+            groups[-1].append(spawn)
+        main = max(groups, key=len)
+        low, high = main[0].z - REACH, main[-1].z + REACH
+        line = f"\t[{key}] = {{ low = {low:.9g}, high = {high:.9g}"
+        if len(groups) > 1:
+            yield line + ", guards = {"
+            for group in groups:
+                if group is not main:
+                    for s in group:
+                        yield (
+                            f"\t\t{{ x = {s.x}, y = {s.y}, radius = {s.radius:g}, "
+                            f"low = {s.z - REACH:.9g}, high = {s.z + REACH:.9g} }}, -- {s.guid}"
+                        )
+            line = "\t}"
+        yield line + f" }}, -- {len(main)} of {len(spawns)} spawns"
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--offline", action="store_true", help="require existing tools/.cache inputs")
@@ -171,18 +277,25 @@ def main():
         print(f"town {node} {area_info[area][1]}: {len(cells)} chunks", file=sys.stderr)
     lines = [
         "-- Generated by tools/gen_towns.py - do not edit.",
-        f"-- Source: wago.tools CASC, wow_classic_beta {BUILD}: each map tile's MCNK terrain area ids (AreaTable),",
-        "-- through the Map table's WDT.",
+        f"-- Source: wago.tools CASC {ROAD_BUILD} MCNK terrain area ids, Map, AreaTable and FactionTemplate {BUILD}.",
         "-- TownAreas[flight master] = { area, map, i0, j0, w, h, cells }: the client's own area around that flight",
         f"-- master. Chunk (i, j) covers x in [i, i + 1) and y in [j, j + 1) times the chunk size ({CHUNK:.2f} yards).",
         "-- cells is an x-major bitmask of the w x h chunks from (i0, j0), six bits a base64 symbol (A-Za-z0-9+/)",
         "-- with the last symbol padded with zeros. A flight master whose chunk is its zone's own area, or a capital,",
-        "-- has no entry: Journey/Hazards.lua keeps a radius around those.",
+        "-- has no entry. Towns without an area use a radius. Capitals use the client's zone cells.",
         "local ns = select(2, ...)",
         "",
         "-- stylua: ignore",
         "ns.TownAreas = {",
         *entries,
+        "}",
+        "",
+        f"-- classic-db {DB_REV} creature and creature_template, excluding event-only spawns.",
+        f"-- TownHeights uses WalkZones keys (capital map or negative flight point). Bounds include {REACH} yards.",
+        "-- Detached guards cover their own detection circles. Missing entries charge all heights.",
+        "-- stylua: ignore",
+        "ns.TownHeights = {",
+        *height_entries(entries, args.offline),
         "}",
     ]
     atomic_write(OUTPUT, "\n".join(lines) + "\n")

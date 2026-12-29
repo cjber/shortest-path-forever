@@ -135,6 +135,9 @@ local function memoOf(st, hz)
 	local memo = st.hazards
 	if not memo or memo.key ~= hz.key then
 		memo = { key = hz.key, at = {}, near = {}, cell = {} }
+		function memo.height(id)
+			return (Grid.entranceHeight(st, id))
+		end
 		st.hazards = memo
 	end
 	return memo
@@ -142,11 +145,11 @@ end
 
 -- What a hazard profile charges at a local cell, read at its centre: a cell search meets a hazard on the same terms
 -- the entrance graph does.
-local function cellFactor(st, hz, k, cell)
+local function cellFactor(st, hz, k, cell, z)
 	local C = st.C
 	local x = st.x0 + (floor(k / st.ny) * C + floor(cell / C) + 0.5) * st.cs
 	local y = st.y0 + (k % st.ny * C + cell % C + 0.5) * st.cs
-	return hz.Point(st.map, x, y)
+	return hz.Point(st.map, x, y, z)
 end
 
 -- The factors the profile charges across cluster k's cells, kept per profile and read at each cell the first time a
@@ -168,8 +171,7 @@ local function cellFactors(st, hz, k)
 end
 
 -- The factor the profile charges at a path entry, for the string-pulling in PathGrid.lua: the same per-profile memo
--- the cluster searches fill, so the drawn line and the chosen one weigh the same cells. A floor node maps to its base
--- cell the way the search does.
+-- the cluster searches fill. Floors share their cell's position but each surface has its own cost.
 ---@param hz SPFHazards
 ---@return fun(k: number, node: number): number
 local function factorOf(st, hz)
@@ -179,11 +181,12 @@ local function factorOf(st, hz)
 		if not cells then
 			return 1
 		end
-		local base = node < C * C and node or cellOf(st, k, node)
-		local f = cells[base]
+		local f = cells[node]
 		if not f then
-			f = cellFactor(st, hz, k, base)
-			cells[base] = f
+			local base = node < C * C and node or cellOf(st, k, node)
+			grid(st, k) -- a paused search can resume after this cluster was dropped
+			f = cellFactor(st, hz, k, base, st.z[k][node + 1])
+			cells[node] = f
 		end
 		return f
 	end
@@ -378,10 +381,10 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 				choice = step * (1 + roadExtra * (1 - (roads and (roads[entered] or roads[base]) or 0)))
 			end
 			if factor then
-				local f = factor[base]
+				local f = factor[entered]
 				if not f then
-					f = cellFactor(st, hz, k, base)
-					factor[base] = f
+					f = cellFactor(st, hz, k, base, z[entered + 1])
+					factor[entered] = f
 				end
 				choice = choice * f
 			end
@@ -465,12 +468,12 @@ local function hazard(st, hz, u, v)
 	local fu, fv = at[u], at[v]
 	if not fu then
 		ux, uy = nodeXY(st, u)
-		fu = hz.Point(st.map, ux, uy)
+		fu = hz.Point(st.map, ux, uy, u, memo.height)
 		at[u] = fu
 	end
 	if not fv then
 		vx, vy = nodeXY(st, v)
-		fv = hz.Point(st.map, vx, vy)
+		fv = hz.Point(st.map, vx, vy, v, memo.height)
 		at[v] = fv
 	end
 	local f, k = (fu + fv) / 2, floor(u / 4096)
@@ -481,14 +484,14 @@ local function hazard(st, hz, u, v)
 		near = hz.Near(st.map, x, y, x + 3 * TILE, y + 3 * TILE)
 		memo.near[k] = near
 	end
-	if near then
+	if near and f < (hz.townCost or huge) then
 		if not ux then
 			ux, uy = nodeXY(st, u)
 		end
 		if not vx then
 			vx, vy = nodeXY(st, v)
 		end
-		local town = hz.Chord(st.map, ux, uy, vx, vy)
+		local town = hz.Chord(st.map, ux, uy, vx, vy, u, v, memo.height)
 		if town > f then
 			f = town
 		end
@@ -720,8 +723,8 @@ local function connector(st, swim, k, node, point, roadsOn, hz)
 	if hz then
 		local cells = cellFactors(st, hz, k)
 		if cells then
-			local factor = cells[cell] or cellFactor(st, hz, k, cell)
-			cells[cell] = factor
+			local factor = cells[node] or cellFactor(st, hz, k, cell, st.z[k][node + 1])
+			cells[node] = factor
 			choice = choice * factor
 		end
 	end

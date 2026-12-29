@@ -893,8 +893,9 @@ local function AddFilter(_, root)
 	submenu:CreateDivider()
 	submenu:SetScrollMode(400)
 	for _, group in ipairs(ns.NearbyServices.Groups()) do
-		if ns.TownServiceFilterable(group) then
-			submenu:CreateCheckbox(group.label, function()
+		local label = ns.TownServiceMenuLabel(group)
+		if label and ns.TownServiceFilterable(group) then
+			submenu:CreateCheckbox(label, function()
 				return ns.TownServiceOnMap(group)
 			end, function()
 				ns.SetTownServiceGroupShown(group, not ns.TownServiceOnMap(group))

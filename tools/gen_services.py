@@ -163,8 +163,8 @@ CLASSIC_TABLES = (
 TUPLES = re.compile(r"\(((?:'(?:\\.|[^'\\])*'|[^()'])*)\)")
 
 
-def classicdb(refresh=False, offline=False):
-    """The classic-db tables this generator reads, in their CREATE TABLE order rather than a guessed position."""
+def classicdb(refresh=False, offline=False, *, tables=CLASSIC_TABLES):
+    """Read the requested classic-db tables in their CREATE TABLE order."""
     path = CACHE / f"classicdb-{DB_REV[:8]}.sql.gz"
     fetch(
         DB_URL,
@@ -175,8 +175,8 @@ def classicdb(refresh=False, offline=False):
         timeout=60,
         validate=gzip.decompress,
     )
-    headers = {name: [] for name in CLASSIC_TABLES}
-    rows = {name: [] for name in CLASSIC_TABLES}
+    headers = {name: [] for name in tables}
+    rows = {name: [] for name in tables}
     table = None
     with gzip.open(path, "rt", encoding="utf-8") as stream:
         for line in stream:
@@ -200,7 +200,7 @@ def classicdb(refresh=False, offline=False):
                     if len(values) != len(headers[name]):
                         raise ValueError(f"classic-db {name}: {len(values)} values for {len(headers[name])} columns")
                     rows[name].append(dict(zip(headers[name], values, strict=True)))
-    for name in CLASSIC_TABLES:
+    for name in tables:
         if not headers[name] or not rows[name]:
             raise ValueError(f"classic-db: missing {name}")
     return rows

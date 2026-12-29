@@ -26,12 +26,14 @@ local FILTERS = {
 	{ key = "otherFaction", label = "Other Faction's Routes" },
 }
 
--- A QuestieDB with three Elwynn services, enough for the Nearby submenu to list real buttons.
+-- QuestieDB services with fixture positions in Elwynn. The neutral auctioneer is closer than the Alliance one.
 local function FakeQuestieDB()
 	local npcs = {
 		[1] = { "Innkeeper Farley", nil, { [12] = { { 43.7, 65.8 } } }, "AH", 128 },
 		[2] = { "Ariena Stormfeather", nil, { [12] = { { 41.0, 64.0 } } }, "A", 8 },
 		[3] = { "Brother Wilhelm", "Paladin Trainer", { [12] = { { 41.1, 66.0 } } }, "A", 16 },
+		[8719] = { "Auctioneer Fitch", nil, { [12] = { { 47, 65 } } }, "A", 4096 },
+		[8661] = { "Auctioneer Beardo", nil, { [12] = { { 43, 65 } } }, "AH", 4096 },
 	}
 	return {
 		Enum = {
@@ -53,7 +55,7 @@ local function FakeQuestieDB()
 		},
 		Npc = {
 			GetAllIds = function()
-				return { 1, 2, 3 }
+				return { 1, 2, 3, 8719, 8661 }
 			end,
 			GetAll = function(id, fields)
 				local row = npcs[id]
@@ -121,6 +123,29 @@ local function Login(sim, saved)
 	sim:closeWorldMap()
 	return ns
 end
+
+scenario("Nearby services picks each auction house separately", { addons = ForeverCore.addons() }, function(sim)
+	local ns = Login(sim)
+	sim:openWorldMap(1429)
+	sim:input(function()
+		sim.G.SlashCmdList.SPFNEAR("")
+	end)
+	sim:advance(0.1)
+	local rows = {}
+	for _, row in ipairs(sim.widgets.byType.Button) do
+		if row.Filter and row.Label and row.group and row:IsVisible() then
+			rows[row.Label:GetText()] = row
+		end
+	end
+	local faction = assert(rows["Faction auction house"], "the faction auction house has its own row")
+	local neutral = assert(rows["Neutral auction house"], "the neutral auction house has its own row")
+	sim:click(faction)
+	assert(ns.JourneyGoal().npc == 8719, "the faction row goes to Fitch")
+	sim:click(neutral)
+	assert(ns.JourneyGoal().npc == 8661, "the neutral row goes to Beardo")
+	sim:closeWorldMap()
+	sim:expectNoErrors(ADDON)
+end)
 
 -- Every element of a menu description, depth first, with its parent's path.
 local function Walk(G, description, path, out)

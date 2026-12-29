@@ -1711,7 +1711,10 @@ end
 local function Avoid()
 	local here = Here()
 	avoided = here ~= nil
-	origin = origin or here
+	-- An origin with no height exempts every town above or below it. Take it again once the floor is known.
+	if not origin or (here and here.z and not origin.z) then
+		origin = here
+	end
 	hereZone = here and ns.Hazards.ZoneAt(here.map, here.x, here.y)
 	local landing = WalkLanding()
 	landingZone = landing and ns.Hazards.ZoneAt(landing.map, landing.x, landing.y)
@@ -1791,6 +1794,7 @@ local function Poll(changed, replace)
 			floorCheckedAt = now
 			if not Unsure(Here()) then
 				-- The floor settled: plan again from it, replacing a route planned from the wrong one.
+				Avoid()
 				RefreshCosts(true, followed ~= nil)
 				return true
 			end

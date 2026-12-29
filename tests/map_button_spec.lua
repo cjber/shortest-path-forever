@@ -121,7 +121,7 @@ assert(
 )
 
 -- Right-click opens ForeverCore.ContextMenu with scrolling, section headings, checkboxes per service, and town levels.
-local function captureMenu()
+local function captureMenu(tracking)
 	local entries, scrollExtent, menuOwner = {}, nil, nil
 	local function makeRoot(list)
 		local desc = {}
@@ -154,6 +154,10 @@ local function captureMenu()
 			return item
 		end
 		return desc
+	end
+	if tracking then
+		menus.MENU_WORLD_MAP_TRACKING(nil, makeRoot(entries))
+		return entries[2].children
 	end
 	local savedContextMenu = _G.ForeverCore.ContextMenu
 	_G.ForeverCore.ContextMenu = function(owner, generator)
@@ -232,6 +236,35 @@ assert(offRadio and not offRadio.get(), "Off radio starts unselected while layer
 offRadio.click()
 assert(ns.db.townServices == "off" and offRadio.get(), "clicking Off turns town services off")
 assert(boxes["Bank"].get() == false, "service checkbox reads unchecked once layer is off")
+
+-- Both map menus keep one auction switch. Each Nearby row can change it, even with the layer off.
+groups = {
+	{ section = "services", key = "auction", label = "Faction auction house", tracking = "Auctioneer" },
+	{ section = "services", key = "auction:neutral", label = "Neutral auction house", tracking = "Auctioneer" },
+}
+local second = { id = 2, name = "Neutral", map = 14, x = 0.6, y = 0.5, world = { map = 1, x = 500, y = 0 } }
+index = { auction = { place }, ["auction:neutral"] = { second } }
+ns.db.townServices, ns.db.townServiceKinds, ns.db.townServiceAuction = "all", nil, false
+assert(#ns.TownServiceMinimapEntries() == 0, "the saved auction house switch must hide both sets of pins")
+ns.db.townServiceAuction, ns.db.townServiceKinds = true, { auction = false }
+for _, tracking in ipairs({ false, true }) do
+	local switch
+	for _, entry in ipairs(captureMenu(tracking)) do
+		if entry.kind == "checkbox" then
+			assert(not switch and entry.label == "Auction house", "one auction house checkbox in each map menu")
+			switch = entry
+		end
+	end
+	assert(switch and not switch.get() and #ns.TownServiceMinimapEntries() == 0, "a hidden kind hides both houses")
+	switch.click()
+	assert(ns.ServiceOnMap(groups[1]) and ns.ServiceOnMap(groups[2]) and #ns.TownServiceMinimapEntries() == 2)
+	ns.SetServiceOnMap(groups[2], false)
+	assert(not switch.get() and #ns.TownServiceMinimapEntries() == 0, "the neutral row controls the shared setting")
+end
+ns.db.townServices = "off"
+ns.SetServiceOnMap(groups[2], true)
+assert(ns.db.townServiceKinds.auction and ns.db.townServiceKinds["auction:neutral"] == nil)
+assert(#ns.TownServiceMinimapEntries() == 2, "turning on auctions from off shows both houses")
 
 -- While QuestieDB is not ready, menu shows the status message without erroring.
 state = "missing"
