@@ -410,36 +410,37 @@ function M.build(sim)
 	}
 	-- Observed client behaviour that overrides the wiki's class, keyed as the pin keys: a widget method by its name,
 	-- a documented function by its qualified name. Each entry cites the issue that saw it.
-	sim.restrictionOverrides = {
-		SetPassThroughButtons = { class = "always", issue = "cjber/adventure-guide-forever#534" },
-		-- BugGrabber on the live client logged both from shipped builds (cjber/forever-core#538): OpenTradeSkill
-		-- refused to tainted code at any time, and C_UI.Reload refused to tainted code outside a hardware event.
-		["C_TradeSkillUI.OpenTradeSkill"] = { class = "always", issue = "cjber/forever-core#538" },
-		["C_UI.Reload"] = { class = "hwevent", issue = "cjber/forever-core#538" },
-		-- OpenRecipe from addon code outside a hardware event logged ADDON_ACTION_BLOCKED live (cjber/forever-core#831);
-		["C_TradeSkillUI.OpenRecipe"] = { class = "hwevent", issue = "cjber/forever-core#831" },
-		-- A native hardware click can craft after reading addon state. Addon execution on the call path
-		-- and tainted calls without hardware input are still refused.
-		["C_TradeSkillUI.CraftRecipe"] = {
-			class = "always",
-			issue = "cjber/skillup-forever#313",
-			applies = function()
-				local origin = Taint.origin
-				local fromRead = origin and (origin.kind == "field" or origin.kind == "global")
-				return not (sim.hardwareInput and fromRead and not Taint.addonSite())
-			end,
-		},
-		-- A tainted bag click is refused out of combat (cjber/skillup-forever#1201). Addon code can still sell with it
-		-- while a merchant is open, with no hardware event: Tweaks Forever's junk seller does.
-		["C_Container.UseContainerItem"] = {
-			class = "always",
-			issue = "cjber/skillup-forever#1201",
-			applies = function()
-				local merchant = G.MerchantFrame
-				return not (merchant and merchant:IsShown())
-			end,
-		},
-	}
+	sim.restrictionOverrides = sim.flavor == "retail" and {}
+		or {
+			SetPassThroughButtons = { class = "always", issue = "cjber/adventure-guide-forever#534" },
+			-- BugGrabber on the live client logged both from shipped builds (cjber/forever-core#538): OpenTradeSkill
+			-- refused to tainted code at any time, and C_UI.Reload refused to tainted code outside a hardware event.
+			["C_TradeSkillUI.OpenTradeSkill"] = { class = "always", issue = "cjber/forever-core#538" },
+			["C_UI.Reload"] = { class = "hwevent", issue = "cjber/forever-core#538" },
+			-- OpenRecipe from addon code outside a hardware event logged ADDON_ACTION_BLOCKED live (cjber/forever-core#831);
+			["C_TradeSkillUI.OpenRecipe"] = { class = "hwevent", issue = "cjber/forever-core#831" },
+			-- A native hardware click can craft after reading addon state. Addon execution on the call path
+			-- and tainted calls without hardware input are still refused.
+			["C_TradeSkillUI.CraftRecipe"] = {
+				class = "always",
+				issue = "cjber/skillup-forever#313",
+				applies = function()
+					local origin = Taint.origin
+					local fromRead = origin and (origin.kind == "field" or origin.kind == "global")
+					return not (sim.hardwareInput and fromRead and not Taint.addonSite())
+				end,
+			},
+			-- A tainted bag click is refused out of combat (cjber/skillup-forever#1201). Addon code can still sell with it
+			-- while a merchant is open, with no hardware event: Tweaks Forever's junk seller does.
+			["C_Container.UseContainerItem"] = {
+				class = "always",
+				issue = "cjber/skillup-forever#1201",
+				applies = function()
+					local merchant = G.MerchantFrame
+					return not (merchant and merchant:IsShown())
+				end,
+			},
+		}
 	-- Every class of a restriction, the observed override first, then the pin, then the pre-class combat-only rule for
 	-- an untagged name. A function can carry several classes, and any one that applies refuses the call.
 	function sim.restrictionClasses(name)
@@ -919,7 +920,24 @@ function M.build(sim)
 	end
 	G.WOW_PROJECT_ID = flavor.project
 	G.GetBuildInfo = function()
+		if flavor.key == "retail" then
+			return flavor.version, flavor.build, "", flavor.interface, "", ""
+		end
 		return flavor.version, flavor.build or "", flavor.date or "", flavor.interface, "", "", flavor.interface
+	end
+	if flavor.key == "retail" then
+		sim.impl.GetGameType = function()
+			return flavor.game:lower()
+		end
+		sim.impl.GetGameFamily = function()
+			return flavor.family:lower()
+		end
+		sim.impl["C_GameRules.IsStandard"] = function()
+			return true
+		end
+		sim.impl["C_GameRules.GetActiveGameMode"] = function()
+			return G.Enum.GameMode.Standard
+		end
 	end
 	G.IsOnGlueScreen = function()
 		return false
@@ -949,8 +967,11 @@ function M.build(sim)
 	sim.cvars = {}
 	-- The client matches cvar names in any case; values are kept under the client's own spelling.
 	local spelling = {}
+	local foreverOnly = { serverAlert = true, telemetryWowPackage = true, telemetryWowlabsPackage = true }
 	for name, value in pairs(Surface.cvars) do
-		cvarDefaults[name], sim.cvars[name], spelling[name:lower()] = value, value, name
+		if flavor.key ~= "retail" or not foreverOnly[name] then
+			cvarDefaults[name], sim.cvars[name], spelling[name:lower()] = value, value, name
+		end
 	end
 	local function known(name)
 		return type(name) == "string" and spelling[name:lower()] or nil

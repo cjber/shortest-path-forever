@@ -57,6 +57,9 @@ L["Battlemaster"] = "Военачальник"
 L["Click to cast %s"] = "Нажмите, чтобы применить %s"
 L["Click to use %s"] = "Нажмите, чтобы использовать %s"
 L["Click to equip %s"] = "Нажмите, чтобы надеть %s"
+L["Dim the arrow when facing away"] = "Приглушать стрелку, когда вы отвернулись" -- mt
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"Стрелка тускнеет, пока нужный путь находится у вас за спиной. Если выключено, она всегда остаётся яркой." -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"Путешествие может начаться с камня возвращения или «Астрального возвращения». Отключите его, чтобы сохранить на потом; классовые телепорты по-прежнему доступны."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
@@ -299,6 +302,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Пока вы ждете на причале или плывете на корабле по расписанию: предупреждение на экране и мигающий значок на панели задач."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Если TomTom установлен, маршрут здесь следует к точке, на которую указывает его стрелка."
+L["You can keep the arrow at full brightness when you face away from the next turn."] =
+	"Теперь стрелка может оставаться яркой, когда вы отвернулись от следующего поворота." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"Следующий полет маршрута рисуется на карте распорядителя полетов, а пункт назначения подсвечивается."
 L["Your position is unavailable"] = "Ваше местоположение недоступно"
@@ -742,5 +747,3 @@ L["Ground trail on"] = "Световая дорожка включена"
 L["Ground trail off"] = "Световая дорожка выключена"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <гид> - продолжить прохождение по гиду restedxp, guidelime, openxp, dugi или mountbound" -- mt
-L["Walking lines run straight across open ground."] =
-	"Пешие маршруты идут по открытой местности прямо." -- mt

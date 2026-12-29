@@ -135,10 +135,75 @@ class ForeverDoorTest(unittest.TestCase):
     def test_a_forever_door_is_its_outside_trigger(self):
         found = forever_doors(self.triggers)
         self.assertEqual(found, {10557: 3001})
-        door = entrances(self.triggers, found, self.maps, self.zone)[3001]
+        door = entrances(self.triggers, found, self.maps, self.zone, {})[3001]
         self.assertEqual((door["map"], door["x"], door["y"]), (1, -2108, -437))
 
     def test_a_door_whose_exit_is_not_in_the_instance_fails(self):
         self.triggers[10556]["ContinentID"] = "1"
         with self.assertRaisesRegex(ValueError, "exit"):
             forever_doors(self.triggers)
+
+
+class EntranceHeightTest(unittest.TestCase):
+    def setUp(self):
+        self.triggers = {288: {"ID": "288", "ContinentID": "70"}}
+        self.maps = {
+            70: {
+                "ID": "70",
+                "InstanceType": "1",
+                "MapName_lang": "Uldaman",
+                "CorpseMapID": "0",
+                "Corpse_0": "100",
+                "Corpse_1": "200",
+            },
+            329: {
+                "ID": "329",
+                "InstanceType": "1",
+                "MapName_lang": "Stratholme",
+                "CorpseMapID": "0",
+                "Corpse_0": "100",
+                "Corpse_1": "200",
+            },
+        }
+        self.zone = [
+            {
+                "MapID": "0",
+                "UiMapID": "1418",
+                "WMOGroupID": "0",
+                "AreaID": "1",
+                "Region_0": "-9000",
+                "Region_1": "-9000",
+                "Region_3": "9000",
+                "Region_4": "9000",
+            }
+        ]
+
+    def doors(self, teleports):
+        return entrances(self.triggers, {}, self.maps, self.zone, teleports)
+
+    def test_height_comes_from_the_paired_exit(self):
+        self.assertEqual(self.doors({288: location(0, (104.0, 200.0, 20.0))})[70]["z"], 20.0)
+
+    def test_bad_pairings_raise(self):
+        cases = {
+            "missing": ({}, {288: {"ID": "288", "ContinentID": "70"}}),
+            "other continent": ({288: location(1, (104.0, 200.0, 20.0))}, {288: {"ID": "288", "ContinentID": "70"}}),
+            "wrong instance map": (
+                {288: location(0, (104.0, 200.0, 20.0))},
+                {288: {"ID": "288", "ContinentID": "469"}},
+            ),
+        }
+        for label, (teleports, triggers) in cases.items():
+            with self.subTest(label):
+                self.triggers = triggers
+                with self.assertRaisesRegex(ValueError, "exit trigger 288"):
+                    self.doors(teleports)
+
+    def test_an_unpaired_door_stays_heightless(self):
+        door = self.doors(
+            {
+                288: location(0, (104.0, 200.0, 20.0)),
+                1: location(0, (101.0, 200.0, 50.0)),
+            }
+        )[329]
+        self.assertNotIn("z", door)

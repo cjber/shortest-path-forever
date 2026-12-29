@@ -133,13 +133,16 @@ local function NewRank(candidates, estimate, fromMap, fromX, fromY, walks, pendi
 	}, Rank)
 end
 
--- Each place's walking end, on the NPC's own floor. Spawns do not move, and the height scan is the costly part of a
--- measure, so each place's is found once.
+-- Each place's walking end: a dungeon's own door, where its journey goes, else the spawn on the NPC's own floor.
+-- Spawns do not move, and the height scan is the costly part of a measure, so each spawn's is found once.
 local spawns = setmetatable({}, { __mode = "k" })
 
 ---@param place SPFNearbyPlace
 ---@return SPFPoint|false
 local function Spawn(place)
+	if place.entrance then
+		return place.world
+	end
 	local point = spawns[place]
 	if point == nil then
 		local world = ns.WorldPoint(place.map, place.x, place.y)

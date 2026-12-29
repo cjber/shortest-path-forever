@@ -14,7 +14,7 @@ from collections import defaultdict
 from itertools import pairwise
 
 from gen_routes import BUILD, CACHE, ROOT, STOP, db2, download
-from instance_doors import forever_doors
+from instance_doors import INSTANCE_EXITS, exit_height, forever_doors
 from personal_teleports import personal_teleports
 
 try:
@@ -26,7 +26,7 @@ except ModuleNotFoundError:
 
 DB_REV = "22b51464f1625f6ef6275771de1f5466c6f5d19e"
 DB_URL = f"https://raw.githubusercontent.com/cmangos/classic-db/{DB_REV}/Full_DB/ClassicDB_1_12_1_z2815.sql.gz"
-INFLIGHT_REV = "38c6a71a612f9dc0b0fa756f985bc518f21d36e4"
+INFLIGHT_REV = "09fec90da3816500b732ab6c6dcf994e389663c7"
 INFLIGHT_URL = f"https://raw.githubusercontent.com/LudiusMaximus/InFlight/{INFLIGHT_REV}"
 # CMaNGOS mangos-classic src/game/MotionGenerators/PathMovementGenerator.cpp: TAXI_FLIGHT_SPEED.
 TAXI_SPEED = 32.0
@@ -676,13 +676,14 @@ def zones_of(assignments, door):
     return sorted(found)
 
 
-def entrances(triggers, instance_triggers, maps, assignments):
+def entrances(triggers, instance_triggers, maps, assignments, teleports):
     """Where a goal inside a dungeon or raid is reached from: [instance map] = its door on a walkable continent.
 
-    The door is the instance's corpse point in the client's Map table: where a ghost is sent to walk back in, outside
-    the door on the walking map, with no height. An instance without one (Naxxramas) takes the AreaTrigger that
-    classic-db's areatrigger_teleport sends into it from a continent, the lowest ID where there are several. A door
-    that is on no outdoor zone map is left out rather than guessed."""
+    The door's XY is the instance's corpse point in the client's Map table: where a ghost is sent to walk back in,
+    outside the door on the walking map. A door paired in INSTANCE_EXITS takes its exit's height; an unpaired
+    door has no height. An instance without a corpse point (Naxxramas) takes the AreaTrigger that classic-db's
+    areatrigger_teleport sends into it from a continent, the lowest ID where there are several. A door that is on no
+    outdoor zone map is left out rather than guessed."""
     result = {}
     for target, instance in sorted(maps.items()):
         corpse = int(instance["CorpseMapID"])
@@ -693,7 +694,10 @@ def entrances(triggers, instance_triggers, maps, assignments):
             and (x, y) != (0, 0)
             and not instance["MapName_lang"].startswith("<")
         ):
-            result[target] = {"name": instance["MapName_lang"], "map": corpse, "x": round(x, 2), "y": round(y, 2)}
+            door = {"name": instance["MapName_lang"], "map": corpse, "x": round(x, 2), "y": round(y, 2)}
+            if target in INSTANCE_EXITS:
+                door["z"] = exit_height(target, door, triggers, teleports)
+            result[target] = door
     for trigger, target in sorted(instance_triggers.items()):
         row, instance = triggers.get(trigger), maps.get(target)
         if not row or not instance or instance["InstanceType"] not in ("1", "2") or target in result:
@@ -851,7 +855,13 @@ def main():
     islands = landmasses(tables["UiMapAssignment"], instance_maps := {int(r["ID"]): r for r in tables["Map"]})
     passages = portals(triggers, teleports)
     walks = hops(triggers, teleports)
-    doors = entrances(triggers, instance_triggers | forever_doors(triggers), instance_maps, tables["UiMapAssignment"])
+    doors = entrances(
+        triggers,
+        instance_triggers | forever_doors(triggers),
+        instance_maps,
+        tables["UiMapAssignment"],
+        teleports,
+    )
     add_lift_boarding(docks, routes)
     transport_lines = transport_output(docks, routes)
     covered = sum(not p.get("estimated") for p in paths)
@@ -900,8 +910,10 @@ def main():
     portal_lines += ["}", ""]
     portal_lines += [
         "-- Instance entrances: a goal on a dungeon or raid map is planned to its door. [instance map] = the door",
-        "-- on a walkable continent: the Map table's corpse point (where a ghost walks back in; no height), else the",
-        "-- AreaTrigger classic-db sends into the instance. zones: the outdoor UiMaps whose region holds it.",
+        "-- on a walkable continent: the Map table's corpse point (where a ghost walks back in), its height from the",
+        "-- paired classic-db areatrigger_teleport exit in INSTANCE_EXITS; an unpaired door has no height. Without a",
+        "-- corpse point the door is the AreaTrigger that leads into the instance. zones: the outdoor UiMaps",
+        "-- whose region holds it.",
         "",
     ]
     portal_lines += assignment("ns.Entrances", doors)

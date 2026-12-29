@@ -66,11 +66,41 @@ for _, id in ipairs(nodes) do
 	end
 end
 assert(#nodes > 1 and decoded == 1, decoded .. " entrances decoded to read one entrance's ratios")
-local offset = 0
-for i, id in ipairs(nodes) do
-	assert(st.roadEdges[k].at[i] == offset, "entrance " .. i .. " reads another entrance's ratios")
-	assert(st.roadStrong[k].at[i] == offset, "entrance " .. i .. " reads another entrance's strong ratios")
-	offset = offset + #Grid.adjacent(st, id) / 3
+-- The whole cluster's ratios read in order, to check that each entrance starts at its own.
+local B64 = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/"
+local function digit(s, i)
+	return B64:find(s:sub(i, i), 1, true) - 1
+end
+for _, set in ipairs({
+	{ baked = ns.RoadEdges, limit = Grid.OFFROAD, choice = Grid.OFFROAD, real = 1 },
+	{ baked = ns.RoadEdgesStrong, limit = Grid.ROAD_MAX, choice = false, real = false, strong = true },
+}) do
+	local s, expected, pos = set.baked[0][k + 1] or "", {}, 1
+	while pos <= #s do
+		if s:sub(pos, pos) == "=" then
+			for _ = 1, digit(s, pos + 1) * 64 + digit(s, pos + 2) do
+				expected[#expected + 1] = { set.choice, set.real, set.choice, set.real }
+			end
+			pos = pos + 3
+		else
+			local edge = {}
+			for j = 1, 4 do
+				edge[j] = 1 + digit(s, pos + j - 1) / 63 * (set.limit - 1)
+			end
+			expected[#expected + 1], pos = edge, pos + 4
+		end
+	end
+	local e = 0
+	for i, id in ipairs(nodes) do
+		local ratios = Grid.roadEdges(st, id, set.strong)
+		for first = 0, #Grid.adjacent(st, id) / 3 * 4 - 4, 4 do
+			e = e + 1
+			local edge = expected[e] or { set.choice, set.real, set.choice, set.real }
+			for j = 1, 4 do
+				assert(ratios[first + j] == edge[j], "entrance " .. i .. " reads another entrance's ratios")
+			end
+		end
+	end
 end
 assert(#strong == #Grid.adjacent(st, nodes[#nodes]) / 3 * 4, "strong ratios cover every edge")
 for i = 1, #strong do
@@ -111,3 +141,31 @@ Grid.Idle()
 for key in pairs(D.graph) do
 	assert(st.nodes[key - 1], "records of cluster " .. (key - 1) .. " stayed outside the budget")
 end
+
+-- Entrances with only default edges, and as many of them, read one table, which goes with the states that held it.
+local held, shared = setmetatable({}, { __mode = "v" }), 0
+do
+	local state, seen = Grid.State(0), {}
+	for i = 1, 300 do
+		for _, entrance in ipairs(Grid.nodesOf(state, keys[i])) do
+			local ratios, default = Grid.roadEdges(state, entrance), true
+			for j = 1, #ratios, 2 do
+				default = default and ratios[j] == Grid.OFFROAD and ratios[j + 1] == 1
+			end
+			if default and #ratios > 0 then
+				local first = seen[#ratios]
+				assert(not first or first == ratios, "two default entrances hold a table each")
+				shared = shared + (first and 1 or 0)
+				seen[#ratios] = ratios
+			end
+		end
+	end
+	for length, ratios in pairs(seen) do
+		held[length] = ratios
+	end
+end
+assert(shared > 100 and next(held), "the sample read " .. shared .. " repeat default entrances")
+st = nil -- luacheck: ignore 311 (the state must not keep its ratios past the reset)
+Grid.Reset()
+kept()
+assert(not next(held), "default ratios outlived the states that read them")

@@ -45,10 +45,10 @@ local ALLOWED = {
 }
 
 local shipped = {}
-for line in io.lines("ShortestPathForever.toc") do
-	local file = line:match("^([^#]%S*%.lua)%s*$")
-	if file then
-		shipped[#shipped + 1] = (file:gsub("\\", "/"))
+local toc = dofile("tests/toc_fields.lua").load("ShortestPathForever.toc")
+for _, file in ipairs(toc.files) do
+	if file:match("%.lua$") then
+		shipped[#shipped + 1] = file
 	end
 end
 assert(#shipped > 20, "the TOC lists the addon's files")

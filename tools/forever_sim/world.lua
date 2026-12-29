@@ -7,13 +7,16 @@ local M = {}
 
 function M.build(sim)
 	local G, impl = sim.G, sim.impl
+	local retail = sim.flavor == "retail"
+	local orgrimmar = retail and 85 or 1454
 	local W = {
 		player = {
 			-- A Forever realm has no name (GetRealmName is "", GetRealmID 0) and UnitName's second return is the
-			-- surname; the GUID's server segment is the only realm-like value. A scenario on a named realm sets realm.
+			-- surname; the GUID's server segment is the only realm-like value. Retail's realms are named.
 			name = "Syrberus",
 			surname = "Ironhide",
-			realm = "",
+			realm = retail and "Stormrage" or "",
+			realmID = retail and 60 or nil,
 			level = 60,
 			race = "Orc",
 			raceFile = "Orc",
@@ -23,7 +26,7 @@ function M.build(sim)
 			faction = "Horde",
 			guid = "Player-6941-00000001",
 			money = 1000000,
-			map = 1454, -- Orgrimmar
+			map = orgrimmar,
 			x = 0.5,
 			y = 0.5,
 			instance = 1,
@@ -37,7 +40,7 @@ function M.build(sim)
 		-- WorldMapMixin:OnShow selects the player's map through MapUtil.GetDisplayableMapForPlayer.
 		-- Both that default map and the native fallback must exist before a scenario supplies map fixtures.
 		maps = {
-			[1454] = { name = "Orgrimmar", mapType = 3 },
+			[orgrimmar] = { name = "Orgrimmar", mapType = 3 },
 			[947] = { name = "Azeroth", mapType = 1 },
 		},
 		addons = {},
@@ -312,6 +315,15 @@ function M.build(sim)
 		if Secret.unwrap(u) == "player" then
 			return W.player.worldY or 0, W.player.worldX or 0, 0, W.player.instance
 		end
+	end
+	-- Outdoors the client names the continent, says "none" and gives its map ID.
+	impl.GetInstanceInfo = function()
+		local p = W.player
+		return p.instanceName or "", p.instanceType or "none", 0, "", 0, 0, false, p.instance, 0
+	end
+	impl.IsInInstance = function()
+		local kind = W.player.instanceType or "none"
+		return kind ~= "none", kind
 	end
 	impl.GetNormalizedRealmName = function()
 		return W.player.realm
@@ -622,14 +634,15 @@ function M.build(sim)
 	local function openRecipeResponse(recipeID)
 		local p = recipeProfession(recipeID)
 		if p then
-			sim.events.queue("OPEN_RECIPE_RESPONSE", recipeID, p.skillLineID, p.childSkillLineID or p.skillLineID)
+			local send = sim.flavor == "retail" and sim.events.fire or sim.events.queue
+			send("OPEN_RECIPE_RESPONSE", recipeID, p.skillLineID, p.childSkillLineID or p.skillLineID)
 		end
 	end
 	-- Forever's OpenRecipe, recorded live (cjber/forever-core#831, cjber/skillup-forever#840), where retail selects the
 	-- recipe in the open window: the window closes, with three TRADE_SKILL_CLOSE in one frame, and then
 	-- OPEN_RECIPE_RESPONSE(recipeID, base, child) fires; the window never reopens.
 	impl["C_TradeSkillUI.OpenRecipe"] = function(recipeID)
-		if W.openProfession then
+		if sim.flavor ~= "retail" and W.openProfession then
 			W.openProfession = nil
 			for _ = 1, 3 do
 				sim.events.queue("TRADE_SKILL_CLOSE")
@@ -953,9 +966,22 @@ function M.build(sim)
 			return W.player.map
 		end
 	end
+	-- A boot without Blizzard's own Lua has no vector mixin.
+	local function vector(x, y)
+		return G.CreateVector2D and G.CreateVector2D(x, y) or { x = x, y = y }
+	end
 	impl["C_Map.GetPlayerMapPosition"] = function(mapID, u)
 		if Secret.unwrap(u) == "player" and mapID == W.player.map then
-			return G.CreateVector2D and G.CreateVector2D(W.player.x, W.player.y) or { x = W.player.x, y = W.player.y }
+			return vector(W.player.x, W.player.y)
+		end
+	end
+	if sim.flavor == "retail" then
+		impl["C_Minimap.GetUiMapID"] = function()
+			return W.player.map
+		end
+		impl.GetMinimapZoneText = function()
+			local map = W.maps[W.player.map]
+			return map and map.name or ""
 		end
 	end
 	impl["C_Map.GetMapInfo"] = function(mapID)
@@ -1005,17 +1031,80 @@ function M.build(sim)
 	impl["C_Map.GetWorldPosFromMapPos"] = function(_, pos)
 		return 0, pos
 	end
+	impl["C_Map.SetUserWaypoint"] = function(point)
+		local map, pos = point.uiMapID, point.position
+		if not G.C_Map.CanSetUserWaypointOnMap(map) or pos.x < 0 or pos.x > 1 or pos.y < 0 or pos.y > 1 then
+			return false
+		end
+		W.waypoint = { map = map, x = pos.x, y = pos.y, z = point.z }
+		sim.events.fire("USER_WAYPOINT_UPDATED")
+		return true
+	end
+	impl["C_Map.GetUserWaypoint"] = function()
+		local wp = W.waypoint
+		if wp then
+			return { uiMapID = wp.map, position = vector(wp.x, wp.y), z = wp.z }
+		end
+	end
+	-- A tracked quest stays above a tracked waypoint, as SuperTrackingType orders them.
+	local tracking, trackedQuest, trackingPending = false, nil, false
+	local function track(waypoint, quest)
+		waypoint = waypoint and W.waypoint ~= nil
+		if tracking ~= waypoint or trackedQuest ~= quest then
+			tracking, trackedQuest = waypoint, quest
+			-- SUPER_TRACKING_CHANGED is a UniqueEvent, even when the selection changes twice in a frame.
+			if not trackingPending then
+				trackingPending = true
+				impl["C_Timer.After"](0, function()
+					trackingPending = false
+					sim.events.fire("SUPER_TRACKING_CHANGED")
+				end)
+			end
+		end
+	end
+	impl["C_Map.ClearUserWaypoint"] = function()
+		if W.waypoint then
+			W.waypoint = nil
+			track(false, trackedQuest)
+			sim.events.fire("USER_WAYPOINT_UPDATED")
+		end
+	end
+	impl["C_SuperTrack.SetSuperTrackedUserWaypoint"] = function(enabled)
+		track(enabled, trackedQuest)
+	end
+	impl["C_SuperTrack.SetSuperTrackedQuestID"] = function(questID)
+		track(tracking, questID ~= 0 and questID or nil)
+	end
+	impl["C_SuperTrack.ClearAllSuperTracked"] = function()
+		track(false, nil)
+	end
+	impl["C_SuperTrack.GetSuperTrackedQuestID"] = function()
+		return trackedQuest
+	end
+	impl["C_SuperTrack.IsSuperTrackingQuest"] = function()
+		return trackedQuest ~= nil
+	end
+	impl["C_SuperTrack.IsSuperTrackingUserWaypoint"] = function()
+		return tracking
+	end
+	impl["C_SuperTrack.IsSuperTrackingAnything"] = function()
+		return tracking or trackedQuest ~= nil
+	end
+	impl["C_SuperTrack.GetHighestPrioritySuperTrackingType"] = function()
+		local types = G.Enum.SuperTrackingType
+		return trackedQuest and types.Quest or tracking and types.UserWaypoint or nil
+	end
 	impl["C_Map.GetUserWaypointPositionForMap"] = function(mapID)
 		local wp = W.waypoint
 		if wp and wp.map == mapID then
-			return G.CreateVector2D(wp.x, wp.y)
+			return vector(wp.x, wp.y)
 		end
 	end
 	impl["C_Map.HasUserWaypoint"] = function()
 		return W.waypoint ~= nil
 	end
-	impl["C_Map.CanSetUserWaypointOnMap"] = function()
-		return true
+	impl["C_Map.CanSetUserWaypointOnMap"] = function(mapID)
+		return sim.flavor ~= "retail" or W.maps[mapID] ~= nil
 	end
 	impl["C_Map.MapHasArt"] = function()
 		return true

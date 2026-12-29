@@ -242,10 +242,8 @@ assert(type(registered.spec.lines) == "function", "and its own report lines")
 assert(attached == ns.db, "the saved table is attached once it loads")
 
 -- The client loads a standalone ForeverCore first because the TOC lists it, and the package carries its own.
-local toc = assert(io.open("ShortestPathForever.toc", "rb")):read("*a")
--- The packager writes the TOC with CRLF line ends, so the list may end in a carriage return.
-local optional = toc:match("\n## OptionalDeps:([^\n]*)") or ""
-assert((optional .. ","):find("[%s,]ForeverCore[%s,]"), "the TOC lists ForeverCore so it loads first")
+local optional = TOC.OptionalDeps or ""
+assert(("," .. optional .. ","):find("[%s,]ForeverCore[%s,]"), "the TOC lists ForeverCore so it loads first")
 local pkgmeta = assert(io.open(".pkgmeta", "rb")):read("*a")
 assert(pkgmeta:find("\nembedded%-libraries:\n  %- forevercore"), "CurseForge lists ForeverCore as an embedded library")
 assert(not pkgmeta:find("\nexternals:"), "no separate ForeverCore folder ships beside the addon")

@@ -97,6 +97,7 @@ for _, file in ipairs({
 	"UI/MenuModifier.lua",
 	"Journey/CompanionPins.lua",
 	"Journey/MapPoint.lua",
+	"Journey/JourneyInstance.lua",
 	"Journey/JourneyInput.lua",
 }) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)

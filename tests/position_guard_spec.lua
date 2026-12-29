@@ -78,12 +78,10 @@ assert(x == 100 and y == 200 and z == nil and map == 0, "the fallback has no hei
 mapPosition = { secret, 0.6, 100, 200 }
 assert(ns.JourneyPosition() == nil, "a secret map position still reads as no position")
 
-local toc = assert(io.open("ShortestPathForever.toc"))
+local toc = dofile("tests/toc_fields.lua").load("ShortestPathForever.toc")
 local checked = 0
-for line in toc:lines() do
-	local path = line:match("^([%w_\\/]+%.lua)%s*$")
-	if path then
-		path = path:gsub("\\", "/")
+for _, path in ipairs(toc.files) do
+	if path:match("%.lua$") then
 		local source = assert(io.open(path))
 		local number = 0
 		for text in source:lines() do
@@ -97,6 +95,5 @@ for line in toc:lines() do
 		checked = checked + 1
 	end
 end
-toc:close()
 assert(checked > 40, "the TOC's Lua files were read")
 print("position_guard_spec: ok")

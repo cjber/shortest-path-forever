@@ -127,8 +127,12 @@ function ns.ZygorFollows(map, x, y)
 		and waypoint.y == y
 end
 
-local function Clear()
+local function Forget()
 	targetMap, targetX, targetY, targetTitle, targetQuests = nil, nil, nil, nil, nil
+end
+
+local function Clear()
+	Forget()
 	API.Cancel(OWNER)
 end
 
@@ -181,6 +185,9 @@ local function HookFrame(zgv)
 end
 
 local function Sync()
+	if ns.JourneyClearHolds() then
+		return
+	end
 	if not Enabled() then
 		Clear()
 		return
@@ -295,7 +302,7 @@ local function JourneyChanged()
 		end
 	elseif targetMap and ns.JourneyOwner() ~= OWNER then
 		replaced = true
-		targetMap, targetX, targetY, targetTitle, targetQuests = nil, nil, nil, nil, nil
+		Forget()
 	end
 end
 
@@ -322,6 +329,11 @@ function ns.RefreshZygor()
 	end
 	Sync()
 end
+
+ns.OnJourneyClearReleased(function()
+	Forget()
+	Sync()
+end)
 
 ns.Init(function()
 	hooksecurefunc(ns, "JourneyChanged", JourneyChanged)

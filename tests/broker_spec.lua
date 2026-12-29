@@ -69,6 +69,8 @@ local function newBroker(options)
 		db = {},
 		Icon = "Interface\\Icons\\INV_Misc_Spyglass_03",
 		JourneyChanged = noop,
+		OnJourneyClearReleased = noop,
+		JourneyClearHolds = noop,
 		ArrowLeadChanged = noop,
 		OpenSettings = function()
 			calls.settings = calls.settings + 1

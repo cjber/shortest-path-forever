@@ -53,6 +53,9 @@ L["Battlemaster"] = "Mestre de batalha"
 L["Click to cast %s"] = "Clique para lançar %s"
 L["Click to use %s"] = "Clique para usar %s"
 L["Click to equip %s"] = "Clique para equipar %s"
+L["Dim the arrow when facing away"] = "Esmaecer a seta ao olhar para outro lado" -- mt
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"Esmaece a seta enquanto o caminho está atrás de você. Com essa opção desativada, a seta mantém o brilho máximo." -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"As jornadas podem começar com sua Pedra de Regresso ou Astral Recall. Desative-a para guardá-la para depois; os teleportes de classe continuam disponíveis."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
@@ -282,6 +285,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Enquanto você espera num cais ou viaja num barco com horário: um aviso na tela e um ícone piscando na barra de tarefas."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Com o TomTom instalado, uma jornada aqui segue o ponto para onde a seta dele aponta."
+L["You can keep the arrow at full brightness when you face away from the next turn."] =
+	"Agora você pode manter a seta com brilho total quando não está olhando para a próxima curva." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"O próximo voo da sua jornada é desenhado no mapa do mestre de voo, com o destino destacado."
 L["Your position is unavailable"] = "Sua posição está indisponível"
@@ -696,4 +701,3 @@ L["Ground trail on"] = "Trilha de luz ativada"
 L["Ground trail off"] = "Trilha de luz desativada"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <guia> - retoma restedxp, guidelime, openxp, dugi ou mountbound" -- mt
-L["Walking lines run straight across open ground."] = "As linhas a pé cruzam o terreno aberto em linha reta." -- mt

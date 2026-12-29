@@ -40,6 +40,7 @@ from pathlib import Path, PurePosixPath
 
 from . import core_archive, core_pin, lua51, widget_handlers
 from .lua import LONG_OPEN, LuaSyntaxError, read_source, tokenize
+from .toc import client_problem, file_line
 
 __all__ = ["Policy", "check", "has_section", "licence_file", "main", "run_specs"]
 
@@ -349,12 +350,17 @@ def check_loaded(release: Path, folder: Path, toc: Path, addons: tuple[str, ...]
             for line, text in tails:
                 relative(path, line, text)
 
-    for number, line in enumerate(toc.read_text(encoding="utf-8-sig").splitlines(), 1):
-        line = line.strip()
+    for number, raw in enumerate(toc.read_text(encoding="utf-8-sig").splitlines(), 1):
+        entry = file_line(raw, number)
+        if entry is not None:
+            problem = client_problem(entry.conditions)
+            if problem:
+                problems.append(f"{where(toc)}:{number}: {problem} ({entry.raw})")
+            visit(folder / entry.path, where(toc))
+            continue
+        line = raw.strip()
         if line.startswith("##") and ":" in line:
             named(toc, number, line.split(":", 1)[1])
-        elif line and not line.startswith("#"):
-            visit(folder / line.replace("\\", "/"), where(toc))
     return problems
 
 

@@ -120,8 +120,13 @@ the addon can use it once it shows the requested map.
   “Stop 2 of 4: …”.
 - `Navigate(owner, map, x, y, title, kind)` is the one-stop form.
 
-  Invalid stops, combat or disabled Journeys make either call return `false` without replacing guidance. A successful
-  call returns `true`.
+  Both calls return `true` when accepted. A destination outside the current dungeon, raid, battleground,
+  arena or scenario waits until the player leaves. A destination on the instance map works as usual.
+
+  Invalid stops, combat or disabled Journeys make either call return `false` without replacing guidance.
+  When the player clears a journey inside an instance, both calls still validate the stops and return `false`
+  for automatic submissions on that visit, even after a reload. Retry after the player leaves or enters a
+  different instance map. The player can still pick a destination or start a stops list.
   `options` is optional: `{ policy = "normal" }` (the default) plans by every transport, and `{ policy = "walking" }`
   keeps every leg a walk along the walking map, with no flight, boat, portal, teleport or Hearthstone, so the route
   is walking yards between the stops. A walk that cannot be measured shows in `JourneyState().failure`.
@@ -174,7 +179,8 @@ the addon can use it once it shows the requested map.
   client has no answer for any quest it names.
 - `CurrentStop(owner)` returns the current 1-based stop, or `nil` and a reason: `"loading"` while the addon is
   still building its data, `"none"` when that owner has no current stop.
-- `Cancel(owner)` returns `true` only when it clears that owner's whole route.
+- `Cancel(owner)` returns `true` only when it clears that owner's whole route. Cancelling your own route
+  leaves the player's block on automatic submissions unchanged.
 - `RenameStop(owner, index, title, renamePoints)` relabels one of a running route's stops in place, without a
   replan, and returns `true`. `index` is usually `CurrentStop(owner)`. `renamePoints(point)` may say which later
   stops are that same place, so they take the new title too. A label that is not a string, a stop the route does
@@ -214,7 +220,7 @@ the addon can use it once it shows the requested map.
   all arrive as the `guidance` change.
 - `Pause(owner)` and `Resume(owner)` stop and restart that owner's guidance on the same goal, as the tracker's own
   guidance switch does. `SkipLeg(owner, index?)` advances that owner's current leg. Each returns `true` when it acted
-  and `false` for any other owner, no journey, the state already asked for, or combat.
+  and `false` for another owner, no journey, the state already requested, combat, a corpse run or an instance pause.
 - `ResumeRestedXP()` resumes the RestedXP guide the player follows, as *Resume guide* in Settings and in the tracker
   menu does, so a macro can call it: `/run ShortestPathForever.API.ResumeRestedXP()`. It returns `true` when a guide
   is now followed. It returns `nil, "none"` when there is no RestedXP guide to resume, because RestedXP is not
@@ -337,7 +343,7 @@ off: the goal's pin turns bronze and the route waits. `Resume(owner)` starts gui
 `SkipLeg(owner, index?)` advances the leg under way through the same step the tracker's leg menu takes; `index`, when
 given, must be the current leg and is usually left out. Only the addon that owns the journey may call them, and all
 three return `true` when they acted. They return `false` for any other owner, no journey, the state already asked
-for (guidance already off, guidance already on), combat, or while a corpse run guides in the journey's place.
+for (guidance already off, guidance already on), combat, a corpse run or an instance pause.
 
 ```lua
 local api = ShortestPathForever.API

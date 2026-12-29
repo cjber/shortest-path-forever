@@ -6,19 +6,23 @@ for _, part in ipairs({ "ui_client.lua", "ui_map.lua" }) do
 	local file = assert(io.open(dir .. "/" .. part))
 	source = source .. file:read("*a")
 	file:close()
+	if part == "ui_client.lua" then
+		-- Benchmarks measure real work, so read a running CPU clock in milliseconds.
+		source = source .. "\n_G.debugprofilestop = function() return os.clock() * 1000 end\n"
+	end
 end
 local driver = assert(loadstring(source .. [[
 ns.Path = actualPath
 ns.db.debug = false
 WorldMapFrame.shown = false
 function GetFramerate() return 60 end
-local nextFrame, displayed, ticks, usable = nil, nil, 0, nil
+local nextFrame, delayed, delayedAt, displayed, ticks, usable = nil, nil, nil, nil, 0, nil
 local terrainCPU, terrainKB = 0, 0
 local plannerStats = { calls = 0, cpu = 0, worst = 0, kb = 0 }
 local plan = ns.Planner.Plan
-ns.Planner.Plan = function(options)
+ns.Planner.Plan = function(options, job)
  local before, started = collectgarbage("count"), os.clock()
- local result = plan(options)
+ local result = plan(options, job)
  local elapsed = (os.clock() - started) * 1000
  plannerStats.calls = plannerStats.calls + 1
  plannerStats.cpu, plannerStats.worst = plannerStats.cpu + elapsed, math.max(plannerStats.worst, elapsed)
@@ -31,7 +35,10 @@ if arg[1] == "cold" then
  terrainCPU, terrainKB = (os.clock() - started) * 1000, collectgarbage("count") - memory
 end
 local miniEnabled = true
-actualPath.after = function(fn) nextFrame = fn end
+actualPath.after = function(fn, seconds)
+ if seconds then delayed, delayedAt = fn, T + seconds return end
+ nextFrame = fn
+end
 local draw = ns.SetJourneyRoute
 ns.SetJourneyRoute = function(g, r)
  displayed = r
@@ -58,6 +65,7 @@ return {
   ticks = ticks + 1
   T = T + 1/60
   local fn = nextFrame nextFrame = nil if fn then fn() end
+  if delayed and T >= delayedAt then local due = delayed delayed = nil due() end
   for _, f in ipairs(frames) do
    if f:IsVisible() and f.scripts.OnUpdate
     and (miniEnabled or f ~= ShortestPathForeverMinimapRoute) then f.scripts.OnUpdate(f, 1/60) end

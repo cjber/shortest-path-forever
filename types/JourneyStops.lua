@@ -12,6 +12,7 @@
 ---@field index? integer
 ---@field from? SPFAPIPlace
 ---@field goal? SPFPoint the journey under way when ordering began
+---@field request? integer the player's request count when ordering began
 ---@field job? SPFStopOrderJob
 ---@field unsubscribe? fun()
 ---@field CancelOrder fun(self: SPFJourneyStopsController)

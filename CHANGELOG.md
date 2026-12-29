@@ -10,6 +10,34 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.0] - 2026-12-29
+
+<!-- discord-image: docs/screenshots/darkshore.png -->
+
+### Added
+
+- **You can keep the arrow at full brightness when you face away from the next turn.** Turn **Dim the arrow when facing away** off in Settings > Interface. It is on by default (#1841).
+
+## [1.61.3] - 2026-12-28
+
+### Fixed
+
+- **A journey to a place outside now waits while you are in a dungeon, raid or battleground.** Guidance to your corpse stays. Clearing a journey inside keeps quests and guides from starting another until you leave, even after a reload. A place you pick yourself is still followed once you are outside (#1832).
+
+## [1.61.2] - 2026-12-28
+
+### Fixed
+
+- **Working out a route uses less memory.** From Elwynn Forest to Darkshire it held about 8 MB less, and routes are the same as before.
+
+## [1.61.1] - 2026-12-28
+
+### Fixed
+
+- **Journeys to dungeons under hills now lead to the door, not the ground above it.** Uldaman, the Deadmines and Wailing Caverns were among them. Nearby services times that same walk. Thanks to nikileg for the report (#1827).
+- **Long journeys to a goal near a flight master, dock or portal can be followed sooner.** The first walk is ready while the long walk at the far end is still being worked out. Until then, times that depend on it say "about".
+- **Walk planning keeps its speed at any Follow roads detour.** Settings other than 50% no longer make long routes take much longer to work out.
+
 ## [1.61.0] - 2026-12-24
 
 <!-- discord-image: docs/screenshots/darkshore.png -->

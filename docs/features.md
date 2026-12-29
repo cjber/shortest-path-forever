@@ -220,7 +220,7 @@ The prompt clears as the journey continues.
 
 ![The compass dimmed with the next turn behind](screenshots/compass_behind.png)
 
-The compass and the arrow dim when the next turn is behind you.
+The compass and the arrow dim when the next turn is behind you. Turn **Dim the arrow when facing away** off in Interface to keep the arrow at full brightness.
 
 ![The gold goal pin with a quest's objectives, and the compass tinted green](screenshots/arrival.png)
 

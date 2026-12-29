@@ -124,12 +124,25 @@ ns.JourneyPlan = function()
 end
 local position = { x = 0, y = 0, map = 1 }
 ns.JourneyPosition = function()
-	return position.x, position.y, position.map
+	return position.x, position.y, nil, position.map
 end
 ns.LegLabel = function()
 	return "Test flight master"
 end
 ns.db.alerts, ns.db.flightPathReminder, ns.db.alertSound = true, true, true
+local outside = env.GetInstanceInfo
+env.GetInstanceInfo = function()
+	return "Dungeon", "party", 0, "", 5, 0, false, 36
+end
+driver.fire("PLAYER_ENTERING_WORLD")
+ns.StartJourney({ map = 1, x = 1200, y = 0 })
+for _, tick in ipairs(ticks) do
+	tick()
+end
+assert(#warnings == 0, "a suspended plan makes no flight master announcements")
+env.GetInstanceInfo = outside
+driver.fire("ZONE_CHANGED_NEW_AREA")
+ns.ClearJourney()
 for _, tick in ipairs(ticks) do
 	tick()
 end

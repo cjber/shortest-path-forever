@@ -53,6 +53,9 @@ L["Battlemaster"] = "战场指挥官"
 L["Click to cast %s"] = "点击施放%s"
 L["Click to use %s"] = "点击使用%s"
 L["Click to equip %s"] = "点击装备%s"
+L["Dim the arrow when facing away"] = "背对前进方向时淡化箭头" -- mt
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"当前进方向在你身后时淡化箭头。关闭后，箭头始终保持最高亮度。" -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"旅程可以从炉石或星界传送开始。关闭后可留待后用；职业传送仍然可用。"
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
@@ -281,6 +284,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"在码头等待或乘坐定时船只时：屏幕警告并闪烁任务栏图标。"
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"安装TomTom后，这里的旅程会跟随其箭头指向的路径点。"
+L["You can keep the arrow at full brightness when you face away from the next turn."] =
+	"背对下一个转弯处时，现在可以让箭头保持最高亮度。" -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"旅程的下一段航班会画在飞行管理员的地图上，并高亮其目的地。"
 L["Your position is unavailable"] = "无法获取你的位置"
@@ -684,4 +689,3 @@ L["Ground trail on"] = "地面光迹已开启"
 L["Ground trail off"] = "地面光迹已关闭"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <指南> - 继续使用 restedxp、guidelime、openxp、dugi 或 mountbound 指南" -- mt
-L["Walking lines run straight across open ground."] = "步行路线现在会笔直穿过开阔地带。" -- mt

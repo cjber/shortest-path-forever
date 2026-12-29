@@ -228,6 +228,25 @@ face(110)
 assert(frame.alpha == 1, "and it does not dim until the bend is past 120 again")
 face(130)
 assert(frame.alpha == 0.4, "past 120 degrees it dims again")
+-- Settled and still, so only the setting's own callback can redraw it.
+for _ = 1, 30 do
+	if rawget(frame, "OnUpdate") then
+		frame.OnUpdate(frame, 1 / 60)
+	end
+end
+ns.db.arrowDim = false
+ns.ArrowDimChanged()
+assert(frame.alpha == 1, "with dimming off a still arrow brightens at once")
+face(170)
+assert(frame.alpha == 1, "and stays bright while you turn away")
+ns.db.arrowDim = true
+ns.ArrowDimChanged()
+assert(frame.alpha == 0.4, "turned back on, it dims again")
+ns.MoveArrow(true)
+face(169)
+assert(frame.alpha == 1, "the arrow stays bright while it is being placed")
+ns.MoveArrow(false)
+assert(frame.alpha == 0.4, "and dims again once it is placed")
 
 -- Turning directions off must also retire callbacks the client already queued (#881).
 ns.PointGuideArrow(points, place)

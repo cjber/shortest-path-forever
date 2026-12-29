@@ -133,7 +133,7 @@ local planning
 function ns.HearthSaving(ready)
 	local goal = ns.JourneyGoal()
 	local x, y, _, map = ns.JourneyPosition()
-	if not (goal and x and y and map) or InCombatLockdown() then
+	if not (goal and x and y and map) or InCombatLockdown() or ns.JourneySuspended() then
 		return nil
 	end
 	if ns.Corpse and ns.Corpse.Info() then
@@ -249,7 +249,7 @@ function ns.RefreshHearthPin()
 		return
 	end
 	local goal = ns.JourneyGoal()
-	local hearth = goal and ns.Hearthstone()
+	local hearth = goal and not ns.JourneySuspended() and ns.Hearthstone()
 	if not (goal and hearth and ns.HearthstoneEnabled()) then
 		return
 	end
@@ -271,7 +271,12 @@ ns.Init(function()
 			ns.RefreshHearthPin()
 		end
 	end)
-	hooksecurefunc(ns, "JourneyChanged", function()
+	hooksecurefunc(ns, "JourneyChanged", ns.RefreshHearthPin) -- taint-ok: ns is this addon's own namespace table.
+	hooksecurefunc(ns, "SuspendJourney", function()
+		if planning then
+			ns.Path.Cancel(planning.job)
+			planning = nil
+		end
 		ns.RefreshHearthPin()
 	end) -- taint-ok: ns is this addon's own namespace table.
 end)

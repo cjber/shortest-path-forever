@@ -159,6 +159,9 @@ local function WaitForCombat()
 end
 
 local function Sync()
+	if ns.JourneyClearHolds() then
+		return
+	end
 	if not (ns.db and ns.db.openxp and ns.db.journey) or not Available() then
 		Clear()
 		Stop()
@@ -296,6 +299,11 @@ hooksecurefunc(ns, "ArrowLeadChanged", function()
 	else
 		RestoreArrow()
 	end
+end)
+
+ns.OnJourneyClearReleased(function()
+	ForgetTarget()
+	Sync()
 end)
 
 ns.Init(function()

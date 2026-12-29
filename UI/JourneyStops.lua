@@ -289,6 +289,7 @@ function Editor.new()
 			return false
 		end
 		ns.PlayerPicked()
+		self.request = ns.PlayerRequests()
 		if self.manual then
 			return self:Submit(self.stops)
 		end
@@ -319,9 +320,8 @@ function Editor.new()
 		if self.job ~= job then
 			return
 		end
-		-- A journey started since Start is newer than this order.
-		local goal = ns.JourneyGoal()
-		if goal and goal ~= self.goal then
+		-- A journey started or ended since Start makes this order stale.
+		if ns.JourneyGoal() ~= self.goal or ns.PlayerRequests() ~= self.request then
 			self:CancelOrder()
 			self.state = "changed"
 			return
@@ -367,6 +367,7 @@ function Editor.new()
 	end
 	function controller:Stop()
 		ns.PlayerRequest()
+		ns.JourneyHoldClear()
 		self:CancelOrder()
 		self:Observe()
 		if self.owner and not api().Cancel(self.owner) then

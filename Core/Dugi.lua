@@ -217,6 +217,9 @@ local function Busy()
 end
 
 local function Sync()
+	if ns.JourneyClearHolds() then
+		return
+	end
 	if not (ns.db and ns.db.dugi and ns.db.journey) then
 		Clear()
 		return
@@ -451,6 +454,8 @@ hooksecurefunc(ns, "JourneyChanged", function(point)
 		Check()
 	end
 end)
+
+ns.OnJourneyClearReleased(ns.ResumeDugi)
 
 ns.Init(function()
 	watcher:RegisterEvent("ADDON_LOADED")

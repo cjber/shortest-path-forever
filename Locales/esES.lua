@@ -54,6 +54,9 @@ L["Battlemaster"] = "Maestro de batalla"
 L["Click to cast %s"] = "Haz clic para lanzar %s"
 L["Click to use %s"] = "Haz clic para usar %s"
 L["Click to equip %s"] = "Haz clic para equipar %s"
+L["Dim the arrow when facing away"] = "Atenuar la flecha al mirar hacia otro lado" -- mt
+L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
+	"Atenúa la flecha mientras el camino queda detrás de ti. Si se desactiva, se mantiene con todo su brillo." -- mt
 L["Journeys can start with your Hearthstone or Astral Recall. Turn it off to save it for later; class teleports are still offered."] =
 	"Los viajes pueden empezar con tu piedra de hogar o Retirada astral. Desactívala para guardarla para más tarde; los teletransportes de clase se siguen ofreciendo."
 L["Journeys, and other addons' estimates from here, can start with a mage's city teleport or Teleport: Moonglade, cooldown counted."] =
@@ -284,6 +287,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Mientras esperas en un muelle o viajas en un barco con horario: un aviso en pantalla y un icono parpadeante en la barra de tareas."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Con TomTom instalado, un viaje aquí sigue el punto al que apunta su flecha."
+L["You can keep the arrow at full brightness when you face away from the next turn."] =
+	"Ahora puedes mantener la flecha con todo su brillo cuando no miras hacia el siguiente giro." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"El siguiente vuelo de tu viaje se dibuja en el mapa del maestro de vuelo, con su destino resaltado."
 L["Your position is unavailable"] = "Tu posición no está disponible"
@@ -697,4 +702,3 @@ L["Ground trail on"] = "Rastro de luces activado"
 L["Ground trail off"] = "Rastro de luces desactivado"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <guía> - reanuda restedxp, guidelime, openxp, dugi o mountbound" -- mt
-L["Walking lines run straight across open ground."] = "Las líneas a pie cruzan el terreno abierto en línea recta." -- mt

@@ -124,6 +124,7 @@ local env = setmetatable({
 }, { __index = _G })
 setfenv(assert(loadfile("Journey/CompanionPins.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("Journey/MapPoint.lua")), env)("ShortestPathForever", ns)
+setfenv(assert(loadfile("Journey/JourneyInstance.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("Journey/JourneyInput.lua")), env)("ShortestPathForever", ns)
 
 -- Quest 1846 in the Undercity: no map of its own, no waypoint, and only the start/turn-in pin the client reports

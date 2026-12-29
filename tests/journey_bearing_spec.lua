@@ -41,6 +41,17 @@ local cases = {
 			assert(not drawn() and ns.HasJourney() == held, "after landing the stop arrives or holds")
 		end
 	end,
+	["a quest the player tracks keeps native navigation"] = function()
+		local d, ns, paths = setup("unreachable")
+		paths.auto = true
+		d.update(3.2)
+		assert(ns.JourneyPlan(), "a route is found")
+		d.env.C_SuperTrack.SetSuperTrackedQuestID(101)
+		d.update(0.2)
+		assert(ns.JourneyGuide.Yielded(), "the guide yields to the quest")
+		assert(ns.JourneyBearing.Failed(ns.JourneyGoal()), "the route is lost again")
+		assert(ns.JourneyGuide.Yielded(), "the bearing leaves the quest tracked")
+	end,
 	["ordinary failures"] = function()
 		for _, reason in ipairs({ "offmesh", "outside", "unreachable", "error" }) do
 			local _, ns, _, goal, drawn = setup(reason)
@@ -115,7 +126,9 @@ local cases = {
 		local _, ns, _, _, drawn = setup("unreachable")
 		ns.SuspendJourney()
 		assert(not drawn(), "suspension clears the living goal's arrow without a corpse position")
-		assert(ns.JourneyGuide.Active(), "suspension remembers that guidance was enabled")
+		assert(not ns.JourneyGuide.Active(), "suspension stops guidance")
+		ns.ResumeJourney()
+		assert(ns.JourneyGuide.Active(), "resuming remembers that guidance was enabled")
 	end,
 	["combat defers timer"] = function()
 		local d, _, paths = setup("unreachable")

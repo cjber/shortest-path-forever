@@ -23,9 +23,9 @@ _G.UnitFactionGroup = function()
 end
 local topologyCache
 local plan = ns.Planner.Plan
-ns.Planner.Plan = function(o)
+ns.Planner.Plan = function(o, job)
 	topologyCache = o.cache
-	return plan(o)
+	return plan(o, job)
 end
 driver.move(case and ns.TaxiNodes[case[1]] or { map = 1, x = 6341.38, y = 557.68 })
 driver.wake()

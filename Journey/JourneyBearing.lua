@@ -24,6 +24,13 @@ function Bearing.Reset()
 	end
 end
 
+-- Native navigation the player took over stays theirs.
+local function Restart()
+	local yielded = Guide.Yielded()
+	Guide.Stop()
+	Guide.Start(yielded)
+end
+
 -- Guide.Pause owns the arrival pin, including a held area entered in combat.
 local function Show()
 	if not state or not Guide.Active() then
@@ -34,8 +41,7 @@ local function Show()
 		Guide.Pause(goal)
 	elseif not InCombatLockdown() then
 		if Guide.Paused() then
-			Guide.Stop()
-			Guide.Start()
+			Restart()
 		end
 		if state and state.goal == goal then
 			ns.PointGuideArrow(state.points, nil, nil, goal, true)
@@ -64,8 +70,7 @@ function Bearing.Failed(goal)
 		state = first
 		if Guide.Active() then
 			-- Release any waypoint left by the previous route, then keep the player's guide enabled.
-			Guide.Stop()
-			Guide.Start()
+			Restart()
 			Show()
 		end
 		C_Timer.After(RETRY_DELAY, function()

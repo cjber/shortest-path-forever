@@ -56,6 +56,8 @@ end
 local gamepad, tooltipShown, minimapTooltipPost = false, nil, nil
 local noticed = {}
 local ns = {
+	charDB = {},
+	JourneyGoal = function() end,
 	-- The report menu itself is UI/MapReport.lua's; here it never finds a spot to report.
 	OpenMapReportMenu = function()
 		return false
@@ -101,19 +103,27 @@ local ns = {
 		Record(tag, build)
 	end,
 }
+local instanceEvent
 local env = setmetatable({
+	canaccessvalue = function()
+		return true
+	end,
 	CreateFrame = function()
-		local listensForRelease = false
+		local listensForRelease, login = false, false
 		return {
 			RegisterEvent = function(_, event)
-				if event == "GLOBAL_MOUSE_UP" then
+				if event == "PLAYER_LOGIN" then
+					login = true
+				elseif event == "GLOBAL_MOUSE_UP" then
 					listensForRelease = true
 				end
 			end,
 			SetSize = function() end,
 			Hide = function() end,
 			SetScript = function(_, event, fn)
-				if event == "OnEvent" and not listensForRelease then
+				if event == "OnEvent" and login then
+					instanceEvent = fn
+				elseif event == "OnEvent" and not listensForRelease then
 					mouseEvent = fn
 				end
 			end,
@@ -207,6 +217,7 @@ local env = setmetatable({
 setfenv(assert(loadfile("UI/OpenMap.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("Journey/CompanionPins.lua")), env)("ShortestPathForever", ns)
 setfenv(assert(loadfile("Journey/MapPoint.lua")), env)("ShortestPathForever", ns)
+setfenv(assert(loadfile("Journey/JourneyInstance.lua")), env)("ShortestPathForever", ns)
 local chunk = assert(loadfile("Journey/JourneyInput.lua"))
 setfenv(chunk, env)("ShortestPathForever", ns)
 assert(handler(map, 3, "LeftButton"), "Shift-clicking a flight-master pin must start a journey")
@@ -737,6 +748,7 @@ destination = nil
 assert(ns.JourneyToMapPoint(1581, 0.5, 0.5), "a spot in a dungeon plans a journey")
 assert(destination.map == 36, "the journey keeps the spot itself; StartJourney sends it to the door")
 local stop = { map = 36, x = 1, y = 2, questID = 7, questIDs = { 7 }, hold = true, radius = 20, shapes = {} }
+instanceEvent()
 local door = ns.InstanceEntrance(stop)
 assert(door.map == 0 and door.x == -11207.8 and door.y == 1681.15, "it goes to the door")
 assert(door.label == "Enter Les Mortemines", "the door is named in the game's language")
@@ -750,6 +762,7 @@ assert(ns.InstanceEntrance(stop).label == "Van Cleef", "a caller's label stands"
 assert(ns.Entrances[36].label == nil and ns.Entrances[36].stop == nil, "the shipped entrance is never changed")
 assert(ns.InstanceEntrance(door) == door, "a door is already outside")
 instance = 36
+instanceEvent()
 assert(ns.InstanceEntrance(stop) == stop, "inside the dungeon the spot is left as it is")
 assert(ns.WorldPoint(1440, 0.5, 0.5).map == 1, "a spot outside any dungeon is unchanged")
 print("journey input: instance entrances ok")

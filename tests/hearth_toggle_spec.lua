@@ -276,6 +276,9 @@ do
 			local seconds = math.max(0, math.ceil(ms / 1000))
 			return string.format("%d:%02d", math.floor(seconds / 60), seconds % 60)
 		end,
+		JourneySuspended = function()
+			return false
+		end,
 		JourneyGoal = function()
 			return journeyGoal
 		end,
