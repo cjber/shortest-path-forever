@@ -1087,8 +1087,8 @@ local function RefreshCosts(forced, replace)
 		-- With no new cost, only a wider frontier can change the plan. A slow client's slice widens it very little, so
 		-- slices alone would have it plan for longer than it searches.
 		local cpu = (startBatch.job and startBatch.job.cpu or 0) + (goalBatch.job and goalBatch.job.cpu or 0)
-		local waiting = slices < 16 or planner and cpu - searched < SEARCH_PER_PLAN * planner.cpu
-		if not final and revision == lastRevision and waiting then
+		local tooSoon = slices < 16 or planner and cpu - searched < SEARCH_PER_PLAN * planner.cpu
+		if not final and revision == lastRevision and tooSoon then
 			return
 		end
 		planner, searched = job, cpu
