@@ -913,6 +913,14 @@ function ns.ArrivalPinChanged()
 	end
 end
 
+-- Beside a leg on a hillside the ground is higher or lower than the leg by up to about the distance to it. The walk
+-- still counts as followed there (ns.SameFloor), so no new route comes to turn the arrow (#1856). Ground nearer the
+-- height of the way in is a switchback's other leg.
+local function OnSlope(height, z, off, wayIn)
+	local rise = math.abs(height - z)
+	return ns.SameFloor(height, z) and rise <= SAME_FLOOR + math.sqrt(off) and rise <= math.abs(height - wayIn)
+end
+
 -- Off the bend itself, advance a measured turn only when its shortcut is visible or the player has
 -- joined its outgoing leg. Comparing both legs keeps a nearby switchback from being passed at its foot.
 local function PassedBend(x, y, height)
@@ -922,9 +930,9 @@ local function PassedBend(x, y, height)
 	end
 	local before, after = path[first], path[last]
 	local distance = (target.x - x) ^ 2 + (target.y - y) ^ 2
-	if
-		distance <= 1 or not (before and before.map == target.map and after.map == target.map and target.z and after.z)
-	then
+	-- A guide's stop comes without a height, so the walk's last point has only the ground it reached (#1856).
+	local from, to = before and (before.z or before.ground), after.z or after.ground
+	if distance <= 1 or not (before and before.map == target.map and after.map == target.map and target.z and to) then
 		return distance <= PASSED ^ 2 and SameFloor(height, target.z)
 	end
 	local outgoing, z = ProjectLeg(target, path[index + 1], x, y)
@@ -934,7 +942,8 @@ local function PassedBend(x, y, height)
 			outgoing, z = off, floor
 		end
 	end
-	local onNext = outgoing < ProjectLeg(before, target, x, y) and SameFloor(height, z)
+	local incoming, wayIn = ProjectLeg(before, target, x, y)
+	local onNext = outgoing < incoming and (SameFloor(height, z) or OnSlope(height, z, outgoing, wayIn))
 	if onNext then
 		if outgoing <= 1 then
 			return true
@@ -952,7 +961,7 @@ local function PassedBend(x, y, height)
 	if distance > PASSED ^ 2 then
 		return false
 	end
-	local level = before.z == target.z and target.z == after.z
+	local level = from == target.z and target.z == to
 	local sight = ns.PathGrid and ns.PathGrid.Sight
 	if not sight or not ns.Path.HasData(target.map) then
 		return level and SameFloor(height, target.z)
