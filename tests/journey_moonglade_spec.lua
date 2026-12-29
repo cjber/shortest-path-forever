@@ -34,10 +34,13 @@ local nextFrame
 ns.Path.after = function(fn)
 	nextFrame = fn
 end
+-- What one plan of this trip costs a slow client, over what its own clock reads add.
+local PLAN_MS = 20
 local rawPlan, plans = ns.Planner.Plan, 0
 local options
 ns.Planner.Plan = function(o, ...)
 	plans = plans + 1
+	ticks = ticks + PLAN_MS
 	options = {}
 	for key, value in pairs(o) do
 		options[key] = value
@@ -119,6 +122,11 @@ while nextFrame do
 	assert(frames < 20000, "the journey did not settle")
 end
 assert(not ns.JourneyStatus(), "the proof did not settle")
+-- A plan with no new cost waits for the search to earn it, however little each of a slow client's slices covers.
+assert(
+	plans * PLAN_MS < ns.Path.work.cpu / 4,
+	string.format("%d plans took %d of %.0f ms", plans, plans * PLAN_MS, ns.Path.work.cpu)
+)
 local shown = driver.shown()
 assert(shown and not shown.provisional, "the proof settles the offered route")
 assert(usable and usable * 2 < frames, string.format("followable at frame %s, settled at %d", tostring(usable), frames))

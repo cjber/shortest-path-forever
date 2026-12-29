@@ -109,8 +109,10 @@ local function BuildMenu(_, root)
 		local currentSection
 		for _, group in ipairs(nearby.Groups()) do
 			local shown = ns.ServiceOnMap(group)
+			local label = ns.TownServiceMenuLabel(group)
 			if
-				shown ~= nil
+				label
+				and shown ~= nil
 				and not (group.skill and ns.NearbyProfessions and not ns.NearbyProfessions.Shown(group))
 			then
 				if group.section ~= currentSection then
@@ -120,7 +122,7 @@ local function BuildMenu(_, root)
 						root:CreateTitle(heading)
 					end
 				end
-				root:CreateCheckbox(group.label, function()
+				root:CreateCheckbox(label, function()
 					return ns.ServiceOnMap(group) == true
 				end, function()
 					ns.SetServiceOnMap(group, not ns.ServiceOnMap(group))

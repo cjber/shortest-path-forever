@@ -1,0 +1,317 @@
+-- A logged-in client over a small QuestieDB, for the specs that read Nearby's services through UI/NearbyQuestie.lua.
+local Contract = dofile("tests/questiedb_fake.lua")
+local FLAGS = {
+	VENDOR = 4,
+	TRAINER = 16,
+	INNKEEPER = 128,
+	BANKER = 256,
+	FLIGHT_MASTER = 8,
+	STABLEMASTER = 8192,
+	AUCTIONEER = 4096,
+	REPAIR = 16384,
+}
+
+-- A QuestieDB with one NPC per kind: an innkeeper friendly to both sides, a flight master and a vendor of arrows of
+-- the Alliance, a Horde innkeeper this character can never use, and a passer-by with no service at all. `count` says
+-- how many rows were read, and `spawns` how many of those reads asked for spawn trees.
+---@param count {items: integer, npcs: integer, spawns: integer?}
+local function QuestieDB(count)
+	local npcs = {
+		[9101] = { "Farley", { [12] = { { 40, 60 } } }, "AH", FLAGS.INNKEEPER },
+		[9102] = { "Ariena", { [12] = { { 41, 61 } } }, "A", FLAGS.FLIGHT_MASTER, "Flight Master" },
+		[9103] = { "Bow merchant", { [12] = { { 42, 62 } } }, "A", FLAGS.VENDOR, "Bow Merchant" },
+		[9104] = { "Horde innkeeper", { [12] = { { 43, 63 } } }, "H", FLAGS.INNKEEPER },
+		[9105] = { "Passer-by", { [12] = { { 44, 64 } } }, "A", 0 },
+	}
+	local items = { [2512] = { { 9103 }, 6, 2, "Rough Arrow", 1 } }
+	return {
+		Enum = { npcFlags = FLAGS, byExpansion = { Classic = { npcFlags = FLAGS } } },
+		Support = {
+			Get = function(name)
+				assert(name == "ZoneDB", "the zone tables are the support module this file reads")
+				return { private = { areaIdToUiMapId = "return {[12]=1429}", subZoneToParentZone = "return {}" } }
+			end,
+		},
+		Npc = {
+			GetAllIds = function()
+				return { 9101, 9102, 9103, 9104, 9105 }
+			end,
+			GetAll = function(id, fields)
+				count.npcs = count.npcs + 1
+				local row = npcs[id]
+				local spawns = false
+				for _, field in ipairs(fields) do
+					spawns = spawns or field == "spawns"
+				end
+				if spawns then
+					count.spawns = (count.spawns or 0) + 1
+					count.spawned = count.spawned or {}
+					count.spawned[id] = true
+				end
+				if #fields == 1 then
+					assert(fields[1] == "spawns", "a kept NPC's spawns are asked for on their own, once")
+					return row and { row[2], n = 1 }
+				end
+				if #fields == 5 then
+					return row and { row[1], row[2], row[3], row[4], row[5], n = 5 }
+				end
+				assert(#fields == 4, "name, side, flags and title are one read; the spawns are not")
+				assert(fields[1] == "name" and fields[2] == "friendlyToFaction" and fields[3] == "npcFlags")
+				return row and { row[1], row[3], row[4], row[5], n = 4 }
+			end,
+		},
+		Item = {
+			GetAllIds = function()
+				return { 2512 }
+			end,
+			GetAll = function(id, fields)
+				assert(fields[5] == "requiredLevel", "the level each item needs is read with it")
+				count.items = count.items + 1
+				local row = items[id]
+				return row and { row[1], row[2], row[3], row[4], row[5], n = 5 }
+			end,
+		},
+	}
+end
+
+-- The world map's tracking menu, whose Nearby services submenu builds the list.
+local function MenuNode()
+	local root = { children = {} }
+	root.CreateTitle = function() end
+	root.SetScrollMode = function() end
+	root.CreateButton = function(_, text, callback)
+		local entry = { text = text, callback = callback, children = {} }
+		entry.CreateTitle = function() end
+		entry.SetScrollMode = function() end
+		entry.SetEnabled = function() end
+		entry.SetTooltip = function() end
+		entry.CreateButton = function()
+			return entry
+		end
+		root.children[#root.children + 1] = entry
+		return entry
+	end
+	return root
+end
+
+-- A logged-in client over `options.lib`, its saved variables and Questie's API, with the addon's files loaded in TOC
+-- order. `options.questie` is Questie's global, nil when it is not installed.
+---@param options table
+---@return table
+local function Load(options)
+	local timers, trackingMenus, reported, logins = {}, {}, {}, {}
+	local env = setmetatable({
+		Menu = {
+			ModifyMenu = function(tag, callback)
+				trackingMenus[tag] = callback
+			end,
+		},
+		MenuResponse = { Open = 1, Refresh = 2, Close = 3, CloseAll = 4 },
+		C_Timer = {
+			After = function(seconds, fn)
+				timers[#timers + 1] = { seconds = seconds, fn = fn }
+			end,
+		},
+		debugprofilestop = function()
+			return options.clock and options.clock() or 0
+		end,
+		InCombatLockdown = function()
+			return false
+		end,
+		geterrorhandler = function()
+			return function(message)
+				reported[#reported + 1] = "handler: " .. tostring(message)
+			end
+		end,
+		UnitFactionGroup = function()
+			return options.faction or "Alliance"
+		end,
+		UnitClass = function()
+			return "Warrior", "WARRIOR", 1
+		end,
+		UnitPowerMax = function()
+			return 0
+		end,
+		GetLocale = function()
+			return "enUS"
+		end,
+		-- The metadata a read's key is made of, and the addon's own version.
+		C_AddOns = {
+			GetAddOnMetadata = function(addon, field)
+				if addon == "QuestieDB" then
+					if field == "Version" then
+						return options.questiedbVersion or "1.0.13"
+					end
+					return field == "X-Flavor" and "Forever" or nil
+				end
+				if addon == "Questie" then
+					return field == "Version" and options.questieVersion or nil
+				end
+				return field == "Version" and "1.25.1" or nil
+			end,
+		},
+		C_Map = {
+			GetBestMapForUnit = function()
+				return 1429
+			end,
+			GetPlayerMapPosition = function()
+				return {
+					GetXY = function()
+						return 0.4, 0.6
+					end,
+				}
+			end,
+			GetMapInfo = function()
+				return { name = "Elwynn Forest" }
+			end,
+		},
+		-- The client's own event queue: the read begins once its events have fired, which the spec fires with Login.
+		EventUtil = {
+			ContinueAfterAllEvents = function(fn, event)
+				logins[#logins + 1] = { fn = fn, event = event }
+			end,
+		},
+		SlashCmdList = {},
+	}, { __index = _G })
+	env._G = env
+	if options.global then
+		-- A QuestieDB from before GetLibQuestieDB: only the global is published.
+		env.LibQuestieDB = options.lib
+	else
+		env.GetLibQuestieDB = Contract(options.lib)
+	end
+	env.Questie = options.questie
+	local ns = { db = options.db or {}, charDB = {} }
+	---@param label string
+	---@param fn function
+	ns.core = {
+		SafeCall = function(label, fn, ...)
+			local ok, result = pcall(fn, ...)
+			if not ok then
+				reported[#reported + 1] = label .. ": " .. tostring(result)
+			end
+			return ok, result
+		end,
+	}
+	-- A module's start runs inside the addon's shared error capture, as Core/Core.lua runs it.
+	ns.Init = function(fn)
+		ns.core.SafeCall("module start", fn)
+	end
+	-- ForeverCore's text helpers, which the Nearby search folds with; this spec never opens the quest log tab.
+	local coreNs = dofile("tests/forever_core.lua").load(env, "ForeverCore", { "Locales/enUS.lua", "Core/Text.lua" })
+	env.ForeverCore = { Text = coreNs.Text, QuestLogTabs = { Select = function() end } }
+	ns.OpenWorldMap = function()
+		return true
+	end
+	ns.WorldPosition = function(_, x, y)
+		return { map = 1, x = x * 1000, y = y * 1000 }
+	end
+	ns.Path = {
+		Busy = function()
+			return options.busy and options.busy() or false
+		end,
+	}
+	-- A mouse client: no gamepad interface, so UI/MenuModifier.lua keeps its entries in place.
+	ns.GamepadUI = function()
+		return false
+	end
+	env.CreateFrame = function()
+		return { RegisterEvent = function() end, SetScript = function() end }
+	end
+	setfenv(assert(loadfile("Locales/enUS.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("Data/Services.lua")), env)("ShortestPathForever", ns)
+	-- This fixture exercises Questie reads, not static mailbox placement.
+	ns.Mailboxes = {}
+	setfenv(assert(loadfile("UI/MenuModifier.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyGroups.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyQuestie.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyEntrances.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyRoles.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyProfessions.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyRank.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyIndex.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/Nearby.lua")), env)("ShortestPathForever", ns)
+	setfenv(assert(loadfile("UI/NearbyChoice.lua")), env)("ShortestPathForever", ns)
+	local requests = 0
+	local read = ns.NearbyQuestie.Read
+	ns.NearbyQuestie.Read = function(...)
+		requests = requests + 1
+		return read(...)
+	end
+	-- Runs the timers the addon scheduled: only the frame's own when `zeroOnly`, all of them (the waits too) when not.
+	---@param zeroOnly boolean
+	local function Run(zeroOnly)
+		for _ = 1, 100000 do
+			local at
+			for index, timer in ipairs(timers) do
+				if not zeroOnly or timer.seconds == 0 then
+					at = index
+					break
+				end
+			end
+			if not at then
+				return
+			end
+			local timer = table.remove(timers, at)
+			timer.fn()
+		end
+		error("the timers never settle")
+	end
+	return {
+		ns = ns,
+		env = env,
+		reported = reported,
+		Run = Run,
+		-- Timers queued during a frame run on a later frame, as in the client.
+		Frame = function()
+			local pending = timers
+			timers = {}
+			for _, timer in ipairs(pending) do
+				timer.seconds = timer.seconds - 1 / 60
+				if timer.seconds <= 0 then
+					timer.fn()
+				else
+					timers[#timers + 1] = timer
+				end
+			end
+		end,
+		Requests = function()
+			return requests
+		end,
+		-- The client's login events: the addon asks to be called after PLAYER_LOGIN, and nothing reads before it.
+		Login = function(event)
+			local pending = logins
+			logins = {}
+			for _, login in ipairs(pending) do
+				assert(login.event == (event or "PLAYER_LOGIN"), "the read waits for " .. tostring(login.event))
+				login.fn()
+			end
+		end,
+		OpenMenu = function(tag)
+			local menu = trackingMenus[tag or "MENU_WORLD_MAP_TRACKING"]
+			assert(menu, "the world map's tracking menu is registered")
+			menu(nil, MenuNode())
+		end,
+	}
+end
+
+-- Questie's own API, with its ready callback kept for the spec to fire.
+local function QuestieAPI()
+	local ready
+	local questie = {
+		API = {
+			isReady = false,
+			RegisterOnReady = function(callback)
+				ready = callback
+			end,
+		},
+	}
+	return questie,
+		function()
+			questie.API.isReady = true
+			assert(ready, "the addon registered for Questie's ready callback")
+			ready()
+		end
+end
+
+return { FLAGS = FLAGS, QuestieDB = QuestieDB, Load = Load, QuestieAPI = QuestieAPI }

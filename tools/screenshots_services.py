@@ -90,7 +90,9 @@ SERVICES = [
     ("Stable master", ("atlas", "StableMaster"), "Jaelysia", "Stable Master", 37.4, 44.3, None),
     ("Repair", ("atlas", "Repair"), "Harlon Thornguard", "Armorer & Shieldsmith", 37.0, 41.3, None),
     ("Bank", ("atlas", "Banker"), "Idriana", "Darnassus", None, None, "6:05"),
-    ("Auction house", ("atlas", "Auctioneer"), "Auctioneer Tolon", "Darnassus", None, None, "6:40"),
+    ("Faction auction house", ("atlas", "Auctioneer"), "Auctioneer Tolon", "Darnassus", None, None, "6:40"),
+    # The time is the default Auberdine to Tanaris journey in tests/fixtures/route_golden.lua.
+    ("Neutral auction house", ("atlas", "Auctioneer"), "Auctioneer Beardo", "Gadgetzan", None, None, "17:04"),
     ("Battlemaster", ("atlas", "BattleMaster"), "Aethalas", "Warsong Gulch Battlemaster", None, None, "6:35"),
     # QuestieDB object 1932, a permanent Campfire in Darkshore (39.6, 53.7), wearing the addon's own fire art.
     ("Cooking fire", ("file", "CookingFire"), "Campfire", None, 39.6, 53.7, None, "Campfire"),

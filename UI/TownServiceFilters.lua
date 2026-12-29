@@ -15,6 +15,7 @@ local L = ns.L
 ---@field option string the saved setting, true while the service shows
 ---@field label string
 ---@field groups? table<string, boolean> the group keys it hides
+---@field sharedKey? string when several Nearby rows always use one map switch
 ---@field profession? boolean every profession trainer group
 
 ---@type SPFTownServiceFilter[]
@@ -26,7 +27,12 @@ local FILTERS = {
 	{ option = "townServiceMailbox", label = L["Mailbox"], groups = { mailbox = true } },
 	{ option = "townServiceCooking", label = L["Cooking fire"], groups = { cooking = true } },
 	{ option = "townServiceTransmog", label = L["Transmogrifier"], groups = { transmog = true } },
-	{ option = "townServiceAuction", label = L["Auction house"], groups = { auction = true } },
+	{
+		option = "townServiceAuction",
+		label = L["Auction house"],
+		groups = { auction = true, ["auction:neutral"] = true },
+		sharedKey = "auction",
+	},
 	{ option = "townServiceBattlemaster", label = L["Battlemaster"], groups = { battlemaster = true } },
 	{ option = "townServiceWeapon", label = L["Weapon master"], groups = { weapon = true } },
 	{ option = "townServiceClass", label = L["Class trainer"], groups = { class = true, portal = true } },
@@ -59,6 +65,24 @@ local function FilterOf(group)
 	return FILTER_OF_KEY[group.key]
 end
 
+-- Both map menus list a shared switch once, in the original group's position. Either Nearby row can toggle it.
+---@param group SPFNearbyGroup
+---@return string?
+function ns.TownServiceMenuLabel(group)
+	local filter = FilterOf(group)
+	if filter and filter.sharedKey then
+		return group.key == filter.sharedKey and filter.label or nil
+	end
+	return group.label
+end
+
+---@param group SPFNearbyGroup
+---@return string
+local function Kind(group)
+	local filter = FilterOf(group)
+	return filter and filter.sharedKey or group.key
+end
+
 -- The old broad switches are the fallback for saves made before per-kind choices.
 ---@param group SPFNearbyGroup
 ---@return boolean
@@ -70,8 +94,9 @@ end
 ---@return boolean
 local function GroupShown(group)
 	local kinds = ns.db.townServiceKinds
-	if kinds and kinds[group.key] ~= nil then
-		return kinds[group.key]
+	local key = Kind(group)
+	if kinds and kinds[key] ~= nil then
+		return kinds[key]
 	end
 	local filter = FilterOf(group)
 	return not filter or ns.db[filter.option] ~= false
@@ -98,7 +123,7 @@ function ns.SetTownServiceGroupShown(group, shown)
 		-- since a Nearby services row can name a vendor in any town.
 		for _, other in ipairs(ns.NearbyServices.Groups()) do
 			if ns.TownServiceFilterable(other) then
-				kinds[other.key] = false
+				kinds[Kind(other)] = false
 			end
 		end
 	else
@@ -106,7 +131,7 @@ function ns.SetTownServiceGroupShown(group, shown)
 			kinds[key] = value
 		end
 	end
-	kinds[group.key] = shown
+	kinds[Kind(group)] = shown
 	ns.db.townServiceKinds = kinds
 	if shown and off then
 		ns.SetOption("townServices", "all")
