@@ -52,7 +52,7 @@ jobs:
       # verifies each pin from.
       - name: Install the Lua toolchain
         if: steps.pins.outputs.changed == 'true'
-        uses: cjber/forever-core/.github/actions/toolchain@a9257487b678aa2aaf7bc8725de2bda7d15ce47b # main
+        uses: cjber/forever-core/.github/actions/toolchain@e73e1df8fe221920d96906e3a442262cb8dacb78 # main
         with:
           tools: lua stylua
       - name: Regenerate
@@ -78,7 +78,7 @@ jobs:
         run: stylua --check .
       - if: steps.pins.outputs.changed == 'true'
         id: pr
-        uses: peter-evans/create-pull-request@197560e40247a4a511e4a792e6dbcfbcabd37b03 # v8.1.4
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
         with:
           sign-commits: true
           branch: data/refresh
