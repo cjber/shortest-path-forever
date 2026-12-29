@@ -62,7 +62,11 @@ function Index.Assemble(read, context, done, failed)
 			local keys = {}
 			for _, service in ipairs(context.Services) do
 				local flag = read.flags[service.flag]
-				if type(flag) == "number" and bit.band(row.flags, flag) ~= 0 then
+				if
+					type(flag) == "number"
+					and bit.band(row.flags, flag) ~= 0
+					and (service.neutral == nil or service.neutral == row.neutral)
+				then
 					keys[#keys + 1] = service.key
 				end
 			end

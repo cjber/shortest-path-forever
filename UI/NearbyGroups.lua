@@ -17,7 +17,7 @@ local L = ns.L
 -- of service the map filter lists wears its own, so no pin borrows another service's mark (#978, #985); every name is
 -- in the Forever client's UiTextureAtlasElement table, and tests/sim/town_services_scenario.lua asks the simulated
 -- client for each. Two groups share one only where the filter treats them as one kind: arrows and bullets, food and
--- drink, bags and trade supplies, and the class trainer with the portal trainer, who is a mage trainer.
+-- drink, bags and trade supplies, both auction houses, and the class trainer with the portal trainer.
 -- - Bags and trade supplies: the tracking sheet's crafting hammer (`Professions-Crafting-Orders-Icon`), since its
 --   reagents pouch belongs to the reagent vendors.
 -- - Books and recipes: the tracking sheet's recipe scroll (`poi-workorders`); the class book is the class trainer's.
@@ -67,7 +67,22 @@ local SERVICES = {
 	},
 	{ key = "repair", flag = "REPAIR", label = L["Repair"], icon = "repair", tracking = "Repair" },
 	{ key = "bank", flag = "BANKER", label = L["Bank"], icon = "banker", tracking = "Banker" },
-	{ key = "auction", flag = "AUCTIONEER", label = L["Auction house"], icon = "auctioneer", tracking = "Auctioneer" },
+	{
+		key = "auction",
+		flag = "AUCTIONEER",
+		neutral = false,
+		label = L["Faction auction house"],
+		icon = "auctioneer",
+		tracking = "Auctioneer",
+	},
+	{
+		key = "auction:neutral",
+		flag = "AUCTIONEER",
+		neutral = true,
+		label = L["Neutral auction house"],
+		icon = "auctioneer",
+		tracking = "Auctioneer",
+	},
 	{
 		key = "transmog",
 		flag = "TRANSMOGRIFIER",

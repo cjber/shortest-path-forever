@@ -135,6 +135,7 @@
 ---@class SPFServiceGroup
 ---@field key string
 ---@field flag? string the QuestieDB NPC flag that puts an NPC in the group
+---@field neutral? boolean whether the group requires a neutral or faction auctioneer
 ---@field label string
 ---@field icon? string the client's own tracking atlas
 ---@field art? string the addon's own file art the row and the map pin wear instead (UI/Art.lua)

@@ -487,6 +487,70 @@ do
 	assert(#run.reported == 0 and #second.reported == 0, "nothing was thrown")
 end
 
+-- QuestieDB Forever 1.1.10 auctioneers, with fixture positions that put the neutral one closest.
+do
+	local lib = QuestieDB({ items = 0, npcs = 0 })
+	local npcs = {
+		[8719] = { "Auctioneer Fitch", "A", FLAGS.AUCTIONEER, n = 4 },
+		[8673] = { "Auctioneer Thathung", "H", FLAGS.AUCTIONEER, n = 4 },
+		[8661] = { "Auctioneer Beardo", "AH", FLAGS.AUCTIONEER, n = 4 },
+	}
+	lib.Npc.GetAllIds = function()
+		return { 8719, 8673, 8661 }
+	end
+	lib.Npc.GetAll = function(id, fields)
+		if fields[1] == "spawns" then
+			return { { [12] = { { id == 8661 and 40 or 70, 60 } } }, n = 1 }
+		end
+		return npcs[id]
+	end
+	local db = {}
+	local function Read(faction)
+		local run = Load({ lib = lib, db = db, faction = faction })
+		run.Login()
+		run.ns.NearbyServices.Request()
+		run.Run(true)
+		assert(run.ns.NearbyServices.State() == "ready" and #run.reported == 0)
+		return run
+	end
+	local function Check(run, own)
+		local services = run.ns.NearbyServices
+		local sections = services.Sections(services.PlayerWorld(), "auction house")
+		assert(
+			#sections == 1 and #sections[1].rows == 2,
+			"Nearby must list faction and neutral auction houses separately"
+		)
+		local faction, neutral = unpack(sections[1].rows)
+		assert(faction.id == "auction" and faction.group.label == "Faction auction house" and faction.npc.id == own)
+		assert(
+			neutral.id == "auction:neutral"
+				and neutral.group.label == "Neutral auction house"
+				and neutral.npc.id == 8661
+		)
+		local index = services.Index()
+		assert(#index.auction == 1 and #index[neutral.id] == 1, "neither row can offer the other faction's auctioneer")
+		local picked
+		services.Navigate = function(_, place)
+			picked = place.id
+			return true
+		end
+		run.env.SlashCmdList.SPFNEAR("auction")
+		assert(picked == own, "the saved auction command picks the faction house even beside a neutral one")
+		run.env.SlashCmdList.SPFNEAR(neutral.id)
+		assert(picked == 8661, "the neutral row can be picked separately")
+	end
+	Check(Read("Alliance"), 8719)
+	local saved = db.nearbyRead
+	Check(Read("Alliance"), 8719)
+	assert(db.nearbyRead == saved, "a saved read preserves both houses")
+	saved.key = saved.key:gsub("services=%d+", "services=4")
+	Check(Read("Alliance"), 8719)
+	assert(db.nearbyRead ~= saved, "a read without auctioneer factions must be rebuilt")
+	Check(Read("Horde"), 8673)
+	local index = Read("Neutral").ns.NearbyServices.Index()
+	assert(not index.auction and #index["auction:neutral"] == 1, "an unknown faction must not get Horde auctioneers")
+end
+
 -- The permanent cooking stations come from QuestieDB's Object entity: the generator's classic-db classification lists
 -- each station by object ID, and the client's own tables hold no fire position. An Era spawn is projected by
 -- EraToForever, and a station with no spawn is dropped.

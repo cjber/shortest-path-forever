@@ -143,11 +143,11 @@ local function Fit()
 	}
 end
 
--- The side this character can deal with, as QuestieDB spells it.
----@return string
+-- Until the player's side is known, only NPCs friendly to both sides qualify.
+---@return string?
 local function Faction()
 	local group = UnitFactionGroup and UnitFactionGroup("player")
-	return group == "Alliance" and "A" or "H"
+	return group == "Alliance" and "A" or group == "Horde" and "H" or nil
 end
 
 -- What an addon's metadata says, or "?" before the client can answer.
@@ -175,9 +175,9 @@ local function Key()
 		"flavour=" .. Metadata(ADDON, "X-Flavor"),
 		"questie=" .. Metadata("Questie", "Version"),
 		"locale=" .. tostring(locale),
-		"faction=" .. Faction(),
+		"faction=" .. (Faction() or "?"),
 		"nearby=" .. Metadata(addonName, "Version"),
-		"services=4",
+		"services=5",
 	}, "\n")
 end
 
@@ -283,6 +283,7 @@ local function Scan(fit, wanted, yield)
 		end
 	end
 	local npcs = {}
+	local auctioneer = fit.flags.AUCTIONEER
 	-- The NPCs whose spawns the read still owes, in the order they were found.
 	local kept = {}
 	for _, id in ipairs(lib.Npc.GetAllIds()) do
@@ -296,7 +297,12 @@ local function Scan(fit, wanted, yield)
 				and (sells[id] or known[id] or bit.band(flags, mask) ~= 0)
 				and (friendly == "AH" or friendly == faction)
 			then
-				kept[#kept + 1] = { id = id, name = name, flags = flags, title = title }
+				local row = { id = id, name = name, flags = flags, title = title }
+				-- Only auctioneers need their side after the scan. Keep it in the saved read too.
+				if type(auctioneer) == "number" and bit.band(flags, auctioneer) ~= 0 then
+					row.neutral = friendly == "AH"
+				end
+				kept[#kept + 1] = row
 			end
 		end
 		yield()
@@ -321,6 +327,7 @@ local function Scan(fit, wanted, yield)
 				name = row.name,
 				title = type(row.title) == "string" and row.title ~= "" and row.title or nil,
 				flags = row.flags,
+				neutral = row.neutral,
 				spawns = spots,
 			}
 		end
@@ -562,6 +569,7 @@ end
 ---@field name string
 ---@field title? string
 ---@field flags integer QuestieDB's active NPC flags
+---@field neutral? boolean true for a shared auctioneer, false for the player's faction
 ---@field spawns SPFNearbySpawn[] where it stands, on maps the zone tables place
 
 ---@class SPFNearbyObjectRow

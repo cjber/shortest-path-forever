@@ -34,7 +34,7 @@ TOWN_GROUPS = {
     "Stable master": ("services", "StableMaster"),
     "Repair": ("services", "Repair"),
     "Bank": ("services", "Banker"),
-    "Auction house": ("services", "Auctioneer"),
+    "Faction auction house": ("services", "Auctioneer"),
     "Class trainer": ("trainers", "Class"),
     "Engineering": ("trainers", "worldquest-icon-engineering"),
     "Food": ("vendors", "Food"),
@@ -54,7 +54,7 @@ TOWN_GROUP_ORDER = [
     "Stable master",
     "Repair",
     "Bank",
-    "Auction house",
+    "Faction auction house",
     "Cooking fire",
 ]
 # A service with no client map mark wears the addon's own art (media/CookingFire.tga).
@@ -70,7 +70,7 @@ TOWN_SERVICES = [
     ("Dungar Longdrink", "Gryphon Master", 71.3, 72.2, ["Flight master"]),
     ("Jenova Stoneshield", "Stable Master", 67.2, 37.7, ["Stable master"]),
     ("Olivia Burnside", "Banker", 64.3, 80.8, ["Bank"]),
-    ("Auctioneer Chilton", None, 60.9, 71.5, ["Auction house"]),
+    ("Auctioneer Chilton", None, 60.9, 71.5, ["Faction auction house"]),
     # QuestieDB object 24760, a permanent Warm Fire in the city (area 1519): its Era spawn (36.8, 76.52) projected
     # by EraToForever to this client.
     ("Warm Fire", None, 48.15, 83.65, ["Cooking fire"]),
