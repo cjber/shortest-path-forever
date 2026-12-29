@@ -1,5 +1,8 @@
 -- Load the Retail TOC after the dependency check, before the player APIs are available.
 local env = setmetatable({}, { __index = _G })
+env.CreateFrame = function()
+	return { RegisterEvent = function() end, RegisterUnitEvent = function() end, SetScript = function() end }
+end
 local core = dofile("tests/forever_core.lua").load(env, "ForeverCore", { "Core/SafeCall.lua" })
 local ns = { core = core }
 local function loadModule(addon, path)

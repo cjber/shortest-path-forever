@@ -236,20 +236,25 @@ end
 function Context.Options(from, to, policy)
 	local walking = policy == "walking"
 	if ns.RetailFlightRegion then
-		-- Retail has no scheduled rides, terrain or teleport provider. Its clock only prices elapsed time.
+		local clock = GetTime()
+		local now = ns.RetailNumber(clock) and clock * 1000 or nil
+		local teleports, ready, state = empty, empty, empty
+		if not walking and now then
+			teleports, ready, state = ns.UsableTeleports(now)
+		end
 		return {
 			from = from,
 			to = to,
-			now = GetTime() * 1000,
+			now = now or 0,
 			routePolicy = walking and "walking" or nil,
 			flightRegion = ns.RetailFlightRegion,
 			flySpeed = not walking and ns.RetailFlightSpeed() or nil,
 			portals = walking and empty or select(3, Transport(nil)),
 			taxiKnown = empty,
 			anchors = empty,
-			teleports = empty,
-			teleportReady = empty,
-			teleportState = empty,
+			teleports = teleports,
+			teleportReady = ready,
+			teleportState = state,
 			partyPortals = empty,
 		}
 	end
@@ -333,7 +338,8 @@ function Context.Places(teleports, partyPortals, policy)
 	local faction = UnitFactionGroup("player")
 	if ns.RetailFlightRegion then
 		local offered = policy == "walking" and empty or select(3, Transport(nil))
-		return ns.Planner.Places({ portals = offered }), canaccessvalue(faction) and faction or ""
+		return ns.Planner.Places({ portals = offered, teleports = policy == "walking" and empty or teleports }),
+			canaccessvalue(faction) and faction or ""
 	end
 	local walking = policy == "walking"
 	local usePortals = empty

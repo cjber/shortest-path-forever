@@ -52,8 +52,10 @@ Data\Credits.lua [AllowLoadGameType camelot]
 Data\Retail\Portals.lua [AllowLoadGameType standard]
 Data\Retail\Conditions.lua [AllowLoadGameType standard]
 Data\Retail\FlightRegions.lua [AllowLoadGameType standard]
+Data\Retail\Teleports.lua [AllowLoadGameType standard]
 Retail\Conditions.lua [AllowLoadGameType standard]
 Retail\Movement.lua [AllowLoadGameType standard]
+Retail\Teleports.lua [AllowLoadGameType standard]
 Transport\Model.lua [AllowLoadGameType camelot]
 Routing\Checkpoint.lua
 Routing\Savings.lua
