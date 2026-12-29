@@ -751,7 +751,7 @@ local function landingCount(mask)
 	return n
 end
 
-local function decodeFloors(st, k, val, z, chunks)
+local function decodeFloors(st, k, val, z, chunks, heightsOnly)
 	local at, links = {}, {}
 	if not chunks then
 		return at, links, nil
@@ -800,6 +800,9 @@ local function decodeFloors(st, k, val, z, chunks)
 			end
 			node = node + 1
 		end
+		if heightsOnly then
+			return at
+		end
 		return at, links, decodeLinks(st, k, val, z, at, links, s, pos, masks, node, lpos)
 	end
 	local masks = st.fmt >= 2 and {} or nil
@@ -819,6 +822,9 @@ local function decodeFloors(st, k, val, z, chunks)
 			end
 			pos, node = pos + 5, node + 1
 		end
+	end
+	if heightsOnly then
+		return at
 	end
 	if st.fmt >= 2 then
 		return at, links, decodeLinks(st, k, val, z, at, links, s, pos, masks, node)
@@ -884,7 +890,7 @@ local function decodeDirectedGrid(s)
 	return val, m
 end
 
-local function decodeGrid(st, k)
+local function decodeGrid(st, k, heightsOnly)
 	Path.decodes = (Path.decodes or 0) + 1
 	local chunks = unpackField(st.D, "grid", k + 1)
 	if not chunks then
@@ -906,7 +912,7 @@ local function decodeGrid(st, k)
 		local val, m = decodeDirectedGrid(s)
 		local z = {}
 		decodeHeights(st, val, z, height)
-		local at, links, back = decodeFloors(st, k, val, z, floors)
+		local at, links, back = decodeFloors(st, k, val, z, floors, heightsOnly)
 		return val, m, z, at, links, back
 	end
 	local val, m = {}, {}
@@ -933,6 +939,9 @@ local function decodeGrid(st, k)
 	end
 	local z = {}
 	decodeHeights(st, val, z, height)
+	if heightsOnly then
+		return val, m, z, (decodeFloors(st, k, val, z, floors, true))
+	end
 	-- m[i] packs the open moves (1 = +x, 2 = +y, 4 = +x+y, 8 = +x-y) over the data flags * 16.
 	local N = C * C
 	-- Descending cells let diagonals reuse their forward neighbours' decoded moves in the same pass. A steep step
@@ -3210,78 +3219,22 @@ local function Reset()
 	decodedKB, decodedCount, graphKB = 0, 0, 0
 end
 
--- The stored heights of a cluster's entrances, decoded without the grid's moves and links: a few graph nodes
--- stand in a cluster the abstract search never walks, so decoding its whole grid for them is far too much work.
--- Returns the walkable values and heights, plus each floor node's height and value, then forgets the arrays once
--- the cluster's entrances have their two facts (#897).
----@param st table
----@param k number
+-- An entrance has its cell and layer in the graph. Reuse the grid when present, otherwise read just the
+-- surfaces, skipping links and reverse moves. Keep only the entrances' heights after the cluster is released.
 local function cacheEntranceHeights(st, k)
-	local gridData, heightData = unpackField(st.D, "grid", k + 1), unpackField(st.D, "height", k + 1)
-	if not gridData or not heightData then
-		for _, id in ipairs(nodesOf(st, k)) do
-			st.nodeZ[id], st.nodeSteep[id] = false, false
-		end
-		return
-	end
-	local C = st.C
-	local val, n, valueCode = {}, 0, 0
-	for i = 1, #gridData do
-		local sym = B64[byte(gridData, i)]
-		if sym < 48 then
-			valueCode = floor(sym / 16)
-			n = n + 1
-			val[n] = valueCode
-		else
-			for _ = 48, sym do
-				n = n + 1
-				val[n] = valueCode
-			end
-		end
-	end
-	local z = {}
-	decodeHeights(st, val, z, heightData)
-	local first, floorZ, floorVal = {}, {}, {}
-	local floors = unpackField(st.D, "floor", k + 1)
-	if floors then
-		local s, node, pos = floors, C * C, 4
-		if st.fmt >= 3 then
-			local lc = 0
-			for _ = 1, num(s, 1, 3) do
-				local sym = B64[byte(s, pos)]
-				pos = pos + 1
-				if sym < 63 then
-					lc = lc + sym
-				else
-					lc, pos = lc + 63 + num(s, pos, 3), pos + 3
-				end
-				local mask = num(s, pos + 3, 2)
-				first[lc] = first[lc] or node
-				floorVal[node], floorZ[node] = B64[byte(s, pos)], num(s, pos + 1, 2) - 2048
-				pos, node = pos + 5 + landingCount(mask), node + 1
-			end
-		else
-			for _ = 1, num(s, 1, 3) do
-				local lc, count = num(s, pos, 3), B64[byte(s, pos + 3)]
-				pos = pos + 4
-				first[lc] = first[lc] or node
-				for _ = 1, count do
-					floorVal[node], floorZ[node] = B64[byte(s, pos)], num(s, pos + 1, 2) - 2048
-					pos, node = pos + 5, node + 1
-				end
-			end
+	local val, z, at = st.val[k], st.z[k], st.at[k]
+	if val == nil then
+		local _
+		val, _, z, at = decodeGrid(st, k, true)
+		if st.D.packed then
+			st.D.grid[k + 1], st.D.height[k + 1], st.D.floor[k + 1] = nil, nil, nil
 		end
 	end
 	for _, id in ipairs(nodesOf(st, k)) do
 		local cell, layer = metadata(st, id)
-		local height, steep
-		if layer == 0 then
-			height, steep = z[cell + 1], val[cell + 1] == 3
-		else
-			local node = first[cell] and first[cell] + layer - 1
-			height, steep = node and floorZ[node], node and floorVal[node] == 3
-		end
-		st.nodeZ[id], st.nodeSteep[id] = height or false, steep or false
+		local node = val and z and surface(st, k, cell, layer, nil, val, z, at)
+		st.nodeZ[id] = z and node and z[node + 1] or false
+		st.nodeSteep[id] = val and node and val[node + 1] == 3 or false
 	end
 end
 
@@ -3373,6 +3326,7 @@ ns.PathGrid = {
 	adjacent = adjacent,
 	preceding = preceding,
 	entrance = entrance,
+	entranceHeight = entranceHeight,
 	locate = locate,
 	standing = standing,
 	ground = ground,

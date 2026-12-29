@@ -34,6 +34,7 @@
 ---@field RoadEdgesStrong table<number, table<number, string>>
 ---@field SpawnHeights table<number, table<number, string>> spawns over or under another surface (Data/Heights.lua)
 ---@field TownAreas table<number, SPFTownArea> the client's town ground per flight master (Data/TownAreas.lua)
+---@field TownHeights table<number, SPFTownHeight> hostile ground keyed as in WalkZones (Data/TownAreas.lua)
 ---@field ZoneCells table<number, {i0: number, j0: number, columns: string[]}>? the client's zone per 64-yard square (Data/ZoneCells.lua)
 ---@field IdleSpawns table<number, table<number, string>> spawns an NPC stands still at, by creature ID (Data/IdleSpawns.lua)
 ---@field SpellTargets table<number, boolean> friendly spells whose effects target another unit (Data/SpellTargets.lua)
@@ -298,6 +299,10 @@
 ---@field w number chunks across x
 ---@field h number chunks across y
 ---@field cells string an x-major bitmask of the w x h chunks, six bits a base64 symbol
+---@class SPFTownHeight
+---@field low number
+---@field high number
+---@field guards? {x: number, y: number, radius: number, low: number, high: number}[] detached from the main town
 -- A zone a continent's map names on hover (Data/Zones.lua): its level range or a capital's side and surrounding
 -- zone, and its map's box.
 ---@class SPFZone

@@ -192,7 +192,7 @@ local function BakedCost(options, a, b, pair, weigh)
 		-- A map's baked shares cover every baked walk on it; one it leaves out crosses nothing charged.
 		local shares = options.bakedZones and options.bakedZones[a.map]
 		local key = ka < kb and ka .. " " .. kb or kb .. " " .. ka
-		local factor = hazards.Segment(a.map, a.x, a.y, b.x, b.y, shares and (shares[key] or NO_SHARES))
+		local factor = hazards.Segment(a.map, a.x, a.y, b.x, b.y, shares and (shares[key] or NO_SHARES), a.z, b.z)
 		yards, reverse = yards and yards * factor, reverse and reverse * factor
 	end
 	return yards, reverse
