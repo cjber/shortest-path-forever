@@ -951,8 +951,9 @@ local function PassedBend(x, y, height)
 	local incoming, wayIn = NearestLeg(first, index, x, y)
 	local onNext = outgoing < incoming and (SameFloor(height, z) or OnSlope(height, z, outgoing, wayIn))
 	if onNext then
-		-- On the leg, or along it by four times the distance off it: a corner taken wide is behind the player.
-		if outgoing <= 1 or outgoing * 16 <= distance then
+		-- On the leg, or along it by four times the distance off it: a corner taken wide is behind the player. A drop
+		-- is only behind them once they have taken it.
+		if outgoing <= 1 or outgoing * 16 <= distance and not target.jump then
 			return true
 		end
 		-- A missed turn may already be behind the player, even beyond its arrival radius.
