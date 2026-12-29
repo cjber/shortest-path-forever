@@ -10,6 +10,14 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.0] - 2026-12-29
+
+<!-- discord-image: docs/screenshots/darkshore.png -->
+
+### Added
+
+- **You can keep the arrow at full brightness when you face away from the next turn.** Turn **Dim the arrow when facing away** off in Settings > Interface. It is on by default (#1841).
+
 ## [1.61.3] - 2026-12-28
 
 ### Fixed

@@ -285,6 +285,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Enquanto você espera num cais ou viaja num barco com horário: um aviso na tela e um ícone piscando na barra de tarefas."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Com o TomTom instalado, uma jornada aqui segue o ponto para onde a seta dele aponta."
+L["You can keep the arrow at full brightness when you face away from the next turn."] =
+	"Agora você pode manter a seta com brilho total quando não está olhando para a próxima curva." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"O próximo voo da sua jornada é desenhado no mapa do mestre de voo, com o destino destacado."
 L["Your position is unavailable"] = "Sua posição está indisponível"
@@ -699,5 +701,3 @@ L["Ground trail on"] = "Trilha de luz ativada"
 L["Ground trail off"] = "Trilha de luz desativada"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <guia> - retoma restedxp, guidelime, openxp, dugi ou mountbound" -- mt
-L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
-	"Uma viagem para um lugar do lado de fora agora espera enquanto você está em uma masmorra, raide ou campo de batalha." -- mt
