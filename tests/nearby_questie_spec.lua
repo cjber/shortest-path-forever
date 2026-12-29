@@ -506,12 +506,13 @@ do
 	end
 	local db = {}
 	local function Read(faction)
-		local run = Load({ lib = lib, db = db, faction = faction })
+		local options = { lib = lib, db = db, faction = faction }
+		local run = Load(options)
 		run.Login()
 		run.ns.NearbyServices.Request()
 		run.Run(true)
 		assert(run.ns.NearbyServices.State() == "ready" and #run.reported == 0)
-		return run
+		return run, options
 	end
 	local function Check(run, own)
 		local services = run.ns.NearbyServices
@@ -547,8 +548,27 @@ do
 	Check(Read("Alliance"), 8719)
 	assert(db.nearbyRead ~= saved, "a read without auctioneer factions must be rebuilt")
 	Check(Read("Horde"), 8673)
-	local index = Read("Neutral").ns.NearbyServices.Index()
+	local run, options = Read("Neutral")
+	local index = run.ns.NearbyServices.Index()
 	assert(not index.auction and #index["auction:neutral"] == 1, "an unknown faction must not get Horde auctioneers")
+	-- The side becomes known: the next look lists its own house, with no reload.
+	options.faction = "Horde"
+	run.ns.NearbyServices.Request()
+	run.Run(true)
+	Check(run, 8673)
+	-- A side that arrives between the start of a read and its first slice stays out of what is saved without one.
+	options = { lib = lib, db = db, faction = "Neutral" }
+	run = Load(options)
+	db.nearbyRead = nil
+	run.Login()
+	run.ns.NearbyServices.Request()
+	options.faction = "Alliance"
+	run.Run(true)
+	saved = db.nearbyRead
+	assert(saved.key:find("faction=?", 1, true) and not saved.npcs[8719], "a saved read holds its own key's side")
+	run.ns.NearbyServices.Request()
+	run.Run(true)
+	Check(run, 8719)
 end
 
 -- The permanent cooking stations come from QuestieDB's Object entity: the generator's classic-db classification lists
