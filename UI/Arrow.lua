@@ -918,7 +918,19 @@ end
 -- height of the way in is a switchback's other leg.
 local function OnSlope(height, z, off, wayIn)
 	local rise = math.abs(height - z)
-	return ns.SameFloor(height, z) and rise <= SAME_FLOOR + math.sqrt(off) and rise <= math.abs(height - wayIn)
+	return ns.SameFloor(height, z) and rise <= math.sqrt(off) and rise <= math.abs(height - wayIn)
+end
+
+-- The nearest of the drawn segments from first to last, grade points included: its squared distance and its height.
+local function NearestLeg(first, last, x, y)
+	local nearest, z = math.huge, nil
+	for i = first + 1, last do
+		local off, floor = ProjectLeg(path[i - 1], path[i], x, y)
+		if off < nearest then
+			nearest, z = off, floor
+		end
+	end
+	return nearest, z
 end
 
 -- Off the bend itself, advance a measured turn only when its shortcut is visible or the player has
@@ -935,17 +947,12 @@ local function PassedBend(x, y, height)
 	if distance <= 1 or not (before and before.map == target.map and after.map == target.map and target.z and to) then
 		return distance <= PASSED ^ 2 and SameFloor(height, target.z)
 	end
-	local outgoing, z = ProjectLeg(target, path[index + 1], x, y)
-	for i = index + 2, last do
-		local off, floor = ProjectLeg(path[i - 1], path[i], x, y)
-		if off < outgoing then
-			outgoing, z = off, floor
-		end
-	end
-	local incoming, wayIn = ProjectLeg(before, target, x, y)
+	local outgoing, z = NearestLeg(index, last, x, y)
+	local incoming, wayIn = NearestLeg(first, index, x, y)
 	local onNext = outgoing < incoming and (SameFloor(height, z) or OnSlope(height, z, outgoing, wayIn))
 	if onNext then
-		if outgoing <= 1 then
+		-- On the leg, or along it by twice the distance off it: a corner taken wide is behind the player.
+		if outgoing <= 1 or outgoing * 4 <= distance then
 			return true
 		end
 		-- A missed turn may already be behind the player, even beyond its arrival radius.
