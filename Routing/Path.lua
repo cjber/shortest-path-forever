@@ -184,6 +184,7 @@ local function factorOf(st, hz)
 		local f = cells[node]
 		if not f then
 			local base = node < C * C and node or cellOf(st, k, node)
+			grid(st, k) -- a paused search can resume after this cluster was dropped
 			f = cellFactor(st, hz, k, base, st.z[k][node + 1])
 			cells[node] = f
 		end

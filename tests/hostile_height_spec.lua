@@ -123,6 +123,12 @@ assert(hz.Point(0, 1600.24, 276.667, 55.3257) == 6, "Undercity lift")
 local guard = point(-5556.15, -2343.81, -43.9552) -- classic-db 21481
 assert(hz.Point(1, guard.x, guard.y, guard.z) == 6 and hz.Point(1, post.x, post.y, guard.z) == 1, "lower guard")
 assert(hz.Chord(1, guard.x, guard.y, guard.x, guard.y, guard.z, guard.z) == 6, "lower guard chord")
+-- Both ends of this stretch lie outside the 18 yards that guard 21480 watches, and its middle passes within 10.
+local passing = { point(-5419.98, -2547.71, -48), point(-5419.98, -2516.71, -48) }
+assert(hz.Point(1, -5419.98, -2547.71, -48) == 1 and hz.Point(1, -5419.98, -2516.71, -48) == 1, "ends clear of a guard")
+local passed = Hazards.Notes(hz, { from = passing[1], to = passing[2] }, passing)
+assert(passed and passed[1] == ns.L["Hostile town: %s"]:format("Freewind Post"), "a guard between two samples is named")
+assert(hz.Chord(1, -5419.98, -2547.71, -5419.98, -2516.71, -48, -48) > 1, "a guard between two samples is charged")
 local approach = point(-5632.87, -2472.27, 15.1277) -- classic-db 21472
 assert(hz.Chord(1, approach.x, approach.y, approach.x, approach.y, approach.z, approach.z) == 6, "mesa approach")
 assert(Hazards.Profile(from, approach).Point(1, post.x, post.y, post.z) == 1, "ending on the approach exempts town")
@@ -133,6 +139,38 @@ assert(hz.Point(1, post.x, post.y) == 6, "an unknown height cannot rule out the 
 
 local camp = ns.TaxiNodes[3203]
 assert(hz.Point(camp.map, camp.x, camp.y, camp.z + 100) == 6, "no spawn evidence keeps the whole town charged")
+-- A journey can start under the mesa before the floor is known. Once it is, the town above is charged.
+do
+	local height
+	ns.Floor = {
+		Sample = function() end,
+		Height = function()
+			return height
+		end,
+		Band = function() end,
+		Landing = function() end,
+		Split = function()
+			return height == nil and true or false
+		end,
+	}
+	ns.JourneyPosition = function()
+		return post.x, post.y, nil, 1
+	end
+	local profile
+	local set = ns.JourneySearch.Walks.SetHazards
+	ns.JourneySearch.Walks.SetHazards = function(hazards)
+		profile = hazards
+		return set(hazards)
+	end
+	local Search = ns.JourneySearch
+	Search.Start(to, nil, { index = 1 }, function() end)
+	assert(profile.Point(1, post.x, post.y, post.z) == 1, "an unknown floor may be the town's own")
+	height = -48
+	Search.Poll()
+	assert(profile.Point(1, post.x, post.y, post.z) == 6, "a start found to be under the town leaves it charged")
+	Search.Reset()
+	ns.Floor, ns.JourneySearch.Walks.SetHazards = nil, set
+end
 ns.faction = "Horde"
 local horde = Hazards.Profile(from, to)
 -- Darnassus has no flight master. Ironforge has Coldmine Explorers high above the city (classic-db 191203).

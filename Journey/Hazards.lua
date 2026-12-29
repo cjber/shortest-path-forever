@@ -36,6 +36,8 @@ end
 local TOWN_RADIUS, SHARED, THROUGH = 150, 400, 100
 -- Zone answers are kept per square of this many yards, and a hazard is sampled at most this far apart along a walk.
 local CELL, STEP, SAMPLES = 64, 32, 32
+-- A guard below or above its town is met only within its own few yards (Data/TownAreas.lua), which STEP can pass over.
+local GUARD_STEP = 16
 local KEEP = 50000
 
 ---@alias SPFGetZ fun(id: number): number?
@@ -353,7 +355,8 @@ local function TownShare(town, map, ax, ay, bx, by, az, bz, heightOf)
 			return ShareInCircle(town.x, town.y, TOWN_RADIUS, ax, ay, bx, by, t0, t1)
 		end
 	end
-	local samples = math.max(1, math.ceil(math.sqrt(Distance2(ax, ay, bx, by)) / STEP))
+	local step = localGuards and GUARD_STEP or STEP
+	local samples = math.max(1, math.ceil(math.sqrt(Distance2(ax, ay, bx, by)) / step))
 	local first = math.max(1, math.floor(t0 * samples + 0.5) - 1)
 	local last = math.min(samples, math.ceil(t1 * samples + 0.5) + 1)
 	local inside = 0
@@ -797,7 +800,7 @@ local function Met(hazards, points)
 	for i = 2, #points do
 		local a, b = points[i - 1], points[i]
 		if a.map == b.map and not a.jump then
-			local n = math.max(1, math.ceil(math.sqrt(Distance2(a.x, a.y, b.x, b.y)) / STEP))
+			local n = math.max(1, math.ceil(math.sqrt(Distance2(a.x, a.y, b.x, b.y)) / GUARD_STEP))
 			local az, bz = a.z or a.ground, b.z or b.ground
 			for step = 0, n do
 				local x, y = a.x + (b.x - a.x) * step / n, a.y + (b.y - a.y) * step / n
