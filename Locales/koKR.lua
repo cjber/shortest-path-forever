@@ -293,6 +293,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"부두에서 기다리거나 시간표대로 운행하는 배를 탈 때: 화면 경고와 작업 표시줄 아이콘 깜박임."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"TomTom이 설치되어 있으면 여기서 여정은 그 화살표가 가리키는 웨이포인트를 따라갑니다."
+L["You can keep the arrow at full brightness when you face away from the next turn."] =
+	"다음 방향 전환 지점을 등지고 있어도 화살표를 최대 밝기로 유지할 수 있습니다." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"여정의 다음 비행이 비행 조련사 지도에 그려지고 목적지가 강조됩니다."
 L["Your position is unavailable"] = "위치를 알 수 없습니다"
@@ -714,5 +716,3 @@ L["Ground trail on"] = "지면의 빛길 켜짐"
 L["Ground trail off"] = "지면의 빛길 꺼짐"
 L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"] =
 	"/path resume <가이드> - restedxp, guidelime, openxp, dugi 또는 mountbound 가이드를 이어서 진행합니다" -- mt
-L["A journey to a place outside now waits while you are in a dungeon, raid or battleground."] =
-	"던전, 공격대, 전장 안에 있는 동안에는 바깥 장소로 가는 여정이 이제 대기합니다." -- mt
