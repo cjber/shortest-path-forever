@@ -12,6 +12,8 @@ end
 -- route while the proof runs.
 -- Journey.lua starts, steps and cancels the search and follows what it publishes.
 local PROBE_BUDGET = 60 -- ms before switching from candidate costs to shared endpoint searches
+-- With no new cost, the endpoint searches do this many times the last plan's work before the next plan.
+local SEARCH_PER_PLAN = 4
 local REFRESH_EVERY = 60
 -- Timed replans replace the followed route only for a worthwhile gain; endpoint costs stay unchanged between
 -- the infrequent batches, except for Remaining() along the walk you are following.
@@ -875,6 +877,8 @@ local function RefreshCosts(forced, replace)
 		publish(nil, "searching")
 	end
 	local slices, lastRevision, probeCPU = 0, -1, 0
+	-- The path job that last planned, and the batches' work when it did.
+	local planner, searched = nil, 0
 	local longProbe, pendingProbes, pendingPairs = nil, {}, {}
 	local offerMarker, offerPlan, expectedPlan
 	local function fixedPlace(batch)
@@ -1080,9 +1084,14 @@ local function RefreshCosts(forced, replace)
 		slices = slices + 1
 		local revision = (startBatch.job and startBatch.job.revision or 0)
 			+ (goalBatch.job and goalBatch.job.revision or 0)
-		if not final and revision == lastRevision and slices < 16 then
+		-- With no new cost, only a wider frontier can change the plan. A slow client's slice widens it very little, so
+		-- slices alone would have it plan for longer than it searches.
+		local cpu = (startBatch.job and startBatch.job.cpu or 0) + (goalBatch.job and goalBatch.job.cpu or 0)
+		local tooSoon = slices < 16 or planner and cpu - searched < SEARCH_PER_PLAN * planner.cpu
+		if not final and revision == lastRevision and tooSoon then
 			return
 		end
+		planner, searched = job, cpu
 		slices, lastRevision = 0, revision
 		startCosts, goalCosts = walks(startBatch), walks(goalBatch)
 		local goalError = goalBatch.reason
