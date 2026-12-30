@@ -227,7 +227,7 @@ function ns.WorldPoint(uiMapID, x, y)
 			local over = StackOver(point.map, world)
 			point.z = over and over.surface
 		end
-		point.guessed = point.z ~= nil or nil
+		point.guessed = point.z and uiMapID or nil
 		return point
 	end
 end

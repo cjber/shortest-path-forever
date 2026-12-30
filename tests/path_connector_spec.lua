@@ -219,7 +219,7 @@ do
 	)
 	local gap = point(12.1, 10.5)
 	assert(not Path.FindSync(bareMap, gap, shore), "a known height does not cross a gap")
-	gap.guessed = true
+	gap.guessed = 1458
 	assert(Path.FindSync(bareMap, gap, shore), "a guessed start crosses a gap")
 	assert(Path.FindSync(bareMap, shore, gap), "a guessed goal crosses a gap")
 	assert(Path.FindManySync(bareMap, shore, { gap })[1], "a guessed batch target crosses a gap")

@@ -49,14 +49,15 @@ function Input.Point(map, x, y, z)
 end
 
 -- A world point as this API names places: the uiMapID C_Map projects it onto and 0-1 fractions there. It is the
--- reverse of Point, so a caller reads back the same shape it sent and never one of ns's own world points.
+-- reverse of Point, so a caller reads back the same shape it sent and never one of ns's own world points. A guessed
+-- height is left out, and the place named on the map it was guessed for: Point guesses it again only from there.
 ---@param point SPFPoint?
 ---@return SPFAPIPlace?
 function Input.Place(point)
 	if not point then
 		return nil
 	end
-	local uiMap, position = C_Map.GetMapPosFromWorldPos(point.map, CreateVector2D(point.x, point.y))
+	local uiMap, position = C_Map.GetMapPosFromWorldPos(point.map, CreateVector2D(point.x, point.y), point.guessed)
 	if not (uiMap and position and Input.Number(uiMap) and uiMap > 0 and uiMap % 1 == 0) then
 		return nil
 	end
@@ -64,7 +65,7 @@ function Input.Place(point)
 	if not (Input.Number(x) and Input.Number(y) and x >= 0 and x <= 1 and y >= 0 and y <= 1) then
 		return nil
 	end
-	return { map = uiMap, x = x, y = y, z = Input.Number(point.z) and point.z or nil }
+	return { map = uiMap, x = x, y = y, z = not point.guessed and Input.Number(point.z) and point.z or nil }
 end
 
 -- A positive whole number: a quest or NPC id.

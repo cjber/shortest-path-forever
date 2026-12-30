@@ -323,7 +323,8 @@ its `seconds` is that leg's own whole seconds including the wait for a boat, zep
 legs add up to `secondsLeft`.
 
 The goal and each leg end carry optional `z`, world height in yards, only when the planner holds a finite
-height for that point. An unknown height stays absent; no floor is guessed.
+height for that point. An unknown height stays absent; no floor is guessed. Where Shortest Path had to
+assume a floor, `z` is absent too, and the place is on the map the spot was given on.
 
 A leg's `from` and `to` are fresh `{map, x, y, z?}` copies of the planner's own leg points where that leg starts and ends,
 in uiMapID and 0-1 fractions: the first and last point of the line it draws for the leg, which for a walk is its

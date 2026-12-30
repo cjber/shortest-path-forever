@@ -138,7 +138,7 @@ local function Start(resume)
 		x = x,
 		y = y,
 		z = Finite(resume.z),
-		guessed = resume.guessed == true or nil,
+		guessed = Finite(resume.guessed),
 		label = type(resume.label) == "string" and resume.label or nil,
 		entrance = Finite(resume.entrance),
 		questID = Finite(resume.questID),

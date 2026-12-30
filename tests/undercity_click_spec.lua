@@ -48,6 +48,7 @@ driver.env.C_Map.GetWorldPosFromMapPos = function(uiMapID, pos)
 	return box.map, vector(wx, wy)
 end
 driver.env.C_Map.GetMapPosFromWorldPos = function(continent, world, id)
+	id = id or 1420 -- the client names the zone above for much of the city
 	local box = boxes[id]
 	if not box or box.map ~= continent then
 		return nil
@@ -503,6 +504,31 @@ do
 	driver.env.C_Map.GetBestMapForUnit, driver.env.C_Map.GetPlayerMapPosition = origBestMap, origPlayerPos
 	driver.env.UnitExists, driver.env.UnitIsUnit = origUnitExists, origUnitIsUnit
 	ns.WorldPoint = realWorldPoint
+end
+
+-- A place the API returns for a click, sent back to the API, is the same click: its guessed floor is not reported as a
+-- height, and it stays on the city's map rather than the zone above.
+do
+	local Input = ns.APIInput
+	local fm = assert(ns.TaxiNodes[11], "Undercity flight master")
+	local function returned(point, click, name)
+		local place = assert(Input.Place(point), name .. " can be placed")
+		assert(place.z == nil, name .. " reports a guessed floor as its height")
+		local back = assert(Input.Point(place.map, place.x, place.y, place.z))
+		assert(back.z == click.z, name .. " comes back on another floor: " .. tostring(back.z))
+		assert(Path.FindSync(0, fm, back), name .. " has no route when sent back")
+	end
+	for _, spot in ipairs({ { 1826, 184 }, { 1442, -80 }, { 1686.5, 287.5 } }) do
+		local click = clickAt(1458, spot[1], spot[2])
+		local name = ("Undercity click %.0f, %.0f"):format(spot[1], spot[2])
+		returned(click, click, name)
+		returned(assert(Path.FindSync(0, click, fm))[1], click, name .. " as a walk's start")
+	end
+	local war = clickAt(1458, 1686.5, 287.5)
+	local walk = assert(Path.FindSync(0, fm, war))
+	returned(walk[#walk], war, "a walk's end")
+	local known = assert(Input.Place({ map = fm.map, x = fm.x, y = fm.y, z = fm.z }))
+	assert(known.z == fm.z, "a known height is still returned")
 end
 
 print("undercity_click_spec: ok")
