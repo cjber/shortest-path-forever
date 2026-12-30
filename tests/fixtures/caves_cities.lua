@@ -1841,7 +1841,7 @@ return {
 	walks = {
 		{ "Dun Algaz pass up", 0, -4350.2, -2463.7, 216, -4668.7, -2694.5, 323, 485.7, 1.4 },
 		{ "Dun Algaz pass down", 0, -4668.7, -2694.5, 323, -4350.2, -2463.7, 216, 485.7, 1.4 },
-		{ "Wetlands to Thelsamar", 0, -3900, -2500, 108, -5378, -2973, 324, nil, nil },
+		{ "Wetlands to Thelsamar", 0, -3900, -2500, 108, -5378, -2973, 324, 1989.1, 2.7 },
 		{ "Ironforge ramp up", 0, -4971.1, -991, 718, -4963.2, -991, 728, 7.8, 1.7 },
 		{ "Ironforge ramp down", 0, -4963.2, -991, 728, -4971.1, -991, 718, 7.8, 1.7 },
 		{ "1453 Alchemist Mallory <Journeyman Alchemist> -> Dungar Longdrink <Gryphon Master>", 0, -9056, 152.6, 115.1, -8835.8, 490.1, 109.7, 830.7, 1 },
