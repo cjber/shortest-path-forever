@@ -1041,7 +1041,7 @@ local function decodeGrid(st, k)
 			end
 		end
 	end
-	local at, links, back = decodeFloors(st, k, val, z, floors, m)
+	local at, links, back = decodeFloors(st, k, val, z, floors)
 	return val, m, z, at, links, back
 end
 
