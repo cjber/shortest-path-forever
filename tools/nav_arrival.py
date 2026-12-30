@@ -13,6 +13,16 @@ FREE = 0.0, 0.0, 0.0, 0.0  # an arrival that no required height moves
 FLAT = 1e-13  # yards a minimum can still fall over the whole bracket when its slope is only rounding
 
 
+class SearchTooLarge(Exception):
+    """A search passed its work limit without an answer."""
+
+
+class Work:
+    """Portal crossings settled by the current search, and the most it may settle."""
+
+    done, limit = 0, math.inf
+
+
 def tri2(a, b, c):
     return (c[0] - a[0]) * (b[1] - a[1]) - (b[0] - a[0]) * (c[1] - a[1])
 
@@ -112,6 +122,9 @@ class Portal:
         cached = self.samples.get(key)
         if cached is not None:
             return cached
+        Work.done += 1
+        if Work.done > Work.limit:
+            raise SearchTooLarge
         p, q, w = self.p, self.q, self.weight
         lo, hi, active = 0.0, 1.0, None
         required = -math.inf

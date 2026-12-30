@@ -12,8 +12,8 @@ Pairs are the in-game walls the fixture names, the issue routes, and --count pai
 the crop's inner tiles: tile seams, steep ground, cliffs, long and medium walks. Per pair:
 
 - reference: the navmesh's walk (horizontal yards), false when it has none, and none at all for a pair whose route
-  leaves the crop or whose end height is unknown. Where the route's own segment walks join into a shorter
-  native walk, that witness supplies the reference.
+  leaves the crop, whose end height is unknown or whose search passes WALK_LIMIT. Where the route's own segment walks
+  join into a shorter native walk, that witness supplies the reference.
 - every drawn segment: its ends must stand on a navmesh poly within the router's own ZTOL (Routing/PathGrid.lua), and
   the straight line between them must stay on the navmesh (Detour's raycast: poly to poly through shared edges, steep
   ground left no higher than it was entered). A line that leaves it is "bend" when the navmesh still joins its ends,
@@ -46,6 +46,7 @@ import gen_nav  # noqa: E402
 import nav_reference as ref  # noqa: E402
 from baker.geometry import point_in_convex  # noqa: E402
 from forked import workers  # noqa: E402
+from nav_arrival import SearchTooLarge, Work  # noqa: E402
 
 OUTPUT = ROOT / "tests" / "fixtures" / "route_truth.lua"
 MAP = 0
@@ -53,6 +54,9 @@ T = gen_nav.T
 ZTOL = float(re.search(r"^local ZTOL = (\d+)", (ROOT / "Routing/PathGrid.lua").read_text(), re.M)[1])
 FALL = 14.57  # NAV_DROP_REACH, tools/baker/README.md: a landing farther down is beyond a safe drop
 STEP = 2.0  # the player's step height, tools/baker/README.md
+# The most portal crossings one reference walk may settle. The exact search multiplies over consecutive steep faces, so
+# one pair could run for hours; a walk past this is left unjudged and counted. Most walks settle under a tenth of it.
+WALK_LIMIT = 1_000_000
 
 # Walls players met in game that the walking map routes through: (name, a, b, source). a and b stand either side.
 WALLS = [
@@ -148,9 +152,17 @@ class Truth:
             z = min(z, entry) if poly["steep"] and g.polys[cur]["steep"] else entry
         return None
 
+    def walk(self, a, b, polys=None):
+        """The navmesh's walk, or SearchTooLarge past WALK_LIMIT."""
+        Work.done, Work.limit = 0, WALK_LIMIT
+        try:
+            return self.g.walk(a, b, polys)
+        finally:
+            Work.limit = math.inf
+
     def segment(self, p, q, jump):
-        """("on-mesh" | "drop" | "bend" | "no-walk" | "outside", the navmesh walk's length, whether an end is off the
-        navmesh)."""
+        """("on-mesh" | "drop" | "bend" | "no-walk" | "outside" | "too-large", the navmesh walk's length, whether an end
+        is off the navmesh)."""
         if not (inside(self.crop, p) and inside(self.crop, q)):
             return "outside", math.inf, False
         (kp, dp), (kq, dq) = self.on(p), self.on(q)
@@ -158,7 +170,10 @@ class Truth:
         if not (jump or off) and self.ray(kp, p, q) == kq:
             return "on-mesh", math.dist(p[:2], q[:2]), False
         # An end off the navmesh is located as nav_reference does, on the nearest poly.
-        walk = self.g.walk(p, q) if off else self.g.walk(p, q, (kp, kq))
+        try:
+            walk = self.walk(p, q) if off else self.walk(p, q, (kp, kq))
+        except SearchTooLarge:
+            return "too-large", math.inf, off
         if walk is None:
             return "no-walk", math.inf, off
         return ("drop" if jump else "bend"), walk.length, off
@@ -174,10 +189,13 @@ class Truth:
         return sum(walks)
 
     def reference(self, a, b, points):
-        """The navmesh's shortest walk, False when it has none, None when the crop cannot judge the pair."""
+        """The navmesh's shortest walk, False when it has none, None when the crop or WALK_LIMIT leaves it unjudged."""
         if a[2] is None or b[2] is None or not all(inside(self.crop, p) for p in [a, b, *points]):
             return None
-        walk = self.g.walk(a, b)
+        try:
+            walk = self.walk(a, b)
+        except SearchTooLarge:
+            return None
         return False if walk is None else walk.length
 
 
@@ -381,7 +399,12 @@ def judge(truth, name, kind, a, b, r):
                 causes.add("no-walk with a drawn point off the navmesh")
             else:
                 kp, kq = truth.on(p)[0], truth.on(q)[0]
-                if truth.g.walk(q, p, (kq, kp)) is None:
+                try:
+                    back = truth.walk(q, p, (kq, kp))
+                except SearchTooLarge:
+                    causes.add("no-walk one way, the reverse search is too large")
+                    continue
+                if back is None:
                     causes.add("no-walk either way")
                 elif truth.g.polys[kp]["steep"] or truth.g.polys[kq]["steep"]:
                     causes.add("no-walk up steep ground, the reverse walks")
@@ -461,8 +484,9 @@ def main():
         args.report.write_text(report(source, truth, results))
 
 
-SEGS = ("on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside", "long-bend")
-CLASSES = ("on-mesh", "drop", "bend", "no-walk", "outside")  # one per segment; off-mesh and long-bend overlap them
+SEGS = ("on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside", "long-bend", "too-large")
+# One per segment; off-mesh and long-bend overlap them.
+CLASSES = ("on-mesh", "drop", "bend", "no-walk", "outside", "too-large")
 
 
 def write_fixture(source, truth, results):
@@ -474,8 +498,8 @@ def write_fixture(source, truth, results):
         "-- build and recipe: the bake the references come from, which Nav/Nav0.lua must name.",
         "-- crop = { x0, x1, y0, y1 }; walls = { { name, x1, y1, z1, x2, y2, z2, source } }; pairs = { { name, kind,",
         "-- x1, y1, z1, x2, y2, z2, reference (the navmesh's walk, or the route's own segment walks where they join",
-        "-- into a shorter one; false: no navmesh walk, nil: the crop cannot judge it), cost and segments (on-mesh,",
-        "-- drop, bend, no-walk, off-mesh, outside, long-bend) of the route the generator checked } }",
+        "-- into a shorter one; false: no navmesh walk, nil: unjudged), cost and segments (on-mesh,",
+        "-- drop, bend, no-walk, off-mesh, outside, long-bend, too-large) of the route the generator checked } }",
         "-- stylua: ignore",
         "return {",
         f"\tmap = {MAP},",
@@ -502,8 +526,8 @@ def report(source, truth, results):
         "",
         "| kind | pairs | ok | false conn. | no navmesh walk | shorter | segments only | missing shortcut | no route | "
         "both none | end off map | unjudged | chained ref. | ratio median | ratio p90 | ratio max | segments | bend | "
-        "long bend | no-walk | off-mesh |",
-        "|" + "---|" * 21,
+        "long bend | no-walk | off-mesh | too large |",
+        "|" + "---|" * 22,
     ]
     for kind in [*kinds, "all"]:
         xs = [x for x in results if kind in ("all", x["kind"])]
@@ -527,7 +551,7 @@ def report(source, truth, results):
                 else "- | - | -"
             )
             + f" | {sum(seg(c) for c in CLASSES)} | {seg('bend')} | {seg('long-bend')} | {seg('no-walk')} | "
-            f"{seg('off-mesh')} |"
+            f"{seg('off-mesh')} | {seg('too-large')} |"
         )
     flagged = [x for x in results if x["verdict"] == "false-connection"]
     lines += [

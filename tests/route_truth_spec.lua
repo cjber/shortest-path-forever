@@ -94,13 +94,13 @@ local COLUMNS = {
 	{ "unjudged", "unreferenced" },
 }
 local function newRow(kind)
-	return { kind = kind, pairs = 0, counts = {}, ratios = {}, segs = { 0, 0, 0, 0, 0, 0, 0 } }
+	return { kind = kind, pairs = 0, counts = {}, ratios = {}, segs = { 0, 0, 0, 0, 0, 0, 0, 0 } }
 end
 local function add(row, key)
 	row.counts[key] = (row.counts[key] or 0) + 1
 end
 
-local SEGS = { "on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside", "long-bend" }
+local SEGS = { "on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside", "long-bend", "too-large" }
 local kinds, rows, problems, stale = {}, {}, {}, 0
 local found = {} -- finding name -> its class, judged against tests/fixtures/route_truth_known.lua
 local all = newRow("all")

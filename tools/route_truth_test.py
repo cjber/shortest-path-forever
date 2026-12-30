@@ -1,5 +1,7 @@
 import unittest
+from unittest.mock import patch
 
+from tools import route_truth
 from tools.nav_reference_test import mesh, square
 from tools.route_truth import Truth
 
@@ -26,3 +28,25 @@ class RayCeilingTest(unittest.TestCase):
 
     def test_ordinary_bank_between_steep_faces_resets_the_ceiling(self):
         self.assertEqual(self.ray("b", 2.2), "c")
+
+
+class WalkLimitTest(unittest.TestCase):
+    def test_a_walk_past_the_limit_is_left_unjudged_and_the_next_starts_afresh(self):
+        # Steep b is crossed level at best, so the climb from a to c happens beside it.
+        faces = {name: (square(i, i + 1, 0, 2, lambda _x, y: 2 * y), name == "b") for i, name in enumerate("abc")}
+        truth = Truth.__new__(Truth)
+        truth.g = mesh(faces, {("a", "b"): ((1, 0), (1, 2)), ("b", "c"): ((2, 0), (2, 2))})
+        truth.g._clipped = {edge: truth.g._crossings(*edge) for edge in truth.g.portal}
+        truth.g._index_reachability()
+        truth.crop = (-9, 9, -9, 9)
+        a, b = (0.1, 0.5, 1), (2.9, 1.5, 3)
+        walk = truth.reference(a, b, [])
+        self.assertGreater(walk, 0)
+        needed = route_truth.Work.done
+        self.assertGreater(needed, 0)
+        with patch.object(route_truth, "WALK_LIMIT", needed - 1):
+            self.assertIsNone(truth.reference(a, b, []))
+            self.assertEqual(truth.segment(a, b, True)[0], "too-large")
+        with patch.object(route_truth, "WALK_LIMIT", needed):
+            self.assertEqual(truth.reference(a, b, []), walk)
+            self.assertEqual(truth.reference(a, b, []), walk)
