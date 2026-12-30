@@ -2094,19 +2094,40 @@ local function ground(map, x, y, z)
 	return nil
 end
 
+-- A slope can put the matching height several cells away. Trace between the cell
+-- centres, stepping both axes at a corner. Any layer counts as map coverage here:
+-- the directed walk itself is checked later, once its direction is known.
+local function covered(st, k, x, y, node)
+	local C = st.C
+	local cell = cellOf(st, k, node)
+	local dx, dy = floor(cell / C) - x, cell % C - y
+	local sx, sy = dx < 0 and -1 or 1, dy < 0 and -1 or 1
+	local ax, ay = abs(dx), abs(dy)
+	local i, j = 0, 0
+	while i < ax or j < ay do
+		local tx, ty = (2 * i + 1) * ay, (2 * j + 1) * ax
+		if tx <= ty then
+			i = i + 1
+		end
+		if ty <= tx then
+			j = j + 1
+		end
+		local lc = (x + i * sx) * C + y + j * sy
+		if st.val[k][lc + 1] == 0 and not st.at[k][-lc - 1] then
+			return false
+		end
+	end
+	return true
+end
+
 -- The node an endpoint stands on: within SNAP cells, the surface with the least distance plus twice the height gap,
 -- preferring those within ZTOL of its height; a point off every surface (in a lift shaft, mid-jump, deep under water)
 -- takes the least of the same cost among all surfaces.
 local function snap(st, k, lc, x, y, h)
 	local C, cs = st.C, st.cs
 	local lx, ly = floor(lc / C), lc % C
-	local best, bestCost, any, anyCost, own
+	local best, bestCost, any, anyCost
 	for r = 0, SNAP do
-		-- A bare cell can borrow a neighbouring surface at the endpoint's height. A ledge
-		-- on another level cannot bridge a gap. Heightless map clicks still search farther.
-		if r == 2 and h ~= nil and not best then
-			return own
-		end
 		if best and (r - 1) * cs > bestCost then
 			break
 		end
@@ -2132,11 +2153,14 @@ local function snap(st, k, lc, x, y, h)
 				end
 			end
 		end
-		if r == 0 then
-			own = any
-		end
 	end
-	return best or any
+	local chosen = best or any
+	-- A heightless map click can pick distant ground. A known endpoint needs
+	-- coverage up to the adjacent cell, including when only a vertical fallback exists.
+	if h ~= nil and chosen and not covered(st, k, lx, ly, chosen) then
+		return nil
+	end
+	return chosen
 end
 
 -- Global grid helpers for smoothing across clusters.

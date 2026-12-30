@@ -196,7 +196,10 @@ local _, ledgeMap = install({ [10] = { [10] = { z = 20 } }, [12] = { [11] = { z 
 assert(not Path.FindSync(ledgeMap, remote, shore), "an overhead ledge cannot bridge bare ground")
 local overhead = install({ [10] = { [10] = { z = 20 } }, [12] = { [10] = { z = 80 } } })
 local own = 12 * C + 10
-assert(G.snap(overhead, 0, own, remote.x, remote.y, remote.z) == own, "a vertical fallback stays local")
+assert(not G.snap(overhead, 0, own, remote.x, remote.y, remote.z), "a ledge above the endpoint cannot bridge a gap")
+local slope = install({ [10] = { [10] = { z = 20 } }, [11] = { [10] = { z = 32 } }, [12] = { [10] = { z = 36 } } })
+assert(G.snap(slope, 0, own, remote.x, remote.y, remote.z) == land, "continuous slopes can reach a matching height")
+assert(G.snap(slope, 0, own, remote.x, remote.y, 70) == own, "a vertical fallback stays local")
 id = id + 1
 F.install(
 	id,
