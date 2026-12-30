@@ -130,6 +130,8 @@ return {
 	["steep-35"] = "nonav",
 	["steep-38"] = "segonly",
 	["steep-40"] = "segonly",
+	["steep-43"] = "segonly",
+	["steep-44"] = "segonly",
 	["steep-45"] = "segonly",
 	["steep-6"] = "nonav",
 	["steep-7"] = "segonly",

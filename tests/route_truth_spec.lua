@@ -51,7 +51,7 @@ local truth = assert(loadfile("tools/route_truth.lua"))(ns)
 local OCTILE = truth.follow.OCTILE
 local sqrt = math.sqrt
 -- Unjudged segments the fixture may hold. A ratchet: it only goes down, or false connections could hide as unjudged.
-local MAX_UNJUDGED = 37
+local MAX_UNJUDGED = 19
 
 local function inCrop(p)
 	local c = fixture.crop
