@@ -453,7 +453,7 @@ local function Update(elapsed)
 	local updating = revision
 	local x, y, _, map = ns.JourneyPosition()
 	local facing = GetPlayerFacing()
-	if not x or not canaccessvalue(facing) then
+	if not (x and y and map) or not canaccessvalue(facing) then
 		-- No position to point from (an instance): nothing drawn, only the slow poll runs.
 		frame.behind = false
 		if directions then
