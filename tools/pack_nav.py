@@ -3,8 +3,10 @@
 
 import argparse
 import base64
+import os
 import re
 import zlib
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 try:
@@ -167,6 +169,22 @@ def compress_blocks(raw):
     return blocks
 
 
+def pack_entry(map_id, key, field, entry, binary_graph, cells):
+    """One cluster's field as the compressed blocks its Lua line holds."""
+    raw = entry.encode("ascii")
+    if field == "graph" and binary_graph:
+        raw = base64.b64decode(raw + b"=" * (-len(raw) % 4), validate=True)
+    if field == "floor" and cells:
+        blocks = min(
+            map(compress_blocks, pack_clearance(raw, cells, pack_columns)),
+            key=lambda candidate: sum(len(block) + 4 for block in candidate),
+        )
+        if unpack_floor(inflate_blocks(blocks), cells) != raw:
+            raise ValueError(f"Map {map_id} cluster {key} changed during floor packing")
+        return blocks
+    return compress_blocks(raw)
+
+
 def write_bundle(root, sources, limit=PART_BYTES, extra=None):
     # Validate every source before publishing or deleting the previous layout.
     sources = list(sources)
@@ -218,22 +236,17 @@ def write_bundle(root, sources, limit=PART_BYTES, extra=None):
         binary_graph = indexed_graph(source)
         cells = clearance_cells(source)
         part, content = 1, header
-        for key in sorted(set().union(*(values.keys() for values in fields.values()))):
-            for field in FIELDS:
-                if key not in fields[field]:
-                    continue
-                raw = fields[field][key].encode("ascii")
-                if field == "graph" and binary_graph:
-                    raw = base64.b64decode(raw + b"=" * (-len(raw) % 4), validate=True)
-                if field == "floor" and cells:
-                    blocks = min(
-                        map(compress_blocks, pack_clearance(raw, cells, pack_columns)),
-                        key=lambda candidate: sum(len(block) + 4 for block in candidate),
-                    )
-                    if unpack_floor(inflate_blocks(blocks), cells) != raw:
-                        raise ValueError(f"Map {map_id} cluster {key} changed during floor packing")
-                else:
-                    blocks = compress_blocks(raw)
+        entries = [
+            (map_id, key, field, fields[field][key], binary_graph, cells)
+            for key in sorted(set().union(*(values.keys() for values in fields.values())))
+            for field in FIELDS
+            if key in fields[field]
+        ]
+        # zlib releases the interpreter lock, so threads compress the clusters side by side; map keeps their order.
+        with ThreadPoolExecutor(os.cpu_count()) as pool:
+            for (_, key, field, *_), blocks in zip(
+                entries, pool.map(lambda entry: pack_entry(*entry), entries), strict=True
+            ):
                 line = f"data.packed.{field}[{key}] = {{" + ", ".join(f'"{block}"' for block in blocks) + "}\n"
                 if len((header + line).encode()) + 32 > limit:
                     raise ValueError(f"Map {map_id} cluster {key} exceeds the navigation file limit")
