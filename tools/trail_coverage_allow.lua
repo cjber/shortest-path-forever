@@ -5,7 +5,7 @@ return {
 	Stormwind = { samples = 90, pairs = 0 },
 	Ironforge = { samples = 2, pairs = 0 },
 	Undercity = { samples = 55, pairs = 0 },
-	Orgrimmar = { samples = 30, pairs = 0 },
-	["Thunder Bluff"] = { samples = 75, pairs = 0 },
+	Orgrimmar = { samples = 29, pairs = 0 },
+	["Thunder Bluff"] = { samples = 74, pairs = 0 },
 	Darnassus = { samples = 2, pairs = 0 },
 }

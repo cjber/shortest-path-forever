@@ -91,7 +91,8 @@ local function distance(a, b, x, y)
 	return sqrt(dx * dx + dy * dy)
 end
 
--- How far the nearest map floor is from a street's heights, or huge when its Nav cell has none.
+-- How far the nearest map floor is from a street's heights, or huge when its Nav cell has none. The base layer stores
+-- its heights in zstep yards, so one is up to half a step from the floor the bake chose; the floors over it are not.
 local function streetGap(st, r, street)
 	local gx = floor(r.k / st.ny) * st.C + floor(r.cell / st.C) + street.dx
 	local gy = (r.k % st.ny) * st.C + r.cell % st.C + street.dy
@@ -106,7 +107,9 @@ local function streetGap(st, r, street)
 	while node do
 		local value = val[node + 1]
 		if value ~= 0 and (value == SWIM) == street.water then
-			best = math.min(best, math.max(0, street.low - z[node + 1], z[node + 1] - street.high))
+			local rounding = node == lc and st.zstep / 2 or 0
+			best =
+				math.min(best, math.max(0, street.low - z[node + 1] - rounding, z[node + 1] - street.high - rounding))
 		end
 		node = upper
 		upper = upper and at[upper + 2] == lc and upper + 1 or nil
