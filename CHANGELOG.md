@@ -10,6 +10,19 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.1] - 2026-12-30
+
+### Changed
+
+- In Nearby services, you can choose your faction's auction house or the neutral auction house.
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
+### Fixed
+
+- Routes avoid the guarded levels of hostile towns without sending you on a detour or warning you when you walk far above or below them.
+- The arrow no longer points back at a bend you have already passed on the way to a guide's step.
+- Long trips on a slower computer settle on their route with much less background work.
+
 ## [1.62.0] - 2026-12-29
 
 <!-- discord-image: docs/screenshots/darkshore.png -->
