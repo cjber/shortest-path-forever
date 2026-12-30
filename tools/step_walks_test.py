@@ -53,13 +53,24 @@ class WalkTest(unittest.TestCase):
             CS=8,
             WET_STEPS=defaultdict(set),
             STEP_YARDS=yards,
-            LINKS={0: {3: 28}, 3: {0: 28}},
-            WALKS={(0, 3), (3, 0)},
+            # Node 4 is the dock above base cell 3. Only layered steps enter WALKS.
+            FLOOR_CELL=[3],
+            FLOOR_VAL=[1],
+            FLOOR_Z=[10],
+            FLOOR_LAYER=[1],
+            FLOORS_AT={3: [4]},
+            FLOORS_OF={0: [4]},
+            LINKED_OF={0: [0, 4]},
+            LINKS={0: {4: 28}, 4: {0: 28}},
+            WALKS={(0, 4), (4, 0)},
             TURNS=defaultdict(dict),
         ):
             rows = [(26.4, 11.9, 0, 0, 1), (26.4, 11.3, 0, 0, 0)]
-            nav.step_walks.price(nav, bytearray([1] * 4), bytearray(4), [(0, [(0, 3), (3, 0)], rows)])
-            self.assertEqual(yards[0], {(0, 3): 28, (3, 0): 26})
+            nav.step_walks.price(nav, bytearray([1] * 4), bytearray(4), [(0, [(0, 4), (4, 0)], rows)])
+            self.assertEqual(yards[0], {(0, 4): 28, (4, 0): 26})
+            stream = nav.encode_directed_floors(0, lambda node: node).split("[")[1]
+            # Two landing prices in floor-then-base order, no separate base mask price.
+            self.assertEqual(stream[:8], nav.enc(5, 3) + nav.enc(0, 3) + nav.enc(26, 1) + nav.enc(28, 1))
 
     def test_drop_shortens_only_the_intervals_it_crosses(self):
         with patch.multiple(nav, GW=10, GH=10, CS=8):
