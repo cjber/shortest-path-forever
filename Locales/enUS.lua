@@ -73,6 +73,8 @@ L["Line style"] = "Line style"
 L["Dotted"] = "Dotted"
 L["Solid"] = "Solid"
 L["Show the Nearby services map button"] = "Show the Nearby services map button"
+L["Faction auction house"] = "Faction auction house"
+L["Neutral auction house"] = "Neutral auction house"
 L["A button on the world map. Left-click opens Nearby services; right-click chooses which services show on the map."] =
 	"A button on the world map. Left-click opens Nearby services; right-click chooses which services show on the map."
 L["Left-click to open Nearby services."] = "Left-click to open Nearby services."

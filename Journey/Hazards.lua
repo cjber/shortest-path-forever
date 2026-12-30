@@ -36,14 +36,19 @@ end
 local TOWN_RADIUS, SHARED, THROUGH = 150, 400, 100
 -- Zone answers are kept per square of this many yards, and a hazard is sampled at most this far apart along a walk.
 local CELL, STEP, SAMPLES = 64, 32, 32
+-- A guard below or above its town is met only within its own few yards (Data/TownAreas.lua), which STEP can pass over.
+local GUARD_STEP = 16
 local KEEP = 50000
 
+---@alias SPFGetZ fun(id: number): number?
 ---@class SPFHazards
 ---@field key string -- identifies the costs, for the searches' caches
----@field Point fun(map: number, x: number, y: number): number -- the factor at a world point, at least 1
+-- On the entrance graph z values are node ids. Resolve them only where a town can charge the walk.
+---@field Point fun(map: number, x: number, y: number, z?: number, heightOf?: SPFGetZ): number
 -- Whether anything it charges for can lie in a box: the walking search's per-cluster test.
 ---@field Charged fun(map: number, minX: number, minY: number, maxX: number, maxY: number): boolean
----@field Chord fun(map: number, ax: number, ay: number, bx: number, by: number): number -- towns along a segment
+---@field Chord fun(m:number, ax:number, ay:number, bx:number, by:number, az?:number, bz?:number, h?:SPFGetZ):number
+---@field townCost number -- the largest factor a town can add to an entrance edge
 ---@field Near fun(map: number, minX: number, minY: number, maxX: number, maxY: number): boolean -- a town in the box
 ---@field TransportNear fun(map: number, x: number, y: number): boolean -- a dock or flight master within 200 yards
 ---@field ConnectorWalk fun(from: SPFPoint, to: SPFPoint): boolean -- a short walk next to a dock or flight master
@@ -51,7 +56,7 @@ local KEEP = 50000
 ---@field Charge fun(map: number, ax: number, ay: number, bx: number, by: number): number
 ---@field goalZone? number -- the goal's high-level zone, charged on every walk into the goal
 -- The mean factor along it; shares are its baked Hazards.Shares, when it has them.
----@field Segment fun(map: number, ax: number, ay: number, bx: number, by: number, shares: number[]?): number
+---@field Segment fun(m:number, ax:number, ay:number, bx:number, by:number, s?:number[], az?:number, bz?:number):number
 ---@field roads? true -- Follow roads is on: walks prefer road cells (Path.lua)
 ---@field roadFactor? number -- cost of an off-road yard while choosing a walk, at least 1
 ---@field flightAllowance? number -- extra minutes a journey may spend to fly instead of walking
@@ -63,6 +68,7 @@ local KEEP = 50000
 ---@field map number
 ---@field x number
 ---@field y number
+---@field span? SPFTownHeight
 ---@field area? SPFTownArea -- the client's own ground for it (Data/TownAreas.lua), where it has one
 ---@field exempt? boolean -- the journey starts or ends in it
 ---@field x0 number -- the box its ground fits in, kept once per profile
@@ -157,11 +163,11 @@ local function Distance2(ax, ay, bx, by)
 end
 
 -- The share of a segment, from 0 to 1, inside a circle.
-local function ShareInCircle(cx, cy, r, ax, ay, bx, by)
+local function ShareInCircle(cx, cy, r, ax, ay, bx, by, t0, t1)
 	local dx, dy, fx, fy = bx - ax, by - ay, ax - cx, ay - cy
 	local a = dx * dx + dy * dy
 	if a == 0 then
-		return fx * fx + fy * fy <= r * r and 1 or 0
+		return fx * fx + fy * fy <= r * r and t1 - t0 or 0
 	end
 	local b, c = 2 * (fx * dx + fy * dy), fx * fx + fy * fy - r * r
 	local disc = b * b - 4 * a * c
@@ -169,7 +175,50 @@ local function ShareInCircle(cx, cy, r, ax, ay, bx, by)
 		return 0
 	end
 	local root = math.sqrt(disc)
-	return math.max(0, math.min(1, (-b + root) / (2 * a)) - math.max(0, (-b - root) / (2 * a)))
+	return math.max(0, math.min(t1, (-b + root) / (2 * a)) - math.max(t0, (-b - root) / (2 * a)))
+end
+
+-- A heightless point cannot rule out the town. Measured walks supply a surface even at a heightless player.
+local function AtHeight(span, x, y, z, heightOf)
+	if not span then
+		return true
+	end
+	if heightOf and z then
+		z = heightOf(z)
+	end
+	if not z or (z >= span.low and z <= span.high) then
+		return true
+	end
+	if span.guards then
+		for _, guard in ipairs(span.guards) do
+			if z >= guard.low and z <= guard.high and Distance2(x, y, guard.x, guard.y) <= guard.radius ^ 2 then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+-- The interval of a straight segment within reach of the town.
+local function HeightClip(span, az, bz)
+	if not span or not az or not bz then
+		return 0, 1
+	end
+	if az == bz then
+		return 0, (az >= span.low and az <= span.high) and 1 or 0
+	end
+	local u, v = (span.low - az) / (bz - az), (span.high - az) / (bz - az)
+	return math.max(0, math.min(u, v)), math.min(1, math.max(u, v))
+end
+
+-- A fixed walk stores only the share in the whole town. Its ends can rule out the town's height, but
+-- a straight estimate passing near one isolated guard cannot place the actual walk beside that guard.
+-- Only the two known landings can do that. The walking search checks guards along the measured route.
+local function Reaches(span, ax, ay, bx, by, az, bz)
+	if not (span and az and bz) or (math.max(az, bz) >= span.low and math.min(az, bz) <= span.high) then
+		return true
+	end
+	return span.guards and (AtHeight(span, ax, ay, az) or AtHeight(span, bx, by, bz))
 end
 
 -- A town's ground from Data/TownAreas.lua: the 100/3-yard terrain chunks the client calls that town, kept once per
@@ -205,19 +254,19 @@ end
 ---@param x number
 ---@param y number
 ---@return boolean
-local function InTown(town, map, x, y)
+local function InTown(town, map, x, y, z, heightOf, radius)
 	if town.map ~= map then
 		return false
 	end
 	local area = town.area
 	if not area then
-		return Distance2(x, y, town.x, town.y) <= TOWN_RADIUS ^ 2
+		return Distance2(x, y, town.x, town.y) <= (radius or TOWN_RADIUS) ^ 2 and AtHeight(town.span, x, y, z, heightOf)
 	end
 	local i, j = math.floor(x / TOWN_CELL) - area.i0, math.floor(y / TOWN_CELL) - area.j0
 	if i < 0 or i >= area.w or j < 0 or j >= area.h then
 		return false
 	end
-	return Cells(area)[i * area.h + j] == true
+	return Cells(area)[i * area.h + j] == true and AtHeight(town.span, x, y, z, heightOf)
 end
 
 -- The box a town's ground fits in, which is all the walking search's per-cluster test needs.
@@ -274,7 +323,7 @@ end
 -- a sample either side so no boundary falls between two.
 ---@param town SPFHazardTown
 ---@return number
-local function TownShare(town, map, ax, ay, bx, by)
+local function TownShare(town, map, ax, ay, bx, by, az, bz, heightOf)
 	if town.map ~= map then
 		return 0
 	end
@@ -286,17 +335,35 @@ local function TownShare(town, map, ax, ay, bx, by)
 	then
 		return 0
 	end
-	if not town.area then
-		return ShareInCircle(town.x, town.y, TOWN_RADIUS, ax, ay, bx, by)
-	end
-	local samples = math.max(1, math.ceil(math.sqrt(Distance2(ax, ay, bx, by)) / STEP))
 	local t0, t1 = TownClip(town.x0, town.y0, town.x1, town.y1, ax, ay, bx, by)
+	if t0 >= t1 then
+		return 0
+	end
+	local span = town.span
+	if heightOf and span then
+		az, bz = heightOf(az), heightOf(bz)
+	end
+	-- Detached guards cover only part of the town, so check their height and position together at each sample.
+	local localGuards = span and span.guards and az and bz
+	if not localGuards then
+		local firstZ, lastZ = HeightClip(span, az, bz)
+		t0, t1 = math.max(t0, firstZ), math.min(t1, lastZ)
+		if t0 >= t1 then
+			return 0
+		end
+		if not town.area then
+			return ShareInCircle(town.x, town.y, TOWN_RADIUS, ax, ay, bx, by, t0, t1)
+		end
+	end
+	local step = localGuards and GUARD_STEP or STEP
+	local samples = math.max(1, math.ceil(math.sqrt(Distance2(ax, ay, bx, by)) / step))
 	local first = math.max(1, math.floor(t0 * samples + 0.5) - 1)
 	local last = math.min(samples, math.ceil(t1 * samples + 0.5) + 1)
 	local inside = 0
 	for i = first, last do
 		local t = (i - 0.5) / samples
-		if InTown(town, map, ax + (bx - ax) * t, ay + (by - ay) * t) then
+		local z = localGuards and az + (bz - az) * t
+		if t >= t0 and t <= t1 and InTown(town, map, ax + (bx - ax) * t, ay + (by - ay) * t, z) then
 			inside = inside + 1
 		end
 	end
@@ -440,6 +507,7 @@ end
 function Hazards.Profile(from, goal, here, landing)
 	local faction = UnitFactionGroup("player")
 	local level = Hazards.Level()
+	local heights = ns.TownHeights or {}
 	local exempt, keys = {}, {}
 	local goalZone, leaving = nil, {}
 	local ends = { from, goal, here, landing }
@@ -447,7 +515,7 @@ function Hazards.Profile(from, goal, here, landing)
 		local point = ends[i]
 		-- The point's own zone, not its cached square's: a goal just over a border is in the zone it is in.
 		local zone = point and ns.ZoneMap(point.map, point.x, point.y)
-		if zone then
+		if point and zone and AtHeight(heights[zone], point.x, point.y, point.z or point.ground) then
 			exempt[zone] = true
 			if i == 2 then
 				goalZone = zone
@@ -487,10 +555,11 @@ function Hazards.Profile(from, goal, here, landing)
 	end
 	local towns, active, charged = {}, {}, {}
 	local areas = ns.TownAreas or {}
-	-- A flight master inside a hostile capital is that capital's: the city itself is the hazard, named once.
+	-- A hostile capital is named and charged once, by its zone, whether or not it has a flight master.
 	for _, town in ipairs(faction and HostileTowns(faction) or {}) do
 		if not cities[ZoneAt(town.map, town.x, town.y) or 0] then
 			town.area = areas[town.id]
+			town.span = heights[-town.id]
 			TownBox(town)
 			towns[#towns + 1] = town
 		end
@@ -499,7 +568,7 @@ function Hazards.Profile(from, goal, here, landing)
 	-- only charged where the walk enters a town it does not start or end in.
 	for _, town in ipairs(towns) do
 		for _, point in ipairs({ from, goal }) do
-			if InTown(town, point.map, point.x, point.y) then
+			if InTown(town, point.map, point.x, point.y, point.z or point.ground) then
 				town.exempt = true
 			end
 		end
@@ -511,8 +580,21 @@ function Hazards.Profile(from, goal, here, landing)
 		end
 	end
 
-	local function Point(map, x, y)
+	local function Point(map, x, y, z, heightOf)
 		local factor = 1
+		-- A zone can already cost as much as a town. Avoid reading entrance heights that cannot change the price.
+		for _, zone in ipairs(boxes) do
+			if Inside(zone, map, x, y) then
+				local found = ZoneAt(map, x, y)
+				if found and zones[found] and AtHeight(heights[found], x, y, z, heightOf) then
+					factor = zones[found]
+					if factor >= TOWN_COST then
+						return factor
+					end
+				end
+				break
+			end
+		end
 		for _, town in ipairs(active) do
 			if
 				town.map == map
@@ -520,25 +602,18 @@ function Hazards.Profile(from, goal, here, landing)
 				and x <= town.x1
 				and y >= town.y0
 				and y <= town.y1
-				and InTown(town, map, x, y)
+				and InTown(town, map, x, y, z, heightOf)
 			then
-				factor = TOWN_COST
-				break
-			end
-		end
-		for _, zone in ipairs(boxes) do
-			if Inside(zone, map, x, y) then
-				local found = ZoneAt(map, x, y)
-				return math.max(factor, found and zones[found] or 1)
+				return TOWN_COST
 			end
 		end
 		return factor
 	end
 	-- The mean factor of the towns along a segment: only the share of it inside each one counts extra.
-	local function Chord(map, ax, ay, bx, by)
+	local function Chord(map, ax, ay, bx, by, az, bz, heightOf)
 		local extra = 0
 		for _, town in ipairs(active) do
-			extra = extra + TownShare(town, map, ax, ay, bx, by) * (TOWN_COST - 1)
+			extra = extra + TownShare(town, map, ax, ay, bx, by, az, bz, heightOf) * (TOWN_COST - 1)
 		end
 		return 1 + extra
 	end
@@ -591,24 +666,28 @@ function Hazards.Profile(from, goal, here, landing)
 	-- The mean factor along a straight walk: what a walk baked without hazards costs here. A town counts the share of
 	-- the walk inside it; a zone, the share of samples inside its map's box that the zone's map holds. shares, when
 	-- given, are the walk's baked Hazards.Shares, which a first plan reads for thousands of walks instead of sampling.
-	local function Segment(map, ax, ay, bx, by, shares)
+	local function Segment(map, ax, ay, bx, by, shares, az, bz)
 		local extra = 0
 		if shares then
 			for k = 1, #shares, 2 do
 				local id = shares[k]
 				local factor = id < 0 and charged[-id] and TOWN_COST or zones[id]
-				if factor then
+				if factor and Reaches(heights[id], ax, ay, bx, by, az, bz) then
 					extra = extra + shares[k + 1] * (factor - 1)
 				end
 			end
 			return 1 + extra
 		end
 		for _, town in ipairs(active) do
-			extra = extra + TownShare(town, map, ax, ay, bx, by) * (TOWN_COST - 1)
+			if Reaches(town.span, ax, ay, bx, by, az, bz) then
+				extra = extra + TownShare(town, map, ax, ay, bx, by) * (TOWN_COST - 1)
+			end
 		end
 		local length = math.sqrt(Distance2(ax, ay, bx, by))
 		for _, id in ipairs(ids) do
-			extra = extra + ZoneShare(id, map, ax, ay, bx, by, length) * (zones[id] - 1)
+			if Reaches(heights[id], ax, ay, bx, by, az, bz) then
+				extra = extra + ZoneShare(id, map, ax, ay, bx, by, length) * (zones[id] - 1)
+			end
 		end
 		return 1 + extra
 	end
@@ -677,6 +756,7 @@ function Hazards.Profile(from, goal, here, landing)
 		flightAllowance = allowance,
 		Point = Point,
 		Charged = Charged,
+		townCost = TOWN_COST,
 		Chord = Chord,
 		Near = Near,
 		TransportNear = TransportNear,
@@ -709,6 +789,7 @@ end
 ---@return {kind: string, id: number, name: string}[]
 local function Met(hazards, points)
 	local met, seen = {}, {}
+	local heights = ns.TownHeights or {}
 	local function add(kind, id, name)
 		local key = kind .. id
 		if not seen[key] then
@@ -719,24 +800,20 @@ local function Met(hazards, points)
 	for i = 2, #points do
 		local a, b = points[i - 1], points[i]
 		if a.map == b.map and not a.jump then
-			local n = math.max(1, math.ceil(math.sqrt(Distance2(a.x, a.y, b.x, b.y)) / STEP))
+			local n = math.max(1, math.ceil(math.sqrt(Distance2(a.x, a.y, b.x, b.y)) / GUARD_STEP))
+			local az, bz = a.z or a.ground, b.z or b.ground
 			for step = 0, n do
 				local x, y = a.x + (b.x - a.x) * step / n, a.y + (b.y - a.y) * step / n
+				local z = az and bz and az + (bz - az) * step / n
 				for _, town in ipairs(hazards.towns) do
-					local through
-					if town.area then
-						through = InTown(town, a.map, x, y)
-					else
-						through = town.map == a.map and Distance2(x, y, town.x, town.y) <= THROUGH ^ 2
-					end
-					if through then
+					if InTown(town, a.map, x, y, z, nil, THROUGH) then
 						add("town", town.id, function()
 							return TownName(town)
 						end)
 					end
 				end
 				local zone = (next(hazards.zones) or next(hazards.cities)) and ZoneAt(a.map, x, y)
-				if zone and (hazards.zones[zone] or hazards.cities[zone]) then
+				if zone and (hazards.zones[zone] or hazards.cities[zone]) and AtHeight(heights[zone], x, y, z) then
 					add(hazards.cities[zone] and "town" or "zone", zone, function()
 						return ZoneName(zone)
 					end)

@@ -106,6 +106,9 @@ local ns = {
 		end,
 	},
 	NearbyQuestie = {
+		Stale = function()
+			return false
+		end,
 		Read = function(_, answer)
 			answer({
 				items = {},

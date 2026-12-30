@@ -350,6 +350,7 @@ end
 -- Kinds the map filter treats as one share an atlas; every other pair differs.
 local same = { arrows = "ammo", bullets = "ammo", food = "food", drink = "food", bags = "supplies", trade = "supplies" }
 same.class, same.portal = "class", "class"
+same["auction:neutral"] = "auction"
 local owner = {}
 for kind, tracking in pairs(kinds) do
 	local family = same[kind] or kind

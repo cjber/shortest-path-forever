@@ -770,4 +770,54 @@ assert(not ns.GuideState() and not ns.GuideTargets(), "the bearing is private to
 ns.PointGuideArrow(points, place)
 assert(frame.Progress.text == "" and ns.GuideState(), "route guidance replaces the bearing label")
 
+-- #1856: a guide's stop has no height of its own, only the ground the walk reached. Either one lets the player's
+-- place on the outgoing leg pass the bend; another floor or the way in to a switchback does not.
+local floors, playerHeight = ns.Floor, 5
+ns.Floor = {
+	Height = function()
+		return playerHeight
+	end,
+}
+local function passes(x, y, height, last)
+	playerHeight = height
+	driver.move({ map = 1, x = -50, y = 0, z = 5 })
+	last.map = 1
+	ns.PointGuideArrow({ { map = 1, x = -50, y = 0, z = 5 }, { map = 1, x = 0, y = 0, z = 5 }, last }, place)
+	driver.move({ map = 1, x = x, y = y, z = 5 })
+	return ns.AdvanceGuide()
+end
+for _, field in ipairs({ "z", "ground" }) do
+	assert(passes(0, 30, 5, { x = 0, y = 80, [field] = 5 }), "the outgoing leg passes the bend by its " .. field)
+	assert(not passes(0, 30, 15, { x = 0, y = 80, [field] = 5 }), "another floor does not, by its " .. field)
+	assert(not passes(-30, 0, 5, { x = -50, y = 12, [field] = 5 }), "a switchback's way in does not, by its " .. field)
+end
+-- Beside the outgoing leg on a hillside the walk still counts as followed, so the bend has to pass there too.
+assert(passes(12, 50, 11, { x = 0, y = 80, z = 5 }), "uphill of the outgoing leg passes the bend")
+assert(not passes(2, 50, 11, { x = 0, y = 80, z = 5 }), "a floor above the leg does not")
+assert(not passes(-14, 13, 5, { x = -50, y = 25, z = 20 }), "the way in below a switchback's upper leg does not")
+assert(not passes(3, 50, 11, { x = 0, y = 80, z = 5 }), "a bridge over the leg does not")
+assert(passes(2, 20, 5, { x = 0, y = 200, ground = 8 }), "a corner taken wide onto a long last leg passes the bend")
+assert(not passes(12, 14, 5, { x = 0, y = 200, ground = 8 }), "a corner cut short of the leg does not")
+driver.move({ map = 1, x = -50, y = 0, z = 5 })
+playerHeight = 5
+ns.PointGuideArrow({
+	{ map = 1, x = -50, y = 0, z = 5 },
+	{ map = 1, x = 0, y = 0, z = 5, jump = true },
+	{ map = 1, x = 0, y = 200, z = 8 },
+}, place)
+driver.move({ map = 1, x = 2, y = 20, z = 5 })
+assert(not ns.AdvanceGuide(), "walking beside a drop does not pass the place to jump from")
+-- A crest on the way in is a grade point, so the way in is as high as its nearest segment, not as its two ends.
+playerHeight = 11
+driver.move({ map = 1, x = -64, y = 0, z = 5 })
+ns.PointGuideArrow({
+	{ map = 1, x = -64, y = 0, z = 5 },
+	{ map = 1, x = -30, y = 0, z = 11, grade = true },
+	{ map = 1, x = 0, y = 0, z = 5 },
+	{ map = 1, x = -64, y = 32, z = 5 },
+}, place)
+driver.move({ map = 1, x = -30, y = 7.3, z = 5 })
+assert(not ns.AdvanceGuide(), "the crest of a switchback's way in does not")
+ns.Floor = floors
+
 print("arrow_spec: ok")

@@ -38,6 +38,9 @@ local answer
 ---@type string[]
 local flagNames = {}
 local cacheKey = ""
+-- The side the current read was made for, under the same key.
+---@type string?
+local side
 -- Whether the read under way began with Questie's own corrections applied.
 local corrected = false
 -- Questie's ready callback arrived while a read without its corrections was under way: the database is read again.
@@ -143,11 +146,11 @@ local function Fit()
 	}
 end
 
--- The side this character can deal with, as QuestieDB spells it.
----@return string
+-- Until the player's side is known, only NPCs friendly to both sides qualify.
+---@return string?
 local function Faction()
 	local group = UnitFactionGroup and UnitFactionGroup("player")
-	return group == "Alliance" and "A" or "H"
+	return group == "Alliance" and "A" or group == "Horde" and "H" or nil
 end
 
 -- What an addon's metadata says, or "?" before the client can answer.
@@ -175,9 +178,9 @@ local function Key()
 		"flavour=" .. Metadata(ADDON, "X-Flavor"),
 		"questie=" .. Metadata("Questie", "Version"),
 		"locale=" .. tostring(locale),
-		"faction=" .. Faction(),
+		"faction=" .. (Faction() or "?"),
 		"nearby=" .. Metadata(addonName, "Version"),
-		"services=4",
+		"services=5",
 	}, "\n")
 end
 
@@ -218,7 +221,7 @@ end
 ---@return SPFNearbyQuestieRead
 local function Scan(fit, wanted, yield)
 	local lib = fit.lib
-	local mask, faction = 0, Faction()
+	local mask, faction = 0, side
 	for _, name in ipairs(wanted) do
 		local value = fit.flags[name]
 		if type(value) == "number" then
@@ -283,6 +286,7 @@ local function Scan(fit, wanted, yield)
 		end
 	end
 	local npcs = {}
+	local auctioneer = fit.flags.AUCTIONEER
 	-- The NPCs whose spawns the read still owes, in the order they were found.
 	local kept = {}
 	for _, id in ipairs(lib.Npc.GetAllIds()) do
@@ -296,7 +300,12 @@ local function Scan(fit, wanted, yield)
 				and (sells[id] or known[id] or bit.band(flags, mask) ~= 0)
 				and (friendly == "AH" or friendly == faction)
 			then
-				kept[#kept + 1] = { id = id, name = name, flags = flags, title = title }
+				local row = { id = id, name = name, flags = flags, title = title }
+				-- Only auctioneers need their side after the scan. Keep it in the saved read too.
+				if type(auctioneer) == "number" and bit.band(flags, auctioneer) ~= 0 then
+					row.neutral = friendly == "AH"
+				end
+				kept[#kept + 1] = row
 			end
 		end
 		yield()
@@ -321,6 +330,7 @@ local function Scan(fit, wanted, yield)
 				name = row.name,
 				title = type(row.title) == "string" and row.title ~= "" and row.title or nil,
 				flags = row.flags,
+				neutral = row.neutral,
 				spawns = spots,
 			}
 		end
@@ -433,6 +443,7 @@ end
 -- Reads the database as it now stands, a slice a frame, then answers with it and keeps it for the next session.
 local function ReadDatabase()
 	state = "reading"
+	side, cacheKey = Faction(), Key()
 	corrected = Corrected()
 	again = false
 	local fit, failure = Fit()
@@ -492,9 +503,7 @@ end
 
 -- Questie's own start, when it is installed: a fresh read waits for its ready callback, and goes ahead without the
 -- wait when it is absent. A callback that never comes is waited on for READY_WAIT.
----@param key string
-local function Await(key)
-	cacheKey = key
+local function Await()
 	local questie = rawget(_G, "Questie")
 	local api = type(questie) == "table" and questie.API
 	if not (type(api) == "table" and type(api.RegisterOnReady) == "function") or api.isReady == true then
@@ -517,15 +526,22 @@ end
 -- The first ask: a saved read under this key is used as it is, so a later session reads nothing; otherwise the
 -- database is read once Questie has had its own start.
 local function Start()
-	local key = Key()
-	local saved = Saved(key)
+	local saved = Saved(Key())
 	if saved then
+		side = Faction()
 		-- Only a read with Questie's own corrections is kept, so the saved one needs nothing more from Questie.
 		read, state, corrected = saved, "ready", true
 		Answer()
 		return
 	end
-	Await(key)
+	Await()
+end
+
+-- Whether the player's side became known, or changed, after the read. A neutral character has none until it chooses.
+---@return boolean
+local function Stale()
+	local now = Faction()
+	return state == "ready" and now ~= nil and now ~= side
 end
 
 -- Answers `onRead` each time a read lands, or with the state that stopped it. `flags` names the NPC flags whose rows
@@ -534,7 +550,7 @@ end
 ---@param flags string[]
 ---@param onRead SPFNearbyQuestieAnswer
 local function Read(flags, onRead)
-	if state ~= "idle" then
+	if state ~= "idle" and not Stale() then
 		onRead(state == "ready" and read or nil, state)
 		return
 	end
@@ -562,6 +578,7 @@ end
 ---@field name string
 ---@field title? string
 ---@field flags integer QuestieDB's active NPC flags
+---@field neutral? boolean true for a shared auctioneer, false for the player's faction
 ---@field spawns SPFNearbySpawn[] where it stands, on maps the zone tables place
 
 ---@class SPFNearbyObjectRow
@@ -577,10 +594,12 @@ end
 
 ---@class SPFNearbyQuestie
 ---@field Read fun(flags: string[], onRead: SPFNearbyQuestieAnswer)
+---@field Stale fun(): boolean
 ---@field State fun(): string
 
 ns.NearbyQuestie = {
 	Read = Read,
+	Stale = Stale,
 	State = function()
 		return state
 	end,

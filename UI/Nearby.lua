@@ -565,9 +565,10 @@ local function Read(read, outcome)
 	Notify()
 end
 
--- Starts the read, once: a saved read is assembled as it is, and a fresh one waits for Questie's own start.
+-- Starts the read, once for each side the player has been on: a saved read is assembled as it is, and a fresh one
+-- waits for Questie's own start.
 local function Build()
-	if state ~= "idle" then
+	if state ~= "idle" and not (state == "ready" and ns.NearbyQuestie.Stale()) then
 		return
 	end
 	state = "building"
