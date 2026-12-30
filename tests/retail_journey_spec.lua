@@ -22,6 +22,9 @@ local env = setmetatable({
 		function f:RegisterEvent(event)
 			self[event] = true
 		end
+		function f:UnregisterEvent(event)
+			self[event] = nil
+		end
 		f.RegisterUnitEvent = f.RegisterEvent
 		function f:UnregisterAllEvents()
 			for k, v in pairs(self) do
@@ -174,7 +177,25 @@ pin.position.x = secret
 event("USER_WAYPOINT_UPDATED")
 assert(ns.JourneyGoal() == goal, "a restricted pin cannot replace the last readable destination")
 login()
-assert(ns.JourneyGoal() == goal, "reload restores a destination")
+event("PLAYER_ENTERING_WORLD")
+assert(ns.JourneyGoal() == goal, "reload keeps a destination while its pin is restricted")
+login()
+local manual = spot(-8800, 600)
+ns.StartJourney(manual)
+pin.position.x = 0.5
+event("PLAYER_ENTERING_WORLD")
+assert(ns.JourneyGoal() == manual, "a pin becoming readable must not replace a new destination")
+ns.StartJourney(goal)
+pin = nil
+login()
+event("PLAYER_ENTERING_WORLD")
+assert(not ns.HasJourney() and not ns.charDB.retailGoal, "reload kept a journey to a removed pin")
+ns.StartJourney(spot(-8800, 600))
+login()
+event("PLAYER_ENTERING_WORLD")
+assert(ns.HasJourney(), "a manual destination survives reload without a pin")
+pin = { uiMapID = 84, position = { x = 0.5, y = 0.5 } }
+event("USER_WAYPOINT_UPDATED")
 pin = nil
 event("USER_WAYPOINT_UPDATED")
 assert(not ns.HasJourney(), "removing a pin stops its journey")

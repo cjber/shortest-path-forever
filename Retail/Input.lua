@@ -129,11 +129,19 @@ function ns.RetailInput(chatOpen)
 	}) do
 		events:RegisterEvent(event)
 	end
-	events:SetScript("OnEvent", function(_, event, button)
+	events:SetScript("OnEvent", function(self, event, button)
 		if event == "PLAYER_LOGIN" then
 			pin = Pin()
 			quest = Read(C_SuperTrack.GetSuperTrackedQuestID())
-		elseif event == "USER_WAYPOINT_UPDATED" then
+			-- A saved journey can outlive its pin. Wait for the first world entry to confirm removal.
+			local goal = ns.JourneyGoal()
+			if goal and goal.source == "pin" then
+				self:RegisterEvent("PLAYER_ENTERING_WORLD")
+			end
+		elseif event == "USER_WAYPOINT_UPDATED" or event == "PLAYER_ENTERING_WORLD" then
+			if event == "PLAYER_ENTERING_WORLD" then
+				self:UnregisterEvent(event)
+			end
 			local nextPin = Pin()
 			if nextPin == nil then
 				return
@@ -146,7 +154,8 @@ function ns.RetailInput(chatOpen)
 					ns.PlayerClear()
 				end
 			elseif
-				ns.db.journey
+				event == "USER_WAYPOINT_UPDATED"
+				and ns.db.journey
 				and ns.db.mapPinRoutes
 				and (not previous or previous.id ~= pin.id or previous.x ~= pin.x or previous.y ~= pin.y)
 			then
