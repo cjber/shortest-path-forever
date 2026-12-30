@@ -913,13 +913,23 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 		return nil, "nodata"
 	end
 	local swim, blend = waterPrice(st, waterCost)
-	local sk, sc = pointNode(st, from)
-	local gk, gc = pointNode(st, to)
+	local sk, gk = locate(st, from.x, from.y), locate(st, to.x, to.y)
 	if not sk or not gk then
 		return nil, "outside"
 	end
+	-- Held before pointNode decodes them, so no concurrent job evicts them mid-decode. It can choose a neighbour at a
+	-- seam, which is held as well.
 	if not costOnly then
 		Grid.Hold(job, st, sk)
+		Grid.Hold(job, st, gk)
+	end
+	local sc, gc
+	sk, sc = pointNode(st, from)
+	if not costOnly then
+		Grid.Hold(job, st, sk)
+	end
+	gk, gc = pointNode(st, to)
+	if not costOnly then
 		Grid.Hold(job, st, gk)
 	end
 	if not sc or not gc then
