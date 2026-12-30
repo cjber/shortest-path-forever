@@ -2100,8 +2100,13 @@ end
 local function snap(st, k, lc, x, y, h)
 	local C, cs = st.C, st.cs
 	local lx, ly = floor(lc / C), lc % C
-	local best, bestCost, any, anyCost
+	local best, bestCost, any, anyCost, own
 	for r = 0, SNAP do
+		-- A bare cell can borrow a neighbouring surface at the endpoint's height. A ledge
+		-- on another level cannot bridge a gap. Heightless map clicks still search farther.
+		if r == 2 and h ~= nil and not best then
+			return own
+		end
 		if best and (r - 1) * cs > bestCost then
 			break
 		end
@@ -2126,6 +2131,9 @@ local function snap(st, k, lc, x, y, h)
 					end
 				end
 			end
+		end
+		if r == 0 then
+			own = any
 		end
 	end
 	return best or any

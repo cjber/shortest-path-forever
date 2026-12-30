@@ -575,13 +575,64 @@ local function connections(st, tree, k)
 	return edges, reals
 end
 
-local function pointNode(st, point)
-	local k, node = locate(st, point.x, point.y)
+-- A bare cell at a seam can stand on ground one step into the next tile. Node numbers
+-- are local to a cluster, so keep the chosen cluster with the node, including in batches.
+local function pointNode(st, point, localOnly)
+	local x, y, z = point.x, point.y, point.z
+	local k, cell = locate(st, x, y)
 	if not k then
 		return nil, nil, "outside"
 	end
-	node = snap(st, k, node, point.x, point.y, point.z)
-	return k, node, not node and "offmesh" or nil
+	local node = snap(st, k, cell, x, y, z)
+	if node or localOnly or not z then
+		return k, node, not node and "offmesh" or nil
+	end
+	local bestK, bestNode, bestCost
+	for dx = -1, 1 do
+		for dy = -1, 1 do
+			local nk, nc = locate(st, x + dx * st.cs, y + dy * st.cs)
+			if nk and nk ~= k then
+				local n, gap = standing(st, nk, nc, z, x, y)
+				if n and gap <= ZTOL then
+					local sx, sy = spot(st, nk, n)
+					local cost = sqrt((st.x0 + sx * st.cs - x) ^ 2 + (st.y0 + sy * st.cs - y) ^ 2) + 2 * gap
+					if not bestCost or cost < bestCost then
+						bestK, bestNode, bestCost = nk, n, cost
+					end
+				end
+			end
+		end
+	end
+	if bestNode then
+		return bestK, bestNode
+	end
+	return k, nil, "offmesh"
+end
+
+-- Resolve boundary targets once when grouping them. Interior targets keep their lazy
+-- grid decode until the search actually reaches their cluster.
+local function targetLookup(st)
+	local seams = {}
+	return function(point, needNode)
+		local hit = seams[point]
+		if hit then
+			return hit.k, hit.node
+		end
+		local k, cell = locate(st, point.x, point.y)
+		if k and point.z then
+			local C = st.C
+			local i, j = floor(cell / C), cell % C
+			if i == 0 or j == 0 or i == C - 1 or j == C - 1 then
+				local cluster, node = pointNode(st, point)
+				seams[point] = { k = cluster, node = node }
+				return cluster, node
+			end
+		end
+		if needNode then
+			return pointNode(st, point)
+		end
+		return k
+	end
 end
 
 -- Fixed places recur in both batches and in later journeys. Keep their small entrance-cost vectors and only the
@@ -862,8 +913,8 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 		return nil, "nodata"
 	end
 	local swim, blend = waterPrice(st, waterCost)
-	local sk, sc = locate(st, from.x, from.y)
-	local gk, gc = locate(st, to.x, to.y)
+	local sk, sc = pointNode(st, from)
+	local gk, gc = pointNode(st, to)
 	if not sk or not gk then
 		return nil, "outside"
 	end
@@ -871,7 +922,6 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 		Grid.Hold(job, st, sk)
 		Grid.Hold(job, st, gk)
 	end
-	sc, gc = snap(st, sk, sc, from.x, from.y, from.z), snap(st, gk, gc, to.x, to.y, to.z)
 	if not sc or not gc then
 		return nil, "offmesh"
 	end
@@ -1432,8 +1482,9 @@ end
 -- Link places only in clusters the reverse search visits. Exhausting the frontier proves the entrance unreachable.
 local function groundReachability(st, swim, targets, roads)
 	local places, seeds = {}, {}
+	local targetAt = targetLookup(st)
 	for _, point in ipairs(targets) do
-		local k = locate(st, point.x, point.y)
+		local k = targetAt(point)
 		if k then
 			if not places[k] then
 				places[k] = {}
@@ -1458,7 +1509,7 @@ local function groundReachability(st, swim, targets, roads)
 			if list then
 				places[k] = nil
 				for _, point in ipairs(list) do
-					local _, node = pointNode(st, point)
+					local _, node = targetAt(point, true)
 					if node then
 						local _, ends = connectPoint(st, swim, k, node, point, false, nil, false)
 						for seed in pairs(ends) do
@@ -1509,6 +1560,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 	if not st then
 		return failed("nodata")
 	end
+	local targetAt = targetLookup(st)
 	local sk, sc, reason = pointNode(st, from)
 	if not sc then
 		return failed(reason)
@@ -1517,7 +1569,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 		job.valid, job.sourceCluster, job.sourceNode = true, sk, sc
 		for i, point in ipairs(targets) do
 			if point.x == from.x and point.y == from.y then
-				local k, node = pointNode(st, point)
+				local k, node = targetAt(point, true)
 				if k == sk and node == sc then
 					costs[i] = 0
 					job.revision = job.revision + 1
@@ -1540,7 +1592,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 	local linked = {}
 	local function link(i, k)
 		if linked[i] == nil then
-			local _, node = pointNode(st, targets[i])
+			local _, node = targetAt(targets[i], true)
 			if node then
 				-- A forward batch costs a walk into each target, so a drop is not climbed to reach it; a reverse batch
 				-- costs a walk out of it, and its meeting point is whatever reaches `from`.
@@ -1562,7 +1614,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 	local heldKeys, heldValues, heldSize = hk, hv, hn
 	hk, hv, hn = {}, {}, 0
 	for i, point in ipairs(targets) do
-		if costs[i] == nil and locate(st, point.x, point.y) == sk then
+		if costs[i] == nil and targetAt(point) == sk then
 			local target = link(i, sk)
 			local colocated = point.x == from.x and point.y == from.y
 			for _, a in ipairs(target and starts or {}) do
@@ -1608,7 +1660,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 	end
 	local clusters, links, dist, real, closed, left = {}, {}, {}, {}, {}, #targets
 	for i, point in ipairs(targets) do
-		local k = locate(st, point.x, point.y)
+		local k = targetAt(point)
 		if costs[i] ~= nil then
 			left = left - 1
 		elseif k then
@@ -2219,12 +2271,12 @@ function Path.ReuseMany(job, point, sliced)
 	if not st then
 		return false
 	end
-	if Grid.locate(st, point.x, point.y) ~= job.sourceCluster then
-		return false
-	end
 	if sliced then
 		local k, node = pointNode(st, point)
 		return k == job.sourceCluster and node == job.sourceNode
+	end
+	if Grid.locate(st, point.x, point.y) ~= job.sourceCluster then
+		return false
 	end
 	-- Asked in the caller's frame, where the client may be inside a C call no yield crosses (#803): only a decoded
 	-- cluster answers, since decoding one whole is a frame spike. The player's own cluster is normally decoded (Floor
@@ -2232,7 +2284,7 @@ function Path.ReuseMany(job, point, sliced)
 	if not Grid.Ready(st, job.sourceCluster) then
 		return false
 	end
-	local k, node = Grid.Quiet(pointNode, st, point)
+	local k, node = Grid.Quiet(pointNode, st, point, true)
 	return k == job.sourceCluster and node == job.sourceNode
 end
 
