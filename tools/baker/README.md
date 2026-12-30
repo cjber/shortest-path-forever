@@ -186,7 +186,10 @@ The entrance graph and the local grid both use the same whole-yard price for a l
 a `[` after the base masks introduces these prices. Base steps are indexed by node and direction.
 Floor steps share the order of the landing sets, with a symbol for clearance or the measured price.
 When a bend leaves the cell-wide strip around a step, one more symbol marks its widest turn on an
-8 by 8 grid centred between the cells. Drawing keeps the ends of a priced walk and shows that turn.
+8 by 8 grid centred between the cells. A doorway can also require a turn inside that strip. For a
+single bend between supported endpoints, the baker tests the surrounding grid positions and records
+the shortest one whose two legs are clear on the mesh. Drawing keeps the ends of a priced walk and
+shows its turn.
 
 A fall is stored only where the drop between its two standing points is clear of original collision. When the nodes'
 usual places put a ledge or floor in the way of a fall that is clear at its real ledge and landing, the generator

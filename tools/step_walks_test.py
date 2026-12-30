@@ -8,12 +8,15 @@ from tools.baker import gen_nav as nav
 
 
 class WalkTest(unittest.TestCase):
-    def measure(self, polys, links, points, pairs):
+    def measurements(self, polys, links, points, pairs):
         mesh = nav.step_walks
         faces, gates, _ = mesh.dry_mesh(polys, links, lambda i: i)
         with TemporaryDirectory() as directory:
             rows = mesh.search(nav, mesh.build(directory), faces, gates, points, pairs)
-            return [row[0] for row in rows]
+            return list(rows)
+
+    def measure(self, polys, links, points, pairs):
+        return [row[0] for row in self.measurements(polys, links, points, pairs)]
 
     def test_only_remove_a_direction_with_a_surviving_witness(self):
         # 0 can still reach 3 through 2. The only entrance into 1 must stay.
@@ -90,10 +93,18 @@ class WalkTest(unittest.TestCase):
             for a, b in ((u, u + 1), (u + 1, u)):
                 links.append((a, b, (8, 0), (8, 2 if level else 8)))
         points = [(4, 6, 10), (12, 6, 10), (4, 1, 10), (12, 1, 10), (4, 6, 0), (12, 6, 0)]
-        distances = self.measure(polys, links, points, [(0, 1), (1, 0), (2, 3), (4, 5)])
-        for yards in distances[:2]:
+        with patch.object(nav, "CS", 8):
+            rows = self.measurements(polys, links, points, [(0, 1), (1, 0), (2, 3), (4, 5)])
+        for i, (yards, _, dx, dy, _) in enumerate(rows[:2]):
             self.assertAlmostEqual(yards, 2 * math.hypot(4, 4), places=5)
-        self.assertEqual(distances[2:], [0, 0])
+            self.assertNotEqual((dx, dy), (0, 0), "missing doorway turn")
+            # Decode the lattice position as Path.lua does. The segment that crosses
+            # the wall at x=8 must pass through its two-yard opening.
+            x = 8 + (round(3.5 * (1 + (dx + points[i][0] - 8) / 8)) / 3.5 - 1) * 8
+            y = 4 + (round(3.5 * (1 + dy / 8)) / 3.5 - 1) * 8
+            crossing = y + (6 - y) * abs(x - 8) / max(x - 4, 12 - x)
+            self.assertTrue(0 <= crossing <= 2, crossing)
+        self.assertEqual([row[0] for row in rows[2:]], [0, 0])
 
     def test_uphill_and_downhill_are_separate_walks(self):
         pts = [(0, 0, 0), (16, 0, 16), (16, 8, 16), (0, 8, 0)]

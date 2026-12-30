@@ -254,6 +254,34 @@ double walk(Site a, Site b, double radius, vector<Point> &bends) {
     }
     return result;
 }
+// A bend inside the strip can still be the only way through a doorway.
+Point doorway(Site a, Site b, Point bend, double cs) {
+    Point mid = (a.centre + b.centre) * .5;
+    auto grid = [&](double delta) { return int(floor(3.5 * (1 + delta / cs))); };
+    int x = grid(bend.x - mid.x), y = grid(bend.y - mid.y);
+    double best = openSky;
+    Point turn{};
+    a.ceiling = a.f->enter(a.p, openSky);
+    b.ceiling = -openSky;
+    for (int i = max(0, x); i <= min(7, x + 1); ++i) {
+        for (int j = max(0, y); j <= min(7, y + 1); ++j) {
+            Point p = mid + Point{(i / 3.5 - 1) * cs, (j / 3.5 - 1) * cs};
+            for (auto anchor : {a, b}) {
+                Point off = p - anchor.centre;
+                if (max(abs(off.x), abs(off.y)) > cs * 63 / 128 || anchor.f->steep ||
+                    (anchor.f->nearest(p) - p).norm() > eps)
+                    continue;
+                Site via{anchor.f, p, {}, {}};
+                double span = (a.p - p).norm() + (b.p - p).norm();
+                if (span < best && straight(a, via) && straight(via, b)) {
+                    turn = p - a.centre;
+                    best = span;
+                }
+            }
+        }
+    }
+    return turn;
+}
 // One window per process. The Python side supplies the matched tile borders
 // and the ordered pairs of standing points. All native coordinates are floats.
 int main() {
@@ -330,6 +358,8 @@ int main() {
                 width = widthHere;
             }
         }
+        if (!turn.x && !turn.y && bends.size() == 1 && (a.p - a.stand).norm() == 0 && (b.p - b.stand).norm() == 0)
+            turn = doorway(a, b, bends.front(), cs);
         float row[] = {float(d), float((a.p - b.p).norm()), float(turn.x), float(turn.y),
                        float((a.p - a.stand).norm() + (b.p - b.stand).norm())};
         fwrite(row, sizeof(row), 1, stdout);
