@@ -78,6 +78,10 @@ def skip_masks(reader, count, value_width):
 def clearance_offset(reader, cells):
     floors = list(skip_masks(reader, reader.take(3), 3))
     bases = list(skip_masks(reader, reader.take(3), 0))
+    if reader.values[reader.pos : reader.pos + 1] == b"[":
+        reader.pos += 1
+        length = reader.take(3)
+        reader.pos += length
     overrides = reader.take(3)
     reader.pos += overrides
     layers = Counter(cell for cell, _ in floors)

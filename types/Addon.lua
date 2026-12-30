@@ -568,6 +568,8 @@ ShortestPathForeverCharDB = nil
 ---@field format? number 2 for a step mask plus one-way link records; 1 (absent) for symmetric links
 ---@field floorFormat? number encoding version for floor landing sets
 ---@field graphFormat? number encoding version for graph fields
+---@field graphX? number[] projected centres by column in hundredths of a yard
+---@field graphY? number[] projected centres by row in hundredths of a yard
 ---@field baseDegreeWidth? number base64 symbols per base-edge prefix count; absent means all edges are base
 ---@field degreeWidth? number base64 symbols per graph degree; absent for the original one-symbol maps
 ---@field steep? boolean graph cells spend flag 8 on steep ground; a step with a steep end goes downhill only

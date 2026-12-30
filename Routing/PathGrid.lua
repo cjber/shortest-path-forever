@@ -268,6 +268,8 @@ end
 -- two-way step like any other, not a fall or a teleport, so a line over it is no jump.
 local FREE = 2 ^ 27
 local WALK = 2 ^ 26
+-- Directed steps store clearance and the optional turn on the same decoded link as its yards.
+local UNCLEAR, NARROW, TURN = 2 ^ 28, 2 ^ 29, 2 ^ 30
 local WALK_MARK = 2048 -- added to a drop record's cost symbols when the link is a dry walk
 local DX = { [0] = 1, -1, 0, 0, 1, 1, -1, -1 }
 local DY = { [0] = 0, 0, 1, -1, 1, -1, 1, -1 }
@@ -437,7 +439,7 @@ end
 -- (lpos), and a record's node is a delta from the record before it, so both read the pair the bake linked.
 -- A step record's direction + 16 is taken as written: the bake's navmesh walk decided it where the steep test's
 -- stored heights would misread it (#1101), so the search skips that test for it. The link entry carries FREE.
-local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
+local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos, moves)
 	local C, N = st.C, st.C * st.C
 	local back, fmt = {}, st.fmt
 	local columns = byte(s, 1) == 58 -- packed format 4 floor prefix
@@ -449,8 +451,24 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 			into[node + 1] = { entry }
 		end
 	end
+	local details
 	local function link(node, dx, dy, layer, cost, both, free, target, walk)
 		local flag = (free and FREE or 0) + (walk and WALK or 0)
+		if details then
+			local code = B64[byte(s, details)]
+			details = details + 1
+			if code < 3 then
+				flag = code == 0 and UNCLEAR or code == 1 and NARROW or 0
+			else
+				cost, flag = code % 32, WALK
+				if cost == 31 then
+					cost, details = num(s, details, 2), details + 2
+				end
+				if code >= 32 then
+					flag, details = flag + TURN * (B64[byte(s, details)] + 1), details + 1
+				end
+			end
+		end
 		local entry = dx + 8 + 16 * (dy + 8) + 256 * (layer + 1) + 16384 * cost + flag
 		add(links, node, entry)
 		local cell = node < N and node or at[node + 1]
@@ -495,6 +513,30 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 			if not columns then
 				masks[node + 1] = num(s, pos, 2)
 				pos = pos + 2
+			end
+		end
+		-- A measured base move replaces its mask bit. Both searches then see exactly
+		-- one walk, with the same price, and a separate drop may still join the pair.
+		local endDetails
+		if byte(s, pos) == 91 then
+			details = pos + 4
+			pos = details + num(s, pos + 1, 3)
+			endDetails = pos
+			local priced, index = num(s, details, 3), 0
+			details = details + 3
+			for i = 1, priced do
+				if i % 64 == 0 then
+					slice()
+				end
+				local delta = B64[byte(s, details)]
+				details = details + 1
+				if delta == 63 then
+					delta, details = 63 + num(s, details, 3), details + 3
+				end
+				index = index + delta
+				local from, d = floor(index / 8), index % 8
+				moves[from + 1] = moves[from + 1] - directionBits[d]
+				link(from, DX[d], DY[d], 0, 0, false)
 			end
 		end
 		local implicit = st.D.floorFormat == 1
@@ -585,6 +627,8 @@ local function decodeLinks(st, k, val, z, at, links, s, pos, masks, last, lpos)
 			end
 			directedMask(base[i], columns and byte(s, baseMasks + i - 1) or masks[base[i] + 1])
 		end
+		assert(details == endDetails, "Invalid walking step stream")
+		details = nil
 		at_step = pos
 	else
 		local function readMask(node, bits, p)
@@ -751,7 +795,7 @@ local function landingCount(mask)
 	return n
 end
 
-local function decodeFloors(st, k, val, z, chunks)
+local function decodeFloors(st, k, val, z, chunks, moves)
 	local at, links = {}, {}
 	if not chunks then
 		return at, links, nil
@@ -800,7 +844,7 @@ local function decodeFloors(st, k, val, z, chunks)
 			end
 			node = node + 1
 		end
-		return at, links, decodeLinks(st, k, val, z, at, links, s, pos, masks, node, lpos)
+		return at, links, decodeLinks(st, k, val, z, at, links, s, pos, masks, node, lpos, moves)
 	end
 	local masks = st.fmt >= 2 and {} or nil
 	for _ = 1, num(s, 1, 3) do
@@ -906,7 +950,7 @@ local function decodeGrid(st, k)
 		local val, m = decodeDirectedGrid(s)
 		local z = {}
 		decodeHeights(st, val, z, height)
-		local at, links, back = decodeFloors(st, k, val, z, floors)
+		local at, links, back = decodeFloors(st, k, val, z, floors, m)
 		return val, m, z, at, links, back
 	end
 	local val, m = {}, {}
@@ -997,14 +1041,38 @@ local function decodeGrid(st, k)
 			end
 		end
 	end
-	local at, links, back = decodeFloors(st, k, val, z, floors)
+	local at, links, back = decodeFloors(st, k, val, z, floors, m)
 	return val, m, z, at, links, back
 end
 
 -- Lua 5.1 array slots occupy 16 bytes and grow by powers of two. Charge sparse floor/link hashes
 -- conservatively too; this is a memory ceiling across continents, not a cluster count estimate.
 local useClock, decodedKB, decodedCount = 0, 0, 0
-local function gridSize(val, at, links, back)
+-- Once decoded, link lists are read-only. Most repeats are single moves
+-- and pairs, including mirrors. Share them while counting this grid, then
+-- release the index. The cache still budgets each list at its full size.
+local function compactGrid(val, at, links, back)
+	local singles, doubles = {}, {}
+	local function share(rows, node, list)
+		local first = list[1]
+		local byLast, last = singles, first
+		if list[2] then
+			if list[3] then
+				return
+			end
+			byLast = doubles[first]
+			if not byLast then
+				byLast = {}
+				doubles[first] = byLast
+			end
+			last = list[2]
+		end
+		if byLast[last] then
+			rows[node] = byLast[last]
+		else
+			byLast[last] = list
+		end
+	end
 	local capacity = 1
 	while capacity < #val do
 		capacity = capacity * 2
@@ -1031,7 +1099,9 @@ local function gridSize(val, at, links, back)
 			bytes = bytes + 64 + #link
 		else
 			bytes = bytes + 128 + #link * 32
-			if node == "clearance" or node == "stands" then
+			if type(node) == "number" then
+				share(links, node, link)
+			elseif node == "clearance" or node == "stands" then
 				for _ in pairs(link) do
 					pause()
 					bytes = bytes + 64
@@ -1039,8 +1109,9 @@ local function gridSize(val, at, links, back)
 			end
 		end
 	end
-	for _, link in pairs(back or {}) do
+	for node, link in pairs(back or {}) do
 		pause()
+		share(back, node, link)
 		bytes = bytes + 128 + #link * 32
 	end
 	return bytes / 1024
@@ -1118,7 +1189,7 @@ local function grid(st, k)
 	if val == nil then
 		local m, z, at, links, back
 		val, m, z, at, links, back = decodeGrid(st, k)
-		local size = val and gridSize(val, at, links, back)
+		local size = val and compactGrid(val, at, links, back)
 		-- Decoding and sizing may yield; only complete grids are published to concurrent searches.
 		if st.val[k] ~= nil then
 			return grid(st, k)
@@ -1246,15 +1317,6 @@ for value = 0, 127 do
 	signedByte[value] = signed(value)
 end
 
-local function signedVarint(s, pos)
-	local value = byte(s, pos)
-	if value < 128 then
-		return signedByte[value], pos + 1
-	end
-	value, pos = varint(s, pos)
-	return signed(value), pos
-end
-
 local function perimeterCell(place, C)
 	if place < C then
 		return place
@@ -1329,9 +1391,27 @@ local function indexedEdges(st, k, s, rows, row, roads, out, wanted)
 		local offset = byte(s, offsets + e)
 		if wanted == nil or offset == wanted then
 			local target, walk, swim
-			target, targets = signedVarint(s, targets)
-			walk, walking = signedVarint(s, walking)
-			swim, swimming = signedVarint(s, swimming)
+			target = signedByte[byte(s, targets)]
+			if target then
+				targets = targets + 1
+			else
+				target, targets = varint(s, targets)
+				target = signed(target)
+			end
+			walk = signedByte[byte(s, walking)]
+			if walk then
+				walking = walking + 1
+			else
+				walk, walking = varint(s, walking)
+				walk = signed(walk)
+			end
+			swim = signedByte[byte(s, swimming)]
+			if swim then
+				swimming = swimming + 1
+			else
+				swim, swimming = varint(s, swimming)
+				swim = signed(swim)
+			end
 			local destCluster = k
 			local distance
 			if offset == 4 then
@@ -2314,7 +2394,24 @@ end
 -- outC, each landing's cost goes there too: 0 for a walked step, a drop's whole yards otherwise. pulled takes a dry
 -- base step whose centre line is not clear, unless water is beside it: the step is open, so the way round is inside its
 -- own two cells, and refusing it draws the walk off the navmesh more often than crossing it.
-local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, offCentre, outW, roomOnRise, pulled)
+local function neighbours(
+	st,
+	k,
+	node,
+	gx,
+	gy,
+	dx,
+	dy,
+	water,
+	outK,
+	outN,
+	outC,
+	offCentre,
+	outW,
+	roomOnRise,
+	pulled,
+	bends
+)
 	local tx, ty = gx + dx, gy + dy
 	if tx < 0 or ty < 0 or tx >= st.GX or ty >= st.GY then
 		return 0
@@ -2416,7 +2513,12 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 				local clear = true
 				if v and not water then
 					local wide = offCentre or (roomOnRise and st.z[tk][v + 1] > h)
-					clear = here ~= 2 and vt[v + 1] ~= 2 and not (d and dryBlocked(links, node, d, layer, wide))
+					local flags = floor(entry / UNCLEAR) % 4
+					clear = here ~= 2
+						and vt[v + 1] ~= 2
+						and flags ~= 1
+						and not (wide and flags == 2)
+						and not (d and dryBlocked(links, node, d, layer, wide))
 				end
 				if v and clear then
 					local distance = math.sqrt((entry % 16 - 8) ^ 2 + (floor(entry / 16) % 16 - 8) ^ 2) * st.cs
@@ -2428,6 +2530,9 @@ local function neighbours(st, k, node, gx, gy, dx, dy, water, outK, outN, outC, 
 						end
 						if outW then
 							outW[count] = floor(entry / WALK) % 2 == 1
+							if bends then
+								bends[count] = floor(entry / TURN)
+							end
 						end
 					end
 				end
@@ -2522,6 +2627,7 @@ end
 ---@field sx number[] -- where in global cells each entry stands: its cell's centre, or the stored standing point
 ---@field sy number[]
 ---@field z number[] -- surface height captured during refinement
+---@field bends table<number, number>? -- native turns on the 8 by 8 lattice, keyed by arrival index
 ---@field depth number[]? -- positive terrain cover for each entry on a map that records ceilings
 ---@field w number[] -- water entries up to each entry
 ---@field t number[] -- walking time up to each entry, in running yards
@@ -2955,7 +3061,7 @@ local function smooth(st, P, ends)
 	-- the walk's first i steps; boundary[i] counts cover changes and costed dry links among them.
 	local D, PK, PN = { 0 }, P.k, P.n
 	local depth, boundary = P.depth, { 0 }
-	local dk, dn, dc, dw = {}, {}, {}, {}
+	local dk, dn, dc, dw, turns = {}, {}, {}, {}, {}
 	for i = 2, n do
 		if i % 16 == 0 then
 			slice()
@@ -2963,7 +3069,7 @@ local function smooth(st, P, ends)
 		local ak, an, bk, bn = PK[i - 1], PN[i - 1], PK[i], PN[i]
 		local gx, gy = PX[i - 1], PY[i - 1]
 		local fell, walked, bent = false, false, false
-		for j = 1, neighbours(st, ak, an, gx, gy, PX[i] - gx, PY[i] - gy, true, dk, dn, dc, nil, dw) do
+		for j = 1, neighbours(st, ak, an, gx, gy, PX[i] - gx, PY[i] - gy, true, dk, dn, dc, nil, dw, nil, nil, turns) do
 			if dk[j] == bk and dn[j] == bn then
 				-- A costed link the bake marks as a dry walk is a step round a corner, not a fall or a teleport.
 				if dc[j] > 0 and not dw[j] then
@@ -2971,6 +3077,10 @@ local function smooth(st, P, ends)
 				else
 					walked = true
 					bent = bent or dc[j] > 0
+					if dc[j] > 0 and turns[j] and turns[j] > 0 then
+						P.bends = P.bends or {}
+						P.bends[i] = turns[j] - 1
+					end
 				end
 			end
 		end

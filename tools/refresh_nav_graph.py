@@ -72,6 +72,8 @@ def decode(source, fields, map_id):
     nav.FLOOR_VAL, nav.FLOOR_LAYER = bytearray(), bytearray()
     nav.FLOORS_OF, nav.FLOORS_AT = defaultdict(list), {}
     nav.LINKS, nav.LINKED_OF, nav.FREE = defaultdict(dict), defaultdict(list), set()
+    nav.STEP_YARDS, nav.TURNS = defaultdict(dict), defaultdict(dict)
+    nav.STANDS, nav.WALKS = defaultdict(dict), set()
     nav.TERRAIN = {}
     nav.WET_STEPS = defaultdict(set)
     nav.NARROW_STEPS = defaultdict(set)
@@ -91,6 +93,19 @@ def decode(source, fields, map_id):
             return [layer for layer in range(6) if layers & (1 << layer)]
         return [reader.take() for _ in range(reader.take(2))]
 
+    prices = []
+
+    def detail(node, direction, layer):
+        value = details.take()
+        yards = value % 32
+        if yards == 31:
+            yards = details.take(2)
+        if yards >= 3:
+            turn = details.take() if value >= 32 else None
+            prices.append((node, *direction, layer, yards, turn))
+        if yards != 2:
+            clearance.append((node, *direction, layer, yards == 1))
+
     def read_mask(reader, node, mask, overrides=None, ordinal=0):
         for d, (dx, dy) in directions.items():
             if not mask & (1 << d):
@@ -104,7 +119,10 @@ def decode(source, fields, map_id):
             else:
                 ordinal += 1
                 selected = overrides.pop(ordinal, [layer])
-            pending.extend((node, dx, dy, layer, None, False, False) for layer in selected)
+            for layer in selected:
+                pending.append((node, dx, dy, layer, None, False, False))
+                if details:
+                    detail(node, (dx, dy), layer)
         return ordinal
 
     for key, text in sorted(fields["grid"].items()):
@@ -178,6 +196,16 @@ def decode(source, fields, map_id):
                 local += reader.delta()
                 masks.append((global_node(k, local), reader.take(2)))
             overrides, ordinal = None, 0
+            details = None
+            if reader.values[reader.pos : reader.pos + 1] == b"[":
+                reader.pos += 1
+                length = reader.take(3)
+                details = Reader(fields["floor"][key][reader.pos : reader.pos + length].encode())
+                reader.pos += length
+                index = 0
+                for _ in range(details.take(3)):
+                    index += details.delta()
+                    detail(global_node(k, index // 8), directions[index % 8], 0)
             if implicit:
                 length = reader.take(3)
                 end = reader.pos + length
@@ -189,6 +217,7 @@ def decode(source, fields, map_id):
             for node, mask in masks:
                 ordinal = read_mask(reader, node, mask, overrides, ordinal)
             assert not overrides
+            assert not details or details.pos == len(details.values)
         else:
             for _ in range(reader.take(3)):
                 local += reader.delta()
@@ -205,7 +234,16 @@ def decode(source, fields, map_id):
             pending.append((global_node(k, local), dx, dy, layer, cost, False, False))
         local = 0
         if fmt == 4:
-            reader.skip_stands()
+            if reader.values[reader.pos : reader.pos + 1] == b"@":
+                reader.pos += 1
+                nodes = []
+                for _ in range(reader.take(3)):
+                    local += reader.delta()
+                    nodes.append(global_node(k, local))
+                xs = [reader.take() for _ in nodes]
+                for node, x in zip(nodes, xs, strict=True):
+                    nav.STANDS[k][node] = x, reader.take()
+                local = 0
             while reader.pos < len(reader.values):
                 local += reader.delta()
                 direction = reader.take()
@@ -221,6 +259,9 @@ def decode(source, fields, map_id):
 
     for node, dx, dy, layer, cost, both, free in pending:
         target = landing(node, dx, dy, layer)
+        if cost is not None and cost >= nav.WALK_MARK:
+            cost -= nav.WALK_MARK
+            nav.WALKS.add((node, target))
         nav.LINKS[node][target] = cost
         if free:
             nav.FREE.add((node, target))
@@ -231,6 +272,12 @@ def decode(source, fields, map_id):
     for node, dx, dy, layer, narrow in clearance:
         restrictions = nav.NARROW_STEPS if narrow else nav.WET_STEPS
         restrictions[nav.cluster_of_cell(node)].add((node, landing(node, dx, dy, layer)))
+    for node, dx, dy, layer, yards, turn in prices:
+        target = landing(node, dx, dy, layer)
+        k = nav.cluster_of_cell(node)
+        nav.STEP_YARDS[k][node, target] = yards
+        if turn is not None:
+            nav.TURNS[k][node, target] = turn
     for node in sorted(nav.LINKS):
         nav.LINKED_OF[nav.cluster_of_cell(node)].append(node)
     nav.ROAD_CELLS = nav.read_roads(map_id)
@@ -328,6 +375,9 @@ def main():
     fields["graph"] = {k + 1: text for k, text in nav.encode_map(nodes, edges, grid, cuts, collision=False)[0].items()}
     source = re.sub(r"^\t(?:degreeWidth|baseDegreeWidth|graphFormat) = \d+,\n", "", source, flags=re.M)
     source = re.sub(r"^\tformat = [34],$", r"\g<0>\n\tgraphFormat = 1,", source, flags=re.M)
+    source = re.sub(r"^\tgraph[XY] = .*\n", "", source, flags=re.M)
+    axes = "\n".join(nav.graph_coordinates(edges))
+    source = source.replace("\tgraphFormat = 1,", "\tgraphFormat = 1,\n" + axes)
     if "\tformat = 4," in source:
         source = source.replace("\tclimbChecked = true,\n", "")
     source = re.sub(r"-- (?:Graph generator|Graph input): .*\n", "", source)

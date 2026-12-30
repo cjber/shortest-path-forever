@@ -56,8 +56,13 @@ local function bakedWalk(ratios, at, swum, walked, blend, offroad, basis)
 end
 -- An edge's cost for choosing a route and its real yards: the walk the player's preference makes cheapest of the one
 -- baked at the default, the one strong offers above it, and below it the edge itself, off the road all the way.
-local function edgeRoad(ratios, strong, edge, swum, walked, blend, offroad)
-	local at = edge * 4
+local function edgeCost(adj, e, blend, ratios, strong, offroad)
+	local swum, walked = adj[e + 1], adj[e + 2]
+	if not ratios then
+		local yards = walked + (swum - walked) * blend
+		return yards, yards
+	end
+	local at = (e + 2) / 3 * 4
 	local choice, real = bakedWalk(ratios, at, swum, walked, blend, offroad, OFFROAD)
 	if strong and strong[at] then
 		local strongChoice, strongReal = bakedWalk(strong, at, swum, walked, blend, offroad, ROAD_MAX)
@@ -201,11 +206,11 @@ for mask = 0, 255 do
 	outgoing[mask], hasDirection[mask] = steps, directions
 end
 local function directedBaseSteps(m, C, u, ux, uy, reverse, visit)
+	local inside = ux > 0 and ux < C - 1 and uy > 0 and uy < C - 1
 	if reverse then
 		for d = 0, 7 do
 			local dx, dy = DX[d], DY[d]
-			local x, y = ux + dx, uy + dy
-			if x >= 0 and x < C and y >= 0 and y < C then
+			if inside or (ux + dx >= 0 and ux + dx < C and uy + dy >= 0 and uy + dy < C) then
 				local v = u + dx * C + dy
 				if hasDirection[m[v + 1]][opposite[d]] then
 					visit(v, d < 4 and 1 or SQRT2)
@@ -217,8 +222,7 @@ local function directedBaseSteps(m, C, u, ux, uy, reverse, visit)
 		for i = 1, #steps do
 			local d = steps[i]
 			local dx, dy = DX[d], DY[d]
-			local x, y = ux + dx, uy + dy
-			if x >= 0 and x < C and y >= 0 and y < C then
+			if inside or (ux + dx >= 0 and ux + dx < C and uy + dy >= 0 and uy + dy < C) then
 				visit(u + dx * C + dy, d < 4 and 1 or SQRT2)
 			end
 		end
@@ -344,8 +348,11 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 	local function relax(v, length, override, free)
 		local i = v + 1
 		local previous = stamp[i] == gen and g[i]
-		-- Every edge adds a nonnegative cost. This also rejects most back edges before testing their terrain.
-		if previous and previous <= gu then
+		-- The running distance is a lower bound before road and hazard weights.
+		-- Keep ties for the corner clearance comparison.
+		local entered = reverse and u or v
+		local step = override or length * cs * (val[entered + 1] == 2 and swim or 1)
+		if previous and previous < gu + step then
 			return
 		end
 		-- Forward walks u -> v; a reverse tree walks the stored edge the other way, v -> u, into the source. A step
@@ -369,8 +376,6 @@ local function search(st, k, swim, source, tree, goal, targets, left, roads, hz,
 		end
 		-- A step is charged for the cell it enters, whichever way the tree walks it: water, Follow roads and a
 		-- hazard profile's weight are all properties of that cell.
-		local entered = reverse and u or v
-		local step = override or length * cs * (val[entered + 1] == 2 and swim or 1)
 		local choice = step
 		if roadsOn or factor then
 			local base = entered < N and entered or at[entered + 1]
@@ -948,27 +953,36 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 			return nil, "unreachable"
 		end
 
-		-- Search from START to GOAL. The entrance-only search uses geometric priority.
-		-- Rounded graph edges and snapping must not let the heuristic overstate the remaining cost: a point can
-		-- snap to a surface up to SNAP cells from the cell centre the heuristic measures to, and a drop shortens a
-		-- fall to less than the cell-centre distance it replaces. Subtract that reach before scaling.
+		-- Encoded drops can cost less than their horizontal span. The baker shortens
+		-- the axes they cross so every graph step pays for its projected distance.
+		-- Legacy graphs without that certificate settle in order of cost.
+		local xs, ys = st.D.graphX, st.D.graphY
 		local goalCell = cellOf(st, gk, gc)
-		local goalX = x0 + (floor(gk / st.ny) * C + floor(goalCell / C) + 0.5) * cs
-		local goalY = y0 + (gk % st.ny * C + goalCell % C + 0.5) * cs
-		local lower = max(0, 1 - 0.5 / cs)
-		local margin = SNAP * SQRT2 * cs
+		local gx = xs and xs[floor(gk / st.ny) * C + floor(goalCell / C) + 1]
+		local gy = ys and ys[gk % st.ny * C + goalCell % C + 1]
+		local margin = 0
 		local function h(id)
-			local x, y = nodeXY(st, id)
-			local dx, dy = abs(x - goalX), abs(y - goalY)
+			if not xs or not ys or not gx or not gy then
+				return 0
+			end
+			local k = floor(id / 4096)
+			local cell = metadata(st, id)
+			local dx = abs(xs[floor(k / st.ny) * C + floor(cell / C) + 1] - gx)
+			local dy = abs(ys[k % st.ny * C + cell % C + 1] - gy)
 			local gap = dx > dy and dx + (SQRT2 - 1) * dy or dy + (SQRT2 - 1) * dx
-			return max(0, gap - margin) * lower
+			return max(0, gap / 100 - margin)
 		end
+		-- The last connector can include a snap or a local drop. Subtract the
+		-- largest overestimate at any goal entrance from every priority.
+		local excess = 0
+		for id, distance in pairs(target) do
+			excess = max(excess, h(id) - distance)
+		end
+		margin = excess
 		agen = agen + 1
 		local gen = agen
 		hn = 0
 		local g, distances, parent, stamp, closed = ag, areal, apar, astamp, aclosed
-		-- Encoded drops can cost less than their horizontal span. Settle the shared frontier by cost
-		-- so a cheaper approach can reach a landing before it closes.
 		local function relax(v, gv, rv, fromNode)
 			if stamp[v] ~= gen or gv < g[v] then
 				g[v], distances[v], parent[v], stamp[v] = gv, rv, fromNode, gen
@@ -981,6 +995,7 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 		if direct then
 			relax(GOAL, direct, directReal, START)
 		end
+		local checked = not st.steep or st.D.climbChecked
 		local found = false
 		local u, gu, ru
 		while hn > 0 do
@@ -1002,16 +1017,13 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 				local strong = strongRoads and Grid.roadEdges(st, u, true) or nil
 				for e = 1, #adj, 3 do
 					local v = adj[e]
-					if closed[v] ~= gen and climbNodes(st, u, v) then
-						nodesOf(st, floor(v / 4096))
-						local yards = adj[e + 2] + (adj[e + 1] - adj[e + 2]) * blend
-						local factor = hz and hazard(st, hz, u, v) or 1
-						if ratios then
-							local choice, yardsOnRoad =
-								edgeRoad(ratios, strong, (e + 2) / 3, adj[e + 1], adj[e + 2], blend, offroad)
-							relax(v, gu + choice * factor, ru + yardsOnRoad, u)
-						else
-							relax(v, gu + yards * factor, ru + yards, u)
+					if closed[v] ~= gen and (checked or climbNodes(st, u, v)) then
+						local choice, yards = edgeCost(adj, e, blend, ratios, strong, offroad)
+						-- Hazards can only increase a price. Skip looking up both
+						-- ends of an edge that cannot improve the arrival.
+						if stamp[v] ~= gen or gu + choice < g[v] then
+							local factor = hz and hazard(st, hz, u, v) or 1
+							relax(v, gu + choice * factor, ru + yards, u)
 						end
 					end
 				end
@@ -1249,25 +1261,45 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 	-- The pull chose whether each end is drawn through its end entry's centre: a start or goal segment that is not
 	-- clear detours that way, so the rest of the line holds as it was pulled.
 	local drawn = { 1 }
+	local points = { { map = map, x = from.x, y = from.y, z = from.z } }
+	local function draw(j, point)
+		local bend = P.bends and j == drawn[#drawn] + 1 and P.bends[j]
+		if bend then
+			-- A rounded turn can land across a cell boundary or on a different
+			-- storey. Keep it on the closer of this step's two surfaces, with
+			-- the same half-symbol inset used for standing points.
+			local x = (P.x[j - 1] + P.x[j] + 1) / 2 + floor(bend / 8) / 3.5 - 1
+			local y = (P.y[j - 1] + P.y[j] + 1) / 2 + bend % 8 / 3.5 - 1
+			local function onCell(i)
+				local cx, cy = P.x[i], P.y[i]
+				local bx = max(cx + 1 / 128, min(cx + 127 / 128, x))
+				local by = max(cy + 1 / 128, min(cy + 127 / 128, y))
+				return (x - bx) ^ 2 + (y - by) ^ 2, bx, by
+			end
+			local da, ax, ay = onCell(j - 1)
+			local db, bx, by = onCell(j)
+			local i = da <= db and j - 1 or j
+			if da <= db then
+				bx, by = ax, ay
+			end
+			drawn[#drawn + 1] = i
+			points[#points + 1] = { map = map, x = x0 + bx * cs, y = y0 + by * cs, z = P.z[i] }
+		end
+		drawn[#drawn + 1] = j
+		points[#points + 1] = point or { map = map, x = x0 + P.sx[j] * cs, y = y0 + P.sy[j] * cs, z = P.z[j] }
+	end
 	if startDetour and not (snappedGoal and n == 1) then
-		drawn[#drawn + 1] = 1
+		draw(1)
 	end
 	for i = 2, #keep - 1 do
-		drawn[#drawn + 1] = keep[i]
+		draw(keep[i])
 	end
 	-- Both ends on one node already pass through its centre once the start has detoured.
 	if goalDetour and not snappedGoal and not (startDetour and n == 1) then
-		drawn[#drawn + 1] = n
-	end
-	drawn[#drawn + 1] = n
-	local points = { { map = map, x = from.x, y = from.y, z = from.z } }
-	for i = 2, #drawn - 1 do
-		local j = drawn[i]
-		points[#points + 1] = { map = map, x = x0 + P.sx[j] * cs, y = y0 + P.sy[j] * cs, z = P.z[j] }
+		draw(n)
 	end
 	-- A steering caller needs a walkable end even when the requested point has no clear final segment.
-	points[#points + 1] = snappedGoal and { map = map, x = x0 + P.sx[n] * cs, y = y0 + P.sy[n] * cs, z = P.z[n] }
-		or { map = map, x = to.x, y = to.y, z = to.z }
+	draw(n, not snappedGoal and { map = map, x = to.x, y = to.y, z = to.z } or nil)
 	-- An end given without a height keeps its entry's ground, for the slope of the line to it.
 	points[1].ground = not points[1].z and P.z[1] or nil
 	points[#points].ground = not points[#points].z and P.z[n] or nil
@@ -1323,7 +1355,7 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 		local a, b = points[i - 1], points[i]
 		local under = ground[i == #points and not snappedGoal and n + 1 or drawn[i]]
 		local az, bz = a.z or a.ground, b.z or b.ground
-		if under and not a.jump and not a.depthCut then
+		if under and not a.jump and not a.depthCut and (i == #points or drawn[i] ~= drawn[i - 1]) then
 			local passed, z, low, high = 0, az, -math.huge, math.huge
 			for j = 1, #under + 1 do
 				local here = under[j] or { at = 1, z = bz }
@@ -1698,6 +1730,7 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 	for id, cost in pairs(seed) do
 		relax(id, cost, seedReal[id])
 	end
+	local checked = not st.steep or st.D.climbChecked
 	local u
 	while hn > 0 and left > 0 do
 		-- Until the popped node's outgoing edges are relaxed, its key still bounds the frontier.
@@ -1735,15 +1768,11 @@ local function runMany(map, from, targets, waterCost, reverse, job, hz)
 				end
 				for e = 1, #adj, 3 do
 					local v = adj[e]
-					if not closed[v] and climbNodes(st, reverse and v or u, reverse and u or v) then
-						local yards = adj[e + 2] + (adj[e + 1] - adj[e + 2]) * blend
-						local factor = hz and hazard(st, hz, u, v) or 1
-						if ratios then
-							local choice, yardsOnRoad =
-								edgeRoad(ratios, strong, (e + 2) / 3, adj[e + 1], adj[e + 2], blend, offroad)
-							relax(v, dist[u] + choice * factor, real[u] + yardsOnRoad)
-						else
-							relax(v, dist[u] + yards * factor, real[u] + yards)
+					if not closed[v] and (checked or climbNodes(st, reverse and v or u, reverse and u or v)) then
+						local choice, yards = edgeCost(adj, e, blend, ratios, strong, offroad)
+						if not dist[v] or dist[u] + choice < dist[v] then
+							local factor = hz and hazard(st, hz, u, v) or 1
+							relax(v, dist[u] + choice * factor, real[u] + yards)
 						end
 					end
 				end

@@ -71,7 +71,10 @@ class StoredGridTest(unittest.TestCase):
             "TERRAIN": {},
             "WET_STEPS": defaultdict(set),
             "NARROW_STEPS": defaultdict(set),
+            "TURNS": defaultdict(dict),
+            "STEP_YARDS": defaultdict(dict),
             "STANDS": defaultdict(dict),
+            "WALKS": set(),
             "ROAD_CELLS": {},
         }
         with ExitStack() as stack:
@@ -95,6 +98,8 @@ class StoredGridTest(unittest.TestCase):
                 ],
             )
             if fmt == 4:
+                nav.LINKS[8][nav.FLOORS_AT[12][-1]] = 19
+                nav.WALKS.add((8, nav.FLOORS_AT[12][-1]))
                 nav.LINKS[8][nav.FLOORS_AT[9][0]] = None
                 nav.LINKS[8][9] = None
                 nav.LINKS[nav.FLOORS_AT[9][0]][10] = None
@@ -107,6 +112,8 @@ class StoredGridTest(unittest.TestCase):
                 nav.NARROW_STEPS[0].add((8, nav.FLOORS_AT[9][0]))
                 nav.STANDS[0].update({8: (0, 63), nav.FLOORS_AT[9][0]: (32, 5)})
                 nav.WET_STEPS[0].update({(12, 16), (12, nav.FLOORS_AT[16][-1])})
+                nav.STEP_YARDS[0].update({(12, 16): 155, (12, nav.FLOORS_AT[16][-1]): 185})
+                nav.TURNS[0][12, nav.FLOORS_AT[16][-1]] = 27
             fields = {
                 name: {key + 1: text for key, text in entries.items()}
                 for name, entries in zip(
@@ -141,6 +148,10 @@ class StoredGridTest(unittest.TestCase):
 
             expected = adjacency(grid, cuts)
             original_fields = deepcopy(fields)
+            nav.STANDS.clear()
+            nav.WALKS.clear()
+            nav.STEP_YARDS.clear()
+            nav.TURNS.clear()
             restored, restored_cuts = decode(source, fields, 0)
             self.assertEqual(fields, original_fields)
             self.assertEqual(restored, grid)

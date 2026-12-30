@@ -43,6 +43,7 @@ from textwrap import wrap
 from typing import cast
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+import baker.step_walks as step_walks  # noqa: E402
 from baker.geometry import (
     centroid,
     clip_convex,
@@ -137,6 +138,8 @@ class Walk(float):
 FREE_STEP = "free"
 NARROW_STEP = "narrow"
 WET_STEP = "wet"
+STEP_YARDS = defaultdict(dict)  # directed mask steps with a measured running length
+TURNS = defaultdict(dict)  # furthest bend outside the cell-wide line, on an 8 by 8 lattice
 WET_STEPS = defaultdict(set)  # cluster -> steps without straight dry clearance
 NARROW_STEPS = defaultdict(set)  # cluster -> steps with only centre-line dry clearance
 LANES = 8  # points across a cell the walk round an obstacle may turn at (fall_points)
@@ -158,6 +161,8 @@ ROAD_CELLS = {}  # global cell -> road coverage (0 to 1) from Data/RoadCells.lua
 def configure(map_id, rows=None, cols=None):
     global MAP, TILES, ROWS, COLS, CX0, CY0, NX, NY, GW, GH, X0, Y0, ORD
     KINDS.clear()
+    STEP_YARDS.clear()
+    TURNS.clear()
     WET_STEPS.clear()
     NARROW_STEPS.clear()
     STANDS.clear()
@@ -1834,6 +1839,7 @@ def moves(g, grid, cuts, u, box, swim=SWIM):
     same grid, cuts and links, so the abstract graph cannot take a step the grid refuses or miss one it allows."""
     gx0, gx1, gy0, gy1 = box
     ux, uy = divmod(cell_of(u), GH)
+    prices = STEP_YARDS.get(cluster_of_cell(u), {})
     if u < GW * GH:
         for dx, dy, length in MOVES:
             vx, vy = ux + dx, uy + dy
@@ -1841,7 +1847,7 @@ def moves(g, grid, cuts, u, box, swim=SWIM):
                 continue
             if step_walkable(g, grid, cuts, ux, uy, vx, vy):
                 v = vx * GH + vy
-                yield v, length * CS * (swim if grid[v] == 2 else 1)
+                yield v, prices.get((u, v), length * CS * (swim if grid[v] == 2 else 1))
     for v, cost in sorted(LINKS.get(u, {}).items()):
         vx, vy = divmod(cell_of(v), GH)
         if gx0 <= vx <= gx1 and gy0 <= vy <= gy1:
@@ -1851,7 +1857,7 @@ def moves(g, grid, cuts, u, box, swim=SWIM):
                 yield v, cost
             else:
                 length = math.sqrt(2) if vx != ux and vy != uy else 1.0
-                yield v, length * CS * (swim if value_of(grid, v) == 2 else 1)
+                yield v, prices.get((u, v), length * CS * (swim if value_of(grid, v) == 2 else 1))
 
 
 def trapped(grid, cuts, pocket):
@@ -2017,7 +2023,20 @@ def reset_floors():
     """Empty what assemble_floors fills, so the grid can be assembled again after a tile is rasterized afresh."""
     for a in (FLOOR_CELL, FLOOR_VAL, FLOOR_Z, FLOOR_LAYER):
         del a[:]
-    for d in (LINKS, FREE, WALKS, FLOORS_OF, LINKED_OF, FLOORS_AT, RASTER_AT, WET_STEPS, NARROW_STEPS, STANDS):
+    for d in (
+        LINKS,
+        FREE,
+        WALKS,
+        FLOORS_OF,
+        LINKED_OF,
+        FLOORS_AT,
+        RASTER_AT,
+        STEP_YARDS,
+        TURNS,
+        WET_STEPS,
+        NARROW_STEPS,
+        STANDS,
+    ):
         d.clear()
 
 
@@ -2217,7 +2236,7 @@ def grid_entrances(grid, cuts, jobs=1):
     def step_into(a, b, diagonal):
         """A base step's cost per weight, as the runtime charges it: the cell the step enters pays for its
         water, so the two directions of one pair can differ."""
-        length = CS * (math.sqrt(2) if diagonal else 1)
+        length = STEP_YARDS.get(cluster_of_cell(a), {}).get((a, b), CS * (math.sqrt(2) if diagonal else 1))
         return tuple(length * (weight if value_of(grid, b) == 2 else 1) for weight in WEIGHTS)
 
     def records(groups, k, other, axis):
@@ -2669,6 +2688,39 @@ def terrain_header():
     return ["-- " + first, *("--   " + line for line in rest)]
 
 
+def graph_axes(edges):
+    """Projected cell centres in hundredths of a yard. Each edge pays at least its projected octile span.
+
+    A drop can cost less than the distance between the two grid centres. Limit only the intervals it crosses,
+    using the cheaper of the two rounded graph prices. All water prices interpolate between these endpoints.
+    """
+    unit = math.floor(100 * CS)
+    xs, ys = [unit] * GW, [unit] * GH
+    for (u, v), costs in edges.items():
+        x, y = divmod(cell_of(u), GH)
+        a, b = divmod(cell_of(v), GH)
+        dx, dy = abs(a - x), abs(b - y)
+        span = max(dx, dy) + (math.sqrt(2) - 1) * min(dx, dy)
+        if span:
+            price = math.floor(100 * round(min(costs[:2])) / span)
+            if price < unit:
+                for axis, start, end in ((xs, x, a), (ys, y, b)):
+                    for i in range(min(start, end) + 1, max(start, end) + 1):
+                        axis[i] = min(axis[i], price)
+    for axis in (xs, ys):
+        axis[0] = 0
+        for i in range(1, len(axis)):
+            axis[i] += axis[i - 1]
+    return xs, ys
+
+
+def graph_coordinates(edges):
+    return [
+        f"\tgraph{axis} = {{ {', '.join(map(str, values))} }},"
+        for axis, values in zip("XY", graph_axes(edges), strict=True)
+    ]
+
+
 def emit(nodes, edges, grid, masks, out, name):
     graph, grids, heights, floors, terrains, components = encode_map(nodes, edges, grid, masks)
     lines = [
@@ -2707,6 +2759,7 @@ def emit(nodes, edges, grid, masks, out, name):
         f"\tzstep = {ZQ},",
         "\tformat = 4,",
         "\tgraphFormat = 1,",
+        *graph_coordinates(edges),
         "\tfloorFormat = 1,",
     ]
     for key, table in (
@@ -3094,12 +3147,32 @@ def encode_directed_floors(k, lnode):
     delta - 63(3). Drops follow as count(3), then [node(3), dx+8(1), dy+8(1), layer(1), cost(2)].
     Nodes that stand off their cell's centre follow as "@", count(3), their deltas, then an x(1) and a y(1)
     for each, in 64ths of a cell, naming the middle of that 64th. The section is left out when there are none.
+    When "[" follows the base masks, the next three symbols give the length of the step details.
+    First come count(3) base prices, each with a delta of node * 8 + direction. Layered details then follow
+    in mask landing order. A detail is 0 for no straight dry line, 1 for narrow, 2 for open, or yards with
+    31 escaping to two symbols. Bit 32 adds a turn(1) on an 8 by 8 lattice centred on the cell pair.
     An optional final stream of [node delta, direction(1), layer(1)] marks steps without a straight dry
     segment. A direction plus 8 marks steps with only centre-line clearance. The step stays in its mask.
     """
     floors = FLOORS_OF[k]
     out, landings, overrides, drops = [enc(len(floors), 3)], [], [], []
     ordinal, previous = 0, 0
+    prices, turns = STEP_YARDS.get(k, {}), TURNS.get(k, {})
+    wet, narrow = WET_STEPS.get(k, ()), NARROW_STEPS.get(k, ())
+    details = []
+
+    def detail(pair):
+        yards = prices.get(pair)
+        if yards is None:
+            details.append(enc(0 if pair in wet else 1 if pair in narrow else 2, 1))
+            return
+        bend = turns.get(pair)
+        details.append(enc(min(yards, 31) + (32 if bend is not None else 0), 1))
+        if yards >= 31:
+            details.append(enc(yards, 2))
+        if bend is not None:
+            details.append(enc(bend, 1))
+
     masks = defaultdict(dict)
     for u in LINKED_OF[k]:
         ux, uy = divmod(cell_of(u), GH)
@@ -3111,13 +3184,17 @@ def encode_directed_floors(k, lnode):
                 assert -8 <= dx <= 7 and -8 <= dy <= 7, (dx, dy)
                 drops.append((lnode(u), dx + 8, dy + 8, layer, drop_symbol(u, v, cost)))
             else:
-                masks[u].setdefault(DIRS[dx, dy], []).append(layer)
+                masks[u].setdefault(DIRS[dx, dy], []).append((layer, v))
 
     def emit_mask(u):
         nonlocal ordinal, previous
         slots = masks[u]
         out.append(enc(sum(1 << d for d in slots), 2))
-        for d, layers in sorted(slots.items()):
+        for d, targets in sorted(slots.items()):
+            layers = [layer for layer, _ in targets]
+            if prices:
+                for _, v in targets:
+                    detail((u, v))
             dx, dy, _ = MOVES[d]
             default = implicit_landing(k, u, dx, dy)
             if default is not None:
@@ -3150,6 +3227,22 @@ def encode_directed_floors(k, lnode):
         emit_delta(out, local - node)
         node = local
         emit_mask(n)
+    if prices:
+        base_steps = []
+        for u, v in prices:
+            if u == cell_of(u) and v == cell_of(v):
+                ux, uy = divmod(u, GH)
+                vx, vy = divmod(v, GH)
+                base_steps.append((lnode(u) * 8 + DIRS[vx - ux, vy - uy], u, v))
+        layers, details = details, [enc(len(base_steps), 3)]
+        last = 0
+        for index, u, v in sorted(base_steps):
+            emit_delta(details, index - last)
+            detail((u, v))
+            last = index
+        details.extend(layers)
+        out.append("[" + enc(sum(map(len, details)), 3))
+        out.extend(details)
     out.append(enc(sum(map(len, overrides)), 3))
     out.extend(overrides)
     out.extend(landings)
@@ -3168,6 +3261,8 @@ def encode_directed_floors(k, lnode):
     restrictions = []
     for pairs, flag in ((WET_STEPS, 0), (NARROW_STEPS, 8)):
         for u, v in pairs.get(k, ()):
+            if prices and ((u, v) in prices or u != cell_of(u) or v != cell_of(v)):
+                continue
             ux, uy = divmod(cell_of(u), GH)
             vx, vy = divmod(cell_of(v), GH)
             layer = FLOOR_LAYER[v - GW * GH] if v >= GW * GH else 0
@@ -3315,6 +3410,9 @@ def main():
     print(f"standing off centre: {sum(map(len, STANDS.values()))}", flush=True)
     phases["raster"] = time.perf_counter() - checkpoint
     checkpoint = time.perf_counter()
+    nav = sys.modules[__name__]
+    step_walks.price(nav, grid, masks, step_walks.windows(nav))
+    phases["walks"] = time.perf_counter() - checkpoint
     checkpoint = time.perf_counter()
     # The graph is built from the very links and cuts the grid is emitted with, so the two cannot disagree.
     nodes, edges = grid_hpa(grid, masks, jobs)

@@ -173,7 +173,20 @@ a y for each in 64ths of a cell. The generator picks the nearest such point to t
 to it, measured from the source floor inside the three voxels Recast keeps clear, and a surface whose anchor is
 walled off yields its place to an equal one that stands clear. Ground that reaches only part of a cell whose centre
 lies inside a hillside stores no point and makes no floor. `PathGrid.spot` gives the point to snapping, connectors
-and drawn waypoints, and no pulled segment passes through such a node. Step costs stay those of the cell grid.
+and drawn waypoints, and no pulled segment passes through such a node.
+
+Straight dry steps keep the grid length. For a step without a straight dry segment, the baker checks the
+two stored standing points on the native polygons, separately in each direction. A missing centre can
+project onto the same layer within its cell. The search follows clipped portals in the local bounding
+box, then pulls straight legs through them. Only the horizontal running yards count. A direction without
+a local dry walk can be removed when two surviving steps in the cluster still reach the same landing.
+Where that proof is missing, the original connection between the raster anchors remains.
+
+The entrance graph and the local grid both use the same whole-yard price for a longer walk. In format 4
+a `[` after the base masks introduces these prices. Base steps are indexed by node and direction.
+Floor steps share the order of the landing sets, with a symbol for clearance or the measured price.
+When a bend leaves the cell-wide strip around a step, one more symbol marks its widest turn on an
+8 by 8 grid centred between the cells. Drawing keeps the ends of a priced walk and shows that turn.
 
 A fall is stored only where the drop between its two standing points is clear of original collision. When the nodes'
 usual places put a ledge or floor in the way of a fall that is clear at its real ledge and landing, the generator
