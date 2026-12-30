@@ -20,11 +20,7 @@ local env = setmetatable({
 	end,
 }, { __index = _G })
 local ns = { core = dofile("tests/forever_core.lua").load(env, "ForeverCore", { "Core/SafeCall.lua" }) }
-for i, path in ipairs(dofile("tests/toc_fields.lua").load("ShortestPathForever.toc", "retail").files) do
-	if i > 2 then
-		setfenv(assert(loadfile(path)), env)("ShortestPathForever", ns)
-	end
-end
+dofile("tests/retail_planner.lua")(env, ns)
 
 local secret = setmetatable({}, {
 	__index = function()
@@ -130,6 +126,9 @@ assert(plan.legs[1].teleport.spell == mage and plan.legs[2].travel == "fly")
 assert(context.Places(first.teleports)[1].id == mage)
 assert(#context.Places(first.teleports, nil, "walking") == 0 and #options(nil, nil, "walking").teleports == 0)
 
+ns.db = { teleports = false, useHearthstone = true }
+none("turning off teleport spells removes the mage landing")
+ns.db = nil
 known[mage] = nil
 known[dungeon], usable[dungeon] = true, true
 cooldown.startTime, cooldown.duration, cooldown.isActive = 99, 2, true

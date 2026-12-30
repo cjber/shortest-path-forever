@@ -53,6 +53,18 @@ local category
 function ns.OpenSettings()
 	ForeverCore.OpenSettingsPanel(category:GetID())
 end
+
+local function RegisterCommands(handler)
+	SLASH_SHORTESTPATHFOREVER1 = "/path"
+	SLASH_SHORTESTPATHFOREVER2 = "/shortestpath"
+	SlashCmdList.SHORTESTPATHFOREVER = handler
+	if not ns.RetailSettings then
+		ShortestPathForever_OnAddonCompartmentClick = function()
+			ns.OpenSettings()
+		end
+	end
+end
+
 local function Perf()
 	local profiler, metrics = C_AddOnProfiler, Enum.AddOnProfilerMetric
 	if profiler and profiler.GetAddOnMetric and metrics and (not profiler.IsEnabled or profiler.IsEnabled()) then
@@ -204,10 +216,40 @@ ns.Init(function()
 		Settings.RegisterInitializer(page, Secure(Settings.CreateSliderInitializer)(setting, options, tooltip))
 	end
 
+	local function DistanceSlider(key, name, tooltip, minimum, maximum)
+		local setting = Settings.RegisterAddOnSetting(
+			page,
+			"ShortestPathForever_" .. key,
+			key,
+			ns.db,
+			Settings.VarType.Number,
+			name,
+			ns.Defaults[key]
+		)
+		settings[key] = setting
+		local options = Secure(Settings.CreateSliderOptions)(minimum, maximum, 5)
+		Label(options, function(value)
+			return ns.FormatDistance(value)
+		end)
+		Settings.RegisterInitializer(page, Secure(Settings.CreateSliderInitializer)(setting, options, tooltip))
+	end
 	-- A page or section in its own module (UI/SettingsMapMarks.lua, UI/SettingsGuides.lua) adds its rows through these
 	-- builders, so every row registers through the same secure initializer and ns.SetOption finds it.
 	---@type SPFSettingsRows
 	local rows = { Page = Page, Section = Section, Checkbox = Checkbox, Scale = Scale, Dropdown = Dropdown }
+	if ns.RetailSettings then
+		page = category
+		ns.RetailSettings(rows, Saving, DistanceSlider)
+		Settings.RegisterAddOnCategory(category)
+		RegisterCommands(function(message)
+			if message == "clear" then
+				ns.PlayerClear()
+			else
+				ns.OpenSettings()
+			end
+		end)
+		return
+	end
 	local function ResumeButton(label, resume)
 		Settings.RegisterInitializer(
 			page,
@@ -426,23 +468,6 @@ ns.Init(function()
 			.. L["It returns to the arrow when you leave the area or the stop changes."],
 		ns.ArrivalPinChanged
 	)
-	local function DistanceSlider(key, name, tooltip, minimum, maximum)
-		local setting = Settings.RegisterAddOnSetting(
-			page,
-			"ShortestPathForever_" .. key,
-			key,
-			ns.db,
-			Settings.VarType.Number,
-			name,
-			ns.Defaults[key]
-		)
-		settings[key] = setting
-		local options = Secure(Settings.CreateSliderOptions)(minimum, maximum, 5)
-		Label(options, function(value)
-			return ns.FormatDistance(value)
-		end)
-		Settings.RegisterInitializer(page, Secure(Settings.CreateSliderInitializer)(setting, options, tooltip))
-	end
 	DistanceSlider(
 		"arrivalDistance",
 		L["Arrival distance"],
@@ -863,9 +888,7 @@ ns.Init(function()
 		mountbound = ns.ResumeMountbound,
 	}
 	local resumeUsage = L["/path resume <guide> - resume restedxp, guidelime, openxp, dugi or mountbound"]
-	SLASH_SHORTESTPATHFOREVER1 = "/path"
-	SLASH_SHORTESTPATHFOREVER2 = "/shortestpath"
-	SlashCmdList.SHORTESTPATHFOREVER = function(message)
+	RegisterCommands(function(message)
 		-- TomTom's /way line, which works whether or not /way itself is free.
 		if ns.core.Report.Command(message) then
 			return
@@ -963,8 +986,5 @@ ns.Init(function()
 			return
 		end
 		ns.OpenSettings()
-	end
-	ShortestPathForever_OnAddonCompartmentClick = function()
-		ns.OpenSettings()
-	end
+	end)
 end)

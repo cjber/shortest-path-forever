@@ -181,7 +181,9 @@ function ns.UsableTeleports(now)
 	local current, ready, state = {}, {}, {}
 	local changed = false
 	for _, entry in ipairs(ns.Teleports) do
-		local to = entry.to or entry.bind and bind
+		ns.Path.Checkpoint()
+		local enabled = not ns.db or (entry.bind and ns.db.useHearthstone or not entry.bind and ns.db.teleports)
+		local to = enabled and (entry.to or entry.bind and bind)
 		if to and (entry.bind or ns.RetailFlightRegion(to)) and not (entry.item and hearth) then
 			local deadline, label
 			if entry.item then

@@ -181,7 +181,7 @@
 ---@class SPFSettingsMapMarks
 ---@field Register fun(rows: SPFSettingsRows)
 
----@alias SPFMode 'walk'|'flight'|'boat'|'zeppelin'|'lift'|'tram'|'portal'|'passage'|'teleport'
+---@alias SPFMode 'walk'|'fly'|'flight'|'boat'|'zeppelin'|'lift'|'tram'|'portal'|'passage'|'teleport'
 ---@alias SPFKind 'start'|'goal'|'dock'|'taxi'|'portal'|'teleport'
 ---@class SPFPoint
 ---@field map number
@@ -708,6 +708,7 @@ ShortestPathForeverPathData = nil
 ---@field to SPFPoint
 ---@field now number
 ---@field walkSpeed? number
+---@field grounded? boolean no takeoff at the current position
 ---@field flySpeed? number personal flight yards per second, absent when grounded
 ---@field flightRegion? fun(point: SPFPoint): number?, SPFPoint? replaces ground connectivity on Retail
 ---@field waterCost? number

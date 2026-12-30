@@ -90,6 +90,9 @@ local function WalkCost(options, a, b, index, region)
 			return 0, false
 		end
 		-- The pair loop checked equality. Two unknown regions would also compare equal.
+		if a.kind == "start" and options.grounded then
+			return nil
+		end
 		return region and options.flySpeed and Gap(a, b), false
 	end
 	local from = index[a.pointKey]
@@ -249,6 +252,9 @@ function Planner.Places(options)
 		end
 	end
 	for _, id in ipairs(Keys(options.portals or {})) do
+		if options.flightRegion then
+			ns.Path.Checkpoint()
+		end
 		local portal = options.portals[id]
 		if not portal.requires and Eligible(portal, options) then
 			-- Named from the portal itself: an end inside an instance such as the Deeprun Tram has no zone to fall
@@ -495,6 +501,9 @@ local function Solve(options, cache, check, weigh)
 			return masses[index] or (options.flightRegion and nodes[index].waypoint and -nodes[index].waypoint) or 0
 		end
 		for index = 3, #nodes do
+			if options.flightRegion then
+				check()
+			end
 			local map, mass = nodes[index].map, Group(index)
 			groups[map] = groups[map] or {}
 			local group = groups[map][mass] or {}
@@ -785,6 +794,9 @@ local function Solve(options, cache, check, weigh)
 				local canLeaveNode = assumeKnown or not flying or not nodes[node].undiscovered
 				learned = learned or (labels.edge[current] ~= nil and labels.edge[current].gossip == true)
 				for _, edge in ipairs(edges[node]) do
+					if options.flightRegion then
+						check()
+					end
 					local usesFlight = maxWalking and (flown or edge.mode == "flight")
 					local canLeave = canLeaveNode and (not maxWalking or edge.to ~= goal or usesFlight)
 					if edge.mode == "flight" and not assumeKnown then
@@ -1119,13 +1131,16 @@ local function Plan(options, job)
 	if job then
 		local checkpoint, count = ns.Path.Checkpoint, 0
 		weigh = checkpoint
-		check = function()
-			count = count + 1
-			if count >= CHECK_EVERY then
-				count = 0
-				checkpoint()
+		-- A Retail place can query live visibility conditions before the next
+		-- check. Only batch the cheaper fixed places on Forever.
+		check = options.flightRegion and checkpoint
+			or function()
+				count = count + 1
+				if count >= CHECK_EVERY then
+					count = 0
+					checkpoint()
+				end
 			end
-		end
 		if cache then
 			cache.busy = job
 		end

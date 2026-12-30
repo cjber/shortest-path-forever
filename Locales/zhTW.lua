@@ -39,9 +39,11 @@ L["Alerts"] = "提醒"
 L["Alliance"] = "聯盟"
 L["Applies when Adventure Guide displays RestedXP steps and Shortest Path provides the directions."] =
 	"當 Adventure Guide 顯示 RestedXP 步驟且 Shortest Path 提供導航時生效。" -- mt
+L["Arrive at %s"] = "抵達%s"
 L["Arriving at %s in %s"] = "抵達%s還需%s"
 L["Arrow label"] = "箭頭標籤" -- mt
 L["Arrow scale"] = "箭頭大小"
+L["Arrow size"] = "箭頭大小"
 L["Arrows"] = "箭"
 L["Arrows on the NPC's nameplate"] = "NPC姓名板上的箭頭"
 L["Auction house"] = "拍賣場"
@@ -117,8 +119,11 @@ L["Guidelime"] = "Guidelime"
 L["OpenXP guide"] = "OpenXP 攻略"
 L["Hides profession trainers and their supply vendors for professions this character has not learned."] =
 	"隱藏此角色未學習的職業的職業訓練師和販售該職業材料的商人。"
+L["Hold this key and click the world map."] = "按住此鍵並點擊世界地圖。"
 L["Horde"] = "部落"
 L["Hostile town: %s"] = "敵對城鎮：%s"
+L["Include known teleport spells and their cooldowns."] = "包括已學會的傳送法術及其冷卻時間。"
+L["Include your Hearthstone or Astral Recall."] = "包括爐石或星界傳送。"
 L["Innkeeper"] = "旅店老闆"
 L["Interface"] = "介面"
 L["Journey"] = "旅程"
@@ -156,6 +161,7 @@ L["On board to %s"] = "搭乘前往%s"
 L["On the world map and in Nearby services."] = "在世界地圖和附近服務中生效。"
 L["On the world map."] = "顯示在世界地圖上。"
 L["Only my professions"] = "僅我的職業"
+L["Only use a teleport when it saves at least this much time."] = "只在傳送至少節省這麼多時間時使用。"
 L["Only use the Hearthstone when it saves at least this much time."] =
 	"只在爐石至少節省這麼多時間時使用。"
 L["Open"] = "開啟"
@@ -170,6 +176,8 @@ L["Route to your map pin"] = "前往你的地圖標記"
 L["Shortest Path's arrow"] = "Shortest Path 的箭頭" -- mt
 L["Shortest Path pins and route lines on the world map."] = "世界地圖上的 Shortest Path 圖釘與路線。" -- mt
 L["Show Shortest Path marks"] = "顯示 Shortest Path 標記" -- mt
+L["Start a journey when you place a map pin."] = "放置地圖標記時開始旅程。"
+L["Start a journey when you super-track a quest."] = "聚焦任務時開始旅程。"
 L["Starts a journey when you place the game's map pin. The journey key still works when this is off."] =
 	"放置遊戲的地圖標記時開始旅程。關閉此選項後仍可使用旅程按鍵。"
 L["The travel action will update after combat."] = "旅行動作將在戰鬥結束後更新。"
@@ -177,6 +185,7 @@ L["Rides to spend less time walking through %s (level %s)"] =
 	"搭乘交通工具以減少在%s（等級%s）內步行的路程"
 L["Walk less in zones with a minimum level 5 or more above yours, and less still the higher it is, even at your destination."] =
 	"盡量縮短在最低等級比你高至少5級的區域內步行的路程，等級越高越少走，即使目的地也在該區域內。" -- mt
+L["Turn off to clear your journey and stop planning."] = "關閉後會清除旅程並停止規劃。"
 L["Turn the world map to %s to see it."] = "將世界地圖切換到%s查看。" -- mt
 L["Other Faction's Routes"] = "另一陣營的航線"
 L["Plan journey"] = "規劃旅程"
@@ -191,6 +200,7 @@ L["Plan journeys to OpenXP's current guide step. OpenXP's arrow steps aside whil
 L["Play a sound when you reach the goal"] = "抵達目標時播放音效"
 L["Play a sound with alerts"] = "提醒時播放音效"
 L["Plays even with the game in the background."] = "遊戲在背景時也會播放。"
+L["Point to the next step."] = "指向下一步。"
 L["Portal to %s"] = "前往%s的傳送門"
 L["Portal trainer"] = "傳送門訓練師"
 L["Portals"] = "傳送門"
@@ -227,6 +237,8 @@ L["Show the compass"] = "顯示羅盤"
 L["Show the flight to take"] = "顯示要搭乘的航班"
 L["Show Shortest Path's arrow and the game's navigation marker. TomTom's arrow has its own settings."] =
 	"顯示 Shortest Path 的箭頭和遊戲的導航標記。TomTom 的箭頭有自己的設定。" -- mt
+L["Show the remaining steps and travel time."] = "顯示剩餘步驟和旅行時間。"
+L["Show the route on the world map"] = "在世界地圖上顯示路線"
 L["Show the time left under the compass"] = "在羅盤下顯示剩餘時間"
 L["Show the way to your corpse"] = "顯示前往屍體的路"
 L["Shows over the nameplate of the NPC a Nearby services journey walks to."] =
@@ -237,6 +249,7 @@ L["Shows the arrow to drag anywhere; Shift-drag or the arrow keys nudge it. Righ
 	"顯示箭頭，可拖曳到任意位置；Shift拖曳或方向鍵微調。右鍵點擊使其復位。"
 L["Shows the compass to drag anywhere; Shift-drag or the arrow keys nudge it. Right-click it to put it back."] =
 	"顯示羅盤，可拖曳到任意位置；Shift拖曳或方向鍵微調。右鍵點擊使其復位。"
+L["Size of the direction arrow."] = "方向箭頭的大小。"
 L["Sizes boat, lift, tram and portal icons on the world map."] =
 	"調整世界地圖上船隻、升降梯、地鐵和傳送門圖示的大小。"
 L["Sizes flight master icons on the world map."] = "調整世界地圖上飛行管理員圖示的大小。"
@@ -396,8 +409,10 @@ L["Show minimap trail"] = "顯示小地圖路線" -- mt
 L["Draws the walking route on the minimap. With it off, the destination pin, arrow and tracker still guide you."] =
 	"在小地圖上繪製步行路線。關閉後，目的地標記、箭頭和追蹤器仍會為你指路。" -- mt
 L["Line to later stops"] = "通往後續地點的路線" -- mt
+L["Draw straight lines for flights."] = "用直線繪製飛行路線。"
 L["Draws the legs after the current stop, faded, on the world map. Off, only the current leg and the pins stay."] =
 	"在世界地圖上以淡色繪製目前路段之後的路段。關閉後只繪製目前路段，後續地點仍保留標記。" -- mt
+L["Go to the portal to %s"] = "前往通向%s的傳送門"
 L["Gold"] = "金色"
 L["White"] = "白色"
 L["Cyan"] = "青色"
@@ -515,6 +530,9 @@ L["Farming could not continue. Start a new tour when you are ready."] =
 	"無法繼續採集。準備好後請開始新的巡迴。" -- mt
 L["Arrival could not be confirmed. The farming tour has stopped."] = "無法確認到達。採集巡迴已停止。" -- mt
 L["Your journey changed. The farming tour has stopped."] = "你的旅程已改變。採集巡迴已停止。" -- mt
+L["No supported route to this destination."] = "沒有前往此目的地的支援路線。"
+L["No supported route. Showing the direction only."] = "沒有支援的路線。僅顯示方向。"
+L["No tracked destination is available."] = "沒有可用的追蹤目的地。"
 L["No walking route was found. The farming tour has stopped."] = "未找到步行路線。採集巡迴已停止。" -- mt
 L["Walking map data is unavailable. The farming tour has stopped."] =
 	"步行地圖資料無法使用。採集巡迴已停止。" -- mt
@@ -680,6 +698,8 @@ L["Shift-click: resume the RestedXP guide"] = "Shift+點擊：繼續 RestedXP �
 L["Follow FojjiCore's /way"] = "跟隨 FojjiCore 的 /way"
 L["While FojjiCore handles /way, each /way point it sets also starts a journey here. FojjiCore keeps its own arrow and waypoint list."] =
 	"當 FojjiCore 處理 /way 時，它設定的每個 /way 點也會在此開始一趟旅程。FojjiCore 保留自己的箭頭和路徑點清單。"
+L["Fly to the passage entrance"] = "飛往通道入口"
+L["Fly to the portal to %s"] = "飛往通向%s的傳送門"
 L["FojjiCore waypoint"] = "FojjiCore 路徑點"
 L["Set with FojjiCore's /way."] = "透過 FojjiCore 的 /way 設定。"
 L["Show ground trail"] = "顯示地面光跡"

@@ -40,8 +40,12 @@ end
 ---@field Spinner Frame
 ---@field mapDock? number
 ---@field blocks {key: number|string, title: string, rows: SPFRow[]}[]
-local ModuleMixin = { headerText = L["Boats"] }
+local ModuleMixin = { headerText = ns.RetailRead and L["Journey"] or L["Boats"] }
 local HEADER = { boat = L["Boats"], zeppelin = L["Boats"], lift = L["Lifts"], tram = L["Deeprun Tram"] }
+
+local function CorpseRun()
+	return ns.Corpse and ns.Corpse.Active()
+end
 
 local function HasDepartures()
 	return not not (module and (module.dockID or module.riding))
@@ -78,34 +82,36 @@ local function TrackerMenu(target, menu)
 	local kind = TargetKind(target)
 	if kind == "journey" then
 		menu:Primary(L["Guide me"], ns.ToggleJourneyGuide)
-		local hearth = menu:Action(L["Use Hearthstone"], ns.ToggleHearthstone)
-		-- Core returns its normal description, including the checkbox state used by its renderer.
-		hearth.kind, hearth.isSelected = "checkbox", ns.HearthstoneEnabled
-		if ns.RestedXPResumable() then
-			menu:Action(L["Resume RestedXP guide"], function()
-				return ns.ResumeRestedXP(), L["That guide has no step to follow."]
-			end)
-		end
-		if GuidelimeArrow then
-			menu:Action(L["Resume Guidelime guide"], function()
-				return ns.ResumeGuidelime(), L["That guide has no step to follow."]
-			end)
-		end
-		local openxp = OpenXP
-		if type(openxp) == "table" and type(openxp.API) == "table" and type(openxp.API.GetStep) == "function" then
-			menu:Action(L["Resume OpenXP guide"], function()
-				return ns.ResumeOpenXP(), L["That guide has no step to follow."]
-			end)
-		end
-		local viewer = DugisGuideViewer
-		if type(viewer) == "table" and viewer.DugisArrow then
-			menu:Action(L["Resume Dugi guide"], function()
-				return ns.ResumeDugi(), L["That guide has no step to follow."]
-			end)
+		if not ns.RetailRead then
+			local hearth = menu:Action(L["Use Hearthstone"], ns.ToggleHearthstone)
+			-- Core returns its normal description, including the checkbox state used by its renderer.
+			hearth.kind, hearth.isSelected = "checkbox", ns.HearthstoneEnabled
+			if ns.RestedXPResumable() then
+				menu:Action(L["Resume RestedXP guide"], function()
+					return ns.ResumeRestedXP(), L["That guide has no step to follow."]
+				end)
+			end
+			if GuidelimeArrow then
+				menu:Action(L["Resume Guidelime guide"], function()
+					return ns.ResumeGuidelime(), L["That guide has no step to follow."]
+				end)
+			end
+			local openxp = OpenXP
+			if type(openxp) == "table" and type(openxp.API) == "table" and type(openxp.API.GetStep) == "function" then
+				menu:Action(L["Resume OpenXP guide"], function()
+					return ns.ResumeOpenXP(), L["That guide has no step to follow."]
+				end)
+			end
+			local viewer = DugisGuideViewer
+			if type(viewer) == "table" and viewer.DugisArrow then
+				menu:Action(L["Resume Dugi guide"], function()
+					return ns.ResumeDugi(), L["That guide has no step to follow."]
+				end)
+			end
 		end
 		menu:Open(L["Show on map"], addonName, "journey")
 		-- A corpse run ends only when you live again.
-		if not ns.Corpse.Active() then
+		if not CorpseRun() then
 			menu:End(L["Clear journey"], ns.PlayerClear)
 		end
 		-- The journey block's own off-switch, the same as the setting: the arrow, pins and map line keep guiding (#991).
@@ -274,7 +280,7 @@ end
 ---@param title string
 ---@return string
 local function JourneyTitle(title)
-	if ns.Corpse.Active() then
+	if CorpseRun() then
 		return title
 	end
 	return ns.Art.FileMarkup(ns.GoalPinFile(), ICON_SIZE) .. " " .. title
@@ -320,7 +326,7 @@ local AVOID = {
 }
 
 local function TransportMenu(line, row)
-	if ns.Corpse.Active() then
+	if not ns.AvoidTransport or CorpseRun() then
 		return false
 	end
 	local _, rows, plan, first = ns.JourneyInfo()
@@ -371,11 +377,11 @@ function ModuleMixin:LayoutContents()
 			SetLineMark(line, RowMark(row))
 			SetPulse(line, row.warning == true)
 			if entry.key == "journey" then
-				local current = row.current and not ns.Corpse.Active()
+				local current = row.current and not CorpseRun()
 				-- Core's line takes the mouse but answers only the left button, so SPF sets its own OnMouseUp after.
 				Line.SetInteractive(line, {})
 				line:SetScript("OnMouseUp", function(_, button)
-					local farming = current and ns.IsFarmingJourney()
+					local farming = current and ns.IsFarmingJourney and ns.IsFarmingJourney()
 					if button == "RightButton" then
 						if TransportMenu(line, row) then
 							return
@@ -386,7 +392,7 @@ function ModuleMixin:LayoutContents()
 					elseif button ~= "LeftButton" then
 						return
 					end
-					if not current then
+					if not current or not ns.SkipJourneyStep then
 						return
 					end
 					-- A row's key counts from the step under way, so the step is the one under way when the menu
@@ -482,6 +488,12 @@ local function JourneyDistance(result, index)
 		return 0
 	end
 	local yards = path.yards
+	if leg.travel == "fly" then
+		local x, y, _, map = ns.JourneyPosition()
+		if x and map == leg.to.map then
+			return math.sqrt((x - leg.to.x) ^ 2 + (y - leg.to.y) ^ 2) + path.later
+		end
+	end
 	local active = leg.mode == "walk"
 		or leg.aboard
 		or (leg.route and ns.CurrentRide() == leg.route)
@@ -577,7 +589,7 @@ local function ShowClearButton(show)
 		button:SetPoint("RIGHT", module.Header.MinimizeButton, "LEFT", -2, 0)
 		button.tooltipTitle = L["Clear journey"]
 		button:SetScript("OnClick", function()
-			if ns.HasJourney() and not ns.Corpse.Active() then
+			if ns.HasJourney() and not CorpseRun() then
 				ns.PlayerClear()
 			end
 		end)
@@ -593,7 +605,7 @@ local function RefreshTracker(dockID, yards)
 		return
 	end
 	local rows, kind, title, blockKey, mapDock
-	if ns.db.tracker then
+	if ns.Timetable and ns.db.tracker then
 		local radius = module.dockID and 160 or 120
 		if not yards or yards > radius then
 			dockID = nil
@@ -601,7 +613,7 @@ local function RefreshTracker(dockID, yards)
 	else
 		dockID = nil
 	end
-	local riding = ns.db.tracker and ns.CurrentRide()
+	local riding = ns.Timetable and ns.db.tracker and ns.CurrentRide()
 	local journey = ns.HasJourney() and ns.db.journeyTracker ~= false
 	local instruction = journey and ns.GuideInstruction and ns.GuideInstruction() or nil
 	local second = (dockID or riding or journey) and math.floor(GetTime()) or 0
@@ -612,7 +624,7 @@ local function RefreshTracker(dockID, yards)
 		and module.riding == riding
 		and module.second == second
 		and module.journeyVersion == ns.journeyVersion
-		and module.sightingVersion == ns.Timetable.Version()
+		and module.sightingVersion == (ns.Timetable and ns.Timetable.Version())
 		and module.tracker == ns.db.tracker
 		and module.otherFaction == ns.db.otherFaction
 		and module.journeyTracker == ns.db.journeyTracker
@@ -622,7 +634,7 @@ local function RefreshTracker(dockID, yards)
 		return
 	end
 	module.riding, module.second = riding, second
-	module.journeyVersion, module.sightingVersion = ns.journeyVersion, ns.Timetable.Version()
+	module.journeyVersion, module.sightingVersion = ns.journeyVersion, (ns.Timetable and ns.Timetable.Version())
 	module.tracker, module.otherFaction = ns.db.tracker, ns.db.otherFaction
 	module.journeyTracker, module.metres = ns.db.journeyTracker, ns.db.metres
 	module.guideInstruction = instruction
@@ -647,7 +659,7 @@ local function RefreshTracker(dockID, yards)
 	if not journey then
 		journeyTitle = nil
 	end
-	ShowClearButton(journeyTitle ~= nil and not ns.Corpse.Active())
+	ShowClearButton(journeyTitle ~= nil and not CorpseRun())
 	if journeyTitle then
 		for _, row in ipairs(journeyRows or {}) do
 			if row.mode then
@@ -704,7 +716,11 @@ local function RefreshTracker(dockID, yards)
 end
 
 function ns.RefreshTracker()
-	RefreshTracker(ns.NearestDock())
+	if ns.Timetable then
+		RefreshTracker(ns.NearestDock())
+	else
+		RefreshTracker()
+	end
 end
 
 function ns.SetTrackerHeight(value)
@@ -749,7 +765,9 @@ ns.Init(function()
 	module.Spinner:SetSize(16, 16)
 	module.Spinner:Hide()
 	module.section = ModuleMixin.headerText
-	ns.Timetable.OnChange(ns.RefreshTracker)
-	ns.OnTravelTick(RefreshTracker)
+	if ns.Timetable then
+		ns.Timetable.OnChange(ns.RefreshTracker)
+		ns.OnTravelTick(RefreshTracker)
+	end
 	ns.RefreshTracker()
 end)

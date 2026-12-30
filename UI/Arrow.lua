@@ -433,7 +433,7 @@ local function Update(elapsed)
 	end
 	local moved = x ~= frame.x or y ~= frame.y or map ~= frame.map or facing ~= frame.facing
 	-- The slow poll detects mouse turns, passive transport motion and sight opening when terrain is decoded.
-	local markerShown = not bearingOnly and NativeMarkerShown()
+	local markerShown = not ns.RetailRead and not bearingOnly and NativeMarkerShown()
 	local direct = bearingOnly or ns.db.arrowDirect == true
 	ns.AdvanceGuide()
 	if revision ~= updating then
@@ -1317,6 +1317,9 @@ end
 -- Casting needs an action rather than a bearing, shown in the arrow's usual place.
 ---@param teleport? SPFTeleportPlace
 function ns.PointCastPrompt(teleport)
+	if not ns.CastButton then
+		return
+	end
 	castTarget = teleport
 	NotifyLead()
 	ns.CastButton.Shows(ns.CastPromptShown() and teleport or nil)

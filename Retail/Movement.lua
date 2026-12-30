@@ -106,6 +106,7 @@ local function HasFlyer(ids, steadyOnly)
 		return false
 	end
 	for _, id in ipairs(ids) do
+		ns.Path.Checkpoint()
 		if canaccessvalue(id) and type(id) == "number" then
 			local _, _, _, _, _, _, _, restricted, faction, hidden, collected, _, steady =
 				C_MountJournal.GetMountInfoByID(id)

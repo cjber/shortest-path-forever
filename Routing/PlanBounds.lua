@@ -45,6 +45,9 @@ function PlanBounds.Lower(topology, edges, goal, options, check)
 	local added = {}
 	for from, adjacent in ipairs(edges) do
 		for i = topology.counts[from] + 1, #adjacent do
+			if options.flightRegion then
+				check()
+			end
 			local edge = adjacent[i]
 			local list = added[edge.to] or {}
 			added[edge.to] = list
