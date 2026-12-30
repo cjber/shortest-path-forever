@@ -89,6 +89,15 @@ driver.fire("PLAYER_ENTERING_WORLD")
 assert(waits() == 0, "a later loading screen is not a reload")
 ns.ClearJourney()
 
+-- A clicked spot's height stays a guess across the reload.
+keep({ map = 1, x = 2000, y = 0, z = 20, guessed = true })
+reload()
+driver.fire("PLAYER_ENTERING_WORLD")
+runTimers()
+assert(ns.JourneyGoal().guessed == true, "the goal's height is still a guess")
+assert(ns.charDB.journey.guessed == true, "and is kept as one again")
+ns.ClearJourney()
+
 -- Too old, turned off, Journeys off, or another journey first: forgotten, never started.
 local function resumes(setup)
 	keep({ map = 1, x = 2000, y = 0 })

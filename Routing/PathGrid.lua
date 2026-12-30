@@ -2122,11 +2122,15 @@ end
 
 -- The node an endpoint stands on: within SNAP cells, the surface with the least distance plus twice the height gap,
 -- preferring those within ZTOL of its height; a point off every surface (in a lift shaft, mid-jump, deep under water)
--- takes the least of the same cost among all surfaces.
-local function snap(st, k, lc, x, y, h)
+-- takes the least of the same cost among all surfaces. A known height counts only surfaces the map covers the way
+-- to, and never trades one of its own height across a gap for a ledge over or under it. A guessed height
+-- (SPFPoint.guessed) takes the nearest surface even across a gap: the click may be on a wall or a map margin, where the
+-- covered ground can be an island no walk reaches.
+local function snap(st, k, lc, x, y, h, guessed)
 	local C, cs = st.C, st.cs
 	local lx, ly = floor(lc / C), lc % C
 	local best, bestCost, any, anyCost
+	local known, apart = h ~= nil and not guessed, false
 	for r = 0, SNAP do
 		if best and (r - 1) * cs > bestCost then
 			break
@@ -2143,10 +2147,20 @@ local function snap(st, k, lc, x, y, h)
 							d = sqrt((st.x0 + sx * cs - x) ^ 2 + (st.y0 + sy * cs - y) ^ 2)
 						end
 						local cost = d + 2 * gap
-						if gap <= ZTOL and (not bestCost or cost < bestCost) then
-							best, bestCost = n, cost
-						end
-						if not anyCost or cost < anyCost then
+						-- The trace runs only for a surface that would be chosen.
+						if gap <= ZTOL then
+							if not bestCost or cost < bestCost then
+								if not known or covered(st, k, lx, ly, n) then
+									best, bestCost = n, cost
+								else
+									apart = true
+								end
+							end
+						elseif
+							not (best or apart)
+							and (not anyCost or cost < anyCost)
+							and (not known or covered(st, k, lx, ly, n))
+						then
 							any, anyCost = n, cost
 						end
 					end
@@ -2154,13 +2168,7 @@ local function snap(st, k, lc, x, y, h)
 			end
 		end
 	end
-	local chosen = best or any
-	-- A heightless map click can pick distant ground. A known endpoint needs
-	-- coverage up to the adjacent cell, including when only a vertical fallback exists.
-	if h ~= nil and chosen and not covered(st, k, lx, ly, chosen) then
-		return nil
-	end
-	return chosen
+	return best or not apart and any or nil
 end
 
 -- Global grid helpers for smoothing across clusters.

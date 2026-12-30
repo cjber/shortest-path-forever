@@ -212,6 +212,7 @@ function Planner.Places(options)
 			x = point.x,
 			y = point.y,
 			z = point.z,
+			guessed = point.guessed,
 			label = label or point.label,
 			custom = custom or nil,
 		}
@@ -353,6 +354,7 @@ local function Solve(options, cache, check, weigh)
 			x = point.x,
 			y = point.y,
 			z = point.z,
+			guessed = point.guessed,
 			band = point.band,
 			label = point.label,
 			custom = point.custom,
@@ -515,6 +517,7 @@ local function Solve(options, cache, check, weigh)
 				x = point.x,
 				y = point.y,
 				z = point.z,
+				guessed = point.guessed,
 				band = point.band,
 				label = point.label,
 				pointKey = PointKey(point),

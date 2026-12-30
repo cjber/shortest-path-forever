@@ -200,6 +200,31 @@ assert(not G.snap(overhead, 0, own, remote.x, remote.y, remote.z), "a ledge abov
 local slope = install({ [10] = { [10] = { z = 20 } }, [11] = { [10] = { z = 32 } }, [12] = { [10] = { z = 36 } } })
 assert(G.snap(slope, 0, own, remote.x, remote.y, remote.z) == land, "continuous slopes can reach a matching height")
 assert(G.snap(slope, 0, own, remote.x, remote.y, 70) == own, "a vertical fallback stays local")
+-- Ground in the next cell four yards up, and an island at the point's own height across a bare cell.
+do
+	local cells = { [13] = { [10] = { z = 24 } }, [14] = { [10] = { z = 24 } } }
+	local here, there = point(12.3, 10.5), point(14.5, 10.5, 24)
+	local _, open = install(cells)
+	assert(Path.FindSync(open, here, there), "ground in the next cell is reached")
+	cells[10] = { [10] = { z = 20 } }
+	local island, split = install(cells)
+	local cell, across = 12 * C + 10, 10 * C + 10
+	assert(G.snap(island, 0, cell, here.x, here.y, here.z) == 13 * C + 10, "an island across a gap hides joined ground")
+	assert(Path.FindSync(split, here, there), "an island at the point's own height blocks its route")
+	assert(Path.FindSync(split, there, here), "an island at the goal's own height blocks its route")
+	-- A guessed height takes the nearest surface, gap or not; a known one never crosses it.
+	assert(
+		G.snap(island, 0, cell, here.x, here.y, here.z, true) == across,
+		"a guessed height takes the nearest surface"
+	)
+	local gap = point(12.1, 10.5)
+	assert(not Path.FindSync(bareMap, gap, shore), "a known height does not cross a gap")
+	gap.guessed = true
+	assert(Path.FindSync(bareMap, gap, shore), "a guessed start crosses a gap")
+	assert(Path.FindSync(bareMap, shore, gap), "a guessed goal crosses a gap")
+	assert(Path.FindManySync(bareMap, shore, { gap })[1], "a guessed batch target crosses a gap")
+	assert(Path.FindManySync(bareMap, gap, { shore })[1], "a guessed batch source crosses a gap")
+end
 id = id + 1
 F.install(
 	id,

@@ -119,7 +119,7 @@ function Stops.Points(stops, options, checkpoint)
 		point.details = DetailLines(stop.tooltip)
 		-- A caller's world height lets the stop pin compare its surface with the terrain under that spot.
 		if stop.z ~= nil then
-			point.z = stop.z
+			point.z, point.guessed = stop.z, nil
 		elseif stop.npc ~= nil then
 			-- A stop naming no NPC (a TomTom or guide waypoint) may be any spot, so it keeps the cheapest surface.
 			ns.OnSpawnFloor(point)

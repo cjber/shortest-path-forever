@@ -1562,7 +1562,7 @@ local function RefreshCosts(forced, replace)
 		for key, value in pairs(goal) do
 			point[key] = value
 		end
-		point.x, point.y, point.z = moved.x, moved.y, moved.z
+		point.x, point.y, point.z, point.guessed = moved.x, moved.y, moved.z, nil
 		grounded, goal = { from = goal, to = point }, point
 		-- The rough route already drawn stays until the proved route replaces it, so a journey draws one estimate.
 		local drew = search and search.rough

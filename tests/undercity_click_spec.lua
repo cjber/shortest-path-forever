@@ -124,6 +124,33 @@ do
 	end
 end
 
+-- A click on a wall or a map margin names a guessed floor, so it still routes to the nearest surface: with joined
+-- ground farther off (the first two), and with none in reach of its height (the third).
+do
+	local fm = assert(ns.TaxiNodes[11], "Undercity flight master")
+	local st = assert(Grid.State(0))
+	for _, spot in ipairs({ { 1790, 172, true }, { 1748, 268, true }, { 1826, 184, false } }) do
+		local click = clickAt(1458, spot[1], spot[2])
+		local name = ("Undercity click %d, %d"):format(spot[1], spot[2])
+		local k, lc = Grid.locate(st, click.x, click.y)
+		local joined = Grid.snap(st, k, lc, click.x, click.y, click.z)
+		assert((joined ~= nil) == spot[3], name .. ": joined ground in reach")
+		assert(Path.FindSync(0, fm, click), name .. " has a route")
+		assert(Path.FindManySync(0, fm, { click })[1], name .. " has a route in a batch")
+		assert(Path.FindManySync(0, click, { fm }, nil, true)[1], name .. " has a route in a reverse batch")
+	end
+	-- The planner copies its ends: a new plan, then one that reuses the cached topology.
+	local cache = {}
+	local click = clickAt(1458, 1826, 184)
+	for _ = 1, 2 do
+		local plan = assert(ns.Planner.Plan({ from = fm, to = click, now = 0, cache = cache }))
+		assert(plan.legs[#plan.legs].to.guessed, "the planned walk keeps the guessed height")
+	end
+	-- The click reported in #1861.
+	local start = { map = 0, x = 1646.6, y = 562.3, z = 34 }
+	assert(Path.FindSync(0, start, clickAt(1458, 1803.787, 216.909)), "the reported Undercity click has a route")
+end
+
 -- Trade Quarter (flight master, bank, auction house) and all three lift bottoms stay at -43.1.
 do
 	local fm = assert(ns.TaxiNodes[11], "Undercity flight master")

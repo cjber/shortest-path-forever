@@ -583,7 +583,7 @@ local function pointNode(st, point, localOnly)
 	if not k then
 		return nil, nil, "outside"
 	end
-	local node = snap(st, k, cell, x, y, z)
+	local node = snap(st, k, cell, x, y, z, point.guessed)
 	if node or localOnly or not z then
 		return k, node, not node and "offmesh" or nil
 	end
