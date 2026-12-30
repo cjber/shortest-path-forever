@@ -10,6 +10,16 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.2] - 2026-12-30
+
+### Fixed
+
+- City walking routes count the full length of winding ramps, so they no longer send you round a long ramp as if it were a single step.
+- City walking routes keep separate entrances for ramps and the streets below them.
+- Walking directions no longer start or end with a jump across a gap in the walking map.
+- Walks in Stormwind no longer run through closed-off ground under the city.
+- While using TomTom's arrow, its distance line counts down the remaining walk across turns instead of jumping back up at each bend.
+
 ## [1.62.1] - 2026-12-30
 
 ### Changed
