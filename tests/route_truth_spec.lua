@@ -9,6 +9,9 @@
 -- any makes a false connection too (segonly when the bounds pass). A live route with another cost makes those counts
 -- stale, and the bounds alone judge it.
 --
+-- A segment whose own search passed the generator's limit is unjudged (too-large). A pair with one and no finding is
+-- not proven clean, so it may stay in the known list; MAX_UNJUDGED bounds how many segments may go unjudged.
+--
 -- A wall is two points a player could not walk between in game. Its walk must go round: a cost no more than the
 -- straight line plus the ends' offsets is the straight line through the wall, and the spec names the step it takes.
 local format = string.format
@@ -47,6 +50,8 @@ Path.cacheKB = math.huge
 local truth = assert(loadfile("tools/route_truth.lua"))(ns)
 local OCTILE = truth.follow.OCTILE
 local sqrt = math.sqrt
+-- Unjudged segments the fixture may hold. A ratchet: it only goes down, or false connections could hide as unjudged.
+local MAX_UNJUDGED = 37
 
 local function inCrop(p)
 	local c = fixture.crop
@@ -103,6 +108,8 @@ end
 local SEGS = { "on-mesh", "drop", "bend", "no-walk", "off-mesh", "outside", "long-bend", "too-large" }
 local kinds, rows, problems, stale = {}, {}, {}, 0
 local found = {} -- finding name -> its class, judged against tests/fixtures/route_truth_known.lua
+local unproven = {} -- pairs with an unjudged segment on the live route: no finding there is not a fix
+local unjudgedPairs, unjudgedSegs = 0, 0 -- over the fixture as written, stale routes included
 local all = newRow("all")
 for _, w in ipairs(fixture.pairs) do
 	local name, kind, reference, cost, segs = w[1], w[2], w[9], w[10], w[11]
@@ -111,6 +118,10 @@ for _, w in ipairs(fixture.pairs) do
 	local fresh = format("%.2f", r.cost or -1) == format("%.2f", cost or -1)
 	if not fresh then
 		stale = stale + 1
+	end
+	if segs[8] > 0 then
+		unjudgedPairs, unjudgedSegs = unjudgedPairs + 1, unjudgedSegs + segs[8]
+		unproven[name] = fresh
 	end
 	local v = byLength
 	if v == "no-navmesh-walk" or v == "shorter" then
@@ -173,8 +184,15 @@ local function line(row)
 		n > 0 and format("%.3f", row.ratios[math.ceil(0.9 * n)]) or "-",
 		n > 0 and format("%.3f", row.ratios[n]) or "-"
 	)
-	cells[#cells + 1] =
-		format("%7d %7d %8d %7d %7d", row.segs[1] + row.segs[2], row.segs[3], row.segs[7], row.segs[4], row.segs[5])
+	cells[#cells + 1] = format(
+		"%7d %7d %8d %7d %7d %8d",
+		row.segs[1] + row.segs[2],
+		row.segs[3],
+		row.segs[7],
+		row.segs[4],
+		row.segs[5],
+		row.segs[8]
+	)
 	return table.concat(cells, " ")
 end
 local head = { format("%-11s", "kind"), format("%5s", "pairs") }
@@ -182,7 +200,7 @@ for _, c in ipairs(COLUMNS) do
 	head[#head + 1] = format("%8s", c[1])
 end
 head[#head + 1] = format(
-	"%8s %8s %8s %7s %7s %8s %7s %7s",
+	"%8s %8s %8s %7s %7s %8s %7s %7s %8s",
 	"ratio50",
 	"ratio90",
 	"ratiomax",
@@ -190,7 +208,8 @@ head[#head + 1] = format(
 	"bend",
 	"longbend",
 	"nowalk",
-	"offmesh"
+	"offmesh",
+	"toolarge"
 )
 print(table.concat(head, " "))
 for _, kind in ipairs(kinds) do
@@ -247,7 +266,8 @@ for _, wall in ipairs(fixture.walls) do
 	end
 end
 -- The known set is a ratchet: it may only shrink. A finding outside it, or one in a worse class, fails the spec; so
--- does a known finding that no longer occurs, until its line is deleted from the file.
+-- does a known finding that no longer occurs, until its line is deleted from the file, unless an unjudged segment
+-- leaves the pair unproven.
 local known = assert(loadfile("tests/fixtures/route_truth_known.lua"))()
 local RANK = { segonly = 1, shorter = 2, nonav = 3, wall = 3 }
 local failures = {}
@@ -258,7 +278,7 @@ for name, class in pairs(found) do
 	end
 end
 for name, class in pairs(known) do
-	if not found[name] then
+	if not found[name] and not unproven[name] then
 		failures[#failures + 1] =
 			format("%s: known as %s but it no longer fails; delete it from route_truth_known.lua", name, class)
 	end
@@ -275,4 +295,15 @@ assert(
 		.. " route truth findings outside the known set:\n"
 		.. table.concat(failures, "\n", 1, math.min(#failures, 40))
 )
-print(format("route truth: %d findings, all in the known set", #problems))
+assert(
+	unjudgedSegs <= MAX_UNJUDGED,
+	format("the fixture holds %d unjudged segments, more than MAX_UNJUDGED (%d)", unjudgedSegs, MAX_UNJUDGED)
+)
+print(
+	format(
+		"route truth: %d findings, all in the known set; %d pairs have an unjudged segment (%d segments)",
+		#problems,
+		unjudgedPairs,
+		unjudgedSegs
+	)
+)

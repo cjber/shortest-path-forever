@@ -19,7 +19,7 @@ the crop's inner tiles: tile seams, steep ground, cliffs, long and medium walks.
   ground left no higher than it was entered). A line that leaves it is "bend" when the navmesh still joins its ends,
   with the extra yards, and "no-walk" when it does not: a false connection. A bend whose walk is longer than its
   chord x OCTILE plus a cell's diagonal is a "long bend" (BEND_SLACK), a false connection too. A drop is checked as a
-  navmesh walk.
+  navmesh walk. A segment whose own search passes SEGMENT_LIMIT is "too-large": unjudged, so not proven clean.
 
 The lower bound is tests/caves_cities_spec.lua's (walk_follow.lua): cost plus link credit below the walk less the
 ends' offsets is shorter than the navmesh allows. The upper bound holds the drawn length, not the cost, to the octile
@@ -57,6 +57,9 @@ STEP = 2.0  # the player's step height, tools/baker/README.md
 # The most portal crossings one reference walk may settle. The exact search multiplies over consecutive steep faces, so
 # one pair could run for hours; a walk past this is left unjudged and counted. Most walks settle under a tenth of it.
 WALK_LIMIT = 1_000_000
+# The same for one drawn segment's own walk. A segment is short, so only the steep faces near it bound the cost, and its
+# class decides a finding: at the reference's limit a real long bend (1.13 million crossings) went unjudged.
+SEGMENT_LIMIT = 20_000_000
 
 # Walls players met in game that the walking map routes through: (name, a, b, source). a and b stand either side.
 WALLS = [
@@ -152,9 +155,9 @@ class Truth:
             z = min(z, entry) if poly["steep"] and g.polys[cur]["steep"] else entry
         return None
 
-    def walk(self, a, b, polys=None):
-        """The navmesh's walk, or SearchTooLarge past WALK_LIMIT."""
-        Work.done, Work.limit = 0, WALK_LIMIT
+    def walk(self, a, b, limit, polys=None):
+        """The navmesh's walk, or SearchTooLarge past limit crossings."""
+        Work.done, Work.limit = 0, limit
         try:
             return self.g.walk(a, b, polys)
         finally:
@@ -171,7 +174,7 @@ class Truth:
             return "on-mesh", math.dist(p[:2], q[:2]), False
         # An end off the navmesh is located as nav_reference does, on the nearest poly.
         try:
-            walk = self.walk(p, q) if off else self.walk(p, q, (kp, kq))
+            walk = self.walk(p, q, SEGMENT_LIMIT, None if off else (kp, kq))
         except SearchTooLarge:
             return "too-large", math.inf, off
         if walk is None:
@@ -193,7 +196,7 @@ class Truth:
         if a[2] is None or b[2] is None or not all(inside(self.crop, p) for p in [a, b, *points]):
             return None
         try:
-            walk = self.walk(a, b)
+            walk = self.walk(a, b, WALK_LIMIT)
         except SearchTooLarge:
             return None
         return False if walk is None else walk.length
@@ -400,7 +403,8 @@ def judge(truth, name, kind, a, b, r):
             else:
                 kp, kq = truth.on(p)[0], truth.on(q)[0]
                 try:
-                    back = truth.walk(q, p, (kq, kp))
+                    # The reverse only names a cause, so it keeps the lower limit.
+                    back = truth.walk(q, p, WALK_LIMIT, (kq, kp))
                 except SearchTooLarge:
                     causes.add("no-walk one way, the reverse search is too large")
                     continue

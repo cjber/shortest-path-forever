@@ -31,7 +31,7 @@ class RayCeilingTest(unittest.TestCase):
 
 
 class WalkLimitTest(unittest.TestCase):
-    def test_a_walk_past_the_limit_is_left_unjudged_and_the_next_starts_afresh(self):
+    def climb(self):
         # Steep b is crossed level at best, so the climb from a to c happens beside it.
         faces = {name: (square(i, i + 1, 0, 2, lambda _x, y: 2 * y), name == "b") for i, name in enumerate("abc")}
         truth = Truth.__new__(Truth)
@@ -39,6 +39,10 @@ class WalkLimitTest(unittest.TestCase):
         truth.g._clipped = {edge: truth.g._crossings(*edge) for edge in truth.g.portal}
         truth.g._index_reachability()
         truth.crop = (-9, 9, -9, 9)
+        return truth
+
+    def test_a_walk_past_the_limit_is_left_unjudged_and_the_next_starts_afresh(self):
+        truth = self.climb()
         a, b = (0.1, 0.5, 1), (2.9, 1.5, 3)
         walk = truth.reference(a, b, [])
         self.assertGreater(walk, 0)
@@ -46,7 +50,22 @@ class WalkLimitTest(unittest.TestCase):
         self.assertGreater(needed, 0)
         with patch.object(route_truth, "WALK_LIMIT", needed - 1):
             self.assertIsNone(truth.reference(a, b, []))
-            self.assertEqual(truth.segment(a, b, True)[0], "too-large")
         with patch.object(route_truth, "WALK_LIMIT", needed):
             self.assertEqual(truth.reference(a, b, []), walk)
             self.assertEqual(truth.reference(a, b, []), walk)
+
+    def test_a_segment_has_its_own_higher_limit(self):
+        truth = self.climb()
+        a, b = (0.1, 0.5, 1), (2.9, 1.5, 3)
+        self.assertGreater(route_truth.SEGMENT_LIMIT, route_truth.WALK_LIMIT)
+        cls, length, _ = truth.segment(a, b, True)
+        self.assertEqual(cls, "drop")
+        needed = route_truth.Work.done
+        self.assertGreater(needed, 0)
+        # The reference's limit does not reach a segment, so its walk still decides.
+        with patch.object(route_truth, "WALK_LIMIT", needed - 1):
+            self.assertIsNone(truth.reference(a, b, []))
+            self.assertEqual(truth.segment(a, b, True), (cls, length, False))
+        with patch.object(route_truth, "SEGMENT_LIMIT", needed - 1):
+            self.assertEqual(truth.segment(a, b, True)[0], "too-large")
+            self.assertGreater(truth.reference(a, b, []), 0)
