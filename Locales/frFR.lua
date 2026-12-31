@@ -292,8 +292,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Quand vous attendez à un quai ou voyagez sur un bateau minuté : un avertissement à l'écran et une icône clignotante dans la barre des tâches." -- mt
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Avec TomTom installé, un trajet ici suit le point vers lequel pointe sa flèche." -- mt
-L["You can keep the arrow at full brightness when you face away from the next turn."] =
-	"Vous pouvez garder la flèche à pleine luminosité quand vous tournez le dos au prochain virage." -- mt
+L["Journeys now pause inside dungeons and raids, even when your destination is in there."] =
+	"Les trajets sont désormais en pause dans les donjons et les raids, même si votre destination s’y trouve." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"Le prochain vol de votre trajet est tracé sur la carte du maître de vol, avec sa destination en surbrillance." -- mt
 L["Your position is unavailable"] = "Votre position est indisponible" -- mt

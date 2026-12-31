@@ -113,8 +113,8 @@ L["Show lights along your outdoor walking route."] = "Show lights along your out
 L["/path trail - switch the ground trail on or off"] = "/path trail - switch the ground trail on or off"
 L["Ground trail on"] = "Ground trail on"
 L["Ground trail off"] = "Ground trail off"
-L["You can keep the arrow at full brightness when you face away from the next turn."] =
-	"You can keep the arrow at full brightness when you face away from the next turn."
+L["Journeys now pause inside dungeons and raids, even when your destination is in there."] =
+	"Journeys now pause inside dungeons and raids, even when your destination is in there."
 L["Dim the arrow when facing away"] = "Dim the arrow when facing away"
 L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
 	"Fades the arrow while the way to go is behind you. Off, it stays at full brightness."

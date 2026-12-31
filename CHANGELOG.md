@@ -10,6 +10,13 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.3] - 2026-12-31
+
+### Fixed
+
+- **Journeys now pause inside dungeons and raids, even when your destination is in there.** Battlegrounds, arenas and scenarios pause them too. The tracker, arrow and map route come back when you leave, and corpse guidance still works. Thanks to user_qzo3ysqfahi3ky3a for the report (#1866).
+- This also brings the walking route fixes from the 1.62.2 beta: city ramps are measured in full, walks no longer jump gaps or run under Stormwind, and TomTom's distance line counts down steadily.
+
 ## [1.62.2] - 2026-12-30
 
 ### Fixed

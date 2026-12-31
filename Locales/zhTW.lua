@@ -286,8 +286,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"在碼頭等待或搭乘定時船隻時：螢幕警告並閃爍工作列圖示。"
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"安裝TomTom後，這裡的旅程會跟隨其箭頭指向的路徑點。"
-L["You can keep the arrow at full brightness when you face away from the next turn."] =
-	"背對下一個轉彎處時，現在可以讓箭頭保持最高亮度。" -- mt
+L["Journeys now pause inside dungeons and raids, even when your destination is in there."] =
+	"現在，即使目的地在地城或團隊副本內，身處其中時行程也會暫停。" -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"旅程的下一段航班會畫在飛行管理員的地圖上，並醒目顯示其目的地。"
 L["Your position is unavailable"] = "無法取得你的位置"
