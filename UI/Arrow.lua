@@ -1247,25 +1247,23 @@ function ns.SetArrowScale(value)
 	end
 end
 
--- On measured walks the compass shares the arrow's turn, including when terrain blocks its look-ahead.
+-- With "Mark only where steps end" on, the compass marks only the step's end; otherwise it shares the arrow's turn,
+-- including when terrain blocks its look-ahead (#1872).
 function ns.GuideTargets()
 	if bearingOnly then
 		return nil
 	end
 	ns.AdvanceGuide()
 	if path then
+		if ns.db.guideStops then
+			return path[#path], nil, stepEnd, destination
+		end
 		if ns.db.arrowDirect ~= true then
 			local x, y, _, map = ns.JourneyPosition()
 			local aim, last = SightAim(x, y, map)
 			if aim or target.z then
-				return aim or target,
-					not ns.db.guideStops and path[Turn((last or index) + 1)] or nil,
-					stepEnd,
-					destination
+				return aim or target, path[Turn((last or index) + 1)], stepEnd, destination
 			end
-		end
-		if ns.db.guideStops then
-			return path[#path], nil, stepEnd, destination
 		end
 		return target, path[Turn(index + 1)], stepEnd, destination
 	end

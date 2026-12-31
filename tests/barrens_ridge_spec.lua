@@ -29,9 +29,17 @@ ns.Floor.Height = function()
 	return height
 end
 ns.PointGuideArrow(points)
-local target = ns.GuideTargets()
-assert(target and (target.x - to.x) ^ 2 + (target.y - to.y) ^ 2 > 1, "the guide points straight up the ridge")
-assert(target == ns.GuideState(), "the default compass follows the same measured turn as the arrow")
+-- With step-end marks on, the arrow still steers around the uphill turn (#1732) while the compass marks only the
+-- step's end (#1872).
+local arrowTarget = ns.GuideState()
+assert(
+	arrowTarget and (arrowTarget.x - to.x) ^ 2 + (arrowTarget.y - to.y) ^ 2 > 1,
+	"the arrow steers around the ridge, not straight up it"
+)
+assert(ns.GuideTargets() == points[#points], "step-end marks keep the compass on the step's end")
+ns.db.guideStops = false
+assert(ns.GuideTargets() == arrowTarget, "with step-end marks off, the compass shares the measured uphill turn")
+ns.db.guideStops = true
 for _, point in ipairs(points) do
 	height = point.z
 	driver.move(point)
