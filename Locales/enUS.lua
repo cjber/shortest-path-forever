@@ -113,8 +113,8 @@ L["Show lights along your outdoor walking route."] = "Show lights along your out
 L["/path trail - switch the ground trail on or off"] = "/path trail - switch the ground trail on or off"
 L["Ground trail on"] = "Ground trail on"
 L["Ground trail off"] = "Ground trail off"
-L["General goods vendors no longer show up as reagent vendors."] =
-	"General goods vendors no longer show up as reagent vendors."
+L["Walking beside a sloped path no longer leaves the direction arrow pointing back at a bend you already passed."] =
+	"Walking beside a sloped path no longer leaves the direction arrow pointing back at a bend you already passed."
 L["Dim the arrow when facing away"] = "Dim the arrow when facing away"
 L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
 	"Fades the arrow while the way to go is behind you. Off, it stays at full brightness."
