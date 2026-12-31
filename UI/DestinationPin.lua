@@ -103,6 +103,9 @@ function ns.DestinationPinWanted()
 	if not (ns.db and ns.db.destinationPin) then
 		return false
 	end
+	if ns.JourneySuspended() then
+		return false
+	end
 	local goal = ns.JourneyGoal()
 	local x, _, _, map = ns.JourneyPosition()
 	if not goal or not x or goal.map ~= map then

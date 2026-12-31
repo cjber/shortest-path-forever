@@ -120,8 +120,8 @@ the addon can use it once it shows the requested map.
   “Stop 2 of 4: …”.
 - `Navigate(owner, map, x, y, title, kind)` is the one-stop form.
 
-  Both calls return `true` when accepted. A destination outside the current dungeon, raid, battleground,
-  arena or scenario waits until the player leaves. A destination on the instance map works as usual.
+  Both calls return `true` when accepted. Inside a dungeon, raid, battleground, arena or scenario, any
+  destination waits until the player leaves.
 
   Invalid stops, combat or disabled Journeys make either call return `false` without replacing guidance.
   When the player clears a journey inside an instance, both calls still validate the stops and return `false`

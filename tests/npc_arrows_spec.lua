@@ -138,9 +138,13 @@ local secret = {}
 local guid, unitName, plateFor = {}, {}, {}
 local stop
 
+local suspended = false
 local ns = {
 	db = { npcArrows = true },
 	JourneyChanged = function() end,
+	JourneySuspended = function()
+		return suspended
+	end,
 	Init = function(fn)
 		fn()
 	end,
@@ -308,6 +312,14 @@ check(not arrow().shown and arrow().scripts.OnUpdate == nil, "the setting off hi
 ns.db.npcArrows = true
 ns.RefreshNpcArrows()
 check(arrow().shown and arrow().LeftAnimation:IsPlaying(), "turning it back on restores them and the bob")
+
+-- A suspended journey hides the arrows and stops the bob; leaving the instance restores them.
+suspended = true
+ns.RefreshNpcArrows()
+check(not arrow().shown and not arrow().LeftAnimation:IsPlaying(), "a suspended journey hides the arrows")
+suspended = false
+ns.RefreshNpcArrows()
+check(arrow().shown and arrow().LeftAnimation:IsPlaying(), "leaving suspension restores them")
 
 -- The nameplate and its health bar were read through a method and anchored to, never written to.
 equal(#writes, 0, "no call or write reaches the nameplate")

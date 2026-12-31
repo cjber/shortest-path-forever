@@ -65,6 +65,7 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| user\_qzo3ysqfahi3ky3a | Journeys pause inside dungeons and raids even when the destination is inside | CurseForge, #1866 |
 | [nikileg](https://github.com/nikileg) | Walks to dungeon doors under hills end at the door | GitHub, #1827 |
 | [kolick123](https://github.com/kolick123) | Follow the current walk with a trail of lights on the ground ahead | GitHub, #1578 |
 | [icouldonlygetthisname](https://github.com/icouldonlygetthisname) | Follow Zygor only while the guide window is open | GitHub, #1598 |

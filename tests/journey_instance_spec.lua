@@ -1,4 +1,4 @@
--- Instance suspension: in a party, raid, pvp, arena or scenario instance, a goal on another map waits out the visit.
+-- Instance suspension: in a party, raid, pvp, arena or scenario instance, every journey waits out the visit.
 local instanceRig = assert(loadfile("tests/instance_rig.lua"))()
 
 for _, kind in ipairs({ "party", "raid", "pvp", "arena", "scenario" }) do
@@ -62,7 +62,7 @@ do
 end
 print("journey_instance_spec: unguided journeys stay unguided across suspension")
 
--- Instance types that are "none" (Deeprun Tram) and goals on the instance's own map keep today's behaviour.
+-- Instance types that are "none" (Deeprun Tram) plan normally; own-map goals wait suspended until exit.
 do
 	local tram, ns, _, _, t = instanceRig("none", 369)
 	tram.move({ map = 369, x = 10, y = 10, z = 0 })
@@ -73,18 +73,61 @@ do
 	t.run(10)
 	assert(ns.JourneySuspended() == false and ns.JourneyInfo() ~= nil, "Deeprun Tram's none type is not suspended")
 
-	local own, n, _, _, ot = instanceRig("party", 36)
-	own.move({ map = 36, x = 10, y = 10, z = 0 })
-	ot.resetPlans()
-	assert(n.StartJourney({ map = 36, x = 200, y = 200, label = "Inside goal" }))
-	own.path.settle()
-	assert(n.JourneySuspended() == false and n.JourneyInfo() ~= nil and ot.plans() > 0, "own-map goal plans normally")
-	ot.run(10)
-	assert(n.JourneySuspended() == false and n.JourneyInfo() ~= nil, "goal on the instance's own map stays active")
-end
-print("journey_instance_spec: none instance types and own-map goals keep today's behaviour")
+	for _, kind in ipairs({ "party", "raid", "pvp", "arena", "scenario" }) do
+		local own, n, api, state, ot = instanceRig(kind, 36)
+		n.Entrances = { [36] = { name = "Deadmines", map = 1, x = 3000, y = 0 } }
+		own.move({ map = 36, x = 10, y = 10, z = 0 })
+		ot.resetPlans()
+		local goal = { map = 36, x = 200, y = 200, label = "Inside goal" }
+		assert(n.StartJourney(goal), kind .. ": own-map player pick accepted")
+		own.path.settle()
+		ot.run(60)
+		assert(n.JourneySuspended(), kind .. ": own-map goal is suspended inside")
+		assert(n.HasJourney() and n.JourneyGoal() == goal, kind .. ": own-map goal is kept")
+		assert(n.JourneyInfo() == nil, kind .. ": own-map goal shows no tracker rows")
+		assert(
+			not n.IsJourneyGuided() and not n.JourneyReplanning(),
+			kind .. ": own-map goal has no guidance or replan"
+		)
+		assert(own.shown() == nil and ot.arrow() == nil, kind .. ": own-map goal draws no route or arrow")
+		assert(ot.plans() == 0, kind .. ": zero planner calls over 60s for own-map goal, got " .. ot.plans())
 
--- Entering through the door completes its stop; an outside next stop waits suspended, an inside one runs.
+		-- A new own-map goal set inside by a guide waits suspended too, with no itinerary preview or hop plans.
+		assert(
+			api.NavigateRoute("Guide", {
+				{ map = 36, x = 0.5, y = 0.5, title = "Inside boss" },
+				{ map = 36, x = 0.55, y = 0.55, title = "Second boss" },
+			}),
+			kind .. ": guide own-map route accepted"
+		)
+		own.path.settle()
+		ot.run(60)
+		assert(n.JourneySuspended() and n.JourneyInfo() == nil, kind .. ": guide own-map goal suspended")
+		assert(not n.IsJourneyGuided() and own.shown() == nil and ot.arrow() == nil, kind .. ": no route or arrow")
+		assert(#n.JourneyPreview() == 0 and #n.StopsToMark() == 0, kind .. ": no itinerary preview or marks inside")
+		assert(ot.plans() == 0, kind .. ": zero planner calls over 60s for guide own-map route, got " .. ot.plans())
+
+		-- Leaving lifts suspension and routes the inside destination to its entrance door.
+		state.kind, state.id = "none", 0
+		own.move({ map = 1, x = 100, y = 0, z = 0 })
+		own.fire("PLAYER_ENTERING_WORLD")
+		own.fire("ZONE_CHANGED_NEW_AREA")
+		own.update(0.1)
+		own.path.settle()
+		own.update(0.2)
+		local plan = assert(n.JourneyPlan(), kind .. ": own-map goal plans on leaving")
+		assert(
+			not n.JourneySuspended() and n.JourneyInfo() ~= nil and own.shown() ~= nil,
+			kind .. ": route back outside"
+		)
+		assert(n.IsJourneyGuided(), kind .. ": guided again on leaving")
+		assert(n.JourneyGoal().entrance == 36, kind .. ": inside point becomes its entrance door on leaving")
+		assert(plan.legs[#plan.legs].to.x == 3000, kind .. ": routes to the entrance door on leaving")
+	end
+end
+print("journey_instance_spec: none instance types plan normally and own-map instance goals wait until leaving")
+
+-- Entering through the door completes its stop; any next stop, outside or inside, waits suspended until leaving.
 do
 	local d, ns, api, state, t = instanceRig("none", 0)
 	ns.Entrances = { [36] = { name = "Deadmines", map = 1, x = 3000, y = 0 } }
@@ -140,7 +183,7 @@ do
 	hand.update(0.2)
 	assert(hstate.skipped and hn.JourneyGoal().label == "Two", "the next stop leads on the way out")
 
-	local inside, n, iapi, istate = instanceRig("none", 0)
+	local inside, n, iapi, istate, it = instanceRig("none", 0)
 	n.Entrances = { [36] = { name = "Deadmines", map = 1, x = 3000, y = 0 } }
 	inside.move({ map = 1, x = 0, y = 0, z = 0 })
 	assert(iapi.NavigateRoute("Guide", {
@@ -151,10 +194,26 @@ do
 	istate.kind, istate.id = "party", 36
 	inside.move({ map = 36, x = 100, y = 100, z = 0 })
 	inside.fire("PLAYER_ENTERING_WORLD")
+	it.resetPlans()
+	it.run(60)
+	assert(iapi.CurrentStop("Guide") == 2, "entering still completes the door stop when next is inside")
+	assert(n.JourneySuspended() and n.JourneyInfo() == nil and not n.IsJourneyGuided(), "inside next waits suspended")
+	assert(inside.shown() == nil and it.arrow() == nil and it.plans() == 0, "no route, arrow or plans while inside")
+	istate.kind, istate.id = "none", 0
+	inside.move({ map = 1, x = 100, y = 0, z = 0 })
+	inside.fire("PLAYER_ENTERING_WORLD")
+	inside.fire("ZONE_CHANGED_NEW_AREA")
+	inside.update(0.1)
 	inside.path.settle()
-	assert(iapi.CurrentStop("Guide") == 2 and not n.JourneySuspended() and n.JourneyInfo() ~= nil, "inside next runs")
+	inside.update(0.2)
+	local insidePlan = assert(n.JourneyPlan(), "inside next resumes on leaving")
+	assert(not n.JourneySuspended() and n.JourneyInfo() ~= nil and n.IsJourneyGuided(), "resumed guided on leaving")
+	assert(
+		n.JourneyGoal().entrance == 36 and insidePlan.legs[#insidePlan.legs].to.x == 3000,
+		"inside next routes to door outside"
+	)
 end
-print("journey_instance_spec: entering completes a door stop and suspends only an outside next stop")
+print("journey_instance_spec: entering completes a door stop and suspends any next stop until leaving")
 
 -- A clear inside an instance is final for automatic sources, and new player picks wait suspended until leaving.
 local function clearRig()
@@ -287,7 +346,8 @@ do
 end
 
 do
-	local d, ns, api, state = instanceRig("none", 0)
+	local d, ns, api, state, t = instanceRig("none", 0)
+	ns.Entrances = { [36] = { name = "Deadmines", map = 1, x = 3000, y = 0 } }
 	assert(api.Navigate("Guide", 1, 0.51, 0.5))
 	d.path.settle()
 	assert(api.Pause("Guide"))
@@ -296,11 +356,19 @@ do
 	assert(not api.Resume("Guide"), "a waiting journey cannot resume guidance inside")
 	assert(not api.SkipLeg("Guide"), "skipping cannot redraw or finish a waiting journey")
 	d.move({ map = 36, x = 100, y = 0 })
+	t.resetPlans()
 	assert(api.Navigate("Guide", 36, 0.51, 0.5))
+	d.path.settle()
+	t.run(60)
+	assert(ns.JourneySuspended() and not ns.IsJourneyGuided() and ns.JourneyInfo() == nil, "own-map replacement waits")
+	assert(t.plans() == 0, "own-map replacement plans nothing inside")
+	state.kind, state.id = "none", 0
+	d.move({ map = 1, x = 100, y = 0 })
+	d.fire("PLAYER_ENTERING_WORLD")
 	d.path.settle()
 	local batches = #d.path.batches
 	d.update(0.2)
-	assert(ns.IsJourneyGuided() and #d.path.batches == batches, "an own-map replacement starts guided once")
+	assert(ns.IsJourneyGuided() and #d.path.batches == batches, "an own-map replacement starts guided once on leaving")
 end
 
 do
@@ -479,8 +547,16 @@ do
 	assert(ns.JourneySuspended() and t.plans() == 0, "unknown login map waits for a readable answer")
 	state.kind, state.id = "party", 36
 	d.update(1)
-	assert(ns.JourneyGoal() == point and ns.IsJourneyGuided(), "retry keeps the own-map destination")
+	assert(
+		ns.JourneyGoal() == point and ns.JourneySuspended() and not ns.IsJourneyGuided() and t.plans() == 0,
+		"retry keeps the own-map destination suspended inside"
+	)
 	assert(ns.JourneyClearHolds(), "the player clear belongs to the first confirmed visit")
+	state.kind, state.id = "none", 0
+	d.move({ map = 1, x = 0, y = 0 })
+	d.fire("PLAYER_ENTERING_WORLD")
+	d.path.settle()
+	assert(ns.JourneyGoal().entrance == 36 and ns.IsJourneyGuided(), "leaving resumes to the door")
 end
 
 -- A clear made before the login map is readable holds nothing once the player turns out to be outdoors.
@@ -815,15 +891,24 @@ do
 	}
 	env.ForeverCore.TrackerLine = { SetInteractive = noop }
 
-	for _, file in ipairs({ "UI/Route.lua", "UI/Arrow.lua", "UI/Compass.lua", "UI/Tracker.lua" }) do
+	for _, file in ipairs({
+		"UI/Route.lua",
+		"UI/Arrow.lua",
+		"UI/Compass.lua",
+		"UI/Tracker.lua",
+		"UI/DestinationPin.lua",
+	}) do
 		d.load(file)
 	end
+	ns.db.destinationPin = true
+	ns.Entrances = { [36] = { name = "Deadmines", map = 1, x = 1200, y = 0 } }
 	d.move({ map = 1, x = 0, y = 0, z = 0 })
 	assert(ns.StartJourney({ map = 1, x = 1200, y = 0, label = "Goal" }))
 	d.path.settle()
 	d.update(0.5)
 	ns.RefreshTracker()
 	ns.RefreshCompass()
+	ns.RefreshDestinationPin()
 	local mini, comp
 	for _, f in ipairs(allFrames) do
 		if rawget(f, "usesForeverMinimapView") then
@@ -838,6 +923,7 @@ do
 		#trackerModule.blocks == 1 and mini:IsShown() and comp:IsShown(),
 		"outside tracker, minimap and compass show"
 	)
+	assert(ns.DestinationPinWanted(), "outside destination pin wanted")
 	assert(ns.GuideState() ~= nil and ns.GuideTargets() ~= nil and ns.ArrowLeads(), "outside arrow guides")
 	local reads = state.reads
 	t.run(1)
@@ -853,11 +939,26 @@ do
 	t.run(60)
 	ns.RefreshTracker()
 	ns.RefreshCompass()
+	ns.RefreshDestinationPin()
 	assert(#trackerModule.blocks == 0, "inside no tracker journey block")
 	assert(not mini:IsShown(), "inside minimap route hidden")
 	assert(ns.GuideState() == nil and ns.GuideTargets() == nil and not ns.ArrowLeads(), "inside arrow guidance nil")
 	assert(not comp:IsShown(), "inside compass hidden")
+	assert(not ns.DestinationPinWanted(), "inside destination pin unwanted")
 	assert(t.plans() == 0, "zero planner calls over 60s inside with real UI loaded")
+
+	-- An own-map goal set inside keeps every real UI surface hidden too.
+	assert(ns.StartJourney({ map = 36, x = 200, y = 200, label = "Dungeon boss" }))
+	t.run(60)
+	ns.RefreshTracker()
+	ns.RefreshCompass()
+	ns.RefreshDestinationPin()
+	assert(#trackerModule.blocks == 0, "own-map inside: no tracker journey block")
+	assert(not mini:IsShown(), "own-map inside: minimap route hidden")
+	assert(ns.GuideState() == nil and ns.GuideTargets() == nil and not ns.ArrowLeads(), "own-map inside: no arrow")
+	assert(not comp:IsShown(), "own-map inside: compass hidden")
+	assert(not ns.DestinationPinWanted(), "own-map inside: destination pin hidden")
+	assert(t.plans() == 0, "own-map inside: zero planner calls over 60s with real UI loaded")
 
 	state.kind, state.id = "none", 0
 	d.move({ map = 1, x = 100, y = 0, z = 0 })
@@ -870,4 +971,4 @@ do
 	assert(#trackerModule.blocks == 1 and mini:IsShown() and comp:IsShown(), "leaving restores UI")
 	assert(ns.GuideState() ~= nil and ns.ArrowLeads(), "on leaving arrow guides again")
 end
-print("journey_instance_spec: real tracker, minimap, arrow and compass readers follow suspension")
+print("journey_instance_spec: real tracker, minimap, arrow, compass and destination pin follow suspension")

@@ -6,12 +6,13 @@ if ns.broken then
 end
 
 -- Which dungeon, raid or battleground the player is in, and what that does to a journey: a stop inside becomes its
--- door, a stop elsewhere waits until the player leaves, and a clear inside holds until the visit ends.
+-- door from outside, every journey waits until the player leaves, and a clear inside holds until the visit ends.
 local L = ns.L
 
 -- A place inside a dungeon or raid has no walking map: from outside, a journey there goes to the instance's door
 -- (Data/Portals.lua ns.Entrances) and arrives when you go in. The door keeps the stop it stands for (`stop`), its
--- name, quest and title; areas and holds drawn inside the instance stay behind. Inside, the point stays as it is.
+-- name, quest and title; areas and holds drawn inside the instance stay behind. While inside that instance the stop
+-- waits suspended, and on leaving it becomes its entrance door.
 ---
 -- The door stop on its own, shared with the Nearby services list: the door's continent and position, the "Enter %s"
 -- label (the client's name for the instance, else the data's), and `entrance`, which completes it on going in.
@@ -57,8 +58,7 @@ end
 
 ---@return boolean
 function ns.JourneySuspended()
-	local goal = ns.JourneyGoal()
-	return goal ~= nil and (instanceMap == nil or (inside and goal.map ~= instanceMap))
+	return ns.JourneyGoal() ~= nil and (instanceMap == nil or inside == true)
 end
 
 ---@return boolean

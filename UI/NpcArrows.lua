@@ -154,7 +154,7 @@ function NpcArrows.ArrowUnit()
 end
 
 function NpcArrows.Refresh()
-	if not (Enabled() and target) then
+	if not (Enabled() and target) or ns.JourneySuspended() then
 		Hide()
 		return
 	end

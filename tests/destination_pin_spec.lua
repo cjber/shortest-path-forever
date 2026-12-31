@@ -79,6 +79,13 @@ ns.WaypointUIPinOwned = function()
 end
 assert(ns.DestinationPinWanted(), "Waypoint UI absent leaves ours in charge")
 
+local suspended = ns.JourneySuspended
+ns.JourneySuspended = function()
+	return true
+end
+assert(not ns.DestinationPinWanted(), "a suspended journey wants no destination pin even on the same map")
+ns.JourneySuspended = suspended
+
 -- The step line under the distance: the current row's wording, the title when no row is current,
 -- one short line cut at a word, and nothing at all when there is no wording to show.
 assert(

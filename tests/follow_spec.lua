@@ -201,4 +201,65 @@ env.canaccessvalue = function(value)
 end
 assert(ns.StartFollowing("party1"), "a secret answer does not refuse the follow")
 
+-- Party follow pauses inside instances without replanning or printing arrival notices, and resumes on leaving.
+do
+	local instanceRig = assert(loadfile("tests/instance_rig.lua"))()
+	local d, fns, _, state, t = instanceRig("none", 0)
+	d.load("Journey/Follow.lua")
+	local partyMember = { map = 1, x = 800, y = 0 }
+	local followNotices = 0
+	fns.Notice = function()
+		followNotices = followNotices + 1
+	end
+	d.env.UnitExists = function()
+		return true
+	end
+	d.env.UnitIsUnit = function()
+		return false
+	end
+	d.env.C_Map.GetBestMapForUnit = function(unit)
+		return unit == "party1" and partyMember.map or 1
+	end
+	d.env.C_Map.GetPlayerMapPosition = function(_, unit)
+		if unit == "party1" then
+			return d.env.CreateVector2D(0.5 - partyMember.y / 50000, 0.5 - partyMember.x / 50000)
+		end
+		return d.env.CreateVector2D(0.5, 0.5)
+	end
+	d.move({ map = 1, x = 0, y = 0, z = 0 })
+	assert(fns.StartFollowing("party1", 1), "follow starts outside")
+	d.path.settle()
+	assert(fns.IsFollowing() and fns.JourneyInfo() ~= nil, "follow active outside")
+
+	state.kind, state.id = "party", 36
+	d.move({ map = 36, x = 100, y = 100, z = 0 })
+	d.fire("PLAYER_ENTERING_WORLD")
+	d.fire("ZONE_CHANGED_NEW_AREA")
+	local starts = 0
+	local origStart = fns.StartJourney
+	fns.StartJourney = function(point, policy)
+		starts = starts + 1
+		return origStart(point, policy)
+	end
+	t.resetPlans()
+	followNotices = 0
+	t.run(60, function()
+		partyMember = partyMember.x == 105 and { map = 36, x = 250, y = 100 } or { map = 36, x = 105, y = 100 }
+		fns.FollowTick(0.1)
+	end)
+	assert(fns.JourneySuspended() and fns.JourneyInfo() == nil, "follow suspended inside")
+	assert(starts == 0 and t.plans() == 0, "follow makes zero starts or planner calls inside")
+	assert(followNotices == 0, "follow prints no caught-up notices inside")
+
+	state.kind, state.id = "none", 0
+	partyMember = { map = 1, x = 900, y = 0 }
+	d.move({ map = 1, x = 0, y = 0, z = 0 })
+	d.fire("PLAYER_ENTERING_WORLD")
+	d.fire("ZONE_CHANGED_NEW_AREA")
+	fns.FollowTick(1)
+	t.run(0.5)
+	d.path.settle()
+	assert(not fns.JourneySuspended() and fns.JourneyInfo() ~= nil and starts > 0, "follow resumes on leaving")
+end
+
 print("follow: ok")

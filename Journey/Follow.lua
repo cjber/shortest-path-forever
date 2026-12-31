@@ -119,7 +119,7 @@ local function Apply()
 	scheduled = nil
 	local spot = pending
 	pending = nil
-	if not (spot and following) then
+	if not (spot and following) or ns.JourneySuspended() then
 		return
 	end
 	local point = ns.WorldPoint(spot.map, spot.x, spot.y)
@@ -194,7 +194,7 @@ end
 -- with it.
 ---@param elapsed number seconds since the last frame
 function ns.FollowTick(elapsed)
-	if not following then
+	if not following or ns.JourneySuspended() then
 		return
 	end
 	local unit = following.unit

@@ -4,6 +4,10 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
+		{
+			name = "user_qzo3ysqfahi3ky3a",
+			what = "Journeys pause inside dungeons and raids even when the destination is inside",
+		},
 		{ name = "nikileg", what = "Walks to dungeon doors under hills end at the door" },
 		{ name = "kolick123", what = "Follow the current walk with a trail of lights on the ground ahead" },
 		{ name = "icouldonlygetthisname", what = "Follow Zygor only while the guide window is open" },
