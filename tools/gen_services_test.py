@@ -7,6 +7,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen_services import (
     battlemasters,
+    class_reagents,
     class_trainers,
     cooking_fires,
     food_and_drink,
@@ -168,6 +169,18 @@ def totem(spell, category):
         "RequiredTotemCategoryID_0": str(category),
         "RequiredTotemCategoryID_1": "0",
     }
+
+
+class ClassReagentTest(unittest.TestCase):
+    def test_only_a_class_spells_reagent_is_a_class_reagent(self):
+        abilities = [
+            {"Spell": "100", "SkillLine": "237", "ClassMask": "128"},  # Arcane: a mage teleport
+            {"Spell": "101", "SkillLine": "185", "ClassMask": "0"},  # Cooking: a basic campfire
+            {"Spell": "102", "SkillLine": "778", "ClassMask": "0"},  # Companions, filed with the class lines
+        ]
+        categories = {237: 7, 185: 9, 778: 7}
+        reagents = [reagent(100, [(17031, 1)]), reagent(101, [(4470, 1)]), reagent(102, [(17202, 1)])]
+        self.assertEqual(class_reagents(abilities, categories, reagents), [17031])
 
 
 class VendorProfessionTest(unittest.TestCase):

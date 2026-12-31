@@ -125,7 +125,7 @@ For standalone RestedXP guides, open **RestedXP arrow** in Guidance and choose *
   ![The compass strip with the next turns and destination](screenshots/compass.png)
 
 - **Find nearby services.** Open the minimap's tracking menu or the world map's and pick *Nearby services*, or use
-  `/spfnear`. Vendors are grouped by what they sell: arrows, bullets, food, drink, bags, trade supplies, reagents,
+  `/spfnear`. Vendors are grouped by what they sell: arrows, bullets, food, drink, bags, trade supplies, class reagents,
   and weapons and armour. Trainers are grouped by your own class, by portal training for mages, and by profession.
   It also lists battlemasters, repairs, innkeepers, banks, auction houses, flight masters, stable masters and the
   permanent cooking fires a recipe's fire requirement needs. Pick a

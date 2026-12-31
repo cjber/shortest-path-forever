@@ -35,6 +35,7 @@ ns.Credits = {
 		{ name = "brentpaterson", what = "Engineering teleporters in journeys" },
 		{ name = "aedionek", what = "Mage teleports with the reagent economy on" },
 		{ name = "wfournier", what = "Steadier routes near a quest zone's edge" },
+		{ name = "girad0r", what = "General goods vendors are no longer listed as reagent vendors" },
 		{ name = "deathmvp1", what = "The first segment stays put while you walk" },
 		{ name = "TheoTheFox", what = "The first segment stays put while you walk" },
 		{ name = "Winkles494", what = "Nearby services stay on your side's towns" },

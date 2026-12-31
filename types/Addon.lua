@@ -15,6 +15,7 @@
 ---@field ZoneNames table<number, string>
 ---@field Food number[] items whose use spell restores health (Data/Services.lua)
 ---@field Drink number[] items whose use spell restores mana (Data/Services.lua)
+---@field ClassReagents number[] items a class spell consumes (Data/Services.lua)
 ---@field ProfessionIcons table<number, integer> profession skill line -> client icon file ID
 ---@field WeaponMasters table<number, number[]> NPC -> taught weapon skill lines
 ---@field ProfessionTrainers table<number, number> trainer NPC -> its profession skill line (Data/Services.lua)

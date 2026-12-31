@@ -30,6 +30,8 @@ TRIGGER_SPELL = 64
 LEARN_SPELL = 36
 # SpellEffect.Effect: the spell opens a portal's transit door.
 TRANS_DOOR = 50
+# SkillLine.CategoryID: class skills.
+CLASS_CATEGORY = 7
 # SkillLine.CategoryID: professions (11) and secondary skills (9).
 PROFESSION_CATEGORIES = {11, 9}
 # The twelve skill lines the client's Professions book shows, which GetProfessions returns: the nine primaries
@@ -317,6 +319,24 @@ def profession_items(items, skill_spells, spell_reagents, spell_totems):
     return {item: sorted(lines) for item, lines in result.items() if lines}
 
 
+def class_reagents(skill_line_ability, categories, spell_reagents):
+    """Items a class spell consumes. A class skill line's row with no ClassMask is a companion or mount's."""
+    spells = {
+        int(row["Spell"])
+        for row in skill_line_ability
+        if categories.get(int(row["SkillLine"])) == CLASS_CATEGORY and int(row["ClassMask"])
+    }
+    return sorted(
+        {
+            int(row[f"Reagent_{index}"])
+            for row in spell_reagents
+            if int(row["SpellID"]) in spells
+            for index in range(8)
+            if int(row[f"Reagent_{index}"]) and int(row[f"ReagentCount_{index}"])
+        }
+    )
+
+
 def vendor_item_professions(vendor_rows, item_professions):
     """Item -> the profession skill lines it supplies, for the items any vendor sells."""
     sold = {int(row["item"]) for row in vendor_rows}
@@ -575,12 +595,14 @@ def main():
         tables["ItemSparse"], skill_spells, tables["SpellReagents"], tables["SpellTotems"]
     )
     supplies = vendor_item_professions(db["npc_vendor"], item_professions)
+    reagents = class_reagents(tables["SkillLineAbility"], categories, tables["SpellReagents"])
     lines = header(
         "DB2 item, spell, skill-line tables; classic-db creature, object, trainer, battlemaster, vendor, spell tables."
     )
     lines += [
         "-- Food: items whose use spell has a MOD_REGEN aura (84); Drink: MOD_POWER_REGEN (85), one TRIGGER_SPELL",
         "-- (64) hop included. An item can be both.",
+        "-- ClassReagents: the items a class spell consumes (SpellReagents of a CategoryID 7 skill line's spells).",
         "-- ProfessionTrainers: [npc] = skill line (CategoryID 11 or 9) of the spells a TrainerType 2 NPC teaches.",
         "-- ClassTrainers and ProfessionTrainers also hold Forever's own trainers, typed in tools/gen_services.py.",
         "-- ProfessionIcons: [skill line] = SkillLine.SpellIconFileID, the client's square profession icon.",
@@ -600,6 +622,7 @@ def main():
     ]
     lines += assignment("ns.Food", render_array(food))
     lines += assignment("ns.Drink", render_array(drink))
+    lines += assignment("ns.ClassReagents", render_array(reagents))
     lines += assignment("ns.ProfessionTrainers", render(professions))
     lines += assignment("ns.ProfessionIcons", render(icons))
     lines += assignment("ns.WeaponMasters", render_lists(weapons))
@@ -612,7 +635,8 @@ def main():
     lines += assignment("ns.ItemProfessions", render_lists(supplies))
     publish({ROOT / "Data" / "Services.lua": "\n".join(lines)})
     print(
-        f"Services: {len(food)} food, {len(drink)} drink, {len(professions)} profession trainers, "
+        f"Services: {len(food)} food, {len(drink)} drink, {len(reagents)} class reagents, "
+        f"{len(professions)} profession trainers, "
         f"{len(icons)} profession icons, {len(weapons)} weapon masters, "
         f"{len(classes)} class trainers, {len(portals)} portal trainers, "
         f"{len(battlemasters_by_npc)} battlemasters, {len(mailbox_spawns)} mailboxes, "

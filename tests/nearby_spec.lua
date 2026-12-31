@@ -72,7 +72,8 @@ local items = {
 	[159] = { { 1 }, 0, 0, "Refreshing Spring Water" }, -- Refreshing Spring Water, in ns.Drink
 	[4498] = { { 1 }, 1, 0, "Brown Leather Satchel" }, -- Brown Leather Satchel
 	[2320] = { { 1 }, 7, 0, "Coarse Thread" }, -- Coarse Thread
-	[4470] = { { 1 }, 5, 0, "Simple Wood" }, -- Simple Wood
+	[4470] = { { 1, 2 }, 5, 0, "Simple Wood" }, -- reagent class, sold by general goods vendors (#1869)
+	[17031] = { { 1 }, 5, 0, "Rune of Teleportation" }, -- in ns.ClassReagents
 	[2555] = { { 1 }, 9, 0, "Recipe: Swiftness Potion" }, -- a recipe for the books group
 	[851] = { { 1 }, 2, 7, "Cutlass" }, -- Cutlass
 	[6256] = { { 11 }, 2, 20, "Fishing Pole" }, -- Fishing Pole
@@ -481,8 +482,8 @@ assert(same(npcs("bullets"), { 1 }), "bullets: item class 6 and subclass 3")
 assert(same(npcs("food"), { 1, 13 }), "food: exact item IDs from Data/Services.lua")
 assert(same(npcs("drink"), { 1, 13 }), "drink: exact item IDs, and an item can be both")
 assert(same(npcs("bags"), { 1 }), "bags: item class 1")
-assert(same(npcs("trade"), { 1 }), "trade supplies: item class 7")
-assert(same(npcs("reagents"), { 1 }), "reagents: item class 5 or class 15 subclass 1")
+assert(same(npcs("trade"), { 1, 2 }), "trade supplies: item class 7, and profession goods of item class 5")
+assert(same(npcs("reagents"), { 1 }), "reagents: class spell reagents only, not every item of class 5")
 assert(same(npcs("books"), { 1 }), "books: item class 9, recipes and books")
 assert(same(npcs("gear"), { 1 }), "gear: weapons and armour, not tools or fishing poles")
 assert(same(npcs("class"), { 6, 7 }), "class trainers: the companion list merged with the player's own class")
@@ -542,7 +543,7 @@ assert(sectionOf(all, "services").count == 1, "the repair spawn is here, the ser
 local byLabel = sectionList("arrows")
 assert(#byLabel == 1 and rowLabels(byLabel[1]) == "Arrows", "a query matching a group label keeps that row")
 local byNpc = sectionList("Far vendor")
-assert(#byNpc == 1 and rowLabels(byNpc[1]) == "Arrows", "a query matching an NPC name keeps the groups they serve")
+assert(#byNpc == 1 and rowLabels(byNpc[1]) == "Arrows,Trade supplies", "an NPC name keeps the groups they serve")
 local byTitle = sectionList("Alchemy Trainer")
 assert(#byTitle == 1 and byTitle[1].section == "trainers" and rowLabels(byTitle[1]) == "Alchemy", "a title matches")
 local byItem = sectionList("Rough Arrow")

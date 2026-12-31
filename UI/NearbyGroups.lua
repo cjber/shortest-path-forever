@@ -27,8 +27,8 @@ local L = ns.L
 -- - Cooking fire: the addon's own campfire (`media/CookingFire.tga`, `art`), since no atlas marks a permanent cooking
 --   station and the cooking profession's mark belongs to its trainer (#1542).
 
--- Vendors grouped by what they sell: QuestieDB's item class and subclass, and the food and drink item IDs in
--- Data/Services.lua.
+-- Vendors grouped by what they sell: QuestieDB's item class and subclass, and the food, drink and class reagent
+-- item IDs in Data/Services.lua.
 ---@type SPFVendorGroup[]
 local VENDOR_GROUPS = {
 	{ key = "arrows", label = L["Arrows"], icon = 2512, tracking = "Ammunition" },

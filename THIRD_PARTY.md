@@ -90,6 +90,7 @@ Credit for the reports and requests behind the addon.
 | [brentpaterson](https://github.com/brentpaterson) | Engineering teleporters in journeys | GitHub, #1484 |
 | aedionek | Mage teleports with the reagent economy on | CurseForge comment 100060598, #1501 |
 | [wfournier](https://github.com/wfournier) | Steadier routes near a quest zone's edge | GitHub, #1483 |
+| girad0r | General goods vendors are no longer listed as reagent vendors | Discord, #1869 |
 | deathmvp1 | The first segment stays put while you walk | CurseForge comment 100040263, #1483 |
 | TheoTheFox | The first segment stays put while you walk | CurseForge comment 100043141, #1483 |
 | Winkles494 | Nearby services stay on your side's towns | CurseForge comment 100048101, #1499 |

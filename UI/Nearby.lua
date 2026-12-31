@@ -407,20 +407,21 @@ local function Set(list)
 	end
 	return set
 end
-local FOOD, DRINK = Set(ns.Food), Set(ns.Drink)
--- The vendor groups an item belongs to, from QuestieDB's item class and subclass and its food and drink IDs.
+local FOOD, DRINK, REAGENTS = Set(ns.Food), Set(ns.Drink), Set(ns.ClassReagents)
+-- The vendor groups an item belongs to, from QuestieDB's item class and subclass and the generated item IDs. Item
+-- class 5 (Reagent) also holds Simple Wood and Flint and Tinder, which every general goods vendor sells (#1869).
 local function VendorKeys(itemID, class, subClass)
 	local keys = {}
-	if class == 6 and subClass == 2 then
+	if REAGENTS[itemID] then
+		keys[#keys + 1] = "reagents"
+	elseif class == 6 and subClass == 2 then
 		keys[#keys + 1] = "arrows"
 	elseif class == 6 and subClass == 3 then
 		keys[#keys + 1] = "bullets"
 	elseif class == 1 then
 		keys[#keys + 1] = "bags"
-	elseif class == 7 then
+	elseif class == 7 or (class == 5 and ns.ItemProfessions[itemID]) then
 		keys[#keys + 1] = "trade"
-	elseif class == 5 or (class == 15 and subClass == 1) then
-		keys[#keys + 1] = "reagents"
 	elseif class == 9 then
 		keys[#keys + 1] = "books"
 	elseif (class == 2 and subClass ~= 14 and subClass ~= 20) or class == 4 then

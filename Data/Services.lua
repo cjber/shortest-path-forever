@@ -7,6 +7,7 @@ local _, ns = ...
 
 -- Food: items whose use spell has a MOD_REGEN aura (84); Drink: MOD_POWER_REGEN (85), one TRIGGER_SPELL
 -- (64) hop included. An item can be both.
+-- ClassReagents: the items a class spell consumes (SpellReagents of a CategoryID 7 skill line's spells).
 -- ProfessionTrainers: [npc] = skill line (CategoryID 11 or 9) of the spells a TrainerType 2 NPC teaches.
 -- ClassTrainers and ProfessionTrainers also hold Forever's own trainers, typed in tools/gen_services.py.
 -- ProfessionIcons: [skill line] = SkillLine.SpellIconFileID, the client's square profession icon.
@@ -54,6 +55,12 @@ ns.Drink = {
 	249865, 249866, 249867, 249868, 249869, 249870, 249871, 249872, 249873, 249874, 249875, 249876, 250336, 250339,
 	250340, 250341, 252025, 252027, 252031, 262433, 271895, 271896, 271897, 272053, 272054, 272055, 273137, 285359,
 	286541, 287964,
+}
+
+-- stylua: ignore
+ns.ClassReagents = {
+	5140, 5530, 5565, 6265, 16583, 17020, 17021, 17026, 17028, 17029, 17030, 17031, 17032, 17033, 17034, 17035,
+	17036, 17037, 17038, 17056, 17057, 17058, 21177,
 }
 
 -- stylua: ignore
