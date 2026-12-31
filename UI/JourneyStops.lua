@@ -86,13 +86,8 @@ local function Origin()
 	---@cast map number
 	---@cast x number
 	---@cast y number
-	local uiMap, position = C_Map.GetMapPosFromWorldPos(map, CreateVector2D(x, y))
-	if not position then
-		return nil
-	end
-	local px, py = position:GetXY()
-	local point = Copy({ map = uiMap, x = px, y = py })
-	return point and { map = point.map, x = point.x, y = point.y }
+	-- Where the client names no zone this is a place on the continent: an origin needs no zone, as a stop does (#1881).
+	return ns.APIInput.Place({ map = map, x = x, y = y })
 end
 local function Blocked()
 	if InCombatLockdown() then

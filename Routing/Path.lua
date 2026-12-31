@@ -1329,7 +1329,8 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 		points[#points + 1] = { map = map, x = x0 + P.sx[j] * cs, y = y0 + P.sy[j] * cs, z = P.z[j] }
 	end
 	-- A steering caller needs a walkable end even when the requested point has no clear final segment.
-	points[#points + 1] = snappedGoal and { map = map, x = x0 + P.sx[n] * cs, y = y0 + P.sy[n] * cs, z = P.z[n] }
+	points[#points + 1] = snappedGoal
+			and { map = map, x = x0 + P.sx[n] * cs, y = y0 + P.sy[n] * cs, z = P.z[n], uiMapID = to.uiMapID }
 		or { map = map, x = to.x, y = to.y, z = to.z, guessed = to.guessed, uiMapID = to.uiMapID }
 	-- An end given without a height keeps its entry's ground, for the slope of the line to it.
 	points[1].ground = not points[1].z and P.z[1] or nil

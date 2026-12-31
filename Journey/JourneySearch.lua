@@ -1563,8 +1563,8 @@ local function RefreshCosts(forced, replace)
 			point[key] = value
 		end
 		point.x, point.y, point.z = moved.x, moved.y, moved.z
-		-- Neither the clicked floor nor the clicked map describes the ground it moved to.
-		point.guessed, point.uiMapID = nil, nil
+		-- The clicked floor's guess ends here; the clicked map still names the ground where the client does not (#1881).
+		point.guessed = nil
 		grounded, goal = { from = goal, to = point }, point
 		-- The rough route already drawn stays until the proved route replaces it, so a journey draws one estimate.
 		local drew = search and search.rough
