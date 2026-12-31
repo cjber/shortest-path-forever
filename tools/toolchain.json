@@ -96,9 +96,9 @@
       }
     },
     "wowlua_ls": {
-      "version": "1.1.1",
+      "version": "1.3.0",
       "url": "https://github.com/TradeSkillMaster/wowlua-ls/releases/download/v{version}/wowlua_ls-x86_64-unknown-linux-gnu",
-      "sha256": "791ff790e08c0f873b3686ccfc34b26a1b6f6e9a39ec5898d4e4bd0696080fef",
+      "sha256": "cccdc944e8486857b4a5466ff33e7034cf10a03b9aab3ebe71f4f9245baa29b8",
       "binary": "wowlua_ls",
       "upstream": {
         "kind": "github-release",

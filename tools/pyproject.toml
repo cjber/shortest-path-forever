@@ -25,5 +25,5 @@ dev = [
   "shfmt-py==4.3.0",
   "ty==1.5.0",
   "websockets==17.4",
-  "zizmor==1.33.1",
+  "zizmor==1.34.0",
 ]
