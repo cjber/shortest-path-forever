@@ -818,6 +818,84 @@ ns.PointGuideArrow({
 }, place)
 driver.move({ map = 1, x = -30, y = 7.3, z = 5 })
 assert(not ns.AdvanceGuide(), "the crest of a switchback's way in does not")
+-- #1873: flat ground beside a ramp and a hairpin's lower leg must still hold the bend without walking data;
+-- height alone cannot tell them from a walkable hillside.
+local function passesWalk(walk, x, y, height)
+	playerHeight = height
+	driver.move({ map = 1, x = walk[1].x, y = walk[1].y, z = walk[1].z or walk[1].ground or 0 })
+	ns.PointGuideArrow(walk, place)
+	driver.move({ map = 1, x = x, y = y, z = height })
+	return ns.AdvanceGuide()
+end
+local function rampWalk(topZ)
+	return {
+		{ map = 1, x = -50, y = 0, z = 0 },
+		{ map = 1, x = 0, y = 0, z = 0 },
+		{ map = 1, x = 0, y = 40, z = topZ },
+	}
+end
+local hairpin = {
+	{ map = 1, x = -150, y = 0, z = 0 },
+	{ map = 1, x = 0, y = 0, z = 0 },
+	{ map = 1, x = -150, y = 60, z = 14 },
+}
+local prevTol = ns.db.offPathTolerance
+ns.db.offPathTolerance = 15
+assert(not passesWalk(rampWalk(10), 6, 24, 0), "flat ground 6 yd beside a 25% ramp holds the bend")
+assert(not passesWalk(rampWalk(10), 9, 30, 0), "flat ground 9 yd beside a 25% ramp holds the bend")
+assert(not passesWalk(rampWalk(16), 9, 22, 0), "flat ground 9 yd beside a 40% ramp holds the bend")
+assert(not passesWalk(hairpin, -100, 27, 1), "hairpin lower leg 8 yd below the upper leg holds the bend")
+
+-- With walking data, only confirmed walkable ground between the player and the outgoing leg relaxes OnSlope's guard.
+local origPathGrid, origPath = ns.PathGrid, ns.Path
+local sightWalkable, sightPoint = false, nil
+ns.Path = {
+	HasData = function(map)
+		return map == 1
+	end,
+}
+ns.PathGrid = {
+	Sight = function(_, _, _, _, point)
+		sightPoint = point
+		return sightWalkable
+	end,
+}
+local downhillZ = {
+	{ map = 1, x = -50, y = 0, z = 20 },
+	{ map = 1, x = 0, y = 0, z = 10 },
+	{ map = 1, x = 0, y = 80, z = 0 },
+}
+local downhillGround = {
+	{ map = 1, x = -50, y = 0, z = 20 },
+	{ map = 1, x = 0, y = 0, z = 10 },
+	{ map = 1, x = 0, y = 80, ground = 0 },
+}
+local uphillWalk = {
+	{ map = 1, x = -50, y = 0, z = 0 },
+	{ map = 1, x = 0, y = 0, z = 10 },
+	{ map = 1, x = 0, y = 80, z = 20 },
+}
+local gentleDownhill = {
+	{ map = 1, x = -50, y = 0, z = 20 },
+	{ map = 1, x = 0, y = 0, z = 10 },
+	{ map = 1, x = 69.28, y = 40, z = 0 },
+}
+sightWalkable = false
+assert(not passesWalk(rampWalk(10), 6, 24, 0), "blocked sight keeps flat ground beside a ramp on the bend")
+assert(not passesWalk(hairpin, -100, 27, 1), "blocked sight keeps a hairpin's lower leg on the bend")
+assert(not passesWalk(downhillZ, 12, 50, 8.75), "blocked sight holds a sloped bend")
+assert(sightPoint == downhillZ[3], "sight checks the nearest outgoing segment's end point")
+sightWalkable = true
+assert(passesWalk(downhillZ, 12, 50, 8.75), "walkable hillside uphill beside a downhill outgoing leg passes by z")
+assert(
+	passesWalk(downhillGround, 12, 50, 8.75),
+	"walkable hillside uphill beside a downhill outgoing leg passes by ground"
+)
+assert(passesWalk(uphillWalk, 12, 50, 11.25), "walkable hillside downhill beside an uphill outgoing leg passes")
+assert(passesWalk(gentleDownhill, 29.64, 28.66, 9), "walkable hillside beside a gentle downhill bend passes")
+assert(passes(8, 50, 14, { x = 0, y = 80, z = 5 }), "walkable 48-degree hillside beside the leg passes the bend")
+ns.PathGrid, ns.Path = origPathGrid, origPath
+ns.db.offPathTolerance = prevTol
 ns.Floor = floors
 
 print("arrow_spec: ok")

@@ -948,16 +948,16 @@ local function OnSlope(height, z, off, wayIn)
 	return ns.SameFloor(height, z) and rise <= math.sqrt(off) and rise <= math.abs(height - wayIn)
 end
 
--- The nearest of the drawn segments from first to last, grade points included: its squared distance and its height.
+-- The nearest of the drawn segments from first to last, grade points included: its squared distance, height and end.
 local function NearestLeg(first, last, x, y)
-	local nearest, z = math.huge, nil
+	local nearest, z, segmentEnd = math.huge, nil, nil
 	for i = first + 1, last do
 		local off, floor = ProjectLeg(path[i - 1], path[i], x, y)
 		if off < nearest then
-			nearest, z = off, floor
+			nearest, z, segmentEnd = off, floor, path[i]
 		end
 	end
-	return nearest, z
+	return nearest, z, segmentEnd
 end
 
 -- Off the bend itself, advance a measured turn only when its shortcut is visible or the player has
@@ -974,9 +974,24 @@ local function PassedBend(x, y, height)
 	if distance <= 1 or not (before and before.map == target.map and after.map == target.map and target.z and to) then
 		return distance <= PASSED ^ 2 and SameFloor(height, target.z)
 	end
-	local outgoing, z = NearestLeg(index, last, x, y)
+	local outgoing, z, segmentEnd = NearestLeg(index, last, x, y)
 	local incoming, wayIn = NearestLeg(first, index, x, y)
-	local onNext = outgoing < incoming and (SameFloor(height, z) or OnSlope(height, z, outgoing, wayIn))
+	local sight = ns.PathGrid and ns.PathGrid.Sight
+	local hasData = sight ~= nil and ns.Path ~= nil and ns.Path.HasData(target.map)
+	local onNext = outgoing < incoming
+		and (
+			SameFloor(height, z)
+			or OnSlope(height, z, outgoing, wayIn)
+			or (
+				hasData
+				and ns.SameFloor(height, z)
+				and not target.jump
+				and not target.depth
+				and not after.depth
+				and segmentEnd ~= nil
+				and sight(target.map, x, y, height, segmentEnd)
+			)
+		)
 	if onNext then
 		-- On the leg, or along it by four times the distance off it: a corner taken wide is behind the player. A drop
 		-- is only behind them once they have taken it.
@@ -997,8 +1012,7 @@ local function PassedBend(x, y, height)
 		return false
 	end
 	local level = from == target.z and target.z == to
-	local sight = ns.PathGrid and ns.PathGrid.Sight
-	if not sight or not ns.Path.HasData(target.map) then
+	if not hasData then
 		return level and SameFloor(height, target.z)
 	end
 	return (level or onNext)
