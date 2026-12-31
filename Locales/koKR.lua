@@ -295,8 +295,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"부두에서 기다리거나 시간표대로 운행하는 배를 탈 때: 화면 경고와 작업 표시줄 아이콘 깜박임."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"TomTom이 설치되어 있으면 여기서 여정은 그 화살표가 가리키는 웨이포인트를 따라갑니다."
-L["Journeys now pause inside dungeons and raids, even when your destination is in there."] =
-	"이제 목적지가 던전이나 공격대 안에 있어도 그 안에서는 여정이 일시 정지됩니다." -- mt
+L["General goods vendors no longer show up as reagent vendors."] =
+	"이제 잡화 상인은 마법 재료 상인으로 표시되지 않습니다." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"여정의 다음 비행이 비행 조련사 지도에 그려지고 목적지가 강조됩니다."
 L["Your position is unavailable"] = "위치를 알 수 없습니다"

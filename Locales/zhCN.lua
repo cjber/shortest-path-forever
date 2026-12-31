@@ -286,8 +286,7 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"在码头等待或乘坐定时船只时：屏幕警告并闪烁任务栏图标。"
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"安装TomTom后，这里的旅程会跟随其箭头指向的路径点。"
-L["Journeys now pause inside dungeons and raids, even when your destination is in there."] =
-	"现在，即使目的地在地下城或团队副本内，身处其中时行程也会暂停。" -- mt
+L["General goods vendors no longer show up as reagent vendors."] = "杂货商不再显示为材料商。" -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"旅程的下一段航班会画在飞行管理员的地图上，并高亮其目的地。"
 L["Your position is unavailable"] = "无法获取你的位置"

@@ -304,8 +304,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Пока вы ждете на причале или плывете на корабле по расписанию: предупреждение на экране и мигающий значок на панели задач."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Если TomTom установлен, маршрут здесь следует к точке, на которую указывает его стрелка."
-L["Journeys now pause inside dungeons and raids, even when your destination is in there."] =
-	"Теперь маршруты приостанавливаются в подземельях и рейдах, даже если цель находится внутри." -- mt
+L["General goods vendors no longer show up as reagent vendors."] =
+	"Торговцы потребительскими товарами больше не отображаются как торговцы реагентами." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"Следующий полет маршрута рисуется на карте распорядителя полетов, а пункт назначения подсвечивается."
 L["Your position is unavailable"] = "Ваше местоположение недоступно"

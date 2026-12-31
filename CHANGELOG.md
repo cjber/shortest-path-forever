@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.4] - 2026-12-31
+
+### Fixed
+
+- **General goods vendors no longer show up as reagent vendors.** Reagents now lists only vendors selling what class spells use up, such as Runes of Teleportation and Flash Powder. Poison ingredients stay under Trade supplies, and vendors of Simple Wood are listed there too. Thanks to girad0r for the report (#1869).
+
 ## [1.62.3] - 2026-12-31
 
 ### Fixed
