@@ -166,6 +166,17 @@ do
 	hasCooking = true
 	fireEvent("SKILL_LINES_CHANGED")
 	assert(names():find("Chef Trainer", 1, true), "SKILL_LINES_CHANGED restores a newly learned profession trainer")
+	-- A world map redraw between forgetting a profession and SKILL_LINES_CHANGED must not swallow the minimap refresh.
+	hasCooking = false
+	mapID = 14
+	setMapShown(true)
+	assert(names():find("Chef Trainer", 1, true), "map redraw alone leaves cached minimap entries until the event")
+	fireEvent("SKILL_LINES_CHANGED")
+	assert(
+		not names():find("Chef Trainer", 1, true),
+		"SKILL_LINES_CHANGED still drops the forgotten trainer from the minimap after a map redraw"
+	)
+	setMapShown(false)
 
 	ns.db.onlyMyProfessions = false
 	groups, index = oldGroups, oldIndex

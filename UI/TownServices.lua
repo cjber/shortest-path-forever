@@ -357,9 +357,6 @@ end
 ---@param level string
 local function Select(level)
 	local learned = ns.db.onlyMyProfessions and ns.NearbyProfessions.Learned() or {}
-	if ns.db.onlyMyProfessions then
-		lastLearned = LearnedKey(learned)
-	end
 	local key = SelectionKey(level, learned)
 	if selection.entries == entries and selection.key == key then
 		return selection
