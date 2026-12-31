@@ -221,7 +221,7 @@ local function ProjectPoint(point)
 	end
 	local uiMap, position
 	if ns.ZoneMap then
-		uiMap, position = ns.ZoneMap(point.map, point.x, point.y)
+		uiMap, position = ns.ZoneMap(point.map, point.x, point.y, point.uiMapID)
 	end
 	if not (uiMap and position) then
 		uiMap, position = C_Map.GetMapPosFromWorldPos(point.map, CreateVector2D(point.x, point.y))

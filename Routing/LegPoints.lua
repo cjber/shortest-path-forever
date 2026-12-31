@@ -15,7 +15,10 @@ local Planner = ns.Planner
 ---@param to SPFPoint
 ---@return SPFWalkPoints
 function Planner.WalkPoints(from, to)
-	return { { map = from.map, x = from.x, y = from.y }, { map = to.map, x = to.x, y = to.y } }
+	return {
+		{ map = from.map, x = from.x, y = from.y, uiMapID = from.uiMapID },
+		{ map = to.map, x = to.x, y = to.y, uiMapID = to.uiMapID },
+	}
 end
 
 -- Whether a walk's searched cost (a reason or nil when it has no route) contradicts the leg's planned yards. An

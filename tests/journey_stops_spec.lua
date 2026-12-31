@@ -169,6 +169,21 @@ eq(c.manual, false, "clear restores automatic default")
 -- Automatic work retains a pending loading candidate and never submits on interruption.
 c:Add(stop(0.502))
 c:Add(stop(0.503))
+-- A player standing where the client names only the continent still has stops ordered (#1881); a stop there is refused.
+do
+	local locate = ns.Locate
+	ns.Locate = function(point)
+		return point.y == 0 and { uiMap = 10, x = 0.5, y = 0.5, zone = "Continent" } or locate(point)
+	end
+	eq(ns.JourneyStopsEditor.new():Add(stop(0.5)), false, "a stop between zones is refused")
+	eq(c:Start(), true, "a player between zones has stops ordered")
+	for _ = 1, 3 do
+		c:Step()
+	end
+	eq(c.state, "running", "and the order finishes from there")
+	c:Stop()
+	ns.Locate = locate
+end
 eq(c:Start(), true, "automatic starts job")
 local pending = c.job
 local savedDB = ns.db

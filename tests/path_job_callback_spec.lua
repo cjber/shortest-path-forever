@@ -95,12 +95,15 @@ local order = {}
 local batch = Path.FindMany(0, GOLDSHIRE, { STORMWIND_FM }, function()
 	order[#order + 1] = "batch"
 end)
+STORMWIND_FM.uiMapID = 1453
 local sketch = Path.FindCoarse(0, GOLDSHIRE, STORMWIND_FM, function(points)
 	assert(points and #points > 2, "entrance graph gives the walk a shape")
+	assert(points[#points].uiMapID == 1453, "the sketch's end keeps the map it was named on (#1881)")
 	order[#order + 1] = "sketch"
 end)
 local walk = Path.Find(0, GOLDSHIRE, STORMWIND_FM, function(points)
 	assert(points and #points > 2, "refined walk geometry")
+	assert(points[#points].uiMapID == 1453, "the walk's end keeps the map it was named on (#1881)")
 	order[#order + 1] = "exact"
 end)
 table.remove(frames, 1)()
@@ -111,3 +114,13 @@ assert(
 drain(20000)
 assert(reported == nil, tostring(reported))
 assert(table.concat(order, ",") == "sketch,exact,batch", table.concat(order, ","))
+
+-- A goal off the walking map ends on its nearest ground, which keeps the map the goal was named on (#1881).
+local WALL = { x = -8840, y = 560, z = 300, uiMapID = 1453 }
+local ending
+Path.Find(0, GOLDSHIRE, WALL, function(points)
+	ending = points and points[#points]
+end, nil, nil, true)
+drain(20000)
+assert(ending and (ending.x ~= WALL.x or ending.y ~= WALL.y), "the walk ends on the ground, not at the goal")
+assert(ending.uiMapID == 1453, "the snapped end keeps the goal's map")

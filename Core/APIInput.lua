@@ -50,14 +50,20 @@ end
 
 -- A world point as this API names places: the uiMapID C_Map projects it onto and 0-1 fractions there. It is the
 -- reverse of Point, so a caller reads back the same shape it sent and never one of ns's own world points. A guessed
--- height is left out, and the place named on the map it was guessed for: Point guesses it again only from there.
+-- height is left out, and the place named on the map it was guessed for: Point guesses it again only from there. A
+-- point the client puts on another map than its caller did is named as journeys name it, so a zone's place never comes
+-- back on the continent (#1881).
 ---@param point SPFPoint?
 ---@return SPFAPIPlace?
 function Input.Place(point)
 	if not point then
 		return nil
 	end
+	---@type number?, Vector2DMixin?
 	local uiMap, position = C_Map.GetMapPosFromWorldPos(point.map, CreateVector2D(point.x, point.y), point.guessed)
+	if point.uiMapID and uiMap ~= point.uiMapID then
+		uiMap, position = ns.ZoneMap(point.map, point.x, point.y, point.uiMapID)
+	end
 	if not (uiMap and position and Input.Number(uiMap) and uiMap > 0 and uiMap % 1 == 0) then
 		return nil
 	end

@@ -514,7 +514,7 @@ function Hazards.Profile(from, goal, here, landing)
 	for i = 1, 4 do
 		local point = ends[i]
 		-- The point's own zone, not its cached square's: a goal just over a border is in the zone it is in.
-		local zone = point and ns.ZoneMap(point.map, point.x, point.y)
+		local zone = point and ns.ZoneMap(point.map, point.x, point.y, point.uiMapID)
 		if point and zone and AtHeight(heights[zone], point.x, point.y, point.z or point.ground) then
 			exempt[zone] = true
 			if i == 2 then

@@ -65,6 +65,7 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| [monbyte](https://github.com/monbyte) | Journeys to spots between zones where the game names only the continent | GitHub, #1881 |
 | user\_w5bo7tszfxt86tzt91556 | The arrow moves on from a bend passed beside a sloped path | CurseForge, #1873 |
 | rakmarok | A minimap town service pin no longer errors after a profession change | Discord, #1878 |
 | user\_qzo3ysqfahi3ky3a | Journeys pause inside dungeons and raids even when the destination is inside | CurseForge, #1866 |

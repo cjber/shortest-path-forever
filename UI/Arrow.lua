@@ -767,7 +767,7 @@ end
 
 ---@param point SPFPoint
 local function CaveInstruction(point)
-	local uiMap, position, info = ns.ZoneMap(point.map, point.x, point.y)
+	local uiMap, position, info = ns.ZoneMap(point.map, point.x, point.y, point.uiMapID)
 	local mapType = Enum.UIMapType
 	if uiMap and position and not (info and (info.mapType == mapType.Micro or info.mapType == mapType.Dungeon)) then
 		info = C_Map.GetMapInfoAtPosition(uiMap, position:GetXY())
