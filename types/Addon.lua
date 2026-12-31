@@ -181,6 +181,7 @@
 ---@field y number
 ---@field z? number
 ---@field guessed? integer -- the uiMapID a click was on, when z is the floor it is taken to mean and not a measured height: a walk ends on the nearest surface, even across a gap (MapPoint.lua)
+---@field uiMapID? integer -- the map the point was named on, for where the client names only the continent (ns.ZoneMap); dropped when the point moves
 ---@field ground? number -- a drawn end given without z: the height of the surface its line meets (Path.lua)
 ---@field band? SPFBand -- the heights the player may be standing at, when a walk starts from where they stand (Band.lua)
 ---@field depth? number -- yards below terrain on this walk node
@@ -553,6 +554,7 @@
 ---@field y number
 ---@field z? number
 ---@field guessed? integer
+---@field uiMapID? integer
 ---@field label? string
 ---@field questID? number
 ---@field handins? number[] -- the quests handed in at the kept stop, validated on the way in and out (Resume.lua)

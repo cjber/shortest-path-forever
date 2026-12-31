@@ -1323,14 +1323,14 @@ local function run(map, from, to, waterCost, costOnly, hz, job)
 		drawn[#drawn + 1] = n
 	end
 	drawn[#drawn + 1] = n
-	local points = { { map = map, x = from.x, y = from.y, z = from.z, guessed = from.guessed } }
+	local points = { { map = map, x = from.x, y = from.y, z = from.z, guessed = from.guessed, uiMapID = from.uiMapID } }
 	for i = 2, #drawn - 1 do
 		local j = drawn[i]
 		points[#points + 1] = { map = map, x = x0 + P.sx[j] * cs, y = y0 + P.sy[j] * cs, z = P.z[j] }
 	end
 	-- A steering caller needs a walkable end even when the requested point has no clear final segment.
 	points[#points + 1] = snappedGoal and { map = map, x = x0 + P.sx[n] * cs, y = y0 + P.sy[n] * cs, z = P.z[n] }
-		or { map = map, x = to.x, y = to.y, z = to.z, guessed = to.guessed }
+		or { map = map, x = to.x, y = to.y, z = to.z, guessed = to.guessed, uiMapID = to.uiMapID }
 	-- An end given without a height keeps its entry's ground, for the slope of the line to it.
 	points[1].ground = not points[1].z and P.z[1] or nil
 	points[#points].ground = not points[#points].z and P.z[n] or nil
@@ -2343,12 +2343,15 @@ local function findCoarse(map, from, to, waterCost, hz)
 					hops[#hops + 1] = id
 					id = apar[id]
 				end
-				local points = { { map = map, x = from.x, y = from.y, z = from.z, guessed = from.guessed } }
+				local points = {
+					{ map = map, x = from.x, y = from.y, z = from.z, guessed = from.guessed, uiMapID = from.uiMapID },
+				}
 				for i = #hops, 1, -1 do
 					local x, y = nodeXY(st, hops[i])
 					points[#points + 1] = { map = map, x = x, y = y }
 				end
-				points[#points + 1] = { map = map, x = to.x, y = to.y, z = to.z, guessed = to.guessed }
+				points[#points + 1] =
+					{ map = map, x = to.x, y = to.y, z = to.z, guessed = to.guessed, uiMapID = to.uiMapID }
 				return points
 			end
 			if floor(u / 4096) == gk then

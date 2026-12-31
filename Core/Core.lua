@@ -355,12 +355,15 @@ function ns.ProjectToMap(point, mapID)
 end
 
 -- The zone map a world point sits on, with the point's position there and the map's info. GetMapPosFromWorldPos
--- may answer with the continent, so descend to the zone under the point when it does.
+-- may answer with the continent, so descend to the zone under the point when it does. The client's highlight areas
+-- leave gaps between zones, where it names only the continent: there the map the point was named on (`source`) stands,
+-- when it is below a continent and the client places the point on it (#1881).
 ---@param map number
 ---@param x number
 ---@param y number
+---@param source? integer the point's own uiMapID
 ---@return number? uiMap, Vector2DMixin? position, UiMapDetails? info
-function ns.ZoneMap(map, x, y)
+function ns.ZoneMap(map, x, y, source)
 	local world = CreateVector2D(x, y)
 	local uiMap, position = C_Map.GetMapPosFromWorldPos(map, world)
 	if not uiMap then
@@ -376,11 +379,23 @@ function ns.ZoneMap(map, x, y)
 			end
 		end
 	end
+	if source and info and info.mapType <= Enum.UIMapType.Continent then
+		local sourceInfo = C_Map.GetMapInfo(source)
+		if sourceInfo and sourceInfo.mapType > Enum.UIMapType.Continent then
+			local sourceMap, sourcePosition = C_Map.GetMapPosFromWorldPos(map, world, source)
+			if sourceMap == source and sourcePosition then
+				local sourceX, sourceY = sourcePosition:GetXY()
+				if sourceX >= 0 and sourceX <= 1 and sourceY >= 0 and sourceY <= 1 then
+					return source, sourcePosition, sourceInfo
+				end
+			end
+		end
+	end
 	return uiMap, position, info
 end
 
 local function Resolve(point)
-	local uiMap, position, info = ns.ZoneMap(point.map, point.x, point.y)
+	local uiMap, position, info = ns.ZoneMap(point.map, point.x, point.y, point.uiMapID)
 	if not uiMap or not position then
 		return nil
 	end

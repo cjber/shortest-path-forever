@@ -88,6 +88,10 @@ while nextFrame do
 end
 local pending, _, _, loading = ns.JourneyStatus()
 assert(not pending and not loading, "the journey leaves loading")
+local walledPlan = ns.JourneyPlan()
+local walledEnd = walledPlan and walledPlan.legs[#walledPlan.legs].to
+assert(walledEnd and walledEnd.x ~= ns.JourneyGoal().x, "the route ends on the ground the goal moved to")
+assert(ns.JourneyGoal().uiMapID and not walledEnd.uiMapID, "the moved goal drops the map the click was on (#1881)")
 assert(proofs > 0, "the goal batch proves here cannot walk to the walled ground")
 assert(movedWith and not movedWith.done, "the goal moves before the walk from here has searched the landmass")
 print("ground once: settled in " .. frames .. " frames")

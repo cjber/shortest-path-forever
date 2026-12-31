@@ -196,7 +196,7 @@ local function Project(uiMapID, x, y)
 	local continent, world = C_Map.GetWorldPosFromMapPos(uiMapID, CreateVector2D(x, y))
 	if continent and world then
 		local worldX, worldY = world:GetXY()
-		return { map = continent, x = worldX, y = worldY }, world
+		return { map = continent, x = worldX, y = worldY, uiMapID = uiMapID }, world
 	end
 end
 

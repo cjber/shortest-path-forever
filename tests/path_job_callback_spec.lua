@@ -95,12 +95,15 @@ local order = {}
 local batch = Path.FindMany(0, GOLDSHIRE, { STORMWIND_FM }, function()
 	order[#order + 1] = "batch"
 end)
+STORMWIND_FM.uiMapID = 1453
 local sketch = Path.FindCoarse(0, GOLDSHIRE, STORMWIND_FM, function(points)
 	assert(points and #points > 2, "entrance graph gives the walk a shape")
+	assert(points[#points].uiMapID == 1453, "the sketch's end keeps the map it was named on (#1881)")
 	order[#order + 1] = "sketch"
 end)
 local walk = Path.Find(0, GOLDSHIRE, STORMWIND_FM, function(points)
 	assert(points and #points > 2, "refined walk geometry")
+	assert(points[#points].uiMapID == 1453, "the walk's end keeps the map it was named on (#1881)")
 	order[#order + 1] = "exact"
 end)
 table.remove(frames, 1)()
