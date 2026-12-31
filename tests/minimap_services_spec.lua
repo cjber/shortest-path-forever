@@ -112,6 +112,67 @@ ns.RefreshMinimapPins()
 assert(bank:GetWidth() == 8, "minimap icon size scales service pins")
 ns.db.minimapPinScale = 100
 ns.RefreshMinimapPins()
+
+-- Profession trainers and profession-supply vendors under Only my professions: forgetting a profession while the
+-- minimap still holds its cached entries (before a rebuild, or when SKILL_LINES_CHANGED fires) must not crash
+-- Art.GroupArt with a nil group, and SKILL_LINES_CHANGED must drop the forgotten trainer from the minimap.
+do
+	local realProfessions, realProfessionInfo = GetProfessions, GetProfessionInfo
+	local hasCooking = true
+	GetProfessions = function()
+		return hasCooking and 1 or nil
+	end
+	GetProfessionInfo = function()
+		return "Cooking", 1, 1, 1, 1, 1, 185
+	end
+	local cookingGroup = {
+		section = "trainers",
+		key = "profession:185",
+		skill = 185,
+		label = "Cooking",
+		icon = "Profession",
+		tracking = "worldquest-icon-cooking",
+		npcs = {},
+	}
+	local oldGroups, oldIndex = groups, index
+	groups = { oldGroups[1], oldGroups[2], cookingGroup }
+	index = {
+		bank = oldIndex.bank,
+		innkeeper = oldIndex.innkeeper,
+		["profession:185"] = { place(99, "Chef Trainer", 1800, -4900) },
+	}
+	ns.db.onlyMyProfessions = true
+	-- Start out of view so the trainer is cached in MinimapPins' byMap without having been painted yet.
+	posX = 1800 + 250
+	ns.RefreshTownServices()
+	-- Now forget Cooking without refreshing first, then walk into range: Acquire paints the cached entry.
+	hasCooking = false
+	posX = 1800
+	layer.scripts.OnEvent(layer, "MINIMAP_UPDATE_ZOOM")
+	local trainer
+	for _, pin in ipairs(services()) do
+		if pin.entry.service.name == "Chef Trainer" then
+			trainer = pin
+		end
+	end
+	assert(trainer and trainer.Texture.atlas == "worldquest-icon-cooking", "cached minimap entry keeps its paired icon")
+	trainer.scripts.OnEnter(trainer)
+	assert(tip[1] == "# Cooking", "and its tooltip still renders cleanly before refresh")
+	trainer.scripts.OnLeave(trainer)
+	-- Firing SKILL_LINES_CHANGED refreshes town services and removes the forgotten trainer from the minimap.
+	fireEvent("SKILL_LINES_CHANGED")
+	assert(not names():find("Chef Trainer", 1, true), "SKILL_LINES_CHANGED drops the forgotten profession trainer")
+	-- Learning Cooking again brings it back on SKILL_LINES_CHANGED.
+	hasCooking = true
+	fireEvent("SKILL_LINES_CHANGED")
+	assert(names():find("Chef Trainer", 1, true), "SKILL_LINES_CHANGED restores a newly learned profession trainer")
+
+	ns.db.onlyMyProfessions = false
+	groups, index = oldGroups, oldIndex
+	GetProfessions, GetProfessionInfo = realProfessions, realProfessionInfo
+	ns.RefreshTownServices()
+end
+
 -- Budget: a big catalogue (a continent's worth of NPCs) stays cheap to redraw, as only the player's map is read.
 local many = {}
 for i = 1, 4000 do

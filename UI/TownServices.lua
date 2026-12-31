@@ -323,6 +323,22 @@ end
 ---@type { key?: string, entries: table, chosen: SPFTownServiceChosen[], points: table<integer, SPFTownServicePoint[]> }
 local selection = { entries = entries, chosen = {}, points = {} }
 
+-- The learned professions' skill lines joined in order, so a skill-up without learning or forgetting a profession
+-- does not rebuild the pins.
+---@param learned SPFSkills
+---@return string
+local function LearnedKey(learned)
+	local skills = {}
+	for skill in pairs(learned) do
+		skills[#skills + 1] = skill
+	end
+	table.sort(skills)
+	return table.concat(skills, ",")
+end
+
+---@type string?
+local lastLearned
+
 -- Everything but the index that decides which entries show.
 ---@param level string
 ---@param learned SPFSkills
@@ -333,12 +349,7 @@ local function SelectionKey(level, learned)
 		parts[#parts + 1] = group.key .. (GroupShown(group) and "=1" or "=0")
 	end
 	if ns.db.onlyMyProfessions then
-		local skills = {}
-		for skill in pairs(learned) do
-			skills[#skills + 1] = skill
-		end
-		table.sort(skills)
-		parts[#parts + 1] = "only:" .. table.concat(skills, ",")
+		parts[#parts + 1] = "only:" .. LearnedKey(learned)
 	end
 	return table.concat(parts, ";")
 end
@@ -346,6 +357,9 @@ end
 ---@param level string
 local function Select(level)
 	local learned = ns.db.onlyMyProfessions and ns.NearbyProfessions.Learned() or {}
+	if ns.db.onlyMyProfessions then
+		lastLearned = LearnedKey(learned)
+	end
 	local key = SelectionKey(level, learned)
 	if selection.entries == entries and selection.key == key then
 		return selection
@@ -830,27 +844,36 @@ function ns.TownServiceMinimapEntries()
 	end
 	for _, choice in ipairs(Select(level).chosen) do
 		local entry = choice.entry
-		list[#list + 1] =
-			{ map = entry.world.map, x = entry.world.x, y = entry.world.y, kind = "service", service = entry }
+		list[#list + 1] = {
+			map = entry.world.map,
+			x = entry.world.x,
+			y = entry.world.y,
+			kind = "service",
+			service = entry,
+			primary = choice.primary,
+		}
 	end
 	return list
 end
 
 -- A service pin's art: the map icon for the place's most useful service, as on the world map, or the addon's own
 -- file art where the service has no atlas.
-function ns.PaintTownServiceIcon(texture, entry, size)
-	local primary = Primary(entry) --[[@as SPFNearbyGroup]]
+---@param texture Texture
+---@param size number
+---@param primary SPFNearbyGroup the service the entry was chosen for
+function ns.PaintTownServiceIcon(texture, size, primary)
 	Art.GroupArt(texture, primary, size)
 end
 
 -- The world map's tooltip for one NPC.
 ---@param entry SPFTownService
-function ns.AddTownServiceTooltip(entry)
+---@param primary SPFNearbyGroup
+function ns.AddTownServiceTooltip(entry, primary)
 	AddTooltip({
 		services = {
 			{
 				entry = entry,
-				primary = Primary(entry) --[[@as SPFNearbyGroup]],
+				primary = primary,
 				id = entry.key,
 				x = entry.x,
 				y = entry.y,
@@ -918,6 +941,21 @@ ns.Init(function()
 			end
 		end)
 	end
+	local skills = CreateFrame("Frame")
+	skills:RegisterEvent("SKILL_LINES_CHANGED")
+	skills:SetScript("OnEvent", function()
+		if not (ns.db and ns.db.onlyMyProfessions) then
+			return
+		end
+		local current = LearnedKey(ns.NearbyProfessions.Learned())
+		if current ~= lastLearned then
+			lastLearned = current
+			ns.RefreshTownServices()
+			if ns.ServicesChanged then
+				ns.ServicesChanged()
+			end
+		end
+	end)
 	ns.ModifyMenu("MENU_WORLD_MAP_TRACKING", "townservices", AddFilter)
 	Services:RefreshAllData()
 end)

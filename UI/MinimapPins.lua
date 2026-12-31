@@ -100,7 +100,7 @@ local NONE = {}
 local function Tooltip(pin)
 	local entry = pin.entry
 	if entry.service then
-		ns.AddTownServiceTooltip(entry.service)
+		ns.AddTownServiceTooltip(entry.service, entry.primary)
 	elseif entry.portal then
 		ns.AddPortalTooltip(entry.portal)
 	else
@@ -181,8 +181,8 @@ local function Acquire(entry)
 		pin.size = size
 		pin:SetSize(size, size)
 		if entry.service then
-			ns.PaintTownServiceIcon(pin.Texture, entry.service, size)
-			ns.PaintTownServiceIcon(pin.HighlightTexture, entry.service, size)
+			ns.PaintTownServiceIcon(pin.Texture, size, entry.primary)
+			ns.PaintTownServiceIcon(pin.HighlightTexture, size, entry.primary)
 		else
 			ns.SetTransportIcon(pin.Texture, entry.kind, size)
 			ns.SetTransportIcon(pin.HighlightTexture, entry.kind, size)
