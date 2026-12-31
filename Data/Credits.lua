@@ -4,6 +4,8 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
+		{ name = "user_w5bo7tszfxt86tzt91556", what = "The arrow moves on from a bend passed beside a sloped path" },
+		{ name = "rakmarok", what = "A minimap town service pin no longer errors after a profession change" },
 		{
 			name = "user_qzo3ysqfahi3ky3a",
 			what = "Journeys pause inside dungeons and raids even when the destination is inside",
