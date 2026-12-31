@@ -1,10 +1,10 @@
 {
-  "input_digest": "a01fe1e95332458265561bbd3a5b3b9024f72f056dc76cb59431ea5db76e9b01",
-  "runtime_sha256": "a01fe1e95332458265561bbd3a5b3b9024f72f056dc76cb59431ea5db76e9b01",
-  "candidate": "2cdf73c68a6a2aeaf6c58fd583ac0a1ee719cddb7e926fcd616dfe7869d85791",
+  "input_digest": "80df8c87681c6a2a3c30c0888183e166d366ea6e21ec1797cbdcb81dbf9f5765",
+  "runtime_sha256": "80df8c87681c6a2a3c30c0888183e166d366ea6e21ec1797cbdcb81dbf9f5765",
+  "candidate": "158a76a8f2d92a6b2b0c2049b181e2e62501f151f045dbb37fb81404976d3aba",
   "client_build": "1.60.1.71619 (Interface 16001)",
   "tested_artifact": "source-tree",
-  "source_commit": "13c719948d28d7e5f857b3f2c0e67fab00312251",
+  "source_commit": "fcdb57dbb824ecee92e26eb3dfb5af4dbd952e92",
   "flows": [
     {
       "name": "window",
@@ -12,12 +12,23 @@
         "/path"
       ],
       "result": "pass"
+    },
+    {
+      "name": "route",
+      "steps": [
+        "sha256:095ca67bf5e712ccec484c19164450170ed635c7f711fef4525cc67152c4c567 route.lua"
+      ],
+      "result": "pass"
     }
   ],
   "images": [
     {
-      "url": "https://gist.githubusercontent.com/cjber/2ce1f875484e1419a7d23e2caba1f02e/raw/95223cee2b004ed19d82752a241eca2572447383/1-window.png",
-      "sha256": "8f46e3c8ce0d148550e7bafdc845324fc56efc97f292f99f8e9bffb194197328"
+      "url": "https://gist.githubusercontent.com/cjber/4e8afb29c68d2aa14caddfaa0329bac7/raw/633e9c9bf6f9bec0b625492d1bfe3c9dbb2b9d12/1-window.png",
+      "sha256": "639c66468dcecc24799bae81dc97f59dc976e6fce9a5a2d85e62eb2bdd619b73"
+    },
+    {
+      "url": "https://gist.githubusercontent.com/cjber/4e8afb29c68d2aa14caddfaa0329bac7/raw/633e9c9bf6f9bec0b625492d1bfe3c9dbb2b9d12/2-route.png",
+      "sha256": "bbb4288787dad11d9111abdc1fcb7b81d90dac9768884e6083519c5ec479eed2"
     }
   ]
 }
