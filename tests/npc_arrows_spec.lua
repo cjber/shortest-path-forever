@@ -142,6 +142,7 @@ local suspended = false
 local ns = {
 	db = { npcArrows = true },
 	JourneyChanged = function() end,
+	SuspendJourney = function() end,
 	JourneySuspended = function()
 		return suspended
 	end,
@@ -324,5 +325,70 @@ check(arrow().shown and arrow().LeftAnimation:IsPlaying(), "leaving suspension r
 -- The nameplate and its health bar were read through a method and anchored to, never written to.
 equal(#writes, 0, "no call or write reaches the nameplate")
 equal(#nameplateCalls, 0, "no call or write reaches its health bar")
+
+-- Entering a scenario via ZONE_CHANGED_NEW_AREA without nameplate removal still hides NPC arrows on SuspendJourney,
+-- and leaving restores them.
+do
+	local instanceRig = assert(loadfile("tests/instance_rig.lua"))()
+	local d, ins, _, state = instanceRig("none", 0)
+	local ienv = d.env
+	local iFrames = {}
+	local make = ienv.CreateFrame
+	ienv.CreateFrame = function(kind, name, parent)
+		local f = make(kind, name, parent)
+		f.name = name
+		f.CreateTexture = function(self)
+			return widget("Texture", nil, self)
+		end
+		f.CreateAnimationGroup = widget("Frame").CreateAnimationGroup
+		f.ClearAllPoints = function() end
+		f.SetPoint = function() end
+		f.SetSize = function() end
+		f.Show = function(self)
+			self.hidden = false
+		end
+		f.Hide = function(self)
+			self.hidden = true
+		end
+		f.IsShown = function(self)
+			return not self.hidden
+		end
+		iFrames[#iFrames + 1] = f
+		return f
+	end
+	ienv.C_NamePlate = {
+		GetNamePlateForUnit = function(unit)
+			return unit == "nameplate1" and plate or nil
+		end,
+	}
+	ienv.UnitGUID = function(unit)
+		return unit == "nameplate1" and creature(123) or nil
+	end
+	ienv.UnitName = function(unit)
+		return unit == "nameplate1" and "Innkeeper" or nil
+	end
+	ins.Art = ns.Art
+	ins.db.npcArrows = true
+	d.load("UI/NpcArrows.lua")
+	d.move({ map = 1, x = 0, y = 0, z = 0 })
+	assert(ins.StartJourney({ map = 1, x = 1200, y = 0, npc = 123, label = "Innkeeper" }))
+	d.path.settle()
+	d.fire("NAME_PLATE_UNIT_ADDED", "nameplate1")
+	local shownFrame
+	for _, f in ipairs(iFrames) do
+		if f.name == "ShortestPathForeverNpcArrows" then
+			shownFrame = f
+		end
+	end
+	check(shownFrame ~= nil and shownFrame:IsShown(), "NPC arrows show outside before entering scenario")
+	state.kind, state.id = "scenario", 36
+	d.fire("ZONE_CHANGED_NEW_AREA")
+	check(not shownFrame:IsShown(), "entering a scenario via ZONE_CHANGED_NEW_AREA hides NPC arrows")
+	check(not shownFrame.LeftAnimation:IsPlaying(), "scenario suspension stops the arrow bob")
+	state.kind, state.id = "none", 0
+	d.fire("ZONE_CHANGED_NEW_AREA")
+	d.path.settle()
+	check(shownFrame:IsShown(), "leaving the scenario restores NPC arrows")
+end
 
 print("npc arrows: " .. checks .. " checks: ok")

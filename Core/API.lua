@@ -509,7 +509,11 @@ local function NavigateRoute(owner, stops, options, checked)
 		return false
 	end
 	local count = #stops
-	if count < (loop and 2 or 1) or count > (loop and MAX_LOOP_STOPS or MAX_STOPS) or not ns.JourneyPosition() then
+	if
+		count < (loop and 2 or 1)
+		or count > (loop and MAX_LOOP_STOPS or MAX_STOPS)
+		or not (ns.JourneyPosition() or ns.InstanceSuspends())
+	then
 		return false
 	end
 	local points = checked or Stops.Points(stops, options)

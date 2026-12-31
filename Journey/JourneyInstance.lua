@@ -56,9 +56,16 @@ function ns.InstanceEntrance(point)
 	return instanceMap and instanceMap ~= point.map and ns.EntranceStop(point.map, point) or point
 end
 
+-- Whether journeys are paused here: inside a dungeon, raid, battleground, arena or scenario, or before the client has
+-- reported which instance the player is in.
+---@return boolean
+function ns.InstanceSuspends()
+	return instanceMap == nil or inside == true
+end
+
 ---@return boolean
 function ns.JourneySuspended()
-	return ns.JourneyGoal() ~= nil and (instanceMap == nil or inside == true)
+	return ns.JourneyGoal() ~= nil and ns.InstanceSuspends()
 end
 
 ---@return boolean
@@ -92,8 +99,8 @@ local function ReleaseGuides()
 	if releasing ~= ns.PlayerRequests() or not ns.db.journey or ns.JourneyClearHolds() or ns.JourneyGoal() then
 		return
 	end
-	-- Every route request is refused until the client gives a position.
-	if not ns.JourneyPosition() then
+	-- Outside an instance, every route request is refused until the client gives a position.
+	if not (ns.JourneyPosition() or ns.InstanceSuspends()) then
 		C_Timer.After(0.5, ReleaseGuides)
 		return
 	end

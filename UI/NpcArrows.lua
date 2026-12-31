@@ -234,4 +234,5 @@ end)
 ns.Init(function()
 	-- After every file has loaded, so API.lua's ns.JourneyChanged exists to hook.
 	hooksecurefunc(ns, "JourneyChanged", JourneyChanged) -- taint-ok: ns is this addon's own namespace table.
+	hooksecurefunc(ns, "SuspendJourney", NpcArrows.Refresh) -- taint-ok: ns is this addon's own namespace table.
 end)

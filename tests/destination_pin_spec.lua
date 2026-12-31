@@ -218,4 +218,96 @@ ns.RefreshDestinationPin()
 assert(infoBuilds == 4, "the step is rebuilt for a new plan")
 assert(stepLine.text == "1. Walk to Tirisfal", "a new plan updates the step line")
 
+-- Poll lifecycle: visible-only OnUpdate dispatch (as the client runs it) must hide the pin on another map or
+-- instance suspension, leave no idle OnUpdate when no route runs, and restore the pin for unguided journeys too.
+do
+	local d = assert(loadfile("tests/journey_driver.lua"))(root)
+	local pns, penv = d.ns, d.env
+	local created = {}
+	local make = penv.CreateFrame
+	penv.CreateFrame = function(kind, name, parent)
+		local f = make(kind, name, parent)
+		f.name = name
+		f.IsShown = function(self)
+			return not self.hidden
+		end
+		f.IsVisible = f.IsShown
+		created[#created + 1] = f
+		return f
+	end
+	penv.GetPlayerFacing = function()
+		return 0
+	end
+	pns.GoalPinFile = function()
+		return "pin"
+	end
+	pns.Art = { Icon = function() end }
+	pns.db.destinationPin = true
+	d.load("UI/DestinationPin.lua")
+
+	local function visiblePollers()
+		local count = 0
+		for _, f in ipairs(created) do
+			if f:IsVisible() and rawget(f, "OnUpdate") then
+				count = count + 1
+			end
+		end
+		return count
+	end
+	local function tick(seconds)
+		for _ = 1, math.floor(seconds / 0.05 + 0.5) do
+			for _, f in ipairs(created) do
+				local fn = f:IsVisible() and rawget(f, "OnUpdate")
+				if fn then
+					fn(f, 0.05)
+				end
+			end
+		end
+	end
+	local function pinFrame()
+		for _, f in ipairs(created) do
+			if f.name == "ShortestPathForeverDestinationPin" then
+				return f
+			end
+		end
+	end
+
+	assert(visiblePollers() == 0, "idle play runs no destination pin OnUpdate")
+
+	local target = { map = 1, x = 1200, y = 0, label = "Goal" }
+	d.move({ map = 1, x = 0, y = 0, z = 0 })
+	assert(pns.StartJourney(target))
+	d.path.settle()
+	pns.ToggleJourneyGuide()
+	assert(not pns.IsJourneyGuided(), "journey is unguided")
+	tick(0.2)
+	local pin = assert(pinFrame(), "destination pin frame exists")
+	assert(pin:IsShown(), "unguided journey on same map shows the pin")
+
+	-- Crossing to another map hides the pin; returning to the goal's map restores it from the poll alone.
+	d.move({ map = 0, x = 0, y = 0, z = 0 })
+	tick(0.2)
+	assert(not pin:IsShown(), "pin hides on another map")
+	d.move({ map = 1, x = 100, y = 0, z = 0 })
+	tick(0.2)
+	assert(pin:IsShown(), "pin comes back when returning to the goal's map even while unguided")
+
+	-- Suspending inside an instance hides the pin and stops OnUpdate; leaving restores it without guidance.
+	local inInstance = true
+	penv.GetInstanceInfo = function()
+		return "", inInstance and "party" or "none", 0, "", 5, 0, false, inInstance and 36 or 0
+	end
+	d.fire("PLAYER_ENTERING_WORLD")
+	assert(not pin:IsShown(), "pin hides on instance suspension")
+	assert(visiblePollers() == 0, "suspended instance runs no destination pin OnUpdate")
+	inInstance = false
+	d.fire("PLAYER_ENTERING_WORLD")
+	d.path.settle()
+	tick(0.2)
+	assert(not pns.IsJourneyGuided() and pin:IsShown(), "pin returns after leaving an instance even while unguided")
+
+	pns.ClearJourney()
+	assert(not pin:IsShown() and visiblePollers() == 0, "clearing stops the pin and its OnUpdate")
+end
+
 print("destination pin: ok")

@@ -44,10 +44,11 @@ local PIN_SIZE = 36
 ---@field facing? number the facing it was last placed with
 ---@field distanceYards? number the rounded distance its text shows
 ---@field distanceMetres? boolean the distance setting its text was built for
----@field elapsed number
 ---@type SPFDestinationPinFrame?
 local frame
-local polling
+---@type Frame?
+local poller
+local hasRoute, polling, pollElapsed = false, false, 0
 
 -- Where the pin belongs, in pixels from the middle of the screen, and how strong it is.
 -- bearing and facing are counter-clockwise from north, like GetPlayerFacing and the arrow.
@@ -84,7 +85,6 @@ local function Create()
 	pin.Step:SetJustifyH("CENTER")
 	pin.Step:SetWordWrap(false)
 	pin.Step:SetMaxLines(1)
-	pin.elapsed = 0
 	pin:Hide()
 	frame = pin
 	return pin
@@ -235,43 +235,52 @@ function ns.RefreshDestinationPin()
 	pin:Show()
 end
 
--- The pin only works a frame timer while a journey is being followed, never while idle.
----@param on boolean
-local function Poll(on)
-	if on and not polling then
-		polling = true
-		local pin = frame or Create()
-		pin:SetScript("OnUpdate", function(self, elapsed)
-			self.elapsed = self.elapsed + elapsed
-			if self.elapsed < POLL then
-				return
-			end
-			self.elapsed = 0
-			ns.RefreshDestinationPin()
-		end)
-	elseif not on and polling then
-		polling = false
-		if frame then
-			frame:SetScript("OnUpdate", nil)
-			frame:Hide()
+---@param elapsed number
+local function OnPoll(_, elapsed)
+	pollElapsed = pollElapsed + elapsed
+	if pollElapsed < POLL then
+		return
+	end
+	pollElapsed = 0
+	ns.RefreshDestinationPin()
+end
+
+-- The poll runs on its own driver frame while a journey route exists and the setting is on, so hiding the pin
+-- (another map, Waypoint UI, an instance pause) never strands it, and idle play has no OnUpdate.
+local function SyncPoll()
+	if hasRoute and ns.db and ns.db.destinationPin then
+		if not poller then
+			poller = CreateFrame("Frame", nil, UIParent)
+			poller:Hide()
 		end
+		if not polling then
+			polling = true
+			pollElapsed = 0
+			poller:SetScript("OnUpdate", OnPoll)
+			poller:Show()
+		end
+		ns.RefreshDestinationPin()
+	else
+		if polling then
+			polling = false
+			if poller then
+				poller:SetScript("OnUpdate", nil)
+				poller:Hide()
+			end
+		end
+		Hide()
 	end
 end
 
 -- Settings: turn the pin on and off from the panel, without a reload.
 function ns.DestinationPinChanged()
-	if ns.DestinationPinWanted() then
-		Poll(true)
-		ns.RefreshDestinationPin()
-	else
-		Poll(false)
-	end
+	SyncPoll()
 end
 
 ns.Init(function()
-	-- Only a player who turned the pin on pays for a timer; with the setting off there is no
-	-- frame callback at all.
-	if ns.db and ns.db.destinationPin then
-		Poll(true)
-	end
+	hooksecurefunc(ns, "SetJourneyRoute", function(destination) -- taint-ok: ns is this addon's own namespace table.
+		hasRoute = destination ~= nil and not destination.corpse
+		SyncPoll()
+	end)
+	SyncPoll()
 end)

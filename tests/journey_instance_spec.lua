@@ -972,3 +972,27 @@ do
 	assert(ns.GuideState() ~= nil and ns.ArrowLeads(), "on leaving arrow guides again")
 end
 print("journey_instance_spec: real tracker, minimap, arrow, compass and destination pin follow suspension")
+
+-- Inside an instance the client may withhold the player's position; API submissions still queue and plan on leaving.
+do
+	local d, ns, api, state, t = instanceRig("party", 36)
+	d.move({})
+	assert(ns.JourneyPosition() == nil, "player position withheld inside dungeon")
+	t.resetPlans()
+	assert(api.Navigate("Guide", 1, 0.55, 0.5, "After dungeon"), "Navigate accepted inside with nil position")
+	assert(api.CurrentStop("Guide") == 1 and ns.JourneySuspended() and ns.JourneyInfo() == nil, "waits suspended")
+	t.run(60)
+	assert(t.plans() == 0 and api.CurrentStop("Guide") == 1, "zero planner calls while nil-position visit lasts")
+	-- Retargeting while still inside with nil position updates the waiting stop instead of failing and clearing it.
+	assert(api.Navigate("Guide", 1, 0.6, 0.5, "Updated step"), "updated step accepted inside with nil position")
+	assert(ns.JourneyGoal().label == "Updated step" and ns.JourneySuspended(), "keeps updated waiting stop")
+	state.kind, state.id = "none", 0
+	d.move({ map = 1, x = 100, y = 0, z = 0 })
+	d.fire("PLAYER_ENTERING_WORLD")
+	d.fire("ZONE_CHANGED_NEW_AREA")
+	d.update(0.1)
+	d.path.settle()
+	d.update(0.2)
+	assert(not ns.JourneySuspended() and ns.JourneyPlan() ~= nil and ns.IsJourneyGuided(), "plans on leaving")
+end
+print("journey_instance_spec: nil position inside instance still accepts submissions and plans on leaving")
