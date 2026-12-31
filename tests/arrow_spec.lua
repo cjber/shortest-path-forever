@@ -818,6 +818,42 @@ ns.PointGuideArrow({
 }, place)
 driver.move({ map = 1, x = -30, y = 7.3, z = 5 })
 assert(not ns.AdvanceGuide(), "the crest of a switchback's way in does not")
+-- #1873: past a sloped bend, walking beside the outgoing leg places the player's height between the bend behind them
+-- and the leg beside them. The bend behind them is not a switchback's parallel incoming leg, so the bend must pass.
+local function passesWalk(walk, x, y, height)
+	playerHeight = height
+	driver.move({ map = 1, x = walk[1].x, y = walk[1].y, z = walk[1].z or walk[1].ground or 0 })
+	ns.PointGuideArrow(walk, place)
+	driver.move({ map = 1, x = x, y = y, z = height })
+	return ns.AdvanceGuide()
+end
+for _, field in ipairs({ "z", "ground" }) do
+	assert(
+		passesWalk({
+			{ map = 1, x = -50, y = 0, z = 20 },
+			{ map = 1, x = 0, y = 0, z = 10 },
+			{ map = 1, x = 0, y = 80, [field] = 0 },
+		}, 12, 50, 8.75),
+		"uphill beside a downhill outgoing leg passes the bend by its " .. field
+	)
+end
+assert(
+	passesWalk({
+		{ map = 1, x = -50, y = 0, z = 0 },
+		{ map = 1, x = 0, y = 0, z = 10 },
+		{ map = 1, x = 0, y = 80, z = 20 },
+	}, 12, 50, 11.25),
+	"downhill beside an uphill outgoing leg passes the bend"
+)
+assert(
+	passesWalk({
+		{ map = 1, x = -50, y = 0, z = 20 },
+		{ map = 1, x = 0, y = 0, z = 10 },
+		{ map = 1, x = 69.28, y = 40, z = 0 },
+	}, 29.64, 28.66, 9),
+	"walking beside a gentle downhill bend passes it"
+)
+assert(passes(8, 50, 14, { x = 0, y = 80, z = 5 }), "a walkable 48-degree hillside beside the leg passes the bend")
 ns.Floor = floors
 
 print("arrow_spec: ok")

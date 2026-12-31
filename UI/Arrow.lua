@@ -940,12 +940,19 @@ function ns.ArrivalPinChanged()
 	end
 end
 
--- Beside a leg on a hillside the ground is higher or lower than the leg by up to about the distance to it. The walk
--- still counts as followed there (ns.SameFloor), so no new route comes to turn the arrow (#1856). Ground nearer the
--- height of the way in is a switchback's other leg.
-local function OnSlope(height, z, off, wayIn)
+-- Walkable terrain climbs up to 50 degrees (PathGrid.lua's TAN50); steeper ground above a leg is another floor.
+local MAX_SLOPE = math.tan(50 * math.pi / 180)
+
+-- Beside a leg on a hillside the ground is higher or lower than the leg by up to the walkable slope across the distance
+-- to it. The walk still counts as followed there (ns.SameFloor), so no new route comes to turn the arrow (#1856).
+-- Ground nearer the height of the way in is a switchback's other leg only while the player is still beside that way in,
+-- not once they are past the bend on a sloped leg (#1873).
+local function OnSlope(height, z, off, incoming, distance, wayIn)
 	local rise = math.abs(height - z)
-	return ns.SameFloor(height, z) and rise <= math.sqrt(off) and rise <= math.abs(height - wayIn)
+	if not (ns.SameFloor(height, z) and rise <= MAX_SLOPE * math.sqrt(off)) then
+		return false
+	end
+	return not (incoming < distance and incoming <= PASSED ^ 2 and wayIn and rise > math.abs(height - wayIn))
 end
 
 -- The nearest of the drawn segments from first to last, grade points included: its squared distance and its height.
@@ -976,7 +983,8 @@ local function PassedBend(x, y, height)
 	end
 	local outgoing, z = NearestLeg(index, last, x, y)
 	local incoming, wayIn = NearestLeg(first, index, x, y)
-	local onNext = outgoing < incoming and (SameFloor(height, z) or OnSlope(height, z, outgoing, wayIn))
+	local onNext = outgoing < incoming
+		and (SameFloor(height, z) or OnSlope(height, z, outgoing, incoming, distance, wayIn))
 	if onNext then
 		-- On the leg, or along it by four times the distance off it: a corner taken wide is behind the player. A drop
 		-- is only behind them once they have taken it.
