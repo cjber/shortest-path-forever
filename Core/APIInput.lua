@@ -59,6 +59,7 @@ function Input.Place(point)
 	if not point then
 		return nil
 	end
+	---@type number?, Vector2DMixin?
 	local uiMap, position = C_Map.GetMapPosFromWorldPos(point.map, CreateVector2D(point.x, point.y), point.guessed)
 	if point.uiMapID and uiMap ~= point.uiMapID then
 		uiMap, position = ns.ZoneMap(point.map, point.x, point.y, point.uiMapID)
