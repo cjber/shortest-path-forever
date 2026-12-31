@@ -10,6 +10,13 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.5] - 2026-12-31
+
+### Fixed
+
+- **Walking beside a sloped path no longer leaves the direction arrow pointing back at a bend you already passed.** Thanks to user_w5bo7tszfxt86tzt91556 for the report (#1873).
+- **Town service pins on the minimap no longer cause an error when your professions change.** Learning or forgetting a profession with Only my professions on now updates the town service pins on both the world map and the minimap. Thanks to rakmarok for the report.
+
 ## [1.62.4] - 2026-12-31
 
 ### Fixed
