@@ -26,7 +26,10 @@ class InFlightTest(unittest.TestCase):
         content = table("global_classic", {"Horde": {(1, 2): 100, (3, 4): 50}, "Alliance": {(1, 2): 90}}) + table(
             "global_forever", {"Alliance": {(1, 2): 120}, "Horde": {(5, 6): 30}}
         )
-        self.assertEqual(inflight(content), {(1, 2): 100, (3, 4): 50, (5, 6): 30})
+        for ending in ("\n", "\r\n"):
+            with self.subTest(ending=ending):
+                converted = content.replace("\n", ending)
+                self.assertEqual(inflight(converted), {(1, 2): 100, (3, 4): 50, (5, 6): 30})
 
 
 class LiftBoardingTest(unittest.TestCase):

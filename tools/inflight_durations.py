@@ -4,9 +4,10 @@ import re
 
 
 def observations(content, table):
-    section = content.split(f"local {table} = {{", 1)[1].split("\n}\n", 1)[0]
     found, faction, source = {}, None, None
-    for line in section.splitlines():
+    for line in content.split(f"local {table} = {{", 1)[1].splitlines():
+        if line == "}":
+            break
         side = re.fullmatch(r'  \["(\w+)"\] = \{', line)
         node = re.fullmatch(r"    \[(\d+)\] = \{", line)
         duration = re.fullmatch(r"      \[(\d+)\] = (\d+),", line)
