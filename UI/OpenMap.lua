@@ -83,6 +83,27 @@ function OpenMap.MapID(map)
 	return mapID or map:GetMapID()
 end
 
+-- What grouping pins reads of a map, answered for the controller view's canvas, where pins wear their zoomed-in size.
+local padSurface = {
+	GetCanvas = function()
+		return (OpenMap.PadMap())
+	end,
+	GetCanvasScale = function()
+		return OpenMap.PadMap():GetScale()
+	end,
+	GetCanvasZoomPercent = function()
+		return 1
+	end,
+}
+
+-- The canvas pins are drawn on now, whose size and scale say which of them overlap: the controller view's while it is
+-- up, never that of the map hidden beneath it.
+---@param map SPFMapCanvas
+---@return { GetCanvas: (fun(): Frame), GetCanvasScale: (fun(): number), GetCanvasZoomPercent: (fun(): number) }
+function OpenMap.Surface(map)
+	return OpenMap.PadActive() and padSurface or map
+end
+
 -- Whether the map as drawn runs past the host map's rectangle: OpenMap's stitched map or its controller view.
 ---@return boolean
 function OpenMap.Wide()

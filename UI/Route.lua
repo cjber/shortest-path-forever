@@ -114,6 +114,8 @@ local NO_PATHS = {}
 local minimap
 local geometryRevision = 0
 local loading = false
+-- Another route than the one the map's line last showed, so that line waits unseen until the new one is whole.
+local routeChanged = false
 -- The stops whose legs the pointer is on (UI/StopPin.lua), as a set of stop numbers.
 ---@type table<number, boolean>?
 local hoveredStops
@@ -300,15 +302,18 @@ function RoutePin:Draw()
 	local map, view = self:GetMap(), self.view
 	local canvas = view.pad and view.canvas or map:GetCanvas()
 	local mapID = ns.OpenMapAddon.MapID(map) --[[@as number]]
-	if self.strokeLayer and self.drawMap ~= mapID then
-		-- The line still shows the map before, so it waits unseen until it is whole.
+	local journey = self.paths == worldPaths
+	if self.strokeLayer and (self.drawMap ~= mapID or journey and routeChanged) then
+		-- The line still shows the map or the route before, so it waits unseen until it is whole.
 		self.strokeLayer:Hide()
 	end
 	self.drawMap = mapID
+	if journey then
+		routeChanged = false
+	end
 	self:SetSize(canvas:GetWidth(), canvas:GetHeight())
 	self:SetPosition(0.5, 0.5)
 	local info = C_Map.GetMapInfo(mapID)
-	local journey = self.paths == worldPaths
 	mapView.mapID = mapID
 	mapView.width, mapView.height, mapView.scale = self:GetWidth(), self:GetHeight(), self:GetEffectiveScale()
 	-- The canvas the view draws on: Blizzard's map, OpenMap's stitched canvas or its controller canvas.
@@ -465,7 +470,7 @@ function Layer:RefreshStops()
 	-- of the key: tracking, pausing, yielding or turning Guide off turns the goal pin gold or bronze. So is everything
 	-- a button shows, since a new route keeps the buttons when the key is the same.
 	local groups, keys =
-		ns.core.MapCanvas.OverlapGroups(map, marks, STOP_SIZE), {
+		ns.core.MapCanvas.OverlapGroups(ns.OpenMapAddon.Surface(map), marks, STOP_SIZE), {
 			mapID,
 			ns.GoalPinActive() and "tracked" or "untracked",
 			first,
@@ -644,8 +649,34 @@ local function PollMinimap()
 	end
 end
 
+-- Whether two routes are one, as far as both go: the same legs to the same end, one of them perhaps with more of its
+-- start already walked. That start is where you stand, so it is not compared.
+---@param a SPFDrawPath[]
+---@param b SPFDrawPath[]
+---@return boolean
+local function SameRoute(a, b)
+	local shared = math.min(#a, #b)
+	for back = 0, shared - 1 do
+		local one, other = a[#a - back], b[#b - back]
+		local p, q = one.points, other.points
+		local first = back == shared - 1
+		if one.mode ~= other.mode or one.placeholder ~= other.placeholder or not first and #p ~= #q then
+			return false
+		end
+		-- A walk redrawn shares its points, so most compare as the same table.
+		for i = 0, p == q and -1 or math.min(#p, #q) - (first and 2 or 1) do
+			local at, to = p[#p - i], q[#q - i]
+			if at ~= to and (at.x ~= to.x or at.y ~= to.y) then
+				return false
+			end
+		end
+	end
+	return shared > 0
+end
+
 -- The world map adds Itinerary.lua's later hops unless laterLegs is off; the minimap guides along the current leg.
 local function WorldPaths()
+	local before = worldPaths or NO_PATHS
 	worldPaths = paths
 	if stops then
 		worldPaths = {}
@@ -658,6 +689,7 @@ local function WorldPaths()
 			worldPaths[#worldPaths + 1] = path
 		end
 	end
+	routeChanged = routeChanged or not WorldMapFrame:IsShown() or not SameRoute(before, worldPaths)
 end
 
 -- The stop under the pointer lights its own leg, and only its own; nil restores the faded way ahead.
@@ -717,6 +749,8 @@ function ns.RefreshRouteLines()
 	-- A resubmit may change how many later legs the map draws.
 	if goal then
 		WorldPaths()
+		-- Dots and solid lines are never shown together.
+		routeChanged = true
 	end
 	if linePins and WorldMapFrame:IsShown() then
 		provider:RefreshAllData()

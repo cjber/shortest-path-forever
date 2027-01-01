@@ -436,6 +436,53 @@ do
 		assert(stroke.shown == (index <= line.paint.line.n), "only the lines in use show")
 	end
 
+	-- Another route painted over several frames is unseen until it is whole, so it is never beside the one before; the
+	-- same route, its start walked, stays in view.
+	local legPoints = ns.Planner.LegPoints
+	ns.Planner.LegPoints = function(leg)
+		return leg.walkPoints
+	end
+	local function leg(mode, side)
+		local points = {}
+		for i = 1, 60 do
+			points[i] = { map = 1, x = i * 100, y = i % 2 * 100 + side }
+		end
+		return { mode = mode, walkPoints = points }
+	end
+	local function show(shownLeg, budget)
+		cpuPerRead = budget
+		ns.SetJourneyRoute({ map = 1, x = 6000, y = 0 }, { legs = { shownLeg } })
+		line = active[lineTemplate][1]
+	end
+	local function finish()
+		while line.nextStroke do
+			line.scripts.OnUpdate(line, 0.016)
+		end
+		assert(line.strokeLayer:IsShown(), "a whole line shows")
+	end
+	local flight, walkLeg = leg("boat", 0), leg("walk", 900)
+	show(flight, 0)
+	finish()
+	assert(line.paint.line.n > 8 and line.paint.sprite.n == 0)
+	show(walkLeg, 2)
+	assert(line.nextStroke and not line.strokeLayer:IsShown(), "a new route never shows beside the old one")
+	finish()
+	for _, pair in ipairs(line.paint.line.core) do
+		assert(not pair.shown, "and none of the old one is left")
+	end
+	local ahead = leg("walk", 900)
+	table.remove(ahead.walkPoints, 1)
+	table.remove(ahead.walkPoints, 1)
+	ahead.walkPoints[1] = { map = 1, x = 320, y = 905 }
+	show(ahead, 2)
+	assert(line.nextStroke and line.strokeLayer:IsShown(), "the same route stays in view as you walk it")
+	finish()
+	show(leg("walk", 300), 2)
+	assert(line.nextStroke and not line.strokeLayer:IsShown(), "another walk to the same end is another route")
+	finish()
+	cpuPerRead = 2
+	ns.Planner.LegPoints = legPoints
+
 	-- Once the client has agreed with a map's corners, its points are placed without asking it again.
 	local ask, asked = C_Map.GetMapPosFromWorldPos, 0
 	C_Map.GetMapPosFromWorldPos = function(...)

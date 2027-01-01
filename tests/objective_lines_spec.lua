@@ -163,6 +163,7 @@ env.C_Timer = {
 for _, file in ipairs({ "UI/Art.lua", "UI/Mover.lua", "UI/TurnAround.lua", "UI/CastButton.lua", "UI/Arrow.lua" }) do
 	driver.load(file)
 end
+created = {} -- without Mover.lua's own, which hears of Edit Mode layouts
 ns.db.arrow, ns.db.arrivalPin = true, true
 
 local function arrowFrame()

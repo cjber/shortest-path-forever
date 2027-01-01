@@ -59,6 +59,26 @@ local goal = active.ShortestPathForeverGoalPinTemplate[1]
 assert(goal and goal.mapX == 0.9 and goal.mapY == 0.9, "the stop pin lands on the controller canvas's point")
 assert(view:Level("PIN_FRAME_LEVEL_ENCOUNTER") > 80, "a pin stands over OpenMap's controller art")
 
+assert(ShortestPathForever.API.Cancel("Test"))
+-- Stops 40 units apart on the controller view's canvas have a button each, whatever the zoom of the map hidden beneath.
+assert(ShortestPathForever.API.NavigateRoute("Test", {
+	{ map = 1414, x = 0.9, y = 0.9, title = "Quarry" },
+	{ map = 1414, x = 0.92, y = 0.9, title = "Mill" },
+}))
+settle()
+for _, hidden in ipairs({ 0, 1 }) do
+	zoom = hidden
+	ns.RefreshJourneyMapIcons()
+	assert(#active.ShortestPathForeverGoalPinTemplate == 2, "stops apart share no button, hidden zoom " .. hidden)
+end
+padCanvas:SetScale(0.2)
+mapTick()
+mapTick()
+assert(#active.ShortestPathForeverGoalPinTemplate == 1, "zoomed out until they overlap, they share one")
+padCanvas:SetScale(1)
+mapTick()
+mapTick()
+
 -- OpenMap cannot place a point: the line and its stop fall back to the same map, the controller view's own, and never
 -- to the one Blizzard's map was left on.
 _G.OpenMapAPI.WorldFromMap = function() end

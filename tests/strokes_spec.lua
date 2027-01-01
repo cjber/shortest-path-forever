@@ -811,6 +811,44 @@ do
 	local found = progress.OnWalk(stale, standing, 0.05)
 	check(path.underfoot == found, "the minimap is on the segment journey progress finds: " .. tostring(path.underfoot))
 
+	-- Combat draws no new walk either when you turn back: what you walk back over is ahead again.
+	path = walkOf()
+	draw(path, turn)
+	check(path.underfoot == 2, "at the bend, its way in is as near as its way out")
+	draw(path, point(0.15, 0.7))
+	check(path.underfoot == 3, "past the bend")
+	_, trimmed = draw(path, standing)
+	_, whole = draw(walkOf(), standing)
+	check(path.underfoot == 2 and #trimmed == #whole, "walking back: " .. #trimmed .. " of " .. #whole)
+	-- A corner cut short of the bend leaves the way in behind you.
+	path = walkOf()
+	draw(path, point(0.1, 0.69))
+	draw(path, point(0.11, 0.69))
+	draw(path, point(0.12, 0.69))
+	check(path.underfoot == 3, "a corner cut short of its bend")
+	-- A walk far longer than one drawing moves on by costs no more reads of its points.
+	local reads, long = 0, {}
+	for step = 1, 2000 do
+		long[step] = setmetatable({}, {
+			__index = function(_, key)
+				reads = reads + (key == "jump" and 1 or 0)
+				return key == "map" and 0 or key == "x" and 0.1 or key == "y" and step * 0.001 or nil
+			end,
+		})
+	end
+	draw(walkOf(long), point(0.1, 1.5))
+	local trimming = reads
+	reads = 0
+	draw(walkOf(long), point(0.1, 1.5), { offPath = false })
+	check(trimming - reads < 100, "finding you reads few points: " .. trimming - reads)
+	-- Landing from a jump carries on with the walk below it.
+	local ledge = { point(0.1, 0.3), point(0.1, 0.5), point(0.1, 0.55), finish }
+	ledge[2].jump = true
+	path = walkOf(ledge)
+	draw(path, point(0.1, 0.49))
+	draw(path, point(0.11, 0.56))
+	check(path.underfoot == 4, "past a jump")
+
 	-- A ramp climbs, turns and crosses over its own start: the leg overhead is not the one you are on, whether or not
 	-- its height is known.
 	for _, height in ipairs({ 20, false }) do

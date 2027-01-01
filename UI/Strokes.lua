@@ -815,38 +815,67 @@ function Strokes.Project(point, x, y, radius, cosine, sine)
 end
 local Project = Strokes.Project
 
--- Where the walk underfoot starts now: the segment ending at points[index], from t along it. Journey.lua's Refresh
--- draws it from the segment you were on then, every half second and never in combat, so each drawing goes on from
--- there, past a segment once its nearest point to you is its end. Nothing searches the walk: a leg crossing overhead is
--- never taken for the one you are on, and the work does not grow with the walk.
+-- How far you are from the walk's segment ending at points[index], squared, and where along it is nearest. Nothing when
+-- the segment is not one you can stand on: a jump, another map, or another floor than yours.
+---@param points SPFWalkPoints
+---@param index integer
+---@param view SPFMinimapView
+---@return number? off, number? t
+local function Beside(points, index, view)
+	local a, b = points[index - 1], points[index]
+	if not (a and b) or a.map ~= view.map or b.map ~= view.map or a.jump then
+		return nil
+	end
+	local dx, dy = b.x - a.x, b.y - a.y
+	local squared = dx * dx + dy * dy
+	local t = squared > 0 and math.max(0, math.min(1, ((view.x - a.x) * dx + (view.y - a.y) * dy) / squared)) or 0
+	local az, bz = a.z or a.ground, b.z or b.ground
+	local z = az and bz and az + t * (bz - az) or az or bz
+	if not ns.SameFloor(view.floor, z) then
+		return nil
+	end
+	local rise = view.floor and z and view.floor - z or 0
+	return (a.x + t * dx - view.x) ^ 2 + (a.y + t * dy - view.y) ^ 2 + rise ^ 2, t
+end
+
+-- The most segments one drawing moves on by; the next goes on from there.
+local STEPS = 8
+
+-- Where the walk underfoot starts now: the segment ending at points[index], from t along it, or its start when you are
+-- off it. Journey.lua's Refresh draws it from the segment you were on then, every half second and never in combat, so
+-- each drawing follows you from there, on or back, to a neighbouring segment while that is nearer. Nothing searches the
+-- walk: a leg crossing overhead is never taken for the one you are on, and the work does not grow with the walk.
 ---@param path SPFDrawPath
 ---@param view SPFMinimapView
 ---@return integer index, number t
 local function Underfoot(path, view)
-	local points, x, y = path.points, view.x, view.y
+	local points = path.points
 	local index = path.underfoot or 2
-	while points[index] do
-		local a, b = points[index - 1], points[index]
-		if a.map ~= view.map or b.map ~= view.map or a.jump then
+	local off, t = Beside(points, index, view)
+	for _ = 1, STEPS do
+		local nearer
+		for side = -1, 1, 2 do
+			local beside = index + side
+			local start = points[beside - 1]
+			-- Past a jump, the next segment is the one you landed on.
+			if start and start.jump then
+				beside = beside + side
+			end
+			local other, along = Beside(points, beside, view)
+			if other and (not off or other < off) then
+				nearer, off, t = beside, other, along
+			end
+		end
+		if not nearer then
 			break
 		end
-		local dx, dy = b.x - a.x, b.y - a.y
-		local squared = dx * dx + dy * dy
-		local t = squared > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / squared)) or 1
-		local az, bz = a.z or a.ground, b.z or b.ground
-		if
-			(a.x + t * dx - x) ^ 2 + (a.y + t * dy - y) ^ 2 > view.offPath ^ 2
-			or not ns.SameFloor(view.floor, az and bz and az + t * (bz - az) or az or bz)
-		then
-			break
-		end
-		if t < 1 then
-			return index, t
-		end
-		index = index + 1
-		path.underfoot = index
+		index = nearer
 	end
-	return index, 0
+	path.underfoot = index
+	if off and off <= view.offPath ^ 2 then
+		return index, t --[[@as number]]
+	end
+	return 2, 0
 end
 
 -- The paths on the player's own map as the minimap shows them, clipped to its face. Returns where the goal's mark

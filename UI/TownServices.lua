@@ -398,12 +398,12 @@ end
 ---@param points SPFTownServicePoint[]
 ---@return SPFTownServiceCluster[]
 local function Spread(map, points)
-	local scale = map:GetGlobalPinScale()
-	local canvas = map:GetCanvas()
-	local size = PIN_SIZE * scale / map:GetCanvasScale()
+	local scale, surface = map:GetGlobalPinScale(), ns.OpenMapAddon.Surface(map)
+	local canvas = surface:GetCanvas()
+	local size = PIN_SIZE * scale / surface:GetCanvasScale()
 	local reachX, reachY = size / canvas:GetWidth(), size / canvas:GetHeight()
 	local clusters = {}
-	for _, group in ipairs(ns.core.MapCanvas.OverlapGroups(map, points, PIN_SIZE * scale)) do
+	for _, group in ipairs(ns.core.MapCanvas.OverlapGroups(surface, points, PIN_SIZE * scale)) do
 		if #group == 1 then
 			local point = group[1]
 			clusters[#clusters + 1] = { services = { point }, x = point.x, y = point.y, key = point.id }
@@ -441,7 +441,7 @@ local function Clusters(map, points)
 	if zoom >= 1 then
 		return Spread(map, points)
 	end
-	local scale = map:GetGlobalPinScale()
+	local scale, surface = map:GetGlobalPinScale(), ns.OpenMapAddon.Surface(map)
 	local byService, services = {}, {}
 	for _, point in ipairs(points) do
 		local same = byService[point.primary.key]
@@ -455,7 +455,7 @@ local function Clusters(map, points)
 	local merged = {}
 	local sameReach = PIN_SIZE * scale * Lerp(1.2, 0, zoom)
 	for _, same in ipairs(services) do
-		for _, group in ipairs(ns.core.MapCanvas.OverlapGroups(map, same.points, sameReach)) do
+		for _, group in ipairs(ns.core.MapCanvas.OverlapGroups(surface, same.points, sameReach)) do
 			local x, y = 0, 0
 			for _, point in ipairs(group) do
 				x, y = x + point.x, y + point.y
@@ -469,7 +469,7 @@ local function Clusters(map, points)
 	end
 	local clusters = {}
 	local mixedReach = PIN_SIZE * scale * Lerp(1, 0, zoom)
-	for i, group in ipairs(ns.core.MapCanvas.OverlapGroups(map, merged, mixedReach)) do
+	for i, group in ipairs(ns.core.MapCanvas.OverlapGroups(surface, merged, mixedReach)) do
 		local member = {}
 		for _, same in ipairs(group) do
 			for _, point in ipairs(same.services) do
@@ -742,9 +742,10 @@ function Services:RefreshAllData()
 	-- A pin takes its size when it is acquired, so a new size draws them all again, as a filter does.
 	local shown = selection.key .. ";" .. (ns.db.mapPinScale or 100)
 	-- The same points at the same zoom make the same pins, so a map opened again where it was has nothing to redraw.
-	local canvas = map:GetCanvas()
+	local surface = ns.OpenMapAddon.Surface(map)
+	local canvas = surface:GetCanvas()
 	local view = table.concat({
-		map:GetCanvasScale(),
+		surface:GetCanvasScale(),
 		map:GetCanvasZoomPercent() or 0,
 		map:GetGlobalPinScale(),
 		canvas:GetWidth(),

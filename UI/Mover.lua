@@ -121,38 +121,54 @@ local function Pass(frame, key)
 end
 
 -- Where a frame was placed is kept per Edit Mode layout. A character's own layout keeps its places with the character,
--- so two characters' layouts of one name stay apart; an account layout's are shared.
----@return string? key, table? db nil until the client has read its layouts
-local function Layout()
-	local manager = _G.EditModeManagerFrame
-	local info = manager and manager.GetActiveLayoutInfo and manager:GetActiveLayoutInfo()
-	if not (info and info.layoutName) then
-		return nil
+-- so two characters' layouts of one name stay apart; an account layout's are shared. Nil until the client has told its
+-- layouts; the single place from before layouts were told apart serves until then.
+---@type string?, boolean?
+local layoutKey, ownLayout
+
+-- The client keeps only the layouts players made, and counts its presets before them (EditModeManagerMixin's
+-- UpdateLayoutInfo joins the two lists). The event's own table is not read: Blizzard's handler rewrites it.
+local function ReadLayout()
+	local info = C_EditMode.GetLayouts()
+	local presets = Enum.EditModePresetLayoutsMeta.NumValues
+	local layout = info.layouts[info.activeLayout - presets]
+	ownLayout = layout ~= nil and layout.layoutType == Enum.EditModeLayoutType.Character
+	if layout then
+		layoutKey = (ownLayout and "character:" or "account:") .. layout.layoutName
+	else
+		layoutKey = "preset:" .. info.activeLayout
 	end
-	local kinds = Enum.EditModeLayoutType
-	if info.layoutType == kinds.Character then
-		return "character:" .. info.layoutName, ns.charDB
-	end
-	return (info.layoutType == kinds.Account and "account:" or "preset:") .. info.layoutName, ns.db
 end
+
+local layouts = CreateFrame("Frame")
+layouts:RegisterEvent("EDIT_MODE_LAYOUTS_UPDATED")
+layouts:RegisterUnitEvent("PLAYER_SPECIALIZATION_CHANGED", "player")
+layouts:SetScript("OnEvent", function(_, event)
+	if event == "EDIT_MODE_LAYOUTS_UPDATED" or layoutKey then
+		ReadLayout()
+	end
+end)
 
 ---@return string?
 function Mover.LayoutKey()
-	return (Layout())
+	return layoutKey
 end
 
+-- The saved variables of the single place. Named whole, so a poll builds no string.
+local SINGLE = { arrow = { x = "arrowX", y = "arrowY" }, compass = { x = "compassX", y = "compassY" } }
+
 -- The place of `name` ("arrow" or "compass") in the active layout, or nil for the stock place. A layout it was never
--- placed in takes the place saved before layouts were told apart; `false` is a reset, which that place must not undo.
+-- placed in takes the single place; `false` is a reset, which that place must not undo.
 ---@param name string
 ---@return number? x, number? y
 function Mover.GetPlace(name)
-	local key, db = Layout()
-	local places = key and db and db.places and db.places[key]
-	local place = places and places[name]
+	local places = layoutKey and (ownLayout and ns.charDB or ns.db).places
+	local place = places and places[layoutKey] and places[layoutKey][name]
 	if place then
 		return place[1], place[2]
 	end
-	local x, y = ns.db[name .. "X"], ns.db[name .. "Y"]
+	local single = SINGLE[name]
+	local x, y = ns.db[single.x], ns.db[single.y]
 	if place == nil and type(x) == "number" and type(y) == "number" then
 		return x, y
 	end
@@ -164,14 +180,15 @@ end
 ---@param x number?
 ---@param y number?
 function Mover.SetPlace(name, x, y)
-	local key, db = Layout()
-	if not (key and db) then
-		ns.db[name .. "X"], ns.db[name .. "Y"] = x, y
+	if not layoutKey then
+		local single = SINGLE[name]
+		ns.db[single.x], ns.db[single.y] = x, y
 		return
 	end
+	local db = ownLayout and ns.charDB or ns.db
 	db.places = db.places or {}
-	db.places[key] = db.places[key] or {}
-	db.places[key][name] = x and y and { x, y } or false
+	db.places[layoutKey] = db.places[layoutKey] or {}
+	db.places[layoutKey][name] = x and y and { x, y } or false
 end
 
 -- Makes `frame` draggable while its mouse is enabled; `placed(frame)` runs when a drag ends, to save the place.
