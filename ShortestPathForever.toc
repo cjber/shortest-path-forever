@@ -10,7 +10,7 @@
 ## X-Donate: https://github.com/sponsors/cjber
 ## X-Curse-Project-ID: 1708599
 ## X-AddonGazette: 1
-## X-Forever-Core: v1.19.0
+## X-Forever-Core: v1.19.1
 ## SavedVariables: ShortestPathForeverDB
 ## SavedVariablesPerCharacter: ShortestPathForeverCharDB
 ## X-Forever-Core-Embed: 1
