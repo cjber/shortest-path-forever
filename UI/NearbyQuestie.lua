@@ -24,7 +24,7 @@ local ITEM_FIELDS = { "vendors", "class", "subClass", "name", "requiredLevel" }
 local NPC_FIELDS = { "name", "friendlyToFaction", "npcFlags", "subName" }
 local NPC_SPAWNS = { "spawns" }
 -- A cooking station's own name and its spawns, read together: an object's row is small, and every station the
--- generator lists is wanted. Its spawns are Era percentages, which EraToForever projects onto this client.
+-- generator lists is wanted. Its spawns are this client's percentages, as an NPC's are.
 local OBJECT_FIELDS = { "name", "spawns" }
 
 -- "idle" before anything is asked, "waiting" for Questie's ready callback, "reading" through the database a slice a
@@ -62,7 +62,6 @@ end
 ---@class SPFNearbyQuestieFit
 ---@field lib table QuestieDB's public API
 ---@field object? table QuestieDB's Object entity, for the cooking stations (absent on a database without it)
----@field toForever? fun(area: integer, x: number, y: number): number, number Era percentages at this client's scale
 ---@field flags table<string, integer> its active NPC flags
 ---@field area table<integer, integer>
 ---@field areaOverride table<integer, integer>
@@ -130,14 +129,9 @@ local function Fit()
 	if not (type(object) == "table" and type(object.GetAll) == "function") then
 		object = nil
 	end
-	local toForever = lib.EraToForever
-	if type(toForever) ~= "function" then
-		toForever = nil
-	end
 	return {
 		lib = lib,
 		object = object,
-		toForever = toForever,
 		flags = flags,
 		area = area,
 		areaOverride = Table(private.areaIdToUiMapIdOverride) or {},
@@ -180,7 +174,7 @@ local function Key()
 		"locale=" .. tostring(locale),
 		"faction=" .. (Faction() or "?"),
 		"nearby=" .. Metadata(addonName, "Version"),
-		"services=5",
+		"services=6",
 	}, "\n")
 end
 
@@ -337,9 +331,9 @@ local function Scan(fit, wanted, yield)
 		yield()
 	end
 	-- The permanent cooking stations, one object ID each from the generator's classic-db classification: no client
-	-- table names a fire's place, so QuestieDB's own spawns are the Forever coordinates (#1542). A spawn in one of the
-	-- four zones this client moved is projected by QuestieDB's EraToForever; elsewhere its percentages are already
-	-- this client's.
+	-- table names a fire's place, so QuestieDB's own spawns are the Forever coordinates (#1542). QuestieDB converted
+	-- them for the zones this client moved, and its EraToForever is only for a consumer's own Era points: applied here
+	-- it would move those stations a second time.
 	local objects = {}
 	if fit.object then
 		for _, id in ipairs(ns.CookingFires or {}) do
@@ -351,16 +345,6 @@ local function Scan(fit, wanted, yield)
 					local map = type(area) == "number" and Map(area) or nil
 					for _, spot in ipairs(map and type(points) == "table" and points or {}) do
 						local x, y = spot[1], spot[2]
-						if fit.toForever and type(x) == "number" and type(y) == "number" then
-							local called, freshX, freshY = pcall(fit.toForever, area, x, y)
-							if called then
-								x, y = freshX, freshY
-							else
-								-- A projection that cannot answer drops the spawn: a raw Era position in a moved
-								-- zone would send the player to the wrong place.
-								x, y = nil, nil
-							end
-						end
 						if
 							type(x) == "number"
 							and type(y) == "number"
