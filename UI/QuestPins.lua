@@ -147,6 +147,19 @@ end
 local ticker
 ---@type boolean?
 local refreshQueued
+local function MapShown()
+	local map = WorldMapFrame
+	return map ~= nil and (not map.IsShown or map:IsShown())
+end
+local function CancelRefresh()
+	if not refreshQueued then
+		return
+	end
+	refreshQueued = nil
+	if ticker then
+		ticker:SetScript("OnUpdate", nil)
+	end
+end
 local function Tick()
 	if not refreshQueued then
 		return
@@ -156,7 +169,7 @@ local function Tick()
 	ns.RefreshQuestPins()
 end
 local function QueueRefresh()
-	if refreshQueued then
+	if refreshQueued or not MapShown() then
 		return
 	end
 	refreshQueued = true
@@ -164,10 +177,25 @@ local function QueueRefresh()
 end
 
 ns.Init(function()
+	local map = WorldMapFrame
+	if not map then
+		return
+	end
 	ticker = CreateFrame("Frame")
 	local events = CreateFrame("Frame")
-	for _, event in ipairs(PROVIDER_EVENTS) do
-		events:RegisterEvent(event)
+	local listening = false
+	local function SetListening(active)
+		if listening == active then
+			return
+		end
+		listening = active
+		for _, event in ipairs(PROVIDER_EVENTS) do
+			if active then
+				events:RegisterEvent(event)
+			else
+				events:UnregisterEvent(event)
+			end
+		end
 	end
 	events:SetScript("OnEvent", function(_, event, cvar)
 		if event == "CVAR_UPDATE" and cvar ~= "questPOI" then
@@ -176,15 +204,24 @@ ns.Init(function()
 		QueueRefresh()
 	end)
 
-	local map = WorldMapFrame
-	if not map then
-		return
-	end
 	-- The map re-acquires its quest pins when it opens and when its map changes: its own OnShow, and the
 	-- MapCanvas.MapSet callback its scroll container triggers on every map change. The provider also refreshes for a
-	-- focused quest, through its map's SetFocusedQuestID and ClearFocusedQuestID callbacks.
+	-- focused quest, through its map's SetFocusedQuestID and ClearFocusedQuestID callbacks. While the map is closed,
+	-- quest-log churn cannot show pins on screen, so provider events stay unregistered until the map opens.
 	if map.HookScript then
-		map:HookScript("OnShow", QueueRefresh)
+		map:HookScript("OnShow", function()
+			SetListening(true)
+			QueueRefresh()
+		end)
+		map:HookScript("OnHide", function()
+			SetListening(false)
+			CancelRefresh()
+		end)
+		if MapShown() then
+			SetListening(true)
+		end
+	else
+		SetListening(true)
 	end
 	if EventRegistry then
 		EventRegistry:RegisterCallback("MapCanvas.MapSet", QueueRefresh, ns)
