@@ -490,6 +490,7 @@
 ---@field groundTrail? boolean lights on the ground along the walking route ahead (UI/GroundTrail.lua)
 ---@field compassX? number the compass's centre from the screen's bottom left, once dragged
 ---@field compassY? number
+---@field places? table<string, table<string, number[]|false>> the arrow's and compass's place per Edit Mode layout, `false` once reset (Mover.lua)
 ---@field corpse? boolean
 ---@field avoidHighZones? boolean -- walks go round zones whose lowest level is 4 or more above yours (Hazards.lua)
 ---@field followRoads? boolean -- walks prefer roads (Data/RoadCells.lua)
@@ -516,6 +517,7 @@
 ---@field avoided? SPFAvoidedTransport[]
 ---@field mapReportMarks SPFMapReportMark[]
 ---@field progress? SPFProgressData
+---@field places? table<string, table<string, number[]|false>> as the database's, for the character's own layouts (Mover.lua)
 ---@field taxi table<number, boolean>
 ---@field taxiNames? table<number, string> -- flight points by the name a flight map gave them
 ---@field taxiVersion number
@@ -606,6 +608,7 @@ ShortestPathForeverPathData = nil
 ---@field points SPFWalkPoints
 ---@field preview? boolean
 ---@field placeholder? boolean -- a straight stand-in for a walk no search has measured
+---@field underfoot? integer -- the point ending the segment you have walked on to since this path was drawn (Strokes.lua)
 ---@field stop? number -- the stop this path leads to, for a pointer hovering it (Itinerary.lua, Route.lua)
 ---@field tier? "far"|"walked" -- a looping route's later hop past the near ones, drawn fainter (Itinerary.lua)
 ---@field color? ColorMixin

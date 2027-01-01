@@ -207,7 +207,6 @@ local function painted(owner, label)
 		local sprite, under = paint.sprite.core[i], paint.sprite.under[i]
   assert(sprite.shown == (i <= owner.used) and under.shown == sprite.shown, label .. ": only the strokes in use show")
   if sprite.shown then
-   assert(owner.lines[i] == sprite and owner.underlines[i] == under)
    assert(sprite.parent == owner.strokeLayer and under.parent == owner.strokeLayer)
    assert(sprite.layer == "ARTWORK" and sprite.sublevel == 0 and under.layer == "ARTWORK" and under.sublevel == -1)
    assert(sprite.width == sprite.height and under.width == under.height, label .. ": breadcrumbs are square textures")
@@ -223,25 +222,26 @@ local pin, mini = active[lineTemplate][1], ShortestPathForeverMinimapRoute
 painted(pin, "world map")
 painted(mini, "minimap")
 assert(pin.used > 0 and mini.used > 0)
-local mapSize, minimapSize, goalWidth = pin.lines[1].width, mini.lines[1].width, mini.Goal:GetWidth()
+local mapSize, minimapSize = pin.paint.sprite.core[1].width, mini.paint.sprite.core[1].width
+local goalWidth = mini.Goal:GetWidth()
 ns.db.minimapRouteScale = 50
 ns.RefreshRouteLines()
 pin = active[lineTemplate][1]
-assert(mini.lines[1].width == minimapSize / 2, "changing size repaints the minimap breadcrumbs")
-assert(pin.lines[1].width == mapSize, "the world map's breadcrumbs keep their size")
+assert(mini.paint.sprite.core[1].width == minimapSize / 2, "changing size repaints the minimap breadcrumbs")
+assert(pin.paint.sprite.core[1].width == mapSize, "the world map's breadcrumbs keep their size")
 assert(not mini.Goal.hidden and mini.Goal:GetWidth() == goalWidth, "the minimap goal keeps its size")
 ns.db.minimapRouteScale = nil
 ns.RefreshRouteLines()
-assert(mini.lines[1].width == minimapSize, "an older save without the setting uses the default")
+assert(mini.paint.sprite.core[1].width == minimapSize, "an older save without the setting uses the default")
 for _, size in ipairs({ false, "bad", 0 / 0 }) do
  ns.db.minimapRouteScale = size
  ns.RefreshRouteLines()
- assert(mini.lines[1].width == minimapSize, "invalid saved sizes fall back to the default")
+ assert(mini.paint.sprite.core[1].width == minimapSize, "invalid saved sizes fall back to the default")
 end
 for _, size in ipairs({ { 0, 0.25 }, { 300, 1 } }) do
  ns.db.minimapRouteScale = size[1]
  ns.RefreshRouteLines()
- assert(mini.lines[1].width == minimapSize * size[2], "saved sizes stay within the slider range")
+ assert(mini.paint.sprite.core[1].width == minimapSize * size[2], "saved sizes stay within the slider range")
 end
 ns.db.minimapRouteScale = nil
 ns.RefreshRouteLines()
@@ -250,7 +250,7 @@ ns.RefreshRouteLines()
 local function linesOn(owner)
 	local count = 0
 	for i = 1, owner.used do
-		if owner.lines[i].shown then
+		if owner.paint.sprite.core[i].shown then
 			count = count + 1
 		end
 	end
@@ -284,7 +284,7 @@ pin:Draw()
 local kept = pin.used
 assert(whole > 200 and kept > 0 and kept < 200, "only the view's dots are laid out: " .. kept .. " of " .. whole)
 for i = 1, kept do
- local x = pin.lines[i].anchor[4]
+ local x = pin.paint.sprite.core[i].anchor[4]
  assert(x >= 0.5175 * canvas:GetWidth() and x <= 0.5275 * canvas:GetWidth(), "every dot inside the view's margin")
 end
 -- A zoom asks on every frame it runs; the redraw waits for the next tenth of a second.
@@ -295,13 +295,13 @@ assert(pin.scripts.OnUpdate and pin.used == kept, "not before a tenth of a secon
 pin.scripts.OnUpdate(pin, 0.06)
 assert(not pin.scripts.OnUpdate, "one redraw, then it rests")
 -- A drag inside the margin needs nothing; one past it redraws where the view went.
-local drawn = pin.lines[1].anchor[4]
+local drawn = pin.paint.sprite.core[1].anchor[4]
 viewRect.left, viewRect.right = 0.522, 0.523
 pin:OnViewMoved()
-assert(pin.lines[1].anchor[4] == drawn, "a drag inside the margin keeps the drawing")
+assert(pin.paint.sprite.core[1].anchor[4] == drawn, "a drag inside the margin keeps the drawing")
 viewRect.left, viewRect.right, viewRect.top, viewRect.bottom = 0.54, 0.545, 0.49, 0.51
 pin:OnViewMoved()
-assert(pin.lines[1].anchor[4] > 0.535 * canvas:GetWidth(), "a drag past it redraws at the view")
+assert(pin.paint.sprite.core[1].anchor[4] > 0.535 * canvas:GetWidth(), "a drag past it redraws at the view")
 -- Put the whole route back in the pool for the checks after this one.
 viewRect.left, viewRect.right, viewRect.top, viewRect.bottom = 0, 1, 0, 1
 pin:Draw()
@@ -317,6 +317,27 @@ assert(
 )
 painted(pin, "shorter route")
 painted(mini, "shorter route on the minimap")
+-- Every redraw after that leaves the spare pairs alone: they are already hidden.
+do
+	local hides, restore = 0, {}
+	for _, pool in ipairs({ pin.paint.line, pin.paint.sprite }) do
+		for _, regions in ipairs({ pool.core, pool.under }) do
+			for _, region in ipairs(regions) do
+				local hide = region.Hide
+				restore[region] = hide
+				region.Hide = function(...)
+					hides = hides + 1
+					return hide(...)
+				end
+			end
+		end
+	end
+	pin:Draw()
+	assert(hides == 0, "a redraw hides only what the last one showed: " .. hides)
+	for region, hide in pairs(restore) do
+		region.Hide = hide
+	end
+end
 assert(mini.used > 0, "the minimap still leads to the stop")
 -- Standing still, the minimap drops its every-frame redraw after a second; moving, turning or zooming wakes it.
 for _ = 1, 12 do
@@ -460,7 +481,7 @@ local red, green, blue = cyan:GetRGBA()
 for _, owner in ipairs({ active[lineTemplate][1], mini }) do
  assert(owner.used > 0, "the route still has strokes")
  for i = 1, owner.used do
-  local colour = owner.lines[i].color
+  local colour = owner.paint.sprite.core[i].color
   assert(colour[1] == red and colour[2] == green and colour[3] == blue, "the walking line wears the chosen colour")
  end
 end
@@ -531,7 +552,7 @@ do
 	markPin.paths = { { mode = "passage", points = { pts[#pts] } } }
 	markPin:Draw()
 	assert(markPin.used == 2 and markPin.paint.sprite.n == 2 and markPin.paint.line.n == 0, "cross mark uses sprite pool")
-	local h, v = markPin.lines[1], markPin.lines[2]
+	local h, v = markPin.paint.sprite.core[1], markPin.paint.sprite.core[2]
 	assert(h.anchor[1] == "CENTER" and v.anchor[1] == "CENTER", "cross bars anchor at their centre")
 	assert(h.texture == "Interface\\Buttons\\WHITE8X8" and v.texture == h.texture, "cross bars use a solid texture")
 	assert(h.width > h.height and v.height > v.width, "one horizontal bar and one vertical bar")

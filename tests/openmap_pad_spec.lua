@@ -59,6 +59,20 @@ local goal = active.ShortestPathForeverGoalPinTemplate[1]
 assert(goal and goal.mapX == 0.9 and goal.mapY == 0.9, "the stop pin lands on the controller canvas's point")
 assert(view:Level("PIN_FRAME_LEVEL_ENCOUNTER") > 80, "a pin stands over OpenMap's controller art")
 
+-- OpenMap cannot place a point: the line and its stop fall back to the same map, the controller view's own, and never
+-- to the one Blizzard's map was left on.
+_G.OpenMapAPI.WorldFromMap = function() end
+local asked = {}
+local project = ns.ProjectToMap
+ns.ProjectToMap = function(point, uiMap)
+	asked[uiMap] = true
+	return project(point, uiMap)
+end
+ns.RefreshRouteLines()
+mapTick()
+ns.ProjectToMap = project
+assert(asked[947] and not asked[1414], "the line and the stop are placed on the controller view's map")
+
 -- The controller view closed: the frames go back under Blizzard's own map canvas.
 _G.OpenMapAPI.Showing = function()
 	return false

@@ -254,6 +254,16 @@ objectives[102] = {
 	{ text = "Report to the camp: 1/1", finished = true },
 	{ text = "Slay 6 boars: 6/6", finished = true },
 }
+driver.fire("UNIT_QUEST_LOG_CHANGED", "party1")
+assert(
+	frame.ArrivalLines.text
+		== "Ready for turn-in\n<0.50,0.95,0.40>Speak to Afadra: 1/1</>\n<0.50,0.95,0.40>Slay 6 boars: 6/6</>",
+	"another group member's quest log update is ignored"
+)
+assert(
+	frame:RegisteredUnit("UNIT_QUEST_LOG_CHANGED") == "player",
+	"the arrow registers the event for the player alone, so the client never wakes it for a raid"
+)
 driver.fire("UNIT_QUEST_LOG_CHANGED", "player")
 assert(
 	frame.ArrivalLines.text

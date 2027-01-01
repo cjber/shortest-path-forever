@@ -147,10 +147,8 @@ end
 local ticker
 ---@type boolean?
 local refreshQueued
-local function MapShown()
-	local map = WorldMapFrame
-	return map ~= nil and (not map.IsShown or map:IsShown())
-end
+-- Whether the provider's events are heard: only while the map is open.
+local listening = false
 local function CancelRefresh()
 	if not refreshQueued then
 		return
@@ -169,7 +167,7 @@ local function Tick()
 	ns.RefreshQuestPins()
 end
 local function QueueRefresh()
-	if refreshQueued or not MapShown() then
+	if refreshQueued or not listening then
 		return
 	end
 	refreshQueued = true
@@ -183,7 +181,6 @@ ns.Init(function()
 	end
 	ticker = CreateFrame("Frame")
 	local events = CreateFrame("Frame")
-	local listening = false
 	local function SetListening(active)
 		if listening == active then
 			return
@@ -217,7 +214,7 @@ ns.Init(function()
 			SetListening(false)
 			CancelRefresh()
 		end)
-		if MapShown() then
+		if map:IsShown() then
 			SetListening(true)
 		end
 	else

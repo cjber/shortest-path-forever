@@ -683,6 +683,37 @@ moverFrame.scripts.OnUpdate(moverFrame, 1 / 60)
 methods.GetCenter = getCenter
 assert(ns.db.compassX == 250 and not moverFrame.scripts.OnUpdate, "a lost fine drag stops and saves")
 strip.scripts.OnMouseUp(strip, "RightButton")
+-- A switched Edit Mode layout brings the compass to that layout's place: while shown on the next poll, whether picked
+-- by hand or by a specialization change, which fires no layout event; while hidden, when it next shows.
+do
+	env.Enum = { EditModeLayoutType = { Preset = 0, Account = 1, Character = 2 } }
+	local layout = { layoutName = "Desk", layoutType = 1 }
+	_G.EditModeManagerFrame = {
+		GetActiveLayoutInfo = function()
+			return layout
+		end,
+	}
+	strip.centerX, strip.centerY = 240, 300
+	strip.scripts.OnDragStop(strip)
+	layout = { layoutName = "Raid", layoutType = 1 }
+	strip.ticker.fn()
+	assert(at("TOP", "TOP", 0, -42), "a layout it was never placed in has the stock place")
+	strip.centerX, strip.centerY = 500, 600
+	strip.scripts.OnDragStop(strip)
+	layout = { layoutName = "Desk", layoutType = 1 }
+	strip.ticker.fn()
+	assert(at("CENTER", "BOTTOMLEFT", 240, 300), "the next poll follows a switched layout")
+	ns.db.compass = false
+	ns.RefreshCompass()
+	assert(strip.hidden)
+	layout = { layoutName = "Raid", layoutType = 1 }
+	ns.db.compass = true
+	ns.RefreshCompass()
+	assert(not strip.hidden and at("CENTER", "BOTTOMLEFT", 500, 600), "a layout switched while hidden holds on show")
+	_G.EditModeManagerFrame, env.Enum, ns.db.places = nil, nil, nil
+	strip.ticker.fn()
+	assert(at("TOP", "TOP", 0, -42))
+end
 print("compass: placing, saving and resetting its position: ok")
 
 -- Scaling: ticks, labels and offsets scale with the frame, and a dragged place is saved in screen pixels.

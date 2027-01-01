@@ -74,6 +74,15 @@ function OpenMap.PadActive()
 	return OpenMap.PadMap() ~= nil
 end
 
+-- The map the journey's drawings are placed on: the controller view's own while it is up, else the map frame's. A
+-- point OpenMap cannot place falls back to this map's fractions, so the line and its stops must read the same one.
+---@param map SPFMapCanvas
+---@return number?
+function OpenMap.MapID(map)
+	local _, mapID = OpenMap.PadMap()
+	return mapID or map:GetMapID()
+end
+
 -- Whether the map as drawn runs past the host map's rectangle: OpenMap's stitched map or its controller view.
 ---@return boolean
 function OpenMap.Wide()

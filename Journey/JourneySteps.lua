@@ -74,8 +74,8 @@ function ns.PlaceLabel(node, mode)
 		return ns.TaxiName(node.id)
 	elseif node.kind == "portal" then
 		-- Shipped portals are named in English (Data/Portals.lua, phrases by tools/phrases.py); a name another addon
-		-- gave its portal is no phrase, so it reads as given.
-		return L[node.label]
+		-- gave its portal reads as given, even one that matches a phrase.
+		return node.custom and node.label or L[node.label]
 	elseif node.kind == "teleport" or node.kind == "goal" or node.kind == nil then
 		local location = not node.label and ns.Locate(node)
 		return node.label or location and location.zone or UNKNOWN

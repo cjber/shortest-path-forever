@@ -411,9 +411,6 @@ local function stubframe()
 		function line:SetThickness(v)
 			self.thickness = v
 		end
-		function line:ClearAllPoints()
-			self.start, self.finish = nil, nil
-		end
 		function line:SetStartPoint(point, owner, x, y)
 			assert(point == "TOPLEFT" and x >= -0.0001 and x <= owner:GetWidth() + 0.0001)
 			assert(y <= 0.0001 and y >= -owner:GetHeight() - 0.0001)

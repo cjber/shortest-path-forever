@@ -120,6 +120,60 @@ local function Pass(frame, key)
 	return step
 end
 
+-- Where a frame was placed is kept per Edit Mode layout. A character's own layout keeps its places with the character,
+-- so two characters' layouts of one name stay apart; an account layout's are shared.
+---@return string? key, table? db nil until the client has read its layouts
+local function Layout()
+	local manager = _G.EditModeManagerFrame
+	local info = manager and manager.GetActiveLayoutInfo and manager:GetActiveLayoutInfo()
+	if not (info and info.layoutName) then
+		return nil
+	end
+	local kinds = Enum.EditModeLayoutType
+	if info.layoutType == kinds.Character then
+		return "character:" .. info.layoutName, ns.charDB
+	end
+	return (info.layoutType == kinds.Account and "account:" or "preset:") .. info.layoutName, ns.db
+end
+
+---@return string?
+function Mover.LayoutKey()
+	return (Layout())
+end
+
+-- The place of `name` ("arrow" or "compass") in the active layout, or nil for the stock place. A layout it was never
+-- placed in takes the place saved before layouts were told apart; `false` is a reset, which that place must not undo.
+---@param name string
+---@return number? x, number? y
+function Mover.GetPlace(name)
+	local key, db = Layout()
+	local places = key and db and db.places and db.places[key]
+	local place = places and places[name]
+	if place then
+		return place[1], place[2]
+	end
+	local x, y = ns.db[name .. "X"], ns.db[name .. "Y"]
+	if place == nil and type(x) == "number" and type(y) == "number" then
+		return x, y
+	end
+	return nil
+end
+
+-- Saves the place of `name` in the active layout; no x and y resets it to the stock place.
+---@param name string
+---@param x number?
+---@param y number?
+function Mover.SetPlace(name, x, y)
+	local key, db = Layout()
+	if not (key and db) then
+		ns.db[name .. "X"], ns.db[name .. "Y"] = x, y
+		return
+	end
+	db.places = db.places or {}
+	db.places[key] = db.places[key] or {}
+	db.places[key][name] = x and y and { x, y } or false
+end
+
 -- Makes `frame` draggable while its mouse is enabled; `placed(frame)` runs when a drag ends, to save the place.
 ---@param frame Frame
 ---@param placed fun(frame: Frame)

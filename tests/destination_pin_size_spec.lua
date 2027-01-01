@@ -70,7 +70,7 @@ local env = setmetatable({
 }, { __index = _G })
 
 -- The real scale helper, then the real goal pin, as the client loads them (UI/Art.lua, UI/Route.lua, UI/StopPin.lua).
-for _, file in ipairs({ "UI/Art.lua", "UI/Route.lua", "UI/StopPin.lua" }) do
+for _, file in ipairs({ "UI/Art.lua", "UI/RoutePaint.lua", "UI/Route.lua", "UI/StopPin.lua" }) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end
 

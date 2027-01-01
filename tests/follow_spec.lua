@@ -19,6 +19,16 @@ end
 for _, map in ipairs({ 0, 1, 2991 }) do
 	assert(loadfile("tools/load_nav.lua"))(map)
 end
+-- The follow's own frame, to see whether the client would still tick it.
+local followFrame
+local createFrame = env.CreateFrame
+env.CreateFrame = function(kind, name, ...)
+	local created = createFrame(kind, name, ...)
+	if name == "ShortestPathForeverFollowDriver" then
+		followFrame = created
+	end
+	return created
+end
 driver.load("Journey/Follow.lua")
 
 -- The unit queries and the map read the client answers for a party member.
@@ -261,5 +271,27 @@ do
 	d.path.settle()
 	assert(not fns.JourneySuspended() and fns.JourneyInfo() ~= nil and starts > 0, "follow resumes on leaving")
 end
+
+-- Restarting after a stop must re-attach the follow driver's OnUpdate so moving members still replan.
+local restarted = journeys
+member = { map = 1, x = 2400, y = -1400 }
+driver.update(1)
+frames()
+assert(journeys == restarted + 1, "a restarted follow still ticks its driver and replans")
+-- A queued replan from before a restart must not overwrite the new follow destination.
+member = { map = 1, x = 2500, y = -1200 }
+driver.update(1)
+local beforeRestart = journeys
+member = { map = 1, x = 2600, y = -1000 }
+assert(ns.StartFollowing("party1"), "restarting while a replan is queued succeeds")
+frames()
+assert(journeys == beforeRestart + 1, "stale queued replan is cleared on restart")
+assert(rawget(followFrame, "OnUpdate"), "a follow under way ticks every frame")
+ns.StopFollowing()
+assert(rawget(followFrame, "OnUpdate") == nil, "stopping detaches the follow driver again")
+member = { map = 1, x = 2700, y = -800 }
+driver.update(1)
+frames()
+assert(journeys == beforeRestart + 1, "a stopped follow never replans")
 
 print("follow: ok")

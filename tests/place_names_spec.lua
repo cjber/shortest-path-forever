@@ -51,7 +51,9 @@ equal(
 	"아이언포지",
 	"a passage into a capital"
 )
-equal(ns.PlaceLabel({ kind = "portal", label = "Wizard's tower door" }), "Wizard's tower door", "a provider's portal")
+-- "Top" is also a lift landing's phrase.
+assert(ns.L["Top"] ~= "Top", "the collision this covers")
+equal(ns.PlaceLabel({ kind = "portal", label = "Top", custom = true }), "Top", "a provider's portal")
 
 -- Every name the data ships is a phrase the Korean file translates.
 for _, dock in pairs(ns.Docks) do
@@ -99,6 +101,15 @@ ns.charDB.taxiNames[7] = "乱风岗 ，千针石林"
 equal(ns.DockPierName(1), "乱风岗 " .. pier, "a Chinese client's town with a space before the comma")
 ns.charDB = nil
 equal(ns.DockPierName(1), english, "no saved names yet")
+
+-- Booty Bay's second pier stands nearest the Horde's flight master; an Alliance flight map names only its own.
+ns.Docks, ns.TaxiNodes, ns.Routes = {}, {}, {}
+driver.load("Data/Taxi.lua")
+driver.load("Data/Routes.lua")
+ns.charDB = { taxiNames = { [19] = "무법항 (가시덤불 골짜기)" } }
+equal(ns.DockPierName(2):match("^%S+"), "무법항", "a pier named by the player's own flight master")
+ns.charDB = { taxiNames = { [18] = "무법항 (가시덤불 골짜기)" } }
+equal(ns.DockPierName(2):match("^%S+"), "무법항", "the other faction's player reads the same town")
 ns.DockKind = dockKind
 
 print("place_names_spec: ok")

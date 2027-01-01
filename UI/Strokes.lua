@@ -103,6 +103,8 @@ local minX, maxX, minY, maxY = 0, 1, 0, 1
 ---@field goal SPFPoint?
 ---@field goalRadius number -- the goal mark's radius on the minimap
 ---@field tour? boolean -- a tour of many close stops: its walks are solid
+---@field offPath? number -- how far from the walk underfoot, in yards, it still starts at you; nil draws it whole
+---@field floor? number -- the player's height, where it is known
 ---@field colors table<SPFMode, colorRGBA>
 
 ---@class SPFStrokeGeometry
@@ -813,6 +815,40 @@ function Strokes.Project(point, x, y, radius, cosine, sine)
 end
 local Project = Strokes.Project
 
+-- Where the walk underfoot starts now: the segment ending at points[index], from t along it. Journey.lua's Refresh
+-- draws it from the segment you were on then, every half second and never in combat, so each drawing goes on from
+-- there, past a segment once its nearest point to you is its end. Nothing searches the walk: a leg crossing overhead is
+-- never taken for the one you are on, and the work does not grow with the walk.
+---@param path SPFDrawPath
+---@param view SPFMinimapView
+---@return integer index, number t
+local function Underfoot(path, view)
+	local points, x, y = path.points, view.x, view.y
+	local index = path.underfoot or 2
+	while points[index] do
+		local a, b = points[index - 1], points[index]
+		if a.map ~= view.map or b.map ~= view.map or a.jump then
+			break
+		end
+		local dx, dy = b.x - a.x, b.y - a.y
+		local squared = dx * dx + dy * dy
+		local t = squared > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / squared)) or 1
+		local az, bz = a.z or a.ground, b.z or b.ground
+		if
+			(a.x + t * dx - x) ^ 2 + (a.y + t * dy - y) ^ 2 > view.offPath ^ 2
+			or not ns.SameFloor(view.floor, az and bz and az + t * (bz - az) or az or bz)
+		then
+			break
+		end
+		if t < 1 then
+			return index, t
+		end
+		index = index + 1
+		path.underfoot = index
+	end
+	return index, 0
+end
+
 -- The paths on the player's own map as the minimap shows them, clipped to its face. Returns where the goal's mark
 -- sits, as Project gives it: on the face (the dots leave a gap around it), or on the rim towards a goal off it.
 ---@param buffer SPFStrokes
@@ -857,20 +893,33 @@ function Strokes.Minimap(buffer, paths, view)
 	local inset = 1 - border / shortestSide
 	local dotted = WalkingRouteDotted(view.tour)
 	local walkInset = dotted and inset - (dot + dotRim * 2) / scale / shortestSide or inset
-	for _, path in ipairs(paths) do
+	for pathIndex, path in ipairs(paths) do
 		walked, entranceDistance = 0, nil
 		fade = path.placeholder and 0.45 or 1
 		if path.mode ~= "portal" and path.mode ~= "passage" then
 			local points = ns.FlightLinePoints(path)
 			local color = path.color or view.colors[path.mode]
 			local walk = path.mode == "walk"
+			-- Only the first path is underfoot; the later ones start where they are drawn.
+			local from, fromT = 2, 0
+			if walk and pathIndex == 1 and view.offPath then
+				from, fromT = Underfoot(path, view)
+			end
 			for index = 2, #points do
 				local a, b = points[index - 1], points[index]
 				if a.map == map and b.map == map and not a.jump then
 					local ax, ay = Project(a, x, y, radius, cosine, sine)
 					local bx, by = Project(b, x, y, radius, cosine, sine)
 					local within = dotted and walk and walkInset or inset
-					local low, high = ClipMinimap(ax, ay, bx - ax, by - ay, within, square)
+					-- What is behind you is not drawn, but Segment still counts its length, so the dots ahead stay put.
+					local low, high
+					if index >= from then
+						low, high = ClipMinimap(ax, ay, bx - ax, by - ay, within, square)
+						if low and index == from then
+							low = math.max(low, fromT)
+							low = low < high and low or nil
+						end
+					end
 					local entranceLow, entranceHigh
 					if dotted and walk and ((b.depth and not a.depth) or (a.depth and entranceDistance)) then
 						local extra = dot * (ENTRANCE_SCALE - 1) / scale / shortestSide

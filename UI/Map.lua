@@ -161,12 +161,17 @@ local function LandingName(cluster, dock, kind)
 	return #cluster.docks > 2 and zone .. ", " .. name or (name:gsub("^%l", string.upper))
 end
 
--- The town in a flight point's name, by the name the flight map last gave it (in the player's language) or else the
--- shipped English one. Every client names the town first, then the zone: "Booty Bay, Stranglethorn", in brackets in
+-- The town in a flight point's name, by the name the flight map last gave one of its flight masters (in the player's
+-- language) or else the shipped English one. A neutral harbour has one for each faction, and a flight map names only
+-- its own. Every client names the town first, then the zone: "Booty Bay, Stranglethorn", in brackets in
 -- Korean ("무법항 (가시덤불 골짜기)") and after a full-width comma in Chinese ("藏宝海湾，荆棘谷").
-local function TaxiTown(id)
-	local names = ns.charDB and ns.charDB.taxiNames
-	local name = names and names[id] or ns.TaxiNodes[id].name
+---@param ids number[] the town's flight masters
+local function TaxiTown(ids)
+	local names = ns.charDB and ns.charDB.taxiNames or {}
+	local name = ns.TaxiNodes[ids[1]].name
+	for _, id in ipairs(ids) do
+		name = names[id] or name
+	end
 	return name:match("^(.-)%s*%(.*%)$") or name:match("^(.-)%s*，") or name:match("^[^,]+")
 end
 
@@ -178,11 +183,21 @@ function ns.DockPierName(dockID)
 	if not cached then
 		local dock, kind = ns.Docks[dockID], ns.DockKind(dockID)
 		local town, nearest = nil, 1000 ^ 2
+		---@type number[]?
+		local masters
 		-- Flight points already name the harbour or town; use the zone only when no nearby town is known.
-		for id, taxi in pairs(ns.TaxiNodes) do
+		for _, taxi in pairs(ns.TaxiNodes) do
 			local distance = (taxi.x - dock.x) ^ 2 + (taxi.y - dock.y) ^ 2
 			if taxi.map == dock.map and distance < nearest then
-				town, nearest = id, distance
+				town, nearest = taxi.name, distance
+			end
+		end
+		if town then
+			masters = {}
+			for id, taxi in pairs(ns.TaxiNodes) do
+				if taxi.name == town then
+					masters[#masters + 1] = id
+				end
 			end
 		end
 		local x, y, count = 0, 0, 0
@@ -196,11 +211,11 @@ function ns.DockPierName(dockID)
 			end
 		end
 		local landing = count > 1 and PierName(-dock.y, -dock.x, x / count, y / count, kind) or LANDING_ALONE[kind]
-		cached = { town = town, zone = not town and ns.DockZone(dockID) or nil, landing = landing }
+		cached = { masters = masters, zone = not masters and ns.DockZone(dockID) or nil, landing = landing }
 		dockNames[dockID] = cached
 	end
 	-- The town is read each time: the flight map may give its name after the pier was first named.
-	return (cached.town and TaxiTown(cached.town) or cached.zone) .. " " .. cached.landing
+	return (cached.masters and TaxiTown(cached.masters) or cached.zone) .. " " .. cached.landing
 end
 
 -- Titled by what the pin is, not where: the map already names the zone. Shared with the minimap's pins, whose

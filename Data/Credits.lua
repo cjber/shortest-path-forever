@@ -4,6 +4,15 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
+		{ name = "Ironship", what = "Less background work on quest pins while the world map is closed" },
+		{ name = "Ironship", what = "The route line stays on its stops in OpenMap's controller view" },
+		{ name = "Ironship", what = "Route dots and jump marks stay sharp on a zoomed map" },
+		{ name = "Ironship", what = "Following a party member works again after stopping" },
+		{ name = "wonderer80", what = "Lifts, the tram, portals and piers named in your language" },
+		{ name = "diegodiaz1256", what = "The arrow and compass keep a place in each Edit Mode layout" },
+		{ name = "AnotherSava", what = "The minimap route starts where you stand as you walk" },
+		{ name = "babyhuey", what = "The compass marks only where steps end again, with that setting on" },
+		{ name = "rakmarok", what = "The compass marks only where steps end again, with that setting on" },
 		{ name = "TT_El_Barto", what = "No lone Quests tab on the world map with the Nearby services tab off" },
 		{ name = "monbyte", what = "Journeys to spots between zones where the game names only the continent" },
 		{ name = "user_w5bo7tszfxt86tzt91556", what = "The arrow moves on from a bend passed beside a sloped path" },

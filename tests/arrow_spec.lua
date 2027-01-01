@@ -19,6 +19,9 @@ env.CreateFrame = function(...)
 		texture.SetSize = function(drawn, width, height)
 			drawn.width, drawn.height = width, height
 		end
+		texture.SetPoint = function(drawn, ...)
+			drawn.point = { ... }
+		end
 		return texture
 	end
 	frame.CreateFontString = function(self, ...)
@@ -28,6 +31,9 @@ env.CreateFrame = function(...)
 			fontString.text = value
 			fontString.sets = (fontString.sets or 0) + 1
 			return setText(fontString, value)
+		end
+		text.SetPoint = function(fontString, ...)
+			fontString.point = { ... }
 		end
 		local setMaxLines = text.SetMaxLines
 		text.SetMaxLines = function(fontString, count)
@@ -112,6 +118,11 @@ local function place()
 end
 ns.PointGuideArrow(points, place)
 assert(placed == 1 and not frame.hidden, "a live route updates its arrow")
+local icon, orbit, label = frame.Icon, frame.Arrow.point, frame.Distance.point
+-- Navigation-Tracked-Arrow is 22 by 18, and turned to one side a corner hangs lower than its tip.
+local radius = math.sqrt(orbit[4] ^ 2 + orbit[5] ^ 2)
+local reach = math.sqrt((radius + 9) ^ 2 + 11 ^ 2)
+assert(icon.height / 2 - label[5] > reach, "the arrow pointing behind you clears the distance under it")
 local queued = frame.OnUpdate
 ns.PointGuideArrow(nil)
 queued(frame, 0.1)
@@ -274,6 +285,48 @@ assert(frame.scale == 2 and frame.point[4] == 150 and frame.point[5] == 200, "a 
 ns.SetArrowScale(100)
 frame.OnMouseUp(frame, "RightButton")
 assert(ns.db.arrowX == nil and frame.point[1] == "TOP", "right-click puts it back")
+-- Each Edit Mode layout keeps its own place; one never placed in keeps the place saved before layouts were told apart.
+do
+	local ACCOUNT, CHARACTER = 1, 2
+	env.Enum.EditModeLayoutType = { Preset = 0, Account = ACCOUNT, Character = CHARACTER }
+	local layout = { layoutName = "Desk", layoutType = ACCOUNT }
+	_G.EditModeManagerFrame = {
+		GetActiveLayoutInfo = function()
+			return layout
+		end,
+	}
+	local function drag(x, y)
+		frame.centerX, frame.centerY = x, y
+		frame.OnDragStop(frame)
+	end
+	local function use(kind, name)
+		layout = { layoutName = name, layoutType = kind }
+		return (ns.Mover.GetPlace("arrow"))
+	end
+	local firstCharacter = ns.charDB
+	ns.db.arrowX, ns.db.arrowY = 100, 120
+	assert(use(ACCOUNT, "Desk") == 100, "the place saved before the update still holds")
+	drag(300, 400)
+	assert(use(ACCOUNT, "Desk") == 300 and ns.db.arrowX == 100, "a drag saves to the layout, not over the older place")
+	assert(use(ACCOUNT, "Laptop") == 100, "a layout never placed in keeps the older place")
+	frame.OnMouseUp(frame, "RightButton")
+	assert(
+		use(ACCOUNT, "Laptop") == nil and frame.point[1] == "TOP",
+		"a reset takes the stock place, not the older one"
+	)
+	assert(use(ACCOUNT, "Desk") == 300, "and leaves the other layout's place")
+	assert(use(CHARACTER, "Desk") == 100, "a character's own layout is not the account's of the same name")
+	use(CHARACTER, "Raid")
+	drag(50, 60)
+	ns.charDB = {}
+	assert(use(CHARACTER, "Raid") == 100, "another character's own layout of that name has its own place")
+	drag(70, 80)
+	assert(use(CHARACTER, "Raid") == 70 and use(ACCOUNT, "Desk") == 300, "while account layouts are shared")
+	ns.charDB = firstCharacter
+	assert(use(CHARACTER, "Raid") == 50, "and the first character's stays where it was")
+	_G.EditModeManagerFrame, env.Enum.EditModeLayoutType = nil, nil
+	ns.charDB.places, ns.db.places, ns.db.arrowX, ns.db.arrowY = nil, nil, nil, nil
+end
 ns.MoveArrow(false)
 assert(not ns.ArrowMoving() and not frame.mouse, "click-through again once placed")
 -- With the arrow turned off, finishing moving it hides it again even mid-journey.

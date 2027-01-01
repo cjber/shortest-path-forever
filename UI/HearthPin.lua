@@ -253,7 +253,7 @@ function ns.RefreshHearthPin()
 	if not (goal and hearth and ns.HearthstoneEnabled()) then
 		return
 	end
-	local mapID = map:GetMapID()
+	local mapID = ns.OpenMapAddon.MapID(map)
 	if not mapID then
 		return
 	end

@@ -22,6 +22,9 @@ local RADIUS = 36
 -- The arrow turns around the next step's marker at its native 64 pixels, 32 units, inside the arrow's 36-unit orbit;
 -- an arrived stop's goal pin is the pin's own square 36.
 local ICON_SIZE, STEP_SIZE = 36, 32
+-- The distance starts clear of the arrow at the bottom of its orbit, where it points when the way is behind you: its
+-- 22 by 18 art reaches 11 units past the orbit at most, turned a little to one side.
+local LABEL_DROP = RADIUS + 11 - STEP_SIZE / 2
 -- A bend this close on the same floor counts as passed, and the arrow turns to the next one.
 local PASSED = 25
 -- Heights this close are one floor (Floor.lua's SAME); stacked switchback bends are further apart.
@@ -59,6 +62,7 @@ local ARRIVAL_WIDTH, ARRIVAL_TITLE_LINES, ARRIVAL_LINE_LIMIT = 240, 2, 3
 ---@field labelAt? number the second the time in that label was read
 ---@field labelMode? string the arrowLabel setting it was built for
 ---@field angle? number the bearing drawn, easing towards the true one
+---@field layout? string the Edit Mode layout it was last placed for
 ---@field ticker? FunctionContainer
 ---@field markerTicker? FunctionContainer
 ---@field updating? boolean
@@ -576,10 +580,6 @@ MarkerPoll = function()
 	end
 end
 
-local function Placed()
-	return type(ns.db.arrowX) == "number" and type(ns.db.arrowY) == "number"
-end
-
 -- The text under the arrow and the stop's pin, wider than the frame, which the stock place keeps clear too.
 local parts
 local function Parts()
@@ -587,12 +587,34 @@ local function Parts()
 	return parts
 end
 
-local function Poll()
-	-- The column grows, moves and hides as its sections change; a stock-placed arrow follows it. Not while it is being
-	-- placed: the mouse is on only then, and the drag owns the point.
-	if not Placed() and not frame:IsMouseEnabled() then
+-- Where it was dragged (screen pixels from the bottom left), else the stock place under the top of the screen, beside
+-- the quest tracker and ForeverCore's column when they reach it (Mover.Stock).
+local function Anchor()
+	frame.layout = ns.Mover.LayoutKey()
+	local x, y = ns.Mover.GetPlace("arrow")
+	if x and y then
+		local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+		scale = scale > 0 and scale or 1
+		frame:ClearAllPoints()
+		frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / scale, y / scale)
+	else
+		ns.Mover.Stock(frame, TOP, Parts(), true)
+	end
+end
+
+-- Another Edit Mode layout, picked by hand or by a specialization change, has its own place. The column grows, moves
+-- and hides as its sections change; a stock-placed arrow follows it. Not while it is being placed: the mouse is on only
+-- then, and the drag owns the point.
+local function KeepPlace()
+	if frame.layout ~= ns.Mover.LayoutKey() then
+		Anchor()
+	elseif not frame:IsMouseEnabled() and not ns.Mover.GetPlace("arrow") then
 		ns.Mover.Stock(frame, TOP, Parts())
 	end
+end
+
+local function Poll()
+	KeepPlace()
 	-- Mouse turns and moving transports need not send a player movement event.
 	if not frame.updating then
 		Update(POLL_EVERY)
@@ -604,20 +626,6 @@ local function Wake()
 	SetUpdating(true)
 end
 
--- Where it was dragged (screen pixels from the bottom left), else the stock place under the top of the screen, beside
--- the quest tracker and ForeverCore's column when they reach it (Mover.Stock).
----@param placed Frame
-local function Anchor(placed)
-	if Placed() then
-		local scale = placed:GetEffectiveScale() / UIParent:GetEffectiveScale()
-		scale = scale > 0 and scale or 1
-		placed:ClearAllPoints()
-		placed:SetPoint("CENTER", UIParent, "BOTTOMLEFT", ns.db.arrowX / scale, ns.db.arrowY / scale)
-	else
-		ns.Mover.Stock(placed, TOP, Parts(), true)
-	end
-end
-
 local function Create()
 	local arrow = CreateFrame("Frame", nil, UIParent)
 	---@cast arrow SPFArrowFrame
@@ -626,19 +634,19 @@ local function Create()
 	frame:SetSize(100, 100)
 	frame:SetScale((ns.db.arrowScale or 100) / 100)
 	frame:SetClampedToScreen(true)
-	Anchor(frame)
+	Anchor()
 	frame:SetFrameStrata("BACKGROUND")
 	-- Drag to move, Shift-drag for fine placing (Mover.lua); right-click puts it back.
 	ns.Mover.Attach(frame, function()
 		local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
 		local x, y = frame:GetCenter()
-		ns.db.arrowX, ns.db.arrowY = x * scale, y * scale
-		Anchor(frame)
+		ns.Mover.SetPlace("arrow", x * scale, y * scale)
+		Anchor()
 	end)
 	frame:SetScript("OnMouseUp", function(_, button)
 		if button == "RightButton" then
-			ns.db.arrowX, ns.db.arrowY = nil, nil
-			Anchor(frame)
+			ns.Mover.SetPlace("arrow")
+			Anchor()
 		end
 	end)
 	-- Click-through until it is being placed. Last: the client turns a frame's mouse on when it is given a mouse
@@ -661,7 +669,7 @@ local function Create()
 	frame.Arrow:SetAtlas("Navigation-Tracked-Arrow", true)
 	Draw(0)
 	frame.Distance = frame:CreateFontString(nil, "BACKGROUND", "GameFontNormal")
-	frame.Distance:SetPoint("TOP", frame.Icon, "BOTTOM", 0, -8)
+	frame.Distance:SetPoint("TOP", frame.Icon, "BOTTOM", 0, -LABEL_DROP)
 	frame.Progress = frame:CreateFontString(nil, "BACKGROUND", "GameFontNormal")
 	frame.Progress:SetPoint("TOP", frame.Distance, "BOTTOM", 0, -4)
 	-- The same lines the arrival pin shows, under the distance while the arrow leads to the stop.
@@ -687,12 +695,13 @@ local function Create()
 	frame.ArrivalLines:SetMaxLines(ARRIVAL_LINE_LIMIT)
 	frame.ArrivalLines:Hide()
 	frame:SetScript("OnShow", function()
+		KeepPlace()
 		frame.ticker = C_Timer.NewTicker(POLL_EVERY, Poll)
 		frame:RegisterEvent("PLAYER_STARTED_MOVING")
 		frame:RegisterEvent("PLAYER_STARTED_TURNING")
 		-- Objectives are live: the client's quest log changes the lines under the arrow and the pin.
 		frame:RegisterEvent("QUEST_LOG_UPDATE")
-		frame:RegisterEvent("UNIT_QUEST_LOG_CHANGED")
+		frame:RegisterUnitEvent("UNIT_QUEST_LOG_CHANGED", "player")
 		Wake()
 	end)
 	frame:SetScript("OnHide", function()
@@ -1246,32 +1255,30 @@ function ns.SetArrowScale(value)
 	end
 	if frame then
 		frame:SetScale((ns.db.arrowScale or 100) / 100)
-		Anchor(frame)
+		Anchor()
 	end
 	if castTarget then
 		ns.PointCastPrompt(castTarget)
 	end
 end
 
--- On measured walks the compass shares the arrow's turn, including when terrain blocks its look-ahead.
+-- What the compass marks: only where the step ends, or with every bend marked the arrow's own turn on a measured walk,
+-- including when terrain blocks its look-ahead. The arrow leads round each turn either way.
 function ns.GuideTargets()
 	if bearingOnly then
 		return nil
 	end
 	ns.AdvanceGuide()
 	if path then
+		if ns.db.guideStops then
+			return path[#path], nil, stepEnd, destination
+		end
 		if ns.db.arrowDirect ~= true then
 			local x, y, _, map = ns.JourneyPosition()
 			local aim, last = SightAim(x, y, map)
 			if aim or target.z then
-				return aim or target,
-					not ns.db.guideStops and path[Turn((last or index) + 1)] or nil,
-					stepEnd,
-					destination
+				return aim or target, path[Turn((last or index) + 1)], stepEnd, destination
 			end
-		end
-		if ns.db.guideStops then
-			return path[#path], nil, stepEnd, destination
 		end
 		return target, path[Turn(index + 1)], stepEnd, destination
 	end
