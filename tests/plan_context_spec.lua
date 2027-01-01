@@ -40,8 +40,6 @@ local ns = {
 			return key
 		end,
 	}),
-	MountSkills = { [86457] = 60, [86458] = 100 },
-	TravelForms = { [2645] = 40, [5118] = 30 },
 	Init = function() end,
 	UsableTeleports = function(now)
 		assert(now == client.now, "teleport readiness is read at the plan's own time")
@@ -99,6 +97,7 @@ local env = setmetatable({
 	end,
 }, { __index = _G })
 for _, file in ipairs({
+	"Data/TravelSpeeds.lua",
 	"Transport/Model.lua",
 	"Transport/Timetable.lua",
 	"Routing/Savings.lua",
@@ -125,12 +124,19 @@ end
 client.speed = 7
 assert(Context.RunSpeed() == 7, "dismounting or a slow expiring restores base speed")
 
--- A character that can ride plans the walk it would ride, standing in a city on foot or sitting on the mount.
+-- A character that can ride plans the walk it would ride, standing in a city on foot or sitting on the mount. The
+-- client reports the riding ranks in the spellbook as known (33388 Apprentice Riding, 33391 Journeyman Riding), never
+-- the speed auras a mount applies (86457, 86458). A character with Apprentice Riding rides at 11.2 yd/s.
+local onFoot = Context.SwimCost()
 client.mounts[1] = { usable = true, collected = true }
-client.skills[86457] = true
+client.skills[33388] = true
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 7 * (1 + 60 / 100), "a usable mount at the known riding skill")
-client.skills[86458] = true
+assert(math.abs(Context.SwimCost() - onFoot * 1.6) < 1e-9, "and a swim costs more beside that ride")
+client.skills[33388], client.skills[33391] = nil, true
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 14, "the higher riding rank, which replaces the lower one")
+client.skills[33388] = true
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 14, "the best known riding skill")
 client.speed = 14
