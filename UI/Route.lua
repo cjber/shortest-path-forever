@@ -346,21 +346,22 @@ end
 
 function RoutePin:Draw()
 	local finish = debugprofilestop() + PAINT_MS
-	local map = self:GetMap()
-	local canvas = map:GetCanvas()
-	if self.strokeLayer and self.drawMap ~= map:GetMapID() then
+	local map, view = self:GetMap(), self.view
+	local canvas = view.pad and view.canvas or map:GetCanvas()
+	local mapID = (view.pad and view.mapID or map:GetMapID()) --[[@as number]]
+	if self.strokeLayer and self.drawMap ~= mapID then
 		-- The line still shows the map before, so it waits unseen until it is whole.
 		self.strokeLayer:Hide()
 	end
-	self.drawMap = map:GetMapID() --[[@as number]]
+	self.drawMap = mapID
 	self:SetSize(canvas:GetWidth(), canvas:GetHeight())
 	self:SetPosition(0.5, 0.5)
-	local info = C_Map.GetMapInfo(map:GetMapID() --[[@as number]])
+	local info = C_Map.GetMapInfo(mapID)
 	local journey = self.paths == worldPaths
-	mapView.mapID = map:GetMapID() --[[@as number]]
+	mapView.mapID = mapID
 	mapView.width, mapView.height, mapView.scale = self:GetWidth(), self:GetHeight(), self:GetEffectiveScale()
 	-- The canvas the view draws on: Blizzard's map, OpenMap's stitched canvas or its controller canvas.
-	mapView.zoom = self.view.pad and self.view.scale or map:GetCanvasScale() --[[@as number]]
+	mapView.zoom = view.pad and view.scale or map:GetCanvasScale() --[[@as number]]
 	mapView.small = info and info.mapType <= Enum.UIMapType.Continent
 	mapView.stitched = ns.OpenMapAddon.Wide()
 	mapView.marks = journey and (not self.view.frozen or self.view.layer:IsShown()) and provider.stopMarks or nil

@@ -9,10 +9,10 @@ for _, part in ipairs({ "tests/ui_client.lua", "tests/ui_map.lua" }) do
 end
 assert(loadstring(source .. [[
 local padParent = CreateFrame("Frame")
-padParent:SetSize(1000, 1000)
+padParent:SetSize(2000, 1200)
 local padCanvas = CreateFrame("Frame")
 padCanvas:SetParent(padParent)
-padCanvas:SetSize(1000, 1000)
+padCanvas:SetSize(2000, 1200)
 padCanvas:SetScale(1)
 padCanvas.GetFrameLevel = function()
 	return 0
@@ -51,6 +51,10 @@ settle()
 local line = active.ShortestPathForeverRoutePinTemplate[1]
 assert(line and line.used > 0, "the route line draws on the controller canvas")
 assert(line.parent == view.line, "the line keeps its own passive frame")
+assert(
+	line:GetWidth() == 2000 and line:GetHeight() == 1200 and line.drawMap == 947,
+	"the route pin uses the controller canvas's size and map ID"
+)
 local goal = active.ShortestPathForeverGoalPinTemplate[1]
 assert(goal and goal.mapX == 0.9 and goal.mapY == 0.9, "the stop pin lands on the controller canvas's point")
 assert(view:Level("PIN_FRAME_LEVEL_ENCOUNTER") > 80, "a pin stands over OpenMap's controller art")
@@ -62,6 +66,11 @@ end
 mapTick()
 assert(view.canvas == canvas and view.host.parent == canvas, "the frames return to the map's canvas")
 assert(not view.pad, "the view is the map's again")
+line = active.ShortestPathForeverRoutePinTemplate[1]
+assert(
+	line and line:GetWidth() == canvas:GetWidth() and line:GetHeight() == canvas:GetHeight() and line.drawMap == 1414,
+	"the route pin returns to the map canvas's size and map ID"
+)
 
 assert(#errors == 0, table.concat(errors, "\n"))
 print("openmap_pad_spec: controller canvas drawing, stop pins over the art and the return to the map ok")
