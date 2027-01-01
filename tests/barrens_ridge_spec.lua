@@ -29,15 +29,40 @@ ns.Floor.Height = function()
 	return height
 end
 ns.PointGuideArrow(points)
-local target = ns.GuideTargets()
+local target = ns.GuideState()
 assert(target and (target.x - to.x) ^ 2 + (target.y - to.y) ^ 2 > 1, "the guide points straight up the ridge")
-assert(target == ns.GuideState(), "the default compass follows the same measured turn as the arrow")
+assert(ns.GuideTargets() == points[#points], "the compass marks only where the walk ends (#1872)")
+ns.db.guideStops = false
+assert(ns.GuideTargets() == target, "with every bend marked, the compass shares the arrow's measured turn")
+ns.db.guideStops = true
 for _, point in ipairs(points) do
 	height = point.z
 	driver.move(point)
 	ns.AdvanceGuide()
 end
 assert(ns.GuideState() == points[#points], "following the uphill turns reaches the summit")
+
+-- Bends with a height of their own, as a measured walk and a companion's route give them (#1872).
+local climb = {}
+for bend = 1, 4 do
+	climb[bend] =
+		{ map = 1, x = from.x + (bend - 1) * 60, y = from.y + (bend + 1) % 2 * 60, z = from.z + (bend - 1) * 10 }
+end
+height = from.z
+driver.move(from)
+-- These bends are on no real ground, so the walking grid's sight is left out.
+local gridSight = ns.PathGrid.Sight
+ns.PathGrid.Sight = nil
+ns.PointGuideArrow(nil)
+ns.PointGuideArrow(climb)
+local bend, after = ns.GuideTargets()
+assert(bend == climb[4] and after == nil, "the compass marks the end of a walk whose bends have heights")
+assert(ns.GuideState() == climb[2], "the arrow and public guidance still lead to its first bend")
+ns.db.guideStops = false
+bend, after = ns.GuideTargets()
+assert(bend == climb[2] and after == climb[3], "with every bend marked, the compass shows the turn and the next one")
+ns.db.guideStops = true
+ns.PathGrid.Sight = gridSight
 
 -- Real Kalimdor walking map (#1873): walking beside a sloped outgoing leg passes the bend where PathGrid.Sight
 -- confirms walkable ground onto the leg, and holds the bend where a cliff or climb blocks the way across.

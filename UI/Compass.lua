@@ -44,6 +44,7 @@ local ARRIVED_CENTER_COLOR = { 0.62, 0.9, 0.55, 1 }
 ---@field distanceOwner? SPFCompassMarker
 ---@field dirty? boolean
 ---@field idle number
+---@field layout? string the Edit Mode layout it was last placed for
 ---@field ticker? FunctionContainer
 ---@field Backdrop Texture
 ---@field Mover Texture
@@ -326,14 +327,38 @@ end
 
 local TOP = -42
 
-local function Placed()
-	return type(ns.db.compassX) == "number" and type(ns.db.compassY) == "number"
+-- Where the player dragged it, else the stock place under the top of the screen. The client keeps a clamped frame
+-- on screen, so a place saved at another resolution or scale cannot strand it. Saved points and the stock offset
+-- are in screen pixels, so both are converted into the scaled frame's own units.
+local function RelativeScale()
+	local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
+	return scale > 0 and scale or 1
+end
+
+-- The stock place stands beside the quest tracker and ForeverCore's column when they reach it (Mover.Stock).
+local function Anchor()
+	frame.layout = ns.Mover.LayoutKey()
+	local x, y = ns.Mover.GetPlace("compass")
+	if x and y then
+		local scale = RelativeScale()
+		frame:ClearAllPoints()
+		frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", x / scale, y / scale)
+	else
+		ns.Mover.Stock(frame, TOP, nil, true)
+	end
+end
+
+-- Another Edit Mode layout, picked by hand or by a specialization change, has its own place (as Arrow.lua's).
+local function KeepPlace()
+	if frame.layout ~= ns.Mover.LayoutKey() then
+		Anchor()
+	elseif not frame:IsMouseEnabled() and not ns.Mover.GetPlace("compass") then
+		ns.Mover.Stock(frame, TOP)
+	end
 end
 
 local function Poll()
-	if not Placed() and not frame:IsMouseEnabled() then
-		ns.Mover.Stock(frame, TOP)
-	end
+	KeepPlace()
 	-- Mouse turns and moving transports need not send a player movement event.
 	if not frame.updating then
 		Update(0)
@@ -346,6 +371,7 @@ local function Wake()
 end
 
 local function OnShow()
+	KeepPlace()
 	frame.ticker = C_Timer.NewTicker(POLL_EVERY, Poll)
 	frame:RegisterEvent("PLAYER_STARTED_MOVING")
 	frame:RegisterEvent("PLAYER_STARTED_TURNING")
@@ -363,25 +389,6 @@ local function OnHide()
 	frame.facing = nil
 	frame.behind = false
 	HideTime()
-end
-
--- Where the player dragged it, else the stock place under the top of the screen. The client keeps a clamped frame
--- on screen, so a place saved at another resolution or scale cannot strand it. Saved points and the stock offset
--- are in screen pixels, so both are converted into the scaled frame's own units.
-local function RelativeScale()
-	local scale = frame:GetEffectiveScale() / UIParent:GetEffectiveScale()
-	return scale > 0 and scale or 1
-end
-
--- The stock place stands beside the quest tracker and ForeverCore's column when they reach it (Mover.Stock).
-local function Anchor()
-	if Placed() then
-		local scale = RelativeScale()
-		frame:ClearAllPoints()
-		frame:SetPoint("CENTER", UIParent, "BOTTOMLEFT", ns.db.compassX / scale, ns.db.compassY / scale)
-	else
-		ns.Mover.Stock(frame, TOP, nil, true)
-	end
 end
 
 local function ApplyScale()
@@ -408,12 +415,12 @@ local function Create()
 	ns.Mover.Attach(frame, function()
 		local scale = RelativeScale()
 		local x, y = frame:GetCenter()
-		ns.db.compassX, ns.db.compassY = x * scale, y * scale
+		ns.Mover.SetPlace("compass", x * scale, y * scale)
 		Anchor()
 	end)
 	frame:SetScript("OnMouseUp", function(_, button)
 		if button == "RightButton" then
-			ns.db.compassX, ns.db.compassY = nil, nil
+			ns.Mover.SetPlace("compass")
 			Anchor()
 		end
 	end)

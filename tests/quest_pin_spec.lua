@@ -275,6 +275,51 @@ _G.GetInstanceInfo = outside
 fireEvent("ZONE_CHANGED_NEW_AREA")
 settle()
 assert(nativeActive.QuestPinTemplate[1].hidden, "the drawn stop replaces the quest pin again")
+
+-- While the world map is closed, quest-log and super-tracking events do not wake QuestPins or walk map pins; opening
+-- the map re-attaches the listeners and hides marked pins again.
+do
+	-- QuestPins' own listener is the one frame on every event it reads.
+	local function listening()
+		for _, f in ipairs(frames) do
+			local on = f.events or {}
+			if on.QUEST_LOG_UPDATE and on.QUEST_WATCH_LIST_CHANGED and on.QUEST_POI_UPDATE and on.CVAR_UPDATE then
+				return true
+			end
+		end
+		return false
+	end
+	assert(listening(), "an open map listens for quest pin changes")
+	setMapShown(false)
+	assert(not listening(), "closing the map removes the listeners")
+	local walks = 0
+	local realEnum = WorldMapFrame.EnumeratePinsByTemplate
+	WorldMapFrame.EnumeratePinsByTemplate = function(self, template)
+		if template == "QuestPinTemplate" then
+			walks = walks + 1
+		end
+		return realEnum(self, template)
+	end
+	provider:RefreshAllData()
+	fireEvent("QUEST_LOG_UPDATE")
+	fireEvent("SUPER_TRACKING_CHANGED")
+	fireEvent("CVAR_UPDATE", "questPOI", "1")
+	triggerEvent("MapCanvas.MapSet", 1414)
+	runOnUpdate()
+	assert(walks == 0 and not nativeActive.QuestPinTemplate[1].hidden, "closed map skips quest pin refreshes")
+
+	setMapShown(true)
+	assert(listening(), "opening the map adds them again")
+	runOnUpdate()
+	assert(walks > 0 and nativeActive.QuestPinTemplate[1].hidden, "opening the map walks and hides marked pins")
+
+	local before = walks
+	provider:RefreshAllData()
+	fireEvent("QUEST_LOG_UPDATE")
+	runOnUpdate()
+	assert(walks > before and nativeActive.QuestPinTemplate[1].hidden, "re-opened map listens to provider events again")
+	WorldMapFrame.EnumeratePinsByTemplate = realEnum
+end
 ns.ClearJourney()
 
 print("quest pin spec: marked pins hidden, unmarked shown, restored on clear and after provider refreshes")

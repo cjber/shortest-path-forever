@@ -2,6 +2,7 @@
 local source = arg[1] or "UI/Compass.lua"
 local calls = { text = 0, atlas = 0, info = 0, objects = 0, points = 0, panels = 0, colors = 0 }
 local ZEPPELIN = "Interface\\AddOns\\ShortestPathForever\\media\\Zeppelin"
+local layoutFrame
 local stripTemplate, moverFrame
 local atlasSizes = {
 	["Waypoint-MapPin-Tracked"] = { width = 30, height = 30 },
@@ -146,6 +147,7 @@ end
 function methods:RegisterEvent(event)
 	self.events[event] = true
 end
+methods.RegisterUnitEvent = methods.RegisterEvent
 function methods:UnregisterAllEvents()
 	for event in pairs(self.events) do
 		self.events[event] = nil
@@ -266,6 +268,7 @@ for _, file in ipairs({
 }) do
 	setfenv(assert(loadfile(file)), env)("ShortestPathForever", ns)
 end
+layoutFrame = moverFrame -- made as Mover.lua loads, to hear of Edit Mode layouts
 ns.Init, ns.DockKind, ns.DockPoint = nil, stubs.DockKind, stubs.DockPoint
 setfenv(assert(loadfile(source)), env)("ShortestPathForever", ns)
 local function close(actual, expected, tolerance)
@@ -910,3 +913,44 @@ ns.MoveCompass(false)
 strip.scripts.OnKeyDown(strip, "UP")
 assert(strip.keyboard == false and strip.propagate == true and at("CENTER", "BOTTOMLEFT", 295, 201))
 print("compass: arrow-key nudge while placing ok")
+
+-- A switched Edit Mode layout brings the compass to that layout's place: while shown on the next poll, whether picked
+-- by hand or by a specialization change; while hidden, when it next shows.
+do
+	env.Enum = { EditModeLayoutType = { Preset = 0, Account = 1, Character = 2 } }
+	env.Enum.EditModePresetLayoutsMeta = { NumValues = 3 }
+	local active = 4
+	env.C_EditMode = {
+		GetLayouts = function()
+			return {
+				layouts = { { layoutName = "Desk", layoutType = 1 }, { layoutName = "Raid", layoutType = 1 } },
+				activeLayout = active,
+			}
+		end,
+	}
+	local function switch(index, event)
+		active = index
+		layoutFrame.scripts.OnEvent(layoutFrame, event or "EDIT_MODE_LAYOUTS_UPDATED")
+	end
+	methods.GetCenter = getCenter
+	ns.db.compassX, ns.db.compassY = nil, nil
+	switch(4)
+	strip.centerX, strip.centerY = 240, 300
+	strip.scripts.OnDragStop(strip)
+	switch(5)
+	strip.ticker.fn()
+	assert(at("TOP", "TOP", 0, -42), "a layout it was never placed in has the stock place")
+	strip.centerX, strip.centerY = 500, 600
+	strip.scripts.OnDragStop(strip)
+	switch(4, "PLAYER_SPECIALIZATION_CHANGED")
+	strip.ticker.fn()
+	assert(at("CENTER", "BOTTOMLEFT", 240, 300), "the next poll follows a switched layout")
+	ns.db.compass = false
+	ns.RefreshCompass()
+	assert(strip.hidden)
+	switch(5)
+	ns.db.compass = true
+	ns.RefreshCompass()
+	assert(not strip.hidden and at("CENTER", "BOTTOMLEFT", 500, 600), "a layout switched while hidden holds on show")
+end
+print("compass: a place for each Edit Mode layout: ok")

@@ -65,6 +65,14 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| [Ironship](https://github.com/Ironship) | Less background work on quest pins while the world map is closed | GitHub, #1831 |
+| [Ironship](https://github.com/Ironship) | The route line stays on its stops in OpenMap's controller view | GitHub, #1830 |
+| [Ironship](https://github.com/Ironship) | Route dots and jump marks stay sharp on a zoomed map | GitHub, #1829 |
+| [Ironship](https://github.com/Ironship) | Following a party member works again after stopping | GitHub, #1823 |
+| [wonderer80](https://github.com/wonderer80) | Lifts, the tram, portals and piers named in your language | GitHub, #1774 |
+| [diegodiaz1256](https://github.com/diegodiaz1256) | The arrow and compass keep a place in each Edit Mode layout | GitHub, #1810 |
+| [babyhuey](https://github.com/babyhuey) | The compass marks only where steps end again, with that setting on | GitHub, #1877 |
+| rakmarok | The compass marks only where steps end again, with that setting on | Discord, #1872 |
 | TT\_El\_Barto | No lone Quests tab on the world map with the Nearby services tab off | CurseForge, #1875 |
 | [monbyte](https://github.com/monbyte) | Journeys to spots between zones where the game names only the continent | GitHub, #1881 |
 | user\_w5bo7tszfxt86tzt91556 | The arrow moves on from a bend passed beside a sloped path | CurseForge, #1873 |

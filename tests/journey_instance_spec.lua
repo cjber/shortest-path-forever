@@ -835,7 +835,7 @@ do
 		return "num"
 	end
 	ns.SetTransportIcon = noop
-	ns.Mover = { Stock = noop, Attach = noop }
+	ns.Mover = { Stock = noop, Attach = noop, LayoutKey = retNil, GetPlace = retNil }
 	ns.TurnAround = { Behind = retFalse }
 	ns.BEHIND_ALPHA = 0.4
 	ns.StopSize = 16
@@ -892,6 +892,7 @@ do
 	env.ForeverCore.TrackerLine = { SetInteractive = noop }
 
 	for _, file in ipairs({
+		"UI/RoutePaint.lua",
 		"UI/Route.lua",
 		"UI/Arrow.lua",
 		"UI/Compass.lua",

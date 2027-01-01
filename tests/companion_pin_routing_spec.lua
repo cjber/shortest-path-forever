@@ -230,4 +230,98 @@ ns.db.journeyKey = "alt"
 assert(not nativeClick(map, "click", "RightButton"), "a native entrance leaves Shift-right click alone")
 assert(nativeClick(map, "click", "LeftButton"), "Shift-left routes to a native entrance even if the journey key is Alt")
 assert(ns.JourneyGoal().label == "Native entrance")
+
+-- When WorldMapFrame exposes HookScript, global mouse events are only registered while the map is shown,
+-- and hiding the map restores any armed callback.
+do
+	local hookScripts, mapOpen = {}, false
+	local hookedMap = {
+		IsShown = function()
+			return mapOpen
+		end,
+		HookScript = function(_, name, fn)
+			hookScripts[name] = hookScripts[name] or {}
+			hookScripts[name][#hookScripts[name] + 1] = fn
+		end,
+	}
+	local events
+	local origCreate, origMap = env.CreateFrame, env.WorldMapFrame
+	env.WorldMapFrame = hookedMap
+	env.CreateFrame = function(...)
+		events = origCreate(...)
+		return events
+	end
+	ns.CompanionPins.Install(function()
+		return true
+	end, function()
+		return false
+	end)
+	env.CreateFrame, env.WorldMapFrame = origCreate, origMap
+	assert(
+		not events:IsEventRegistered("GLOBAL_MOUSE_DOWN") and not events:IsEventRegistered("GLOBAL_MOUSE_UP"),
+		"hidden world map leaves global mouse events unregistered"
+	)
+	mapOpen = true
+	for _, fn in ipairs(hookScripts.OnShow or {}) do
+		fn(hookedMap)
+	end
+	assert(
+		events:IsEventRegistered("GLOBAL_MOUSE_DOWN") and events:IsEventRegistered("GLOBAL_MOUSE_UP"),
+		"opening the world map registers global mouse events"
+	)
+	shift, foci = true, { pickup }
+	events:OnEvent("GLOBAL_MOUSE_DOWN", "LeftButton")
+	assert(pickup:GetScript("OnClick") ~= OpenMenu, "armed click wraps the companion pin while map is shown")
+	mapOpen = false
+	for _, fn in ipairs(hookScripts.OnHide or {}) do
+		fn(hookedMap)
+	end
+	assert(
+		not events:IsEventRegistered("GLOBAL_MOUSE_DOWN") and not events:IsEventRegistered("GLOBAL_MOUSE_UP"),
+		"hiding the world map unregisters global mouse events"
+	)
+	assert(pickup:GetScript("OnClick") == OpenMenu, "hiding the world map restores any armed companion click")
+end
+
+-- Questie click detection waits on ADDON_LOADED until Questie is present, or registers directly if already loaded.
+do
+	local function loadQuestieClicks()
+		local clicks
+		local origCreate = env.CreateFrame
+		env.CreateFrame = function(kind, ...)
+			local created = origCreate(kind, ...)
+			if kind == "Frame" and not clicks then
+				clicks = created
+			end
+			return created
+		end
+		driver.load("Journey/JourneyInput.lua")
+		env.CreateFrame = origCreate
+		return clicks
+	end
+	_G.Questie = nil
+	local delayed = loadQuestieClicks()
+	assert(
+		delayed:IsEventRegistered("ADDON_LOADED") and not delayed:IsEventRegistered("GLOBAL_MOUSE_DOWN"),
+		"Questie click listener waits for ADDON_LOADED when Questie is absent"
+	)
+	delayed:OnEvent("ADDON_LOADED", "OtherAddon")
+	assert(
+		delayed:IsEventRegistered("ADDON_LOADED") and not delayed:IsEventRegistered("GLOBAL_MOUSE_DOWN"),
+		"unrelated addons leave the Questie click listener waiting"
+	)
+	_G.Questie = {}
+	delayed:OnEvent("ADDON_LOADED", "Questie")
+	assert(
+		delayed:IsEventRegistered("GLOBAL_MOUSE_DOWN") and not delayed:IsEventRegistered("ADDON_LOADED"),
+		"Questie click listener switches to GLOBAL_MOUSE_DOWN once Questie loads"
+	)
+	local direct = loadQuestieClicks()
+	assert(
+		direct:IsEventRegistered("GLOBAL_MOUSE_DOWN") and not direct:IsEventRegistered("ADDON_LOADED"),
+		"Questie click listener registers GLOBAL_MOUSE_DOWN directly when Questie is already loaded"
+	)
+	_G.Questie = nil
+end
+
 print("companion marker routing: ok")

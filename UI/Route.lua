@@ -12,8 +12,6 @@ local GOAL_TEMPLATE = "ShortestPathForeverGoalPinTemplate"
 -- The route's painters: the world map's pin and the minimap's frame copy Strokes.lua's strokes onto pooled lines,
 -- each a core over a dark outline. RouteTransports.lua's pin paints the same way.
 local Strokes = ns.Strokes
-local DOT_TEXTURE = "Interface\\AddOns\\ShortestPathForever\\media\\Dot"
-local UNDER_ALPHA = 0.5
 -- StopPin.lua's marks. On the minimap a hollow ring circles the game's own icon at a stop with a known mark.
 local RING_ATLAS, STOP_SIZE = "adventureguide-ring", ns.StopSize
 local MINIMAP_GOAL, MINIMAP_RING = 16, 22
@@ -93,9 +91,7 @@ local minimapStrokes = Strokes.New()
 -- A surface with its line switched off still draws its goal mark, so both share one empty path list.
 local NO_PATHS = {}
 ---@class SPFMinimapRoute : Frame
----@field lines Line[]
----@field underlines Line[]
----@field dots boolean[]
+---@field paint { line: SPFLinePool, sprite: SPFSpritePool }
 ---@field used number
 ---@field Goal Texture
 ---@field strokeLayer SPFStrokeLayer
@@ -118,6 +114,8 @@ local NO_PATHS = {}
 local minimap
 local geometryRevision = 0
 local loading = false
+-- Another route than the one the map's line last showed, so that line waits unseen until the new one is whole.
+local routeChanged = false
 -- The stops whose legs the pointer is on (UI/StopPin.lua), as a set of stop numbers.
 ---@type table<number, boolean>?
 local hoveredStops
@@ -153,8 +151,8 @@ local VIEW_MARGIN = 0.5
 local TOUR_LATER_LEGS = 4
 
 -- The journey's line can take hundreds of strokes, more than one frame has time for, so the map's is painted for
--- PAINT_MS a frame, with the clock read every PAINT_STEP strokes.
-local PAINT_MS, PAINT_STEP = 3, 8
+-- PAINT_MS a frame.
+local PAINT_MS = 3
 
 -- What Strokes.lua draws through, refilled for each drawing rather than rebuilt.
 ---@type SPFMapView
@@ -171,24 +169,6 @@ local mapView = {
 }
 ---@type SPFMinimapView
 local minimapView = { width = 0, height = 0, scale = 1, goalRadius = 0, colors = COLORS }
-
--- Pooled lines swap between a flat colour and the dot texture only when their use changes.
-local function Texture(owner, index, dot)
-	if owner.dots[index] == dot then
-		return
-	end
-	owner.dots[index] = dot
-	local line, underline = owner.lines[index], owner.underlines[index]
-	if dot then
-		line:SetTexture(DOT_TEXTURE) -- art-ok: a route line segment, its dots along a Line
-		underline:SetTexture(DOT_TEXTURE) -- art-ok: the same segment's dark underline
-		underline:SetVertexColor(0.04, 0.04, 0.04)
-	else
-		line:SetColorTexture(1, 1, 1, 1)
-		underline:SetColorTexture(0.04, 0.04, 0.04, 1)
-		underline:SetVertexColor(1, 1, 1)
-	end
-end
 
 local function StopPulse(layer)
 	layer.animation:Stop()
@@ -209,49 +189,18 @@ local function Pulse(owner)
 	end
 end
 
--- Each stroke on its own pooled pair of lines, the outline under the core; pairs left over are hidden. Painting starts
--- at stroke `first` and, given a `finish` on debugprofilestop's clock, stops there; returns the stroke to go on from.
+-- A whole painting keeps the loading pulse in step; a part of one waits for the rest.
 ---@param owner SPFRoutePin|SPFMinimapRoute
 ---@param strokes SPFStrokes
 ---@param first integer
 ---@param finish? number
----@return integer?
+---@return integer? nextStroke
 local function Paint(owner, strokes, first, finish)
-	local lines, underlines = owner.lines, owner.underlines
-	for index = first, strokes.n do
-		if finish and index % PAINT_STEP == 0 and debugprofilestop() >= finish then
-			owner.used = math.max(owner.used, index - 1)
-			return index
-		end
-		local line, underline = lines[index], underlines[index]
-		if not line then
-			local layer = owner.strokeLayer or owner
-			underline = layer:CreateLine(nil, "ARTWORK", nil, -1)
-			underline:SetColorTexture(0.04, 0.04, 0.04, 1)
-			line = layer:CreateLine(nil, "ARTWORK")
-			lines[index], underlines[index] = line, underline
-		end
-		Texture(owner, index, strokes.dot[index])
-		local x1, y1, x2, y2 = strokes.x1[index], strokes.y1[index], strokes.x2[index], strokes.y2[index]
-		local ux, uy, alpha = strokes.ux[index], strokes.uy[index], strokes.alpha[index]
-		underline:SetAlpha(alpha * UNDER_ALPHA)
-		underline:SetThickness(strokes.under[index])
-		underline:SetStartPoint("TOPLEFT", owner, x1 - ux, y1 - uy)
-		underline:SetEndPoint("TOPLEFT", owner, x2 + ux, y2 + uy)
-		underline:Show()
-		line:SetVertexColor(strokes.color[index]:GetRGBA())
-		line:SetAlpha(alpha)
-		line:SetThickness(strokes.width[index])
-		line:SetStartPoint("TOPLEFT", owner, x1, y1)
-		line:SetEndPoint("TOPLEFT", owner, x2, y2)
-		line:Show()
+	local nextStroke = ns.RoutePaint.Paint(owner, strokes, first, finish)
+	if not nextStroke then
+		Pulse(owner)
 	end
-	for index = strokes.n + 1, owner.used do
-		lines[index]:Hide()
-		underlines[index]:Hide()
-	end
-	owner.used = strokes.n
-	Pulse(owner)
+	return nextStroke
 end
 
 -- One loading animation covers all strokes and outlines. The layer sets no show or hide script: on the map it sits
@@ -294,9 +243,7 @@ end
 -- One frame the size of the canvas that grows with the terrain (no scaling limits, the pin scale ignored), holding
 -- the route's strokes.
 ---@class SPFRoutePin : SPFCanvasPin
----@field lines Line[]
----@field underlines Line[]
----@field dots boolean[]
+---@field paint { line: SPFLinePool, sprite: SPFSpritePool }
 ---@field used number
 ---@field paths? SPFDrawPath[]
 ---@field drawMap? number
@@ -314,11 +261,17 @@ ns.RoutePinMixin = RoutePin
 function RoutePin:OnLoad()
 	self:UseFrameLevelType("PIN_FRAME_LEVEL_QUEST_BLOB")
 	self:SetIgnoreGlobalPinScale(true)
-	self.lines, self.underlines, self.dots, self.used = {}, {}, {}, 0
+	self.used = 0
+	self.paint = ns.RoutePaint.Pools()
 	self.strokes = Strokes.New()
 	if self.pool.passive then
 		StrokeLayer(self)
 	end
+end
+
+function RoutePin:ClearStrokes()
+	self.strokes.n = 0
+	Paint(self, self.strokes, 1)
 end
 
 ---@param self SPFRoutePin
@@ -346,21 +299,25 @@ end
 
 function RoutePin:Draw()
 	local finish = debugprofilestop() + PAINT_MS
-	local map = self:GetMap()
-	local canvas = map:GetCanvas()
-	if self.strokeLayer and self.drawMap ~= map:GetMapID() then
-		-- The line still shows the map before, so it waits unseen until it is whole.
+	local map, view = self:GetMap(), self.view
+	local canvas = view.pad and view.canvas or map:GetCanvas()
+	local mapID = ns.OpenMapAddon.MapID(map) --[[@as number]]
+	local journey = self.paths == worldPaths
+	if self.strokeLayer and (self.drawMap ~= mapID or journey and routeChanged) then
+		-- The line still shows the map or the route before, so it waits unseen until it is whole.
 		self.strokeLayer:Hide()
 	end
-	self.drawMap = map:GetMapID() --[[@as number]]
+	self.drawMap = mapID
+	if journey then
+		routeChanged = false
+	end
 	self:SetSize(canvas:GetWidth(), canvas:GetHeight())
 	self:SetPosition(0.5, 0.5)
-	local info = C_Map.GetMapInfo(map:GetMapID() --[[@as number]])
-	local journey = self.paths == worldPaths
-	mapView.mapID = map:GetMapID() --[[@as number]]
+	local info = C_Map.GetMapInfo(mapID)
+	mapView.mapID = mapID
 	mapView.width, mapView.height, mapView.scale = self:GetWidth(), self:GetHeight(), self:GetEffectiveScale()
 	-- The canvas the view draws on: Blizzard's map, OpenMap's stitched canvas or its controller canvas.
-	mapView.zoom = self.view.pad and self.view.scale or map:GetCanvasScale() --[[@as number]]
+	mapView.zoom = view.pad and view.scale or map:GetCanvasScale() --[[@as number]]
 	mapView.small = info and info.mapType <= Enum.UIMapType.Continent
 	mapView.stitched = ns.OpenMapAddon.Wide()
 	mapView.marks = journey and (not self.view.frozen or self.view.layer:IsShown()) and provider.stopMarks or nil
@@ -474,7 +431,7 @@ end
 -- a held click completes, and draw the line around them.
 function Layer:RefreshStops()
 	local map = WorldMapFrame
-	local mapID = map:GetMapID()
+	local mapID = ns.OpenMapAddon.MapID(map)
 	-- The game's tombstone and OpenMap's followed waypoint already mark their own goals.
 	if
 		not (mapID and map:IsVisible() and ns.db.journey and goal)
@@ -513,7 +470,7 @@ function Layer:RefreshStops()
 	-- of the key: tracking, pausing, yielding or turning Guide off turns the goal pin gold or bronze. So is everything
 	-- a button shows, since a new route keeps the buttons when the key is the same.
 	local groups, keys =
-		ns.core.MapCanvas.OverlapGroups(map, marks, STOP_SIZE), {
+		ns.core.MapCanvas.OverlapGroups(ns.OpenMapAddon.Surface(map), marks, STOP_SIZE), {
 			mapID,
 			ns.GoalPinActive() and "tracked" or "untracked",
 			first,
@@ -691,8 +648,38 @@ local function PollMinimap()
 	end
 end
 
+-- Whether two routes are one: either the same, or one is the other with its start already walked, so every point of the
+-- shorter is the end of the longer. With as many points, the start may move: a corpse run's stands where you are.
+---@param a SPFDrawPath[]
+---@param b SPFDrawPath[]
+---@return boolean
+local function SameRoute(a, b)
+	if #a < #b then
+		a, b = b, a
+	end
+	for back = 0, #b - 1 do
+		local one, other = a[#a - back], b[#b - back]
+		local p, q = one.points, other.points
+		-- Only the shorter's first leg may be partly walked, or either's where both have as many legs.
+		local partly = back == #b - 1 and (#p > #q or #a == #b)
+		if one.mode ~= other.mode or one.placeholder ~= other.placeholder or #p ~= #q and not partly then
+			return false
+		end
+		local moved = back == #b - 1 and #a == #b and #p == #q and 1 or 0
+		-- A walk redrawn shares its points, so most compare as the same table.
+		for i = 0, p == q and -1 or math.min(#p, #q) - 1 - moved do
+			local at, to = p[#p - i], q[#q - i]
+			if at ~= to and (at.x ~= to.x or at.y ~= to.y) then
+				return false
+			end
+		end
+	end
+	return #b > 0
+end
+
 -- The world map adds Itinerary.lua's later hops unless laterLegs is off; the minimap guides along the current leg.
 local function WorldPaths()
+	local before = worldPaths or NO_PATHS
 	worldPaths = paths
 	if stops then
 		worldPaths = {}
@@ -705,6 +692,7 @@ local function WorldPaths()
 			worldPaths[#worldPaths + 1] = path
 		end
 	end
+	routeChanged = routeChanged or not WorldMapFrame:IsShown() or not SameRoute(before, worldPaths)
 end
 
 -- The stop under the pointer lights its own leg, and only its own; nil restores the faded way ahead.
@@ -764,6 +752,8 @@ function ns.RefreshRouteLines()
 	-- A resubmit may change how many later legs the map draws.
 	if goal then
 		WorldPaths()
+		-- Dots and solid lines are never shown together.
+		routeChanged = true
 	end
 	if linePins and WorldMapFrame:IsShown() then
 		provider:RefreshAllData()
@@ -892,7 +882,8 @@ ns.Init(function()
 	minimap:EnableMouse(false)
 	-- Tells ForeverMinimap that this frame draws through ns.MinimapRouteView, so it sizes the frame to its whole map.
 	minimap.usesForeverMinimapView = true
-	minimap.lines, minimap.underlines, minimap.dots, minimap.used = {}, {}, {}, 0
+	minimap.used = 0
+	minimap.paint = ns.RoutePaint.Pools()
 	minimap.elapsed, minimap.idle = 0, 0
 	StrokeLayer(minimap)
 	minimap.Goal = (hud and minimap or Minimap):CreateTexture(nil, "OVERLAY")

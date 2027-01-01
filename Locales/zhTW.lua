@@ -286,7 +286,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"在碼頭等待或搭乘定時船隻時：螢幕警告並閃爍工作列圖示。"
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"安裝TomTom後，這裡的旅程會跟隨其箭頭指向的路徑點。"
-L["Flight times now include ones recorded on Forever."] = "飛行時間現在包含在 Forever 中記錄的資料。" -- mt
+L["The arrow and the compass remember their place in each Edit Mode layout."] =
+	"箭頭和羅盤會記住它們在每個編輯模式版面配置中的位置。" -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"旅程的下一段航班會畫在飛行管理員的地圖上，並醒目顯示其目的地。"
 L["Your position is unavailable"] = "無法取得你的位置"
@@ -379,6 +380,31 @@ L["Stormwind"] = "暴風城"
 L["The mage can open a portal here."] = "法師可以在這裡開啟傳送門。"
 L["Thunder Bluff"] = "雷霆崖"
 L["Undercity"] = "幽暗城"
+
+L["Bottom"] = "底部" -- mt
+L["Deeprun Tram (Ironforge)"] = "礦道地鐵（鐵爐堡）" -- mt
+L["Deeprun Tram (Stormwind)"] = "礦道地鐵（暴風城）" -- mt
+L["Freewind Post"] = "亂風崗" -- mt
+L["Gnomeregan lift"] = "諾姆瑞根升降梯" -- mt
+L["Great Lift"] = "升降梯" -- mt
+L["Level 2"] = "第2層" -- mt
+L["Level 3"] = "第3層" -- mt
+L["Passage to Deeprun Tram (Ironforge)"] = "礦道地鐵通道（鐵爐堡）" -- mt
+L["Passage to Deeprun Tram (Stormwind)"] = "礦道地鐵通道（暴風城）" -- mt
+L["Passage to Ironforge"] = "鐵爐堡通道" -- mt
+L["Passage to Stormwind"] = "暴風城通道" -- mt
+L["Portal to Darnassus"] = "達納蘇斯傳送門" -- mt
+L["Portal to Rut'theran Village"] = "魯瑟蘭村傳送門" -- mt
+L["Portal to Stormwind"] = "暴風城傳送門" -- mt
+L["Rut'theran Village"] = "魯瑟蘭村" -- mt
+L["Searing Gorge, east scaffold lift"] = "灼熱峽谷，東側鷹架升降梯" -- mt
+L["Searing Gorge, west scaffold lift"] = "灼熱峽谷，西側鷹架升降梯" -- mt
+L["Thunder Bluff, north lift"] = "雷霆崖，北側升降梯" -- mt
+L["Thunder Bluff, west lift"] = "雷霆崖，西側升降梯" -- mt
+L["Top"] = "頂部" -- mt
+L["Undercity, east lift"] = "幽暗城，東側升降梯" -- mt
+L["Undercity, south lift"] = "幽暗城，南側升降梯" -- mt
+L["Undercity, west lift"] = "幽暗城，西側升降梯" -- mt
 
 L["Shortest Path Forever"] = "Shortest Path Forever"
 L["Travel to my map pin"] = "前往我的地圖標記"

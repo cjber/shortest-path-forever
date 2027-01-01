@@ -289,8 +289,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Mientras esperas en un muelle o viajas en un barco con horario: un aviso en pantalla y un icono parpadeante en la barra de tareas."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Con TomTom instalado, un viaje aquí sigue el punto al que apunta su flecha."
-L["Flight times now include ones recorded on Forever."] =
-	"Los tiempos de vuelo ahora incluyen los registrados en Forever." -- mt
+L["The arrow and the compass remember their place in each Edit Mode layout."] =
+	"La flecha y la brújula recuerdan su posición en cada diseño del modo de edición." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"El siguiente vuelo de tu viaje se dibuja en el mapa del maestro de vuelo, con su destino resaltado."
 L["Your position is unavailable"] = "Tu posición no está disponible"
@@ -383,6 +383,31 @@ L["Stormwind"] = "Ventormenta"
 L["The mage can open a portal here."] = "El mago puede abrir un portal aquí."
 L["Thunder Bluff"] = "Cima del Trueno"
 L["Undercity"] = "Entrañas"
+
+L["Bottom"] = "Abajo" -- mt
+L["Deeprun Tram (Ironforge)"] = "Tranvía Subterráneo (Forjaz)" -- mt
+L["Deeprun Tram (Stormwind)"] = "Tranvía Subterráneo (Ventormenta)" -- mt
+L["Freewind Post"] = "Poblado Viento Libre" -- mt
+L["Gnomeregan lift"] = "Elevador de Gnomeregan" -- mt
+L["Great Lift"] = "El Gran Elevador" -- mt
+L["Level 2"] = "Nivel 2" -- mt
+L["Level 3"] = "Nivel 3" -- mt
+L["Passage to Deeprun Tram (Ironforge)"] = "Pasaje al Tranvía Subterráneo (Forjaz)" -- mt
+L["Passage to Deeprun Tram (Stormwind)"] = "Pasaje al Tranvía Subterráneo (Ventormenta)" -- mt
+L["Passage to Ironforge"] = "Pasaje a Forjaz" -- mt
+L["Passage to Stormwind"] = "Pasaje a Ventormenta" -- mt
+L["Portal to Darnassus"] = "Portal a Darnassus" -- mt
+L["Portal to Rut'theran Village"] = "Portal a la Aldea Rut'theran" -- mt
+L["Portal to Stormwind"] = "Portal a Ventormenta" -- mt
+L["Rut'theran Village"] = "Aldea Rut'theran" -- mt
+L["Searing Gorge, east scaffold lift"] = "La Garganta de Fuego, elevador del andamio este" -- mt
+L["Searing Gorge, west scaffold lift"] = "La Garganta de Fuego, elevador del andamio oeste" -- mt
+L["Thunder Bluff, north lift"] = "Cima del Trueno, elevador norte" -- mt
+L["Thunder Bluff, west lift"] = "Cima del Trueno, elevador oeste" -- mt
+L["Top"] = "Arriba" -- mt
+L["Undercity, east lift"] = "Entrañas, elevador este" -- mt
+L["Undercity, south lift"] = "Entrañas, elevador sur" -- mt
+L["Undercity, west lift"] = "Entrañas, elevador oeste" -- mt
 
 L["Shortest Path Forever"] = "Shortest Path Forever"
 L["Travel to my map pin"] = "Viajar a mi marca del mapa"

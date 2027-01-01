@@ -197,19 +197,24 @@ assert(active[goalTemplate][1] == hoveredRing and hoveredRing.shown ~= false, "a
 assert(hoveredRing.highlighted and GameTooltip.owner == hoveredRing, "and its hover, tooltip and all")
 hoveredRing.scripts.OnLeave(hoveredRing)
 
--- Each stroke is a pooled pair on the pin's pulsing layer: the core over a darker, wider, half-strength outline.
+-- Each breadcrumb lands on a pooled pair of centred textures (outline under core) so zoom transitions and overlay
+-- maps keep round dots instead of stretching Line endpoints.
 local function painted(owner, label)
- local scale = owner:GetEffectiveScale()
- for i = 1, #owner.lines do
-  local line, under = owner.lines[i], owner.underlines[i]
-  assert(line.shown == (i <= owner.used) and under.shown == line.shown, label .. ": only the strokes in use show")
-  if line.shown then
-   assert(line.parent == owner.strokeLayer and under.parent == owner.strokeLayer)
-   assert(line.layer == "ARTWORK" and line.sublevel == 0 and under.layer == "ARTWORK" and under.sublevel == -1)
-   assert(math.abs(under.thickness - line.thickness - 2 / scale) < 1e-9, label .. ": a pixel of outline each side")
-   assert(under.alpha == line.alpha * 0.5, label .. ": the outline at half the core's strength")
-   assert(line.texture == DOT and under.texture == DOT, label .. ": a walk's breadcrumbs wear the dot texture")
-   assert(line.color[1] == 1 and line.color[2] == 0.82 and under.color[1] == 0.04, label .. ": gold on dark")
+	local scale = owner:GetEffectiveScale()
+	local paint = owner.paint
+	assert(owner.used == paint.sprite.n and paint.line.n == 0, label .. ": breadcrumbs paint as centred textures")
+	for i = 1, #paint.sprite.core do
+		local sprite, under = paint.sprite.core[i], paint.sprite.under[i]
+  assert(sprite.shown == (i <= owner.used) and under.shown == sprite.shown, label .. ": only the strokes in use show")
+  if sprite.shown then
+   assert(sprite.parent == owner.strokeLayer and under.parent == owner.strokeLayer)
+   assert(sprite.layer == "ARTWORK" and sprite.sublevel == 0 and under.layer == "ARTWORK" and under.sublevel == -1)
+   assert(sprite.width == sprite.height and under.width == under.height, label .. ": breadcrumbs are square textures")
+   assert(math.abs(under.width - sprite.width - 2 / scale) < 1e-9, label .. ": a pixel of outline each side")
+   assert(sprite.anchor[1] == "CENTER" and under.anchor[1] == "CENTER", label .. ": centred on the dot point")
+   assert(under.alpha == sprite.alpha * 0.5, label .. ": the outline at half the core's strength")
+   assert(sprite.texture == DOT and under.texture == DOT, label .. ": a walk's breadcrumbs wear the dot texture")
+   assert(sprite.color[1] == 1 and sprite.color[2] == 0.82 and under.color[1] == 0.04, label .. ": gold on dark")
   end
  end
 end
@@ -217,25 +222,26 @@ local pin, mini = active[lineTemplate][1], ShortestPathForeverMinimapRoute
 painted(pin, "world map")
 painted(mini, "minimap")
 assert(pin.used > 0 and mini.used > 0)
-local mapThickness, minimapThickness, goalWidth = pin.lines[1].thickness, mini.lines[1].thickness, mini.Goal:GetWidth()
+local mapSize, minimapSize = pin.paint.sprite.core[1].width, mini.paint.sprite.core[1].width
+local goalWidth = mini.Goal:GetWidth()
 ns.db.minimapRouteScale = 50
 ns.RefreshRouteLines()
 pin = active[lineTemplate][1]
-assert(mini.lines[1].thickness == minimapThickness / 2, "changing size repaints the minimap breadcrumbs")
-assert(pin.lines[1].thickness == mapThickness, "the world map's breadcrumbs keep their size")
+assert(mini.paint.sprite.core[1].width == minimapSize / 2, "changing size repaints the minimap breadcrumbs")
+assert(pin.paint.sprite.core[1].width == mapSize, "the world map's breadcrumbs keep their size")
 assert(not mini.Goal.hidden and mini.Goal:GetWidth() == goalWidth, "the minimap goal keeps its size")
 ns.db.minimapRouteScale = nil
 ns.RefreshRouteLines()
-assert(mini.lines[1].thickness == minimapThickness, "an older save without the setting uses the default")
+assert(mini.paint.sprite.core[1].width == minimapSize, "an older save without the setting uses the default")
 for _, size in ipairs({ false, "bad", 0 / 0 }) do
  ns.db.minimapRouteScale = size
  ns.RefreshRouteLines()
- assert(mini.lines[1].thickness == minimapThickness, "invalid saved sizes fall back to the default")
+ assert(mini.paint.sprite.core[1].width == minimapSize, "invalid saved sizes fall back to the default")
 end
 for _, size in ipairs({ { 0, 0.25 }, { 300, 1 } }) do
  ns.db.minimapRouteScale = size[1]
  ns.RefreshRouteLines()
- assert(mini.lines[1].thickness == minimapThickness * size[2], "saved sizes stay within the slider range")
+ assert(mini.paint.sprite.core[1].width == minimapSize * size[2], "saved sizes stay within the slider range")
 end
 ns.db.minimapRouteScale = nil
 ns.RefreshRouteLines()
@@ -244,7 +250,7 @@ ns.RefreshRouteLines()
 local function linesOn(owner)
 	local count = 0
 	for i = 1, owner.used do
-		if owner.lines[i].shown then
+		if owner.paint.sprite.core[i].shown then
 			count = count + 1
 		end
 	end
@@ -278,7 +284,7 @@ pin:Draw()
 local kept = pin.used
 assert(whole > 200 and kept > 0 and kept < 200, "only the view's dots are laid out: " .. kept .. " of " .. whole)
 for i = 1, kept do
- local x = pin.lines[i].start[1]
+ local x = pin.paint.sprite.core[i].anchor[4]
  assert(x >= 0.5175 * canvas:GetWidth() and x <= 0.5275 * canvas:GetWidth(), "every dot inside the view's margin")
 end
 -- A zoom asks on every frame it runs; the redraw waits for the next tenth of a second.
@@ -289,25 +295,49 @@ assert(pin.scripts.OnUpdate and pin.used == kept, "not before a tenth of a secon
 pin.scripts.OnUpdate(pin, 0.06)
 assert(not pin.scripts.OnUpdate, "one redraw, then it rests")
 -- A drag inside the margin needs nothing; one past it redraws where the view went.
-local drawn = pin.lines[1].start[1]
+local drawn = pin.paint.sprite.core[1].anchor[4]
 viewRect.left, viewRect.right = 0.522, 0.523
 pin:OnViewMoved()
-assert(pin.lines[1].start[1] == drawn, "a drag inside the margin keeps the drawing")
+assert(pin.paint.sprite.core[1].anchor[4] == drawn, "a drag inside the margin keeps the drawing")
 viewRect.left, viewRect.right, viewRect.top, viewRect.bottom = 0.54, 0.545, 0.49, 0.51
 pin:OnViewMoved()
-assert(pin.lines[1].start[1] > 0.535 * canvas:GetWidth(), "a drag past it redraws at the view")
+assert(pin.paint.sprite.core[1].anchor[4] > 0.535 * canvas:GetWidth(), "a drag past it redraws at the view")
 -- Put the whole route back in the pool for the checks after this one.
 viewRect.left, viewRect.right, viewRect.top, viewRect.bottom = 0, 1, 0, 1
 pin:Draw()
 zoom = savedZoom
 -- A shorter route hides the pairs it no longer needs and creates none: on the map its few dots fall under the stop.
-local longest, created = pin.used, lineCreations
+local longest, created = pin.used, textureCreations
 assert(api.NavigateRoute("Test", {{map=1414,x=0.5,y=0.4976,title="Near"}}))
 settle()
 pin = active[lineTemplate][1]
-assert(pin.used < longest and #pin.lines == longest and lineCreations == created, "pairs are pooled, not recreated")
+assert(
+	pin.used < longest and #pin.paint.sprite.core == longest and textureCreations == created,
+	"pairs are pooled, not recreated"
+)
 painted(pin, "shorter route")
 painted(mini, "shorter route on the minimap")
+-- Every redraw after that leaves the spare pairs alone: they are already hidden.
+do
+	local hides, restore = 0, {}
+	for _, pool in ipairs({ pin.paint.line, pin.paint.sprite }) do
+		for _, regions in ipairs({ pool.core, pool.under }) do
+			for _, region in ipairs(regions) do
+				local hide = region.Hide
+				restore[region] = hide
+				region.Hide = function(...)
+					hides = hides + 1
+					return hide(...)
+				end
+			end
+		end
+	end
+	pin:Draw()
+	assert(hides == 0, "a redraw hides only what the last one showed: " .. hides)
+	for region, hide in pairs(restore) do
+		region.Hide = hide
+	end
+end
 assert(mini.used > 0, "the minimap still leads to the stop")
 -- Standing still, the minimap drops its every-frame redraw after a second; moving, turning or zooming wakes it.
 for _ = 1, 12 do
@@ -366,7 +396,7 @@ ns.HoverTransportRoutes({}, nil)
 assert(active.ShortestPathForeverTransportPinTemplate[1], "another dock's leave keeps them")
 ns.HoverTransportRoutes(dock, nil)
 assert(not active.ShortestPathForeverTransportPinTemplate[1], "and they go when the pointer leaves")
-assert(transport.used == 0 and not transport.lines[1].shown, "so the next dock hovered never shows them")
+assert(transport.used == 0 and not transport.paint.line.core[1].shown, "so the next dock hovered never shows them")
 
 -- Opening or turning a map is spread over frames: the layers take turns and the journey's line is painted a piece at a
 -- time, and neither shows until it is whole.
@@ -398,9 +428,74 @@ do
 		frames = frames + 1
 	end
 	assert(frames > 1 and line.used == whole and not line.scripts.OnUpdate, "it is whole some frames later, then rests")
-	for index, stroke in ipairs(line.lines) do
-		assert(stroke.shown == (index <= whole), "only the strokes in use show")
+	assert(line.paint.sprite.n + line.paint.line.n == whole, "every stroke lands in its pool")
+	for index, stroke in ipairs(line.paint.sprite.core) do
+		assert(stroke.shown == (index <= line.paint.sprite.n), "only the sprites in use show")
 	end
+	for index, stroke in ipairs(line.paint.line.core) do
+		assert(stroke.shown == (index <= line.paint.line.n), "only the lines in use show")
+	end
+
+	-- Another route painted over several frames is unseen until it is whole, so it is never beside the one before; the
+	-- same route, its start walked, stays in view.
+	local legPoints = ns.Planner.LegPoints
+	ns.Planner.LegPoints = function(leg)
+		return leg.walkPoints
+	end
+	local function leg(mode, side)
+		local points = {}
+		for i = 1, 60 do
+			points[i] = { map = 1, x = i * 100, y = i % 2 * 100 + side }
+		end
+		return { mode = mode, walkPoints = points }
+	end
+	local function show(shownLeg, budget)
+		cpuPerRead = budget
+		ns.SetJourneyRoute({ map = 1, x = 6000, y = 0 }, { legs = { shownLeg } })
+		line = active[lineTemplate][1]
+	end
+	local function finish()
+		while line.nextStroke do
+			line.scripts.OnUpdate(line, 0.016)
+		end
+		assert(line.strokeLayer:IsShown(), "a whole line shows")
+	end
+	local flight, walkLeg = leg("boat", 0), leg("walk", 900)
+	show(flight, 0)
+	finish()
+	assert(line.paint.line.n > 8 and line.paint.sprite.n == 0)
+	show(walkLeg, 2)
+	assert(line.nextStroke and not line.strokeLayer:IsShown(), "a new route never shows beside the old one")
+	finish()
+	for _, pair in ipairs(line.paint.line.core) do
+		assert(not pair.shown, "and none of the old one is left")
+	end
+	local ahead = leg("walk", 900)
+	table.remove(ahead.walkPoints, 1)
+	table.remove(ahead.walkPoints, 1)
+	show(ahead, 2)
+	assert(line.nextStroke and line.strokeLayer:IsShown(), "the same route stays in view as you walk it")
+	finish()
+	show(leg("walk", 300), 2)
+	assert(line.nextStroke and not line.strokeLayer:IsShown(), "another walk to the same end is another route")
+	finish()
+	local function at(x, y)
+		return { map = 1, x = x, y = y }
+	end
+	show({ mode = "walk", walkPoints = { at(0, 0), at(3000, 3000), at(6000, 0) } }, 2)
+	finish()
+	show({ mode = "walk", walkPoints = { at(0, 0), at(6000, 0) } }, 2)
+	assert(line.nextStroke and not line.strokeLayer:IsShown(), "a detour replaced by the direct walk is another route")
+	finish()
+	show(leg("walk", 300), 2)
+	finish()
+	local moved = leg("walk", 300)
+	moved.walkPoints[1].x = 130
+	show(moved, 2)
+	assert(line.nextStroke and line.strokeLayer:IsShown(), "a corpse run whose start moves with you never blinks")
+	finish()
+	cpuPerRead = 2
+	ns.Planner.LegPoints = legPoints
 
 	-- Once the client has agreed with a map's corners, its points are placed without asking it again.
 	local ask, asked = C_Map.GetMapPosFromWorldPos, 0
@@ -447,7 +542,7 @@ local red, green, blue = cyan:GetRGBA()
 for _, owner in ipairs({ active[lineTemplate][1], mini }) do
  assert(owner.used > 0, "the route still has strokes")
  for i = 1, owner.used do
-  local colour = owner.lines[i].color
+  local colour = owner.paint.sprite.core[i].color
   assert(colour[1] == red and colour[2] == green and colour[3] == blue, "the walking line wears the chosen colour")
  end
 end
@@ -506,6 +601,23 @@ do
 	assert(highlighted == nil and clears == 2, "hovering a stop with no quest highlights nothing")
 	assert(api.Cancel("Test"))
 	WorldMapFrame.SetHighlightedQuestID, WorldMapFrame.ClearHighlightedQuestID = nil, nil
+end
+
+-- Jump and passage crosses paint as centred Textures (one horizontal bar, one vertical), not Lines.
+do
+	posX, posY, posMap = 0, 0, 1
+	assert(api.NavigateRoute("Mark", { { map = 1414, x = 0.51, y = 0.5, title = "Mark" } }))
+	settle()
+	local markPin = active[lineTemplate][1]
+	local pts = markPin.paths[1].points
+	markPin.paths = { { mode = "passage", points = { pts[#pts] } } }
+	markPin:Draw()
+	assert(markPin.used == 2 and markPin.paint.sprite.n == 2 and markPin.paint.line.n == 0, "cross mark uses sprite pool")
+	local h, v = markPin.paint.sprite.core[1], markPin.paint.sprite.core[2]
+	assert(h.anchor[1] == "CENTER" and v.anchor[1] == "CENTER", "cross bars anchor at their centre")
+	assert(h.texture == "Interface\\Buttons\\WHITE8X8" and v.texture == h.texture, "cross bars use a solid texture")
+	assert(h.width > h.height and v.height > v.width, "one horizontal bar and one vertical bar")
+	assert(api.Cancel("Mark"))
 end
 
 assert(#errors == 0, table.concat(errors, "\n"))

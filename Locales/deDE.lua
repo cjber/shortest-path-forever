@@ -288,8 +288,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Während Ihr an einer Anlegestelle wartet oder auf einem Schiff mit Fahrplan seid: eine Warnung auf dem Bildschirm und ein blinkendes Taskleistensymbol."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Ist TomTom installiert, folgt eine Reise hier dem Wegpunkt, auf den sein Pfeil zeigt."
-L["Flight times now include ones recorded on Forever."] =
-	"Die Flugzeiten enthalten jetzt auch auf Forever gemessene Flüge." -- mt
+L["The arrow and the compass remember their place in each Edit Mode layout."] =
+	"Pfeil und Kompass merken sich ihren Platz in jedem Layout des Bearbeitungsmodus." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"Der nächste Flug Eurer Reise wird auf der Karte des Flugmeisters gezeichnet, mit hervorgehobenem Ziel."
 L["Your position is unavailable"] = "Eure Position ist nicht verfügbar"
@@ -382,6 +382,31 @@ L["Stormwind"] = "Sturmwind"
 L["The mage can open a portal here."] = "Der Magier kann hier ein Portal öffnen."
 L["Thunder Bluff"] = "Donnerfels"
 L["Undercity"] = "Unterstadt"
+
+L["Bottom"] = "Unten" -- mt
+L["Deeprun Tram (Ironforge)"] = "Die Tiefenbahn (Eisenschmiede)" -- mt
+L["Deeprun Tram (Stormwind)"] = "Die Tiefenbahn (Sturmwind)" -- mt
+L["Freewind Post"] = "Freiwindposten" -- mt
+L["Gnomeregan lift"] = "Gnomeregan-Aufzug" -- mt
+L["Great Lift"] = "Der Große Aufzug" -- mt
+L["Level 2"] = "Ebene 2" -- mt
+L["Level 3"] = "Ebene 3" -- mt
+L["Passage to Deeprun Tram (Ironforge)"] = "Durchgang zur Tiefenbahn (Eisenschmiede)" -- mt
+L["Passage to Deeprun Tram (Stormwind)"] = "Durchgang zur Tiefenbahn (Sturmwind)" -- mt
+L["Passage to Ironforge"] = "Durchgang nach Eisenschmiede" -- mt
+L["Passage to Stormwind"] = "Durchgang nach Sturmwind" -- mt
+L["Portal to Darnassus"] = "Portal nach Darnassus" -- mt
+L["Portal to Rut'theran Village"] = "Portal nach Rut'theran" -- mt
+L["Portal to Stormwind"] = "Portal nach Sturmwind" -- mt
+L["Rut'theran Village"] = "Rut'theran" -- mt
+L["Searing Gorge, east scaffold lift"] = "Sengende Schlucht, östlicher Gerüstaufzug" -- mt
+L["Searing Gorge, west scaffold lift"] = "Sengende Schlucht, westlicher Gerüstaufzug" -- mt
+L["Thunder Bluff, north lift"] = "Donnerfels, nördlicher Aufzug" -- mt
+L["Thunder Bluff, west lift"] = "Donnerfels, westlicher Aufzug" -- mt
+L["Top"] = "Oben" -- mt
+L["Undercity, east lift"] = "Unterstadt, östlicher Aufzug" -- mt
+L["Undercity, south lift"] = "Unterstadt, südlicher Aufzug" -- mt
+L["Undercity, west lift"] = "Unterstadt, westlicher Aufzug" -- mt
 
 L["Shortest Path Forever"] = "Shortest Path Forever"
 L["Travel to my map pin"] = "Zu meiner Kartenmarkierung reisen"

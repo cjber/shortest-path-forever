@@ -295,8 +295,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"부두에서 기다리거나 시간표대로 운행하는 배를 탈 때: 화면 경고와 작업 표시줄 아이콘 깜박임."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"TomTom이 설치되어 있으면 여기서 여정은 그 화살표가 가리키는 웨이포인트를 따라갑니다."
-L["Flight times now include ones recorded on Forever."] =
-	"이제 비행 시간에 Forever에서 기록한 시간도 반영됩니다." -- mt
+L["The arrow and the compass remember their place in each Edit Mode layout."] =
+	"화살표와 나침반이 편집 모드 배치마다 위치를 기억합니다." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"여정의 다음 비행이 비행 조련사 지도에 그려지고 목적지가 강조됩니다."
 L["Your position is unavailable"] = "위치를 알 수 없습니다"
@@ -390,6 +390,31 @@ L["Stormwind"] = "스톰윈드"
 L["The mage can open a portal here."] = "마법사가 여기에 차원문을 열 수 있습니다."
 L["Thunder Bluff"] = "썬더 블러프"
 L["Undercity"] = "언더시티"
+
+L["Bottom"] = "아래" -- mt
+L["Deeprun Tram (Ironforge)"] = "깊은굴 지하철 (아이언포지)" -- mt
+L["Deeprun Tram (Stormwind)"] = "깊은굴 지하철 (스톰윈드)" -- mt
+L["Freewind Post"] = "높새바람 봉우리" -- mt
+L["Gnomeregan lift"] = "놈리건 승강기" -- mt
+L["Great Lift"] = "구름 승강장" -- mt
+L["Level 2"] = "2층" -- mt
+L["Level 3"] = "3층" -- mt
+L["Passage to Deeprun Tram (Ironforge)"] = "깊은굴 지하철 통로 (아이언포지)" -- mt
+L["Passage to Deeprun Tram (Stormwind)"] = "깊은굴 지하철 통로 (스톰윈드)" -- mt
+L["Passage to Ironforge"] = "아이언포지 통로" -- mt
+L["Passage to Stormwind"] = "스톰윈드 통로" -- mt
+L["Portal to Darnassus"] = "다르나서스행 차원문" -- mt
+L["Portal to Rut'theran Village"] = "루테란 마을행 차원문" -- mt
+L["Portal to Stormwind"] = "스톰윈드행 차원문" -- mt
+L["Rut'theran Village"] = "루테란 마을" -- mt
+L["Searing Gorge, east scaffold lift"] = "이글거리는 협곡 동쪽 비계 승강기" -- mt
+L["Searing Gorge, west scaffold lift"] = "이글거리는 협곡 서쪽 비계 승강기" -- mt
+L["Thunder Bluff, north lift"] = "썬더 블러프 북쪽 승강기" -- mt
+L["Thunder Bluff, west lift"] = "썬더 블러프 서쪽 승강기" -- mt
+L["Top"] = "위" -- mt
+L["Undercity, east lift"] = "언더시티 동쪽 승강기" -- mt
+L["Undercity, south lift"] = "언더시티 남쪽 승강기" -- mt
+L["Undercity, west lift"] = "언더시티 서쪽 승강기" -- mt
 
 L["Shortest Path Forever"] = "Shortest Path Forever"
 L["Travel to my map pin"] = "내 지도 핀으로 이동"

@@ -738,4 +738,16 @@ do
 	_G.CreateColor = makeColor
 end
 
+-- Jump and portal cross marks flag strokes.mark so painters can render them as centred textures.
+do
+	local jumpStrokes = Strokes.New()
+	local p1, p2 = point(0.2, 0.5), point(0.4, 0.5)
+	p1.jump = true
+	Strokes.Map(jumpStrokes, { { mode = "walk", points = { p1, p2 } } }, mapView())
+	check(jumpStrokes.n == 4, "a jump emits two cross marks (four bars)")
+	for i = 1, jumpStrokes.n do
+		check(jumpStrokes.mark[i] and not jumpStrokes.dot[i], "cross bars are flagged as marks, not dots")
+	end
+end
+
 print(string.format("strokes_spec: %d checks ok", checks))

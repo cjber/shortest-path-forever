@@ -65,6 +65,7 @@ local minX, maxX, minY, maxY = 0, 1, 0, 1
 ---@field alpha number[]
 ---@field color colorRGBA[]
 ---@field dot boolean[] -- a breadcrumb, drawn with the dot texture
+---@field mark boolean[] -- a point-centred cross bar (jump, portal or passage)
 
 -- The world map at one zoom. Positions are map fractions; sizes are the painter's, so strokes anchor to it directly.
 ---@class SPFMapView
@@ -128,6 +129,8 @@ local entranceDistance
 local circles, circleCount, near = {}, 0, {}
 -- Whether solid lines stop short of the marks too, as a tour's do on the minimap.
 local gapped = false
+-- Whether strokes emitted now are point-centred cross marks (Mark).
+local marking = false
 
 -- Walking geometry defaults to breadcrumbs. Solid mode, the player's choice or a tour's, keeps the same route, but
 -- emits continuous segments for both the world map and the minimap.
@@ -151,6 +154,7 @@ function Strokes.New()
 		alpha = {},
 		color = {},
 		dot = {},
+		mark = {},
 	}
 end
 
@@ -165,7 +169,7 @@ local function Begin(buffer, viewScale, small, stitched)
 	minX, maxX = wide and -math.huge or 0, wide and math.huge or 1
 	minY, maxY = minX, maxX
 	dot, dotRim, spacing = small and SMALL_DOT or DOT, RIM, small and SMALL_SPACING or SPACING
-	walked, fade, later, circleCount, gapped, lineWidth = 0, 1, 1, 0, false, THICKNESS
+	walked, fade, later, circleCount, gapped, marking, lineWidth = 0, 1, 1, 0, false, false, THICKNESS
 end
 
 local function Stroke(x1, y1, x2, y2, color, isDot, dotSize)
@@ -184,7 +188,7 @@ local function Stroke(x1, y1, x2, y2, color, isDot, dotSize)
 	out.x1[n], out.y1[n], out.x2[n], out.y2[n], out.ux[n], out.uy[n] = x1, y1, x2, y2, ux, uy
 	out.width[n] = (isDot and (dotSize or dot) or lineWidth) / scale
 	out.under[n] = (isDot and (dotSize or dot) + dotRim * 2 or lineWidth + 2) / scale
-	out.alpha[n], out.color[n], out.dot[n] = fade * later, color, isDot or false
+	out.alpha[n], out.color[n], out.dot[n], out.mark[n] = fade * later, color, isDot or false, marking
 end
 
 -- Clip segments, not vertices: a line can cross a zone with both endpoints outside it.
@@ -465,8 +469,10 @@ local function Mark(x, y, color)
 	if x and (wide or (x >= 0 and x <= 1 and y >= 0 and y <= 1)) then
 		local size = 4 / scale
 		local dx, dy = size / width, size / height
+		marking = true
 		Line(x - dx, y, x + dx, y, color)
 		Line(x, y - dy, x, y + dy, color)
+		marking = false
 	end
 end
 

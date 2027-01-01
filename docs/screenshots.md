@@ -58,7 +58,7 @@ The images render at two pixels per UI unit.
   supplies boat geometry: route 295, docks 10 → 9, and route 292, docks 5 → 6.
   The final Silithus destination is Alliance taxi node 73 from `Data/Taxi.lua`.
   Timings in the tracker reproduce capture 21, not a new optimality measurement.
-- `UI/Strokes.lua` and `UI/Route.lua` supply 2-pixel cores in 4-pixel outlines, 4-pixel walk dots in 6-pixel rims 9 apart, colours,
+- `UI/Strokes.lua` and `UI/RoutePaint.lua` supply 2-pixel cores in 4-pixel outlines, 4-pixel walk dots in 6-pixel rims 9 apart, colours,
   overview curves and fading continent-edge curves.
   Outlines render below all cores. The destination uses the addon's own pin at 0.8 scale.
 - `UI/StopPin.lua` gives every numbered stop up to 25 ForeverCore's gold numbered marker at 24 units, the current

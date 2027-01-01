@@ -50,13 +50,13 @@ local function check(index, count)
  -- The leg being walked draws at full strength and every stroke of the later hops recedes.
  local current, later = 0, 0
  for i = 1, line.used do
-  local alpha = line.lines[i].alpha
+  local alpha = line.paint.sprite.core[i].alpha
   assert(alpha == 1 or alpha == ns.LaterAlpha, "strokes are either current or later")
   if alpha == 1 then current = current + 1 else later = later + 1 end
  end
  assert(current > 0)
- assert(index == count and later == 0 or later > 0 and line.lines[line.used].alpha == ns.LaterAlpha)
- assert(line.lines[1].alpha == 1, "the current leg is drawn first, at full strength")
+ assert(index == count and later == 0 or later > 0 and line.paint.sprite.core[line.used].alpha == ns.LaterAlpha)
+ assert(line.paint.sprite.core[1].alpha == 1, "the current leg is drawn first, at full strength")
  assert(arrowFrame.Progress.text == string.format("Stop %d of %d: %s", index, count, stops[index].title))
  assert(ns.JourneyInfo() == arrowFrame.Progress.text)
  return line
@@ -410,7 +410,7 @@ assert(api.NavigateRoute("Test", {
 }))
 settle()
 local laterPin, laterLine = active[goalTemplate][2], active[lineTemplate][1]
-assert(laterPin.Texture.alpha == ns.LaterAlpha and laterLine.lines[laterLine.used].alpha == ns.LaterAlpha)
+assert(laterPin.Texture.alpha == ns.LaterAlpha and laterLine.paint.sprite.core[laterLine.used].alpha == ns.LaterAlpha)
 laterPin:OnMouseEnter()
 assert(laterPin.Texture.alpha == 1 and laterPin.Button.alpha == 1)
 -- The tooltip: the count on its own title line, the label in white, details in the normal colour, then the hint.
@@ -419,11 +419,11 @@ assert(tip[3] == "  Quest detail" and tipColors[3] == NORMAL_FONT_COLOR)
 assert(tip[4] == " " and tip[5] == "  Right-click to clear" and tipColors[5] == NORMAL_FONT_COLOR)
 assert(tip[6] == trackerClearHint and #tip == 6)
 for i = 1, laterLine.used do
- assert(laterLine.lines[i].alpha == 1, "the hovered stop's leg at full strength")
+ assert(laterLine.paint.sprite.core[i].alpha == 1, "the hovered stop's leg at full strength")
 end
 laterPin:OnMouseLeave()
 assert(laterPin.Texture.alpha == ns.LaterAlpha and laterPin.Button.alpha == ns.LaterAlpha)
-assert(laterLine.lines[laterLine.used].alpha == ns.LaterAlpha, "and the leg fades again")
+assert(laterLine.paint.sprite.core[laterLine.used].alpha == ns.LaterAlpha, "and the leg fades again")
 api.Cancel("Test")
 
 assert(api.SetArrowShown("Test", false) and api.SetArrowShown("Test", true), "the arrow switch is published")
@@ -434,7 +434,7 @@ local longer = { loop[1], { map = 1414, x = 0.55, y = 0.5, title = "Moved" } }
 local function lastAlpha()
  local drawn = active[lineTemplate][1]
  assert(drawn.used > 0, "the route line is drawn")
- return drawn.lines[drawn.used].alpha
+ return drawn.paint.sprite.core[drawn.used].alpha
 end
 for _, case in ipairs({
  { loop, false, "a new route" },

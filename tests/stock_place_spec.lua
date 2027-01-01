@@ -46,6 +46,10 @@ local function stock(force)
 	return arrow.left + arrow.width / 2
 end
 local ns = {}
+env.CreateFrame = function()
+	local function noop() end
+	return { RegisterEvent = noop, RegisterUnitEvent = noop, SetScript = noop }
+end
 setfenv(assert(loadfile("UI/Mover.lua")), env)("ShortestPathForever", ns)
 env.SPFMover = ns.Mover
 

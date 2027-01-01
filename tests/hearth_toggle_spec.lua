@@ -264,6 +264,9 @@ do
 			Stitched = function()
 				return false
 			end,
+			MapID = function(map)
+				return map:GetMapID()
+			end,
 		},
 		SetStopLook = function(_, kind, size)
 			looked[#looked + 1] = { kind = kind, size = size }

@@ -69,7 +69,7 @@ local function pulse(owner, playing)
   assert(alpha.FromAlpha == 0.8 and alpha.ToAlpha == 0.35 and alpha.Duration == 0.6)
   assert(alpha.Smoothing == "IN_OUT", "ease both ends of the 1.2-second pulse")
   for i=1,owner.used do
-   assert(owner.lines[i].parent == layer and owner.underlines[i].parent == layer)
+   assert(owner.paint.sprite.core[i].parent == layer and owner.paint.sprite.under[i].parent == layer)
   end
  else
   assert(layer.alpha == 1, "settling restores full stroke opacity")

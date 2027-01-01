@@ -74,6 +74,33 @@ function OpenMap.PadActive()
 	return OpenMap.PadMap() ~= nil
 end
 
+-- The map the journey's drawings are placed on: the controller view's own while it is up, else the map frame's. A
+-- point OpenMap cannot place falls back to this map's fractions, so the line and its stops must read the same one.
+---@param map SPFMapCanvas
+---@return number?
+function OpenMap.MapID(map)
+	local _, mapID = OpenMap.PadMap()
+	return mapID or map:GetMapID()
+end
+
+-- What grouping pins reads of a map, answered for the controller view's canvas, where pins wear their zoomed-in size.
+local padSurface = {
+	GetCanvas = function()
+		return (OpenMap.PadMap())
+	end,
+	GetCanvasScale = function()
+		return OpenMap.PadMap():GetScale()
+	end,
+}
+
+-- The canvas pins are drawn on now, whose size and scale say which of them overlap: the controller view's while it is
+-- up, never that of the map hidden beneath it.
+---@param map SPFMapCanvas
+---@return { GetCanvas: (fun(): Frame), GetCanvasScale: (fun(): number) }
+function OpenMap.Surface(map)
+	return OpenMap.PadActive() and padSurface or map
+end
+
 -- Whether the map as drawn runs past the host map's rectangle: OpenMap's stitched map or its controller view.
 ---@return boolean
 function OpenMap.Wide()
