@@ -25,7 +25,7 @@ local shiftDown, mouseFoci = true, {}
 local arrowFrame
 local posX, posY, posMap = -1005.6, -3841.6, 1
 local posZ = 0
-local errors, lineCreations, waypointCalls = {}, 0, 0
+local errors, lineCreations, textureCreations, waypointCalls = {}, 0, 0, 0
 local waypoint, supertracked = nil, false
 local trackedQuest, playerUiMap = 0, nil
 local onTaxi, facing = false, 0
@@ -217,8 +217,9 @@ local function stubframe()
 	function f:CreateAnimationGroup()
 		return animationGroup(self)
 	end
-	function f:CreateTexture()
-		local texture = setmetatable({ parent = self }, mt)
+	function f:CreateTexture(_, layer, _, sublevel)
+		textureCreations = textureCreations + 1
+		local texture = setmetatable({ parent = self, layer = layer, sublevel = sublevel or 0, shown = true }, mt)
 		function texture:SetAtlas(v)
 			self.atlas, self.texture = v, nil
 			if v == "Navigation-Tracked-Arrow" then
@@ -227,6 +228,9 @@ local function stubframe()
 		end
 		function texture:SetTexture(v)
 			self.texture, self.atlas = v, nil
+		end
+		function texture:SetColorTexture(...)
+			self.textureColor, self.texture, self.atlas = { ... }, nil, nil
 		end
 		function texture:CreateAnimationGroup()
 			return animationGroup(self)
@@ -260,6 +264,7 @@ local function stubframe()
 		end
 		function texture:SetShown(v)
 			self.hidden = not v
+			self.shown = v and true or false
 		end
 		function texture:SetPoint(...)
 			self.anchor = { ... }
@@ -270,9 +275,11 @@ local function stubframe()
 		end
 		function texture:Show()
 			self.hidden = false
+			self.shown = true
 		end
 		function texture:Hide()
 			self.hidden = true
+			self.shown = false
 		end
 		self.textures = self.textures or {}
 		self.textures[#self.textures + 1] = texture
@@ -403,6 +410,9 @@ local function stubframe()
 		end
 		function line:SetThickness(v)
 			self.thickness = v
+		end
+		function line:ClearAllPoints()
+			self.start, self.finish = nil, nil
 		end
 		function line:SetStartPoint(point, owner, x, y)
 			assert(point == "TOPLEFT" and x >= -0.0001 and x <= owner:GetWidth() + 0.0001)

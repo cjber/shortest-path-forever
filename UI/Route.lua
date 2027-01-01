@@ -12,7 +12,7 @@ local GOAL_TEMPLATE = "ShortestPathForeverGoalPinTemplate"
 -- The route's painters: the world map's pin and the minimap's frame copy Strokes.lua's strokes onto pooled lines,
 -- each a core over a dark outline. RouteTransports.lua's pin paints the same way.
 local Strokes = ns.Strokes
-local DOT_TEXTURE = "Interface\\AddOns\\ShortestPathForever\\media\\Dot"
+local DOT_TEXTURE, MARK_TEXTURE = "Interface\\AddOns\\ShortestPathForever\\media\\Dot", "Interface\\Buttons\\WHITE8X8"
 local UNDER_ALPHA = 0.5
 -- StopPin.lua's marks. On the minimap a hollow ring circles the game's own icon at a stop with a known mark.
 local RING_ATLAS, STOP_SIZE = "adventureguide-ring", ns.StopSize
@@ -92,10 +92,13 @@ local linePins, goalPins
 local minimapStrokes = Strokes.New()
 -- A surface with its line switched off still draws its goal mark, so both share one empty path list.
 local NO_PATHS = {}
+---@alias SPFLinePool { core: Line[], under: Line[], n: integer }
+---@alias SPFSpritePool { core: Texture[], under: Texture[], dots: boolean[], n: integer }
+
 ---@class SPFMinimapRoute : Frame
----@field lines Line[]
----@field underlines Line[]
----@field dots boolean[]
+---@field lines (Line|Texture)[]
+---@field underlines (Line|Texture)[]
+---@field paint { line: SPFLinePool, sprite: SPFSpritePool }
 ---@field used number
 ---@field Goal Texture
 ---@field strokeLayer SPFStrokeLayer
@@ -172,21 +175,10 @@ local mapView = {
 ---@type SPFMinimapView
 local minimapView = { width = 0, height = 0, scale = 1, goalRadius = 0, colors = COLORS }
 
--- Pooled lines swap between a flat colour and the dot texture only when their use changes.
-local function Texture(owner, index, dot)
-	if owner.dots[index] == dot then
-		return
-	end
-	owner.dots[index] = dot
-	local line, underline = owner.lines[index], owner.underlines[index]
-	if dot then
-		line:SetTexture(DOT_TEXTURE) -- art-ok: a route line segment, its dots along a Line
-		underline:SetTexture(DOT_TEXTURE) -- art-ok: the same segment's dark underline
-		underline:SetVertexColor(0.04, 0.04, 0.04)
-	else
-		line:SetColorTexture(1, 1, 1, 1)
-		underline:SetColorTexture(0.04, 0.04, 0.04, 1)
-		underline:SetVertexColor(1, 1, 1)
+local function HidePool(pool)
+	for index = pool.n + 1, #pool.core do
+		pool.core[index]:Hide()
+		pool.under[index]:Hide()
 	end
 end
 
@@ -209,46 +201,93 @@ local function Pulse(owner)
 	end
 end
 
--- Each stroke on its own pooled pair of lines, the outline under the core; pairs left over are hidden. Painting starts
--- at stroke `first` and, given a `finish` on debugprofilestop's clock, stops there; returns the stroke to go on from.
+local function PlaceSprite(region, owner, w, h, cx, cy, alpha)
+	region:SetAlpha(alpha)
+	region:SetSize(w, h)
+	region:ClearAllPoints()
+	region:SetPoint("CENTER", owner, "TOPLEFT", cx, cy)
+	region:Show()
+end
+
+local function PlaceLine(region, owner, thickness, x1, y1, x2, y2, alpha)
+	region:SetAlpha(alpha)
+	region:SetThickness(thickness)
+	region:ClearAllPoints()
+	region:SetStartPoint("TOPLEFT", owner, x1, y1)
+	region:SetEndPoint("TOPLEFT", owner, x2, y2)
+	region:Show()
+end
+
+-- Breadcrumbs and jump marks paint as centred Textures (preserving shape under overlays and zoom); continuous segments
+-- paint as Lines. Starts at `first` and yields once `finish` passes on debugprofilestop's clock.
 ---@param owner SPFRoutePin|SPFMinimapRoute
 ---@param strokes SPFStrokes
 ---@param first integer
 ---@param finish? number
 ---@return integer?
 local function Paint(owner, strokes, first, finish)
-	local lines, underlines = owner.lines, owner.underlines
+	local linePool, spritePool = owner.paint.line, owner.paint.sprite
+	if first == 1 then
+		linePool.n, spritePool.n = 0, 0
+	end
+	local lines, underlines, layer = owner.lines, owner.underlines, owner.strokeLayer or owner
 	for index = first, strokes.n do
 		if finish and index % PAINT_STEP == 0 and debugprofilestop() >= finish then
 			owner.used = math.max(owner.used, index - 1)
 			return index
 		end
-		local line, underline = lines[index], underlines[index]
-		if not line then
-			local layer = owner.strokeLayer or owner
-			underline = layer:CreateLine(nil, "ARTWORK", nil, -1)
-			underline:SetColorTexture(0.04, 0.04, 0.04, 1)
-			line = layer:CreateLine(nil, "ARTWORK")
+		local x1, y1, x2, y2 = strokes.x1[index], strokes.y1[index], strokes.x2[index], strokes.y2[index]
+		local alpha, isDot = strokes.alpha[index], strokes.dot[index]
+		if isDot or strokes.mark[index] then
+			local slot = spritePool.n + 1
+			spritePool.n = slot
+			local sprite, underline = spritePool.core[slot], spritePool.under[slot]
+			if not sprite then
+				underline, sprite = layer:CreateTexture(nil, "ARTWORK", nil, -1), layer:CreateTexture(nil, "ARTWORK")
+				underline:SetVertexColor(0.04, 0.04, 0.04)
+				if underline.SetSnapToPixelGrid then
+					underline:SetSnapToPixelGrid(false)
+					sprite:SetSnapToPixelGrid(false)
+				end
+				spritePool.core[slot], spritePool.under[slot] = sprite, underline
+			end
+			if spritePool.dots[slot] ~= isDot then
+				spritePool.dots[slot] = isDot
+				local file = isDot and DOT_TEXTURE or MARK_TEXTURE
+				sprite:SetTexture(file) -- art-ok: a route breadcrumb dot or jump cross bar
+				underline:SetTexture(file) -- art-ok: the same mark's dark outline
+			end
+			local cx, cy = (x1 + x2) / 2, (y1 + y2) / 2
+			local w, h, uw, uh = strokes.width[index], strokes.width[index], strokes.under[index], strokes.under[index]
+			if not isDot then
+				local dx, dy = math.abs(x2 - x1), math.abs(y2 - y1)
+				w, h, uw, uh = dx >= dy and dx or w, dx >= dy and h or dy, dx >= dy and dx or uw, dx >= dy and uh or dy
+			end
+			PlaceSprite(underline, owner, uw, uh, cx, cy, alpha * UNDER_ALPHA)
+			sprite:SetVertexColor(strokes.color[index]:GetRGBA())
+			PlaceSprite(sprite, owner, w, h, cx, cy, alpha)
+			lines[index], underlines[index] = sprite, underline
+		else
+			local slot = linePool.n + 1
+			linePool.n = slot
+			local line, underline = linePool.core[slot], linePool.under[slot]
+			if not line then
+				underline, line = layer:CreateLine(nil, "ARTWORK", nil, -1), layer:CreateLine(nil, "ARTWORK")
+				underline:SetColorTexture(0.04, 0.04, 0.04, 1)
+				line:SetColorTexture(1, 1, 1, 1)
+				linePool.core[slot], linePool.under[slot] = line, underline
+			end
+			local ux, uy = strokes.ux[index], strokes.uy[index]
+			PlaceLine(underline, owner, strokes.under[index], x1 - ux, y1 - uy, x2 + ux, y2 + uy, alpha * UNDER_ALPHA)
+			line:SetVertexColor(strokes.color[index]:GetRGBA())
+			PlaceLine(line, owner, strokes.width[index], x1, y1, x2, y2, alpha)
 			lines[index], underlines[index] = line, underline
 		end
-		Texture(owner, index, strokes.dot[index])
-		local x1, y1, x2, y2 = strokes.x1[index], strokes.y1[index], strokes.x2[index], strokes.y2[index]
-		local ux, uy, alpha = strokes.ux[index], strokes.uy[index], strokes.alpha[index]
-		underline:SetAlpha(alpha * UNDER_ALPHA)
-		underline:SetThickness(strokes.under[index])
-		underline:SetStartPoint("TOPLEFT", owner, x1 - ux, y1 - uy)
-		underline:SetEndPoint("TOPLEFT", owner, x2 + ux, y2 + uy)
-		underline:Show()
-		line:SetVertexColor(strokes.color[index]:GetRGBA())
-		line:SetAlpha(alpha)
-		line:SetThickness(strokes.width[index])
-		line:SetStartPoint("TOPLEFT", owner, x1, y1)
-		line:SetEndPoint("TOPLEFT", owner, x2, y2)
-		line:Show()
 	end
+	HidePool(linePool)
+	HidePool(spritePool)
 	for index = strokes.n + 1, owner.used do
-		lines[index]:Hide()
-		underlines[index]:Hide()
+		lines[index], underlines[index] = nil, nil
 	end
 	owner.used = strokes.n
 	Pulse(owner)
@@ -294,9 +333,9 @@ end
 -- One frame the size of the canvas that grows with the terrain (no scaling limits, the pin scale ignored), holding
 -- the route's strokes.
 ---@class SPFRoutePin : SPFCanvasPin
----@field lines Line[]
----@field underlines Line[]
----@field dots boolean[]
+---@field lines (Line|Texture)[]
+---@field underlines (Line|Texture)[]
+---@field paint { line: SPFLinePool, sprite: SPFSpritePool }
 ---@field used number
 ---@field paths? SPFDrawPath[]
 ---@field drawMap? number
@@ -314,11 +353,17 @@ ns.RoutePinMixin = RoutePin
 function RoutePin:OnLoad()
 	self:UseFrameLevelType("PIN_FRAME_LEVEL_QUEST_BLOB")
 	self:SetIgnoreGlobalPinScale(true)
-	self.lines, self.underlines, self.dots, self.used = {}, {}, {}, 0
+	self.lines, self.underlines, self.used = {}, {}, 0
+	self.paint = { line = { core = {}, under = {}, n = 0 }, sprite = { core = {}, under = {}, dots = {}, n = 0 } }
 	self.strokes = Strokes.New()
 	if self.pool.passive then
 		StrokeLayer(self)
 	end
+end
+
+function RoutePin:ClearStrokes()
+	self.strokes.n = 0
+	Paint(self, self.strokes, 1)
 end
 
 ---@param self SPFRoutePin
@@ -893,7 +938,8 @@ ns.Init(function()
 	minimap:EnableMouse(false)
 	-- Tells ForeverMinimap that this frame draws through ns.MinimapRouteView, so it sizes the frame to its whole map.
 	minimap.usesForeverMinimapView = true
-	minimap.lines, minimap.underlines, minimap.dots, minimap.used = {}, {}, {}, 0
+	minimap.lines, minimap.underlines, minimap.used = {}, {}, 0
+	minimap.paint = { line = { core = {}, under = {}, n = 0 }, sprite = { core = {}, under = {}, dots = {}, n = 0 } }
 	minimap.elapsed, minimap.idle = 0, 0
 	StrokeLayer(minimap)
 	minimap.Goal = (hud and minimap or Minimap):CreateTexture(nil, "OVERLAY")

@@ -139,7 +139,7 @@ release("map route geometry (open-map scenario)", function()
 end)
 release("pooled stroke Lua bookkeeping (UI region storage is client-owned)", function()
 	local function strokes(owner)
-		owner.lines, owner.underlines, owner.strokes = nil, nil, nil
+		owner.lines, owner.underlines, owner.paint, owner.strokes = nil, nil, nil, nil
 	end
 	for _, pool in pairs(ns.Canvas.Pools(WorldMapFrame)) do
 		for _, list in ipairs({ pool.active, pool.free }) do

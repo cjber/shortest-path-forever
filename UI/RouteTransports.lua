@@ -25,11 +25,7 @@ end
 -- The next dock's routes are painted over these, and would show them until done.
 function TransportPin:OnReleased()
 	ns.RoutePinMixin.OnReleased(self)
-	for index = 1, self.used do
-		self.lines[index]:Hide()
-		self.underlines[index]:Hide()
-	end
-	self.used = 0
+	self:ClearStrokes()
 end
 
 -- Dock-to-dock legs preserve intermediate calls and give overview maps the actual crossing endpoints.
