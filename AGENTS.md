@@ -84,7 +84,7 @@ CMaNGOS classic-db where named. Live client values win wherever the client offer
   `LIFT_GUARDS`, validated against classic-db `creature` and the client's `FactionTemplate`: a default boarding-safety
   policy, curated, not inferred by radius; classic-era spawns establish neither live Forever guard positions nor PvP safety.
 - `Data/Taxi.lua` (flight points, paths, durations, island bounds): `TaxiNodes`, `TaxiPath`, `TaxiPathNode`,
-  `UiMapAssignment`, `Map`; durations from InFlight's defaults, two hand-drawn Feralas boxes. Known points and names
+  `UiMapAssignment`, `Map`; durations from InFlight's Classic Era and Forever defaults, two hand-drawn Feralas boxes. Known points and names
   are read from the flight map.
 - `Data/Portals.lua` portals and passages: `AreaTrigger` with classic-db `areatrigger_teleport`, six hand-picked.
 - `Data/Portals.lua` `ns.Entrances` (instance doors): the instance's corpse point in `Map` (`CorpseMapID`,
