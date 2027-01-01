@@ -4,6 +4,7 @@ local _, ns = ...
 
 ns.Credits = {
 	players = {
+		{ name = "TT_El_Barto", what = "No lone Quests tab on the world map with the Nearby services tab off" },
 		{ name = "monbyte", what = "Journeys to spots between zones where the game names only the continent" },
 		{ name = "user_w5bo7tszfxt86tzt91556", what = "The arrow moves on from a bend passed beside a sloped path" },
 		{ name = "rakmarok", what = "A minimap town service pin no longer errors after a profession change" },

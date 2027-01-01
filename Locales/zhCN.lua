@@ -286,8 +286,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"在码头等待或乘坐定时船只时：屏幕警告并闪烁任务栏图标。"
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"安装TomTom后，这里的旅程会跟随其箭头指向的路径点。"
-L["Walking beside a sloped path no longer leaves the direction arrow pointing back at a bend you already passed."] =
-	"在斜坡路旁行走时，方向箭头不会再指向身后已经走过的弯道。" -- mt
+L["/way and map pins no longer refuse some spots inside a zone."] =
+	"/way 和地图标记不再拒绝区域内的某些地点。" -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"旅程的下一段航班会画在飞行管理员的地图上，并高亮其目的地。"
 L["Your position is unavailable"] = "无法获取你的位置"

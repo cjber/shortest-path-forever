@@ -65,6 +65,7 @@ Credit for the reports and requests behind the addon.
 
 | Who | What | Notes |
 |---|---|---|
+| TT\_El\_Barto | No lone Quests tab on the world map with the Nearby services tab off | CurseForge, #1875 |
 | [monbyte](https://github.com/monbyte) | Journeys to spots between zones where the game names only the continent | GitHub, #1881 |
 | user\_w5bo7tszfxt86tzt91556 | The arrow moves on from a bend passed beside a sloped path | CurseForge, #1873 |
 | rakmarok | A minimap town service pin no longer errors after a profession change | Discord, #1878 |
