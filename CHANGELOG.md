@@ -10,6 +10,24 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.8] - 2027-01-01
+
+### Changed
+
+- **The arrow and the compass remember their place in each Edit Mode layout.** Switch layouts, or specialization, and each goes back to its own spot. A layout you have not placed them in yet keeps the place you had before, and a right-click resets only the layout you are in. Thanks to diegodiaz1256 (#1810).
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
+### Fixed
+
+- **Journeys name the Deeprun Tram, lifts, city passages and portals in your language.** A boat pier goes by its town as your flight master names it. Thanks to wonderer80 (#1774).
+- **Following a party member works again after you stop once.** A second follow now keeps up with them instead of staying at the place they first stood. Thanks to Ironship (#1823).
+- **Less work in the background in groups and while the world map is closed.** Other players' quest updates no longer wake the arrow, and clicks are only watched when they can matter. Thanks to Ironship (#1823).
+- **Route dots and jump marks stay round and sharp when you zoom the map.** They no longer stretch or skew on zoomed-in maps. Thanks to Ironship (#1829).
+- **The route line stays on its stops in OpenMap's controller view.** It could be drawn at the wrong size, or not at all, when that view and the game's own map showed different places. Thanks to Ironship (#1830).
+- **Less work in the background while the world map is closed.** Quest changes no longer make the addon check the map's quest pins until you open it. Thanks to Ironship (#1831).
+- **The arrow no longer covers the distance under it when the way is behind you.** The distance now sits lower, clear of the pointer (#1850).
+- **"Mark only where steps end" works again on the compass.** The compass marked every turn of a walk even with the setting on. It marks only where the step ends again, and the arrow still leads you round each turn. Thanks to rakmarok for the report (#1872) and babyhuey for the fix (#1877).
+
 ## [1.62.7] - 2027-01-01
 
 ### Fixed
