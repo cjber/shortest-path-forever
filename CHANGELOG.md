@@ -10,6 +10,12 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.7] - 2027-01-01
+
+### Fixed
+
+- **Flight times now include ones recorded on Forever.** Arrival estimates and flight choices are closer, such as on the flights around Mount Hyjal.
+
 ## [1.62.6] - 2027-01-01
 
 ### Changed
