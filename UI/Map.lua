@@ -530,10 +530,11 @@ end
 
 -- Docks whose pins would overlap at this zoom share one pin, at their middle.
 local function Clusters(map, docks)
-	local surface = ns.OpenMapAddon.Surface(map)
-	local size = PIN_SIZE * map:GetGlobalPinScale() * Lerp(1, 1.2, Saturate(surface:GetCanvasZoomPercent()))
+	local zoom = Saturate(map:GetCanvasZoomPercent())
 	local clusters = {}
-	for i, group in ipairs(ns.core.MapCanvas.OverlapGroups(surface, docks, size)) do
+	for i, group in
+		ipairs(ns.core.MapCanvas.OverlapGroups(map, docks, PIN_SIZE * map:GetGlobalPinScale() * Lerp(1, 1.2, zoom)))
+	do
 		clusters[i] = { docks = group }
 	end
 	for _, cluster in ipairs(clusters) do

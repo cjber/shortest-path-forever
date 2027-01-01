@@ -473,12 +473,19 @@ do
 	local ahead = leg("walk", 900)
 	table.remove(ahead.walkPoints, 1)
 	table.remove(ahead.walkPoints, 1)
-	ahead.walkPoints[1] = { map = 1, x = 320, y = 905 }
 	show(ahead, 2)
 	assert(line.nextStroke and line.strokeLayer:IsShown(), "the same route stays in view as you walk it")
 	finish()
 	show(leg("walk", 300), 2)
 	assert(line.nextStroke and not line.strokeLayer:IsShown(), "another walk to the same end is another route")
+	finish()
+	local function at(x, y)
+		return { map = 1, x = x, y = y }
+	end
+	show({ mode = "walk", walkPoints = { at(0, 0), at(3000, 3000), at(6000, 0) } }, 2)
+	finish()
+	show({ mode = "walk", walkPoints = { at(0, 0), at(6000, 0) } }, 2)
+	assert(line.nextStroke and not line.strokeLayer:IsShown(), "a detour replaced by the direct walk is another route")
 	finish()
 	cpuPerRead = 2
 	ns.Planner.LegPoints = legPoints

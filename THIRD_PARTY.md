@@ -71,7 +71,6 @@ Credit for the reports and requests behind the addon.
 | [Ironship](https://github.com/Ironship) | Following a party member works again after stopping | GitHub, #1823 |
 | [wonderer80](https://github.com/wonderer80) | Lifts, the tram, portals and piers named in your language | GitHub, #1774 |
 | [diegodiaz1256](https://github.com/diegodiaz1256) | The arrow and compass keep a place in each Edit Mode layout | GitHub, #1810 |
-| [AnotherSava](https://github.com/AnotherSava) | The minimap route starts where you stand as you walk | GitHub, #1801 |
 | [babyhuey](https://github.com/babyhuey) | The compass marks only where steps end again, with that setting on | GitHub, #1877 |
 | rakmarok | The compass marks only where steps end again, with that setting on | Discord, #1872 |
 | TT\_El\_Barto | No lone Quests tab on the world map with the Nearby services tab off | CurseForge, #1875 |

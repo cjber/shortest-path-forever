@@ -574,7 +574,6 @@ local function DrawMinimap(self)
 	view.walkSize = ns.db.minimapRouteScale
 	view.goal, view.goalRadius = goal, (Ringed() and MINIMAP_RING or MINIMAP_GOAL) / 2
 	view.tour = Tour()
-	view.offPath, view.floor = ns.db.offPathTolerance, x and ns.Floor and ns.Floor.Height(map, x, y)
 	local linePaths = paths
 	if ns.db.minimapLine == false then
 		linePaths = NO_PATHS
@@ -649,29 +648,32 @@ local function PollMinimap()
 	end
 end
 
--- Whether two routes are one, as far as both go: the same legs to the same end, one of them perhaps with more of its
--- start already walked. That start is where you stand, so it is not compared.
+-- Whether two routes are one: either the same, or one is the other with its start already walked, so every point of the
+-- shorter is the end of the longer. Anything else, a start moved to where you stand included, is another route.
 ---@param a SPFDrawPath[]
 ---@param b SPFDrawPath[]
 ---@return boolean
 local function SameRoute(a, b)
-	local shared = math.min(#a, #b)
-	for back = 0, shared - 1 do
+	if #a < #b then
+		a, b = b, a
+	end
+	for back = 0, #b - 1 do
 		local one, other = a[#a - back], b[#b - back]
 		local p, q = one.points, other.points
-		local first = back == shared - 1
-		if one.mode ~= other.mode or one.placeholder ~= other.placeholder or not first and #p ~= #q then
+		-- Only the shorter's first leg may be partly walked, or either's where both have as many legs.
+		local partly = back == #b - 1 and (#p > #q or #a == #b)
+		if one.mode ~= other.mode or one.placeholder ~= other.placeholder or #p ~= #q and not partly then
 			return false
 		end
 		-- A walk redrawn shares its points, so most compare as the same table.
-		for i = 0, p == q and -1 or math.min(#p, #q) - (first and 2 or 1) do
+		for i = 0, p == q and -1 or math.min(#p, #q) - 1 do
 			local at, to = p[#p - i], q[#q - i]
 			if at ~= to and (at.x ~= to.x or at.y ~= to.y) then
 				return false
 			end
 		end
 	end
-	return shared > 0
+	return #b > 0
 end
 
 -- The world map adds Itinerary.lua's later hops unless laterLegs is off; the minimap guides along the current leg.

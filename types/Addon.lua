@@ -608,7 +608,6 @@ ShortestPathForeverPathData = nil
 ---@field points SPFWalkPoints
 ---@field preview? boolean
 ---@field placeholder? boolean -- a straight stand-in for a walk no search has measured
----@field underfoot? integer -- the point ending the segment you have walked on to since this path was drawn (Strokes.lua)
 ---@field stop? number -- the stop this path leads to, for a pointer hovering it (Itinerary.lua, Route.lua)
 ---@field tier? "far"|"walked" -- a looping route's later hop past the near ones, drawn fainter (Itinerary.lua)
 ---@field color? ColorMixin

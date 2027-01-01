@@ -91,15 +91,12 @@ local padSurface = {
 	GetCanvasScale = function()
 		return OpenMap.PadMap():GetScale()
 	end,
-	GetCanvasZoomPercent = function()
-		return 1
-	end,
 }
 
 -- The canvas pins are drawn on now, whose size and scale say which of them overlap: the controller view's while it is
 -- up, never that of the map hidden beneath it.
 ---@param map SPFMapCanvas
----@return { GetCanvas: (fun(): Frame), GetCanvasScale: (fun(): number), GetCanvasZoomPercent: (fun(): number) }
+---@return { GetCanvas: (fun(): Frame), GetCanvasScale: (fun(): number) }
 function OpenMap.Surface(map)
 	return OpenMap.PadActive() and padSurface or map
 end
