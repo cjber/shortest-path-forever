@@ -289,8 +289,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Mientras esperas en un muelle o viajas en un barco con horario: un aviso en pantalla y un icono parpadeante en la barra de tareas."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Con TomTom instalado, un viaje aquí sigue el punto al que apunta su flecha."
-L["Walking beside a sloped path no longer leaves the direction arrow pointing back at a bend you already passed."] =
-	"Al caminar junto a un sendero en pendiente, la flecha de dirección ya no se queda apuntando hacia atrás, a una curva que ya pasaste." -- mt
+L["/way and map pins no longer refuse some spots inside a zone."] =
+	"/way y los marcadores del mapa ya no rechazan algunos puntos dentro de una zona." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"El siguiente vuelo de tu viaje se dibuja en el mapa del maestro de vuelo, con su destino resaltado."
 L["Your position is unavailable"] = "Tu posición no está disponible"

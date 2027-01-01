@@ -304,8 +304,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Пока вы ждете на причале или плывете на корабле по расписанию: предупреждение на экране и мигающий значок на панели задач."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Если TomTom установлен, маршрут здесь следует к точке, на которую указывает его стрелка."
-L["Walking beside a sloped path no longer leaves the direction arrow pointing back at a bend you already passed."] =
-	"При ходьбе рядом с наклонной тропой стрелка направления больше не указывает назад, на уже пройденный поворот." -- mt
+L["/way and map pins no longer refuse some spots inside a zone."] =
+	"/way и метки на карте больше не отклоняют некоторые точки внутри зоны." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"Следующий полет маршрута рисуется на карте распорядителя полетов, а пункт назначения подсвечивается."
 L["Your position is unavailable"] = "Ваше местоположение недоступно"

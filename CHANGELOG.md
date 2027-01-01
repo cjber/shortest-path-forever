@@ -10,6 +10,17 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.6] - 2027-01-01
+
+### Changed
+
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
+### Fixed
+
+- **/way and map pins no longer refuse some spots inside a zone.** Near the edges of a zone, such as 42.1, 28.9 in the Badlands, the game names only the continent, so Shortest Path Forever said no journey could be planned there. It now uses the zone map you picked the spot on. Thanks to monbyte for the report.
+- **The world map no longer keeps a lone Quests tab when the Nearby services tab is off.** The Quests tab now hides when no addon tab is left beside it. Thanks to TT_El_Barto for the report (#1875).
+
 ## [1.62.5] - 2026-12-31
 
 ### Fixed
