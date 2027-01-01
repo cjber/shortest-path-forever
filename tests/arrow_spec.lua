@@ -124,6 +124,7 @@ local icon, orbit, label = frame.Icon, frame.Arrow.point, frame.Distance.point
 local radius = math.sqrt(orbit[4] ^ 2 + orbit[5] ^ 2)
 local reach = math.sqrt((radius + 9) ^ 2 + 11 ^ 2)
 assert(icon.height / 2 - label[5] > reach, "the arrow pointing behind you clears the distance under it")
+assert(-50 + frame.MoverHint.point[5] <= label[5] - icon.height / 2 - 12, "the placing hint sits under the distance")
 local queued = frame.OnUpdate
 ns.PointGuideArrow(nil)
 queued(frame, 0.1)

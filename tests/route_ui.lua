@@ -487,6 +487,13 @@ do
 	show({ mode = "walk", walkPoints = { at(0, 0), at(6000, 0) } }, 2)
 	assert(line.nextStroke and not line.strokeLayer:IsShown(), "a detour replaced by the direct walk is another route")
 	finish()
+	show(leg("walk", 300), 2)
+	finish()
+	local moved = leg("walk", 300)
+	moved.walkPoints[1].x = 130
+	show(moved, 2)
+	assert(line.nextStroke and line.strokeLayer:IsShown(), "a corpse run whose start moves with you never blinks")
+	finish()
 	cpuPerRead = 2
 	ns.Planner.LegPoints = legPoints
 

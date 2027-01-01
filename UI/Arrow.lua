@@ -25,6 +25,8 @@ local ICON_SIZE, STEP_SIZE = 36, 32
 -- The distance starts clear of the arrow at the bottom of its orbit, where it points when the way is behind you: its
 -- 22 by 18 art reaches 11 units past the orbit at most, turned a little to one side.
 local LABEL_DROP = RADIUS + 11 - STEP_SIZE / 2
+-- How much lower that is than right under the marker: the screen's edge and the placing hint keep as clear of it.
+local LABEL_ROOM = LABEL_DROP - 8
 -- A bend this close on the same floor counts as passed, and the arrow turns to the next one.
 local PASSED = 25
 -- Heights this close are one floor (Floor.lua's SAME); stacked switchback bends are further apart.
@@ -634,6 +636,7 @@ local function Create()
 	frame:SetSize(100, 100)
 	frame:SetScale((ns.db.arrowScale or 100) / 100)
 	frame:SetClampedToScreen(true)
+	frame:SetClampRectInsets(0, 0, 0, -LABEL_ROOM)
 	Anchor()
 	frame:SetFrameStrata("BACKGROUND")
 	-- Drag to move, Shift-drag for fine placing (Mover.lua); right-click puts it back.
@@ -657,7 +660,7 @@ local function Create()
 	frame.Mover:SetColorTexture(0, 0, 0, 0.5)
 	frame.Mover:Hide()
 	frame.MoverHint = frame:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-	frame.MoverHint:SetPoint("TOP", frame, "BOTTOM", 0, -2)
+	frame.MoverHint:SetPoint("TOP", frame, "BOTTOM", 0, -2 - LABEL_ROOM)
 	frame.MoverHint:SetText(L["Drag to move; Shift-drag or the arrow keys to nudge. Right-click to reset."])
 	frame.MoverHint:Hide()
 	frame.Icon = frame:CreateTexture(nil, "BACKGROUND")

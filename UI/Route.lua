@@ -649,7 +649,7 @@ local function PollMinimap()
 end
 
 -- Whether two routes are one: either the same, or one is the other with its start already walked, so every point of the
--- shorter is the end of the longer. Anything else, a start moved to where you stand included, is another route.
+-- shorter is the end of the longer. With as many points, the start may move: a corpse run's stands where you are.
 ---@param a SPFDrawPath[]
 ---@param b SPFDrawPath[]
 ---@return boolean
@@ -665,8 +665,9 @@ local function SameRoute(a, b)
 		if one.mode ~= other.mode or one.placeholder ~= other.placeholder or #p ~= #q and not partly then
 			return false
 		end
+		local moved = back == #b - 1 and #a == #b and #p == #q and 1 or 0
 		-- A walk redrawn shares its points, so most compare as the same table.
-		for i = 0, p == q and -1 or math.min(#p, #q) - 1 do
+		for i = 0, p == q and -1 or math.min(#p, #q) - 1 - moved do
 			local at, to = p[#p - i], q[#q - i]
 			if at ~= to and (at.x ~= to.x or at.y ~= to.y) then
 				return false
