@@ -295,8 +295,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"부두에서 기다리거나 시간표대로 운행하는 배를 탈 때: 화면 경고와 작업 표시줄 아이콘 깜박임."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"TomTom이 설치되어 있으면 여기서 여정은 그 화살표가 가리키는 웨이포인트를 따라갑니다."
-L["/way and map pins no longer refuse some spots inside a zone."] =
-	"/way와 지도 핀이 더 이상 지역 안의 일부 지점을 거부하지 않습니다." -- mt
+L["Flight times now include ones recorded on Forever."] =
+	"이제 비행 시간에 Forever에서 기록한 시간도 반영됩니다." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"여정의 다음 비행이 비행 조련사 지도에 그려지고 목적지가 강조됩니다."
 L["Your position is unavailable"] = "위치를 알 수 없습니다"

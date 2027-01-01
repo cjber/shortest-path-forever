@@ -113,8 +113,7 @@ L["Show lights along your outdoor walking route."] = "Show lights along your out
 L["/path trail - switch the ground trail on or off"] = "/path trail - switch the ground trail on or off"
 L["Ground trail on"] = "Ground trail on"
 L["Ground trail off"] = "Ground trail off"
-L["/way and map pins no longer refuse some spots inside a zone."] =
-	"/way and map pins no longer refuse some spots inside a zone."
+L["Flight times now include ones recorded on Forever."] = "Flight times now include ones recorded on Forever."
 L["Dim the arrow when facing away"] = "Dim the arrow when facing away"
 L["Fades the arrow while the way to go is behind you. Off, it stays at full brightness."] =
 	"Fades the arrow while the way to go is behind you. Off, it stays at full brightness."
