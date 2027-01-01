@@ -8,7 +8,28 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 from gen_transit import LIFT_GUARDS, add_lift_boarding, entrances, hops, lift_guard_factions, location, taxis
+from inflight_durations import inflight
 from instance_doors import forever_doors
+
+
+class InFlightTest(unittest.TestCase):
+    def test_forever_times_apply_over_classic_per_faction(self):
+        def table(name, factions):
+            lines = [f"local {name} = {{"]
+            for faction, pairs in factions.items():
+                lines.append(f'  ["{faction}"] = {{')
+                for (source, destination), seconds in pairs.items():
+                    lines += [f"    [{source}] = {{", f"      [{destination}] = {seconds},", "    },"]
+                lines.append("  },")
+            return "\n".join([*lines, "}", ""])
+
+        content = table("global_classic", {"Horde": {(1, 2): 100, (3, 4): 50}, "Alliance": {(1, 2): 90}}) + table(
+            "global_forever", {"Alliance": {(1, 2): 120}, "Horde": {(5, 6): 30}}
+        )
+        for ending in ("\n", "\r\n"):
+            with self.subTest(ending=ending):
+                converted = content.replace("\n", ending)
+                self.assertEqual(inflight(converted), {(1, 2): 100, (3, 4): 50, (5, 6): 30})
 
 
 class LiftBoardingTest(unittest.TestCase):

@@ -14,6 +14,7 @@ from collections import defaultdict
 from itertools import pairwise
 
 from gen_routes import BUILD, CACHE, ROOT, STOP, db2, download
+from inflight_durations import inflight
 from instance_doors import INSTANCE_EXITS, exit_height, forever_doors
 from personal_teleports import personal_teleports
 
@@ -445,23 +446,6 @@ def stops_of(frames, period):
     return sorted(stops, key=lambda s: (s["arrive"], s["dock"]))
 
 
-def inflight(content):
-    section = content.split("local global_classic = {", 1)[1].split("local global_tbc = {", 1)[0]
-    durations, source = {}, None
-    for line in section.splitlines():
-        node = re.fullmatch(r"    \[(\d+)\] = \{", line)
-        duration = re.fullmatch(r"      \[(\d+)\] = (\d+),", line)
-        if node:
-            source = int(node[1])
-        elif duration and source is not None:
-            key, seconds = (source, int(duration[1])), int(duration[2])
-            # Shared neutral endpoints occasionally have faction-specific observations.
-            durations[key] = min(seconds, durations.get(key, seconds))
-    if not durations:
-        raise ValueError("InFlight classic section has no duration pairs")
-    return durations
-
-
 def taxi_points(track):
     coords = [point(row, "Loc_")[:2] for row in track]
     keep = {0, len(track) - 1}
@@ -871,7 +855,7 @@ def main():
     add_lift_boarding(docks, routes)
     transport_lines = transport_output(docks, routes)
     covered = sum(not p.get("estimated") for p in paths)
-    taxi_lines = header("TaxiNodes/TaxiPath/TaxiPathNode; InFlight classic directed durations (seconds).")
+    taxi_lines = header("TaxiNodes/TaxiPath/TaxiPathNode; InFlight Forever directed durations (seconds).")
     taxi_lines += (
         [
             f"-- InFlight: https://github.com/LudiusMaximus/InFlight/tree/{INFLIGHT_REV}",
