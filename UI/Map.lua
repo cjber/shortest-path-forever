@@ -161,18 +161,28 @@ local function LandingName(cluster, dock, kind)
 	return #cluster.docks > 2 and zone .. ", " .. name or (name:gsub("^%l", string.upper))
 end
 
+-- The town in a flight point's name, by the name the flight map last gave it (in the player's language) or else the
+-- shipped English one. Every client names the town first, then the zone: "Booty Bay, Stranglethorn", in brackets in
+-- Korean ("무법항 (가시덤불 골짜기)") and after a full-width comma in Chinese ("藏宝海湾，荆棘谷").
+local function TaxiTown(id)
+	local names = ns.charDB and ns.charDB.taxiNames
+	local name = names and names[id] or ns.TaxiNodes[id].name
+	return name:match("^(.-)%s*%(.*%)$") or name:match("^(.-)%s*，") or name:match("^[^,]+")
+end
+
 local dockNames = {}
 ---@param dockID number
 ---@return string
 function ns.DockPierName(dockID)
-	if not dockNames[dockID] then
+	local cached = dockNames[dockID]
+	if not cached then
 		local dock, kind = ns.Docks[dockID], ns.DockKind(dockID)
-		local place, nearest = ns.DockZone(dockID), 1000 ^ 2
+		local town, nearest = nil, 1000 ^ 2
 		-- Flight points already name the harbour or town; use the zone only when no nearby town is known.
-		for _, taxi in pairs(ns.TaxiNodes) do
+		for id, taxi in pairs(ns.TaxiNodes) do
 			local distance = (taxi.x - dock.x) ^ 2 + (taxi.y - dock.y) ^ 2
 			if taxi.map == dock.map and distance < nearest then
-				place, nearest = taxi.name:match("^[^,]+"), distance
+				town, nearest = id, distance
 			end
 		end
 		local x, y, count = 0, 0, 0
@@ -186,9 +196,11 @@ function ns.DockPierName(dockID)
 			end
 		end
 		local landing = count > 1 and PierName(-dock.y, -dock.x, x / count, y / count, kind) or LANDING_ALONE[kind]
-		dockNames[dockID] = place .. " " .. landing
+		cached = { town = town, zone = not town and ns.DockZone(dockID) or nil, landing = landing }
+		dockNames[dockID] = cached
 	end
-	return dockNames[dockID]
+	-- The town is read each time: the flight map may give its name after the pier was first named.
+	return (cached.town and TaxiTown(cached.town) or cached.zone) .. " " .. cached.landing
 end
 
 -- Titled by what the pin is, not where: the map already names the zone. Shared with the minimap's pins, whose
@@ -621,10 +633,10 @@ end
 
 function ns.AddPortalTooltip(portal)
 	local destination = ns.Locate(portal.to)
-	GameTooltip_SetTitle(GameTooltip, portal.name)
+	GameTooltip_SetTitle(GameTooltip, L[portal.name])
 	GameTooltip_AddNormalLine(
 		GameTooltip,
-		string.format(L["to %s"], destination and destination.zone or ns.Planner.PortalDestination(portal))
+		string.format(L["to %s"], destination and destination.zone or L[ns.Planner.PortalDestination(portal)])
 	)
 end
 
