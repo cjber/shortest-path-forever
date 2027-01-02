@@ -588,13 +588,11 @@ def transform(root: Path, core: Path, version: str) -> dict[str, object]:
 
 
 def _stage(root: Path, names: list[str]) -> None:
-    """Stage the new files when `root` is a git checkout. The BigWigs packager adds every file `git ls-files --others`
-    lists to its ignore list, so an untracked `Libs/ForeverCore/` would be left out of the zip while the rewritten
-    TOC still loads it. A plain folder (`build-dev`'s git archive) has nothing to stage."""
-    inside = subprocess.run(
-        ["git", "-C", str(root), "rev-parse", "--is-inside-work-tree"], capture_output=True, text=True, check=False
-    )
-    if inside.returncode or inside.stdout.strip() != "true":
+    """Stage the new files when `root` is a git checkout of its own. The BigWigs packager adds every file `git ls-files
+    --others` lists to its ignore list, so an untracked `Libs/ForeverCore/` would be left out of the zip while the
+    rewritten TOC still loads it. A plain folder (`build-dev`'s git archive) has nothing to stage, even when it sits
+    inside another repository."""
+    if not (root / ".git").exists():
         return
     staged = subprocess.run(
         ["git", "-C", str(root), "add", "--force", "--", *names], capture_output=True, text=True, check=False
