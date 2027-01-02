@@ -14,7 +14,7 @@ env.C_SpellBook.IsSpellKnown = function(id)
 	queries = queries + 1
 	return known
 end
-ns.MountSkills, ns.TravelForms = { [86457] = 60, [86458] = 100 }, { [2645] = 40 }
+ns.MountSkills, ns.TravelForms = { [33388] = 60, [33391] = 100 }, { [2645] = 40 }
 local onFoot = 7 / 4.722222
 env.C_Spell = {
 	GetSpellName = function()
@@ -42,7 +42,7 @@ assert(ns.JourneyWaterCost() == onFoot, "enabled preference cannot invent a capa
 env.C_Spell.IsSpellUsable, ns.speed = function()
 	return false
 end, 3
-for _, ride in ipairs({ { 2645, 1.4 }, { 86457, 1.6 }, { 86458, 2 } }) do
+for _, ride in ipairs({ { 2645, 1.4 }, { 33388, 1.6 }, { 33391, 2 } }) do
 	rides[ride[1]] = true
 	assert(math.abs(ns.JourneyWaterCost() - onFoot * ride[2]) < 1e-9, "the best known ride makes a swim dearer")
 end
