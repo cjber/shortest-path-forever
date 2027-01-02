@@ -10,6 +10,14 @@ Each version's entry is also its release notes on GitHub, CurseForge and Wago. O
 verbatim rather than rewritten as the addon moves. API changes other addons' authors need go under an
 optional `### For addon authors` subsection after a version's player bullets.
 
+## [1.62.9] - 2027-01-02
+
+### Fixed
+
+- **Journeys planned on foot now count the speed of your mount.** Even after learning to ride, a journey planned before mounting timed every walk at running speed, and the route could change once you mounted. It now goes by the fastest mount you own, and riders' walks go round water more often than walks on foot. Thanks to jakobdylanc. (#1198)
+- **The arrow catches up with you after a shortcut.** Jumping off a ramp early, as in Stormwind's mage tower, or cutting across several turns could leave the arrow pointing back at a turn you skipped for the rest of the walk. It now picks the route up where you are. Thanks to jakobdylanc.
+- **Cooking fires in Stormwind, Mulgore, Redridge Mountains and the Eastern Plaguelands are back where they stand.** Nearby services and the map placed them away from the fire itself. Thanks to jakobdylanc.
+
 ## [1.62.8] - 2027-01-01
 
 ### Changed
