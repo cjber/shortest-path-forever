@@ -49,6 +49,8 @@ local tooltip = {
 }
 
 local env = setmetatable({
+	IsSwimming = Constant(false),
+	InCombatLockdown = Constant(false),
 	C_AddOns = { GetAddOnMetadata = Constant("test-version") },
 	GetBuildInfo = function()
 		return "1.60.1", "70938"

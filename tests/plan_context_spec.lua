@@ -51,6 +51,12 @@ local ns = {
 }
 client.mounts, client.skills, client.forms = {}, {}, {}
 local env = setmetatable({
+	IsSwimming = function()
+		return client.swimming
+	end,
+	InCombatLockdown = function()
+		return client.fighting
+	end,
 	C_MountJournal = {
 		GetMountIDs = function()
 			local ids = {}
@@ -152,7 +158,14 @@ client.mounts[1].kind = 469
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 7 * (1 + 60 / 100), "a slow mount stays slow at the higher rank")
 client.mounts[1].kind = 470
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 14)
 client.mounts[1].usable = false
+for _, state in ipairs({ "swimming", "fighting" }) do
+	client[state], client.now = true, client.now + 1000
+	assert(Context.RunSpeed() == 14, state .. " keeps the speed of the walk beyond it")
+	client[state] = nil
+end
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 7, "no usable mount, as indoors or without riding skill, runs")
 assert(Context.SwimCost() == onFoot * 2, "and a route round the water does not change its mind there")

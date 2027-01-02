@@ -193,11 +193,12 @@ local function FormPercent(percent, usable)
 end
 
 -- The fastest ground speed this character can reach from where it stands: its best usable mount, or a known and
--- usable travel form, each as the shipped percent over running. Zero when it can only run.
+-- usable travel form, each as the shipped percent over running. Zero when it can only run. Swimming and a fight refuse
+-- a mount only for the moment, so the walk beyond them keeps the speed read before, which SwimCost is priced beside.
 ---@return number
 local function ReachableSpeed()
 	local now = ns.NowMs()
-	if now - reachAt < REACH_EVERY then
+	if now - reachAt < REACH_EVERY or IsSwimming() or InCombatLockdown() then
 		return reachSpeed
 	end
 	local percent = FormPercent(MountPercent(true), true)
