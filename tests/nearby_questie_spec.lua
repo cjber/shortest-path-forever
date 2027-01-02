@@ -176,8 +176,7 @@ do
 end
 
 -- The permanent cooking stations come from QuestieDB's Object entity: the generator's classic-db classification lists
--- each station by object ID, and the client's own tables hold no fire position. An Era spawn is projected by
--- EraToForever, and a station with no spawn is dropped.
+-- each station by object ID, and the client's own tables hold no fire position. A station with no spawn is dropped.
 do
 	local count = { items = 0, npcs = 0, objects = 0 }
 	local lib = QuestieDB(count)
@@ -191,10 +190,6 @@ do
 			return { "Campfire", { [12] = { { 40, 60 }, { 41, 61 } }, [77] = { { 10, 20 } } }, n = 2 }
 		end,
 	}
-	lib.EraToForever = function(area, x, y)
-		assert(area == 12 or area == 77, "the area the spawn is in is projected")
-		return x + 1, y + 2
-	end
 	local db = {}
 	local run = Load({ lib = lib, db = db })
 	run.ns.CookingFires = { 1932, 1999 }
@@ -208,9 +203,9 @@ do
 	assert(#objects[1932].spawns == 2, "and only the spawns whose area the zone tables place")
 	assert(
 		objects[1932].spawns[1][1] == 1429
-			and math.abs(objects[1932].spawns[1][2] - 0.41) < 1e-9
-			and math.abs(objects[1932].spawns[1][3] - 0.62) < 1e-9,
-		"with EraToForever applied before the index reads them"
+			and math.abs(objects[1932].spawns[1][2] - 0.4) < 1e-9
+			and math.abs(objects[1932].spawns[1][3] - 0.6) < 1e-9,
+		"at the place QuestieDB gives them"
 	)
 	assert(objects[1999] == nil, "a station with no row is not kept")
 
@@ -239,11 +234,53 @@ do
 			and fire.name == "Campfire"
 			and fire.npc == nil
 			and fire.map == 1429
-			and math.abs(fire.x - 0.41) < 1e-9
-			and math.abs(fire.y - 0.62) < 1e-9,
+			and math.abs(fire.x - 0.4) < 1e-9
+			and math.abs(fire.y - 0.6) < 1e-9,
 		"each station spawn is its own static Nearby place with no NPC target"
 	)
 	assert(#run.reported == 0 and #second.reported == 0, "nothing was thrown")
+end
+
+-- QuestieDB's Forever database already holds this client's coordinates. Its EraToForever is for a consumer's own Era
+-- points, so projecting a station again moved it off its spot in Stormwind. Object 24760 stands at 22.13, 67.31 on
+-- the Era map and at 36.8, 76.52 in the Forever database (QuestieDB 1.1.20).
+do
+	local count = { items = 0, npcs = 0 }
+	local lib = QuestieDB(count)
+	lib.Support.Get = function()
+		return { private = { areaIdToUiMapId = "return {[1519]=1453}", subZoneToParentZone = "return {}" } }
+	end
+	lib.Object = {
+		GetAll = function(id)
+			return id == 24760 and { "Warm Fire", { [1519] = { { 36.8, 76.52 } } }, n = 2 } or nil
+		end,
+	}
+	local projected = 0
+	lib.EraToForever = function(_, x, y)
+		projected = projected + 1
+		return x * 0.7736792385183993 + 19.680449646264936, y * 0.773826866980289 + 24.433287807510073
+	end
+	local function Read(db)
+		local run = Load({ lib = lib, db = db })
+		run.ns.CookingFires = { 24760 }
+		run.Login()
+		run.ns.NearbyServices.Request()
+		run.Run(true)
+		assert(#run.reported == 0, "nothing was thrown")
+		return run.ns.NearbyServices.Index().cooking[1]
+	end
+	local function Stands(fire)
+		return fire and fire.map == 1453 and math.abs(fire.x - 0.368) < 1e-9 and math.abs(fire.y - 0.7652) < 1e-9
+	end
+	local db = {}
+	local fire = Read(db)
+	assert(Stands(fire), "a Stormwind station keeps its Forever place: " .. tostring(fire and fire.x))
+	assert(projected == 0, "Forever coordinates are not projected again")
+
+	-- A read saved while stations were projected twice is read again, even at the same versions.
+	db.nearbyRead.key = assert((db.nearbyRead.key:gsub("\nservices=%d+", "\nservices=5")))
+	db.nearbyRead.objects[24760].spawns = { { 1453, 0.4815, 0.8365 } }
+	assert(Stands(Read(db)), "stations saved at twice-projected places are read again")
 end
 
 -- Without Questie there are no corrections to wait for: the database is read at once, and kept.

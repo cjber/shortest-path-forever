@@ -288,8 +288,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"Während Ihr an einer Anlegestelle wartet oder auf einem Schiff mit Fahrplan seid: eine Warnung auf dem Bildschirm und ein blinkendes Taskleistensymbol."
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"Ist TomTom installiert, folgt eine Reise hier dem Wegpunkt, auf den sein Pfeil zeigt."
-L["The arrow and the compass remember their place in each Edit Mode layout."] =
-	"Pfeil und Kompass merken sich ihren Platz in jedem Layout des Bearbeitungsmodus." -- mt
+L["Journeys planned on foot now count the speed of your mount."] =
+	"Zu Fuß geplante Reisen berücksichtigen jetzt die Geschwindigkeit Eures Reittiers." -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"Der nächste Flug Eurer Reise wird auf der Karte des Flugmeisters gezeichnet, mit hervorgehobenem Ziel."
 L["Your position is unavailable"] = "Eure Position ist nicht verfügbar"

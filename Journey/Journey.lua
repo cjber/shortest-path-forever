@@ -54,6 +54,8 @@ local foreignPin = false
 -- asks you to cast it.
 local WATER_AURAS = { 546, 1706, 11319 }
 local WATER_SPELLS = { 546, 1706 }
+-- Mounting ends both spells (SpellInterrupts), so their water is crossed on foot. The elixir's holds on a mount.
+local ELIXIR = 11319
 local WALK_FAILURE = ns.WalkFailure
 
 -- While you are a ghost, Corpse.lua's run borrows the route drawing, the tracker and Guide; the journey waits.
@@ -129,8 +131,9 @@ function ns.ToggleHearthstone()
 	ns.SetHearthstoneEnabled(not ns.HearthstoneEnabled())
 end
 
--- What a yard of water costs a walk, in yards on land: 1 when you walk on it, with the spell to cast first when none is
--- up, else the swim. Shared by the public estimator and the guided planner.
+-- What a yard of water costs a walk, in yards on land: 1 when you walk on it, more for a rider whose spell ends on
+-- mounting, with the spell to cast first when none is up, else the swim. Shared by the public estimator and the guided
+-- planner.
 ---@return number cost, number? spell
 function ns.JourneyWaterCost()
 	if ns.db.useWaterWalking == false then
@@ -138,13 +141,13 @@ function ns.JourneyWaterCost()
 	end
 	for _, id in ipairs(WATER_AURAS) do
 		if C_UnitAuras.GetPlayerAuraBySpellID(id) then
-			return 1
+			return id == ELIXIR and 1 or ns.PlanContext.DismountedCost()
 		end
 	end
 	for _, id in ipairs(WATER_SPELLS) do
 		-- IsPlayerSpell is a deprecation fallback, defined only while the loadDeprecationFallbacks CVar is on.
 		if C_SpellBook.IsSpellKnown(id) then
-			return 1, id
+			return ns.PlanContext.DismountedCost(), id
 		end
 	end
 	return ns.PlanContext.SwimCost()

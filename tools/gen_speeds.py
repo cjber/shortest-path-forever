@@ -14,40 +14,81 @@ except ModuleNotFoundError:
 
 OUTPUT = ROOT / "Data" / "TravelSpeeds.lua"
 # SpellEffect.Effect 6 is APPLY_AURA. EffectAura 32 is MOD_INCREASE_MOUNTED_SPEED and 31 is MOD_INCREASE_SPEED, both
-# with the bonus percent in EffectBasePointsF (the riding skills carry the first; the forms the second).
+# with the bonus percent in EffectBasePointsF (a mount's speed aura carries the first; the forms the second).
 APPLY_AURA = 6
-MOUNTED = 78
 MOUNTED_SPEED = 32
 INCREASE_SPEED = 31
-# SpellMisc.Attributes_0 bit 8 is SPELL_ATTR0_PASSIVE: a skill the character learns, not a spell it casts. Mount
-# spells themselves carry no speed (their aura is only MOUNTED); the riding skill's passive does.
-PASSIVE = 1 << 8
-# SpellMisc has one row per difficulty; 0 is the row every client reads.
-NORMAL_DIFFICULTY = 0
+# Mount spells carry no speed (their aura is only MOUNTED). MountCapability picks a speed aura (ModSpellAuraID) by the
+# riding skill it asks for (ReqRidingSkill). The game puts that aura on a mounted character and never reports it as a
+# known spell, so the speed is keyed by the riding rank the spellbook shows.
+RIDING = 762  # SkillLine Riding
+# SpellEffect.Effect 118 is SKILL: the rank spell grants skill line EffectMiscValue_0 up to step EffectBasePointsF,
+# and each step raises the cap by 75 (Apprentice Riding 75, Journeyman Riding 150).
+SKILL = 118
+SKILL_PER_STEP = 75
+# MountCapability.ReqMapID of a capability that holds on every map.
+ANY_MAP = -1
 # The class spells that turn the character into a faster runner: Ghost Wolf, Travel Form and Aspect of the Cheetah.
 # Travel Form's speed lives in its shapeshift form, not in a SpellEffect row, so only a form whose own effect
 # carries the speed is listed here.
 FORMS = (2645, 5118)
 
 
-def mount_skills(spell_effect, spell_misc):
-    """Passive riding skill spell ID -> the percent it adds to a mount's speed."""
-    passive = {
-        int(row["SpellID"])
-        for row in spell_misc
-        if int(row["DifficultyID"]) == NORMAL_DIFFICULTY and int(row["Attributes_0"]) & PASSIVE
-    }
-    # A spell that also mounts the caster is one particular mount's own bonus, not a skill every mount shares.
-    mounts = {int(row["SpellID"]) for row in spell_effect if int(row["EffectAura"]) == MOUNTED}
+def speed_auras(spell_effect):
+    """Aura spell ID -> the percent it adds to a mounted character's speed."""
     return {
         int(row["SpellID"]): float(row["EffectBasePointsF"])
         for row in spell_effect
         if int(row["Effect"]) == APPLY_AURA
         and int(row["EffectAura"]) == MOUNTED_SPEED
         and float(row["EffectBasePointsF"]) > 0
-        and int(row["SpellID"]) in passive
-        and int(row["SpellID"]) not in mounts
     }
+
+
+def mount_types(spell_effect, capabilities, links):
+    """Mount type ID -> the percent its fastest capability adds, leaving out one tied to a single map, area or aura."""
+    auras = speed_auras(spell_effect)
+    speeds = {
+        int(row["ID"]): auras[int(row["ModSpellAuraID"])]
+        for row in capabilities
+        if int(row["ModSpellAuraID"]) in auras
+        and int(row["ReqMapID"]) == ANY_MAP
+        and not any(int(row[field]) for field in ("ReqAreaID", "ReqSpellAuraID"))
+    }
+    found = {}
+    for row in links:
+        percent = speeds.get(int(row["MountCapabilityID"]))
+        if percent:
+            kind = int(row["MountTypeID"])
+            found[kind] = max(percent, found.get(kind, 0))
+    if not found:
+        raise SystemExit(f"no mount type with a speed in build {BUILD}")
+    return dict(sorted(found.items()))
+
+
+def mount_skills(spell_effect, capabilities):
+    """Riding rank spell ID -> the percent the fastest mount that rank allows adds to run speed."""
+    auras = speed_auras(spell_effect)
+    # Only what the riding rank alone gives, on any map: a capability tied to one map, area, aura or condition, or
+    # one that asks for no riding skill (a class mount's own), says nothing about the rank.
+    allowed = [
+        (int(row["ReqRidingSkill"]), auras[int(row["ModSpellAuraID"])])
+        for row in capabilities
+        if int(row["ModSpellAuraID"]) in auras
+        and int(row["ReqRidingSkill"]) > 0
+        and int(row["ReqMapID"]) == ANY_MAP
+        and not any(int(row[field]) for field in ("ReqAreaID", "ReqSpellAuraID", "PlayerConditionID"))
+    ]
+    found = {}
+    for row in spell_effect:
+        if int(row["Effect"]) == SKILL and int(row["EffectMiscValue_0"]) == RIDING:
+            cap = float(row["EffectBasePointsF"]) * SKILL_PER_STEP
+            best = max((percent for needed, percent in allowed if needed <= cap), default=0)
+            if best > 0:
+                found[int(row["SpellID"])] = best
+    if not found:
+        raise SystemExit(f"no riding rank with a mount speed in build {BUILD}")
+    return dict(sorted(found.items()))
 
 
 def forms(spell_effect):
@@ -65,19 +106,23 @@ def forms(spell_effect):
     return dict(sorted(found.items()))
 
 
-def render_speeds(mounts, travel):
+def render_speeds(mounts, types, travel):
     lines = [
         "-- Generated by tools/gen_speeds.py - do not edit.",
-        "-- Source: SpellEffect (aura MOD_INCREASE_MOUNTED_SPEED, 32, on passive spells per SpellMisc; aura",
-        "-- MOD_INCREASE_SPEED, 31, on the travel forms listed in tools/gen_speeds.py).",
-        "-- MountSkills: [riding skill spell] = percent added to a mount's speed. TravelForms: [form spell] = percent",
-        "-- added to run speed. Which the character knows and can use is read from the client.",
+        "-- Source: SpellEffect (aura MOD_INCREASE_MOUNTED_SPEED, 32, on the auras MountCapability allows each Riding",
+        "-- rank; aura MOD_INCREASE_SPEED, 31, on the travel forms listed in tools/gen_speeds.py).",
+        "-- MountSkills: [riding rank spell] = the most percent it lets a mount add to run speed. MountTypes:",
+        "-- [mount type] = percent its mounts add. TravelForms: [form spell] = percent added to run speed. Which the",
+        "-- character knows, owns and can use is read from the client.",
         f"-- DB2: https://wago.tools/db2 (CSV build {BUILD}).",
         "---@type string, SPFNamespace",
         "local _, ns = ...",
         "",
         "-- stylua: ignore",
         "ns.MountSkills = " + render(mounts),
+        "",
+        "-- stylua: ignore",
+        "ns.MountTypes = " + render(types),
         "",
         "-- stylua: ignore",
         "ns.TravelForms = " + render(travel),
@@ -92,11 +137,13 @@ def main():
     mode.add_argument("--offline", action="store_true", help="use cached sources only")
     args = parser.parse_args()
     effects = db2("SpellEffect", args.refresh, args.offline)
-    misc = db2("SpellMisc", args.refresh, args.offline)
-    mounts = dict(sorted(mount_skills(effects, misc).items()))
+    capabilities = db2("MountCapability", args.refresh, args.offline)
+    links = db2("MountTypeXCapability", args.refresh, args.offline)
+    mounts = mount_skills(effects, capabilities)
+    types = mount_types(effects, capabilities, links)
     travel = forms(effects)
-    publish({OUTPUT: render_speeds(mounts, travel)})
-    print(f"Speeds: {len(mounts)} mount skills, {len(travel)} travel forms")
+    publish({OUTPUT: render_speeds(mounts, types, travel)})
+    print(f"Speeds: {len(mounts)} mount skills, {len(types)} mount types, {len(travel)} travel forms")
 
 
 if __name__ == "__main__":

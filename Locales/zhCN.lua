@@ -286,8 +286,8 @@ L["While you wait at a dock or ride a timed boat: a warning on screen and a flas
 	"在码头等待或乘坐定时船只时：屏幕警告并闪烁任务栏图标。"
 L["With TomTom installed, a journey here follows the waypoint its arrow points to."] =
 	"安装TomTom后，这里的旅程会跟随其箭头指向的路径点。"
-L["The arrow and the compass remember their place in each Edit Mode layout."] =
-	"箭头和指南针会记住它们在每个编辑模式布局中的位置。" -- mt
+L["Journeys planned on foot now count the speed of your mount."] =
+	"步行时规划的旅程现在会计入坐骑的速度。" -- mt
 L["Your journey's next flight is drawn on the flight master's map, with its destination lit up."] =
 	"旅程的下一段航班会画在飞行管理员的地图上，并高亮其目的地。"
 L["Your position is unavailable"] = "无法获取你的位置"

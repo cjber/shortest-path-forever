@@ -40,8 +40,6 @@ local ns = {
 			return key
 		end,
 	}),
-	MountSkills = { [86457] = 60, [86458] = 100 },
-	TravelForms = { [2645] = 40, [5118] = 30 },
 	Init = function() end,
 	UsableTeleports = function(now)
 		assert(now == client.now, "teleport readiness is read at the plan's own time")
@@ -53,6 +51,12 @@ local ns = {
 }
 client.mounts, client.skills, client.forms = {}, {}, {}
 local env = setmetatable({
+	IsSwimming = function()
+		return client.swimming
+	end,
+	InCombatLockdown = function()
+		return client.fighting
+	end,
 	C_MountJournal = {
 		GetMountIDs = function()
 			local ids = {}
@@ -64,6 +68,9 @@ local env = setmetatable({
 		GetMountInfoByID = function(id)
 			local mount = client.mounts[id]
 			return "Mount", 1, 0, false, mount.usable, 0, false, false, nil, false, mount.collected, id
+		end,
+		GetMountInfoExtraByID = function(id)
+			return 1, "", "", false, client.mounts[id].kind
 		end,
 	},
 	C_SpellBook = {
@@ -99,6 +106,7 @@ local env = setmetatable({
 	end,
 }, { __index = _G })
 for _, file in ipairs({
+	"Data/TravelSpeeds.lua",
 	"Transport/Model.lua",
 	"Transport/Timetable.lua",
 	"Routing/Savings.lua",
@@ -125,22 +133,43 @@ end
 client.speed = 7
 assert(Context.RunSpeed() == 7, "dismounting or a slow expiring restores base speed")
 
--- A character that can ride plans the walk it would ride, standing in a city on foot or sitting on the mount.
-client.mounts[1] = { usable = true, collected = true }
-client.skills[86457] = true
+-- A character that can ride plans the walk it would ride, standing in a city on foot or sitting on the mount. The
+-- client reports the riding ranks in the spellbook as known (33388 Apprentice Riding, 33391 Journeyman Riding), never
+-- the speed auras a mount applies (86457, 86458). A character with Apprentice Riding rides at 11.2 yd/s.
+local onFoot = Context.SwimCost()
+client.skills[33388] = true
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 7 and Context.SwimCost() == onFoot, "riding skill without a mount changes nothing")
+-- Mount type 470 is a fast horse and 469 a slow one.
+client.mounts[1] = { usable = true, collected = true, kind = 470 }
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 7 * (1 + 60 / 100), "a usable mount at the known riding skill")
-client.skills[86458] = true
+assert(math.abs(Context.SwimCost() - onFoot * 1.6) < 1e-9, "and a swim costs more beside that ride")
+client.skills[33388], client.skills[33391] = nil, true
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 14, "the higher riding rank, which replaces the lower one")
+client.skills[33388] = true
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 14, "the best known riding skill")
 client.speed = 14
 assert(Context.RunSpeed() == 14, "mounted, the same speed it planned on foot")
 client.speed = 7
+client.mounts[1].kind = 469
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 7 * (1 + 60 / 100), "a slow mount stays slow at the higher rank")
+client.mounts[1].kind = 470
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 14)
 client.mounts[1].usable = false
+for _, state in ipairs({ "swimming", "fighting" }) do
+	client[state], client.now = true, client.now + 1000
+	assert(Context.RunSpeed() == 14, state .. " keeps the speed of the walk beyond it")
+	client[state] = nil
+end
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 7, "no usable mount, as indoors or without riding skill, runs")
-client.mounts[1].usable, client.mounts[2] = true, { usable = true, collected = false }
-client.mounts[1] = { usable = false, collected = true }
+assert(Context.SwimCost() == onFoot * 2, "and a route round the water does not change its mind there")
+client.mounts[2] = { usable = true, collected = false, kind = 470 }
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 7, "an uncollected mount does not count")
 client.mounts, client.skills = {}, {}

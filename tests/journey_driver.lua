@@ -150,6 +150,7 @@ local env = setmetatable({
 	IsFlying = noop,
 	UnitInVehicle = noop,
 	InCombatLockdown = noop,
+	IsSwimming = noop,
 	-- A slow client, whose frames give a first route's search the most (Routing/PathJobs.lua).
 	GetFramerate = function()
 		return ns.framerate or 25

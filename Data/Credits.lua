@@ -305,6 +305,9 @@ ns.Credits = {
 		{ name = "says_", what = "Lower frame rate while a route is worked out" },
 		{ name = "glorifik", what = "Lower frame rate while a route is worked out" },
 		{ name = "Dentrium", what = "Lower frame rate while a route is worked out" },
+		{ name = "jakobdylanc", what = "Cooking fires stand where they should" },
+		{ name = "jakobdylanc", what = "Journeys count your mount's speed before you mount" },
+		{ name = "jakobdylanc", what = "The arrow catches up after a shortcut" },
 	},
 	inspired = {
 		{ name = "Polestar by Fitz", what = "Ideas for many features" },

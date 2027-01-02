@@ -147,12 +147,13 @@ local function SegmentHeight(a, b, t)
 	return az or bz
 end
 
--- Distance to the closest point on this leg, and its interpolated floor height.
+-- Distance to the closest point on this leg, its interpolated floor height, and the point.
 local function ProjectLeg(a, b, x, y)
 	local dx, dy = b.x - a.x, b.y - a.y
 	local length = dx * dx + dy * dy
 	local t = length > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) or 0
-	return (a.x + t * dx - x) ^ 2 + (a.y + t * dy - y) ^ 2, SegmentHeight(a, b, t)
+	local px, py = a.x + t * dx, a.y + t * dy
+	return (px - x) ^ 2 + (py - y) ^ 2, SegmentHeight(a, b, t), px, py
 end
 
 -- The shorter way round from a to b, between -pi and pi.
@@ -1034,6 +1035,113 @@ local function PassedBend(x, y, height)
 		and sight(target.map, x, y, height, after)
 end
 
+-- Bends are passed one at a time, but the journey keeps a walk while the player is near any part of it (ns.OnWalk).
+-- Someone who jumps off a ramp early or cuts across several bends would be pointed back at a bend long behind them
+-- for the rest of the walk, with no new route coming. Once they have left the stretch under way and the journey
+-- follows them on a later one, the guide rejoins the walk there.
+local rejoinAt, joining = {}, {}
+local rejoinPath, rejoinIndex
+
+-- The turn a stretch ending at path[i] starts from.
+local function TurnBefore(i)
+	i = i - 1
+	while i > 1 and path[i].grade do
+		i = i - 1
+	end
+	return math.max(i, 1)
+end
+
+-- Whether the journey would still count the player as following the walk from path[first] to path[last].
+local function Follows(first, last, x, y, map, height, reach)
+	for i = first + 1, last do
+		local a, b = path[i - 1], path[i]
+		if a.map == map and b.map == map then
+			local off, z = ProjectLeg(a, b, x, y)
+			if off <= reach and ns.SameFloor(height, z) then
+				return true
+			end
+		end
+	end
+	return false
+end
+
+local function Rejoin(x, y, map, height)
+	if index >= #path or map ~= target.map then
+		return false
+	end
+	local after = Turn(index + 1)
+	if after >= #path then
+		return false
+	end
+	local tolerance = ns.db.offPathTolerance or PASSED
+	local reach = tolerance * tolerance
+	-- The stretch under way and the next are PassedBend's. Nearly every read finds the player on one of them.
+	local first = TurnBefore(index)
+	if Follows(first, after, x, y, map, height, reach) then
+		return false
+	end
+	-- A bend can be passed early, so the player may still be on the stretch before this one.
+	if Follows(TurnBefore(first), first, x, y, map, height, reach) then
+		return false
+	end
+	-- Looking along the whole walk waits until the player has moved a yard.
+	if
+		rejoinPath == path
+		and rejoinIndex == index
+		and rejoinAt.z == height
+		and (x - rejoinAt.x) ^ 2 + (y - rejoinAt.y) ^ 2 < 1
+	then
+		return false
+	end
+	rejoinPath, rejoinIndex = path, index
+	rejoinAt.map, rejoinAt.x, rejoinAt.y, rejoinAt.z = map, x, y, height
+	-- The segment the journey follows them on. One behind the guide means they went back, not ahead.
+	local found = ns.OnWalk(path, rejoinAt, tolerance)
+	if not found or found <= after then
+		return false
+	end
+	-- A drop's own line is in the air: the walk goes on from its landing.
+	if path[found - 1].jump then
+		found = found + 1
+		if found > #path or path[found - 1].jump then
+			return false
+		end
+	end
+	for i = index + 1, found do
+		if path[i].map ~= map then
+			return false
+		end
+	end
+	local off, z, onX, onY = ProjectLeg(path[found - 1], path[found], x, y)
+	local _, wayIn = NearestLeg(first, after, x, y)
+	if not (z and wayIn) or off > math.min(PASSED, tolerance) ^ 2 then
+		return false
+	end
+	if height then
+		-- The same ground PassedBend asks for before it counts the player on the next leg.
+		if not (SameFloor(height, z) or OnSlope(height, z, off, wayIn)) then
+			return false
+		end
+	else
+		-- Without a height, a later leg above or below may be another turn of the same stairs or the ground under a
+		-- walkway, and one across a cave's mouth lies under or over the player.
+		if (path[found].depth == nil) ~= (target.depth == nil) or math.abs(z - wayIn) > SAME_FLOOR then
+			return false
+		end
+	end
+	-- Off the leg itself, a wall or a ledge may still stand between the player and it.
+	local sight = ns.PathGrid and ns.PathGrid.Sight
+	if off > 1 and sight and ns.Path and ns.Path.HasData(map) then
+		joining.map, joining.x, joining.y, joining.z = map, onX, onY, z
+		if not sight(map, x, y, height, joining, SAME_FLOOR) then
+			return false
+		end
+	end
+	index = Turn(found)
+	target = path[index]
+	return true
+end
+
 -- Advance the bend under way from where the player stands. This is the guide's one progress step: the arrow, the
 -- compass and the public API all read it, so it must not live in a renderer. It runs only from an existing tick or a
 -- read, never from a timer of its own.
@@ -1046,8 +1154,8 @@ function ns.AdvanceGuide()
 	if not (x and y) then
 		return false
 	end
-	local advanced = false
 	local height = PlayerHeight(map, x, y)
+	local advanced = Rejoin(x, y, map, height)
 	while
 		index < #path
 		and map == target.map
@@ -1068,6 +1176,7 @@ end
 function ns.RefreshGuideStops()
 	revision = revision + 1
 	local previousPath, previousTarget = path, target
+	rejoinPath = nil
 	path = source
 	BuildSuffix()
 	index = 1

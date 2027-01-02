@@ -11,8 +11,8 @@ local L = ns.L
 -- sync's maintenance entry has no headline, so these stay on the release before it: an update to a maintenance
 -- version says nothing new but still remembers the version. Rewrite both lines for each release that has a headline
 -- (tests/whats_new_spec.lua checks them against CHANGELOG.md).
-ns.WHATS_NEW_VERSION = "1.62.8"
-ns.WHATS_NEW = L["The arrow and the compass remember their place in each Edit Mode layout."]
+ns.WHATS_NEW_VERSION = "1.62.9"
+ns.WHATS_NEW = L["Journeys planned on foot now count the speed of your mount."]
 
 -- Once per new version, after an update: never on a first install, nor in a checkout, whose TOC still holds the
 -- packager's version keyword (matched by its "@", as the packager would rewrite the whole keyword here too). The
