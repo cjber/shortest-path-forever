@@ -1,10 +1,10 @@
 {
-  "input_digest": "80df8c87681c6a2a3c30c0888183e166d366ea6e21ec1797cbdcb81dbf9f5765",
-  "runtime_sha256": "80df8c87681c6a2a3c30c0888183e166d366ea6e21ec1797cbdcb81dbf9f5765",
-  "candidate": "158a76a8f2d92a6b2b0c2049b181e2e62501f151f045dbb37fb81404976d3aba",
+  "input_digest": "f7fe5760831a21afdb328bdc88c08d2f41adb0d6dbcc1117b64e8f113971e27d",
+  "runtime_sha256": "f7fe5760831a21afdb328bdc88c08d2f41adb0d6dbcc1117b64e8f113971e27d",
+  "candidate": "2901fac998c426719e06f926290c39dd7eca4f8ae660355a41f7345cf5e08944",
   "client_build": "1.60.1.71619 (Interface 16001)",
   "tested_artifact": "source-tree",
-  "source_commit": "fcdb57dbb824ecee92e26eb3dfb5af4dbd952e92",
+  "source_commit": "99511627d7c9a178feca6e1ceb24ecb8ba891400",
   "flows": [
     {
       "name": "window",
@@ -19,16 +19,27 @@
         "sha256:095ca67bf5e712ccec484c19164450170ed635c7f711fef4525cc67152c4c567 route.lua"
       ],
       "result": "pass"
+    },
+    {
+      "name": "continent map",
+      "steps": [
+        "sha256:70970c1ba502398b7fcf7f7c667c6201e2298c6aba27b83e7b9583c13eaf1d70 continent-map.lua"
+      ],
+      "result": "pass"
     }
   ],
   "images": [
     {
-      "url": "https://gist.githubusercontent.com/cjber/4e8afb29c68d2aa14caddfaa0329bac7/raw/633e9c9bf6f9bec0b625492d1bfe3c9dbb2b9d12/1-window.png",
-      "sha256": "639c66468dcecc24799bae81dc97f59dc976e6fce9a5a2d85e62eb2bdd619b73"
+      "url": "https://gist.githubusercontent.com/cjber/8a4ac713d38ead0e4af703f962befbb4/raw/f2e6d0a2f4a811e1a2da98f9d0474d9226de27ef/1-window.png",
+      "sha256": "5519b11a5b665425b336c13c93239c28d2392dd04bb39984b7953816fb4f17bc"
     },
     {
-      "url": "https://gist.githubusercontent.com/cjber/4e8afb29c68d2aa14caddfaa0329bac7/raw/633e9c9bf6f9bec0b625492d1bfe3c9dbb2b9d12/2-route.png",
-      "sha256": "bbb4288787dad11d9111abdc1fcb7b81d90dac9768884e6083519c5ec479eed2"
+      "url": "https://gist.githubusercontent.com/cjber/8a4ac713d38ead0e4af703f962befbb4/raw/f2e6d0a2f4a811e1a2da98f9d0474d9226de27ef/2-route.png",
+      "sha256": "43e23697878522b1c8a29e998d405ed96752fe03b25b2409c14db0ac72c9339a"
+    },
+    {
+      "url": "https://gist.githubusercontent.com/cjber/8a4ac713d38ead0e4af703f962befbb4/raw/f2e6d0a2f4a811e1a2da98f9d0474d9226de27ef/3-continent-map.png",
+      "sha256": "5e4f0e991d37c28b089a38d3c8ac148adb62cf083631e88ee79c60fb96cc7e2d"
     }
   ]
 }
