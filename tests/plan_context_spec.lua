@@ -63,6 +63,9 @@ local env = setmetatable({
 			local mount = client.mounts[id]
 			return "Mount", 1, 0, false, mount.usable, 0, false, false, nil, false, mount.collected, id
 		end,
+		GetMountInfoExtraByID = function(id)
+			return 1, "", "", false, client.mounts[id].kind
+		end,
 	},
 	C_SpellBook = {
 		IsSpellKnown = function(spell)
@@ -128,8 +131,11 @@ assert(Context.RunSpeed() == 7, "dismounting or a slow expiring restores base sp
 -- client reports the riding ranks in the spellbook as known (33388 Apprentice Riding, 33391 Journeyman Riding), never
 -- the speed auras a mount applies (86457, 86458). A character with Apprentice Riding rides at 11.2 yd/s.
 local onFoot = Context.SwimCost()
-client.mounts[1] = { usable = true, collected = true }
 client.skills[33388] = true
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 7 and Context.SwimCost() == onFoot, "riding skill without a mount changes nothing")
+-- Mount type 470 is a fast horse and 469 a slow one.
+client.mounts[1] = { usable = true, collected = true, kind = 470 }
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 7 * (1 + 60 / 100), "a usable mount at the known riding skill")
 assert(math.abs(Context.SwimCost() - onFoot * 1.6) < 1e-9, "and a swim costs more beside that ride")
@@ -142,11 +148,15 @@ assert(Context.RunSpeed() == 14, "the best known riding skill")
 client.speed = 14
 assert(Context.RunSpeed() == 14, "mounted, the same speed it planned on foot")
 client.speed = 7
+client.mounts[1].kind = 469
+client.now = client.now + 1000
+assert(Context.RunSpeed() == 7 * (1 + 60 / 100), "a slow mount stays slow at the higher rank")
+client.mounts[1].kind = 470
 client.mounts[1].usable = false
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 7, "no usable mount, as indoors or without riding skill, runs")
-client.mounts[1].usable, client.mounts[2] = true, { usable = true, collected = false }
-client.mounts[1] = { usable = false, collected = true }
+assert(Context.SwimCost() == onFoot * 2, "and a route round the water does not change its mind there")
+client.mounts[2] = { usable = true, collected = false, kind = 470 }
 client.now = client.now + 1000
 assert(Context.RunSpeed() == 7, "an uncollected mount does not count")
 client.mounts, client.skills = {}, {}

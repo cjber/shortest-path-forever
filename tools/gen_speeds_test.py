@@ -1,11 +1,11 @@
-"""Each riding rank the spellbook shows gets the speed of the fastest mount that rank allows."""
+"""Each riding rank the spellbook shows gets the fastest speed it allows, and each mount type its own."""
 
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from gen_speeds import mount_skills
+from gen_speeds import mount_skills, mount_types
 
 
 def aura(spell, percent, kind=32):
@@ -69,6 +69,20 @@ class MountSkillTest(unittest.TestCase):
     def test_refuses_a_build_without_riding_ranks(self):
         with self.assertRaises(SystemExit):
             mount_skills([aura(86457, 60)], CAPABILITIES)
+
+
+class MountTypeTest(unittest.TestCase):
+    def test_gives_each_type_its_fastest_speed_and_leaves_out_one_map(self):
+        capabilities = [
+            capability(75, 86457, ID=1),
+            capability(150, 86458, ID=2, PlayerConditionID=5),
+            capability(150, 86458, ID=3, ReqMapID=531),
+        ]
+        links = [
+            {"MountTypeID": str(kind), "MountCapabilityID": str(which)}
+            for kind, which in ((10, 1), (11, 2), (11, 1), (12, 3))
+        ]
+        self.assertEqual(mount_types(EFFECTS, capabilities, links), {10: 60, 11: 100})
 
 
 if __name__ == "__main__":

@@ -135,17 +135,44 @@ local BASE_SPEED = 7
 -- often than the answer changes.
 local REACH_EVERY = 1000
 local reachAt, reachSpeed = -math.huge, 0
+local ownedAt, ownedPercent = -math.huge, 0
 
--- The percent a mount skill adds, for the best one this character knows.
+-- The percent the best mount this character owns adds. A mount's type has its own speed, so a slow mount stays slow
+-- at a higher riding rank, and the rank caps a fast one.
+---@param here? boolean only the mounts the client allows where the character stands
 ---@return number
-local function MountPercent()
-	local best = 0
+local function MountPercent(here)
+	local rank, best = 0, 0
 	for spell, percent in pairs(ns.MountSkills or empty) do
-		if percent > best and C_SpellBook.IsSpellKnown(spell) then
-			best = percent
+		if percent > rank and C_SpellBook.IsSpellKnown(spell) then
+			rank = percent
+		end
+	end
+	if rank == 0 then
+		return 0
+	end
+	for _, id in ipairs(C_MountJournal.GetMountIDs()) do
+		-- isUsable is the client's own answer for here: riding skill, indoors, combat and zone included.
+		local _, _, _, _, usable, _, _, _, _, _, collected = C_MountJournal.GetMountInfoByID(id)
+		if collected and (usable or not here) then
+			local _, _, _, _, mountType = C_MountJournal.GetMountInfoExtraByID(id)
+			best = math.max(best, math.min(rank, (ns.MountTypes or empty)[mountType] or 0))
+			if best == rank then
+				break
+			end
 		end
 	end
 	return best
+end
+
+-- The same for any mount it owns, usable here or not.
+---@return number
+local function OwnedMountPercent()
+	local now = ns.NowMs()
+	if now - ownedAt >= REACH_EVERY then
+		ownedAt, ownedPercent = now, MountPercent()
+	end
+	return ownedPercent
 end
 
 -- The better of a percent and the best travel form this character knows, or knows and can use here.
@@ -165,18 +192,6 @@ local function FormPercent(percent, usable)
 	return percent
 end
 
----@return boolean
-local function MountUsable()
-	for _, id in ipairs(C_MountJournal.GetMountIDs()) do
-		-- isUsable is the client's own answer for here: riding skill, indoors, combat and zone included.
-		local _, _, _, _, usable, _, _, _, _, _, collected = C_MountJournal.GetMountInfoByID(id)
-		if collected and usable then
-			return true
-		end
-	end
-	return false
-end
-
 -- The fastest ground speed this character can reach from where it stands: its best usable mount, or a known and
 -- usable travel form, each as the shipped percent over running. Zero when it can only run.
 ---@return number
@@ -185,11 +200,7 @@ local function ReachableSpeed()
 	if now - reachAt < REACH_EVERY then
 		return reachSpeed
 	end
-	local percent = MountPercent()
-	if percent > 0 and not MountUsable() then
-		percent = 0
-	end
-	percent = FormPercent(percent, true)
+	local percent = FormPercent(MountPercent(true), true)
 	reachAt, reachSpeed = now, percent > 0 and BASE_SPEED * (1 + percent / 100) or 0
 	return reachSpeed
 end
@@ -206,13 +217,19 @@ function Context.RunSpeed()
 	return math.max(lastSpeed, ReachableSpeed())
 end
 
--- What swimming a yard costs beside running or riding it, for the best mount skill or travel form this character
+-- What a yard on foot costs beside riding it on the best mount this character owns: water it can only cross unmounted.
+---@return number
+function Context.DismountedCost()
+	return 1 + OwnedMountPercent() / 100
+end
+
+-- What swimming a yard costs beside running or riding it, for the best mount this character owns or travel form it
 -- knows. A mount does not swim faster; Aquatic Form does, which is left out, so a druid's swims are priced high. It
--- asks what the character knows, never what it can use here or how fast it moves now, so a route does not change its
+-- asks what the character has, never what it can use here or how fast it moves now, so a route does not change its
 -- mind on entering the water, a building or a fight.
 ---@return number
 function Context.SwimCost()
-	return ns.Planner.FOOT_SWIM * (1 + FormPercent(MountPercent()) / 100)
+	return ns.Planner.FOOT_SWIM * (1 + FormPercent(OwnedMountPercent()) / 100)
 end
 
 -- The inputs every plan from here shares, read now. The caller adds what is its own: cache (topology is never

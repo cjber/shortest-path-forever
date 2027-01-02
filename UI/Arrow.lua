@@ -147,12 +147,13 @@ local function SegmentHeight(a, b, t)
 	return az or bz
 end
 
--- Distance to the closest point on this leg, and its interpolated floor height.
+-- Distance to the closest point on this leg, its interpolated floor height, and the point.
 local function ProjectLeg(a, b, x, y)
 	local dx, dy = b.x - a.x, b.y - a.y
 	local length = dx * dx + dy * dy
 	local t = length > 0 and math.max(0, math.min(1, ((x - a.x) * dx + (y - a.y) * dy) / length)) or 0
-	return (a.x + t * dx - x) ^ 2 + (a.y + t * dy - y) ^ 2, SegmentHeight(a, b, t)
+	local px, py = a.x + t * dx, a.y + t * dy
+	return (px - x) ^ 2 + (py - y) ^ 2, SegmentHeight(a, b, t), px, py
 end
 
 -- The shorter way round from a to b, between -pi and pi.
@@ -1038,7 +1039,7 @@ end
 -- Someone who jumps off a ramp early or cuts across several bends would be pointed back at a bend long behind them
 -- for the rest of the walk, with no new route coming. Once they have left the stretch under way and the journey
 -- follows them on a later one, the guide rejoins the walk there.
-local rejoinAt = {}
+local rejoinAt, joining = {}, {}
 local rejoinPath, rejoinIndex
 
 -- The turn a stretch ending at path[i] starts from.
@@ -1111,7 +1112,7 @@ local function Rejoin(x, y, map, height)
 			return false
 		end
 	end
-	local off, z = ProjectLeg(path[found - 1], path[found], x, y)
+	local off, z, onX, onY = ProjectLeg(path[found - 1], path[found], x, y)
 	local _, wayIn = NearestLeg(first, after, x, y)
 	if not (z and wayIn) or off > math.min(PASSED, tolerance) ^ 2 then
 		return false
@@ -1122,26 +1123,18 @@ local function Rejoin(x, y, map, height)
 			return false
 		end
 	else
-		-- Without a height, a later leg above or below may be another turn of the same stairs, and one across a cave's
-		-- mouth lies under or over the player. Only a way down that the walk itself drops along counts as cut short.
-		if (path[found].depth == nil) ~= (target.depth == nil) then
+		-- Without a height, a later leg above or below may be another turn of the same stairs or the ground under a
+		-- walkway, and one across a cave's mouth lies under or over the player.
+		if (path[found].depth == nil) ~= (target.depth == nil) or math.abs(z - wayIn) > SAME_FLOOR then
 			return false
 		end
-		local climb = z - wayIn
-		if climb > SAME_FLOOR then
+	end
+	-- Off the leg itself, a wall or a ledge may still stand between the player and it.
+	local sight = ns.PathGrid and ns.PathGrid.Sight
+	if off > 1 and sight and ns.Path and ns.Path.HasData(map) then
+		joining.map, joining.x, joining.y, joining.z = map, onX, onY, z
+		if not sight(map, x, y, height, joining, SAME_FLOOR) then
 			return false
-		end
-		if climb < -SAME_FLOOR then
-			local drops = false
-			for i = index, found - 2 do
-				if path[i].jump then
-					drops = true
-					break
-				end
-			end
-			if not drops then
-				return false
-			end
 		end
 	end
 	index = Turn(found)

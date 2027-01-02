@@ -2,9 +2,9 @@
 local driver = assert(loadfile("tests/journey_driver.lua"))()
 local ns, env = driver.ns, driver.env
 local aura, known, queries = false, true, 0
-env.C_UnitAuras.GetPlayerAuraBySpellID = function()
+env.C_UnitAuras.GetPlayerAuraBySpellID = function(id)
 	queries = queries + 1
-	return aura or nil
+	return (aura == true or aura == id) and aura or nil
 end
 local rides = {}
 env.C_SpellBook.IsSpellKnown = function(id)
@@ -15,6 +15,18 @@ env.C_SpellBook.IsSpellKnown = function(id)
 	return known
 end
 ns.MountSkills, ns.TravelForms = { [33388] = 60, [33391] = 100 }, { [2645] = 40 }
+ns.MountTypes = { [470] = 100 }
+env.C_MountJournal = {
+	GetMountIDs = function()
+		return { 52 }
+	end,
+	GetMountInfoByID = function()
+		return "Palomino", 1, 0, false, false, 0, false, false, nil, false, true, 52
+	end,
+	GetMountInfoExtraByID = function()
+		return 1, "", "", false, 470
+	end,
+}
 local onFoot = 7 / 4.722222
 env.C_Spell = {
 	GetSpellName = function()
@@ -44,10 +56,19 @@ env.C_Spell.IsSpellUsable, ns.speed = function()
 end, 3
 for _, ride in ipairs({ { 2645, 1.4 }, { 33388, 1.6 }, { 33391, 2 } }) do
 	rides[ride[1]] = true
+	driver.update(1)
 	assert(math.abs(ns.JourneyWaterCost() - onFoot * ride[2]) < 1e-9, "the best known ride makes a swim dearer")
 end
-rides, ns.speed = {}, nil
-known = true
+-- Mounting ends Water Walking and Levitate, so a rider crosses on foot what it would ride on land. The elixir holds.
+aura = 1706
+assert(ns.JourneyWaterCost() == 2, "a rider levitates at a run")
+aura, known = false, true
+water, spell = ns.JourneyWaterCost()
+assert(water == 2 and spell == 546, "and so does one yet to cast")
+aura = 11319
+assert(ns.JourneyWaterCost() == 1, "the elixir carries the mount too")
+aura, rides, ns.speed = false, {}, nil
+driver.update(1)
 local from, goal = { map = 1, x = 0, y = 0 }, wetLeg.to
 driver.begin(from, goal)
 assert(driver.path.finds[#driver.path.finds].water == 1, "enabled journey searches with water walking")

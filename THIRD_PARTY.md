@@ -351,6 +351,9 @@ Credit for the reports and requests behind the addon.
 | says_ | Lower frame rate while a route is worked out | CurseForge, #1805 |
 | glorifik | Lower frame rate while a route is worked out | CurseForge, #1805 |
 | Dentrium | Lower frame rate while a route is worked out | CurseForge, #1805 |
+| [jakobdylanc](https://github.com/jakobdylanc) | Cooking fires stand where they should | GitHub pull request; #1892 |
+| [jakobdylanc](https://github.com/jakobdylanc) | Journeys count your mount's speed before you mount | GitHub pull request; #1893 |
+| [jakobdylanc](https://github.com/jakobdylanc) | The arrow catches up after a shortcut | GitHub pull request; #1894 |
 
 ## Inspired by
 

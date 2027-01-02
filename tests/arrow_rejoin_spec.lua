@@ -149,7 +149,7 @@ do
 	assert(Stand(200, 0) == 2, "a lower later leg the walk winds down to may be too")
 	down[3].jump = 1
 	Begin(down, false)
-	assert(Stand(200, 0) == 5, "a lower later leg past a drop the walk takes is rejoined")
+	assert(Stand(200, 0) == 2, "and one past a drop may be the ground under a walkway")
 	local cave = Detour(0, 1, 1, 2, 2)
 	cave[4].depth, cave[5].depth = 20, 20
 	Begin(cave, false)

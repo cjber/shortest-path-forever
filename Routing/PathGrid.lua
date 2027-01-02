@@ -2930,8 +2930,9 @@ local sightPoints = {}
 ---@param y number
 ---@param height number?
 ---@param point SPFPoint
+---@param slack? number how far the point's height may be from the ground there, for one between two turns; 0 by default
 ---@return boolean
-local function clearSight(map, x, y, height, point)
+local function clearSight(map, x, y, height, point, slack)
 	local st = states[map]
 	local z = point.z or point.ground
 	if not st or point.map ~= map or z == nil then
@@ -2945,7 +2946,16 @@ local function clearSight(map, x, y, height, point)
 	end
 	local k, node = dryCell(st, ax, ay)
 	local tk, tn = dryCell(st, bx, by)
-	if not (k and node and tk and tn and (not height or st.z[k][node + 1] == height) and st.z[tk][tn + 1] == z) then
+	if
+		not (
+			k
+			and node
+			and tk
+			and tn
+			and (not height or st.z[k][node + 1] == height)
+			and abs(st.z[tk][tn + 1] - z) <= (slack or 0)
+		)
+	then
 		return false
 	end
 	local reached, surfaceNode = toward(st, sightPoints, k, node, fx, fy, tx, ty, false, nil, nil, true, tk, tn, true)
