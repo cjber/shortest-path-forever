@@ -12,6 +12,10 @@ optional `### For addon authors` subsection after a version's player bullets.
 
 ## [1.62.9] - 2027-01-02
 
+### Changed
+
+- Ships with the same shared code as your other Forever addons, so they keep working together.
+
 ### Fixed
 
 - **Journeys planned on foot now count the speed of your mount.** Even after learning to ride, a journey planned before mounting timed every walk at running speed, and the route could change once you mounted. It now goes by the fastest mount you own, and riders' walks go round water more often than walks on foot. Thanks to jakobdylanc. (#1198)
